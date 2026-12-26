@@ -594,7 +594,24 @@ void function PlayerRespawned( entity player )
 	ResourceTF2Titan_RestorePilotPassives( player )
 	ResourceTF2Titan_RestorePilot( player )
 	player.SetTitle( "" )
+	BecomePilotAgain( player )
 	RetrievePilotWeapons( player )
+}
+
+// What getting out undoes, and a death inside the Titan skips. The game keeps a weapon holster over a death: without a
+// deploy the next life cannot use weapons, open death boxes or pick anything up.
+void function BecomePilotAgain( entity player )
+{
+	player.SetUseDoomedAnims( false )
+	player.UnsetUsable()
+	player.lastTitanTime = Time()
+	player.Minimap_SetHeightTracking( true )
+	ResetTitanBuildTime( player )
+
+	player.p.holsterAndDisableWeaponCount = 0
+	player.p.disableOffhandWeaponsStackCount = 0
+	player.Server_TurnOffhandWeaponsDisabledOff()
+	player.DeployWeapon()
 }
 
 void function RestorePilotLook( entity player )

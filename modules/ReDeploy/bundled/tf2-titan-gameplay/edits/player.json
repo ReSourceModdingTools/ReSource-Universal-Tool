@@ -185,11 +185,11 @@
 			]
 		},
 		{
-			"in": "PlayerDisembarksTitanWithSequenceFuncs",
-			"at": "^PlayerEndsDisembark\\( player, e \\)",
+			"in": "PlayerEndsDisembarkThread",
+			"at": "^TitanEmbark_PlayerCleanup\\( player \\)",
 			"do": "after",
 			"text": [
-				"\t\t\t\tResourceTF2Titan_ReturnPilotBody( player )"
+				"\tResourceTF2Titan_ReturnPilotBody( player )"
 			]
 		},
 		{
@@ -224,6 +224,30 @@
 			"text": [
 				"\tif ( player.Anim_HasSequence( \"cqb_idle_mp\" ) )",
 				"\t\tthread PlayAnim( player, \"cqb_idle_mp\" )"
+			]
+		},
+		{
+			"in": "ForceScriptedEmbark",
+			"at": "^HolsterViewModelAndDisableWeapons\\( player \\)",
+			"do": "replace",
+			"text": [
+				"\tHolsterViewModelAndDisableWeapons( player, true )"
+			]
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^HolsterViewModelAndDisableWeapons\\( player \\)",
+			"do": "replace",
+			"text": [
+				"\tHolsterViewModelAndDisableWeapons( player, true )"
+			]
+		},
+		{
+			"in": "PlayerDisembarksTitanWithSequenceFuncs",
+			"at": "^HolsterViewModelAndDisableWeapons\\( player \\)",
+			"do": "replace",
+			"text": [
+				"\tHolsterViewModelAndDisableWeapons( player, true )"
 			]
 		}
 	],
@@ -420,6 +444,14 @@
 			"do": "before",
 			"text": [
 				"\tResourceTF2Titan_StorePilotLook( player )"
+			]
+		},
+		{
+			"in": "TitanBecomesPilot",
+			"at": "^//Rodeo_SetCooldown\\( player \\)",
+			"do": "replace",
+			"text": [
+				"\tResourceTF2Rodeo_SetCooldown( player )"
 			]
 		}
 	],

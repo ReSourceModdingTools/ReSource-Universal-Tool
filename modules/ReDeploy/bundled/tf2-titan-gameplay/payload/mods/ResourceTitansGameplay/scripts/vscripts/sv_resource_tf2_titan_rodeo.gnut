@@ -6,6 +6,17 @@ global function ResourceTF2Rodeo_PilotOfSoul
 global function ResourceTF2Rodeo_UpdateRiderHud
 global function ResourceTF2Rodeo_ThrowRiderOff
 global function ResourceTF2Rodeo_ApplyBattery
+global function ResourceTF2Rodeo_SetCooldown
+
+// When the engine of Titanfall 2 lets a Pilot grab a Titan (its server.dll; the cooldown is the default of rodeoCooldownTime).
+const float START_AIR_TIME = 0.25
+const float START_COOLDOWN = 1.5
+const float START_REACH = 200.0
+const float START_LOOK = 0.3
+const float START_SPEED = 1000.0
+const float START_SPEED_UP = 0.5
+const float START_AWAY_SPEED = 10.0
+const float START_AWAY_HEIGHT = 100.0
 
 const float CLOAK_RETURN = 1.0 // the fade-in: less time left than this is not worth a cloak
 const string SPOT = "hijack"
@@ -25,6 +36,7 @@ const float CLIMB_BLEND = 0.6
 const float JUMP_OFF_DELAY = 0.6
 const float JUMP_OFF_SPEED = 350.0
 const float JUMP_OFF_UP = 390.0
+const float JUMP_OFF_STICK = 0.2
 const float THROW_OFF_LIFT = 100.0
 const float RIP_SPEED = 450.0
 const float RIP_UP = 80.0
@@ -40,18 +52,29 @@ struct Ride
 	string kind // the skeleton of the Titan, which names its animations
 	bool enemy
 	bool acted = false
+	bool jumpOffReady = false
+	array<string> climbSounds
 	array<entity> props
+}
+
+struct Start
+{
+	float cooldownFrom = -START_COOLDOWN
+	entity lastTitan
+	float lastTitanTime
 }
 
 struct
 {
 	table< entity, Ride > rides // by soul
+	table< entity, Start > starts // by Pilot
 } file
 
 void function ResourceTF2Rodeo_Init()
 {
 	RegisterSignal( "RodeoStarted" )
 	RegisterSignal( "RodeoOver" )
+	RegisterSignal( "RodeoWeaponsBack" )
 	PrecacheModel( RODEO_BATTERY_MODEL )
 	PrecacheModel( GRENADE_MODEL )
 	AddCallback_OnPlayerRespawned( WatchPilot )
@@ -76,17 +99,13 @@ void function WatchPilotThread( entity player )
 {
 	player.EndSignal( "OnDeath" )
 	player.EndSignal( "OnDestroy" )
-	bool wasOnGround = true
+	float lastGround = Time()
 	while ( true )
 	{
 		WaitFrame()
-		bool onGround = player.IsOnGround()
-		if ( onGround || wasOnGround )
-		{
-			wasOnGround = onGround
-			continue
-		}
-		if ( player.IsTitan() || IsValid( player.GetParent() ) || player.p.isEmbarking || player.p.isDisembarking )
+		if ( player.IsOnGround() )
+			lastGround = Time()
+		if ( Time() - lastGround <= START_AIR_TIME || !CanStart( player ) )
 			continue
 		entity titan = FindTitan( player )
 		if ( IsValid( titan ) )
@@ -94,6 +113,35 @@ void function WatchPilotThread( entity player )
 	}
 }
 
+Start function StartOf( entity player )
+{
+	if ( !( player in file.starts ) )
+	{
+		Start start
+		file.starts[ player ] <- start
+	}
+	return file.starts[ player ]
+}
+
+// Who gets out of a Titan cannot grab one at once.
+void function ResourceTF2Rodeo_SetCooldown( entity player )
+{
+	StartOf( player ).cooldownFrom = Time()
+}
+
+bool function CanStart( entity player )
+{
+	if ( player.IsTitan() || IsValid( player.GetParent() ) || player.p.isEmbarking || player.p.isDisembarking )
+		return false
+	if ( player.ContextAction_IsActive() || player.PlayerMelee_IsAttackActive() )
+		return false
+	vector velocity = player.GetVelocity()
+	if ( Length( velocity ) > START_SPEED && Normalize( velocity ).z > START_SPEED_UP )
+		return false
+	return Time() >= StartOf( player ).cooldownFrom + START_COOLDOWN
+}
+
+// The nearest Titan that the Pilot looks at and does not fly away from.
 entity function FindTitan( entity player )
 {
 	array<entity> titans = GetNPCArrayByClass( "npc_titan" )
@@ -102,12 +150,49 @@ entity function FindTitan( entity player )
 		if ( other.IsTitan() )
 			titans.append( other )
 	}
+	vector eye = player.EyePosition()
+	entity best = null
+	float bestDistance = START_REACH
 	foreach ( entity titan in titans )
 	{
-		if ( IsAlive( titan ) && CanRide( player, titan ) && InReach( player, titan ) )
-			return titan
+		float distance = Distance( eye, titan.GetWorldSpaceCenter() )
+		if ( distance > bestDistance || !IsAlive( titan ) || IsLastTitan( player, titan ) )
+			continue
+		if ( !ComesCloser( player, titan ) || !CanRide( player, titan ) || !InReach( player, titan ) )
+			continue
+		best = titan
+		bestDistance = distance
 	}
-	return null
+	return best
+}
+
+bool function ComesCloser( entity player, entity titan )
+{
+	vector toTitan = titan.GetWorldSpaceCenter() - player.EyePosition()
+	if ( DotProduct( player.GetViewVector(), Normalize( toTitan ) ) < START_LOOK )
+		return false
+	float speed = player.GetVelocity().z
+	return fabs( speed ) <= START_AWAY_SPEED || fabs( toTitan.z ) <= START_AWAY_HEIGHT || speed * toTitan.z > 0
+}
+
+// The Titan the Pilot just left stays out until he is clear of it or the cooldown is over.
+bool function IsLastTitan( entity player, entity titan )
+{
+	Start start = StartOf( player )
+	if ( titan != start.lastTitan )
+		return false
+	if ( Time() < start.lastTitanTime + START_COOLDOWN && BoxesTouch( player, titan ) )
+		return true
+	start.lastTitan = null
+	return false
+}
+
+// Boxes of twice the size, as the engine compares them.
+bool function BoxesTouch( entity player, entity titan )
+{
+	vector between = player.GetWorldSpaceCenter() - titan.GetWorldSpaceCenter()
+	vector size = player.GetBoundingMaxs() - player.GetBoundingMins() + titan.GetBoundingMaxs() - titan.GetBoundingMins()
+	return fabs( between.x ) <= size.x && fabs( between.y ) <= size.y && fabs( between.z ) <= size.z
 }
 
 bool function CanRide( entity player, entity titan )
@@ -206,7 +291,7 @@ void function RideTitan( entity player, entity titan )
 	player.SetNameVisibleToEnemy( false )
 	player.ForceStand()
 	player.TouchGround()
-	HolsterAndDisableWeapons( player )
+	thread HoldWeaponsBack( player )
 	player.SetOneHandedWeaponUsageOn()
 	if ( ride.enemy )
 		soul.SetLastRodeoHitTime( Time() )
@@ -220,7 +305,8 @@ void function RideTitan( entity player, entity titan )
 
 	ResourceTF2Titan_TakePilotBody( player, Pose( ride, "pt_", "rodeo_move_" + way[0] + "_entrance" ) )
 	string sound = "Rodeo_" + ride.kind + "_Rodeo_" + way[1]
-	EmitDifferentSoundsOnEntityForPlayerAndWorld( sound + "_Interior", sound + "_Exterior", player, player )
+	ride.climbSounds = [ sound + "_Interior", sound + "_Exterior" ]
+	EmitDifferentSoundsOnEntityForPlayerAndWorld( ride.climbSounds[0], ride.climbSounds[1], player, player )
 	Play( ride, "rodeo_move_" + way[0] + "_entrance", "rodeo_move_back_idle", blend )
 	AddPlayerScore( player, ride.enemy ? "RodeoEnemyTitan" : "HitchRide", titan )
 
@@ -235,15 +321,41 @@ void function RideTitan( entity player, entity titan )
 	thread Play( ride, "rodeo_back_right_idle", "", BLEND_OUT )
 	ViewConeFree( player )
 	player.SetOneHandedWeaponUsageOff()
-	DeployAndEnableWeapons( player )
+	player.Signal( "RodeoWeaponsBack" )
 
 	float start = Time()
 	while ( IsValid( soul.GetTitan() ) && !soul.IsEjecting() )
 	{
-		if ( Time() - start > JUMP_OFF_DELAY && player.IsInputCommandHeld( IN_JUMP ) )
-			return
+		if ( !ride.jumpOffReady && Time() - start > JUMP_OFF_DELAY )
+		{
+			ride.jumpOffReady = true
+			AddButtonPressedPlayerInputCallback( player, IN_JUMP, JumpOff )
+		}
 		WaitFrame()
 	}
+}
+
+void function JumpOff( entity player )
+{
+	player.Signal( "RodeoOver" )
+}
+
+// The weapons are away during the climb. One holster and one deploy, however the climb ends: the game counts them, and a
+// Pilot who dies with a holster left over cannot use weapons or pick anything up in his next life.
+void function HoldWeaponsBack( entity player )
+{
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "OnDeath" )
+	player.EndSignal( "RodeoWeaponsBack" )
+	HolsterAndDisableWeapons( player )
+	OnThreadEnd(
+		function() : ( player )
+		{
+			if ( IsValid( player ) )
+				DeployAndEnableWeapons( player )
+		}
+	)
+	WaitForever()
 }
 
 string function Pose( Ride ride, string prefix, string name )
@@ -569,6 +681,14 @@ void function EndRide( Ride ride )
 	if ( !IsValid( player ) )
 		return
 	entity titan = IsValid( ride.soul ) ? ride.soul.GetTitan() : null
+	player.Signal( "RodeoWeaponsBack" )
+	if ( ride.jumpOffReady )
+		RemoveButtonPressedPlayerInputCallback( player, IN_JUMP, JumpOff )
+	Start start = StartOf( player )
+	start.lastTitan = titan
+	start.lastTitanTime = Time()
+	foreach ( string sound in ride.climbSounds )
+		StopSoundOnEntity( player, sound )
 	player.SetNameVisibleToFriendly( true )
 	player.SetNameVisibleToEnemy( true )
 	player.kv.PassDamageToParent = false
@@ -581,17 +701,21 @@ void function EndRide( Ride ride )
 	if ( !IsAlive( player ) )
 		return
 	player.AnimViewEntity_SetLerpOutTime( BLEND_OUT )
-	DeployAndEnableWeapons( player )
 	player.TouchGround()
 	if ( IsValid( titan ) )
 		PutEntityInSafeSpot( player, titan, null, titan.GetOrigin(), player.GetOrigin() )
 	if ( ride.acted )
 		return
 
-	EmitDifferentSoundsOnEntityForPlayerAndWorld( "Rodeo_Jump_Off_Interior", "Rodeo_Jump_Off", player, player )
-	vector angles = < 0, player.EyeAngles().y, 0 >
-	vector push = AnglesToForward( angles ) * player.GetInputAxisForward() + AnglesToRight( angles ) * player.GetInputAxisRight()
-	player.SetVelocity( Normalize( push ) * JUMP_OFF_SPEED + < 0, 0, JUMP_OFF_UP > )
+	EmitDifferentSoundsOnEntityForPlayerAndWorld( "Rodeo_Jump_Off_Interior", "Rodeo_Jump_Off", player, titan )
+	vector forward = player.GetViewForward()
+	vector right = player.GetViewRight()
+	float ahead = player.GetInputAxisForward()
+	float aside = player.GetInputAxisRight()
+	vector push = < 0, 0, 0 >
+	if ( fabs( ahead ) >= JUMP_OFF_STICK || fabs( aside ) >= JUMP_OFF_STICK )
+		push = < forward.x, forward.y, 0 > * ahead + < right.x, right.y, 0 > * aside
+	player.SetVelocity( push * JUMP_OFF_SPEED + < 0, 0, JUMP_OFF_UP > )
 }
 
 // The Titan got or lost its player: the rider stays, and the new driver learns about it.

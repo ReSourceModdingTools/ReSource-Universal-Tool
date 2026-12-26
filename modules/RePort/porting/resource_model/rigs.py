@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import math
+import re
 import struct
 import sys
 from pathlib import Path
@@ -393,6 +394,16 @@ def seed_model54(data, source_version=None, *, rig=False, name=None, include_met
     return out
 
 
+CRITICAL_BOXES = re.compile(rb'"?crit_data"?\s*\{([^{}]*)\}', re.I)
+CRITICAL_BOX = re.compile(rb'"?hitbox\d+"?\s+"?(\d+)"?', re.I)
+
+
+def critical_boxes(keyvalues):
+    """The numbers of the weak spots in the first hitbox set. Titanfall 1 lists them in the key values of the model; later
+    versions have a flag in each box instead."""
+    return {int(box) for block in CRITICAL_BOXES.findall(keyvalues) for box in CRITICAL_BOX.findall(block)}
+
+
 def _metadata(sk, w):
     data = sk.source
     version = 49 if sk.version in (48, 52) else sk.version
@@ -417,6 +428,10 @@ def _metadata(sk, w):
         raise RigError('Invalid hitbox set count')
     dst = w.add(b'\0' * (12 * n))
     w.patch(176, 'ii', n, dst if n else 0)
+    critical = set()
+    if version == 49:
+        text, size = _get(data, 'ii', studio('keyvalues_pair', version))
+        critical = critical_boxes(_raw(data, text, size)) if size > 0 else critical
     for i in range(n):
         a = src + i * 12
         b = dst + i * 12
@@ -426,6 +441,8 @@ def _metadata(sk, w):
         boxes = w.add(b'\0' * (44 * count))
         w.patch(b + 4, 'ii', count, boxes - b if count else 0)
         w.string(b, 0, _relative_text(data, a, 0))
+        if i == 0 and critical and max(critical) >= count:
+            raise RigError(f'The weak spot {max(critical)} is not one of the {count} hitboxes')
         for j in range(count):
             x = a + relative + j * studio('hitbox_stride', version)
             y = boxes + j * 44
@@ -436,6 +453,8 @@ def _metadata(sk, w):
             if version != 49:
                 w.data[y + 36 : y + 40] = _raw(data, x + 36, 4)
                 w.string(y, 40, _relative_text(data, x, 40))
+            elif i == 0 and j in critical:
+                w.data[y + 36 : y + 40] = struct.pack('<i', 1)
             if version != 54:
                 reserved = studio('hitbox_reserved', version)
                 if any(_raw(data, x + reserved, 68 - reserved)):

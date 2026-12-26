@@ -201,6 +201,16 @@
 	],
 	"mp/_titan_npc.nut": [
 		{
+			"in": "PlayAutoTitanConversation",
+			"at": "^owner\\.s\\.autoTitanLastEngageCalloutTime = Time",
+			"do": "before",
+			"text": [
+				"\tif ( !DoesConversationExist( aliasSuffix ) )",
+				"\t\treturn",
+				""
+			]
+		},
+		{
 			"in": "",
 			"at": "^global function GetRandomTitanWeapon$",
 			"do": "uncomment"

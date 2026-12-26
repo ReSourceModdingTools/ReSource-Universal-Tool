@@ -116,6 +116,30 @@ class Catalog(unittest.TestCase):
         self.assertRaisesRegex(ValueError, 'Other game was not found', bundled.install, self.game, ['topmod'])
         self.assertFalse((self.game / 'mods/BaseMod').exists())
 
+    def test_a_mod_says_which_plugin_is_missing_or_off(self):
+        dll = 'ResourceRePaintCompanion.dll'
+        profile = next(g for g in json.loads(replug.PROFILES.read_text(encoding='utf-8'))['games'].values()
+                       if g.get('pluginListing') and g.get('pluginLoader'))
+        loader, plugins = profile['pluginLoader'], self.game / profile['pluginDir']
+        self.write(self.game / profile['executable'], '')
+        self.write(self.game / loader['dir'] / loader['file'], '')
+        self.write(plugins / profile['pluginListing'], '')
+        self.add('Camos')
+        source = self.mods / 'camos/payload/mods/Camos'
+        self.write(source / 'resource_requirements.json',
+                   json.dumps({'format': 'resource-mod-requirements-v1', 'plugins': [{'file': dll, 'contract': 1}]}))
+        needs = lambda rows: [r['message'] for r in rows if r['kind'] == 'needs_plugin']  # noqa: E731
+        missing = 'Needs the plugin RePaintCompanion, which is not installed. Install it in RePlug.'
+        plan = redeploy.install_plan(self.game, source)
+        self.assertEqual((plan['ok'], needs(plan['collisions'])), (True, [missing]))
+        self.assertEqual(redeploy.install(self.game, source, enable=False)['warnings'], ['Camos: ' + missing])
+        self.write(plugins / dll, '')
+        off = missing.replace('not installed', 'installed but switched off')
+        self.assertEqual(redeploy.set_enabled(self.game, 'Camos', False)['warnings'], [])
+        self.assertEqual(redeploy.set_enabled(self.game, 'Camos', True)['warnings'], ['Camos: ' + off])
+        self.write(plugins / profile['pluginListing'], dll + '\n')
+        self.assertEqual(needs(redeploy.scan(self.game)['mods'][0]['issues']), [])
+
     def test_game_files_are_not_replaced(self):
         self.add('BaseMod')
         self.write(self.mods / 'basemod/payload/cfg/game.cfg', 'mod')

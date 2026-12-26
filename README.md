@@ -269,6 +269,8 @@ Analysis of game binaries. It catalogs an install, scans executables and DLLs (f
 
 NPC Intellect is a built-in plugin that RePlug installs: Soldiers fight as coordinated squads led by a Shield Captain. Their voice lines are copied from your own Titanfall 2 installation when the plugin is installed. Without Titanfall 2 the plugin works and the Soldiers stay silent; install Titanfall 2 later and press Add voices. Scripts can read and change everything it does, see [NPC Intellect in scripts](docs/npc_intellect_scripting.md).
 
+RePaintCompanion is a built-in plugin that RePlug installs: it adds the camos of installed mods to the game's camo list. Camos made with RePaint or ported with RePort need it, on the server and on every client. ReDeploy says so when a mod needs a plugin that is missing or switched off.
+
 Guided game system tools. Menu Lighting moves TF|2 menu map lighting into a Season 3 map. Runtime Diagnostics builds and installs graphics, CPU and asset capacity plugins and reads their captures. Source Bloom combines bloom shader variants.
 
 ### ReConnect

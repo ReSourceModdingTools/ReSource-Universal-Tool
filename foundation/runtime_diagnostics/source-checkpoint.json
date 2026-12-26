@@ -1,10 +1,11 @@
 {
   "date": "2026-12-06",
   "sourceFiles": {
-    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "5a29326174066f8655992cca64ccd6c01103b1fea7c7defcd2a7bd538ebdb29e",
+    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "a64a231076f4016491a63f2ad6db0ebfbbc023ede9300c937bc8ee36debb85ad",
     "sources\\engine_capacity\\atlas_metadata.hpp": "40a63a6cb525f92f30358b0eba1dfdc5c98244c5a8823281d74ee6083323a7d5",
     "sources\\engine_capacity\\bullet_map_limit.hpp": "bf119f11f6994ff34cc8279c8ea5ecd510cd30857f09bbf100ec4131ca5db10a",
     "sources\\engine_capacity\\dependents_index.hpp": "f529181ea2cdc98bdc4a3ff2267f7ec2ef0b9ca837002b73165bdab8c4f22298",
+    "sources\\engine_capacity\\key_callbacks.hpp": "8cef8d6facc3508042d7d1e8729f9905ad5edbb948cd7906852df46dde38977c",
     "sources\\engine_capacity\\material_allocator.hpp": "67f0a2158170d14bb5fe506817326985ccbc250dcf5869f219bf3525045fedc9",
     "sources\\engine_capacity\\material_index_mapping.hpp": "2142876a4d047f2a4aa51053a07db785456c48dc47c36b4cf094f27fea210278",
     "sources\\engine_capacity\\native_patch.hpp": "4108de3f3bcfdd8610f6beb88f4fc609f0046c97822bdfa9fb302d879ff243b2",

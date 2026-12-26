@@ -41,6 +41,22 @@ class SourceSet:
             for path in companion_files(self.root / name):
                 self._take((Path(name).parent / path.name).as_posix())
 
+    def add_animations(self):
+        """The models that hold the animations of the set's models, as the game has them. What animate_like brought stays.
+
+        An absent one is left out: the port names it with the model that needs it."""
+        from port_models import included_routes
+        from resource_model.companions import companion_files
+
+        waiting = sorted((self.folder / 'models').rglob('*.mdl'))
+        while waiting:
+            for name in map(_plain, included_routes(waiting.pop().read_bytes())):
+                if (self.folder / name).is_file() or not self._take(name):
+                    continue
+                for path in companion_files(self.root / name):
+                    self._take((Path(name).parent / path.name).as_posix())
+                waiting.append(self.folder / name)
+
     def add_files(self, names):
         for name in names:
             self._take(_plain(name))

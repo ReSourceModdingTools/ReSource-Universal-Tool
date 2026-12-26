@@ -99,6 +99,7 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
         start = max((s for s in starts if name.startswith(s)), key=len, default=None)
         if start is not None and included_routes((made.folder / name).read_bytes()):
             made.animate_like(name, starts[start], source, plan['clips_below'])
+    made.add_animations()
     for name in made.add_materials():
         job.report(f'No material file for {name}')
     made.add_files(path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*')))

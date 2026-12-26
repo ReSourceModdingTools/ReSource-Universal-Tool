@@ -32,7 +32,6 @@ const float BATTERY_CORE = 0.2
 const float BATTERY_SEGMENTS = 0.5
 const float BATTERY_SEGMENTS_AMPED = 2.0
 const float BLEND_OUT = 0.4
-const asset BATTERY_MODEL = $"mdl/resource/tf2/abilities/44938b48e77e9a61/titan_medium_battery_static.rmdl"
 
 struct Ride
 {
@@ -53,7 +52,7 @@ void function ResourceTF2Rodeo_Init()
 {
 	RegisterSignal( "RodeoStarted" )
 	RegisterSignal( "RodeoOver" )
-	PrecacheModel( BATTERY_MODEL )
+	PrecacheModel( RODEO_BATTERY_MODEL )
 	PrecacheModel( GRENADE_MODEL )
 	AddCallback_OnPlayerRespawned( WatchPilot )
 }
@@ -398,7 +397,7 @@ void function ShowBattery( entity player )
 {
 	Ride ornull ride = RideOf( player )
 	if ( ride != null )
-		HoldProp( expect Ride( ride ), BATTERY_MODEL, HAND_TAG, 0 )
+		HoldProp( expect Ride( ride ), RODEO_BATTERY_MODEL, HAND_TAG, 0 )
 }
 
 void function ShowGrenade( entity player )
@@ -493,7 +492,7 @@ void function BringBattery( Ride ride )
 		}
 	)
 
-	HoldProp( ride, BATTERY_MODEL, HAND_TAG, skin )
+	HoldProp( ride, RODEO_BATTERY_MODEL, HAND_TAG, skin )
 	EmitDifferentSoundsOnEntityForPlayerAndWorld( sounds[0], sounds[1], player, player )
 	waitthread Play( ride, "rodeo_back_right_apply_battery", "rodeo_back_right_idle", BLEND_OUT )
 

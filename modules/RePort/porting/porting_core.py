@@ -1346,12 +1346,13 @@ def stage_native(rows, destination, package_name, emit, warnings=None, allow_ext
     return projects
 
 
-def merge_projects(projects, destination, name, *, deduplicate=True, resume=False, link=False, view=None):
+def merge_projects(projects, destination, name, *, deduplicate=True, resume=False, link=False, view=None, emit=None):
     """1 project with the files of several. link shares the files with the projects instead of copying them. That is for
     projects nobody edits by hand; RUT itself replaces a changed file and never writes into it. view: a new manifest_core.View that remembers what is
     read of the finished project, for the packing check after it."""
 
     import manifest_core
+    import port_camos
     if type(deduplicate) is not bool:
         raise ValueError('Deduplication selection must be Boolean.')
     destination = Path(destination).resolve()
@@ -1380,6 +1381,10 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
     def gather(item):
         project_index, (data, root) = item
         files = []
+        lists = [entry for entry in data['files'] if port_camos.is_camo_list(entry)]
+        data = {**data, 'files': [entry for entry in data['files'] if entry not in lists]}
+        lists = [root / Path(entry['_path']).with_suffix('.json') for entry in lists]
+        inside_lists = {os.path.normcase(source.relative_to(root).as_posix()) for source in lists}
         for folder, _, names in os.walk(root):
             folder = Path(folder)
             inside = folder.relative_to(root)
@@ -1408,9 +1413,12 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
                         provenance.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(source, provenance)
                         continue
-                files.append((os.path.normcase(relative), source, relative))
-        return data, files
-    for data, files in _ordered_io(gather, list(enumerate(prepared))):
+                if os.path.normcase(relative) not in inside_lists:
+                    files.append((os.path.normcase(relative), source, relative))
+        return data, files, [port_camos.list_patterns(source) for source in lists]
+    camo_lists = []
+    for data, files, lists in _ordered_io(gather, list(enumerate(prepared))):
+        camo_lists += lists
         for key, source, relative in files:
             copy_jobs.setdefault(key, []).append((source, relative))
         for entry in data['files']:
@@ -1428,7 +1436,12 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
         folder.mkdir(parents=True, exist_ok=True)
     rut_scratch.by_folder(place, copy_jobs.values(), lambda group: assets / group[0][1])
     from port_dedup import deduplicate_assets, order_entries_for_packing
-    deduplicated, report = deduplicate_assets(list(entries.values()), assets, texture_content=deduplicate)
+
+    # Every package goes through here, so this is where the camos of all of its projects come together.
+    ready = port_camos.use_camo_slot(list(entries.values()), assets, emit)
+    if camo_lists:
+        ready = port_camos.put_list(ready, assets, name, port_camos.join_lists(camo_lists))
+    deduplicated, report = deduplicate_assets(ready, assets, texture_content=deduplicate)
     deduplicated = order_entries_for_packing(deduplicated, assets, view=view)
     report['dependency_first_material_order'] = True
     report['source_manifest_declarations'] = input_declarations
@@ -1446,6 +1459,8 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
     }
     path = destination / 'build.json'
     path.write_text(json.dumps(result, indent=2), encoding='utf-8')
+    if camo_lists:
+        port_camos.describe(result['files'], assets, name, destination, emit)
     return path, result
 
 
@@ -2239,31 +2254,30 @@ def run_port(rows, options, emit=None, cancel=None):
         keys = JobKeys(scoped_cache, options)
         import port_camos
 
-        camo_context = camos = None
-        if options.get('convert_camos', True):
-            camo_packages = list(options.get('source_packages', []))
-            for source_row in rows:
-                camo_packages.extend(source_row.get('_packages', []))
-                camo_packages.extend(source_row.get('_request', {}).get('packages', []))
-            camo_context = {
-                'reader': dependencies.get('rsx'),
-                'packages': list(dict.fromkeys(camo_packages)),
-                'inputs': [row['path'] for row in rows],
-            }
-            if any(row['action'] == 'Convert model' for row in active) and _camo_materials(active):
-                # Only source packages are needed for these, so they are read while the materials and models convert.
-                camos = _in_background(
-                    scope,
-                    cancel,
-                    lambda stop: port_camos.begin_acquire(
-                        run,
-                        roots=_source_roots(active),
-                        palette=options.get('camo_palette'),
-                        cancel=stop,
-                        emit=emit,
-                        source_context=camo_context,
-                    ),
-                )
+        camos = None
+        camo_packages = list(options.get('source_packages', []))
+        for source_row in rows:
+            camo_packages.extend(source_row.get('_packages', []))
+            camo_packages.extend(source_row.get('_request', {}).get('packages', []))
+        camo_context = {
+            'reader': dependencies.get('rsx'),
+            'packages': list(dict.fromkeys(camo_packages)),
+            'inputs': [row['path'] for row in rows],
+        }
+        if any(row['action'] == 'Convert model' for row in active) and _camo_materials(active):
+            # Only source packages are needed for these, so they are read while the materials and models convert.
+            camos = _in_background(
+                scope,
+                cancel,
+                lambda stop: port_camos.begin_acquire(
+                    run,
+                    roots=_source_roots(active),
+                    camo_list=options.get('camo_list'),
+                    cancel=stop,
+                    emit=emit,
+                    source_context=camo_context,
+                ),
+            )
         report.update(job_cache_hits=0, job_cache_misses=0)
         completed = set()
 
@@ -2462,32 +2476,27 @@ def run_port(rows, options, emit=None, cancel=None):
         # Which of 2 identical textures stays depends on what else is here. A merge of several projects decides that once for
         # all of them: when each decided for itself, 1 material could name another texture in each project.
         manifest, data = merge_projects(
-            projects, run, name, deduplicate=options.get('deduplicate', True) and not options.get('merged_later'), link=True)
+            projects, run, name, deduplicate=options.get('deduplicate', True) and not options.get('merged_later'), link=True, emit=emit)
         import model_states
 
         report['weak_spot_models'] = model_states.add(run, manifest, data)
-        if options.get('convert_camos', True):
-            report['camos'] = port_camos.convert_graph(
-                manifest,
-                data,
-                roots=_source_roots(active),
-                palette=options.get('camo_palette'),
-                cancel=cancel,
-                emit=emit,
-                source_context=camo_context,
-                acquired=camos,
-            )
-            if report['camos']['status'] == 'not-applicable' and any(
-                entry['_type'] == 'mdl_' for entry in data['files']
-            ):
-                original_camos = _camo_materials(active)
-                if original_camos:
-                    raise ValueError(
-                        'The selected material conversion profile does not retain a native camo shader contract. '
-                        'Automatic camo conversion cannot substitute another t8 texture. Use a supported '
-                        'source-preserving profile or explicitly disable Convert source camos. Affected source: '
-                        + original_camos[0]
-                    )
+        report['camos'] = port_camos.convert_graph(
+            manifest,
+            data,
+            roots=_source_roots(active),
+            camo_list=options.get('camo_list'),
+            cancel=cancel,
+            emit=emit,
+            source_context=camo_context,
+            acquired=camos,
+        )
+        if report['camos'].get('warning'):
+            report['warnings'].append(report['camos']['warning'])
+            event(emit, 'Warning: ' + report['camos']['warning'])
+        if report['camos']['status'] == 'not-applicable' and any(e['_type'] == 'mdl_' for e in data['files']):
+            lost = _camo_materials(active)
+            if lost:
+                report['warnings'].append('No model shows a camo, though the source has camo materials: ' + lost[0])
         report['deduplication'] = json.loads((run / 'deduplication.json').read_text(encoding='utf-8'))
         event(
             emit,

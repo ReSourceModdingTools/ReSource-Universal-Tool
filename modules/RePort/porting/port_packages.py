@@ -1277,6 +1277,10 @@ def _validate_package_direct(rpak, rsx_exe, report_dir, expected_assets=None, em
 
 def validate_package(rpak, rsx_exe, report_dir, expected_assets=None, emit=None, cancel=None):
     """Keep vendor parser arguments and working directories below MAX_PATH."""
+    if isinstance(expected_assets, dict) and expected_assets.get('assetsDir'):
+        import port_camos
+
+        port_camos.check(expected_assets['files'], expected_assets['assetsDir'])
     rpak, report_dir = Path(rpak).resolve(), Path(report_dir).resolve()
     if max(len(str(rpak)), len(str(report_dir)) + 40) < 240:
         return _validate_package_direct(rpak, rsx_exe, report_dir, expected_assets, emit, cancel)

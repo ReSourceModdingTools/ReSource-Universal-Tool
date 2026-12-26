@@ -97,6 +97,11 @@ def inspect_surface(parsed):
         notes.append('No source shader combines all features of this material. Left out: ' + ', '.join(left) + '.')
     if other := sorted({p['name'] for p in parsed['proxies'] if p['name'].casefold() != ENTITY_PROXY}):
         notes.append('These material proxies are not run: ' + ', '.join(other) + '.')
+    unread = set()
+    if values.get('$reflectiontint') and not _flag(values, '$reflectiontintcolor'):
+        # Such a map packs masks in its channels. The source game's conversion binds its default maps instead.
+        unread.add('$reflectiontint')
+        notes.append('$reflectiontint is not declared as a color ($reflectiontintcolor), so the default specular is used.')
     transparent = bool(wanted & {'add', 'blend'})
     two_sided = _flag(values, '$nocull')
     glue = 0x56000020 | decal | transparent << 1 | add << 2 | ('cutout' in wanted) << 4 | two_sided << 7
@@ -115,7 +120,7 @@ def inspect_surface(parsed):
             role: values[key]
             for role, key in (('color', '$basetexture'), ('normal', '$bumpmap'), ('specular', '$reflectiontint'),
                               ('emissive', '$selfillummask'))
-            if values.get(key) and (role != 'emissive' or 'emissive' in wanted)
+            if values.get(key) and key not in unread and (role != 'emissive' or 'emissive' in wanted)
         },
         'alpha': bool(wanted & {'add', 'blend', 'cutout'}),
         'warnings': notes,

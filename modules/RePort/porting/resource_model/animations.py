@@ -763,7 +763,7 @@ def _read_rle_values(r, offset, frames, limit):
 def decode_rle_section(data, offset, bone_count, frames, *, rest_pose=None, additive=False):
     """Decode target-relative RLE coordinates for explicit sampled resection."""
     r = Reader(data)
-    _count(bone_count, r)
+    _count(bone_count)  # 4 bits of flags each, bounded where they are read
     if rest_pose is not None and len(rest_pose) != bone_count:
         raise AnimationError('rest_pose bone count differs from animation')
     if frames < 1 or frames * bone_count > 16000000:
@@ -1130,7 +1130,7 @@ def decode_datapoint_section(
     r = Reader(data)
     if datapoint_profile not in ('converter', 'template'):
         raise AnimationError('datapoint_profile must be converter or template')
-    bones = _count(bone_count, r)
+    bones = _count(bone_count)  # 4 bits of flags each, bounded where they are read
     if rest_pose is not None and len(rest_pose) != bones:
         raise AnimationError('rest_pose bone count differs from animation')
     if frames < 1 or frames * bones > 16000000:

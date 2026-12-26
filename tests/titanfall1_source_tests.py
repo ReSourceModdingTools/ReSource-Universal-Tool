@@ -22,6 +22,7 @@ LIT = '''"VertexLitGeneric" {
  "$basetexture" "a\\\\body_col"
  "$bumpmap" "a\\\\body_nml"
  "$reflectiontint" "a\\\\body_spc"
+ "$reflectiontintcolor" "1"
  "$selfillum" "%d"
  "$selfillummask" "a\\\\body_glw"
 }'''
@@ -282,6 +283,32 @@ class SkinnedDecal(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(porting_core, '_convert_material_row', convert):
                 porting_core._convert_material_job(0, {'_material_vertex_color': color}, Path(folder) / 'job', {})
             self.assertEqual(seen, names)
+
+
+class SmallSections(unittest.TestCase):
+    def test_a_section_with_more_bones_than_bytes_is_read(self):
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting'))
+        from resource_model.animations import decode_rle_section
+        from resource_model.binary import FormatError
+
+        # 26 bones have 14 bytes of flags. None of them moves here.
+        self.assertEqual(decode_rle_section(bytes(14), 0, 26, 1), {})
+        with self.assertRaises(FormatError):
+            decode_rle_section(bytes(12), 0, 26, 1)
+
+
+class SpecularMaps(unittest.TestCase):
+    def test_a_reflection_map_that_is_no_color_is_not_bound_as_specular(self):
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting'))
+        from port_materials import parse_vmt
+        from port_vmt_surface_model import inspect_surface
+
+        colored = LIT % 0
+        plain = colored.replace(' "$reflectiontintcolor" "1"\n', '')
+        self.assertIn('specular', inspect_surface(parse_vmt(colored))['maps'])
+        read = inspect_surface(parse_vmt(plain))
+        self.assertNotIn('specular', read['maps'])
+        self.assertTrue(any('$reflectiontintcolor' in note for note in read['warnings']))
 
 
 class Groups(unittest.TestCase):

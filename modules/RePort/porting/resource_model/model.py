@@ -755,7 +755,8 @@ def convert_model(
     append_reference_sequence(out, model.bone_count)
     density_report = {}
     # The shaders of a skinned model read packed positions, whatever version the model came from. draw_check compares them.
-    packed_positions = model.bone_count > 1 and normal_tangent_profile != "float32"
+    # Skinned is what is not static, as for its materials: a skinned model can have 1 bone.
+    packed_positions = not model.flags & 0x10 and normal_tangent_profile != "float32"
     vg = encode_vg(
         lods,
         model.bone_count,

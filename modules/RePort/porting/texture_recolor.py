@@ -28,7 +28,6 @@ from __future__ import annotations
 
 from array import array
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 import json
 import math
 from pathlib import Path
@@ -39,6 +38,7 @@ import zlib
 import bc7_blocks
 from port_vtf_atlas import decode_frame
 from porting_core import inspect_vtf
+from resource_model.concurrency import worker_pool
 
 SCHEMA = 'texture-recolor-v1'
 QUANTILES = (0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98)
@@ -1137,7 +1137,7 @@ def leftovers(root, rules, workers=None):
     triangles = uv_triangles(root, rules['models'])
     names = [n for n in triangles if exported_material(root, n) or (Path(root) / 'materials' / (n + '.vmt')).is_file()]
     names = [n for n in names if n in rules['materials'] or COLOR in read_material(root, n)[1]]
-    with ProcessPoolExecutor(workers) as pool:
+    with worker_pool(workers) as pool:
         jobs = {n: pool.submit(leftover, root, rules, n, triangles[n]) for n in names}
         return {name: job.result() for name, job in jobs.items()}
 
@@ -1152,7 +1152,7 @@ def recolor(root, rules, variant, output, only=(), workers=None):
     triangles = uv_triangles(root, rules['models'])
     names = [n for n in rules['materials'] if not only or any(o in n for o in only)]
     suffix = rules['variants'][variant].get('suffix', '_' + variant)
-    with ProcessPoolExecutor(workers) as pool:
+    with worker_pool(workers) as pool:
         jobs = [
             pool.submit(recolor_material, root, rules, variant, n, triangles.get(n, []), output, suffix) for n in names
         ]

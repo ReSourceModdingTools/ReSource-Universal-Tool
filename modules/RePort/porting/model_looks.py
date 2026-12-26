@@ -15,7 +15,6 @@ first person parts of a Titan.
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
 import os
@@ -24,6 +23,7 @@ import shutil
 
 import model_states
 import texture_recolor
+from resource_model.concurrency import worker_pool
 from resource_model.identity import asset_guid
 from studio_skins import set_skins, skin_names, skins, textures
 
@@ -82,7 +82,7 @@ def _recolored(ports, rules_files, folder, workers, report):
     source = folder / 'source'
     _source(ports, source)
     result, jobs, seen = [], [], set()
-    with ProcessPoolExecutor(workers) as pool:
+    with worker_pool(workers) as pool:
         for file in rules_files:
             rules = file if isinstance(file, dict) else _read(file)
             present = [m for m in rules['models'] if (source / m).is_file()]

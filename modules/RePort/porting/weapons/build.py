@@ -536,6 +536,14 @@ class Mod:
         return {row['file']: ('\n'.join(lines) + '\n', PLAIN)}
 
 
+def bank_owner(mods, name):
+    """(mod that lists the bank, name of the bank without _audio). A spec that says sounds.bank by name shares that bank with
+    other mods: it keeps the events it has, and the game opens no more sound files."""
+    owner = next((m for m in mods if m.spec.get('sounds', {}).get('bank')), mods[0])
+    said = owner.spec.get('sounds', {}).get('bank')
+    return owner, said if isinstance(said, str) else name
+
+
 def sounds_ahead(games, mods, name):
     """Work the bank out from the names in the source models and the texts, beside the conversion."""
     folder = games.work / 'texts'
@@ -559,7 +567,7 @@ def make_all(games, mods, output, name):
         made = [pool.submit(mod.make, job) for mod, job in zip(mods, named)]
         for job in named:
             job.result()
-        ahead = pool.submit(sounds_ahead, games, mods, name)
+        ahead = pool.submit(sounds_ahead, games, mods, bank_owner(mods, name)[1])
         for job in made:
             job.result()
     scripts = games.scripts([mod.folder for mod in mods])
@@ -570,8 +578,8 @@ def make_all(games, mods, output, name):
 
 @rut_job_log.tracked('mod sounds', name=3)
 def add_sounds(games, mods, output, name, ahead=None):
-    """1 bank for all the mods of a job: the sound project of the game takes 1 new bank from a job."""
-    owner = next((m for m in mods if m.spec.get('sounds', {}).get('bank')), mods[0])
+    """1 bank for all the mods of a job: the sound project of the game takes 1 new bank from a job, or none for a shared bank."""
+    owner, name = bank_owner(mods, name)
     games.report('Bringing the sounds')
     report = mod_banks.add_bank(
         games.game, owner.folder, output, games.work / 'sounds', name, sources=[games.root],

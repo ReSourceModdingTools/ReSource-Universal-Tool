@@ -1028,5 +1028,13 @@ class CamoSkinTests(unittest.TestCase):
                 self.assertIn(flag, tools.porter.call_args.args[0])
 
 
+class SharedBankTests(unittest.TestCase):
+    def test_a_spec_can_name_the_bank_it_shares(self):
+        mod = lambda **spec: unittest.mock.Mock(spec=spec)  # noqa: E731
+        plain, own, shared = mod(), mod(sounds={'bank': True}), mod(sounds={'bank': 'other_mod'})
+        for mods, wanted in (([plain], (plain, 'job')), ([plain, own], (own, 'job')), ([plain, shared], (shared, 'other_mod'))):
+            self.assertEqual(build.bank_owner(mods, 'job'), wanted)
+
+
 if __name__ == '__main__':
     unittest.main()

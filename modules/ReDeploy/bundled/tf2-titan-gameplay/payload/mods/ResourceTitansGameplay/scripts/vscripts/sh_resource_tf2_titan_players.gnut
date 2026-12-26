@@ -91,6 +91,9 @@ void function ResourceTF2TitanPlayers_Init()
 	ResourceTF2Rodeo_Init()
 	ResourceTF2TitanDev_Init()
 #else
+	// The cockpit scripts set up only the models they know as Titan cockpits.
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanData_Classes() )
+		AddTitanCockpitModelName( GetGlobalSettingsAsset( row.settings, "cockpitModel" ) )
 	// The character button of the keyboard and of the gamepad (down) is the Titan button.
 	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
 	// The jump button makes a Titan dash.

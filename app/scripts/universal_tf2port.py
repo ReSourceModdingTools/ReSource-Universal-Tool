@@ -554,9 +554,9 @@ def side_by_side(work, items):
 class Port:
     """Port units with the existing porter: 1 run for units that share packages and collision mode, then 1 merged pak."""
 
-    def __init__(self, tools, source, profile, targets, work, surfaces=None, change=None, whole=False, camos=True):
+    def __init__(self, tools, source, profile, targets, work, surfaces=None, change=None, whole=False):
         self.tools, self.source, self.profile, self.targets, self.work, self.surfaces = tools, source, profile, targets, Path(work), surfaces
-        self.runs, self.change, self.whole, self.checked, self.camos = 0, change, whole, False, camos
+        self.runs, self.change, self.whole, self.checked = 0, change, whole, False
         self.archives = {}  # model file: the archive it came from
         patch = re.compile(source.data['patch_suffix'])
         self.rank = lambda p: (int(m[1]) if (m := patch.search(Path(p).stem)) else 0, str(p).casefold())
@@ -691,7 +691,7 @@ class Port:
         path = self.work / f'run{self.runs}.json'
         path.write_text(json.dumps(request), encoding='utf-8')
         args = ['port', '--request', path, '--output', out, '--name', name, '--target', self.source.data['target'], '--physics', mode,
-                '--material-policy', options['material_policy'], '--deduplicate', '--convert-camos' if self.camos else '--no-convert-camos', '--no-sounds', '--work-cache', self.work / 'cache']
+                '--material-policy', options['material_policy'], '--deduplicate', '--no-sounds', '--work-cache', self.work / 'cache']
         # The archives of a model also hold the loose materials that are in no RPAK.
         archives = {a for u in units if u['type'] == 'mdl_' for a in (u['archive'], *u.get('loose', ()))}
         for package in [*request['packages'], *sorted(str(self.source.root / a) for a in archives)]:
@@ -869,14 +869,13 @@ def ported_routes(profile, routes, source, sha256):
     return [r for r in routes if (m := re.match(profile['evidence']['mdl_']['route'], r)) and PurePosixPath(r).stem == stem and sha256.startswith(m['hash'])]
 
 
-def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None, camos=True,
+def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None,
                 report=lambda text: None):
     """Port models known by their source path into 1 pak of the mod folder, for clients and servers.
 
     Returns {source path: route in the game}. change(manifests) returns the manifests to pack. It leaves the converted files as
     they are, because the project records them, and gives a changed copy its own folder. source is a Source that already read things. A model that cannot be ported is an
     error: a mod that names it would crash or show the error model. work is this port's own folder and is removed at the end.
-    camos: also make a skin with its own materials for each camo of the source game.
     """
     profile, tools = load_profile(), tools or Tools()
     source = source or Source(tools, profile, source_id or profile['default_source'], source_root)
@@ -888,7 +887,7 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
         units.append({'type': 'mdl_', 'name': name, 'source': found[1], 'archive': source.rel(found[0]), 'sha256': found[2], 'materials': None})
     report(f'Converting {len(units)} models from {label}')
     Path(work).mkdir(parents=True, exist_ok=True)
-    pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True, camos=camos).port(units, pack)
+    pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True).port(units, pack)
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
     routes = {}

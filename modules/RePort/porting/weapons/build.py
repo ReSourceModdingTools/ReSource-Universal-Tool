@@ -365,7 +365,7 @@ class Mod:
                 return []
         routes = tf2port.port_models(names, self.work / pack, pack, game=games.game, source_root=games.root, source_id=games.source_id,
                                      work=self.work / (pack + '_work'), change=self.link_events, tools=tools, source=games.source,
-                                     camos=self.spec.get('camo_skins', True), report=games.report)
+                                     report=games.report)
         self.routes.update(routes)
         pak = self.work / pack / 'paks' / CLIENT / (pack + '.rpak')
         self.packages.update(dict.fromkeys(routes, pak))

@@ -13,7 +13,8 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parents[1]
-HOST = ROOT / 'build' / 'resource_universal.exe'
+# The program that runs a job names itself for the scripts it starts, so 1 job never mixes 2 builds.
+HOST = Path(os.environ.get('RESOURCE_RESEARCH_HOST') or ROOT / 'build' / 'resource_universal.exe')
 
 
 def _workspace():

@@ -9,7 +9,8 @@ the script that shows a color adds it to the skin the model wears.
 A look has its own textures only where the recolor changes them. Everything else (normals, gloss, light maps, depth
 materials, shaders) is shared with the original.
 
-A model the rules do not name gets the looks too when it wears a material they change, like the limbs of a robot.
+A model the rules do not name gets the looks too when it wears a material they change, like the limbs of a robot or the
+first person parts of a Titan.
 """
 
 from __future__ import annotations
@@ -74,10 +75,13 @@ def _source(ports, folder):
 
 
 def _recolored(ports, rules_files, folder, workers, report):
-    """{material name in the rules: [(look, suffix, {texture slot: file})]} and {the same name: looks of its rules file}"""
+    """Per rules file: {'models': stems, 'looks': names, 'materials': {name in the rules: {look: (suffix, {texture slot: route}, files)}}}.
+
+    2 rules files can change the same material. Where they make other textures of it, the later one gets a number.
+    """
     source = folder / 'source'
     _source(ports, source)
-    looks, done, jobs, seen = {}, {}, {}, set()
+    result, jobs, seen = [], [], set()
     with ProcessPoolExecutor(workers) as pool:
         for file in rules_files:
             rules = file if isinstance(file, dict) else _read(file)
@@ -85,40 +89,54 @@ def _recolored(ports, rules_files, folder, workers, report):
             if not present:
                 raise ValueError(f'No model of {rules["models"]} is in this port')
             triangles = texture_recolor.uv_triangles(source, present)
-            names = [n for n in rules['materials'] if n in triangles]
-            for model in present:
-                stem = Path(model).stem.casefold()
-                if stem in seen:
-                    raise ValueError(f'2 rules files have looks for {model}')
-                seen.add(stem)
-            looks.update(dict.fromkeys(names, [v.get('skin', key) for key, v in rules['variants'].items()]))
+            stems = {Path(m).stem.casefold() for m in present}
+            if twice := stems & seen:
+                raise ValueError(f'2 rules files have looks for {", ".join(sorted(twice))}')
+            seen |= stems
+            row = {'models': stems, 'looks': [v.get('skin', key) for key, v in rules['variants'].items()], 'materials': {}}
+            result.append(row)
             for variant, options in rules['variants'].items():
                 suffix = options.get('suffix', '_' + variant)
-                for name in names:
-                    if (name, suffix) in jobs:
-                        raise ValueError(f'2 rules files change {name}')
+                for name in (n for n in rules['materials'] if n in triangles):
                     out = folder / 'out' / f'{len(jobs):04}'
                     job = pool.submit(texture_recolor.recolor_material, source, rules, variant, name, triangles[name], out, suffix)
-                    jobs[name, suffix] = options.get('skin', variant), out, job
+                    jobs.append((row['materials'].setdefault(name, {}), name, suffix, options.get('skin', variant), out, job))
         report(f'Recoloring {len(jobs)} materials')
-        for (name, suffix), (look, out, job) in jobs.items():
-            row = job.result()
-            if row['result'] != name + suffix:
+        made = {}
+        for looks, name, suffix, look, out, job in jobs:
+            done = job.result()
+            if done['result'] != name + suffix:
                 raise ValueError(f'{name}: a look of a port cannot use another material')
-            files = {}
-            for made in row['files']:
-                files[made['slot']] = (out / 'texture' / (made['texture'] + '.dds')), made['from']
-            if files:
-                done.setdefault(name, []).append((look, suffix, files))
-    return done, looks
+            files = {f['slot']: out / 'texture' / (f['texture'] + '.dds') for f in done['files']}
+            refs = {slot: f'{TEXTURES}/{hashlib.sha256(path.read_bytes()).hexdigest()}.rpak' for slot, path in files.items()}
+            if refs:
+                same = made.setdefault((name, suffix), [])
+                if refs not in same:
+                    same.append(refs)
+                at = same.index(refs)
+                looks[look] = suffix + (f'_{at + 1}' if at else ''), refs, files
+    return result
 
 
-def _material(name, port):
-    """{GUID: route} of the material with this name in the rules, as its own model row or without the vertex type."""
-    found = texture_recolor.exported_material(port.assets, name)
-    if not found:
-        return None
-    return found.relative_to(port.assets).with_suffix('.rpak').as_posix()
+def _routes(name, port):
+    """The routes of a material of the rules in a port, 1 for each vertex type its meshes have."""
+    return [p.relative_to(port.assets).with_suffix('.rpak').as_posix() for p in texture_recolor.exported_materials(port.assets, name)]
+
+
+def _rules_of(model, worn, recolors):
+    """The rules files whose looks a model gets. worn: per rules file, how many of its materials the model wears.
+
+    A model that a rules file names gets that one. Another gets the one that changes the most of what it wears: the first
+    person parts and gibs of a body wear the materials of that body.
+    """
+    stem = Path(model).stem.casefold()
+    if named := [r for r in recolors if stem in r['models']]:
+        return named
+    most = max(worn, default=0)
+    best = [r for r, count in zip(recolors, worn) if count and count == most]
+    if any(r['looks'] != best[0]['looks'] for r in best):
+        raise ValueError(f'{model} wears materials of {len(best)} rules files with other looks. Name it in one of them.')
+    return [r for r, count in zip(recolors, worn) if count and r['looks'] == best[0]['looks']] if best else []
 
 
 def _copy(port, assets, route, suffix, changed, entries):
@@ -169,41 +187,42 @@ def add_looks(manifests, rules_files, workers=None, report=lambda text: None):
     """The manifests with a changed copy of each that has a model of the rules: a change step of tf2port.port_models."""
     ports = [_Port(m) for m in manifests]
     folder = ports[0].manifest.parent.with_name(ports[0].manifest.parent.name + '_recolor')
-    done, looks = _recolored(ports, rules_files, folder, workers, report)
+    recolors = _recolored(ports, rules_files, folder, workers, report)
     result = []
     for port in ports:
-        routes = {name: route for name in done if (route := _material(name, port))}
-        if not routes:
+        routes = {name: found for r in recolors for name in r['materials'] if (found := _routes(name, port))}
+        guids = {asset_guid(route): name for name, found in routes.items() for route in found}
+        chosen = {}
+        for model in port.models:
+            names = {guids[guid] for _, guid in textures((port.assets / model).read_bytes()) if guid in guids}
+            if rules := _rules_of(model, [len(names & r['materials'].keys()) for r in recolors], recolors) if names else []:
+                chosen[model] = rules, names
+        if not chosen:
             result.append(port.manifest)
             continue
         changed = port.manifest.parent.with_name(port.manifest.parent.name + '_looks')
         assets = Path(shutil.copytree(port.assets, changed / 'assets', copy_function=link))
-        entries, images, rows = [], [], {}
-        for name, route in routes.items():
-            for look, suffix, files in done[name]:
-                refs = {}
-                for slot, (file, _) in files.items():
-                    digest = hashlib.sha256(file.read_bytes()).hexdigest()
-                    refs[slot] = f'{TEXTURES}/{digest}.rpak'
-                    if not (assets / refs[slot]).with_suffix('.dds').exists():
-                        link(file, (assets / refs[slot]).with_suffix('.dds'))
-                        images.append({'_type': 'txtr', '_path': refs[slot]})
-                row, target = _copy(port, assets, route, suffix, refs, entries)
-                rows.setdefault(asset_guid(route), {})[look] = row, asset_guid(target)
-        order = {asset_guid(route): looks[name] for name, route in routes.items()}
-        for model in port.models:
+        entries, images = [], []
+        for model, (rules, names) in chosen.items():
+            rows = {}
+            for name in names:
+                for look, (suffix, refs, files) in next((r['materials'][name] for r in rules if name in r['materials']), {}).items():
+                    for slot, file in files.items():
+                        image = (assets / refs[slot]).with_suffix('.dds')
+                        if not image.exists():
+                            link(file, image)
+                            images.append({'_type': 'txtr', '_path': refs[slot]})
+                    for route in routes[name]:
+                        row, target = _copy(port, assets, route, suffix, refs, entries)
+                        rows.setdefault(asset_guid(route), {})[look] = row, asset_guid(target)
             path = assets / model
             studio = path.read_bytes()
-            worn = {tuple(order[guid]) for _, guid in textures(studio) if guid in order}
-            if len(worn) > 1:
-                raise ValueError(f'{model} wears materials of 2 rules files with other looks')
-            if worn:
-                path.unlink()  # a link to the converted model
-                path.write_bytes(_with_looks(studio, *worn, rows))
+            path.unlink()  # a link to the converted model
+            path.write_bytes(_with_looks(studio, rules[0]['looks'], rows))
         files = port.build['files']
         first = next(i for i, e in enumerate(files) if e['_type'] == 'matl')
         last = max(i for i, e in enumerate(files) if e['_type'] == 'matl') + 1
-        port.build['files'] = files[:first] + images + files[first:last] + entries[:] + files[last:]
+        port.build['files'] = files[:first] + images + files[first:last] + entries + files[last:]
         port.build['assetsDir'] = str(assets)
         _write(changed / port.manifest.name, port.build)
         result.append(changed / port.manifest.name)

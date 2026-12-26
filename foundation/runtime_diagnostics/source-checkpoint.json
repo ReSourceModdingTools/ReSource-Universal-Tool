@@ -1,7 +1,7 @@
 {
   "date": "2026-12-06",
   "sourceFiles": {
-    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "cc63c667a24a3410c5e06c7c2d3e58fc6122b9a2c2a5a4beb1d2da575c5acc09",
+    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "e277a952f3e7a8d6baff089ef1131249da468a1bb10f42450941120508849e9f",
     "sources\\engine_capacity\\atlas_metadata.hpp": "dd76d76f9895f8b1fb8529bf31dad211c5262ee04515ed9bf262d30214364611",
     "sources\\engine_capacity\\bullet_map_limit.hpp": "bf119f11f6994ff34cc8279c8ea5ecd510cd30857f09bbf100ec4131ca5db10a",
     "sources\\engine_capacity\\material_allocator.hpp": "67f0a2158170d14bb5fe506817326985ccbc250dcf5869f219bf3525045fedc9",
@@ -12,7 +12,7 @@
     "sources\\engine_capacity\\profile.inl": "c2f2c2f36a627037b309cccab6cf982af8be254db67f2e1ff62d9627cd4daf97",
     "sources\\engine_capacity\\RETAINED-README.md": "3c1dd0040f8d3a8b1af6d7f723b6a2edb0b3ea5ee16417d2d1617c5063587f7f",
     "sources\\engine_capacity\\server_sound_registry.hpp": "806fed0e8b604ff9ced12e1d6cf9ca6299227fe9d1f3c9dbfa626afd83096d7e",
-    "sources\\engine_capacity\\sound_bank_slots.hpp": "84dc51af2c21bf44dfdf6a8a1b9377c66fee8fe49115678b5302f3728ebdadbc",
+    "sources\\engine_capacity\\sound_bank_slots.hpp": "404400efa50ae741aa08f38fadd4f3f6a254803056feff3246bee560e5744653",
     "sources\\engine_capacity\\tracker_migration.hpp": "228aef36f28abce56a89ad383991e75966f40cade283518fa9b520b61947b307",
     "sources\\engine_capacity\\tracker_storage.hpp": "59b70564213e6cfdb6505035723ac7ea0dd85a5452339583009a4e9da93ba31d",
     "sources\\engine_capacity\\weapon_mod_names.hpp": "16350b147b8ae89efd1336eb24d62d5c43a644ce004745942407d89e15174596",

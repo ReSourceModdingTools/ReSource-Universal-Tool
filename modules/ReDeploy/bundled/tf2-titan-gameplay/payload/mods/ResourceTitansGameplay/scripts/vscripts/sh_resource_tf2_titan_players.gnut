@@ -25,6 +25,7 @@ global function ResourceTF2Titan_Stagger
 #endif
 #if CLIENT
 global function ServerCallback_RodeoerEjectWarning
+global function ServerCallback_TitanLostHealthSegment
 global function ServerCallback_ResourceTF2Rodeo_Event
 #endif
 
@@ -41,6 +42,8 @@ const float STAGGER_DEBOUNCE = 1.0
 const float STAGGER_DAMAGE = 1000.0
 const int HATCH_BOLTS = 6
 const asset HATCH_BOLT_FX = $"xo_spark_bolt"
+const asset SEGMENT_LOST_FX = $"P_titan_state_change"
+const vector SEGMENT_LOST_COLOR = < 1, 0.06, 0 >
 
 // The attacks that can make a Titan stumble. Names, because a list of the game has them only while the Titan weapons are on.
 const array<string> STAGGER_SOURCES = [
@@ -88,7 +91,9 @@ void function ResourceTF2TitanPlayers_Init()
 #else
 	// The character button of the keyboard and of the gamepad (down) is the Titan button.
 	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
+	RegisterSignal( "PetTitanModeChanged" )
 	PrecacheParticleSystem( HATCH_BOLT_FX )
+	PrecacheParticleSystem( SEGMENT_LOST_FX )
 #endif
 }
 
@@ -99,6 +104,7 @@ void function ResourceTF2TitanPlayers_RegisterNetworking()
 	RegisterNetworkedVariable( "resourceTf2ChosenTitan", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanDisembark" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "SCB_TitanDialogue" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanLostHealthSegment" )
 	// Untyped: the function of Season 3 takes a direction as well, which Titanfall 2 does not send.
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ScreenShake" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanFallWarning" )
@@ -245,6 +251,29 @@ void function TitanButtonPressed( entity player )
 void function ServerCallback_RodeoerEjectWarning( int soulHandle, float delay )
 {
 	thread EjectWarning( soulHandle, delay )
+}
+
+// A Titan lost a piece of its health: the cockpit of its Pilot flashes, others see the burst on the body.
+void function ServerCallback_TitanLostHealthSegment( int victimHandle, int attackerHandle, float x, float y, float z )
+{
+	entity titan = GetEntityFromEncodedEHandle( victimHandle )
+	if ( !IsValid( titan ) || !titan.IsTitan() )
+		return
+	entity player = GetLocalViewPlayer()
+	if ( titan == player )
+	{
+		entity cockpit = player.GetCockpit()
+		if ( !IsAlive( titan ) || !IsValid( cockpit ) || !IsTitanCockpitModelName( cockpit.GetModelName() ) )
+			return
+		thread FlashCockpitLight( cockpit, SEGMENT_LOST_COLOR, 70.0, 3.0 )
+		if ( GetDoomedState( player ) )
+			TitanCockpit_PlayDialog( player, "doomState" )
+		return
+	}
+	if ( attackerHandle != -1 && GetEntityFromEncodedEHandle( attackerHandle ) == player )
+		ClientScreenShake( 8, 10, 1, < 0, 0, 0 > )
+	if ( IsAlive( titan ) )
+		StartParticleEffectOnEntity( titan, GetParticleSystemIndex( SEGMENT_LOST_FX ), FX_PATTACH_POINT_FOLLOW, titan.LookupAttachment( "exp_torso_main" ) )
 }
 
 // The bolts of the hatch fly off one after the other, until the Titan ejects.

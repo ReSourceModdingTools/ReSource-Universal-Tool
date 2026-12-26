@@ -253,6 +253,10 @@
       "label": "Missing pak",
       "tone": "err"
     },
+    "model_data_past_end": {
+      "label": "Model package can crash the game",
+      "tone": "err"
+    },
     "missing_stream": {
       "label": "Missing stream",
       "tone": "warn"

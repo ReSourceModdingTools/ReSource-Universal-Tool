@@ -38,7 +38,7 @@
     "order_basis": "SDK depth-first walk in directory name order (NTFS enumeration order; not observed in game)"
   },
   "paks": {
-    "_doc": "engine/cmodel_bsp.cpp; pak header fields come from formats/profiles/formats/rpak-container.json.",
+    "_doc": "engine/cmodel_bsp.cpp; level_settings_dir is looked up in the mod folder and in <mods>/<folder>/ inside it (foundation/map_pak_lists.hpp); pak header fields come from formats/profiles/formats/rpak-container.json.",
     "dir": "paks",
     "suffix": ".rpak",
     "magic": "RPak",

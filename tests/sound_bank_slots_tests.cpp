@@ -206,6 +206,15 @@ struct Pieces
     }
 };
 }
+// Like the SDK's CSOM_InitializeBankList, which takes the place of the game's reader: 16 names, then the count.
+void sdkReader(unsigned char *list)
+{
+    std::uint32_t used = 0;
+    for (auto &name : bankNames)
+        if (used < 16)
+            strcpy_s(reinterpret_cast<char *>(list) + 64 * used++, 64, name.c_str());
+    std::memcpy(list + 0x400, &used, sizeof(used));
+}
 int main(int argc, char **argv)
 try
 {
@@ -231,7 +240,7 @@ try
     for (auto &p : registry.Prepare(address, [](const char *line) { std::printf("     %s\n", line); }))
         write(p.address, p.after.data(), p.after.size());
     registry.Publish();
-    for (auto &p : slots.Prepare(address))
+    for (auto &p : slots.Prepare(address, [](const char *line) { std::printf("     %s\n", line); }))
         write(p.address, p.after.data(), p.after.size());
     slots.Publish();
     check(slots.Active() && registry.Active(), "patches are in place");
@@ -297,6 +306,30 @@ try
     std::memset(host + ServerSoundRegistry::registryRva, 0, 0x252320);
     check(loadServer() && errors == 1 && !count(slots.ServerList(), SoundBankSlots::countOffset),
           "256 banks are refused with the game's message");
+    {
+        unsigned char jump[12] = {0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};
+        void *target = reinterpret_cast<void *>(&sdkReader);
+        std::memcpy(jump + 2, &target, 8);
+        write(address + 0xbbfdf0, jump, sizeof(jump));
+    }
+    for (const std::size_t banks : {std::size_t(1), std::size_t(11), std::size_t(16)})
+    {
+        const auto label = "reader of the SDK, " + std::to_string(banks) + " banks: ";
+        errors = 0;
+        useBanks(banks);
+        std::memset(host + ServerSoundRegistry::registryRva, 0, 0x252320);
+        std::size_t known = 0;
+        const bool server = loadServer();
+        for (std::size_t i = 0; i < banks; ++i)
+            known += serverKnows(i);
+        check(server && !errors && known == banks, label + "the server knows the sound of each, " + std::to_string(known));
+        std::uint64_t loaded = 0;
+        guarded([&] {
+            loaded = reinterpret_cast<std::uint64_t (*)()>(client)();
+            return true;
+        });
+        check(loaded == banks && !errors, label + "the client opens each, " + std::to_string(loaded));
+    }
     check(!std::memcmp(around.data(), host + 0x255b9600, around.size()), "the client's original state was left alone");
     std::printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures != 0;

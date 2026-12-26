@@ -259,6 +259,20 @@ class Counterparts(unittest.TestCase):
             self.assertEqual(port.call_args.kwargs['source'][0], 'one')
 
 
+class PackingTools(unittest.TestCase):
+    def test_a_missing_packer_stops_a_port_before_it_reads_or_converts(self):
+        import porting_cli
+
+        with tempfile.TemporaryDirectory() as folder:
+            there, lost = Path(folder, 'rsx.exe'), Path(folder, 'packer.exe')
+            there.touch()
+            for later in ('--pack', '--merged-later'):
+                args = porting_cli.parser().parse_args(['port', 'a.mdl', '--output', folder, '--rsx', str(there), '--repak', str(lost), later])
+                with mock.patch.object(porting_cli, 'inputs_and_target') as read, self.assertRaisesRegex(ValueError, r'Locate repak \(.*packer\.exe\) before'):
+                    porting_cli.execute(args, lambda *a: None, None)
+                read.assert_not_called()
+
+
 class PlannedModels(unittest.TestCase):
     def test_a_mod_takes_the_drawn_models_no_other_mod_brings(self):
         import json

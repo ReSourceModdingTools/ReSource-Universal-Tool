@@ -412,6 +412,14 @@ class Sounds(unittest.TestCase):
         self.assertEqual(made, sound_names.new_names(['a.b', 'theme'], {'tf2me'}, 'tf2'))
         self.assertEqual(len({*made.values(), 'tf2me', 'theme'}), 4)
 
+    def test_a_new_name_is_as_long_as_the_old_one(self):
+        """Also a start of footsteps that is as short as the tag: a package has no room for more."""
+        steps = {'ion_walk', 'ion_run', 'legion_walk'}
+        made = sound_names.new_names([*steps, 'ab', 'theme'], set(), 'tf2', {'ion': {'ion_walk', 'ion_run'}, 'legion': {'legion_walk'}})
+        self.assertEqual({key: len(name) for key, name in made.items()}, {key: len(key) for key in made})
+        self.assertEqual(len({*made.values(), *made}), 2 * len(made))
+        self.assertEqual({made[key][3:] for key in ('ion_walk', 'ion_run')}, {'_walk', '_run'})
+
     def test_only_the_text_that_is_a_sound_changes(self):
         """The games' own texts tell what a place is for, also through a variable. A sound only the source has is always brought."""
         for game in ('source', 'season'):

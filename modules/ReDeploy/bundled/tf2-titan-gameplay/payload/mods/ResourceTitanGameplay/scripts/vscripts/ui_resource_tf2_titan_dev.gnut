@@ -1,0 +1,51 @@
+// The dev menu entries for the Titans of players.
+global function UICodeCallback_ResourceTitanGameplay_ModInit
+
+void function UICodeCallback_ResourceTitanGameplay_ModInit()
+{
+	AddUICallback_OnDevMenuLoaded( AddEntry )
+}
+
+void function AddEntry()
+{
+	SetupDevMenu( "Titans of Titanfall 2", Open )
+}
+
+void function Open( var unused )
+{
+	ChangeToThisMenu( Entries )
+}
+
+void function Entries()
+{
+	SetupDevFunc( "Fill the Titan meter", Run, "resource_titan_dev meter" )
+	SetupDevFunc( "Call in a Titan", Run, "resource_titan_dev call" )
+	SetupDevFunc( "Embark", Run, "resource_titan_dev embark" )
+	SetupDevFunc( "Disembark", Run, "resource_titan_dev disembark" )
+	SetupDevFunc( "Fill the core", Run, "resource_titan_dev core" )
+	SetupDevFunc( "Give a battery", Run, "resource_titan_dev battery" )
+	SetupDevFunc( "Doom the Titan", Run, "resource_titan_dev doom" )
+	SetupDevFunc( "Eject", Run, "resource_titan_dev eject" )
+	SetupDevMenu( "Choose the Titan", OpenChoice )
+}
+
+void function OpenChoice( var unused )
+{
+	ChangeToThisMenu( Choices )
+}
+
+void function Choices()
+{
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanData_Loadouts() )
+	{
+		string route = string( row.setFile )
+		int start = route.find( "/mp/" ) + 4
+		SetupDevFunc( Localize( "#" + row.titanClass ), Run, "resource_titan_choose " + route.slice( start, route.find( ".rpak" ) ) )
+	}
+}
+
+void function Run( var command )
+{
+	ClientCommand( expect string( command ) )
+	CloseAllMenus()
+}

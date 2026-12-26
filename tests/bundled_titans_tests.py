@@ -185,12 +185,12 @@ void function ClTitanAtlas_Init( asset titan_model )
     def test_a_block_for_multiplayer_only_is_read_as_multiplayer(self):
         block = 'general [{}$mp]\n{{\n\tkey 1\n}}\n'
         self.assertIn('key 1', titan_npcs.flat(block.format('')))
+        self.assertNotIn('key 1', titan_npcs.flat(block.format('!')))
 
     def test_default_passives(self):
         rows = titan_npcs.with_passives([{'setFile': 'Titan_A'}, {'setFile': 'titan_b'}],
                                         [{'setFile': 'titan_a', 'passive1': 'pas_one', 'passive2': '', 'passive3': 'pas_dome'}])
         self.assertEqual([row['passives'] for row in rows], [['pas_one', '', 'pas_dome'], []])
-        self.assertNotIn('key 1', titan_npcs.flat(block.format('!')))
 
     def test_a_campaign_class_names_its_own_type(self):
         files = {PLAYERS + 'base.set': 'base\n{\n\taiSettingsFile "npc_other"\n}\n',

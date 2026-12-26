@@ -70,8 +70,10 @@ inline void seq_map_open(const std::string &path, std::shared_ptr<const std::vec
                     ID3D11Device *d;
                     ~Release() { d->Release(); }
                 } release{device};
-                return std::make_shared<rsr::map::MapWorldView>(
-                    rsr::map::load_map_world_view(rsr::path_utf8(path), packages, device, cancel.get()));
+                return rsr::job_log::run("redirect", "map view of " + path, cancel.get(), [&] {
+                    return std::make_shared<rsr::map::MapWorldView>(
+                        rsr::map::load_map_world_view(rsr::path_utf8(path), packages, device, cancel.get()));
+                });
             }).share();
 }
 

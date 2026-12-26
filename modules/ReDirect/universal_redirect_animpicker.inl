@@ -193,6 +193,7 @@ AnimList package_animations(AnimContext c, std::shared_ptr<std::atomic<int>> don
                             std::shared_ptr<std::atomic<int>> total)
 {
     AnimList r;
+    rsr::job_log::Job log("redirect", "animations of the model");
     try
     {
         auto [p, a] = asset_by_guid(*c.scene, c.model);
@@ -208,12 +209,17 @@ AnimList package_animations(AnimContext c, std::shared_ptr<std::atomic<int>> don
         std::sort(guids.begin(), guids.end());
         guids.erase(std::unique(guids.begin(), guids.end()), guids.end());
         total->store(int(guids.size()));
+        rsr::job_log::step("Read animations", guids.size());
         for (auto g : guids)
         {
             auto [sp, sa] = asset_by_guid(*c.scene, g);
             ++*done;
+            rsr::job_log::Item reading("animation", sa ? sa->name : hex64(g), true);
             if (!sa)
+            {
+                reading.note("not in the open packages");
                 continue;
+            }
             AnimEntry e;
             e.guid = g;
             e.name = path_text(fs::path(sa->name).stem(), false);
@@ -223,9 +229,10 @@ AnimList package_animations(AnimContext c, std::shared_ptr<std::atomic<int>> don
             {
                 info = inspect_animation(set, *sp, *sa, *c.preview);
             }
-            catch (const std::exception &)
+            catch (const std::exception &x)
             {
                 read = false;
+                reading.fail(x.what());
             }
             if (e.name.empty())
                 e.name = path_text(fs::path(info.name).stem(), false);
@@ -239,9 +246,10 @@ AnimList package_animations(AnimContext c, std::shared_ptr<std::atomic<int>> don
         if (guids.empty())
             r.error = "This model has no animations.";
     }
-    catch (const std::exception &)
+    catch (const std::exception &x)
     {
         r.error = "The animation list could not be read.";
+        log.fail(x.what());
     }
     return r;
 }
@@ -249,9 +257,12 @@ AnimList package_animations(AnimContext c, std::shared_ptr<std::atomic<int>> don
 AnimList local_animations(std::vector<AnimEntry> items, AnimContext c, std::shared_ptr<std::atomic<int>> done)
 {
     AnimList r;
+    const rsr::job_log::Job log("redirect", "animation files of the actor");
+    rsr::job_log::step("Read animations", items.size());
     for (auto &e : items)
     {
         ++*done;
+        rsr::job_log::Item reading("animation", e.name, true);
         if (c.preview)
             if (auto got = load_actor_clip(e.name, e.rseq, e.rig, c.preview, c.scene); got.clip)
             {
@@ -262,6 +273,7 @@ AnimList local_animations(std::vector<AnimEntry> items, AnimContext c, std::shar
         describe(e, nullptr);
         e.unread = true;
         ++r.unread;
+        reading.note("not read");
         r.items.push_back(std::move(e));
     }
     return r;

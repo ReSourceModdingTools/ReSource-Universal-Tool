@@ -1,0 +1,221 @@
+// Developer commands for weapons, for the pages of dev_menu.gnut and for the console (sv_cheats 1):
+//   dev_give_weapon <weapon class>    dev_infinite_ammo
+
+untyped
+
+global function DevWeapons_Init
+#if CLIENT
+global function DevWeapons_SendToMenu
+global function ServerCallback_DevWeapons_Loaded
+#endif
+
+const string MELEE_ATTACK_KEY = "resource_melee_attack_weapon" // a weapon file that has it is a melee weapon to hold
+
+// Weapons of mods that do not add theirs to the shared list of ported weapons. Only the server can ask which of them are
+// loaded, so it tells each client, 1 bit for each.
+const array<string> OTHER_WEAPONS = [
+	"mp_weapon_data_knife_primary",
+	"mp_weapon_resource_tf2_kunai_primary",
+	"mp_weapon_resource_tf2_frag_grenade",
+	"mp_weapon_resource_tf2_grenade_emp",
+	"mp_weapon_resource_tf2_grenade_electric_smoke",
+	"mp_weapon_resource_tf2_thermite_grenade",
+	"mp_weapon_resource_tf2_grenade_gravity",
+	"mp_weapon_resource_tf2_satchel"
+]
+
+struct
+{
+	#if SERVER
+	array<entity> infiniteAmmo // the players who have it on
+	#endif
+	#if CLIENT
+	int othersLoaded
+	#endif
+} file
+
+// Call it while the level's scripts start, on the server and the client.
+void function DevWeapons_Init()
+{
+	ScriptRemote_RegisterClientFunction( "ServerCallback_DevWeapons_Loaded", "int", 0, 1 << OTHER_WEAPONS.len() )
+	#if SERVER
+		RegisterSignal( "DevInfiniteAmmoOff" )
+		AddClientCommandCallback( "dev_give_weapon", ClientCommand_DevGiveWeapon )
+		AddClientCommandCallback( "dev_infinite_ammo", ClientCommand_DevInfiniteAmmo )
+		AddCallback_OnClientConnected( DevWeapons_OnClientConnected )
+	#endif
+}
+
+#if CLIENT
+void function ServerCallback_DevWeapons_Loaded( int loaded )
+{
+	file.othersLoaded = loaded
+}
+
+// The menu asks for this each time it loads. A weapon that is registered under 2 class names is shown once.
+void function DevWeapons_SendToMenu()
+{
+	array<string> weapons
+	if ( "resourcePortedWeapons" in getroottable() )
+	{
+		foreach ( item in expect array( getroottable().resourcePortedWeapons ) )
+			weapons.append( expect string( item ) )
+	}
+	foreach ( int i, string weaponClass in OTHER_WEAPONS )
+	{
+		if ( file.othersLoaded & ( 1 << i ) )
+			weapons.append( weaponClass )
+	}
+
+	RunUIScript( "DevMenu_ClearWeapons" )
+	array<string> names
+	foreach ( string weaponClass in weapons )
+	{
+		string name = Localize( GetWeaponInfoFileKeyField_GlobalString( weaponClass, "printname" ) )
+		if ( names.contains( name ) )
+			continue
+		names.append( name )
+		RunUIScript( "DevMenu_AddWeapon", weaponClass, name )
+	}
+}
+#endif
+
+#if SERVER
+void function DevWeapons_OnClientConnected( entity player )
+{
+	int loaded = 0
+	foreach ( int i, string weaponClass in OTHER_WEAPONS )
+	{
+		if ( WeaponIsPrecached( weaponClass ) )
+			loaded = loaded | ( 1 << i )
+	}
+	Remote_CallFunction_NonReplay( player, "ServerCallback_DevWeapons_Loaded", loaded )
+}
+
+bool function DevWeapons_CanUse( entity player )
+{
+	return GetConVarInt( "sv_cheats" ) == 1 && IsValid( player ) && IsAlive( player )
+}
+
+bool function ClientCommand_DevGiveWeapon( entity player, array<string> args )
+{
+	if ( !DevWeapons_CanUse( player ) )
+		return true
+	if ( args.len() != 1 || !WeaponIsPrecached( args[0] ) )
+	{
+		printt( "dev_give_weapon: give 1 weapon class that is loaded in this level" )
+		return true
+	}
+
+	string weaponClass = args[0]
+	var attackWeapon = GetWeaponInfoFileKeyField_Global( weaponClass, MELEE_ATTACK_KEY )
+	var fireMode = GetWeaponInfoFileKeyField_Global( weaponClass, "fire_mode" )
+	if ( attackWeapon != null )
+		DevWeapons_GiveMelee( player, weaponClass, string( attackWeapon ) )
+	else if ( fireMode == eWeaponFireMode.offhand || fireMode == eWeaponFireMode.offhandHybrid || fireMode == eWeaponFireMode.offhandInstant )
+		DevWeapons_GiveOffhand( player, weaponClass, OFFHAND_ORDNANCE )
+	else
+		DevWeapons_GiveMain( player, weaponClass )
+	return true
+}
+
+// Into an empty weapon slot, else in place of the weapon in the hand.
+void function DevWeapons_GiveMain( entity player, string weaponClass )
+{
+	array<int> slots = [ WEAPON_INVENTORY_SLOT_PRIMARY_0, WEAPON_INVENTORY_SLOT_PRIMARY_1 ]
+	entity held = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+	int slot = -1
+	foreach ( int candidate in slots )
+	{
+		entity weapon = player.GetNormalWeapon( candidate )
+		if ( !IsValid( weapon ) )
+		{
+			slot = candidate
+			break
+		}
+		if ( weapon == held )
+			slot = candidate
+	}
+	if ( slot == -1 )
+		slot = slots[0]
+	DevWeapons_GiveInSlot( player, weaponClass, slot )
+}
+
+void function DevWeapons_GiveInSlot( entity player, string weaponClass, int slot )
+{
+	entity old = player.GetNormalWeapon( slot )
+	if ( IsValid( old ) )
+		player.TakeWeaponByEntNow( old )
+	player.GiveWeapon( weaponClass, slot )
+	player.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, slot )
+}
+
+void function DevWeapons_GiveOffhand( entity player, string weaponClass, int slot )
+{
+	if ( IsValid( player.GetOffhandWeapon( slot ) ) )
+		player.TakeOffhandWeapon( slot )
+	player.GiveOffhandWeapon( weaponClass, slot )
+}
+
+void function DevWeapons_GiveMelee( entity player, string weaponClass, string attackClass )
+{
+	if ( player.PlayerMelee_IsAttackActive() )
+		return
+	DevWeapons_GiveOffhand( player, attackClass, OFFHAND_MELEE )
+	DevWeapons_GiveInSlot( player, weaponClass, WEAPON_INVENTORY_SLOT_PRIMARY_2 )
+}
+
+bool function ClientCommand_DevInfiniteAmmo( entity player, array<string> args )
+{
+	if ( !DevWeapons_CanUse( player ) )
+		return true
+	bool on = !file.infiniteAmmo.contains( player )
+	if ( on )
+		thread DevWeapons_InfiniteAmmo_Thread( player )
+	else
+		player.Signal( "DevInfiniteAmmoOff" )
+	Message( player, on ? "Infinite ammo on" : "Infinite ammo off" )
+	return true
+}
+
+// Keeps the magazines full. A weapon mod for it would have to be in each weapon file, the ported weapons have none.
+void function DevWeapons_InfiniteAmmo_Thread( entity player )
+{
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "DevInfiniteAmmoOff" )
+	file.infiniteAmmo.append( player )
+	OnThreadEnd( function() : ( player ) {
+		file.infiniteAmmo.fastremovebyvalue( player )
+	} )
+
+	while ( true )
+	{
+		if ( IsAlive( player ) )
+		{
+			array<entity> weapons = player.GetMainWeapons()
+			weapons.append( player.GetOffhandWeapon( OFFHAND_ORDNANCE ) )
+			foreach ( entity weapon in weapons )
+			{
+				if ( IsValid( weapon ) )
+					DevWeapons_Refill( player, weapon )
+			}
+		}
+		WaitFrame()
+	}
+}
+
+void function DevWeapons_Refill( entity player, entity weapon )
+{
+	if ( weapon.UsesClipsForAmmo() )
+	{
+		int full = weapon.GetWeaponPrimaryClipCountMax()
+		if ( weapon.GetWeaponPrimaryClipCount() < full )
+			weapon.SetWeaponPrimaryClipCount( full )
+		return
+	}
+	int pool = weapon.GetWeaponAmmoPoolType()
+	int most = player.AmmoPool_GetCapacity()
+	if ( player.AmmoPool_GetCount( pool ) < most )
+		player.AmmoPool_SetCount( pool, most )
+}
+#endif

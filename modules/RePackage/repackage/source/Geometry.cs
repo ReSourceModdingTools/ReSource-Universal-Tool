@@ -37,6 +37,11 @@ internal static class Geometry
     private static void EncodeModel(AssetInput input, PakBuilder builder)
     {
         var studio = ReadStudio(input, ".rmdl");
+        if (StudioSkins.Complete(studio, input.Path) is byte[] named)
+        {
+            Console.Error.WriteLine($"{input.Path}: its skins had no names and got skin1, skin2 and so on.");
+            studio = named;
+        }
         var vertexGroup = input.KeepClientOnly ? ReadVertexGroup(input, ".vg") : null;
         var streamedSize = vertexGroup is null ? 0u : Align((uint)vertexGroup.Length, 4096);
         var physicsPath = WithExtension(input.Path, ".phy");

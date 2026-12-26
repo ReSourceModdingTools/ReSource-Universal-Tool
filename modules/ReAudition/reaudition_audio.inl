@@ -282,7 +282,11 @@ void readBank(const String &file, bool sidecar)
     retireBank();
     bankSidecar = sidecar;
     openingFile = file;
-    opening = std::async(std::launch::async, bankReader, file);
+    opening = std::async(std::launch::async, [read = bankReader, file] {
+        return rsr::job_log::run("audio", "read " + file, nullptr, [&] {
+            return rsr::job_log::item("bank", file, [&] { return read(file); }, false);
+        });
+    });
 }
 bool eventPreview = false, playDecoded = false;
 size_t requested = SIZE_MAX, decodingId = SIZE_MAX, decodedId = SIZE_MAX;

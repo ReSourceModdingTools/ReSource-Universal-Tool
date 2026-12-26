@@ -344,7 +344,8 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
     std::set<std::string> staged; // packages with open edit documents are never dropped by a map replace
     for (const auto &[path, doc] : a.documents)
         staged.insert(package_key(path));
-    work(a, [&a, current, locator, editor, append, staged = std::move(staged), paths = std::move(paths)](Result &r) {
+    const auto title = "open " + std::to_string(paths.size()) + " package(s)";
+    work(a, title, [&a, current, locator, editor, append, staged = std::move(staged), paths = std::move(paths)](Result &r) {
         r.kind = Result::load;
         const auto stop = a.work_stop.get_token();
         const auto cancelled = [&stop] {
@@ -404,6 +405,7 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
             a.load_percent = unsigned(9200. * (double(already) + double(sum) / 10000.) /
                                       std::max<std::size_t>(1, a.load_total.load()));
         };
+        rsr::job_log::step("Open packages", todo.size());
         parallel_for_budgeted(
             todo.size(), [&](std::size_t i) { return package_file_cost(todo[i]); }, parallel_package_budget,
             [&](std::size_t i) {
@@ -449,6 +451,7 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
                         }
                     });
                 const auto trace_start = std::chrono::steady_clock::now();
+                rsr::job_log::Item opening("package", path_text(path, false), true, false);
                 try
                 {
                     opened[i] = map::open_package_file(path);
@@ -456,6 +459,7 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
                 catch (const std::exception &e)
                 {
                     failures[i] = path_text(path.filename()) + ": " + e.what();
+                    opening.fail(e.what());
                 }
                 rsr::load_trace("research: opened " + path_text(path.filename()) + " in " +
                                 std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(

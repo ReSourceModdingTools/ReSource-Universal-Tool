@@ -19,6 +19,7 @@ static void save_worker(SaveJob &job, const Document &document)
 {
     std::string text;
     bool ok = false;
+    rsr::job_log::Job log("rebuild", "save " + filename(job.path));
     try
     {
         ok = job.native ? serialize_project(document, text, job.error) : serialize(document, text, job.error);
@@ -55,6 +56,8 @@ static void save_worker(SaveJob &job, const Document &document)
             ok = false;
         }
     }
+    if (!ok)
+        log.fail(job.error);
     job.ok = ok;
     job.done.store(true, std::memory_order_release);
 }

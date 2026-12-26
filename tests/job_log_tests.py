@@ -243,5 +243,135 @@ emit({'kind': 'new kind', 'x': 1})
         self.assertEqual(len(list(logs.iterdir())), 1)
 
 
+EXE = ROOT / 'build/resource_universal.exe'
+
+
+@unittest.skipUnless(EXE.is_file(), 'the program is not built')
+class NativeJobs(unittest.TestCase):
+    """The log that the program writes itself (foundation/job_log.cpp), read as the Python side reads its own."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.space = Path(self.temp.name)
+        self.env = {**os.environ, 'RUT_WORKSPACE': str(self.space)}
+        self.env.pop(log.VARIABLE, None)
+
+    def run_case(self, name, code=0, **env):
+        done = subprocess.run([str(EXE), 'job-log-self-test', name], env={**self.env, **env}, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        found = []
+        logs = self.space / 'logs'
+        for folder in sorted(logs.iterdir()) if logs.is_dir() else ():
+            if (folder / 'status.json').is_file():
+                rows = [line.split('\t', 3) for line in (folder / 'job.log').read_text(encoding='utf-8').splitlines()]
+                self.assertTrue(all(len(row) == 4 for row in rows))
+                found.append((rows, json.loads((folder / 'status.json').read_text(encoding='utf-8'))))
+        return found
+
+    def texts(self, rows, mark):
+        return [text for _, m, _, text in rows if m == mark]
+
+    def test_items_and_a_failed_one(self):
+        (rows, status), = self.run_case('items')
+        self.assertEqual((status['schema'], status['state'], status['done'], status['total'], status['failed']),
+                         ('resource-job-status-v1', 'done', 3, 3, 1))
+        self.assertEqual(self.texts(rows, 'start'), [f'texture {n}/3 "{x}.png"' for n, x in ((1, 'a'), (2, 'b'), (3, 'c'))])
+        self.assertIn('bad header in b.png', self.texts(rows, 'fail')[0])
+        self.assertIn('second line', self.texts(rows, 'error'))
+
+    def test_failed_job(self):
+        (rows, status), = self.run_case('fail', 3)
+        self.assertEqual((status['state'], status['error']), ('failed', 'no level'))
+        self.assertIn('scripts "SERVER": no level Log: ', self.texts(rows, 'failed')[0])
+
+    def test_silent_item(self):
+        (rows, status), = self.run_case('still')
+        self.assertIn('bank "x.mbnk"', self.texts(rows, 'still')[0])
+        self.assertEqual(status['state'], 'done')
+
+    def test_wait_for_shared_work_is_not_a_stuck_job(self):
+        found = {status['title']: (rows, status) for rows, status in self.run_case('wait')}
+        rows, status = found['rebuild build']
+        self.assertEqual(self.texts(rows, 'info'), ['waits for "research index"'])
+        self.assertFalse(self.texts(rows, 'still'))
+        self.assertEqual(len(self.texts(found['research index'][0], 'step')), 1)
+
+    def test_stage_that_joins_its_side_task_is_not_stuck(self):
+        (rows, _), = self.run_case('join')
+        self.assertFalse(self.texts(rows, 'still'))
+        self.assertEqual(len(self.texts(rows, 'done')), 2)
+
+    def test_items_that_run_together_have_their_own_numbers(self):
+        (rows, status), = self.run_case('together')
+        self.assertEqual(self.texts(rows, 'start'), [f'package {n}/3 "{x}"' for n, x in ((1, 'a'), (2, 'b'), (3, 'c'))])
+        self.assertTrue(self.texts(rows, 'done')[0].startswith('package 3/3 "c"'))
+        self.assertEqual(status['done'], 3)
+
+    def test_program_closed_during_a_job(self):
+        (rows, status), = self.run_case('closed')
+        self.assertEqual(status['state'], 'cancelled')
+        self.assertIn('the program was closed', self.texts(rows, 'cancelled')[0])
+
+    def test_failed_job_names_the_item_that_caused_it(self):
+        (rows, _), = self.run_case('cause', 2)
+        self.assertIn('stage "Bake": no light', self.texts(rows, 'failed')[0])
+
+    def test_slow_but_busy_item(self):
+        (rows, _), = self.run_case('slow')
+        self.assertTrue(self.texts(rows, 'slow'))
+        self.assertFalse(self.texts(rows, 'still'))
+
+    def test_loop_reports_by_counter(self):
+        running = subprocess.Popen([str(EXE), 'job-log-self-test', 'loop'], env=self.env)
+        seen = []
+        while running.poll() is None:
+            for path in self.space.glob('logs/*/status.json'):
+                try:
+                    seen += [(x['done'], x['total']) for x in json.loads(path.read_text(encoding='utf-8'))['items'] if 'total' in x]
+                except (OSError, ValueError):
+                    pass
+            time.sleep(.1)
+        self.assertEqual(running.returncode, 0)
+        self.assertTrue(seen and all(total == 64 for _, total in seen))
+        rows = next(self.space.glob('logs/*/job.log')).read_text(encoding='utf-8').splitlines()
+        self.assertLess(len(rows), 10)
+        self.assertFalse([x for x in rows if '\tstill\t' in x])
+
+    def test_job_the_user_stopped(self):
+        (rows, status), = self.run_case('cancel')
+        self.assertEqual(status['state'], 'cancelled')
+        self.assertTrue(self.texts(rows, 'cancelled'))
+
+    def test_2_jobs_at_the_same_time(self):
+        found = self.run_case('two')
+        self.assertEqual({status['title'] for _, status in found}, {'research first', 'research second'})
+        for rows, status in found:
+            self.assertEqual(self.texts(rows, 'start'), [f'package "{status["title"].split()[1]}"'])
+
+    def test_quick_work_leaves_no_log(self):
+        self.assertEqual(self.run_case('quick'), [])
+
+    def test_job_inside_a_job_and_secrets(self):
+        (rows, status), = self.run_case('nested')
+        self.assertEqual(status['title'], 'rebuild outer')
+        self.assertIn('said inside', self.texts(rows, 'info'))
+        text = '\n'.join(row[3] for row in rows)
+        for secret in ('abc123', 'hunter2', 'pw@'):
+            self.assertNotIn(secret, text)
+
+    def test_helper_threads(self):
+        (rows, _), = self.run_case('threads')
+        self.assertIn('task "helper"', self.texts(rows, 'start'))
+        self.assertNotIn('nobody hears this', '\n'.join(row[3] for row in rows))
+
+    def test_program_of_another_job(self):
+        folder = self.space / 'logs/20260101-000000-porting-1'
+        folder.mkdir(parents=True)
+        self.assertEqual(self.run_case('items', **{log.VARIABLE: str(folder)}), [])
+        rows = [line.split('\t', 3) for line in (folder / 'job.log').read_text(encoding='utf-8').splitlines()]
+        self.assertEqual(len(self.texts(rows, 'start')), 3)
+
+
 if __name__ == '__main__':
     unittest.main()

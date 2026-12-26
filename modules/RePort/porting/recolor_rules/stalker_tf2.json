@@ -1,0 +1,158 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/stalker/robot_stalker.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      21,
+      110
+     ],
+     "chroma": [
+      -5,
+      14
+     ],
+     "light_soft": 4
+    },
+    "all": true
+   },
+   {
+    "part": "frame",
+    "key": {
+     "light": [
+      9,
+      17
+     ],
+     "chroma": [
+      -5,
+      14
+     ],
+     "light_soft": 4
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "skin": "IMC white",
+   "palette": {
+    "paint": {
+     "color": [
+      182,
+      180,
+      172
+     ]
+    },
+    "frame": {
+     "color": [
+      62,
+      64,
+      68
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "frame": {
+     "color": [
+      60,
+      54,
+      42
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      48,
+      50,
+      54
+     ]
+    },
+    "frame": {
+     "color": [
+      34,
+      35,
+      38
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      160,
+      132,
+      90
+     ]
+    },
+    "frame": {
+     "color": [
+      74,
+      62,
+      48
+     ]
+    }
+   }
+  },
+  "navy": {
+   "skin": "Navy",
+   "palette": {
+    "paint": {
+     "color": [
+      54,
+      64,
+      80
+     ]
+    },
+    "frame": {
+     "color": [
+      48,
+      51,
+      56
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robotics_r2/stalkers/rbt_stalker_head_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/stalkers/rbt_stalker_lowerbody_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/stalkers/rbt_stalker_upperbody_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/stalkers_destroyed/rbt_destroyed_stalker_head_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/stalkers_destroyed/rbt_destroyed_stalker_lowerbody_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/stalkers_destroyed/rbt_destroyed_stalker_upperbody_skn_01": {
+   "kit": "body"
+  }
+ }
+}

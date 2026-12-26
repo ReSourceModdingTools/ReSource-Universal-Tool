@@ -1,6 +1,7 @@
 // S3 map cubemap VTF writer: BC6H encoding of the captured cube array, the per-cube ambient table and the file
 // layout. The layout and its evidence are in rsr/map_cubemap_vtf.hpp.
 #include "modules/ReBuild/map_cubemap_vtf.hpp"
+#include "foundation/job_log.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -483,7 +484,7 @@ bool map_cubemap_vtf_from_dds(std::span<const std::uint8_t> dds, unsigned worker
         {
             std::vector<std::jthread> pool;
             for (std::size_t n = 1; n < std::min(wanted, tasks.size()); ++n)
-                pool.emplace_back(work);
+                pool.emplace_back(rsr::job_log::carried([&] { work(); }));
             work();
         }
         vtf = std::move(out);

@@ -1,0 +1,168 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/titans/heavy/titan_heavy_deadbolt.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      18,
+      36
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "light": [
+      38,
+      110
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      25,
+      75
+     ],
+     "chroma": [
+      22,
+      120
+     ],
+     "light": [
+      12,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "skin": "IMC white",
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      165,
+      158
+     ]
+    },
+    "plate": {
+     "color": [
+      88,
+      90,
+      94
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "plate": {
+     "color": [
+      116,
+      108,
+      86
+     ]
+    },
+    "trim": {
+     "color": [
+      184,
+      104,
+      40
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      156,
+      132,
+      96
+     ]
+    },
+    "plate": {
+     "color": [
+      94,
+      78,
+      58
+     ]
+    },
+    "trim": {
+     "color": [
+      116,
+      52,
+      36
+     ]
+    }
+   }
+  },
+  "hazard": {
+   "skin": "Hazard",
+   "palette": {
+    "paint": {
+     "color": [
+      172,
+      124,
+      36
+     ]
+    },
+    "plate": {
+     "color": [
+      50,
+      51,
+      55
+     ]
+    },
+    "trim": {
+     "color": [
+      44,
+      45,
+      48
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans_r2/heavy_legion/warpaint/warpaint_01/t_h_legion_warpaint_skin01": {
+   "kit": "body"
+  }
+ }
+}

@@ -1,5 +1,6 @@
 #pragma once
 #include "foundation/core.hpp"
+#include "foundation/job_log.hpp"
 #ifdef _WIN32
 #include "foundation/resource_pool.hpp"
 #endif
@@ -52,12 +53,15 @@ void parallel_for_budgeted(std::size_t count, const std::function<std::uint64_t(
     bool stop = false;
     std::exception_ptr failure;
     std::size_t failure_index = SIZE_MAX;
+    const auto place = rsr::job_log::here;
+    const rsr::job_log::Loop counted(next, count);
     {
         std::vector<std::jthread> pool;
         pool.reserve(workers);
         for (unsigned t = 0; t < workers; ++t)
             pool.emplace_back([&] {
                 parallel_budgeted_worker = true;
+                const rsr::job_log::Bind bound(place);
                 for (;;)
                 {
                     const auto i = next.fetch_add(1);

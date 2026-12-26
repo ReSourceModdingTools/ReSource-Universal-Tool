@@ -1668,6 +1668,7 @@ std::shared_future<ModelLoad> load_model(Ui &u, const State &s, const std::strin
         return it->second;
     return u.loads[key] = std::async(std::launch::async, [ref, file, base] {
         ModelLoad m;
+        rsr::job_log::Job log("rearmory", "open " + ref);
         using clock = std::chrono::steady_clock;
         const auto t0 = clock::now();
         auto t1 = t0;
@@ -1681,6 +1682,7 @@ std::shared_future<ModelLoad> load_model(Ui &u, const State &s, const std::strin
             if (!a.model)
             {
                 m.error = a.error.empty() ? ref + " was not found as a file or in the game packages" : a.error;
+                log.fail(m.error);
                 return m;
             }
             m.model = a.model;
@@ -1696,6 +1698,7 @@ std::shared_future<ModelLoad> load_model(Ui &u, const State &s, const std::strin
         catch (const std::exception &e)
         {
             m.error = ref + ": " + e.what();
+            log.fail(e.what());
         }
         std::fprintf(stderr, "[rearmory] model %s: model %ld ms, closure %ld ms\n", ref.c_str(), ms(t0, t1),
                      ms(t1, clock::now()));

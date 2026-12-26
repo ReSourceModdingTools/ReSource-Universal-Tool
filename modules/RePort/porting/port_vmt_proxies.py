@@ -58,6 +58,14 @@ def _vector(value, label, count):
     return result
 
 
+def teamless_sonar_color(fields, values):
+    """What EntitySonarColor writes for an entity without a team, as every client-side gib is, whoever looks at it."""
+    variable = (fields.get('neutralteamcolorvar') or fields['otherteamcolorvar']).casefold()
+    if variable not in values:
+        raise ValueError(f'Undeclared sonar color variable: {variable}')
+    return _vector(values[variable], variable, 3)
+
+
 def _legacy_noise(proxy, values):
     if proxy['name'].casefold() != 'uniformnoise':
         return False
@@ -607,7 +615,7 @@ def inspect_proxies(
                     raise ValueError('Unsupported BaseCritColor result target.')
             else:
                 only(
-                    {'sameteamcolorvar', 'otherteamcolorvar', 'resultvar'},
+                    {'sameteamcolorvar', 'otherteamcolorvar', 'neutralteamcolorvar', 'resultvar'},
                     {'sameteamcolorvar', 'otherteamcolorvar', 'resultvar'},
                 )
                 if fields['resultvar'].casefold() not in {'$layercolor1', '$layercolor2'}:
@@ -617,6 +625,8 @@ def inspect_proxies(
                     if variable not in values:
                         raise ValueError('EntitySonarColor color variable is undeclared.')
                     _vector(values[variable], variable, 3)
+                target = fields['resultvar'].casefold()
+                layers[int(target[-1]) - 1]['tint'][:] = teamless_sonar_color(fields, values)
             import copy
 
             visual.set_runtime_writer(fields['resultvar'].casefold())
@@ -624,9 +634,11 @@ def inspect_proxies(
             result['warnings'].append(
                 'Unresolved gameplay proxy '
                 + name
-                + ': target game callback is not executed; retaining declared '
+                + ': target game callback is not executed; '
+                + ('using the color of an entity without a team for ' if name == 'entitysonarcolor' else 'retaining declared ')
                 + fields['resultvar']
-                + ' default. Complete source proxy metadata is preserved.'
+                + ('' if name == 'entitysonarcolor' else ' default')
+                + '. Complete source proxy metadata is preserved.'
             )
         else:
             raise ValueError('Unsupported or conflicting proxy writer: ' + name)

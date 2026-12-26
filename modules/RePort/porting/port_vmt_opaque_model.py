@@ -22,7 +22,7 @@ def inspect_opaque(parsed, *, runtime_proxy_contract=None):
     if any(proxy['name'] == 'entitysonarcolor' for proxy in parsed.get('proxies', ())):
         from port_vmt_bound_sonar import inspect_bound_sonar
 
-        # Without a draw binder the tint keeps its declared value, as the source does when it has no owner or viewer.
+        # Without a draw binder the tint is the one of an entity without a team, which is what gibs are.
         return inspect_bound_sonar(parsed, inspect_opaque, bound=runtime_proxy_contract == 'rgdp-sonar-tint-v1')
     values = parsed["values"]
     color_fields = {

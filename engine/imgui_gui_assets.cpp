@@ -19,7 +19,7 @@ void select(App &a, std::size_t index)
     const auto ref = data->rows[index];
     auto path = data->packages[ref.package].path;
     auto doc = a.documents.contains(path) ? a.documents.at(path) : std::shared_ptr<PatchDocument>{};
-    work(a, [data, ref, doc](Result &r) {
+    work(a, "preview " + data->packages[ref.package].assets[ref.asset].name, [data, ref, doc](Result &r) {
         r.kind = Result::preview;
         r.view = decode(*data, ref, doc);
         prepare_initial_draw(*data, *r.view);
@@ -152,7 +152,7 @@ void build_preview(App &a)
         row += data->packages[p].assets.size();
     a.active = row;
     a.selected = {row};
-    work(a, [data, ref, choice](Result &r) {
+    work(a, "preview " + data->packages[ref.package].assets[ref.asset].name, [data, ref, choice](Result &r) {
         r.kind = Result::preview;
         r.view = decode(*data, ref, {});
         r.view->first_person = choice.first_person;
@@ -187,7 +187,8 @@ void restore_descriptor(App &a)
     {
         a.active = SIZE_MAX;
         a.selected.clear();
-        work(a, [descriptor = std::move(descriptor)](Result &r) {
+        const auto title = "preview " + path_text(descriptor.model.filename());
+        work(a, title, [descriptor = std::move(descriptor)](Result &r) {
             r.kind = Result::preview;
             auto loose = load_loose_preview(descriptor);
             r.view = std::make_shared<Preview>();
@@ -234,7 +235,7 @@ void restore_descriptor(App &a)
         row += data->packages[p].assets.size();
     a.active = row;
     a.selected = {row};
-    work(a, [data, ref, descriptor = std::move(descriptor)](Result &r) {
+    work(a, "preview " + data->packages[ref.package].assets[ref.asset].name, [data, ref, descriptor = std::move(descriptor)](Result &r) {
         r.kind = Result::preview;
         r.view = decode(*data, ref, {});
         auto &view = *r.view;
@@ -779,14 +780,16 @@ void save(App &a, bool overwrite)
             return;
     }
     a.message(overwrite ? "Saving patched RPak(s); originals are backed up first..." : "Saving patched RPak copies...");
-    work(a, [docs, copy, folder](Result &r) {
+    work(a, "save patched packages", [docs, copy, folder](Result &r) {
         r.kind = Result::saved;
         std::size_t saved = 0;
         std::string lines;
+        rsr::job_log::step("Save packages", docs.size());
         for (std::size_t i = 0; i < docs.size(); ++i)
         {
             const auto &[path, doc] = docs[i];
             const auto name = path_text(path.filename());
+            rsr::job_log::Item saving("package", path_text(path, false), true);
             try
             {
                 if (copy[i])
@@ -818,6 +821,7 @@ void save(App &a, bool overwrite)
             catch (const std::exception &e)
             {
                 ++r.save_failures;
+                saving.fail(e.what());
                 lines += "\n" + name + ": save failed: " + e.what();
             }
         }
@@ -1027,6 +1031,7 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
         }
     } unpublish{a};
     std::string tail;
+    rsr::job_log::Program program(pi.dwProcessId, path_text(fs::path(cmd), false));
     {
         std::stop_callback onStop(stop, [&run] { run->cancel(); });
         char buffer[8192];
@@ -1034,6 +1039,7 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
         while (ReadFile(rd, buffer, sizeof(buffer), &read, nullptr) && read)
         {
             tail.append(buffer, read);
+            rsr::job_log::beat();
             if (tail.size() > 256 * 1024)
                 tail.erase(0, tail.size() - 128 * 1024);
         }
@@ -1047,6 +1053,7 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
     }
     DWORD code = 2;
     GetExitCodeProcess(pi.hProcess, &code);
+    program.ended(code);
     if (!code)
         return;
     // The CLI reports failures as a final {"passed":false,"error":...} line.
@@ -1137,7 +1144,7 @@ void export_selection(App &a)
     args.push_back("--report");
     args.push_back(path_text(report));
     universal_set_research_busy(true);
-    work(a, [&a, args = std::move(args), output, report, graphInputs = std::move(graphInputs)](Result &r) {
+    work(a, "export " + std::to_string(a.selected.size()) + " asset(s)", [&a, args = std::move(args), output, report, graphInputs = std::move(graphInputs)](Result &r) {
         r.kind = Result::exported;
         r.graphModule = "retriever";
         r.graphAction = "export";
@@ -1164,6 +1171,9 @@ void export_selection(App &a)
                 if (!why.starts_with(failed_prefix))
                     continue;
                 ++failedCount;
+                rsr::job_log::Item(x.HasMember("type") && x["type"].IsString() ? x["type"].GetString() : "asset",
+                                   x.HasMember("name") && x["name"].IsString() ? x["name"].GetString() : "unnamed")
+                    .fail(why.substr(failed_prefix.size()));
                 if (firstFailure.empty())
                 {
                     if (x.HasMember("name") && x["name"].IsString())

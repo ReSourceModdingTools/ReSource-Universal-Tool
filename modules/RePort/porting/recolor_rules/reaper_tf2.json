@@ -1,0 +1,132 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/super_spectre/super_spectre_v1.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      50,
+      110
+     ],
+     "chroma": [
+      -5,
+      16
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      40,
+      78
+     ],
+     "chroma": [
+      30,
+      130
+     ],
+     "light": [
+      25,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      50,
+      51,
+      55
+     ]
+    },
+    "trim": {
+     "color": [
+      156,
+      34,
+      30
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "trim": {
+     "color": [
+      184,
+      120,
+      44
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      140,
+      100
+     ]
+    },
+    "trim": {
+     "color": [
+      116,
+      52,
+      36
+     ]
+    }
+   }
+  },
+  "navy": {
+   "skin": "Navy",
+   "palette": {
+    "paint": {
+     "color": [
+      54,
+      64,
+      80
+     ]
+    },
+    "trim": {
+     "color": [
+      204,
+      200,
+      188
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robots/super_spectre/rbt_spr_spectre_v1_chassis": {
+   "kit": "body"
+  },
+  "models/robots/super_spectre/rbt_spr_spectre_v1_chassis_dest": {
+   "kit": "body"
+  },
+  "models/robots/super_spectre/rbt_spr_spectre_v1_extra": {
+   "kit": "body"
+  }
+ }
+}

@@ -10,6 +10,7 @@
 #endif
 #include <windows.h>
 #include "foundation/runtime_settings.hpp"
+#include "foundation/job_log.hpp"
 #undef GetObject
 #include <d3dcompiler.h>
 #include <d3d11shader.h>
@@ -76,7 +77,8 @@ void parallel_for(std::size_t count, const std::stop_token &stop, Body &&body, T
     std::vector<std::jthread> pool;
     pool.reserve(threads);
     for (unsigned t = 0; t < threads; ++t)
-        pool.emplace_back([&] {
+        pool.emplace_back([&, place = rsr::job_log::here] {
+            const rsr::job_log::Bind bound(place);
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
             for (std::size_t i = next++; i < count && !stop.stop_requested(); i = next++)
                 body(i);

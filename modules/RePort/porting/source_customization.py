@@ -9,7 +9,7 @@ from pathlib import Path
 import argparse, copy, json, struct, hashlib
 from resource_model.identity import asset_guid
 from resource_model.model import bind_default_sequence
-from model_states import skin_names
+from studio_skins import skin_names
 from porting_core import material_route_key, shader_module
 
 

@@ -2,6 +2,7 @@ untyped
 
 // The Titans of players: what embarking, calling in and riding a Titan have in common on the server and the client.
 global function ResourceTF2TitanPlayers_Init
+global function ResourceTF2TitanPlayers_RegisterNetworking
 global function ResourceTF2Rodeo_GetPilot
 global function ResourceTF2Titan_PlayerHasFastEmbark
 global function ResourceTF2Titan_Route
@@ -59,7 +60,6 @@ void function ResourceTF2TitanPlayers_Init()
 		return
 	file.started = true
 
-	AddCallback_OnNetworkRegistration( RegisterNetworking )
 #if SERVER
 	ResourceTF2TitanCalls_Init()
 	ResourceTF2Rodeo_Init()
@@ -72,7 +72,8 @@ void function ResourceTF2TitanPlayers_Init()
 #endif
 }
 
-void function RegisterNetworking()
+// Runs with the start of the mod: the registration ends before the scripts of the level start.
+void function ResourceTF2TitanPlayers_RegisterNetworking()
 {
 	RegisterNetworkedVariable( "resourceTf2ChosenTitan", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanDisembark" )

@@ -60,6 +60,7 @@ void function ClientCodeCallback_ResourceTitanGameplay_ModInit()
 
 void function ResourceTF2Titan_RegisterNetworking()
 {
+	ResourceTF2TitanPlayers_RegisterNetworking()
 	RegisterNetworkedVariable( "rodeoBatteryCount", SNDC_TITAN_SOUL, SNVT_INT, 3 )
 	// the rings on the map where a Titan of the own team lands
 	ScriptRemote_RegisterClientFunction( "ServerCallback_RingPulseMinimap", "vector", -MAX_WORLD_COORD, MAX_WORLD_COORD, 32, "float", 0.0, 10000.0, 32, "float", 0.0, 100.0, 32, "int", 0, 64, "vector", 0.0, 1.0, 16, "bool" )

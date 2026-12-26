@@ -1,0 +1,231 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/titans/medium/titan_medium_tone_prime.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      22,
+      110
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      35,
+      95
+     ],
+     "chroma": [
+      18,
+      120
+     ],
+     "light": [
+      14,
+      100
+     ]
+    },
+    "all": true
+   }
+  ],
+  "arms": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      40,
+      110
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "light": [
+      17,
+      38
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      5,
+      65
+     ],
+     "chroma": [
+      22,
+      120
+     ],
+     "light": [
+      10,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "skin": "IMC white",
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      165,
+      158
+     ]
+    },
+    "plate": {
+     "color": [
+      88,
+      90,
+      94
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "plate": {
+     "color": [
+      116,
+      108,
+      86
+     ]
+    },
+    "trim": {
+     "color": [
+      184,
+      104,
+      40
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      156,
+      132,
+      96
+     ]
+    },
+    "plate": {
+     "color": [
+      94,
+      78,
+      58
+     ]
+    },
+    "trim": {
+     "color": [
+      116,
+      52,
+      36
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      46,
+      47,
+      51
+     ]
+    },
+    "plate": {
+     "color": [
+      66,
+      67,
+      71
+     ]
+    },
+    "trim": {
+     "color": [
+      156,
+      34,
+      30
+     ]
+    }
+   }
+  },
+  "crimson": {
+   "skin": "Crimson",
+   "palette": {
+    "paint": {
+     "color": [
+      108,
+      33,
+      30
+     ]
+    },
+    "plate": {
+     "color": [
+      58,
+      59,
+      63
+     ]
+    },
+    "trim": {
+     "color": [
+      196,
+      190,
+      176
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans_r2/medium_tone_prime/warpaint/warpaint_01/t_m_tone_prime_warpaint_skin01": {
+   "kit": "body"
+  },
+  "models/titans_r2/medium_tone/warpaint/warpaint_02/t_m_tone_warpaint_skin02": {
+   "kit": "arms"
+  }
+ }
+}

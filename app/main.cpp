@@ -1,4 +1,5 @@
 #include "engine/ui_kit.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/ui_tutorial.hpp"
 #include "foundation/local_folder.hpp"
 #include "engine/ui_thumbnails.hpp"
@@ -188,6 +189,7 @@ void test_text_file_kinds();
 void test_script_api();
 void test_map_script_links();
 void test_convar_catalog();
+int run_job_log_case(const std::string &name);
 int run_material_census(const std::vector<std::string> &args);
 }
 namespace rsr::map
@@ -273,6 +275,7 @@ namespace rsr { void list_rui_images(const std::filesystem::path &folder, std::o
 int wmain(int argc, wchar_t **argv)
 {
     const int result = run_command(argc, argv);
+    rsr::job_log::close();
     std::cout.flush();
     std::cerr.flush();
     std::fflush(nullptr);
@@ -805,6 +808,8 @@ static int run_command(int argc, wchar_t **argv)
             std::cout << "{\"passed\":true,\"suite\":\"text-tools\"}\n";
             return 0;
         }
+        if (args.size() == 2 && args[0] == "job-log-self-test")
+            return rsr::run_job_log_case(args[1]);
         if (args == std::vector<std::string>{"map-streamdb-self-test"})
         {
             rsr::map::test_map_streamdb();
@@ -1669,11 +1674,14 @@ static int run_command(int argc, wchar_t **argv)
                     job_options.navmesh = nav_gpu ? rsr::map::make_gpu_candidate_navmesh_callback(nav_options)
                                                   : rsr::map::make_candidate_navmesh_callback(nav_options);
                 }
+                rsr::job_log::Job log("rebuild", "build " + args[3], job_options.cancel);
                 if (package_s3)
                 {
                     rsr::map::MapBuildResult build;
                     bool ok = rsr::map::build_s3_mod(document, std::move(build_request), std::move(job_options),
                                                      particle_providers, build);
+                    if (!ok)
+                        log.fail(build.error);
                     std::cout << "{\"published\":" << (ok ? "true" : "false")
                               << ",\"engine_ready\":false,\"stage\":" << rsr::json_string(build.stage)
                               << ",\"error\":" << rsr::json_string(build.error)
@@ -1691,6 +1699,7 @@ static int run_command(int argc, wchar_t **argv)
                 if (!rsr::map::bsp::compile_candidate(document, rsr::path_utf8(args[2]), args[3], result, error,
                                                       job_options))
                 {
+                    log.fail(error);
                     std::cout << "{\"published\":false,\"stage\":" << rsr::json_string(result.stage)
                               << ",\"water_volumes\":" << result.water_volumes
                               << ",\"water_collision_ready\":" << (result.water_collision_ready ? "true" : "false")

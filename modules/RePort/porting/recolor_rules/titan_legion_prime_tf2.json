@@ -1,0 +1,252 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/titans/heavy/titan_heavy_legion_prime.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "band",
+    "key": {
+     "hue": [
+      96,
+      150
+     ],
+     "chroma": [
+      8,
+      70
+     ],
+     "light": [
+      8,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "piston",
+    "all": true,
+    "shine_key": {
+     "hue": [
+      270,
+      330
+     ],
+     "chroma": [
+      14,
+      120
+     ],
+     "light": [
+      5,
+      100
+     ]
+    }
+   },
+   {
+    "part": "paint",
+    "key": {
+     "hue": [
+      72,
+      99
+     ],
+     "chroma": [
+      24,
+      120
+     ],
+     "light": [
+      20,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "light": [
+      28,
+      110
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      30,
+      68
+     ],
+     "chroma": [
+      20,
+      120
+     ],
+     "light": [
+      12,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "skin": "IMC white",
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      165,
+      158
+     ]
+    },
+    "plate": {
+     "color": [
+      88,
+      90,
+      94
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    },
+    "piston": {
+     "shine": [
+      88,
+      90,
+      94
+     ]
+    },
+    "band": {
+     "color": [
+      70,
+      73,
+      79
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "plate": {
+     "color": [
+      116,
+      108,
+      86
+     ]
+    },
+    "trim": {
+     "color": [
+      184,
+      104,
+      40
+     ]
+    },
+    "piston": null,
+    "band": null
+   }
+  },
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      46,
+      47,
+      51
+     ]
+    },
+    "plate": {
+     "color": [
+      66,
+      67,
+      71
+     ]
+    },
+    "trim": {
+     "color": [
+      156,
+      34,
+      30
+     ]
+    },
+    "piston": {
+     "shine": [
+      66,
+      67,
+      71
+     ]
+    },
+    "band": {
+     "color": [
+      84,
+      85,
+      90
+     ]
+    }
+   }
+  },
+  "crimson": {
+   "skin": "Crimson",
+   "palette": {
+    "paint": {
+     "color": [
+      108,
+      33,
+      30
+     ]
+    },
+    "plate": {
+     "color": [
+      58,
+      59,
+      63
+     ]
+    },
+    "trim": {
+     "color": [
+      196,
+      190,
+      176
+     ]
+    },
+    "piston": {
+     "shine": [
+      72,
+      73,
+      77
+     ]
+    },
+    "band": {
+     "color": [
+      44,
+      45,
+      49
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans_r2/heavy_legion_prime/warpaint/warpaint_01/t_h_legion_prime_warpaint_skin01": {
+   "kit": "body"
+  }
+ }
+}

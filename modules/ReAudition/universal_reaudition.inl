@@ -161,6 +161,10 @@ class Service
             }
             auto reply = std::make_unique<Result>();
             reply->action = req.action;
+            // The meter and the faders ask many times a second and are not jobs.
+            std::optional<rsr::job_log::Job> log;
+            if (req.action != "poll" && req.action != "gain")
+                log.emplace("audio", req.action);
             try
             {
                 if (!bridge)
@@ -185,16 +189,21 @@ class Service
                         rapidjson::Value error;
                         error.SetString(e.what(), d.GetAllocator());
                         d.AddMember("error", error, d.GetAllocator());
+                        if (log)
+                            log->fail(e.what());
                         std::lock_guard lock(mutex);
                         ready.push_back(std::move(reply));
                         continue;
                     }
                 }
+                const rsr::job_log::Program service(GetProcessId(bridge->process.value), "Miles service");
                 auto wire = bridge->exchange(req.line);
                 auto &d = reply->data;
                 d.Parse(wire.c_str());
                 if (!d.IsObject())
                     throw Error("Invalid Miles adapter response");
+                if (log && d.HasMember("error") && d["error"].IsString())
+                    log->fail(d["error"].GetString());
                 if (d.HasMember("events"))
                 {
                     if (!d["events"].IsArray() || d["events"].Empty())
@@ -234,6 +243,8 @@ class Service
             catch (const std::exception &e)
             {
                 reply->failure = e.what();
+                if (log)
+                    log->fail(e.what());
                 // Release a failed session's backlog outside the render-facing lock.
                 std::deque<Request> abandoned;
                 std::map<std::string, Request *> stale;
@@ -387,7 +398,9 @@ struct Page
         if (!scanStarted)
         {
             scanStarted = true;
-            scanning = std::async(std::launch::async, discoverBanks, state().milesFolders);
+            scanning = std::async(std::launch::async, [folders = state().milesFolders] {
+                return rsr::job_log::run("audio", "find audio banks", nullptr, [&] { return discoverBanks(folders); });
+            });
         }
         if (scanning.valid() && scanning.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {

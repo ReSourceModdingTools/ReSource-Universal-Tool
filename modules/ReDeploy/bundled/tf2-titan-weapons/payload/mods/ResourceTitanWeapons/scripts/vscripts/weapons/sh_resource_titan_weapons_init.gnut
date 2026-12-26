@@ -13,21 +13,28 @@ void function ResourceTF2TitanWeapons_ModInit()
 {
 	// Only its owner reads it. The numbers that every player gets are full in Season 3.
 	RegisterNetworkedVariable( "coreMeterModifier", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE_OVER_TIME, 0.0, 0.0, 1.0 )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_PilotCreatedGunShield", "int", INT_MIN, INT_MAX, "int", INT_MIN, INT_MAX )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_PlayTitanConversation", "int", 0, INT_MAX )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_VanguardUpgradeMessage", "int", 0, 16 )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_PilotCreatedGunShield" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_PlayTitanConversation" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_VanguardUpgradeMessage" )
 	foreach ( asset model in ResourceTF2TitanWeapons_GetModels() )
 		PrecacheModel( model )
 	foreach ( asset effect in ResourceTF2TitanWeapons_GetEffects() )
 		PrecacheParticleSystem( effect )
 	foreach ( string weapon in ResourceTF2TitanWeapons_GetWeapons() )
 		PrecacheWeapon( weapon )
+	#if SERVER
+		RegisterSignal( "ContextAction_SetBusy" ) // the engine sends it, no script of Season 3 registers it
+	#endif
 	AddCallback_EntitiesDidLoad( ResourceTF2TitanWeapons_EntitiesDidLoad )
 }
 
 // The callback of a mod runs before the weapon scripts of the game start, so the rest waits for the entities.
 void function ResourceTF2TitanWeapons_EntitiesDidLoad()
 {
+	#if SERVER
+		Smokescreen_Init()
+	#endif
+	MpTitanabilityBubbleShield_Init()
 	MpTitanabilityAmpedWall_Init()
 	MpTitanweapon40mm_Init()
 	MpTitanweaponVortexShield_Init()

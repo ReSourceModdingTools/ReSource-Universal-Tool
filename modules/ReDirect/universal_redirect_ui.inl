@@ -843,8 +843,10 @@ Run run_package_preview(const std::string &python, const std::string &file, cons
 Run run_index()
 {
     Run r;
+    rsr::job_log::Job log("redirect", "read the index of the game files");
     if (!rsr::wait_installed_asset_index(&r.error))
     {
+        log.fail(r.error);
         r.code = 2;
         return r;
     }
@@ -852,6 +854,7 @@ Run run_index()
     if (auto status = rsr::installed_asset_index_status(); !status.notice.empty())
     {
         r.out = "Some game files could not be read";
+        rsr::job_log::warn(status.notice);
         r.detail = std::move(status.notice);
     }
     return r;

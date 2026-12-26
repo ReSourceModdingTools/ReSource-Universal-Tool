@@ -261,7 +261,7 @@ void choose_oodle(App &a)
     if (!a.preferences_failed)
         save_preferences_preserving_roam(a.settings_path, a.preferences);
     auto current = a.data;
-    work(a, [current](Result &r) {
+    work(a, "read the open packages again", [current](Result &r) {
         r.kind = Result::load;
         r.data = std::make_shared<Snapshot>(*current);
         for (auto &p : r.data->packages)
@@ -839,7 +839,7 @@ void locator_window(App &a)
         {
             if (!a.busy)
             {
-                work(a, [locator = a.locator, data = a.data](Result &r) {
+                work(a, "index the open packages", [locator = a.locator, data = a.data](Result &r) {
                     r.kind = Result::located;
                     (void)wait_installed_asset_index();
                     locator->index(data->packages);
@@ -867,7 +867,7 @@ void locator_window(App &a)
                 a.locator_stop = std::stop_source{};
                 a.locator_done = 0;
                 a.locator_total = 0;
-                work(a, [&a, locator = a.locator, folder, data = a.data, token = a.locator_stop.get_token()](Result &r) {
+                work(a, "index " + path_text(folder, false), [&a, locator = a.locator, folder, data = a.data, token = a.locator_stop.get_token()](Result &r) {
                     r.kind = Result::located;
                     const fs::path roots[]{folder};
                     auto progress = locator->scan(roots, {}, token, [&a](const LocatorProgress &p) {
@@ -900,7 +900,7 @@ void locator_window(App &a)
         ImGui::SameLine();
         if (rsr::aligned_button("Find"))
         {
-            work(a, [locator = a.locator, query = a.locator_query, guid = a.locator_guid](Result &r) {
+            work(a, "find " + std::string(a.locator_query), [locator = a.locator, query = a.locator_query, guid = a.locator_guid](Result &r) {
                 r.kind = Result::lookup;
                 r.matches = locator_panel_lookup(*locator, query, guid);
             });
@@ -2345,7 +2345,7 @@ void project_preview(App &a, const std::vector<std::string> &files)
         throw Error("This project asset has no standalone preview; use its owning model or package");
     a.active = SIZE_MAX;
     a.selected.clear();
-    work(a, [path, extension](Result &result) {
+    work(a, "preview " + path_text(path.filename()), [path, extension](Result &result) {
         result.kind = Result::preview;
         result.view = std::make_shared<Preview>();
         if (extension == ".rmdl")

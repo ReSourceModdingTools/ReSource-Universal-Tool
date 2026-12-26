@@ -899,7 +899,9 @@ class _Owner:
         took = seconds(time.monotonic() - self.clock)
         self.finished = 'failed' if failed else 'done'
         if failed:
-            where = next(iter(self.state.failed), None)
+            # The item that failed for this reason. Others may only have been stopped because of it.
+            said = _clean(str(problem)) if problem is not None else None
+            where = next((x for x in self.state.failed if said is None or x.get('error') and x['error'] in said), None)
             # An exit code alone says nothing: the reason is the error of the item that failed first.
             self.error = _clean(str(problem) if problem is not None else (where or {}).get('error') or self.state.error or self.said or f'exit code {result}')
             at = f'{where["kind"]} "{where["name"]}": ' if where else f'step "{self.state.step}": ' if self.state.step else ''

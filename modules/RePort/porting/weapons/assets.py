@@ -20,19 +20,20 @@ EMPTY_MODEL = 'mdl/dev/empty_model.rmdl'  # the model of the target game that dr
 PAIR = re.compile(r'("[^"\n]*"\s+")([^"\n]*)(")')
 
 
-def is_widget(name):
-    """Whether a name in lower case is that of a widget. Without the ending of a package it is a material of the old interface."""
-    return name.startswith('ui/') and name.endswith('.rpak')
+def is_widget(name, key=''):
+    """Whether a name in lower case is that of a widget: it has the ending of a package, or the setting takes a widget only, as the
+    crosshairs and screens of a weapon do. Any other one is a material of the old interface."""
+    return name.startswith('ui/') and (name.endswith('.rpak') or key == 'ui')
 
 
 class Names:
     """Turns source names into names of the target game. What it met is kept, so a first pass tells what must be converted."""
 
-    def __init__(self, spec, *, effects=(), images=(), widgets=None, label=lambda text: text):
+    def __init__(self, spec, *, effects=(), images=(), widgets=None, stock_widgets=(), label=lambda text: text):
         self.spec, self.label = spec, label
         self.namespace = spec['namespace']
         self.known_effects = {n.casefold(): n for n in effects}
-        self.stock_images = images
+        self.stock_images, self.stock_widgets = images, stock_widgets
         self.made_widgets, self.made_models = widgets or {}, {}
         self.models, self.effects, self.images, self.widgets = {}, {}, set(), set()
         self.impacts = dict(spec.get('impacts', {}))
@@ -51,8 +52,10 @@ class Names:
         return f'{self.namespace}/{found}'
 
     def widget(self, name):
+        """The packages list a widget without the ending that a script writes."""
+        name, ending = name.removesuffix('.rpak'), '.rpak' if name.endswith('.rpak') else ''
         self.widgets.add(name)
-        return self.made_widgets.get(name, name)
+        return self.made_widgets.get(name, name) + ending
 
     def image(self, name):
         # The games can draw different pictures under 1 name, and a weapon of its own must show its own.
@@ -67,7 +70,10 @@ class Names:
         key, low = key.casefold(), value.casefold()
         if low.startswith('models/') and low.endswith('.mdl'):
             return self.model(value)
-        if is_widget(low):
+        if is_widget(low, key):
+            # As with the images: a weapon of its own shows its own widget, and one of the target game keeps what that game has.
+            if not low.endswith('.rpak') and self.spec.get('images') != 'own' and low in self.stock_widgets:
+                return value
             return 'ui/' + self.widget(value[3:])
         if low.startswith(('rui/', 'r2_ui/')):
             return value if key in self.spec.get('keep', ()) else self.image(value)

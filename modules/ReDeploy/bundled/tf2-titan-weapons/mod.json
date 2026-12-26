@@ -6,7 +6,8 @@
   "order": 75,
   "needs": [
     "core-script-overrides",
-    "vmt-materials"
+    "vmt-materials",
+    "tf2-hud-parts"
   ],
   "sources": [
     "tf2"

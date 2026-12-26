@@ -135,7 +135,9 @@ def adapt_s3_fire_modes(text: str) -> str:
         'offhand_instant': 'offhandInstant',
         'offhand_hybrid': 'offhandHybrid',
         'offhand_melee': 'offhandMelee',
+        'offhand_melee_hybrid': 'offhandMeleeHybrid',
     }
+    native = {'automatic', 'offhand', *(name.casefold() for name in aliases.values())}
     edits = []
 
     def visit(nodes, close):
@@ -146,6 +148,9 @@ def adapt_s3_fire_modes(text: str) -> str:
                 if original in aliases:
                     edits.append((node.value.start, node.value.end, '"' + aliases[original] + '"'))
                     semi = semi or original == 'semi-auto'
+                elif original not in native:
+                    # S3 ends the game when it reads a mode that it doesn't know.
+                    raise ValueError(f'Season 3 has no fire mode for "{node.value.value}"')
             if node.children:
                 visit(node.children, node.close)
         if semi:
@@ -321,7 +326,33 @@ def adapt_s3_lock_display(text: str) -> str:
     return rewrite_weapon_config(text, settings={'smart_ammo_hud_type': display})
 
 
+def adapt_s3_kick_scale(text: str) -> str:
+    """Give both axes the range over which TF2 scales the view kick.
+
+    TF2 has 1 start and 1 end, S3 has them for pitch and yaw apart. S3 skips the TF2 names in the weapon itself, so the
+    kick would not grow, and ends the game when a mod has a setting that it doesn't know.
+    """
+    document = parse_weapon_config(text)
+    edits = []
+    groups = [document.weapon.children]
+    groups += [mod.children for b in document.weapon.children if b.key.value.casefold() == 'mods' for mod in b.children]
+    for nodes in groups:
+        present = {n.key.value.casefold() for n in nodes if n.value is not None}
+        for node in nodes:
+            end = re.fullmatch(r'viewkick_scale_valueLerp(Start|End)', node.key.value, re.I) if node.value is not None else None
+            if not end:
+                continue
+            names = [f'viewkick_scale_{axis}_valueLerp{end[1].capitalize()}' for axis in ('pitch', 'yaw')]
+            value = _quoted(node.value.value)
+            lines = [f'{_quoted(name)} {value}' for name in names if name.casefold() not in present]
+            edits.append((node.key.start, node.value.end, '\n'.join(lines)))
+    for start, end, value in sorted(edits, reverse=True):
+        text = text[:start] + value + text[end:]
+    return text
+
+
 def adapt_s3_weapon_config(text: str) -> str:
+    text = adapt_s3_kick_scale(text)
     text = adapt_s3_burst_ammo(adapt_s3_lock_display(adapt_s3_shot_type(text)))
     return adapt_s3_lifetime_shots(
         adapt_s3_toss_flags(

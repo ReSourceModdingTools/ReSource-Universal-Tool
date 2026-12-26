@@ -3,6 +3,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
 #include <algorithm>
 #include <atomic>
@@ -205,7 +206,9 @@ template <class F> void parallel_ranges(std::size_t n, std::size_t grain, F &&fn
     };
     for (std::size_t begin = step; begin < n; begin += step)
         jobs.push_back(
-            std::async(std::launch::async, [&fn, begin, end = std::min(n, begin + step), background, priority] {
+            std::async(std::launch::async, [&fn, begin, end = std::min(n, begin + step), background, priority,
+                                            place = rsr::job_log::here] {
+                const rsr::job_log::Bind bound(place);
                 Priority scope(background, priority);
                 fn(begin, end);
             }));

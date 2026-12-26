@@ -15,5 +15,6 @@
     "ResourceTitans"
   ],
   "payload": "payload",
-  "recipe": "recipe.py"
+  "recipe": "recipe.py",
+  "sounds": "resource_tf2_weapons"
 }

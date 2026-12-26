@@ -8,6 +8,7 @@ import sys
 
 from source_customization import append_skin_families, build_palette, color_passes, material_layer, material_variant
 from resource_model.identity import asset_guid
+from studio_skins import mesh_slots
 from porting_core import material_route_key
 
 
@@ -24,6 +25,8 @@ def camo_slot(metadata):
 
 
 def model_camo_family(raw, metadata):
+    """The skins that show a material with a camo, with those materials. A material in a slot that no mesh draws with
+    doesn't count: its camos would only add skins that look the same as the skin itself."""
     if len(raw) < 236 or raw[:4] != b'IDST' or struct.unpack_from('<i', raw, 4)[0] != 54:
         return None
     ntex, at = struct.unpack_from('<2i', raw, 208)
@@ -33,6 +36,9 @@ def model_camo_family(raw, metadata):
     if at < 0 or at + ntex * 12 > len(raw) or skin < 0 or skin + refs * count * 2 > len(raw):
         raise ValueError('Invalid model camo tables')
     guids = [f'0x{struct.unpack_from("<Q",raw,at+i*12+4)[0]:016x}' for i in range(ntex)]
+    drawn = mesh_slots(raw)
+    if any(not 0 <= slot < refs for slot in drawn):
+        raise ValueError('Model mesh slot is out of bounds')
     families = []
     for family in range(count):
         indices = struct.unpack_from('<' + 'H' * refs, raw, skin + family * refs * 2)
@@ -40,7 +46,7 @@ def model_camo_family(raw, metadata):
             raise ValueError('Model material index is out of bounds')
         eligible = {
             guids[index]
-            for index in indices
+            for index in (indices[slot] for slot in drawn)
             if guids[index] in metadata and number(metadata[guids[index]].get('glueFlags', 0)) & 0x40000
         }
         if eligible:

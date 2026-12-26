@@ -367,6 +367,21 @@ class Sounds(unittest.TestCase):
         self.assertEqual(report['renamed'], {'theme': 'tf2me'})
         self.assertEqual(path.read_bytes(), b'head' + row.replace(b'theme', b'tf2me'))
 
+    def test_a_sound_by_type_is_no_whole_name(self):
+        rows = [('named', 0, 4, 9, 'a'), ('by_type', 4, 4, 9, 'jog'), ('footstep', 8, 4, 9, '')]
+        with mock.patch.object(port_sounds, '_sound_rows', lambda data: rows):
+            self.assertEqual([row[-1] for row in port_sounds.sequence_rows(b'')], ['a', ''])
+            self.assertEqual(port_sounds.sounds_by_type(b''), {'jog'})
+        self.assertEqual(port_sounds._sound_event('AE_CL_PLAYSOUND_FOR_TYPE', 0), 'by_type')
+
+    def test_footstep_types_come_from_loose_settings_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder) / 'game/scripts/aisettings'
+            place.mkdir(parents=True)
+            (place / 'base.txt').write_text('"base"\n{\n"footstep_type" "big"\n}\n')
+            (place / 'npc.txt').write_text('"npc"\n{\n"BaseClass" "base"\n"model" "models/x/walker.mdl"\n}\n')
+            self.assertEqual(port_sounds.footstep_types(Path(folder) / 'game', ['mdl/y/walker.rmdl'], Path(folder) / 'work'), {'big'})
+
     def test_a_package_says_the_new_names(self):
         row = struct.pack('<fii', 0, 0, 0) + b'theme'.ljust(256, b'\0') + bytes(4)
         paks = [self.mod / 'paks' / side / 'a.rpak' for side in ('Win64', 'Server')]
@@ -411,6 +426,14 @@ class Sounds(unittest.TestCase):
         made = sound_names.new_names(['theme', 'a.b'], {'tf2me'}, 'tf2')
         self.assertEqual(made, sound_names.new_names(['a.b', 'theme'], {'tf2me'}, 'tf2'))
         self.assertEqual(len({*made.values(), 'tf2me', 'theme'}), 4)
+
+    def test_a_new_name_is_as_long_as_the_old_one(self):
+        """Also a start of footsteps that is as short as the tag: a package has no room for more."""
+        steps = {'ion_walk', 'ion_run', 'legion_walk'}
+        made = sound_names.new_names([*steps, 'ab', 'theme'], set(), 'tf2', {'ion': {'ion_walk', 'ion_run'}, 'legion': {'legion_walk'}})
+        self.assertEqual({key: len(name) for key, name in made.items()}, {key: len(key) for key in made})
+        self.assertEqual(len({*made.values(), *made}), 2 * len(made))
+        self.assertEqual({made[key][3:] for key in ('ion_walk', 'ion_run')}, {'_walk', '_run'})
 
     def test_only_the_text_that_is_a_sound_changes(self):
         """The games' own texts tell what a place is for, also through a variable. A sound only the source has is always brought."""

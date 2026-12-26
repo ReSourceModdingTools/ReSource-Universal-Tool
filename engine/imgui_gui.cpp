@@ -661,6 +661,7 @@ int run_gui(std::string_view explicit_settings, const std::vector<fs::path> &sta
     catch (...)
     {
     }
+    job_log::close();
     std::fflush(nullptr);
     ShowWindow(a.window, SW_HIDE);
     TerminateProcess(GetCurrentProcess(), 0);

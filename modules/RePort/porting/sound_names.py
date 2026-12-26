@@ -36,7 +36,8 @@ def event_key(name):
 
 
 def renamed(name, tag):
-    return tag + name[len(tag):] if len(name) > len(tag) else tag + name
+    """As long as the old name: a package and an animation have no room for more."""
+    return tag[:len(name)] + name[len(tag):]
 
 
 def tags(tag):

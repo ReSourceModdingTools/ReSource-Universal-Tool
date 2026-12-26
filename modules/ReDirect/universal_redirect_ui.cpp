@@ -1,5 +1,6 @@
 // ReDirect (sequence editor) page, compiled as its own translation unit.
 #include "app/universal_internal.hpp"
+#include "foundation/job_log.hpp"
 #include "app/universal_redirect.hpp"
 #include "engine/ui_list_view.hpp"
 #include "foundation/ui_tutorial.hpp"

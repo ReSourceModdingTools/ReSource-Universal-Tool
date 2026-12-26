@@ -1,5 +1,6 @@
 #pragma once
 #include "tracker_storage.hpp"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <vector>
@@ -23,6 +24,12 @@ namespace resource::assettracker
 // Pak replacement may have released that header's hash payload already. Keep
 // the removal metadata owned by the destination atlas until its next change.
 // Rendering continues to use the native new header and its original payload.
+//
+// An image name belongs to 1 atlas. A later atlas with the same name takes it,
+// so a mod can replace a stock image. The native removal does not know that:
+// it removes the names of an atlas whoever owns them now, and searches forever
+// for a name that is not registered. The callback is given only names it can
+// remove, and a name goes back to the atlas it was taken from.
 class AtlasMetadataLifetime
 {
   public:
@@ -37,6 +44,21 @@ class AtlasMetadataLifetime
     static constexpr std::uint32_t indexStoreRva = 0x2f3c58;
     static constexpr const char *indexStore = "41886906";
     static constexpr std::uint32_t atlasIndexLimit = 1u << (8 * sizeof(std::uint8_t));
+    // Image names: a native hash of 8-byte records.
+    static constexpr std::uintptr_t registryRva = 0xc05f298;
+    struct Code
+    {
+        std::uint32_t rva;
+        const char *bytes;
+    };
+    // What the callback reads of an old header, where it finds a name and how
+    // it writes a record. Displacements to the registry are part of the bytes.
+    static constexpr Code registryCode[] = {
+        {0x2f39f0, "66453b780c"},
+        {0x2f3a00, "488b46284c8b1d95b8d60b8bcf8b04c8448bc0"},
+        {0x2f3a20, "44230599b8d60b488b0d7ab8d60b4e630c81"},
+        {0x2f3c49, "498b46288b0c06418909664189790441886906498b46280fb654060441885107"},
+    };
     using ChangeFn = void (*)(void *, const void *, const void *);
     using AllocateFn = void *(*)(void *, std::size_t, std::size_t);
     using FreeFn = void (*)(void *, void *);
@@ -90,6 +112,9 @@ class AtlasMetadataLifetime
              "UIMG allocator metadata out of range");
         Need(Matches(host + indexStoreRva, indexStore),
              "UIMG atlas index store differs from reviewed S3 profile; no changes made");
+        for (const auto &code : registryCode)
+            Need(Matches(host + code.rva, code.bytes),
+                 "UIMG image name code differs from reviewed S3 profile; no changes made");
         std::vector<Patch> patches;
         for (const auto &operand : operands)
             Need(Matches(host + operand.rva, operand.before),
@@ -351,6 +376,7 @@ class AtlasMetadataLifetime
     {
         std::array<unsigned char, atlasStride> header{};
         std::vector<std::uint64_t> imageHashes;
+        std::uint64_t order = 0; // the later of 2 atlases was applied last
         bool valid = false;
         static Snapshot Capture(const void *source)
         {
@@ -375,6 +401,84 @@ class AtlasMetadataLifetime
             return header.data();
         }
     };
+    struct ImageRecord
+    {
+        std::uint32_t hash;
+        std::uint16_t image;
+        std::uint8_t atlas, flags;
+    };
+    static_assert(sizeof(ImageRecord) == 8);
+    // The record of a registered name, or null.
+    ImageRecord *Find(std::uint32_t hash) const
+    {
+        const auto &names = *reinterpret_cast<const NativeHash *>(host_ + registryRva);
+        if (!names.buckets || !names.items)
+            return nullptr;
+        for (std::uint32_t i = 0; i <= names.bucketMask; ++i)
+        {
+            const auto item = names.buckets[(hash + i) & names.bucketMask];
+            if (item == -1)
+                return nullptr;
+            auto *record = reinterpret_cast<ImageRecord *>(names.items) + item;
+            if (item >= 0 && record->hash == hash)
+                return record;
+        }
+        return nullptr;
+    }
+    // The names to remove before an atlas changes: those it owns, and those the
+    // incoming atlas takes from others, so that each is registered once.
+    std::vector<std::uint64_t> Removable(std::size_t slot, const Snapshot &previous, const Snapshot &next) const
+    {
+        const auto byName = [](std::uint64_t a, std::uint64_t b) { return std::uint32_t(a) < std::uint32_t(b); };
+        const auto sameName = [](std::uint64_t a, std::uint64_t b) { return std::uint32_t(a) == std::uint32_t(b); };
+        const auto sorted = [&](std::vector<std::uint64_t> names, auto keep) {
+            std::erase_if(names, [&](std::uint64_t name) {
+                const auto *record = Find(std::uint32_t(name));
+                return !record || !keep(*record);
+            });
+            std::sort(names.begin(), names.end(), byName);
+            names.erase(std::unique(names.begin(), names.end(), sameName), names.end());
+            return names;
+        };
+        const auto taken = sorted(next.imageHashes, [](const ImageRecord &) { return true; });
+        const auto owned = sorted(previous.imageHashes, [&](const ImageRecord &r) { return r.atlas == slot; });
+        std::vector<std::uint64_t> released, result;
+        std::set_difference(owned.begin(), owned.end(), taken.begin(), taken.end(), std::back_inserter(released),
+                            byName);
+        // The last other atlas that holds a released name gets it back.
+        struct Heir
+        {
+            std::uint64_t order = 0;
+            ImageRecord record{};
+        };
+        std::vector<Heir> heirs(released.size());
+        for (std::size_t other = 0; other < snapshots_.size(); ++other)
+        {
+            const auto &snapshot = snapshots_[other];
+            if (other == slot || !snapshot.valid)
+                continue;
+            for (std::size_t image = 0; image < snapshot.imageHashes.size(); ++image)
+            {
+                const auto name = snapshot.imageHashes[image];
+                const auto at = std::lower_bound(released.begin(), released.end(), name, byName);
+                if (at == released.end() || !sameName(*at, name))
+                    continue;
+                auto &heir = heirs[std::size_t(at - released.begin())];
+                if (heir.order <= snapshot.order)
+                    heir = {snapshot.order,
+                            {std::uint32_t(name), std::uint16_t(image), std::uint8_t(other), std::uint8_t(name >> 32)}};
+            }
+        }
+        result = taken;
+        for (std::size_t i = 0; i < released.size(); ++i)
+            if (heirs[i].order)
+                // 1 aligned write: a reader sees the old or the new image.
+                InterlockedExchange64(reinterpret_cast<volatile LONG64 *>(Find(std::uint32_t(released[i]))),
+                                      std::bit_cast<LONG64>(heirs[i].record));
+            else
+                result.push_back(released[i]);
+        return result;
+    }
     inline static AtlasMetadataLifetime *current_ = nullptr;
     ChangeFn *callbackSlot_ = nullptr;
     ChangeFn original_ = nullptr;
@@ -385,6 +489,7 @@ class AtlasMetadataLifetime
     unsigned char *storage_ = nullptr;
     std::uint32_t capacity_ = 0, liveAtPrepare_ = 0, ownersMoved_ = 0;
     std::uintptr_t host_ = 0, caller_ = 0;
+    std::uint64_t changes_ = 0;
     std::array<Snapshot, atlasIndexLimit> snapshots_{};
     bool prepared_ = false, published_ = false;
     // The pool must still be the relocated one: patched operands index storage_.
@@ -413,18 +518,27 @@ class AtlasMetadataLifetime
                 atlasStride, static_cast<unsigned long long>(caller_ - host_));
             throw std::runtime_error(why);
         }
-        auto &previous =
-            snapshots_[(reinterpret_cast<std::uintptr_t>(destination) - reinterpret_cast<std::uintptr_t>(storage_)) /
-                       atlasStride];
+        const auto slot =
+            (reinterpret_cast<std::uintptr_t>(destination) - reinterpret_cast<std::uintptr_t>(storage_)) / atlasStride;
+        auto &previous = snapshots_[slot];
         // Capture before the native call. Allocation failures cannot leave the
         // registry half-mutated; incoming payload is still live at this point.
         Snapshot next;
         if (newHeader)
+        {
             next = Snapshot::Capture(newHeader);
+            next.order = ++changes_;
+        }
         if (oldHeader)
             Need(previous.valid, "UIMG replacement has no owned old image metadata");
         // Never read oldHeader, which may contain a dangling +0x28 payload pointer.
-        original_(destination, newHeader, oldHeader ? previous.Header() : nullptr);
+        // The callback reads only the count and the names of an old header.
+        Snapshot removed;
+        removed.imageHashes = Removable(slot, oldHeader ? previous : Snapshot{}, next);
+        const auto count = static_cast<std::uint16_t>(removed.imageHashes.size());
+        Need(count == removed.imageHashes.size(), "Too many UIMG image names to replace at once");
+        std::memcpy(removed.header.data() + 0x0c, &count, sizeof(count));
+        original_(destination, newHeader, count ? removed.Header() : nullptr);
         previous = std::move(next);
     }
     static void Change(void *destination, const void *newHeader, const void *oldHeader)

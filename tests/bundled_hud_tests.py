@@ -340,6 +340,8 @@ class HudTests(unittest.TestCase):
             mock.patch.object(convert, 'source_folder', lambda tools, source, name, work: folders[name]),
             mock.patch.object(convert, 'atlas_catalog', return_value={'rui/hud/gun': 'x.json'}),
             mock.patch.object(convert, 'face_slots', return_value={}),
+            mock.patch.object(convert.rui, 'widget_names', lambda source, assets, name: {w: f'{name}_{w}_00000000' for w in assets}),
+            mock.patch.object(convert.rui_text_images, 'installed', return_value=set()),
             mock.patch.object(convert, 'key_caps', return_value=([], [], {'key_square_pc': 'ui/mine.rpak'})),
             mock.patch.object(module, 'table', lambda tools, pak, name, work: tables[name]),
             mock.patch.object(module, 'overviews', return_value={'overviews/a': 4096}),
@@ -400,10 +402,8 @@ class HudTests(unittest.TestCase):
     def test_images_in_program_texts(self):
         from rui_universal_port import text_images
 
-        with tempfile.TemporaryDirectory() as folder:
-            program = Path(folder) / 'ui.dll'
-            program.write_bytes(b'\0%i`1%%%%`0%%$rui/hud/marker%%\0' + b'100`1%%`0%$rui/hud/other%\0%s%.0f%%%%\0')
-            self.assertEqual(text_images(program), {'rui/hud/marker', 'rui/hud/other'})
+        program = b'\0%i`1%%%%`0%%$rui/hud/marker%%\0' + b'100`1%%`0%$rui/hud/other%\0%s%.0f%%%%\0'
+        self.assertEqual(text_images(program), {'rui/hud/marker', 'rui/hud/other'})
 
     def test_earn_data(self):
         text = (self.build() / 'scripts/vscripts/sh_resource_tf2_earn_data.gnut').read_text()
@@ -494,6 +494,20 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
         paks = {p.name for p in (folder / 'out/paks/Win64').iterdir()}
         self.assertLessEqual({'mine_widgets.rpak', 'mine_widgets.dll', 'preload.rson'}, paks)
+
+
+class InstalledNames(unittest.TestCase):
+    def test_names_of_other_mods_are_kept_and_the_ones_made_now_are_not_made_again(self):
+        import rui_hud
+
+        cut = 'resource_titanfall_hud_' + 'w' * 31
+        now = {'w' * 40 + 'a': cut + '_00000001', 'w' * 40 + 'b': cut + '_00000002'}
+        with tempfile.TemporaryDirectory() as top:
+            for folder, name in (('mods/Other', cut + '_00000001'), ('mods/Other2', cut + '_0000000f'), (rui_hud.FOLDER, cut + '_0000000e')):
+                (Path(top) / folder).mkdir(parents=True)
+                (Path(top) / folder / 'a.gnut').write_text(f'$"ui/{name}.rpak"')
+            found = rui_hud.installed_names(Path(top), now)
+        self.assertEqual([names for names in found.values()], [[cut + '_0000000f']])
 
 
 if __name__ == '__main__':

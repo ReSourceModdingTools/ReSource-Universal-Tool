@@ -1,4 +1,4 @@
-"""The fonts of Titanfall 2 that Season 3 does not have. 1 package for every mod, because the game has 1 place per font."""
+"""The fonts of Titanfall 2 that Season 3 does not have, and the images its texts name. 1 mod for all, because each has 1 place in the game."""
 
 import sys
 
@@ -9,6 +9,7 @@ for folder in ('app/scripts', 'modules/ReDeploy/scripts', 'modules/ReInterface/r
         sys.path.append(path)
 
 import rui_fonts  # noqa: E402
+import rui_text_images  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu.game import Game  # noqa: E402
 
@@ -24,4 +25,9 @@ def build(job):
     pak = rui_fonts.build_fonts(tools, game.package('ui'), targets, job.work / 'fonts', NAME)
     if pak is None:
         raise ValueError('This Season 3 already has every font of Titanfall 2')
-    tf2port.stage_paks([pak], job.output / 'mods/ResourceTitanfallFonts', 'Win64')
+    paks = job.game / 'paks/Win64'
+    images = rui_text_images.build(
+        game.package('ui'), game.package('ui', '.dll'), [game.package(p) for p in ('common', 'common_mp', 'ui_mp')],
+        sorted({*targets, *paks.glob('common*.rpak')}), job.work / 'text_images', 'resource_titanfall_text',
+    )
+    tf2port.stage_paks([pak, *images], job.output / 'mods/ResourceTitanfallFonts', 'Win64')

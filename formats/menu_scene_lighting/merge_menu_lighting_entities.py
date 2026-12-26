@@ -29,6 +29,27 @@ def spot_lights(rows):
     return [row for row in rows if all(key in row for key in MENU.spot_light_keys)]
 
 
+def spot_entity(light, number, first):
+    """The entity of a source spotlight: dormant, and reachable by scripts as light `number`."""
+    item = dict(light)
+    item.update(script_tweakable='1', script_name=MENU.light_alias_prefix + str(number), tweak_light_index=str(first + number))
+    # Source _light is passed to the native map parser unchanged: its own
+    # brightness/color decoding is authoritative, not guessed script math.
+    try:
+        fifty = float(light['_fifty_percent_distance'])
+        zero = float(light['_zero_percent_distance'])
+    except (KeyError, ValueError) as error:
+        raise ValueError(f'Source spotlight {number} lacks numeric _fifty/_zero_percent_distance keys') from error
+    if not (math.isfinite(fifty) and math.isfinite(zero)) or zero <= 0:
+        raise ValueError(f'Source spotlight {number} has an invalid _zero_percent_distance')
+    item['_half_bright_fraction'] = str(fifty / zero)
+    item['_distance'] = '2'
+    item['_zero_percent_distance'] = '2'
+    item['_fifty_percent_distance'] = str(2 * float(item['_half_bright_fraction']))
+    item['realtime_shadows'] = '0'
+    return item
+
+
 def build(source_env, target_env, out, slots=0):
     source = Path(source_env).read_bytes()
     target = Path(target_env).read_bytes()
@@ -49,23 +70,7 @@ def build(source_env, target_env, out, slots=0):
     first = max(slots, max(used, default=-1) + 1)
     emitted = []
     for i, light in enumerate(source_lights):
-        item = dict(light)
-        item.update(script_tweakable='1', script_name=prefix + str(i), tweak_light_index=str(first + i))
-        # Source _light is passed to the native map parser unchanged: its own
-        # brightness/color decoding is authoritative, not guessed script math.
-        try:
-            fifty = float(light['_fifty_percent_distance'])
-            zero = float(light['_zero_percent_distance'])
-        except (KeyError, ValueError) as error:
-            raise ValueError(f'Source spotlight {i} lacks numeric _fifty/_zero_percent_distance keys') from error
-        if not (math.isfinite(fifty) and math.isfinite(zero)) or zero <= 0:
-            raise ValueError(f'Source spotlight {i} has an invalid _zero_percent_distance')
-        item['_half_bright_fraction'] = str(fifty / zero)
-        item['_distance'] = '2'
-        item['_zero_percent_distance'] = '2'
-        item['_fifty_percent_distance'] = str(2 * float(item['_half_bright_fraction']))
-        item['realtime_shadows'] = '0'
-        emitted.append(item)
+        emitted.append(spot_entity(light, i, first))
 
     def block(row):
         return '{\n' + ''.join(json.dumps(k) + ' ' + json.dumps(v) + '\n' for k, v in row.items()) + '}\n'

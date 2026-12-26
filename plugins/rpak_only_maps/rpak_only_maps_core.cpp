@@ -43,6 +43,15 @@ std::string rootKey(const fs::path &root)
     return out;
 }
 
+bool isPlaceOf(std::string_view place, std::string_view name)
+{
+    if (name.empty() || place.size() <= name.size() || !slash(place[place.size() - name.size() - 1]))
+        return false;
+    return std::equal(name.begin(), name.end(), place.end() - std::ptrdiff_t(name.size()), [](char a, char b) {
+        const auto key = [](char c) { return slash(c) ? '/' : char(std::tolower(static_cast<unsigned char>(c))); };
+        return key(a) == key(b);
+    });
+}
 std::vector<std::string> candidates(std::string_view request, const std::vector<std::string> &roots)
 {
     std::vector<std::string> out;
@@ -300,8 +309,12 @@ Store readStore(const std::vector<fs::path> &mods, const Log &log)
                         log("FAIL " + modfiles::text(path) + " asks for contract " +
                             std::to_string(row["contract"].GetUint()) + ", this plugin has " +
                             std::to_string(contract) + ": update the plugin");
-            const auto files = json.FindMember("files");
-            if (files == json.MemberEnd() || !files->value.IsArray())
+            const auto rows = [&](const char *key) {
+                const auto found = json.FindMember(key);
+                return found != json.MemberEnd() && found->value.IsArray() ? &found->value : nullptr;
+            };
+            const auto files = rows("files"), lights = rows("sceneLights");
+            if (!files && !lights)
                 continue;
             // The mod says which package; where the SDK keeps packages inside a mod is found, not assumed. The
             // SDK's preload list of the mod names the packages it keeps loaded across levels.
@@ -329,12 +342,11 @@ Store readStore(const std::vector<fs::path> &mods, const Log &log)
                     from = to + 1;
                 }
             }
-            for (const auto &row : files->value.GetArray())
-            {
+            const auto open = [&](const auto &row, const char *key) -> std::shared_ptr<const PakOnDisk> {
                 if (!row.IsObject() || !row.HasMember("pak") || !row["pak"].IsString())
                 {
-                    log("FAIL " + modfiles::text(path) + " has a \"files\" row without \"pak\"");
-                    continue;
+                    log("FAIL " + modfiles::text(path) + " has a \"" + key + "\" row without \"pak\"");
+                    return nullptr;
                 }
                 const std::string pak = row["pak"].GetString();
                 const auto found = inside.equal_range(modfiles::lower(pak));
@@ -344,23 +356,45 @@ Store readStore(const std::vector<fs::path> &mods, const Log &log)
                         (found.first == found.second ? " is not in the mod folder"
                                                      : " is in the mod folder more than once") +
                         ", so its files are served only while the game has it loaded");
-                    continue;
+                    return nullptr;
                 }
                 std::string with;
                 if (const auto level = row.FindMember("with"); level != row.MemberEnd() && level->value.IsString())
                     with = level->value.GetString();
-                std::shared_ptr<const PakOnDisk> package;
                 try
                 {
-                    package = std::make_shared<const PakOnDisk>(found.first->second,
-                                                                with.empty() && preloaded.contains(modfiles::lower(pak)),
-                                                                with);
+                    return std::make_shared<const PakOnDisk>(
+                        found.first->second, with.empty() && preloaded.contains(modfiles::lower(pak)), with);
                 }
                 catch (const std::exception &problem)
                 {
                     log("FAIL package " + modfiles::text(found.first->second) + ": " + problem.what());
+                    return nullptr;
+                }
+            };
+            for (rapidjson::SizeType i = 0; lights && i < lights->Size(); ++i)
+            {
+                const auto &row = (*lights)[i];
+                const auto package = open(row, "sceneLights");
+                if (!package)
+                    continue;
+                const auto folder = row.FindMember("folder");
+                if (folder == row.MemberEnd() || !folder->value.IsString())
+                {
+                    log("FAIL " + modfiles::text(path) + " has a \"sceneLights\" row without \"folder\"");
                     continue;
                 }
+                ++out.paks;
+                out.lights.push_back({package, modfiles::gameName(folder->value.GetString())});
+                log("package " + modfiles::text(package->path()) + ": the light of a scene for every map");
+            }
+            for (rapidjson::SizeType i = 0; files && i < files->Size(); ++i)
+            {
+                const auto &row = (*files)[i];
+                const auto package = open(row, "files");
+                if (!package)
+                    continue;
+                const std::string pak = row["pak"].GetString();
                 out.scoped = out.scoped || !package->always();
                 ++out.paks;
                 std::size_t named = 0;

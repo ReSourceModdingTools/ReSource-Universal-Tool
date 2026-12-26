@@ -27,7 +27,7 @@ MAIN_MENU = {'mainmenu_music': 'tf2_mainmenu_music'}
 GROUPS = (
     ('SERVER || CLIENT || UI', ('sh_tf2_pilot_loadouts_catalog.gnut', 'sh_tf2_loadout_available.gnut')),
     ('SERVER || CLIENT', ('sh_tf2_pilot_loadouts_precache.gnut',)),
-    ('SERVER', ('sh_tf2_pilot_health_regen.gnut', 'sh_tf2_pilot_loadouts_apply.gnut')),
+    ('SERVER', ('sh_tf2_pilot_loadouts_apply.gnut',)),
     ('CLIENT', (
         'cl_tf2_menu_lights.gnut', 'cl_tf2_pilot_preview_lighting.gnut', 'cl_tf2_preview_bodygroups.gnut', 'cl_tf2_pilot_preview.gnut',
         'cl_tf2_pilot_loadouts_applied.gnut', 'cl_tf2_pilot_arms_camo.gnut', 'cl_tf2_pilot_loadouts_init.gnut',
@@ -46,16 +46,18 @@ def write(path, text):
 def build_menu(game, source_id, target, folder, light, work, report):
     report('Reading the loadouts of Titanfall 2')
     data = catalog.build_catalog(game, target)
-    menus = layouts.build_layouts(game)
+    menus = layouts.build_layouts(game, len(data['_order']['suit']), len(data['boost']))
     report('Converting the widgets and pictures of the menu')
     paks, programs, routes, aliases, missing = widgets.convert(game, data, menus, target, work / 'ui')
     for name in missing:
         report(f'Titanfall 2 has no picture {name}')
     layouts.write_layouts(menus, folder, routes)
 
-    room, route = scene.room(game, target, source_id, work / 'room', f'{NAME}_environment', report)
-    if route != data['_preview'].get('environmentModel'):
-        raise ValueError(f'The room behind the menu was made as {route}, but the menu asks for {data["_preview"].get("environmentModel")}')
+    cards = {r['model']: data['boost'][r['itemRef']]['boostModel'] for r in catalog.boosts(game) if r['itemRef'] in data['boost']}
+    room, made = scene.room(game, target, source_id, work / 'room', f'{NAME}_environment', report, sorted(cards))
+    for model, route in {catalog.ENVIRONMENT: data['_preview'].get('environmentModel'), **cards}.items():
+        if made.get(model) != route:
+            raise ValueError(f'{model} was made as {made.get(model)}, but the menu asks for {route}')
     report('Converting the motes of the menu')
     paks += [room.pop('Win64'), *scene.motes(game, work / 'motes', f'{NAME}_motes')]
     tf2port.stage_paks(paks, folder, 'Win64')
@@ -75,7 +77,8 @@ def build_menu(game, source_id, target, folder, light, work, report):
         write(vscripts / name, text)
     if missing := [n for _, names in GROUPS for n in names if not (vscripts / n).is_file()]:
         raise ValueError('The mod lacks its scripts ' + ', '.join(missing))
-    write(folder / 'mod.vdf', scripts.mod_vdf(MENU, scripts.saved_choices(data)))
+    named = widgets.texts(game, target, paks, folder, NAME)
+    write(folder / 'mod.vdf', scripts.mod_vdf(MENU, scripts.saved_choices(data), named))
     stock.write_overrides(target, game.text, folder)
 
 
@@ -100,12 +103,7 @@ def build(job, menu_folder, light_folder):
     build_menu(game, source_id, target, menu_folder, light, work, job.report)
     build_sounds(root, target, menu_folder, job.output, work / 'sounds', job.report)
 
-    job.report('Lighting your maps like the menu of Titanfall 2')
-    rows, failed = lighting.build_lighting(game, target, light, work / 'light', NAME.replace('loadout', 'menu_light'), job.report)
-    for name, reason in sorted(failed.items()):
-        job.report(f'No menu light for {name}: {reason}')
-    if not rows:
-        raise ValueError('No map could get the menu light')
-    lighting.write_lighting(rows, work / 'light/maps/paks', light_folder)
+    job.report('Preparing the light of the menu')
+    lighting.write_lighting(light, work / 'light', light_folder)
     scene.bloom(game, target, work / 'bloom', light_folder)
     write(light_folder / 'mod.vdf', scripts.mod_vdf(LIGHT))

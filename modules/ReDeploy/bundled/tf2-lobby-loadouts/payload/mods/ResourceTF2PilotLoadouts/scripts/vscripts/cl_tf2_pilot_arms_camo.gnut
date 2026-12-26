@@ -22,6 +22,5 @@ void function TF2PilotLoadouts_ApplyArmsCamo()
  asset model = arms.GetModelName()
  if (TF2Loadout_GetSourceCamoSkin(model, 1) < 0)
   return
- arms.SetSkin(player.GetSkin())
- arms.SetCamo(-1)
+ TF2Loadout_SetCamo(arms, player.GetSkin(), -1, 0)
 }

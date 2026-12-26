@@ -142,7 +142,7 @@ void function TF2Loadout_Filter(table catalog, array<bool> found)
    index++
   }
 
- array<string> weaponGroups = ["primary", "secondary", "weapon3", "ordnance", "tactical", "suit"]
+ array<string> weaponGroups = ["primary", "secondary", "weapon3", "ordnance", "tactical", "suit", "boost"]
  foreach (string group in weaponGroups)
   foreach (string id, table record in expect table(catalog[group]))
    record.weaponClass <- expect string(record.weaponClasses[0])

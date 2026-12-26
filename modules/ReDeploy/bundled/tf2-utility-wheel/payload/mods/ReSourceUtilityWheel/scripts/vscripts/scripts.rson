@@ -1,0 +1,10 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_utility_wheel.gnut
+]
+When: "CLIENT"
+Scripts:
+[
+    cl_resource_utility_wheel_icons.gnut
+]

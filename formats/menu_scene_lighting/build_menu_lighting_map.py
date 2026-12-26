@@ -14,6 +14,34 @@ WL, TWEAK = L.world_lights, L.tweak_lights
 STRIDE = WL.stride
 
 
+def dormant_spots(source_world, rows):
+    """The compiled record of each spotlight entity, dormant, and its row in the source. Returns (records, rows)."""
+    # Compiled spot records, decoded once for every authored spotlight row.
+    spots = []
+    for i in range(len(source_world) // STRIDE):
+        record = source_world[i * STRIDE : (i + 1) * STRIDE]
+        if get(WL, 'type', record) == WL.types.spot:
+            spots.append((i, record, get(WL, 'origin', record)))
+    additions = []
+    matches = []
+    for row in rows:
+        origin = tuple(float(v) for v in row['origin'].split())
+        found = [(i, record) for i, record, point in spots if all(abs(a - b) < 0.01 for a, b in zip(origin, point))]
+        if len(found) != 1:
+            raise ValueError('Source spotlight does not uniquely match an authored compiled record')
+        i, record = found[0]
+        inactive = bytearray(record)
+        # Keep new map lights dormant until the menu opens. Native setters
+        # restore exact source range and allocate the authored shadow policy.
+        dormant = MENU.dormant_light
+        put(WL, 'radius', inactive, 0, dormant.radius)
+        clear = sum(getattr(WL.flags, f) for f in dormant.clear_flags)
+        put(WL, 'flags', inactive, 0, get(WL, 'flags', inactive) & ~clear)
+        additions.append(bytes(inactive))
+        matches.append(i)
+    return additions, matches
+
+
 def emit(source_dir, target_dir, out_dir):
     source = Path(source_dir)
     target = Path(target_dir)
@@ -50,29 +78,7 @@ def emit(source_dir, target_dir, out_dir):
     if any(v < TWEAK.unused or v >= count for v in map_values):
         raise ValueError('Original tweak map points outside original worldlight array')
     rows = spot_lights(entities(source_env.read_bytes()))
-    # Compiled spot records, decoded once for every authored spotlight row.
-    spots = []
-    for i in range(len(source_world) // STRIDE):
-        record = source_world[i * STRIDE : (i + 1) * STRIDE]
-        if get(WL, 'type', record) == WL.types.spot:
-            spots.append((i, record, get(WL, 'origin', record)))
-    additions = []
-    matches = []
-    for row in rows:
-        origin = tuple(float(v) for v in row['origin'].split())
-        found = [(i, record) for i, record, point in spots if all(abs(a - b) < 0.01 for a, b in zip(origin, point))]
-        if len(found) != 1:
-            raise ValueError('Source spotlight does not uniquely match an authored compiled record')
-        i, record = found[0]
-        inactive = bytearray(record)
-        # Keep new map lights dormant until the menu opens. Native setters
-        # restore exact source range and allocate the authored shadow policy.
-        dormant = MENU.dormant_light
-        put(WL, 'radius', inactive, 0, dormant.radius)
-        clear = sum(getattr(WL.flags, f) for f in dormant.clear_flags)
-        put(WL, 'flags', inactive, 0, get(WL, 'flags', inactive) & ~clear)
-        additions.append(bytes(inactive))
-        matches.append(i)
+    additions, matches = dormant_spots(source_world, rows)
     if count + len(additions) > WL.max_count:
         raise ValueError('Native worldlight count limit exceeded')
     maps = out / 'maps'

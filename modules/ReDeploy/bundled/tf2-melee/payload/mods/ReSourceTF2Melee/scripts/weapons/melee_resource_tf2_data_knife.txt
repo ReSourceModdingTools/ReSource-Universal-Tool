@@ -1,0 +1,29 @@
+#base "melee_pilot_emptyhanded.txt"
+
+WeaponData
+{
+	"printname"							"Data Knife"
+	"shortprintname"					"Data Knife"
+	"description"						"Data Knife"
+	"longdesc"							"Data Knife"
+
+	"viewmodel"							"mdl/weapons/data_knife/ptpov_data_knife.rmdl"
+	"playermodel"						"mdl/weapons/data_knife/data_knife.rmdl"
+	"impact_effect_table"				"pulse_blade"
+	"melee_anim_1p_number"				"2" // the activity of the attack clips of this model
+
+	// Titanfall 2, pilot melee in multiplayer
+	"melee_range"						"60"
+	"melee_lunge_target_range"			"110"
+	"melee_lunge_target_angle"			"30"
+	"melee_lunge_time"					"0.3"
+	"melee_attack_animtime"				"0"
+	"melee_damage"						"100"
+	"melee_damage_heavyarmor"			"0"
+	"melee_freezelook_on_hit"			"0.25"
+	"melee_raise_recovery_animtime_normal"	"0.75"
+	"melee_raise_recovery_animtime_quick"	"0.4"
+	"impulse_force"						"35000"
+	"damage_flags"						"DF_MELEE | DF_KNOCK_BACK"
+	"melee_sound_attack_3p"				"player_melee_kick_3p"
+}

@@ -23,7 +23,7 @@ from pilots import config_edits  # noqa: E402
 from weapons import lacking  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
-FOLDER = 'mods/ResourceTitanGameplay'
+FOLDER = 'mods/ResourceTitansGameplay'  # the game loads paks in the order of the folder names and never waits for a later one: this name comes after ResourceTitans
 BODIES = 'ResourceTitans'  # made by tf2-titans
 WEAPONS = 'ResourceTitanWeapons'  # made by tf2-titan-weapons
 TEXTS = ('#NPC_AUTO_TITAN', '#NPC_AUTO_TITAN_ENHANCED', '#HOLD_TO_EMBARK', '#PRESS_TO_EMBARK',
@@ -140,4 +140,6 @@ def build(job):
             loaded = installed | {tf2port.guid_key(a['guid']) for a in tools.listed(always) if a.get('guid')}
             pak = titan_classes.build(rows, routes, tools=tools, stock=stock, server=Path(root) / 'server.dll', work=work,
                                       held=lambda name: tf2port.name_guid(name) in loaded, report=job.report)
+            if late := tf2port.loaded_too_late(tools, job.game, folder, pak):
+                raise ValueError(f'{folder.name} needs assets of mods that the game loads after it: ' + ', '.join(sorted(late)))
             tf2port.stage_paks([pak], folder, platform)

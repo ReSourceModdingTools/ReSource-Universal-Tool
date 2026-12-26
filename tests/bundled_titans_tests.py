@@ -101,6 +101,22 @@ void function ClTitanAtlas_Init( asset titan_model )
         self.assertEqual(values, {'bodyModel': 'a', 'screen': '', 'icon': 'b'})
         self.assertEqual(gone, ['screen (b)'])
 
+    def test_a_pak_may_only_need_mods_that_load_before_it(self):
+        import tempfile
+        import universal_tf2port as tf2port
+
+        class Tools:
+            def list(self, paks):
+                return {'bodies.rpak': [{'guid': '0x1', 'dependencies': []}],
+                        'classes.rpak': [{'guid': '0x2', 'dependencies': ['0x1', '0x2', '0x9']}]}[Path(paks[0]).name]
+
+        with tempfile.TemporaryDirectory() as folder:
+            pak = Path(folder) / 'mods/Titans/paks/Win64/bodies.rpak'
+            pak.parent.mkdir(parents=True)
+            pak.touch()
+            self.assertEqual(tf2port.loaded_too_late(Tools(), folder, 'mods/TitanGameplay', 'classes.rpak'), {'Titans': [tf2port.guid_key('0x1')]})
+            self.assertEqual(tf2port.loaded_too_late(Tools(), folder, 'mods/TitansGameplay', 'classes.rpak'), {})
+
     def test_a_block_for_multiplayer_only_is_read_as_multiplayer(self):
         block = 'general [{}$mp]\n{{\n\tkey 1\n}}\n'
         self.assertIn('key 1', titan_npcs.flat(block.format('')))

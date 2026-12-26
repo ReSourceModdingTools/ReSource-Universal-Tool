@@ -1,6 +1,10 @@
 {
 	"source": "scripts/vscripts/weapons/mp_titancore_siege_mode.nut",
 	"sha256": "58e6f5930ce10c8150f4ab17c58568503d4bbd088c026f37be38d5515855631e",
+	"words": {
+		"EmitSoundOnEntityOnlyToPlayer": "ResourceTF2Titan_EmitSoundOnEntityOnlyToPlayer",
+		"EmitSoundOnEntityExceptToPlayer": "ResourceTF2Titan_EmitSoundOnEntityExceptToPlayer"
+	},
 	"edits": [
 		[
 			30,

@@ -49,6 +49,19 @@ class Sounds(unittest.TestCase):
             self.scripts = [p.relative_to(top).as_posix() for c in add.call_args_list for p in c.kwargs['scripts']]
             return [(c.args[1].relative_to(top).as_posix(), c.args[4], [p.name for p in c.kwargs['packages']]) for c in add.call_args_list]
 
+    def test_a_recipe_only_runs_where_its_sounds_are_made(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder)
+            (top / 'recipe.py').write_text("def build(job):\n    (job.output / 'made').touch()\n")
+            job = bundled.Job(top, {}, top, top)
+            with self.assertRaises(RuntimeError):
+                job.output
+            mod = {'id': 'a-port', 'folder': top, 'payload': None, 'recipe': 'recipe.py', 'sources': []}
+            with mock.patch.object(bundled, '_sounds') as sounds:
+                output = bundled.make(mod, top, {}, top, lambda text: None)
+            self.assertTrue((output / 'made').is_file())
+            sounds.assert_called_once()
+
     def test_packages_without_a_bank_get_their_sounds(self):
         self.assertEqual(self.made('mods/A/paks/Win64/a.rpak'), [('mods/A', 'resource_a_port', ['a.rpak'])])
         self.assertEqual(self.made('mods/A/paks/Win64/a.rpak', sounds='shared')[0][1], 'shared')

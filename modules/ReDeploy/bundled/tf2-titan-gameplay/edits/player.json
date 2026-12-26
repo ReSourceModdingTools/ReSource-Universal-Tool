@@ -670,7 +670,8 @@
 			"do": "before",
 			"text": [
 				"\t#if SERVER",
-				"\t\tif ( ent == player && player.IsTitan() )",
+				"\t\t// Every use button makes a Titan use itself. The second use key opens the eject prompt and must not let the Pilot out.",
+				"\t\tif ( ent == player && player.IsTitan() && ( useInputFlags & ( USE_INPUT_DEFAULT | USE_INPUT_LONG ) ) )",
 				"\t\t\tClientCommand_TitanDisembark( player, [] )",
 				"\t#endif",
 				""

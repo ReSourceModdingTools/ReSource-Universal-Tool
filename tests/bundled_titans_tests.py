@@ -5,6 +5,7 @@ Usage: python tests/bundled_titans_tests.py
 
 from pathlib import Path
 from types import SimpleNamespace
+import json
 import struct
 import sys
 import tempfile
@@ -69,6 +70,16 @@ class Collision(unittest.TestCase):
         other = character_models.Characters.other_modes
         self.assertEqual(other(SimpleNamespace(profile=profile), seen[0], 'omit'), [])
         self.assertEqual(other(SimpleNamespace(profile=profile), seen[1], 'map'), ['omit'])
+
+
+class Keys(unittest.TestCase):
+    def test_only_the_use_button_lets_the_pilot_out(self):
+        """The engine makes a Titan use itself with every use button; the second use key is the eject key."""
+        edits = json.loads((ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/edits/player.json').read_text(encoding='utf-8'))
+        (edit,) = [e for e in edits['sh_codecallbacks.gnut'] if e['in'] == 'CodeCallback_OnUseEntity']
+        text = '\n'.join(edit['text'])
+        self.assertRegex(text, r'if \(.*IsTitan\(\) && \( useInputFlags & \( USE_INPUT_DEFAULT \| USE_INPUT_LONG \) \) \)\s+ClientCommand_TitanDisembark')
+        self.assertNotIn('USE_INPUT_ALT', text)
 
 
 class Functional(unittest.TestCase):

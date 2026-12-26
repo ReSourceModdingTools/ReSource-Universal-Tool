@@ -52,13 +52,33 @@ GAME_SCRIPTS = 'platform/scripts/vscripts'
 
 @dataclass
 class Job:
-    """What a recipe gets. It writes only below output (laid out like the game folder) and work (scratch)."""
+    """What a recipe gets. It writes only below output (laid out like the game folder) and work (scratch).
+
+    A recipe can write only inside make(): what it leaves is not finished until its sounds have the names of the sound bank.
+    """
 
     game: Path
     sources: dict
-    output: Path
+    place: Path
     work: Path
     report: Callable = field(default=lambda text: None)
+    recipe_runs: bool = field(default=False, init=False)
+
+    @property
+    def output(self):
+        if not self.recipe_runs:
+            raise RuntimeError('A recipe only runs in universal_bundled_mods.make(), which also finishes what the recipe leaves')
+        return self.place
+
+    @contextlib.contextmanager
+    def finished(self, mod):
+        """Run a recipe in this block. What it left gets its sounds at the end."""
+        self.recipe_runs = True
+        try:
+            yield self
+        finally:
+            self.recipe_runs = False
+        _sounds(mod, self)
 
 
 def read_manifest(path):
@@ -190,7 +210,8 @@ def listing(game, chosen=None):
     return {'ok': True, 'game': str(game), 'categories': categories, 'mods': rows}
 
 
-def _build(mod, game, sources, work, report):
+def make(mod, game, sources, work, report):
+    """Make everything a bundled mod installs, below a new folder work/output. Installs and staged packages both come from here."""
     output, scratch = work / 'output', work / 'work'
     output.mkdir()
     scratch.mkdir()
@@ -202,8 +223,8 @@ def _build(mod, game, sources, work, report):
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
         job = Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report)
-        recipe.build(job)
-        _sounds(mod, job)
+        with job.finished(mod):
+            recipe.build(job)
     return output
 
 
@@ -211,12 +232,12 @@ def _sounds(mod, job):
     """The sounds that a finished port names, for a recipe that made no sound bank itself: in its animations, settings and texts,
     and in the game's own scripts that only run because of this mod (game_scripts, file name patterns)."""
     # mod['mods'] has the ids of the mods, and a folder can have another name.
-    folders = sorted(p for p in (job.output / redeploy.MODS_DIR).glob('*') if p.is_dir())
+    folders = sorted(p for p in (job.place / redeploy.MODS_DIR).glob('*') if p.is_dir())
     packages = sorted(p for folder in folders for p in (folder / 'paks/Win64').glob('*.rpak'))
-    if not packages or any((job.output / mod_banks.SHIP).glob('*.mbnk')):
+    if not packages or any((job.place / mod_banks.SHIP).glob('*.mbnk')):
         return
     made = mod_banks.add_bank(
-        job.game, packages[0].parents[2], job.output, job.work / 'port-sounds', mod['sounds'] or 'resource_' + mod['id'].replace('-', '_'),
+        job.game, packages[0].parents[2], job.place, job.work / 'port-sounds', mod['sounds'] or 'resource_' + mod['id'].replace('-', '_'),
         sources=list(job.sources.values()), packages=packages,
         scripts=[*folders, *(p for shape in mod['game_scripts'] for p in sorted((job.game / GAME_SCRIPTS).rglob(shape)) if p.is_file())])
     for _, text in port_sounds.messages(made):
@@ -297,7 +318,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
         with rut_job_log.item('mod', mod['label'], text=f'{at + 1} of {len(order)}'), \
              tempfile.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
             with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
-                output = _build(mod, game, sources, Path(folder), report) if mod['mods'] else None
+                output = make(mod, game, sources, Path(folder), report) if mod['mods'] else None
             if output:
                 _check_slots(game, output)
                 for old, name in tf2port.order_folders(tf2port.Tools(), game, output).items():

@@ -1,4 +1,5 @@
 global function DEV_SpawnTestSquad
+global function DEV_SpawnType
 global function DEV_TestDrone
 global function DEV_TestTick
 global function DEV_NpcHelp
@@ -166,6 +167,20 @@ struct
 	array<string> testCallWhy // what the plugin said about the call for help that was made last
 	array<NpcTestSetting> testSettings
 } file
+
+// Console: script DEV_SpawnType( "npc_soldier_tf1_bish" ): 1 NPC of any AI type, 99 = an enemy of every player
+void function DEV_SpawnType( string aiType, int team = 99 )
+{
+	entity player = GetPlayerArray()[0]
+	vector origin = GetPlayerCrosshairOrigin( player )
+	string base = expect string( Dev_GetAISettingByKeyField_Global( aiType, "BaseClass" ) )
+	entity npc = CreateNPC( base, team, origin, < 0, VectorToAngles( player.GetOrigin() - origin ).y, 0 > )
+	SetSpawnOption_AISettings( npc, aiType )
+	DispatchSpawn( npc )
+	file.testSpawned.append( npc )
+	entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+	printt( "Test NPC:", aiType, npc.GetModelName(), "in hand", IsValid( held ) ? held.GetWeaponClassName() : "none" )
+}
 
 // Console: script DEV_SpawnTestSquad()
 // Spawns a squad where the first player is aiming, led by the TF2 NPC Behavior mod's Shield Captain
@@ -431,6 +446,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_NpcState()                   prints what each test soldier is doing now" )
 	printt( "DEV_NpcReference()               has the plugin write its script reference" )
 	printt( "--- squads and tactics" )
+	printt( "DEV_SpawnType( \"npc_soldier\" )   1 NPC of any AI type where you aim" )
 	printt( "DEV_SpawnTestSquad()             a squad with a Shield Captain where you aim" )
 	printt( "DEV_NpcPlans()                   lists every plan" )
 	printt( "DEV_TestPlan( plan )             a squad runs 1 plan of that list" )

@@ -22,6 +22,7 @@ void function DevMenu_AddEntries()
 		return
 	DevMenu_Page( "Titanfall 2 Weapons", DevMenu_Weapons )
 	DevMenu_Page( "NPC Tests", DevMenu_Npc )
+	DevMenu_Page( "Titanfall 1 Characters", DevMenu_TitanfallOne )
 }
 
 void function DevMenu_ClearWeapons()
@@ -85,6 +86,39 @@ void function DevMenu_NpcWeapon()
 {
 	foreach ( DevMenuWeapon weapon in file.weapons )
 		DevMenu_Test( weapon.name, "TestWeapon( \"" + weapon.weaponClass + "\" )" )
+}
+
+// ---- Titanfall 1
+
+void function DevMenu_TitanfallOne()
+{
+	DevMenu_Test( "Remove what the tests spawned", "NpcCleanup()" )
+	DevMenu_Test( "Bish", "SpawnType( \"npc_soldier_tf1_bish\" )" )
+	DevMenu_Test( "Sarah", "SpawnType( \"npc_soldier_tf1_sarah\" )" )
+	DevMenu_Test( "MacAllan", "SpawnType( \"npc_soldier_tf1_macallan\" )" )
+	DevMenu_Test( "Barker", "SpawnType( \"npc_soldier_tf1_barker\" )" )
+	DevMenu_Test( "Blisk", "SpawnType( \"npc_soldier_tf1_blisk\" )" )
+	DevMenu_Test( "Graves", "SpawnType( \"npc_soldier_tf1_graves\" )" )
+	DevMenu_Test( "Spyglass", "SpawnType( \"npc_soldier_tf1_spyglass\" )" )
+	DevMenu_Test( "IMC Grunt", "SpawnType( \"npc_soldier_tf1_imc_grunt\" )" )
+	DevMenu_Test( "IMC Grunt, Anti-Titan", "SpawnType( \"npc_soldier_tf1_imc_grunt_anti_titan\" )" )
+	DevMenu_Test( "IMC Grunt Captain", "SpawnType( \"npc_soldier_tf1_imc_grunt_captain\" )" )
+	DevMenu_Test( "Militia Grunt", "SpawnType( \"npc_soldier_tf1_militia_grunt\" )" )
+	DevMenu_Test( "Militia Grunt, Anti-Titan", "SpawnType( \"npc_soldier_tf1_militia_grunt_anti_titan\" )" )
+	DevMenu_Test( "Militia Grunt Captain", "SpawnType( \"npc_soldier_tf1_militia_grunt_captain\" )" )
+	DevMenu_Test( "IMC Pilot, Rifle", "SpawnType( \"npc_soldier_tf1_imc_pilot_rifle\" )" )
+	DevMenu_Test( "IMC Pilot, CQB", "SpawnType( \"npc_soldier_tf1_imc_pilot_cqb\" )" )
+	DevMenu_Test( "IMC Pilot, Marksman", "SpawnType( \"npc_soldier_tf1_imc_pilot_marksman\" )" )
+	DevMenu_Test( "Militia Pilot, Rifle", "SpawnType( \"npc_soldier_tf1_militia_pilot_rifle\" )" )
+	DevMenu_Test( "Militia Pilot, CQB", "SpawnType( \"npc_soldier_tf1_militia_pilot_cqb\" )" )
+	DevMenu_Test( "Militia Pilot, Marksman", "SpawnType( \"npc_soldier_tf1_militia_pilot_marksman\" )" )
+	DevMenu_Test( "Female Pilot, Rifle", "SpawnType( \"npc_soldier_tf1_female_pilot_rifle\" )" )
+	DevMenu_Test( "Female Pilot, CQB", "SpawnType( \"npc_soldier_tf1_female_pilot_cqb\" )" )
+	DevMenu_Test( "Female Pilot, Marksman", "SpawnType( \"npc_soldier_tf1_female_pilot_marksman\" )" )
+	DevMenu_Test( "IMC Spectre", "SpawnType( \"npc_spectre_tf1_imc\" )" )
+	DevMenu_Test( "Militia Spectre", "SpawnType( \"npc_spectre_tf1_militia\" )" )
+	DevMenu_Test( "Corporate Spectre", "SpawnType( \"npc_spectre_tf1_corporate\" )" )
+	DevMenu_Test( "Marvin", "SpawnType( \"npc_marvin_tf1\" )" )
 }
 
 // ---- NPC tests

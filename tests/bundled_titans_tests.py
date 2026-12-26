@@ -10,10 +10,13 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / p) for p in ('modules/RePort/porting', 'modules/ReInterface/rui', 'foundation/scripts')]
+sys.path[:0] = [str(ROOT / p) for p in ('modules/RePort/porting', 'modules/ReBuild/ai_authoring', 'modules/ReInterface/rui', 'foundation/scripts')]
 import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
+import titan_classes  # noqa: E402
+import titan_damage  # noqa: E402
+import titan_npcs  # noqa: E402
 import titans  # noqa: E402
 from pilots import character_models  # noqa: E402
 
@@ -63,6 +66,45 @@ class Collision(unittest.TestCase):
         other = character_models.Characters.other_modes
         self.assertEqual(other(SimpleNamespace(profile=profile), seen[0], 'omit'), [])
         self.assertEqual(other(SimpleNamespace(profile=profile), seen[1], 'map'), ['omit'])
+
+
+class Functional(unittest.TestCase):
+    NAME = 'scripts/vscripts/client/objects/cl_titan_atlas.nut'
+    TEXT = """global function ClTitanAtlas_Init
+
+void function ClTitanAtlas_Init( asset titan_model )
+{
+	InitModelFXGroup( titan_model )
+	ModelFX_AddTagBreakFX( 1, "exp_L", $"xo_exp", "sound" )
+	//ModelFX_AddTagBreakGib( 1, "exp_L", $"models/gibs/unused.mdl", GIBTYPE_DEATH, 400, 500 )
+	ModelFX_AddTagBreakGib( 1, "exp_L", $"models/gibs/arm.mdl", GIBTYPE_DEATH, 400, 500 )
+}
+"""
+
+    def test_damage_of_each_body_comes_from_the_script_its_class_names(self):
+        texts = titan_damage.families([self.NAME, 'scripts/vscripts/client/cl_other.nut'], lambda name: self.TEXT)
+        rows = [{'id': 'a', 'settings': {'top': {'autoprecache_script': 'atlas'}, 'global': {'bodymodel': 'models\\titans\\a.mdl'}}}]
+        bodies = titan_damage.bodies(rows, texts)
+        self.assertEqual(bodies, {'models/titans/a.mdl': 'atlas'})
+        self.assertEqual(titan_damage.gibs(texts), ['models/gibs/arm.mdl'])
+        made = titan_damage.script(texts, bodies, {'models/titans/a.mdl': 'mdl/a.rmdl', 'models/gibs/arm.mdl': 'mdl/arm.rmdl'})
+        for line in ('PrecacheModel( $"mdl/arm.rmdl" )', 'PrecacheParticleSystem( $"xo_exp" )', 'ResourceTF2TitanDamage_Atlas( $"mdl/a.rmdl" )'):
+            self.assertIn(line, made)
+        self.assertNotIn('ClTitanAtlas_Init', made)
+        self.assertNotIn('unused', made)
+        with self.assertRaises(ValueError):
+            titan_damage.bodies([{'id': 'b', 'settings': {'top': {}, 'global': {'autoprecache_script': 'none', 'bodymodel': 'models/b.mdl'}}}], texts)
+
+    def test_only_assets_the_game_does_not_load_are_emptied(self):
+        fields = [{'name': 'bodyModel', 'type': 'asset_path'}, {'name': 'screen', 'type': 'asset_path'}, {'name': 'icon', 'type': 'string'}]
+        values, gone = titan_classes.without_absent({'bodyModel': 'a', 'screen': 'b', 'icon': 'b'}, fields, {'a'}.__contains__)
+        self.assertEqual(values, {'bodyModel': 'a', 'screen': '', 'icon': 'b'})
+        self.assertEqual(gone, ['screen (b)'])
+
+    def test_a_block_for_multiplayer_only_is_read_as_multiplayer(self):
+        block = 'general [{}$mp]\n{{\n\tkey 1\n}}\n'
+        self.assertIn('key 1', titan_npcs.flat(block.format('')))
+        self.assertNotIn('key 1', titan_npcs.flat(block.format('!')))
 
 
 if __name__ == '__main__':

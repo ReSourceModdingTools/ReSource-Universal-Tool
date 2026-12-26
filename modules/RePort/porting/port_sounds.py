@@ -58,8 +58,8 @@ def _format():
     return json.loads((HERE / 'sound_events.json').read_text(encoding='utf-8'))
 
 
-def sequence_rows(data):
-    """(place of the row, its size, room for the name, the name) of every sound event of one Season 3 rseq. A footstep has no name."""
+def _sound_rows(data):
+    """(kind, place of the row, its size, room for the name, the name) of every sound event of one Season 3 rseq."""
     from resource_model.animations import Reader, _name, studio
 
     reader = Reader(data)
@@ -71,20 +71,34 @@ def sequence_rows(data):
         _, number, _ = reader.unpack('<fii', row)
         kind = _name(reader, row, 12 + size)
         option = bytes(reader.slice(row + 12, size)).split(b'\0', 1)[0].decode('utf-8', 'replace').strip()
-        if option if (event := _sound_event(kind, number)) == 'named' else event:
-            yield row, stride, size, option
+        event = _sound_event(kind, number)
+        if event == 'footstep' or event and option:
+            yield event, row, stride, size, option
+
+
+def sequence_rows(data):
+    """(place of the row, its size, room for the name, the name) of the events that name a whole sound, and of steps, without a name."""
+    for kind, *row in _sound_rows(data):
+        if kind != 'by_type':
+            yield tuple(row)
+
+
+def sounds_by_type(data):
+    """The names in one rseq that the engine puts the footstep type of the NPC or player in front of."""
+    return {text for kind, *_, text in _sound_rows(data) if kind == 'by_type'}
 
 
 def _sound_event(name, number):
-    """'named' for an event of a sequence that plays the sound it names, 'footstep' for a step, else None."""
-    return next((kind for kind in ('named', 'footstep') if name in _format()[kind] or (not name and number in _format()[kind].values())), None)
+    """'named' for an event of a sequence that plays the sound it names, 'by_type' for one that names it without the
+    footstep type, 'footstep' for a step, else None."""
+    return next((kind for kind in ('named', 'by_type', 'footstep') if name in _format()[kind] or (not name and number in _format()[kind].values())), None)
 
 
 def model_sounds(data):
     """The sounds that the sequences of a source model name."""
     from resource_model.animations import model_sequence_events
 
-    options = {option for name, number, option in model_sequence_events(data) if _sound_event(name, number)}
+    options = {option for name, number, option in model_sequence_events(data) if _sound_event(name, number) == 'named'}
     return {text for option in options if (text := option.decode('utf-8', 'replace').strip())}
 
 
@@ -300,19 +314,17 @@ def loaded_banks(ship):
 
 
 def footstep_types(game, models, work):
-    """Footstep prefixes the source game's AI settings give to these models."""
+    """Footstep prefixes the AI settings of a source game, packed or as loose files, give to these models."""
     wanted = {Path(name.replace('\\', '/')).stem.casefold() for name in models}
+    if not wanted:
+        return set()
     packages = sorted((Path(game) / 'vpk').glob('*_dir.vpk'))
-    if not wanted or not packages:
-        return set()
     match = ['--match', '*scripts/aisettings*']
-    owners = {row['file_name'] for row in _inventory(packages, *match)}
-    packages = [p for p in packages if p.name in owners]
-    if not packages:
-        return set()
-    _native(['export', *packages, *match, '--out', work])
+    owners = {row['file_name'] for row in _inventory(packages, *match)} if packages else set()
+    if packages := [p for p in packages if p.name in owners]:
+        _native(['export', *packages, *match, '--out', work])
     settings = {}
-    for path in Path(work).rglob('*.txt'):
+    for path in [*(Path(game) / 'scripts/aisettings').rglob('*.txt'), *Path(work).rglob('*.txt')]:
         text = re.sub(r'//[^\n]*', '', path.read_text(encoding='utf-8', errors='replace'))
         settings[path.stem.casefold()] = [(k.casefold(), v) for k, v in SETTING.findall(text)]
 
@@ -495,14 +507,15 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
     with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor() as early:
         temp = Path(temp)
         extracted, packed_models, settings_packs = package_content(packages, temp / 'flat')
-        rows, walks = [], False  # rows: (GUID, row, room, name) of the sound events in the sequences
+        rows, walks, typed = [], False, set()  # rows: (GUID, row, room, name) of the sound events in the sequences
         for data, guid in [*((Path(p).read_bytes(), None) for p in sequences), *extracted]:
+            typed |= sounds_by_type(data)
             for at, stride, room, text in sequence_rows(data):
                 walks |= not text
                 if text:
                     rows.append((guid, data[at : at + stride], room, text))
         explicit = {event_key(old): (old, new) for old, new in (renames or {}).items()}
-        if not rows and not explicit and not walks and not scripts and not events and not settings_packs:
+        if not rows and not explicit and not walks and not typed and not scripts and not events and not settings_packs:
             return dict(report, status='not-applicable')
         ship = target_ship(target)
         if ship is None:
@@ -525,6 +538,8 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
             if event_key(new) in present or event_key(new) in known:
                 raise ValueError(f'The new sound name {new} is in use')
         families = footstep_families(known)
+        for start, keys in families.items():
+            keys.update(key for text in typed if (key := f'{start}_{event_key(text)}') in known)
         names = sound_names.new_names(
             known.values(), {key for key, (owner, _) in present.items() if owner.casefold() in own}, source_tag(bank_path), families,
         ) if bank else {}
@@ -532,6 +547,13 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         # A port that was made before says the new names already.
         back = {event_key(new): key for key, new in names.items()}
         back_steps = {event_key(new): start for start, new in new_steps.items()}
+        # Which names a family has besides its steps depends on the animations of the port. One that another port gave stays.
+        for event in events:
+            key = event_key(event)
+            for new, start in back_steps.items():
+                old = start + key[len(new):]
+                if key.startswith(new + '_') and old in known and key not in back and key not in known:
+                    names[old], back[key] = event, old
 
         # Three slow readings that do not need each other: the texts of both games and the list of the game's own assets.
         if bank and (rows or settings_packs):
@@ -590,8 +612,10 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         steps = {event_key(m[2]) for path in sound_names.text_files(ported) for m in STEPS.finditer(sound_names._text(path))}
         steps |= {event_key(value) for guid, field, value in settings if field.casefold() == 'footstep_type' and guid not in spared}
         prefixes = set()
-        if walks and bank:
-            prefixes = {event_key(p) for p in footstep_types(game, {*models, *packed_models}, temp / 'settings')}
+        if (walks or typed) and bank:
+            roots = dict.fromkeys([game, *(root for root in map(Path, sources) if root.is_dir())])
+            prefixes = {event_key(p) for at, root in enumerate(roots)
+                        for p in footstep_types(root, {*models, *packed_models}, temp / f'settings-{at}')}
         wanted.update((key, key) for p in prefixes | steps for key in families.get(back_steps.get(p, p), ()))
         wanted.update((key, old) for key, (old, _) in explicit.items())
         forced = {back[key] for key in wanted if key in back and key not in known}
@@ -600,6 +624,8 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         ready, blocked, differs, kept, joined = [], {}, {}, [], set()
         new, stock, aliases, new_types = {}, {}, {}, {}
         lost = [text for key, text in wanted.items() if key not in known and key not in present]
+        sounds = known.keys() | present.keys()
+        lost += [text for text in typed if not any(f'{p}_{event_key(text)}' in sounds for p in prefixes | steps)]
         if bank:
             importable, blocked = _importable(bank, {known[key] for key in wanted if key in known})
             asked = {event_key(event) for event in importable}
@@ -675,6 +701,10 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
             Path(out).parent.mkdir(parents=True, exist_ok=True)
             ahead.export(Path(out), bank_path, ready, ship, bank_name, stock_project=project, stock=stock, aliases=aliases,
                          renames={known[key]: text for key, text in new.items()})
+            import mod_banks
+
+            for path in Path(out).glob('mods/*/' + mod_banks.LIST):
+                mod_banks.write_lists(path.parents[2], bank_name, (mod_banks.SHARED_LIST,))
             report.update(output=str(out), bank=bank_name)
         if apply and (new or new_types):
             spoken = {key: text for key, text in new.items() if key not in explicit}

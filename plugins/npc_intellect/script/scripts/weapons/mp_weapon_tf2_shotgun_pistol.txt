@@ -4,4 +4,8 @@ WeaponData
 {
 	"weaponBaseClass"	"mp_weapon_shotgun_pistol"
 	"playermodel"	"mdl/ports/w_pstl_sa3_8b91e9a0/w_pstl_sa3.rmdl"
+	"npc_min_burst"	"1"
+	"npc_max_burst"	"1"
+	"npc_rest_time_between_bursts_min"	"0.5"
+	"npc_rest_time_between_bursts_max"	"0.5"
 }

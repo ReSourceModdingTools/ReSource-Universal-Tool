@@ -1,0 +1,22 @@
+{
+	"source": "scripts/vscripts/weapons/mp_projectile_weapon_gunship_launcher.nut",
+	"sha256": "f82ee8d4c254e74b55d068c24bb5a21f91365adf3c2255065f39ace5354b6599",
+	"edits": [
+		[
+			131,
+			1,
+			""
+		],
+		[
+			154,
+			0,
+			"expect vector("
+		],
+		[
+			159,
+			0,
+			")"
+		]
+	],
+	"assets": true
+}

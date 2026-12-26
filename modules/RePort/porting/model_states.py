@@ -12,10 +12,11 @@ from pathlib import Path
 import struct
 
 import manifest_core
+from studio_skins import SKINS, skin_names
 from vmt_recipe_registry import items
 
 # Season 3 studio header (version 54)
-LENGTH, TYPES, TEXTURES, SKINS = 0x50, 0xCC, 0xD0, 0xE0
+LENGTH, TYPES, TEXTURES = 0x50, 0xCC, 0xD0
 TEXTURE = '<iQ'
 
 
@@ -38,13 +39,6 @@ def textures(studio):
     count, table = struct.unpack_from('<II', studio, TEXTURES)
     return [(_text(studio, at + name).decode('utf-8'), guid) for at in range(table, table + 12 * count, 12)
             for name, guid in [struct.unpack_from(TEXTURE, studio, at)]]
-
-
-def skin_names(studio):
-    """The name of each skin. The table after the skins has the offset of every name but the first, which is empty."""
-    width, count, table = struct.unpack_from('<III', studio, SKINS)
-    at = (table + 2 * width * count + 3) & ~3
-    return [''] + [_text(studio, offset).decode('utf-8') for offset in struct.unpack_from(f'<{count - 1}i', studio, at)]
 
 
 def with_states(studio, states):
@@ -89,9 +83,11 @@ def with_states(studio, states):
 
 def _variants(receipt, entry, assets):
     """The material in each color: ({state: (name, GUID)}, the new entries of the project)."""
+    from porting_core import shader_module
     from port_vmt_proxies import write_wrapper
     from resource_model.identity import asset_guid
 
+    vertex_inputs = shader_module('skinned_frame_policy').use_vertex_profile
     source = (assets / entry).with_suffix('.json')
     material, states, entries = _json(source), {}, []
     for state, color in items('weak_spot_colors'):
@@ -100,9 +96,10 @@ def _variants(receipt, entry, assets):
         for layer in values['weak_spot']['layers']:
             values['layers'][layer]['tint'] = [c / 255 for c in color]
         values['tint'] = values['layers'][0]['tint']
-        shader = write_wrapper(
-            assets / 'shaderset', values, receipt['frame_atlas'], secondary_atlas=receipt['secondary_frame_atlas'],
-            secondary_frame_count=receipt['secondary_frames'], draw_family=receipt['draw_family'])
+        with vertex_inputs(receipt['vertex_profile']):
+            shader = write_wrapper(
+                assets / 'shaderset', values, receipt['frame_atlas'], secondary_atlas=receipt['secondary_frame_atlas'],
+                secondary_frame_count=receipt['secondary_frames'], draw_family=receipt['draw_family'])
         route = Path(entry)
         stem, family = route.stem.removesuffix('_' + material['shaderType']), '_' + material['shaderType']
         route = route.with_name(f'{stem}_{state}{family if route.stem.endswith(family) else ""}{route.suffix}').as_posix()

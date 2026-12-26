@@ -96,6 +96,29 @@ class Scripts(unittest.TestCase):
         crlf = npc_mods.edit_script(SCRIPT.replace('\n', '\r\n'), edits)
         self.assertEqual(crlf, want.replace('\n', '\r\n'))
 
+    def test_uncomment_restores_the_code_that_is_there(self):
+        text = 'void function A()\n{\n\t//Old( a )\n\tLive()\n\t/*\t// why\n\tBlock( b )*/\n}\n// void function B()\n// {\n// \tC()\n// }\n'
+        edits = [{'in': 'A', 'at': r'^Old\(', 'do': 'uncomment', 'words': {'Old': 'New'}},
+                 {'in': 'A', 'at': '^// why', 'to': r'^\tBlock', 'do': 'uncomment'},
+                 {'at': '^void function B', 'to': '^}', 'do': 'uncomment'}]
+        want = 'void function A()\n{\n\tNew( a )\n\tLive()\n\t\t// why\n\tBlock( b )\n}\nvoid function B()\n{\n\tC()\n}\n'
+        self.assertEqual(npc_mods.edit_script(text, edits), want)
+        self.assertEqual(npc_mods.edit_script(want, edits[1:]), want)
+        self.assertEqual(npc_mods.edit_script(text.replace('\n', '\r\n'), edits), want.replace('\n', '\r\n'))
+        for edit in ({'at': '^Gone'}, {'at': r'^Old\(', 'in': 'A', 'words': {'x9': ''}}, {'at': '^void function B', 'to': '^Gone'}):
+            with self.assertRaises(ValueError):
+                npc_mods.edit_script(text, [{'do': 'uncomment', **edit}])
+
+    def test_text_of_the_source_game_is_taken_from_it(self):
+        theirs = 'void function Setup()\n{\n\tDefine( "a",\n\t\tpt( 0, 1 ) )  \n\tDefineBig( "b", 1 )\n\tDefine( "c", 2 )\n}\n'
+        edit = {'in': '', 'at': '^last$', 'do': 'before', 'done': '"a"', 'text': {'script': 'x.gnut', 'call': r'Define\w*', 'names': ['a', 'b']}}
+        want = 'first\n\tDefine( "a",\n\t\tpt( 0, 1 ) )\n\tDefineBig( "b", 1 )\nlast'
+        self.assertEqual(npc_mods.edit_script('first\nlast', [edit], source={'x.gnut': theirs}.get), want)
+        self.assertEqual(npc_mods.edit_script(want, [edit], source={'x.gnut': theirs}.get), want)
+        edit['text']['names'] = ['gone']
+        with self.assertRaisesRegex(ValueError, 'gone'):
+            npc_mods.edit_script('first\nlast', [edit], source={'x.gnut': theirs}.get)
+
     def test_changed_script_is_refused(self):
         for edit, text in (({'in': 'One', 'at': '^int z'}, 'does not have line'), ({'in': '', 'at': '^int a'}, 'more than 1'),
                            ({'in': 'Three', 'at': '.'}, 'no function')):
@@ -195,17 +218,31 @@ class WeakSpots(unittest.TestCase):
         self.assertEqual(new[types : types + 4], b'\1\2\2\2')
         self.assertEqual(new[0x100 : len(old)], old[0x100:])
 
+    def test_camo_skins_have_names(self):
+        import source_customization
+
+        metadata = {f'0x{guid:016x}': {'glueFlags': '0x40000', 'shaderType': 'sknp'} for guid in (1, 2)}
+        new = self.studio(2, ['elite'])
+        for family in range(2):
+            new, _ = source_customization.append_skin_families(new, metadata, layer_count=3, base_family=family)
+        self.assertEqual(model_states.skin_names(new), ['', 'elite', 'skin2', 'skin3', 'skin4', 'skin5'])
+        self.assertEqual(self.rows(new)[:2], [(0, 1), (1, 0)])
+        self.assertEqual(len(set(self.rows(new))), 6)
+
     def test_a_port_with_a_marker(self):
+        from porting_core import shader_module
         from resource_model.identity import asset_guid
 
         guid = asset_guid(self.MARKER)
         layers = [{'tint': [1, 0, 0]}, {'tint': [1, 0, 0]}]
         receipt = {'proxy_parameters': {'layers': layers, 'global_alpha': 0.0, 'weak_spot': {'alpha': 1.0, 'layers': [0]}},
-                   'frame_atlas': {}, 'secondary_frame_atlas': {}, 'secondary_frames': 1, 'draw_family': 'sknp'}
-        written = []
+                   'frame_atlas': {}, 'secondary_frame_atlas': {}, 'secondary_frames': 1, 'draw_family': 'sknp',
+                   'vertex_profile': {'frame': 'float32', 'color': False}}
+        written, profiles = [], []
 
         def wrapper(folder, values, *_, **__):
             written.append(values)
+            profiles.append(shader_module('skinned_frame_policy').vertex_profile())
             return Path(folder) / f'0x{len(written)}.msw'
 
         with tempfile.TemporaryDirectory() as folder, mock.patch('port_vmt_proxies.write_wrapper', wrapper):
@@ -227,6 +264,7 @@ class WeakSpots(unittest.TestCase):
         self.assertEqual(model_states.skin_names(studio), ['', 'weakspot_red', 'weakspot_white', 'weakspot_pink'])
         self.assertIn(('marker_weakspot_red', asset_guid('material/marker_weakspot_red_sknp.rpak')), model_states.textures(studio))
         self.assertEqual([v['global_alpha'] for v in written], [1.0] * 3)
+        self.assertEqual(profiles, [receipt['vertex_profile']] * 3)  # the colors are drawn on the same meshes
         self.assertEqual(written[1]['layers'], [{'tint': [1.0] * 3}, {'tint': [1, 0, 0]}])
         self.assertEqual(sum(e['_type'] == 'matl' for e in data['files']), 4)
 
@@ -279,6 +317,25 @@ def project(banks, body=b'body'):
     struct.pack_into('<I', data, mod_banks.ROWS, rows)
     data[mod_banks.COUNT] = len(banks)
     return bytes(data)
+
+
+class ImpactSounds(unittest.TestCase):
+    OURS = ('ImpactTable\r\n{\r\n\tInfo\r\n\t{\r\n\t\t"ricochet"\t"Lost.One"\r\n\t}\r\n\tSound_victim_from_AI // of an NPC\r\n\t{\r\n'
+            '\t\t"F" "Lost.One" // skin\r\n\t\t"P" "Kept.One"\r\n\t\t"H" "Lost.Two"\r\n\t\t//"F" "Lost.One"\r\n\t}\r\n}\r\n')
+    THEIRS = ('ImpactTable\n{\n\tInfo\n\t{\n\t\t"ricochet"\t"Here.One"\n\t}\n\tSound\n\t{\n\t\t"F" "Other.One"\n\t}\n\tSound_victim_from_AI\n\t{\n'
+              '\t\t"F" "Here.One"\n\t\t"P" "Here.Two"\n\t\t"H" "Gone.Too"\n\t}\n}\n')
+
+    def heard(self, text):
+        return npc_mods.heard_impacts(text, self.THEIRS, {'here_one', 'here_two', 'other_one', 'kept_one'}, lambda name: name.replace('.', '_').casefold())
+
+    def test_only_a_lost_sound_takes_the_one_of_the_same_place(self):
+        text, changes = self.heard(self.OURS)
+        self.assertEqual(changes, [('Lost.One', 'Here.One')])
+        self.assertEqual(text, self.OURS.replace('"F" "Lost.One" // skin', '"F" "Here.One" // skin'))
+
+    def test_a_second_pass_changes_nothing(self):
+        text, _ = self.heard(self.OURS)
+        self.assertEqual(self.heard(text), (text, []))
 
 
 class SoundProject(Folder):

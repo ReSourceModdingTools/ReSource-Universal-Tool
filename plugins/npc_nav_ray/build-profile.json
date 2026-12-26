@@ -1,0 +1,16 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceNpcNavRay",
+ "standard": "c++20",
+ "sources": [
+  "npc_nav_ray.cpp"
+ ],
+ "tests": [
+  {
+   "name": "npc_nav_ray_tests",
+   "sources": [
+    "tests.cpp"
+   ]
+  }
+ ]
+}

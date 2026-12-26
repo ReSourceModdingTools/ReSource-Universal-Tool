@@ -956,7 +956,7 @@ class SquadModule final : public Module
         const TacticsSettings& tactics = core_->settings().tactics;
         if (own == kNoSquad && him.out)
             return;
-        if (own == kNoSquad && !passes(tactics.managed, traits_of(who, him)))
+        if (own == kNoSquad && ((body_ && body_->own_behavior(who)) || !passes(tactics.managed, traits_of(who, him))))
             return;
         SquadId to = has_sync_         ? sync_.wanted(*core_, him.npc, who, team, own != kNoSquad, now)
                      : own == kNoSquad ? core_->create(team, now)

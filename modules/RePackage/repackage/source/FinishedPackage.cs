@@ -15,6 +15,8 @@ internal sealed class FinishedPackage : IDisposable
     internal readonly record struct Edit(long Offset, byte[] Bytes);
     // Data for a page of its own. The pointer field at Field of the asset's header will name it.
     internal readonly record struct Addition(Asset Owner, int Field, uint Flags, uint Alignment, byte[] Bytes);
+    // Data that goes in front of what a page holds at Offset.
+    internal readonly record struct Insertion(int Page, uint Offset, byte[] Bytes);
 
     private readonly FileStream stream;
     private readonly string? expanded;
@@ -224,6 +226,96 @@ internal sealed class FinishedPackage : IDisposable
                 target.Write(edit.Bytes);
             }
         });
+    }
+
+    // Grows pages in place. Edits name places in the package as it was. Pointers follow what they point at.
+    internal void Write(string output, List<Edit> edits, List<Insertion> insertions)
+    {
+        byte[] header = Read(0, HeaderSize);
+        int U16(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(offset));
+        int Count(int offset) => BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(offset));
+        long segmentTable = HeaderSize + U16(72) + U16(74);
+        long pageTable = segmentTable + (long)U16(76) * SegmentSize;
+        long relocationTable = pageTable + (long)U16(78) * PageSize;
+        long entryTable = relocationTable + Count(84) * 8L;
+        long useTable = entryTable + (long)Count(88) * AssetSize;
+
+        // Whole steps of the segment's alignment leave everything behind them aligned.
+        var rows = new List<(int Page, uint Offset, long At, byte[] Bytes)>();
+        var tables = new SortedDictionary<long, byte[]>();
+        byte[] Row(long at, int size) => tables.TryGetValue(at, out byte[]? row) ? row : tables[at] = Read(at, size);
+        foreach (Insertion insertion in insertions.OrderBy(row => row.Page).ThenBy(row => row.Offset))
+        {
+            byte[] page = Row(pageTable + (long)insertion.Page * PageSize, PageSize);
+            byte[] segment = Row(segmentTable + (long)BinaryPrimitives.ReadUInt32LittleEndian(page) * SegmentSize, SegmentSize);
+            uint alignment = Math.Max(1, BinaryPrimitives.ReadUInt32LittleEndian(segment.AsSpan(4)));
+            var bytes = new byte[(insertion.Bytes.Length + alignment - 1) / alignment * alignment];
+            insertion.Bytes.CopyTo(bytes, 0);
+            uint size = BinaryPrimitives.ReadUInt32LittleEndian(page.AsSpan(8));
+            BinaryPrimitives.WriteUInt32LittleEndian(page.AsSpan(8), checked(size + (uint)bytes.Length));
+            BinaryPrimitives.WriteInt64LittleEndian(segment.AsSpan(8),
+                BinaryPrimitives.ReadInt64LittleEndian(segment.AsSpan(8)) + bytes.Length);
+            rows.Add((insertion.Page, insertion.Offset, pages[insertion.Page] + insertion.Offset, bytes));
+        }
+        var byPage = rows.ToLookup(row => row.Page);
+        // The place of a pointer in the file, and the pointer as it must be now. Nothing is written when it stays the same.
+        void Follow(long at)
+        {
+            byte[] pointer = Read(at, 8);
+            uint page = BinaryPrimitives.ReadUInt32LittleEndian(pointer), offset = BinaryPrimitives.ReadUInt32LittleEndian(pointer.AsSpan(4));
+            if (page >= pages.Length)
+                return;
+            long moved = byPage[(int)page].Where(row => row.Offset <= offset).Sum(row => (long)row.Bytes.Length);
+            if (moved == 0)
+                return;
+            BinaryPrimitives.WriteUInt32LittleEndian(pointer.AsSpan(4), checked((uint)(offset + moved)));
+            edits.Add(new(at, pointer));
+        }
+        edits = [.. edits];
+        for (int index = 0; index < Count(84); ++index)
+        {
+            Follow(relocationTable + index * 8L);
+            Follow(Locate(pages, Read(relocationTable + index * 8L, 8)));
+        }
+        for (int index = 0; index < Count(88); ++index)
+        {
+            Follow(entryTable + (long)index * AssetSize + 16);
+            Follow(entryTable + (long)index * AssetSize + 24);
+        }
+        for (int index = 0; index < Count(92); ++index)
+            Follow(useTable + index * 8L);
+        edits.AddRange(tables.Select(row => new Edit(row.Key, row.Value)));
+
+        long total = stream.Length + rows.Sum(row => (long)row.Bytes.Length);
+        BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(24), total);
+        BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(48), total);
+        edits.Add(new(0, header));
+        Save(output, target =>
+        {
+            stream.Position = 0;
+            foreach (var row in rows)
+            {
+                CopyUntil(target, row.At);
+                target.Write(row.Bytes);
+            }
+            CopyUntil(target, stream.Length);
+            foreach (Edit edit in edits)
+            {
+                target.Position = edit.Offset + rows.Where(row => row.At <= edit.Offset).Sum(row => (long)row.Bytes.Length);
+                target.Write(edit.Bytes);
+            }
+        });
+    }
+
+    private void CopyUntil(FileStream target, long end)
+    {
+        byte[] block = new byte[1 << 20];
+        while (stream.Position < end)
+        {
+            int count = (int)Math.Min(block.Length, end - stream.Position);
+            stream.ReadExactly(block, 0, count);
+            target.Write(block, 0, count);
+        }
     }
 
     private void Save(string output, Action<FileStream> write)

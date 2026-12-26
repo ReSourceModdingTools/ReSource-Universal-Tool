@@ -14,6 +14,7 @@ import porting_core  # noqa: E402
 from resource_model.animations import encode_bone_section  # noqa: E402
 from resource_model.companions import companion_files  # noqa: E402
 from resource_model.model import append_model_sections, parse_model  # noqa: E402
+from resource_model.rigs import RigError, _Append, _metadata, critical_boxes  # noqa: E402
 from resource_model.source_sequences import keep_sequences, relabel_sequences, sequences, set_includes  # noqa: E402
 from resource_model.source_skins import add_skins, split_names  # noqa: E402
 import universal_tf2port  # noqa: E402
@@ -612,6 +613,36 @@ class FinishedRoutes(unittest.TestCase):
         for names in ([], [library % ('0' * 12), library % ('1' * 12)]):
             with self.assertRaises(ValueError):
                 self.find(names, ('models/a/core.mdl', 'b'))
+
+
+class WeakSpotTests(unittest.TestCase):
+    TEXT = b'mdlkeyvalue { crit_data { "hitbox0" "%d" "hitbox1" "0" } hit_data { "hip" { "hitbox1" "1" } } }\0'
+
+    def flags(self, box):
+        text = self.TEXT % box
+        head, sets, boxes = 512, 512, 536  # 2 sets of 3 boxes
+        data = bytearray(boxes + 6 * 68)
+        struct.pack_into('<ii', data, 172, 2, sets)
+        for i in range(2):
+            struct.pack_into('<iii', data, sets + 12 * i, 0, 3, boxes + 3 * 68 * i - sets - 12 * i)
+        struct.pack_into('<ii', data, 312, len(data), len(text))
+        source = type('Rig', (), {'source': bytes(data + text), 'version': 52, 'bones': [None]})
+        out = _Append(bytearray(head))
+        _metadata(source, out)
+        count, at = struct.unpack_from('<ii', out.data, 176)
+        found = []
+        for i in range(count):
+            n, relative = struct.unpack_from('<ii', out.data, at + 12 * i + 4)
+            found.append([struct.unpack_from('<i', out.data, at + 12 * i + relative + 44 * j + 36)[0] for j in range(n)])
+        return found
+
+    def test_the_listed_boxes_of_the_first_set_get_the_flag(self):
+        self.assertEqual(critical_boxes(self.TEXT % 2), {0, 2})
+        self.assertEqual(self.flags(2), [[1, 0, 1], [0, 0, 0]])
+
+    def test_a_weak_spot_without_a_box_stops_the_port(self):
+        with self.assertRaises(RigError):
+            self.flags(3)
 
 
 if __name__ == '__main__':

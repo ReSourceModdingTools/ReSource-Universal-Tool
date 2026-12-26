@@ -109,6 +109,11 @@ def pack_atlases(recipes, output, name):
     return names
 
 
+def text_images(program):
+    """The images that the format texts of a callback program name: %$rui/image%."""
+    return {name.decode() for name in re.findall(rb'%\$([!-$&-~]+)%', Path(program).read_bytes())}
+
+
 @rut_job_log.tracked('interface')
 def convert_universal(
     source,
@@ -203,10 +208,12 @@ def convert_universal(
         source_images = atlas_catalog([source, *resources], output / 'resource_sources/retail') if wanted else {}
     if target_images is None:
         target_images = atlas_catalog([*targets, *target_resources], output / 'resource_sources/s3') if wanted else {}
-    # An image of the target game with the same name can be another picture, so it only stands in when the source has none.
-    ours = sorted(image for image in wanted if sprite_source(source_images, image))
+    # A text that the widget code builds names its images itself (%$rui/image%): those keep their own name, so the target's own one stays.
+    in_text = text_images(source_dll)
+    # Any other image of the target game with the same name can be another picture, so it only stands in when the source has none.
+    ours = sorted(image for image in wanted if sprite_source(source_images, image) and not (image in in_text and sprite_source(target_images, image)))
     unavailable = sorted(image for image in wanted - set(ours) if not sprite_source(target_images, image))
-    image_aliases = {image: name + '/' + image for image in ours}
+    image_aliases = {image: image if image in in_text else name + '/' + image for image in ours}
     # Imported sprite identities stay private even when no target installation
     # was supplied. Other mods may already import any of these source images.
     program = install_program(source_dll, paks)

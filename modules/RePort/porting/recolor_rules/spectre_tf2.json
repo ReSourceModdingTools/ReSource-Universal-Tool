@@ -1,0 +1,186 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/spectre/imc_spectre.mdl",
+  "models/robots/spectre/spectre_corporate.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      36,
+      110
+     ],
+     "chroma": [
+      -5,
+      14
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "cloth",
+    "key": {
+     "hue": [
+      70,
+      150
+     ],
+     "chroma": [
+      4,
+      40
+     ],
+     "chroma_soft": 2,
+     "light": [
+      8,
+      60
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "accent",
+    "key": {
+     "hue": [
+      15,
+      65
+     ],
+     "chroma": [
+      26,
+      120
+     ],
+     "light": [
+      18,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "arctic": {
+   "skin": "Arctic",
+   "palette": {
+    "paint": {
+     "color": [
+      186,
+      190,
+      192
+     ]
+    },
+    "cloth": {
+     "color": [
+      92,
+      99,
+      106
+     ]
+    },
+    "accent": {
+     "color": [
+      60,
+      120,
+      170
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      158,
+      134,
+      96
+     ]
+    },
+    "cloth": {
+     "color": [
+      82,
+      73,
+      58
+     ]
+    },
+    "accent": {
+     "color": [
+      140,
+      58,
+      36
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "cloth": {
+     "color": [
+      52,
+      55,
+      42
+     ]
+    },
+    "accent": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "riot": {
+   "skin": "Riot",
+   "palette": {
+    "paint": {
+     "color": [
+      46,
+      47,
+      51
+     ]
+    },
+    "cloth": {
+     "color": [
+      92,
+      28,
+      26
+     ]
+    },
+    "accent": {
+     "color": [
+      170,
+      40,
+      32
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robots/spactre/spectre_body": {
+   "kit": "body"
+  },
+  "models/robots/spactre/spectre_head_01": {
+   "kit": "body"
+  },
+  "models/robots/spactre/spectre_assault_loadout": {
+   "kit": "body"
+  },
+  "models/robots/spactre/spectre_body_corporate": {
+   "kit": "body"
+  },
+  "models/robots/spactre/spectre_head_corporate": {
+   "kit": "body"
+  }
+ }
+}

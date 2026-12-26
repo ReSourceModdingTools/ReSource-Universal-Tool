@@ -1,6 +1,9 @@
 {
  "format": "npc-intellect-actuation-v1",
  "about": "Moving, clips and salutes. Schedules and conditions by the game's own names. All numbers are start values.",
+ // C++ classes of the game that fight by the behavior file of their type alone, as in Titanfall 2. The plugin does not
+ // take them over: no squad, plan, clip, hand signal or watchdog.
+ "own_behavior": ["CNPC_Titan"],
  "leg_retry_s": 1.5,
  "leg_give_up_s": 4.0,
  "arrive_height": 72,
@@ -27,6 +30,8 @@
  "leg_fallback": "FORCED_GO",
  "leg_fallback_combat": "FORCED_GO_RUN",
  "salute_condition": "REACT_FRIENDLY_PLAYER",
+ "can_shoot_condition": "CAN_RANGE_ATTACK1",
+ "friend_in_way_condition": "WEAPON_BLOCKED_BY_FRIEND",
  "grenade_schedule": "THROW_GRENADE",
  "melee_schedule": "MELEE_ATTACK1",
  "turn_schedule": "ALERT_FACE",

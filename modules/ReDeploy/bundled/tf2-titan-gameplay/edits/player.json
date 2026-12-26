@@ -1,0 +1,600 @@
+{
+	"titan/sh_titan_embark.gnut": [
+		{
+			"in": "TitanEmbark_Init",
+			"at": "^\\{$",
+			"do": "after",
+			"text": [
+				"\tResourceTF2TitanPlayers_Init()"
+			]
+		},
+		{
+			"in": "TitanEmbark_Init",
+			"at": "^AddClientCommandCallback\\( \"TitanStand\"",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^bool function ClientCommand_TitanStand",
+			"do": "uncomment",
+			"to": "^\\}"
+		},
+		{
+			"in": "PlayerEmbarksTitan",
+			"at": "^ItemFlavor Titan = ",
+			"do": "replace",
+			"text": [
+				"\t// The player keeps the chosen character: a Titan is a set of player settings, not a character."
+			]
+		},
+		{
+			"in": "PlayerEmbarksTitan",
+			"at": "^LetTitanPlayerShootThroughBubbleShield",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayerEmbarksTitan",
+			"at": "^titan\\.Hide\\(\\)$",
+			"do": "replace",
+			"text": [
+				"\t// TitanEmbark_PlayerEmbarks removes the empty Titan."
+			],
+			"to": "^SetItemFlavorLoadoutSlot"
+		},
+		{
+			"in": "PlayerDisembarksTitan",
+			"at": "^ItemFlavor Pilot",
+			"do": "replace",
+			"text": [
+				"\t// TitanBecomesPilot gives back the player settings from before the embark."
+			],
+			"to": "^SetItemFlavorLoadoutSlot"
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^OnThreadEnd\\($",
+			"do": "uncomment",
+			"to": "^\\t\\)"
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^SetStanceStand\\( player\\.GetTitanSoul\\(\\) \\)",
+			"do": "uncomment"
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^titan\\.Destroy\\(\\)",
+			"do": "uncomment"
+		},
+		{
+			"in": "TitanHasLeftAndRightEmbarkAnims",
+			"at": "^return true//",
+			"do": "replace",
+			"text": [
+				"\treturn GetGlobalSettingsBool( settings, \"hasLeftRightEmbarks\" )"
+			]
+		},
+		{
+			"in": "PlayerEndsDisembarkThread",
+			"at": "^if \\( e\\.pilotCleanUpDone",
+			"do": "uncomment",
+			"to": "pilotCleanUpDone = true",
+			"words": {
+				"pilotCleanUpDone": "PilotCleanUpDone"
+			}
+		},
+		{
+			"in": "PlayerEndsDisembarkThread",
+			"at": "^vector vel = forward \\* 300",
+			"do": "replace",
+			"text": [
+				"\t\tvector vel = forward * 250 + up * 200"
+			]
+		},
+		{
+			"in": "TitanIsCurrentlyEmbarkableForPlayer",
+			"at": "^if \\( !CanEmbark\\( player \\) \\)",
+			"do": "uncomment",
+			"to": "^\\s*#endif$"
+		},
+		{
+			"in": "TitanCanStand",
+			"at": "^entity ignoreEnt = null",
+			"do": "replace",
+			"text": [
+				"\t\tentity ignoreEnt = ResourceTF2Titan_BubbleShieldOf( titan )"
+			]
+		},
+		{
+			"in": "PlayerCanEmbarkTitan",
+			"at": "^return true$",
+			"do": "replace",
+			"text": [
+				"\t// The Titan must be free, and an entry must be in reach."
+			],
+			"to": "^/\\*$"
+		},
+		{
+			"in": "PlayerCanEmbarkTitan",
+			"at": "^return res\\*/",
+			"do": "replace",
+			"text": [
+				"\treturn res"
+			]
+		},
+		{
+			"in": "TitanBecomesPilot_UpdateRodeoRiderHud",
+			"at": "^/\\*entity rodeoPilot",
+			"do": "replace",
+			"text": [
+				"\tResourceTF2Rodeo_UpdateRiderHud( npc_titan )"
+			],
+			"to": "\\*/$"
+		},
+		{
+			"in": "PilotBecomesTitan_UpdateRodeoRiderHud",
+			"at": "^/\\*entity rodeoPilot",
+			"do": "replace",
+			"text": [
+				"\tResourceTF2Rodeo_UpdateRiderHud( playerTitan )"
+			],
+			"to": "\\*/$"
+		},
+		{
+			"in": "GetRodeoPilot",
+			"at": "^/\\*entity rider",
+			"do": "replace",
+			"text": [
+				"\treturn ResourceTF2Rodeo_GetPilot( rodeoTarget )"
+			],
+			"to": "^return null$"
+		},
+		{
+			"in": "PlayerHasFastEmbark",
+			"at": "^return false$",
+			"do": "replace",
+			"text": [
+				"\treturn ResourceTF2Titan_PlayerHasFastEmbark( player )"
+			]
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^thread FirstPersonSequence\\( sequence, player, titan \\)",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_TakePilotBody( player, sequence.thirdPersonAnim )"
+			]
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^// ensure these are cleared regardless",
+			"do": "after",
+			"text": [
+				"\t\t\t\tResourceTF2Titan_ReturnPilotBody( player )"
+			]
+		},
+		{
+			"in": "PlayerDisembarksTitanWithSequenceFuncs",
+			"at": "^PlayerEndsDisembark\\( player, e \\)",
+			"do": "after",
+			"text": [
+				"\t\t\t\tResourceTF2Titan_ReturnPilotBody( player )"
+			]
+		},
+		{
+			"in": "PlayerDisembarksTitanWithSequenceFuncs",
+			"at": "^thread FirstPersonSequence\\( titanSequence, titan \\)",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_TakePilotBody( player, playerSequence.thirdPersonAnim )"
+			]
+		},
+		{
+			"in": "ClientCommand_TitanStand",
+			"at": "^titan\\.s\\.kneelQueued = ",
+			"do": "replace",
+			"text": [
+				"\ttitan.s.kneelQueued <- false"
+			]
+		},
+		{
+			"in": "ForceScriptedEmbark",
+			"at": "^thread PlayAnim\\( player, \"cqb_idle_mp\" \\)",
+			"do": "replace",
+			"text": [
+				"\tif ( player.Anim_HasSequence( \"cqb_idle_mp\" ) )",
+				"\t\tthread PlayAnim( player, \"cqb_idle_mp\" )"
+			]
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^thread PlayAnim\\( player, \"cqb_idle_mp\" \\)",
+			"do": "replace",
+			"text": [
+				"\tif ( player.Anim_HasSequence( \"cqb_idle_mp\" ) )",
+				"\t\tthread PlayAnim( player, \"cqb_idle_mp\" )"
+			]
+		}
+	],
+	"mp/_titan_transfer.nut": [
+		{
+			"in": "OnClassChangeBecomePilot",
+			"at": "player\\.ClearDoomed\\(\\)",
+			"do": "replace",
+			"text": [
+				"\tplayer.SetUseDoomedAnims( false )"
+			]
+		},
+		{
+			"in": "CopyWeapons",
+			"at": "^entity activeWeapon = ",
+			"do": "replace",
+			"text": [
+				"\tentity activeWeapon = fromEnt.GetActiveWeapon( eActiveInventorySlot.mainHand )"
+			]
+		},
+		{
+			"in": "CopyWeapons",
+			"at": "^fromEnt\\.ClearOffhand",
+			"do": "replace",
+			"text": [
+				"\t\t\tfromEnt.ClearOffhand( eActiveInventorySlot.mainHand )"
+			]
+		},
+		{
+			"in": "CopyWeapons",
+			"at": "^toEnt\\.GiveExistingWeapon",
+			"do": "uncomment"
+		},
+		{
+			"in": "CopyWeapons",
+			"at": "^if \\( offhandWeapon \\)",
+			"do": "uncomment",
+			"to": "GiveExistingOffhandWeapon"
+		},
+		{
+			"in": "",
+			"at": "^entity function CreateAutoTitanForPlayer_FromTitanLoadout",
+			"do": "replace",
+			"text": [
+				"entity function CreateAutoTitanForPlayer_FromTitanLoadout( entity player, TitanLoadoutDef loadout, vector origin, vector angles )"
+			]
+		},
+		{
+			"in": "CreateAutoTitanForPlayer_FromTitanLoadout",
+			"at": "^entity npcTitan = ",
+			"do": "replace",
+			"text": [
+				"\tentity npcTitan = CreateNPCTitan( ResourceTF2Titan_Route( loadout.setFile ), team, origin, angles, loadout.setFileMods )"
+			]
+		},
+		{
+			"in": "CreateAutoTitanForPlayer_FromTitanLoadout",
+			"at": "^SetTitanSpawnOptionsFromLoadout",
+			"do": "uncomment"
+		},
+		{
+			"in": "CreateAutoTitanForPlayer_ForTitanBecomesPilot",
+			"at": "^//TitanLoadoutDef loadout",
+			"do": "replace",
+			"text": [
+				"\tTitanLoadoutDef loadout = ResourceTF2Titan_LoadoutOfPlayer( player )"
+			]
+		},
+		{
+			"in": "CreateAutoTitanForPlayer_ForTitanBecomesPilot",
+			"at": "^entity npcTitan = ",
+			"do": "replace",
+			"text": [
+				"\tentity npcTitan = CreateNPCTitan( ResourceTF2Titan_Route( loadout.setFile ), team, origin, angles, loadout.setFileMods )"
+			]
+		},
+		{
+			"in": "CreateAutoTitanForPlayer_ForTitanBecomesPilot",
+			"at": "^SetTitanSpawnOptionsFromLoadout",
+			"do": "uncomment"
+		},
+		{
+			"in": "TitanBecomesPilot",
+			"at": "^player\\.TransferChildrenTo",
+			"do": "uncomment",
+			"to": "TransferTethersToEntity"
+		},
+		{
+			"in": "TitanBecomesPilot",
+			"at": "^TakeAllPassives\\( player \\)",
+			"do": "after",
+			"text": [
+				"\tResourceTF2Titan_RestorePilotPassives( player )"
+			]
+		},
+		{
+			"in": "TitanBecomesPilot",
+			"at": "^//player\\.SetPlayerSettingsWithMods",
+			"do": "replace",
+			"text": [
+				"\tResourceTF2Titan_RestorePilot( player )"
+			],
+			"to": "storedPlayerCamoIndex$"
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^StorePilotWeapons\\( player \\)",
+			"do": "after",
+			"text": [
+				"\tResourceTF2Titan_StorePilotPassives( player )"
+			]
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^player\\.s\\.storedPlayerSettings <-",
+			"do": "replace",
+			"text": [
+				"\tplayer.p.storedPlayerSettings = player.GetPlayerSettings()"
+			]
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^player\\.s\\.storedPlayerSettingsMods <-",
+			"do": "replace",
+			"text": [
+				"\tplayer.p.storedPlayerSettingsMods = player.GetPlayerSettingsMods()"
+			]
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^string settings = GetSoulPlayerSettings",
+			"do": "replace",
+			"text": [
+				"\tasset settings = GetSoulPlayerSettings( soul )"
+			]
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^var titanTint = ",
+			"do": "replace",
+			"text": [
+				"\tHighlight_ClearEnemyHighlight( player )",
+				"",
+				"\tif ( !player.GetParent() )"
+			],
+			"to": "^if \\( !player\\.GetParent\\(\\) \\)"
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^/\\*foreach \\( int passive",
+			"do": "replace",
+			"text": [
+				"\tResourceTF2Titan_GiveSoulPassives( player, soul )"
+			],
+			"to": "^\\}\\*/"
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^//player\\.SetPlayerSettingsFromDataTable",
+			"do": "replace",
+			"text": [
+				"\tplayer.SetPlayerSettingsWithMods( titanSettings.titanSetFile, mods )"
+			]
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^var title = ",
+			"do": "replace",
+			"text": [
+				"\tplayer.SetTitle( ResourceTF2Titan_Title( settings ) )"
+			],
+			"to": "^\\}$"
+		},
+		{
+			"in": "SetTitanSettings",
+			"at": "^Assert\\(",
+			"do": "replace",
+			"text": [
+				"\tAssert( titanSettings.titanSetFile == $\"\", \"Tried to set titan settings to \" + string( titanSetFile ) + \", but its already set to \" + string( titanSettings.titanSetFile ) )"
+			],
+			"done": "titanSetFile == \\$\"\""
+		},
+		{
+			"in": "SetTitanSettings",
+			"at": "^printt\\(",
+			"do": "replace",
+			"text": [
+				"\t// The mods belong to the settings, not to the weapons."
+			]
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^player\\.p\\.storedPlayerSettings = ",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_StorePilotLook( player )"
+			]
+		}
+	],
+	"titan/sh_titan.gnut": [
+		{
+			"in": "TitanEjectPlayer",
+			"at": "^if \\( IsValid\\( e\\.player \\) && e\\.player\\.GetPlayerSettings\\(\\) == \"spectator\"",
+			"do": "replace",
+			"text": [
+				"\tif ( IsValid( e.player ) && e.player.IsObserver() )"
+			]
+		},
+		{
+			"in": "TitanEjectPlayer",
+			"at": "^PIN_AddToPlayerCountStat\\( expect entity\\( e\\.player \\), \"ejects\"",
+			"do": "replace",
+			"text": [
+				"\tif ( IsValid( e.player ) )",
+				"\t\tPIN_AddToPlayerCountStat( expect entity( e.player ), \"ejects\" )"
+			]
+		},
+		{
+			"in": "TitanEjectPlayer",
+			"at": "^local frequency = 40",
+			"do": "replace",
+			"text": [
+				"\tfloat frequency = 40.0"
+			]
+		},
+		{
+			"in": "TitanEjectPlayer",
+			"at": "^float gravityScale = expect float ?\\( rider",
+			"do": "replace",
+			"text": [
+				"\t\tfloat gravityScale = rider.GetPlayerSettingFloat( \"gravityScale\" )"
+			]
+		},
+		{
+			"in": "TitanEjectPlayer",
+			"at": "^//ThrowRiderOff\\(",
+			"do": "replace",
+			"text": [
+				"\t\tResourceTF2Rodeo_ThrowRiderOff( rider, titan, riderVelocity )"
+			]
+		},
+		{
+			"in": "TitanEjectPlayer",
+			"at": "^float gravityScale = 1\\.0",
+			"do": "replace",
+			"text": [
+				"\t\tfloat gravityScale = expect entity( e.player ).GetPlayerSettingFloat( \"gravityScale\" )"
+			]
+		},
+		{
+			"in": "TitanEjectPlayer",
+			"at": "^/\\*if \\( PlayerHasPassive\\( expect entity\\( e\\.player \\), ePassives\\.PAS_PHASE_EJECT",
+			"do": "replace",
+			"text": [
+				"\t\tif ( PlayerHasPassive( expect entity( e.player ), ePassives.PAS_PHASE_EJECT ) )",
+				"\t\t{",
+				"\t\t\tPhaseShift( expect entity( e.player ), 0.0, 3.0 )",
+				"\t\t\tejectAngles.x = 315",
+				"\t\t\tspeed *= 0.5",
+				"\t\t}"
+			],
+			"to": "^\\}\\*/"
+		},
+		{
+			"in": "TitanStagger",
+			"at": "^return false",
+			"do": "replace",
+			"text": [
+				"\treturn ResourceTF2Titan_Stagger( titan, damageInfo )"
+			]
+		}
+	],
+	"weapons/mp_ability_titanfall.nut": [
+		{
+			"in": "OnWeaponPrimaryAttack_call_for_titan",
+			"at": "^thread CallBT\\(",
+			"do": "replace",
+			"text": [
+				"\t\tthread ResourceTF2TitanCall_AtPoint( ownerPlayer, origin, angles )"
+			]
+		},
+		{
+			"in": "",
+			"at": "^void function CallBT\\(",
+			"do": "replace",
+			"text": [
+				"// The Titan comes from the calls of the player's Titans (sv_resource_tf2_titan_calls.gnut)."
+			],
+			"to": "^\\}$"
+		},
+		{
+			"in": "OnBeginPlacingCarePackage",
+			"at": "^thread DeployableCarePackagePlacement\\(",
+			"do": "replace",
+			"text": [
+				"\tthread DeployableCarePackagePlacement( player, GetGlobalSettingsAsset( ResourceTF2Titan_Chosen( player ), \"bodyModel\" ) )"
+			]
+		},
+		{
+			"in": "DeployableCarePackagePlacement",
+			"at": "^entity carePackage = CreateCarePackageProxy\\(",
+			"do": "replace",
+			"text": [
+				"\tentity carePackage = CreateCarePackageProxy( carePackageModel )"
+			]
+		}
+	],
+	"titan/_replacement_titans_drop.gnut": [
+		{
+			"in": "",
+			"at": "^global function HullTraceDropPoint",
+			"do": "after",
+			"text": [
+				"global function GetPathNodeSearchPosWithLookPos",
+				"global function GetPathNodeSearchPos",
+				"global function GetReplacementTrace"
+			]
+		}
+	],
+	"client/cl_player.gnut": [
+		{
+			"in": "PlayShieldBreakEffect",
+			"at": "^vector shieldColor\\s+= GetShieldEffectCurrentColor",
+			"do": "after",
+			"text": [
+				"\tif ( IsSoul( ent ) )",
+				"\t{",
+				"\t\t// The shield of a Titan belongs to its soul, which is no model",
+				"\t\tshieldEnt = ent.GetTitan()",
+				"\t\tif ( !IsValid( shieldEnt ) )",
+				"\t\t\treturn",
+				"\t}"
+			]
+		},
+		{
+			"in": "PlayShieldBreakEffect",
+			"at": "^int attachID = shieldEnt\\.LookupAttachment\\( \"ref\" \\)$",
+			"do": "replace",
+			"text": [
+				"\tint attachID = shieldEnt.LookupAttachment( shieldEnt.IsTitan() ? \"exp_torso_main\" : \"ref\" )"
+			]
+		},
+		{
+			"in": "PlayShieldActivateEffect",
+			"at": "^vector shieldColor\\s+= GetShieldEffectCurrentColor",
+			"do": "after",
+			"text": [
+				"\tif ( IsSoul( ent ) )",
+				"\t{",
+				"\t\t// The shield of a Titan belongs to its soul, which is no model",
+				"\t\tshieldEnt = ent.GetTitan()",
+				"\t\tif ( !IsValid( shieldEnt ) )",
+				"\t\t\treturn",
+				"\t}"
+			]
+		},
+		{
+			"in": "PlayShieldActivateEffect",
+			"at": "^int attachID = ent\\.LookupAttachment\\( \"ref\" \\)$",
+			"do": "replace",
+			"text": [
+				"\tint attachID = shieldEnt.LookupAttachment( shieldEnt.IsTitan() ? \"exp_torso_main\" : \"ref\" )"
+			]
+		}
+	],
+	"rodeo/sh_rodeo_titan_anim.nut": [
+		{
+			"in": "RodeoSharedTitanAnim_Init",
+			"at": "^AddAudioAlias\\( \"stryder\", \"nuke_rodeo_battery_return_1p\"",
+			"do": "after",
+			"text": [
+				"",
+				"\t// Titanfall 2 has no battery moves for BT. Monarch shows that the moves of the medium Titans fit his body.",
+				"\tforeach ( aliases in [ level.animAliases, level.audioAliases ] )",
+				"\t{",
+				"\t\tforeach ( name, titans in aliases )",
+				"\t\t{",
+				"\t\t\tif ( expect string( name ).find( \"rodeo\" ) >= 0 && \"atlas\" in titans && !( \"buddy\" in titans ) )",
+				"\t\t\t\ttitans[ \"buddy\" ] <- titans[ \"atlas\" ]",
+				"\t\t}",
+				"\t}"
+			]
+		}
+	]
+}

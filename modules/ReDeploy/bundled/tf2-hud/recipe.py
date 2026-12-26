@@ -1,5 +1,6 @@
 """The scripts and changed Season 3 files of the Titanfall 2 HUD. Its widgets and images are the HUD parts (tf2-hud-parts)."""
 
+import csv
 import json
 import re
 import shutil
@@ -13,13 +14,16 @@ for folder in (HERE, *(rut_paths.ROOT / f for f in ('modules/RePort/porting', 'm
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import ai_settings  # noqa: E402
 import hud_overrides  # noqa: E402
 import hud_scripts  # noqa: E402
 import rui_crosshair  # noqa: E402
 import rui_hud  # noqa: E402
 import rui_lifetime  # noqa: E402
+import universal_mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
+from pilots import config_edits  # noqa: E402
 from rui_hud import PAKS, decode, hud_icons  # noqa: E402
 from rui_retail_converter import atlas_catalog, sprite_hash, sprite_source  # noqa: E402
 from weapon_config import parse_keyvalues  # noqa: E402
@@ -84,6 +88,155 @@ def overviews(tools, game, work):
     return widths
 
 
+def table(tools, pak, name, work):
+    """The rows of a data table of the source game."""
+    tools._json(['export', pak, '--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak'), '--no-auto-dependencies', '--out', work])
+    path = next(work.rglob('*.csv'), None)
+    if path is None:
+        raise ValueError(f'{pak} has no table {name}')
+    with path.open(encoding='utf-8', newline='') as stream:
+        return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
+
+
+# The popup beside the meter: {name in the script: key in the texts of Titanfall 2}.
+EARN_TEXTS = {'titanReady': '#TITAN_READY', 'titanEarned': '#TITAN_EARNED_DELTA_COMPACT', 'boostEarned': '#BOOST_EARNED_DELTA_COMPACT'}
+# The announcement of a boost: its weapon has the keys of the texts.
+READY_TEXT = re.compile(r'"(?:readymessage|readyhint)"\s*"(#[^"\n]+)"', re.I)
+
+
+def earn_data(tools, source, game, parts, work):
+    common = rui_hud.newest(Path(source.root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
+    objects, rewards = (table(tools, common, name, work / name) for name in ('earn_meter_mp', 'burn_meter_rewards'))
+    words = {}
+    for path in rui_hud.source_folder(tools, source, 'resource/r1_english.txt', work / 'texts').values():
+        words.update(config_edits.translations(path.read_bytes()))
+    known = set()
+    for path in sorted((game / 'platform/resource/localization').rglob('*english*.txt')):
+        known |= config_edits.translations(path.read_bytes()).keys()
+    for row in (*objects, *rewards):
+        for key in ('nameText', 'name'):
+            if key in row:
+                row[key] = config_edits.labelled(row[key], known, words)
+    shown = {name: config_edits.labelled(key, known, words) for name, key in EARN_TEXTS.items()}
+    for path in rui_hud.source_folder(tools, source, 'scripts/weapons/', work / 'weapons').values():
+        for key in READY_TEXT.findall(decode(path.read_bytes())):
+            if (text := config_edits.labelled(key, known, words)) != key:
+                shown[key] = text
+    popup = parts['widgets'].get('ready_info')
+    return hud_scripts.earn_data(
+        objects, rewards, shown, parts['image_aliases'], popup and f'ui/{popup[0]}.rpak', parts['sizes'].get('ready_info', (1920, 1080)),
+    )
+
+
+# Every Titan has electric smoke in its inventory slot. The scripts of Titanfall 2 give it, no table has it.
+TITAN_INVENTORY = 'mp_titanability_smoke'
+TITAN_ICONS = {
+    'coreBuildingIcon': 'core_building_icon', 'coreReadyIcon': 'core_ready_icon', 'followIcon': 'hud_follow_icon', 'guardIcon': 'hud_guard_icon',
+}
+CONDITION = re.compile(r'\s*\[(!?)\$(\w+)\]')
+
+
+def player_settings(files, name):
+    """{key in lower case: value} of a settings file of the source game in multiplayer, with what its base files have. The blocks of
+    its mods are not in it."""
+    config = parse_keyvalues(decode(files[f'scripts/players/mp/{name}'.casefold()].read_bytes()))
+    own, bases = {}, []
+
+    def read(nodes, depth):
+        for node in nodes:
+            if node.value is None:
+                if depth < 2:  # the class, then its global block
+                    read(node.children, depth + 1)
+                continue
+            key, value = node.key.value.casefold(), node.value.value
+            condition = CONDITION.match(config.text, node.value.end)
+            if condition and (condition[2] == 'mp') == bool(condition[1]):
+                continue
+            if key == '#base':
+                bases.append(value)
+            else:
+                own.setdefault(key, value)
+
+    read(config.nodes, 0)
+    for base in bases:
+        own = {**player_settings(files, base), **own}
+    return own
+
+
+def weapon_values(weapons, name):
+    """{key in lower case: value} of a weapon file of the source game, with what its base file has."""
+    config = parse_keyvalues(decode(weapons[f'scripts/weapons/{name}'.casefold()].read_bytes()))
+    values = {}
+    for node in config.nodes:
+        if node.value and node.key.value.casefold() == '#base':
+            values.update(weapon_values(weapons, node.value.value))
+    own = {}
+    for node in config.weapon.children:
+        if node.value:
+            own.setdefault(node.key.value.casefold(), node.value.value)
+    return {**values, **own}
+
+
+def weapon_fields(weapons, name):
+    """What a slot of the HUD needs from a weapon file, as the HUD of Titanfall 2 reads it."""
+    fields = weapon_values(weapons, name)
+    cooldown = fields.get('cooldown_type', '')
+    clip, shot = (max(1, int(float(fields.get(key) or 1))) for key in ('ammo_clip_size', 'ammo_per_shot'))
+    least = int(float(fields.get('ammo_min_to_fire') or 1))
+    parts = cooldown in ('ammo', 'ammo_instant', 'ammo_deployed') or not cooldown and float(fields.get('regen_ammo_refill_rate') or 0) > 0
+    return dict(
+        icon=fields.get('hud_icon', ''), cooldown=cooldown, segments=max(1, clip // shot) if parts else 1,
+        minFireFrac=min(1.0, least / clip) if parts or cooldown == 'ammo_per_shot' else 1.0, clip=clip,
+    )
+
+
+def titan_data(tools, source, common, weapons, aliases, work):
+    """The Titans of the source game: their icons, health and dashes, and the weapons of their slots."""
+    files = rui_hud.source_folder(tools, source, 'scripts/players/', work / 'players')
+    titans = {}
+    for row in table(tools, common, 'titan_properties', work / 'titans'):
+        settings = player_settings(files, row['setFile'] + '.set')
+        drain = float(settings['dodgepowerdrain'])
+        titans[settings['titancharactername']] = {
+            **{field: settings.get(key, '') for field, key in TITAN_ICONS.items()},
+            'health': int(settings['health']), 'healthPerSegment': int(settings['healthpersegment']), 'dashes': int(100 // drain),
+            **{field: row[column] for field, column in (
+                ('primary', 'primary'), ('ordnance', 'ordnance'), ('special', 'special'), ('antirodeo', 'antirodeo'), ('core', 'coreAbility'),
+            )},
+            'inventory': TITAN_INVENTORY,
+        }
+    used = {row[field] for row in titans.values() for field in ('primary', 'ordnance', 'special', 'antirodeo', 'core', 'inventory')}
+    fields = {name: weapon_fields(weapons, name + '.txt') for name in used}
+    upgrades = {}
+    for row in table(tools, common, 'titan_passives', work / 'passives'):
+        if number := re.fullmatch(r'pas_vanguard_core(\d+)', row['passive']):
+            upgrades[int(number[1])] = (row['name'], row['image'])
+    upgrades = [upgrades[number] for number in sorted(upgrades)]
+    return hud_scripts.titan_data(titans, fields, upgrades, aliases)
+
+
+def localizations(tools, source, game, folder, aliases, work):
+    """The texts that the scripts of this mod name and this Season 3 does not have, in every language of the source game."""
+    known = set()
+    for path in sorted((game / 'platform/resource/localization').rglob('*english*.txt')):
+        known |= config_edits.translations(path.read_bytes()).keys()
+    scripts = [decode(p.read_bytes()) for p in sorted(folder.rglob('*')) if p.suffix in ('.gnut', '.nut')]
+    route_of = 'resource/localization/resource_titanfall_hud_{}.txt'.format
+    written = False
+    for route, path in sorted(rui_hud.source_folder(tools, source, 'resource/r1_', work).items()):
+        language = PurePosixPath(route).stem.removeprefix('r1_')
+        found = hud_scripts.used_texts(scripts, known, config_edits.translations(path.read_bytes()))
+        if not found:
+            continue
+        tokens = {key: re.sub(r'%\$([^%]+)%', lambda m: f'%${aliases.get(m[1], m[1])}%', text) for key, text in sorted(found.items())}
+        name = route_of(language)
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(universal_mod_files.localization_bytes(universal_mod_files.localization_text(tokens, language)))
+        written = True
+    # The game replaces %language% itself. With a line for each file it loads them all, and the last language wins.
+    return [route_of('%language%')] if written else []
+
+
 def write_overrides(job, routes, config_routes, weapons, widths, used):
     platform, target = job.game / 'platform', job.output / FOLDER / 'overrides'
 
@@ -116,7 +269,11 @@ def write_overrides(job, routes, config_routes, weapons, widths, used):
         edited(route, lambda edit: hud_overrides.named_widgets(edit, boards))
     marks = {old.removesuffix('.rpak'): new.removesuffix('.rpak') for old, new in routes.items() if old.startswith('ui/targetinfo_')}
     for path in sorted((platform / 'scripts/aisettings').glob('*.txt')):
-        change(path, lambda text: re.sub(r'"([^"\n]+)"', lambda m: f'"{marks.get(m[1], m[1])}"', text))
+        def marked(text):
+            new = re.sub(r'"([^"\n]+)"', lambda m: f'"{marks.get(m[1], m[1])}"', text)
+            return text if new == text else ai_settings.engine_names(new)
+
+        change(path, marked)
     # Season 3 still has the configs of Titanfall 2 weapons it does not use. Those get their own crosshair back.
     for path in sorted((platform / 'scripts/weapons').glob('*.txt')):
         source = weapons.get(f'scripts/weapons/{path.name}'.casefold())
@@ -142,15 +299,20 @@ def build(job):
     restarted = rui_lifetime.restarted_sources(
         hud_scripts.replacements(widgets), ui.with_suffix('.dll'), sorted((job.game / PAKS).glob('ui*.dll'))
     )
+    own_paks = [str(p) for p in sorted((job.game / PAKS).glob('ui*.rpak'))]
+    own = {hud_scripts.pak(row['name'].casefold()) for row in tools.listed(own_paks) if row['type'] == 'ui'}
     own_icons = hud_icons({p.name: p for p in (job.game / 'platform/scripts/weapons').glob('*.txt')})
     script_aliases = {**aliases, **shared_icons(own_icons, icons, aliases)}
     vscripts = job.game / 'platform/scripts/vscripts'
     ui_keys, client_keys = hud_scripts.keycaps(decode((vscripts / 'ui/_embedded_text.nut').read_bytes()), key_routes)
     for name, text in {
-        'cl_resource_titanfall_hud_contracts': hud_scripts.contracts(widgets, arguments, sizes, restarted),
+        'cl_resource_titanfall_hud_contracts': hud_scripts.contracts(widgets, arguments, sizes, restarted, own),
         'cl_resource_titanfall_hud_assets': hud_scripts.images(script_aliases, icons),
         'cl_resource_titanfall_keycaps': client_keys,
         'ui_resource_titanfall_keycaps': ui_keys,
+        'cl_resource_titan_data': titan_data(
+            tools, source, rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix']), weapons, aliases, job.work / 'titans'),
+        'sh_resource_tf2_earn_data': earn_data(tools, source, job.game, parts, job.work / 'earn'),
     }.items():
         (scripts / (name + '.gnut')).write_text(text, encoding='utf-8', newline='\n')
 
@@ -160,3 +322,8 @@ def build(job):
         job, routes, rui_crosshair.config_routes(routes, aliases), weapons,
         overviews(tools, job.game, job.work / 'overviews'), used_classes(tools, job.game, job.work / 'classes'),
     )
+    written = localizations(tools, source, job.game, job.output / FOLDER, aliases, job.work / 'texts')
+    manifest = job.output / FOLDER / 'mod.vdf'
+    text = manifest.read_text(encoding='utf-8').rstrip()
+    lines = ''.join(f'        "{name}" "1"\n' for name in written)
+    manifest.write_text(f'{text[:-1]}    "LocalizationFiles"\n    {{\n{lines}    }}\n}}\n', encoding='utf-8', newline='\n')

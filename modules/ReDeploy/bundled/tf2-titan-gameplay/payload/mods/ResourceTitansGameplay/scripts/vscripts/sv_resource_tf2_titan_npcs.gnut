@@ -1,0 +1,283 @@
+untyped
+
+// The parts of Titanfall 2's Titans that Season 3 has no script for: the shield over a landed Titan and the battery.
+global function ResourceTF2TitanNpcs_Init
+global function ResourceTF2Titan_CreateBubbleShield
+global function ResourceTF2Titan_CreateBattery
+global function ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection
+global function ResourceTF2Titan_Spawn
+global function ResourceTF2Titan_WarnOfTitanfall
+global function ResourceTF2Titan_TitansThatHit
+global function ResourceTF2Titan_EnemyTeam
+global function ResourceTF2Titan_CreditCoreForDamage
+
+const asset BATTERY_FX = $"P_xo_battery"
+const asset BATTERY_FX_AMPED = $"P_xo_battery_amped"
+
+// Damage of the shield grows with every touch: floor + a + b * touches + c * touches squared
+struct DomeDamage
+{
+	float floor
+	array<float> growth
+}
+
+struct
+{
+	DomeDamage titan
+	DomeDamage other
+} file
+
+void function ResourceTF2TitanNpcs_Init()
+{
+	ResourceTF2TitanNpcDev_Init()
+
+	foreach ( asset model in ResourceTF2TitanData_Models() )
+		PrecacheModel( model )
+
+	PrecacheModel( ResourceTF2TitanData_Dome() )
+	PrecacheModel( RODEO_BATTERY_MODEL )
+	PrecacheParticleSystem( ResourceTF2TitanData_DomeEffect() )
+	PrecacheParticleSystem( BATTERY_FX )
+	PrecacheParticleSystem( BATTERY_FX_AMPED )
+
+	file.titan.floor = 250.0
+	file.titan.growth = [ 12.0, 5.0, 2.0 ]
+	file.other.floor = 30.0
+	file.other.growth = [ 2.0, 1.0, 1.0 ]
+}
+
+entity function ResourceTF2Titan_CreateBubbleShield( int team, vector origin, vector angles, entity owner = null, float duration = 9999.0 )
+{
+	entity dome = CreateEntity( "prop_dynamic" )
+	dome.SetValueForModelKey( ResourceTF2TitanData_Dome() )
+	dome.kv.solid = SOLID_VPHYSICS
+	dome.kv.rendercolor = "81 130 151"
+	dome.kv.contents = ( int( dome.kv.contents ) | CONTENTS_NOGRAPPLE )
+	dome.SetOrigin( origin )
+	dome.SetAngles( angles )
+	dome.kv.CollisionGroup = TRACE_COLLISION_GROUP_BLOCK_WEAPONS // blocks bullets and projectiles, but no players and NPCs
+	dome.SetBlocksRadiusDamage( true )
+	DispatchSpawn( dome )
+	dome.Hide()
+	SetTeam( dome, team )
+
+	array<entity> effects
+	vector center = origin + <0, 0, 25>
+	if ( team == TEAM_UNASSIGNED )
+	{
+		entity neutral = DomeEffect( dome, center )
+		dome.s.neutralColoredFX <- neutral
+		effects.append( neutral )
+	}
+	else
+	{
+		entity friendly = DomeEffect( dome, center )
+		friendly.kv.VisibilityFlags = ENTITY_VISIBLE_TO_FRIENDLY
+		EffectSetControlPointVector( friendly, 1, FRIENDLY_COLOR_FX )
+		dome.s.friendlyColoredFX <- friendly
+		effects.append( friendly )
+
+		entity enemy = DomeEffect( dome, center )
+		enemy.kv.VisibilityFlags = ENTITY_VISIBLE_TO_ENEMY
+		EffectSetControlPointVector( enemy, 1, ENEMY_COLOR_FX )
+		dome.s.enemyColoredFX <- enemy
+		effects.append( enemy )
+	}
+
+	EmitSoundOnEntity( dome, "tf2bleshield_sustain_loop" )
+	thread DomeEnds( dome, effects, duration )
+	thread DomeDamagesEnemies( dome, owner )
+	return dome
+}
+
+entity function DomeEffect( entity dome, vector origin )
+{
+	entity fx = StartParticleEffectInWorld_ReturnEntity( GetParticleSystemIndex( ResourceTF2TitanData_DomeEffect() ), origin, <0, 0, 0> )
+	SetTeam( fx, dome.GetTeam() )
+	return fx
+}
+
+void function DomeEnds( entity dome, array<entity> effects, float duration )
+{
+	dome.EndSignal( "OnDestroy" )
+
+	OnThreadEnd(
+		function() : ( dome, effects )
+		{
+			if ( IsValid( dome ) )
+			{
+				StopSoundOnEntity( dome, "tf2bleshield_sustain_loop" )
+				EmitSoundOnEntity( dome, "tf2bleshield_end" )
+				DestroyBubbleShield( dome )
+			}
+
+			foreach ( entity fx in effects )
+			{
+				if ( IsValid( fx ) )
+					EffectStop( fx )
+			}
+		}
+	)
+
+	wait duration
+}
+
+void function DomeDamagesEnemies( entity dome, entity owner )
+{
+	dome.EndSignal( "OnDestroy" )
+	dome.EndSignal( "StopBubbleShieldDamage" )
+	if ( IsValid( owner ) )
+		owner.EndSignal( "OnDestroy" )
+
+	entity trigger = CreateEntity( "trigger_cylinder" )
+	trigger.SetRadius( TITAN_BUBBLE_SHIELD_INVULNERABILITY_RANGE )
+	trigger.SetAboveHeight( TITAN_BUBBLE_SHIELD_CYLINDER_TRIGGER_HEIGHT )
+	trigger.SetBelowHeight( 0 )
+	trigger.SetOrigin( dome.GetOrigin() )
+	trigger.SetParent( dome )
+	DispatchSpawn( trigger )
+	trigger.SearchForNewTouchingEntity() // else it misses what is inside already
+
+	OnThreadEnd(
+		function() : ( trigger )
+		{
+			if ( IsValid( trigger ) )
+				trigger.Destroy()
+		}
+	)
+
+	table<entity, int> touches
+	while ( true )
+	{
+		foreach ( entity ent in trigger.GetTouchingEntities() )
+			DomeDamagesEntity( dome, owner, ent, touches )
+
+		wait RandomFloatRange( 0.5, 0.8 )
+	}
+}
+
+void function DomeDamagesEntity( entity dome, entity owner, entity ent, table<entity, int> touches )
+{
+	int team = IsValid( owner ) ? owner.GetTeam() : dome.GetTeam()
+	if ( !IsAlive( ent ) || ent.GetTeam() == team || !( ent instanceof CBaseCombatCharacter ) )
+		return
+
+	if ( DistanceSqr( dome.GetOrigin(), ent.GetOrigin() ) > TITAN_BUBBLE_SHIELD_INVULNERABILITY_RANGE_SQUARED )
+		return
+
+	entity counted = ent.IsTitan() ? ent.GetTitanSoul() : ent
+	if ( !IsValid( counted ) )
+		return
+
+	if ( !( counted in touches ) )
+		touches[ counted ] <- 0
+	touches[ counted ]++
+
+	DomeDamage damage = ent.IsTitan() ? file.titan : file.other
+	float amount = damage.floor + EvaluatePolynomial( float( touches[ counted ] ), damage.growth )
+	ent.TakeDamage( amount, owner, dome, { origin = dome.GetOrigin(), damageSourceId = eDamageSourceId.bubble_shield } )
+	StatusEffect_AddTimed( ent, eStatusEffect.emp, 0.1, 1.0, 0.2 )
+	EmitSoundOnEntity( dome, "titan_energyshield_damage" )
+}
+
+// The same marks as on the battery of the Pilots, so a Pilot can pick this one up.
+entity function ResourceTF2Titan_CreateBattery( vector origin, bool amped = false )
+{
+	entity battery = CreateEntity( "item_titan_battery" )
+	battery.SetValueForModelKey( RODEO_BATTERY_MODEL )
+	battery.SetOrigin( origin )
+	battery.kv.fadedist = 10000
+	DispatchSpawn( battery )
+	battery.SetModel( RODEO_BATTERY_MODEL )
+	battery.SetSkin( amped ? 2 : 0 )
+	battery.s.resourceTF2Battery <- true
+	battery.s.resourceTF2TouchAfter <- Time()
+	battery.s.resourceTF2CarriedStatus <- 0
+	battery.Minimap_SetAlignUpright( true )
+	battery.Minimap_SetZOrder( MINIMAP_Z_OBJECT )
+	battery.Minimap_SetClampToEdge( false )
+	battery.Minimap_AlwaysShow( TEAM_MILITIA, null )
+	battery.Minimap_AlwaysShow( TEAM_IMC, null )
+	battery.e.fxArray.append( StartParticleEffectOnEntity_ReturnEntity( battery, GetParticleSystemIndex( amped ? BATTERY_FX_AMPED : BATTERY_FX ), FX_PATTACH_POINT_FOLLOW, battery.LookupAttachment( "fx_center" ) ) )
+	return battery
+}
+
+// The other side, as GetOtherTeam gives it in Titanfall 2. The one of Season 3 looks for a second team with
+// players and answers TEAM_UNASSIGNED without one, and nobody fights an unassigned Titan.
+int function ResourceTF2Titan_EnemyTeam( int team )
+{
+	return team == TEAM_IMC ? TEAM_MILITIA : TEAM_IMC
+}
+
+// While the shield of a Titan holds, it also protects a friend who rides it.
+void function ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection( entity titan )
+{
+	entity rider = GetRodeoPilot( titan )
+	if ( IsValid( rider ) && rider.GetTeam() == titan.GetTeam() )
+		rider.kv.PassDamageToParent = true
+}
+
+// A Titan of this class with its own loadout and NPC type, ready to fight. As in Titanfall 2, a Titan that belongs to
+// no player has the type that chases, keeps its distance and uses its core; the other type is for a player's Titan.
+entity function ResourceTF2Titan_Spawn( asset settings, int team, vector origin, vector angles, bool titanfall = false )
+{
+	entity npc = CreateNPCTitan( "", team, origin, angles )
+	npc.ai.titanSettings.titanSetFile = settings
+	ResourceTF2Titan_FillLoadout( npc.ai.titanSpawnLoadout, settings )
+	string aiSettings = GetGlobalSettingsString( settings, "sp_aiSettingsFile" )
+	SetSpawnOption_AISettings( npc, aiSettings != "" ? aiSettings : GetGlobalSettingsString( settings, GetAISettingsStringForMode() ) )
+	if ( titanfall )
+		SetSpawnOption_Titanfall( npc )
+	DispatchSpawn( npc )
+	return npc
+}
+
+// Enemies near the place where a Titan lands get the warning of their own Titan's voice.
+void function ResourceTF2Titan_WarnOfTitanfall( int team, vector origin )
+{
+	foreach ( entity enemy in GetPlayerArrayOfEnemies( team ) )
+	{
+		// Titanfall 2 warns up to twice the outer radius
+		if ( Distance( enemy.GetOrigin(), origin ) <= TITANFALL_OUTER_RADIUS * 2.0 )
+			Remote_CallFunction_NonReplay( enemy, "ServerCallback_TitanFallWarning" )
+	}
+}
+
+// The Titans that hit this one in the last seconds, each of them once.
+array<entity> function ResourceTF2Titan_TitansThatHit( entity target, float seconds )
+{
+	array<entity> titans
+	foreach ( hit in target.e.recentDamageHistory )
+	{
+		if ( hit.time >= Time() - seconds && IsValid( hit.attacker ) && hit.attacker.IsTitan() && !titans.contains( hit.attacker ) )
+			titans.append( hit.attacker )
+	}
+	return titans
+}
+
+// The damage a Titan does to an enemy Titan fills its core. Titanfall 2 has this in EarnMeterDamageConversion, which
+// is empty in Season 3, with the rules of ShouldGiveTimerCredit_Default.
+void function ResourceTF2Titan_CreditCoreForDamage( entity titan, var damageInfo, int shieldDamage )
+{
+	entity attacker = DamageInfo_GetAttacker( damageInfo )
+	if ( !TitanDamageRewardsTitanCoreTime() || !IsValid( attacker ) || !attacker.IsTitan() || attacker.GetTeam() == titan.GetTeam() )
+		return
+
+	if ( DamageInfo_GetCustomDamageType( damageInfo ) & DF_DOOMED_HEALTH_LOSS || !IsValid( attacker.GetTitanSoul() ) || !IsCoreAvailable( attacker ) )
+		return
+
+	if ( attacker.IsPlayer() && ResourceTF2Titan_IsInExecutionMeleeState( attacker ) ) // some executions deal a lot of damage
+		return
+
+	switch ( DamageInfo_GetDamageSourceIdentifier( damageInfo ) )
+	{
+		case eDamageSourceId.mp_titancore_flame_wave:
+		case eDamageSourceId.mp_titancore_flame_wave_secondary:
+		case eDamageSourceId.mp_titancore_salvo_core:
+		case eDamageSourceId.damagedef_titan_fall:
+		case eDamageSourceId.damagedef_nuclear_core:
+			return
+	}
+
+	AddCreditToTitanCoreBuilderForTitanDamageInflicted( attacker, DamageInfo_GetDamage( damageInfo ) + shieldDamage )
+}

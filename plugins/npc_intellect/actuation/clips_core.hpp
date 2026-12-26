@@ -292,6 +292,7 @@ struct ActionRow
 struct ActuationSettings
 {
     std::vector<ActionRow> priorities; // the most important first
+    std::vector<std::string> own_behavior; // C++ classes that fight by their behavior file alone
     SaluteSettings salute;
     FightingLegSettings fighting;
     ScriptJobs jobs;
@@ -321,6 +322,9 @@ struct ActuationSettings
     std::string leg_fallback; // a schedule
     std::string leg_fallback_combat;
     std::string salute_condition;
+    // A friend in his line of fire takes the 1st from him and gives him the 2nd, so the game has him move.
+    std::string can_shoot_condition;
+    std::string friend_in_way_condition;
     std::string grenade_schedule;
     std::string melee_schedule;
     std::string turn_schedule;     // turns him on the spot

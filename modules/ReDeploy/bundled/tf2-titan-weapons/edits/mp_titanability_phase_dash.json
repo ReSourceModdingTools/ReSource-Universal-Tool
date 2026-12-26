@@ -1,0 +1,22 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanability_phase_dash.nut",
+	"sha256": "edf9ead3c0fe200563de6fbf8d90dab8e480ae90606ae653d268059911bd6081",
+	"edits": [
+		[
+			202,
+			0,
+			"( !InPrediction() ||"
+		],
+		[
+			204,
+			0,
+			")"
+		],
+		[
+			284,
+			1,
+			"StatusEffect_GetSeverity"
+		]
+	],
+	"assets": true
+}

@@ -1,0 +1,20 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titan weapons",
+  "about": "The weapons, ordnance, abilities, cores and melee attacks of the Titans of Titanfall 2, with their models, animations, effects and sounds. All of it is converted from your Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 75,
+  "needs": [
+    "core-script-overrides",
+    "vmt-materials",
+    "tf2-hud-parts"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "ResourceTitanWeapons"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

@@ -1,0 +1,72 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_tracker_rockets.nut",
+	"sha256": "8a0cc4fc5c31fa91b6014cd9704e8619cb4c0f2cbc898f7cdcc6c32abe545555",
+	"edits": [
+		[
+			215,
+			0,
+			"SmartAmmo_GetMaxTargetedBurst("
+		],
+		[
+			216,
+			6,
+			""
+		],
+		[
+			279,
+			1,
+			"array<SmartAmmoTarget>"
+		],
+		[
+			303,
+			3,
+			""
+		],
+		[
+			309,
+			1,
+			""
+		],
+		[
+			351,
+			3,
+			""
+		],
+		[
+			357,
+			1,
+			""
+		],
+		[
+			363,
+			3,
+			""
+		],
+		[
+			369,
+			1,
+			""
+		],
+		[
+			569,
+			1,
+			"array<SmartAmmoTarget>"
+		],
+		[
+			571,
+			3,
+			""
+		],
+		[
+			611,
+			3,
+			""
+		],
+		[
+			617,
+			1,
+			""
+		]
+	],
+	"assets": true
+}

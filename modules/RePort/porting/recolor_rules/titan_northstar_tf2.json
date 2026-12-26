@@ -1,0 +1,169 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/titans/light/titan_light_raptor.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      25,
+      110
+     ],
+     "chroma": [
+      -5,
+      15
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "light": [
+      15,
+      22
+     ],
+     "chroma": [
+      -5,
+      13
+     ],
+     "light_soft": 3
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      5,
+      65
+     ],
+     "chroma": [
+      20,
+      120
+     ],
+     "light": [
+      8,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "skin": "IMC white",
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      165,
+      158
+     ]
+    },
+    "plate": {
+     "color": [
+      88,
+      90,
+      94
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "plate": {
+     "color": [
+      116,
+      108,
+      86
+     ]
+    },
+    "trim": {
+     "color": [
+      184,
+      104,
+      40
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      156,
+      132,
+      96
+     ]
+    },
+    "plate": {
+     "color": [
+      94,
+      78,
+      58
+     ]
+    },
+    "trim": {
+     "color": [
+      116,
+      52,
+      36
+     ]
+    }
+   }
+  },
+  "crimson": {
+   "skin": "Crimson",
+   "palette": {
+    "paint": {
+     "color": [
+      108,
+      33,
+      30
+     ]
+    },
+    "plate": {
+     "color": [
+      58,
+      59,
+      63
+     ]
+    },
+    "trim": {
+     "color": [
+      196,
+      190,
+      176
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans_r2/light_northstar/warpaint/warpaint_01/t_l_northstar_warpaint_skin01": {
+   "kit": "body"
+  }
+ }
+}

@@ -1,0 +1,139 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/turret_heavy/turret_heavy.mdl",
+  "models/robots/turret_heavy/turret_heavy_large.mdl",
+  "models/robotics_r2/heavy_turret/mega_turret.mdl",
+  "models/turrets/turret_imc_lrg.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      46,
+      110
+     ],
+     "chroma": [
+      -5,
+      16
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      250,
+      310
+     ],
+     "chroma": [
+      18,
+      120
+     ],
+     "light": [
+      8,
+      80
+     ]
+    },
+    "all": true
+   }
+  ],
+  "dull": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      24,
+      110
+     ],
+     "chroma": [
+      -5,
+      18
+     ],
+     "light_soft": 8
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      164,
+      138,
+      98
+     ]
+    },
+    "trim": {
+     "color": [
+      112,
+      50,
+      36
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      52,
+      53,
+      57
+     ]
+    },
+    "trim": {
+     "color": [
+      150,
+      34,
+      30
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robotics_r2/heavy_turret/rbt_heavy_turret_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/heavy_turret/rbt_heavy_turret_skn_02": {
+   "kit": "body"
+  },
+  "models/imc_base/turret_base_imc_01": {
+   "kit": "dull"
+  },
+  "models/imc_base/turret_shield_imc_01": {
+   "kit": "dull"
+  },
+  "models/imc_base/turret_top_imc_01": {
+   "kit": "dull"
+  }
+ }
+}

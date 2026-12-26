@@ -1,0 +1,505 @@
+untyped
+
+// What every script about the Titans of Titanfall 2 shares: their classes, loadouts, passives and batteries.
+global function ResourceTF2Titan_All
+global function ResourceTF2Titan_Has
+global function ResourceTF2Titan_Settings
+global function ResourceTF2Titan_SettingsOf
+global function ResourceTF2Titan_Loadout
+global function ResourceTF2Titan_FillLoadout
+global function ResourceTF2Titan_CharacterName
+global function ResourceTF2Titan_KeepsTitle
+global function ResourceTF2Titan_StartsWithShields
+global function ResourceTF2Titan_HasDamageStates
+global function ResourceTF2Titan_SkinIndex
+global function ResourceTF2Titan_CamoIndex
+global function ResourceTF2Titan_DecalIndex
+global function ResourceTF2Titan_HasPassive
+global function ResourceTF2Titan_GetSoulBatteryCount
+
+#if SERVER
+global function CodeCallback_ResourceTitanGameplay_ModInit
+global function ResourceTF2Titan_SetSettings
+global function ResourceTF2Titan_SetSoulBatteryCount
+global function ResourceTF2Titan_GivePassive
+global function ResourceTF2Titan_TakePassive
+global function ResourceTF2Titan_GiveLoadout
+global function ResourceTF2Titan_ReplaceLoadout
+global function ResourceTF2Titan_FillLoadoutForPrimary
+global function ResourceTF2Titan_ShowLandingRings
+#endif
+
+#if CLIENT
+global function ClientCodeCallback_ResourceTitanGameplay_ModInit
+global function ServerCallback_ResourceTF2Titan_LandingRings
+#endif
+
+const string PRIME = "titan_is_prime"
+const string NPC_CORE_MOD = "resource_npc_core"
+const float LANDING_RING_RADIUS = 64.0
+const int LANDING_RINGS = 4
+const string DEFAULT_CHARACTER = "ion" // of a class that names none, as in Titanfall 2
+
+#if SERVER
+void function CodeCallback_ResourceTitanGameplay_ModInit()
+{
+	ResourceTF2Titan_RegisterNetworking()
+	RegisterSignal( "ContextAction_SetBusy" ) // Titanfall 2 registers it for every combat character
+	TitanHealth_Init()
+	MortarTitans_Init()
+	ResourceTF2TitanNpcs_Init()
+}
+
+// Rings on the map of a team where its Titan lands
+void function ResourceTF2Titan_ShowLandingRings( int team, vector origin, float duration )
+{
+	foreach ( entity player in GetPlayerArrayOfTeam( team ) )
+		Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Titan_LandingRings", origin.x, origin.y, origin.z, duration )
+}
+#endif
+
+#if CLIENT
+void function ClientCodeCallback_ResourceTitanGameplay_ModInit()
+{
+	ResourceTF2Titan_RegisterNetworking()
+	ResourceTF2TitanDamage_Init()
+	ClTitanHud_Init()
+	ClTitanCockpitSounds_Init()
+}
+
+void function ServerCallback_ResourceTF2Titan_LandingRings( float x, float y, float z, float duration )
+{
+	ServerCallback_RingPulseMinimap( <x, y, z>, LANDING_RING_RADIUS, duration, LANDING_RINGS, TEAM_COLOR_FRIENDLY / 255.0, false )
+}
+#endif
+
+void function ResourceTF2Titan_RegisterNetworking()
+{
+	ResourceTF2TitanPlayers_RegisterNetworking()
+	RegisterNetworkedVariable( "rodeoBatteryCount", SNDC_TITAN_SOUL, SNVT_INT, 3 )
+	RegisterNetworkedVariable( "dialogueEnt", SNDC_TITAN_SOUL, SNVT_ENTITY )
+	// Untyped: the types of all typed functions share 2048 bytes, which the game nearly fills.
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_LandingRings" )
+	// The game calls these two for a player in a Titan, but registers neither.
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanCockpitEMP" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanEMP" )
+}
+
+ResourceTF2TitanClass ornull function FindClass( asset settings )
+{
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
+	{
+		if ( row.settings == settings )
+			return row
+	}
+
+	return null
+}
+
+// The Titans that a player can choose, then their Prime versions.
+array<asset> function ResourceTF2Titan_All()
+{
+	array<asset> all
+	array<asset> primes
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanList_Loadouts() )
+	{
+		if ( !row.playable )
+			continue
+
+		all.append( row.setFile )
+		if ( row.primeSetFile != $"" )
+			primes.append( row.primeSetFile )
+	}
+
+	all.extend( primes )
+	return all
+}
+
+bool function ResourceTF2Titan_Has( asset settings )
+{
+	return FindClass( settings ) != null
+}
+
+// Titanfall 2 names a class "titan_atlas", Season 3 by the path of its settings.
+asset function ResourceTF2Titan_Settings( string name )
+{
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
+	{
+		if ( row.name == name || row.path == name )
+			return row.settings
+	}
+
+	if ( name.find( ".rpak" ) >= 0 )
+		return CastStringToAsset( name )
+
+	Assert( name == "", "There is no Titan class " + name )
+	return $""
+}
+
+asset function ResourceTF2Titan_SettingsOf( entity titan )
+{
+	if ( IsSoul( titan ) )
+		return GetSoulPlayerSettings( titan )
+
+	entity soul = titan.GetTitanSoul()
+	if ( IsValid( soul ) )
+		return GetSoulPlayerSettings( soul )
+
+#if SERVER
+	if ( titan.IsNPC() )
+		return titan.ai.titanSettings.titanSetFile
+#endif
+
+	return titan.GetPlayerSettings()
+}
+
+bool function ResourceTF2Titan_KeepsTitle( asset settings )
+{
+	ResourceTF2TitanClass ornull row = FindClass( settings )
+	if ( row == null )
+		return false
+
+	expect ResourceTF2TitanClass( row )
+	return row.keepTitle
+}
+
+bool function ResourceTF2Titan_StartsWithShields( asset settings )
+{
+	ResourceTF2TitanClass ornull row = FindClass( settings )
+	if ( row == null )
+		return false
+
+	expect ResourceTF2TitanClass( row )
+	return row.startWithShields
+}
+
+bool function ResourceTF2Titan_HasDamageStates( asset settings )
+{
+	ResourceTF2TitanClass ornull row = FindClass( settings )
+	if ( row == null )
+		return false
+
+	expect ResourceTF2TitanClass( row )
+	return row.damageStates
+}
+
+string function ResourceTF2Titan_CharacterName( asset settings )
+{
+	if ( settings == $"" )
+		return DEFAULT_CHARACTER
+
+	string name = GetGlobalSettingsString( settings, "titanCharacterName" )
+	return name == "" ? DEFAULT_CHARACTER : name
+}
+
+TitanLoadoutDef function ResourceTF2Titan_Loadout( asset settings )
+{
+	TitanLoadoutDef loadout
+	ResourceTF2Titan_FillLoadout( loadout, settings )
+	return loadout
+}
+
+// Titanfall 2 calls this OverwriteLoadoutWithDefaultsForSetFile.
+void function ResourceTF2Titan_FillLoadout( TitanLoadoutDef loadout, asset settings )
+{
+	string character = ResourceTF2Titan_CharacterName( settings )
+	loadout.setFile = settings
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanList_Loadouts() )
+	{
+		if ( row.titanClass != character )
+			continue
+
+		CopyRow( loadout, row )
+		if ( settings != $"" && settings == row.primeSetFile )
+			loadout.isPrime = PRIME
+		break
+	}
+
+#if SERVER
+	foreach ( callbackFunc in svGlobal.onUpdateDerivedTitanLoadoutCallbacks )
+		callbackFunc( loadout )
+#endif
+}
+
+void function CopyRow( TitanLoadoutDef loadout, ResourceTF2TitanLoadout row )
+{
+	loadout.name = row.titanClass
+	loadout.titanClass = row.titanClass
+	loadout.primeTitanRef = row.primeRef
+	loadout.difficulty = row.difficulty
+	loadout.primary = row.primary
+	loadout.primaryMods = clone row.primaryMods
+	if ( loadout.primaryMod != "" )
+		loadout.primaryMods.append( loadout.primaryMod )
+	loadout.melee = row.melee
+	loadout.ordnance = row.ordnance
+	loadout.ordnanceMods = clone row.ordnanceMods
+	loadout.special = row.special
+	loadout.specialMods = clone row.specialMods
+	loadout.antirodeo = row.antirodeo
+	loadout.coreAbility = row.coreAbility
+}
+
+// Titanfall 1 paints the same body for each side. The scripts put this skin on right after the Titan has its loadout.
+int function SkinOfTeam( asset settings, int team )
+{
+	ResourceTF2TitanClass ornull row = FindClass( settings )
+	if ( row == null )
+		return 0
+
+	expect ResourceTF2TitanClass( row )
+	return team == TEAM_MILITIA ? row.militiaSkin : row.imcSkin
+}
+
+int function ResourceTF2Titan_SkinIndex( TitanLoadoutDef loadout )
+{
+	return loadout.isPrime == PRIME ? loadout.primeSkinIndex : loadout.skinIndex
+}
+
+int function ResourceTF2Titan_CamoIndex( TitanLoadoutDef loadout )
+{
+	return loadout.isPrime == PRIME ? loadout.primeCamoIndex : loadout.camoIndex
+}
+
+int function ResourceTF2Titan_DecalIndex( TitanLoadoutDef loadout )
+{
+	return loadout.isPrime == PRIME ? loadout.primeDecalIndex : loadout.decalIndex
+}
+
+array<string> function PassivesOf( TitanLoadoutDef loadout )
+{
+	array<string> passives
+	foreach ( string passive in [ loadout.passive1, loadout.passive2, loadout.passive3, loadout.passive4, loadout.passive5, loadout.passive6 ] )
+	{
+		if ( passive != "" )
+			passives.append( passive )
+	}
+
+	return passives
+}
+
+// The number of a passive, or -1: Season 3 has a number for only some passives of Titanfall 2.
+int function PassiveIndex( string passive )
+{
+	table passives = expect table( getconsttable()[ "ePassives" ] )
+	string name = passive.toupper()
+	if ( name in passives )
+		return expect int( passives[ name ] )
+
+	return -1
+}
+
+bool function ResourceTF2Titan_HasPassive( entity soul, string passive )
+{
+	if ( !IsValid( soul ) )
+		return false
+
+#if SERVER
+	int index = PassiveIndex( passive )
+	if ( index >= 0 )
+		return SoulHasPassive( soul, index )
+
+	return PassivesOf( soul.soul.titanLoadout ).contains( passive.tolower() )
+#else
+	return false
+#endif
+}
+
+int function ResourceTF2Titan_GetSoulBatteryCount( entity soul )
+{
+	return soul.GetTitanSoulNetInt( "rodeoBatteryCount" )
+}
+
+#if SERVER
+void function ResourceTF2Titan_SetSoulBatteryCount( entity soul, int count )
+{
+	soul.SetTitanSoulNetInt( "rodeoBatteryCount", maxint( 0, count ) )
+}
+
+void function ResourceTF2Titan_SetSettings( TitanSettings titanSettings, string name, array<string> mods = [] )
+{
+	Assert( titanSettings.titanSetFile == $"", "The Titan already has the class " + string( titanSettings.titanSetFile ) )
+	titanSettings.titanSetFile = ResourceTF2Titan_Settings( name )
+	titanSettings.titanSetFileMods = mods
+}
+
+void function ResourceTF2Titan_GivePassive( entity soul, string passive )
+{
+	int index = PassiveIndex( passive )
+	if ( index >= 0 )
+		GivePassive( soul, index )
+}
+
+void function ResourceTF2Titan_TakePassive( entity soul, string passive )
+{
+	int index = PassiveIndex( passive )
+	if ( index >= 0 )
+		TakePassive( soul, index )
+}
+
+// Titanfall 2 calls this GiveTitanLoadout.
+void function ResourceTF2Titan_GiveLoadout( entity titan, TitanLoadoutDef loadout )
+{
+	Assert( IsAlive( titan ) )
+	Assert( titan.IsTitan() )
+
+	if ( titan.IsNPC() && loadout.skinIndex == 0 )
+		loadout.skinIndex = SkinOfTeam( loadout.setFile, titan.GetTeam() )
+
+	loadout.primaryMods.removebyvalue( "" )
+	if ( loadout.primary != "" )
+	{
+		entity weapon = titan.GiveWeapon( loadout.primary, WEAPON_INVENTORY_SLOT_ANY, loadout.primaryMods )
+		bool painted = loadout.primaryCamoIndex > 0
+		weapon.SetWeaponSkin( painted ? WEAPON_SKIN_INDEX_CAMO : 0 )
+		weapon.SetSkin( painted ? WEAPON_SKIN_INDEX_CAMO : 0 )
+		weapon.SetWeaponCamo( painted ? loadout.primaryCamoIndex : -1 )
+		weapon.SetCamo( painted ? loadout.primaryCamoIndex : -1 )
+	}
+
+	GiveToSlot( titan, loadout.ordnance, OFFHAND_ORDNANCE, loadout.ordnanceMods )
+	GiveToSlot( titan, loadout.special, OFFHAND_SPECIAL, loadout.specialMods )
+	GiveToSlot( titan, loadout.antirodeo, OFFHAND_ANTIRODEO, loadout.antirodeoMods )
+	GiveToSlot( titan, loadout.melee, OFFHAND_MELEE, [] )
+
+	GivePassivesAndCore( titan, loadout, true )
+	ApplyPassivesToWeapons( titan, loadout )
+
+	foreach ( callbackFunc in svGlobal.onTitanGetsNewLoadoutCallbacks )
+		callbackFunc( titan, loadout )
+}
+
+// Titanfall 2 calls this ReplaceTitanLoadoutWhereDifferent.
+void function ResourceTF2Titan_ReplaceLoadout( entity titan, TitanLoadoutDef loadout )
+{
+	Assert( IsAlive( titan ) )
+	Assert( titan.IsTitan() )
+
+	loadout.primaryMods.removebyvalue( "" )
+	if ( loadout.primary != "" && !HasWeapon( titan, loadout.primary ) )
+	{
+		TakeWeaponsForArray( titan, titan.GetMainWeapons() )
+		titan.GiveWeapon( loadout.primary, WEAPON_INVENTORY_SLOT_ANY, loadout.primaryMods )
+	}
+
+	if ( !HasOrdnance( titan, loadout.ordnance, loadout.ordnanceMods ) )
+		SwapSlot( titan, loadout.ordnance, OFFHAND_ORDNANCE, loadout.ordnanceMods )
+	if ( !HasSpecial( titan, loadout.special, loadout.specialMods ) )
+		SwapSlot( titan, loadout.special, OFFHAND_SPECIAL, loadout.specialMods )
+	if ( !HasAntiRodeo( titan, loadout.antirodeo, loadout.antirodeoMods ) )
+		SwapSlot( titan, loadout.antirodeo, OFFHAND_ANTIRODEO, loadout.antirodeoMods )
+	if ( !HasMelee( titan, loadout.melee ) )
+		SwapSlot( titan, loadout.melee, OFFHAND_MELEE, [] )
+
+	bool newCore = !HasCoreAbility( titan, loadout.coreAbility )
+	if ( newCore && IsValid( titan.GetOffhandWeapon( OFFHAND_EQUIPMENT ) ) )
+		titan.TakeOffhandWeapon( OFFHAND_EQUIPMENT )
+
+	GivePassivesAndCore( titan, loadout, newCore )
+}
+
+void function GiveToSlot( entity titan, string weapon, int slot, array<string> mods )
+{
+	if ( weapon != "" )
+		titan.GiveOffhandWeapon( weapon, slot, mods )
+}
+
+void function SwapSlot( entity titan, string weapon, int slot, array<string> mods )
+{
+	if ( IsValid( titan.GetOffhandWeapon( slot ) ) )
+		titan.TakeOffhandWeapon( slot )
+
+	GiveToSlot( titan, weapon, slot, mods )
+}
+
+void function GivePassivesAndCore( entity titan, TitanLoadoutDef loadout, bool newCore )
+{
+	entity soul = titan.GetTitanSoul()
+	if ( !IsValid( soul ) )
+		return
+
+	foreach ( string passive in PassivesOf( loadout ) )
+		ResourceTF2Titan_GivePassive( soul, passive )
+
+	if ( loadout.coreAbility == "" )
+		return
+
+	if ( newCore )
+	{
+		titan.GiveOffhandWeapon( loadout.coreAbility, OFFHAND_EQUIPMENT )
+		// The AI of Season 3 only begins a core that charges, see configs.npc_core of the port. The core of a player's
+		// Titan stays as it is, the player gets the same weapon when they embark.
+		entity core = titan.GetOffhandWeapon( OFFHAND_EQUIPMENT )
+		if ( titan.IsNPC() && !IsValid( titan.GetBossPlayer() ) && IsValid( core ) && DoesModExist( core, NPC_CORE_MOD ) )
+			core.AddMod( NPC_CORE_MOD )
+	}
+
+	if ( !TitanDamageRewardsTitanCoreTime() )
+	{
+		SoulTitanCore_SetNextAvailableTime( soul, Time() + GetCoreBuildTime( titan ) )
+		return
+	}
+
+	SoulTitanCore_SetNextAvailableTime( soul, 0.0 )
+	if ( ResourceTF2Titan_HasPassive( soul, "pas_hyper_core" ) )
+	{
+		SoulTitanCore_SetNextAvailableTime( soul, 0.2 )
+		ResourceTF2Titan_GiveOffhandElectricSmoke( titan )
+	}
+}
+
+// A passive changes the weapons that have a mod of the same name. Titanfall 2 calls this ApplyTitanWeaponPassives.
+void function ApplyPassivesToWeapons( entity titan, TitanLoadoutDef loadout )
+{
+	entity soul = titan.GetTitanSoul()
+	if ( !IsValid( soul ) ) // ejecting
+		return
+
+	if ( loadout.titanClass == "ronin" && loadout.isPrime == PRIME )
+	{
+		foreach ( int slot in [ OFFHAND_MELEE, OFFHAND_LEFT, OFFHAND_RIGHT ] )
+		{
+			entity weapon = titan.GetOffhandWeapon( slot )
+			if ( IsValid( weapon ) && DoesModExist( weapon, "modelset_prime" ) )
+				weapon.AddMod( "modelset_prime" )
+		}
+	}
+
+	array<entity> weapons = titan.GetMainWeapons()
+	weapons.extend( titan.GetOffhandWeapons() )
+	foreach ( string name in PassivesOf( loadout ) )
+	{
+		string passive = name.tolower()
+		foreach ( entity weapon in weapons )
+		{
+			if ( IsValid( weapon ) && DoesModExist( weapon, passive ) && !weapon.HasMod( passive ) )
+				weapon.AddMod( passive )
+		}
+
+		if ( passive == "pas_scorch_selfdmg" )
+			soul.SetPreventCrits( true )
+
+		if ( passive == "pas_legion_weapon" )
+		{
+			foreach ( entity weapon in titan.GetMainWeapons() )
+				weapon.SetWeaponPrimaryClipCount( weapon.GetWeaponPrimaryClipCountMax() )
+		}
+	}
+}
+
+// The loadout whose main weapon this is. False if no Titan has it.
+bool function ResourceTF2Titan_FillLoadoutForPrimary( TitanLoadoutDef loadout, string primary )
+{
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanList_Loadouts() )
+	{
+		if ( row.primary != primary )
+			continue
+
+		loadout.setFile = row.setFile
+		CopyRow( loadout, row )
+		return true
+	}
+
+	return false
+}
+#endif

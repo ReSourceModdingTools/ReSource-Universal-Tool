@@ -1,0 +1,12 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_laser_lite.nut",
+	"sha256": "b6cd637855ab3ea118c9a80d1e8c8b4e98fbfd9d3e83437d99ad177050682479",
+	"edits": [
+		[
+			168,
+			1,
+			"FireHitscanShotgunBlast"
+		]
+	],
+	"assets": true
+}

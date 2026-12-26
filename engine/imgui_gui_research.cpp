@@ -2055,7 +2055,7 @@ void play_sequence(App &a, const SequenceItem &item)
         return;
     auto load = item.variants;
     auto ref = item.ref;
-    work(a, [load, ref](Result &r) {
+    work(a, "animation " + item.name, [load, ref](Result &r) {
         r.kind = Result::animation;
         r.sequence = ref;
         r.variants = load(true);

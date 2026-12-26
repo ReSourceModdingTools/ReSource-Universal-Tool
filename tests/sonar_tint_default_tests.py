@@ -1,4 +1,4 @@
-"""A material with EntitySonarColor converts without a draw binder and keeps its declared tint."""
+"""A material with EntitySonarColor converts without a draw binder and gets the tint of an entity without a team."""
 
 from pathlib import Path
 import sys
@@ -53,9 +53,12 @@ def material(**extra):
 
 
 class SonarTint(unittest.TestCase):
-    def test_unbound_material_keeps_the_declared_tint(self):
-        self.assertEqual(inspect_opaque(material())['layer_tints'][1], [1, 1, 1])
-        self.assertEqual(inspect_opaque(material(**{'$color2': '[3 2 1]'}))['layer_tints'][1], [3, 2, 1])
+    def test_unbound_material_has_the_tint_of_an_entity_without_a_team(self):
+        self.assertEqual(inspect_opaque(material())['layer_tints'][1], [1, 0, 0])
+        self.assertEqual(inspect_opaque(material(**{'$color2': '[3 2 1]'}))['layer_tints'][1], [1, 0, 0])
+        neutral = material(**{'$nobody': '[0.5 0.25 0]'})
+        neutral['proxies'][0]['values']['neutralteamcolorvar'] = '$nobody'
+        self.assertEqual(inspect_opaque(neutral)['layer_tints'][1], [0.5, 0.25, 0])
         self.assertNotIn('bound_sonar_input', inspect_opaque(material()))
 
     def test_the_contract_still_asks_for_a_binder(self):

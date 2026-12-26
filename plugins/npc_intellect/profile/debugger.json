@@ -33,6 +33,7 @@
   "slide_speed": 40, "slide_s": 0.15,
   "apart": 48,
   "passive_s": 4,
-  "thrash_s": 1, "thrash_count": 4
+  "thrash_s": 1, "thrash_count": 4,
+  "burst_gap_s": 0.35
  }
 }

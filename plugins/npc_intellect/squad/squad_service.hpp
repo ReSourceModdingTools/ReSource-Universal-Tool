@@ -39,7 +39,7 @@ class CoordinatorService final : public SquadService
     void release(Handle holder, std::string_view resource) override;
     void release_all(Handle holder) override;
     Handle conflict(std::string_view resource, Handle soldier) const override;
-    bool take_token(Handle soldier, Token token) override;
+    bool take_token(Handle soldier, Token token, Handle at) override;
     void drop_token(Handle soldier, Token token) override;
     bool has_token(Handle soldier, Token token) const override;
     FireSlot fire_slot(Handle soldier) const override;

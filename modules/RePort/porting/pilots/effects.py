@@ -22,7 +22,8 @@ def compiled(files, names, namespace):
     document = convert(parse_batch(libraries(files, names)), namespace=namespace, systems=sorted(names))
     made = {e['name'].removeprefix('effect/').removesuffix('.rpak').removeprefix(namespace + '/').casefold() for e in document['effects']}
     if missing := sorted(n for n in names if n.casefold() not in made):
-        raise ValueError('Effects could not be converted: ' + ', '.join(missing))
+        why = {e['name'].casefold(): e['features'] for e in document['blockedEffects']}
+        raise ValueError('Effects could not be converted: ' + '; '.join(f'{n} ({", ".join(why.get(n.casefold(), []))})' for n in missing))
     return document
 
 

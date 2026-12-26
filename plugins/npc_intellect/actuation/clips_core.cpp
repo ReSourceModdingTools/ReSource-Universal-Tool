@@ -596,15 +596,18 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               {"part_every_s", &read.part_every_s},
                               {"ray_step", &read.ray_step, NumberRule::above_zero}},
                              {"format", "about", "leg_fallback", "leg_fallback_combat",
-                              "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
+                              "salute_condition", "can_shoot_condition", "friend_in_way_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
                               "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "priorities",
-                              "corner", "ended_clips_fade", "alert_idle"},
+                              "corner", "ended_clips_fade", "alert_idle", "own_behavior"},
                              "actuation", problems);
     good = read_priorities(document, read.priorities, problems) && good;
+    read.own_behavior = texts(document, "own_behavior");
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
     good = wanted_text(document, "leg_fallback_combat", read.leg_fallback_combat, problems) && good;
     good = wanted_text(document, "salute_condition", read.salute_condition, problems) && good;
+    good = wanted_text(document, "can_shoot_condition", read.can_shoot_condition, problems) && good;
+    good = wanted_text(document, "friend_in_way_condition", read.friend_in_way_condition, problems) && good;
     good = wanted_text(document, "grenade_schedule", read.grenade_schedule, problems) && good;
     good = wanted_text(document, "melee_schedule", read.melee_schedule, problems) && good;
     good = wanted_text(document, "turn_schedule", read.turn_schedule, problems) && good;

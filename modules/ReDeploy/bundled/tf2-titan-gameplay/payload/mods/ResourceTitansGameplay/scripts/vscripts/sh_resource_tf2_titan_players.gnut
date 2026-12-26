@@ -1,0 +1,440 @@
+untyped
+
+// The Titans of players: what embarking, calling in and riding a Titan have in common on the server and the client.
+global function ResourceTF2TitanPlayers_Init
+global function ResourceTF2TitanPlayers_RegisterNetworking
+global function ResourceTF2Rodeo_GetPilot
+global function ResourceTF2Titan_PlayerHasFastEmbark
+global function ResourceTF2Titan_Route
+global function ResourceTF2Titan_Chosen
+#if SERVER
+global function ResourceTF2Titan_Choose
+global function ResourceTF2Titan_BubbleShieldOf
+global function ResourceTF2Titan_LoadoutOfPlayer
+global function ResourceTF2Titan_Title
+global function ResourceTF2Titan_StorePilotPassives
+global function ResourceTF2Titan_StorePilotLook
+global function ResourceTF2Titan_RestorePilot
+global function ResourceTF2Titan_TakePilotBody
+global function ResourceTF2Titan_ReturnPilotBody
+global function ResourceTF2Titan_ReadPilots
+global function ResourceTF2Titan_ReadKits
+global function ResourceTF2Titan_RestorePilotPassives
+global function ResourceTF2Titan_GiveSoulPassives
+global function ResourceTF2Titan_Stagger
+#endif
+#if CLIENT
+global function ServerCallback_RodeoerEjectWarning
+global function ServerCallback_ResourceTF2Rodeo_Event
+#endif
+
+global enum eResourceTF2RodeoEvent
+{
+	ENEMY_ATTACHED,
+	FRIEND_ATTACHED,
+	BATTERY_LOST,
+	BATTERY_STOLEN,
+}
+
+const string FAST_EMBARK_KIT = "pas_fast_embark"
+const float STAGGER_DEBOUNCE = 1.0
+const float STAGGER_DAMAGE = 1000.0
+const int HATCH_BOLTS = 6
+const asset HATCH_BOLT_FX = $"xo_spark_bolt"
+
+// The attacks that can make a Titan stumble. Names, because a list of the game has them only while the Titan weapons are on.
+const array<string> STAGGER_SOURCES = [
+	"mp_titanweapon_shoulder_rockets", "mp_titanweapon_tracker_rockets", "mp_titanweapon_laser_lite", "mp_titanweapon_stun_laser",
+	"mp_titanweapon_arc_wave", "mp_titanweapon_dumbfire_rockets", "mp_titanability_power_shot", "mp_titanweapon_sticky_40mm",
+	"mp_titanweapon_meteor", "mp_titanweapon_rocketeer_rocketstream", "mp_titanweapon_particle_accelerator", "mp_titanweapon_leadwall",
+	"mp_titanweapon_sniper", "mp_titancore_amp_core", "mp_titancore_salvo_core", "mp_titancore_flame_wave", "mp_titanweapon_flightcore_rockets",
+	"mp_titancore_laser_cannon", "mp_titancore_shift_core", "mp_titancore_siege_mode"
+]
+
+#if SERVER
+struct PilotBody
+{
+	asset body = $""
+	asset arms = $""
+}
+#endif
+
+struct
+{
+	bool started = false
+#if SERVER
+	table< entity, array<int> > pilotPassives
+	table< entity, PilotBody > pilotLooks
+	table< entity, PilotBody > ownLooks
+	array<PilotBody> pilotBodies
+	array<string> kits
+	// Asked once, because each question to a mod that is not there writes an error into the log.
+	bool noLoadouts = false
+#endif
+} file
+
+// Runs from the start of the embark script, on the server and on the client.
+void function ResourceTF2TitanPlayers_Init()
+{
+	if ( file.started )
+		return
+	file.started = true
+
+#if SERVER
+	AddCallback_OnPlayerRespawned( PlayerRespawned )
+	ResourceTF2TitanCalls_Init()
+	ResourceTF2Rodeo_Init()
+	ResourceTF2TitanDev_Init()
+#else
+	// The character button of the keyboard and of the gamepad (down) is the Titan button.
+	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
+	PrecacheParticleSystem( HATCH_BOLT_FX )
+#endif
+}
+
+// Runs with the start of the mod: the registration ends before the scripts of the level start.
+// Without types, as in Titanfall 2: all functions together have 2,048 bytes for types, and the game and its mods need most of them.
+void function ResourceTF2TitanPlayers_RegisterNetworking()
+{
+	RegisterNetworkedVariable( "resourceTf2ChosenTitan", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanDisembark" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "SCB_TitanDialogue" )
+	// Untyped: the function of Season 3 takes a direction as well, which Titanfall 2 does not send.
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ScreenShake" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanFallWarning" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_RodeoerEjectWarning" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Rodeo_Event" )
+}
+
+// The path of player settings as text, for functions that take the name of a settings file.
+string function ResourceTF2Titan_Route( asset settings )
+{
+	string text = string( settings )
+	if ( text.len() > 3 && text.slice( 0, 2 ) == "$\"" )
+		return text.slice( 2, text.len() - 1 )
+	return text
+}
+
+// The pilot who rides on this Titan. A player who is getting in or out is attached to the Titan too, but does not ride.
+entity function ResourceTF2Rodeo_GetPilot( entity titan )
+{
+	if ( !IsValid( titan ) )
+		return null
+#if SERVER
+	return ResourceTF2Rodeo_PilotOfSoul( titan.GetTitanSoul() )
+#else
+	foreach ( entity player in GetPlayerArray() )
+	{
+		if ( player != titan && !player.IsTitan() && player.GetParent() == titan && player != titan.GetBossPlayer() )
+			return player
+	}
+	return null
+#endif
+}
+
+bool function ResourceTF2Titan_PlayerHasFastEmbark( entity player )
+{
+	if ( PlayerHasPassive( player, ePassives.PAS_FAST_EMBARK ) )
+		return true
+#if SERVER
+	// The kits come from the Pilot loadouts, if that mod is on.
+	if ( file.noLoadouts )
+		return false
+	file.kits.clear()
+	file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadKits", [ "TF2PilotLoadouts_GetSelected( GetEntByIndex( " + player.GetEntIndex() + " ) )" ] )
+	return file.kits.contains( FAST_EMBARK_KIT )
+#else
+	return player == GetLocalClientPlayer() && SafeCallFunctionBool( "TF2PilotLoadouts_HasAppliedKit", false, [ "\"" + FAST_EMBARK_KIT + "\"" ] )
+#endif
+}
+
+// The Titan that this player gets with the next call.
+asset function ResourceTF2Titan_Chosen( entity player )
+{
+	array<asset> titans = ResourceTF2Titan_All()
+	int index = player.GetPlayerNetInt( "resourceTf2ChosenTitan" )
+	return titans[ index < titans.len() ? index : 0 ]
+}
+
+#if SERVER
+bool function ResourceTF2Titan_Choose( entity player, asset settings )
+{
+	int index = ResourceTF2Titan_All().find( settings )
+	if ( index < 0 )
+		return false
+	player.SetPlayerNetInt( "resourceTf2ChosenTitan", index )
+	return true
+}
+
+entity function ResourceTF2Titan_BubbleShieldOf( entity titan )
+{
+	entity soul = titan.GetTitanSoul()
+	if ( IsValid( soul ) && IsValid( soul.soul.bubbleShield ) )
+		return soul.soul.bubbleShield
+	return null
+}
+
+TitanLoadoutDef function ResourceTF2Titan_LoadoutOfPlayer( entity player )
+{
+	TitanLoadoutDef loadout = ResourceTF2Titan_Loadout( player.GetPlayerSettings() )
+	loadout.setFileMods = player.GetPlayerSettingsMods()
+	return loadout
+}
+
+string function ResourceTF2Titan_Title( asset settings )
+{
+	return GetGlobalSettingsString( settings, "printName" )
+}
+
+void function ResourceTF2Titan_StorePilotPassives( entity player )
+{
+	file.pilotPassives[ player ] <- clone GetAllPassivesForPlayer( player )
+}
+
+void function ResourceTF2Titan_RestorePilotPassives( entity player )
+{
+	if ( !( player in file.pilotPassives ) )
+		return
+	foreach ( int passive in file.pilotPassives[ player ] )
+		GivePassive( player, passive )
+	delete file.pilotPassives[ player ]
+}
+
+void function ResourceTF2Titan_GiveSoulPassives( entity player, entity soul )
+{
+	foreach ( string name, int passive in ePassives )
+	{
+		if ( passive >= 0 && passive < soul.passives.len() && SoulHasPassive( soul, passive ) )
+			GivePassive( player, passive )
+	}
+}
+
+// One heavy hit makes a player's Titan stumble, unless a shield takes the hit.
+bool function ResourceTF2Titan_Stagger( entity titan, var damageInfo )
+{
+	if ( !IsAlive( titan ) || !titan.IsPlayer() || DamageInfo_GetDamage( damageInfo ) < STAGGER_DAMAGE )
+		return false
+	entity soul = titan.GetTitanSoul()
+	if ( !IsValid( soul ) || soul.GetShieldHealth() > 0 )
+		return false
+	if ( !STAGGER_SOURCES.contains( DamageSourceIDToString( DamageInfo_GetDamageSourceIdentifier( damageInfo ) ) ) )
+		return false
+	if ( "lastStaggerTime" in titan.s && Time() - expect float( titan.s.lastStaggerTime ) < STAGGER_DEBOUNCE )
+		return false
+	titan.s.lastStaggerTime <- Time()
+	titan.SetStaggering()
+	return true
+}
+#endif
+
+#if CLIENT
+void function TitanButtonPressed( entity player )
+{
+	if ( player != GetLocalClientPlayer() || !IsAlive( player ) || IsWatchingReplay() )
+		return
+	if ( !player.IsTitan() )
+	{
+		player.ClientCommand( "ClientCommand_RequestTitan" )
+		return
+	}
+	// The core is the equipment of a Titan.
+	player.ClientCommand( "+offhand3" )
+	player.ClientCommand( "-offhand3" )
+}
+
+void function ServerCallback_RodeoerEjectWarning( int soulHandle, float delay )
+{
+	thread EjectWarning( soulHandle, delay )
+}
+
+// The bolts of the hatch fly off one after the other, until the Titan ejects.
+void function EjectWarning( int soulHandle, float delay )
+{
+	entity soul = GetEntityFromEncodedEHandle( soulHandle )
+	if ( !IsValid( soul ) )
+		return
+	soul.EndSignal( "OnSoulTransfer" )
+	soul.EndSignal( "OnTitanDeath" )
+	soul.EndSignal( "OnDestroy" )
+
+	array<int> effects
+	OnThreadEnd(
+		function() : ( effects )
+		{
+			foreach ( int effect in effects )
+			{
+				if ( EffectDoesExist( effect ) )
+					EffectStop( effect, true, true )
+			}
+		}
+	)
+
+	int sparks = GetParticleSystemIndex( HATCH_BOLT_FX )
+	for ( int bolt = 1; bolt <= HATCH_BOLTS; bolt++ )
+	{
+		WaitEndFrame() // the death of the Titan comes first
+		entity titan = soul.GetTitan()
+		if ( !IsAlive( titan ) || !titan.IsTitan() )
+			return
+		int attachment = titan.LookupAttachment( "HATCH_BOLT" + bolt )
+		if ( attachment > 0 )
+			effects.append( StartParticleEffectOnEntity( titan, sparks, FX_PATTACH_POINT_FOLLOW, attachment ) )
+		EmitSoundOnEntity( titan, "titan_bolt_loose" )
+		wait delay / HATCH_BOLTS
+	}
+}
+
+void function ServerCallback_ResourceTF2Rodeo_Event( int event, int otherHandle )
+{
+	entity other = GetEntityFromEncodedEHandle( otherHandle )
+	entity player = GetLocalViewPlayer()
+	string name = IsValid( other ) && other.IsPlayer() ? other.GetPlayerName() : ""
+	switch ( event )
+	{
+		case eResourceTF2RodeoEvent.ENEMY_ATTACHED:
+			TitanCockpit_PlayDialog( player, "rodeoWarning" )
+			break
+		case eResourceTF2RodeoEvent.FRIEND_ATTACHED:
+			TitanCockpit_PlayDialog( player, "allyRodeoAttach" )
+			break
+		case eResourceTF2RodeoEvent.BATTERY_LOST:
+			Announce( player, "#RODEO_BATTERY_REMOVAL_ANNOUNCEMENT", name )
+			break
+		case eResourceTF2RodeoEvent.BATTERY_STOLEN:
+			Announce( player, "#RODEO_STOLE_BATTERY_ANNOUNCEMENT", name )
+			break
+	}
+}
+
+void function Announce( entity player, string title, string name )
+{
+	AnnouncementData announcement = Announcement_Create( ResourceTF2TitanData_Label( title ) )
+	Announcement_SetSubText( announcement, ResourceTF2TitanData_Label( title + "_SUBTEXT" ) )
+	Announcement_SetOptionalSubTextArgsArray( announcement, [ name ] )
+	Announcement_SetDuration( announcement, 3.0 )
+	Announcement_SetPriority( announcement, 200 )
+	Announcement_SetPurge( announcement, true )
+	Announcement_SetHideOnDeath( announcement, true )
+	AnnouncementFromClass( player, announcement )
+}
+#endif
+
+#if SERVER
+// A player without a Pilot loadout has none of these fields.
+void function ResourceTF2Titan_ReadKits( table selected )
+{
+	foreach ( string slot in [ "passive1", "passive2" ] )
+	{
+		if ( slot in selected )
+			file.kits.append( expect string( selected[ slot ].passive ) )
+	}
+}
+
+void function ResourceTF2Titan_ReadPilots( table catalog )
+{
+	table pilots = expect table( catalog.pilot )
+	array<string> names = []
+	foreach ( var name, var pilot in pilots )
+		names.append( expect string( name ) )
+	names.sort()
+	foreach ( string name in names )
+	{
+		PilotBody body
+		body.body = expect asset( pilots[ name ].bodyModel )
+		body.arms = expect asset( pilots[ name ].armsModel )
+		if ( ModelIsPrecached( body.body ) && ModelIsPrecached( body.arms ) )
+			file.pilotBodies.append( body )
+	}
+}
+
+PilotBody function LookOf( entity player )
+{
+	PilotBody look
+	look.body = player.GetModelName()
+	entity arms = player.GetFirstPersonProxy()
+	if ( IsValid( arms ) )
+		look.arms = arms.GetModelName()
+	return look
+}
+
+// A body that differs from the one in the player's settings is an override, and nothing in the game tells which one is set.
+void function SetLook( entity player, PilotBody look )
+{
+	player.SetBodyModelOverride( $"" )
+	player.SetArmsModelOverride( $"" )
+	PilotBody own = LookOf( player )
+	if ( look.body != own.body )
+		player.SetBodyModelOverride( look.body )
+	if ( look.arms != own.arms && look.arms != $"" )
+		player.SetArmsModelOverride( look.arms )
+}
+
+// An override of the Pilot's body would stay on the player as a Titan.
+void function ResourceTF2Titan_StorePilotLook( entity player )
+{
+	file.pilotLooks[ player ] <- player in file.ownLooks ? file.ownLooks[ player ] : LookOf( player )
+	if ( player in file.ownLooks )
+		delete file.ownLooks[ player ]
+	player.SetBodyModelOverride( $"" )
+	player.SetArmsModelOverride( $"" )
+}
+
+// Gives a player the class and the look from before the embark.
+void function ResourceTF2Titan_RestorePilot( entity player )
+{
+	player.SetPlayerSettingsWithMods( player.p.storedPlayerSettings, player.p.storedPlayerSettingsMods )
+	RestorePilotLook( player )
+	player.SetSkin( expect int( player.s.storedPlayerSkinIndex ) )
+	player.SetCamo( expect int( player.s.storedPlayerCamoIndex ) )
+	delete player.s.storedPlayerSkinIndex
+	delete player.s.storedPlayerCamoIndex
+}
+
+// Who dies as a Titan comes back as the Pilot. In Titanfall 2 the loadout of the next spawn does that.
+void function PlayerRespawned( entity player )
+{
+	if ( !player.IsTitan() )
+		return
+	TakeAllPassives( player )
+	ResourceTF2Titan_RestorePilotPassives( player )
+	ResourceTF2Titan_RestorePilot( player )
+	player.SetTitle( "" )
+	RetrievePilotWeapons( player )
+}
+
+void function RestorePilotLook( entity player )
+{
+	if ( !( player in file.pilotLooks ) )
+		return
+	SetLook( player, file.pilotLooks[ player ] )
+	delete file.pilotLooks[ player ]
+}
+
+// Only the Pilots of Titanfall 2 can climb on a Titan. Another character gets the body of one for the length of the move.
+void function ResourceTF2Titan_TakePilotBody( entity player, string move )
+{
+	if ( move == "" || player in file.ownLooks || player.Anim_HasSequence( move ) )
+		return
+	if ( file.pilotBodies.len() == 0 && !file.noLoadouts )
+		file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ "TF2PilotLoadouts_GetCatalog()" ] )
+	file.ownLooks[ player ] <- LookOf( player )
+	foreach ( PilotBody body in file.pilotBodies )
+	{
+		player.SetBodyModelOverride( body.body )
+		if ( !player.Anim_HasSequence( move ) )
+			continue
+		player.SetArmsModelOverride( body.arms )
+		return
+	}
+	printt( "No Pilot body in the game has the move", move, file.pilotBodies.len() )
+	ResourceTF2Titan_ReturnPilotBody( player )
+}
+
+void function ResourceTF2Titan_ReturnPilotBody( entity player )
+{
+	if ( !( player in file.ownLooks ) )
+		return
+	SetLook( player, file.ownLooks[ player ] )
+	delete file.ownLooks[ player ]
+}
+#endif

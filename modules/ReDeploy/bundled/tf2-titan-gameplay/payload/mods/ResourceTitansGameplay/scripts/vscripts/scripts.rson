@@ -1,0 +1,46 @@
+When: "SERVER || CLIENT || UI"
+Scripts:
+[
+    sh_resource_tf2_titan_data.gnut
+    sh_resource_tf2_titan_list.gnut
+]
+
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_tf2_titans.gnut
+]
+
+When: "CLIENT"
+Scripts:
+[
+    cl_resource_tf2_titan_damage.gnut
+]
+
+When: "SERVER"
+Scripts:
+[
+    sv_resource_tf2_titan_npcs.gnut
+    sv_resource_tf2_titan_npc_dev.gnut
+]
+
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_tf2_titan_players.gnut
+]
+
+When: "SERVER"
+Scripts:
+[
+    sv_resource_tf2_titan_calls.gnut
+    sv_resource_tf2_titan_rodeo.gnut
+    sv_resource_tf2_titan_dev.gnut
+]
+
+When: "UI"
+Scripts:
+[
+    ui_resource_tf2_titan_dev.gnut
+    ui_resource_tf2_titan_npc_dev.gnut
+]

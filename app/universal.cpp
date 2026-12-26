@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "formats/parallel_open.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/publish_rename.hpp"
 #include "foundation/spawn.hpp"
@@ -499,6 +500,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     }
     CloseHandle(wr);
     ui::job_log::started(pi.dwProcessId);
+    rsr::job_log::Program program(pi.dwProcessId, path_text(fs::path(cmd), false));
     if (owner)
         owner->job = job;
     CloseHandle(pi.hThread);
@@ -508,6 +510,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     while (ReadFile(rd, b, sizeof(b), &n, nullptr) && n)
     {
         std::string chunk(b, n);
+        rsr::job_log::beat();
         if (output)
             output->append(chunk);
         if (owner)
@@ -549,6 +552,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     DWORD code = 2;
     GetExitCodeProcess(pi.hProcess, &code);
     ui::job_log::ended(pi.dwProcessId, code);
+    program.ended(code);
     CloseHandle(pi.hProcess);
     if (owner)
     {

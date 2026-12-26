@@ -20,6 +20,22 @@ RENAMED = {
 # A gun of a pilot. The target game shares ammo between weapons unless this says no.
 PILOT_GUN = {'weapon_type_flags': 'WPT_PRIMARY', 'uses_ammo_pool': '0'}
 
+NPC_CORE_MOD = 'resource_npc_core'  # the scripts of tf2-titan-gameplay ask for it by this name
+
+
+def class_settings(tree, kind):
+    """What a weapon of the source game needs to be a class of its own. kind: whose weapon it is, as weaponClass of the source game says."""
+    if kind == 'pilot':
+        return PILOT_GUN
+    mode = tree.get('fire_mode', ['', ''])[1].casefold()
+    if mode == 'offhand_melee':
+        flag = 'WPT_MELEE'
+    elif any(name.startswith('core_') for name in tree):
+        flag = 'WPT_ULTIMATE'
+    else:
+        flag = 'WPT_TACTICAL' if mode.startswith('offhand') else 'WPT_PRIMARY'
+    return PILOT_GUN | {'weapon_type_flags': flag}
+
 
 def look_up(tree, path):
     """(path as the source writes it, value) of a setting, or None."""
@@ -102,8 +118,22 @@ def target_settings(tree):
     return out
 
 
-def new_class(tree, change, callbacks, value):
+def npc_core(tree):
+    """The AI of Season 3 only begins a core that charges, the one of the source game also begins the others. A core that has
+    an attack for an NPC and no charge gets a mod with the shortest one; the scripts put it on the core of an NPC, so the
+    core of a player stays as it is."""
+    def number(name):
+        return float(tree.get(name, ['', '0'])[1] or 0)
+
+    core = any(name.startswith('core_') for name in tree)
+    if not core or 'onweaponnpcprimaryattack' not in tree or number('charge_time'):
+        return {}
+    return {'Mods': {NPC_CORE_MOD: {'charge_time': '0.01'}}}
+
+
+def new_class(tree, change, callbacks, value, kind='pilot'):
     """A weapon of the source game as a class of its own. callbacks {source function: our function}."""
+    own = class_settings(tree, kind) | npc_core(tree)
     tree = target_settings(config_edits.with_suppressed(tree))
     tree = {name: [key, callbacks.get(old, old) if isinstance(old, str) else old] for name, (key, old) in tree.items()}
-    return adapt_s3_weapon_config(new_file(tree, {'change': PILOT_GUN | change}, value))
+    return adapt_s3_weapon_config(new_file(tree, {'change': own | change}, value))

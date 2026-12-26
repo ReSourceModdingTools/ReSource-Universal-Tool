@@ -1,0 +1,17 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_leadwall.nut",
+	"sha256": "59774e26e426ff306250802178c96224901eb04b516a514a5e1fdc277120a7d4",
+	"edits": [
+		[
+			437,
+			0,
+			"ResourceTF2Titan_FireWeaponBolt("
+		],
+		[
+			438,
+			3,
+			","
+		]
+	],
+	"assets": true
+}

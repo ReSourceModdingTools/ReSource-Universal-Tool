@@ -4,6 +4,7 @@ An edit file names its source file, a hash of its content, words to replace ever
 and spaces are not counted, so only a real difference in the source stops an edit. A line end is a token: scripts need it.
 """
 
+import difflib
 import hashlib
 import re
 
@@ -52,6 +53,52 @@ def apply(text, edits, label='The source file'):
         add(new)
         done, at = index + count, found[index + count - 1][2] if count else end
     return out
+
+
+def asset_constants(scripts):
+    """{name: asset} of the global constants in these scripts that name an asset."""
+    return dict(m for text in scripts for m in re.findall(r'(?m)^[ \t]*global[ \t]+const[ \t]+(?:asset[ \t]+)?(\w+)[ \t]*=[ \t]*(\$"[^"\n]*")', text))
+
+
+def with_constants(text, constants):
+    """The text with the asset in place of each constant that another script declares: the target game can have another
+    asset under that name, and an asset that only a constant names would not come along."""
+    found, out, at = tokens(text), '', 0
+    own = {found[i + 1][0] for i, row in enumerate(found[:-1]) if row[0] in ('const', 'asset')}
+    for i, (token, start, end) in enumerate(found):
+        if token in constants and token not in own and (not i or found[i - 1][0] != '.'):
+            out, at = out + text[at:start] + constants[token], end
+    return out + text[at:]
+
+
+METHODS = {'HasPusherRootParent': 'HasPusherAncestor'}  # {method of Titanfall 2: the same one in Season 3}
+
+
+def season3_methods(text):
+    """The script with the lifetime of a projectile set through the function of Season 3, and with its names of methods.
+
+    In Titanfall 2 the lifetime is a key of the projectile. Season 3 has no such key: it takes the value and does nothing with it,
+    and a script that reads it ends the session.
+    """
+    text = re.sub(r'(?<=\.)(?:' + '|'.join(METHODS) + r')(?=[ \t]*\()', lambda m: METHODS[m[0]], text)
+    number = lambda value: value + '.0' if value.isdigit() else value
+    return re.sub(r'(?m)^([ \t]*\w+)\.kv\.lifetime[ \t]*=[ \t]*([^\n;]*?)(?=[ \t]*;?[ \t]*(?://[^\n]*)?$)',
+                  lambda m: f'{m[1]}.SetProjectileLifetime( {number(m[2])} )', text)
+
+
+def difference(text, wanted, source):
+    """The edit file that turns text into wanted. It holds only what is new in wanted, no text of the source file."""
+    text, wanted = text.replace('\r\n', '\n'), wanted.replace('\r\n', '\n')
+    old, new = tokens(text), tokens(wanted)
+    edits = []
+    match = difflib.SequenceMatcher(None, [t for t, _, _ in old], [t for t, _, _ in new], autojunk=False)
+    for kind, a, b, c, d in match.get_opcodes():
+        if kind != 'equal':
+            edits.append([a, b - a, wanted[new[c][1]:new[d - 1][2]] if d > c else ''])
+    made = {'source': source, 'sha256': digest(text), 'edits': edits}
+    if digest(apply(text, made)) != digest(wanted):
+        raise ValueError(f'{source}: the edits do not give the wanted text')
+    return made
 
 
 def guarded(text, name, lines):

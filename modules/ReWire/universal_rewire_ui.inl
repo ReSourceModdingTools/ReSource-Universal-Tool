@@ -555,10 +555,17 @@ void start_compile(Ui &u, State &s)
     }
     sq::CompileRequest request{path_utf8(game), u.workspace, u.contexts};
     u.compileJob = std::async(std::launch::async, [&u, request] {
-        return sq::compile(request, u.compileCancel, [&u](const std::string &text) {
+        rsr::job_log::Job log("rewire", "check the scripts of " + path_text(request.workspace, false), &u.compileCancel);
+        auto result = sq::compile(request, u.compileCancel, [&u](const std::string &text) {
+            rsr::job_log::beat();
             std::lock_guard lock(u.progressLock);
             u.progress = text;
         });
+        for (const auto &d : result.diagnostics)
+            rsr::job_log::warn(path_text(d.path, false) + ":" + std::to_string(d.line) + ": " + d.message);
+        if (!result.failure.empty())
+            log.fail(result.failure);
+        return result;
     });
 }
 void goto_diagnostic(Ui &u, const sq::Diagnostic &d)

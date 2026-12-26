@@ -439,7 +439,7 @@ void additive_controls(App &a)
             if (ImGui::Selectable(leaf_name(item.name).c_str()))
             {
                 auto load = item.variants;
-                work(a, [load](Result &r) {
+                work(a, "animation " + item.name, [load](Result &r) {
                     r.kind = Result::base_animation;
                     r.variants = load(true);
                     for (const auto &clip : r.variants)
@@ -531,7 +531,7 @@ void animation_controls(App &a, bool options_only)
                     {
                         auto data = a.data;
                         auto view = a.view;
-                        work(a, [data, view, ref](Result &r) {
+                        work(a, "animation " + asset.name, [data, view, ref](Result &r) {
                             r.kind = Result::animation;
                             r.sequence = ref;
                             r.variants = load_variants(*data, ref, *view);
@@ -557,7 +557,7 @@ void animation_controls(App &a, bool options_only)
                     {
                         auto view = a.view;
                         auto path = entry.path;
-                        work(a, [view, path](Result &r) {
+                        work(a, "animation " + entry.info.name, [view, path](Result &r) {
                             r.kind = Result::animation;
                             r.variants = load_loose_variants(*view, path);
                             r.clip = r.variants.front();
@@ -590,7 +590,7 @@ void animation_controls(App &a, bool options_only)
                         auto source = a.view->studio_source;
                         auto model = a.view->model;
                         auto index = entry.index;
-                        work(a, [source, model, index](Result &r) {
+                        work(a, "animation " + entry.info.name, [source, model, index](Result &r) {
                             r.kind = Result::animation;
                             r.variants = load_studio_variants(*source, *model, index);
                             r.clip = r.variants.front();
@@ -1322,7 +1322,7 @@ void collision_toggle(App &a, bool enabled)
         throw Error("Collision preview currently requires a native packaged model");
     auto data = a.data;
     auto ref = data->rows[a.active];
-    work(a, [data, ref](Result &result) {
+    work(a, "collision of " + data->packages[ref.package].assets[ref.asset].name, [data, ref](Result &result) {
         result.kind = Result::collision;
         auto mesh = model_collision(data->packages[ref.package], data->packages[ref.package].assets[ref.asset]);
         result.view = std::make_shared<Preview>();

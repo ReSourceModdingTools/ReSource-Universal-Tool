@@ -1,0 +1,17 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_dumbfire_rockets.nut",
+	"sha256": "32682d83243268362c9078e3f3ba6c96723f069c9bb0367e53da389e279316be",
+	"edits": [
+		[
+			445,
+			0,
+			"ResourceTF2Titan_FireWeaponMissile("
+		],
+		[
+			446,
+			3,
+			","
+		]
+	],
+	"assets": true
+}

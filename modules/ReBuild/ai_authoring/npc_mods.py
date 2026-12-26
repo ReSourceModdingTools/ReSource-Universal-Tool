@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 for _entry in (str(ROOT / 'foundation/scripts'), str(Path(__file__).resolve().parent)):
@@ -164,6 +165,75 @@ def sounds(job, folder, name, needs=(), stock=(), root=None):
     return report
 
 
+# ---------------------------------------------------------------- sounds of hits
+IMPACTS = 'scripts/impacts'
+IMPACT_ROW = re.compile(r'(?m)^(?P<start>[ \t]*"(?P<surface>[^"\n]+)"[ \t]+")(?P<value>[^"\n]*)"|^[ \t]*"?(?P<block>\w+)"?\s*?(?://[^\n]*)?$')
+
+
+def _impact_rows(text):
+    """((block, surface), match) of every row of an impact table."""
+    block = None
+    for row in IMPACT_ROW.finditer(text):
+        if row['block']:
+            block = row['block'].casefold()
+        else:
+            yield (block, row['surface'].casefold()), row
+
+
+def heard_impacts(text, source, present, event_key):
+    """(the table, [(sound it lacks, sound it got)]). A sound that no bank of this game has makes way for the one the source game plays there."""
+    there = {}
+    for place, row in _impact_rows(source):
+        there.setdefault(place, row['value'])
+    out, at, changes = [], 0, []
+    for place, row in _impact_rows(text):
+        sound = there.get(place, '')
+        if not (place[0] or '').startswith('sound') or event_key(row['value']) in present or event_key(sound) not in present:
+            continue
+        out += [text[at:row.start('value')], sound]
+        at = row.end('value')
+        changes.append((row['value'], sound))
+    return ''.join([*out, text[at:]]), changes
+
+
+def _shared_tables(game, source_root):
+    """(file name, text, text of the source game) of every impact table that both games have."""
+    import port_sounds
+
+    mine = {}
+    for folder in ai_data.data_folders(game, IMPACTS):
+        for path in folder.glob('*.txt'):
+            mine.setdefault(path.name.casefold(), path)
+    with tempfile.TemporaryDirectory() as work:
+        port_sounds._native(['export', *sorted((Path(source_root) / 'vpk').glob('*_dir.vpk')), '--match', f'*{IMPACTS}/*', '--out', work])
+        for path in sorted(Path(work).rglob('*.txt')):
+            if own := mine.pop(path.name.casefold(), None):
+                yield own.name, *(p.read_bytes().decode('utf-8', 'surrogateescape') for p in (own, path))
+
+
+def impact_sounds(job, folder):
+    """Give the game's impact tables the sounds they lost, from the same place in the source game's tables, as overrides."""
+    import rut_paths
+
+    rut_paths.bootstrap()
+    import port_sounds
+    import sound_names
+    from universal_map_audio_names import miles_inventory
+
+    ship = port_sounds.target_ship([job.game])
+    own = {name.casefold() for name in port_sounds.own_banks(ship)}
+    banks = [path for path in ship.glob('*.mbnk') if path.stem.casefold() in own]
+    present = {sound_names.event_key(event) for _, event in miles_inventory(rut_paths.HOST, banks)}
+    root = next(iter(_only(job.sources).values()))
+    for name, text, source in _shared_tables(job.game, root):
+        new, changes = heard_impacts(text, source, present, sound_names.event_key)
+        if changes:
+            target = Path(folder) / 'overrides' / IMPACTS / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(new.encode('utf-8', 'surrogateescape'))
+            job.report(f'{name}: ' + ', '.join(f'{old} is now {sound}' for old, sound in dict.fromkeys(changes)))
+
+
 # ---------------------------------------------------------------- NPC types
 def _settings_file(out, name):
     """The place of a class file in the mod that is being made. ai_data.write_target refuses every folder with a mod.vdf."""
@@ -248,18 +318,23 @@ def precache_types(game, folder):
     return models, weapons
 
 
-def edit_types(game, folder, edits_file):
-    """Set values of the game's own NPC types: {"npc_x.txt": [{"key", "value", "when": "[$mp]" for that row only}]}."""
+def set_values(game, folder, name, edits):
+    """Set values of 1 of the game's own NPC types: [{"key", "value", "when": "[$mp]" for that row only}]."""
     out = Path(folder) / 'overrides'
+    text, bom = kv.read_config(ai_data.required([out, game], SETTINGS['folder'], name))
+    for edit in edits:
+        rows = [n for n in ai_data.settings_block(text).children if n.key.value.casefold() == edit['key'].casefold()
+                and (kv._node_end(text, n)[0] or '').strip('[]') == edit.get('when', '').strip('[]')]
+        if len(rows) != 1:
+            raise ValueError(f'{name} of this Season 3 has {len(rows)} rows {edit["key"]} {edit.get("when", "")}')
+        text = kv._replace_token(text, rows[0].value, edit['value'])
+    kv.write_config(_settings_file(out, name), text, bom)
+
+
+def edit_types(game, folder, edits_file):
+    """Set values of the game's own NPC types: {"npc_x.txt": edits for set_values}."""
     for name, edits in json.loads(Path(edits_file).read_text(encoding='utf-8')).items():
-        text, bom = kv.read_config(ai_data.required([out, game], SETTINGS['folder'], name))
-        for edit in edits:
-            rows = [n for n in ai_data.settings_block(text).children if n.key.value.casefold() == edit['key'].casefold()
-                    and (kv._node_end(text, n)[0] or '').strip('[]') == edit.get('when', '').strip('[]')]
-            if len(rows) != 1:
-                raise ValueError(f'{name} of this Season 3 has {len(rows)} rows {edit["key"]} {edit.get("when", "")}')
-            text = kv._replace_token(text, rows[0].value, edit['value'])
-        kv.write_config(_settings_file(out, name), text, bom)
+        set_values(game, folder, name, edits)
 
 
 def route_settings(game, folder, routes):
@@ -290,18 +365,113 @@ def _function(lines, name):
     return start, end
 
 
-def edit_script(text, edits, folder=None):
+_COMMENTED = re.compile(r'^([ \t]*)//[ ]?(.*)$')
+
+
+def _commented(lines, first, last):
+    """{line number: the line without its comment mark} of the lines that are commented out. A comment inside a block comment stays."""
+    out, block = {}, False
+    for i in range(first, last + 1):
+        line = lines[i]
+        if not block and (m := _COMMENTED.match(line)):
+            out[i] = m[1] + m[2]
+            continue
+        if not block and line.lstrip().startswith('/*'):
+            line, block = line.replace('/*', '', 1), True
+        if block:
+            if '*/' in line:
+                line, block = line.replace('*/', '', 1), False
+            out[i] = line
+    return out
+
+
+def _cut_block(lines, plain, first, at, end):
+    """Close and reopen a block comment that the lines from at to end are only a part of. What is left of it stays a comment."""
+    start = None
+    for i in range(first, len(lines)):
+        if start is None and lines[i].lstrip().startswith('/*') and i in plain:
+            start = i
+        if start is None or '*/' not in lines[i]:
+            if start is None and i > end:
+                break
+            continue
+        if start <= end < i:
+            if any(plain[k].strip() for k in range(end + 1, i + 1)):
+                lines[end + 1] = '/*' + lines[end + 1]
+            else:
+                del lines[end + 1:i + 1]
+        if start < at <= i:
+            lines[at - 1] += ' */'
+        start = None
+        if i >= end:
+            break
+
+
+def _uncomment(lines, edit):
+    first, last = _function(lines, edit.get('in'))
+    place, plain = edit.get('in') or 'the file', _commented(lines, first, last)
+    hits = [i for i, line in plain.items() if re.search(edit['at'], line.strip())]
+    if not hits:
+        def before(line):  # the line without our own names
+            for old, new in edit.get('words', {}).items():
+                line = line.replace(new, old) if new else line
+            return line.strip()
+
+        if any(re.search(edit['at'], text) for i in range(first, last + 1) for text in (lines[i].strip(), before(lines[i]))):
+            return  # This Season 3 has the code already.
+    if len(hits) != 1:
+        raise ValueError(f'{"does not have" if not hits else "has more than 1"} commented line "{edit["at"]}" in {place}')
+    at = end = hits[0]
+    if edit.get('to'):
+        end = next((i for i in range(at, last + 1) if i in plain and re.search(edit['to'], plain[i])), None)
+        if end is None:
+            raise ValueError(f'does not have commented line "{edit["to"]}" in {place}')
+    text = '\n'.join(plain.get(i, lines[i]) for i in range(at, end + 1))
+    for old, new in edit.get('words', {}).items():
+        if old not in text:
+            raise ValueError(f'does not have "{old}" in the commented part "{edit["at"]}" of {place}')
+        text = text.replace(old, new)
+    _cut_block(lines, plain, first, at, end)
+    lines[at:end + 1] = text.split('\n')
+
+
+def statements(text, call):
+    """{first quoted name: lines} of the calls in a script to the functions that call, a regex, stands for."""
+    found = {}
+    for m in re.finditer(rf'(?m)^[ \t]*(?:{call})(\()\s*"(\w+)"', text):
+        depth = 0
+        for end in range(m.start(1), len(text)):
+            depth += (text[end] == '(') - (text[end] == ')')
+            if not depth:
+                break
+        found[m[2]] = [line.rstrip() for line in text[m.start() : end + 1].splitlines()]
+    return found
+
+
+def edit_script(text, edits, folder=None, source=None):
     """Apply edits to a script and keep everything else byte for byte.
 
     {"in": function or "" for the whole file, "at": regex of 1 line, "to": regex of the last line (replace only),
-     "do": "before", "after" or "replace", "text": our lines or a file beside the edits, "done": regex of a line that
+     "do": "before", "after" or "replace", "text": our lines, a file beside the edits or what to take from the source game, "done": regex of a line that
      shows the script already has the change (default: our first line)}
+    "do": "uncomment" takes the comment marks off the lines from "at" to "to", which name the lines without their marks. Season 3 keeps
+    much of the code of Titanfall 2 that way. "words" {old: new} replaces names in the restored lines.
+    What to take is {"script": its path, "call": regex of functions, "names": the first text of each call}, and source(path)
+    gives that script. So the text of the source game stays in the user's own copy.
     """
     newline = '\r\n' if '\r\n' in text else '\n'
     lines = text.split(newline)
     for edit in edits:
+        if edit['do'] == 'uncomment':
+            _uncomment(lines, edit)
+            continue
         body = edit['text']
-        if isinstance(body, str):
+        if isinstance(body, dict):
+            there = statements(source(body['script']), body['call'])
+            if missing := [n for n in body['names'] if n not in there]:
+                raise ValueError(f'needs {", ".join(missing)}, which {body["script"]} of the source game does not have')
+            body = [line for n in body['names'] for line in there[n]]
+        elif isinstance(body, str):
             body = (Path(folder) / body).read_text(encoding='utf-8').removesuffix('\n').split('\n')
         done = edit.get('done') or ('^' + re.escape(next(s for s in map(str.strip, body) if s)) + '$')
         first, last = _function(lines, edit.get('in'))
@@ -321,14 +491,14 @@ def edit_script(text, edits, folder=None):
     return newline.join(lines)
 
 
-def edit_scripts(game, folder, edits_file):
+def edit_scripts(game, folder, edits_file, source=None):
     """Write the user's own scripts with our edits into the overrides of the mod."""
     edits_file = Path(edits_file)
     for name, edits in json.loads(edits_file.read_text(encoding='utf-8')).items():
         directory, _, file = f'{SCRIPTS}/{name}'.rpartition('/')
-        source = ai_data.required([game], directory, file)
+        script = ai_data.required([game], directory, file)
         try:
-            new = edit_script(source.read_bytes().decode('utf-8', 'surrogateescape'), edits, edits_file.parent)
+            new = edit_script(script.read_bytes().decode('utf-8', 'surrogateescape'), edits, edits_file.parent, source)
         except ValueError as error:
             raise ValueError(f'{name} of this Season 3 {error}. The script was changed; the mod cannot be made from it.') from None
         target = Path(folder) / 'overrides' / directory / file

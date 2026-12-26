@@ -1,0 +1,27 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_meteor.nut",
+	"sha256": "d8529519557ab5acf4858dfba77c01a0a811189650bf72afd798506b8d1c9a07",
+	"edits": [
+		[
+			1,
+			0,
+			"\nconst FD_HOT_STREAK_DAMAGE_MAX = 10000\nconst FD_HOT_STREAK_DECAY_TIME = 30.0\n#if SERVER\nglobal function UpdateScorchHotStreakCoreMeter\n#endif"
+		],
+		[
+			2257,
+			0,
+			"ResourceTF2Titan_FireWeaponBolt("
+		],
+		[
+			2258,
+			3,
+			","
+		],
+		[
+			2300,
+			0,
+			"\n#if SERVER\nvoid function UpdateScorchHotStreakCoreMeter( entity attacker, float damage )\n{\n\tif ( !attacker.IsPlayer() )\n\t\treturn\n\n\tfloat baseValue = attacker.GetPlayerNetFloat( \"coreMeterModifier\" )\n\tfloat newValue = damage / FD_HOT_STREAK_DAMAGE_MAX * 0.5\n\tfloat combinedValue = baseValue + newValue\n\tif ( baseValue + newValue >= 0.5 )\n\t\tcombinedValue = 1.0\n\n\tattacker.SetPlayerNetFloat( \"coreMeterModifier\", combinedValue )\n\tattacker.SetPlayerNetFloatOverTime( \"coreMeterModifier\", 0.0, FD_HOT_STREAK_DECAY_TIME )\n}\n#endif"
+		]
+	],
+	"assets": true
+}

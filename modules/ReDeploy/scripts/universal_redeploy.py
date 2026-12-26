@@ -51,6 +51,7 @@ sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/r
 
 import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_merge as modmerge  # noqa: E402
+import universal_shared_audio as sharedaudio  # noqa: E402
 from universal_transactions import Store, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
 
 PROFILE_FILE = (Path(__file__).resolve().parents[3] / 'foundation/profiles/redeploy/mod-system.json')
@@ -71,7 +72,7 @@ def configure(profile=None, use_settings=False):
     """Load the ReDeploy profile: PROFILE_FILE, then settings["redeploy"], then the --profile file."""
     global PROFILE, MODS_DIR, STATUS_LIST, REQUIRED_LIST, SETTINGS_FILE, MAX_MODS_TO_LOAD, HIDDEN_PREFIX
     global REQUIRED_KEYS, ID_KEY, ID_NORMALIZE, STATUS, SETTINGS_LISTS, SCRIPT_ROOT, SCRIPT_LIST, SCRIPT_LIST_KEY
-    global SEARCH_PATH_STATES, ORDER_BASIS, PAKS, PAKS_DIR, OVERRIDES, OVERRIDES_DIR, CONFLICT_RULES, MANIFEST
+    global SHARED_AUDIO, SEARCH_PATH_STATES, ORDER_BASIS, PAKS, PAKS_DIR, OVERRIDES, OVERRIDES_DIR, CONFLICT_RULES, MANIFEST
     global BACKUPS, BACKUP_DIR, INSTALL, GAME, SOUNDS
     data = json.loads(PROFILE_FILE.read_text(encoding='utf-8-sig'))
     if use_settings:
@@ -91,7 +92,7 @@ def configure(profile=None, use_settings=False):
     SETTINGS_LISTS, SCRIPT_ROOT, SCRIPT_LIST, SCRIPT_LIST_KEY = ms['settings_lists'], ms['script_root'], ms['script_list'], ms['script_list_key']
     SEARCH_PATH_STATES, ORDER_BASIS = tuple(ms['search_path_load_states']), ms['order_basis']
     PAKS, OVERRIDES, CONFLICT_RULES, MANIFEST = data['paks'], data['overrides'], data['conflicts'], data['producer_manifest']
-    PAKS_DIR, OVERRIDES_DIR = PAKS['dir'], OVERRIDES['dir']
+    PAKS_DIR, OVERRIDES_DIR, SHARED_AUDIO = PAKS['dir'], OVERRIDES['dir'], data['shared_audio']
     b = data['backups']
     BACKUP_DIR = b['dir']
     BACKUPS = Store(b['dir'], b['prefix'], JOURNAL_SCHEMA, b['journal'], b['before'])
@@ -883,11 +884,31 @@ def merge_plan(game, text):
     return value, text
 
 
+def audio_plan(game, text):
+    """The shared sound bank for the mods that status list text enables, and that text with the mod's own status."""
+    values, rows, unreadable = _status_values(text), [], []
+    for root in _walk(game / MODS_DIR, unreadable)[0]:
+        if not (root / SHARED_AUDIO['marker']).is_file():
+            continue
+        try:
+            mod_id = _settings(root)[0].get(ID_KEY.casefold()) or ''
+        except (OSError, ValueError, IndexError):
+            continue
+        rows.append({'root': _rel(root, game), 'enabled': values.get(mod_id.casefold()) in SHARED_AUDIO['status_values']})
+    value = sharedaudio.plan(game, rows, {**SHARED_AUDIO, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE})
+    own = SHARED_AUDIO['mod'][ID_KEY]
+    if value['banks'] or own.casefold() in values:
+        text = status_text(text, own, bool(value['banks']))
+    return value, text
+
+
 def _finish(game, txn, raw, text):
-    """Write the merged overrides and then the status list, once, in an open transaction."""
+    """Write the merged overrides, the shared sound bank and then the status list, once, in an open transaction."""
     value, text = merge_plan(game, text)
     for route, data in value['writes'].items():
         txn.change(route, data)
+    audio, text = audio_plan(game, text)
+    sharedaudio.write(game, txn, audio)
     data = _encode_like(raw or b'', text)
     if data != raw:
         txn.change(f'{MODS_DIR}/{STATUS_LIST}', data)
@@ -901,18 +922,34 @@ def merge(game, dry_run=False):
     raw = path.read_bytes() if path.is_file() else None
     before = _text(path) if raw is not None else None
     value, text = merge_plan(game, before)
-    changed = bool(value['writes']) or text != before
-    out = {'ok': True, 'changed': changed, 'merged': value['files'], 'dry_run': dry_run, 'transaction': None}
+    audio, text = audio_plan(game, text)
+    changed = bool(value['writes'] or audio['writes'] or audio['build']) or text != before
+    out = {'ok': True, 'changed': changed, 'merged': value['files'], 'shared_audio': audio['banks'], 'dry_run': dry_run, 'transaction': None}
     if dry_run or not changed:
         return out
     _game_closed(game)
+    project = _project_hash(game)
     with _begin(game, 'merge', OVERRIDES['merge']['mod'][ID_KEY]) as txn:
         out['merged'] = _finish(game, txn, raw, before)
-    return {**out, 'transaction': txn.id, 'backup': str(txn.folder)}
+    return {**out, 'voices': refresh_voices(game, project), 'transaction': txn.id, 'backup': str(txn.folder)}
 
 
 def _begin(game, action, target):
     return BACKUPS.begin(game, action, target)
+
+
+def _project_hash(game):
+    import mod_banks  # universal_shared_audio put its folder on the path
+    path = game / mod_banks.PROJECT
+    return _sha256(path) if path.is_file() else None
+
+
+def refresh_voices(game, before):
+    """Voice banks hold a copy of the game's sound project, so they are made again when its hash is not the one before."""
+    if _project_hash(game) in (None, before):
+        return []
+    import universal_replug as replug
+    return replug.refresh_voices(game)
 
 
 def set_enabled(game, ident, enabled, force=False):
@@ -941,8 +978,10 @@ def set_enabled(game, ident, enabled, force=False):
     data = _encode_like(raw or b'', text)
     if raw == data:
         return {'ok': True, 'changed': False, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled, 'transaction': None, 'shares_status_with': same}
+    project = _project_hash(game)
     with _begin(game, 'enable' if enabled else 'disable', mod['id']) as txn:
         merged = _finish(game, txn, raw, text)
+    voices = refresh_voices(game, project)
     warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
                 for text in broken]
     if not enabled and mod['ownership']['search_path_files']:
@@ -954,7 +993,7 @@ def set_enabled(game, ident, enabled, force=False):
     return {
         'ok': True, 'changed': True, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled,
         'transaction': txn.id, 'backup': str(txn.folder), 'shares_status_with': same, 'warnings': warnings, 'breaks': breaks,
-        'merged': merged,
+        'merged': merged, 'voices': voices,
     }
 
 
@@ -967,6 +1006,7 @@ def uninstall(game, ids, files=()):
     path = game / MODS_DIR / STATUS_LIST
     raw = path.read_bytes() if path.is_file() else None
     text = _text(path) if raw is not None else None
+    project = _project_hash(game)
     with _begin(game, 'uninstall', ', '.join(ids)) as txn:
         routes = [_rel(f, game) for folder in folders for f in _tree(game / MODS_DIR / folder)]
         for route in dict.fromkeys([*routes, *files]):
@@ -980,7 +1020,8 @@ def uninstall(game, ids, files=()):
         for sub in sorted((p for p in (game / MODS_DIR / folder).rglob('*') if p.is_dir()), key=lambda p: -len(p.parts)):
             _drop_empty(sub)
         _drop_empty(game / MODS_DIR / folder)
-    return {'ok': True, 'mods': folders, 'transaction': txn.id, 'backup': str(txn.folder), 'merged': merged}
+    voices = refresh_voices(game, project)
+    return {'ok': True, 'mods': folders, 'transaction': txn.id, 'backup': str(txn.folder), 'merged': merged, 'voices': voices}
 
 
 def _drop_empty(folder):
@@ -997,7 +1038,10 @@ def history(game):
 
 
 def rollback(game, transaction):
-    return {'ok': True, **BACKUPS.rollback(_home(game), transaction, _game_closed)}
+    game = _home(game)
+    project = _project_hash(game)
+    out = {'ok': True, **BACKUPS.rollback(game, transaction, _game_closed)}
+    return {**out, 'voices': refresh_voices(game, project)}
 
 
 # ---------------------------------------------------------------- install
@@ -1108,7 +1152,7 @@ def install_plan(game, source, *, folder=None, replace=False):
     }
 
 
-def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False):
+def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True):
     """Copy a mod or overlay folder into the game as one transaction, then enable its mods."""
     game = _home(game)
     plan = install_plan(game, source, folder=folder, replace=replace)
@@ -1121,6 +1165,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     if dry_run:
         return plan
     _game_closed(game)
+    project = _project_hash(game)
     with _begin(game, 'install', ', '.join(m['id'] for m in plan['mods'])) as txn:
         for rel in plan['files']['remove']:
             txn.change(rel, None)
@@ -1134,6 +1179,8 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         if text is not None:
             plan['merged'] = _finish(game, txn, raw, text)
     plan.update(transaction=txn.id, backup=str(txn.folder))
+    if voices:
+        plan['voices'] = refresh_voices(game, project)
     state = scan(game)
     folders = {m['folder'].casefold() for m in plan['mods']}
     rows = {m['folder'].casefold(): m for m in state['mods']}

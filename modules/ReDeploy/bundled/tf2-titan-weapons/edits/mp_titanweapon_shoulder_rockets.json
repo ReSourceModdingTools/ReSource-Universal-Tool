@@ -1,0 +1,42 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_shoulder_rockets.nut",
+	"sha256": "39eec423c2ec5f7a42d6413f9f004a5a7d7ac4b19cfb6408f8ae4098151b9149",
+	"edits": [
+		[
+			438,
+			0,
+			"SmartAmmo_GetMaxTargetedBurst("
+		],
+		[
+			439,
+			6,
+			""
+		],
+		[
+			480,
+			0,
+			"maxint( 0,"
+		],
+		[
+			495,
+			0,
+			")"
+		],
+		[
+			514,
+			0,
+			"ResourceTF2Titan_FireWeaponMissile("
+		],
+		[
+			515,
+			3,
+			","
+		],
+		[
+			670,
+			1,
+			"ResourceTF2Titan_CreateButtonPressHint"
+		]
+	],
+	"assets": true
+}

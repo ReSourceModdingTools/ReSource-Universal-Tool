@@ -1,6 +1,7 @@
 // Adapted from our authored Alpha vscript_search_cli.inl. No upstream parser
 // or application scaffolding is incorporated; WRAP bytes use the original core.
 #include "formats/script_search.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/wrap.hpp"
 #include <algorithm>
 #include <mutex>
@@ -105,7 +106,8 @@ ScriptSearchResult search_scripts(std::span<const Package> packages, ScriptSearc
     workers = static_cast<unsigned>(std::min<std::size_t>(workers, scripts.size()));
     std::vector<std::jthread> pool;
     for (unsigned worker = 0; worker < workers; ++worker)
-        pool.emplace_back([&] {
+        pool.emplace_back([&, place = rsr::job_log::here] {
+            const rsr::job_log::Bind bound(place);
             for (;;)
             {
                 if (cancel && cancel->load())

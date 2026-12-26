@@ -1,0 +1,91 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titancore_siege_mode.nut",
+	"sha256": "58e6f5930ce10c8150f4ab17c58568503d4bbd088c026f37be38d5515855631e",
+	"words": {
+		"EmitSoundOnEntityOnlyToPlayer": "ResourceTF2Titan_EmitSoundOnEntityOnlyToPlayer",
+		"EmitSoundOnEntityExceptToPlayer": "ResourceTF2Titan_EmitSoundOnEntityExceptToPlayer"
+	},
+	"edits": [
+		[
+			30,
+			3,
+			""
+		],
+		[
+			59,
+			1,
+			"AddLocalPlayerDidDamageCallback"
+		],
+		[
+			61,
+			21,
+			"SmartCore_CountKill"
+		],
+		[
+			955,
+			57,
+			""
+		],
+		[
+			1014,
+			92,
+			"SmartCore_CountKill"
+		],
+		[
+			1108,
+			1,
+			"attacker, entity victim, vector damagePosition"
+		],
+		[
+			1111,
+			4,
+			"damageType"
+		],
+		[
+			1121,
+			2,
+			""
+		],
+		[
+			1124,
+			1,
+			"damageType & DF_KILLSHOT ) && PlayerHasPassive( attacker, ePassives.PAS_SMART_CORE"
+		],
+		[
+			1128,
+			18,
+			"attacker.p.smartCoreKills++"
+		],
+		[
+			1167,
+			1,
+			""
+		],
+		[
+			1172,
+			6,
+			"&&"
+		],
+		[
+			1179,
+			1,
+			"=="
+		],
+		[
+			1185,
+			2,
+			""
+		],
+		[
+			1188,
+			71,
+			""
+		],
+		[
+			1268,
+			200,
+			""
+		]
+	],
+	"assets": true
+}

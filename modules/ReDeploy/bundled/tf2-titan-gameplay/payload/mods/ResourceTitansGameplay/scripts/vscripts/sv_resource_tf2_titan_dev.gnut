@@ -1,0 +1,56 @@
+// Commands for testing the Titans of players. The dev menu has an entry for each.
+global function ResourceTF2TitanDev_Init
+
+void function ResourceTF2TitanDev_Init()
+{
+#if DEVELOPER
+	AddClientCommandCallback( "resource_titan_dev", ClientCommand_TitanDev )
+#endif
+}
+
+#if DEVELOPER
+bool function ClientCommand_TitanDev( entity player, array<string> args )
+{
+	if ( args.len() == 0 || !IsAlive( player ) )
+		return true
+	entity titan = player.IsTitan() ? player : player.GetPetTitan()
+	printt( "[Titan dev]", args[0], player, titan )
+	switch ( args[0] )
+	{
+		case "meter":
+			SafeCallFunction( "ResourceTF2EarnMeter_Add", [ "GetEntByIndex( " + player.GetEntIndex() + " )", "0.0", "1.0" ] )
+			break
+		case "call":
+			ResourceTF2TitanPoint point = ResourceTF2TitanCall_FindPoint( player )
+			printt( "[Titan dev] place", point.found, point.origin, point.angles )
+			if ( point.found )
+				thread ResourceTF2TitanCall_AtPoint( player, point.origin, point.angles )
+			break
+		case "embark":
+			if ( IsAlive( titan ) && !player.IsTitan() )
+				thread PlayerEmbarksTitan( player, titan, expect table( FindBestEmbark( player, titan, false ) ) )
+			break
+		case "disembark":
+			if ( player.IsTitan() )
+				thread PlayerDisembarksTitan( player )
+			break
+		case "core":
+			if ( IsAlive( titan ) )
+				SoulTitanCore_SetNextAvailableTime( titan.GetTitanSoul(), 1.0 )
+			break
+		case "battery":
+			if ( IsAlive( titan ) )
+				ResourceTF2Rodeo_ApplyBattery( titan, player, false )
+			break
+		case "doom":
+			if ( IsAlive( titan ) )
+				titan.TakeDamage( titan.GetHealth(), null, null, { damageSourceId = eDamageSourceId.damagedef_suicide } )
+			break
+		case "eject":
+			if ( player.IsTitan() )
+				thread TitanEjectPlayer( player )
+			break
+	}
+	return true
+}
+#endif

@@ -104,8 +104,11 @@ int function DamageFlags( array<string> names )
 }
 
 // Before the damage is taken. True: this hit kills him, whatever he had left.
+// The rules tell what tears a body apart. Heavy armor (Titans) is no body: shield, health and doomed state decide.
 bool function NpcIntellect_ApplyHitRules( entity npc, var damageInfo )
 {
+    if ( npc.GetArmorType() == ARMOR_TYPE_HEAVY )
+        return false
     if ( !IsAlive( npc ) || file.rules.len() == 0 || DamageInfo_GetDamage( damageInfo ) <= 0 )
         return false
 

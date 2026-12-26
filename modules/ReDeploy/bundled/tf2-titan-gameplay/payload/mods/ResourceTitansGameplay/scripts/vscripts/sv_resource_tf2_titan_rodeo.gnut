@@ -1,0 +1,604 @@
+// Rodeo: a Pilot who jumps onto a Titan climbs on it. On a friend he brings a battery and rides along, on an enemy he
+// pulls the battery out, or drops a grenade into the hatch when he already has one.
+// The engine of Season 3 has no rodeo of its own, so the script finds the jumps too.
+global function ResourceTF2Rodeo_Init
+global function ResourceTF2Rodeo_PilotOfSoul
+global function ResourceTF2Rodeo_UpdateRiderHud
+global function ResourceTF2Rodeo_ThrowRiderOff
+global function ResourceTF2Rodeo_ApplyBattery
+
+const float CLOAK_RETURN = 1.0 // the fade-in: less time left than this is not worth a cloak
+const string SPOT = "hijack"
+const string HATCH_TAG = "REF"
+const string HAND_TAG = "R_HAND"
+const string GRENADE_TAG = "PROPGUN"
+const float SPOT_HEIGHT = 40.0
+const float REACH_MIN = 100.0
+const float REACH_MAX = 180.0
+const float REACH_HIT_SCALE = 0.6
+const float HIT_TIME = 2.0
+const float ABOVE_HEIGHT = 40.0
+const float ABOVE_SPEED = -120.0
+const float ABOVE_DOT = 0.8
+const float LOWER_HEIGHT = 70.0
+const float CLIMB_BLEND = 0.6
+const float JUMP_OFF_DELAY = 0.6
+const float JUMP_OFF_SPEED = 350.0
+const float JUMP_OFF_UP = 390.0
+const float THROW_OFF_LIFT = 100.0
+const float RIP_SPEED = 450.0
+const float RIP_UP = 80.0
+const float BATTERY_CORE = 0.2
+const float BATTERY_SEGMENTS = 0.5
+const float BATTERY_SEGMENTS_AMPED = 2.0
+const float BLEND_OUT = 0.4
+
+struct Ride
+{
+	entity pilot
+	entity soul
+	string kind // the skeleton of the Titan, which names its animations
+	bool enemy
+	bool acted = false
+	array<entity> props
+}
+
+struct
+{
+	table< entity, Ride > rides // by soul
+} file
+
+void function ResourceTF2Rodeo_Init()
+{
+	RegisterSignal( "RodeoStarted" )
+	RegisterSignal( "RodeoOver" )
+	PrecacheModel( RODEO_BATTERY_MODEL )
+	PrecacheModel( GRENADE_MODEL )
+	AddCallback_OnPlayerRespawned( WatchPilot )
+}
+
+entity function ResourceTF2Rodeo_PilotOfSoul( entity soul )
+{
+	if ( !IsValid( soul ) || !( soul in file.rides ) )
+		return null
+	entity pilot = file.rides[ soul ].pilot
+	return IsAlive( pilot ) ? pilot : null
+}
+
+// ---- finding the jump ----
+
+void function WatchPilot( entity player )
+{
+	thread WatchPilotThread( player )
+}
+
+void function WatchPilotThread( entity player )
+{
+	player.EndSignal( "OnDeath" )
+	player.EndSignal( "OnDestroy" )
+	bool wasOnGround = true
+	while ( true )
+	{
+		WaitFrame()
+		bool onGround = player.IsOnGround()
+		if ( onGround || wasOnGround )
+		{
+			wasOnGround = onGround
+			continue
+		}
+		if ( player.IsTitan() || IsValid( player.GetParent() ) || player.p.isEmbarking || player.p.isDisembarking )
+			continue
+		entity titan = FindTitan( player )
+		if ( IsValid( titan ) )
+			waitthread RideTitan( player, titan )
+	}
+}
+
+entity function FindTitan( entity player )
+{
+	array<entity> titans = GetNPCArrayByClass( "npc_titan" )
+	foreach ( entity other in GetPlayerArray_Alive() )
+	{
+		if ( other.IsTitan() )
+			titans.append( other )
+	}
+	foreach ( entity titan in titans )
+	{
+		if ( IsAlive( titan ) && CanRide( player, titan ) && InReach( player, titan ) )
+			return titan
+	}
+	return null
+}
+
+bool function CanRide( entity player, entity titan )
+{
+	entity soul = titan.GetTitanSoul()
+	if ( !IsValid( soul ) || soul in file.rides || soul.IsEjecting() || titan.e.isHotDropping || titan.IsPhaseShifted() != player.IsPhaseShifted() )
+		return false
+	if ( titan.IsPlayer() && ( titan.p.isEmbarking || titan.p.isDisembarking ) )
+		return false
+	return titan.LookupAttachment( SPOT ) > 0
+}
+
+bool function InReach( entity player, entity titan )
+{
+	vector spot = SpotOf( titan )
+	float reach = REACH_MAX
+	if ( titan.IsPlayer() )
+		reach = GraphCapped( DotProduct( player.GetViewVector(), Normalize( spot - player.EyePosition() ) ), 0.5, 1.0, REACH_MIN, REACH_MAX )
+	entity soul = titan.GetTitanSoul()
+	if ( titan.GetTeam() != player.GetTeam() && soul.GetLastRodeoHitTime() > 0 && Time() - soul.GetLastRodeoHitTime() < HIT_TIME )
+		reach *= REACH_HIT_SCALE
+	if ( Distance( player.GetOrigin(), spot ) > reach )
+		return false
+	TraceResults sight = TraceLine( player.EyePosition(), spot, [ player, titan ], TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
+	return sight.fraction == 1.0
+}
+
+vector function SpotOf( entity titan )
+{
+	return titan.GetAttachmentOrigin( titan.LookupAttachment( SPOT ) ) + < 0, 0, SPOT_HEIGHT >
+}
+
+bool function FallsOnto( entity player, entity titan )
+{
+	vector spot = SpotOf( titan )
+	vector velocity = player.GetVelocity()
+	vector toSpot = Normalize( spot - player.EyePosition() )
+	return player.GetOrigin().z - spot.z >= ABOVE_HEIGHT && velocity.z < ABOVE_SPEED && DotProduct( player.GetViewVector(), toSpot ) >= ABOVE_DOT && DotProduct( Normalize( velocity ), toSpot ) >= ABOVE_DOT
+}
+
+// The way up: which side the Pilot comes from picks the animation and the sound.
+array<string> function WayUp( entity player, entity titan, bool falls )
+{
+	vector toPlayer = player.GetOrigin() - titan.GetOrigin()
+	toPlayer.z = 0
+	toPlayer = Normalize( toPlayer )
+	float forwardDot = DotProduct( toPlayer, titan.GetForwardVector() )
+	float rightDot = DotProduct( toPlayer, titan.GetRightVector() )
+	array<string> side = rightDot > 0 ? [ "right", "ClimbOn_Right" ] : [ "left", "ClimbOn_Left" ]
+
+	if ( falls )
+	{
+		if ( forwardDot > 0.1 )
+			return [ "front", "LandOn_Above" ]
+		return forwardDot < -0.88 ? [ "back", "LandOn_Back" ] : side
+	}
+	if ( player.GetOrigin().z - titan.GetOrigin().z < LOWER_HEIGHT )
+		return forwardDot > 0 ? [ "front_lower", "ClimbOn_Front" ] : [ "back_lower", "ClimbOn_Back" ]
+	if ( forwardDot > 0.45 )
+		return [ "front_lower", "ClimbOn_Front" ]
+	return forwardDot < -0.75 ? [ "back_mid", "ClimbOn_Back_Mid" ] : side
+}
+
+// ---- the ride ----
+
+void function RideTitan( entity player, entity titan )
+{
+	entity soul = titan.GetTitanSoul()
+	player.EndSignal( "OnDeath" )
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "RodeoOver" )
+	soul.EndSignal( "OnTitanDeath" )
+	soul.EndSignal( "OnDestroy" )
+
+	Ride ride
+	ride.pilot = player
+	ride.soul = soul
+	ride.kind = GetSoulTitanSubClass( soul )
+	ride.enemy = titan.GetTeam() != player.GetTeam()
+	file.rides[ soul ] <- ride
+
+	bool falls = FallsOnto( player, titan )
+	array<string> way = WayUp( player, titan, falls )
+	float speed = max( Length( player.GetVelocity() ), 1.0 )
+	float blend = falls ? clamp( Distance( player.GetOrigin(), SpotOf( titan ) ) / speed * 0.95, 0.4, 1.0 ) : CLIMB_BLEND
+
+	OnThreadEnd(
+		function() : ( ride )
+		{
+			EndRide( ride )
+		}
+	)
+
+	player.Signal( "RodeoStarted" )
+	player.SetNameVisibleToFriendly( false )
+	player.SetNameVisibleToEnemy( false )
+	player.ForceStand()
+	player.TouchGround()
+	HolsterAndDisableWeapons( player )
+	player.SetOneHandedWeaponUsageOn()
+	if ( ride.enemy )
+		soul.SetLastRodeoHitTime( Time() )
+	else if ( soul.GetShieldHealth() > 0 )
+		player.kv.PassDamageToParent = true
+
+	bool hasBattery = HasBattery( player )
+	if ( ride.enemy == false && hasBattery || ride.enemy )
+		PlayHatch( ride, "hatch_rodeo_down" )
+	TellTitan( titan, ride.enemy ? eResourceTF2RodeoEvent.ENEMY_ATTACHED : eResourceTF2RodeoEvent.FRIEND_ATTACHED, player )
+
+	ResourceTF2Titan_TakePilotBody( player, Pose( ride, "pt_", "rodeo_move_" + way[0] + "_entrance" ) )
+	string sound = "Rodeo_" + ride.kind + "_Rodeo_" + way[1]
+	EmitDifferentSoundsOnEntityForPlayerAndWorld( sound + "_Interior", sound + "_Exterior", player, player )
+	Play( ride, "rodeo_move_" + way[0] + "_entrance", "rodeo_move_back_idle", blend )
+	AddPlayerScore( player, ride.enemy ? "RodeoEnemyTitan" : "HitchRide", titan )
+
+	if ( ride.enemy )
+		waitthread Attack( ride, hasBattery )
+	else if ( hasBattery )
+		waitthread BringBattery( ride )
+
+	titan = soul.GetTitan()
+	if ( !IsValid( titan ) )
+		return
+	thread Play( ride, "rodeo_back_right_idle", "", BLEND_OUT )
+	ViewConeFree( player )
+	player.SetOneHandedWeaponUsageOff()
+	DeployAndEnableWeapons( player )
+
+	float start = Time()
+	while ( IsValid( soul.GetTitan() ) && !soul.IsEjecting() )
+	{
+		if ( Time() - start > JUMP_OFF_DELAY && player.IsInputCommandHeld( IN_JUMP ) )
+			return
+		WaitFrame()
+	}
+}
+
+string function Pose( Ride ride, string prefix, string name )
+{
+	return GetAnimFromAlias( ride.kind, prefix + name )
+}
+
+// Plays a move of the Pilot on the Titan, in first and third person, and waits for its end.
+void function Play( Ride ride, string name, string idle, float blend )
+{
+	entity titan = ride.soul.GetTitan()
+	FirstPersonSequenceStruct sequence
+	sequence.firstPersonAnim = Pose( ride, "ptpov_", name )
+	sequence.thirdPersonAnim = Pose( ride, "pt_", name )
+	if ( idle == "" )
+	{
+		// The move is an idle itself.
+		sequence.firstPersonAnimIdle = sequence.firstPersonAnim
+		sequence.thirdPersonAnimIdle = sequence.thirdPersonAnim
+		sequence.firstPersonAnim = ""
+		sequence.thirdPersonAnim = ""
+	}
+	else
+	{
+		sequence.firstPersonAnimIdle = Pose( ride, "ptpov_", idle )
+		sequence.thirdPersonAnimIdle = Pose( ride, "pt_", idle )
+	}
+	// Titanfall 2 names a first person idle for the Ogre body that it does not have.
+	entity arms = ride.pilot.GetFirstPersonProxy()
+	if ( IsValid( arms ) && !arms.Anim_HasSequence( sequence.firstPersonAnimIdle ) )
+		sequence.firstPersonAnimIdle = ""
+	sequence.attachment = SPOT
+	sequence.useAnimatedRefAttachment = true
+	sequence.blendTime = blend
+	waitthread FirstPersonSequence( sequence, ride.pilot, titan )
+}
+
+void function PlayHatch( Ride ride, string name )
+{
+	entity hatch = ride.soul.soul.batteryContainer
+	if ( IsValid( hatch ) )
+		hatch.Anim_Play( Pose( ride, "", name ) )
+}
+
+void function TellTitan( entity titan, int event, entity other )
+{
+	if ( titan.IsPlayer() )
+		Remote_CallFunction_NonReplay( titan, "ServerCallback_ResourceTF2Rodeo_Event", event, other.GetEncodedEHandle() )
+}
+
+entity function HoldProp( Ride ride, asset model, string tag, int skin )
+{
+	entity prop = CreatePropDynamic( model )
+	prop.SetSkin( skin )
+	prop.SetParent( ride.pilot, tag, false, 0.0 )
+	prop.SetOwner( ride.pilot )
+	prop.kv.VisibilityFlags = ENTITY_VISIBLE_TO_FRIENDLY | ENTITY_VISIBLE_TO_ENEMY
+	ride.props.append( prop )
+
+	entity proxy = ride.pilot.GetFirstPersonProxy()
+	if ( IsValid( proxy ) && proxy.LookupAttachment( tag ) > 0 )
+	{
+		entity own = CreatePropDynamic( model )
+		own.SetSkin( skin )
+		own.SetParent( proxy, tag, false, 0.0 )
+		own.SetOwner( ride.pilot )
+		own.kv.VisibilityFlags = ENTITY_VISIBLE_TO_OWNER
+		ride.props.append( own )
+	}
+	return prop
+}
+
+void function ClearProps( Ride ride )
+{
+	foreach ( entity prop in ride.props )
+	{
+		if ( IsValid( prop ) )
+			prop.Destroy()
+	}
+	ride.props.clear()
+}
+
+// ---- on an enemy ----
+
+void function Attack( Ride ride, bool grenade )
+{
+	entity player = ride.pilot
+	float cloakEnd = PauseCloak( player )
+	string name = grenade ? "rodeo_grenade" : "rodeo_back_right_hijack_battery"
+	string sound = grenade ? "rodeo_grenade" : "rodeo_battery_steal"
+	array<string> sounds = [ GetAudioFromAlias( ride.kind, sound + "_1p" ), GetAudioFromAlias( ride.kind, sound + "_3p" ) ]
+	EmitDifferentSoundsOnEntityForPlayerAndWorld( sounds[0], sounds[1], player, player )
+
+	array<string> events = grenade ? [ "rodeo_battery_grenade_show", "rodeo_battery_grenade_damage" ] : [ "rodeo_battery_show", "rodeo_battery_rip" ]
+	void functionref( entity ) show = grenade ? ShowGrenade : ShowBattery
+	AddAnimEvent( player, events[0], show )
+	AddAnimEvent( player, events[1], Damage )
+	OnThreadEnd(
+		function() : ( ride, player, events, sounds, cloakEnd )
+		{
+			ClearProps( ride )
+			if ( !IsValid( player ) )
+				return
+			foreach ( string event in events )
+			{
+				if ( HasAnimEvent( player, event ) )
+					DeleteAnimEvent( player, event )
+			}
+			StopSounds( player, sounds )
+			ResumeCloak( player, cloakEnd )
+		}
+	)
+	waitthread Play( ride, name, "rodeo_back_right_idle", BLEND_OUT )
+}
+
+// A cloak ends for the sequence and comes back for the time it had left.
+// The Season 3 cloak has no end time of its own (its owner ends it, the engine keeps FLT_MAX), so only a timed cloak comes back.
+float function PauseCloak( entity player )
+{
+	if ( !IsCloaked( player ) )
+		return 0.0
+	float end = player.GetCloakEndTime()
+	if ( end >= FLT_MAX )
+	{
+		DisableCloak( player, 0.0 )
+		return 0.0
+	}
+	SafeCallFunction( "ResourceTF2Ability_DisableCloak", [ EntityText( player ), "0.0" ] )
+	return end
+}
+
+void function ResumeCloak( entity player, float end )
+{
+	float left = end - Time()
+	if ( IsAlive( player ) && left > CLOAK_RETURN )
+		SafeCallFunction( "ResourceTF2Ability_EnableCloak", [ EntityText( player ), format( "%.2f", left ) ] )
+}
+
+void function StopSounds( entity player, array<string> sounds )
+{
+	foreach ( string sound in sounds )
+		StopSoundOnEntity( player, sound )
+}
+
+Ride ornull function RideOf( entity player )
+{
+	foreach ( entity soul, Ride ride in file.rides )
+	{
+		if ( ride.pilot == player )
+			return ride
+	}
+	return null
+}
+
+void function ShowBattery( entity player )
+{
+	Ride ornull ride = RideOf( player )
+	if ( ride != null )
+		HoldProp( expect Ride( ride ), RODEO_BATTERY_MODEL, HAND_TAG, 0 )
+}
+
+void function ShowGrenade( entity player )
+{
+	Ride ornull ride = RideOf( player )
+	if ( ride != null )
+		HoldProp( expect Ride( ride ), GRENADE_MODEL, GRENADE_TAG, 0 )
+}
+
+// The moment that hurts: the battery comes out, or the grenade goes off.
+void function Damage( entity player )
+{
+	Ride ornull found = RideOf( player )
+	if ( found == null )
+		return
+	Ride ride = expect Ride( found )
+	entity titan = ride.soul.GetTitan()
+	if ( ride.acted || !IsAlive( titan ) )
+		return
+	ride.acted = true
+
+	bool grenade = HasBattery( player )
+	int damage = GetSegmentHealthForTitan( titan )
+	if ( grenade )
+		damage /= 2
+	if ( GetDoomedState( titan ) )
+		damage = titan.GetHealth() + 1
+
+	ClearProps( ride )
+	ride.soul.SetLastRodeoHitTime( Time() )
+	vector direction = ThrowDirection( player, titan )
+	vector hatch = SpotOf( titan )
+	titan.TakeDamage( damage, player, player, {
+		scriptType = DF_EXPLOSION | DF_STOPS_TITAN_REGEN,
+		forceKill = false,
+		damageSourceId = eDamageSourceId.rodeo_battery_removal,
+		origin = titan.GetOrigin(),
+		hitbox = 2
+	} )
+
+	if ( IsAlive( titan ) )
+	{
+		if ( titan.IsNPC() )
+			titan.SetEnemyLKP( player, player.GetOrigin() )
+		TitanLoseSegementFX( titan, player, hatch )
+	}
+	if ( !grenade )
+	{
+		AddPlayerScore( player, "PilotBatteryStolen", titan )
+		SafeCallFunction( "ResourceTF2Boost_GiveBattery", [ EntityText( player ) ] )
+		if ( IsValid( titan ) )
+			TellTitan( titan, eResourceTF2RodeoEvent.BATTERY_LOST, player )
+		Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Rodeo_Event", eResourceTF2RodeoEvent.BATTERY_STOLEN, IsValid( titan ) ? titan.GetEncodedEHandle() : 0 )
+	}
+	ResourceTF2Rodeo_ThrowRiderOff( player, titan, direction )
+}
+
+// Backwards off the Titan, a little to the side that the Pilot steers to.
+vector function ThrowDirection( entity player, entity titan )
+{
+	vector backward = titan.IsPlayer() ? titan.GetViewForward() * -1.0 : titan.GetForwardVector() * -1.0
+	vector right = titan.IsPlayer() ? titan.GetViewRight() : titan.GetRightVector()
+	backward = Normalize( < backward.x, backward.y, 0 > )
+	right = Normalize( < right.x, right.y, 0 > )
+	float x = GraphCapped( player.GetInputAxisRight(), -1.0, 1.0, -0.4, 0.4 )
+	float y = GraphCapped( player.GetInputAxisForward(), -1.0, 1.0, 1.0, 0.75 )
+	vector direction = ( backward * y + right * x ) * RIP_SPEED
+	return < direction.x, direction.y, RIP_UP >
+}
+
+// ---- on a friend ----
+
+void function BringBattery( Ride ride )
+{
+	entity player = ride.pilot
+	entity battery = player.GetPlayerNetEnt( "batteryOnBack" )
+	int skin = IsValid( battery ) ? battery.GetSkin() : 0
+	entity hatch = ride.soul.soul.batteryContainer
+	if ( IsValid( hatch ) )
+		player.SetSyncedEntity( hatch )
+	float cloakEnd = PauseCloak( player )
+	array<string> sounds = [ GetAudioFromAlias( ride.kind, "rodeo_battery_return_1p" ), GetAudioFromAlias( ride.kind, "rodeo_battery_return_3p" ) ]
+	OnThreadEnd(
+		function() : ( ride, player, sounds, cloakEnd )
+		{
+			ClearProps( ride )
+			if ( !IsValid( player ) )
+				return
+			player.SetSyncedEntity( null )
+			StopSounds( player, sounds )
+			ResumeCloak( player, cloakEnd )
+		}
+	)
+
+	HoldProp( ride, RODEO_BATTERY_MODEL, HAND_TAG, skin )
+	EmitDifferentSoundsOnEntityForPlayerAndWorld( sounds[0], sounds[1], player, player )
+	waitthread Play( ride, "rodeo_back_right_apply_battery", "rodeo_back_right_idle", BLEND_OUT )
+
+	entity titan = ride.soul.GetTitan()
+	if ( !IsAlive( titan ) || !HasBattery( player ) )
+		return
+	entity dropped = SafeCallFunctionEntity( "ResourceTF2Boost_DropBattery", null, [ EntityText( player ) ] )
+	if ( IsValid( dropped ) )
+		dropped.Destroy()
+	ResourceTF2Rodeo_ApplyBattery( titan, player, skin == 2 )
+}
+
+void function ResourceTF2Rodeo_ApplyBattery( entity titan, entity pilot, bool amped )
+{
+	entity soul = titan.GetTitanSoul()
+	if ( GetDoomedState( titan ) )
+	{
+		if ( !amped )
+			return
+		UndoomTitan( titan, 1 )
+	}
+	else
+	{
+		float segments = amped ? BATTERY_SEGMENTS_AMPED : BATTERY_SEGMENTS
+		titan.SetHealth( minint( titan.GetMaxHealth(), titan.GetHealth() + int( GetSegmentHealthForTitan( titan ) * segments ) ) )
+	}
+	soul.SetShieldHealth( soul.GetShieldHealthMax() )
+	SoulTitanCore_SetNextAvailableTime( soul, SoulTitanCore_GetNextAvailableTime( soul ) + BATTERY_CORE )
+	if ( IsValid( pilot ) && pilot != titan )
+		AddPlayerScore( pilot, "PilotBatteryApplied", titan )
+}
+
+bool function HasBattery( entity player )
+{
+	return SafeCallFunctionBool( "ResourceTF2Boost_HasBattery", false, [ EntityText( player ) ] )
+}
+
+string function EntityText( entity ent )
+{
+	return "GetEntByIndex( " + ent.GetEntIndex() + " )"
+}
+
+// ---- the end ----
+
+void function ResourceTF2Rodeo_ThrowRiderOff( entity rider, entity titan, vector velocity )
+{
+	rider.Signal( "RodeoOver" )
+	if ( !IsAlive( rider ) )
+		return
+	rider.SetOrigin( rider.GetOrigin() + < 0, 0, THROW_OFF_LIFT > )
+	if ( IsValid( titan ) )
+		PutEntityInSafeSpot( rider, titan, null, titan.GetOrigin(), rider.GetOrigin() )
+	rider.SetVelocity( velocity )
+	thread TempAirControl( rider )
+}
+
+void function EndRide( Ride ride )
+{
+	if ( ride.soul in file.rides )
+		delete file.rides[ ride.soul ]
+	ClearProps( ride )
+	if ( IsValid( ride.soul ) )
+	{
+		ride.soul.SetLastRodeoHitTime( 0 )
+		PlayHatch( ride, "hatch_rodeo_up" )
+	}
+
+	entity player = ride.pilot
+	if ( !IsValid( player ) )
+		return
+	entity titan = IsValid( ride.soul ) ? ride.soul.GetTitan() : null
+	player.SetNameVisibleToFriendly( true )
+	player.SetNameVisibleToEnemy( true )
+	player.kv.PassDamageToParent = false
+	player.SetOneHandedWeaponUsageOff()
+	player.UnforceStand()
+	player.Anim_Stop()
+	player.ClearParent()
+	ClearPlayerAnimViewEntity( player )
+	ResourceTF2Titan_ReturnPilotBody( player )
+	if ( !IsAlive( player ) )
+		return
+	player.AnimViewEntity_SetLerpOutTime( BLEND_OUT )
+	DeployAndEnableWeapons( player )
+	player.TouchGround()
+	if ( IsValid( titan ) )
+		PutEntityInSafeSpot( player, titan, null, titan.GetOrigin(), player.GetOrigin() )
+	if ( ride.acted )
+		return
+
+	EmitDifferentSoundsOnEntityForPlayerAndWorld( "Rodeo_Jump_Off_Interior", "Rodeo_Jump_Off", player, player )
+	vector angles = < 0, player.EyeAngles().y, 0 >
+	vector push = AnglesToForward( angles ) * player.GetInputAxisForward() + AnglesToRight( angles ) * player.GetInputAxisRight()
+	player.SetVelocity( Normalize( push ) * JUMP_OFF_SPEED + < 0, 0, JUMP_OFF_UP > )
+}
+
+// The Titan got or lost its player: the rider stays, and the new driver learns about it.
+void function ResourceTF2Rodeo_UpdateRiderHud( entity titan )
+{
+	entity soul = titan.GetTitanSoul()
+	entity rider = ResourceTF2Rodeo_PilotOfSoul( soul )
+	if ( IsValid( rider ) )
+		TellTitan( titan, file.rides[ soul ].enemy ? eResourceTF2RodeoEvent.ENEMY_ATTACHED : eResourceTF2RodeoEvent.FRIEND_ATTACHED, rider )
+}

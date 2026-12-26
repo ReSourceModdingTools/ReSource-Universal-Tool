@@ -48,6 +48,31 @@ RENDER_COMMON = {
 
 RENDER_PREFIX = COMMON | RENDER_COMMON
 ALIASES = {'operator time strength random scale max': 'operator strength random scale max'}
+# Titanfall 2's names of fields that the Season 3 layouts call otherwise. The order of the registrations in its client
+# gives the pairs; Season 3's own copies of the same effects hold the same values there.
+SOURCE_NAMES = {
+    'position along epitrochoid': {
+        'first dimension 0-2 (-1 disables)': 'first dimension',
+        'second dimension 0-2 (-1 disables)': 'second dimension',
+        'scale from conrol point (radius 1/radius 2/offset)': 'scale from conrol point',
+    },
+    'remap difference of sequential particle vector to scalar': {
+        'difference minimum': 'input minimum',
+        'difference maximum': 'input maximum',
+        'output is scalar of initial random range': 'output is scalar of current value',
+        'only active within specified difference': 'only active within specified input range',
+        'also set ouput to previous particle': 'also set output to previous particle',
+    },
+    'render models': {
+        'use animation': 'animated',
+        'scale animation rate': 'scale animation rate by field',
+        'attach to control point 0': 'use control point 0',
+    },
+}
+# Defaults of the source game where the Season 3 layout has none. A source file leaves these out.
+SOURCE_DEFAULTS = {
+    'position along epitrochoid': {'radius 1': 40.0, 'radius 2': 24.0, 'point offset': 4.0, 'particle density': 10.0},
+}
 # Graph operators: DMX array kind (its item kind is 14 lower) and floats in a point.
 GRAPHS = {'graph scalar': (23, 2), 'graph vector': (25, 4)}
 LIFETIME = (('lifetime_min', 0.0), ('lifetime_max', 0.0), ('lifetime_random_exponent', 1.0))
@@ -1514,6 +1539,11 @@ def compile_operator(element, group):
             ('emitter lifetime end time (seconds)', 3, 'f', 32, -1.0),
             ('output is scalar of initial random range', 4, 'B', 36, False),
         ]
+    renamed = {k.casefold(): v for k, v in SOURCE_NAMES.get(lname, {}).items()}
+    for key in [k for k in attributes if k.casefold() in renamed]:
+        attributes.setdefault(renamed[key.casefold()], attributes.pop(key))
+    defaults = SOURCE_DEFAULTS.get(lname, {})
+    fields = [(k, kind, fmt, off, defaults.get(k, d)) for k, kind, fmt, off, d in fields]
     # Source games differ in the letter case of the same field; the engine compares without it.
     spelled = {k.casefold(): k for k, *_ in fields}
     for key in [k for k in attributes if k not in spelled.values()]:
@@ -1573,8 +1603,8 @@ def compile_operator(element, group):
             if graph.get('type') != kind:
                 raise ValueError(f'{name}: vector{width} graph required')
             points = graph['value']
-            if not isinstance(points, list) or not 2 <= len(points) <= 16:
-                raise ValueError(f'{name}: native graph requires 2..16 points')
+            if not isinstance(points, list) or not 1 <= len(points) <= 16:
+                raise ValueError(f'{name}: native graph requires 1..16 points')
             previous = -math.inf
             for i, point in enumerate(points):
                 row = value({'type': kind - 14, 'value': point}, kind - 14, 'graph point')

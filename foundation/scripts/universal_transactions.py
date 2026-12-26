@@ -65,8 +65,11 @@ class Transaction:
         path = self.game / route
         if not inside(path, self.game, strict=True):
             raise ValueError('Path escapes the game folder: ' + route)
-        row = {'path': route, 'existed': path.is_file(), 'sha256_before': None, 'sha256_after': None, 'dirs_created': []}
-        if row['existed']:
+        row = next((r for r in self.journal['files'] if r['path'].casefold() == route.casefold()), None)
+        again = row is not None  # the backup of the first change is the file as it was before the transaction
+        if not again:
+            row = {'path': route, 'existed': path.is_file(), 'sha256_before': None, 'sha256_after': None, 'dirs_created': []}
+        if row['existed'] and not again:
             backup = self.folder / self.store.before / route
             backup.parent.mkdir(parents=True, exist_ok=True)
             row['sha256_before'] = sha256(path)
@@ -74,10 +77,12 @@ class Transaction:
                 shutil.move(path, backup)  # deletion: the backup is the file itself
             else:
                 shutil.copyfile(path, backup)
-        self.journal['files'].append(row)
+        if not again:
+            self.journal['files'].append(row)
         self._save()
         if data is None and source is None:
             path.unlink(missing_ok=True)
+            row['sha256_after'] = None
             return
         folder = path.parent
         while not folder.exists():

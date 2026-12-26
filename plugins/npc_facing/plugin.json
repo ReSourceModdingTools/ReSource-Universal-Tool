@@ -1,0 +1,15 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "NPC Facing",
+  "about": "NPCs judge where they face as in Titanfall 2: height does not count. Without it a tall NPC such as a Titan often does not use its abilities on a tall enemy, because the enemy counts as too high. It works for every NPC. Only the server needs it.",
+  "binaries": "plugins/npc_facing",
+  "files": [
+    "ResourceNpcFacing.dll"
+  ],
+  "data": [
+    {
+      "from": "plugins/npc_facing/ResourceNpcFacing.profile",
+      "to": "platform/ResourceNpcFacing.profile"
+    }
+  ]
+}

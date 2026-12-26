@@ -1,0 +1,17 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_flame_wall.nut",
+	"sha256": "ebb28e3c69ad3813bb8c0d57ea1109f52adbf7cd9748ae3f326614010c013d6e",
+	"edits": [
+		[
+			309,
+			0,
+			"ResourceTF2Titan_FireWeaponGrenade("
+		],
+		[
+			310,
+			3,
+			","
+		]
+	],
+	"assets": true
+}

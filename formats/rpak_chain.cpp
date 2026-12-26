@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "formats/rpak_chain.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/parallel_open.hpp"
 #include "formats/scratch.hpp"
 #include "foundation/load_trace.hpp"
@@ -838,7 +839,7 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
         rsr::load_trace("rpak: " + path_text(source.filename()) + " chain image hashed");
         return output;
     }
-    auto digest = std::async(std::launch::async, [&] { return sha256_hex(output.image); });
+    auto digest = std::async(std::launch::async, [&, place = rsr::job_log::here] { const rsr::job_log::Bind bound(place); return sha256_hex(output.image); });
     verify_rpak_chain_sources(output);
     output.normalized_sha256 = digest.get();
     return output;

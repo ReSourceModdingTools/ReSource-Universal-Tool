@@ -179,8 +179,9 @@ def _apply_physics_policy(converted, source_physics, mode):
 
 
 def _static_single_bone_source(data, bones, includes, animation_count, animation_at):
-    """Admit only identity-root, one-frame static geometry, not skeletal animation."""
-    _check(_hdr(data, 'flags') & 0x10, 'Single-bone conversion requires the static-prop flag')
+    """Admit only identity-root, one-frame geometry, not skeletal animation.
+
+    The static-prop flag does not matter: both games also have loose physics models with 1 bone and rigid surfaces."""
     _check(not _hdr(data, 'flags') & 0x2000000, 'Single-bone secondary UV streams require a separate verified route')
     _check(bones[0][1] == -1 and not includes, 'Single-bone included/composed rigs are unsupported')
     bone = _hdr(data, 'boneindex')

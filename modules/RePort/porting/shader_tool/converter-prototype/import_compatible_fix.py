@@ -12,6 +12,7 @@ from pathlib import Path
 import struct
 
 from import_compatible_wld import (
+    EMISSIVE_RIM,
     number,
     source_shader,
     source_fields,
@@ -167,6 +168,7 @@ def import_reflected_fix(
         translucent_constants,
     )
     from source_lighting_features import source_lighting_flags
+    from source_uvs import FIELD_BYTES, TARGET_REGISTER, flags as uv_flags
 
     # v12 headers have no separate uber-buffer flags field. Native JSON
     # retains an explicit null so the distinction survives a round trip.
@@ -284,11 +286,19 @@ def import_reflected_fix(
         }
         if '4' not in slots:
             del offsets['emissivetint']
-        transform = 'uv1rotscalex' in fields
+        # A warp or more than 1 transform can move each texture by itself: then the source program says how.
+        source_uvs = None
+        if unlit:
+            source_uvs = uv_flags(shader, roles, SLOTS)
+            if source_uvs is None and '17' in slots:
+                lighting += b'#define RESOURCE_EMISSIVE_MULTIPLY_UV surfaceUV\n'
+        carried = {k for k, (at, size, *_) in fields.items() if at + size <= FIELD_BYTES} if source_uvs else set()
+        lighting += source_uvs or b''
+        transform = 'uv1rotscalex' in fields and not source_uvs
         if transform:
             offsets.update(uv1rotscalex=0, uv1rotscaley=8, uv1translate=16)
             lighting += b'#define RESOURCE_SURFACE_UV 1\n'
-        if 'uv2rotscalex' in fields:
+        if 'uv2rotscalex' in fields and not source_uvs:
             offsets.update(uv2rotscalex=24, uv2rotscaley=32, uv2translate=40)
             lighting += b'#define RESOURCE_SCROLL_DETAIL 1\n'
         if 'layerblendramp' in fields:
@@ -300,11 +310,12 @@ def import_reflected_fix(
             ({'alphaedgefadeexponent': 152, 'alphaedgefadeinner': 156, 'alphaedgefadeouter': 160}, 'RESOURCE_RIM_FADE'),
             ({'alphadistancefadescale': 168, 'alphadistancefadebias': 172}, 'RESOURCE_DISTANCE_FADE'),
             ({'uvdistortion2intensity': 112}, 'RESOURCE_SECOND_WARP'),
+            ({'emissiveedgefadeexponent': 132, 'emissiveedgefadeinner': 136, 'emissiveedgefadeouter': 140}, 'RESOURCE_EMISSIVE_RIM'),
         ]:
-            if group.keys() <= fields.keys():
+            if group.keys() <= fields.keys() - carried:
                 controls.update(group)
                 lighting += f'#define {define} 1\n'.encode()
-        unmapped = fields.keys() - offsets.keys() - controls.keys()
+        unmapped = fields.keys() - offsets.keys() - controls.keys() - carried
         if unmapped:
             raise ValueError('Translucent FIX fields require a target mapping: ' + ', '.join(sorted(unmapped)))
         mapping = {k: SLOTS[k] for k in slots}
@@ -324,7 +335,7 @@ def import_reflected_fix(
         original_buffer = source_json.with_suffix('.uber').read_bytes()
         buffer = bytearray(original_buffer)
         for field, (source_offset, size, scalar, count) in fields.items():
-            if field in controls:
+            if field in controls or field in carried:
                 continue
             target_offset = offsets[field]
             if source_offset + size > len(original_buffer) or target_offset + size > len(buffer):
@@ -339,10 +350,15 @@ def import_reflected_fix(
             constants = buffer[:24] + constants[24:]
         else:
             constants = translucent_constants(buffer, 544, layout)
-        if 'uv2rotscalex' in fields:
+        if 'uv2rotscalex' in fields and not source_uvs:
             constants = constants[:80] + buffer[24:48] + constants[104:]
         if 'layerblendramp' in fields:
             constants = constants[:24] + buffer[92:96] + constants[28:]
+        if source_uvs:
+            if not all(map(math.isfinite, struct.unpack_from(f'<{FIELD_BYTES // 4}f', original_buffer))):
+                raise ValueError('Nonfinite FIX surface transform.')
+            at = TARGET_REGISTER * 16
+            constants = constants[:at] + original_buffer[:FIELD_BYTES] + constants[at + FIELD_BYTES :]
         if controls:
             constants = bytearray(constants)
             for key, at in controls.items():
@@ -470,6 +486,14 @@ def _emit_surface(
             b'#define RESOURCE_LAYER_UV 1\n' if 'uv2rotscalex' in fields else b'#define RESOURCE_LAYER_SECOND_UV1 1\n'
         )
     surface_uv = 'uv1rotscalex' in fields and kind in ('cutout', 'opaque', 'unlit')
+    if surface_uv and '17' in roles:
+        from source_uvs import moved
+
+        # The transform can belong to the emissive multiply map alone.
+        surface_uv = moved(shader, '0') is not False
+    emissive_rim = '4' in roles and EMISSIVE_RIM.keys() <= fields.keys()
+    if emissive_rim:
+        flags += b'#define RESOURCE_EMISSIVE_RIM 1\n'
     if surface_uv:
         flags += b'#define RESOURCE_SURFACE_UV 1\n'
     if vertex_tint:
@@ -552,6 +576,8 @@ def _emit_surface(
             extra.update(uv1rotscalex='detailuvx', uv1rotscaley='detailuvy', uv1translate='detailuvtranslate')
         if '4' in roles:
             extra['emissivetint'] = 'emissivetint'
+            if emissive_rim:
+                extra.update(EMISSIVE_RIM)
             if '17' in roles and extra.get('uv1rotscalex') != 'detailuvx':
                 extra.update(uv1rotscalex='emissiveuvx', uv1rotscaley='emissiveuvy', uv1translate='emissivescroll')
         if kind == 'cutout':

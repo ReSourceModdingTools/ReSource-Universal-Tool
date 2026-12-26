@@ -40,6 +40,29 @@ class Shipped(unittest.TestCase):
                     bundled._check_settings(mod['folder'] / mod['payload'])
 
 
+class Sounds(unittest.TestCase):
+    """A port whose recipe made no sound bank still brings the sounds that its animations name."""
+
+    def made(self, *files, sounds=None):
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder)
+            for name in files:
+                (top / name).parent.mkdir(parents=True, exist_ok=True)
+                (top / name).touch()
+            job = bundled.Job(top / 'game', {'other': top / 'other'}, top, top / 'work', lambda text: None)
+            with mock.patch.object(bundled.mod_banks, 'add_bank') as add, mock.patch.object(bundled.port_sounds, 'messages', lambda report: ()):
+                bundled._sounds({'id': 'a-port', 'mods': ['A'], 'sounds': sounds}, job)
+            return [(c.args[1].relative_to(top).as_posix(), c.args[4], [p.name for p in c.kwargs['packages']]) for c in add.call_args_list]
+
+    def test_packages_without_a_bank_get_their_sounds(self):
+        self.assertEqual(self.made('mods/A/paks/Win64/a.rpak'), [('mods/A', 'resource_a_port', ['a.rpak'])])
+        self.assertEqual(self.made('mods/A/paks/Win64/a.rpak', sounds='shared')[0][1], 'shared')
+
+    def test_a_recipe_with_a_bank_or_without_packages_is_left_alone(self):
+        self.assertEqual(self.made('mods/A/paks/Win64/a.rpak', 'audio/ship/own.mbnk'), [])
+        self.assertEqual(self.made('mods/A/scripts/a.txt'), [])
+
+
 class Catalog(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

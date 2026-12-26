@@ -121,6 +121,11 @@ struct FakeHands final : EngineHands
     {
         return !bare && (npc == kSoldier || npc == kMate);
     }
+    std::string made_of = "CNPC_Soldier";
+    std::string native_class(Handle) const override
+    {
+        return made_of;
+    }
     bool bears_arms(Handle npc) const override
     {
         return npc == kSoldier || npc == kMate;
@@ -288,6 +293,19 @@ struct FakeHands final : EngineHands
     bool knows_condition(std::string_view name) const override
     {
         return name != "NO_SUCH_THING";
+    }
+    bool can_shoot = false;
+    int swaps = 0;
+    bool swap_condition(Handle, std::string_view from, std::string_view to) override
+    {
+        const bool swapped = can_shoot && from == "CAN_RANGE_ATTACK1" && to == "WEAPON_BLOCKED_BY_FRIEND";
+        swaps += swapped ? 1 : 0;
+        return swapped;
+    }
+    int legs_over = 0;
+    void leg_over(Handle) override
+    {
+        ++legs_over;
     }
     bool raise(Handle, std::string_view condition) override
     {
@@ -1008,6 +1026,23 @@ void soldier_tests()
         check(scene.heard("actuation.lane", "blocked") && scene.heard("actuation.lane", "clear") &&
                   scene.heard("actuation.lowered", "low"),
               "all of it is told");
+
+        scene.hands.can_shoot = true;
+        scene.core.decide(kSoldier, scene.now);
+        check(scene.hands.swaps == 0, "with a clear lane the game hears of no friend");
+        scene.core.set_finds_lane(kSoldier, true);
+        scene.hands.mates = {LaneBody{kMate, {500, 0, 0}, {}, 0}};
+        scene.run(1);
+        check(scene.core.lane(kSoldier).stays && scene.core.friend_in_lane(kSoldier, {0, 0, 0}) &&
+                  !scene.core.friend_in_lane(kSoldier, {0, 600, 0}),
+              "from another place the same friend is not in the way");
+        const int before = scene.hands.swaps;
+        scene.core.set_finds_lane(kSoldier, false);
+        scene.tick();
+        check(before == 0 && scene.hands.swaps == 1 && scene.heard("actuation.leaves_lane", ""),
+              "a friend in the way has the game move him, unless his planner does");
+        scene.hands.mates.clear();
+        scene.run(1);
 
         Handle shooter = kNoHandle;
         check(scene.core.crosses_fire(kMate, {500, -300, 0}, {500, 300, 0}, &shooter) && shooter == kSoldier &&
@@ -1755,6 +1790,21 @@ void captain_tests()
     std::string error;
     Desk dressed;
     dressed.tick();
+    for (const char* const kind : {"CNPC_Soldier", "", "CNPC_Titan"})
+    {
+        Desk fresh;
+        ActuationSettings shipped;
+        Problems wrong;
+        check(read_actuation_settings(shipped_text("actuation.json"), shipped, wrong) && wrong.empty(),
+              "actuation.json loads");
+        fresh.core.set_settings(shipped);
+        fresh.core.forget(kSoldier);
+        fresh.hands.made_of = kind;
+        const bool alone = std::string_view(kind) == "CNPC_Titan";
+        check(fresh.core.see(kSoldier) != alone && fresh.core.manages(kSoldier) != alone &&
+                  fresh.core.own_behavior(kSoldier) == alone,
+              alone ? "a Titan is left to his behavior file" : "a soldier is taken over");
+    }
     const std::string other = "mdl/humans/other_soldier.rmdl";
     dressed.hands.model_loaded = false;
     check(!dressed.core.wear_model(kSoldier, "test_", other, error) && error == "not loaded",

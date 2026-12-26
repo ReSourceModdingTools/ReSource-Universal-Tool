@@ -1,0 +1,24 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titan Gameplay",
+  "about": "Titans that fight as in Titanfall 2: their settings, loadouts and NPC types, shields, the doomed state, titanfall and warpfall, batteries, and their behavior on either team. All of it is converted from your Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 100,
+  "needs": [
+    "core-script-overrides",
+    "tf2-titans",
+    "tf2-titan-weapons"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "plugins": [
+    "npc_facing",
+    "npc_nav_ray"
+  ],
+  "mods": [
+    "ResourceTitanGameplay"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

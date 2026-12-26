@@ -143,6 +143,11 @@ mistake; a running plugin keeps its previous settings.
 3. The game's own reactions are never masked. They are read at run time from the block of the game's behavior
    files that runs before every state. If the masked choice leaves the NPC with nothing to do, the masks are
    lifted and the next decision is free.
+4. 1 selector that takes turns between 2 schedules while the NPC attacks is an attack in its steps (a burst and the
+   wait for the next one), not a flip.
+
+NPCs whose C++ class is in `own_behavior` of `actuation.json` fight by the behavior file of their type alone. The
+plugin does not take them over: no squad, no plan, no clip, no watchdog. Titans are in it, as in Titanfall 2.
 
 Set `"mode": "observe"` to log and count firings without changing anything.
 

@@ -1,0 +1,17 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_xo16.nut",
+	"sha256": "55cbea452e63acd3473aeaec270c7f7e614af469ecc4a080c9be7142cfee209a",
+	"edits": [
+		[
+			366,
+			0,
+			"ResourceTF2Titan_FireWeaponBolt("
+		],
+		[
+			367,
+			3,
+			","
+		]
+	],
+	"assets": true
+}

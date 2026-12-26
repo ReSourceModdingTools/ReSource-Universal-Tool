@@ -2,6 +2,7 @@
 #include "formats/map_asset_isolation_pipeline.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "formats/map_particle_precache.hpp"
+#include "foundation/job_log.hpp"
 #include <memory>
 
 namespace rsr::map
@@ -43,8 +44,12 @@ inline bool build_s3_mod(const Document &document, MapBuildRequest request, bsp:
             return false;
         }
         result.stage = "Package";
+        rsr::job_log::Item packing("stage", "Package", false, false);
         if (!package_map_mod(package, result.mod, result.error))
+        {
+            packing.fail(result.error);
             return false;
+        }
         result.stage = "Published";
         return true;
     }

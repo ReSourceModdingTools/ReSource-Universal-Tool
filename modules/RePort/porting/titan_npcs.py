@@ -13,6 +13,7 @@ CLASS, MODEL, BEHAVIOR = (re.compile(VALUE.format(k)) for k in ('npc_titan_playe
 BASE = re.compile(r'(?im)^[ \t]*#base[ \t]+"([^"]+)"')
 LABEL = re.compile(r'(?im)^([ \t]*"?title"?[ \t]+)"?(#\w+)"?')
 PARTS = 'primary', 'melee', 'ordnance', 'special', 'antirodeo', 'coreAbility'  # the same names in the table and the script
+FLAGS = {'keepTitle': 'keep_title_on_autotitan', 'startWithShields': 'start_with_shields', 'damageStates': 'use_damage_states'}  # script field: key of a class
 
 
 def flat(text):
@@ -62,10 +63,47 @@ def _list(kind, name, rows):
     return [f'array<{kind}> function {name}()', '{', f'\tarray<{kind}> list', *body, '\treturn list', '}', '']
 
 
-def script(rows, properties, kinds, models):
+STRUCTS = """global struct ResourceTF2TitanClass
+{
+	asset settings
+	string name
+	string path
+	bool keepTitle
+	bool startWithShields
+	bool damageStates
+	array<string> mods
+}
+
+global struct ResourceTF2TitanLoadout
+{
+	string titanClass
+	string primeRef
+	bool playable
+	int difficulty
+	asset setFile
+	asset primeSetFile
+	string primary
+	string melee
+	string ordnance
+	string special
+	string antirodeo
+	string coreAbility
+}
+"""
+
+
+def _flag(row, name):
+    """A yes/no value of a class that Season 3's settings have no field for."""
+    values = {key.casefold(): value for key, value in {**row['settings']['top'], **row['settings']['global']}.items()}
+    return 'true' if str(values.get(name, '0')).strip('"') == '1' else 'false'
+
+
+def script(rows, properties, kinds, models, dome):
     """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types and the models to load."""
     known = {row['id'] for row in rows}
-    classes = [[f'settings = $"{titan_classes.route(r["id"])}"', *(f'mods.append( {quote(m)} )' for m in r['settings']['mods'])] for r in rows]
+    classes = [[f'settings = $"{titan_classes.route(r["id"])}"', f'name = {quote(r["id"])}', f'path = {quote(titan_classes.route(r["id"]))}',
+                *(f'{field} = {_flag(r, key)}' for field, key in FLAGS.items()),
+                *(f'mods.append( {quote(m)} )' for m in r['settings']['mods'])] for r in rows]
     loadouts = []
     for row in properties:
         sets = {key: row.get(key, '').casefold() for key in ('setFile', 'primeSetFile')}
@@ -76,8 +114,9 @@ def script(rows, properties, kinds, models):
                          *(f'{key} = $"{titan_classes.route(name)}"' for key, name in sets.items() if name in known),
                          *(f'{key} = {quote(row[key])}' for key in PARTS)])
     prefix = 'ResourceTF2TitanData_'
-    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models')] + ['']
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome')] + ['', STRUCTS]
     out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
     for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('asset', 'Models', [f'$"{m}"' for m in models])):
         out += [f'array<{kind}> function {prefix}{name}()', '{', '\treturn [', *(f'\t\t{v},' for v in values), '\t]', '}', '']
+    out += [f'asset function {prefix}Dome()', '{', f'\treturn $"{dome}"', '}', '']
     return '\n'.join(out)

@@ -40,6 +40,7 @@ enum Lump : unsigned
     shadowVertices = 0x7c,
     shadowIndices = 0x7e,
     shadowMeshes = 0x7f,
+    gameLump = 0x23,
     lumpCount = 128
 };
 constexpr std::size_t lightSize = 112, lightColour = 12, lightType = 52, probeSize = 48, probeWeights = 32,
@@ -687,7 +688,20 @@ void takeOut(const Map &map, Merged &out)
         if (!map.length(id) || place < headerSize || out.files.contains(name) || map.bsp(place, 1).empty() ||
             map.read(name))
             continue;
-        out.files[name] = map.bsp(place, map.length(id));
+        auto data = map.bsp(place, map.length(id));
+        if (id == gameLump && data.size() >= 4)
+            // Its table names places in the file it is read from. That was the BSP and is now this lump.
+            for (std::size_t row = 0, count = get<std::uint32_t>(data, 0); row < count; ++row)
+            {
+                const auto at = 4 + row * 16 + 8;
+                if (at + 8 > data.size())
+                    fail("the table of the game lump is longer than the lump");
+                const auto from = get<std::uint32_t>(data, at);
+                if (from < place)
+                    fail("the game lump names a place outside itself");
+                put(data, at, std::uint32_t(from - place));
+            }
+        out.files[name] = std::move(data);
         put(out.header, 16 + id * 16, std::uint32_t(0));
     }
 }

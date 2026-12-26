@@ -17,7 +17,8 @@ namespace
 {
 namespace fs = std::filesystem;
 using scene_light::Bytes;
-constexpr std::size_t light = 112, probe = 48, ref = 20, node = 8, maxAmbientFrames = 64, archive = 16 + 0x28 * 16;
+constexpr std::size_t light = 112, probe = 48, ref = 20, node = 8, maxAmbientFrames = 64, archive = 16 + 0x28 * 16,
+                      gameLump = 0x23;
 
 std::optional<Bytes> load(const fs::path &path, std::uint64_t at = 0, std::uint64_t size = ~0ull)
 {
@@ -160,7 +161,21 @@ void validate(const scene_light::Scene &scene, const std::string &name, const sc
         need(!size || merged.files.contains(name + text) || place < scene_light::headerSize || bsp(place, 1).empty() ||
                  read(name + text),
              "a lump is still inside the BSP while others are files");
-        need(merged.files.contains(name + text) || before(id) == after(id), "a lump changed on its way out of the BSP");
+        if (id != gameLump || !size)
+            continue;
+        // Its table names places in the file that holds the lump.
+        const auto had = before(id), has = after(id);
+        const auto was = read(name + text) ? 0 : place;
+        const auto now = merged.files.contains(name + text) ? 0 : was;
+        need(get<std::uint32_t>(had, 0) == get<std::uint32_t>(has, 0), "a part of the game lump is gone");
+        for (std::size_t at = 4; at < 4 + get<std::uint32_t>(had, 0) * std::size_t(16); at += 16)
+        {
+            const auto from = get<std::uint32_t>(had, at + 8) - was, to = get<std::uint32_t>(has, at + 8) - now;
+            const auto length = get<std::uint32_t>(had, at + 12);
+            need(std::uint64_t(from) + length <= had.size() && std::uint64_t(to) + length <= has.size() &&
+                     length == get<std::uint32_t>(has, at + 12) && !std::memcmp(&had[from], &has[to], length),
+                 "the game lump leads to other data");
+        }
     }
     const auto grows = [&](unsigned id, std::size_t stride, const char *what) {
         const auto a = before(id), b = after(id);
@@ -246,6 +261,17 @@ int main(int argc, char **argv)
                     if (want && file == name && want->size == mine.size())
                     {
                         std::copy_n(want->data + archive, 16, mine.begin() + archive);
+                    }
+                    // That builder left the places of the BSP in the game lump's table; validate() checked ours.
+                    if (want && file == name + ".0023.bsp_lump" && want->size == mine.size() && mine.size() >= 4)
+                    {
+                        const auto was = get<std::uint32_t>(bsp(16 + gameLump * 16, 4), 0);
+                        for (std::size_t at = 12; at + 8 <= mine.size() && at < 4 + get<std::uint32_t>(mine, 0) * std::size_t(16); at += 16)
+                        {
+                            const auto moved = get<std::uint32_t>(mine, at) + was;
+                            if (!std::memcmp(&moved, want->data + at, 4))
+                                std::memcpy(&mine[at], &moved, 4);
+                        }
                     }
                     if (want ? want->size == mine.size() && !std::memcmp(want->data, mine.data(), mine.size())
                              : own ? *own == data : data.empty())

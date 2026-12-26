@@ -1,0 +1,15 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "NPC Free Ground",
+  "about": "NPCs see again that the ground to their target is free. The SDK ends this test at the first polygon of the navmesh, so NPCs left out special attacks, executions and animations that move them. It works for every NPC. Only the server needs it.",
+  "binaries": "plugins/npc_nav_ray",
+  "files": [
+    "ResourceNpcNavRay.dll"
+  ],
+  "data": [
+    {
+      "from": "plugins/npc_nav_ray/ResourceNpcNavRay.profile",
+      "to": "platform/ResourceNpcNavRay.profile"
+    }
+  ]
+}

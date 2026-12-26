@@ -13,7 +13,8 @@
     "tf2"
   ],
   "plugins": [
-    "npc_facing"
+    "npc_facing",
+    "npc_nav_ray"
   ],
   "mods": [
     "ResourceTitanGameplay"

@@ -8,12 +8,14 @@ import re
 from pathlib import Path
 
 import port_sounds
+import rui_hud
 import universal_mod_merge as texts
 import universal_redeploy as redeploy
 import universal_tf2port as tf2port
 from rui_retail_converter import atlas_catalog, sprite_source
 
 from . import material_twins
+from .assets import is_widget
 
 CLIENT = 'Win64'
 ALWAYS = ('common*.rpak', 'effects*.rpak', 'ui*.rpak')  # what the game loads for every map
@@ -34,7 +36,7 @@ def named(route, text):
         if MODEL.fullmatch(value):
             found.add(('model', value))
         elif low.startswith('ui/'):
-            found.add(('widget', value))
+            found.add(('widget' if is_widget(low, key) else 'asset', value))
         elif re.search(r'(?:^|/)(?:r2_ui|rui)/', low):
             found.add(('icon', value))
         elif 'impacts/' in route:
@@ -99,6 +101,14 @@ def find(contents, have, source_has, stock=lambda route: ''):
     return errors, notes
 
 
+def other_widgets(contents, brought, stock=lambda route: ''):
+    """The widgets that weapons with an interface of their own name and only the target game has. Season 3 still lists widgets of
+    the source game, but without their images they draw a placeholder. brought(kind, name): whether a package of a mod has it."""
+    rows = {row: route for route, text in contents.items() if not route.endswith('nut') for row in named(route, text) - named(route, stock(route))}
+    return [f'widget {name} ({route}) is the one of the target game' for (kind, name), route in sorted(rows.items())
+            if kind == 'widget' and not brought(kind, name)]
+
+
 def sound_faults(report):
     """What a finished sound report leaves unplayable. 'unresolved' are names of the source game that it cannot play itself."""
     if report['status'] == 'unavailable':
@@ -121,6 +131,8 @@ class Source:
         low = name.casefold()
         if kind == 'effect':  # one that the source game has is named with the name of the mod
             return self.ours(low) or low in self.effects
+        if kind == 'widget':  # a weapon file is made from one of the source game, so the name was lost on the way
+            return True
         if kind == 'model':  # the source game writes .mdl
             return low.endswith('.rmdl') or low in self.routes
         if kind == 'impact table':
@@ -144,6 +156,8 @@ def table_name(route):
 def check(games, mods, scripts, sounds):
     """Stop a job whose mods name something that is not there."""
     own = {pak for mod in mods for pak in (*loaded(mod.folder), *map(Path, mod.packages.values()))}
+    if any(mod.shared_widgets for mod in mods):
+        own |= set(loaded(games.game / rui_hud.FOLDER))
     stock = {p for kind in ALWAYS for p in (games.game / 'paks' / CLIENT).glob(kind)}
     rows = games.tools.listed(sorted(own | stock))
     icons = sorted({Path(row['package']) for row in rows if row['type'] == 'uimg'} - stock)
@@ -155,6 +169,9 @@ def check(games, mods, scripts, sounds):
                 (row['name'] for row in rows if row['type'] == 'matl'))
     source_has = Source(games.files.names, games.effects, {mod.names.namespace for mod in mods}, games.source_functions)
     errors, notes = find(contents, have, source_has, games.replaced_text)
+    brought = Have(tf2port.guid_key(row['guid']) for row in rows if row.get('guid') and Path(row['package']) not in stock)
+    errors += other_widgets({r: t for mod in mods if mod.spec.get('images') == 'own' for r, t in contents.items()
+                             if r.startswith(mod.folder.name + '/')}, brought, games.replaced_text)
     for note in notes:
         games.report(f'{games.source.data["label"]} names it and does not have it: {note}')
     if errors := errors + sound_faults(sounds):

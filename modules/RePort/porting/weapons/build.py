@@ -35,6 +35,7 @@ import port_sounds  # noqa: E402
 from resource_model.panels import panel_names  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
 from rui_retail_converter import atlas_catalog  # noqa: E402
+import rui_hud  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
@@ -153,6 +154,12 @@ class Games:
         return [row for row in self.tools.listed(paks) if row['type'] == 'matl' and row['name']]
 
     @cached_property
+    def stock_widgets(self):
+        """{ui/<name>} of the target game."""
+        rows = self.tools.listed(sorted((self.game / 'paks' / CLIENT).glob('ui*.rpak')))
+        return {'ui/' + row['name'].casefold() for row in rows if row['type'] == 'ui' and row['name']}
+
+    @cached_property
     def installed_models(self):
         """{route: package} of the models that the mods in use load for every map, on clients and servers alike."""
         found = []
@@ -228,7 +235,8 @@ class Mod:
         self.work = games.work / spec['name']
         ui = spec.get('ui', {})
         self.ui_name, self.widgets = ui.get('name', spec['name']), {}
-        self.names = assets.Names(spec, effects=games.effects, images=games.stock_images, label=games.label)
+        self.shared_widgets = {}  # those of the installed HUD parts, when the spec says ui.parts
+        self.names = assets.Names(spec, effects=games.effects, images=games.stock_images, stock_widgets=games.stock_widgets, label=games.label)
         if spec.get('classes', {}).get('impacts') == 'own':
             folder = 'scripts/impacts/'
             self.names.own_impacts = {n[len(folder):-4] for n in map(str.casefold, games.files.names) if n.startswith(folder) and n.endswith('.txt')}
@@ -299,25 +307,28 @@ class Mod:
         for name in ui.get('widgets', ()):
             self.names.widget(name)
         if self.names.widgets:
-            self.names.made_widgets = rui.widget_names(self.games.ui, sorted(self.names.widgets), self.ui_name)
+            if ui.get('parts'):
+                made = rui_hud.installed(self.games.game)['widgets']
+                self.shared_widgets = {name: made[name][0] for name in sorted(self.names.widgets) if name in made}
+            self.names.made_widgets = self.shared_widgets | rui.widget_names(self.games.ui, self.own_widgets, self.ui_name)
         return self
 
     def sequence_effects(self, models):
-        """Name the effects that the sequences of these models start, as link_events will: those we have, and those the target game lacks.
+        """Name the effects that the sequences of these models start, as link_events will. The target game can have an effect with the
+        same name that is another one, or one whose models it does not have.
 
         The sounds they play are kept too."""
         for file in self.games.source.model_files(models):
             data = Path(file).read_bytes()
             self.sounds |= port_sounds.model_sounds(data)
             for name in started_effects(data):
-                if name.casefold() not in self.games.stock_effects:
-                    self.names.effect(name)
+                self.names.effect(name)
 
     def link_events(self, manifests):
-        """Sequences start our effects: those the mod has, and those the target game does not have."""
+        """Sequences start the effects of the source game, as the settings and scripts do."""
         self.named.result()
         games, ours = self.games, self.names.effects
-        aliases = {n: f'{self.names.namespace}/{n}' for n in games.effects if n.casefold() in ours or n.casefold() not in games.stock_effects}
+        aliases = {n: f'{self.names.namespace}/{n}' for n in games.effects}
         changed = []
         for manifest in map(Path, manifests):
             manifest = changed_copy(manifest, '_events')
@@ -383,14 +394,19 @@ class Mod:
                         f'{self.ui_name}_kept', keep.named([*others, games.game / 'platform']), games.report)
         return [pak] if pak else []
 
+    @property
+    def own_widgets(self):
+        """The widgets that this mod must bring itself."""
+        return sorted(self.names.widgets - self.shared_widgets.keys())
+
     @rut_job_log.tracked('mod interface', name=lambda self: self.folder.name)
     def convert_widgets(self):
         ui, games = self.spec.get('ui', {}), self.games
-        if not self.names.widgets:
+        if not self.own_widgets:
             return []
         out = self.work / 'widgets'
         report = rui.convert_universal(
-            games.ui, out, assets=sorted(self.names.widgets), name=self.ui_name, source_images=games.images,
+            games.ui, out, assets=self.own_widgets, name=self.ui_name, source_images=games.images,
             also_named=ui.get('widgets', {}), target_images=games.stock_ui_images,
             faces=games.faces)
         for image in report['missing_images']:

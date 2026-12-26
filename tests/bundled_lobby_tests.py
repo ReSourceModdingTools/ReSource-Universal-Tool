@@ -367,6 +367,21 @@ class Sounds(unittest.TestCase):
         self.assertEqual(report['renamed'], {'theme': 'tf2me'})
         self.assertEqual(path.read_bytes(), b'head' + row.replace(b'theme', b'tf2me'))
 
+    def test_a_sound_by_type_is_no_whole_name(self):
+        rows = [('named', 0, 4, 9, 'a'), ('by_type', 4, 4, 9, 'jog'), ('footstep', 8, 4, 9, '')]
+        with mock.patch.object(port_sounds, '_sound_rows', lambda data: rows):
+            self.assertEqual([row[-1] for row in port_sounds.sequence_rows(b'')], ['a', ''])
+            self.assertEqual(port_sounds.sounds_by_type(b''), {'jog'})
+        self.assertEqual(port_sounds._sound_event('AE_CL_PLAYSOUND_FOR_TYPE', 0), 'by_type')
+
+    def test_footstep_types_come_from_loose_settings_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder) / 'game/scripts/aisettings'
+            place.mkdir(parents=True)
+            (place / 'base.txt').write_text('"base"\n{\n"footstep_type" "big"\n}\n')
+            (place / 'npc.txt').write_text('"npc"\n{\n"BaseClass" "base"\n"model" "models/x/walker.mdl"\n}\n')
+            self.assertEqual(port_sounds.footstep_types(Path(folder) / 'game', ['mdl/y/walker.rmdl'], Path(folder) / 'work'), {'big'})
+
     def test_a_package_says_the_new_names(self):
         row = struct.pack('<fii', 0, 0, 0) + b'theme'.ljust(256, b'\0') + bytes(4)
         paks = [self.mod / 'paks' / side / 'a.rpak' for side in ('Win64', 'Server')]

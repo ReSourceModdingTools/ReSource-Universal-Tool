@@ -228,6 +228,15 @@ class OtherClasses(unittest.TestCase):
         self.assertFalse(assets.is_widget('ui/ammo'))
         self.assertFalse(assets.is_widget('menu/common/icon'))
 
+    def test_a_crosshair_is_a_widget_without_the_ending_of_a_package(self):
+        self.assertTrue(assets.is_widget('ui/crosshair_a', 'ui'))
+        self.assertFalse(assets.is_widget('ui/menu/icon', 'hud_icon'))
+        for images, wanted in (('own', 'ui/made_a'), ('', 'ui/crosshair_a')):
+            names = assets.Names({'name': 'n', 'namespace': 'ns', 'images': images}, widgets={'crosshair_a': 'made_a'}, stock_widgets={'ui/crosshair_a'})
+            self.assertEqual(names.value('ui', 'ui/crosshair_a'), wanted)
+            self.assertEqual(names.script('$"ui/crosshair_a.rpak"'), '$"ui/made_a.rpak"')
+            self.assertEqual(names.value('hud_icon', 'ui/menu/icon'), 'ui/menu/icon')
+
     def test_a_script_names_our_assets(self):
         found = assets.Names({'name': 'n', 'namespace': 'ours'}, effects=['P_Muzzle'])
         found.made_models = {'models/a/b.mdl': 'mdl/ours/b.rmdl'}
@@ -424,6 +433,12 @@ class Lacking(unittest.TestCase):
                 errors, notes = lacking.find(self.contents(), self.have(lost), lambda *_: True)
                 self.assertEqual(([e.partition(' (')[0] for e in errors], notes), ([name], []))
 
+    def test_a_widget_of_the_target_game_is_a_fault_in_a_weapon_with_its_own(self):
+        text = {'Mod/scripts/weapons/gun.txt': 'WeaponData\n{\n"hud_icon" "ui/menu/icon"\n"Rui"\n{\n"ui" "ui/crosshair_a"\n}\n}\n'}
+        self.assertEqual(lacking.other_widgets(text, lambda kind, name: False), ['widget ui/crosshair_a (Mod/scripts/weapons/gun.txt) is the one of the target game'])
+        self.assertEqual(lacking.other_widgets(text, lambda kind, name: True), [])
+        self.assertEqual(lacking.other_widgets(text, lambda kind, name: False, lambda route: text[route]), [])
+
     def test_who_made_the_mistake(self):
         source = lacking.Source({'models/weapons/at_rifle/w_at_rifle.mdl', 'scripts/impacts/gun.txt'}, {'P_Muzzle'}, {'ns'})
         lost = [('model', 'models/weapons/at_rifle/w_at_rifle.mdl'), ('model', 'models/weapons/at_rifle/ptpov_at_rifle.rmdl'), ('model', 'mdl/ports/gun.rmdl'),
@@ -538,7 +553,7 @@ class Classes(unittest.TestCase):
         self.assertEqual([*made['mods'][1]['burn_mod_gun_resource_suppressed'][1]], ['is_burn_mod'])
 
     def test_each_gun_is_made_by_1_folder(self):
-        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), label=str)
+        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), stock_widgets=(), label=str)
         rest = build.Mod(games, {'name': 'n', 'namespace': 'n', 'classes': {}}, 'f', taken={'b'})
         own = build.Mod(games, {'name': 'm', 'namespace': 'm', 'classes': {'guns': ['b']}}, 'f', taken={'b'})
         self.assertEqual((rest.guns, own.guns), ({'a': 'x_a'}, {'b': 'x_b'}))
@@ -558,7 +573,7 @@ class Classes(unittest.TestCase):
         """The mod with the real operations of a folder, over a small source game."""
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
         guns = {'mp_weapon_defender': 'mp_weapon_resource_tf2_defender'}
-        games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, label=str, files=shown)
+        games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, stock_widgets=(), label=str, files=shown)
         spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
         return build.Mod(games, spec, 'f')
 

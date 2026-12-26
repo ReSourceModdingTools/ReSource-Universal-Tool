@@ -156,6 +156,7 @@
 		"bank": "resource_tf2_weapons"
 	},
 	"ui": {
-		"name": "resource_tf2_titan_weapons_ui"
+		"name": "resource_tf2_titan_weapons_ui",
+		"parts": true
 	}
 }

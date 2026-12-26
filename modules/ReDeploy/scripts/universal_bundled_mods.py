@@ -12,6 +12,8 @@ mod.json (format resource-bundled-mod-v1):
   mods           ids (mod.vdf) of the mods it installs; they tell whether it is installed
   payload        folder with our own files, laid out like the game folder
   recipe         Python file with build(job), which makes the rest from the user's own games
+  sounds         name of the sound bank for what the animations of the port play, default its own; mods may share 1 bank.
+                 A recipe that makes a bank itself does not need it
 A mod can be offered only when its folder has all it names; until then the list says what is missing.
 """
 
@@ -33,6 +35,7 @@ import tempfile  # noqa: E402
 sys.path.append(str(rut_paths.ROOT / 'modules/ReAudition/audio_authoring'))
 import rut_job_log  # noqa: E402
 import mod_banks  # noqa: E402
+import port_sounds  # noqa: E402
 from bundled_progress import Progress, measured  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
@@ -77,7 +80,7 @@ def read_manifest(path):
             raise ValueError(f'{path}: {key} is outside the mod folder')
     if not value['plugins'] and not value['mods']:
         raise ValueError(f'{path} installs no plugin and no mod')
-    return {'order': 0, 'required': False, 'payload': None, 'recipe': None, **value, 'id': folder.name, 'folder': folder}
+    return {'order': 0, 'required': False, 'payload': None, 'recipe': None, 'sounds': None, **value, 'id': folder.name, 'folder': folder}
 
 
 def catalog(folder=None):
@@ -197,8 +200,23 @@ def _build(mod, game, sources, work, report):
         spec = importlib.util.spec_from_file_location('rut_bundled_' + mod['id'].replace('-', '_'), path)
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
-        recipe.build(Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report))
+        job = Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report)
+        recipe.build(job)
+        _sounds(mod, job)
     return output
+
+
+def _sounds(mod, job):
+    """The sounds that the animations and texts of a finished port name, for a recipe that made no sound bank itself."""
+    folders = [job.output / 'mods' / name for name in mod['mods']]
+    packages = sorted(p for folder in folders for p in (folder / 'paks/Win64').glob('*.rpak'))
+    if not packages or any((job.output / mod_banks.SHIP).glob('*.mbnk')):
+        return
+    made = mod_banks.add_bank(
+        job.game, packages[0].parents[2], job.output, job.work / 'port-sounds', mod['sounds'] or 'resource_' + mod['id'].replace('-', '_'),
+        sources=list(job.sources.values()), packages=packages, scripts=folders)
+    for _, text in port_sounds.messages(made):
+        job.report(text)
 
 
 def _check_slots(game, output):

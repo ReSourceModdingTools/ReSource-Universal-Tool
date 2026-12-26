@@ -46,7 +46,8 @@ FOLDER = rut_paths.ROOT / 'modules/ReDeploy/bundled'
 FORMAT = 'resource-bundled-mod-v1'
 MANIFEST = 'mod.json'
 RECEIPT = 'bundled-mods.json'  # in ReDeploy's backup folder of the game
-LISTS = ('needs', 'sources', 'plugins', 'mods')
+LISTS = ('needs', 'sources', 'plugins', 'mods', 'game_scripts')
+GAME_SCRIPTS = 'platform/scripts/vscripts'
 
 
 @dataclass
@@ -207,14 +208,17 @@ def _build(mod, game, sources, work, report):
 
 
 def _sounds(mod, job):
-    """The sounds that the animations and texts of a finished port name, for a recipe that made no sound bank itself."""
-    folders = [job.output / 'mods' / name for name in mod['mods']]
+    """The sounds that a finished port names, for a recipe that made no sound bank itself: in its animations, settings and texts,
+    and in the game's own scripts that only run because of this mod (game_scripts, file name patterns)."""
+    # mod['mods'] has the ids of the mods, and a folder can have another name.
+    folders = sorted(p for p in (job.output / redeploy.MODS_DIR).glob('*') if p.is_dir())
     packages = sorted(p for folder in folders for p in (folder / 'paks/Win64').glob('*.rpak'))
     if not packages or any((job.output / mod_banks.SHIP).glob('*.mbnk')):
         return
     made = mod_banks.add_bank(
         job.game, packages[0].parents[2], job.output, job.work / 'port-sounds', mod['sounds'] or 'resource_' + mod['id'].replace('-', '_'),
-        sources=list(job.sources.values()), packages=packages, scripts=folders)
+        sources=list(job.sources.values()), packages=packages,
+        scripts=[*folders, *(p for shape in mod['game_scripts'] for p in sorted((job.game / GAME_SCRIPTS).rglob(shape)) if p.is_file())])
     for _, text in port_sounds.messages(made):
         job.report(text)
 

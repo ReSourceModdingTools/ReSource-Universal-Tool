@@ -28,6 +28,7 @@ FUNCTION = re.compile(r'\bfunction\s+(\w+)\s*\(')
 SETTING = re.compile(r'//[^\n]*|"([^"\n]*)"|[^\s"{}]+|[{}\n]')
 WORDS = {'if', 'while', 'for', 'foreach', 'switch', 'return', 'in', 'case', 'expect', 'string', 'var'}
 JOINED = re.compile(r'"([^"\r\n]+)"\s*\+')
+BETWEEN = re.compile(r'"([^"\r\n]+)"[ \t]*\+[^"\r\n]+\+[ \t]*"([^"\r\n]+)"')
 
 
 def event_key(name):
@@ -318,6 +319,22 @@ def text_names(folders, known, origin, sounds):
                 judge = judge or origin().of_lines(text, path.name)
             found[key] = found.get(key, False) or not known[key] or judge(at, name)
     return found, steps, joined
+
+
+def joined_names(folders, known):
+    """({event key}, {start}) for the names that scripts put together from a start, a part of the running game and an end."""
+    found, starts = set(), set()
+    for path in text_files(folders):
+        if path.suffix.lower() not in SCRIPTS:
+            continue
+        for start, end in BETWEEN.findall(re.sub(r'//[^\n]*', '', _text(path))):
+            first, last = event_key(start), event_key(end)
+            if len(first) > 3 and first.endswith('_') and last.startswith('_'):
+                keys = {k for k in known if k.startswith(first) and k.endswith(last) and len(k) > len(first) + len(last)}
+                if keys:
+                    found |= keys
+                    starts.add(start)
+    return found, starts
 
 
 def unknown(folders, known, said, sounds):

@@ -45,12 +45,21 @@ class Sounds(unittest.TestCase):
                 (top / name).touch()
             job = bundled.Job(top / 'game', {'other': top / 'other'}, top, top / 'work', lambda text: None)
             with mock.patch.object(bundled.mod_banks, 'add_bank') as add, mock.patch.object(bundled.port_sounds, 'messages', lambda report: ()):
-                bundled._sounds({'id': 'a-port', 'mods': ['A'], 'sounds': sounds}, job)
+                bundled._sounds({'id': 'a-port', 'mods': ['A'], 'sounds': sounds, 'game_scripts': ['*own*']}, job)
+            self.scripts = [p.relative_to(top).as_posix() for c in add.call_args_list for p in c.kwargs['scripts']]
             return [(c.args[1].relative_to(top).as_posix(), c.args[4], [p.name for p in c.kwargs['packages']]) for c in add.call_args_list]
 
     def test_packages_without_a_bank_get_their_sounds(self):
         self.assertEqual(self.made('mods/A/paks/Win64/a.rpak'), [('mods/A', 'resource_a_port', ['a.rpak'])])
         self.assertEqual(self.made('mods/A/paks/Win64/a.rpak', sounds='shared')[0][1], 'shared')
+
+    def test_a_folder_does_not_have_to_have_the_name_of_the_mod(self):
+        self.assertEqual(self.made('mods/B/paks/Win64/a.rpak'), [('mods/B', 'resource_a_port', ['a.rpak'])])
+
+    def test_the_scripts_of_the_game_that_a_mod_makes_run_are_read(self):
+        scripts = 'game/platform/scripts/vscripts/'
+        self.made('mods/A/paks/Win64/a.rpak', scripts + 'client/cl_own.nut', scripts + 'other.nut')
+        self.assertEqual(self.scripts, ['mods/A', scripts + 'client/cl_own.nut'])
 
     def test_a_recipe_with_a_bank_or_without_packages_is_left_alone(self):
         self.assertEqual(self.made('mods/A/paks/Win64/a.rpak', 'audio/ship/own.mbnk'), [])

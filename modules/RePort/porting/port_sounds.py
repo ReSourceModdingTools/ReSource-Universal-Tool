@@ -592,6 +592,9 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         said = [n for path in sound_names.text_files(scripts) for n in QUOTED.findall(sound_names._text(path))]
         said += [value for _, field, value in settings if field.casefold() != 'footstep_type']
         wanted.update((key, n) for n in said if (key := event_key(n)) in known or key in back)
+        # A name with a part that only the running game knows: every sound of the source game that fits can be asked for.
+        fitting, between = sound_names.joined_names(scripts, known)
+        wanted.update((key, known[key]) for key in fitting if key not in wanted)
         # The port also plays what the game's own tables, functions and models say for it. Those files keep their names.
         if scripts and bank:
             through, files, named, absent = sound_references.followed(scripts, *games())
@@ -686,7 +689,7 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
             renamed={known[key]: text for key, text in sorted(new.items())},
             differs={known[key]: reason for key, reason in sorted(differs.items())},
             kept=kept,
-            joined=sorted(joined),
+            joined=sorted(set(joined) - between),
             unresolved=sorted(lost),
         )
         ready.sort()

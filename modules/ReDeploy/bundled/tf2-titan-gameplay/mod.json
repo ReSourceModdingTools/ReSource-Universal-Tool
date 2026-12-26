@@ -19,5 +19,9 @@
     "ResourceTitanGameplay"
   ],
   "payload": "payload",
-  "recipe": "recipe.py"
+  "recipe": "recipe.py",
+  "sounds": "resource_tf2_weapons",
+  "game_scripts": [
+    "*titan*"
+  ]
 }

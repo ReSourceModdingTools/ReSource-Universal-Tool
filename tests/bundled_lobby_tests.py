@@ -255,6 +255,11 @@ class Sounds(unittest.TestCase):
         self.assertEqual(export.call_args.kwargs['renames'], {'theme': 'tf2me'})
         self.assertEqual(path.read_text(), 'Play( "tf2me" )\nPlay( "steps" )\nPlay( "gone" )\n')
 
+    def test_a_name_with_a_part_of_the_running_game_brings_every_sound_that_fits(self):
+        self.text('a.nut', 'Play( "human_" + pace + "_snow" )\n// "go" + x + "ne"\n')
+        report, _ = self.deliver(scripts=[self.mod])
+        self.assertEqual((report['requested'], report['joined']), (1, []))
+
     def test_the_second_port_is_the_same(self):
         self.text('a.nut', 'Play( "theme" )\nx.footstep_type "human"\n')
         first, _ = self.deliver(scripts=[self.mod])

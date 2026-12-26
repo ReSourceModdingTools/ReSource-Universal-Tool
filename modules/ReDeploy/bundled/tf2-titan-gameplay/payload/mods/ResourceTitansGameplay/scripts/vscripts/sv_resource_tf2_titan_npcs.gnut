@@ -9,6 +9,7 @@ global function ResourceTF2Titan_Spawn
 global function ResourceTF2Titan_WarnOfTitanfall
 global function ResourceTF2Titan_TitansThatHit
 global function ResourceTF2Titan_EnemyTeam
+global function ResourceTF2Titan_CreditCoreForDamage
 
 const asset BATTERY_FX = $"P_xo_battery"
 const asset BATTERY_FX_AMPED = $"P_xo_battery_amped"
@@ -216,13 +217,15 @@ void function ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection( entity titan )
 		rider.kv.PassDamageToParent = true
 }
 
-// A Titan of this class with its own loadout and NPC type, ready to fight.
+// A Titan of this class with its own loadout and NPC type, ready to fight. As in Titanfall 2, a Titan that belongs to
+// no player has the type that chases, keeps its distance and uses its core; the other type is for a player's Titan.
 entity function ResourceTF2Titan_Spawn( asset settings, int team, vector origin, vector angles, bool titanfall = false )
 {
 	entity npc = CreateNPCTitan( "", team, origin, angles )
 	npc.ai.titanSettings.titanSetFile = settings
 	ResourceTF2Titan_FillLoadout( npc.ai.titanSpawnLoadout, settings )
-	SetSpawnOption_AISettings( npc, GetGlobalSettingsString( settings, GetAISettingsStringForMode() ) )
+	string aiSettings = GetGlobalSettingsString( settings, "sp_aiSettingsFile" )
+	SetSpawnOption_AISettings( npc, aiSettings != "" ? aiSettings : GetGlobalSettingsString( settings, GetAISettingsStringForMode() ) )
 	if ( titanfall )
 		SetSpawnOption_Titanfall( npc )
 	DispatchSpawn( npc )
@@ -250,4 +253,31 @@ array<entity> function ResourceTF2Titan_TitansThatHit( entity target, float seco
 			titans.append( hit.attacker )
 	}
 	return titans
+}
+
+// The damage a Titan does to an enemy Titan fills its core. Titanfall 2 has this in EarnMeterDamageConversion, which
+// is empty in Season 3, with the rules of ShouldGiveTimerCredit_Default.
+void function ResourceTF2Titan_CreditCoreForDamage( entity titan, var damageInfo, int shieldDamage )
+{
+	entity attacker = DamageInfo_GetAttacker( damageInfo )
+	if ( !TitanDamageRewardsTitanCoreTime() || !IsValid( attacker ) || !attacker.IsTitan() || attacker.GetTeam() == titan.GetTeam() )
+		return
+
+	if ( DamageInfo_GetCustomDamageType( damageInfo ) & DF_DOOMED_HEALTH_LOSS || !IsValid( attacker.GetTitanSoul() ) || !IsCoreAvailable( attacker ) )
+		return
+
+	if ( attacker.IsPlayer() && ResourceTF2Titan_IsInExecutionMeleeState( attacker ) ) // some executions deal a lot of damage
+		return
+
+	switch ( DamageInfo_GetDamageSourceIdentifier( damageInfo ) )
+	{
+		case eDamageSourceId.mp_titancore_flame_wave:
+		case eDamageSourceId.mp_titancore_flame_wave_secondary:
+		case eDamageSourceId.mp_titancore_salvo_core:
+		case eDamageSourceId.damagedef_titan_fall:
+		case eDamageSourceId.damagedef_nuclear_core:
+			return
+	}
+
+	AddCreditToTitanCoreBuilderForTitanDamageInflicted( attacker, DamageInfo_GetDamage( damageInfo ) + shieldDamage )
 }

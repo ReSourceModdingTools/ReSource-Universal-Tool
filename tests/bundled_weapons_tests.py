@@ -514,6 +514,18 @@ class Classes(unittest.TestCase):
         based = '#base "other.txt"\nWeaponData\n{\n"lifetime_shots_default" "1"\n}\n'  # the other file can name the model
         self.assertEqual(configs.adapt_s3_weapon_config(based), based)
 
+    def test_a_core_an_npc_fires_gets_a_charge_for_the_npc_only(self):
+        def made(charge, attack='"OnWeaponNpcPrimaryAttack" "Fire"\n'):
+            return self.made('WeaponData\n{\n"core_duration" "1"\n"charge_time" "%s"\n%sMods\n{\n}\n}\n' % (charge, attack))
+
+        core = made('0.0')
+        self.assertEqual(core['charge_time'][1], '0.0')
+        self.assertGreater(float(core['mods'][1][configs.NPC_CORE_MOD][1]['charge_time'][1]), 0)
+        for other in (made('0.5'), made('0.0', '')):
+            self.assertNotIn(configs.NPC_CORE_MOD, other['mods'][1])
+        script = rut_paths.ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts/sh_resource_tf2_titans.gnut'
+        self.assertIn(f'NPC_CORE_MOD = "{configs.NPC_CORE_MOD}"', script.read_text(encoding='utf-8'))
+
     def test_an_unknown_meaning_is_refused(self):
         with self.assertRaises(ValueError):
             self.made('WeaponData\n{\n"projectile_damage_reduction_per_bounce" "0.5"\n}\n')

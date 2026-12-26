@@ -643,6 +643,14 @@
 			"to": "nextHealthRegenTime = "
 		},
 		{
+			"in": "PlayerOrNPCTitanTookDamage",
+			"at": "^HandleKillshot\\(",
+			"do": "after",
+			"text": [
+				"\tResourceTF2Titan_CreditCoreForDamage( titan, damageInfo, titanDamage.shieldDamage )"
+			]
+		},
+		{
 			"in": "HandleKillshot",
 			"at": "^thread DoomedHealthThink",
 			"do": "uncomment"
@@ -978,6 +986,17 @@
 			"do": "replace",
 			"text": [
 				"\t\t\tguy.SetBodygroupModelByIndex( bodyGroupIndex, stateCount - 1 )"
+			]
+		}
+	],
+	"_utility_shared.nut": [
+		{
+			"in": "TitanDamageRewardsTitanCoreTime",
+			"at": "^if \\( GetCurrentPlaylistVarInt\\( \"titan_core_from_titan_damage\", 0 \\)",
+			"do": "replace",
+			"text": [
+				"\t// Titanfall 2 has 1 in the defaults of its playlists, Season 3 does not name the setting there.",
+				"\tif ( GetCurrentPlaylistVarInt( \"titan_core_from_titan_damage\", 1 ) != 0 )"
 			]
 		}
 	]

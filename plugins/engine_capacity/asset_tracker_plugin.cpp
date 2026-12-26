@@ -21,6 +21,7 @@
 #include "server_sound_registry.hpp"
 #include "sound_bank_slots.hpp"
 #include "bullet_map_limit.hpp"
+#include "dependents_index.hpp"
 #include "weapon_types.hpp"
 #pragma comment(lib, "bcrypt.lib")
 namespace
@@ -36,6 +37,7 @@ WeaponModNameStorage weaponModNames;
 ServerSoundRegistry serverSounds;
 SoundBankSlots soundBanks;
 BulletMapLimit bulletLimit;
+DependentsIndex dependentsIndex;
 WeaponTypes weaponTypes;
 std::uintptr_t host = 0, sdkHost = 0;
 bool prepared = false;
@@ -405,6 +407,8 @@ bool install()
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : bulletLimit.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : dependentsIndex.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : weaponTypes.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     // The ID bitmap already supports 65536 entries, but the original pointer
@@ -492,6 +496,7 @@ bool install()
     serverSounds.Publish();
     soundBanks.Publish();
     bulletLimit.Publish();
+    dependentsIndex.Publish();
     weaponTypes.Publish();
     prepared = true;
     bool restored = true;
@@ -569,7 +574,8 @@ bool active()
     return pool.buffer == storage.trackers && pool.capacity == expandedCapacity && pool.stride == trackerStride &&
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
            materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
-           serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && weaponTypes.Active();
+           serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && dependentsIndex.Active() &&
+           weaponTypes.Active();
 }
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdk)

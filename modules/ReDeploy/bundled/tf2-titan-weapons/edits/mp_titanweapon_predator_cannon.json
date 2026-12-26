@@ -3,6 +3,11 @@
 	"sha256": "35ff4b4326802542da6a44e26fc764b53925c7c9a2dbfd93b7270d16b55aec5b",
 	"edits": [
 		[
+			749,
+			0,
+			"if ( owner.Anim_HasActivity( \"ACT_SCRIPT_CUSTOM_ATTACK2\" ) )\n"
+		],
+		[
 			882,
 			1,
 			"FireHitscanShotgunBlast"

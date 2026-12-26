@@ -16,6 +16,11 @@
 			825,
 			3,
 			","
+		],
+		[
+			856,
+			0,
+			"\n\t\t\tif ( weaponOwner.Anim_HasActivity( anim3p ) )"
 		]
 	],
 	"assets": true

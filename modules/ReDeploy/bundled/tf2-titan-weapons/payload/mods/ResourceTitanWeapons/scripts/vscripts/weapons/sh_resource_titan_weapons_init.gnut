@@ -22,6 +22,9 @@ void function ResourceTF2TitanWeapons_ModInit()
 		PrecacheParticleSystem( effect )
 	foreach ( string weapon in ResourceTF2TitanWeapons_GetWeapons() )
 		PrecacheWeapon( weapon )
+	#if SERVER
+		RegisterSignal( "ContextAction_SetBusy" ) // the engine sends it, no script of Season 3 registers it
+	#endif
 	AddCallback_EntitiesDidLoad( ResourceTF2TitanWeapons_EntitiesDidLoad )
 }
 

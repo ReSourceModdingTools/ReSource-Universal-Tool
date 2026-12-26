@@ -13,6 +13,16 @@
 			""
 		],
 		[
+			480,
+			0,
+			"maxint( 0,"
+		],
+		[
+			495,
+			0,
+			")"
+		],
+		[
 			514,
 			0,
 			"ResourceTF2Titan_FireWeaponMissile("

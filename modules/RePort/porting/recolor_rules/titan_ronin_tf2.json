@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "Ronin",
  "models": [
   "models/titans/light/titan_light_locust.mdl"
  ],

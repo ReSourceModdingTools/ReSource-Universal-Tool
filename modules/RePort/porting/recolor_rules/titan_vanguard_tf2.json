@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "Vanguard",
  "models": [
   "models/titans/medium/titan_medium_vanguard.mdl"
  ],

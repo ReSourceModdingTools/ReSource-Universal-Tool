@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "Light Titan arm parts",
  "models": [
   "models/gibs/titan_gibs/stry_gib_l_arm1_d.mdl",
   "models/gibs/titan_gibs/stry_gib_l_arm2_d.mdl",

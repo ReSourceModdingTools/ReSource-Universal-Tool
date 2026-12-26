@@ -6,7 +6,7 @@
 
 namespace npci
 {
-void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, AssignRole wear, ModelOf model,
+void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, WearSkin wear, ModelOf model,
                      Problems* problems)
 {
     using Kind = Value::Kind;
@@ -62,9 +62,12 @@ void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, As
                     });
 
     entries.command("wear_skin", "Gives an NPC a skin of its model by name. Empty: the first one",
-                    {soldier, needs("skin", Kind::text, {})}, Kind::none,
+                    {soldier, needs("skin", Kind::text, {}),
+                     takes("model", Kind::text, "another model of this level for him, his own when left out")},
+                    Kind::none,
                     [wear = std::move(wear)](const Value& args, Value&, std::string& error) {
-                        return wear(args.entity_or("soldier", kNoHandle), std::string(args.text_or("skin", "")), error);
+                        return wear(args.entity_or("soldier", kNoHandle), std::string(args.text_or("skin", "")),
+                                    std::string(args.text_or("model", "")), error);
                     });
     entries.query("skins", "The row of skins in outfit.json for an NPC: its id and the share of each skin by name",
                   {soldier}, Kind::table, [read, model = std::move(model)](const Value& args, Value& out, std::string&) {

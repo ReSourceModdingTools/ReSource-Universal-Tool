@@ -386,8 +386,8 @@ void script_tests()
             error = "no such role";
             return false;
         },
-        [&](Handle, const std::string& skin, std::string& error) {
-            worn = skin;
+        [&](Handle, const std::string& skin, const std::string& model, std::string& error) {
+            worn = skin + model;
             error = skin == "none" ? "no such skin" : "";
             return error.empty();
         },

@@ -4319,8 +4319,7 @@ void function TestSkins_Thread( string id, string skin )
 			SetSpawnOption_AISettings( shown, NPCTEST_SKIN_SETTINGS[kind] )
 			DispatchSpawn( shown )
 			file.testSpawned.append( shown )
-			shown.SetModel( CastStringToAsset( model ) )
-			NpcTest_Call( "outfit.wear_skin", { soldier = shown, skin = skin } )
+			NpcTest_Call( "outfit.wear_skin", { soldier = shown, skin = skin, model = model } ) // his settings name another model
 		}
 		across += NpcTest_Width( shown )
 		printt( "NPC test: skin", shown.GetSkin(), "of", shown.GetSkinCount(), skin == "" ? "Original" : skin, shown.GetModelName() )

@@ -48,7 +48,12 @@ class OutfitModule final : public Module, public Outfits
             [this](Handle soldier, const std::string& role, std::string& error) {
                 return assign(soldier, role, error);
             },
-            [this](Handle npc, const std::string& skin, std::string& error) {
+            [this](Handle npc, const std::string& skin, const std::string& model, std::string& error) {
+                if (hands_ && !model.empty() && hands_->model_of(npc) != model && !hands_->give_model(npc, model))
+                {
+                    error = "he cannot get the model " + model;
+                    return false;
+                }
                 if (hands_ && wear_skin(npc, skin, false))
                     return true;
                 error = "his model has no skin " + skin;

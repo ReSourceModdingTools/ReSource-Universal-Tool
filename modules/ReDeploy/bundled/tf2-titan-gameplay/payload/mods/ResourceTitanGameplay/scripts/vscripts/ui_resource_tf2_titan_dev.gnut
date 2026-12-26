@@ -9,6 +9,7 @@ void function UICodeCallback_ResourceTitanGameplay_ModInit()
 void function AddEntry()
 {
 	SetupDevMenu( "Titans of Titanfall 2", Open )
+	ResourceTF2TitanNpcDev_AddEntry()
 }
 
 void function Open( var unused )

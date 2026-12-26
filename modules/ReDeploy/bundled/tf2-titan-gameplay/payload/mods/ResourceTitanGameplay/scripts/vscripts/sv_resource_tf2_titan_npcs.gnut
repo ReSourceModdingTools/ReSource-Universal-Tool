@@ -6,12 +6,8 @@ global function ResourceTF2Titan_CreateBubbleShield
 global function ResourceTF2Titan_CreateBattery
 global function ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection
 global function ResourceTF2Titan_Spawn
-global function ResourceTF2Titan_DevSpawn
-global function ResourceTF2Titan_DevDoom
-global function ResourceTF2Titan_DevKill
 
 const asset DOME_FX = $"P_shield_hld_01_CP"
-const asset BATTERY_MODEL = $"models/titans/medium/titan_medium_battery_static.mdl"
 const asset BATTERY_FX = $"P_xo_battery"
 const asset BATTERY_FX_AMPED = $"P_xo_battery_amped"
 
@@ -26,16 +22,17 @@ struct
 {
 	DomeDamage titan
 	DomeDamage other
-	array<entity> devTitans
 } file
 
 void function ResourceTF2TitanNpcs_Init()
 {
+	ResourceTF2TitanNpcDev_Init()
+
 	foreach ( asset model in ResourceTF2TitanData_Models() )
 		PrecacheModel( model )
 
 	PrecacheModel( ResourceTF2TitanData_Dome() )
-	PrecacheModel( BATTERY_MODEL )
+	PrecacheModel( RODEO_BATTERY_MODEL )
 	PrecacheParticleSystem( DOME_FX )
 	PrecacheParticleSystem( BATTERY_FX )
 	PrecacheParticleSystem( BATTERY_FX_AMPED )
@@ -184,11 +181,11 @@ void function DomeDamagesEntity( entity dome, entity owner, entity ent, table<en
 entity function ResourceTF2Titan_CreateBattery( vector origin, bool amped = false )
 {
 	entity battery = CreateEntity( "item_titan_battery" )
-	battery.SetValueForModelKey( BATTERY_MODEL )
+	battery.SetValueForModelKey( RODEO_BATTERY_MODEL )
 	battery.SetOrigin( origin )
 	battery.kv.fadedist = 10000
 	DispatchSpawn( battery )
-	battery.SetModel( BATTERY_MODEL )
+	battery.SetModel( RODEO_BATTERY_MODEL )
 	battery.SetSkin( amped ? 2 : 0 )
 	battery.s.resourceTF2Battery <- true
 	battery.s.resourceTF2TouchAfter <- Time()
@@ -221,35 +218,4 @@ entity function ResourceTF2Titan_Spawn( asset settings, int team, vector origin,
 		SetSpawnOption_Titanfall( npc )
 	DispatchSpawn( npc )
 	return npc
-}
-
-// Dev menu: a Titan where the first player looks.
-void function ResourceTF2Titan_DevSpawn( string name, bool enemy = true, bool titanfall = false )
-{
-	array<entity> players = GetPlayerArray_Alive()
-	if ( players.len() == 0 )
-		return
-
-	entity player = players[ 0 ]
-	int team = enemy ? GetOtherTeam( player.GetTeam() ) : player.GetTeam()
-	entity npc = ResourceTF2Titan_Spawn( ResourceTF2Titan_Settings( name ), team, GetPlayerCrosshairOrigin( player ), <0, player.EyeAngles().y + 180, 0>, titanfall )
-	file.devTitans.append( npc )
-}
-
-array<entity> function DevTitans()
-{
-	ArrayRemoveDead( file.devTitans )
-	return file.devTitans
-}
-
-void function ResourceTF2Titan_DevDoom()
-{
-	foreach ( entity titan in clone DevTitans() )
-		titan.TakeDamage( titan.GetHealth(), null, null, { damageSourceId = eDamageSourceId.damagedef_suicide } )
-}
-
-void function ResourceTF2Titan_DevKill()
-{
-	foreach ( entity titan in clone DevTitans() )
-		titan.Die( titan, titan, { damageSourceId = eDamageSourceId.damagedef_suicide } )
 }

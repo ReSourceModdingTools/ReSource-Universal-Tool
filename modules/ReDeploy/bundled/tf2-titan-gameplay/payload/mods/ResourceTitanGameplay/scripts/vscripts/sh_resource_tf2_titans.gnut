@@ -54,6 +54,7 @@ void function CodeCallback_ResourceTitanGameplay_ModInit()
 void function ClientCodeCallback_ResourceTitanGameplay_ModInit()
 {
 	ResourceTF2Titan_RegisterNetworking()
+	ResourceTF2TitanDamage_Init()
 }
 #endif
 

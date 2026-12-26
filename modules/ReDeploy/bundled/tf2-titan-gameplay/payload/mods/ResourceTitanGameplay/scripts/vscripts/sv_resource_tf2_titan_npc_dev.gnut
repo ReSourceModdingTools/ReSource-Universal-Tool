@@ -1,0 +1,45 @@
+// Commands for testing the Titans of NPCs. The dev menu has an entry for each.
+global function ResourceTF2TitanNpcDev_Init
+
+struct
+{
+	array<entity> titans
+} file
+
+void function ResourceTF2TitanNpcDev_Init()
+{
+#if DEVELOPER
+	AddClientCommandCallback( "resource_titan_npc", ClientCommand_TitanNpc )
+#endif
+}
+
+#if DEVELOPER
+// spawn <class> [enemy|friend] [drop], doom, kill
+bool function ClientCommand_TitanNpc( entity player, array<string> args )
+{
+	if ( args.len() == 0 || !IsValid( player ) )
+		return true
+
+	ArrayRemoveDead( file.titans )
+	if ( args[0] == "spawn" && args.len() > 1 )
+	{
+		int team = args.contains( "friend" ) ? player.GetTeam() : GetOtherTeam( player.GetTeam() )
+		file.titans.append( ResourceTF2Titan_Spawn( ResourceTF2Titan_Settings( args[1] ), team, GetPlayerCrosshairOrigin( player ), <0, player.EyeAngles().y - 180, 0>, args.contains( "drop" ) ) )
+		return true
+	}
+
+	foreach ( entity titan in clone file.titans )
+	{
+		switch ( args[0] )
+		{
+			case "doom":
+				titan.TakeDamage( titan.GetHealth(), null, null, { damageSourceId = eDamageSourceId.damagedef_suicide } )
+				break
+			case "kill":
+				titan.Die( titan, titan, { damageSourceId = eDamageSourceId.damagedef_suicide } )
+				break
+		}
+	}
+	return true
+}
+#endif

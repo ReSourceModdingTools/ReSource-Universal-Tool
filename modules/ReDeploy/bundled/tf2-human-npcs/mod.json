@@ -11,6 +11,9 @@
   "sources": [
     "tf2"
   ],
+  "plugins": [
+    "npc_facing"
+  ],
   "mods": [
     "IMCRifleGrunt"
   ],

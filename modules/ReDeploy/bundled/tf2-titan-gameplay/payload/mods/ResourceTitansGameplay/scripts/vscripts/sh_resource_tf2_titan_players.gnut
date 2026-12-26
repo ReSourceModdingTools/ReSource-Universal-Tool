@@ -73,6 +73,8 @@ struct
 	array<string> kits
 	// Asked once, because each question to a mod that is not there writes an error into the log.
 	bool noLoadouts = false
+#else
+	bool utilityHeld = false
 #endif
 } file
 
@@ -99,6 +101,9 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
 	// The jump button makes a Titan dash.
 	RegisterConCommandTriggeredCallback( "+jump", TitanDashPressed )
+	// The ultimate button is the third ability of a Titan: Season 3 has no key for its slot.
+	RegisterConCommandTriggeredCallback( "+offhand4", TitanUtilityPressed )
+	RegisterConCommandTriggeredCallback( "-offhand4", TitanUtilityReleased )
 	AddCreateCallback( "titan_cockpit", TitanCockpitCreated )
 	RegisterSignal( "TitanDash" )
 	RegisterSignal( "PetTitanModeChanged" )
@@ -269,6 +274,23 @@ void function TitanButtonPressed( entity player )
 	ActivateOffhandWeaponByIndex( OFFHAND_EQUIPMENT )
 }
 
+void function TitanUtilityPressed( entity player )
+{
+	if ( player != GetLocalClientPlayer() || !IsAlive( player ) || !player.IsTitan() || IsWatchingReplay() )
+		return
+	file.utilityHeld = true
+	player.ClientCommand( "+offhand2" )
+}
+
+// Also released by a player who left the Titan in between.
+void function TitanUtilityReleased( entity player )
+{
+	if ( !file.utilityHeld )
+		return
+	file.utilityHeld = false
+	player.ClientCommand( "-offhand2" )
+}
+
 void function TitanDashPressed( entity player )
 {
 	if ( player != GetLocalClientPlayer() || !IsAlive( player ) || !player.IsTitan() || IsWatchingReplay() )
@@ -307,14 +329,23 @@ void function TitanBindingsThink( entity cockpit, entity player )
 	if ( !RegisterTitanBindings( player, bindings ) )
 		return
 	RegisterConCommandTriggeredCallback( "+scriptCommand1", CloseQuickChat )
+	RegisterConCommandTriggeredCallback( "+use_alt", EjectKeyPressed )
 	OnThreadEnd(
 		function() : ( bindings )
 		{
 			DeregisterTitanBindings( bindings )
 			DeregisterConCommandTriggeredCallback( "+scriptCommand1", CloseQuickChat )
+			DeregisterConCommandTriggeredCallback( "+use_alt", EjectKeyPressed )
 		}
 	)
 	cockpit.WaitSignal( "OnDestroy" )
+}
+
+// Season 3 gives the eject button of Titanfall 2 no key on a keyboard, and the key it had there (X) is the second use key.
+void function EjectKeyPressed( entity player )
+{
+	if ( !IsControllerModeActive() )
+		PlayerPressed_EjectEnable( player )
 }
 
 // The eject button is the quick chat button of Season 3, which runs first. In a Titan it only ejects.

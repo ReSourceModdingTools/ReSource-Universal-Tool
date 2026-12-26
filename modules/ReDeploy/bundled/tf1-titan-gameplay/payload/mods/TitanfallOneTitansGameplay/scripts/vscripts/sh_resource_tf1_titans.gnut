@@ -1,0 +1,42 @@
+// The Titans of Titanfall 1 join those of Titanfall 2, whose scripts do the rest.
+#if SERVER
+global function CodeCallback_TitanfallOneTitansGameplay_ModInit
+#endif
+
+#if CLIENT
+global function ClientCodeCallback_TitanfallOneTitansGameplay_ModInit
+#endif
+
+#if UI
+global function UICodeCallback_TitanfallOneTitansGameplay_ModInit
+#endif
+
+#if SERVER
+void function CodeCallback_TitanfallOneTitansGameplay_ModInit()
+{
+	AddTitans()
+	PrecacheWeapon( "mp_titanability_fusion_core" )
+	foreach ( asset model in ResourceTF1TitanData_Models() )
+		PrecacheModel( model )
+}
+#endif
+
+#if CLIENT
+void function ClientCodeCallback_TitanfallOneTitansGameplay_ModInit()
+{
+	AddTitans()
+	PrecacheWeapon( "mp_titanability_fusion_core" )
+}
+#endif
+
+#if UI
+void function UICodeCallback_TitanfallOneTitansGameplay_ModInit()
+{
+	AddTitans()
+}
+#endif
+
+void function AddTitans()
+{
+	ResourceTF2TitanList_Add( ResourceTF1TitanData_Classes(), ResourceTF1TitanData_Loadouts() )
+}

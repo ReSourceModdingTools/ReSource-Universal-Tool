@@ -16,6 +16,7 @@ import rut_paths  # noqa: E402
 rut_paths.bootstrap()
 import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
+import titan_mods  # noqa: E402
 import titan_npcs  # noqa: E402
 import titans  # noqa: E402
 from pilots import character_models  # noqa: E402
@@ -180,6 +181,43 @@ void function ClTitanAtlas_Init( asset titan_model )
         self.assertEqual({name: titan_npcs.MODEL.search(text)[2] for name, text in found.items()},
                          {'npc_titan_a': 'models/t/one.mdl', 'npc_titan_b': 'models/t/two.mdl'})
         self.assertEqual(missing, {'npc_titan_c': 'none'})
+
+
+class OlderGame(unittest.TestCase):
+    """The Titans of an older game on top of those of Titanfall 2."""
+
+    def test_a_weapon_gets_only_the_values_that_differ(self):
+        old = {'damage_near_value': '320', 'fire_rate': '1.30', 'ammo_clip_size': '5', 'rest_time_between_bursts_min': '1.5', 'spread_stand_hip': '9'}
+        new = {'damage_near_value': '80', 'npc_damage_near_value': '60', 'fire_rate': '1.3', 'ammo_clip_size': '16', 'ammo_per_shot': '4',
+               'npc_rest_time_between_bursts_min': '0.5', 'spread_stand_hip': '1'}
+        self.assertEqual(titan_mods.weapon_values(old, new), {'npc_damage_near_value': '320', 'damage_near_value': '320', 'ammo_clip_size': '20',
+                                                              'npc_rest_time_between_bursts_min': '1.5'})
+
+    def test_a_burst_empties_ammo_that_comes_back_in_the_old_time(self):
+        old = {'burst_fire_count': '12', 'burst_fire_delay': '14.0', 'ammo_clip_size': '12', 'rest_time_between_bursts_min': '0.2'}
+        new = {'burst_fire_count': '6', 'burst_fire_delay': '0.7', 'ammo_clip_size': '120', 'ammo_per_shot': '20',
+               'regen_ammo_refill_rate': '20.0', 'regen_ammo_refill_start_delay': '1.0'}
+        self.assertEqual(titan_mods.weapon_values(old, new), {'burst_fire_count': '12', 'ammo_per_shot': '10', 'regen_ammo_refill_rate': '9.231',
+                                                              'npc_rest_time_between_bursts_min': '14.2'})
+
+    def test_a_mod_comes_after_the_others_and_the_rest_stays(self):
+        text = 'WeaponData\n{\n\t"Mods"\n\t{\n\t\t"a" // }\n\t\t{\n\t\t\t"x"\t"1"\n\t\t}\n\t}\n\t"last"\t"1"\n}\n'
+        made = titan_mods.with_mod(text, 'b', {'x': '2'})
+        block = '\t\t"b"\n\t\t{\n\t\t\t"x"\t"2"\n\t\t}\n'
+        self.assertEqual(made, text.replace('\t}\n\t"last"', block + '\t}\n\t"last"'))
+
+    def test_a_type_takes_the_values_its_base_knows(self):
+        found = titan_mods.type_values({'yawspeed': '15', 'Pain': '0.9', 'dodge': '3', 'gone': '1', 'same': '2.0'},
+                                       {'YawSpeed': '10', 'pain': '500', 'dodge': '2', 'same': '2'}, {'dodge'}, {'pain': 'another unit'})
+        self.assertEqual(found, {'YawSpeed': '15'})
+
+    def test_the_data_script_has_the_skins_and_the_weapon_mods(self):
+        settings = {'top': {}, 'global': {}, 'mods': {}}
+        row = {**dict.fromkeys(titan_npcs.PARTS, 'w'), 'titanRef': 'old_one', 'setFile': 'titan_old', 'mp_npcUseAllowed': 'false', 'difficulty': '1',
+               'primaryMods': ['old']}
+        text = titan_npcs.more('Old_', [{'id': 'titan_old', 'settings': settings, 'skins': {'militiaSkin': 1}}], [row], ['mdl/a.rmdl'])
+        for line in ('row.militiaSkin = 1', 'row.primaryMods.append( "old" )', '$"mdl/a.rmdl",', 'global function Old_Models'):
+            self.assertIn(line, text)
 
 
 if __name__ == '__main__':

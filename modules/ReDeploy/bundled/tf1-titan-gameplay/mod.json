@@ -1,0 +1,21 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titanfall 1 Titan Gameplay",
+  "about": "The Atlas, Ogre and Stryder of Titanfall 1 as NPC Titans that fight: their health, shields, speed, weapon values and 3 cores. What Titanfall 1 keeps in its server or Season 3 has no Titanfall 1 version of comes from the same chassis in Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 101,
+  "needs": [
+    "tf1-titans",
+    "tf2-titan-weapons",
+    "tf2-titan-gameplay"
+  ],
+  "sources": [
+    "tf1",
+    "tf2"
+  ],
+  "mods": [
+    "TitanfallOneTitansGameplay"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

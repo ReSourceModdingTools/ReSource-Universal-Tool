@@ -1,0 +1,41 @@
+// Every Titan there is: those of Titanfall 2 and what other mods add.
+global function ResourceTF2TitanList_Classes
+global function ResourceTF2TitanList_Loadouts
+global function ResourceTF2TitanList_Add
+
+struct
+{
+	bool loaded = false
+	array<ResourceTF2TitanClass> classes
+	array<ResourceTF2TitanLoadout> loadouts
+} file
+
+void function Load()
+{
+	if ( file.loaded )
+		return
+
+	file.loaded = true
+	file.classes = ResourceTF2TitanData_Classes()
+	file.loadouts = ResourceTF2TitanData_Loadouts()
+}
+
+array<ResourceTF2TitanClass> function ResourceTF2TitanList_Classes()
+{
+	Load()
+	return file.classes
+}
+
+array<ResourceTF2TitanLoadout> function ResourceTF2TitanList_Loadouts()
+{
+	Load()
+	return file.loadouts
+}
+
+// For the ModInit of another mod, in every script VM where it wants its Titans. They come after those of Titanfall 2.
+void function ResourceTF2TitanList_Add( array<ResourceTF2TitanClass> classes, array<ResourceTF2TitanLoadout> loadouts )
+{
+	Load()
+	file.classes.extend( classes )
+	file.loadouts.extend( loadouts )
+}

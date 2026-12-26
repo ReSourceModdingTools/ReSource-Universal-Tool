@@ -914,8 +914,14 @@ def share(tools, source, profile, source_id, folder, out, targets, work, require
                 raise RuntimeError(f'{listing.name} could not be edited')
             if not any(left.values()):
                 listing.unlink()
-        for settings in (staged / redeploy.PAKS['level_settings_dir']).glob('*' + redeploy.PAKS['level_settings_suffix']):
-            _drop_entries(settings, names, 'level')
+        own = staged / redeploy.own_level_dir(folder.name)
+        for place in (staged / redeploy.PAKS['level_settings_dir'], own):
+            for settings in place.glob('*' + redeploy.PAKS['level_settings_suffix']):
+                _drop_entries(settings, names, 'level')
+        if own.is_dir() and out.name.casefold() != folder.name.casefold():  # the place names the mod's folder
+            target = staged / redeploy.own_level_dir(out.name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            own.rename(target)
         (staged / profile['manifest']).write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         os.replace(staged, out)
     finally:
@@ -1029,9 +1035,9 @@ def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=
             for level, context in load['levels'].items():
                 levels[level] = context if levels.get(level, context) == context else redeploy.PAKS['contexts'][-1]
         for level, context in levels.items():
-            path = staged / redeploy.PAKS['level_settings_dir'] / (level + redeploy.PAKS['level_settings_suffix'])
+            path = staged / redeploy.own_level_dir(out.name) / (level + redeploy.PAKS['level_settings_suffix'])
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f'"{level}"\n{{\n    "{redeploy.PAKS["level_pak_key"]}"\n    {{\n        "{pak.name}" "{redeploy.PAKS["contexts"].index(context)}"\n    }}\n}}\n', encoding='utf-8')
+            path.write_text(f'"{level}"\n{{\n    "{redeploy.PAKS["level_pak_key"]}"\n    {{\n        "{pak.name}" "{redeploy.PAKS["contexts"].index(context)}"\n    }}\n}}\n', encoding='utf-8', newline='\n')
         (staged / redeploy.SETTINGS_FILE).write_text(mod_vdf({
             'name': f'{manifest["mod"]} local content', 'id': mod_id, 'author': 'ReSource Universal Tool', 'version': '1.0.0',
             'description': f'Content made on this PC from its own {label} install. Do not share this folder.'}), encoding='utf-8')

@@ -5,6 +5,7 @@
 #include "foundation/guid.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/map_naming.hpp"
+#include "foundation/map_pak_lists.hpp"
 #include "modules/ReBuild/map_ai_settings.hpp"
 #include "modules/ReBuild/map_cubemap_vtf.hpp"
 #include "formats/map_bsp_job.hpp"
@@ -356,8 +357,27 @@ void test_map_mod_package()
                         supplied_rpak.begin() + 128 + std::ptrdiff_t(table(supplied_rpak)), supplied_rpak.end()) &&
              read(assets.output_directory / L"paks/Win64/fixture.starpak") == read(stream_path),
          "Curated package payload changed");
-    need(std::filesystem::exists(assets.output_directory / L"paks/Win64/preload.rson"),
-         "Explicit RPAK preload manifest missing");
+    // An added package loads with the map, unless it was added for every map.
+    const auto listed = [&](const MapModPackageResult &made, const std::string &route) {
+        const auto path = made.output_directory / path_utf8(route);
+        const auto bytes = std::filesystem::exists(path) ? read(path) : Bytes{};
+        return std::string(bytes.begin(), bytes.end());
+    };
+    const auto preload_route = map_layout_folder("pakFolder") + PakLists::preload_file;
+    const auto level_rows = level_paks(listed(assets, own_level_list("assets_mod", options.map_name)));
+    need(listed(assets, preload_route).empty() && level_rows.size() == 1 && level_rows[0].name == "fixture.rpak" &&
+             level_rows[0].context == PakContext::client &&
+             assets.receipt_json.find("\"every_map_paks\":[]") != std::string::npos,
+         "A package of the map does not load with the map alone");
+    auto global = options;
+    global.mod_folder = "global_mod";
+    std::swap(global.curated_assets, global.every_map_assets);
+    MapModPackageResult global_made;
+    need(package_map_mod(global, global_made, error), "A package for every map failed: " + error);
+    need(preload_paks(listed(global_made, preload_route)) == std::vector<std::string>{"fixture.rpak"} &&
+             listed(global_made, own_level_list("global_mod", options.map_name)).empty() &&
+             global_made.receipt_json.find("\"every_map_paks\":[\"fixture.rpak\"]") != std::string::npos,
+         "A package for every map is not preloaded");
     bad = options;
     bad.mod_folder = "missing_stream";
     bad.curated_assets = {package_path};

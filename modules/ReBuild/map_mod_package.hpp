@@ -17,7 +17,8 @@ struct MapModPackageOptions
     std::filesystem::path candidate_directory, destination_parent, particle_residency_contract, source_analysis_profile;
     std::string mod_folder, map_name, map_version;
     std::string mod_name, mod_author, mod_description; // mod.vdf text; empty uses the defaults
-    std::vector<std::filesystem::path> curated_assets;
+    std::vector<std::filesystem::path> curated_assets;    // packages and stream files only this map needs
+    std::vector<std::filesystem::path> every_map_assets;  // the same for what every map needs while the mod is on
     const std::atomic_bool *cancel{};
     std::string match_script;
     bool archive_map{};
@@ -43,6 +44,9 @@ struct MapModPackageResult
 struct MapModReceipt
 {
     static constexpr const char *file = "ReSourceMapMod.json", *schema = "resource-map-mod-v1";
+    // The packages of the mod that every map needs. The others load with the map. A receipt without this field is of
+    // a mod that has all its packages loaded on every map.
+    static constexpr const char *every_map_paks = "every_map_paks";
 };
 // Where earlier versions of the mods in a folder are kept, and a new unused folder in it. Neither is created.
 std::filesystem::path map_mod_backup_root(const std::filesystem::path &mods_parent);
@@ -52,7 +56,8 @@ std::filesystem::path next_map_mod_backup(const std::filesystem::path &mods_pare
 PluginState map_mod_file_plugin(const std::filesystem::path &mods_parent, const std::filesystem::path &game_folder);
 bool package_map_mod(const MapModPackageOptions &, MapModPackageResult &, std::string &error);
 // Args: --candidate DIR --parent DIR --folder NAME --map mp_NAME --version V
-//       [--vpk 0|1] [--files vpk|rpak] [--game-folder DIR] [--asset RPAK_OR_STARPAK]... [--particle-contract JSON]. Returns 0 success, 2 rejected/error.
+//       [--vpk 0|1] [--files vpk|rpak] [--game-folder DIR] [--asset RPAK_OR_STARPAK]...
+//       [--every-map-asset RPAK_OR_STARPAK]... [--particle-contract JSON]. Returns 0 success, 2 rejected/error.
 int run_map_mod_package(std::span<const std::string> args);
 // The native streaming loader opens declared stream files with CreateFileA relative to the game root.
 // `supplied` maps the lower-case file name of every STARPAK shipped in a mod to its installed game-root-relative

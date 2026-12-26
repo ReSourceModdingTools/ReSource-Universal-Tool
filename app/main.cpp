@@ -34,6 +34,7 @@
 #include "formats/rpak_chain.hpp"
 #include "formats/audio.hpp"
 #include "formats/settings.hpp"
+#include "formats/rpak_resident_models.hpp"
 #include "formats/wrap.hpp"
 #include "formats/blender_bridge.hpp"
 #include "formats/cast_export.hpp"
@@ -821,6 +822,7 @@ static int run_command(int argc, wchar_t **argv)
         {
             rsr::map::test_map_mod_package();
             rsr::map::test_map_mod_vpk_convert();
+            rsr::test_rpak_resident_models();
             std::cout << "{\"passed\":true,\"suite\":\"map-mod-package\"}\n";
             return 0;
         }
@@ -1120,6 +1122,10 @@ static int run_command(int argc, wchar_t **argv)
             return rsr::map::run_map_particle_precache(args);
         if (!args.empty() && args[0] == "map-package-mod")
             return rsr::map::run_map_mod_package(std::span<const std::string>(args).subspan(1));
+        if (!args.empty() && args[0] == "map-mod-repair")
+            return rsr::map::run_map_mod_repair(std::span<const std::string>(args).subspan(1));
+        if (!args.empty() && args[0] == "model-pak-check")
+            return rsr::run_model_pak_check(std::span<const std::string>(args).subspan(1));
         if (!args.empty() && args[0] == "map-mod-to-rpak")
             return rsr::map::run_map_mod_vpk_convert(std::span<const std::string>(args).subspan(1));
         if (!args.empty() && args[0] == "water-material-report")

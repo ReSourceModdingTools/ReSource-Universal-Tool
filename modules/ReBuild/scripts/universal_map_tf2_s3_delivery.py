@@ -414,7 +414,7 @@ def relocate_scene_streams(package, profile):
 def verify_package(package, profile):
     # modules/ReBuild/map_mod_package.cpp archives the map, ENT files and named VTFs in the VPK, or in an RPAK
     # when that was chosen and the mod relies on the plugin that serves files from RPAKs (requires_plugins),
-    # an ordered preload list and optional generated particle scripts.
+    # the lists of the packages every map needs and of those only this map needs, and optional particle scripts.
     manifest = workflow.read(package / 'ReSourceMapMod.json')
     name = profile['map_name']
     if (
@@ -452,8 +452,14 @@ def verify_package(package, profile):
     level = 'paks/Win64/' + name + '.rpak'
     rpaks = [p for p in files if p.startswith('paks/Win64/') and p.lower().endswith('.rpak') and p not in {level, *tied}]
     preload = 'paks/Win64/preload.rson'
-    if rpaks:
+    every_map = manifest.get('every_map_paks', [Path(p).name for p in rpaks])  # without the field all are for every map
+    of_map = [Path(p).name for p in rpaks if Path(p).name not in every_map]
+    # The mod's own place; the reason is in foundation/map_pak_lists.hpp.
+    level_list = 'mods/' + package.name + '/scripts/levels/settings/' + name + '.kv'
+    if every_map:
         required.add(preload)
+    if of_map:
+        required.add(level_list)
     if len(files) != len(manifest['files']) or not required.issubset(files):
         raise ValueError('Duplicate or missing package routes ' + str(sorted(required - files.keys())))
     rpak_paths = set(rpaks)
@@ -468,10 +474,14 @@ def verify_package(package, profile):
     for path, value in zip(hashed, parallel_digests(hashed.values())):
         if value != files[path]['sha256']:
             raise ValueError('Changed package file ' + path)
-    if rpaks:
-        expected = 'Paks:\n[\n' + ''.join('    "' + Path(p).name + '"\n' for p in rpaks) + ']\n'
+    if every_map:
+        expected = 'Paks:\n[\n' + ''.join('    "' + p + '"\n' for p in every_map) + ']\n'
         if (package / preload).read_text(encoding='utf-8') != expected:
             raise ValueError('RPAK preload order differs from publication')
+    if of_map:
+        expected = '"LevelSet"\n{\n\t"PakList"\n\t{\n' + ''.join('\t\t"' + p + '" "1"\n' for p in of_map) + '\t}\n}\n'
+        if (package / level_list).read_text(encoding='utf-8') != expected:
+            raise ValueError('RPAK list of the map differs from publication')
     return dict(rpaks=rpaks, scripts=scripts, vpk_mounts=sorted(p for p in required if p.endswith('.vpk')))
 
 

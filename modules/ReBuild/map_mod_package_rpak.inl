@@ -74,6 +74,7 @@ if (files_in_rpak)
     const auto presence = map_presence_pak_name(o.map_name);
     generated(map_layout_folder("pakFolder") + presence, map_presence_pak(o.map_name, created));
     rpaks.push_back(presence);
+    every_map_paks.push_back(presence); // the game must see that the map exists before it opens it
     named.push_back({presence, map_presence_routes(o.map_name), {}});
     generated_text(mod_requirements_file, mod_requirements_json(named));
 }

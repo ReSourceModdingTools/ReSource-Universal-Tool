@@ -17,7 +17,7 @@ Ground truth (SDK source shipped with the game, r5sdkbuildstuff/src):
   (UtlStringLessFunc = Q_stricmp). Each loaded mod folder is appended to the GAME search
   path (PATH_ADD_TO_TAIL), so for loose files the earliest mod wins.
 - engine/cmodel_bsp.cpp: per enabled mod, paks/<read path>/preload.rson "Paks" are loaded
-  at startup and stay resident; scripts/levels/settings/<level>.kv "PakList" paks load per
+  at startup and stay resident; scripts/levels/settings/<level>.kv "PakList" paks (own_level_dir) load per
   level with a context (0 server, 1 client, 2 both); "PakLoadOnPlaylists" filters level paks.
 - RPak header fields come from formats/profiles/formats/rpak-container.json (format_profiles).
 
@@ -51,6 +51,7 @@ sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/r
 
 import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_merge as modmerge  # noqa: E402
+from universal_rpak_models import models_past_memory  # noqa: E402
 from universal_transactions import Store, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
 
 PROFILE_FILE = (Path(__file__).resolve().parents[3] / 'foundation/profiles/redeploy/mod-system.json')
@@ -371,13 +372,35 @@ def _engine_slots(rpaks, loaded):
     return out, unread
 
 
+def own_level_dir(folder):
+    """Where a mod keeps its level lists, relative to the mod: the place only the mod's own look-up finds, so its paks load
+    once (foundation/map_pak_lists.hpp has the reason)."""
+    return f'{MODS_DIR}/{folder}/{PAKS["level_settings_dir"]}'
+
+
+def _renamed(rel, old, new):
+    """A file of a mod as its folder gets another name, which the mod's own place for level lists holds too."""
+    place = PurePosixPath(own_level_dir(old).casefold())
+    if PurePosixPath(rel.casefold()).is_relative_to(place):
+        return f'{own_level_dir(new)}/{PurePosixPath(*PurePosixPath(rel).parts[len(place.parts):])}'
+    return rel
+
+
+def level_settings(root):
+    """Level list files the game reads for a mod folder; one in the shared place hides one in the mod's own place."""
+    out = {}
+    for place in (own_level_dir(root.name), PAKS['level_settings_dir']):
+        if (root / place).is_dir():
+            out.update({p.stem.casefold(): p for p in (root / place).glob('*' + PAKS['level_settings_suffix'])})
+    return [out[k] for k in sorted(out)]
+
+
 def _paks(game, root, rel_files):
     """Pak lists, residency and stream references of one mod, per pak read folder."""
     out, scoped, issues = {}, set(), []
     pak_root = root / PAKS_DIR
     platforms = sorted(p.name for p in pak_root.iterdir() if p.is_dir()) if pak_root.is_dir() else []
-    level_dir = root / PAKS['level_settings_dir']
-    levels = sorted(level_dir.glob('*' + PAKS['level_settings_suffix'])) if level_dir.is_dir() else []
+    levels = level_settings(root)
     contexts = PAKS['contexts']
     level_lists = {}
     for path in levels:
@@ -406,8 +429,10 @@ def _paks(game, root, rel_files):
         for key, path in rpaks.items():
             try:
                 info[key] = rpak_info(path)
-            except OSError as exc:
-                info[key] = {'error': str(exc)}
+                for model, past in models_past_memory(path) or ():
+                    issues.append({'kind': 'model_data_past_end', 'path': _rel(path, root), 'message': f'{model}: {past} bytes'})
+            except (OSError, ValueError) as exc:
+                info[key] = {**info.get(key, {}), 'error': str(exc)}
         referenced, missing, unknown = set(), set(), set()
 
         def cost(name):
@@ -989,7 +1014,7 @@ def install_plan(game, source, *, folder=None, replace=False):
     if any(p.name.casefold() == SETTINGS_FILE.casefold() for p in source.iterdir() if p.is_file()):
         layout, roots = 'mod', [source]
         prefix = PurePosixPath(MODS_DIR, folder or source.name)
-        entries = [(f, str(prefix / _rel(f, source))) for f in _tree(source)]
+        entries = [(f, str(prefix / _renamed(_rel(f, source), source.name, prefix.name))) for f in _tree(source)]
         targets = {source: str(prefix)}
     else:
         if folder:

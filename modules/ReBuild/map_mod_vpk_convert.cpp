@@ -1,10 +1,12 @@
 // Converts installed RUT map mods from map VPKs to WRAP assets in an RPAK.
 #include "modules/ReBuild/map_mod_vpk_convert.hpp"
 #include "formats/scratch.hpp"
+#include "formats/rpak_resident_models.hpp"
 #include "formats/wrap.hpp"
 #include "foundation/core.hpp"
 #include "foundation/guid.hpp"
 #include "foundation/map_naming.hpp"
+#include "foundation/map_pak_lists.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "foundation/map_mod_rpak_only.hpp"
@@ -68,7 +70,9 @@ std::optional<Receipt> read_receipt(const Path &mod)
     if (text(out.json, "schema") != MapModReceipt::schema)
         return {};
     out.map = text(out.json, "map");
-    check(map_name_valid(out.map), "The mod receipt has no valid map name: " + path_text(path));
+    // The name of a file; the rules for new names (map_name_valid) can be later than the mod.
+    check(!out.map.empty() && checked_relative(out.map) == path_utf8(out.map).filename(),
+          "The mod receipt has no valid map name: " + path_text(path));
     const auto files = out.json.FindMember("files");
     check(files != out.json.MemberEnd() && files->value.IsArray(),
           "The mod receipt has no file list: " + path_text(path));
@@ -87,20 +91,28 @@ std::optional<Receipt> read_receipt(const Path &mod)
     }
     return out;
 }
-void require_unchanged(const Path &mod, const ReceiptFile &file)
+// No part of the path below the mod may lead somewhere else.
+Path require_inside(const Path &mod, const std::string &route)
 {
-    // No part of the path below the mod may lead somewhere else.
     auto path = mod;
-    for (const auto &part : checked_relative(file.path))
+    for (const auto &part : checked_relative(route))
     {
         path /= part;
         const auto attributes = GetFileAttributesW(path.c_str());
-        check(attributes != INVALID_FILE_ATTRIBUTES, "A file of the mod is missing, nothing was changed: " + file.path);
+        check(attributes != INVALID_FILE_ATTRIBUTES, "A file of the mod is missing, nothing was changed: " + route);
         check(!(attributes & FILE_ATTRIBUTE_REPARSE_POINT),
-              "A file of the mod is behind a link, nothing was changed: " + file.path);
+              "A file of the mod is behind a link, nothing was changed: " + route);
     }
-    check(fs::is_regular_file(path) && fs::file_size(path) == file.bytes &&
-              sha256_hex(file_view(path)->span()) == lower(file.sha),
+    return path;
+}
+bool as_built(const Path &path, const ReceiptFile &file)
+{
+    return fs::is_regular_file(path) && fs::file_size(path) == file.bytes &&
+           sha256_hex(file_view(path)->span()) == lower(file.sha);
+}
+void require_unchanged(const Path &mod, const ReceiptFile &file)
+{
+    check(as_built(require_inside(mod, file.path), file),
           "A file was changed after RUT built the mod, nothing was changed: " + file.path);
 }
 // A new file, never an existing one.
@@ -267,8 +279,11 @@ struct Output
 {
     ReceiptFile row;
     Path staged;
+    bool listed = true; // false for a file of the user's that RUT adds to without making it its own
 };
-std::string updated_receipt(Receipt &receipt, const std::set<std::string> &removed, const std::vector<Output> &outputs)
+// `every_map` replaces the list of packages every map needs, and `needs_plugin` adds the plugin the mod needs.
+std::string updated_receipt(Receipt &receipt, const std::set<std::string> &removed, const std::vector<Output> &outputs,
+                            const std::optional<std::vector<std::string>> &every_map, bool needs_plugin)
 {
     auto &json = receipt.json;
     auto &memory = json.GetAllocator();
@@ -277,7 +292,8 @@ std::string updated_receipt(Receipt &receipt, const std::set<std::string> &remov
     };
     std::map<std::string, const ReceiptFile *> changed;
     for (const auto &output : outputs)
-        changed.emplace(lower(output.row.path), &output.row);
+        if (output.listed)
+            changed.emplace(lower(output.row.path), &output.row);
     rapidjson::Value kept(rapidjson::kArrayType);
     for (auto &row : json["files"].GetArray())
     {
@@ -292,7 +308,7 @@ std::string updated_receipt(Receipt &receipt, const std::set<std::string> &remov
         kept.PushBack(row, memory);
     }
     for (const auto &output : outputs)
-        if (!receipt.files.contains(lower(output.row.path)))
+        if (output.listed && !receipt.files.contains(lower(output.row.path)))
         {
             rapidjson::Value row(rapidjson::kObjectType);
             row.AddMember("path", string(output.row.path), memory);
@@ -301,12 +317,23 @@ std::string updated_receipt(Receipt &receipt, const std::set<std::string> &remov
             kept.PushBack(row, memory);
         }
     json["files"] = kept;
-    const auto requirement = map_mod_plugin_requirement_json();
-    rapidjson::Document value(&memory);
-    value.Parse(requirement.data(), requirement.size());
-    check(!value.HasParseError(), "The plugin requirement is not valid JSON");
-    json.RemoveMember("requires_plugins");
-    json.AddMember("requires_plugins", static_cast<rapidjson::Value &>(value), memory);
+    if (every_map)
+    {
+        rapidjson::Value names(rapidjson::kArrayType);
+        for (const auto &name : *every_map)
+            names.PushBack(string(name), memory);
+        json.RemoveMember(MapModReceipt::every_map_paks);
+        json.AddMember(rapidjson::StringRef(MapModReceipt::every_map_paks), names, memory);
+    }
+    if (needs_plugin)
+    {
+        const auto requirement = map_mod_plugin_requirement_json();
+        rapidjson::Document value(&memory);
+        value.Parse(requirement.data(), requirement.size());
+        check(!value.HasParseError(), "The plugin requirement is not valid JSON");
+        json.RemoveMember("requires_plugins");
+        json.AddMember("requires_plugins", static_cast<rapidjson::Value &>(value), memory);
+    }
     rapidjson::StringBuffer text;
     rapidjson::Writer<rapidjson::StringBuffer> writer(text);
     check(json.Accept(writer), "The mod receipt could not be written");
@@ -355,7 +382,107 @@ VpkFolder find_vpk_folder(const Receipt &receipt)
             out.switches.insert(key);
     return out;
 }
-void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes &changes)
+// Writes the new files of a mod beside the old ones and then puts them in place, with a complete backup.
+class Update
+{
+  public:
+    Update(const Path &mod, Receipt &receipt, Changes &changes)
+        : mod_(mod), receipt_(receipt), changes_(changes), backup_(next_map_mod_backup(mod.parent_path()))
+    {
+    }
+    std::vector<Output> outputs;
+    std::set<std::string> removed; // lower-case paths
+    Path stage(const Path &target, const std::function<void(NewFile &)> &write)
+    {
+        changes_.folder(target.parent_path());
+        auto name = target.filename();
+        name += L".";
+        name += backup_.filename();
+        const auto staged = target.parent_path() / name;
+        NewFile file(staged);
+        changes_.temporary(staged);
+        write(file);
+        file.finish();
+        return staged;
+    }
+    Path stage_bytes(const Path &target, std::span<const std::uint8_t> bytes)
+    {
+        const auto staged = stage(target, [&](NewFile &file) { file.write(bytes); });
+        check(std::ranges::equal(file_view(staged)->span(), bytes),
+              "The new file was not written correctly: " + path_text(target));
+        return staged;
+    }
+    void add(const std::string &route, const Path &staged, bool listed = true)
+    {
+        const auto row = receipt_.files.find(lower(route));
+        outputs.push_back({{row == receipt_.files.end() ? route : row->second.path,
+                            sha256_hex(file_view(staged)->span()), fs::file_size(staged)},
+                           staged,
+                           listed});
+    }
+    // Returns the backup folder.
+    Path publish(const std::optional<std::vector<std::string>> &every_map, bool needs_plugin,
+                 std::vector<std::string> &warnings)
+    {
+        const auto receipt_path = mod_ / path_utf8(MapModReceipt::file);
+        const auto new_receipt =
+            stage_bytes(receipt_path, bytes_of(updated_receipt(receipt_, removed, outputs, every_map, needs_plugin)));
+        // The backup is the complete earlier mod: it can be put back as it is, and a later rebuild recognises and removes
+        // it. Files that stay are linked into it, the replaced ones are moved there.
+        fs::create_directories(backup_.parent_path());
+        check(fs::create_directory(backup_), "The backup folder already exists: " + path_text(backup_));
+        changes_.backup(backup_);
+        auto replaced = removed;
+        for (const auto &output : outputs)
+            replaced.insert(lower(output.row.path));
+        for (const auto &[key, file] : receipt_.files)
+        {
+            const auto relative = checked_relative(file.path);
+            const auto from = mod_ / relative, to = backup_ / relative;
+            if (!fs::is_regular_file(fs::symlink_status(from)))
+            {
+                warnings.push_back("The mod lacks a file of its receipt: " + file.path);
+                continue;
+            }
+            fs::create_directories(to.parent_path());
+            if (replaced.contains(key))
+                continue;
+            std::error_code unsupported;
+            fs::create_hard_link(from, to, unsupported);
+            if (unsupported)
+                fs::copy_file(from, to);
+        }
+        // New files first, removed ones next, receipt last: a stop in between leaves every file of the map somewhere the
+        // game finds it.
+        for (const auto &output : outputs)
+        {
+            const auto relative = checked_relative(output.row.path);
+            if (fs::exists(fs::symlink_status(mod_ / relative)))
+            {
+                fs::create_directories((backup_ / relative).parent_path());
+                changes_.move(mod_ / relative, backup_ / relative);
+            }
+            changes_.move(output.staged, mod_ / relative);
+        }
+        for (const auto &key : removed)
+        {
+            const auto relative = checked_relative(receipt_.files.at(key).path);
+            changes_.move(mod_ / relative, backup_ / relative);
+        }
+        changes_.move(receipt_path, backup_ / path_utf8(MapModReceipt::file));
+        changes_.move(new_receipt, receipt_path);
+        changes_.commit();
+        return backup_;
+    }
+
+  private:
+    const Path &mod_;
+    Receipt &receipt_;
+    Changes &changes_;
+    Path backup_;
+};
+// The receipt of a mod folder that may be changed.
+Receipt open_mod(const Path &mod)
 {
     const auto attributes = GetFileAttributesW(mod.c_str());
     check(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY),
@@ -363,16 +490,36 @@ void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes
     check(!(attributes & FILE_ATTRIBUTE_REPARSE_POINT), "The mod folder is a link: " + path_text(mod));
     auto receipt = read_receipt(mod);
     check(receipt.has_value(), "This is not a map mod RUT built: " + path_text(mod));
+    return std::move(*receipt);
+}
+// The packages the receipt says every map needs; nothing for a mod from before that was declared.
+std::optional<std::vector<std::string>> declared_every_map(const Receipt &receipt)
+{
+    const auto field = receipt.json.FindMember(MapModReceipt::every_map_paks);
+    if (field == receipt.json.MemberEnd())
+        return {};
+    check(field->value.IsArray(), "The mod receipt has a damaged package list");
+    std::vector<std::string> out;
+    for (const auto &name : field->value.GetArray())
+    {
+        check(name.IsString(), "The mod receipt has a damaged package list");
+        out.emplace_back(name.GetString(), name.GetStringLength());
+    }
+    return out;
+}
+void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes &changes)
+{
+    auto receipt = open_mod(mod);
     out.resource_mod = true;
-    out.map = receipt->map;
+    out.map = receipt.map;
     const auto pak_folder = map_layout_folder("pakFolder");
-    const auto level_name = receipt->map + ".rpak", files_name = map_files_pak_name(receipt->map),
-               presence_name = map_presence_pak_name(receipt->map);
+    const auto level_name = receipt.map + ".rpak", files_name = map_files_pak_name(receipt.map),
+               presence_name = map_presence_pak_name(receipt.map);
     const auto level_route = pak_folder + level_name, files_route = pak_folder + files_name,
                presence_route = pak_folder + presence_name,
                preload_route = pak_folder + "preload.rson", requirements_route = std::string(mod_requirements_file);
     out.files_pak = mod / checked_relative(files_route);
-    const auto folder = find_vpk_folder(*receipt);
+    const auto folder = find_vpk_folder(receipt);
     if (folder.archives.empty())
     {
         out.already = true;
@@ -384,18 +531,18 @@ void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes
     bool own_files = false;
     if (fs::is_directory(mod / folder.path))
         for (const auto &item : fs::directory_iterator(mod / folder.path))
-            own_files |= !receipt->files.contains(lower(path_text(item.path().lexically_relative(mod))));
+            own_files |= !receipt.files.contains(lower(path_text(item.path().lexically_relative(mod))));
     if (own_files)
         out.warnings.push_back("The VPK folder holds files RUT did not make, so it stays: " + path_text(folder.path));
     else
         removed.insert(folder.switches.begin(), folder.switches.end());
     for (const auto &key : removed)
-        require_unchanged(mod, receipt->files.at(key));
+        require_unchanged(mod, receipt.files.at(key));
     out.vpk_files = removed.size();
 
     std::vector<Package> vpks;
     for (const auto &directory : folder.directories)
-        vpks.push_back(open_vpk(mod / checked_relative(receipt->files.at(directory).path)));
+        vpks.push_back(open_vpk(mod / checked_relative(receipt.files.at(directory).path)));
     const auto members = collect_members(vpks);
     out.members = members.size();
     for (const auto &[name, member] : members)
@@ -405,8 +552,8 @@ void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes
         // RUT made leave with the VPKs.
         if (!fs::is_regular_file(mod / checked_relative(name)))
             continue;
-        const auto row = receipt->files.find(name);
-        if (row == receipt->files.end())
+        const auto row = receipt.files.find(name);
+        if (row == receipt.files.end())
         {
             out.warnings.push_back("The mod also has a loose file RUT did not make, so it stays: " + name);
             continue;
@@ -425,14 +572,14 @@ void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes
     std::vector<std::string> routes{presence_route, preload_route, requirements_route};
     if (!members.empty())
     {
-        check(!receipt->files.contains(lower(files_route)),
+        check(!receipt.files.contains(lower(files_route)),
               "The mod already has a package with this name, nothing was changed: " + files_route);
         routes.insert(routes.begin(), {files_route, level_route});
     }
-    const auto listed = [&](const std::string &route) { return receipt->files.contains(lower(route)); };
+    const auto listed = [&](const std::string &route) { return receipt.files.contains(lower(route)); };
     for (const auto &route : routes)
         if (listed(route))
-            require_unchanged(mod, receipt->files.at(lower(route)));
+            require_unchanged(mod, receipt.files.at(lower(route)));
         else
             check(!fs::exists(fs::symlink_status(mod / checked_relative(route))),
                   "This file is not in the mod receipt, nothing was changed: " + route);
@@ -465,36 +612,12 @@ void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes
             names.push_back(member.asset->name);
         provide(files_name, names, level_name);
     }
-    provide(presence_name, map_presence_routes(receipt->map), {});
+    provide(presence_name, map_presence_routes(receipt.map), {});
     if (dry_run)
         return;
 
-    const auto backup = next_map_mod_backup(mod.parent_path());
-    std::vector<Output> outputs;
-    const auto stage = [&](const Path &target, const std::function<void(NewFile &)> &write) {
-        changes.folder(target.parent_path());
-        auto name = target.filename();
-        name += L".";
-        name += backup.filename();
-        const auto staged = target.parent_path() / name;
-        NewFile file(staged);
-        changes.temporary(staged);
-        write(file);
-        file.finish();
-        return staged;
-    };
-    const auto stage_bytes = [&](const Path &target, std::span<const std::uint8_t> bytes) {
-        const auto staged = stage(target, [&](NewFile &file) { file.write(bytes); });
-        check(std::ranges::equal(file_view(staged)->span(), bytes),
-              "The new file was not written correctly: " + path_text(target));
-        return staged;
-    };
-    const auto add = [&](const std::string &route, const Path &staged) {
-        const auto row = receipt->files.find(lower(route));
-        outputs.push_back({{row == receipt->files.end() ? route : row->second.path,
-                            sha256_hex(file_view(staged)->span()), fs::file_size(staged)},
-                           staged});
-    };
+    Update update(mod, receipt, changes);
+    update.removed = removed;
     FILETIME now{};
     GetSystemTimeAsFileTime(&now);
     const auto created = (std::uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime;
@@ -506,88 +629,190 @@ void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes
                                [&member](const std::function<void(std::span<const std::uint8_t>)> &sink) {
                                    sink(member.read());
                                }});
-        const auto staged = stage(out.files_pak, [&](NewFile &file) {
+        const auto staged = update.stage(out.files_pak, [&](NewFile &file) {
             write_wrap_pak({}, streams, created, [&](std::span<const std::uint8_t> bytes) { file.write(bytes); });
         });
         verify_pak(staged, members);
-        add(files_route, staged);
+        update.add(files_route, staged);
         // The plugin serves the files while the game has the level package loaded, so there must be one.
         if (!listed(level_route))
-            add(level_route, stage_bytes(mod / checked_relative(level_route), empty_pak(created)));
+            update.add(level_route, update.stage_bytes(mod / checked_relative(level_route), empty_pak(created)));
     }
     // The receipt lists the packages in the order of preload.rson, so the presence package follows all others.
-    add(presence_route,
-        stage_bytes(mod / checked_relative(presence_route), map_presence_pak(receipt->map, created)));
-    add(preload_route, stage_bytes(mod / checked_relative(preload_route), bytes_of(preload)));
-    add(requirements_route, stage_bytes(mod / checked_relative(requirements_route),
+    update.add(presence_route,
+        update.stage_bytes(mod / checked_relative(presence_route), map_presence_pak(receipt.map, created)));
+    update.add(preload_route, update.stage_bytes(mod / checked_relative(preload_route), bytes_of(preload)));
+    update.add(requirements_route, update.stage_bytes(mod / checked_relative(requirements_route),
                                         bytes_of(mod_requirements_json(requirements.files))));
-    const auto receipt_path = mod / path_utf8(MapModReceipt::file);
-    const auto new_receipt = stage_bytes(receipt_path, bytes_of(updated_receipt(*receipt, removed, outputs)));
-
-    // The backup is the complete earlier mod: it can be put back as it is, and a later rebuild recognises and removes
-    // it. Files that stay are linked into it, the replaced ones are moved there.
-    fs::create_directories(backup.parent_path());
-    check(fs::create_directory(backup), "The backup folder already exists: " + path_text(backup));
-    changes.backup(backup);
-    auto replaced = removed;
-    for (const auto &output : outputs)
-        replaced.insert(lower(output.row.path));
-    for (const auto &[key, file] : receipt->files)
-    {
-        const auto relative = checked_relative(file.path);
-        const auto from = mod / relative, to = backup / relative;
-        if (!fs::is_regular_file(fs::symlink_status(from)))
-        {
-            out.warnings.push_back("The mod lacks a file of its receipt: " + file.path);
-            continue;
-        }
-        fs::create_directories(to.parent_path());
-        if (replaced.contains(key))
-            continue;
-        std::error_code unsupported;
-        fs::create_hard_link(from, to, unsupported);
-        if (unsupported)
-            fs::copy_file(from, to);
-    }
-    // New files first, VPKs next, receipt last: a stop in between leaves every map file in a pak or in the VPKs.
-    for (const auto &output : outputs)
-    {
-        const auto relative = checked_relative(output.row.path);
-        if (listed(output.row.path))
-            changes.move(mod / relative, backup / relative);
-        changes.move(output.staged, mod / relative);
-    }
-    for (const auto &key : removed)
-    {
-        const auto relative = checked_relative(receipt->files.at(key).path);
-        changes.move(mod / relative, backup / relative);
-    }
-    changes.move(receipt_path, backup / path_utf8(MapModReceipt::file));
-    changes.move(new_receipt, receipt_path);
-    changes.commit();
+    auto every_map = declared_every_map(receipt);
+    if (every_map && std::ranges::find(*every_map, presence_name) == every_map->end())
+        every_map->push_back(presence_name);
+    out.backup_directory = update.publish(every_map, true, out.warnings);
     out.converted = true;
-    out.backup_directory = backup;
     std::error_code ec;
     for (const auto &key : removed)
         fs::remove((mod / checked_relative(key)).parent_path(), ec); // only when empty
     if (!own_files && fs::exists(mod / folder.path, ec))
         out.warnings.push_back("The empty VPK folder could not be removed: " + path_text(folder.path));
 }
+void repair(const Path &mod, MapModRepairResult &out, bool dry_run, Changes &changes)
+{
+    auto receipt = open_mod(mod);
+    out.resource_mod = true;
+    out.map = receipt.map;
+    const auto level_name = lower(receipt.map + ".rpak");
+    auto every_map = declared_every_map(receipt);
+    const bool lists_done = every_map.has_value();
+    if (!lists_done)
+    {
+        // Earlier mods declare it for the packages whose files the game must see before it opens the map.
+        every_map.emplace();
+        for (const auto &file : read_mod_requirements(mod).files)
+            if (file.with.empty())
+                every_map->push_back(file.pak);
+    }
+    std::set<std::string> global;
+    for (const auto &name : *every_map)
+        global.insert(lower(name));
+    // Each change adds to what the file holds, so a file that was changed after RUT built the mod is repaired too. Its
+    // receipt row stays as it is, and with it the difference that shows the change.
+    const auto listed = [&](const std::string &route) {
+        const auto row = receipt.files.find(lower(route));
+        return row != receipt.files.end() && as_built(mod / checked_relative(route), row->second);
+    };
+
+    struct Platform
+    {
+        std::set<std::string> paks; // the map's, by lower-case name
+        std::vector<std::string> preload;
+    };
+    std::map<std::string, Platform> platforms; // by lower-case folder
+    std::vector<std::pair<std::string, Bytes>> packages;
+    // A package can have copies for other platforms that were added later, for a dedicated server for example.
+    std::map<std::string, std::set<std::string>> named; // the receipt's packages by the folder of all platforms
+    for (const auto &[key, file] : receipt.files)
+        if (const auto path = checked_relative(key); path_text(path.extension()) == ".rpak")
+            named[path_text(path.parent_path().parent_path())].insert(path_text(path.filename()));
+    for (const auto &[root, names] : named)
+    {
+        if (root.empty() || !fs::is_directory(mod / checked_relative(root)))
+            continue;
+        std::vector<Path> folders;
+        for (const auto &item : fs::directory_iterator(mod / checked_relative(root)))
+            if (item.is_directory())
+                folders.push_back(item.path());
+        std::ranges::sort(folders);
+        for (const auto &folder : folders)
+            for (const auto &name : names)
+            {
+                const auto route = root + "/" + path_text(folder.filename()) + "/" + name;
+                if (!fs::is_regular_file(mod / checked_relative(route)))
+                    continue;
+                platforms[lower(path_text(checked_relative(route).parent_path()))].paks.insert(name);
+                const auto view = file_view(mod / checked_relative(route));
+                if (resident_model_room(view->span()).empty())
+                    continue;
+                require_inside(mod, route);
+                Bytes bytes(view->span().begin(), view->span().end());
+                give_resident_model_room(bytes);
+                const auto row = receipt.files.find(lower(route));
+                out.model_paks.push_back(row == receipt.files.end() ? route : row->second.path);
+                packages.emplace_back(out.model_paks.back(), std::move(bytes));
+            }
+    }
+
+    std::vector<std::pair<std::string, std::string>> preloads; // path and new text; empty text takes the file out
+    std::vector<LevelPak> level;
+    const auto text_of = [&](const std::string &route) {
+        const auto bytes = read_file(mod / checked_relative(route));
+        return std::string(bytes.begin(), bytes.end());
+    };
+    if (!lists_done)
+        for (auto &[folder, platform] : platforms)
+        {
+            const auto route = folder + "/" + PakLists::preload_file;
+            if (!fs::is_regular_file(mod / checked_relative(route)))
+                continue;
+            const auto text = text_of(route);
+            const auto context = lower(path_text(path_utf8(folder).filename())) == lower(PakLists::server_platform)
+                                     ? PakContext::server
+                                     : PakContext::client;
+            std::set<std::string> moved;
+            for (const auto &row : preload_paks(text))
+            {
+                const auto name = lower(row);
+                if (!platform.paks.contains(name) || global.contains(name) || name == level_name ||
+                    !moved.insert(name).second)
+                    continue;
+                const auto known = std::ranges::find(level, name, [](const LevelPak &pak) { return lower(pak.name); });
+                if (known == level.end())
+                    level.push_back({row, context});
+                else if (known->context != context)
+                    known->context = PakContext::both;
+            }
+            if (!moved.empty())
+                preloads.emplace_back(route, preload_without(text, moved));
+        }
+    for (const auto &pak : level)
+        out.map_paks.push_back(pak.name);
+    if (lists_done && packages.empty())
+    {
+        out.already = true;
+        return;
+    }
+    std::string list_route, list;
+    bool own_list = true;
+    if (!level.empty())
+    {
+        list_route = level_list_route(mod, receipt.map);
+        if (list_route == shared_level_list(receipt.map))
+            out.warnings.push_back("The mod already has " + list_route +
+                                   ", so its packages were added there. The game loads packages of that file twice.");
+        if (fs::exists(fs::symlink_status(mod / checked_relative(list_route))))
+        {
+            list = text_of(list_route);
+            own_list = receipt.files.contains(lower(list_route));
+        }
+        list = level_list_with(std::move(list), level);
+    }
+    if (dry_run)
+        return;
+
+    Update update(mod, receipt, changes);
+    for (const auto &[route, bytes] : packages)
+        update.add(route, update.stage_bytes(mod / checked_relative(route), bytes), listed(route));
+    if (!level.empty())
+        update.add(list_route, update.stage_bytes(mod / checked_relative(list_route), bytes_of(list)), own_list);
+    // The user may have changed the list: then his file stays his, without the packages that moved.
+    for (const auto &[route, text] : preloads)
+    {
+        const auto row = receipt.files.find(route);
+        if (text.empty() && row != receipt.files.end())
+            update.removed.insert(route);
+        else
+            update.add(route,
+                       update.stage_bytes(mod / checked_relative(route), bytes_of(text.empty() ? preload_list({}) : text)),
+                       listed(route));
+    }
+    out.backup_directory = update.publish(every_map, false, out.warnings);
+    out.repaired = true;
+}
 Path plain_folder(const Path &folder)
 {
     const auto path = fs::absolute(folder).lexically_normal();
     return path.has_filename() ? path : path.parent_path();
 }
-}
-bool convert_map_mod_vpks(const Path &mod, MapModVpkConvertResult &out, std::string &error, bool dry_run)
+// Runs a change of 1 mod; a failure puts back what it did.
+template <typename Result, typename Work>
+bool change_mod(const Path &mod, Result &out, std::string &error, bool dry_run, Work work)
 {
-    MapModVpkConvertResult result;
+    Result result;
     Changes changes;
     error.clear();
     bool good = false;
     try
     {
-        convert(plain_folder(mod), result, dry_run, changes);
+        work(plain_folder(mod), result, dry_run, changes);
         good = true;
     }
     catch (const std::exception &problem)
@@ -598,46 +823,123 @@ bool convert_map_mod_vpks(const Path &mod, MapModVpkConvertResult &out, std::str
     out = std::move(result);
     return good;
 }
+struct ModSelection
+{
+    std::vector<Path> folders;
+    bool every{}, dry_run{};
+};
+// Args: --mod DIR or --mods DIR, [--dry-run].
+ModSelection select_mods(std::span<const std::string> args)
+{
+    std::string mod, mods;
+    ModSelection out;
+    for (std::size_t i = 0; i < args.size(); ++i)
+    {
+        const auto &key = args[i];
+        if (key == "--dry-run")
+        {
+            out.dry_run = true;
+            continue;
+        }
+        check(key == "--mod" || key == "--mods", "Unknown option: " + key);
+        check(i + 1 < args.size() && !args[i + 1].empty(), key + " needs a folder");
+        auto &value = key == "--mod" ? mod : mods;
+        check(value.empty(), key + " was given twice");
+        value = args[++i];
+    }
+    check(mod.empty() != mods.empty(), "Give either --mod or --mods");
+    out.every = !mods.empty();
+    if (!out.every)
+        out.folders.push_back(plain_folder(path_utf8(mod)));
+    else
+        for (const auto &item : fs::directory_iterator(plain_folder(path_utf8(mods))))
+            if (item.is_directory())
+                out.folders.push_back(item.path());
+    std::ranges::sort(out.folders);
+    return out;
+}
+std::string names_json(const std::vector<std::string> &names)
+{
+    std::string out = "[";
+    for (const auto &name : names)
+        out += (out.size() > 1 ? "," : "") + json_string(name);
+    return out + "]";
+}
+}
+bool convert_map_mod_vpks(const Path &mod, MapModVpkConvertResult &out, std::string &error, bool dry_run)
+{
+    return change_mod(mod, out, error, dry_run, convert);
+}
+bool repair_map_mod(const Path &mod, MapModRepairResult &out, std::string &error, bool dry_run)
+{
+    return change_mod(mod, out, error, dry_run, repair);
+}
+int run_map_mod_repair(std::span<const std::string> args)
+{
+    try
+    {
+        const auto selection = select_mods(args);
+        std::size_t repaired = 0, ready = 0, already = 0, skipped = 0, failed = 0;
+        std::ostringstream rows;
+        const char *comma = "";
+        for (const auto &folder : selection.folders)
+        {
+            MapModRepairResult result;
+            std::string error;
+            bool good = false;
+            try
+            {
+                if (selection.every && !read_receipt(folder))
+                {
+                    ++skipped;
+                    continue;
+                }
+                good = repair_map_mod(folder, result, error, selection.dry_run);
+            }
+            catch (const std::exception &problem)
+            {
+                error = problem.what();
+            }
+            const char *state = !good             ? "failed"
+                                : result.already  ? "nothing to do"
+                                : result.repaired ? "repaired"
+                                                  : "can be repaired";
+            ++(!good ? failed : result.already ? already : result.repaired ? repaired : ready);
+            rows << std::exchange(comma, ",") << "{\"mod\":" << json_string(path_text(folder))
+                 << ",\"map\":" << json_string(result.map) << ",\"state\":" << json_string(state)
+                 << ",\"load_with_the_map\":" << names_json(result.map_paks)
+                 << ",\"model_packages\":" << names_json(result.model_paks)
+                 << ",\"backup\":" << json_string(path_text(result.backup_directory))
+                 << ",\"error\":" << json_string(error) << ",\"warnings\":" << names_json(result.warnings) << '}';
+        }
+        std::cout << "{\"dry_run\":" << (selection.dry_run ? "true" : "false") << ",\"repaired\":" << repaired
+                  << ",\"can_be_repaired\":" << ready << ",\"nothing_to_do\":" << already << ",\"skipped\":" << skipped
+                  << ",\"failed\":" << failed << ",\"mods\":[" << rows.str() << "]}\n";
+        return failed ? 2 : 0;
+    }
+    catch (const std::exception &problem)
+    {
+        std::cerr << "Map mod repair: " << problem.what() << '\n';
+        return 2;
+    }
+}
 int run_map_mod_vpk_convert(std::span<const std::string> args)
 {
     try
     {
-        std::string mod, mods;
-        bool dry_run = false;
-        for (std::size_t i = 0; i < args.size(); ++i)
-        {
-            const auto &key = args[i];
-            if (key == "--dry-run")
-            {
-                dry_run = true;
-                continue;
-            }
-            check(key == "--mod" || key == "--mods", "Unknown option: " + key);
-            check(i + 1 < args.size() && !args[i + 1].empty(), key + " needs a folder");
-            auto &value = key == "--mod" ? mod : mods;
-            check(value.empty(), key + " was given twice");
-            value = args[++i];
-        }
-        check(mod.empty() != mods.empty(), "Give either --mod or --mods");
-        std::vector<Path> folders;
-        if (!mod.empty())
-            folders.push_back(plain_folder(path_utf8(mod)));
-        else
-            for (const auto &item : fs::directory_iterator(plain_folder(path_utf8(mods))))
-                if (item.is_directory())
-                    folders.push_back(item.path());
-        std::ranges::sort(folders);
+        const auto selection = select_mods(args);
+        const bool dry_run = selection.dry_run;
         std::size_t converted = 0, ready = 0, already = 0, skipped = 0, failed = 0;
         std::ostringstream rows;
         const char *comma = "";
-        for (const auto &folder : folders)
+        for (const auto &folder : selection.folders)
         {
             MapModVpkConvertResult result;
             std::string error;
             bool good = false;
             try
             {
-                if (!mods.empty() && !read_receipt(folder))
+                if (selection.every && !read_receipt(folder))
                 {
                     ++skipped;
                     continue;

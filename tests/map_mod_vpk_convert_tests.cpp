@@ -4,6 +4,7 @@
 #include "foundation/crc32.hpp"
 #include "foundation/guid.hpp"
 #include "foundation/map_naming.hpp"
+#include "foundation/map_pak_lists.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "foundation/map_mod_rpak_only.hpp"
@@ -13,6 +14,10 @@
 #include <fstream>
 #include <map>
 #include <rapidjson/document.h>
+namespace rsr
+{
+Bytes resident_model_fixture(std::uint32_t first, std::uint32_t second, std::uint64_t slab_extra);
+}
 namespace rsr::map
 {
 namespace
@@ -379,6 +384,162 @@ void test_rollback()
     }
     need(f.accept().converted, "the mod could not be converted after a rollback");
 }
+MapModRepairResult repaired(const Fixture &f, bool dry_run = false)
+{
+    MapModRepairResult result;
+    std::string error;
+    need(repair_map_mod(f.mod, result, error, dry_run), "the repair failed: " + error);
+    return result;
+}
+std::string text_of(const fs::path &path)
+{
+    const auto data = read_file(path);
+    return {data.begin(), data.end()};
+}
+void test_list_text()
+{
+    const std::string list = "// mine\r\nPaks:\r\n[\r\n    \"A.rpak\",\r\n    b.rpak // kept\r\n    \"c.rpak\"\r\n]\r\nOther: 1\r\n";
+    need(preload_paks(list) == std::vector<std::string>{"A.rpak", "b.rpak", "c.rpak"}, "a preload list was misread");
+    need(preload_without(list, {"a.rpak", "c.rpak"}) ==
+             "// mine\r\nPaks:\r\n[\r\n    b.rpak // kept\r\n]\r\nOther: 1\r\n",
+         "taking packages out changed other text");
+    need(preload_without(preload_list({"a.rpak"}), {"a.rpak"}).empty(), "an empty preload list was kept");
+    need(preload_without("Paks: [ a.rpak b.rpak ]", {"a.rpak"}) == "Paks: [ b.rpak ]", "a list on 1 line was damaged");
+    const std::string level = "\"LevelSet\"\n{\n\t\"Fog\" { \"PakList\" \"no\" }\n\t\"PakList\"\n\t{\n\t\t\"own.rpak\" \"0\"\n\t}\n}\n";
+    const auto both = level_list_with(level, {{"new.rpak", PakContext::both}, {"OWN.rpak", PakContext::client}});
+    const auto rows = level_paks(both);
+    need(rows.size() == 2 && rows[0].name == "own.rpak" && rows[0].context == PakContext::server &&
+             rows[1].name == "new.rpak" && rows[1].context == PakContext::both &&
+             both.find("\"Fog\" { \"PakList\" \"no\" }") != both.npos,
+         "rows were not added to a level list as they should");
+    need(level_paks(level_list_with("LevelSet { Fog { A 1 } }", {{"n.rpak", PakContext::client}})).size() == 1,
+         "a level file without a list did not get one");
+    bool refused = false;
+    try
+    {
+        level_list_with("\"LevelSet\" {", {{"n.rpak", PakContext::client}});
+    }
+    catch (const Error &)
+    {
+        refused = true;
+    }
+    need(refused, "a damaged level file was changed");
+}
+void test_repair()
+{
+    const auto own_list = own_level_list("fixture_mod", map_name), preload = pak_route("preload.rson");
+    {
+        // An earlier mod: every package loads on every map. The mod keeps nothing global, so the preload list goes.
+        Fixture f("repair");
+        f.install();
+        const auto before = snapshot(f.base);
+        need(!repaired(f, true).repaired && snapshot(f.base) == before, "a dry run of the repair changed files");
+        const auto earlier = snapshot(f.mod);
+        const auto result = repaired(f);
+        need(result.repaired && result.map_paks == std::vector<std::string>{"fixture_extra.rpak"} &&
+                 !fs::exists(f.mod / path_utf8(preload)),
+             "the package still loads on every map");
+        const auto rows = level_paks(text_of(f.mod / path_utf8(own_list)));
+        need(rows.size() == 1 && rows[0].name == "fixture_extra.rpak" && rows[0].context == PakContext::client,
+             "the package does not load with its map");
+        check_receipt(f.mod);
+        need(receipt_of(f.mod)["every_map_paks"].Empty() && snapshot(result.backup_directory) == earlier,
+             "the repair declared the wrong packages or kept no backup");
+        const auto pak = f.mod / path_utf8(pak_route("fixture_extra.rpak"));
+        need(mod_loads_pak(f.mod, pak, map_name) && !mod_loads_pak(f.mod, pak, {}) &&
+                 !mod_loads_pak(f.mod, pak, "mp_another"),
+             "the lists are read wrongly");
+        const auto done = snapshot(f.base);
+        need(repaired(f).already && snapshot(f.base) == done, "a second repair was not a no-op");
+        // A conversion afterwards declares its own package for every map.
+        need(f.accept().converted && receipt_of(f.mod)["every_map_paks"].Size() == 1, "conversion after repair failed");
+        need(repaired(f).already, "a converted mod needs repair");
+    }
+    {
+        // Converted first: the package that shows the map to the game stays global.
+        Fixture f("repair-converted");
+        f.install();
+        need(f.accept().converted, "conversion failed");
+        need(repaired(f).repaired &&
+                 preload_paks(text_of(f.mod / path_utf8(preload))) ==
+                     std::vector<std::string>{map_presence_pak_name(map_name)},
+             "a package every map needs was moved");
+        check_receipt(f.mod);
+    }
+    {
+        // The user's own rows, his level list and a dedicated server's packages.
+        Fixture f("repair-own");
+        const std::string server = "paks/Win64_server/";
+        f.files[server + "fixture_extra.rpak"] = f.files[pak_route("fixture_extra.rpak")];
+        f.files[server + "preload.rson"] = f.files[preload];
+        f.install();
+        write(f.mod / path_utf8(preload), bytes("Paks:\n[\n    \"fixture_extra.rpak\"\n    \"mine.rpak\"\n]\n"));
+        write(f.mod / path_utf8(shared_level_list(map_name)), bytes("\"LevelSet\"\n{\n\t\"Mine\" \"1\"\n}\n"));
+        const auto result = repaired(f);
+        need(preload_paks(text_of(f.mod / path_utf8(preload))) == std::vector<std::string>{"mine.rpak"} &&
+                 !fs::exists(f.mod / path_utf8(server + "preload.rson")),
+             "a row of the user's was lost");
+        const auto list = text_of(f.mod / path_utf8(shared_level_list(map_name)));
+        const auto rows = level_paks(list);
+        need(rows.size() == 1 && rows[0].context == PakContext::both && list.find("\"Mine\" \"1\"") != list.npos &&
+                 !fs::exists(f.mod / path_utf8(own_list)) && result.warnings.size() == 1,
+             "the user's level list was not kept and used");
+        need(fs::exists(result.backup_directory / path_utf8(shared_level_list(map_name))),
+             "the user's level list is not in the backup");
+        for (const auto &row : receipt_of(f.mod)["files"].GetArray())
+            need(std::string(row["path"].GetString()) != shared_level_list(map_name), "a file of the user's was claimed");
+    }
+    {
+        // Work done on the mod after RUT built it: a new model package, and copies for a dedicated server. The map has a
+        // name that is no longer given to new maps.
+        Fixture f("repair-changed");
+        f.install();
+        const auto pak = pak_route("fixture_extra.rpak");
+        const std::string server = "paks/Win64_server/";
+        const auto faulty = resident_model_fixture(4096, 1000, 0), good = resident_model_fixture(4096, 1000, 3096);
+        for (const auto &route : {pak, server + "fixture_extra.rpak"})
+            write(f.mod / path_utf8(route), faulty);
+        write(f.mod / path_utf8(server + "preload.rson"), f.files[preload]);
+        const auto receipt = f.mod / path_utf8(MapModReceipt::file);
+        auto text = text_of(receipt);
+        const std::string earlier = "mp_pve_fixture", field = std::string("\"map\":\"") + map_name;
+        const auto at = text.find(field);
+        need(at != text.npos, "the fixture's receipt has another form");
+        write(receipt, bytes(text.replace(at, field.size(), "\"map\":\"" + earlier)));
+        const auto result = repaired(f);
+        need(result.model_paks.size() == 2 && read_file(f.mod / path_utf8(pak)) == good &&
+                 read_file(f.mod / path_utf8(server + "fixture_extra.rpak")) == good,
+             "a package that was changed later was not repaired");
+        const auto rows = level_paks(text_of(f.mod / path_utf8(own_level_list("fixture_mod", earlier))));
+        need(rows.size() == 1 && rows[0].context == PakContext::both &&
+                 preload_paks(text_of(f.mod / path_utf8(server + "preload.rson"))).empty(),
+             "the server's copy still loads on every map");
+        for (const auto &row : receipt_of(f.mod)["files"].GetArray())
+            if (const std::string route = row["path"].GetString(); route == pak)
+                need(sha256_hex(faulty) != row["sha256"].GetString() && sha256_hex(good) != row["sha256"].GetString(),
+                     "the receipt hides that the package was changed");
+            else
+                need(!route.starts_with(server), "a file of the user's was claimed");
+        need(read_file(result.backup_directory / path_utf8(pak)) == faulty && repaired(f).already,
+             "no backup was kept, or the repair is not complete");
+    }
+    {
+        Fixture f("repair-rollback");
+        f.install();
+        const auto before = snapshot(f.base);
+        MapModRepairResult result;
+        std::string error;
+        {
+            std::ifstream hold(f.mod / path_utf8(MapModReceipt::file), std::ios::binary);
+            need(!repair_map_mod(f.mod, result, error) && error.find("Cannot move") != error.npos,
+                 "a repair that cannot finish succeeded: " + error);
+        }
+        need(snapshot(f.base) == before, "a failed repair changed the mod");
+        need(run_map_mod_repair(std::vector<std::string>{"--mods", path_text(f.base / L"mods")}) == 0 &&
+                 !fs::exists(f.mod / path_utf8(preload)),
+             "a mods folder was not repaired");
+    }
+}
 void test_cli()
 {
     Fixture f("cli");
@@ -404,6 +565,8 @@ void test_map_mod_vpk_convert()
     test_loose_and_no_level_pak();
     test_refusals();
     test_rollback();
+    test_list_text();
+    test_repair();
     test_cli();
 }
 }

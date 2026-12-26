@@ -93,7 +93,8 @@ struct NpcAssetSource
     bool installed{}, loaded{};
     std::vector<std::filesystem::path> mods;
 };
-NpcAssetSource npc_asset_source(std::string_view asset_name);
+// With a map, a mod's list for that map counts as well.
+NpcAssetSource npc_asset_source(std::string_view asset_name, std::string_view map = {});
 // A settings class name without the namespace every NPC class of the game shares (the longest common '_'-ended
 // prefix of all their class names), e.g. the part that names the kind of NPC.
 inline std::string_view npc_class_word(const NpcGameData &data, std::string_view classname)

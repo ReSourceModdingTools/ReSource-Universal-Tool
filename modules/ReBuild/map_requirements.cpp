@@ -135,17 +135,17 @@ static bool installed_game_read(const std::atomic_bool *cancel)
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 }
-ModelSourceLookup installed_model_sources(const std::atomic_bool *cancel)
+ModelSourceLookup installed_model_sources(const std::atomic_bool *cancel, std::string map)
 {
-    return [cancel](const std::string &model) -> std::optional<NpcAssetSource> {
+    return [cancel, map = std::move(map)](const std::string &model) -> std::optional<NpcAssetSource> {
         if (!installed_game_read(cancel))
             return {};
-        return npc_asset_source(model);
+        return npc_asset_source(model, map);
     };
 }
-NpcModelLookup installed_npc_models(const std::atomic_bool *cancel)
+NpcModelLookup installed_npc_models(const std::atomic_bool *cancel, std::string map)
 {
-    return [cancel](const Entity &e) -> NpcModelUse {
+    return [cancel, map = std::move(map)](const Entity &e) -> NpcModelUse {
         const auto cls = npc_class(e);
         if (cls.empty() || !installed_game_read(cancel))
             return {};
@@ -157,7 +157,7 @@ NpcModelLookup installed_npc_models(const std::atomic_bool *cancel)
                         break;
         NpcModelUse out{npc_model(cls, settings), {}};
         if (!out.model.empty())
-            out.source = npc_asset_source(out.model);
+            out.source = npc_asset_source(out.model, map);
         return out;
     };
 }
@@ -191,7 +191,8 @@ MapRequirements collect_map_requirements(const Document &document, const std::ve
             out.problems.push_back({e.id, "NPC model \"" + use.model +
                                               "\" is installed, but neither the game nor an enabled mod loads it on this "
                                               "map, so the NPC does not show. Fix: choose other AI settings, or list its "
-                                              "package in the preload.rson of its mod."});
+                                              "package in the preload.rson of its mod, for every map, or in the "
+                                              "mod's PakList for this map."});
         else if (!use.source.mods.empty())
             by_mod[titles_of(use.source.mods)].add(e.id, use.model);
     }
@@ -216,7 +217,8 @@ MapRequirements collect_map_requirements(const Document &document, const std::ve
                 out.problems.push_back({ObjectId{}, "Scene script \"" + map_scripts::display_name(s) + "\" uses the model \"" +
                                                         model + "\", which is installed, but neither the game nor an "
                                                         "enabled mod loads it on this map, so that part is left out. "
-                                                        "Fix: list its package in the preload.rson of its mod."});
+                                                        "Fix: list its package in the preload.rson of its mod, for "
+                                                        "every map, or in the mod's PakList for this map."});
             else if (!source->mods.empty())
                 add(scenes_by_mod[titles_of(source->mods)], model);
         }

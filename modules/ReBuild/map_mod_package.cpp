@@ -6,6 +6,8 @@
 #include "formats/map_project_io.hpp"
 #include "formats/rb_audio_zones_scripts.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
+#include "formats/rpak_resident_models.hpp"
+#include "foundation/map_pak_lists.hpp"
 #include "modules/ReBuild/map_mod_package_panel.hpp"
 #include "foundation/map_mod_rpak_only.hpp"
 #include "formats/wrap.hpp"
@@ -2200,14 +2202,27 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
                     stream_file(input.handle.get());
             }
         }
-        for (auto path : o.curated_assets)
+        // What a package is for is declared here, where it is added: a package RUT made for this map and one the user
+        // adds to it load with the map, and only what every map needs is loaded on every map.
+        std::vector<std::string> every_map_paks;
+        auto added_assets = o.curated_assets;
+        added_assets.insert(added_assets.end(), o.every_map_assets.begin(), o.every_map_assets.end());
+        for (std::size_t added = 0; added < added_assets.size(); ++added)
         {
+            auto path = added_assets[added];
             path = std::filesystem::absolute(path).lexically_normal();
             auto name = safe_asset_name(path);
             need(assets.emplace(lower(name), inputs.size()).second, "Duplicate curated asset basename");
             admit(path, map_layout_folder("pakFolder") + name);
             if (lower(path_text(path.extension())) == ".rpak")
+            {
                 rpaks.push_back(name);
+                if (added >= o.curated_assets.size())
+                {
+                    need(lower(name) != lower(o.map_name + ".rpak"), "The map's own package cannot load on every map");
+                    every_map_paks.push_back(name);
+                }
+            }
             else
                 stream_file(inputs.back().handle.get());
         }
@@ -2261,6 +2276,7 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
             auto package = open_rpak_mapped(input.path);
             need(package.version == 8 && package.assets.size() == asset_count,
                  "Curated RPAK asset count changed after parser admission");
+            require_resident_model_room(package.storage->span(), name);
             for (const auto &a : package.assets)
                 if (const auto [held, added] = guids.emplace(a.guid, name); !added)
                 {
@@ -3312,7 +3328,7 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
             GetSystemTimeAsFileTime(&now);
             const auto pak = write_static_prop_rui_pak(
                 o.map_name, prop_rui, (std::uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime);
-            // Beside a level package the project supplies, the data is a package of its own that preload.rson lists.
+            // Beside a level package the project supplies, the data is a package of its own in the map's list.
             const auto name = own_level ? o.map_name + "_props.rpak" : o.map_name + ".rpak";
             if (own_level)
             {
@@ -3355,22 +3371,27 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
                                  "\"\n    \"description\" \"" +
                                  vdf("description", o.mod_description, "Apex map made with ReSource") + "\"\n}\n";
         generated_text("mod.vdf", descriptor);
-        if (!rpaks.empty())
-        {
-            std::string preload = "Paks:\n[\n";
-            for (const auto &name : rpaks)
-                if (lower(name) != lower(o.map_name + ".rpak"))
-                    preload += "    \"" + name + "\"\n";
-            preload += "]\n";
-            generated_text(map_layout_folder("pakFolder") + "preload.rson", preload);
-        }
+        if (!every_map_paks.empty())
+            generated_text(map_layout_folder("pakFolder") + PakLists::preload_file, preload_list(every_map_paks));
+        std::vector<LevelPak> map_paks;
+        for (const auto &name : rpaks)
+            if (lower(name) != lower(o.map_name + ".rpak") &&
+                std::ranges::find(every_map_paks, name) == every_map_paks.end())
+                map_paks.push_back({name, PakContext::client});
+        // The place only the mod's own look-up finds; map_pak_lists.hpp has the reason.
+        if (!map_paks.empty())
+            generated_text(own_level_list(o.mod_folder, o.map_name), level_list_with({}, map_paks));
         manifest << ']';
+        std::string every_map_names;
+        for (const auto &name : every_map_paks)
+            every_map_names += (every_map_names.empty() ? "" : ",") + json_string(name);
         std::ostringstream receipt_out;
         receipt_out << "{\"schema\":" << json_string(MapModReceipt::schema) << ",\"map\":" << json_string(o.map_name)
                     << ",\"map_version\":" << json_string(o.map_version)
                     << ",\"engine_ready\":false"
                     << (files_in_rpak ? ",\"requires_plugins\":" + map_mod_plugin_requirement_json() : std::string())
-                    << ",\"files\":" << manifest.str()
+                    << ",\"files\":" << manifest.str() << ",\"" << MapModReceipt::every_map_paks << "\":["
+                    << every_map_names << ']'
                     << ",\"marker_self_hashed\":false,\"warnings\":[";
         for (std::size_t i = 0; i < result.warnings.size(); ++i)
         {
@@ -3455,6 +3476,8 @@ int run_map_mod_package(std::span<const std::string> args)
             auto value = args[++i];
             if (key == "--asset")
                 o.curated_assets.push_back(path_utf8(value));
+            else if (key == "--every-map-asset")
+                o.every_map_assets.push_back(path_utf8(value));
             else
             {
                 need(once.insert(key).second, "Repeated map mod CLI option");

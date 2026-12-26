@@ -1,4 +1,5 @@
 #include "formats/file_stat_cache.hpp"
+#include "formats/rpak_resident_models.hpp"
 #include "formats/map_asset_isolation.hpp"
 #include "foundation/map_naming.hpp"
 #include "formats/native_package_revision.hpp"
@@ -2814,6 +2815,7 @@ struct Builder
             append(out, b.bytes);
         put(out, 24, out.size(), 8);
         put(out, 48, out.size(), 8);
+        give_resident_model_room(out);
         return out;
     }
 };

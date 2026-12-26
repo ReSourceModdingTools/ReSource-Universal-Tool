@@ -176,6 +176,14 @@
 			"at": "^int coreBuildTime",
 			"do": "uncomment",
 			"to": "SoulTitanCore_SetNextAvailableTime"
+		},
+		{
+			"in": "SetPlayerLostTitanTime",
+			"at": "^player\\.s\\.lostTitanTime = ",
+			"do": "replace",
+			"text": [
+				"\tplayer.s.lostTitanTime <- Time()"
+			]
 		}
 	],
 	"class/CTitanSoul.nut": [

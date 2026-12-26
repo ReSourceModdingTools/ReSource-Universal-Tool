@@ -723,6 +723,14 @@
 	],
 	"titan/_titan_triple_health.gnut": [
 		{
+			"in": "",
+			"at": "^const LOW_HEALTH_WARNING_SOUND",
+			"do": "replace",
+			"text": [
+				"const LOW_HEALTH_WARNING_SOUND = \"tf2pon_vortex_gun_explosivewarningbeep\""
+			]
+		},
+		{
 			"in": "HealthRegenInit",
 			"at": "^AddSoulInitFunc\\( TitanHealthRegenThink",
 			"do": "uncomment"

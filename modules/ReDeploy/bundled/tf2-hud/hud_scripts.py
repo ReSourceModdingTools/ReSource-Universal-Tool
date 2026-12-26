@@ -4,7 +4,8 @@ import json
 import re
 
 PREFIX = 'ResourceTitanfallHUD_'
-# Season 3 widgets without a Titanfall 2 widget of the same name. The map-object icons stay the ones of Season 3.
+# Season 3 widgets without a Titanfall 2 widget of the same name. Season 3 sets more on the icon of a map object
+# than Titanfall 2 has: hud_overrides.minimap picks the objects that can have the widget of Titanfall 2.
 ALIASES = {
     'gamestate_info_survival': 'gamestate_info',
     'gamestate_info_shadow_squad': 'gamestate_info',
@@ -52,7 +53,7 @@ def contracts(widgets, arguments, sizes, restarted, own):
     """widgets {Titanfall 2 name: [converted name, other names]}, arguments {name: {argument: type}}, sizes {name: (width, height)},
     restarted: the routes of rui_lifetime.restarted_sources, own: the routes of the widgets that this Season 3 has."""
     routes = {name: pak(names[0]) for name, names in widgets.items()}
-    names = [PREFIX + x for x in ('MapWidget', 'RegisterWidget', 'AllowArgument', *CALLS, 'GetDisplayRui', 'ApplyRetailResolution')]
+    names = [PREFIX + x for x in ('MapWidget', 'RegisterWidget', 'AllowArgument', 'IsConverted', *CALLS, 'GetDisplayRui', 'ApplyRetailResolution')]
     lines = ['global function ' + name for name in names]
     # A rebuild finds these names here and keeps them, so a mod made with one of them stays right.
     lines += ['', *(f'// also {pak(other)}' for each in sorted(widgets) for other in widgets[each][1:])]
@@ -72,6 +73,8 @@ def contracts(widgets, arguments, sizes, restarted, own):
     lines += [
         '    }', '    if ( source == $"ui/minimap_square_frame.rpak" && ResourceTitanfallHUD_IsEnabled() )',
         '        file.widgets[rui] <- source', '}', '',
+        'bool function ResourceTitanfallHUD_IsConverted( var rui )', '{',
+        '    return rui in file.widgets && file.widgets[rui] != $"ui/minimap_square_frame.rpak"', '}', '',
         'bool function ResourceTitanfallHUD_AllowArgument( var rui, string name, string expectedType )', '{',
         '    if ( !(rui in file.widgets) )', '        return true', '    switch ( file.widgets[rui] )', '    {',
     ]

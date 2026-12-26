@@ -14,6 +14,7 @@ import rut_job_log
 if (folder := str(rut_paths.ROOT / 'modules/ReDeploy/scripts')) not in sys.path:
     sys.path.append(folder)
 
+import atlas_names  # noqa: E402
 import rui_text_images  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
@@ -174,6 +175,27 @@ def key_caps(game, images, work):
     return rows, [manifest], {widget: f'ui/{NAME}_{widget}.rpak' for widget in KEYCAPS}
 
 
+def own_images(game, images, text_names, work):
+    """[UIMG recipe] of the images that the minimap widgets of Season 3 still ask for and Season 3 no longer has, under their own names."""
+    host = rui.HOME / 'build/resource_universal.exe'
+    paks = [pak for stem in ('ui', 'common', 'startup') for pak in sorted((game / PAKS).glob(stem + '*.rpak'))]
+    there = {name for pak in paks for atlas in atlas_names.atlases(pak, host) for name in atlas['names']}
+    sheets = {}
+    pak = game / PAKS / 'ui.rpak'
+    names = [row['name'] for row in rui.list_native_widgets(pak, host) if row['name'].startswith('minimap_')]
+    asked = set()
+    for _, project in rui.retail_projects(pak, names, work / 'projects', host):
+        bindings = project.get('preview_bindings', {})
+        asked.update(bindings.get('images', {}).values(), bindings.get('image_dependencies', []))
+    for image in sorted(asked - set(text_names)):
+        if int(sprite_hash(image), 16) not in there and (sheet := sprite_source(images, image)):
+            sheets.setdefault(sheet, []).append(image)
+    return [
+        build_atlas_recipe(sheet, work / 'sheets' / str(at), f'{NAME}_own_{at}', {sprite_hash(i): i for i in found}, image_aliases={i: i for i in found})
+        for at, (sheet, found) in enumerate(sheets.items())
+    ]
+
+
 @rut_job_log.tracked('interface')
 def convert(job):
     """Write the packages, and beside them the names and sizes of what is inside."""
@@ -199,15 +221,19 @@ def convert(job):
 
     job.report(f'Converting {len(selected)} widgets and {len(wanted)} images')
     keys, key_atlases, key_routes = key_caps(job.game, images, job.work / 'keys')
+    text_names = rui_text_images.installed(job.game)
+    own_atlases = own_images(job.game, images, text_names, job.work / 'own')
     more_names = installed_names(job.game, rui.widget_names(ui, selected, NAME))
     report = rui.convert_universal(
         ui, job.work / 'converted', assets=selected, name=NAME, additional_images=wanted, source_images=images,
-        layout_options=LAYOUT_OPTIONS, also_named=more_names, more_widgets=keys, more_atlases=key_atlases,
-        faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))), text_names=rui_text_images.installed(job.game),
+        layout_options=LAYOUT_OPTIONS, also_named=more_names, more_widgets=keys, more_atlases=[*key_atlases, *own_atlases],
+        faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))), text_names=text_names,
     )
     # An image only a map package has is drawn by that map alone; every other one must be there.
     for image in report['missing_images']:
         job.report(f'Titanfall 2 has no image {image} outside its maps')
+    for image, places in report.get('blank_defaults', {}).items():
+        job.report(f'No image {image} for {", ".join(places)}: it draws nothing until a script sets one')
     shutil.copytree(job.work / 'converted' / PAKS, out / PAKS)
     for program in (job.work / 'keys' / PAKS).iterdir():
         shutil.copyfile(program, out / PAKS / program.name)

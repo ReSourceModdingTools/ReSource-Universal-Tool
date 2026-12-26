@@ -12,6 +12,7 @@ global function NpcIntellect_DropWeapon
 global function NpcIntellect_TakeUpWeapon
 global function NpcIntellect_HoldKill
 global function NpcIntellect_SetHackable
+global function NpcIntellect_OwnVoice
 
 struct DeathHold
 {
@@ -23,6 +24,10 @@ struct DeathHold
     entity inflictor
     int source
 }
+
+// A line of an AI settings file: the speaker whose recordings this kind of NPC uses, such as "sarah". Without the line
+// it talks with any voice of the catalog, with a speaker the catalog lacks it stays silent.
+const string OWN_VOICE_KEY = "npc_intellect_voice"
 
 struct DroppedWeapon
 {
@@ -45,6 +50,14 @@ struct
     table<entity, bool> letDie // he dies of a hit that was judged already
     table<string, void functionref( entity )> stockEvents
 } file
+
+string function NpcIntellect_OwnVoice( entity npc )
+{
+    if ( !IsValid( npc ) || !npc.IsNPC() )
+        return ""
+    var name = npc.Dev_GetAISettingByKeyField( OWN_VOICE_KEY )
+    return type( name ) == "string" ? expect string( name ) : ""
+}
 
 // Whoever is in 1 of the tables above leaves all of them when his entity goes.
 void function Remember( entity who )

@@ -6,4 +6,5 @@ npc_soldier_tf1_barker
     DefaultModelName_IMC "@models/humans/mcor_hero/officer/mcor_hero_officer.mdl@"
     DefaultModelName_MIL "@models/humans/mcor_hero/officer/mcor_hero_officer.mdl@"
     DefaultWeapon "mp_weapon_rspn101"
+    npc_intellect_voice "barker"
 }

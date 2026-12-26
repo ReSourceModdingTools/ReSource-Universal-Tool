@@ -6,4 +6,5 @@ npc_soldier_tf1_blisk
     DefaultModelName_IMC "@models/humans/imc_villain/blisk/imc_villain_blisk.mdl@"
     DefaultModelName_MIL "@models/humans/imc_villain/blisk/imc_villain_blisk.mdl@"
     DefaultWeapon "mp_weapon_rspn101"
+    npc_intellect_voice "blisk"
 }

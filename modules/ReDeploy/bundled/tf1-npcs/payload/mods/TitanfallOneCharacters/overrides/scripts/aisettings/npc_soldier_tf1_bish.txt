@@ -6,4 +6,5 @@ npc_soldier_tf1_bish
     DefaultModelName_IMC "@models/humans/mcor_hero/bish/mcor_hero_bish.mdl@"
     DefaultModelName_MIL "@models/humans/mcor_hero/bish/mcor_hero_bish.mdl@"
     DefaultWeapon "mp_weapon_rspn101"
+    npc_intellect_voice "bish"
 }

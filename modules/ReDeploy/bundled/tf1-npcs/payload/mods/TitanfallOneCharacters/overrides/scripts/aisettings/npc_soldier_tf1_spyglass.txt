@@ -6,4 +6,5 @@ npc_soldier_tf1_spyglass
     DefaultModelName_IMC "@models/humans/imc_villain/spyglass/imc_villain_spyglass.mdl@"
     DefaultModelName_MIL "@models/humans/imc_villain/spyglass/imc_villain_spyglass.mdl@"
     DefaultWeapon "mp_weapon_rspn101"
+    npc_intellect_voice "spyglass"
 }

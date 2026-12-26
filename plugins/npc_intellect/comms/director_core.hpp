@@ -69,8 +69,9 @@ class Director
     const Catalog& catalog() const;
 
     // A voice for life. The members of a squad share voices as evenly as the bank allows, and the voice of a leader
-    // is not given to anybody else in his squad while another is left.
-    int cast(Handle soldier, SquadId squad, bool leader, Random& random);
+    // is not given to anybody else in his squad while another is left. `own`: the speaker his kind of NPC names, he
+    // gets only the voices of that one, "sarah" also "sarah_2". Without any in the catalog he has no voice.
+    int cast(Handle soldier, SquadId squad, bool leader, Random& random, std::string own = {});
     int voice_of(Handle soldier) const;
     // Gives him another voice for good. False when the catalog has no such voice.
     bool assign(Handle soldier, int voice);
@@ -98,6 +99,7 @@ class Director
         int voice = -1; // below 0: the catalog has none for him yet
         SquadId squad = kNoSquad;
         bool leader = false;
+        std::string own; // the speaker whose voices he may get, empty: any
     };
     int draw(Cast& soldier, Random& random) const;
     std::vector<const Take*> fitting(int voice, const std::string& kind, const Event& facts,

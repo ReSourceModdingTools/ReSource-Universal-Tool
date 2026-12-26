@@ -394,6 +394,13 @@
     ]
    }
   ],
+  "comms.own_voice": [
+   {
+    "function": "NpcIntellect_OwnVoice",
+    "signature": "string functionref( entity )",
+    "args": [ { "type": "entity", "from": "source" } ]
+   }
+  ],
   "security.say": [
    {
     "function": "NpcIntellect_SecuritySay",

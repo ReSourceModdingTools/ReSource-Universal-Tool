@@ -110,6 +110,11 @@ class BusWorld
     virtual Handle speaker(SpeakerRule rule, const Event& event) const = 0;
     virtual Audience audience(Handle speaker) const = 0;
     virtual bool mute(Handle speaker) const = 0;       // cannot speak at all
+    // The speaker his kind of NPC names as its own, whose recordings are the only ones he may use. Empty: any voice.
+    virtual std::string own_voice(Handle) const
+    {
+        return {};
+    }
     virtual double delay_scale(Handle who) const = 0;  // 1: an average soldier
     virtual void add_facts(Event& what) const = 0;     // what the speaker knows about the subject
     virtual bool has_sound(const Take& take) const = 0;

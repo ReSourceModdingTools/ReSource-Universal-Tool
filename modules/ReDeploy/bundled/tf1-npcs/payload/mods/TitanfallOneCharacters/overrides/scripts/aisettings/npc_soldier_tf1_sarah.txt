@@ -6,4 +6,5 @@ npc_soldier_tf1_sarah
     DefaultModelName_IMC "@models/humans/mcor_hero/sarah/mcor_hero_sarah.mdl@"
     DefaultModelName_MIL "@models/humans/mcor_hero/sarah/mcor_hero_sarah.mdl@"
     DefaultWeapon "mp_weapon_rspn101"
+    npc_intellect_voice "sarah"
 }

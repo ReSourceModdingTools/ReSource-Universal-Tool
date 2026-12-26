@@ -487,6 +487,11 @@ void voice_tests()
     check(distinct, "comms: nobody in the squad shares the voice of its leader");
     check(director.assign(21, captain) && director.voice_of(21) == captain && !director.assign(21, 3),
           "comms: a voice can be assigned when the catalog has it");
+    const std::string& first = director.catalog().voices.front();
+    check(director.cast(40, kSquad, false, random, "nobody") < 0 && director.voice_of(40) < 0,
+          "comms: who has a voice of his own that the catalog lacks stays silent");
+    check(director.cast(41, kSquad, false, random, first) == 0 && director.cast(42, kSquad, false, random, first) == 0,
+          "comms: who has a voice of his own gets no other");
 }
 
 void arbiter_tests()

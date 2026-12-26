@@ -70,9 +70,12 @@ def widget_names(source, assets, name):
 
 def pack_atlases(recipes, output, name):
     """Pack UIMG recipes into as few atlases as their formats allow. Returns the packages in load order."""
-    paks, manifests, groups = output / 'paks/Win64', [], {}
+    paks, manifests, groups, sheets = output / 'paks/Win64', [], {}, {}
     for manifest in map(Path, consolidate_atlas_recipes(recipes, output / 'atlas_shared', name + '_shared')['manifests']):
         document = json.loads(manifest.read_text())
+        for image in document['files'][0]['images']:
+            if sheets.setdefault(sprite_hash(image['path']), manifest) != manifest:
+                raise ValueError(f'2 different pictures are named {image["path"]}. The game needs 1 atlas for each name.')
         sheet = (Path(document['assetsDir']) / document['files'][0]['atlas']).with_suffix('.dds')
         with sheet.open('rb') as stream:
             head = stream.read(148)

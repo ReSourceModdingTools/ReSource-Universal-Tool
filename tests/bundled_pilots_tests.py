@@ -420,7 +420,7 @@ class RosterScriptTests(unittest.TestCase):
             pak.write_bytes(head + b''.join(tables) + b'BODY')
             for name in ('own.starpak', 'own.opt.starpak'):
                 (Path(folder) / name).write_bytes(b'x')
-            with unittest.mock.patch.object(tf2port, 'check_effects'):
+            with unittest.mock.patch.object(tf2port, 'check_loading'):
                 tf2port.stage_paks([pak], Path(folder) / 'Mod', 'Win64')
             made = Path(folder) / 'Mod/paks/Win64/own.rpak'
             info = redeploy.rpak_info(made)

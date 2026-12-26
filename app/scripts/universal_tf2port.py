@@ -796,6 +796,14 @@ def check_effects(paks, game=None, report=lambda text: None):
             report('No pak has these particle materials: ' + ', '.join(absent))
 
 
+def check_loading(paks, game=None, report=lambda text: None):
+    """Refuse paks, in load order, that crash the game (effects, see check_effects) or hang it when it closes (image names)."""
+    check_effects(paks, game, report)
+    from atlas_names import check
+
+    check([p for p in paks if any(row['type'] == 'uimg' for row in Tools().list([p]))], rut_paths.HOST)
+
+
 def bind_streams(pak, target, directory, streams):
     """Write a copy of a pak that opens these stream files in this directory of the game.
 
@@ -818,7 +826,7 @@ def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=Non
     game, report: see check_effects.
     """
     paks = [Path(p) for p in paks]
-    check_effects(paks, game, report)
+    check_loading(paks, game, report)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:

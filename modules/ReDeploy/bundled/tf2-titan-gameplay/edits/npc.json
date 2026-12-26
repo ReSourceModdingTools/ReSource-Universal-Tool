@@ -349,7 +349,8 @@
 				"TitanLoadoutDef ornull titanLoadout = GetTitanLoadoutForPrimary( weapon.GetWeaponClassName() )": "TitanLoadoutDef titanLoadout",
 				"if ( titanLoadout == null )": "if ( !ResourceTF2Titan_FillLoadoutForPrimary( titanLoadout, weapon.GetWeaponClassName() ) )",
 				"\n\t\texpect TitanLoadoutDef( titanLoadout )": "",
-				"ReplaceTitanLoadoutWhereDifferent(": "ResourceTF2Titan_ReplaceLoadout("
+				"ReplaceTitanLoadoutWhereDifferent(": "ResourceTF2Titan_ReplaceLoadout(",
+				"\n\t\t\tRemote_CallFunction_Replay( titan, \"ServerCallback_UpdateTitanModeHUD\" )": ""
 			}
 		},
 		{

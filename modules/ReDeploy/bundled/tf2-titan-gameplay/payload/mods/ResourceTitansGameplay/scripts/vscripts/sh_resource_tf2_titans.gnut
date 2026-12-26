@@ -42,13 +42,6 @@ const float LANDING_RING_RADIUS = 64.0
 const int LANDING_RINGS = 4
 const string DEFAULT_CHARACTER = "ion" // of a class that names none, as in Titanfall 2
 
-struct
-{
-	bool loaded = false
-	array<ResourceTF2TitanClass> classes
-	array<ResourceTF2TitanLoadout> loadouts
-} file
-
 #if SERVER
 void function CodeCallback_ResourceTitanGameplay_ModInit()
 {
@@ -94,20 +87,9 @@ void function ResourceTF2Titan_RegisterNetworking()
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanEMP" )
 }
 
-void function Load()
-{
-	if ( file.loaded )
-		return
-
-	file.loaded = true
-	file.classes = ResourceTF2TitanData_Classes()
-	file.loadouts = ResourceTF2TitanData_Loadouts()
-}
-
 ResourceTF2TitanClass ornull function FindClass( asset settings )
 {
-	Load()
-	foreach ( ResourceTF2TitanClass row in file.classes )
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
 	{
 		if ( row.settings == settings )
 			return row
@@ -119,10 +101,9 @@ ResourceTF2TitanClass ornull function FindClass( asset settings )
 // The Titans that a player can choose, then their Prime versions.
 array<asset> function ResourceTF2Titan_All()
 {
-	Load()
 	array<asset> all
 	array<asset> primes
-	foreach ( ResourceTF2TitanLoadout row in file.loadouts )
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanList_Loadouts() )
 	{
 		if ( !row.playable )
 			continue
@@ -144,8 +125,7 @@ bool function ResourceTF2Titan_Has( asset settings )
 // Titanfall 2 names a class "titan_atlas", Season 3 by the path of its settings.
 asset function ResourceTF2Titan_Settings( string name )
 {
-	Load()
-	foreach ( ResourceTF2TitanClass row in file.classes )
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
 	{
 		if ( row.name == name || row.path == name )
 			return row.settings
@@ -224,10 +204,9 @@ TitanLoadoutDef function ResourceTF2Titan_Loadout( asset settings )
 // Titanfall 2 calls this OverwriteLoadoutWithDefaultsForSetFile.
 void function ResourceTF2Titan_FillLoadout( TitanLoadoutDef loadout, asset settings )
 {
-	Load()
 	string character = ResourceTF2Titan_CharacterName( settings )
 	loadout.setFile = settings
-	foreach ( ResourceTF2TitanLoadout row in file.loadouts )
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanList_Loadouts() )
 	{
 		if ( row.titanClass != character )
 			continue
@@ -251,14 +230,27 @@ void function CopyRow( TitanLoadoutDef loadout, ResourceTF2TitanLoadout row )
 	loadout.primeTitanRef = row.primeRef
 	loadout.difficulty = row.difficulty
 	loadout.primary = row.primary
-	loadout.primaryMods = []
+	loadout.primaryMods = clone row.primaryMods
 	if ( loadout.primaryMod != "" )
 		loadout.primaryMods.append( loadout.primaryMod )
 	loadout.melee = row.melee
 	loadout.ordnance = row.ordnance
+	loadout.ordnanceMods = clone row.ordnanceMods
 	loadout.special = row.special
+	loadout.specialMods = clone row.specialMods
 	loadout.antirodeo = row.antirodeo
 	loadout.coreAbility = row.coreAbility
+}
+
+// Titanfall 1 paints the same body for each side. The scripts put this skin on right after the Titan has its loadout.
+int function SkinOfTeam( asset settings, int team )
+{
+	ResourceTF2TitanClass ornull row = FindClass( settings )
+	if ( row == null )
+		return 0
+
+	expect ResourceTF2TitanClass( row )
+	return team == TEAM_MILITIA ? row.militiaSkin : row.imcSkin
 }
 
 int function ResourceTF2Titan_SkinIndex( TitanLoadoutDef loadout )
@@ -392,6 +384,9 @@ void function ResourceTF2Titan_GiveLoadout( entity titan, TitanLoadoutDef loadou
 {
 	Assert( IsAlive( titan ) )
 	Assert( titan.IsTitan() )
+
+	if ( titan.IsNPC() && loadout.skinIndex == 0 )
+		loadout.skinIndex = SkinOfTeam( loadout.setFile, titan.GetTeam() )
 
 	loadout.primaryMods.removebyvalue( "" )
 	if ( loadout.primary != "" )
@@ -535,8 +530,7 @@ void function ApplyPassivesToWeapons( entity titan, TitanLoadoutDef loadout )
 // The loadout whose main weapon this is. False if no Titan has it.
 bool function ResourceTF2Titan_FillLoadoutForPrimary( TitanLoadoutDef loadout, string primary )
 {
-	Load()
-	foreach ( ResourceTF2TitanLoadout row in file.loadouts )
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanList_Loadouts() )
 	{
 		if ( row.primary != primary )
 			continue

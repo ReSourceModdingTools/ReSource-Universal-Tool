@@ -190,7 +190,7 @@ def without_absent(values, fields, held):
     return {**values, **dict.fromkeys(absent, '')}, [f'{k} ({v})' for k, v in absent.items()]
 
 
-def build(rows, models, *, tools, stock, server, work, held, report=lambda text: None):
+def build(rows, models, *, tools, stock, server, work, held, report=lambda text: None, name=PACK):
     """The pak with these classes, for the package of the game that holds its own ones. models: {source path: route}.
     held( name ) says whether the game loads an asset of this name."""
     template = player_settings.export(tools, stock, [TEMPLATE], work / 'export').get(TEMPLATE)
@@ -216,4 +216,4 @@ def build(rows, models, *, tools, stock, server, work, held, report=lambda text:
         report('Season 3 has no place for these settings of a Titan: ' + ', '.join(sorted(nowhere)))
     if gone:
         report('These assets of the Titans are not in the game and stay empty: ' + ', '.join(sorted(gone)))
-    return player_settings.pack(PACK, assets, {data['layout']['name']: data['layout']}, work, [stock])
+    return player_settings.pack(name, assets, {data['layout']['name']: data['layout']}, work, [stock])

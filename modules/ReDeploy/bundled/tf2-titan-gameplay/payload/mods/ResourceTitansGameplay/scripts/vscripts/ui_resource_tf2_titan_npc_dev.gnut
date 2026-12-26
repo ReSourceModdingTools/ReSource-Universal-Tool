@@ -34,7 +34,7 @@ void function OpenChoice( var words )
 
 void function Choices()
 {
-	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanData_Classes() )
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
 		SetupDevFunc( row.name, Run, "resource_titan_npc spawn " + row.name + " " + file.words )
 }
 

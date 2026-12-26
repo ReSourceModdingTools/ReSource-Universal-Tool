@@ -16,10 +16,11 @@ import npc_mods  # noqa: E402
 import rui_hud  # noqa: E402
 import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
+import titan_mods  # noqa: E402
 import titan_npcs  # noqa: E402
 import titans  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
-from pilots import config_edits, effects  # noqa: E402
+from pilots import effects  # noqa: E402
 from weapons import assets, lacking  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
@@ -34,29 +35,11 @@ DOME_EFFECT = 'P_shield_hld_01_CP'  # what is seen of it. Season 3 has the effec
 NAMESPACE = 'resource/tf2/titan_gameplay'
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 DAMAGE = 'scripts/vscripts/cl_resource_tf2_titan_damage.gnut'
-ENGLISH = 'resource/r1_english.txt'
 
 
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding='utf-8', newline='\n')
-
-
-def converted_models(job, tools, profile, source, names, mod):
-    """{source model: its place in Season 3} from the paks of a mod that is installed before."""
-    paks = sorted((job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak'))
-    if not paks:
-        raise ValueError(f'{mod} is not in {job.game}. Install it first.')
-    content = sorted({a['name'] for pak in paks for a in tf2port.made(tools, pak).values() if a['type'] == 'mdl_'})
-    routes = {}
-    for name, found in zip(names, source.named_models(names)):
-        if not found:
-            continue
-        places = tf2port.ported_routes(profile, content, found[1], found[2])
-        if len(places) != 1:
-            raise ValueError(f'{mod} has {len(places)} models for {name}. Install it again.')
-        routes[name] = places[0]
-    return routes
 
 
 def converted_effects(job, tools, profile, source, files, names):
@@ -80,15 +63,6 @@ def table(tools, pak, name, work):
         raise ValueError(f'{pak} has no table {name}')
     with path.open(encoding='utf-8', newline='') as stream:
         return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
-
-
-def labels(job, files):
-    """'#KEY' -> the text of the source game when this Season 3 does not know the key."""
-    known = set()
-    for path in (job.game / 'platform/resource/localization').rglob('*english*.txt'):
-        known |= config_edits.translations(path.read_bytes()).keys()
-    words = config_edits.translations(files.unpack([ENGLISH])[ENGLISH].read_bytes())
-    return lambda key: config_edits.labelled(key, known, words).replace('"', "'")
 
 
 def npc_types(job, folder, files, classes, routes, label):
@@ -130,14 +104,14 @@ def build(job):
     if not rows:
         raise ValueError(f'{source.data["label"]} has no Titan classes')
     everything = titans.roster(files.names, files.text)
-    routes = converted_models(job, tools, profile, source, sorted({m for r in rows for m in r['models']} | set(titans.models(everything))), BODIES)
+    routes = titan_mods.converted_models(job, tools, profile, source, sorted({m for r in rows for m in r['models']} | set(titans.models(everything))), BODIES)
     damage = titan_damage.families(files.names, files.text)
-    broken = {**routes, **converted_models(job, tools, profile, source, titan_damage.gibs(damage), BODIES)}
+    broken = {**routes, **titan_mods.converted_models(job, tools, profile, source, titan_damage.gibs(damage), BODIES)}
     write(folder / DAMAGE, titan_damage.script(damage, titan_damage.bodies(rows, damage), broken))
-    dome = converted_models(job, tools, profile, source, [DOME], WEAPONS)[DOME]
+    dome = titan_mods.converted_models(job, tools, profile, source, [DOME], WEAPONS)[DOME]
     common = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
     properties = table(tools, common, 'titan_properties', job.work / 'table')
-    label = labels(job, files)
+    label = titan_mods.labels(job, files)
     kinds = npc_types(job, folder, files, {row['id']: row['settings']['global']['bodymodel'] for row in rows}, routes, label)
     for row in rows:
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
@@ -147,18 +121,4 @@ def build(job):
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT])
     # The 2 mods this one is made for count even while the user has them switched off.
-    installed = tf2port.installed_guids(tools, job.game)[0].union(
-        *(tf2port.made(tools, pak) for mod in (BODIES, WEAPONS) for pak in (job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak')))
-    for platform in profile['port']['platforms']:
-        stock = job.game / 'paks' / platform / 'common.rpak'
-        if stock.is_file():
-            work = job.work / 'classes' / platform
-            work.mkdir(parents=True, exist_ok=True)
-            always = sorted({pak for kind in lacking.ALWAYS for pak in stock.parent.glob(kind)})
-            loaded = installed | {tf2port.guid_key(a['guid']) for a in tools.listed(always) if a.get('guid')}
-            pak = titan_classes.build(rows, routes, tools=tools, stock=stock, server=Path(root) / 'server.dll', work=work,
-                                      held=lambda name: tf2port.name_guid(name) in loaded, report=job.report)
-            if late := tf2port.loaded_too_late(tools, job.game, folder, pak):
-                raise ValueError(f'{folder.name} needs assets of mods that the game loads after it: ' + ', '.join(sorted(late)))
-            # A dedicated server draws nothing.
-            tf2port.stage_paks([*drawn, pak] if platform == lacking.CLIENT else [pak], folder, platform, game=job.game, report=job.report)
+    titan_mods.add_classes(job, folder, rows, routes, root=root, tools=tools, profile=profile, mods=(BODIES, WEAPONS), drawn=drawn)

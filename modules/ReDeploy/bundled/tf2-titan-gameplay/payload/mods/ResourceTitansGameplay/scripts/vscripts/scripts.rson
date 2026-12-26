@@ -2,6 +2,7 @@ When: "SERVER || CLIENT || UI"
 Scripts:
 [
     sh_resource_tf2_titan_data.gnut
+    sh_resource_tf2_titan_list.gnut
 ]
 
 When: "SERVER || CLIENT"

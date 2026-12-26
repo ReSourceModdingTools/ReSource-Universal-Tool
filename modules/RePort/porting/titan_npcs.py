@@ -82,6 +82,8 @@ STRUCTS = """global struct ResourceTF2TitanClass
 	bool startWithShields
 	bool damageStates
 	array<string> mods
+	int imcSkin
+	int militiaSkin
 }
 
 global struct ResourceTF2TitanLoadout
@@ -98,6 +100,9 @@ global struct ResourceTF2TitanLoadout
 	string special
 	string antirodeo
 	string coreAbility
+	array<string> primaryMods
+	array<string> ordnanceMods
+	array<string> specialMods
 }
 """
 
@@ -108,13 +113,14 @@ def _flag(row, name):
     return 'true' if str(values.get(name, '0')).strip('"') == '1' else 'false'
 
 
-def script(rows, properties, kinds, models, dome, dome_effect, texts, camos):
-    """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load,
-    the texts {'#KEY': text} that the scripts show and the camos in the order of the source game."""
+def data_rows(rows, properties):
+    """The fields of the 2 structs, for the classes and for the loadouts of the source game. A row of the loadouts can also have the
+    names of weapon mods: {'primaryMods': [name]}."""
     known = {row['id'] for row in rows}
     classes = [[f'settings = $"{titan_classes.route(r["id"])}"', f'name = {quote(r["id"])}', f'path = {quote(titan_classes.route(r["id"]))}',
                 *(f'{field} = {_flag(r, key)}' for field, key in FLAGS.items()),
-                *(f'mods.append( {quote(m)} )' for m in r['settings']['mods'])] for r in rows]
+                *(f'mods.append( {quote(m)} )' for m in r['settings']['mods']),
+                *(f'{field} = {number}' for field, number in r.get('skins', {}).items())] for r in rows]
     loadouts = []
     for row in properties:
         sets = {key: row.get(key, '').casefold() for key in ('setFile', 'primeSetFile')}
@@ -123,12 +129,32 @@ def script(rows, properties, kinds, models, dome, dome_effect, texts, camos):
         loadouts.append([f'titanClass = {quote(row["titanRef"])}', f'primeRef = {quote(row.get("primeTitanRef", ""))}',
                          f'playable = {row["mp_npcUseAllowed"].casefold()}', f'difficulty = {int(row["difficulty"])}',
                          *(f'{key} = $"{titan_classes.route(name)}"' for key, name in sets.items() if name in known),
-                         *(f'{key} = {quote(row[key])}' for key in PARTS)])
+                         *(f'{key} = {quote(row[key])}' for key in PARTS),
+                         *(f'{part}Mods.append( {quote(mod)} )' for part in PARTS for mod in row.get(f'{part}Mods', ()))])
+    return classes, loadouts
+
+
+def _values(kind, name, values):
+    return [f'array<{kind}> function {name}()', '{', '\treturn [', *(f'\t\t{v},' for v in values), '\t]', '}', '']
+
+
+def more(prefix, rows, properties, models):
+    """The script of a mod that adds Titans to those of script(): the classes, their loadouts and the models to load."""
+    classes, loadouts = data_rows(rows, properties)
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Models')] + ['']
+    out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
+    return '\n'.join(out + _values('asset', prefix + 'Models', [f'$"{m}"' for m in models]))
+
+
+def script(rows, properties, kinds, models, dome, dome_effect, texts, camos):
+    """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load,
+    the texts {'#KEY': text} that the scripts show and the camos in the order of the source game."""
+    classes, loadouts = data_rows(rows, properties)
     prefix = 'ResourceTF2TitanData_'
     out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos')] + ['', STRUCTS]
     out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
     for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('string', 'Camos', [quote(c) for c in camos]), ('asset', 'Models', [f'$"{m}"' for m in models])):
-        out += [f'array<{kind}> function {prefix}{name}()', '{', '\treturn [', *(f'\t\t{v},' for v in values), '\t]', '}', '']
+        out += _values(kind, prefix + name, values)
     for name, value in (('Dome', dome), ('DomeEffect', dome_effect)):
         out += [f'asset function {prefix}{name}()', '{', f'\treturn $"{value}"', '}', '']
     out += [f'string function {prefix}Label( string key )', '{', '\tswitch ( key )', '\t{',

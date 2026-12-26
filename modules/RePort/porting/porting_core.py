@@ -66,7 +66,7 @@ NAMES = {
 
 BASIC_MODEL_PROFILES = {'basic-opaque-model-defaults', 'basic-translucent-model-scroll'}
 
-COMPANIONS = {'.vg', '.phy', '.rson', '.uber', '.vvd', '.vtx', '.dxbc', '.hlsl'}
+COMPANIONS = {'.vg', '.phy', '.rson', '.uber', '.vvd', '.vtx', '.dxbc', '.hlsl', '.skins'}
 
 sys.path.insert(0, str(HERE / 'packing_tool'))
 # RUT root holds the shared helpers (universal_resources) used by every
@@ -1227,6 +1227,8 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         port_resolution.ResolutionCache(run / 'source_cache') if packages and options.get('deduplicate', True) else None
     )
     if models:
+        for skins in port_resolution.place_runtime_skins(model_paths, packages, dependencies.get('rsx'), run, emit, cancel, cache):
+            event(emit, f'{skins.name}: skins of the source game added.')
         resolved = port_resolution.resolve_vpk_materials_batch(
             model_paths, shared, packages, dependencies.get('rsx'), emit, cancel, cache=cache
         )
@@ -1837,10 +1839,13 @@ def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_l
 def _relink_bundle(task, links_by_frame, allow_external):
     """Edit a single project's models sequentially under its own receipt."""
     import port_models
+    import runtime_skins
     from resource_model.receipts import record_native_edits
-    files, assets, manifest, widened = task
+    source, files, assets, manifest, widened = task
     results = []
     for file, frame in files:
+        if runtime_skins.add(source, file, lambda name, kind: port_models.links_material(links_by_frame[frame], name, kind)):
+            record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='runtime-skins')
         linked = port_models.relink_materials(
             file, links_by_frame[frame], required_rigid_shader='rgdc' if widened else None
         )
@@ -1882,7 +1887,7 @@ def _relink_models(models, material_links, frame_material_links, options, report
     limit = options.get('model_workers', 1)
     if options.get('model_backend') not in (None, 'process'):
         limit = 1
-    for index, (_, converted) in enumerate(models):
+    for index, (source, converted) in enumerate(models):
         check_cancel(cancel)
         files = []
         for file in map(Path, converted['files']):
@@ -1904,7 +1909,7 @@ def _relink_models(models, material_links, frame_material_links, options, report
             limit = 1
         seen.update(roots)
         widened = (converted.get('static_geometry') or {}).get('position_stream') == 'float32'
-        task = (files, assets, manifest, widened)
+        task = (source, files, assets, manifest, widened)
         size = sum(Path(file).stat().st_size for file in converted['files'])
         tasks.append((index, task, size))
     allow_external = options.get('allow_external', False)

@@ -13,6 +13,8 @@ global function ResourceTF2Titan_StartsWithShields
 global function ResourceTF2Titan_HasDamageStates
 global function ResourceTF2Titan_SkinIndex
 global function ResourceTF2Titan_CamoIndex
+global function ResourceTF2Titan_Paint
+global function ResourceTF2Titan_CopyPaint
 global function ResourceTF2Titan_DecalIndex
 global function ResourceTF2Titan_HasPassive
 global function ResourceTF2Titan_GetSoulBatteryCount
@@ -269,6 +271,46 @@ int function ResourceTF2Titan_CamoIndex( TitanLoadoutDef loadout )
 	return loadout.isPrime == PRIME ? loadout.primeCamoIndex : loadout.camoIndex
 }
 
+// The only place that paints a Titan or its weapon. skin and camo are the numbers of Titanfall 2, camo is 0 or less for none.
+void function ResourceTF2Titan_Paint( entity model, int skin, int camoSkin, int camo )
+{
+	int pattern = camo > 0 ? CamoPattern( camo ) : -1
+	int row = pattern >= 0 ? PaintRow( model, camoSkin ) : -1
+	if ( row < 0 )
+	{
+		pattern = -1
+		row = PaintRow( model, skin )
+	}
+
+	model.SetSkin( maxint( row, 0 ) )
+	model.SetCamo( pattern )
+}
+
+// The look of one model of a Titan on another. Their colors of weak spots start at different numbers and are not copied.
+void function ResourceTF2Titan_CopyPaint( entity from, entity to )
+{
+	int row = from.GetSkin()
+	row = row == PaintRow( from, row ) ? PaintRow( to, row ) : 0
+	to.SetSkin( maxint( row, 0 ) )
+	to.SetCamo( from.GetCamo() )
+}
+
+// The skins of the model itself are named by their numbers. The colors of weak spots come after them and are no paint.
+int function PaintRow( entity model, int skin )
+{
+	return skin > 0 ? model.GetSkinIndexByName( "skin" + string( skin ) ) : 0
+}
+
+// Season 3's number of a camo, -1 for none. It depends on the mods that are on, so it is asked for each time.
+int function CamoPattern( int camo )
+{
+	array<string> camos = ResourceTF2TitanData_Camos()
+	if ( camo >= camos.len() )
+		return -1
+
+	return RePaintCompanion_GetCamoIndex( camos[ camo ] )
+}
+
 int function ResourceTF2Titan_DecalIndex( TitanLoadoutDef loadout )
 {
 	return loadout.isPrime == PRIME ? loadout.primeDecalIndex : loadout.decalIndex
@@ -355,11 +397,9 @@ void function ResourceTF2Titan_GiveLoadout( entity titan, TitanLoadoutDef loadou
 	if ( loadout.primary != "" )
 	{
 		entity weapon = titan.GiveWeapon( loadout.primary, WEAPON_INVENTORY_SLOT_ANY, loadout.primaryMods )
-		bool painted = loadout.primaryCamoIndex > 0
-		weapon.SetWeaponSkin( painted ? WEAPON_SKIN_INDEX_CAMO : 0 )
-		weapon.SetSkin( painted ? WEAPON_SKIN_INDEX_CAMO : 0 )
-		weapon.SetWeaponCamo( painted ? loadout.primaryCamoIndex : -1 )
-		weapon.SetCamo( painted ? loadout.primaryCamoIndex : -1 )
+		ResourceTF2Titan_Paint( weapon, 0, WEAPON_SKIN_INDEX_CAMO, loadout.primaryCamoIndex )
+		weapon.SetWeaponSkin( weapon.GetSkin() )
+		weapon.SetWeaponCamo( weapon.GetCamo() )
 	}
 
 	GiveToSlot( titan, loadout.ordnance, OFFHAND_ORDNANCE, loadout.ordnanceMods )

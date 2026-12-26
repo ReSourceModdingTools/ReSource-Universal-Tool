@@ -112,6 +112,7 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterConCommandTriggeredCallback( "+offhand4", TitanUtilityPressed )
 	RegisterConCommandTriggeredCallback( "-offhand4", TitanUtilityReleased )
 	AddCreateCallback( "titan_cockpit", TitanCockpitCreated )
+	AddCallback_OnSelectedWeaponChanged( TitanWeaponSelected )
 	RegisterSignal( "TitanDash" )
 	RegisterSignal( "TitanBindingsThink" )
 	RegisterSignal( "PetTitanModeChanged" )
@@ -331,6 +332,23 @@ void function TitanCockpitCreated( entity cockpit )
 	entity player = GetLocalViewPlayer()
 	if ( IsAlive( player ) && player.IsTitan() && IsTitanCockpitModelName( cockpit.GetModelName() ) )
 		thread TitanBindingsThink( cockpit, player )
+}
+
+void function TitanWeaponSelected( entity weapon )
+{
+	thread PaintTitanArms()
+}
+
+// The arms of a Titan have the same skins as its body, so they show the paint and the camo that the body wears.
+void function PaintTitanArms()
+{
+	WaitFrame() // the arms of a new class are not there yet
+	entity player = GetLocalViewPlayer()
+	if ( !IsValid( player ) || !player.IsTitan() )
+		return
+	entity arms = player.GetViewModelArmsAttachment()
+	if ( IsValid( arms ) )
+		ResourceTF2Titan_CopyPaint( player, arms )
 }
 
 void function TitanBindingsThink( entity cockpit, entity player )

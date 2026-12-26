@@ -168,6 +168,11 @@ class Tools:
         if lacking := [n for n, path in zip(names, paths) if not path.is_file()]:
             raise RuntimeError(f'{", ".join(lacking)} could not be read from {Path(package).name}')
         return paths
+
+    def export(self, package, guid, folder):
+        """One asset of a package, as ReSearch exports it, below folder."""
+        self._json(['export', package, '--guid', guid, '--no-auto-dependencies', '--out', folder])
+
     def porter(self, args):
         """Run one porting command. Returns its JSON result; the porter's own messages go to stderr."""
         command = [sys.executable, str(rut_paths.ROOT / 'app/scripts/universal_worker.py'), '--host', str(self.host), 'porting', *map(str, args), '--json']
@@ -259,6 +264,7 @@ class Source:
         self._surfaces, self._making_surfaces = {}, threading.Lock()
         self._holders, self._contents, self._loose = {}, {}, None
         self._reading = threading.Lock()
+        self._skins, self._reading_skins = None, threading.Lock()
         self._files, self._store = {}, None  # (archive, name): (file, SHA-256), and the folder that holds the files
         self._once, self._lock, self._pool = threading.Lock(), threading.Lock(), ThreadPoolExecutor(max_workers=os.cpu_count())
         self.unreadable = []
@@ -379,6 +385,34 @@ class Source:
                 not any(re.search(p, Path(r[0]).name) for p in self.data.get('shared_archives', ())), str(r[0]).casefold())))
         known = iter(self.files([row for row in found if row]))
         return [row and (*row, next(known)[1]) for row in found]
+
+    def runtime_skins(self):
+        """{model file name: entry} of the skins that the game adds to its models. Empty for a game without such a list."""
+        _porter_modules()
+        import runtime_skins
+
+        return runtime_skins.registry(self._skin_list())
+
+    def camos(self):
+        """The camo textures of the game by their number."""
+        _porter_modules()
+        import runtime_skins
+
+        return runtime_skins.camos(self._skin_list())
+
+    def _skin_list(self):
+        _porter_modules()
+        import runtime_skins
+
+        with self._reading_skins:
+            if self._skins is None:
+                guid = name_guid(runtime_skins.LIST)
+                self._skins = {'data': []}
+                if packages := self.holders([guid])[guid]:
+                    with tempfile.TemporaryDirectory() as folder:
+                        self.tools.export(runtime_skins.newest(packages), guid, folder)
+                        self._skins = runtime_skins.exported(folder)
+            return self._skins
 
     def model_files(self, names):
         """The files of these models and of the models that hold their animations."""
@@ -603,7 +637,20 @@ class Port:
         for unit, lacking in zip(found, self.include([(u['file'], self.work / 'models' / u['file'].relative_to(self.work / 'models').parts[0]) for u in found])):
             if lacking:
                 unit['reason'] = f'{lacking}, which holds its animations, is not in this {label} install'
+        self.place_skins([u for u in found if 'reason' not in u])
         return units
+
+    def place_skins(self, units):
+        """Put the skins that the source game adds to these models beside them. Their materials belong to the unit."""
+        import runtime_skins
+
+        def present(routes):
+            return {route for route, packages in self.source.packages_with(routes).items() if packages}
+
+        added = runtime_skins.place({u['file'] for u in units}, self.source.runtime_skins(), present) if units else {}
+        for unit in units:
+            if unit.get('materials') is not None and unit['file'] in added:
+                unit['materials'] = sorted({*unit['materials'], *added[unit['file']]})
 
     def place(self, found, target):
         """Give a file of the source its place in the work folder, without a second copy where the drive allows it."""

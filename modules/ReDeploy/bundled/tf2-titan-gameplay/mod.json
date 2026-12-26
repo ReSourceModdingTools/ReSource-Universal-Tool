@@ -6,6 +6,7 @@
   "order": 100,
   "needs": [
     "core-script-overrides",
+    "repaint-companion",
     "tf2-titans",
     "tf2-titan-weapons"
   ],

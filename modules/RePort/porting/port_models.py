@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_job_log  # noqa: E402
 
 from porting_core import material_route_key
+import runtime_skins
 import re
 import shutil
 import struct
@@ -866,7 +867,7 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         from resource_model.model import parse_model
 
         model_meta = parse_model(data)
-        names = list(model_meta.materials)
+        names = list(model_meta.materials) + runtime_skins.materials(source)
         if version in (48, 49, 52):
             directories = [folder for folder in model_meta.material_dirs if folder]
             _check(
@@ -1036,8 +1037,13 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         except ValueError as error:
             missing.add(str(error))
 
+    # A paint that other models of the port have for other vertices isn't made again: the skin keeps the default look.
+    others = runtime_skins.of_others(source) if version in (48, 49, 52, 53) else set()
     for name in names:
+        before = len(queue)
         material(name)
+        if name in others and len(queue) > before and not runtime_skins.shows_camo(queue[-1]):
+            found.remove(queue.pop())
     direct_materials = set(found)
     while queue:
         file = queue.pop()
@@ -1086,6 +1092,8 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         from resource_model.source_project import resolve_libraries
 
         found.update(Path(path) for path in resolve_libraries(source, root=root).values())
+        if (skins := source.with_suffix(runtime_skins.SUFFIX)).is_file():
+            found.add(skins)
     return {
         "files": [str(p) for p in sorted(found, key=lambda p: str(p).casefold())],
         "direct_materials": [str(p) for p in direct_materials],
@@ -1208,6 +1216,13 @@ def material_links(mapping):
         _check(key not in current_targets or current_targets[key] == target, "Ambiguous target material mapping")
         current_targets[key] = target
     return MaterialLinks(targets, guid_targets, family_targets, current_targets)
+
+
+def links_material(links, name, kind):
+    """Whether a material of this name was made for the vertices of a model material of this type."""
+    family, canonical = _material_family(kind), _canonical_material(name)
+    target = links.families.get((canonical, family)) or links.targets.get(canonical)
+    return target is not None and _material_family(target['kind']) == family
 
 
 def relink_materials(model_file, mapping, *, required_rigid_shader=None):

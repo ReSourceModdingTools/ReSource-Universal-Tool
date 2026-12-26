@@ -108,9 +108,9 @@ def _flag(row, name):
     return 'true' if str(values.get(name, '0')).strip('"') == '1' else 'false'
 
 
-def script(rows, properties, kinds, models, dome, dome_effect, texts):
-    """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load and
-    the texts {'#KEY': text} that the scripts show."""
+def script(rows, properties, kinds, models, dome, dome_effect, texts, camos):
+    """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load,
+    the texts {'#KEY': text} that the scripts show and the camos in the order of the source game."""
     known = {row['id'] for row in rows}
     classes = [[f'settings = $"{titan_classes.route(r["id"])}"', f'name = {quote(r["id"])}', f'path = {quote(titan_classes.route(r["id"]))}',
                 *(f'{field} = {_flag(r, key)}' for field, key in FLAGS.items()),
@@ -125,9 +125,9 @@ def script(rows, properties, kinds, models, dome, dome_effect, texts):
                          *(f'{key} = $"{titan_classes.route(name)}"' for key, name in sets.items() if name in known),
                          *(f'{key} = {quote(row[key])}' for key in PARTS)])
     prefix = 'ResourceTF2TitanData_'
-    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label')] + ['', STRUCTS]
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos')] + ['', STRUCTS]
     out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
-    for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('asset', 'Models', [f'$"{m}"' for m in models])):
+    for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('string', 'Camos', [quote(c) for c in camos]), ('asset', 'Models', [f'$"{m}"' for m in models])):
         out += [f'array<{kind}> function {prefix}{name}()', '{', '\treturn [', *(f'\t\t{v},' for v in values), '\t]', '}', '']
     for name, value in (('Dome', dome), ('DomeEffect', dome_effect)):
         out += [f'asset function {prefix}{name}()', '{', f'\treturn $"{value}"', '}', '']

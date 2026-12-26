@@ -394,7 +394,7 @@ def _prewarm_pass_profiles(proof, rows, roots):
             proof.pass_profiles[source] = profile
 
 
-_MODEL_COMPANION_SUFFIXES = ('.vg', '.phy', '.rson', '.vvd', '.vtx', '.vvc')
+_MODEL_COMPANION_SUFFIXES = ('.vg', '.phy', '.rson', '.vvd', '.vtx', '.vvc', '.skins')
 
 
 def _prewarm_digests(proof, rows, roots, cancel):

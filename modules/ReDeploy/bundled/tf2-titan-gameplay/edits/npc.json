@@ -47,6 +47,8 @@
 				"\tstring playerSettings = expect string(  npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) )\n\tasset modelName = GetPlayerSettingsAssetForClassName( playerSettings, \"bodymodel\" )\n\tif ( npc.GetModelName() != modelName )\n\t\tnpc.SetModel( modelName )\n": "",
 				"GetTitanCamoIndexFromLoadoutAndPrimeStatus(": "ResourceTF2Titan_CamoIndex(",
 				"GetTitanSkinIndexFromLoadoutAndPrimeStatus(": "ResourceTF2Titan_SkinIndex(",
+				"\t\tnpc.SetSkin( TITAN_SKIN_INDEX_CAMO )\n\t\tnpc.SetCamo( camoIndex )\n": "\t\tResourceTF2Titan_Paint( npc, 0, TITAN_SKIN_INDEX_CAMO, camoIndex )\n",
+				"\t\t\tnpc.SetSkin( skin )\n": "\t\t\tResourceTF2Titan_Paint( npc, skin, TITAN_SKIN_INDEX_CAMO, -1 )\n",
 				"GetTitanDecalIndexFromLoadoutAndPrimeStatus (": "ResourceTF2Titan_DecalIndex(",
 				"local maxHealth = GetPlayerSettingsFieldForClassName_Health( npc.ai.titanSettings.titanSetFile )": "float maxHealth = GetGlobalSettingsFloat( npc.ai.titanSettings.titanSetFile, \"health\" )",
 				"npc.SetMaxHealth( maxHealth )": "npc.SetMaxHealth( int( maxHealth ) )",

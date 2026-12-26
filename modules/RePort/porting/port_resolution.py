@@ -16,6 +16,7 @@ import uuid
 import package_listings
 import port_models
 import port_packages
+import runtime_skins
 import rut_scratch
 from porting_core import material_route_key
 
@@ -389,7 +390,26 @@ def _material_names(model):
     )
     metadata = port_models._source_metadata(data)
     family = "fix" if port_models._int(data, 156) & 0x10 else "skn"
-    return metadata["materials"], family
+    # Skins that the source game adds when it loads the model name materials that the model itself does not.
+    return metadata["materials"] + runtime_skins.materials(model), family
+
+
+def place_runtime_skins(models, packages, rsx_exe, work, emit=None, cancel=None, cache=None):
+    """Put the skins that the source game adds to these models beside them, when the packages hold its list of them."""
+    models = [m for m in map(Path, models) if m.suffix.casefold() == '.mdl' and not m.with_suffix(runtime_skins.SUFFIX).is_file()]
+    supplied = [Path(p) for p in packages if Path(p).suffix.casefold() == '.rpak']
+    if not models or not supplied:
+        return []
+    inventory = _inventory(rsx_exe, supplied, work=work, stem='skins', cache=cache, emit=emit, cancel=cancel)
+    guid = port_packages.asset_path_guid(runtime_skins.LIST)
+    holders = {row['file_name'].casefold() for row in inventory if int(row['guid'], 16) == guid}
+    if not (holders := [p for p in supplied if p.name.casefold() in holders]):
+        return []
+    export = work / 'runtime-skins'
+    port_packages.extract_selections(rsx_exe, [runtime_skins.newest(holders)], [guid], export, emit=emit, cancel=cancel)
+    present = {int(row['guid'], 16) for row in inventory}
+    return list(runtime_skins.place(models, runtime_skins.registry(runtime_skins.exported(export)),
+                                    lambda routes: {r for r in routes if port_packages.asset_path_guid(r) in present}))
 
 
 def _link(source, target):

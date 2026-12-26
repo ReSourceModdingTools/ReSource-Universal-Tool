@@ -13,12 +13,13 @@ import rut_paths
 
 HERE = Path(__file__).resolve().parent
 for folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInterface/rui', 'modules/ReDeploy/scripts',
-               'modules/ReAudition/audio_authoring', 'formats/scripts'):
+               'modules/ReAudition/audio_authoring', 'modules/ReBuild/ai_authoring', 'formats/scripts'):
     if str(rut_paths.ROOT / folder) not in sys.path:
         sys.path.insert(0, str(rut_paths.ROOT / folder))
 
 import ai_settings  # noqa: E402
 import mod_banks  # noqa: E402
+import npc_mods  # noqa: E402
 import port_sounds  # noqa: E402
 import rui_hud  # noqa: E402
 import universal_map_color_correction_conversion as colors  # noqa: E402
@@ -73,8 +74,10 @@ def ability_texts(job, files):
     folder = job.output / ABILITIES
     for path in folder.rglob('*nut'):
         out[path.relative_to(folder).as_posix()] = texts.decode(path.read_bytes())
+    # a weapon calls our copy of a script by the name it has there, also when the callback comes from a #base file
+    names = {old: new for change in edits('scripts.json').values() for old, new in change.get('words', {}).items()}
     for route, row in edits('weapons.json').items():
-        tree = config_edits.edited(config_edits.flat(row['source'], files.text), {}, row['change'])
+        tree = config_edits.edited(config_edits.flat(row['source'], files.text), names, row['change'])
         out[route] = config_edits.text(config_edits.with_suppressed(tree)), plain
     for route, change in edits('scripts.json').items():
         place = route if route.startswith('scripts/vscripts/') else 'overrides/' + route
@@ -213,6 +216,8 @@ def build(job):
 
     color_files(files, folder, job.work / 'colors')
     label = labels(job, files)
+    for path in folder.rglob('*.*nut'):  # our own scripts name texts of Titanfall 2 too
+        path.write_bytes(LABEL.sub(label, path.read_bytes().decode('utf-8')).encode('utf-8'))
     for place, (text, encoding) in made.items():
         text = MODEL.sub(lambda m: routes[m[0].casefold()], text)
         made[place] = LABEL.sub(label, WIDGET.sub(lambda m: 'ui/' + widgets[m[1]], text)), encoding
@@ -222,6 +227,7 @@ def build(job):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(texts.encode(text, encoding))
     damage_numbers.add(job.game, folder)
+    npc_mods.add_types(job.game, folder)
 
     shared = job.output / ROSTER
     build_roster(job, shared, platforms, port)

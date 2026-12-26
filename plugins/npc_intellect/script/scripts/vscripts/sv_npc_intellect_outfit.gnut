@@ -5,6 +5,7 @@ global function NpcIntellect_Arm
 global function NpcIntellect_CarrySecondWeapon
 global function NpcIntellect_WearBodygroup
 global function NpcIntellect_WearSkin
+global function NpcIntellect_WearNamedSkin
 global function NpcIntellect_SetTopHealth
 global function NpcIntellect_SetImmunities
 
@@ -99,6 +100,20 @@ bool function NpcIntellect_WearSkin( entity npc, int skin )
     if ( !IsAlive( npc ) || !npc.IsNPC() || skin < 0 )
         return false
     npc.SetSkin( skin )
+    return true
+}
+
+// A skin by the name his model has for it, "" for the first. `drawn`: only when nobody has given him another one yet.
+bool function NpcIntellect_WearNamedSkin( entity npc, string skin, int drawn )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() )
+        return false
+    if ( drawn != 0 && npc.GetSkin() != 0 )
+        return true
+    int index = skin == "" ? 0 : npc.GetSkinIndexByName( skin )
+    if ( index < 0 )
+        return false
+    npc.SetSkin( index )
     return true
 }
 

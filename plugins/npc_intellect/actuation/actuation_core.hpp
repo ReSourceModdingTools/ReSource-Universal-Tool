@@ -47,6 +47,8 @@ class EngineHands
 
     virtual bool start_leg(Handle npc, const LegRequest& leg) = 0;
     virtual bool end_leg(Handle npc) = 0;
+    // The leg is over, however it ended: what was changed in the game for it is put back.
+    virtual void leg_over(Handle) {}
     virtual bool leg_facts(Handle npc, LegFacts& out) const = 0;
 
     // His model and this game build can back him away with the weapon up.
@@ -107,6 +109,11 @@ class EngineHands
     virtual bool knows_condition(std::string_view name) const = 0;
     // Only right after the game gathered the conditions, else they are cleared again.
     virtual bool raise(Handle npc, std::string_view condition) = 0;
+    // The same, in place of `from`. False when he does not have that one.
+    virtual bool swap_condition(Handle, std::string_view /*from*/, std::string_view /*to*/)
+    {
+        return false;
+    }
     // The game does not end the clip that runs because of a heavy hit, whatever a script allowed it.
     virtual void keep_clip(Handle npc) = 0;
     virtual bool think_at(Handle npc, double time) = 0;
@@ -356,6 +363,8 @@ struct SoldierHands
     Lane line;
     LaneHit lane;
     double lane_since = 0;
+    bool finds_lane = false; // his planner does, else the game
+    double lane_left = -1;   // the lane_since for which the game had him move
     double lane_next = 0;
     double last_shot = -1;
     std::uint64_t bullets = 0;
@@ -566,7 +575,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool give_weapon(Handle npc, std::string_view weapon, std::string& error) override;
     bool wear_model(Handle npc, std::string_view from, const std::string& to, std::string& error) override;
     // Any NPC, steered or not. Refused when this level has not loaded the model.
-    bool give_model(Handle npc, const std::string& model);
+    bool give_model(Handle npc, const std::string& model) override;
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool has_sequence(Handle npc, std::string_view sequence) const override;
     int clip_number(Handle npc, std::string_view sequence) const override;
@@ -648,6 +657,8 @@ class ActuationCore final : public Actuation, public ClipHands
     bool set_rate_of_fire(Handle npc, std::string_view rate) override;
     std::string_view rate_of_fire(Handle npc) const override;
     LaneState lane(Handle npc) const override;
+    bool friend_in_lane(Handle npc, const Vec3& feet) const override;
+    void set_finds_lane(Handle npc, bool on) override;
     void set_stress(Handle npc, double stress) override;
     bool crosses_fire(Handle mover, const Vec3& from, const Vec3& to, Handle* shooter) const override;
     bool has_clip(Handle npc, ClipUse use) const override;
@@ -701,6 +712,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool at_leg_end(const LegRequest& leg, const BodyFacts& facts) const;
     void step_leg(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
     void step_fight(Handle npc, SoldierHands& row, const BodyFacts& facts);
+    void leave_lane(Handle npc, SoldierHands& row);
     void step_lane(Handle npc, SoldierHands& row, const BodyFacts& facts, double now, bool always);
     void step_fire(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
     void step_pose(Handle npc, SoldierHands& row, const BodyFacts& facts);

@@ -3,6 +3,10 @@
 import json
 from pathlib import Path, PurePosixPath
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 import port_models
 from resource_model.animations import declares_viewmodel
@@ -62,23 +66,27 @@ class Characters(tf2port.Port):
         return [{'collision': u['collision'], 'units': [u]} for u in units]
 
 
-def port(names, pack, *, tools, source, profile, game, work, report=lambda text: None):
+@rut_job_log.tracked('character models', name=1)
+def port(names, pack, *, props=(), tools, source, profile, game, work, change=None, report=lambda text: None):
     """1 pak with these models. Returns (pak, {source path: route in the game}).
 
     Characters are ported without a collision mesh: the engine uses the hitboxes of the model and the hull of the class.
+    props are models that belong to them and are objects of their own, as gibs are. They keep their collision.
+    change(manifests) returns the manifests to pack, as in tf2port.port_models.
     A model that cannot be ported is an error, because a class that names it would crash the game.
     """
     label, units = source.data['label'], []
-    for name in names:
-        found = source.named_model(name)
+    names, props = list(names), list(props)
+    modes = profile['port']['collision']
+    for at, (name, found) in enumerate(zip([*names, *props], source.named_models([*names, *props]))):
         if not found:
             raise ValueError(f'{name} is not in this {label} install')
         units.append({'type': 'mdl_', 'name': name, 'source': found[1], 'archive': source.rel(found[0]), 'sha256': found[2],
-                      'materials': None, 'collision': 'omit'})
+                      'materials': None, **({'collision': 'omit', 'tried': modes} if at < len(names) else {'collision': modes[0]})})
     report(f'Converting {len(units)} models from {label}')
     Path(work).mkdir(parents=True, exist_ok=True)
-    only = {**profile, 'port': {**profile['port'], 'collision': ['omit']}}
-    pak, ported, blocked = Characters(Reusing(tools), source, only, tf2port.templates(profile, game, ()), work).port(units, pack)
+    pak, ported, blocked = Characters(Reusing(tools), source, profile, tf2port.templates(profile, game, ()), work,
+                                       tf2port.surface_manifest(profile, game), change=change, whole=True).port(units, pack)
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
     rule = profile['evidence']['mdl_']['route']

@@ -1,0 +1,128 @@
+{
+ "schema": "texture-recolor-v1",
+ "label": "Ronin Prime",
+ "models": [
+  "models/titans/light/titan_light_ronin_prime.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "hue": [
+      130,
+      215
+     ],
+     "chroma": [
+      5,
+      60
+     ],
+     "chroma_soft": 3,
+     "light": [
+      14,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "light": [
+      14,
+      110
+     ],
+     "chroma": [
+      -5,
+      5
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "skin": "IMC white",
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      165,
+      158
+     ]
+    },
+    "plate": {
+     "color": [
+      88,
+      90,
+      94
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "plate": {
+     "color": [
+      116,
+      108,
+      86
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      156,
+      132,
+      96
+     ]
+    },
+    "plate": {
+     "color": [
+      94,
+      78,
+      58
+     ]
+    }
+   }
+  },
+  "crimson": {
+   "skin": "Crimson",
+   "palette": {
+    "paint": {
+     "color": [
+      108,
+      33,
+      30
+     ]
+    },
+    "plate": {
+     "color": [
+      58,
+      59,
+      63
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans_r2/light_ronin_prime/warpaint/warpaint_01/t_l_ronin_prime_warpaint_skin01": {
+   "kit": "body"
+  }
+ }
+}

@@ -1074,8 +1074,31 @@ void feature_tests()
     }
     check(on_him == shooters_allowed(view.shooters, 5, shipped().targets.least_shooters) && on_him < 5,
           "the attacker limit holds against a single player");
-    check(turns, "only who has him as a target gets a turn to shoot");
+    check(turns, "who has a target gets a turn to shoot, and nobody without one");
     check(known, "and he knows his target also when it is not his burst");
+
+    {
+        // Recorded in a fight of 4 Spectres against 1 player: 3 had him as a target, and the 4th waited 3 s and
+        // longer for a turn although one of the 3 had given his back.
+        Scene four(4);
+        four.fight();
+        four.run(3);
+        Handle left = kNoHandle;
+        for (Handle who = 1; who <= 4; ++who)
+            if (four.core.target_of(who) == kNoHandle)
+                left = who;
+            else
+                four.core.take_token(who, Token::shoot, four.now);
+        const Handle other = left == 1 ? 2 : 1;
+        check(left != kNoHandle && !four.core.take_token(left, Token::shoot, four.now, kEnemy),
+              "with every turn taken the man left over waits");
+        four.core.drop_token(other, Token::shoot);
+        check(!four.core.take_token(left, Token::shoot, four.now), "who shoots at nobody needs no turn");
+        check(four.core.take_token(left, Token::shoot, four.now, kEnemy), "he takes the turn another gives back");
+        check(!four.core.take_token(other, Token::shoot, four.now), "and no more than before shoot at once");
+        four.core.drop_token(left, Token::shoot);
+        check(four.core.take_token(other, Token::shoot, four.now), "then it is the other's again");
+    }
 
     const auto fact_of = [&](const Scene& from, std::string_view name) {
         const Facts* const facts = from.core.features(from.squad);

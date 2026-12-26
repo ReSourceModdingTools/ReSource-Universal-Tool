@@ -159,6 +159,7 @@ struct LaneState
     bool lowered = false;    // the weapon is held low for him
     Handle friend_in_lane = kNoHandle;
     double since = 0;
+    bool stays = false; // for longer than the look-ahead time: nobody who only runs through
 };
 
 // The distances at which this weapon does relatively best against another one.
@@ -235,6 +236,10 @@ class Actuation
     virtual bool set_rate_of_fire(Handle npc, std::string_view rate) = 0;
     virtual std::string_view rate_of_fire(Handle npc) const = 0;
     virtual LaneState lane(Handle npc) const = 0;
+    // Whether a friend would be in his line of fire if he stood at `feet`. False without an enemy to shoot at.
+    virtual bool friend_in_lane(Handle npc, const Vec3& feet) const = 0;
+    // On: his planner looks for a place with a free line of fire. Off: the game does, as it does for its own soldiers.
+    virtual void set_finds_lane(Handle npc, bool on) = 0;
     // 0 calm to 1 fully suppressed. Makes the aim worse.
     virtual void set_stress(Handle npc, double stress) = 0;
     // Whether a friend's line of fire crosses the way from `from` to `to`. `shooter` may be null.
@@ -312,6 +317,15 @@ class Actuation
     // The model `to` for somebody whose own has `from` in its name. False: it has not, or this level has not loaded `to`,
     // and he stays as he is. Not in the middle of a decision, and not while a scripted animation plays: it would end.
     virtual bool wear_model(Handle, std::string_view /*from*/, const std::string& /*to*/, std::string&)
+    {
+        return false;
+    }
+    // The name of his model, and another one for anybody, also for who is not managed. The same limits as above.
+    virtual std::string model_of(Handle) const
+    {
+        return {};
+    }
+    virtual bool give_model(Handle, const std::string&)
     {
         return false;
     }

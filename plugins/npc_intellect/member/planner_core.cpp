@@ -268,7 +268,8 @@ FirePlan plan_fire(const FireFacts& facts)
     }
     if (!facts.in_squad)
         return out;
-    const bool asks = facts.target && facts.visible && !facts.close;
+    // A friend in the way takes the turn from him: somebody who can shoot gets it.
+    const bool asks = facts.target && facts.visible && !facts.close && !facts.lane_blocked;
     // Given back after every burst, so the others get their turn.
     out.drop_token = facts.has_token && (!asks || facts.burst_over);
     out.want_token = asks && !out.drop_token;
@@ -439,7 +440,7 @@ bool MemberPlanner::choose(const MemberFacts& facts, const Wish& wish, PlannerWo
         if (spot.id == 0)
             continue;
         const bool here = spot.id == current_.id || stands_at(spot, facts, settings);
-        if (wish.avoid_current && here)
+        if ((wish.avoid_current && here) || (wish.free_lane && spot.friend_in_lane))
             continue;
         // What the place was weighed at is worth nothing against what he sees there: it does not hide him.
         if (!facts.in_cover && stands_at(spot, facts, settings))
@@ -473,7 +474,7 @@ bool MemberPlanner::choose(const MemberFacts& facts, const Wish& wish, PlannerWo
             }
             continue;
         }
-        if (spot.crosses_lane)
+        if (spot.crosses_lane || spot.friend_in_lane)
             worth -= settings.w_exposure * settings.exposure_budget_s;
         const bool more_cover = best && best->open && !spot.open;
         if (best && spot.open && !best->open)
@@ -724,7 +725,8 @@ bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, cons
     // Where he waits for cover fire nobody can hit him. When that is not true any more, it is open ground.
     const bool found_out = halted_ && (under_fire || facts.threat_watching);
     const bool exposed =
-        !at_risk && !facts.in_cover && !facts.moving && (!under_way_ || found_out) && !at_work_place(facts, settings);
+        !at_risk && !facts.in_cover && !facts.moving && (!under_way_ || found_out) && !at_work_place(facts, settings) &&
+        !stands_his_ground(facts);
     if (exposed && found_out && current_.id != 0)
         failed_[current_.id] = facts.now + settings.failed_memory_s;
 
@@ -975,7 +977,7 @@ void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const 
     wish.around = facts.position;
     wish.goal = nullptr;
     wish.nearest = true;
-    if (!facts.in_cover && choose(facts, wish, world, settings, spot))
+    if (!facts.in_cover && !stands_his_ground(facts) && choose(facts, wish, world, settings, spot))
         start(spot, "nearest cover", Precedence::invariant, true, facts, settings, out);
     else
     {
@@ -1216,9 +1218,41 @@ bool MemberPlanner::move_on(const MemberFacts& facts, PlannerWorld& world, const
     return true;
 }
 
+bool MemberPlanner::clear_lane(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
+                               MemberAction& out)
+{
+    // Somebody without cover has nothing to lose: the game moves him at once.
+    if (!facts.lane_blocked || !facts.sees_target || !facts.in_cover || facts.now < at_.lane)
+        return false;
+    // Nobody leaves his cover for a friend who only runs past.
+    if (!facts.lane_stays || !world.look(npc_, facts.position))
+    {
+        out.finds_lane = true;
+        return true;
+    }
+    Wish wish;
+    wish.around = facts.position;
+    wish.avoid_current = wish.free_lane = true;
+    SpotChoice spot;
+    if (!choose(facts, wish, world, settings, spot))
+    {
+        at_.lane = facts.now + settings.rescore_s * spread(settings);
+        return false;
+    }
+    if (!facts.can_go)
+    {
+        out.want_token = true;
+        return false;
+    }
+    start(spot, "free line of fire", Precedence::initiative, false, facts, settings, out);
+    return true;
+}
+
 void MemberPlanner::improve(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
                             MemberAction& out)
 {
+    if (clear_lane(facts, world, settings, out))
+        return;
     if (answer_call(facts, world, settings, out) || move_on(facts, world, settings, out))
         return;
     // Where they already aim at him he does not have to stay.
@@ -1283,7 +1317,7 @@ bool MemberPlanner::prepare(std::size_t& index, const MemberFacts& facts, Planne
 void MemberPlanner::check(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out)
 {
     const bool hand_to_hand = reflex_ == Reflex::melee && melee_decided_ && !melee_flees_;
-    if (facts.in_cover || facts.moving || facts.busy || hand_to_hand || move_.cowers)
+    if (facts.in_cover || facts.moving || facts.busy || hand_to_hand || move_.cowers || stands_his_ground(facts))
         at_.open = -1;
     else if (halted_ && !facts.threat_watching)
     {

@@ -12,6 +12,10 @@ namespace npci
 // Gives the soldier another role by script. False with the reason.
 using AssignRole = std::function<bool(Handle soldier, const std::string& role, std::string& error)>;
 
-// Both have to outlive the registry's entries.
-void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, Problems* problems);
+// The name of the model of an NPC.
+using ModelOf = std::function<std::string(Handle npc)>;
+
+// All have to outlive the registry's entries. wear gives a skin by name.
+void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, AssignRole wear, ModelOf model,
+                     Problems* problems);
 } // namespace npci

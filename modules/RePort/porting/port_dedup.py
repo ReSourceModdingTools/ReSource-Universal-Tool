@@ -57,6 +57,22 @@ def _metadata(path):
     return value
 
 
+def _listed(path):
+    """The GUIDs of the textures in a texture list, from either form of the file."""
+    data = _metadata(path)
+    table = data.get('data')
+    if isinstance(table, dict):
+        name, guid = (table['columns'].index(column) for column in ('Name', 'GUID'))
+        rows = [{'name': row[name], 'guid': row[guid]} for row in table['rows']]
+    else:
+        rows = data.get('textures', [])
+    for row in rows:
+        row = {'name': row} if isinstance(row, str) else row
+        guid = row.get('guid')
+        guid = int(guid, 0) if isinstance(guid, str) else guid
+        yield guid if guid is not None else asset_path_guid(f"texture/{row['name']}.rpak")
+
+
 def _options(entry):
     return {k: v for k, v in entry.items() if k not in {'_path', '$guid'}}
 
@@ -187,8 +203,18 @@ def deduplicate_assets(entries, assets_root, *, texture_content=True):
         )
     if texture_content and not unsupported:
         candidates, folders = [], manifest_core.Paths()
+        # A texture list names its textures, so these keep their own identity.
+        listed = {
+            guid
+            for entry in unique
+            if entry['_type'] == 'txls'
+            for guid in _listed(_source(root, entry['_path'], manifest_core.EXT['txls'], folders))
+        }
         for entry in unique:
             if entry['_type'] != 'txtr':
+                continue
+            if _entry_guid(entry) in listed:
+                report['skips'].append({'reason': 'named-by-a-texture-list', 'route': entry['_path']})
                 continue
             if '$guid' in entry:
                 report['skips'].append({'reason': 'explicit-texture-guid', 'route': entry['_path']})

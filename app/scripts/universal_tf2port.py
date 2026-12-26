@@ -21,6 +21,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import filecmp
 import hashlib
 import json
 import os
@@ -34,6 +35,7 @@ import tempfile
 import threading
 
 import package_listings
+import rut_job_log
 import rut_paths
 import rut_scratch
 import universal_redeploy as redeploy
@@ -64,7 +66,9 @@ def say(text):
 
 def stage(key, done=0, total=0):
     """1 progress line for a caller that shows it: the step (read, convert, check) and how many source files are through."""
-    say(f'tf2port-stage {key} {done} {total}')
+    rut_job_log.step(key, total or None, done)
+    with rut_job_log.quiet():
+        say(f'tf2port-stage {key} {done} {total}')
 
 
 def guid_key(value):
@@ -174,7 +178,8 @@ class Tools:
             with subprocess.Popen(command, env=env, stdout=out, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace') as done:
                 last = ''
                 for line in done.stderr:
-                    sys.stderr.write(line)
+                    with rut_job_log.quiet():  # The command writes the same log itself.
+                        sys.stderr.write(line)
                     last = line.strip() or last
             out.seek(0)
             text = out.read().decode('utf-8', 'replace')
@@ -773,6 +778,7 @@ def check_effects(paks, game=None, report=lambda text: None):
     """Refuse paks, in load order, with effects that crash the game: while it loads, or when they play.
 
     game: the game folder. A material that neither the paks nor the game have is then reported.
+    Returns {pak: its assets}.
     """
     _porter_modules()
     from efct_pack import check_materials, check_registration, material_asset
@@ -781,7 +787,7 @@ def check_effects(paks, game=None, report=lambda text: None):
     rows = {p: tools.list([p]) for p in paks}
     effects = check_registration([p for p in paks if any(row['type'] == 'efct' for row in rows[p])])
     if not effects:
-        return
+        return rows
     elsewhere = check_materials(effects, {int(row['guid'], 16) for found in rows.values() for row in found if row.get('guid')})
     if game and elsewhere:
         def materials(pak):
@@ -794,14 +800,26 @@ def check_effects(paks, game=None, report=lambda text: None):
         known = set().union(*side_by_side(materials, sorted((Path(game) / 'paks/Win64').glob('*.rpak'))))
         if absent := [f'{name} ({kind})' for name, kind in elsewhere if name_guid(material_asset(name, kind)) not in known]:
             report('No pak has these particle materials: ' + ', '.join(absent))
+    return rows
 
 
 def check_loading(paks, game=None, report=lambda text: None):
     """Refuse paks, in load order, that crash the game (effects, see check_effects) or hang it when it closes (image names)."""
-    check_effects(paks, game, report)
+    rows = check_effects(paks, game, report)
     from atlas_names import check
 
     check([p for p in paks if any(row['type'] == 'uimg' for row in Tools().list([p]))], rut_paths.HOST)
+    return rows
+
+
+def require_plugin(folder, file, contract=1):
+    """Say in the requirements of a mod that it needs this plugin. What they already say stays."""
+    path = Path(folder) / 'resource_requirements.json'
+    data = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {'format': 'resource-mod-requirements-v1'}
+    plugins = data.setdefault('plugins', [])
+    if all(row['file'].casefold() != file.casefold() for row in plugins):
+        plugins.append({'file': file, 'contract': contract})
+        path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
 def bind_streams(pak, target, directory, streams):
@@ -822,20 +840,31 @@ def bind_streams(pak, target, directory, streams):
 def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
+    A pak names the place of its stream files, and only a game that draws opens them. So all platforms of a mod folder use 1 copy.
+
     installed: the name of the mod folder in the game, when this folder has another one for now.
     game, report: see check_effects.
     """
     paks = [Path(p) for p in paks]
-    check_loading(paks, game, report)
+    content = check_loading(paks, game, report)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:
         # the packer streams what the game already has from the game's own files
         streams = {s.name for s in (pak.parent / Path(s['ref']).name for s in redeploy.rpak_info(pak).get('streams', ())) if s.is_file()}
+        home = next((d for d in sorted(target.parent.iterdir()) if d != target and not any(
+            not (d / s).is_file() or not filecmp.cmp(pak.parent / s, d / s, shallow=False) for s in streams)), target)
         for stream in streams:
-            shutil.copyfile(pak.parent / stream, target / stream)
-        place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{platform}'
+            if home == target:
+                shutil.copyfile(pak.parent / stream, target / stream)
+            else:
+                (target / stream).unlink(missing_ok=True)
+        place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'
         bind_streams(pak, target / pak.name, place, streams)
+    import port_camos
+
+    if any(row.get('guid') and guid_key(row['guid']) == name_guid(port_camos.list_route(p.stem)) for p in paks for row in content[p]):
+        require_plugin(folder, port_camos.PLUGIN_FILE)
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')

@@ -421,7 +421,11 @@ class RosterScriptTests(unittest.TestCase):
             for name in ('own.starpak', 'own.opt.starpak'):
                 (Path(folder) / name).write_bytes(b'x')
             with unittest.mock.patch.object(tf2port, 'check_loading'):
-                tf2port.stage_paks([pak], Path(folder) / 'Mod', 'Win64')
+                for platform in ('Win64', 'Win64_server'):
+                    tf2port.stage_paks([pak], Path(folder) / 'Mod', platform)
+            # The server's pak names the same stream files, so there is no second copy.
+            self.assertEqual({'own.rpak', 'preload.rson'}, {p.name for p in (Path(folder) / 'Mod/paks/Win64_server').iterdir()})
+            self.assertEqual((Path(folder) / 'Mod/paks/Win64/own.rpak').read_bytes(), (Path(folder) / 'Mod/paks/Win64_server/own.rpak').read_bytes())
             made = Path(folder) / 'Mod/paks/Win64/own.rpak'
             info = redeploy.rpak_info(made)
             self.assertEqual(['mods/Mod/paks/Win64/own.starpak', 'paks/Win64/game.starpak', 'mods/Mod/paks/Win64/own.opt.starpak'],

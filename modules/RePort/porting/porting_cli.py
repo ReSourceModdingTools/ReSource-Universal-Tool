@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 
+import rut_job_log
 import porting_core as core
 import port_packages as packages
 
@@ -250,15 +251,9 @@ def parser():
         help='Use Basic model defaults for direct map materials absent from source packages',
     )
     command.add_argument(
-        '--convert-camos',
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help='Automatically convert supported source camo palettes, materials and model skin families (default)',
-    )
-    command.add_argument(
-        '--camo-palette',
-        metavar='JSON',
-        help='Ordered source camo registry; automatically discovered from source exports when omitted',
+        '--camo-list',
+        metavar='FILE',
+        help='Ordered list of the source camo patterns; found in the source packages when omitted',
     )
     command.add_argument(
         '--reuse-animation-project',
@@ -290,6 +285,14 @@ def parser():
     command.add_argument('--source-game', help='Source game install; detected when omitted')
     command.add_argument('--report-only', action='store_true', help='List missing sounds without exporting them')
     command.add_argument('--verbose', action='store_true', help='Show detailed progress')
+    command.add_argument('--json', action='store_true', help='Print the result as JSON')
+    command = commands.add_parser(
+        'recolor', help='Make an extra skin for Source models from the colors of other materials, as a rules file says'
+    )
+    command.add_argument('rules', metavar='RULES', help='Rules file (texture-recolor-v1)')
+    command.add_argument('--source', required=True, help='Folder that holds the models and materials folders; only read')
+    command.add_argument('--variant', required=True, help='Look to make, one of the variants in the rules')
+    command.add_argument('-o', '--output', required=True, help='Folder for the new textures, materials and skin.json')
     command.add_argument('--json', action='store_true', help='Print the result as JSON')
     command = commands.add_parser('validate', help='Validate target-native loose files, a build manifest, or an RPAK')
     command.add_argument('inputs', nargs='*', metavar='INPUT')
@@ -472,14 +475,10 @@ def selection_options(args):
     options['deduplicate'] = choice if choice is not None else plan.get('deduplicate', True)
     if type(options['deduplicate']) is not bool:
         raise ValueError('deduplicate must be Boolean.')
-    camo_choice = getattr(args, 'convert_camos', None)
-    options['convert_camos'] = camo_choice if camo_choice is not None else plan.get('convert_camos', True)
-    if type(options['convert_camos']) is not bool:
-        raise ValueError('convert_camos must be Boolean')
-    camo_palette = getattr(args, 'camo_palette', None) or plan.get('camo_palette')
-    if camo_palette is not None and not isinstance(camo_palette, str):
-        raise ValueError('camo_palette must be a path')
-    options['camo_palette'] = str(Path(camo_palette).resolve(strict=True)) if camo_palette else None
+    camo_list = getattr(args, 'camo_list', None) or plan.get('camo_list')
+    if camo_list is not None and not isinstance(camo_list, str):
+        raise ValueError('camo_list must be a path')
+    options['camo_list'] = str(Path(camo_list).resolve(strict=True)) if camo_list else None
     options['physics_mode'] = getattr(args, 'physics', None) or plan.get('physics_mode', 'omit')
     options['material_policy'] = getattr(args, 'material_policy', None) or plan.get('material_policy', 'compatible')
     options['source_materials_only'] = getattr(args, 'source_materials_only', False) or plan.get(
@@ -682,6 +681,10 @@ def execute(args, emit, cancel):
         if result.get('changed'):
             emit({'kind': 'log', 'message': f"{len(result['changed'])} files with new sound names were written to {copies}. Use them in place of the originals."})
         return result, 0
+    if args.command == 'recolor':
+        from texture_recolor import recolor
+
+        return recolor(args.source, args.rules, args.variant, args.output), 0
     if args.command == 'weapon':
         from weapon_port import assemble_weapon
 
@@ -741,7 +744,7 @@ def execute(args, emit, cancel):
         core.check_cancel(cancel)
         view = packages.manifest_core.View()
         manifest, data = core.merge_projects(
-            sources, output, args.name, deduplicate=args.deduplicate, link=args.link, view=view
+            sources, output, args.name, deduplicate=args.deduplicate, link=args.link, view=view, emit=emit
         )
         packages.prepare_packing_inputs(manifest, data['assetsDir'], view=view)
         report = output / 'deduplication.json'
@@ -888,11 +891,16 @@ def execute(args, emit, cancel):
             'valid': True,
             'scope': 'structural loose-file inspection',
             'rows': rows,
+            'source_folders': core.searched_folders(rows),
         }, 0
     inputs, request, target = inputs_and_target(args)
     options = selection_options(args)
     rows = inspect_selection(inputs, request, target, deps, emit, cancel, options)
     if args.command in {'inspect', 'plan'}:
+        for row in rows:
+            if str(row.get('status', '')).lower() != 'ready':
+                missing = ', '.join(map(str, row.get('missing_dependencies') or []))
+                rut_job_log.error(f'{row["path"]}: {row.get("note") or row.get("status")}' + (f' {missing}' if missing else ''))
         result = {
             'schema': 'resource-port-plan-v1',
             'target': target,
@@ -900,6 +908,7 @@ def execute(args, emit, cancel):
             'request': str(Path(request).resolve()) if request else None,
             'ready': bool(rows) and all(str(row.get('status', '')).lower() == 'ready' for row in rows),
             'rows': rows,
+            'source_folders': core.searched_folders(rows),
             **options,
         }
         if args.command == 'plan' and args.save:

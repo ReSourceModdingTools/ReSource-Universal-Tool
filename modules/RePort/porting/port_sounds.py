@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_job_log  # noqa: E402
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -111,6 +112,7 @@ def _inventory(files, *filters):
     return list(csv.DictReader(text.splitlines()))
 
 
+@rut_job_log.tracked('sounds', name=lambda packages, *a: ', '.join(Path(p).name for p in packages))
 def package_content(packages, work):
     """([(rseq bytes, GUID)], model names, packages with settings) of target packages."""
     packages = [Path(p) for p in packages]

@@ -367,7 +367,7 @@ class Coordinator
     ReservationTable& reservations();
     const ReservationTable& reservations() const;
     bool reserve(const Reservation& wanted, double now, Handle* holder);
-    bool take_token(Handle who, Token token, double now);
+    bool take_token(Handle who, Token token, double now, Handle at = kNoHandle);
     void drop_token(Handle who, Token token);
     bool has_token(Handle who, Token token) const;
     FireSlot fire_slot(Handle who, double now) const;

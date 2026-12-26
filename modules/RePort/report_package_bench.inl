@@ -67,18 +67,8 @@
     ImGui::SetCursorScreenPos({bar.x, bar.y + barH + 10 * m.scale});
     if (page == 2)
     {
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, stage::kInkPlate);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16 * m.scale, 10 * m.scale});
-        ImGui::BeginChild("port-log", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_HorizontalScrollbar);
-        ImGui::PopStyleVar();
-        ui::push_font_mono();
-        ImGui::TextUnformatted(view.log.text.c_str(), view.log.text.c_str() + view.log.text.size());
-        ui::pop_font();
-        if (active && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4)
-            ImGui::SetScrollHereY(1.f);
-        RSR_TUT_TARGET_WINDOW("report.panel.log");
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
+        ui::job_log::draw("port-log", &view.log.text, {stage::kInkPlate, stage::kText, stage::kDim});
+        RSR_TUT_TARGET("report.panel.log");
     }
     else if (page == 0)
     {
@@ -118,9 +108,8 @@
                 stage::PlanRow r;
                 r.kind = "Skins";
                 r.detail = port_count(view.facts->skins, "skin");
-                r.to = pref("convert-camos", "true") == "true" ? "With source camos" : "Without source camos";
-                r.note = "Skin families kept";
-                r.tip = "Click for the source camo setting";
+                r.to = "All skins kept";
+                r.tip = "The model keeps its skins and their numbers. Click for the camo list";
                 if (row(-1, r))
                     view.tab = 1, view.shownTab = -1, g_portTutorialMore = true;
             }

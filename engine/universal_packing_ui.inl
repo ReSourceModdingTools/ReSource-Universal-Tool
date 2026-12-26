@@ -4,6 +4,7 @@
 }
 #include "engine/ui_thumbnails.hpp"
 #include "foundation/runtime_settings.hpp"
+#include "engine/ui_job_log.hpp"
 #include "engine/ui_texture_inspector.hpp"
 #include "engine/ui_command_palette.hpp"
 #include "foundation/thumbnail_view.hpp"
@@ -33,6 +34,7 @@ using namespace rapidjson;
 Document state;
 fs::path app, stateFile, requestFile;
 HANDLE worker = nullptr;
+DWORD workerId = 0;
 std::string workerAction, savedBefore;
 bool workerEdit = false;
 std::vector<std::string> workerGraphInputs, workerGraphOutputs;
@@ -597,6 +599,9 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
     }
     worker = pi.hProcess;
     CloseHandle(pi.hThread);
+    workerId = pi.dwProcessId;
+    if (workerAction == "build")
+        ::rsr::ui::job_log::started(workerId);
     status = std::string(action) == "build" ? "Building RPAK with RePackage..." : "Updating...";
     return true;
 }
@@ -608,6 +613,8 @@ void poll()
         GetExitCodeProcess(worker, &code);
         CloseHandle(worker);
         worker = nullptr;
+        if (workerAction == "build")
+            ::rsr::ui::job_log::ended(workerId, code);
         load();
         ensureRowIds();
         /* before the session follows it: a failed action must not count as a new manifest */
@@ -1295,7 +1302,10 @@ void pk_scan_start(const std::string &root, bool sync)
     if (sync)
         pk_scan_run(*job);
     else
-        std::thread([job] { pk_scan_run(*job); }).detach();
+        std::thread([job] {
+            const rsr::job_log::Job log("packing", "find the files in " + job->root);
+            pk_scan_run(*job);
+        }).detach();
 }
 void pk_missing()
 {

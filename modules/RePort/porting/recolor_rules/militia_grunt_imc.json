@@ -1,0 +1,960 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/humans/mcor_grunt/battle_rifle/mcor_grunt_battle_rifle.mdl",
+  "models/humans/mcor_grunt/anti_titan/mcor_grunt_anti_titan.mdl",
+  "models/humans/mcor_grunt/captain/mcor_grunt_captain.mdl"
+ ],
+ "swatches": {
+  "cloth_light": {
+   "material": "models/humans/imc_grunt/battle_rifle/grt_imc_lower_body_bat_a_urb",
+   "boxes": [[160, 330, 140, 150], [750, 330, 110, 150]]
+  },
+  "cloth_middle": [
+   {
+    "material": "models/humans/imc_grunt/battle_rifle/grt_imc_lower_body_bat_a_urb",
+    "boxes": [[20, 40, 150, 240], [210, 20, 130, 160]]
+   },
+   {
+    "material": "models/humans/imc_grunt/battle_rifle/grt_imc_lower_body_bat_a_urb",
+    "boxes": [[160, 330, 60, 60]]
+   }
+  ],
+  "cloth_dark": [
+   {
+    "material": "models/humans/imc_grunt/captain/grt_imc_cpt_body_urb",
+    "boxes": [[500, 40, 130, 150], [790, 480, 130, 180], [250, 460, 60, 60]]
+   },
+   {
+    "material": "models/humans/imc_grunt/anti_titan/grt_imc_at_body_lower_urb",
+    "boxes": [[30, 30, 110, 120]]
+   }
+  ],
+  "vest_dark": {
+   "material": "models/humans/imc_grunt/battle_rifle/grt_imc_upper_body_bat_a_urb",
+   "boxes": [[425, 60, 130, 90], [280, 310, 90, 150]]
+  },
+  "webbing_khaki": {
+   "material": "models/humans/imc_grunt/battle_rifle/grt_imc_head_bat_a_urb",
+   "boxes": [[765, 280, 150, 85]]
+  },
+  "webbing_black": {
+   "material": "models/humans/imc_grunt/battle_rifle/grt_imc_lower_body_bat_a_urb",
+   "boxes": [[390, 140, 240, 50]]
+  },
+  "plate_white": {
+   "material": "models/humans/imc_grunt/battle_rifle/grt_imc_upper_body_bat_a_urb",
+   "boxes": [[15, 15, 120, 95], [165, 30, 130, 90]]
+  },
+  "plate_dark": {
+   "material": "models/humans/imc_grunt/anti_titan/grt_imc_at_gear_urb",
+   "boxes": [[330, 40, 70, 60], [330, 170, 90, 70]]
+  },
+  "helmet_white": {
+   "material": "models/humans/imc_grunt/captain/grt_imc_cpt_head_urb",
+   "boxes": [[520, 200, 320, 260], [180, 20, 120, 130]],
+   "key": {
+    "light": [38, 100]
+   }
+  },
+  "pouch_olive": {
+   "material": "models/humans/imc_grunt/battle_rifle/grt_imc_gear_bat_a_urb",
+   "boxes": [[300, 20, 120, 80], [315, 130, 80, 60], [450, 150, 90, 80]]
+  },
+  "pouch_grey": {
+   "material": "models/humans/imc_grunt/anti_titan/grt_imc_at_gear_urb",
+   "boxes": [[450, 40, 280, 220]]
+  },
+  "glove": {
+   "material": "models/humans/imc_grunt/captain/grt_imc_cpt_body_urb",
+   "boxes": [[610, 560, 100, 120]]
+  },
+  "boots": {
+   "material": "models/humans/imc_grunt/captain/grt_imc_cpt_body_urb",
+   "boxes": [[10, 20, 180, 150]]
+  },
+  "pad_white": {
+   "material": "models/humans/imc_grunt/captain/grt_imc_cpt_gear_urb",
+   "boxes": [[518, 2, 232, 230]],
+   "key": {
+    "chroma": [0, 14]
+   }
+  },
+  "red": {
+   "material": "models/humans/imc_grunt/captain/grt_imc_cpt_body_urb",
+   "boxes": [[0, 460, 95, 200], [90, 240, 170, 110]],
+   "key": {
+    "hue": [0, 60],
+    "chroma": [18, 90]
+   }
+  }
+ },
+ "marks": {
+  "stripes": {
+   "texture": "models/humans/imc_grunt/anti_titan/grt_imc_at_body_upper_urb_col",
+   "box": [63, 75, 27, 27],
+   "patch": true
+  },
+  "emblem": {
+   "texture": "models/humans/imc_grunt/anti_titan/grt_imc_at_body_lower_urb_col",
+   "box": [418, 21, 42, 43],
+   "patch": true,
+   "round": true
+  },
+  "triangle": {
+   "texture": "models/humans/imc_grunt/captain/grt_imc_cpt_head_urb_col",
+   "box": [774, 346, 29, 31]
+  },
+  "chevrons": {
+   "texture": "models/humans/imc_grunt/captain/grt_imc_cpt_body_urb_col",
+   "box": [141, 264, 50, 50],
+   "key": [110, 190]
+  },
+  "blood": {
+   "texture": "models/humans/imc_grunt/battle_rifle/grt_imc_lower_body_bat_a_urb_col",
+   "box": [444, 319, 50, 17]
+  },
+  "blood_patch": {
+   "texture": "models/humans/imc_grunt/anti_titan/grt_imc_at_body_lower_urb_col",
+   "box": [449, 252, 30, 15],
+   "patch": true
+  },
+  "imc_white": {
+   "texture": "models/humans/imc_grunt/anti_titan/grt_imc_at_body_upper_urb_col",
+   "box": [343, 44, 24, 56],
+   "ink": [190, 188, 184]
+  },
+  "imc_dark": {
+   "texture": "models/humans/imc_grunt/anti_titan/grt_imc_at_body_upper_urb_col",
+   "box": [343, 44, 24, 56],
+   "ink": [44, 44, 44]
+  }
+ },
+ "variants": {
+  "urban": {
+   "suffix": "_imc_urban",
+   "skin": "imc_urban",
+   "palette": {
+    "neutral": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.35
+    },
+    "cloth": {
+     "swatch": "cloth_light",
+     "detail": 0.5,
+     "dirt": 0.2
+    },
+    "leather": "webbing_black",
+    "strap": "webbing_black",
+    "vest": {
+     "swatch": "vest_dark",
+     "detail": 0.3,
+     "dirt": 0.2
+    },
+    "cuff": {
+     "swatch": "cloth_light",
+     "detail": 0.3,
+     "dirt": 0.2
+    },
+    "panel": {
+     "swatch": "cloth_light",
+     "detail": 0.15,
+     "dirt": 0.2
+    },
+    "pad": {
+     "swatch": "pad_white",
+     "detail": 0,
+     "dirt": 0.2
+    },
+    "trim": "red",
+    "plate": "plate_white",
+    "armor": "plate_white",
+    "glove": "glove",
+    "boot": "boots",
+    "pack": {
+     "swatch": "pouch_grey",
+     "detail": 0.5,
+     "dirt": 0.2
+    },
+    "pouch": {
+     "swatch": "pouch_grey",
+     "detail": 0.5,
+     "dirt": 0.2
+    },
+    "helmet": "helmet_white",
+    "helmet_frame": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.4
+    },
+    "hood": "vest_dark",
+    "fitting": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.4
+    }
+   },
+   "materials": {
+    "models/humans/mcor_grunt/captain/grt_mcor_cpt_body_urb": {
+     "use": null,
+     "base": "models/humans/imc_grunt/captain/grt_imc_cpt_body_urb",
+     "smooth": 1,
+     "parts": [
+      {
+       "part": "panel",
+       "at": [[600, 150], [830, 150], [50, 540], [150, 540], [800, 570], [960, 550]],
+       "key": {
+        "chroma": [0, 9]
+       }
+      }
+     ]
+    }
+   }
+  },
+  "dark": {
+   "suffix": "_imc_dark",
+   "skin": "imc_dark",
+   "palette": {
+    "neutral": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.35
+    },
+    "cloth": {
+     "swatch": "cloth_dark",
+     "detail": 0.4,
+     "dirt": 0.2
+    },
+    "leather": "webbing_black",
+    "strap": "webbing_black",
+    "vest": {
+     "swatch": "vest_dark",
+     "detail": 0.3,
+     "dirt": 0.2
+    },
+    "cuff": {
+     "swatch": "cloth_dark",
+     "detail": 0.3,
+     "dirt": 0.2
+    },
+    "panel": {
+     "swatch": "cloth_light",
+     "detail": 0.15,
+     "dirt": 0.2
+    },
+    "pad": {
+     "swatch": "pad_white",
+     "detail": 0,
+     "dirt": 0.2
+    },
+    "trim": "red",
+    "plate": "plate_dark",
+    "armor": "plate_white",
+    "glove": "glove",
+    "boot": "boots",
+    "pack": {
+     "swatch": "cloth_dark",
+     "detail": 0.4,
+     "dirt": 0.2
+    },
+    "pouch": {
+     "swatch": "cloth_dark",
+     "detail": 0.4,
+     "dirt": 0.2
+    },
+    "helmet": "plate_dark",
+    "helmet_frame": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.4
+    },
+    "hood": "cloth_dark",
+    "fitting": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.4
+    }
+   }
+  },
+  "field": {
+   "suffix": "_imc_field",
+   "skin": "imc_field",
+   "palette": {
+    "neutral": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.35
+    },
+    "cloth": {
+     "swatch": "cloth_middle",
+     "detail": 0.5,
+     "dirt": 0.2
+    },
+    "leather": "webbing_khaki",
+    "strap": "webbing_black",
+    "vest": "webbing_khaki",
+    "cuff": {
+     "swatch": "cloth_middle",
+     "detail": 0.3,
+     "dirt": 0.2
+    },
+    "panel": {
+     "swatch": "cloth_middle",
+     "detail": 0.15,
+     "dirt": 0.2
+    },
+    "pad": {
+     "swatch": "pad_white",
+     "detail": 0,
+     "dirt": 0.2
+    },
+    "trim": "red",
+    "plate": "plate_white",
+    "armor": "plate_white",
+    "glove": "glove",
+    "boot": "boots",
+    "pack": {
+     "swatch": "pouch_olive",
+     "detail": 0.5,
+     "dirt": 0.2
+    },
+    "pouch": {
+     "swatch": "pouch_olive",
+     "detail": 0.5,
+     "dirt": 0.2
+    },
+    "helmet": "helmet_white",
+    "helmet_frame": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.4
+    },
+    "hood": "webbing_khaki",
+    "fitting": {
+     "swatch": "plate_white",
+     "tone_only": true,
+     "dirt": 0.4
+    }
+   },
+   "materials": {
+    "models/humans/mcor_grunt/captain/grt_mcor_cpt_body_urb": {
+     "use": null,
+     "base": "models/humans/imc_grunt/captain/grt_imc_cpt_body_urb",
+     "smooth": 1,
+     "parts": [
+      {
+       "part": "panel",
+       "at": [[600, 150], [830, 150], [50, 540], [150, 540], [800, 570], [960, 550]],
+       "key": {
+        "chroma": [0, 9]
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/humans/mcor_grunt/battle_rifle/grt_mcor_body_bat_a_urb": {
+   "smooth": 2,
+   "clean": [
+    {
+     "box": [404, 440, 160, 28],
+     "from": [404, 468]
+    },
+    {
+     "box": [404, 413, 160, 28],
+     "from": [404, 468],
+     "flip": "y"
+    },
+    {
+     "box": [632, 40, 106, 50],
+     "from": [632, 86],
+     "flip": "y"
+    },
+    {
+     "box": [104, 548, 48, 30],
+     "from": [60, 548]
+    }
+   ],
+   "parts": [
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "chroma": [0, 13]
+     }
+    },
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "hue": [48, 320],
+      "chroma": [3, 90]
+     }
+    },
+    {
+     "part": "cloth",
+     "at": [[130, 330], [300, 600], [700, 860], [700, 270], [490, 45], [530, 200], [220, 150]]
+    },
+    {
+     "part": "leather",
+     "at": [[130, 330], [300, 600], [700, 860]],
+     "key": {
+      "hue": [20, 74],
+      "chroma": [8, 90],
+      "light": [8, 60]
+     }
+    },
+    {
+     "part": "strap",
+     "at": [[130, 330], [300, 600], [700, 860]],
+     "key": {
+      "chroma": [0, 5],
+      "light": [0, 34]
+     }
+    },
+    {
+     "part": "vest",
+     "at": [[460, 350], [60, 60], [370, 160]]
+    },
+    {
+     "part": "trim",
+     "at": [[460, 350], [60, 60]],
+     "key": {
+      "hue": [-10, 46],
+      "chroma": [20, 100]
+     }
+    },
+    {
+     "part": "plate",
+     "at": [[250, 50], [480, 120], [890, 90], [880, 250], [100, 660], [90, 770]]
+    },
+    {
+     "part": "armor",
+     "at": [[680, 80], [100, 570], [950, 770], [540, 840], [540, 920], [540, 980], [30, 475], [350, 45], [945, 960]]
+    },
+    {
+     "part": "glove",
+     "at": [[740, 410], [910, 430]]
+    },
+    {
+     "part": "trim",
+     "at": [[740, 410], [910, 430]],
+     "key": {
+      "hue": [10, 50],
+      "chroma": [26, 100],
+      "light": [25, 90]
+     }
+    },
+    {
+     "part": "strap",
+     "at": [[890, 90], [250, 50], [880, 250]],
+     "key": {
+      "hue": [20, 85],
+      "chroma": [14, 90]
+     }
+    },
+    {
+     "part": "boot",
+     "at": [[60, 860], [60, 960], [165, 920], [950, 620]]
+    }
+   ],
+   "marks": [
+    {
+     "mark": "imc_dark",
+     "at": [685, 64],
+     "height": 78,
+     "turn": -90
+    },
+    {
+     "mark": "imc_dark",
+     "at": [128, 562],
+     "height": 40,
+     "turn": -90
+    },
+    {
+     "mark": "imc_white",
+     "at": [478, 440],
+     "height": 70,
+     "turn": -90
+    }
+   ]
+  },
+  "models/humans/mcor_grunt/battle_rifle/grt_mcor_gear_bat_a_urb": {
+   "smooth": 2,
+   "clean": [
+    {
+     "box": [432, 344, 60, 28],
+     "from": [432, 316]
+    }
+   ],
+   "parts": [
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "chroma": [0, 13]
+     }
+    },
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "hue": [48, 320],
+      "chroma": [3, 90]
+     }
+    },
+    {
+     "part": "pack",
+     "at": [[460, 210], [455, 390], [920, 410]]
+    },
+    {
+     "part": "strap",
+     "at": [[460, 210]],
+     "key": {
+      "chroma": [0, 6],
+      "light": [0, 30]
+     }
+    },
+    {
+     "part": "pouch",
+     "at": [[690, 60], [920, 240], [290, 85], [280, 140], [790, 225]]
+    }
+   ],
+   "marks": [
+    {
+     "mark": "stripes",
+     "at": [470, 214],
+     "height": 22
+    }
+   ]
+  },
+  "models/humans/mcor_grunt/battle_rifle/grt_mcor_head_bat_a_urb": {
+   "smooth": 1,
+   "parts": [
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "chroma": [0, 13]
+     },
+     "not": {
+      "boxes": [[515, 95, 509, 417], [560, 0, 390, 100]]
+     }
+    },
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "hue": [48, 320],
+      "chroma": [3, 90]
+     },
+     "not": {
+      "boxes": [[515, 95, 509, 417], [560, 0, 390, 100]]
+     }
+    },
+    {
+     "part": "helmet",
+     "at": [[140, 300], [35, 430], [320, 430], [445, 430], [345, 60]]
+    },
+    {
+     "part": "hood",
+     "at": [[560, 120], [970, 60], [580, 240], [955, 210]],
+     "not": {
+      "boxes": [[566, 0, 374, 100]]
+     }
+    },
+    {
+     "part": "strap",
+     "shapes": [
+      [[134, 314], [172, 312], [174, 348], [136, 350]],
+      [[75, 331], [104, 327], [110, 400], [76, 400]],
+      [[207, 327], [238, 331], [236, 400], [203, 400]],
+      [[127, 398], [186, 398], [194, 466], [121, 466]],
+      [[278, 418], [328, 416], [330, 464], [280, 464]],
+      [[440, 414], [476, 414], [486, 424], [486, 462], [438, 462]]
+     ],
+     "key": {
+      "light": [0, 40]
+     }
+    },
+    {
+     "part": "trim",
+     "at": [[140, 300], [35, 430], [320, 430]],
+     "key": {
+      "hue": [10, 82],
+      "chroma": [30, 120]
+     }
+    }
+   ],
+   "clean": [
+    {
+     "box": [324, 126, 64, 54],
+     "from": [324, 180],
+     "flip": "y"
+    }
+   ],
+   "marks": [
+    {
+     "mark": "triangle",
+     "at": [355, 154],
+     "height": 28,
+     "turn": -18
+    }
+   ]
+  },
+  "models/humans/mcor_grunt/battle_rifle/grt_mcor_head_bat_b_urb": {
+   "smooth": 1,
+   "parts": [
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "chroma": [0, 13]
+     },
+     "not": {
+      "boxes": [[515, 95, 509, 417], [560, 0, 390, 100]]
+     }
+    },
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "hue": [48, 320],
+      "chroma": [3, 90]
+     },
+     "not": {
+      "boxes": [[515, 95, 509, 417], [560, 0, 390, 100]]
+     }
+    },
+    {
+     "part": "helmet",
+     "at": [[140, 300], [35, 430], [320, 430], [445, 430]]
+    },
+    {
+     "part": "hood",
+     "at": [[560, 120], [970, 60], [580, 240], [955, 210]],
+     "not": {
+      "boxes": [[566, 0, 374, 100]]
+     }
+    },
+    {
+     "part": "strap",
+     "shapes": [
+      [[58, 254], [102, 243], [106, 290], [62, 298]],
+      [[134, 314], [172, 312], [174, 348], [136, 350]],
+      [[75, 331], [104, 327], [110, 400], [76, 400]],
+      [[207, 327], [238, 331], [236, 400], [203, 400]],
+      [[127, 398], [186, 398], [194, 466], [121, 466]],
+      [[278, 418], [328, 416], [330, 464], [280, 464]],
+      [[440, 414], [476, 414], [486, 424], [486, 462], [438, 462]]
+     ],
+     "key": {
+      "light": [0, 40]
+     }
+    },
+    {
+     "part": "trim",
+     "at": [[140, 300], [35, 430], [320, 430]],
+     "key": {
+      "hue": [10, 82],
+      "chroma": [30, 120]
+     }
+    },
+    {
+     "part": "trim",
+     "boxes": [[8, 412, 60, 30]]
+    }
+   ]
+  },
+  "models/humans/mcor_grunt/anti_titan/grt_mcor_body_at_a_urb": {
+   "smooth": 2,
+   "clean": [
+    {
+     "box": [604, 486, 44, 30],
+     "from": [604, 514],
+     "flip": "y"
+    },
+    {
+     "box": [915, 508, 26, 98],
+     "from": [889, 508],
+     "soft": 3
+    },
+    {
+     "box": [940, 508, 26, 98],
+     "from": [889, 508],
+     "soft": 3
+    },
+    {
+     "box": [953, 508, 26, 98],
+     "from": [889, 508],
+     "soft": 3
+    },
+    {
+     "box": [24, 578, 16, 60],
+     "from": [24, 600]
+    }
+   ],
+   "parts": [
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "chroma": [0, 13]
+     }
+    },
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "hue": [48, 320],
+      "chroma": [3, 90]
+     }
+    },
+    {
+     "part": "cloth",
+     "at": [[150, 200], [620, 470], [510, 250], [600, 840], [50, 30], [355, 30], [520, 385]]
+    },
+    {
+     "part": "strap",
+     "at": [[150, 200], [510, 250], [600, 840]],
+     "key": {
+      "chroma": [0, 6],
+      "light": [0, 45]
+     }
+    },
+    {
+     "part": "cuff",
+     "shapes": [
+      [[424, 370], [520, 356], [614, 364], [614, 418], [426, 418]]
+     ],
+     "key": {
+      "light": [34, 100]
+     }
+    },
+    {
+     "part": "vest",
+     "at": [[850, 250], [100, 610], [480, 730], [760, 610], [940, 700], [800, 120], [90, 720], [435, 830], [940, 770], [370, 260]]
+    },
+    {
+     "part": "strap",
+     "at": [[850, 250]],
+     "key": {
+      "chroma": [0, 7]
+     }
+    },
+    {
+     "part": "pouch",
+     "at": [[300, 740], [290, 810]]
+    },
+    {
+     "part": "armor",
+     "at": [[950, 565], [965, 45], [250, 605], [220, 930], [55, 960], [575, 985], [385, 345]]
+    },
+    {
+     "part": "strap",
+     "at": [[220, 930]],
+     "key": {
+      "chroma": [0, 5],
+      "light": [0, 45]
+     }
+    },
+    {
+     "part": "fitting",
+     "at": [[650, 40], [790, 50], [640, 600], [640, 655], [400, 430], [820, 50]]
+    }
+   ],
+   "marks": [
+    {
+     "mark": "imc_dark",
+     "at": [948, 552],
+     "height": 80,
+     "turn": -90
+    }
+   ]
+  },
+  "models/humans/mcor_grunt/anti_titan/grt_mcor_gear_at_a_urb": {
+   "smooth": 2,
+   "parts": [
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "chroma": [0, 13]
+     },
+     "not": {
+      "boxes": [[0, 0, 266, 400], [298, 14, 122, 62], [298, 250, 112, 76]]
+     }
+    },
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "hue": [48, 320],
+      "chroma": [3, 90]
+     },
+     "not": {
+      "boxes": [[0, 0, 266, 400], [298, 14, 122, 62], [298, 250, 112, 76]]
+     }
+    },
+    {
+     "part": "pack",
+     "at": [[510, 110], [700, 60], [900, 90]]
+    },
+    {
+     "part": "pouch",
+     "at": [[540, 340], [470, 370], [785, 380], [925, 340], [855, 330], [1000, 320], [470, 450], [620, 430], [705, 460], [765, 470], [870, 450], [970, 460], [1000, 390], [550, 425], [550, 470], [280, 60], [268, 320]]
+    },
+    {
+     "part": "glove",
+     "at": [[370, 150], [350, 350]],
+     "key": {
+      "hue": [74, 150],
+      "chroma": [4, 90]
+     },
+     "not": {
+      "boxes": [[298, 14, 122, 62], [298, 250, 112, 76]]
+     }
+    }
+   ]
+  },
+  "models/humans/mcor_grunt/anti_titan/grt_mcor_head_at_a_urb": {
+   "smooth": 1,
+   "parts": [
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "chroma": [0, 13]
+     },
+     "not": {
+      "boxes": [[510, 0, 514, 512]]
+     }
+    },
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "hue": [48, 320],
+      "chroma": [3, 90]
+     },
+     "not": {
+      "boxes": [[510, 0, 514, 512]]
+     }
+    },
+    {
+     "part": "helmet",
+     "at": [[420, 110], [250, 400], [345, 435], [350, 392], [400, 270]],
+     "not": {
+      "boxes": [[510, 0, 514, 512]]
+     }
+    },
+    {
+     "part": "helmet_frame",
+     "at": [[250, 400]],
+     "group": "frame",
+     "key": {
+      "hue": [-140, -40],
+      "chroma": [8, 60]
+     }
+    },
+    {
+     "part": "strap",
+     "at": [[183, 60], [210, 50], [250, 40]],
+     "not": {
+      "boxes": [[510, 0, 514, 512]]
+     }
+    },
+    {
+     "part": "trim",
+     "at": [[235, 160], [100, 475], [75, 115], [345, 205]],
+     "key": {
+      "hue": [-10, 50],
+      "chroma": [20, 120]
+     }
+    }
+   ]
+  },
+  "models/humans/mcor_grunt/anti_titan/grt_mcor_head_at_b_urb": {
+   "smooth": 1,
+   "parts": [
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "chroma": [0, 13]
+     },
+     "not": {
+      "boxes": [[510, 0, 514, 512]]
+     }
+    },
+    {
+     "part": "neutral",
+     "all": true,
+     "key": {
+      "hue": [48, 320],
+      "chroma": [3, 90]
+     },
+     "not": {
+      "boxes": [[510, 0, 514, 512]]
+     }
+    },
+    {
+     "part": "helmet",
+     "at": [[420, 110], [250, 400], [345, 435], [350, 392], [400, 270]],
+     "not": {
+      "boxes": [[510, 0, 514, 512]]
+     }
+    },
+    {
+     "part": "helmet_frame",
+     "at": [[250, 400]],
+     "group": "frame",
+     "key": {
+      "hue": [-140, -40],
+      "chroma": [8, 60]
+     }
+    },
+    {
+     "part": "strap",
+     "at": [[183, 60], [210, 50], [250, 40]],
+     "not": {
+      "boxes": [[510, 0, 514, 512]]
+     }
+    },
+    {
+     "part": "trim",
+     "at": [[235, 160], [100, 475], [75, 115], [345, 205]],
+     "key": {
+      "hue": [-10, 50],
+      "chroma": [20, 120]
+     }
+    }
+   ]
+  },
+  "models/humans/mcor_grunt/captain/grt_mcor_cpt_body_urb": {
+   "use": "models/humans/imc_grunt/captain/grt_imc_cpt_body_urb"
+  },
+  "models/humans/mcor_grunt/captain/grt_mcor_cpt_head_urb": {
+   "use": "models/humans/imc_grunt/captain/grt_imc_cpt_head_urb"
+  },
+  "models/humans/mcor_grunt/captain/grt_mcor_cpt_gear_urb": {
+   "smooth": 1,
+   "parts": [
+    {
+     "part": "pad",
+     "boxes": [[516, 0, 238, 235]],
+     "key": {
+      "chroma": [0, 24]
+     }
+    },
+    {
+     "part": "pouch",
+     "at": [[980, 100], [995, 350], [920, 250], [890, 175], [942, 175], [940, 325]]
+    }
+   ]
+  }
+ }
+}

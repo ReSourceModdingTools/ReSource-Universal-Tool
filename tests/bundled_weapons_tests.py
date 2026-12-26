@@ -504,7 +504,7 @@ class Classes(unittest.TestCase):
 
     def test_a_ported_weapon_takes_nothing_from_the_weapon_of_the_target_game_with_its_name(self):
         gun = ('WeaponData\n{\n"viewmodel" "models/gun/ptpov_gun.mdl"\n"playermodel" "models/gun/w_gun.mdl"\n"hud_icon" "r2_ui/gun"\n'
-               '"impact_effect_table" "Exp_Gun"\n"OnWeaponPrimaryAttack" "OnWeaponPrimaryAttack_weapon_defender"\n}\n')
+               '"impact_effect_table" "Exp_Gun"\n"OnWeaponPrimaryAttack" "OnWeaponPrimaryAttack_weapon_defender"\n"npc_max_range" "5000"\n}\n')
         mod = self.made_mod('TFWeapons', {'scripts/weapons/mp_weapon_defender.txt': gun, 'scripts/impacts/exp_gun.txt': 'FX\n{\n"C" "P_Hit"\n}\n'})
         mod.names.made_models = {'models/gun/ptpov_gun.mdl': 'mdl/ports/ptpov_gun.rmdl', 'models/gun/w_gun.mdl': 'mdl/ports/w_gun.rmdl'}
         made = mod.texts()
@@ -513,7 +513,7 @@ class Classes(unittest.TestCase):
         found = values(text)
         self.assertEqual((found['viewmodel'], found['playermodel']), ('mdl/ports/ptpov_gun.rmdl', 'mdl/ports/w_gun.rmdl'))
         self.assertEqual((found['hud_icon'], found['impact_effect_table']), ('pack/r2_ui/gun', 'ns_exp_gun'))
-        self.assertEqual((found['onweaponprimaryattack'], found['npc_max_range']), ('ResourceTF2_FireDefender', '4000'))
+        self.assertEqual((found['onweaponprimaryattack'], found['npc_max_range']), ('ResourceTF2_FireDefender', '5000'))
         self.assertIn('"ns/P_Hit"', made['scripts/impacts/ns_exp_gun.txt'][0])
 
     def test_every_ported_weapon_of_the_plugin_is_replaced_by_a_complete_one(self):
@@ -534,9 +534,11 @@ class Classes(unittest.TestCase):
         for script in ('TFWeapons/scripts/vscripts/sh_TFWeapons.gnut', 'ResourceRetailLstar/scripts/vscripts/sh_resource_retail_lstar_init.gnut'):
             self.assertIn(told, (BUNDLED / 'tf2-weapons/payload/mods' / script).read_text(encoding='utf-8'))
 
-    def test_the_tuning_of_the_plugin_for_soldiers_stays(self):
-        thin = dict(re.findall(r'"(npc_\w+)"\s+"([^"]*)"', (PLUGIN / 'script/scripts/weapons/mp_weapon_tf2_defender.txt').read_text(encoding='utf-8')))
-        self.assertEqual(self.rules('TFWeapons')['change']['mp_weapon_defender'], thin)
+    def test_soldiers_shoot_as_the_files_of_titanfall_2_say(self):
+        own = ('burst', 'rest_time', 'range')
+        for folder in ('TFWeapons', 'ResourceRetailLstar'):
+            for gun, changes in self.rules(folder).get('change', {}).items():
+                self.assertFalse([name for name in changes if name.startswith('npc_') and any(word in name for word in own)], gun)
 
     def test_installed_models_are_not_converted_again(self):
         mod = self.made_mod('TFWeapons', {})

@@ -1,5 +1,6 @@
 // Offline BSP build and NavMesh preview jobs. No external processes or window automation.
 #include "foundation/map_naming.hpp"
+#include "foundation/job_log.hpp"
 // The ReBuild Build and NavMesh tool panels draw the controls; this file owns the jobs.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -482,6 +483,7 @@ void begin(State &s, const std::filesystem::path &source_map_path)
             completion.source_map_path = std::move(source_map_path);
             completion.source_project_path = std::move(project_path);
             completion.source_project_fingerprint = std::move(project_fingerprint);
+            rsr::job_log::Job log("rebuild", "build " + name, &owner->cancel);
             try
             {
                 completion.succeeded = map::bsp::compile_candidate(snapshot, output, name, completion.result,
@@ -504,6 +506,8 @@ void begin(State &s, const std::filesystem::path &source_map_path)
             {
                 completion.error = "Unexpected BSP build failure";
             }
+            if (!completion.succeeded)
+                log.fail(completion.error);
             if (!cube_work.empty())
             {
                 std::error_code ignored;
@@ -752,6 +756,7 @@ void navmesh_job(NavJob &job, map::Document snapshot, MapBuildSettings set, std:
 {
     MapNavPreview out;
     out.source_revision = revision;
+    rsr::job_log::Job log("rebuild", "navmesh preview", &job.cancel);
     try
     {
         map::CompileOptions compile;
@@ -760,7 +765,7 @@ void navmesh_job(NavJob &job, map::Document snapshot, MapBuildSettings set, std:
         compile.cancel = &job.cancel;
         compile.plan_lightmap_charts = false;
         compile.preview_lighting = false;
-        auto scene = map::compile_scene(snapshot, compile);
+        auto scene = rsr::job_log::item("stage", "CompileScene", [&] { return map::compile_scene(snapshot, compile); }, false);
         if (!scene.success || scene.world_triangles.empty())
         {
             std::string why = "There is no solid ground to walk on";
@@ -820,10 +825,12 @@ void navmesh_job(NavJob &job, map::Document snapshot, MapBuildSettings set, std:
     catch (const std::exception &e)
     {
         out.message = first_line(e.what());
+        log.fail(e.what());
     }
     catch (...)
     {
         out.message = "NavMesh generation failed";
+        log.fail(out.message);
     }
     if (job.cancel.load(std::memory_order_acquire) && !out.succeeded)
         out.message = "Cancelled";
@@ -1108,9 +1115,11 @@ void live_poll(LiveTest &l)
         l.launched = false;
         // The worker gets its own copy of the settings; the panel may edit them while it runs.
         l.worker = std::thread([&l, set = l.set, mods = map_live_mods_folder(l.set)] {
+            rsr::job_log::Job log("rebuild", "live test " + l.map, &l.stop);
             std::string out;
             const auto receipt = std::filesystem::temp_directory_path() /
                                  ("rut-live-install-" + std::to_string(GetTickCount64()) + ".json");
+            std::optional<rsr::job_log::Item> doing(std::in_place, "stage", "Install", false, false);
             const int code =
                 // The installed folder keeps the published mod's own folder name (one folder per mod id); a
                 // package published straight into the game mods folder is then registered in place.
@@ -1124,15 +1133,25 @@ void live_poll(LiveTest &l)
                 l.ok = false;
                 const auto line = last_line(out);
                 l.message = "Install failed" + (line.empty() ? std::string() : ": " + line);
+                doing->fail(out);
+                log.fail(l.message);
             }
             else
             {
                 const auto install_dir = mods / l.package.filename();
                 std::string message;
+                doing.reset();
+                doing.emplace("stage", "Start the game", false, false);
                 l.ok = live_preflight(install_dir, l.map, message) &&
                        launch_game(l.root, set, l.map, l.stop, l.launched, message);
                 l.message = message;
+                if (!l.ok && !l.stop)
+                {
+                    doing->fail(message);
+                    log.fail(message);
+                }
             }
+            doing.reset();
             l.done.store(true, std::memory_order_release);
         });
     }

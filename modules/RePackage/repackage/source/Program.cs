@@ -50,6 +50,8 @@ internal static class Program
                 return SortClips(args) ? 0 : 1;
             else if (args[0] == "-bind-physics")
                 BindPhysics(args);
+            else if (args[0] == "-name-skins")
+                return NameSkins(args) ? 0 : 1;
             else if (args[0] is "-compress" or "-decompress")
                 Compress(args);
             else
@@ -74,6 +76,7 @@ internal static class Program
         Console.WriteLine("RePackage.exe -created PACKAGE [now | TIME]");
         Console.WriteLine("RePackage.exe -sort-clips PACKAGE [--output FILE] [--names PACKAGE]...");
         Console.WriteLine("RePackage.exe -bind-physics PACKAGE PHY... --output FILE");
+        Console.WriteLine("RePackage.exe -name-skins PACKAGE [--output FILE]");
         Console.WriteLine("RePackage.exe --version");
     }
 
@@ -135,6 +138,14 @@ internal static class Program
         if (files.Count < 2 || output is null)
             throw new ArgumentException("-bind-physics requires a package, its PHY files and --output.");
         PackagePhysics.Bind(files[0], files.Skip(1).ToArray(), output, Console.Out);
+    }
+
+    // Without --output it only checks. False: a model has skins without names and nothing was written.
+    private static bool NameSkins(string[] args)
+    {
+        if (args.Length != 2 && (args.Length != 4 || args[2] != "--output"))
+            throw new ArgumentException("-name-skins requires a package pathname and can have --output.");
+        return PackageSkins.Name(args[1], args.Length == 4 ? args[3] : null, Console.Out);
     }
 
     private static void Compress(string[] args)
@@ -224,9 +235,12 @@ internal static class Program
         }
 
         var first = jobs[0];
-        var outputs = batch || first.Manifest.CompressLevel > 0
-            ? BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs)
-            : first.Builder.Write(first.Manifest.OutputPath, first.Manifest.MandatoryStream, first.Manifest.OptionalStream);
+        IReadOnlyList<string> outputs = [];
+        JobLog.Item("write package", 0, 0, string.Join(", ", jobs.Select(job => Path.GetFileName(job.Manifest.OutputPath))), () =>
+            outputs = batch || first.Manifest.CompressLevel > 0
+                ? BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs)
+                : first.Builder.Write(first.Manifest.OutputPath, first.Manifest.MandatoryStream, first.Manifest.OptionalStream),
+            () => string.Join(", ", outputs.Select(file => $"{Path.GetFileName(file)} {new FileInfo(file).Length} bytes")));
         foreach (string file in outputs)
             Console.WriteLine(file);
     }
@@ -246,6 +260,10 @@ internal static class Program
         };
         if (manifest.CreatedTime is DateTime created)
             builder.TimestampUtc = created;
+        JobLog.Step($"pack {Path.GetFileName(manifest.OutputPath)}", inputs.Count);
+        int started = 0;
+        void Logged(AssetInput input, PakBuilder part) =>
+            JobLog.Item(input.Type, Interlocked.Increment(ref started), inputs.Count, input.Path, () => EncodeAsset(input, manifest, part), () => input.Note);
         var parts = new (PakBuilder? Builder, Exception? Error)[inputs.Count];
         Parallel.For(0, inputs.Count, index =>
         {
@@ -254,7 +272,7 @@ internal static class Program
             var part = new PakBuilder(manifest.Version);
             try
             {
-                EncodeAsset(inputs[index], manifest, part);
+                Logged(inputs[index], part);
                 parts[index] = (part, null);
             }
             catch (Exception error)
@@ -268,14 +286,17 @@ internal static class Program
             if (manifest.ShowDebugInfo)
                 Console.WriteLine($"  {input.Type} 0x{input.Guid:X16} {input.Path}");
             if (builder.HasAsset(input.Guid))
+            {
+                JobLog.Info($"{input.Type} 0x{input.Guid:X16} \"{input.Path}\" has the identifier of an earlier asset, which stays");
                 continue;
+            }
             var (part, failure) = parts[index];
             parts[index] = default;
             if (failure is not null)
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
             if (part is null)
             {
-                EncodeAsset(input, manifest, builder);
+                Logged(input, builder);
                 continue;
             }
             try

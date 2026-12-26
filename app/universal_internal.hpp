@@ -8,6 +8,7 @@
 #include <optional>
 #include <windows.h>
 #include "formats/parallel_open.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/settings.hpp"
 #include <cstdio>
@@ -52,6 +53,7 @@
 #include "imgui.h"
 #include "engine/gui_actions.hpp"
 #include "engine/tool_theme.hpp"
+#include "engine/ui_job_log.hpp"
 #include "engine/ui_kit.hpp"
 #include "engine/ui_hint.hpp"
 #include "engine/ui_command_palette.hpp"
@@ -224,6 +226,8 @@ struct State
         std::map<std::string, std::string> fields;
         bool operator==(const SystemsRun &) const = default;
     };
+    bool jobLogOpen = false;  // log of the jobs below the page, in every module
+    float jobLogHeight = .4f; // part of the window
     bool systemsSelected = false, systemsLog = true;
     int systemsTab = 0;
     struct SystemsEvent

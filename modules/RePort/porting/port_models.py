@@ -16,6 +16,10 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 from porting_core import material_route_key
 import re
@@ -586,7 +590,7 @@ def _source_metadata(data):
         at = included_at + i * 8
         label, name = _unpack("<ii", data, at)
         _check(not label or not _string(data, at + label), "Named included-model aliases are not supported")
-        route = _string(data, at + name).replace("\\", "/")
+        route = re.sub("/+", "/", _string(data, at + name).replace("\\", "/"))  # the Marvin names models//robots
         _check(
             route.casefold().startswith("models/")
             and route.casefold().endswith(".mdl")
@@ -1709,6 +1713,7 @@ def _convert_model(
     )
 
 
+@rut_job_log.tracked('model')
 def convert_model(
     source,
     destination,

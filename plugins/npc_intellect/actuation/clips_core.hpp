@@ -321,6 +321,9 @@ struct ActuationSettings
     std::string leg_fallback; // a schedule
     std::string leg_fallback_combat;
     std::string salute_condition;
+    // A friend in his line of fire takes the 1st from him and gives him the 2nd, so the game has him move.
+    std::string can_shoot_condition;
+    std::string friend_in_way_condition;
     std::string grenade_schedule;
     std::string melee_schedule;
     std::string turn_schedule;     // turns him on the spot

@@ -611,13 +611,10 @@ void models_page(State &s)
             [[maybe_unused]] const ImVec2 statusAt = ImGui::GetCursorScreenPos();
             job_status_row(s);
             RSR_TUT_TARGET_RECT("converter.status", statusAt, ImVec2(statusAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
-            const auto &text = report_log_text();
-            ui::push_font_mono();
-            ImGui::TextUnformatted(text.c_str(), text.c_str() + text.size());
-            ui::pop_font();
-            if (s.running && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4)
-                ImGui::SetScrollHereY(1.f);
             results(s);
+            ImGui::BeginChild("log-space", {0, std::max(ImGui::GetContentRegionAvail().y, 260 * ui::met().scale)});
+            ui::job_log::draw("lane-log", &report_log_text(), {stage::kInkPlate, stage::kText, stage::kDim});
+            ImGui::EndChild();
             RSR_TUT_TARGET_WINDOW("converter.panel.log");
             stage::ink_end();
         }

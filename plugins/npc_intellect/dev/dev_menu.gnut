@@ -1,0 +1,300 @@
+// Pages of the developer menu: every test of npc_squad_test.gnut, the skins of the NPCs, the ported Titanfall 2 weapons and infinite ammo.
+
+global function DevMenu_AddEntries
+global function DevMenu_ClearWeapons
+global function DevMenu_AddWeapon
+
+struct DevMenuWeapon
+{
+	string weaponClass
+	string name
+}
+
+struct
+{
+	array<DevMenuWeapon> weapons // the client knows which are loaded and sends them
+} file
+
+void function DevMenu_AddEntries()
+{
+	RunClientScript( "DevWeapons_SendToMenu" )
+	if ( !GetCheatsState() )
+		return
+	DevMenu_Page( "Titanfall 2 Weapons", DevMenu_Weapons )
+	DevMenu_Page( "NPC Tests", DevMenu_Npc )
+	DevMenu_Page( "NPC Skins", DevMenu_Skins )
+}
+
+void function DevMenu_ClearWeapons()
+{
+	file.weapons.clear()
+}
+
+void function DevMenu_AddWeapon( string weaponClass, string name )
+{
+	DevMenuWeapon weapon
+	weapon.weaponClass = weaponClass
+	weapon.name = name
+	file.weapons.append( weapon )
+}
+
+// ---- helpers
+
+void function DevMenu_Page( string label, void functionref() page )
+{
+	SetupDevMenu( label, void function( var unused ) : ( page ) {
+		ChangeToThisMenu( page )
+	} )
+}
+
+void function DevMenu_Command( string label, string command )
+{
+	SetupDevFunc( label, DevMenu_Run, command )
+}
+
+void function DevMenu_Run( var command )
+{
+	ClientCommand( expect string( command ) )
+	CloseAllMenus()
+}
+
+void function DevMenu_Test( string label, string call )
+{
+	DevMenu_Command( label, "script DEV_" + call )
+}
+
+// A page with 1 entry for each value the test takes. before: what comes ahead of the value.
+void function DevMenu_Choices( string label, string test, array<string> choices, string before = "" )
+{
+	DevMenu_Page( label, void function() : ( test, choices, before ) {
+		foreach ( string choice in choices )
+			DevMenu_Test( choice, test + "( " + before + "\"" + choice + "\" )" )
+	} )
+}
+
+// ---- weapons
+
+void function DevMenu_Weapons()
+{
+	DevMenu_Command( "Infinite Ammo on/off", "dev_infinite_ammo" )
+	DevMenu_Test( "Next Weapon", "NextWeapon()" )
+	foreach ( DevMenuWeapon weapon in file.weapons )
+		DevMenu_Command( weapon.name, "dev_give_weapon " + weapon.weaponClass )
+}
+
+void function DevMenu_NpcWeapon()
+{
+	foreach ( DevMenuWeapon weapon in file.weapons )
+		DevMenu_Test( weapon.name, "TestWeapon( \"" + weapon.weaponClass + "\" )" )
+}
+
+// ---- NPC tests
+
+void function DevMenu_Npc()
+{
+	DevMenu_Test( "Remove what the tests spawned", "NpcCleanup()" )
+	DevMenu_Page( "Squads and tactics", DevMenu_Npc_SquadsAndTactics )
+	DevMenu_Page( "Calm, alert, search", DevMenu_Npc_CalmAlertSearch )
+	DevMenu_Page( "Stealth and security", DevMenu_Npc_StealthAndSecurity )
+	DevMenu_Page( "Roles and equipment", DevMenu_Npc_RolesAndEquipment )
+	DevMenu_Page( "NPC weapons", DevMenu_Npc_NpcWeapons )
+	DevMenu_Page( "Grenades", DevMenu_Npc_Grenades )
+	DevMenu_Page( "Radio and backup", DevMenu_Npc_RadioAndBackup )
+	DevMenu_Page( "Body and mind", DevMenu_Npc_BodyAndMind )
+	DevMenu_Page( "Movement, doors, ropes", DevMenu_Npc_MovementDoorsRopes )
+	DevMenu_Page( "Animations", DevMenu_Npc_Animations )
+	DevMenu_Page( "Console output", DevMenu_Npc_ConsoleOutput )
+}
+
+void function DevMenu_Npc_SquadsAndTactics()
+{
+	DevMenu_Test( "Squad with a Shield Captain where you aim", "SpawnTestSquad()" )
+	DevMenu_Choices( "Run 1 plan", "TestPlan", [ "break_contact", "break_away", "run_into_buildings", "react_to_contact", "last_survivor", "last_survivor_hides", "last_survivor_fights", "last_survivor_surrender", "overwatch", "fight_alone", "fight_on", "fire_and_movement", "base_of_fire_and_flank", "pincer", "suppress_and_flush", "pin_and_converge", "ambush", "hold_chokepoint", "attack_enemy_on_high_ground", "take_and_hold_high_ground", "pursue", "shield_advance", "regroup", "hold_for_backup", "search", "investigate", "search_around", "clear_room", "clear_alone", "clear_area", "guard_post", "patrol" ] )
+	DevMenu_Test( "Retreat while shooting", "TestRetreat()" )
+	DevMenu_Test( "Base of fire and flank", "TestFlank()" )
+	DevMenu_Test( "Pincer", "TestPincer()" )
+	DevMenu_Test( "Suppress and flush", "TestFlush()" )
+	DevMenu_Test( "Suppressing fire", "TestSuppress()" )
+	DevMenu_Test( "Fire from cover", "TestCover()" )
+	DevMenu_Test( "Corner fight", "TestCornerFight()" )
+	DevMenu_Test( "Room clearing", "TestRoomClear()" )
+	DevMenu_Test( "Share the corners of a building", "TestCorners()" )
+	DevMenu_Test( "Spread out, regroup", "TestSpread()" )
+	DevMenu_Test( "2 weak squads join", "TestMerge()" )
+	DevMenu_Test( "1 squad splits in 2", "TestSplit()" )
+	DevMenu_Test( "Passive and relentless squad", "TestAggression()" )
+	DevMenu_Test( "Help a pinned man", "TestAssist()" )
+	DevMenu_Test( "Reactions to you", "TestReactions()" )
+	DevMenu_Test( "Follow you", "TestFollow()" )
+	DevMenu_Test( "Stop following you", "TestDismiss()" )
+}
+
+void function DevMenu_Npc_CalmAlertSearch()
+{
+	DevMenu_Test( "Patrol and chat", "TestPatrol()" )
+	DevMenu_Test( "Relaxed, suspicious, combat", "TestAlert()" )
+	DevMenu_Test( "Last known position", "TestLastKnown()" )
+	DevMenu_Test( "Search for you", "TestSearch()" )
+	DevMenu_Test( "Patrol finds a body", "TestBodies()" )
+	DevMenu_Test( "Who hears your steps", "TestFootsteps()" )
+	DevMenu_Test( "Sight, execution from behind", "TestStealth()" )
+	DevMenu_Test( "All idle routines", "TestIdle()" )
+	DevMenu_Test( "All idle routines, unarmed", "TestUnarmed()" )
+	DevMenu_Choices( "1 idle routine", "TestIdle", [ "sit", "console", "sit_long", "lean", "guard_corner_left", "guard_corner_right", "guard_railing", "perimeter", "stroll", "visit", "gunslinger", "knife", "relief", "talk", "stand_around" ] )
+	DevMenu_Choices( "1 idle routine, unarmed", "TestUnarmed", [ "sit", "console", "sit_long", "lean", "stroll", "visit", "relief", "talk", "stand_around" ] )
+}
+
+void function DevMenu_Npc_StealthAndSecurity()
+{
+	DevMenu_Test( "How fast a guard sees you", "TestSight()" )
+	DevMenu_Test( "The same while cloaked", "TestCloak()" )
+	DevMenu_Test( "3 noises in 1 corner", "TestNoise()" )
+	DevMenu_Test( "Walls muffle noise", "TestWalls()" )
+	DevMenu_Test( "A machine hides noise", "TestLoudPlace()" )
+	DevMenu_Test( "Suppressed R-301", "TestSuppressor( true )" )
+	DevMenu_Test( "Unsuppressed R-301", "TestSuppressor( false )" )
+	DevMenu_Test( "Throwable noise maker", "TestThrowable()" )
+	DevMenu_Test( "Sensitive area", "TestArea()" )
+	DevMenu_Test( "Soldiers report you", "TestReport()" )
+	DevMenu_Test( "Alarm", "TestAlarm()" )
+	DevMenu_Choices( "Sensor", "TestSensor", [ "camera", "laser", "metal_detector", "motion", "microphone" ] )
+	DevMenu_Test( "Soldier repairs what you hacked", "TestRepair()" )
+	DevMenu_Test( "Panel that opens a door", "TestDoorPanel( \"door_panel\" )" )
+	DevMenu_Test( "Panel that locks a door", "TestDoorPanel( \"lock_panel\" )" )
+}
+
+void function DevMenu_Npc_RolesAndEquipment()
+{
+	DevMenu_Test( "1 soldier of each role", "TestRoles()" )
+	DevMenu_Choices( "2 enemies of 1 role", "TestRole", [ "rifleman", "marksman", "sniper", "lmg", "smg", "shotgunner", "anti_titan", "demolitionist", "comms", "medic", "crowd_control", "amped_wall", "captain" ] )
+	DevMenu_Test( "Ranks and experience", "TestRanks()" )
+	DevMenu_Test( "Soldier made captain", "TestCaptain()" )
+	DevMenu_Test( "Sniper takes a vantage point", "TestSniper()" )
+	DevMenu_Test( "Medic", "TestMedic()" )
+	DevMenu_Test( "Medic's heal drone", "TestHealDrone()" )
+	DevMenu_Test( "Friendly soldier's drone", "TestDrone()" )
+	DevMenu_Test( "Recon and attack drones", "TestCommsDrones()" )
+	DevMenu_Test( "Shield drone", "TestShieldDrone()" )
+	DevMenu_Test( "Amped Wall", "TestAmpedWall()" )
+	DevMenu_Test( "Gas barrel", "TestBarrel()" )
+	DevMenu_Test( "Tick", "TestTick()" )
+	DevMenu_Test( "Hack a Spectre", "TestHackSpectre()" )
+	DevMenu_Test( "Open a Spectre rack", "TestRack()" )
+	DevMenu_Test( "Slow a Titan", "TestTitanStun()" )
+	DevMenu_Test( "Flee from a Titan", "TestTitanFear()" )
+	DevMenu_Test( "Launcher against a Reaper or Titan", "TestSecondWeapon()" )
+}
+
+void function DevMenu_Npc_NpcWeapons()
+{
+	DevMenu_Test( "Every weapon of every role", "TestWeapons()" )
+	DevMenu_Page( "1 weapon", DevMenu_NpcWeapon )
+	DevMenu_Test( "Drops of dead and shot soldiers", "TestWeaponDrops()" )
+	DevMenu_Test( "Drops of all ported weapons", "TestPortedDrops()" )
+	DevMenu_Test( "Rate of fire", "TestFire()" )
+	DevMenu_Test( "Rate of fire, the game's own AI", "TestFire( false )" )
+	DevMenu_Choices( "Player protection", "TestFairness", [ "easy", "normal", "hard", "master", "game" ] )
+}
+
+void function DevMenu_Npc_Grenades()
+{
+	DevMenu_Test( "Every purpose", "TestGrenades()" )
+	DevMenu_Choices( "1 purpose, rifleman", "TestGrenade", [ "kill", "flush", "deny", "screen", "stun", "anti_armor", "clear", "scan" ], "\"rifleman\", " )
+	DevMenu_Test( "Bounced off a wall", "TestBankShot()" )
+	DevMenu_Test( "Sonar", "TestSonar()" )
+	DevMenu_Test( "Electric smoke", "TestSmoke()" )
+	DevMenu_Test( "Dodge grenades", "TestDodge()" )
+}
+
+void function DevMenu_Npc_RadioAndBackup()
+{
+	DevMenu_Test( "Radio talk", "TestRadio()" )
+	DevMenu_Test( "Steps and voices by distance", "TestSoldierSounds()" )
+	DevMenu_Test( "Jam the radio", "TestJam()" )
+	DevMenu_Test( "Hack a radio with use", "TestHack()" )
+	DevMenu_Test( "Hack a radio at once", "TestHack( true )" )
+	DevMenu_Test( "Call for backup", "TestBackup()" )
+	DevMenu_Choices( "Cut the call", "TestBackupCut", [ "disorient", "jam", "kill" ] )
+	DevMenu_Test( "Drop pod", "TestDropPod()" )
+	DevMenu_Test( "Drop pod with Spectres", "TestSpectrePod()" )
+	DevMenu_Test( "Dropship", "TestDropship()" )
+}
+
+void function DevMenu_Npc_BodyAndMind()
+{
+	DevMenu_Test( "Morale", "TestMorale()" )
+	DevMenu_Test( "Disoriented", "TestDisorient()" )
+	DevMenu_Test( "Damage reactions", "TestDamage()" )
+	DevMenu_Test( "Flinches", "TestFlinch()" )
+	DevMenu_Test( "Leg shots", "TestLegs()" )
+	DevMenu_Test( "Arm shots", "TestArms()" )
+	DevMenu_Test( "Falls", "TestFalls()" )
+	DevMenu_Choices( "Deaths", "TestDeaths", [ "head", "gib", "burn" ] )
+	DevMenu_Test( "Reload call", "TestReload()" )
+	DevMenu_Test( "Out of ammo", "TestOutOfAmmo()" )
+	DevMenu_Test( "Surrender", "TestSurrender()" )
+	DevMenu_Test( "Melee", "TestMelee()" )
+	DevMenu_Test( "Changes of pose", "TestStates()" )
+	DevMenu_Test( "Faces", "TestFaces()" )
+}
+
+void function DevMenu_Npc_MovementDoorsRopes()
+{
+	DevMenu_Test( "Go where you aim", "TestMove()" )
+	DevMenu_Test( "Breach a door", "TestBreach()" )
+	DevMenu_Test( "Kick a door in", "TestBreach( \"kick\" )" )
+	DevMenu_Test( "Blow a door open", "TestBreach( \"charge\" )" )
+	DevMenu_Test( "Zipline", "TestZipline()" )
+	DevMenu_Test( "Zipline gun", "TestZiplineGun()" )
+	DevMenu_Test( "Rappel", "TestRappel()" )
+}
+
+void function DevMenu_Npc_Animations()
+{
+	DevMenu_Test( "Every use", "TestAllClips()" )
+	DevMenu_Choices( "1 use", "TestClip", [ "dying", "flinch", "stunned", "dodge", "turn", "roll", "brace", "cower", "startled", "near_miss", "cloak_seen", "leapt_over", "flee", "signal", "signal_layer", "ACT_SIGNAL_ACKNOWLEDGE", "ACT_SIGNAL_FORWARD", "ACT_SIGNAL_GROUP", "ACT_SIGNAL_SALUTE", "salute", "corner", "cover_run", "traverse", "search", "idle_casual", "idle_talk", "idle_seated", "idle_console", "casual_act", "casual_walk", "arrive", "move", "stand", "fire", "reload", "melee", "place_device", "room", "room_pair", "breach", "room.breach", "melee_pair", "body", "body_pair", "captive", "ride", "flinch_layer", "gesture" ] )
+}
+
+void function DevMenu_Npc_ConsoleOutput()
+{
+	DevMenu_Test( "List of commands", "NpcHelp()" )
+	DevMenu_Test( "State of each test soldier", "NpcState()" )
+	DevMenu_Test( "Every event", "NpcListen()" )
+	DevMenu_Test( "Plans", "NpcPlans()" )
+	DevMenu_Test( "Uses of the animations", "NpcClips()" )
+	DevMenu_Test( "Script reference", "NpcReference()" )
+	DevMenu_Test( "Mark for the debugger", "DebugMark()" )
+	DevMenu_Test( "Debugger report", "DebugReport()" )
+}
+
+// ---- skins of the ported models
+
+// The rows and names of "skins" in outfit.json.
+void function DevMenu_Skins()
+{
+	DevMenu_Test( "Remove what the tests spawned", "NpcCleanup()" )
+	DevMenu_Skin( "IMC Grunts", "imc_grunt", [ "Blackout", "Desert", "Militia colors" ] )
+	DevMenu_Skin( "Militia Grunts", "militia_grunt", [ "IMC colors", "Night raid", "Desert", "Winter" ] )
+	DevMenu_Skin( "Grunt Specialist", "grunt_specialist", [ "Blackout", "Desert", "IMC gray", "Navy" ] )
+	DevMenu_Skin( "Spectres", "spectre", [ "Arctic", "Desert", "Militia", "Riot" ] )
+	DevMenu_Skin( "Stalker", "stalker", [ "IMC white", "Militia", "Blackout", "Desert", "Navy" ] )
+	DevMenu_Skin( "Reaper", "reaper", [ "Blackout", "Militia", "Desert", "Navy" ] )
+	DevMenu_Skin( "Tick", "tick", [ "IMC white", "Blackout", "Militia", "Hazard" ] )
+	DevMenu_Skin( "Marvin", "marvin", [ "Medical white", "IMC slate", "Militia", "Rescue red", "Blackout" ] )
+	DevMenu_Skin( "Attack drones", "attack_drone", [ "Militia", "Blackout", "Desert", "Hazard" ] )
+	DevMenu_Skin( "Worker drone", "worker_drone", [ "White", "Militia", "Red", "Navy" ] )
+	DevMenu_Skin( "Sentry turrets", "sentry_turret", [ "Militia", "IMC white", "Blackout", "Navy" ] )
+	DevMenu_Skin( "Heavy turrets", "heavy_turret", [ "Militia", "Desert", "Blackout" ] )
+	DevMenu_Test( "Who spawns next wears any skin", "TestSkinMix( true )" )
+	DevMenu_Test( "Who spawns next wears the original", "TestSkinMix( false )" )
+}
+
+void function DevMenu_Skin( string label, string row, array<string> skins )
+{
+	DevMenu_Page( label, void function() : ( row, skins ) {
+		DevMenu_Test( "All looks side by side, original first", "TestSkins( \"" + row + "\", \"every\" )" )
+		DevMenu_Test( "Original", "TestSkins( \"" + row + "\", \"\" )" )
+		foreach ( string skin in skins )
+			DevMenu_Test( skin, "TestSkins( \"" + row + "\", \"" + skin + "\" )" )
+	} )
+}

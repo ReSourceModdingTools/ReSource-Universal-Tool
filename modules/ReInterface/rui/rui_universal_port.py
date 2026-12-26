@@ -8,6 +8,10 @@ import re
 import struct
 import subprocess
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 from rui_adapter import write_adapter
 from rui_atlas_port import build_atlas_recipe, compact_atlas_recipes, consolidate_atlas_recipes
@@ -100,6 +104,7 @@ def _by_name_pool(manifests, folder):
     return lists
 
 
+@rut_job_log.tracked('atlas pack', name=2, note=lambda r, *a, **k: f'{len(r)} packages')
 def pack_atlases(recipes, output, name):
     """Pack UIMG recipes into as few atlases as their formats allow. Returns the packages in load order."""
     paks, manifests, groups, sheets = output / 'paks/Win64', [], {}, {}
@@ -142,6 +147,7 @@ def pack_atlases(recipes, output, name):
     return names
 
 
+@rut_job_log.tracked('interface')
 def convert_universal(
     source,
     output,

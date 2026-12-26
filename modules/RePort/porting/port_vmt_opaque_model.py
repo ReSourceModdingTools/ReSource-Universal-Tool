@@ -22,11 +22,8 @@ def inspect_opaque(parsed, *, runtime_proxy_contract=None):
     if any(proxy['name'] == 'entitysonarcolor' for proxy in parsed.get('proxies', ())):
         from port_vmt_bound_sonar import inspect_bound_sonar
 
-        if runtime_proxy_contract != 'rgdp-sonar-tint-v1':
-            raise ValueError(
-                'EntitySonarColor RGDP requires --runtime-proxy-contract rgdp-sonar-tint-v1 and a separate draw binder.'
-            )
-        return inspect_bound_sonar(parsed, inspect_opaque)
+        # Without a draw binder the tint is the one of an entity without a team, which is what gibs are.
+        return inspect_bound_sonar(parsed, inspect_opaque, bound=runtime_proxy_contract == 'rgdp-sonar-tint-v1')
     values = parsed["values"]
     color_fields = {
         "$addlayers",
@@ -163,7 +160,7 @@ def _static_opaque_dds(path):
     # Retail UnlitTwoTexture's opaque pass samples both RGB lanes only.
     # BC3 stores alpha independently from RGB; keep it intact in the DDS.
     if info["format"] == 15:
-        return vtf_to_dds(data)
+        return vtf_to_dds(data, name=path)
     if info["flags"] & 0x3000:
         raise ValueError(f"BC1 alpha-mode VTF needs its own color interpretation: {path}")
     for level, (offset, size) in enumerate(zip(info["mip_offsets"], info["frame_bytes"], strict=True)):
@@ -179,7 +176,7 @@ def _static_opaque_dds(path):
                 for dx in range(min(4, width - x))
             ):
                 raise ValueError(f"Transparent texel in BC1 mip {level}: {path}")
-    return vtf_to_dds(data)
+    return vtf_to_dds(data, name=path)
 
 
 def _color_wrapper(folder, shaders, profile, atlas=None, *, draw_family="rgdp"):
@@ -219,6 +216,7 @@ def _color_wrapper(folder, shaders, profile, atlas=None, *, draw_family="rgdp"):
     if program := profile.get('bound_sonar_program'):
         from port_vmt_visual_math import shader_defines
 
+        preamble += b'#define OPAQUE_PROXY_PROGRAM 1\n'
         preamble += shader_defines(program).encode('ascii')
     pixel = compile_hlsl(ps, "ps_5_0", preamble=preamble)
     vertex_flags = b"#define RESOURCE_FIX_FLOATPOS 1\n" if draw_family == "rgdc" else b""

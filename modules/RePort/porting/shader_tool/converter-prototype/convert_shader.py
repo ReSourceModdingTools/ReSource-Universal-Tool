@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_job_log  # noqa: E402
 
 
 import argparse
@@ -126,7 +127,7 @@ def convert_unlit(source, identity, *, output=None):
             folder.mkdir(exist_ok=True)
             (folder / "ported-ps0.dxbc").write_bytes(pixel)
             (folder / "ported-vs0.dxbc").write_bytes(vertex)
-            wrapper = write_shaderset(folder, f"{identity}:{name}", pixel, vertex)
+            wrapper = write_shaderset(folder, f"unlit:{name}:{sha256(pixel + vertex).hexdigest()}", pixel, vertex)
             variant = {
                 "fog": fog,
                 "clip": clip,
@@ -165,9 +166,10 @@ def convert_depth(source, identity, *, skinned, vsm, output=None):
     (output / "ported-vs0.dxbc").write_bytes(vertex)
     if pixel is not None:
         (output / "ported-ps0.dxbc").write_bytes(pixel)
+    # Named by what is written: the source game holds several builds of 1 shader set, and all of them become this one.
     wrapper = write_shaderset(
         output,
-        f"{identity}:depth:{skinned}:{vsm}",
+        f"depth:{skinned}:{vsm}:{sha256(vertex + (pixel or b'')).hexdigest()}",
         pixel,
         vertex,
         depth_inputs=0x5002 if skinned else 2,
@@ -259,6 +261,7 @@ def convert_owned_shader(source, owner, target, identity, output, repak):
     return output
 
 
+@rut_job_log.tracked('shader conversion')
 def convert_shader(source, *, workspace_reflection=False, repak=None, output=None, material_owner=None, target=None):
     source = source.resolve()
     output = output.resolve() if output is not None else source.with_name(source.stem + "-apex-s3")

@@ -166,9 +166,9 @@ def import_basic_vmt(vmt, destination, package_name, material_name, *, parsed=No
         animated = has_sheet(original)
         atlas_rects = ()
         if animated:
-            image, txan, atlas_rects = convert_sheet(original)
+            image, txan, atlas_rects = convert_sheet(original, name=source)
         else:
-            image = vtf_to_dds(original)
+            image = vtf_to_dds(original, name=source)
         dds.write_bytes(image)
         wrapper = basic_shaderset(folder, profile, atlas_rects)
         if animated:

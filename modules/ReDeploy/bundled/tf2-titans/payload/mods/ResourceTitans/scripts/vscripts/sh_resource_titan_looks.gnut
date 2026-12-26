@@ -1,0 +1,111 @@
+// The page "Titans" of the developer menu: a Titan in all its looks side by side, the original first.
+// RUT writes the 2 lists from its recolor rules when it makes this mod.
+
+#if SERVER
+global function CodeCallback_ResourceTitans_ModInit
+global function DEV_TitanLooks
+global function DEV_TitanLooksClear
+#endif
+#if UI
+global function UICodeCallback_ResourceTitans_ModInit
+#endif
+
+const array<string> TITAN_LOOKS_LABELS = [ @labels@ ]
+
+#if SERVER
+// "models" of 1 label, and the names of its looks
+const array< array<asset> > TITAN_LOOKS_MODELS = [ @models@ ]
+const array< array<string> > TITAN_LOOKS_NAMES = [ @looks@ ]
+
+struct
+{
+	array<entity> shown
+} file
+
+void function CodeCallback_ResourceTitans_ModInit()
+{
+	foreach ( array<asset> models in TITAN_LOOKS_MODELS )
+	{
+		foreach ( asset model in models )
+			PrecacheModel( model )
+	}
+}
+
+void function DEV_TitanLooksClear()
+{
+	foreach ( entity prop in file.shown )
+	{
+		if ( IsValid( prop ) )
+			prop.Destroy()
+	}
+	file.shown.clear()
+}
+
+// Console: script DEV_TitanLooks( 0 )
+void function DEV_TitanLooks( int which )
+{
+	array<entity> players = GetPlayerArray()
+	if ( players.len() == 0 || which < 0 || which >= TITAN_LOOKS_LABELS.len() )
+		return
+	DEV_TitanLooksClear()
+
+	entity player = players[0]
+	float yaw = player.EyeAngles().y
+	vector forward = AnglesToForward( <0, yaw, 0> )
+	vector right = AnglesToRight( <0, yaw, 0> )
+	array<string> names = [ "" ]
+	names.extend( TITAN_LOOKS_NAMES[ which ] )
+
+	float ahead = 0.0
+	foreach ( asset model in TITAN_LOOKS_MODELS[ which ] )
+	{
+		float width = 0.0
+		foreach ( int i, string name in names )
+		{
+			entity prop = CreatePropDynamic( model, player.GetOrigin(), <0, yaw + 180.0, 0>, 0 )
+			file.shown.append( prop )
+			if ( i == 0 )
+			{
+				vector size = prop.GetBoundingMaxs() - prop.GetBoundingMins()
+				width = max( max( size.x, size.y ), 40.0 ) * 1.2
+				// All of them fit in the view.
+				ahead += max( width * names.len() * 0.6, 150.0 )
+			}
+			prop.SetOrigin( player.GetOrigin() + forward * ahead + right * width * ( i - ( names.len() - 1 ) / 2.0 ) )
+			int skin = name == "" ? 0 : prop.GetSkinIndexByName( name )
+			if ( skin >= 0 )
+				prop.SetSkin( skin )
+			printt( "Titan looks:", i + 1, name == "" ? "Original" : name, "skin", skin, model )
+		}
+	}
+}
+#endif
+
+#if UI
+void function UICodeCallback_ResourceTitans_ModInit()
+{
+	AddUICallback_OnDevMenuLoaded( TitanLooks_AddEntries )
+}
+
+void function TitanLooks_AddEntries()
+{
+	if ( !GetCheatsState() )
+		return
+	SetupDevMenu( "Titans", void function( var unused ) {
+		ChangeToThisMenu( TitanLooks_Page )
+	} )
+}
+
+void function TitanLooks_Page()
+{
+	SetupDevFunc( "Remove the Titans", TitanLooks_Run, "script DEV_TitanLooksClear()" )
+	foreach ( int i, string label in TITAN_LOOKS_LABELS )
+		SetupDevFunc( label, TitanLooks_Run, "script DEV_TitanLooks( " + i + " )" )
+}
+
+void function TitanLooks_Run( var command )
+{
+	ClientCommand( expect string( command ) )
+	CloseAllMenus()
+}
+#endif

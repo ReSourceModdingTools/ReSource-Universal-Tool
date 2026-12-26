@@ -9,6 +9,10 @@ No game asset name or installation path is an editable/conversion allowlist.
 
 from pathlib import Path, PurePosixPath
 from functools import lru_cache
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 from porting_core import fits_in_memory, material_route_key
 import hashlib
 import json
@@ -867,6 +871,7 @@ def _write_build(destination, package_name, entries):
     return manifest
 
 
+@rut_job_log.tracked('material')
 def stage_target_material(target_template, destination, package_name, *, emit=None, cancel=None):
     """Explicit compatible-policy target equivalent, with all exported deps."""
     destination = Path(destination).resolve()
@@ -964,6 +969,7 @@ def _tint_vtf(path, tint, cancel=None):
     return bytes(header) + b''.join(reversed(levels))
 
 
+@rut_job_log.tracked('material', name=3)
 def convert_material(
     source,
     destination,
@@ -1120,6 +1126,8 @@ def convert_material(
         ]
     )
     manifest = _write_build(destination, package_name, entries)
+    from skinned_frame_policy import vertex_profile
+
     receipt = {
         'route': 'generated-vmt-proxy-hologram',
         'warning': APPROXIMATION,
@@ -1134,6 +1142,7 @@ def convert_material(
         'animated_texture_sha256': _hash(noise_texture),
         'frame_atlas': atlas,
         'secondary_frame_atlas': secondary_atlas,
+        'secondary_frames': secondary_info['frames'],
         'secondary_frame_selection': (
             'AnimatedTexture selects secondary frames at the authored rate.'
             if 'secondary_animation_fps' in inspected['parameters']
@@ -1142,6 +1151,7 @@ def convert_material(
         'target_template_guid': None,
         'target_shader_set': shader_guid,
         'draw_family': draw_family,
+        'vertex_profile': vertex_profile(),
         'blend_mode': blend_mode,
         'blend_states': native['blendStates'],
         'rasterizer_flags': native['rasterizerFlags'],

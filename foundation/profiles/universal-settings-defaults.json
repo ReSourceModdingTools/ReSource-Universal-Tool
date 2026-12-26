@@ -6,6 +6,14 @@
       "default": null,
       "meaning": "ReDeploy profile overrides, deep-merged over foundation/profiles/redeploy/mod-system.json (same sections: game, mod_system, ...); a --profile file merges last"
     },
+    "jobLogKeepDays": {
+      "default": 30,
+      "meaning": "Days the logs of finished jobs stay in the workspace's logs folder; null keeps them. Logs of running jobs always stay"
+    },
+    "jobLogKeepMegabytes": {
+      "default": 2048,
+      "meaning": "MB for the logs of all finished jobs together, the oldest go first; null sets no limit"
+    },
     "gameLaunchOptions": {
       "default": "-dev -devsdk -novid +sv_cheats 1 +cl_showpos 1 +cl_showfps 1",
       "meaning": "Added to every game start RUT makes; a switch or command the launch already sets is left as it is"

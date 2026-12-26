@@ -15,6 +15,9 @@ import sys
 import time
 from uuid import uuid4
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
+
 import audio_profiles
 import rut_scratch
 from miles_v40_pack import build_project, checked_name
@@ -183,6 +186,7 @@ def write_bank_digest(path, events):
     path.write_bytes(header + rows + names)
 
 
+@rut_job_log.tracked('sound bank', name=lambda ship, spec, *a, **k: spec['bank'])
 def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False):
     """Write an audio mod package. side_project: the changed project keeps the bank's name beside the untouched
     stock project, and whoever loads it at run time writes the mod's bank list; install_files() installs it."""

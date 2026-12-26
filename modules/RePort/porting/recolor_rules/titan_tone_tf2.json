@@ -1,0 +1,172 @@
+{
+ "schema": "texture-recolor-v1",
+ "label": "Tone",
+ "models": [
+  "models/titans/medium/titan_medium_wraith.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      40,
+      110
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "light": [
+      17,
+      38
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      5,
+      65
+     ],
+     "chroma": [
+      22,
+      120
+     ],
+     "light": [
+      10,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "plate": {
+     "color": [
+      116,
+      108,
+      86
+     ]
+    },
+    "trim": {
+     "color": [
+      184,
+      104,
+      40
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      156,
+      132,
+      96
+     ]
+    },
+    "plate": {
+     "color": [
+      94,
+      78,
+      58
+     ]
+    },
+    "trim": {
+     "color": [
+      116,
+      52,
+      36
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      46,
+      47,
+      51
+     ]
+    },
+    "plate": {
+     "color": [
+      66,
+      67,
+      71
+     ]
+    },
+    "trim": {
+     "color": [
+      156,
+      34,
+      30
+     ]
+    }
+   }
+  },
+  "arctic": {
+   "skin": "Arctic",
+   "palette": {
+    "paint": {
+     "color": [
+      150,
+      157,
+      161
+     ]
+    },
+    "plate": {
+     "color": [
+      68,
+      82,
+      96
+     ]
+    },
+    "trim": {
+     "color": [
+      46,
+      100,
+      136
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans_r2/medium_tone/warpaint/warpaint_02/t_m_tone_warpaint_skin02": {
+   "kit": "body"
+  },
+  "models/titans_r2/medium_tone/t_m_tone_skn_01": {
+   "kit": "body"
+  }
+ }
+}

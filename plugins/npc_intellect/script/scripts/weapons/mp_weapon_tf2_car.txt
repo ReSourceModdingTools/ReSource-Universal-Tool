@@ -4,4 +4,8 @@ WeaponData
 {
 	"weaponBaseClass"	"mp_weapon_car"
 	"playermodel"	"mdl/ports/w_car101_cf6b56f8/w_car101.rmdl"
+	"npc_min_burst"	"4"
+	"npc_max_burst"	"7"
+	"npc_rest_time_between_bursts_min"	"0.5"
+	"npc_rest_time_between_bursts_max"	"0.7"
 }

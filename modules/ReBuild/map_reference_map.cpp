@@ -4,6 +4,7 @@
 // capability. Data that needs a catalog is resolved on a background worker; reference_map_poll applies it on the
 // editing thread, so start_map never blocks the UI.
 #include "engine/ui_thumbnails.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/map_material_tiling.hpp"
 #include "map_reference_world.hpp"
 #include "map_reference_water.hpp"
@@ -1081,6 +1082,7 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
               std::shared_ptr<std::atomic_bool> done)
 {
     ScanResult r;
+    rsr::job_log::Job log("rebuild", "scan for the reference map", stop);
     struct Finish
     {
         std::atomic_bool &flag;
@@ -1092,7 +1094,9 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
     std::jthread audio_worker, sky_worker, model_worker; // last: joined before what they use goes
     try
     {
-        audio_worker = std::jthread([&] {
+        audio_worker = std::jthread([&, place = rsr::job_log::here] {
+            const rsr::job_log::Bind bound(place);
+            const rsr::job_log::Item task("task", "audio events", false, false);
             // Audio events of the installed game banks (blocking reader, so it runs here).
             try
             {
@@ -1213,7 +1217,9 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
             }
             rsr::load_trace("reference map: audio events chosen");
         });
-        sky_worker = std::jthread([&] {
+        sky_worker = std::jthread([&, place = rsr::job_log::here] {
+            const rsr::job_log::Bind bound(place);
+            const rsr::job_log::Item task("task", "skies", false, false);
             try
             {
                 // Sky preset of the profile's map, read from its installed map VPK.
@@ -1239,7 +1245,9 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
                          (in.index ? "ready" : "unavailable (" + in.index_why + ")");
         // Models: the loaded packages, then every other package of the game the shared asset index knows. Packages are
         // read several at a time and judged in order, so the choice does not depend on which is read first.
-        model_worker = std::jthread([&, loaded] {
+        model_worker = std::jthread([&, loaded, place = rsr::job_log::here] {
+            const rsr::job_log::Bind bound(place);
+            const rsr::job_log::Item task("task", "models", false, false);
             try
             {
                 for (const auto &pkg : loaded)
@@ -1321,7 +1329,8 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
                 std::vector<std::jthread> readers;
                 const auto count = std::min<std::size_t>(sources.size(), std::max(1u, std::thread::hardware_concurrency()));
                 for (std::size_t n = 0; n < count; ++n)
-                    readers.emplace_back([&] {
+                    readers.emplace_back([&, place = rsr::job_log::here] {
+                        const rsr::job_log::Bind bound(place);
                         for (std::size_t at; !stop.stop_requested() && (at = next++) < sources.size();)
                             try
                             {
@@ -1350,6 +1359,7 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
     catch (const std::exception &e)
     {
         r.catalog_note += std::string("; scan stopped: ") + e.what();
+        log.fail(e.what());
     }
     if (model_worker.joinable())
         model_worker.join();

@@ -5,6 +5,10 @@ import os
 import hashlib
 from functools import lru_cache
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 
 @lru_cache(maxsize=8)
@@ -22,6 +26,7 @@ def compile_hlsl(path, profile, *, preamble=b""):
     return compile_hlsl_bytes(Path(path).read_bytes(), profile, preamble=preamble)
 
 
+@rut_job_log.tracked('shader', name=1, note=lambda r, *a, **k: f'{len(r)} bytes')
 def compile_hlsl_bytes(source, profile, *, preamble=b""):
     """Compile source bytes. Inside a batch, the shared cache compiles each program once."""
     library = Path(os.environ["SystemRoot"]) / "System32/d3dcompiler_47.dll"

@@ -18,6 +18,7 @@ from script_index import ScriptIndex
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "foundation/scripts"))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
+import rut_job_log  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
 from universal_reconnect import lint_squirrel, sq_float, sq_str  # noqa: E402
 
@@ -357,6 +358,7 @@ def generate(doc, loaded, game, *, stock=(), events=None):
     return {"ok": not errors, "errors": errors, "warnings": warnings, "files": files, "pak": f"{name}_dialogue"}
 
 
+@rut_job_log.tracked('dialogue tables', name=1)
 def pack_tables(loaded, name, target):
     """Pack the tables into 1 RPak with RePackage."""
     packer = rut_paths.ROOT / "modules/RePackage/repackage/bin/RePackage.exe"

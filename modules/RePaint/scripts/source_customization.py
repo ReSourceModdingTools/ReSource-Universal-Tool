@@ -1,14 +1,15 @@
-"""Source-scoped native palette customization; never append to Apex camo indices.
+"""The camo palette, model and material tools behind the RePaint screen. Only RePaint uses this file; it goes when that
+screen makes camos the way RePort does (port_camos.py).
 
-APIs consume explicit source layers, metadata and aliases. Geometry is unchanged.
-Model family zero retains the authored default; layer N maps through returned
-sourceIndexToSkin. Source DDS alpha, mip chains and native color IDs are retained.
+Geometry is unchanged. Skin 0 stays the default; layer N maps through the returned sourceIndexToSkin. DDS alpha, mip
+chains and native color IDs are retained.
 """
 
 from pathlib import Path
 import argparse, copy, json, struct, hashlib
 from resource_model.identity import asset_guid
 from resource_model.model import bind_default_sequence
+from studio_skins import skin_names
 from porting_core import material_route_key, shader_module
 
 
@@ -78,6 +79,7 @@ def append_skin_families(
     if not (0 <= family < families and 0 < refs <= ntex <= 65535):
         raise RuntimeError('Source model has no admitted camo family')
     source_skins = list(struct.unpack_from('<' + 'H' * (refs * families), data, skin_at))
+    names = skin_names(data)
     source_textures = []
     for i in range(ntex):
         at = tex_at + i * 12
@@ -128,6 +130,15 @@ def append_skin_families(
     out.extend(struct.pack('<' + 'H' * len(new_skins), *new_skins))
     while len(out) % 4:
         out.append(0)
+    # The engine reads the skin names right after the skins, so they move with them.
+    names += [f'skin{i}' for i in range(families, len(new_skins) // refs)]
+    names_at = len(out)
+    out.extend(bytes(4 * (len(names) - 1)))
+    for i, name in enumerate(names[1:]):
+        struct.pack_into('<i', out, names_at + 4 * i, len(out))
+        out.extend(name.encode() + b'\0')
+    while len(out) % 4:
+        out.append(0)
     new_tex_at = len(out)
     out.extend(bytes(12 * len(textures)))
     for i, (name, guid) in enumerate(textures):
@@ -149,6 +160,7 @@ def append_skin_families(
     # Original skin rows are preserved exactly; every new row differs only at
     # explicit camo material references. Non-camo ghillie/detail meshes stay native.
     assert list(struct.unpack_from('<' + 'H' * len(source_skins), out, new_skin_at)) == source_skins
+    assert skin_names(bytes(out)) == names
     assert list(out[new_type_at : new_type_at + ntex]) == source_types and len(types) == len(textures)
     for index in range(1, layer_count):
         row = list(struct.unpack_from('<' + 'H' * refs, out, new_skin_at + source_to_skin[index] * refs * 2))

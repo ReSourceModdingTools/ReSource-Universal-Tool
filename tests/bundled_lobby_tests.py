@@ -287,6 +287,12 @@ class Sounds(unittest.TestCase):
         self.assertEqual((self.top / 'out_renamed/Try/a.nut').read_text(), 'Play( "tf2me" )\n')
         self.assertIn('out_renamed', lines[-1]['message'])
 
+    def test_a_name_that_another_port_gave_to_a_sound_of_a_family_stays(self):
+        with mock.patch.dict(FakeBank.ROWS, {'human_wait': (['wait'], [], [])}):
+            report, export = self.deliver(events=['tf2an_wait', 'tf2an_jog_mud'])
+        self.assertEqual(report['renamed'], {'human_jog_mud': 'tf2an_jog_mud', 'human_wait': 'tf2an_wait'})
+        self.assertEqual((report['unresolved'], report['exported']), ([], ['human_jog_mud', 'human_wait']))
+
     def test_a_called_or_stopped_sound_gets_a_new_name(self):
         for event in ('outer', 'halt'):
             report, export = self.deliver(events=[event])

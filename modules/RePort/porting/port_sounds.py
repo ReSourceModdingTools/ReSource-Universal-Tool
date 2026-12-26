@@ -547,6 +547,13 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         # A port that was made before says the new names already.
         back = {event_key(new): key for key, new in names.items()}
         back_steps = {event_key(new): start for start, new in new_steps.items()}
+        # Which names a family has besides its steps depends on the animations of the port. One that another port gave stays.
+        for event in events:
+            key = event_key(event)
+            for new, start in back_steps.items():
+                old = start + key[len(new):]
+                if key.startswith(new + '_') and old in known and key not in back and key not in known:
+                    names[old], back[key] = event, old
 
         # Three slow readings that do not need each other: the texts of both games and the list of the game's own assets.
         if bank and (rows or settings_packs):

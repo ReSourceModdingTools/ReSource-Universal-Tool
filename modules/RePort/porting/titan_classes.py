@@ -25,6 +25,7 @@ GIBS = re.compile(r'precache_gibmodel(\d+)')
 SOUNDS = {'sound_crouchtostand': 'sound_crouchtostand_{}', 'sound_standtocrouch': 'sound_standtocrouch_{}', 'sound_wallrunimpact': 'sound_wallrunimpact_{}'}
 # The engine reads a number up to the first letter that does not belong to it, so "250//280" is 250.
 LEADING = re.compile(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?=//)')
+TYPE, CAMPAIGN_TYPE = 'aisettingsfile', 'sp_aisettingsfile'
 CHANGE = re.compile(r'([+-]?(?:\d+(?:\.\d*)?|\.\d+))(\+\+|--)')
 # A line for the campaign or for multiplayer only. Season 3 is multiplayer.
 CONDITION = re.compile(r'^(?P<line>[^\r\n]*?)[ \t]*\[(?P<no>!?)\$(?P<name>\w+)\](?P<rest>[ \t]*(?://[^\r\n]*)?)$', re.M)
@@ -54,7 +55,11 @@ def settings_of(name, read):
     out = {'top': {}, 'mods': {}, 'global': {}, **{pose: {} for pose in movement_profile.POSES}}
     for node in chain:
         tree = _tree(node.children)
-        out['top'].update({k: v for k, v in tree.items() if isinstance(v, str)})
+        named = {k: v for k, v in tree.items() if isinstance(v, str)}
+        # A class that is only in the campaign names its NPC type there; the inherited name is the type of another class.
+        if CAMPAIGN_TYPE in named:
+            named.setdefault(TYPE, named[CAMPAIGN_TYPE])
+        out['top'].update(named)
         for block, values in tree.items():
             if block not in out or not isinstance(values, dict):
                 continue

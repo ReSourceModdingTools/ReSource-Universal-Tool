@@ -23,7 +23,7 @@ bool function ClientCommand_TitanNpc( entity player, array<string> args )
 	ArrayRemoveDead( file.titans )
 	if ( args[0] == "spawn" && args.len() > 1 )
 	{
-		int team = args.contains( "friend" ) ? player.GetTeam() : GetOtherTeam( player.GetTeam() )
+		int team = args.contains( "friend" ) ? player.GetTeam() : ResourceTF2Titan_EnemyTeam( player.GetTeam() )
 		file.titans.append( ResourceTF2Titan_Spawn( ResourceTF2Titan_Settings( args[1] ), team, GetPlayerCrosshairOrigin( player ), <0, player.EyeAngles().y - 180, 0>, args.contains( "drop" ) ) )
 		return true
 	}

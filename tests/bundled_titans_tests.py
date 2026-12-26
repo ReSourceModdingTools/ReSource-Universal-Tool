@@ -164,6 +164,13 @@ void function ClTitanAtlas_Init( asset titan_model )
         self.assertIn('key 1', titan_npcs.flat(block.format('')))
         self.assertNotIn('key 1', titan_npcs.flat(block.format('!')))
 
+    def test_a_campaign_class_names_its_own_type(self):
+        files = {PLAYERS + 'base.set': 'base\n{\n\taiSettingsFile "npc_other"\n}\n',
+                 PLAYERS + 'hero.set': '#base "base.set"\nhero\n{\n\tsp_aiSettingsFile "npc_hero"\n}\n',
+                 PLAYERS + 'both.set': '#base "base.set"\nboth\n{\n\taiSettingsFile "npc_mp"\n\tsp_aiSettingsFile "npc_sp"\n}\n'}
+        types = [titan_classes.settings_of(name, files.__getitem__)['top']['aisettingsfile'] for name in ('base.set', 'hero.set', 'both.set')]
+        self.assertEqual(types, ['npc_other', 'npc_hero', 'npc_mp'])
+
     def test_a_type_names_the_body_of_its_class(self):
         """Season 3 cannot change the body of an NPC after it spawned."""
         files = {NPCS + 'npc_titan_a.txt': 'npc_titan_a\n{\n\tnpc_titan_player_settings "Big_One"\n\tDefaultModelName "models/t/npc.mdl"\n}\n',

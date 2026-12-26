@@ -16,10 +16,12 @@ global function ResourceTF2Titan_StorePilotPassives
 global function ResourceTF2Titan_RestorePilotPassives
 global function ResourceTF2Titan_GiveSoulPassives
 global function ResourceTF2Titan_Stagger
+global function ResourceTF2Titan_LandingRings
 #endif
 #if CLIENT
 global function ServerCallback_RodeoerEjectWarning
 global function ServerCallback_ResourceTF2Rodeo_Event
+global function ServerCallback_ResourceTF2Titan_LandingRings
 #endif
 
 global enum eResourceTF2RodeoEvent
@@ -72,16 +74,18 @@ void function ResourceTF2TitanPlayers_Init()
 }
 
 // Runs with the start of the mod: the registration ends before the scripts of the level start.
+// Without types, as in Titanfall 2: all functions together have 2,048 bytes for types, and the game and its mods need most of them.
 void function ResourceTF2TitanPlayers_RegisterNetworking()
 {
 	RegisterNetworkedVariable( "resourceTf2ChosenTitan", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanDisembark" )
-	ScriptRemote_RegisterClientFunction( "SCB_TitanDialogue", "int", 0, INT_MAX )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "SCB_TitanDialogue" )
 	// Untyped: the function of Season 3 takes a direction as well, which Titanfall 2 does not send.
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ScreenShake" )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_TitanFallWarning" )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_RodeoerEjectWarning", "int", INT_MIN, INT_MAX, "float", 0.0, 100.0, 16 )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Rodeo_Event", "int", 0, 16, "entity" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanFallWarning" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_RodeoerEjectWarning" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Rodeo_Event" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_LandingRings" )
 }
 
 // The path of player settings as text, for functions that take the name of a settings file.
@@ -92,6 +96,15 @@ string function ResourceTF2Titan_Route( asset settings )
 		return text.slice( 2, text.len() - 1 )
 	return text
 }
+
+#if SERVER
+// The rings on the map where a Titan of the own team lands.
+void function ResourceTF2Titan_LandingRings( int team, vector origin, float duration )
+{
+	foreach ( entity player in GetPlayerArrayOfTeam( team ) )
+		Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Titan_LandingRings", origin.x, origin.y, origin.z, duration )
+}
+#endif
 
 // The pilot who rides on this Titan. A player who is getting in or out is attached to the Titan too, but does not ride.
 entity function ResourceTF2Rodeo_GetPilot( entity titan )
@@ -264,8 +277,9 @@ void function EjectWarning( int soulHandle, float delay )
 	}
 }
 
-void function ServerCallback_ResourceTF2Rodeo_Event( int event, entity other )
+void function ServerCallback_ResourceTF2Rodeo_Event( int event, int otherHandle )
 {
+	entity other = GetEntityFromEncodedEHandle( otherHandle )
 	entity player = GetLocalViewPlayer()
 	string name = IsValid( other ) && other.IsPlayer() ? other.GetPlayerName() : ""
 	switch ( event )
@@ -283,6 +297,11 @@ void function ServerCallback_ResourceTF2Rodeo_Event( int event, entity other )
 			Announce( player, "#RODEO_STOLE_BATTERY_ANNOUNCEMENT", name )
 			break
 	}
+}
+
+void function ServerCallback_ResourceTF2Titan_LandingRings( float x, float y, float z, float duration )
+{
+	ServerCallback_RingPulseMinimap( < x, y, z >, 64.0, duration, 4, TEAM_COLOR_FRIENDLY / 255.0, false )
 }
 
 void function Announce( entity player, string title, string name )

@@ -365,7 +365,7 @@
 			"at": "^//\\s*Minimap_PingForTeam\\( titan\\.GetTeam\\(\\), origin",
 			"do": "replace",
 			"text": [
-				"\tMinimap_RingPulseForTeam( titan.GetTeam(), origin, 64.0, duration, 4, TEAM_COLOR_FRIENDLY / 255.0 )"
+				"\tResourceTF2Titan_LandingRings( titan.GetTeam(), origin, duration )"
 			]
 		},
 		{

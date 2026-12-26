@@ -26,13 +26,17 @@ global function ResourceTF2Titan_TakePassive
 global function ResourceTF2Titan_GiveLoadout
 global function ResourceTF2Titan_ReplaceLoadout
 global function ResourceTF2Titan_FillLoadoutForPrimary
+global function ResourceTF2Titan_ShowLandingRings
 #endif
 
 #if CLIENT
 global function ClientCodeCallback_ResourceTitanGameplay_ModInit
+global function ServerCallback_ResourceTF2Titan_LandingRings
 #endif
 
 const string PRIME = "titan_is_prime"
+const float LANDING_RING_RADIUS = 64.0
+const int LANDING_RINGS = 4
 const string DEFAULT_CHARACTER = "ion" // of a class that names none, as in Titanfall 2
 
 struct
@@ -48,6 +52,13 @@ void function CodeCallback_ResourceTitanGameplay_ModInit()
 	ResourceTF2Titan_RegisterNetworking()
 	ResourceTF2TitanNpcs_Init()
 }
+
+// Rings on the map of a team where its Titan lands
+void function ResourceTF2Titan_ShowLandingRings( int team, vector origin, float duration )
+{
+	foreach ( entity player in GetPlayerArrayOfTeam( team ) )
+		Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Titan_LandingRings", origin.x, origin.y, origin.z, duration )
+}
 #endif
 
 #if CLIENT
@@ -56,6 +67,11 @@ void function ClientCodeCallback_ResourceTitanGameplay_ModInit()
 	ResourceTF2Titan_RegisterNetworking()
 	ResourceTF2TitanDamage_Init()
 }
+
+void function ServerCallback_ResourceTF2Titan_LandingRings( float x, float y, float z, float duration )
+{
+	ServerCallback_RingPulseMinimap( <x, y, z>, LANDING_RING_RADIUS, duration, LANDING_RINGS, TEAM_COLOR_FRIENDLY / 255.0, false )
+}
 #endif
 
 void function ResourceTF2Titan_RegisterNetworking()
@@ -63,8 +79,8 @@ void function ResourceTF2Titan_RegisterNetworking()
 	ResourceTF2TitanPlayers_RegisterNetworking()
 	RegisterNetworkedVariable( "rodeoBatteryCount", SNDC_TITAN_SOUL, SNVT_INT, 3 )
 	RegisterNetworkedVariable( "dialogueEnt", SNDC_TITAN_SOUL, SNVT_ENTITY )
-	// the rings on the map where a Titan of the own team lands
-	ScriptRemote_RegisterClientFunction( "ServerCallback_RingPulseMinimap", "vector", -MAX_WORLD_COORD, MAX_WORLD_COORD, 32, "float", 0.0, 10000.0, 32, "float", 0.0, 100.0, 32, "int", 0, 64, "vector", 0.0, 1.0, 16, "bool" )
+	// Untyped: the types of all typed functions share 2048 bytes, which the game nearly fills.
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_LandingRings" )
 }
 
 void function Load()

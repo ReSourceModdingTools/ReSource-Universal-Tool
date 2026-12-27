@@ -44,7 +44,8 @@ static partial class StudioCompiler
                 break;
             case ".rrig":
                 var (rigFile, rigBones) = OpenApexRig(path);
-                source = new StudioAsset(rigBones, [], [], PoseParameters: ReadPoseParameters(rigFile, 54),
+                source = new StudioAsset(rigBones, [], [], IkChains: ReadIkChains(rigFile, 54, rigBones.Length),
+                    PoseParameters: ReadPoseParameters(rigFile, 54),
                     Attachments: ReadNativeAttachments(rigFile, 54, rigBones));
                 break;
             case ".mdl":

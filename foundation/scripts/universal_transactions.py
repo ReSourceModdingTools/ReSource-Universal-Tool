@@ -33,10 +33,19 @@ def rel(path, root):
     return path.relative_to(root).as_posix()
 
 
-def write_atomic(path, data):
+def _replace(path, fill):
+    """Put a complete new file at path, or leave path as it is and nothing beside it."""
     temp = path.with_name(path.name + '.rut-staged-' + uuid.uuid4().hex)
-    temp.write_bytes(data)
-    os.replace(temp, path)
+    try:
+        fill(temp)
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+
+
+def write_atomic(path, data):
+    _replace(path, lambda temp: temp.write_bytes(data))
 
 
 class Transaction:
@@ -91,9 +100,7 @@ class Transaction:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._save()
         if source is not None:
-            temp = path.with_name(path.name + '.rut-staged-' + uuid.uuid4().hex)
-            shutil.copyfile(source, temp)
-            os.replace(temp, path)
+            _replace(path, lambda temp: shutil.copyfile(source, temp))
             row['sha256_after'] = sha256(path)
         else:
             write_atomic(path, data)
@@ -103,10 +110,20 @@ class Transaction:
         if exc is None:
             self.journal['state'] = 'committed'
         else:
+            left = []  # a file that cannot be put back must not keep the others from it
             for row in reversed(self.journal['files']):
-                _restore(self.game, self.folder / self.store.before, row)
+                try:
+                    _restore(self.game, self.folder / self.store.before, row)
+                except OSError:
+                    left.append(row['path'])
             self.journal['state'] = 'aborted'
             self.journal['error'] = str(exc)
+            self.journal['not_restored'] = left
+            self._save()
+            if left:
+                raise RuntimeError(f'{exc}. Could not be put back: {", ".join(left)}. '
+                                   f'The copies are in {self.folder / self.store.before}') from exc
+            return False
         self._save()
         return False
 
@@ -123,10 +140,10 @@ def _remove_dirs(game, rows):
 def _restore(game, before, row):
     path = game / row['path']
     if row['existed']:
-        temp = path.with_name(path.name + '.rut-staged-' + uuid.uuid4().hex)
+        if path.is_file() and sha256(path) == row['sha256_before']:
+            return  # never changed, for example because it is in use
         path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(before / row['path'], temp)
-        os.replace(temp, path)
+        _replace(path, lambda temp: shutil.copyfile(before / row['path'], temp))
     else:
         path.unlink(missing_ok=True)
     _remove_dirs(game, [row])

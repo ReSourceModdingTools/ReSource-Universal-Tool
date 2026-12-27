@@ -21,6 +21,7 @@ Optional, only for the features listed:
 - RePak: RPAK packing from the RePort command line. The bundled RePackage covers
   packing in the app.
 - Blender: the Blender bridge and transfers. Set its path in the Blender settings.
+  The animation add-on is in [blender/](blender/README.md).
 - Ghidra and JDK 21+ with `javac` (found through `JAVA_HOME`): native analysis
 - `cmd_Decompiler.exe` (separate project, not included), on `PATH`: rebuilding a TF|2
   reflection shader that no ready conversion covers

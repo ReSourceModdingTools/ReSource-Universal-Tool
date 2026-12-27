@@ -16,6 +16,7 @@ files are in [licenses/](licenses/).
 | Asset packing interface | `packing.txt` |
 | Python embeddable runtime with Tcl/Tk, OpenSSL, SQLite, libffi and other bundled components, for ReAudition | Python Software Foundation License and the component notices in `modules/ReAudition/audio_authoring/runtime/LICENSE.txt` |
 | Capstone disassembler wheel for native analysis | BSD-3-Clause, license inside `app/tools/capstone-5.0.6-py3-none-win_amd64.whl` |
+| FK/IK Snapping Tools, Henry Jiang, in the Blender add-on | GPL-3.0-or-later, `blender/resource_weapon_rig_tools/LICENSE` |
 | Microsoft Detours, used by the game plugins | MIT, `Detours-MIT.txt` |
 | Game plugins built against the R5 SDK | Source 1 SDK License, `R5SDK-LICENSE.txt`, and the SDK's third-party notices, `R5SDK-THIRD-PARTY-NOTICES.txt` |
 

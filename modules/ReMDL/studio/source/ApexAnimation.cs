@@ -173,7 +173,8 @@ static partial class StudioCompiler
             if (section == 0)
                 model.Int(anim + 0x20, sectionOffset - anim);
         }
-        int last = WriteApexRle(model, bones, samples, additive, frames - 1, 1);
+        // Readers count the final static frame's section like the others, by its last index: 1 means 2 samples.
+        int last = WriteApexRle(model, bones, [samples[^1], samples[^1]], additive, 0, 2);
         model.Int(sections + 4 * ordinarySections, last - anim);
         return anim;
     }

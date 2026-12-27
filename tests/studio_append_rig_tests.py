@@ -1,4 +1,4 @@
-"""$append of a .rrig keeps its bones, IK chains and pose parameters. Needs a built remdl.exe."""
+"""$append of a .rrig keeps its bones, IK chains and pose parameters, also those with an empty range. Needs a built remdl.exe."""
 
 from pathlib import Path
 import os
@@ -31,9 +31,10 @@ class AppendRig(unittest.TestCase):
             folder = Path(temporary)
             (folder / 'leg.smd').write_text((SKELETON % ('', '')).replace('\n\n', '\n'))
             (folder / 'more.smd').write_text(SKELETON % ('4 "blade" 3', '4 1 2 3 0 0 0'))
-            original = compile_rig(folder, 'original', '$rig "leg.smd"\n$poseparameter "aim" -45 45\n'
+            original = compile_rig(folder, 'original', '$rig "leg.smd"\n$poseparameter "aim" -45 45\n$poseparameter "head_yaw" 0 0\n'
                                    '$ikchain "leg" "foot" knee 0 1 0\n')
             self.assertEqual(number(original, 0x124), 1)
+            self.assertEqual(number(original, 0x134), 2)
             made = compile_rig(folder, 'made', '$rig "more.smd"\n$append "original.rrig"\n')
             self.assertEqual(number(made, 0xa0), len(LEG) + 1)
             self.assertEqual(number(made, 0x124), number(original, 0x124), 'IK chains')

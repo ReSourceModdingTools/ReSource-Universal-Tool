@@ -127,7 +127,7 @@ static partial class StudioCompiler
     {
         ValidateBoneName(fields[1]);
         float start = Number(fields[2]), end = Number(fields[3]), loop = 0;
-        if (start >= end) throw new FormatException("Pose parameter start must precede its end.");
+        if (start > end) throw new FormatException("Pose parameter start is past its end.");
         for (int i = 4; i < fields.Length; i++)
         {
             if (fields[i].Equals("wrap", StringComparison.OrdinalIgnoreCase) && loop == 0)
@@ -147,7 +147,7 @@ static partial class StudioCompiler
         var result = new Dictionary<string, StudioPoseParameter>(StringComparer.OrdinalIgnoreCase);
         foreach (var parameter in asset.PoseParameters ?? [])
         {
-            if (!float.IsFinite(parameter.Start) || !float.IsFinite(parameter.End) || parameter.Start >= parameter.End
+            if (!float.IsFinite(parameter.Start) || !float.IsFinite(parameter.End) || parameter.Start > parameter.End
                 || !float.IsFinite(parameter.Loop) || parameter.Loop < 0 || !result.TryAdd(parameter.Name, parameter))
                 throw new FormatException("Invalid or conflicting declared pose parameter.");
         }

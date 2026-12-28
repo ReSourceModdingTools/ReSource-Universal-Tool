@@ -47,6 +47,8 @@ The mod adds the files to the game, but does not make the game use them: a scrip
 | Model | Exports the visible meshes of the armature |
 | Collision | Players and bullets hit the model, see Collision below |
 | Animation | Exports the scene's frame range |
+| Remove bone from animation | Takes a bone out of the animation, see below |
+| Props | Exports held objects on their own, see Props below |
 | Name | Name of the animation in the game. Empty uses the name of the .blend file |
 | View | First person, third person or automatic |
 | Loop | The animation repeats in the game |
@@ -78,6 +80,41 @@ CreatePropDynamic( MODEL, origin, angles, SOLID_VPHYSICS )
 
 The game moves at most 32 collision parts per model. With more bones than that, the smallest parts join the bone they are parented to. If more than 32 bones have a mesh but no parent, the export stops and says so.
 
+### Remove bone from animation
+
+Type the name of a bone, or click it with the eyedropper. Separate several names with commas. If the animation has the bone, it is taken out of the hierarchy and out of every frame. The bones below it get the closest remaining bone above it as their parent and are calculated again, so they move exactly as before. If the animation doesn't have the bone, nothing changes and the result says so.
+
+The exported rig and model lose the bone too, because an animation needs exactly the bones of its rig. Parts of the mesh that followed it follow the closest remaining bone above it. An animation without one of Respawn's bones only plays on the exported rig, not on Respawn's models. Props keep the bones you chose for them.
+
+For animation SMDs you already have, use Fix SMD.
+
+### Props
+
+Tick Props to export weapons, knives and other held objects, each as a model, a rig and an animation that belong together. A prop only has its own bones: nothing of the hand, the arm or the rest of the armature comes along. The scene can have several props. All of them use the frame range, frame rate and animation name of the scene, so they stay in time with each other.
+
+1. Select the mesh of the prop and press +. Select several meshes to make 1 prop of them. The bones that move the mesh are filled in.
+2. Choose the bones that belong to the prop. With the eyedropper you click bones in the 3D View, or the part of a mesh that they move. Click a bone again to take it out. Enter or right click finishes, Esc cancels.
+3. Held by is the armature that holds the prop, Attach to is the attachment you use in your script. The list shows the attachments of that model in your game. Model is only needed when the armature is not named after its model. Leave Held by empty for a prop that nobody holds.
+4. Choose the rig:
+
+| Rig | What the prop gets |
+| --- | --- |
+| My rig | Exactly the bones you chose |
+| Respawn's rig | Exactly the bones of a rig in the game, the closest one or the one you choose. The result lists the bones that have another place or orientation than Respawn's |
+| Root motion only | 1 bone that moves the whole prop |
+
+If a bone is not chosen, its part of the mesh follows the nearest chosen bone above it. The result says which.
+
+After the export the finished animation is played back and compared with the scene on every frame. The result shows the biggest difference in units. Parts that you left out of the rig count as a difference too.
+
+In a script, create the prop, parent it to the attachment and play the animation. This is for the first person hands:
+
+```squirrel
+entity knife = CreatePropDynamic( $"mdl/blender/my_scene/knife.rmdl", <0,0,0>, <0,0,0> )
+knife.SetParent( player.GetFirstPersonProxy(), "KNIFE", false, 0.0 )
+knife.Anim_Play( "animseq/blender/my_scene/knife/my_animation.rseq" )
+```
+
 ### First person
 
 Automatic view picks first person when the scene camera is attached to a bone of the rig, and third person otherwise. If you choose First person yourself without such a camera, the rig needs a bone called `jx_c_camera`.
@@ -98,6 +135,8 @@ If you change the rig later, older animations in the same mod no longer fit. The
 ### Fix SMD
 
 For animation SMDs you exported earlier, also from other add-ons. Press Fix SMD, select 1 or more files and choose the rig on the right, or leave it empty for the closest one. The fixed file is saved beside the original with `_respawn` at the end of its name and has exactly the bones and hierarchy of the rig. The original file is not changed.
+
+Remove bone from animation is there too. To only remove bones and leave the rest of the file as it is, turn off Match a rig in the game. That file is saved with `_removed` at the end of its name.
 
 ### Materials
 

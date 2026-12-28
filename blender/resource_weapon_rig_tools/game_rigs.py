@@ -53,17 +53,18 @@ def packs(folder):
 def pack_files(folder, skipped=()):
     """{pack path: [size, time]} of the game and its mods, without the skipped mods."""
     found = {}
-    places = [os.path.join(folder, 'paks', 'Win64')]
+    places = [root for root, _, _ in os.walk(os.path.join(folder, 'paks', 'Win64'))]
     mods = os.path.join(folder, 'mods')
     if os.path.isdir(mods):
         for entry in sorted(os.scandir(mods), key=lambda entry: entry.name.lower()):
-            if entry.is_dir() and entry.name.lower() not in skipped:
-                places += [root for root, _, files in os.walk(entry.path)
-                           if os.path.basename(root).lower() == 'win64' and any(f.lower().endswith('.rpak') for f in files)]
+            # The game takes a folder for a mod by its mod.vdf.
+            if entry.is_dir() and entry.name.lower() not in skipped and os.path.isfile(os.path.join(entry.path, 'mod.vdf')):
+                # The server's own packs (Win64_server) hold the same files again.
+                places += [root for root, _, _ in os.walk(entry.path)
+                           if 'win64' in os.path.relpath(root, entry.path).lower().replace('\\', '/').split('/')]
     for place in places:
-        if os.path.isdir(place):
-            for name, stamp in packs(place).items():
-                found[os.path.join(place, name).replace('\\', '/')] = stamp
+        for name, stamp in packs(place).items():
+            found[os.path.join(place, name).replace('\\', '/')] = stamp
     return found
 
 
@@ -109,6 +110,31 @@ def in_groups(work, names):
         for part in workers.map(work, groups):
             found.update(part)
     return found
+
+
+def list_assets(tool, kind, names):
+    """{pack: [[asset name, guid]]}. A pack that cannot be read has none and does not hide the others."""
+    with tempfile.TemporaryDirectory(prefix='resource_list_') as temporary:
+        table = os.path.join(temporary, 'assets.csv')
+        if run(tool, 'list', *names, '--type', kind, '--format', 'csv', '--list', table).returncode == 0:
+            return read_table(table, names)
+    if len(names) == 1:
+        return {names[0]: []}
+    middle = len(names) // 2
+    return {**list_assets(tool, kind, names[:middle]), **list_assets(tool, kind, names[middle:])}
+
+
+def assets(tool, folder, kind, index, skipped=()):
+    """{pack: [[size, time], [[asset name, guid]]]} of 1 asset type, kept in the index file until a pack changes."""
+    known = load(index, {})
+    known = known.get('packs', {}) if known.get('folder') == folder else {}
+    now = pack_files(folder, skipped)
+    changed = [path for path in now if known.get(path, [None])[0] != now[path]]
+    if changed or len(known) != len(now):
+        listed = in_groups(lambda names: list_assets(tool, kind, names), changed)
+        known = {path: [now[path], listed[path] if path in listed else known[path][1]] for path in now}
+        save(index, {'folder': folder, 'packs': known})
+    return known
 
 
 def list_rigs(tool, folder, names):

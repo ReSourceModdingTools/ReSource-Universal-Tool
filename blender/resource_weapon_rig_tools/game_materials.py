@@ -27,30 +27,6 @@ BC4, BC5, BC7, BC7_SRGB = 80, 83, 98, 99
 Known = namedtuple('Known', 'name guid pack')
 
 
-def list_materials(tool, paths):
-    """{pack: [[name, guid]]}. A pack that cannot be read has none and does not hide the others."""
-    with tempfile.TemporaryDirectory(prefix='resource_materials_') as temporary:
-        table = os.path.join(temporary, 'materials.csv')
-        if game_rigs.run(tool, 'list', *paths, '--type', 'matl', '--format', 'csv', '--list', table).returncode == 0:
-            return game_rigs.read_table(table, paths)
-    if len(paths) == 1:
-        return {paths[0]: []}
-    middle = len(paths) // 2
-    return {**list_materials(tool, paths[:middle]), **list_materials(tool, paths[middle:])}
-
-
-def refresh(tool, folder, skipped):
-    known = game_rigs.load(INDEX, {})
-    known = known.get('packs', {}) if known.get('folder') == folder else {}
-    now = game_rigs.pack_files(folder, skipped)
-    changed = [path for path in now if known.get(path, [None])[0] != now[path]]
-    if changed or len(known) != len(now):
-        listed = game_rigs.in_groups(lambda paths: list_materials(tool, paths), changed)
-        known = {path: [now[path], listed[path] if path in listed else known[path][1]] for path in now}
-        game_rigs.save(INDEX, {'folder': folder, 'packs': known})
-    return known
-
-
 class Library:
     def __init__(self, tool, folder, skipped=()):
         self.tool, self.folder = tool, folder
@@ -61,7 +37,7 @@ class Library:
             # Packs that are always loaded come first, then mods, then packs of single levels.
             common = path.lower().startswith(stock)
             return (0 if common and os.path.basename(path).lower().startswith('common') else 2 if common else 1), path
-        packs = refresh(tool, folder, skipped)
+        packs = game_rigs.assets(tool, folder, 'matl', INDEX, skipped)
         for path in sorted(packs, key=order):
             for name, guid in packs[path][1]:
                 base = name.lower().replace('\\', '/').removesuffix('.rpak').removeprefix('material/')

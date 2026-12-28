@@ -36,8 +36,10 @@ SOURCE_AXES = Matrix.Rotation(-math.pi / 2, 4, 'Z')
 RigBone = namedtuple('RigBone', 'name parent local')
 Rig = namedtuple('Rig', 'bones chains parameters')
 # bones in file order, own bones as {name: followed bone}, moved joints, (path, rig) to append, rest pose in
-# Blender, the axis turn from the game to Blender, whether the skeleton is built on Respawn's, and bones left out
-Prepared = namedtuple('Prepared', 'bones own moved original rest turn built_on_game left_out', defaults=((),))
+# Blender, the axis turn from the game to Blender, whether the skeleton is built on Respawn's, bones left out, and
+# for a prop where its origin is in the scene
+Prepared = namedtuple('Prepared', 'bones own moved original rest turn built_on_game left_out space heirs',
+                      defaults=((), None, {}))
 
 
 class ExportError(Exception):
@@ -414,7 +416,7 @@ def verify(prepared, path):
     if problems:
         raise ExportError('The rig failed its check and was not saved: ' + '; '.join(problems[:4])
                           + (f' and {len(problems) - 4} more' if len(problems) > 4 else ''))
-    if prepared.own:
+    if prepared.own or prepared.heirs:
         game_rigs.remember_made(signature(made.bones))
     return made
 
@@ -438,13 +440,14 @@ def summary(prepared):
     return message
 
 
-def export_rig(arm, target, tool):
-    prepared = prepare(arm, tool)
+def export_rig(arm, target, tool, remove=''):
+    from . import bone_removal      # it uses this module
+    prepared, removed = bone_removal.from_rig(prepare(arm, tool), remove)
     with tempfile.TemporaryDirectory(prefix='resource_rig_') as folder:
         made = compile_rig(tool, prepared.original[0], prepared.bones, game_name(target), folder)
         verify(prepared, made)
         shutil.copyfile(made, target)
-    return 'Saved and checked: ' + summary(prepared)
+    return '\n'.join(['Saved and checked: ' + summary(prepared), *removed])
 
 
 def signature(bones):
@@ -495,7 +498,8 @@ class RESOURCE_OT_export_rig(ExportHelper, bpy.types.Operator):
     def execute(self, context):
         settings = context.scene.resource_game_export      # the result box of the Export section
         try:
-            settings.message = export_rig(context.object, bpy.path.abspath(self.filepath), saved_tool())
+            settings.message = export_rig(context.object, bpy.path.abspath(self.filepath), saved_tool(),
+                                          settings.remove_bones)
             settings.state = 'OK'
         except (ExportError, OSError) as error:
             settings.message, settings.state = str(error), 'ERROR'

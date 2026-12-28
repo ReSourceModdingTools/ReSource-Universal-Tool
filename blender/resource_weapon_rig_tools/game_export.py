@@ -16,9 +16,10 @@ import numpy as np
 from bpy.props import BoolProperty, EnumProperty, PointerProperty, StringProperty
 from mathutils import Matrix
 
-from . import game_materials, game_rigs
+from . import bone_removal, game_materials, game_rigs, props
 from .rig_export import (SOURCE_AXES, ExportError, Prepared, RigBone, controls, compile_rig, moved_by, prepare, read_rig,
                          rest_heads, rigs_for, saved_tool, signature, some, summary, verify)
+from .props import armature_of, clean
 from .weapon import wrapped_label
 
 EXPORTS = os.path.join(os.path.dirname(game_rigs.STORE), 'blender-exports')
@@ -29,22 +30,7 @@ DIGITS = ('Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'
 SKINNED_TYPE = 4
 
 
-def clean(name, empty):
-    """A name the game accepts in paths."""
-    return re.sub(r'[^A-Za-z0-9]+', '_', name).strip('_') or empty
-
-
 # What to export
-
-def armature_of(mesh):
-    for modifier in mesh.modifiers:
-        if modifier.type == 'ARMATURE' and modifier.object:
-            return modifier.object
-    above = mesh.parent
-    while above and above.type != 'ARMATURE':
-        above = above.parent
-    return above
-
 
 def subject(context):
     """(armature or None, its meshes) for the active object. A control rig stands for the armature it moves."""
@@ -66,9 +52,11 @@ def subject(context):
 class Frames:
     """Where the bones rest, in Blender and in the game."""
 
-    def __init__(self, prepared):
-        self.prepared = prepared
+    def __init__(self, prepared, links=None):
+        self.prepared, self.links = prepared, links     # links(mesh object): ({vertex group: bone}, bone for the rest)
+        self.shapes = {}        # {mesh object: the exported vertices}, to compare a prop with the scene
         self.index = {bone.name.lower(): at for at, bone in enumerate(prepared.bones)}
+        self.index.update({name: self.index[heir] for name, heir in prepared.heirs.items()})
         self.rest = rest_heads(prepared.bones)
         self.bind = [prepared.rest[bone.name.lower()] @ prepared.turn @ self.rest[at].inverted()
                      if bone.name.lower() in prepared.rest else None for at, bone in enumerate(prepared.bones)]
@@ -82,7 +70,9 @@ class Frames:
 def weights_of(mesh, ob, arm, frames, fallback):
     """(vertex, bone, weight) arrays, every vertex adding up to 1, and the number of vertices without a bone."""
     groups = {}
-    if any(modifier.type == 'ARMATURE' for modifier in ob.modifiers):
+    if frames.links:
+        groups, fallback = frames.links(ob)
+    elif any(modifier.type == 'ARMATURE' for modifier in ob.modifiers):
         for group in ob.vertex_groups:
             bone = arm.data.bones.get(group.name)
             if bone and bone.use_deform:
@@ -90,13 +80,15 @@ def weights_of(mesh, ob, arm, frames, fallback):
     vertices, bones, weights = [], [], []
     loose = 0
     for vertex in mesh.vertices:
-        found = [(groups[entry.group], entry.weight) for entry in vertex.groups
-                 if entry.group in groups and entry.weight > 0]
-        total = sum(weight for _, weight in found)
+        found = {}      # several groups can follow the same bone of a prop
+        for entry in vertex.groups:
+            if entry.group in groups and entry.weight > 0:
+                found[groups[entry.group]] = found.get(groups[entry.group], 0) + entry.weight
+        total = sum(found.values())
         if total <= 0:
             loose += bool(groups)
-            found, total = [(fallback, 1)], 1
-        for bone, weight in found:
+            found, total = {fallback: 1}, 1
+        for bone, weight in found.items():
             vertices.append(vertex.index)
             bones.append(bone)
             weights.append(weight / total)
@@ -113,7 +105,9 @@ def write_mesh(path, ob, arm, frames, names, graph):
         if not triangles:
             return 0
         place = ob.matrix_world.copy() if arm is None else arm.matrix_world.inverted() @ shown.matrix_world
-        if arm is None:
+        if frames.prepared.space is not None:
+            place = frames.prepared.space.inverted() @ shown.matrix_world
+        elif arm is None:
             place.translation = (0, 0, 0)
         elif not frames.prepared.built_on_game:
             place = arm.matrix_world.to_3x3().to_4x4() @ place
@@ -131,6 +125,7 @@ def write_mesh(path, ob, arm, frames, names, graph):
         mesh.vertices.foreach_get('co', points)
         points = np.c_[points.reshape(-1, 3), np.ones(len(mesh.vertices))]
         points = np.einsum('vij,vj->vi', np.linalg.inv(blend), points @ np.array(place).T) @ source.T
+        frames.shapes[ob] = points[:, :3], vertex, bone, weight
         normals = np.empty(len(mesh.loops) * 3)
         mesh.corner_normals.foreach_get('vector', normals)
         normals = normals.reshape(-1, 3) @ np.linalg.inv(np.array(place)[:3, :3])
@@ -423,13 +418,22 @@ class Export:
     def __init__(self, context, settings, tool, game, title, rigs):
         self.context, self.settings, self.tool, self.game = context, settings, tool, game
         self.rigs, self.lines = rigs, []
+        self.space = f'blender/{clean(title, "Animation")}'.lower()
+        self.made = {}
+        self.new, self.dropped, self.simplified, self.elsewhere = [], [], [], []
+        self.mods, self.lost = set(), []
+        self.library, self.loose = None, 0
         self.arm, self.meshes = subject(context)
+        self.props = list(context.scene.resource_props.items) if settings.props else []
+        # A prop is a model of its own, so it is not in the model of the armature too.
+        held = {entry.mesh for prop in self.props for entry in prop.meshes}
+        self.meshes = [ob for ob in self.meshes if ob not in held]
+        if not (settings.model or settings.animation):
+            return
         if self.arm is None and not self.meshes:
             raise ExportError('Select an armature or a mesh')
         self.object = clean((self.arm or self.meshes[0]).name, 'model')
-        self.space = f'blender/{clean(title, "Animation")}'.lower()
         self.stem = f'{self.space}/{self.object}'.lower()
-        self.made = {}
 
     def material(self, library, assets, material, mesh):
         name = material.name if material else ''
@@ -463,6 +467,54 @@ class Export:
         return chosen
 
     def run(self, assets):
+        if self.settings.model or self.settings.animation:
+            self.main(assets)
+        if self.props:
+            self.export_props(assets)
+        if self.library:
+            self.notes()
+
+    def model(self, assets, folder, arm, meshes, frames, collision):
+        self.library = self.library or game_materials.Library(self.tool, self.game, made_folders())
+        files, loose = export_model(self.context, self.tool, arm, meshes, frames, folder, self.stem, f'models/{self.space}',
+                                    lambda material, mesh: self.material(self.library, assets, material, mesh), collision)
+        self.loose += loose
+        for path in files:
+            place(path, assets, f'mdl/{self.stem}{os.path.splitext(path)[1]}')
+
+    def export_props(self, assets):
+        """Every prop as a set that belongs together: its model, its rig and its animation."""
+        scene, settings = self.context.scene, self.settings
+        name = self.animation_name()
+        taken = {self.stem} if settings.model or settings.animation else set()
+        with props.at_rest(self.context, self.props):
+            plans = props.plans(self.props, self.tool)
+            for plan in plans:
+                plan.stem = f'{self.space}/{clean(plan.name, "prop")}'.lower()
+                if plan.stem in taken:
+                    raise ExportError(f'2 exports would be called {plan.name}. Give the prop another name')
+                taken.add(plan.stem)
+                plan.frames = Frames(plan.prepared, plan.links)
+        poses = props.sample(self.context, plans)
+        for plan, (frames, shapes) in zip(plans, poses):
+            self.stem = plan.stem
+            with tempfile.TemporaryDirectory(prefix='resource_prop_') as folder:
+                rig, sequence = export_animation(self.tool, scene, plan.prepared, frames, folder, self.stem, name, settings.loop)
+                verify(plan.prepared, rig)
+                with props.at_rest(self.context, self.props):
+                    self.model(assets, folder, None, plan.meshes, plan.frames, False)
+                found = props.compare(self.tool, plan, rig, sequence, shapes, os.path.join(folder, 'check'), scene.frame_start)
+                path = f'animseq/{self.stem}/{name}.rseq'
+                place(sequence, assets, path)
+                self.animation = name, path
+                self.keep_rig(rig, assets, True)
+            self.lines += [f'Prop {plan.name}: mdl/{self.stem}.rmdl', f'Its animation: {path}, {len(frames)} frames',
+                           *plan.lines, found]
+
+    def animation_name(self):
+        return clean(self.settings.animation_name or blend_name(), 'animation').lower()
+
+    def main(self, assets):
         settings, arm = self.settings, self.arm
         model = settings.model and bool(self.meshes)
         animation = settings.animation and arm is not None
@@ -471,11 +523,10 @@ class Export:
         else:
             prepared = prepare(arm, self.tool, animation and not settings.model and settings.respawn_only,
                                settings.respawn_rig)
+            prepared, removed = bone_removal.from_rig(prepared, settings.remove_bones)
         if settings.model and not self.meshes and not animation:
             raise ExportError(f'No visible mesh belongs to {arm.name}')
         frames = Frames(prepared)
-        self.new, self.dropped, self.simplified, self.elsewhere = [], [], [], []
-        self.mods, self.lost = set(), []
         with tempfile.TemporaryDirectory(prefix='resource_export_') as folder:
             if animation:
                 rig = self.animate(prepared, frames, assets, folder)
@@ -484,24 +535,18 @@ class Export:
                 verify(prepared, rig)
             self.keep_rig(rig, assets, animation)
             if model:
-                library = game_materials.Library(self.tool, self.game, made_folders())
-                files, loose = export_model(self.context, self.tool, arm, self.meshes, frames, folder, self.stem,
-                                            f'models/{self.space}', lambda material, mesh: self.material(library, assets, material, mesh),
-                                            settings.collision)
-                for path in files:
-                    place(path, assets, f'mdl/{self.stem}{os.path.splitext(path)[1]}')
+                self.model(assets, folder, arm, self.meshes, frames, settings.collision)
                 self.lines.insert(0, f'Model: mdl/{self.stem}.rmdl')
                 if settings.collision:
                     self.lines.append('Collision: moves with the bones. Spawn it with SOLID_VPHYSICS')
-                self.notes(loose)
         if settings.model and not model:
             self.lines.append(f'No model: no visible mesh belongs to {arm.name}')
         if arm is not None:
-            self.lines.append(f'Rig: {summary(prepared)}')
+            self.lines += [f'Rig: {summary(prepared)}', *removed]
 
     def animate(self, prepared, frames, assets, folder):
         scene, settings = self.context.scene, self.settings
-        name = clean(settings.animation_name or blend_name(), 'animation').lower()
+        name = self.animation_name()
         first_person = settings.view == 'FIRST' or settings.view == 'AUTO' and is_first_person(scene, self.arm)
         if first_person and not (self.arm.data.bones.get(CAMERA) or is_first_person(scene, self.arm)):
             raise ExportError(f'First person needs a bone called {CAMERA}')
@@ -532,7 +577,7 @@ class Export:
         if animation:
             known['animations'][self.animation[0]] = self.animation[1]
 
-    def notes(self, loose):
+    def notes(self):
         found = len([value for value in self.made.values() if value]) - len(self.new)
         self.lines.append(f'Materials: {found} from the game, {len(self.new)} new')
         if self.new:
@@ -548,8 +593,8 @@ class Export:
             self.lines.append(f'Only shown in levels that load their pack: {some(self.elsewhere)}')
         if self.dropped:
             self.lines.append(f'Left out, invisible in the game: {some(self.dropped)}')
-        if loose:
-            self.lines.append(f'{loose} vertices had no weights and follow the first bone')
+        if self.loose:
+            self.lines.append(f'{self.loose} vertices had no weights and follow the first bone')
 
 
 def still_rig():
@@ -562,8 +607,10 @@ def export(context, settings, start_game=False):
     tool = saved_tool()
     if not os.path.isfile(tool):
         raise ExportError('Choose resource_universal.exe first')
-    if not (settings.model or settings.animation):
-        raise ExportError('Tick Model or Animation')
+    if settings.props and not context.scene.resource_props.items:
+        raise ExportError('Add a prop first: select its mesh and press Add Prop')
+    if not (settings.model or settings.animation or settings.props):
+        raise ExportError('Tick Model, Animation or Props')
     scene = context.scene
     before = scene.frame_current, scene.frame_subframe
     try:
@@ -622,6 +669,32 @@ def to_mod(context, settings, tool, game, start_game):
 
 # Panel
 
+class RESOURCE_OT_pick_removed_bones(props.BonePicker, bpy.types.Operator):
+    bl_idname = 'resource.pick_removed_bones'
+    bl_description = 'Click bones, or the parts of a mesh that they move, to remove them from the animation or keep them'
+
+    chosen_note = 'removed'
+
+    @classmethod
+    def ready(cls, context):
+        return subject(context)[0] is not None
+
+    def keep(self, context):
+        self.only = subject(context)[0]
+        return context.scene.resource_game_export.remove_bones
+
+    def restore(self, context, kept):
+        context.scene.resource_game_export.remove_bones = kept
+
+    def is_chosen(self, context, arm, name):
+        chosen = bone_removal.names(context.scene.resource_game_export.remove_bones)
+        return arm == self.only and name.lower() in {other.lower() for other in chosen}
+
+    def click(self, context, arm, name):
+        settings = context.scene.resource_game_export
+        settings.remove_bones = bone_removal.toggled(settings.remove_bones, name)
+
+
 def fitting_rigs(_settings, context, typed):
     arm = subject(context)[0]
     try:
@@ -635,12 +708,14 @@ class GameExportSettings(bpy.types.PropertyGroup):
     collision: BoolProperty(name='Collision', description='Players and bullets hit the model, and every part moves with its bone. '
                                                           'For vehicles, doors and machines, not for characters or weapons')
     animation: BoolProperty(name='Animation', default=True, description="The final pose on every frame of the scene's range")
+    props: BoolProperty(name='Props', description='Weapons, knives and other held objects, each as a model, rig and animation of its own')
     animation_name: StringProperty(name='Name', description='Name of the animation in the game. Empty uses the name of the .blend file')
     loop: BoolProperty(name='Loop', description='The animation repeats in the game')
     respawn_only: BoolProperty(name="Only Respawn's bones", description='Your extra bones are left out and the animation is '
                                                                         "built on the game's original rig. For animations without a model")
     respawn_rig: StringProperty(name='Rig', search=fitting_rigs, search_options={'SUGGESTION'},
                                 description='The game rig that the animation is for. Empty uses the closest one')
+    remove_bones: StringProperty(name='Remove bone from animation', description=bone_removal.HELP)
     view: EnumProperty(name='View', items=(
         ('AUTO', 'Automatic view', 'First person when the scene camera is attached to a bone of the rig'),
         ('FIRST', 'First person', "Placed around the player's camera, like the game's own first person animations"),
@@ -669,7 +744,7 @@ class RESOURCE_OT_export_game(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.view_layer.objects.active is not None
+        return context.view_layer.objects.active is not None or context.scene.resource_game_export.props
 
     def execute(self, context):
         settings = context.scene.resource_game_export
@@ -704,10 +779,10 @@ class RESOURCE_PT_export(bpy.types.Panel):
             column.label(text='ReSource Universal Tool')
             column.prop(context.window_manager, 'resource_universal_path', text='')
         active = context.view_layer.objects.active
-        if active is None or active.type not in ('ARMATURE', 'MESH'):
+        if not settings.props and (active is None or active.type not in ('ARMATURE', 'MESH')):
             layout.label(text='Select an armature or a mesh', icon='INFO')
         else:
-            self.scene_part(layout, settings, active)
+            self.scene_part(layout, context, settings, active)
         layout.operator('resource.fix_smd', icon='FILE_REFRESH')
         if settings.state != 'NONE':
             box = layout.box().column(align=True)
@@ -716,20 +791,31 @@ class RESOURCE_PT_export(bpy.types.Panel):
             for line in settings.message.splitlines():
                 wrapped_label(box, context, line, inset=16)
 
-    def scene_part(self, layout, settings, active):
-        layout.label(text=active.name, icon='ARMATURE_DATA' if active.type == 'ARMATURE' else 'MESH_DATA')
+    def scene_part(self, layout, context, settings, active):
+        if active:
+            layout.label(text=active.name, icon='ARMATURE_DATA' if active.type == 'ARMATURE' else 'MESH_DATA')
         row = layout.row()
         row.prop(settings, 'model')
         row.prop(settings, 'animation')
         if settings.model:
             layout.prop(settings, 'collision')
-        if settings.animation:
+        if (settings.model or settings.animation) and subject(context)[0]:
+            column = layout.column(align=True)
+            column.label(text='Remove bone from animation')
+            row = column.row(align=True)
+            row.prop(settings, 'remove_bones', text='', placeholder='Bone name', icon='BONE_DATA')
+            row.operator('resource.pick_removed_bones', text='', icon='EYEDROPPER')
+        layout.prop(settings, 'props')
+        if settings.props:
+            props.draw(layout, context)
+        if settings.animation or settings.props:
             column = layout.column()
             column.prop(settings, 'animation_name', text='', placeholder=clean(blend_name(), 'animation').lower())
             row = column.row()
-            row.prop(settings, 'view', text='')
+            if settings.animation:
+                row.prop(settings, 'view', text='')
             row.prop(settings, 'loop')
-            if not settings.model:
+            if settings.animation and not settings.model:
                 column.prop(settings, 'respawn_only')
                 if settings.respawn_only:
                     column.prop(settings, 'respawn_rig', text='', placeholder='Closest rig', icon='ARMATURE_DATA')
@@ -748,7 +834,7 @@ class RESOURCE_PT_export(bpy.types.Panel):
         layout.operator('resource.export_rig', text='Save Rig Only', icon='ARMATURE_DATA')
 
 
-CLASSES = (GameExportSettings, RESOURCE_OT_export_game, RESOURCE_PT_export)
+CLASSES = (GameExportSettings, RESOURCE_OT_pick_removed_bones, RESOURCE_OT_export_game, RESOURCE_PT_export)
 
 
 def register():

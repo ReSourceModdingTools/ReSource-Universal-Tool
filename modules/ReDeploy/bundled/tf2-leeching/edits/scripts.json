@@ -121,5 +121,59 @@
         ""
       ]
     }
+  ],
+  "client/cl_data_knife.gnut": [
+    {
+      "in": "ClDataKnife_Init",
+      "at": "^RegisterSignal\\( \"DataKnifeCancel\" \\)",
+      "do": "after",
+      "text": [
+        "\tRegisterSignal( \"DataKnifeSoundsEnd\" )"
+      ]
+    },
+    {
+      "in": "DataKnifeHackProgressSounds",
+      "at": "^StopSoundOnEntity\\( player, beepLoop \\)",
+      "do": "before",
+      "text": [
+        "\t\t\t\tplayer.Signal( \"DataKnifeSoundsEnd\" )"
+      ]
+    },
+    {
+      "in": "DataKnifeHackProgressSounds",
+      "at": "^EmitSoundOnEntity\\( player, beepLoop \\)",
+      "do": "replace",
+      "text": [
+        "\tthread DataKnife_KeepSoundPlaying( player, beepLoop )"
+      ]
+    },
+    {
+      "in": "",
+      "at": "^void function DataKnifeHackProgressSounds\\(",
+      "do": "before",
+      "text": [
+        "// The background sound ends by itself after a fixed number of repeats. A longer hack starts it again.",
+        "void function DataKnife_KeepSoundPlaying( entity player, string sound )",
+        "{",
+        "\tplayer.EndSignal( \"DataKnifeSoundsEnd\" )",
+        "\tplayer.EndSignal( \"OnDestroy\" )",
+        "\tplayer.EndSignal( \"OnDeath\" )",
+        "",
+        "\tfloat length = GetSoundDuration( sound )",
+        "\tEmitSoundOnEntity( player, sound )",
+        "\tfloat end = Time() + length",
+        "\twhile ( length > 0.0 )",
+        "\t{",
+        "\t\tWaitFrame()",
+        "\t\tif ( Time() + FrameTime() < end )",
+        "\t\t\tcontinue",
+        "\t\tEmitSoundOnEntity( player, sound )",
+        "\t\tend = Time() + length",
+        "\t}",
+        "}",
+        ""
+      ],
+      "done": "^void function DataKnife_KeepSoundPlaying\\("
+    }
   ]
 }

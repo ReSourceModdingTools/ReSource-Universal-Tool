@@ -85,12 +85,18 @@ Automatic view picks first person when the scene camera is attached to a bone of
 
 The model and its animations use 1 rig, which is exported with them. If the skeleton is built on one of Respawn's, their bones keep the game's own rest pose and hierarchy, also when you stood the rig up, put it in a T-pose or removed parents in Blender. Your own skeletons keep the rest pose and hierarchy they have in Blender.
 
+An animation without a model can also be made for a rig that is already in the game. Untick Model and tick **Only Respawn's bones**. The animation then has exactly the bones of that rig, in the same order and with the same parents: your extra bones are left out, and missing ones are added in the rig's rest pose. The pose stays the same, because every line is calculated from the final position of the bone. This matters because an animation with 1 bone more or less than its rig crashes the game. The closest rig is used unless you choose one, and rigs from your installed mods are included.
+
 If you change the rig later, older animations in the same mod no longer fit. They are taken out, and the result box lists which ones to export again.
 
 - At most 256 bones, a limit of the game.
 - Bone names use plain letters and numbers. 2 names that differ only in capital letters count as the same name.
 - Bone scale is not exported.
 - Vertices without weights follow the first bone.
+
+### Fix SMD
+
+For animation SMDs you exported earlier, also from other add-ons. Press Fix SMD, select 1 or more files and choose the rig on the right, or leave it empty for the closest one. The fixed file is saved beside the original with `_respawn` at the end of its name and has exactly the bones and hierarchy of the rig. The original file is not changed.
 
 ### Materials
 
@@ -162,6 +168,7 @@ For your own rig, enter the bone names of each arm and leg under Bone Settings: 
 | The game already has a mod called ... | That mod was not made by this add-on. Choose another name |
 | First person needs a bone called jx_c_camera | Add the bone, attach the scene camera to the rig, or choose Third person |
 | Images missing on disk | File > External Data > Find Missing Files, then export again |
+| No rig in the game matches ... | Choose the rig yourself. The skeleton may have been changed too much to recognize |
 | The rig changed, export these animations again | Export the listed animations again to the same mod |
 
 ## License

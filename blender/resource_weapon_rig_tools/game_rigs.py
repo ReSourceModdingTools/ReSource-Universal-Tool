@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Respawn's rigs, taken from the installed game's packs with ReSource Universal Tool.
 
-They are kept in the user's local ReSource folder. Only packs that are new or changed are read again.
+Rigs that mods bring along, such as ported ones, count too. They are kept in the user's local ReSource folder. Only packs that are new or changed are read again.
 """
 import csv
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ STORE = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'ReS
 INDEX = os.path.join(STORE, 'index.json')
 MADE = os.path.join(STORE, 'made.json')
 PACK = re.compile(r'(.+?)(?:\((\d+)\))?\.rpak', re.IGNORECASE)
+VERSION = 2     # of the index and the folders beside it
 AT_ONCE = 4     # packs are unpacked in memory, so only a few at a time
 
 
@@ -46,6 +48,23 @@ def packs(folder):
                 if number >= newest.get(name[1].lower(), (0,))[0]:
                     newest[name[1].lower()] = (number, entry.name, entry.stat())
     return {name: [stat.st_size, stat.st_mtime_ns] for _, name, stat in newest.values()}
+
+
+def pack_files(folder, skipped=()):
+    """{pack path: [size, time]} of the game and its mods, without the skipped mods."""
+    found = {}
+    places = [os.path.join(folder, 'paks', 'Win64')]
+    mods = os.path.join(folder, 'mods')
+    if os.path.isdir(mods):
+        for entry in sorted(os.scandir(mods), key=lambda entry: entry.name.lower()):
+            if entry.is_dir() and entry.name.lower() not in skipped:
+                places += [root for root, _, files in os.walk(entry.path)
+                           if os.path.basename(root).lower() == 'win64' and any(f.lower().endswith('.rpak') for f in files)]
+    for place in places:
+        if os.path.isdir(place):
+            for name, stamp in packs(place).items():
+                found[os.path.join(place, name).replace('\\', '/')] = stamp
+    return found
 
 
 def load(path, empty):
@@ -105,9 +124,14 @@ def list_rigs(tool, folder, names):
     return {**list_rigs(tool, folder, names[:middle]), **list_rigs(tool, folder, names[middle:])}
 
 
+def kept(folder, pack):
+    """Where the rigs of a pack are kept: the same place below the store as the pack has below the game."""
+    return os.path.join(STORE, 'packs', os.path.relpath(pack, folder))
+
+
 def export_pack(tool, folder, pack):
     """Copies the rigs of 1 pack to the store."""
-    target = os.path.join(STORE, 'packs', pack)
+    target = kept(folder, pack)
     shutil.rmtree(target, ignore_errors=True)
     with tempfile.TemporaryDirectory(prefix='resource_rigs_') as temporary:
         output = os.path.join(temporary, 'out')
@@ -123,28 +147,28 @@ def export_pack(tool, folder, pack):
 
 def refresh(tool, folder):
     known = load(INDEX, {})
-    known = known.get('packs', {}) if known.get('folder') == folder else {}
-    now = packs(folder)
+    if known.get('version') != VERSION or known.get('folder') != folder:
+        known = {}
+        shutil.rmtree(os.path.join(STORE, 'packs'), ignore_errors=True)
+    known = known.get('packs', {})
+    now = pack_files(folder)
     changed = [name for name in now if known.get(name, [None])[0] != now[name]]
     gone = [name for name in known if name not in now]
     if not changed and not gone:
         return
     if changed:
-        groups = [changed[start::AT_ONCE] for start in range(AT_ONCE) if changed[start::AT_ONCE]]
+        listed = in_groups(lambda names: list_rigs(tool, folder, names), changed)
         with ThreadPoolExecutor(AT_ONCE) as workers:
-            listed = {}
-            for found in workers.map(lambda names: list_rigs(tool, folder, names), groups):
-                listed.update(found)
             holding = [name for name in changed if listed.get(name)]
             list(workers.map(lambda name: export_pack(tool, folder, name), holding))
         for name in changed:
             if not listed.get(name):
-                shutil.rmtree(os.path.join(STORE, 'packs', name), ignore_errors=True)
+                shutil.rmtree(kept(folder, name), ignore_errors=True)
     else:
         listed = {}
     for name in gone:
-        shutil.rmtree(os.path.join(STORE, 'packs', name), ignore_errors=True)
-    save(INDEX, {'folder': folder, 'packs': {name: [now[name], listed[name] if name in listed else known[name][1]]
+        shutil.rmtree(kept(folder, name), ignore_errors=True)
+    save(INDEX, {'version': VERSION, 'folder': folder, 'packs': {name: [now[name], listed[name] if name in listed else known[name][1]]
                                              for name in now}})
 
 
@@ -158,18 +182,21 @@ def remember_made(signature):
 
 
 def find(tool):
-    """Files of every rig in the game, 1 for each rig name."""
-    folder = os.path.join(game_folder(tool), 'paks', 'Win64')
-    if not os.path.isdir(folder):
-        raise GameError(f'The game has no {folder}')
+    """Files of every different rig in the game and its mods. 2 rigs can have the same name and other bones."""
+    folder = game_folder(tool)
+    if not os.path.isdir(os.path.join(folder, 'paks', 'Win64')):
+        raise GameError(f'The game has no {os.path.join(folder, "paks", "Win64")}')
     refresh(tool, folder)
     seen, result = set(), []
     for root, folders, files in os.walk(os.path.join(STORE, 'packs')):
         folders.sort()
         for file in sorted(files):
-            if file.lower() not in seen:
-                seen.add(file.lower())
-                result.append(os.path.join(root, file))
+            path = os.path.join(root, file)
+            with open(path, 'rb') as stream:
+                content = hashlib.sha256(stream.read()).digest()
+            if content not in seen:
+                seen.add(content)
+                result.append(path)
     if not result:
         raise GameError("Respawn's rigs could not be read from the game's packs")
     return result

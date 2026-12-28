@@ -18,7 +18,7 @@ from mathutils import Matrix
 
 from . import game_materials, game_rigs
 from .rig_export import (SOURCE_AXES, ExportError, Prepared, RigBone, controls, compile_rig, moved_by, prepare, read_rig,
-                         rest_heads, saved_tool, signature, some, summary, verify)
+                         rest_heads, rigs_for, saved_tool, signature, some, summary, verify)
 from .weapon import wrapped_label
 
 EXPORTS = os.path.join(os.path.dirname(game_rigs.STORE), 'blender-exports')
@@ -469,7 +469,8 @@ class Export:
         if arm is None:
             prepared = still_rig()
         else:
-            prepared = prepare(arm, self.tool)
+            prepared = prepare(arm, self.tool, animation and not settings.model and settings.respawn_only,
+                               settings.respawn_rig)
         if settings.model and not self.meshes and not animation:
             raise ExportError(f'No visible mesh belongs to {arm.name}')
         frames = Frames(prepared)
@@ -621,6 +622,14 @@ def to_mod(context, settings, tool, game, start_game):
 
 # Panel
 
+def fitting_rigs(_settings, context, typed):
+    arm = subject(context)[0]
+    try:
+        return [title for title in rigs_for(arm, saved_tool()) if typed.lower() in title.lower()] if arm else []
+    except (ExportError, OSError, game_rigs.GameError):
+        return []
+
+
 class GameExportSettings(bpy.types.PropertyGroup):
     model: BoolProperty(name='Model', default=True, description='The visible meshes of the armature')
     collision: BoolProperty(name='Collision', description='Players and bullets hit the model, and every part moves with its bone. '
@@ -628,6 +637,10 @@ class GameExportSettings(bpy.types.PropertyGroup):
     animation: BoolProperty(name='Animation', default=True, description="The final pose on every frame of the scene's range")
     animation_name: StringProperty(name='Name', description='Name of the animation in the game. Empty uses the name of the .blend file')
     loop: BoolProperty(name='Loop', description='The animation repeats in the game')
+    respawn_only: BoolProperty(name="Only Respawn's bones", description='Your extra bones are left out and the animation is '
+                                                                        "built on the game's original rig. For animations without a model")
+    respawn_rig: StringProperty(name='Rig', search=fitting_rigs, search_options={'SUGGESTION'},
+                                description='The game rig that the animation is for. Empty uses the closest one')
     view: EnumProperty(name='View', items=(
         ('AUTO', 'Automatic view', 'First person when the scene camera is attached to a bone of the rig'),
         ('FIRST', 'First person', "Placed around the player's camera, like the game's own first person animations"),
@@ -693,7 +706,17 @@ class RESOURCE_PT_export(bpy.types.Panel):
         active = context.view_layer.objects.active
         if active is None or active.type not in ('ARMATURE', 'MESH'):
             layout.label(text='Select an armature or a mesh', icon='INFO')
-            return
+        else:
+            self.scene_part(layout, settings, active)
+        layout.operator('resource.fix_smd', icon='FILE_REFRESH')
+        if settings.state != 'NONE':
+            box = layout.box().column(align=True)
+            box.alert = settings.state == 'ERROR'
+            box.label(text='Not finished' if box.alert else 'Finished', icon='ERROR' if box.alert else 'CHECKMARK')
+            for line in settings.message.splitlines():
+                wrapped_label(box, context, line, inset=16)
+
+    def scene_part(self, layout, settings, active):
         layout.label(text=active.name, icon='ARMATURE_DATA' if active.type == 'ARMATURE' else 'MESH_DATA')
         row = layout.row()
         row.prop(settings, 'model')
@@ -706,6 +729,10 @@ class RESOURCE_PT_export(bpy.types.Panel):
             row = column.row()
             row.prop(settings, 'view', text='')
             row.prop(settings, 'loop')
+            if not settings.model:
+                column.prop(settings, 'respawn_only')
+                if settings.respawn_only:
+                    column.prop(settings, 'respawn_rig', text='', placeholder='Closest rig', icon='ARMATURE_DATA')
         column = layout.column()
         column.label(text='Export to')
         column.prop(settings, 'target', text='')
@@ -719,12 +746,6 @@ class RESOURCE_PT_export(bpy.types.Panel):
             column.operator('resource.export_game', text='Export and Launch Game', icon='PLAY').launch = True
         layout.separator()
         layout.operator('resource.export_rig', text='Save Rig Only', icon='ARMATURE_DATA')
-        if settings.state != 'NONE':
-            box = layout.box().column(align=True)
-            box.alert = settings.state == 'ERROR'
-            box.label(text='Not exported' if box.alert else 'Exported', icon='ERROR' if box.alert else 'CHECKMARK')
-            for line in settings.message.splitlines():
-                wrapped_label(box, context, line, inset=16)
 
 
 CLASSES = (GameExportSettings, RESOURCE_OT_export_game, RESOURCE_PT_export)

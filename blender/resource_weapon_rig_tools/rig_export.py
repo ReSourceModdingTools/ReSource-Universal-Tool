@@ -36,8 +36,8 @@ SOURCE_AXES = Matrix.Rotation(-math.pi / 2, 4, 'Z')
 RigBone = namedtuple('RigBone', 'name parent local')
 Rig = namedtuple('Rig', 'bones chains parameters')
 # bones in file order, own bones as {name: followed bone}, moved joints, (path, rig) to append, rest pose in
-# Blender, the axis turn from the game to Blender, and whether the skeleton is built on Respawn's
-Prepared = namedtuple('Prepared', 'bones own moved original rest turn built_on_game')
+# Blender, the axis turn from the game to Blender, whether the skeleton is built on Respawn's, and bones left out
+Prepared = namedtuple('Prepared', 'bones own moved original rest turn built_on_game left_out', defaults=((),))
 
 
 class ExportError(Exception):
@@ -122,12 +122,21 @@ def match(rig, rest, turns):
     return len(joints) - count, turn, moved
 
 
+def fitting(rigs, rest):
+    """((joints in place, axis turn, joints that moved), path, rig) of every rig that fits, the closest first.
+
+    A joint in another place counts against a rig as much as a joint in place counts for it. Otherwise a rig
+    with more of the names, but other proportions, would win from the one the skeleton was really built on."""
+    fits = [(found, path, rig) for path, rig in rigs if (found := match(rig, rest, axis_turns()))]
+    return sorted(fits, key=lambda fit: (len(fit[0][2]) - fit[0][0], len(fit[2].bones), -fit[2].chains,
+                                         -fit[2].parameters, fit[1]))
+
+
 def respawn_bones(rigs, rest):
     """(name: (parent, transform), axis turn, moved joints, rig to append) from every rig that fits."""
-    fits = [(found, path, rig) for path, rig in rigs if (found := match(rig, rest, axis_turns()))]
+    fits = fitting(rigs, rest)
     if not fits:
         return {}, None, [], None
-    fits.sort(key=lambda fit: (-fit[0][0], len(fit[2].bones), -fit[2].chains, -fit[2].parameters, fit[1]))
     turn = fits[0][0][1]
     # The closest rig comes along whole, also the bones that are missing in Blender. IK chains and pose
     # parameters are its own when it has every Respawn bone of the skeleton, otherwise they come from the
@@ -138,7 +147,7 @@ def respawn_bones(rigs, rest):
     named = {bone.name.lower() for _, rig in rigs for bone in rig.bones} & rest.keys()
     alone = named <= {bone.name.lower() for bone in closest[2].bones}
     source = closest if alone else min(
-        (fit for fit in fits if match(fit[2], rest, [turn])
+        (fit for fit in fits if (found := match(fit[2], rest, [turn])) and set(found[2]) <= set(closest[0][2])
          and all(bone.name.lower() in complete for bone in fit[2].bones)),
         key=lambda fit: (-fit[2].chains, -fit[2].parameters, -len(fit[2].bones), fit[1]))
     fits.sort(key=lambda fit: (fit is not source, fit is not closest))
@@ -148,7 +157,11 @@ def respawn_bones(rigs, rest):
         if not found:
             continue
         table = {bone.name.lower(): bone for bone in rig.bones}
+        # A joint that is somewhere else in this rig only shares its name with the one in Blender.
+        other = set() if rig is closest[2] else {name.lower() for name in found[2]}
         for name in [name for name in table if name in complete and name not in bones]:
+            if other & {name, *(above.lower() for above in parents(rig, table[name]))} - bones.keys():
+                continue
             # A parent that is missing in Blender comes along, or the bone would have nothing to hang from.
             while name not in bones:
                 bone = table[name]
@@ -163,6 +176,13 @@ def respawn_bones(rigs, rest):
     if len(bones.keys() & rest.keys()) * 2 < len(named):
         return {}, None, [], None
     return bones, turn.to_4x4(), moved, source[1:]
+
+
+def parents(rig, bone):
+    """Names of every bone above this one."""
+    while bone.parent >= 0:
+        bone = rig.bones[bone.parent]
+        yield bone.name
 
 
 def controls(arm):
@@ -235,6 +255,50 @@ def build(arm, rigs):
     if len(bones) > MOST_BONES:
         raise ExportError(f'{len(bones)} bones. The game takes at most {MOST_BONES} in 1 rig')
     return Prepared(bones, own, moved, original or (None, None), rest, turn, bool(game))
+
+
+def rig_titles(paths):
+    """{title: path}: the rig's name and its pack, with the folder too when 2 rigs would look the same."""
+    def title(path, whole):
+        parts = os.path.splitext(path)[0].replace('\\', '/').split('/')
+        pack = next((at for at, part in enumerate(parts) if part.lower().endswith('.rpak')), 0)
+        return f"{'/'.join(parts[pack + 1:]) if whole else parts[-1]} ({parts[pack].rsplit('.', 1)[0]})"
+    short = [title(path, False) for path in paths]
+    return {title(path, True) if short.count(name) > 1 else name: path for name, path in zip(short, paths)}
+
+
+FITTING = {}    # what the rig field offers for an armature, so that typing in it stays quick
+
+
+def rigs_for(arm, tool):
+    """Titles of the rigs an armature can be built on, the closest first."""
+    rest = placed(arm, False)
+    key = hash((tool, tuple((name, *(round(value, 3) for row in matrix for value in row)) for name, matrix in rest.items())))
+    if key not in FITTING:
+        rigs = [(path, rig) for path in game_rigs.find(tool) if (rig := read_known(path))]
+        made = game_rigs.made_before()
+        fits = fitting([(path, rig) for path, rig in rigs if signature(rig.bones) not in made], rest)
+        FITTING.clear()
+        FITTING[key] = list(rig_titles([path for _, path, _ in fits]))
+    return FITTING[key]
+
+
+def build_original(arm, rigs, wanted=''):
+    """1 Respawn rig exactly as it is in the game: the wanted one or else the closest. An animation stores its bones
+    by number, so its rig has to have the same bones in the same order, not 1 more and not 1 less."""
+    rest = placed(arm, False)
+    fits = fitting(rigs, rest)
+    if wanted:
+        path = rig_titles([path for _, path, _ in fits]).get(wanted)
+        fits = [fit for fit in fits if fit[1] == path]
+        if not fits:
+            raise ExportError(f'{arm.name} does not fit on the rig {wanted}, or the game no longer has it. Choose another rig')
+    if not fits or fits[0][0][0] * 2 < len(shared_joints(fits[0][2], rest)):
+        raise ExportError(f"{arm.name} is not built on one of the rigs in the game, so it has no Respawn bones to keep")
+    (_, turn, moved), path, rig = fits[0]
+    named = {bone.name.lower() for bone in rig.bones}
+    left_out = tuple(bone.name for bone in arm.data.bones if bone.name.lower() not in named)
+    return Prepared(list(rig.bones), {}, moved, (path, rig), rest, turn.to_4x4(), True, left_out)
 
 
 def write_source(path, bones):
@@ -323,7 +387,7 @@ def moved_by(arm):
             and sum(control[0] == arm for control in controls(other).values()) * 2 > len(other.data.bones)]
 
 
-def prepare(arm, tool):
+def prepare(arm, tool, original_only=False, wanted=''):
     if arm.mode == 'EDIT':
         arm.update_from_editmode()
     if not os.path.isfile(tool):
@@ -338,7 +402,8 @@ def prepare(arm, tool):
         made = game_rigs.made_before()
     except game_rigs.GameError as error:
         raise ExportError(str(error)) from error
-    return build(arm, [(path, rig) for path, rig in rigs if signature(rig.bones) not in made])
+    rigs = [(path, rig) for path, rig in rigs if signature(rig.bones) not in made]
+    return build_original(arm, rigs, wanted) if original_only else build(arm, rigs)
 
 
 def verify(prepared, path):
@@ -366,6 +431,10 @@ def summary(prepared):
         message += f". Added because Respawn's rig has them: {some(missing)}"
     if prepared.moved:
         message += f". Respawn's position was kept for {some(prepared.moved)}"
+    if prepared.original[0]:
+        message += f'. Built on {os.path.splitext(os.path.basename(prepared.original[0]))[0]}'
+    if prepared.left_out:
+        message += f'. Left out: {some(prepared.left_out)}'
     return message
 
 

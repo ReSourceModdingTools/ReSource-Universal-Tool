@@ -27,23 +27,6 @@ BC4, BC5, BC7, BC7_SRGB = 80, 83, 98, 99
 Known = namedtuple('Known', 'name guid pack')
 
 
-def pack_files(folder, skipped):
-    """{pack path: [size, time]} of the game and its mods, without the mods made by this add-on."""
-    found = {}
-    places = [os.path.join(folder, 'paks', 'Win64')]
-    mods = os.path.join(folder, 'mods')
-    if os.path.isdir(mods):
-        for entry in sorted(os.scandir(mods), key=lambda entry: entry.name.lower()):
-            if entry.is_dir() and entry.name.lower() not in skipped:
-                places += [root for root, _, files in os.walk(entry.path)
-                           if os.path.basename(root).lower() == 'win64' and any(f.lower().endswith('.rpak') for f in files)]
-    for place in places:
-        if os.path.isdir(place):
-            for name, stamp in game_rigs.packs(place).items():
-                found[os.path.join(place, name).replace('\\', '/')] = stamp
-    return found
-
-
 def list_materials(tool, paths):
     """{pack: [[name, guid]]}. A pack that cannot be read has none and does not hide the others."""
     with tempfile.TemporaryDirectory(prefix='resource_materials_') as temporary:
@@ -59,7 +42,7 @@ def list_materials(tool, paths):
 def refresh(tool, folder, skipped):
     known = game_rigs.load(INDEX, {})
     known = known.get('packs', {}) if known.get('folder') == folder else {}
-    now = pack_files(folder, skipped)
+    now = game_rigs.pack_files(folder, skipped)
     changed = [path for path in now if known.get(path, [None])[0] != now[path]]
     if changed or len(known) != len(now):
         listed = game_rigs.in_groups(lambda paths: list_materials(tool, paths), changed)

@@ -7,6 +7,7 @@ Blender add-on for animating with Titanfall 2 and Apex Season 3 rigs, from setti
 | | Without RUT | With RUT |
 |---|---|---|
 | Character, Weapon, Parent Switch, FK/IK Snapping | Yes | Yes |
+| Bone Orientation | No | Yes |
 | Export models, animations and rigs (RMDL, RSEQ, RRIG) | No | Yes |
 | Pack them into a mod, install it and start the game | No | Yes |
 | Receive a weapon from RUT with its bones already merged | No | Yes |
@@ -158,6 +159,22 @@ Matches 1 set of controls to the other, so an arm or leg doesn't jump when you s
 
 For your own rig, enter the bone names of each arm and leg under Bone Settings: 3 FK bones, 3 deformation bones, the IK target and the IK pole.
 
+## Bone Orientation
+
+Checks that every bone of a deformation armature is turned like the real one in the game. It needs RUT and the installed game.
+
+1. Select the deformation armature, not the control rig.
+2. Press **Test Bone Orientation**. It changes nothing. Leave the rig field empty to use the closest rig, or choose the rig that the armature is for.
+3. Every wrong bone is listed with how far it is turned. Select one to see what to do: Rotate, Roll and Tail are the values to enter in Edit Mode. **Select in Edit Mode** selects it and sets the right pivot and axes.
+4. Or press **Fix This Bone** or **Fix All**.
+
+- Only orientation counts. Bones can be anywhere, and a fix never moves the head of a bone.
+- Which way the whole armature faces, its size and Blender's own bone axes don't matter. The export handles them.
+- The T-pose from Convert A-Pose to T-Pose doesn't count as wrong.
+- When you rotate a bone by hand, set its Roll afterwards: Blender's Edit Mode doesn't turn the roll along correctly.
+- Fix bones before you animate. A new rest pose changes the animations already made on that armature.
+- Differences up to 0.5° are ignored, because Blender can't store every orientation more exactly than that.
+
 ## When something goes wrong
 
 | Message | What to do |
@@ -169,6 +186,8 @@ For your own rig, enter the bone names of each arm and leg under Bone Settings: 
 | First person needs a bone called jx_c_camera | Add the bone, attach the scene camera to the rig, or choose Third person |
 | Images missing on disk | File > External Data > Find Missing Files, then export again |
 | No rig in the game matches ... | Choose the rig yourself. The skeleton may have been changed too much to recognize |
+| No rig in the game has bones with these names | A skeleton of your own has nothing to match. Otherwise give the bones the names of the game |
+| This armature doesn't have the bones of ... | Choose another rig in Bone Orientation, or leave the field empty |
 | The rig changed, export these animations again | Export the listed animations again to the same mod |
 
 ## License

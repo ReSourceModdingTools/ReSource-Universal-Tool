@@ -244,12 +244,13 @@ static partial class StudioCompiler
         int seq = model.Reserve(checked(sequenceSize * sequenceCount));
         if (!animationRig && asset.Clips.Length > 0)
         {
+            var boxes = SequenceBoneBoxes(asset.Bones, asset.Corners);
             for (int i = 0; i < asset.Clips.Length; i++)
             {
                 StudioClip clip = asset.Clips[i];
                 int x = clip.Blend?.X is { } xAxis ? poseParameters[xAxis.Name] : -1;
                 int y = clip.Blend?.Y is { } yAxis ? poseParameters[yAxis.Name] : -1;
-                WriteApexClip(model, seq + i * sequenceSize, asset.Bones, asset.IkChains?.Length ?? 0, clip, min, max, x, y,
+                WriteApexClip(model, seq + i * sequenceSize, asset.Bones, asset.IkChains?.Length ?? 0, clip, boxes, x, y,
                     asset.Transitions, layerGuids, poseParameters);
             }
         }

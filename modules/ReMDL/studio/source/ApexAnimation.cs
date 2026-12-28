@@ -36,7 +36,7 @@ static partial class StudioCompiler
 
     // S3 uses inline v7-style sequence descriptors and nibble-flag RLE.
     private static void WriteApexClip(ApexBuffer model, int seq, StudioBone[] bones, int ikChainCount,
-        StudioClip clip, Vector3 min, Vector3 max, int xParameter = -1, int yParameter = -1,
+        StudioClip clip, BoneBox[] boxes, int xParameter = -1, int yParameter = -1,
         StudioTransitions? transitions = null, IReadOnlyDictionary<string, ulong>? layerGuids = null,
         IReadOnlyDictionary<string, int>? poseParameters = null)
     {
@@ -69,6 +69,7 @@ static partial class StudioCompiler
             | (hasScale ? ApexAnimValid : 0) | (clip.Post ? ApexPostFlag : 0) | (clip.Native?.Flags ?? 0)
             | (clip.Native?.CyclePose is null ? 0 : 0x80));
         model.Int(seq + 0x10, -1);
+        var (min, max) = SequenceBounds(bones, boxes, clip);
         model.Vec(seq + 0x20, min);
         model.Vec(seq + 0x2c, max);
         model.Int(seq + 0x38, variants);

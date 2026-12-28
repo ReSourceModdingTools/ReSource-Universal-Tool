@@ -55,6 +55,7 @@ static partial class StudioCompiler
             // Clips encode independently into private buffers; results are added in clip order and
             // the first failing clip (by index) is rethrown unwrapped, so output and errors stay deterministic.
             var encoded = new byte[asset.Clips.Length][];
+            var boxes = SequenceBoneBoxes(source.Bones, source.Corners);
             var errors = new ExceptionDispatchInfo?[asset.Clips.Length];
             Parallel.For(0, asset.Clips.Length, new ParallelOptions { MaxDegreeOfParallelism = jobs > 0 ? jobs : -1 },
                 i =>
@@ -66,7 +67,7 @@ static partial class StudioCompiler
                         buffer.Reserve(ApexSeqSize);
                         int x = clip.Blend?.X is { } xAxis ? parameters[xAxis.Name] : -1;
                         int y = clip.Blend?.Y is { } yAxis ? parameters[yAxis.Name] : -1;
-                        WriteApexClip(buffer, 0, asset.Bones, asset.IkChains?.Length ?? 0, clip, min, max, x, y, asset.Transitions, layerGuids,
+                        WriteApexClip(buffer, 0, asset.Bones, asset.IkChains?.Length ?? 0, clip, boxes, x, y, asset.Transitions, layerGuids,
                             parameters);
                         encoded[i] = buffer.ToArray();
                     }

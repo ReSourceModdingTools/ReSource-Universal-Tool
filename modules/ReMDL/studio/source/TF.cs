@@ -252,7 +252,7 @@ static partial class StudioCompiler
         WriteIkChains(53, asset.IkChains, asset.Bones.Length, mdl.Reserve, mdl.Int, mdl.Float, mdl.String);
         WriteTransitionTable(53, asset.Transitions, mdl.Reserve, mdl.Int, mdl.Byte, mdl.String);
         mdl.Align(4);
-        TfWriteAnimations(mdl, asset, animations, animBytes, sequenceBytes, low, high,
+        TfWriteAnimations(mdl, asset, animations, animBytes, sequenceBytes,
             rotationTracks, rotationScales, scaleScales);
 
         int bodies = mdl.Reserve(checked(geometry.Length * 16));
@@ -612,13 +612,14 @@ static partial class StudioCompiler
     }
 
     private static void TfWriteAnimations(TfBuffer mdl, StudioAsset asset, StudioClip[] authoredAnimations,
-        int animBytes, int sequenceBytes, Vector3 low, Vector3 high, Vector3[][][] rotationTracks,
+        int animBytes, int sequenceBytes, Vector3[][][] rotationTracks,
         Vector3[] rotationScales, Vector3[] scaleScales)
     {
         const int framesPerSection = 1024;
         StudioClip[] clips = asset.Clips.Length == 0
             ? [new("ref", 30, false, [asset.Bones.Select(bone => bone.Bind).ToArray()])]
             : asset.Clips;
+        var boxes = SequenceBoneBoxes(asset.Bones, asset.Corners);
         StudioClip[] anims = authoredAnimations.Length == 0 ? clips : authoredAnimations;
         int animations = mdl.Reserve(checked(animBytes * anims.Length));
         int sequences = mdl.Reserve(checked(sequenceBytes * clips.Length));
@@ -713,6 +714,7 @@ static partial class StudioCompiler
                     animation.Frames.Any(frame => frame.Any(pose => pose.Scale is not null))) ? 0x20000 : 0) |
                 (clip.RootMotion is null ? 0 : 0x40000));
             mdl.Int(sequence + 0x10, -1);
+            var (low, high) = SequenceBounds(asset.Bones, boxes, clip);
             mdl.Vector(sequence + 0x20, low);
             mdl.Vector(sequence + 0x2c, high);
             mdl.Int(sequence + 0x38, cells);

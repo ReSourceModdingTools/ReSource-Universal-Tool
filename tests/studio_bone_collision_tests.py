@@ -19,7 +19,7 @@ def run(*arguments):
     return subprocess.run([REMDL, *arguments], capture_output=True, text=True)
 
 
-def boxes(folder, parents, size=lambda bone: 8, flat=(), target='apex-s3', options=('--bvh', 'bones')):
+def boxes(folder, parents, size=lambda bone: 8, flat=(), target='apex-s3', options=('--bvh', 'bones'), extra=''):
     """Compiles 1 box per bone, 100 units apart. parents: per bone its parent."""
     lines = ['version 1', 'nodes', *(f'{i} "b{i}" {parent}' for i, parent in enumerate(parents)), 'end', 'skeleton', 'time 0',
              *(f'{i} {(i - max(parent, 0)) * 100} 0 0 0 0 0' for i, parent in enumerate(parents)), 'end', 'triangles']
@@ -30,7 +30,7 @@ def boxes(folder, parents, size=lambda bone: 8, flat=(), target='apex-s3', optio
                 x, y, z = (size(bone) * (corner >> axis & 1) for axis in range(3))
                 lines.append(f'0 {bone * 100 + x} {y} {0 if bone in flat else z} 0 0 1 0 0 1 {bone} 1')
     (folder / 'mesh.smd').write_text('\n'.join([*lines, 'end', '']))
-    (folder / 'm.qc').write_text('$modelname "test/m.mdl"\n$cdmaterials "models/test"\n$body "b" "mesh.smd"\n')
+    (folder / 'm.qc').write_text('$modelname "test/m.mdl"\n$cdmaterials "models/test"\n$body "b" "mesh.smd"\n' + extra)
     return run('compile', '--target', target, *options, '--out', folder / 'out', folder / 'm.qc')
 
 
@@ -79,6 +79,24 @@ class BoneCollision(unittest.TestCase):
                     group = data['native']['groups'][struct.unpack_from('<i', model, row + 0xb4)[0]]
                     self.assertEqual({round(value, 3) for value in group['floatVertices']}, {-8, 0, 8}, 'in the space of its bone, turned to the axes of the game')
                     self.assertEqual(len(group['floatVertices']), len(CUBE) * 9)
+
+    def test_server_calculates_the_bones_it_uses(self):
+        """The game reads the place of a followed bone without a check, so a bone the server skips is a crash."""
+        chain = [-1, 0, 1, -1]
+        cases = {'followers': (('--bvh', 'bones'), '', 0x80000, [0, 1, 2, 3]),
+                 'hitbox': ((), '$hbox 0 b1 0 0 0 8 8 8\n', 0x100, [0, 1]),
+                 'attachment': ((), '$attachment "spot" "b2" 0 0 0\n', 0x200, [0, 1, 2])}
+        for target, stride, field in (('apex-s3', 184, 0x94), ('tf2', 244, 0xb8)):
+            for name, (options, extra, flag, expected) in cases.items():
+                if target == 'tf2' and options:
+                    continue
+                with self.subTest(target=target, use=name), tempfile.TemporaryDirectory() as temporary:
+                    result = boxes(Path(temporary), chain, target=target, options=options, extra=extra)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    model = next(path for path in (Path(temporary) / 'out').rglob('*') if path.suffix in ('.rmdl', '.mdl')).read_bytes()
+                    count, bones = struct.unpack_from('<2i', model, 0xa0)
+                    flags = [struct.unpack_from('<I', model, bones + stride * bone + field)[0] for bone in range(count)]
+                    self.assertEqual([bone for bone in range(count) if flags[bone] & flag], expected)
 
     def test_flat_part(self):
         model, data, _ = self.built([-1, -1], flat=[1])

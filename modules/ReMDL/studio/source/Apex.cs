@@ -169,6 +169,7 @@ static partial class StudioCompiler
         }
 
         bool[] ikBones = CollectIkBones(asset.Bones, asset.IkChains);
+        int[] usage = BoneUsage(asset);
         var solidIds = asset.Collision?.Ragdoll?.Solids.Select((solid, ordinal) => (solid.Bone, ordinal))
             .ToDictionary(item => item.Bone, item => item.ordinal);
         Matrix4x4[] world = new Matrix4x4[count];
@@ -189,7 +190,7 @@ static partial class StudioCompiler
             if (!Matrix4x4.Invert(ApexWorld(asset.Bones, i, world, resolved, 0), out Matrix4x4 inverse))
                 throw new FormatException("Apex Season 3 bone bind transform is not invertible.");
             model.Matrix(bone + 0x54, inverse);
-            int flags = 0x400 | (ikBones[i] ? 0x20 : 0) | (asset.Metadata?.BoneFlags(source.Name) ?? 0);
+            int flags = 0x400 | (ikBones[i] ? 0x20 : 0) | usage[i];
             model.Int(bone + 0x94, flags);
             if (solidIds is not null)
             {

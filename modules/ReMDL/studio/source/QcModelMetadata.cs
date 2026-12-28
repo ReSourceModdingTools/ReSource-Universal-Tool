@@ -20,8 +20,6 @@ sealed class QcModelMetadata
     internal readonly List<string> Includes = new();
     internal readonly List<string> Followers = new();
     internal readonly List<QcHitboxSet> Sets = new();
-    internal int BoneFlags(string name) =>
-        (Merge.Contains(name) ? 0x40000 : 0) | (HitBones.Contains(name) ? 0x100 : 0);
 }
 
 static partial class StudioCompiler
@@ -180,6 +178,30 @@ static partial class StudioCompiler
             attachments.Add(new(name,parent,[1,0,0,p.X, 0,1,0,p.Y, 0,0,1,p.Z]));
             meta.IlluminationAttachment=attachments.Count;
         }
+    }
+
+    // What the engine uses each bone for. The server only calculates bones with a hitbox (0x100), an attachment
+    // (0x200) or a follower (0x80000), and a bone needs its parents, so these reach up to the root.
+    private static int[] BoneUsage(StudioAsset asset)
+    {
+        var bones=asset.Bones;
+        var usage=new int[bones.Length];
+        var index=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+        for(int i=0;i<bones.Length;++i)index.TryAdd(bones[i].Name,i);
+        void Mark(IEnumerable<string> names,int flag)
+        {
+            foreach(var name in names)
+                for(int bone=index.GetValueOrDefault(name,-1);bone>=0 && (usage[bone]&flag)==0;bone=bones[bone].Parent)
+                    usage[bone]|=flag;
+        }
+        Mark((asset.Attachments ?? []).Select(a=>a.Bone),0x200);
+        if(asset.Metadata is {} meta)
+        {
+            Mark(meta.HitBones,0x100);
+            Mark(meta.Followers,0x80000);
+            foreach(var name in meta.Merge)if(index.TryGetValue(name,out int bone))usage[bone]|=0x40000;
+        }
+        return usage;
     }
 
     // Bone followers carry the collision of a prop_dynamic along with its animation. The engine takes the bones

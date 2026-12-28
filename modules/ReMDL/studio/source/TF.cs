@@ -210,6 +210,7 @@ static partial class StudioCompiler
             mdl.Byte(byName + sorted++, (byte)index);
 
         bool[] ikBones = CollectIkBones(bones, asset.IkChains);
+        int[] usage = BoneUsage(asset);
         for (int i = 0; i < bones.Length; i++)
         {
             StudioBone source = bones[i];
@@ -234,7 +235,7 @@ static partial class StudioCompiler
             mdl.Quaternion(bone + 0xa8, source.Bind.Rotation);
             // 0x0003fc00: all vertex LOD use bits.
             mdl.Int(bone + 0xb8,
-                0x0003fc00 | (asset.Metadata?.BoneFlags(source.Name) ?? 0) | (ikBones[i] ? 0x20 : 0));
+                0x0003fc00 | usage[i] | (ikBones[i] ? 0x20 : 0));
             int physicsSolid = asset.Collision is { } physics ? PhysicsSolidForBone(physics, i, bones) : -1;
             mdl.Int(bone + 0xc4, physicsSolid);
             mdl.Int(bone + 0xcc, asset.Metadata?.Masks.GetValueOrDefault(source.Name, asset.Metadata.Contents) ?? 1);

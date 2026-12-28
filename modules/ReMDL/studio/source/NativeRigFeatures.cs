@@ -271,13 +271,14 @@ static partial class StudioCompiler
         int[] linearBlocks)
     {
         var ik = CollectIkBones(asset.Bones, asset.IkChains);
+        int[] usage = BoneUsage(asset);
         var jiggle = new List<int>();
         for (int i = 0; i < asset.Bones.Length; i++)
         {
             if (asset.Bones[i].Procedure is not { } procedure || animationRig && procedure.Type == 5) continue;
             ValidateBoneProcedure(procedure, asset.Bones.Length, asset.Attachments?.Length ?? 0);
             int bone = table + 184 * i;
-            int flags = 0x400 | procedure.Flags | (asset.Metadata?.BoneFlags(asset.Bones[i].Name) ?? 0)
+            int flags = 0x400 | procedure.Flags | usage[i]
                 | (ik[i] ? 0x20 : 0);
             model.Int(bone + 0x94, flags); model.Int(bone + 0x98, procedure.Type);
             if (procedure.Data.Length != 0) model.Int(bone + 0x9c, NativeBytes(model, procedure.Data) - bone);
@@ -299,6 +300,7 @@ static partial class StudioCompiler
     private static void WriteTfBoneProcedures(TfBuffer model, StudioAsset asset, int table)
     {
         var ik = CollectIkBones(asset.Bones, asset.IkChains);
+        int[] usage = BoneUsage(asset);
         for (int i = 0; i < asset.Bones.Length; i++)
         {
             if (asset.Bones[i].Procedure is not { } procedure) continue;
@@ -312,7 +314,7 @@ static partial class StudioCompiler
             }
             int bone = table + 244 * i;
             model.Int(bone + 0xb8, 0x3fc00 | procedure.Flags
-                | (asset.Metadata?.BoneFlags(asset.Bones[i].Name) ?? 0) | (ik[i] ? 0x20 : 0));
+                | usage[i] | (ik[i] ? 0x20 : 0));
             model.Int(bone + 0xbc, procedure.Type);
             if (data.Length != 0)
             {

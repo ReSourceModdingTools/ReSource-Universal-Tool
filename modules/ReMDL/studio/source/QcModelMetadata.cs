@@ -182,25 +182,13 @@ static partial class StudioCompiler
         }
     }
 
-    // The engine attaches one physics follower per listed bone, using the collision solid with that bone's name.
-    // Runs after collision is built and merges with any authored $keyvalues.
+    // Bone followers carry the collision of a prop_dynamic along with its animation. The engine takes the bones
+    // from a list in the model header and needs a solid with the name of each bone.
     private static void ResolveBoneFollowers(QcModelMetadata meta, StudioBone[] bones, StudioCollision? collision)
     {
-        if(meta.Followers.Count==0)return;
-        var solids=(collision?.Ragdoll?.Solids ?? []).Select(s=>bones[s.Bone].Name).ToArray();
-        var block=new StringBuilder("\"bone_followers\"\n{\n");
+        var solids=(collision?.Ragdoll?.Solids ?? []).Select(s=>bones[s.Bone].Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach(var name in meta.Followers)
-        {
-            string bone=solids.FirstOrDefault(s=>s.Equals(name,StringComparison.OrdinalIgnoreCase))
-                ?? throw new FormatException($"$bonefollowers: '{name}' has no $collisionjoints solid.");
-            block.Append("\"bone\" \"").Append(bone).Append("\"\n");
-        }
-        block.Append("}\n");
-        string text=meta.KeyValues ?? "mdlkeyvalue\n{\n\"prop_data\"\n{\n\"base\" \"\"\n}\n}\n";
-        if(text.Contains("\"bone_followers\"",StringComparison.OrdinalIgnoreCase))
-            throw new FormatException("Use either $bonefollowers or a bone_followers $keyvalues block, not both.");
-        meta.KeyValues=text.Insert(text.LastIndexOf('}'),block.ToString());
-        if(Encoding.UTF8.GetByteCount(meta.KeyValues)>=16*1024*1024)throw new FormatException("Keyvalues too large.");
+            if(!solids.Contains(name))throw new FormatException($"$bonefollowers: '{name}' has no $collisionjoints solid.");
     }
 
     // IDST53 and IDST54 share the position and hitbox header. After the texture tables
@@ -228,8 +216,13 @@ static partial class StudioCompiler
                 integer(row+4,text(m.Includes[i])-row);
             }
         }
-        if(m.Sets.Count==0)return;
         var bones=asset.Bones.Select((b,i)=>(b.Name,i)).ToDictionary(x=>x.Name,x=>x.i,StringComparer.OrdinalIgnoreCase);
+        if(m.Followers.Count!=0){
+            int list=reserve(checked(m.Followers.Count*4)),field=version==53?468:488;
+            integer(field,m.Followers.Count);integer(field+4,list);
+            for(int i=0;i<m.Followers.Count;++i)integer(list+4*i,bones[m.Followers[i]]);
+        }
+        if(m.Sets.Count==0)return;
         int sets=reserve(checked(m.Sets.Count*12)),stride=version==54?44:68;
         integer(176,m.Sets.Count);integer(180,sets);
         for(int i=0;i<m.Sets.Count;++i){

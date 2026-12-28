@@ -44,6 +44,7 @@ The mod adds the files to the game, but does not make the game use them: a scrip
 | Setting | What it does |
 |---|---|
 | Model | Exports the visible meshes of the armature |
+| Collision | Players and bullets hit the model, see Collision below |
 | Animation | Exports the scene's frame range |
 | Name | Name of the animation in the game. Empty uses the name of the .blend file |
 | View | First person, third person or automatic |
@@ -63,6 +64,18 @@ The mod adds the files to the game, but does not make the game use them: a scrip
 - Save Rig Only: saves the selected armature as an `.rrig` file.
 
 Select a mesh without an armature to export it as a model that doesn't move.
+
+### Collision
+
+Tick Collision for vehicles, doors and machines. The collision is made from the visible meshes, and every part moves with the bone it is weighted to most. Leave it off for characters and weapons.
+
+The game only makes the model solid when the script that spawns it asks for it:
+
+```
+CreatePropDynamic( MODEL, origin, angles, SOLID_VPHYSICS )
+```
+
+The game moves at most 32 collision parts per model. With more bones than that, the smallest parts join the bone they are parented to. If more than 32 bones have a mesh but no parent, the export stops and says so.
 
 ### First person
 

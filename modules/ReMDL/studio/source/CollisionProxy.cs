@@ -79,7 +79,7 @@ static partial class StudioCompiler
     }
 
     private static StudioCollisionHull BuildCollisionProxy(IEnumerable<Corner> corners, StudioBone[] bones,
-        int directionCount, double margin)
+        int directionCount, double margin, int bone = 0)
     {
         // Opposite directions share one projection per input point.
         ProxyPoint[] directions =
@@ -120,7 +120,7 @@ static partial class StudioCompiler
         }
 
         double widest = Enumerable.Range(0, 3).Max(i => maximum[i] - minimum[i]);
-        if (!Matrix4x4.Invert(CollisionBoneToModel(bones, 0), out Matrix4x4 modelToBone))
+        if (!Matrix4x4.Invert(CollisionBoneToModel(bones, bone), out Matrix4x4 modelToBone))
             throw new FormatException("The collision root bind matrix is singular.");
         double clearance = 0;
         for (int attempt = 0; ; attempt++)
@@ -129,7 +129,7 @@ static partial class StudioCompiler
             try
             {
                 return CreateCollisionProxyHull(normals, distances, origin, widest, margin, clearance, snapToGrid,
-                    bones, modelToBone);
+                    bones, modelToBone) with { Bone = bone };
             }
             catch (Exception failure) when (failure is FormatException or NotSupportedException)
             {

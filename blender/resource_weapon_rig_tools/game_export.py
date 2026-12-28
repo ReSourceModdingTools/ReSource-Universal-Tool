@@ -176,8 +176,8 @@ def skeleton_lines(bones, frames):
     return [*lines, 'end']
 
 
-def export_model(context, tool, arm, meshes, frames, folder, stem, cd, choose):
-    """Compiles mdl/<stem>. choose(material, mesh) -> (name, GUID or '-') or None for faces to leave out."""
+def export_model(context, tool, arm, meshes, frames, folder, stem, cd, choose, collision):
+    """Compiles mdl/<stem>, with collision that moves with the bones if asked. choose(material, mesh) -> (name, GUID or '-') or None for faces to leave out."""
     # Edits made in Edit Mode only reach the mesh when it is left.
     for ob in meshes:
         if ob.mode == 'EDIT':
@@ -211,7 +211,8 @@ def export_model(context, tool, arm, meshes, frames, folder, stem, cd, choose):
     with open(source, 'w', encoding='utf-8', newline='\n') as stream:
         stream.write('\n'.join([f'$modelname "{stem}.mdl"', f'$cdmaterials "{cd}"', *lines,
                                 *(f'$material "{name}" {guid} {SKINNED_TYPE}' for name, guid in materials.items()), '']))
-    files = compiled(tool, 'compile', source, os.path.join(folder, 'model'), 'model')
+    files = compiled(tool, 'compile', source, os.path.join(folder, 'model'), 'model',
+                     *(('--bvh', 'bones') if collision else ()))
     return [path for path in files if path.endswith(('.rmdl', '.vg', '.phy'))], loose
 
 
@@ -283,9 +284,9 @@ def export_animation(tool, scene, prepared, poses, folder, stem, name, loop):
             next(path for path in files if path.endswith('.rseq')))
 
 
-def compiled(tool, command, source, output, what):
+def compiled(tool, command, source, output, what, *options):
     target = ('--target', 'apex-s3') if command == 'compile' else ()
-    result = game_rigs.run(tool, 'studio', command, *target, '--out', output, source)
+    result = game_rigs.run(tool, 'studio', command, *target, *options, '--out', output, source)
     files = [os.path.join(root, file) for root, _, names in os.walk(output) for file in names]
     if result.returncode or not files:
         raise ExportError(f'ReSource could not build the {what}: ' + last_line(result))
@@ -484,10 +485,13 @@ class Export:
             if model:
                 library = game_materials.Library(self.tool, self.game, made_folders())
                 files, loose = export_model(self.context, self.tool, arm, self.meshes, frames, folder, self.stem,
-                                            f'models/{self.space}', lambda material, mesh: self.material(library, assets, material, mesh))
+                                            f'models/{self.space}', lambda material, mesh: self.material(library, assets, material, mesh),
+                                            settings.collision)
                 for path in files:
                     place(path, assets, f'mdl/{self.stem}{os.path.splitext(path)[1]}')
                 self.lines.insert(0, f'Model: mdl/{self.stem}.rmdl')
+                if settings.collision:
+                    self.lines.append('Collision: moves with the bones. Spawn it with SOLID_VPHYSICS')
                 self.notes(loose)
         if settings.model and not model:
             self.lines.append(f'No model: no visible mesh belongs to {arm.name}')
@@ -619,6 +623,8 @@ def to_mod(context, settings, tool, game, start_game):
 
 class GameExportSettings(bpy.types.PropertyGroup):
     model: BoolProperty(name='Model', default=True, description='The visible meshes of the armature')
+    collision: BoolProperty(name='Collision', description='Players and bullets hit the model, and every part moves with its bone. '
+                                                          'For vehicles, doors and machines, not for characters or weapons')
     animation: BoolProperty(name='Animation', default=True, description="The final pose on every frame of the scene's range")
     animation_name: StringProperty(name='Name', description='Name of the animation in the game. Empty uses the name of the .blend file')
     loop: BoolProperty(name='Loop', description='The animation repeats in the game')
@@ -692,6 +698,8 @@ class RESOURCE_PT_export(bpy.types.Panel):
         row = layout.row()
         row.prop(settings, 'model')
         row.prop(settings, 'animation')
+        if settings.model:
+            layout.prop(settings, 'collision')
         if settings.animation:
             column = layout.column()
             column.prop(settings, 'animation_name', text='', placeholder=clean(blend_name(), 'animation').lower())

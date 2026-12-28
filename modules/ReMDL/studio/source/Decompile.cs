@@ -156,6 +156,12 @@ static partial class StudioCompiler
                 qc.Append(collision.Ragdoll is null ? CollisionQc(stem + ".collision.smd", collision.Mass)
                     : ArticulatedQc(stem + ".collision.smd", collision, bones));
                 qc.Append(CollisionTextQc(collision));
+                int field = version == 54 ? 488 : 468;
+                if (collision.Ragdoll is { } parts && model.I32(field) is > 0 and var followers)
+                    qc.Append("$bonefollowers").AppendJoin("", Enumerable.Range(0, followers)
+                        .Select(i => bones[model.I32(model.I32(field + 4) + 4 * i)].Name)
+                        .Where(name => parts.Solids.Any(solid => bones[solid.Bone].Name == name))
+                        .Select(name => $" \"{name}\"")).Append('\n');
             }
         }
         if (!noBvh && version == 54 && model.I32(0x214) != 0)

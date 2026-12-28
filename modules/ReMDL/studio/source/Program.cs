@@ -23,10 +23,10 @@ static partial class StudioCompiler
                 remdl gui
                 remdl append --target tf2|apex-s3|both --out DIR [--jobs N]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
-                    [--bvh render|collision | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc -- SOURCES...
+                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc -- SOURCES...
                 remdl compile --target tf2|apex-s3|both --out DIR [--jobs N]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
-                    [--bvh render|collision | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc
+                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc
                 remdl decompile --out DIR [--jobs N] [--vg FILE] [--phy FILE] [--modelname PATH] [--definebone]
                     [--mesh-only] [--no-collision] [--no-bvh] input.mdl|input.rmdl
                 Use --outputs rmdl,rrig,rseq on compile/append to select any combination of native outputs.
@@ -311,7 +311,9 @@ static partial class StudioCompiler
                 {
                     if (target == "tf2")
                         throw new FormatException("--bvh applies only to Apex Season 3 output.");
-                    asset = GenerateApexBvh(asset, bvhMode);
+                    if (bvhMode == "bones" && target == "both")
+                        throw new FormatException("--bvh bones applies only to Apex Season 3 output.");
+                    asset = bvhMode == "bones" ? AddBoneCollision(asset) : GenerateApexBvh(asset, bvhMode);
                 }
             }
             IReadOnlyDictionary<string, byte[]> files = emitModel

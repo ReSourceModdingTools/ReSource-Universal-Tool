@@ -360,7 +360,8 @@ static partial class StudioCompiler
         mdl.Int(0x1bc, vtx.Length);
         mdl.Int(0x1c0, vvd.Length);
         mdl.Int(0x1cc, vtxOffset);
-        mdl.Int(0x1d8, vtxOffset);
+        if (asset.Metadata is not { Followers.Count: > 0 })
+            mdl.Int(0x1d8, vtxOffset); // Empty bone follower list.
         mdl.Int(0x50, mdl.Length);
 
         byte[] output = mdl.ToArray();

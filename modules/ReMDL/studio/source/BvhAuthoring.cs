@@ -85,7 +85,7 @@ static partial class StudioCompiler
                     .SelectMany(option => option.Corners).ToArray();
             if (sourceCorners.Any(corner => corner.Weights is not null))
                 throw new FormatException(
-                    "Render-derived Apex BVH requires rigid root-weighted geometry. Use an explicit $apexbvh surface.");
+                    "Render-derived Apex BVH requires rigid root-weighted geometry. Use --bvh bones or an explicit $apexbvh surface.");
         }
         else if (source == "collision")
         {
@@ -96,7 +96,7 @@ static partial class StudioCompiler
         }
         else
         {
-            throw new FormatException("--bvh must be render or collision.");
+            throw new FormatException("--bvh must be render, collision or bones.");
         }
         if (sourceCorners.Length == 0)
             throw new FormatException("No triangles available for Apex BVH generation.");

@@ -439,7 +439,7 @@ class Export:
             self.dropped.append(name)
             chosen = None
         elif found := library.find(name) if name else None:
-            chosen = short, found.guid
+            chosen = found.name + game_materials.SKINNED, found.guid
             if found.pack[0] == 1:
                 parts = found.pack[1].split('/')
                 self.mods.add(parts[len(parts) - 1 - parts[::-1].index('mods') + 1])
@@ -447,17 +447,17 @@ class Export:
                 self.elsewhere.append(f'{short} ({os.path.basename(found.pack[1])})')
         else:
             taken = {value[0] for value in self.made.values() if value}
+            home = f'models/{self.space}/'
             title, number = short.removesuffix(game_materials.SKINNED), 2
-            while title + game_materials.SKINNED in taken:
+            while home + title + game_materials.SKINNED in taken:
                 title, number = f'{short}_{number}', number + 1
-            look = game_materials.make(material, f'models/{self.space}/{title}', assets, self.tool, self.game)
+            look = game_materials.make(material, home + title, assets, self.tool, self.game)
             self.new.append(short if name else f'{mesh.name} without a material')
             self.lost += look.missing
             if look.approximate:
                 self.simplified.append(short)
-            chosen = title + game_materials.SKINNED, '-'
-        if chosen and any(value and value[0] == chosen[0] for value in self.made.values()):
-            chosen = f'{chosen[0]}_{len(self.made)}', chosen[1]
+            # The game finds materials by their whole path.
+            chosen = home + title + game_materials.SKINNED, '-'
         self.made[name] = chosen
         return chosen
 
@@ -559,13 +559,19 @@ def export(context, settings, start_game=False):
         raise ExportError('Choose resource_universal.exe first')
     if not (settings.model or settings.animation):
         raise ExportError('Tick Model or Animation')
+    scene = context.scene
+    before = scene.frame_current, scene.frame_subframe
     try:
+        # An animated armature object turns its rest pose too: always read it on the same frame, wherever the playhead is.
+        scene.frame_set(scene.frame_start)
         game = game_rigs.game_folder(tool)
         if settings.target == 'FOLDER' and not start_game:
             return to_folder(context, settings, tool, game)
         return to_mod(context, settings, tool, game, start_game)
     except game_rigs.GameError as error:
         raise ExportError(str(error)) from error
+    finally:
+        scene.frame_set(before[0], subframe=before[1])
 
 
 def to_folder(context, settings, tool, game):

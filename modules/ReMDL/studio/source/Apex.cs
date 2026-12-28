@@ -474,7 +474,10 @@ static partial class StudioCompiler
             ulong guid = info?.Guid ?? (unnamed
                 ? ulong.Parse(name.AsSpan(14), System.Globalization.NumberStyles.AllowHexSpecifier)
                 : ApexMaterialGuid(ApexMaterialAssetPath(name, paths)));
-            int text = unnamed ? empty : model.String(name);
+            // The game finds a material by this name, so it holds the folder that $cdmaterials gave.
+            string route = ApexMaterialAssetPath(name, paths);
+            bool joined = !name.Contains('/') && !name.Contains('\\') && ApexMaterialGuid(route) == guid;
+            int text = unnamed ? empty : model.String(joined ? route["material/".Length..^".rpak".Length] : name);
             model.Int(texture, text - texture);
             model.ULong(texture + 4, guid);
             model.Byte(materialTypes + i, info?.Type ?? (asset.StaticProp ? (byte)1 : (byte)4));
@@ -662,8 +665,14 @@ static partial class StudioCompiler
         ReadOnlySpan<BoneWeight> weights = source is null ? [new BoneWeight(0, 1)] : source;
         if (weights.Length is < 1 or > 16)
             throw new FormatException("Apex Season 3 supports 1–16 bone weights per vertex.");
-        if (extended && weights.Length == 1)
+        // The shader reads both stored weights as (value + 1) / 32768 and gives the rest to the third bone,
+        // so vertices with 1 or 2 bones must store weights that leave no rest.
+        if (weights.Length == 1)
+        {
             vg.UShort(packed, 32767);
+            if (!extended)
+                vg.UShort(packed + 2, ushort.MaxValue);
+        }
         int remaining = 32767;
         int firstExtra = (extraPosition - meshExtraStart) / 4;
         if (extended && weights.Length > 2 && firstExtra > ushort.MaxValue)
@@ -688,7 +697,11 @@ static partial class StudioCompiler
 
             int later = weights.Length - i - 1;
             if (later == 0)
+            {
+                if (!extended && i == 1)
+                    vg.UShort(packed + 2, (ushort)(remaining - 1));
                 break;
+            }
             int quantized = Math.Clamp((int)MathF.Round(influence.Weight * 32768) - 1, 0, remaining - later);
             remaining -= quantized;
             if (i == 0 || !extended)

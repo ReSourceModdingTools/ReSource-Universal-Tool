@@ -1,20 +1,155 @@
 # ReSource Animation Tools
 
-Blender add-on for animating with Titanfall 2 and Apex Season 3 rigs. Needs Blender 5.0 or later. The add-on is plain Python, so `resource_weapon_rig_tools/` is both the source and what you install.
+Blender add-on for animating with Titanfall 2 and Apex Season 3 rigs, from setting up the rig to playing the animation in Season 3.
 
-It adds a ReSource tab to the sidebar of the 3D View:
+**The full pipeline requires [ReSource Universal Tool](../README.md) (RUT).** The add-on uses it to build, pack and install the game files. Without RUT you can still rig and animate, but not export.
 
-- Character: control rigs for Pilots and Northstar.
-- Weapon: merges a weapon into your rig.
-- Parent Switch: changes what a bone follows without moving it.
-- FK/IK Snapping: matches FK and IK controls.
-- Export: builds the model (RMDL), animation (RSEQ) and rig (RRIG) for Season 3, into a folder or an installed mod. It can also start the game.
+| | Without RUT | With RUT |
+|---|---|---|
+| Character, Weapon, Parent Switch, FK/IK Snapping | Yes | Yes |
+| Export models, animations and rigs (RMDL, RSEQ, RRIG) | No | Yes |
+| Pack them into a mod, install it and start the game | No | Yes |
+| Receive a weapon from RUT with its bones already merged | No | Yes |
+
+## Requirements
+
+- Blender 5.0 or later
+- For the full pipeline: ReSource Universal Tool on Windows, set up with your own installation of Apex Season 3
+
+No game files come with the add-on. It reads what it needs from your installed game.
 
 ## Install
 
-1. Copy the `resource_weapon_rig_tools` folder into Blender's `scripts/addons` folder. Keep its name, ReSource Universal Tool looks for it.
-2. Turn on ReSource Animation Tools in Preferences > Add-ons.
-3. The Export section asks once for `resource_universal.exe`. It uses your own installed game files; none come with the add-on.
+1. Copy the `resource_weapon_rig_tools` folder into Blender's `scripts/addons` folder. Keep its name, RUT looks for it.
+2. Turn on ReSource Animation Tools in Edit > Preferences > Add-ons.
+3. In the 3D View, press N and open the ReSource tab.
+4. Open the Export section and choose `resource_universal.exe`. It only asks once.
+
+The add-on is plain Python: the folder you install is also the source code.
+
+## From Blender to the game
+
+1. Save your .blend file. The mod and the animation are named after it unless you choose other names.
+2. Set the scene's start frame, end frame and frame rate. The whole range is exported.
+3. Close the game. A mod cannot be replaced while the game has its files open.
+4. Select the armature that deforms the mesh, not the control rig that moves it.
+5. In Export, tick Model, Animation or both, then press Export and Launch Game.
+
+You don't have to bake. The final pose of every bone is written on every frame, so constraints, IK, drivers and parent switches are all included. Your scene is not changed.
+
+The mod adds the files to the game, but does not make the game use them: a script, or a weapon or character that refers to them, still has to play the animation or spawn the model. The result box shows their paths.
+
+## Export
+
+| Setting | What it does |
+|---|---|
+| Model | Exports the visible meshes of the armature |
+| Animation | Exports the scene's frame range |
+| Name | Name of the animation in the game. Empty uses the name of the .blend file |
+| View | First person, third person or automatic |
+| Loop | The animation repeats in the game |
+| Export to | Where the files go, see below |
+
+**Export to**
+
+- Automatic mod: a mod named after the .blend file, installed and switched on.
+- Mod with a name: the same, with a name you choose. Exports with the same name are added to the same mod, so 1 mod can hold many animations.
+- Folder: the separate game files in a folder you choose. Nothing is packed or installed.
+
+**Buttons**
+
+- Export: builds the files and puts them where you chose.
+- Export and Launch Game: also starts the game, with the launch options set in RUT.
+- Save Rig Only: saves the selected armature as an `.rrig` file.
+
+Select a mesh without an armature to export it as a model that doesn't move.
+
+### First person
+
+Automatic view picks first person when the scene camera is attached to a bone of the rig, and third person otherwise. If you choose First person yourself without such a camera, the rig needs a bone called `jx_c_camera`.
+
+### Rigs
+
+The model and its animations use 1 rig, which is exported with them. If the skeleton is built on one of Respawn's, their bones keep the game's own rest pose and hierarchy, also when you stood the rig up, put it in a T-pose or removed parents in Blender. Your own skeletons keep the rest pose and hierarchy they have in Blender.
+
+If you change the rig later, older animations in the same mod no longer fit. They are taken out, and the result box lists which ones to export again.
+
+- At most 256 bones, a limit of the game.
+- Bone names use plain letters and numbers. 2 names that differ only in capital letters count as the same name.
+- Bone scale is not exported.
+- Vertices without weights follow the first bone.
+
+### Materials
+
+- A Blender material with the name of a game material for characters or weapons (skinned, `_sknp`) uses the game's own. If several share a short name, use the whole path as the name.
+- The game's materials for props and level geometry only work on those. Give the Blender material the images to get a new one.
+- Any other material is made new from its Principled BSDF node: Base Color, Roughness, Metallic, Normal and Emission, as images or plain values.
+- Only 1 image is used per input. If several nodes are mixed, bake them to 1 image first.
+- Normal maps are read as OpenGL unless the Normal Map node is set to DirectX.
+- Materials whose name starts with `tools` are left out, because they are invisible in the game.
+
+The result box says which materials are new, which images are missing on disk, and which materials only show in certain levels or need another mod to stay on.
+
+## Character
+
+Select an imported skeleton, then choose 1 of 2 ways.
+
+**Use my rig**, for a scene that has your own control rig, named `ArmatureCustom`:
+
+1. Convert A-Pose to T-Pose. This changes the skeleton's rest pose together with its meshes and removes the bone parents.
+2. Connect to ArmatureCustom. The skeleton now follows your control rig.
+
+**Make a new rig**: choose Auto Detect, Pilot or Northstar, then press Generate Control Rig. The imported skeleton is kept. Switch between IK and FK on the bone called `SettingsBone`.
+
+## Weapon
+
+Merges a weapon's bones into your character's rig, so 1 rig animates both.
+
+1. Choose the 3 armatures. Weapon is the imported weapon, In-engine skeleton is the one that deforms the arms, and Custom Armature is your control rig.
+2. Bake rest pose stands the weapon upright and removes its reference animation.
+3. Remove Humanoid Bones is optional. It removes the arm and body bones that came with the weapon.
+4. Merge and bind copies the bones the weapon uses into both rigs and links each one to its controller.
+
+Under Options, Upright method sets how the weapon is stood up, and Keep backups keeps hidden copies of the original armature and meshes.
+
+When RUT sends a weapon to Blender, it can do this merge for you.
+
+## Parent Switch
+
+Changes what a bone or object follows without moving it, for example a magazine that goes from the weapon to the hand. It works with Child Of constraints: add 1 for every parent you want to switch between.
+
+1. Select the bone in Pose Mode and go to the frame of the switch.
+2. Click the new parent in the list, or World (no parent).
+
+| Setting | What it does |
+|---|---|
+| Until Next Switch | The switch lasts until the next one |
+| Frame Range | The switch lasts from Start to End. Restore After Range then returns to the old parent |
+| Existing Keys | Corrects only the frames that have keys, so the curves stay easy to edit |
+| Every Frame | Keys every frame. Use it when the motion between keys must match exactly |
+| Hold Frame Before | Keys the old parent 1 frame before the switch, so earlier motion doesn't drift |
+| Auto Keep World Transform | Keeps the bone in place when you edit a Child Of constraint by hand |
+| Key Compensation | Also keys that correction when the bone is animated or Auto Keying is on |
+
+World Motion: Capture remembers how the selection moves from Start to End. Change the parents or constraints, then press Restore to get the same motion back.
+
+## FK/IK Snapping
+
+Matches 1 set of controls to the other, so an arm or leg doesn't jump when you switch between FK and IK. In Pose Mode, press FK → IK to move the FK controls to the IK pose, or IK → FK for the other way round.
+
+For your own rig, enter the bone names of each arm and leg under Bone Settings: 3 FK bones, 3 deformation bones, the IK target and the IK pole.
+
+## When something goes wrong
+
+| Message | What to do |
+|---|---|
+| Choose resource_universal.exe first | Choose it at the top of the Export section |
+| ... is the control rig | Select the armature named in the message |
+| A file of ... is in use | Close the game, then export again |
+| The game already has a mod called ... | That mod was not made by this add-on. Choose another name |
+| First person needs a bone called jx_c_camera | Add the bone, attach the scene camera to the rig, or choose Third person |
+| Images missing on disk | File > External Data > Find Missing Files, then export again |
+| The rig changed, export these animations again | Export the listed animations again to the same mod |
 
 ## License
 

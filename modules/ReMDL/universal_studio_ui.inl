@@ -836,10 +836,7 @@ void studio_build_fields(State &s, StudioPageUi &v, const StudioProfileUi &p, co
                      (name == "rig" && command == "decompile-animation") ||
                      (name == "packed" && command == "bvh-mixed-create");
         u.label = name == "out" ? "Output" : name == "input" ? p.inputLabel : str(f, "label");
-        u.file = name == "input" || name == "out" || name == "rig" || name == "vg" || name == "phy" ||
-                 name == "packed" || name == "collision-file" || name == "bvh-file" || name == "collision" ||
-                 name == "subtract" || name == "events" || name == "modifiers" || name == "blend" ||
-                 name == "pose-parameters" || name == "layers" || name == "native";
+        u.file = name == "input" || name == "out" || flag(f, "file"); // the catalog knows which options are files
         u.directory = name == "out";
         u.boolean = str(f, "kind") == "boolean";
         u.choice = str(f, "kind") == "choice";
@@ -1309,6 +1306,7 @@ StudioPreviewLoad studio_source_preview(const std::string &source, const std::st
     if (code != 0)
         throw Error(report.empty() ? "ReMDL could not build the source preview." : report.substr(0, 1200));
     StudioPreviewLoad out;
+    std::shared_ptr<const ModelPreview> rig;
     for (const auto &entry : fs::recursive_directory_iterator(folder))
     {
         if (!entry.is_regular_file())
@@ -1317,9 +1315,11 @@ StudioPreviewLoad studio_source_preview(const std::string &source, const std::st
         const auto name = path_text(entry.path(), false);
         if (!animation && !out.model && studio_ends_with(name, ".rmdl"))
             out.model = load_loose_model(entry.path());
-        if (animation && !out.model && studio_ends_with(name, ".rrig"))
-            out.model = load_loose_rig(entry.path());
+        if (!rig && studio_ends_with(name, ".rrig"))
+            rig = load_loose_rig(entry.path());
     }
+    if (!out.model) // a source without a mesh is a rig with its animations
+        out.model = std::move(rig);
     if (!out.model)
         throw Error(animation ? "No rig was produced for this animation source."
                               : "No render model was produced for this source.");

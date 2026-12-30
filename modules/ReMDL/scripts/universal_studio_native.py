@@ -23,7 +23,7 @@ def parser():
     )
     result.add_argument('--out', required=True, help='New output directory.')
     result.add_argument(
-        '--rig', help='Matching RRIG. Required for loose RSEQ and models with externally owned rig metadata.'
+        '--rig', type=Path, help='Matching RRIG. Required for loose RSEQ and models with externally owned rig metadata.'
     )
     result.add_argument(
         '--datapoint-mode',
@@ -144,7 +144,7 @@ def main(argv=None):
     total = sum(map(len, files.values()))
     output.mkdir(parents=True)
     handle = cleanup.start_output(
-        output, 'studio-native:' + str(source), inputs=[str(source), *([args.rig] if args.rig else [])]
+        output, 'studio-native:' + str(source), inputs=[str(source), *([str(args.rig)] if args.rig else [])]
     )
     success = False
     try:

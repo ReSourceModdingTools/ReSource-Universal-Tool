@@ -155,6 +155,7 @@ def field(action):
         and action.nargs > 1
         or isinstance(action, argparse._AppendAction),
         repeat=isinstance(action, argparse._AppendAction),
+        file=action.type is Path and action.dest != 'out',
         group_size=action.nargs if isinstance(action.nargs, int) else 1,
         default=default,
     )
@@ -224,6 +225,19 @@ def studio_actions():
         values = parts[1].split('|') if len(parts) == 2 and parts[0] == flag else []
         if len(values) > 1 and all(re.fullmatch(r'[a-z0-9][a-z0-9_-]*', x) for x in values):
             choices_by_flag[flag] = values
+    # A value that ends in a file type is a file on disk; PATH.mdl is a name inside the game.
+    files = {
+        flag
+        for flag, usage, _ in references
+        if any(re.fullmatch(r'(?!PATH\b)\w+\.\w+|FILE', value) for value in usage.partition(' ')[2].split('|'))
+    }
+    # Letter words such as BVH are written the way the reference writes them.
+    capitals = set(re.findall(r'\b[A-Z]{2,}\b', ' '.join(help_by_flag.values())))
+
+    def words(flag):
+        text = ' '.join(word.upper() if word.upper() in capitals else word for word in flag[2:].split('-'))
+        return text[0].upper() + text[1:]
+
     result = []
     # An option whose usage names no value is an on/off switch.
     toggles = {flag for flag, usage, _ in references if usage == flag}
@@ -242,7 +256,9 @@ def studio_actions():
                 dict(
                     key=flag[2:],
                     label=(
-                        'RRIG + RSEQ companions' if flag == '--animation-assets' else flag[2:].replace('-', ' ').title()
+                        'RRIG + RSEQ companions'
+                        if flag == '--animation-assets'
+                        else words(flag)
                     ),
                     options=[flag],
                     required=flag == '--out',
@@ -252,6 +268,7 @@ def studio_actions():
                     choices=choices,
                     multiple=False,
                     repeat=False,
+                    file=flag in files,
                     default=None,
                 )
             )
@@ -1007,13 +1024,12 @@ def _run(tool, args, project_path):
 
         return run_studio(
             remdl_executable(),
-            # RSEQ too, so the viewport can play the source's SMD/DMX sequences.
+            # The companions let the viewport play the source's SMD/DMX sequences; a $staticprop has none.
             with_list([
                 'compile',
                 '--target',
                 'apex-s3',
-                '--outputs',
-                'rrig,rseq' if animation else 'rmdl,rseq',
+                *(['--outputs', 'rrig,rseq'] if animation else ['--animation-assets']),
                 '--out',
                 str(folder),
                 str(source),

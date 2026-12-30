@@ -263,7 +263,7 @@ void finish_authoring_stroke(State &s)
             s.live_paint_transaction = false;
             s.authoring_drag = false;
             s.authoring_stroke.clear();
-            s.status = "Live terrain stroke ended because the map changed.";
+            s.status = "Painting stopped because the map changed";
             return;
         }
         if (!update_live_terrain_paint(s, true))
@@ -321,7 +321,7 @@ void finish_authoring_stroke(State &s)
             if (committed)
             {
                 s.status = "Vegetation stroke placed " + std::to_string(result.placements.size()) +
-                           " RMDL prop entities. One undo removes the batch.";
+                           " models. 1 undo removes them all.";
                 if (!result.warnings.empty())
                     s.status += " " + result.warnings.front();
             }

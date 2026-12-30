@@ -284,14 +284,14 @@ RSR_TUTORIAL("rebuild.create.entities", "rebuild", "Entities and the player star
              "Position is where the entity is and Rotation is which way it faces. Type a new value and press Enter to "
              "apply it.")
         .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").missing(in_props);
-    map_step(t, "Season 3 schema",
+    map_step(t, "All settings",
              "This list shows what the game knows about the class. Keys are its settings, inputs are commands it "
              "accepts and outputs are events it sends to other entities.")
-        .open("rebuild.create.show_properties", "Object").target("rebuild.create.schema").action("Open Season 3 schema.")
-        .missing("Click the player start in the view to select it. Season 3 schema is in the Object tab of Properties.")
+        .open("rebuild.create.show_properties", "Object").target("rebuild.create.schema").action("Open All settings.")
+        .missing("Click the player start in the view to select it. All settings is in the Object tab of Properties.")
         .on_click().press("rebuild.create.schema");
     map_step(t, "Change a key",
-             "Choose Keys, find a key with Filter and click it. Type a value and click Apply. Remove deletes the key "
+             "Choose Settings (keys), find a key with Filter and click it. Type a value and click Apply. Remove deletes the key "
              "from the entity, so the game uses its default.")
         .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").action("Set any key and click Apply.")
         .missing(in_props).on_state("rebuild.create.map_edited").request("rebuild.create.change", "key");

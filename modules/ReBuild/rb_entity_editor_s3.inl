@@ -505,7 +505,7 @@ bool connection(State &s, Draft &draft)
             ImGui::PopID();
         }
         if (!found)
-            ImGui::TextWrapped("No matching named entity with a registered class. Enter the input manually.");
+            ImGui::TextWrapped("No entity in this map has that name. Type the input yourself.");
         ImGui::EndCombo();
     }
     text_box("Parameter", p[2]);
@@ -597,7 +597,7 @@ bool details(State &s, const Entity &e)
     const auto *cls = rb_find_entity_s3(e.property("classname"));
     if (!cls)
         return false;
-    const bool shown = ImGui::CollapsingHeader("Season 3 schema");
+    const bool shown = ImGui::CollapsingHeader("All settings");
     RSR_TUT_CONTROL("rebuild.create.schema");
     if (!shown)
         return false;
@@ -607,14 +607,11 @@ bool details(State &s, const Entity &e)
     ImGui::PushID("s3-details");
     ImGui::BeginDisabled(busy(s));
     ImGui::TextUnformatted(cls->classname.data(), cls->classname.data() + cls->classname.size());
-    inspector_tip(std::string(cls->native_class).c_str());
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##find", "Filter", &filter);
-    inspector_tip("Filters by key, member or class");
     ImGui::SetNextItemWidth(-1);
-    ImGui::Combo("##role", &section, "Keys\0Inputs\0Outputs\0");
-    inspector_tip(section == 0 ? "Unset keys stay omitted. Constructor values can change before spawn. Missing "
-                                 "defaults are unknown."
+    ImGui::Combo("##role", &section, "Settings (keys)\0Receives (inputs)\0Sends (outputs)\0");
+    inspector_tip(section == 0 ? "Click a setting to change it. The game decides the ones that are not set."
                   : section == 1 ? "Inputs receive connections. Select a name to copy it."
                                  : "Select an output to add a connection, or a connection to edit it.");
     bool open = false, any = false;
@@ -695,21 +692,11 @@ bool details(State &s, const Entity &e)
         // The key parser may convert the text (profile type_overrides).
         const auto t = rb_field_type_s3(field);
         {
-            char buffer[512];
-            std::snprintf(buffer, sizeof(buffer), "%s\n%.*s::%.*s\nType %u   Flags 0x%X\nDescriptor 0x%llX", label(t),
-                          int(field.declared_by.size()), field.declared_by.data(), int(field.member.size()),
-                          field.member.data(), unsigned(field.type), unsigned(field.flags),
-                          static_cast<unsigned long long>(field.descriptor_va));
-            tip = buffer;
+            tip = label(t);
             if (field.default_value && section == 0)
-            {
-                std::snprintf(buffer, sizeof(buffer), "\nConstructor default %.*s  FUN_%llx",
-                              int(field.default_value->size()), field.default_value->data(),
-                              static_cast<unsigned long long>(field.constructor_va));
-                tip += buffer;
-            }
+                tip += "\nStarts as " + std::string(*field.default_value);
             if (section == 1 && rb_map_output_blocked_s3(field.name))
-                tip += "\nUnavailable in map outputs";
+                tip += "\nA map can't send this; only scripts can";
         }
         if (section == 1)
         {
@@ -755,7 +742,7 @@ bool details(State &s, const Entity &e)
                 continue;
             any = true;
             ImGui::PushID(key.data());
-            tip = "Special key";
+            tip = label(special.type);
             const Type t = special.type;
             row(key, t, false);
             ImGui::PopID();

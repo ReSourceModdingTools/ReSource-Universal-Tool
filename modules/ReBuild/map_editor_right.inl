@@ -403,7 +403,7 @@ void terrain_panel(State &s)
         ImGui::BeginDisabled(s.live_paint_transaction);
         tk::material_picker("terrain-paint-material", "Choose material", p.material, tk::MaterialRole::World);
         ImGui::EndDisabled();
-        tk::tip("New ground uses this material. On existing terrain the stroke blends it in as a layer instead of "
+        tk::tip("Start on a brush to turn that face into terrain, or anywhere else for new ground. On existing terrain the stroke blends it in as a layer instead of "
                 "stacking new ground");
         tk::value("Brush radius (u)", "##paint-radius", p.radius, step * .25, 1, p.cell_size * 32, "%.0f");
         tk::value("Blend strength", "##paint-blend-strength", s.material_brush.strength, .5, 0, 1e4, "%.1f",

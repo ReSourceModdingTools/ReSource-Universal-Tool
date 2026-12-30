@@ -135,12 +135,11 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
         ImGui::PopStyleColor();
         ImGui::EndDisabled();
         help(state.editing_entity
-                 ? "Update this existing volume in one undo step; its entity and brush IDs are preserved."
-                 : "Finalize this preview as a selectable map object. Save and build the map normally afterward.");
+                 ? "Update the placed trigger with these settings."
+                 : "Add this preview to the map as a trigger.");
         ImGui::TextWrapped(
             state.editing_entity
-                ? "The placed volume changes only when you apply. Moving the draft preview does not move the existing "
-                  "object."
+                ? "The placed trigger changes only when you apply."
                 : "The preview is not part of the map until you click Add trigger to map.");
         if (!valid)
             ImGui::TextWrapped("Fix before adding: %s", validation.c_str());
@@ -152,7 +151,7 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
         if (details)
         {
             ImGui::SetNextItemWidth(-1);
-            ImGui::InputTextWithHint("##trigger-class-search", "Search trigger classes...", &state.search);
+            ImGui::InputTextWithHint("##trigger-class-search", "Search trigger types...", &state.search);
             const bool columns = false;
             ScopedTable table{columns};
             phase = "class browser";
@@ -163,7 +162,7 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
             }
-            ImGui::TextUnformatted("Native S3 trigger classes");
+            ImGui::TextUnformatted("Trigger types");
             std::size_t visible = 0;
             for (const auto &item : trigger_catalog())
             {
@@ -179,23 +178,22 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
                     {
                         state.active_template.clear();
                         state.dirty = true;
-                        state.status = "Class changed. Only compatible fields and outputs were retained.";
+                        state.status = "Type changed. Settings that this type does not have were removed.";
                     }
                     else if (!error.empty())
                         state.status = error;
                 }
                 help(item.description);
-                ImGui::TextDisabled("%s", item.classname.data());
             }
             if (!visible)
-                ImGui::TextWrapped("No matching class. Clear the search to see the catalog.");
+                ImGui::TextWrapped("No matches");
             if (columns)
                 ImGui::TableSetColumnIndex(1);
             phase = "volume draft";
             const auto *spec = find_trigger_class(state.draft.classname);
-            heading("Volume draft");
+            heading("Volume");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::InputTextWithHint("##trigger-label", "Draft name", &state.draft.label))
+            if (ImGui::InputTextWithHint("##trigger-label", "Name", &state.draft.label))
                 state.dirty = true;
             if (spec)
             {
@@ -203,31 +201,30 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
                 ImGui::TextDisabled("%s", spec->classname.data());
             }
             else
-                ImGui::TextColored({1, .5f, .2f, 1}, "Unsupported class");
+                ImGui::TextColored({1, .5f, .2f, 1}, "This type of trigger can't be edited here");
             double low[] = {state.draft.minimum.x, state.draft.minimum.y, state.draft.minimum.z},
                    high[] = {state.draft.maximum.x, state.draft.maximum.y, state.draft.maximum.z};
-            ImGui::TextUnformatted("Bounds in world units (X / Y / Z)");
+            ImGui::TextUnformatted("Size (X / Y / Z)");
             ImGui::SetNextItemWidth(-1);
             if (ImGui::InputScalarN("##trigger-minimum", ImGuiDataType_Double, low, 3, nullptr, nullptr, "%.3f"))
             {
                 state.draft.minimum = {low[0], low[1], low[2]};
                 state.dirty = true;
             }
-            help("Minimum corner. Draft bounds must have positive extent on all axes.");
-            ImGui::TextDisabled("Minimum corner");
+            help("The lowest corner. It must be below the highest corner on every axis.");
+            ImGui::TextDisabled("Lowest corner");
             ImGui::SetNextItemWidth(-1);
             if (ImGui::InputScalarN("##trigger-maximum", ImGuiDataType_Double, high, 3, nullptr, nullptr, "%.3f"))
             {
                 state.draft.maximum = {high[0], high[1], high[2]};
                 state.dirty = true;
             }
-            help("Maximum corner of the trigger volume.");
-            ImGui::TextDisabled("Maximum corner");
+            help("The highest corner.");
+            ImGui::TextDisabled("Highest corner");
             phase = "property fields";
             heading("Properties");
             ImGui::TextWrapped(
-                "Enable only fields you need. Unchecked fields remain absent; suggested values are not claims about "
-                "game defaults.");
+                "Turn on only what you need. The game decides the rest.");
             if (spec)
                 for (const auto &field : spec->fields)
                 {
@@ -289,13 +286,11 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
                                     ImGui::EndCombo();
                                 }
                                 help(
-                                    "Replace this field with one existing shared flag name. Comma-separated lists may "
-                                    "also be entered directly.");
+                                    "Use a flag this map already has. Separate several flags with commas.");
                             }
                             if (field.kind == TriggerFieldKind::Integer || field.kind == TriggerFieldKind::Real)
                                 ImGui::TextDisabled("Range: %.0f to %.0f", field.minimum, field.maximum);
                         }
-                        ImGui::TextDisabled("%s", field.key.data());
                         ImGui::Unindent();
                     }
                     ImGui::Spacing();
@@ -307,35 +302,23 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
         phase = "draft validation";
         heading("Templates");
         ImGui::BeginDisabled(!valid);
-        if (ImGui::Button("Save trigger draft...", {-1, 0}))
+        if (ImGui::Button("Save as template...", {-1, 0}))
             action = TriggerDesignerAction::SaveDraft;
         ImGui::EndDisabled();
-        if (ImGui::Button("Open trigger draft...", {-1, 0}))
+        if (ImGui::Button("Open template...", {-1, 0}))
             action = TriggerDesignerAction::LoadDraft;
-        ImGui::TextDisabled("%s", state.dirty ? "Unsaved draft changes" : "Draft unchanged");
         if (!valid)
             ImGui::TextWrapped("Cannot save: %s", validation.c_str());
-        phase = "native readiness";
-        heading("Native compilation");
-        ImGui::TextColored({1, .69f, .25f, 1}, "Runtime behavior validation pending");
-        if (!placement_status.empty())
-            ImGui::TextWrapped("%.*s", int(placement_status.size()), placement_status.data());
-
         for (const auto &item : trigger_templates())
-            if ((!state.active_template.empty() && item.id == state.active_template) ||
-                (state.active_template.empty() && item.classname == state.draft.classname))
+            if (!item.requirements.empty() &&
+                ((!state.active_template.empty() && item.id == state.active_template) ||
+                 (state.active_template.empty() && item.classname == state.draft.classname)))
             {
-                heading("Profile requirements");
+                heading("What this trigger needs");
                 for (auto requirement : item.requirements)
                     ImGui::TextWrapped("- %s", requirement.data());
                 break;
             }
-        if (const auto *spec = find_trigger_class(state.draft.classname))
-        {
-            heading("Class evidence");
-            ImGui::TextWrapped("%s", spec->evidence.data());
-            ImGui::TextDisabled("Untested in game");
-        }
         return action;
     }
     catch (const std::exception &e)
@@ -356,8 +339,8 @@ std::filesystem::path draft_dialog(bool save, const std::filesystem::path &exist
     dialog.hwndOwner = GetActiveWindow();
     dialog.lpstrFile = path.data();
     dialog.nMaxFile = DWORD(path.size());
-    dialog.lpstrTitle = save ? L"Save trigger draft (not a compiled map entity)" : L"Open trigger draft";
-    dialog.lpstrFilter = L"ReSource trigger draft (*.rtrigger)\0*.rtrigger\0\0";
+    dialog.lpstrTitle = save ? L"Save trigger template" : L"Open trigger template";
+    dialog.lpstrFilter = L"Trigger template (*.rtrigger)\0*.rtrigger\0\0";
     dialog.lpstrDefExt = L"rtrigger";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
     if (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))
@@ -389,7 +372,7 @@ void open_draft(MapTriggerDesignerState &state)
     state.editing_revision = 0;
     state.draft_path = std::move(path);
     state.dirty = false;
-    state.status = "Opened trigger draft. It has not been placed in the map.";
+    state.status = "Template opened. Add it to the map to use it.";
 }
 }
 TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &state, bool can_place,
@@ -411,8 +394,7 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
         state.draft_path.clear();
         state.dirty = false;
         ++state.template_generation;
-        state.status = "Loaded placed trigger " + std::to_string(identity) +
-                       ". Apply changes updates this object without creating a duplicate.";
+        state.status = "Editing the selected trigger. Apply to change it.";
     };
     if (editor)
     {
@@ -434,19 +416,18 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
             if (state.dirty)
             {
                 state.pending_edit = editor->selection().front();
-                ImGui::OpenPopup("Replace current trigger draft?");
+                ImGui::OpenPopup("Replace the trigger you are making?");
             }
             else
                 edit_selected(editor->selection().front());
         }
         ImGui::EndDisabled();
         help(
-            "Select one placed trigger in the scene or Scene Outline, then load its exact compiled box and supported "
-            "properties here.");
-        if (ImGui::BeginPopupModal("Replace current trigger draft?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            "Select 1 placed trigger, then change its size and settings here.");
+        if (ImGui::BeginPopupModal("Replace the trigger you are making?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
             ImGui::TextWrapped(
-                "Loading the selected trigger replaces your unsaved draft. The map is unchanged until Apply.");
+                "Your unsaved changes will be lost. The map stays as it is until you apply.");
             if (ImGui::Button("Load selected trigger"))
             {
                 edit_selected(state.pending_edit);
@@ -454,7 +435,7 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
-            if (ImGui::Button("Keep draft"))
+            if (ImGui::Button("Keep mine"))
             {
                 state.pending_edit = 0;
                 ImGui::CloseCurrentPopup();
@@ -463,30 +444,29 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
         }
         if (state.editing_entity)
         {
-            ImGui::Text("Editing trigger #%llu", static_cast<unsigned long long>(state.editing_entity));
-            if (ImGui::Button("Finish editing / new draft", {-1, 0}))
+            ImGui::TextUnformatted("Editing a placed trigger");
+            if (ImGui::Button("Finish editing", {-1, 0}))
             {
                 state.editing_entity = 0;
                 state.editing_revision = 0;
-                state.status = "Editing finished. The current draft can be added as a new trigger.";
+                state.status = "Editing finished. These settings can be added as a new trigger.";
             }
         }
     }
     bool stale = editor && state.editing_entity && state.editing_revision != editor->revision();
-    const auto reason = stale ? std::string_view("Map changed. Reload the selected trigger before applying changes.")
+    const auto reason = stale ? std::string_view("The map changed. Click Edit selected trigger again before you apply.")
                               : placement_status;
     auto action = draw_map_trigger_designer(state, can_place && can_edit && !stale, reason);
-    if (editor && ImGui::CollapsingHeader("Shared script flag connections"))
+    if (editor && ImGui::CollapsingHeader("Triggers that share a script flag"))
     {
         ImGui::TextWrapped(
-            "Volumes connect through shared flag names: a set/clear action changes a flag, and another volume can use "
-            "that flag as its activation condition. These are TriggerInit bindings, not arbitrary entity inputs.");
+            "1 trigger can set or clear a flag, and another trigger can wait for that flag.");
         if (!state.flag_links_error.empty())
-            ImGui::TextWrapped("Cannot inspect flag links: %s", state.flag_links_error.c_str());
+            ImGui::TextWrapped("Can't read the flags: %s", state.flag_links_error.c_str());
         else if (state.flag_links.empty())
             ImGui::TextWrapped(
-                "No placed trigger flag bindings. Use a Set script flags template and a Touch area enabled by flags "
-                "template with the same flag name.");
+                "No placed trigger uses a flag yet. Place Set script flags and Touch area enabled by flags with the "
+                "same flag name.");
         else
         {
             std::size_t shown = 0;
@@ -516,7 +496,7 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
         {
             state.editing_revision = editor->revision();
             state.dirty = false;
-            state.status = "Updated placed trigger in one undo step; existing identities preserved.";
+            state.status = "Trigger updated";
             return action;
         }
         state.status = error.empty() ? "No trigger changes to apply." : error;
@@ -533,7 +513,7 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
             {
                 state.draft_path = std::move(path);
                 state.dirty = false;
-                state.status = "Saved trigger draft. It is not a compiled trigger volume.";
+                state.status = "Template saved";
             }
             else
                 state.status = "Save failed: " + error;
@@ -546,23 +526,23 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
         if (state.dirty)
         {
             state.confirm_open = true;
-            ImGui::OpenPopup("Discard trigger draft changes?");
+            ImGui::OpenPopup("Discard your changes?");
         }
         else
             open_draft(state);
     }
-    if (ImGui::BeginPopupModal("Discard trigger draft changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    if (ImGui::BeginPopupModal("Discard your changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::TextWrapped(
-            "Opening another draft will discard the current unsaved trigger draft changes. The map is unaffected.");
-        if (ImGui::Button("Discard draft and open..."))
+            "Your unsaved changes will be lost. The map stays as it is.");
+        if (ImGui::Button("Discard and open..."))
         {
             state.confirm_open = false;
             ImGui::CloseCurrentPopup();
             open_draft(state);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Keep current draft"))
+        if (ImGui::Button("Keep mine"))
         {
             state.confirm_open = false;
             ImGui::CloseCurrentPopup();
@@ -574,16 +554,15 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
     if (ImGui::BeginPopupModal("Apply trigger template?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::TextWrapped(
-            "Applying this template replaces the active draft, including bounds and properties. Unsaved draft changes "
-            "will be discarded; the map is unaffected.");
-        if (ImGui::Button("Replace draft with template"))
+            "The template replaces the size and settings you are making. The map stays as it is.");
+        if (ImGui::Button("Use the template"))
         {
             auto id = state.pending_template;
             apply_template(state, id, true);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Keep current draft"))
+        if (ImGui::Button("Keep mine"))
         {
             state.pending_template.clear();
             ImGui::CloseCurrentPopup();

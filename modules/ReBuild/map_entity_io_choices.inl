@@ -2,15 +2,11 @@
 // below point to entire string literals in the S3 catalog.
 const char *io_extra_evidence(std::string_view name)
 {
-    // Separate client registry (virtual +8).
-    if (name == "env_fog_controller")
-        return "S3 client factory C_FogController. Server inputs unknown.";
-    if (name == "fog_volume")
-        return "S3 client factory C_FogVolume. Server inputs unknown.";
-    // The game parses these names.
-    if (name == "info_target_clientside" || name == "light_probe_volume" || name == "light_environment_volume")
-        return "S3 native handler found. Server factory unknown.";
-    return "No recovered S3 factory. Runtime support is unknown.";
+    // Separate client registry (virtual +8), and names the game parses itself.
+    if (name == "env_fog_controller" || name == "fog_volume" || name == "info_target_clientside" ||
+        name == "light_probe_volume" || name == "light_environment_volume")
+        return "The game uses this entity, but it is not known to receive anything.";
+    return "The game may not know this entity, so what it can receive is not known.";
 }
 
 bool io_partition_choice(State &s, const Entity &e)
@@ -85,7 +81,7 @@ void io_inputs(State &s, const Entity &source, entity_io::Connection &c)
             if (candidate.property("targetname") == c.target)
                 classes.insert(candidate.property("classname"));
     if (classes.empty())
-        ImGui::TextWrapped("No exact local target. Runtime inputs are unknown.");
+        ImGui::TextWrapped("No entity in this map has that name, so what it can receive is not known.");
     for (const auto &name : classes)
     {
         ImGui::PushID(name.c_str());

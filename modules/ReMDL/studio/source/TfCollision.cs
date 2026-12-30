@@ -316,8 +316,19 @@ editparams {
         if (offset == 0 && length == 0)
             return null;
         ModelInput phy = mdl.Slice(offset, length);
-        if (phy.I32(0) != TfPhyHeaderBytes || phy.I32(4) != 0 || phy.I32(12) != mdl.I32(8))
+        if (!IsCompactPhysics(phy) || phy.I32(12) != mdl.I32(8))
             throw new FormatException("Unsupported TF|2 embedded PHY or mismatched checksum.");
+        return DecodeCompactCollision(phy, bones);
+    }
+
+    // The physics format of Source and Titanfall. Season 3 loads it too, beside its own.
+    private static bool IsCompactPhysics(ModelInput phy)
+    {
+        return phy.I32(0) == TfPhyHeaderBytes && phy.I32(4) == 0;
+    }
+
+    private static StudioCollision DecodeCompactCollision(ModelInput phy, StudioBone[] bones)
+    {
         int solidCount = phy.I32(8);
         if (solidCount is < 1 or > 32)
             throw new FormatException("Invalid TF|2 PHY solid count.");

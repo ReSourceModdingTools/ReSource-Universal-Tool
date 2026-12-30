@@ -883,8 +883,8 @@ def _dispatch(tool, args, project_path=None):
                         raise ValueError('ReMDL working folder does not exist: ' + str(path))
                     working = path
                 del args[index : index + 2]
-        index = studio_input(args) if args and working is None else None
-        if index is not None:
+        index = studio_input(args) if args else None
+        if index is not None and working is None:
             source = Path(args[index]).expanduser()
             if source.is_file():
                 source = source.resolve()
@@ -894,6 +894,13 @@ def _dispatch(tool, args, project_path=None):
             raise ValueError('The ReMDL program is missing from ' + str(exe.parent) + '. Install RUT again.')
         from universal_studio_artifacts import run_studio
 
+        if args[:1] == ['decompile'] and index is not None:
+            import universal_studio_source
+
+            if kind := universal_studio_source.described(Path(working or '.', args[index])):
+                return universal_studio_source.decompile(
+                    lambda arguments, folder: run_studio(exe, arguments, working=folder), args, index, kind, working
+                )
         return run_studio(exe, args, working=working)
     if tool == 'porting':
         import porting_cli

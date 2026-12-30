@@ -118,6 +118,7 @@ static partial class StudioCompiler
             throw new FormatException("--vg is valid only for Apex Season 3 RMDL.");
         StudioBodyGroup[] groups = version == 53
             ? DecodeTfBodyGroups(model, bones)
+            : model.I32(0xec) == 0 ? []
             : DecodeApexBodyGroups(model,
                 ModelInput.Open(LocalPath(vgPath ?? Path.ChangeExtension(input, ".vg"))), bones);
         bool hasMesh = groups.SelectMany(group => group.Options).Any(option => option.Corners.Length != 0);
@@ -360,7 +361,8 @@ static partial class StudioCompiler
         var physics = ModelInput.Open(path);
         if (physics.Length != size || physics.I32(12) != model.I32(8))
             throw new FormatException("Apex PHY size or checksum does not match the RMDL.");
-        return DecodeApexCollision(physics, bones);
+        return IsCompactPhysics(physics) ? DecodeCompactCollision(physics, bones)
+            : DecodeApexCollision(physics, bones);
     }
 
     private static string WriteCollisionSmd(StudioBone[] bones, StudioCollision collision)

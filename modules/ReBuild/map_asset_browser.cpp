@@ -955,6 +955,8 @@ MapMaterialThumbnail map_material_thumbnail(std::string_view name, const std::fi
     {
         out.texture = reinterpret_cast<void *>(thumb.texture.GetTexID());
         out.state = MapMaterialThumbState::Ready;
+        if (thumb.pending)
+            mark_material_thumb_pending(); // another size stands in until this one is rendered
     }
     else if (thumb.failed)
         out.state = MapMaterialThumbState::Failed;

@@ -572,9 +572,10 @@ void snapshot(App &a);
 void open_module(ui::Module module);
 std::optional<Ref> selected_rui(const App &a);
 std::optional<Ref> selected_efct(const App &a);
-bool asset_thumbnail(App &a, Ref ref, ImTextureRef &texture, ui::ThumbSize size = ui::ThumbSize::Small,
+// side: the edge the picture is drawn at. Materials and models are rendered at exactly that size.
+bool asset_thumbnail(App &a, Ref ref, ImTextureRef &texture, float side,
                      std::array<unsigned, 2> *source = nullptr);
-bool research_thumbnail(App &a, std::size_t row, ImTextureRef &texture, ui::ThumbSize size = ui::ThumbSize::Small);
+bool research_thumbnail(App &a, std::size_t row, ImTextureRef &texture, float side);
 ui::Icon asset_icon(std::string_view type);
 struct TypeChip
 {

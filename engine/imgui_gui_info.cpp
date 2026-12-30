@@ -124,7 +124,7 @@ bool info_row(App &a, const char *id, const InfoRow &r, std::array<unsigned, 2> 
     ImTextureRef texture;
     std::array<unsigned, 2> dims{};
     if (r.ref && visible &&
-        asset_thumbnail(a, *r.ref, texture, side > 128 ? ui::ThumbSize::Large : ui::ThumbSize::Small, &dims))
+        asset_thumbnail(a, *r.ref, texture, side, &dims))
         draw->AddImage(texture, lo, hi);
     else
         ui::draw_icon(draw, r.icon, {(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f}, side * .4f, t.dim);
@@ -666,7 +666,7 @@ void model_materials_tab(App &a)
                         ImTextureRef texture;
                         const auto ref = loaded_ref(a, material.guid);
                         draw->AddRectFilled(at, {at.x + cell, at.y + cell}, t.bg, m.radius_s);
-                        if (ref && ImGui::IsItemVisible() && asset_thumbnail(a, *ref, texture))
+                        if (ref && ImGui::IsItemVisible() && asset_thumbnail(a, *ref, texture, cell))
                             draw->AddImage(texture, at, {at.x + cell, at.y + cell});
                         else
                             ui::draw_icon(draw, ui::Icon::Material, {at.x + cell * .5f, at.y + cell * .5f}, cell * .4f,

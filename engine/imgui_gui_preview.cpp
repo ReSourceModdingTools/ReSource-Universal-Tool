@@ -1550,6 +1550,13 @@ bool material_inspector_view(App &a)
     r.package_set = std::shared_ptr<const std::vector<Package>>(a.data, &a.data->packages);
     r.guid = x.guid;
     r.shape = cube ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere;
+    // Rendered at the size it is shown at; a dragged divider or window edge counts once it is let go.
+    static unsigned side = 0;
+    const auto room = ImGui::GetContentRegionAvail();
+    if (!side || !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        side = material_preview_thumb_side(
+            unsigned(std::ceil(std::max(1.f, std::min(room.x, room.y) * ImGui::GetIO().DisplayFramebufferScale.x))));
+    r.side = side;
     const auto key = material_preview_key(r) ^ (material_preview_epoch() * 0x9E3779B97F4A7C15ull);
     if (key != bound)
     {

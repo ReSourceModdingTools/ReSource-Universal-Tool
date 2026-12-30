@@ -1,0 +1,291 @@
+# Callback functions
+
+[Back to the contents](../README.md)
+
+The 265 functions of the game's scripts that let your script be told when something happens. You pass them a function of your own. Where the declaration shows what your function must take, copy that exactly. How to use them is in [Reacting to events](../script-functions.md#reacting-to-events).
+
+## CLIENT
+
+- `void function AddCallback_CreatePlayerPassiveRui( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_DestroyPlayerPassiveRui( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_FullUpdate( void functionref() callbackFunc )`
+- `void function AddCallback_GameStateEnter( int gameState, void functionref() callbackFunc )`
+- `void function AddCallback_KillReplayEnded( void functionref() callbackFunc )`
+- `void function AddCallback_KillReplayStarted( void functionref() callbackFunc )`
+- `void function AddCallback_LocalClientPlayerSpawned( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_LocalViewPlayerSpawned( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_MinimapEntShouldCreateCheck( bool functionref( entity ) callbackFunc )`
+- `void function AddCallback_MinimapEntShouldCreateCheck_Scriptname( string scriptname, bool functionref( entity ) callbackFunc )`
+- `void function AddCallback_MinimapEntShouldCreateCheck_Targetname( string targetname, bool functionref( entity ) callbackFunc )`
+- `void function AddCallback_MinimapEntSpawned( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_ModifyDamageFlyoutForScriptName( string scriptName, vector functionref( entity, vector ) callbackFunc )`
+- `void function AddCallback_OnBleedoutEnded( void functionref(entity) func )`
+- `void function AddCallback_OnBleedoutStarted( void functionref(entity,float) func )`
+- `void function AddCallback_OnClientScriptInit( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnEnumStaticPropRui( bool functionref( StaticPropRui staticPropRuiInfo ) func )`
+- `void function AddCallback_OnFindFullMapAimEntity( entity functionref( vector, float ) targetCallback, bool functionref( entity ) actionCallback )`
+- `void function AddCallback_OnInitWeaponStatusRuis( void functionref( entity ) func )`
+- `void function AddCallback_OnLocalPlayerUnitframeInit( void functionref(entity, var) func )`
+- `void function AddCallback_OnPetTitanChanged( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnPetTitanModeChanged( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnPlayerConsumableInventoryChanged( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnPlayerDisconnected( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnPlayerLifeStateChanged( void functionref( entity, int, int ) callbackFunc )`
+- `void function AddCallback_OnPrimaryWeaponStatusUpdate( void functionref( entity, var ) func )`
+- `void function AddCallback_OnScoreboardCreated( void functionref() func )`
+- `void function AddCallback_OnSelectedWeaponChanged( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnSettingsUpdated( void functionref() callbackFunc )`
+- `void function AddCallback_OnSquadMuteChanged( void functionref() cb )`
+- `void function AddCallback_OnStaticPropRUICreated( void functionref( StaticPropRui, var ) callbackFunc )`
+- `void function AddCallback_OnTeammateUnitframeInit( void functionref(entity, var) func )`
+- `void function AddCallback_OnTeamUnitFrameCreated( void functionref(int) callbackFunc )`
+- `void function AddCallback_OnTeamUnitFrameDestroyed( void functionref(int) callbackFunc )`
+- `void function AddCallback_OnUpdateShowButtonHints( void functionref( bool ) func )`
+- `void function AddCallback_OnVictoryCharacterModelSpawned( void functionref( entity, ItemFlavor, int ) func )`
+- `void function AddCallback_OnViewPlayerChanged( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnWeaponStatusUpdate( void functionref( entity, var, int ) func )`
+- `void function AddCallback_OnYouDied( void functionref( entity attacker, float healthFrac, int damageSourceId, float recentHealthDamage ) func )`
+- `void function AddCallback_OnYouRespawned( void functionref() func )`
+- `void function AddCallback_ShouldRunCharacterSelection( bool functionref() func )`
+- `void function AddCallback_ShouldShowDeathScreen( bool functionref() func )`
+- `void function AddCallback_UIScriptReset( void functionref() callbackFunc )`
+- `void function AddCallback_UseEntGainFocus( void functionref( entity objectOfFocus) callbackFunc )`
+- `void function AddCallback_UseEntLoseFocus( void functionref( entity objectOfFocus) callbackFunc )`
+- `void function AddCinematicEventFlagChangedCallback( int flag, void functionref( entity ) callbackFunc )`
+- `void function AddClientCallback_OnResolutionChanged( void functionref() callbackFunc )`
+- `void function AddCreateCallback( string className, void functionref( entity ) callbackFunc )`
+- `void function AddCreatePilotCockpitCallback( void functionref (entity, entity ) callbackFunc )`
+- `void function AddCreateTitanCockpitCallback( void functionref (entity, entity ) callbackFunc )`
+- `void function AddDestroyCallback( string className, void functionref( entity ) callbackFunc )`
+- `void function AddEntityCallback_GetUseEntOverrideText( entity ent, string functionref( entity ) callback )`
+- `void function AddEntityDestroyedCallback( entity ent, void functionref( entity ) callbackFunc )`
+- `void function AddEventNotificationCallback( int eventNotificationID, void functionref( entity, var ) callbackFunc )`
+- `void function AddFirstPersonSpectateEndedCallback( void functionref( entity spectatingPlayer, entity spectatorTarget ) callbackFunc )`
+- `void function AddFirstPersonSpectateStartedCallback( void functionref( entity spectatingPlayer, entity spectatorTarget ) callbackFunc )`
+- `void function AddLocalPlayerDidDamageCallback( void functionref( entity, entity, vector, int ) callbackFunc )`
+- `void function AddLocalPlayerTookDamageCallback( void functionref( float, vector, int, int, entity ) callbackFunc )`
+- `void function AddLocalPlayerTookDamageTypeCallback( int damageSourceId, void functionref( float, vector, int, int, entity ) callbackFunc )`
+- `void function AddOnDeathCallback( string className, void functionref( entity ) callbackFunc )`
+- `void function AddOnDeathOrDestroyCallback( string className, void functionref( entity ) callbackFunc )`
+- `void function AddOnSpectatorTargetChangedCallback( void functionref( entity spectatingPlayer, entity prevSpectatorTarget, entity newSpectatorTarget ) callbackFunc )`
+- `void function AddPanelUpdateCallback( panel, func )`
+- `void function AddScoreboardCallback_OnHiding( void functionref() func )`
+- `void function AddScoreboardCallback_OnShowing( void functionref() func )`
+- `void function AddTargetNameCreateCallback( string targetName, void functionref( entity ) callbackFunc )`
+- `void function AddThirdPersonSpectateEndedCallback( void functionref( entity spectatingPlayer, entity spectatorTarget ) callbackFunc )`
+- `void function AddThirdPersonSpectateStartedCallback( void functionref( entity spectatingPlayer, entity spectatorTarget ) callbackFunc )`
+- `void function RegisterAnimWindowScriptCallback( string ref, void functionref(ScriptAnimWindow, var, entity) func )`
+- `void function RegisterScriptAnimWindowCallbacks( string callbackName, void functionref( entity, string ) startCallbackFunc, void functionref( entity, string ) stopCallbackFunc )`
+
+## CLIENT or UI
+
+- `void function AddCallback_OnMouseWheelDown( void functionref() cb )`
+- `void function AddCallback_OnMouseWheelUp( void functionref() cb )`
+- `void function AddCallback_OnUpdateTooltip( int style, void functionref(int style, ToolTipData) func )`
+- `void function AddCallbacks()`
+
+## SERVER
+
+- `void function AddButtonPressedPlayerInputCallback( entity player, int buttonEnum, void functionref( entity player ) callbackFunc )`
+- `void function AddButtonReleasedPlayerInputCallback( entity player, int buttonEnum, void functionref( entity player ) callbackFunc )`
+- `void function AddCallback_EntityChangedTeam( string className, void functionref( entity ent ) callbackFunc )`
+- `void function AddCallback_GameStateEnter( int gameState, void functionref() callbackFunc )`
+- `void function AddCallback_GameStatePostEnter( int number, void functionref( ) callbackFunc )`
+- `void function AddCallback_LootPhysicsParented( entity ent, void functionref( entity parentEnt, entity childEnt ) callbackFunc )`
+- `void function AddCallback_NPCLeeched( void functionref( entity, entity ) callbackFunc )`
+- `void function AddCallback_OnClientConnected( void functionref( entity player ) callbackFunc )`
+- `void function AddCallback_OnClientConnecting( void functionref( entity player ) callbackFunc )`
+- `void function AddCallback_OnClientDisconnected( void functionref( entity player ) callbackFunc )`
+- `void function AddCallback_OnClientReloadConnected( void functionref( entity player ) callbackFunc )`
+- `void function AddCallback_OnDeathBoxSpawned( void functionref( entity player, entity attacker, int damageSourceID ) callbackFunc )`
+- `void function AddCallback_OnGetBestObserverTarget( entity functionref( entity player, bool reverse) callbackFunc )`
+- `void function AddCallback_OnLeaveMatch( void functionref(entity) func )`
+- `void function AddCallback_OnMapEditorPropSpawned( void functionref(entity, vector, vector) func )`
+- `void function AddCallback_OnNPCKilled( void functionref( entity victim, entity attacker, var damageInfo ) callbackFunc )`
+- `void function AddCallback_OnPilotBecomesTitan( void functionref( entity pilot, entity npc_titan ) callbackFunc )`
+- `void function AddCallback_OnPlayerAssist( void functionref( entity attacker, entity victim ) callbackFunc )`
+- `void function AddCallback_OnPlayerGetsNewPilotLoadout( void functionref( entity player, PilotLoadoutDef newTitanLoadout ) callbackFunc )`
+- `void function AddCallback_OnPlayerInventoryChanged( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnPlayerKilled( void functionref( entity victim, entity attacker, var damageInfo ) callbackFunc )`
+- `void function AddCallback_OnPlayerPositionReset( void functionref(entity) func )`
+- `void function AddCallback_OnPlayerRespawned( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnPlayerScored( void functionref( entity, ScoreEvent ) callbackFunc )`
+- `void function AddCallback_OnPlayerUsedOffhandWeapon( void functionref( entity player, entity offhandWeapon ) callbackFunc )`
+- `void function AddCallback_OnPlayerWeaponActivated( OnPlayerWeaponActivatedTypeCallback callback )`
+- `void function AddCallback_OnPlayerWeaponAttachmentChanged( void functionref( entity, entity, string, string ) callbackFunc )`
+- `void function AddCallback_OnPreClientDisconnected( void functionref( entity player ) callbackFunc )`
+- `void function AddCallback_OnThreatEventActivation( entity player, int threat, void functionref( entity player, ThreatEventCallbackData data ) callbackFunc )`
+- `void function AddCallback_OnThreatEventStateChange( entity player, int threat, int watch, int view, void functionref( entity player, ThreatEventCallbackData data ) callbackFunc )`
+- `void function AddCallback_OnTitanBecomesPilot( void functionref( entity pilot, entity npc_titan ) callbackFunc )`
+- `void function AddCallback_OnTitanDoomed( void functionref( entity victim, var damageInfo ) callbackFunc )`
+- `void function AddCallback_OnTitanGetsNewTitanLoadout( void functionref( entity titan, TitanLoadoutDef newTitanLoadout ) callbackFunc )`
+- `void function AddCallback_OnTitanHealthSegmentLost( void functionref( entity victim, entity attacker ) callbackFunc )`
+- `void function AddCallback_OnTouchHealthKit( string className, bool functionref( entity player, entity healthpack ) callbackFunc )`
+- `void function AddCallback_OnUpdateDerivedPilotLoadout( void functionref( PilotLoadoutDef newPilotLoadout ) callbackFunc )`
+- `void function AddCallback_OnUpdateDerivedPlayerTitanLoadout( void functionref( entity player, TitanLoadoutDef newTitanLoadout ) callbackFunc )`
+- `void function AddCallback_OnUpdateDerivedTitanLoadout( void functionref( TitanLoadoutDef newTitanLoadout ) callbackFunc )`
+- `void function AddCallback_OnWeaponAttack( void functionref( entity, entity, string, int, vector, vector ) callbackFunc )`
+- `function AddCallback_PlayerDidSpawn( callback )`
+- `void function AddCallback_Score_OnPlayerKilled( string gamemode, void functionref( entity, entity, var ) callbackFunc )`
+- `void function AddCallback_ScriptTriggerEnter_Deprecated( entity trigger, void functionref( entity, entity ) callbackFunc )`
+- `void function AddCallback_ScriptTriggerLeave_Deprecated( entity trigger, void functionref( entity, entity ) callbackFunc )`
+- `void function AddCallback_ZiplineStart( void functionref(entity,entity) callback )`
+- `void function AddCallback_ZiplineStop( void functionref(entity) callback )`
+- `void function AddClientCommandCallback( string commandString, bool functionref( entity player, array<string> args ) callbackFunc )`
+- `void function AddClientCommandCallbackVoid( string commandString, void functionref( entity player, array<string> args ) callbackFunc )`
+- `void function AddDamageByCallback( string className, void functionref( entity, var ) callbackFunc )`
+- `void function AddDamageCallback( string className, void functionref( entity, var ) callbackFunc )`
+- `void function AddDamageCallbackSourceID( int id, void functionref(entity, var) callbackFunc )`
+- `void function AddDamageFinalCallback( string className, void functionref( entity, var ) callbackFunc )`
+- `void function AddDeathCallback( string className, void functionref( entity, var ) callbackFunc )`
+- `void function AddEntityCallback_OnDamaged( entity ent, void functionref( entity ent, var damageInfo ) callbackFunc )`
+- `void function AddEntityCallback_OnKilled( entity ent, void functionref( entity, var ) callbackFunc )`
+- `void function AddEntityCallback_OnPhysicsDisabled( entity ent, void functionref( entity ent ) callbackFunc )`
+- `void function AddEntityCallback_OnPlayerRespawned( entity player, void functionref( entity ) callbackFunc )`
+- `void function AddEntityCallback_OnPlayerRespawned_FireOnce( entity player, void functionref( entity ) callbackFunc )`
+- `void function AddEntityCallback_OnPostDamaged( entity ent, void functionref( entity ent, var damageInfo ) callbackFunc )`
+- `void function AddEntityCallback_OnPostShieldDamage( entity ent, void functionref( entity, var, float ) callbackFunc )`
+- `void function AddEntityCallback_OnShadowHealthExhausted( entity player, bool functionref( entity ) callbackFunc )`
+- `function AddEntityDestroyedCallback( entity ent, void functionref( entity ) callbackFunc )`
+- `void function AddHeadshotCallback( string className, void functionref( entity, var ) callbackFunc )`
+- `void function AddOnTetherCallback( void functionref( entity, entity ) callback )`
+- `bool function AddOptionalButtonPressedPlayerInputCallback( entity player, int buttonEnum, void functionref( entity player ) callbackFunc )`
+- `void function AddPlayerCallback_OnSpawned( entity player, void functionref(entity) func )`
+- `void function AddPlayerDropScriptedItemsCallback( void functionref(entity player) callbackFunc )`
+- `void function AddPlayerHeldButtonEventCallback( entity player, int buttonEnum, void functionref( entity player ) callbackFunc, float buttonHeldTime = 1.0 )`
+- `void function AddPlayerInputAxisEventCallback_Internal( entity player, PlayerInputAxisEventCallbackStruct callbackStruct, bool ignoreDuplicates )`
+- `void function AddPlayerInputEventCallback_Internal( entity player, PlayerInputEventCallbackStruct inputCallbackStruct )`
+- `void function AddPlayerMovementEventCallback( entity player, int playerMovementEvent, void functionref( entity player ) callbackFunc )`
+- `void function AddPlayerPressedBackCallback( entity player, void functionref( entity player ) callbackFunc, float debounceTime = 2.0, bool ignoreDuplicates = false )`
+- `void function AddPlayerPressedForwardCallback( entity player, void functionref( entity player ) callbackFunc, float debounceTime = 2.0, bool ignoreDuplicates = false )`
+- `void function AddPlayerPressedLeftCallback( entity player, void functionref( entity player ) callbackFunc, float debounceTime = 2.0, bool ignoreDuplicates = false )`
+- `void function AddPlayerPressedRightCallback( entity player, void functionref( entity player ) callbackFunc, float debounceTime = 2.0, bool ignoreDuplicates = false )`
+- `void function AddPostDamageCallback( string className, void functionref( entity, var ) callbackFunc )`
+- `void function AddScriptNoteworthySpawnCallback( string script_noteworthy, void functionref( entity ) func )`
+- `void function AddSoulDeathCallback( void functionref( entity, var ) callbackFunc )`
+- `void function AddSpawnCallback( string classname, void functionref( entity ) func )`
+- `void function AddSpawnCallback_ScriptName( string scriptName, void functionref( entity ) func )`
+- `void function AddSpawnCallbackEditorClass( string classname, string editorClassname, void functionref( entity ) func )`
+- `void function AddSpectreRackCallback( void functionref( entity, entity ) func )`
+- `void function AddTitanCallback_OnHealthSegmentLost( entity ent, void functionref( entity titan, entity victim ) callbackFunc )`
+- `void function RegisterForDamageDeathCallbacks( entity ent )`
+
+## SERVER or CLIENT
+
+- `void function AddCalculateFrontlineCallback( void functionref( int ) callbackFunc )`
+- `void function AddCallback_AINFileBuilt( void functionref() callbackFunc )`
+- `void function AddCallback_CanPlayerUseCustomExitPointForWarpGate( bool functionref( entity, entity ) cb )`
+- `void function AddCallback_CanStartCustomWeaponActivity( int activity, bool functionref( entity player, int activity ) func )`
+- `void function AddCallback_CanUseZipline( CanUseZiplineCallback callbackFunc )`
+- `void function AddCallback_CheckPlayerCanUse( bool functionref( entity, entity ) callback )`
+- `void function AddCallback_EntitiesDidLoad( EntitiesDidLoadCallbackType callback )`
+- `void function AddCallback_LocalPlayerPickedUpLoot( void functionref( entity , LootData , int ) func )`
+- `void function AddCallback_OnAbortDialogue( void functionref( string abortedDialogueLine ) cb )`
+- `void function AddCallback_OnBuildMenuOptions( void functionref( array<CommsMenuOptionData>, int ) callback )`
+- `void function AddCallback_OnCodeDoorBroken( void functionref(entity,entity,vector,var) func )`
+- `void function AddCallback_OnCommsMenuStateChanged( void functionref(bool) func )`
+- `void function AddCallback_OnDialoguePopupCreated( void functionref() cb )`
+- `void function AddCallback_OnDialoguePopupDestroyed( void functionref() cb )`
+- `void function AddCallback_OnDNAPickupDestroyed( void functionref(entity) callbackFunc )`
+- `void function AddCallback_OnEnterDroneView( void functionref() cb )`
+- `void function AddCallback_OnEnterWarpGate( void functionref( entity, entity ) cb )`
+- `void function AddCallback_OnEquipSlotTrackingIntChanged( string equipSlot, void functionref(entity,string,int) func )`
+- `void function AddCallback_OnExitWarpGate( void functionref( entity, entity ) cb )`
+- `void function AddCallback_OnGrappled( void functionref( entity player, entity hitent, vector hitpos, vector hitNormal ) callbackFunc )`
+- `void function AddCallback_OnGrappleDetached( void functionref( entity player ) callbackFunc )`
+- `void function AddCallback_OnLeaveDroneView( void functionref() cb )`
+- `void function AddCallback_OnNetworkRegistration( void functionref() func )`
+- `void function AddCallback_OnPartyUpdated( void functionref() callbackFunc )`
+- `void function AddCallback_OnPassThrough( void functionref( entity owner, entity hitEnt, vector hitPos ) func )`
+- `void function AddCallback_OnPlayerAddWeaponMod( void functionref( entity, entity, string ) callbackFunc )`
+- `void function AddCallback_OnPlayerChangedTeam( void functionref( entity player, int oldTeam, int newTeam ) func )`
+- `void function AddCallback_OnPlayerMatchStateChanged( void functionref( entity, int, int ) func )`
+- `void function AddCallback_OnPlayerRemoveWeaponMod( void functionref( entity, entity, string ) callbackFunc )`
+- `void function AddCallback_OnPlayerZoomIn( void functionref( entity player ) func )`
+- `void function AddCallback_OnPlayerZoomOut( void functionref( entity player ) func )`
+- `void function AddCallback_OnRecallDrone( void functionref() cb )`
+- `function AddCallback_OnSatchelPlanted( callbackFunc )`
+- `void function AddCallback_OnSpiderEggDamaged( SpiderEggData eggData, void functionref( entity, var ) callbackFunc )`
+- `void function AddCallback_OnSpiderEggKilled( SpiderEggData eggData, void functionref( entity, var ) callbackFunc )`
+- `void function AddCallback_OnSurvivalDeathFieldStageChanged( void functionref( int stage, float nextCircleStartTime ) callback )`
+- `void function AddCallback_OnUseButtonPressed( entity player, void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnUseButtonReleased( entity player, void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnUseEntity( entity ent, void functionref( entity, entity, int ) callbackFunc )`
+- `void function AddCallback_OnUseEntity_ClientServer( entity ent, void functionref( entity, entity, int ) callbackFunc )`
+- `void function AddCallback_OnUseEntity_ServerOnly( entity ent, void functionref( entity, entity, int ) callbackFunc )`
+- `void function AddCallback_OnVehicleCollide( entity ent, void functionref( entity ) callbackFunc )`
+- `void function AddCallback_OnVehicleLaunch( entity ent, void functionref( entity ) callbackFunc )`
+- `void function AddCallback_PlayerCanUseZipline( bool functionref( entity, entity, vector ) callbackFunc )`
+- `void function AddCallback_PlayerClassActuallyChanged( void functionref( entity ) callbackFunc )`
+- `void function AddCallback_PlayerClassChanged( void functionref( entity ) callbackFunc )`
+- `void function AddEntityCallback_OnEvacShipArrived( entity evacShip, void functionref( entity ) callbackFunc )`
+- `void function AddEntityCallback_OnEvacShipBeginningApproach( entity evacShip, void functionref( entity ) callbackFunc )`
+- `void function AddEntityCallback_OnEvacShipDeparted( entity evacShip, void functionref( entity ) callbackFunc )`
+- `void function AddEntityCallback_OnEvacShipDepartureCompleted( entity evacShip, void functionref( entity ) callbackFunc )`
+- `void function AddEntityCallback_OnEvacShipPlayerBoarded( entity evacShip, void functionref( entity, entity ) callbackFunc )`
+- `void function AddEntityCallback_OnGrappled( entity ent, void functionref( entity player, entity hitent, vector hitpos, vector hitNormal ) callbackFunc )`
+- `void function AddEntityCallback_OnPinged( entity ent, void functionref( entity, entity, entity, int ) func )`
+- `void function AddMarkerChangeCallback( string name, func )`
+- `void function AddPingCallbackForType( int pingType, void functionref( entity, entity, entity, int ) callbackFunc )`
+- `void function AddScoreboardHideCallback( void functionref() func )`
+- `void function AddScoreboardShowCallback( void functionref() func )`
+- `void function AddSonarStartCallback( void functionref( entity, vector, int, entity ) callback )`
+- `void function AddSonarStartGrenadeCallback( void functionref( entity, vector, int, entity ) callback )`
+- `void function AddWeaponModChangedCallback( string weaponClassName, void functionref( entity, string, bool ) callbackFunc )`
+- `void function RegisterCLCryptoCallbacks()`
+
+## SERVER or CLIENT or UI
+
+- `void function AddCallback_CharacterSelectMenu_OnCharacterFocused( void functionref(ItemFlavor) callbackFunc )`
+- `void function AddCallback_CharacterSelectMenu_OnCharacterLocked( void functionref(ItemFlavor) callbackFunc )`
+- `void function AddCallback_EditLootDesc( string functionref( string, entity, string ) callback )`
+- `void function AddCallback_GeneratePDef( GeneratePDefCallbackType cb )`
+- `void function AddCallback_IntegerLoadoutSlotDidChange_AnyPlayer( LoadoutEntry entry, IntegerLoadoutSlotDidChangeFuncType callback )`
+- `void function AddCallback_ItemFlavorLoadoutSlotDidChange_AnyPlayer( LoadoutEntry entry, ItemFlavorLoadoutSlotDidChangeFuncType callback, bool shouldCheckRegistered = true )`
+- `void function AddCallback_ItemFlavorLoadoutSlotDidChange_SpecificPlayer( EHI playerEHI, LoadoutEntry entry, ItemFlavorLoadoutSlotDidChangeFuncType callback, bool shouldCheckRegistered = true )`
+- `void function AddCallback_OnCharacterSelectMenuClosed( void functionref() callbackFunc )`
+- `void function AddCallback_OnCharacterSelectMenuOpened( void functionref() callbackFunc )`
+- `void function AddCallback_OnItemFlavorRegistered( int itemType, OnItemFlavorRegisteredCallbackType cb )`
+- `void function AddCallback_OnLootDatatablesLoaded( void functionref() callback )`
+- `void function AddCallback_OnPassiveChanged( int passive, void functionref( entity, int, bool, bool ) callback )`
+- `void function AddCallback_OnPersistentDataReady( OnPersistentDataReadyCallbackType cb )`
+- `void function AddCallback_OnPingCreatedByAnyPlayer( void functionref( entity, int, entity, vector, entity ) func )`
+- `void function AddCallback_OnQuickchatEvent( int index, void functionref(entity, int, entity) func )`
+- `void function AddCallback_OnRefreshCustomGamepadBinds( void functionref(entity) func )`
+- `void function AddCallback_OnUpdatingPlayerStryderCharDataArray( void functionref( entity ) cb )`
+- `void function AddCallback_QueueOnConnectServersideScriptGRXOperations( void functionref( entity ) cb )`
+- `void function AddCallback_RegisterRootItemFlavors( RegisterItemFlavorsCallbackType cb )`
+- `void function AddCallback_StatChanged_Bool( entity player, StatEntry entry, StatChangedCallbackType_Bool cb )`
+- `void function AddCallback_StatChanged_Float( entity player, StatEntry entry, StatChangedCallbackType_Float cb )`
+- `void function AddCallback_StatChanged_Int( entity player, StatEntry entry, StatChangedCallbackType_Int cb )`
+- `void function AddCallback_UpdatePlayerWeaponCosmetics( void functionref(entity, ItemFlavor, ItemFlavor) callbackFunc )`
+- `void function AddCallback_UpgradePlayerPersistentData( UpgradePlayerPersistentDataCallbackType cb )`
+- `void function AddCallbackAndCallNow_OnGRXInventoryStateChanged( void functionref() cb, bool HACK_dontErrorOnDuplicate = false )`
+- `void function AddCallbackAndCallNow_OnGRXOffersRefreshed( void functionref() cb, bool HACK_dontErrorOnDuplicate = false )`
+- `void function AddCallbackOrMaybeCallNow_OnAllItemFlavorsRegistered( OnAllItemFlavorsRegisteredCallbackType cb )`
+- `void function RegisterEntityVarChangeCallback( string className, string varName, entityVarChangedCallbackType callbackFunc )`
+- `void function RegisterServerVarChangeCallback( string varName, void functionref() callbackFunc )`
+
+## UI
+
+- `void function AddCallback_OnPartyMemberAdded( void functionref() callbackFunc )`
+- `void function AddCallback_OnPartyMemberRemoved( void functionref() callbackFunc )`
+- `void function AddCallback_OnPartyUpdated( void functionref() callbackFunc )`
+- `void function AddCallback_OnTopLevelCustomizeContextChanged( var panel, void functionref( var ) callbackFunc )`
+- `void function AddCallbackAndCallNow_RemoteMatchInfoUpdated( void functionref() callbackFunc )`
+- `void function AddCallbackAndCallNow_UserInfoUpdated( void functionref( string, string ) callbackFunc )`
+- `void function AddUICallback_InputModeChanged( void functionref( bool ) callbackFunc )`
+- `void function AddUICallback_KeyBindSet( void functionref( string, string ) callbackFunc )`
+- `void function AddUICallback_LevelLoadingFinished( void functionref() callback )`
+- `void function AddUICallback_LevelShutdown( void functionref() callback )`
+- `void function AddUICallback_OnDevMenuLoaded( void functionref() callback )`
+- `void function AddUICallback_OnInitMenus( void functionref() callbackFunc )`
+- `void function AddUICallback_OnLevelInit( void functionref() callbackFunc )`
+- `void function AddUICallback_OnResolutionChanged( void functionref() callbackFunc )`
+- `void function AddUICallback_UIShutdown( void functionref() callbackFunc )`
+- `void function RegisterBindCallbacks()`
+- `void function RegisterNewnessCallbacks( ItemFlavor character )`
+
+## UI or SERVER
+
+- `void function RegisterUIVarChangeCallback( string varName, callbackFunc )`

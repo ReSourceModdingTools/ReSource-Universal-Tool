@@ -1365,7 +1365,7 @@ void function NpcTest_PlaceCover( entity player, float ahead )
 		entity cover = CreatePropDynamic( model, place, < 0, player.EyeAngles().y, 0 >, 6 )
 		file.testSpawned.append( cover )
 		vector size = cover.GetBoundingMaxs() - cover.GetBoundingMins()
-		NpcTest_Call( "world.add_object", { entity = cover, radius = max( size.x, size.y ) * 0.5 } )
+		NpcTest_Call( "world.add_object", { ["entity"] = cover, radius = max( size.x, size.y ) * 0.5 } )
 	}
 }
 

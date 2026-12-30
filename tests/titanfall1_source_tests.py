@@ -261,12 +261,35 @@ class OwnAnimations(unittest.TestCase):
             self.assertIsNone(source.animate_like('models/x/body.mdl', 'far', other, 'p'))
             self.assertFalse((made / 'models/x/core.mdl').exists())
             counted = source.animate_own('models/x/body.mdl', 'p', {'MP_Run': ['ACT_RUN', 'ACT_WALK']})
-            self.assertEqual(counted, {'ACT_RUN': 'mp_run'})
+            self.assertEqual(counted, {'ACT_RUN': ['mp_run']})
             names = included_routes((made / 'models/x/body.mdl').read_bytes())
             self.assertEqual(names[0], 'models/p/own/x/core.mdl')
             self.assertEqual((made / names[0]).read_bytes(), own)
             self.assertIn(('mp_run_ACT_RUN', 'ACT_RUN'), sequences((made / names[1]).read_bytes()))
             self.assertEqual(len(names), 2)
+
+    def test_a_clip_is_for_what_the_other_game_uses_the_same_clip_for(self):
+        from port_models import included_routes
+        from source_set import SourceSet
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, made, far = Path(folder, 'game'), Path(folder, 'set'), Path(folder, 'far.mdl')
+            core = library([('stand', 'ACT_IDLE_ANGRY', 0, None), ('mp_stand', '', 1, None), ('walk', 'ACT_WALK', 2, None)])
+            for name, data in {'models/x/body.mdl': set_includes(boned(library([('pose', '', 0, None)]), [('hip', 35, True)]), ['models/x/core.mdl']), 'models/x/core.mdl': core}.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            far.write_bytes(library([('Stand', 'ACT_IDLE_COMBAT', 0, None), ('walk', 'ACT_WALK', 1, None), ('grunt_only', 'ACT_SIGNAL', 2, None)]))
+            other = mock.Mock(named_model=lambda name: (1, 2, 3) if name == 'models/x/core.mdl' else None, files=lambda rows: [(far,)])
+            source = SourceSet(root, made)
+            source.add_models(['models/x/body.mdl'])
+            counted = source.animate_own('models/x/body.mdl', 'p', {'mp_stand': ['ACT_IDLE_COMBAT', 'ACT_RUN']}, other=other)
+            self.assertEqual(counted, {'ACT_IDLE_COMBAT': ['stand'], 'ACT_RUN': ['mp_stand']})
+            names = included_routes((made / 'models/x/body.mdl').read_bytes())
+            self.assertTrue(all(name.startswith('models/p/own/') for name in names), names)
+            clips = [row for name in names for row in sequences((made / name).read_bytes())]
+            self.assertIn(('stand_ACT_IDLE_COMBAT', 'ACT_IDLE_COMBAT'), clips)
+            self.assertNotIn('ACT_SIGNAL', [activity for _, activity in clips])
 
     def test_no_named_character_is_given_a_grunt(self):
         import json

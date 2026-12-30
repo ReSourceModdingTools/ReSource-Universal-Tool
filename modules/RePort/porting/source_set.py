@@ -164,16 +164,18 @@ class SourceSet:
         path.write_bytes(set_includes(path.read_bytes(), [*libraries, *added]))
         return added
 
-    def animate_own(self, body, prefix, labels=None, events=None):
+    def animate_own(self, body, prefix, labels=None, events=None, other=None):
         """Give body the animation models it names in its own game, and nothing else.
 
-        They go below prefix: another game can have other clips in a model of the same name. labels {clip: activities}: what
-        else the clips are for, counted only for activities none of the body's clips has. events: see relabel_sequences.
-        Returns {activity: clip} of the labels that count.
+        They go below prefix: another game can have other clips in a model of the same name. Such a model of other, a
+        universal_tf2port.Source, tells what Respawn uses the same clip for there: a clip of the body then has that activity
+        too. Only the activity is taken, never a clip. labels {clip: activities}: what else the clips are for, asked last.
+        Both count only for activities none of the body's clips has. events: see relabel_sequences.
+        Returns {activity: [clips]} of what counts.
         """
         from port_models import included_routes
         from resource_model.companions import companion_files
-        from resource_model.source_sequences import relabel_sequences, sequences, set_includes
+        from resource_model.source_sequences import conditions, relabel_sequences, sequences, set_includes
 
         path = self.folder / _plain(body)
         libraries, waiting = [], list(map(_plain, included_routes(path.read_bytes())))
@@ -195,15 +197,34 @@ class SourceSet:
         files = {name: (self.root / name).read_bytes() for name in libraries}
         known = {activity.casefold() for data in [path.read_bytes(), *files.values()] for _, activity in sequences(data)}
         labels = {clip.casefold(): rows for clip, rows in (labels or {}).items()}
-        copies, extra, counted = [], [], {}
+        playable, uses, counted = {}, {}, {}  # the first clip of a name counts
+        for name, data in files.items():
+            for clip, _ in sequences(data):
+                playable.setdefault(clip.casefold(), (name, clip))
+
+        def count(name, clip, activity):
+            counted.setdefault(activity, []).append(clip)
+            uses.setdefault(name, {}).setdefault(clip, []).append(activity)
+
+        for name, data in files.items() if other else ():
+            if not (row := other.named_model(name)):
+                continue
+            theirs = Path(other.files([row[:2]])[0][0]).read_bytes()
+            asked, there = conditions(data), conditions(theirs)
+            for clip, activity in sequences(theirs):
+                key = clip.casefold()
+                if activity and activity.casefold() not in known and key in asked and playable[key][0] == name and asked[key] == there[key]:
+                    count(*playable[key], activity)
+        known |= {activity.casefold() for activity in counted}
+        for name, clip in playable.values():
+            for activity in labels.get(clip.casefold(), ()):
+                if activity.casefold() not in known:
+                    known.add(activity.casefold())
+                    count(name, clip, activity)
+        copies, extra = [], []
         for name, data in files.items():
             copies.append(put(name, set_includes(data, []) if included_routes(data) else data, f'models/{prefix}/own'))
-            wanted = {}
-            for clip, _ in sequences(data):
-                rows = [a for a in labels.get(clip.casefold(), ()) if a.casefold() not in known and a not in counted]
-                counted.update(dict.fromkeys(rows, clip))
-                if rows:
-                    wanted[clip] = rows
+            wanted = uses.get(name)
             if wanted:
                 mark = zlib.crc32(json.dumps([wanted, events], sort_keys=True).encode('utf-8'))
                 extra.append(put(name, relabel_sequences(data, wanted, events), f'models/{prefix}/own_{mark:08x}'))

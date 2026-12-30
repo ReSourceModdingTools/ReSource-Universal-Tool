@@ -539,6 +539,16 @@ bool loading();
 void capture_sample(State &s);
 } // namespace reloc_ui
 #endif
+#ifndef RUT_UNIVERSAL_TU_CAMO
+// universal_camo.cpp: universal_camo_data.inl, universal_camo_ui.inl.
+namespace camo
+{
+void draw(State &s);
+bool loading();
+void capture_sample(State &s);
+void shutdown();
+} // namespace camo
+#endif
 #ifndef RUT_UNIVERSAL_TU_ATLAS
 // universal_atlas.cpp: universal_atlas_ui.inl.
 namespace AtlasWorkspace

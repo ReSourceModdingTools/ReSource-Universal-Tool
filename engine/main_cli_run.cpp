@@ -18,6 +18,7 @@
 #include "foundation/resource_pool.hpp"
 #include <wrl/client.h>
 #include "formats/atlas.hpp"
+#include "modules/ReDesign/camo/camo_design.hpp"
 #include "engine/scene_view.hpp"
 #include "foundation/universal.hpp"
 #include "formats/contextual_export.hpp"
@@ -1153,6 +1154,7 @@ void self_test()
     check_family("animation-preview", test_animation_preview);
     check_family("audio", test_audio);
     check_family("atlas", test_atlas);
+    check_family("camo design", test_camo_design);
     check_family("settings", test_settings);
     check_family("game-material-packages", test_game_material_packages);
     check_family("material-references", test_material_references);

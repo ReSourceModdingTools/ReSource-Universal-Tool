@@ -3344,6 +3344,7 @@ void universal_shutdown()
     }
     shutdown_embedded_editors();
     AtlasWorkspace::shutdown();
+    camo::shutdown();
     EfctEditorWorkspace::shutdown();
     rearmory::shutdown();
     PackingOriginal::shutdown();
@@ -3376,7 +3377,7 @@ bool universal_capture_loading()
            (state().page == AudioPage && reaudition_capture_loading()) ||
            (state().page == MapEditorPage && map_editor_capture_loading()) ||
            (state().page == MaterialsPage && material_designer_loading()) ||
-           (state().page == RePaintPage && repaint::loading()) ||
+           (state().page == RePaintPage && camo::loading()) ||
            (state().page == AtlasPage && AtlasWorkspace::busy()) ||
            (state().page == ProjectPage && !project_capture_demo() && project_capture_loading()) ||
            ((state().page == NativeRuiPage || state().page == RuiEditorPage) &&
@@ -3397,7 +3398,7 @@ bool universal_capture_ready()
            (s.page != ReLocalizePage || !reloc_ui::loading()) && (s.page != ReArmoryPage || !rearmory::loading()) &&
            (s.page != AudioPage || !reaudition_capture_loading()) &&
            (s.page != MapEditorPage || !map_editor_capture_loading()) &&
-           (s.page != MaterialsPage || !material_designer_loading()) && (s.page != RePaintPage || !repaint::loading());
+           (s.page != MaterialsPage || !material_designer_loading()) && (s.page != RePaintPage || !camo::loading());
 }
 void universal_settings()
 {
@@ -3758,7 +3759,7 @@ bool universal_capture_page(const std::string &name)
             AtlasWorkspace::captureRequested = true;
         }
         if (entry.page == RePaintPage)
-            repaint::sample(s);
+            camo::capture_sample(s);
         if (entry.page == ReDirectPage)
             skit::capture_sample(s);
         if (entry.page == ReConnectPage)
@@ -4163,7 +4164,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         switch (page)
         {
         case RePaintPage:
-            repaint::draw(s);
+            camo::draw(s);
             break;
         case ReDirectPage:
             skit::draw(s);

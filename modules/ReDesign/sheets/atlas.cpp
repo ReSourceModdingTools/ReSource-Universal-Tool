@@ -558,6 +558,74 @@ void export_atlas(const AtlasResult &atlas, const fs::path &destination, std::st
     stage.accept(std::move(output));
     stage.publish(atlas_metadata(atlas, name));
 }
+SavedAtlas open_atlas(const fs::path &file)
+{
+    const auto input = read_file(file);
+    Doc d;
+    d.Parse(reinterpret_cast<const char *>(input.data()), input.size());
+    const auto text = [](const auto &row, const char *key) {
+        return row.HasMember(key) && row[key].IsString() ? std::string(row[key].GetString()) : std::string();
+    };
+    need(!d.HasParseError() && d.IsObject() && text(d, "schema") == "resource-atlas-v1" && d.HasMember("images") &&
+             d["images"].IsArray(),
+         "This is not a saved sheet. Choose the .atlas.json file in the folder of the sheet.");
+    SavedAtlas out;
+    out.name = text(d, "name");
+    auto &options = out.options;
+    const auto number = [&](const char *key, unsigned &value) {
+        if (d.HasMember(key) && d[key].IsUint())
+            value = d[key].GetUint();
+    };
+    const auto flag = [&](const char *key, bool &value) {
+        if (d.HasMember(key) && d[key].IsBool())
+            value = d[key].GetBool();
+    };
+    options.mode = text(d, "mode") == "particles" ? AtlasMode::particles : AtlasMode::ui;
+    number("padding", options.padding);
+    number("extrusion", options.extrusion);
+    number("reservedExistingUiEntries", options.existing_ui_entries);
+    flag("srgb", options.srgb);
+    flag("requiresAtlasLimitPlugin", options.expanded_ui_registry);
+    if (options.mode == AtlasMode::particles)
+        if (const auto animation = file.parent_path() / "texture_anim" / path_utf8(out.name + ".txan");
+            fs::is_regular_file(animation))
+        { // length and loop are in the animation that export_atlas writes beside the sheet
+            const auto txan = read_file(animation);
+            const View v{txan};
+            options.duration = std::bit_cast<float>(v.u32(20));
+            options.loop = v.u16(24) != 0;
+            need(std::isfinite(options.duration) && options.duration > 0,
+                 "The length stored in " + out.name + ".txan is damaged");
+        }
+    // An image file with several planes makes several images of the sheet, one after another.
+    std::map<unsigned, std::pair<std::string, std::string>> ordered;
+    for (const auto &image : d["images"].GetArray())
+        if (image.IsObject() && image.HasMember("index") && image["index"].IsUint())
+            ordered[image["index"].GetUint()] = {text(image, "source"), text(image, "name")};
+    std::map<std::string, std::size_t> known; // place in out.sources; past its end: missing
+    for (const auto &[index, image] : ordered)
+    {
+        const auto path = path_utf8(image.first).lexically_normal();
+        if (auto it = known.find(image.first); it != known.end())
+        {
+            if (it->second < out.names.size())
+                out.names[it->second] = path_text(path.stem());
+            continue;
+        }
+        std::error_code ec;
+        if (!fs::is_regular_file(path, ec))
+        {
+            known.emplace(image.first, SIZE_MAX);
+            out.missing.push_back(image.second);
+            continue;
+        }
+        known.emplace(image.first, out.sources.size());
+        out.sources.push_back(path);
+        out.names.push_back(image.second);
+    }
+    need(!out.sources.empty(), "None of the images of this sheet are where they were: " + path_text(file, false));
+    return out;
+}
 // Classic RUI's native canvas frame covers the full widget. Rasterize
 // independently positioned layers into that frame before packing their sprites.
 static void place_canvas_layers(std::vector<AtlasImage> &images, const fs::path &file)

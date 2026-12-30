@@ -31,74 +31,13 @@ void remember_sheet(const std::string &folder)
    duration and loop of a flipbook in its TXAN. Images that are gone are left out and named. */
 void open_sheet(Ui &s, const fs::path &file)
 {
-    J d;
-    d.Parse(read(file).c_str());
-    if (d.HasParseError() || !d.IsObject() || str(d, "schema") != "resource-atlas-v1" || !d.HasMember("images") ||
-        !d["images"].IsArray())
-        throw Error("This is not a saved sheet. Choose the .atlas.json file in the folder of the sheet.");
-    AtlasOptions options;
-    const auto number = [&](const char *key, unsigned &out) {
-        if (d.HasMember(key) && d[key].IsUint())
-            out = d[key].GetUint();
-    };
-    options.mode = str(d, "mode") == "particles" ? AtlasMode::particles : AtlasMode::ui;
-    number("padding", options.padding);
-    number("extrusion", options.extrusion);
-    number("reservedExistingUiEntries", options.existing_ui_entries);
-    if (d.HasMember("srgb") && d["srgb"].IsBool())
-        options.srgb = d["srgb"].GetBool();
-    if (d.HasMember("requiresAtlasLimitPlugin") && d["requiresAtlasLimitPlugin"].IsBool())
-        options.expanded_ui_registry = d["requiresAtlasLimitPlugin"].GetBool();
-    const std::string name = str(d, "name");
-    if (options.mode == AtlasMode::particles)
-    {
-        std::string txan;
-        if (try_read(file.parent_path() / "texture_anim" / path_utf8(name + ".txan"), txan) && txan.size() >= 28)
-        {
-            std::uint16_t loop = 0;
-            std::memcpy(&options.duration, txan.data() + 20, sizeof options.duration);
-            std::memcpy(&loop, txan.data() + 24, sizeof loop);
-            options.loop = loop != 0;
-            if (!std::isfinite(options.duration) || options.duration <= 0)
-                throw Error("The length stored in " + name + ".txan is damaged");
-        }
-    }
-    // An image file with several planes makes several images of the sheet, one after another.
-    std::map<unsigned, std::pair<std::string, std::string>> ordered;
-    for (const auto &image : d["images"].GetArray())
-        if (image.IsObject() && image.HasMember("index") && image["index"].IsUint())
-            ordered[image["index"].GetUint()] = {str(image, "source"), str(image, "name")};
-    std::vector<fs::path> sources;
-    std::vector<std::string> names, missing;
-    std::map<std::string, std::size_t> known;
-    for (const auto &[index, image] : ordered)
-    {
-        const auto path = path_utf8(image.first).lexically_normal();
-        if (auto it = known.find(image.first); it != known.end())
-        {
-            if (it->second < names.size())
-                names[it->second] = path_text(path.stem());
-            continue;
-        }
-        std::error_code ec;
-        if (!fs::is_regular_file(path, ec))
-        {
-            known.emplace(image.first, SIZE_MAX);
-            missing.push_back(image.second);
-            continue;
-        }
-        known.emplace(image.first, sources.size());
-        sources.push_back(path);
-        names.push_back(image.second);
-    }
-    if (sources.empty())
-        throw Error("None of the images of this sheet are where they were: " + path_text(file, false));
+    auto saved = open_atlas(file);
     if (!s.sources.empty() || s.role != SheetRole::User)
         new_sheet(s);
-    s.options = options;
-    s.name = name;
-    s.sources = std::move(sources);
-    s.names = std::move(names);
+    s.options = saved.options;
+    s.name = saved.name;
+    s.sources = std::move(saved.sources);
+    s.names = std::move(saved.names);
     s.meta.clear();
     s.picked.clear();
     s.cache.clear();
@@ -110,13 +49,13 @@ void open_sheet(Ui &s, const fs::path &file)
     mark(s);
     sync_meta(s);
     pick_item(s, 0, false, false);
-    if (!missing.empty())
+    if (!saved.missing.empty())
     {
         std::string text;
-        for (const auto &image : missing)
+        for (const auto &image : saved.missing)
             text += (text.empty() ? "" : ", ") + image;
         const std::string title =
-            std::to_string(missing.size()) + (missing.size() == 1 ? " image is missing" : " images are missing");
+            std::to_string(saved.missing.size()) + (saved.missing.size() == 1 ? " image is missing" : " images are missing");
         kit::notify(kit::NotifyKind::Warn, title.c_str(), text.c_str());
     }
 }

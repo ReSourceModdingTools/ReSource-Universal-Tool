@@ -267,6 +267,7 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
                 target_version='Texture v8 / DDS',
                 action='Convert VTF',
                 status='Ready',
+                note=vtf_note(info),
             )
             return row
         if ext == '.mdl':
@@ -992,26 +993,49 @@ VTF_BLOCKS = {
 }
 
 
-def inspect_vtf(path):
+# The other formats: VTF image format -> (stored bytes per pixel, DXGI format of the same pixels, and where each byte of
+# an RGBA pixel stands in the stored one; None copies the bytes as they are and 0xFF is a channel that is not stored).
+VTF_PIXELS = {
+    0: (4, 28, None),  # RGBA8888
+    1: (4, 28, (3, 2, 1, 0)),  # ABGR8888
+    2: (3, 28, (0, 1, 2, 0xFF)),  # RGB888
+    3: (3, 28, (2, 1, 0, 0xFF)),  # BGR888
+    8: (1, 65, None),  # A8
+    12: (4, 87, None),  # BGRA8888
+    24: (8, 10, None),  # RGBA16161616F
+}
+VTF_DXGI = {b'DXT1': 71, b'DXT3': 74, b'DXT5': 77, b'ATI2': 83, b'ATI1': 80}
+TEXTURE_SLICES = 0xFF  # a Season 3 texture stores its slice count in 1 byte
 
+
+def inspect_vtf(path):
+    """The images of a VTF: frames x faces images per mip, each depth slices deep; sizes are those of 1 image."""
     with Path(path).open('rb') as stream:
         h = stream.read(96)
     if len(h) < 65 or h[:4] != b'VTF\0':
         raise ValueError('Invalid VTF header.')
     major, minor, header_size = struct.unpack_from('<III', h, 4)
-    width, height, flags, frames = struct.unpack_from('<HHIH', h, 16)
+    width, height, flags, frames, first_frame = struct.unpack_from('<HHIHH', h, 16)
     fmt = struct.unpack_from('<I', h, 52)[0]
     mips = h[56]
-    depth = struct.unpack_from('<H', h, 63)[0] if minor >= 2 else 1
-    if major != 7 or minor > 5 or not width or not height or not 1 <= mips <= max(width, height).bit_length():
-        raise ValueError('Unsupported VTF version or invalid dimensions/mip count.')
-    if frames != 1 or flags & 0x4000 or depth != 1:
-        raise ValueError(
-            'Animated, cubemap and volume VTF conversion is not implemented; no frames/faces/slices will be discarded.'
-        )
-    if fmt not in {0, 2, 3, 12, *VTF_BLOCKS}:
+    depth = max(1, struct.unpack_from('<H', h, 63)[0]) if minor >= 2 else 1
+    if (
+        major != 7
+        or minor > 5
+        or not width
+        or not height
+        or not frames
+        or not 1 <= mips <= max(width, height, depth).bit_length()
+    ):
+        raise ValueError('Unsupported VTF version, frame count, dimensions or mip count.')
+    # Before 7.5 a cubemap can end with a 7th face, a sphere map; first frame 0xFFFF says that it has none.
+    cube = bool(flags & 0x4000)
+    faces = (7 if minor < 5 and first_frame != 0xFFFF else 6) if cube else 1
+    if cube and (width != height or depth != 1):
+        raise ValueError('A cubemap VTF needs square faces without depth.')
+    if fmt not in {*VTF_PIXELS, *VTF_BLOCKS}:
         raise ValueError(f'No verified DDS translation for VTF image format {fmt}.')
-    if header_size > Path(path).stat().st_size or header_size < 65:
+    if header_size > Path(path).stat().st_size or header_size < (65 if minor >= 2 else 64):
         raise ValueError('VTF header size exceeds the file.')
     if minor >= 3:
         if len(h) < 80:
@@ -1038,64 +1062,147 @@ def inspect_vtf(path):
         offset = header_size + (((lw + 3) // 4) * ((lh + 3) // 4) * 8 if lw and lh else 0)
     sizes = []
     for mip in range(mips):
-        w, hh = max(1, width >> mip), max(1, height >> mip)
+        w, hh, d = (max(1, size >> mip) for size in (width, height, depth))
         sizes.append(
-            ((w + 3) // 4) * ((hh + 3) // 4) * VTF_BLOCKS[fmt][1]
+            ((w + 3) // 4) * ((hh + 3) // 4) * d * VTF_BLOCKS[fmt][1]
             if fmt in VTF_BLOCKS
-            else w * hh * (3 if fmt in {2, 3} else 4)
+            else w * hh * d * VTF_PIXELS[fmt][0]
         )
-    if offset < header_size or offset + sum(sizes) > Path(path).stat().st_size:
+    stored = Path(path).stat().st_size
+    if cube and faces == 7 and offset + sum(sizes) * frames * 7 > stored >= offset + sum(sizes) * frames * 6:
+        faces = 6  # the file ends after 6
+    if offset < header_size or offset + sum(sizes) * frames * faces > stored:
         raise ValueError('VTF image data is truncated or overlaps the header.')
-    return dict(version=f'{major}.{minor}', width=width, height=height, fmt=fmt, mips=mips, offset=offset, sizes=sizes)
+    if depth > 1 and fmt in VTF_BLOCKS and VTF_BLOCKS[fmt][0] in {b'ATI1', b'ATI2'}:
+        raise ValueError('Season 3 has no volume texture in this block compressed format; nothing was converted.')
+    return dict(
+        version=f'{major}.{minor}',
+        width=width,
+        height=height,
+        depth=depth,
+        frames=frames,
+        faces=faces,
+        cube=cube,
+        fmt=fmt,
+        mips=mips,
+        offset=offset,
+        sizes=sizes,
+    )
 
 
-@rut_job_log.tracked('texture', note=lambda r, source, dest: rut_job_log.dds(dest))
-def convert_vtf(source, dest):
+def inspect_still_vtf(path):
+    """inspect_vtf for a caller that uses 1 flat image."""
+    info = inspect_vtf(path)
+    if info['frames'] * info['faces'] * info['depth'] != 1:
+        raise ValueError('This use needs a VTF of 1 flat image, not an animated, cubemap or volume one.')
+    return info
 
+
+def vtf_parts(info):
+    """The textures a VTF becomes, as (first frame, frames): 1, unless Season 3 cannot hold all its frames in 1."""
+    faces = 6 if info['cube'] else 1
+    each = 1 if info['depth'] > 1 else TEXTURE_SLICES // faces  # a volume texture cannot be an array
+    return [(first, min(each, info['frames'] - first)) for first in range(0, info['frames'], each)]
+
+
+def vtf_part_path(dest, part):
+    dest = Path(dest)
+    return dest.with_name(f'{dest.stem}_part{part + 1}{dest.suffix}') if part else dest
+
+
+def vtf_note(info):
+    """What becomes of the frames, faces and slices, for the job's report; empty for 1 flat image."""
+    notes = []
+    parts = vtf_parts(info)
+    if info['cube']:
+        notes.append(
+            'Cubemap' if info['frames'] == 1 else f'{info["frames"]} frames of a cubemap, stored as a cubemap array'
+        )
+        if info['faces'] == 7:
+            notes.append('Season 3 has no place for the sphere map that old hardware used instead of the 6 faces')
+    elif info['depth'] > 1:
+        notes.append(f'Volume texture of {info["depth"]} slices')
+        if info['fmt'] in VTF_BLOCKS:
+            notes.append('Season 3 has no block compressed volumes, so it is stored as RGBA8 with the same pixels')
+    elif info['frames'] > 1:
+        notes.append(f'{info["frames"]} animation frames, stored as the slices of a texture array')
+    if len(parts) > 1:
+        notes.append(f'More frames than 1 Season 3 texture holds: split over {len(parts)} textures')
+    return '. '.join(notes) + '.' if notes else ''
+
+
+@rut_job_log.tracked('texture', note=lambda r, source, dest, *a: rut_job_log.dds(dest))
+def convert_vtf(source, dest, part=0):
+    """Write 1 of the textures of vtf_parts, with every frame, face, slice and mip of it."""
     info = inspect_vtf(source)
+    first, frames = vtf_parts(info)[part]
+    width, height, depth, mips, fmt = (info[key] for key in ('width', 'height', 'depth', 'mips', 'fmt'))
+    faces = 6 if info['cube'] else 1
+    compressed = fmt in VTF_BLOCKS and depth == 1
+    decode = fmt in VTF_BLOCKS and not compressed
+    dxgi = VTF_DXGI[VTF_BLOCKS[fmt][0]] if compressed else 28 if decode else VTF_PIXELS[fmt][1]
+    pixel = 4 if decode or compressed else 4 if VTF_PIXELS[fmt][2] else VTF_PIXELS[fmt][0]
+    flat = info['frames'] == faces == depth == 1
     h = bytearray(128)
     h[:4] = b'DDS '
-    compressed = info['fmt'] in VTF_BLOCKS
     struct.pack_into(
         '<7I',
         h,
         4,
         124,
-        0x1 | 0x2 | 0x4 | 0x1000 | (0x80000 if compressed else 8) | (0x20000 if info['mips'] > 1 else 0),
-        info['height'],
-        info['width'],
-        info['sizes'][0] if compressed else info['width'] * 4,
-        0,
-        info['mips'],
+        0x1 | 0x2 | 0x4 | 0x1000 | (0x80000 if compressed else 8) | (0x20000 if mips > 1 else 0) | (0x800000 if depth > 1 else 0),
+        height,
+        width,
+        info['sizes'][0] if compressed else width * pixel,
+        depth if depth > 1 else 0,
+        mips,
     )
-    struct.pack_into('<II', h, 76, 32, 4 if compressed else 0x41)
-    if compressed:
-        h[84:88] = VTF_BLOCKS[info['fmt']][0]
+    if flat and compressed:
+        struct.pack_into('<II4s', h, 76, 32, 4, VTF_BLOCKS[fmt][0])
+    elif flat and dxgi in {28, 87}:
+        masks = (0xFF, 0xFF00, 0xFF0000, 0xFF000000) if dxgi == 28 else (0xFF0000, 0xFF00, 0xFF, 0xFF000000)
+        struct.pack_into('<7I', h, 76, 32, 0x41, 0, 32, *masks[:3])
+        struct.pack_into('<I', h, 104, masks[3])
     else:
-        masks = (
-            (0xFF, 0xFF00, 0xFF0000, 0xFF000000) if info['fmt'] in {0, 2, 3} else (0xFF0000, 0xFF00, 0xFF, 0xFF000000)
-        )
-        struct.pack_into('<5I', h, 88, 32, *masks)
-    struct.pack_into('<I', h, 108, 0x1000 | (0x400008 if info['mips'] > 1 else 0))
-    chunks = []
-    with Path(source).open('rb') as stream:
-        stream.seek(info['offset'])
-        for size in reversed(info['sizes']):
-            chunk = stream.read(size)
-            if len(chunk) != size:
-                raise ValueError('VTF image payload changed or was truncated during conversion.')
-            if info['fmt'] in {2, 3}:
-                rgba = bytearray(size // 3 * 4)
-                red, blue = (0, 2) if info['fmt'] == 2 else (2, 0)
-                rgba[0::4] = chunk[red::3]
-                rgba[1::4] = chunk[1::3]
-                rgba[2::4] = chunk[blue::3]
-                rgba[3::4] = b'\xff' * (size // 3)
-                chunk = bytes(rgba)
-            chunks.append(chunk)
+        struct.pack_into('<II4s', h, 76, 32, 4, b'DX10')
+        h += struct.pack('<5I', dxgi, 4 if depth > 1 else 3, 4 if info['cube'] else 0, frames if depth == 1 else 1, 0)
+    struct.pack_into(
+        '<II',
+        h,
+        108,
+        0x1000 | (0x400008 if mips > 1 else 0) | (0 if flat else 8),
+        0xFE00 if info['cube'] else 0x200000 if depth > 1 else 0,
+    )
+    # A VTF stores its mips smallest first and all images of a mip together; a DDS stores each image with its mips.
+    images = info['frames'] * info['faces']
+    offsets = [info['offset'] + sum(info['sizes'][mip + 1 :]) * images for mip in range(mips)]
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(h + b''.join(reversed(chunks)))
+    with Path(source).open('rb') as stream, dest.open('wb') as out:
+        out.write(h)
+        for frame in range(first, first + frames):
+            for face in range(faces):
+                for mip, size in enumerate(info['sizes']):
+                    stream.seek(offsets[mip] + (frame * info['faces'] + face) * size)
+                    chunk = stream.read(size)
+                    if len(chunk) != size:
+                        raise ValueError('VTF image payload changed or was truncated during conversion.')
+                    if decode:
+                        from port_vtf_atlas import decode_frame
+
+                        one = size // max(1, depth >> mip)
+                        chunk = b''.join(
+                            decode_frame(chunk[at : at + one], max(1, width >> mip), max(1, height >> mip), fmt)
+                            for at in range(0, size, one)
+                        )
+                    elif not compressed and VTF_PIXELS[fmt][2]:
+                        stride = VTF_PIXELS[fmt][0]
+                        rgba = bytearray(b'\xff' * (size // stride * 4))
+                        for channel, at in enumerate(VTF_PIXELS[fmt][2]):
+                            if at != 0xFF:
+                                rgba[channel::4] = chunk[at::stride]
+                        chunk = bytes(rgba)
+                    out.write(chunk)
     return dest
 
 
@@ -2500,27 +2607,33 @@ def run_port(rows, options, emit=None, cancel=None):
                 from batch_work_cache import cached_bytes
                 from tempfile import TemporaryDirectory
 
-                def produce_vtf():
+                info = inspect_vtf(source)
+                parts = [vtf_part_path(dest, part) for part in range(len(vtf_parts(info)))]
+
+                def produce_vtf(part):
                     with TemporaryDirectory(prefix='.vtf-work-', dir=run) as temporary:
-                        converted = Path(temporary) / 'converted.dds'
-                        convert_vtf(source, converted)
-                        return converted.read_bytes()
+                        return convert_vtf(source, Path(temporary) / 'converted.dds', part).read_bytes()
 
                 def write_vtf():
-                    payload = cached_bytes(
-                        'static-vtf',
-                        {
-                            'source_sha256': source_digest,
-                            'target': target,
-                            'transform': 'static-vtf-to-dds-v1',
-                            'converter': keys.version,
-                        },
-                        produce_vtf,
-                    )
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(payload)
+                    for part, path in enumerate(parts):
+                        path.write_bytes(
+                            cached_bytes(
+                                'vtf',
+                                {
+                                    'source_sha256': source_digest,
+                                    'target': target,
+                                    'transform': 'vtf-to-dds-v2',
+                                    'part': part,
+                                    'converter': keys.version,
+                                },
+                                lambda: produce_vtf(part),
+                            )
+                        )
                 _, hit = project(scoped_cache, keys.key(row, index), job, write_vtf)
-                native.append(inspect_one(dest, target, dependencies, root))
+                native.extend(inspect_one(path, target, dependencies, root) for path in parts)
+                if note := vtf_note(info):
+                    report['warnings'].append(f'{source.name}: {note}')
             elif row['action'] == 'Convert model':
                 import port_models
                 if index in model_results:

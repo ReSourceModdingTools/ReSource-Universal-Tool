@@ -446,7 +446,7 @@ void porting_ui(State &s)
         return values.try_emplace(std::string("porting/native/") + name, initial).first->second;
     };
     auto &selectionText =
-        pref("selection", R"({"schema":"resource-port-selection-v1","files":[],"packages":[],"assets":[]})");
+        pref("selection", port_selection::kEmpty);
     auto &output = pref("output");
     auto &name = pref("name", "ported_assets");
     auto &target = pref("target", "apex-s3");
@@ -461,21 +461,10 @@ void porting_ui(State &s)
         return true;
     };
     auto parseSelection = [&]() {
-        J d;
-        d.Parse(selectionText.c_str());
-        if (d.HasParseError() || !d.IsObject() || str(d, "schema") != "resource-port-selection-v1")
-            throw Error("Invalid asset selection descriptor");
-        for (auto field : {"files", "packages", "assets"})
-            if (!d.HasMember(field))
-                d.AddMember(V(field, d.GetAllocator()), V(rapidjson::kArrayType), d.GetAllocator());
-        for (auto field : {"files", "packages", "assets"})
-            if (!d[field].IsArray())
-                throw Error(std::string("Selection field must be an array: ") + field);
+        auto d = port_selection::parse(selectionText, "The list of assets to port is damaged");
         if (d.HasMember("asset") && d["assets"].Empty())
         {
-            V asset;
-            asset.CopyFrom(d["asset"], d.GetAllocator());
-            d["assets"].PushBack(asset, d.GetAllocator());
+            port_selection::add(d, "assets", d["asset"]);
             d.RemoveMember("asset");
         }
         return d;
@@ -484,47 +473,10 @@ void porting_ui(State &s)
         auto d = parseSelection();
         return !d["files"].Empty() || !d["assets"].Empty();
     };
-    auto mergeRequest = [&](const J &request) {
+    auto mergeRequest = [&](const std::string &file) {
+        const auto request = port_selection::parse(read(path_utf8(file)), "The file holds no list of assets");
         auto d = parseSelection();
-        auto &allocator = d.GetAllocator();
-        for (auto field : {"files", "packages", "assets"})
-        {
-            if (!request.HasMember(field))
-                continue;
-            if (!request[field].IsArray())
-                throw Error(std::string("Selection field must be an array: ") + field);
-            for (auto &item : request[field].GetArray())
-            {
-                bool exists = false;
-                for (auto &old : d[field].GetArray())
-                {
-                    if (item.IsString() && old.IsString() && !_stricmp(item.GetString(), old.GetString()))
-                        exists = true;
-                    if (item.IsObject() && old.IsObject() && !str(item, "guid").empty() &&
-                        str(item, "guid") == str(old, "guid"))
-                        exists = true;
-                }
-                if (!exists)
-                {
-                    V copy;
-                    copy.CopyFrom(item, allocator);
-                    d[field].PushBack(copy, allocator);
-                }
-            }
-        }
-        if (request.HasMember("asset") && request["asset"].IsObject())
-        {
-            bool exists = false;
-            for (auto &old : d["assets"].GetArray())
-                if (str(old, "guid") == str(request["asset"], "guid"))
-                    exists = true;
-            if (!exists)
-            {
-                V copy;
-                copy.CopyFrom(request["asset"], allocator);
-                d["assets"].PushBack(copy, allocator);
-            }
-        }
+        port_selection::merge(d, request);
         selectionText = json(d);
     };
     auto requestPath = rsr::workspace_root() / "projects" / "porting-native-selection.json";
@@ -708,16 +660,20 @@ void porting_ui(State &s)
         view.inspecting = false;
     }
     // The host transfers RSX requests through the existing action fields.
-    auto incoming = values.find("porting/inspect/request");
-    if (!busy && incoming != values.end() && !incoming->second.empty() && incoming->second != pref("last-request"))
+    if (auto incoming = values.find("porting/inspect/request");
+        !busy && incoming != values.end() && !incoming->second.empty())
     {
-        J d;
-        d.Parse(read(path_utf8(incoming->second)).c_str());
-        if (d.HasParseError() || str(d, "schema") != "resource-port-selection-v1")
-            throw Error("Invalid ReSearch selection request");
-        mergeRequest(d);
-        pref("last-request") = incoming->second;
-        rescan();
+        const auto request = port_selection::take(incoming->second);
+        try
+        {
+            mergeRequest(request);
+            rescan();
+        }
+        catch (const std::exception &e)
+        {
+            // The lane stays usable with what it had.
+            s.error = "The assets sent from ReSource ReSearch could not be added: " + std::string(e.what());
+        }
     }
     auto addPaths = [&](bool folder) {
         std::vector<std::string> paths;
@@ -785,7 +741,7 @@ void porting_ui(State &s)
         rescan();
     };
     auto clearQueue = [&]() {
-        selectionText = R"({"schema":"resource-port-selection-v1","files":[],"packages":[],"assets":[]})";
+        selectionText = port_selection::kEmpty;
         view.rows.SetArray();
         view.dependencies.SetArray();
         view.selected.clear();
@@ -798,11 +754,7 @@ void porting_ui(State &s)
         auto path = pick();
         if (!path.empty())
         {
-            J d;
-            d.Parse(read(path_utf8(path)).c_str());
-            if (d.HasParseError() || str(d, "schema") != "resource-port-selection-v1")
-                throw Error("Invalid ReSearch selection request");
-            mergeRequest(d);
+            mergeRequest(path);
             rescan();
         }
     };
@@ -822,6 +774,7 @@ void porting_ui(State &s)
     const size_t ready = view.rowsReady;
     const bool missingRows = view.rowsMissing;
     const bool active = s.running || !s.queue.empty() || view.awaiting != 0;
+    const bool ownJob = view.awaiting != 0 || jobs_active(s, PortingPage); // only this lane's jobs can be cancelled here
     const auto packer = effective_pack_tool(s);
     const bool packReady =
         pref("pack", "false") != "true" || (!packer.empty() && fs::is_regular_file(path_utf8(packer)));
@@ -843,11 +796,9 @@ void porting_ui(State &s)
         ++view.rowsRevision;
     };
     auto cancelPort = [&]() {
-        s.queue.clear();
-        s.cancel = true;
-        if (auto job = s.job.load())
-            TerminateJobObject(job, 130);
+        cancel_jobs(s, PortingPage);
         view.awaiting = 0;
+        view.inspecting = false;
         view.valid = false;
         port_run_end(view.run);
         view.summary = "Cancelled. Reinspect before starting again.";
@@ -912,7 +863,7 @@ void porting_ui(State &s)
             startPort();
             break;
         case PortCancel:
-            if (active)
+            if (ownJob)
                 cancelPort();
             break;
         case PortToggleLog:
@@ -960,23 +911,17 @@ void porting_ui(State &s)
         auto &text = pref((std::string(kind) + "-packages").c_str(), "[]");
         J doc;
         doc.Parse(text.c_str());
-        if (!doc.IsArray())
-            doc.SetArray();
-        for (auto &path : paths)
-        {
-            auto ext = path_utf8(path).extension().wstring();
-            if (_wcsicmp(ext.c_str(), L".rpak") && (!source || _wcsicmp(ext.c_str(), L".vpk")))
-                throw Error("Choose an existing " + std::string(kind) + " RPAK" + (source ? " or VPK" : ""));
-            bool exists = false;
-            for (auto &item : doc.GetArray())
-                if (item.IsString() && !_stricmp(item.GetString(), path.c_str()))
-                    exists = true;
-            if (!exists)
-                doc.PushBack(V(path.c_str(), doc.GetAllocator()), doc.GetAllocator());
-        }
+        const auto refused = port_selection::add_packages(doc, paths, source);
         text = json(doc);
-        if (!paths.empty())
+        if (refused.size() < paths.size())
             rescan();
+        if (!refused.empty())
+        {
+            std::string names;
+            for (const auto &path : refused)
+                names += (names.empty() ? "" : ", ") + path_text(path_utf8(path).filename());
+            throw Error("Not added, only RPAK" + std::string(source ? " and VPK" : "") + " packages fit here: " + names);
+        }
     };
     auto removePackage = [&](const char *kind) {
         auto &selected = pref((std::string(kind) + "-selected").c_str());
@@ -1198,11 +1143,12 @@ void porting_ui(State &s)
         ui::HeaderTail tail;
         tail.log_label = view.logLabel;
         tail.log_tone = view.logDock ? ui::Tone::Accent : ui::Tone::Dim;
-        tail.primary_label = active ? "Cancel" : view.portLabel;
-        tail.primary_icon = active ? ui::Icon::Stop : ui::Icon::RePort;
-        tail.primary_enabled = active || canStart;
+        tail.primary_label = ownJob ? "Cancel" : view.portLabel;
+        tail.primary_icon = ownJob ? ui::Icon::Stop : ui::Icon::RePort;
+        tail.primary_enabled = ownJob || canStart;
         tail.primary_tooltip =
-            active              ? "Stop the running inspection or port"
+            ownJob              ? "Stop the running inspection or port"
+            : active            ? "Another job is running"
             : canStart          ? "Port and validate every queued asset. Source files are preserved."
             : view.rows.Empty() ? "Add assets to the queue first"
             : !packReady        ? "Locate RePackage in Preferences > Paths before packing"
@@ -1214,7 +1160,7 @@ void porting_ui(State &s)
         if (headerResult & ui::HeaderLogClicked)
             runCommand(PortToggleLog);
         if (headerResult & ui::HeaderPrimaryClicked)
-            runCommand(active ? PortCancel : PortStart);
+            runCommand(ownJob ? PortCancel : PortStart);
     };
     refreshView(); // commands above may have changed the rows
 

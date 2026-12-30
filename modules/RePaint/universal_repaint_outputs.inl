@@ -20,7 +20,7 @@ void verify(State &s)
             s.result = 1;
             s.reportCodes[RePaintPage] = 1;
             if (!s.history.empty())
-                s.history.back() = "source-customization: missing output";
+                s.history.back().note = "Missing output";
             s.append_system_output("\nMissing output: " + file + "\n");
         }
     }

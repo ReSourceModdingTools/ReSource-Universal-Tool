@@ -502,7 +502,12 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     ui::job_log::started(pi.dwProcessId);
     rsr::job_log::Program program(pi.dwProcessId, path_text(fs::path(cmd), false));
     if (owner)
+    {
         owner->job = job;
+        // A cancel that came before the worker had started finds its job here.
+        if (owner->cancel)
+            TerminateJobObject(job, ui::job_log::kCancelled);
+    }
     CloseHandle(pi.hThread);
     char b[8192];
     DWORD n;
@@ -539,6 +544,8 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
                         event["page"].IsInt() && event.HasMember("code") && event["code"].IsInt())
                         owner->preparedCompletions.push_back(
                             {event["page"].GetInt(), event["id"].GetUint64(), event["code"].GetInt()});
+                    if (!event.HasParseError() && str(event, "schema") == "resource-conversion-output-v1")
+                        owner->declaredOutput = str(event, "output");
                     if (!event.HasParseError() && str(event, "kind") == "asset-converted" &&
                         !str(event, "path").empty())
                         owner->portConvertedPaths.insert(str(event, "path"));
@@ -713,11 +720,16 @@ void event(State &, int);
 void finished(State &);
 void run(State &);
 }
+// The page a job is filed under: both RUI pages share 1.
+int job_page(int page)
+{
+    return page == NativeRuiPage ? RuiEditorPage : page;
+}
 void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
 {
     if (args.empty())
         return;
-    State::QueuedJob job{std::move(args), s.page == NativeRuiPage ? RuiEditorPage : s.page};
+    State::QueuedJob job{std::move(args), job_page(s.page)};
     if (job.page == GameSystemsPage || job.page == RePaintPage)
         job.system = systems::snapshot(s, s.tool, s.action);
     if (recordInProject)
@@ -731,6 +743,7 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
             arg == "inspect" || arg == "jobs" || arg == "validate" || arg == "preview" || arg == "routes" ||
             arg == "describe" || arg == "reflect")
             converts = false;
+    job.looks = !converts;
     if (converts)
     {
         std::vector<std::string> inputs;
@@ -747,7 +760,12 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
             {
                 row.state = 1;
                 job.preparedPage = s.page;
-                job.preparedId = row.id;
+                job.preparedRows = {row.id};
+                // Only the worker knows what a relative path means to it; it declares its output then.
+                if (auto output = job_queue::output_argument(job.args); path_utf8(output).is_absolute())
+                    job.output = std::move(output);
+                row.output.clear();
+                row.made = prepared_record_of(s, row.path);
                 break;
             }
     }
@@ -761,7 +779,7 @@ void tick(State &s)
         for (const auto &result : s.preparedCompletions)
             for (auto &row : s.prepared[result.page])
                 if (row.id == result.id)
-                    row.state = result.code == -1 ? 2 : result.code == 0 ? 3 : 4;
+                    row.state = job_queue::row_state(result.code);
         s.preparedCompletions.clear();
     }
     if (s.running)
@@ -771,32 +789,42 @@ void tick(State &s)
         if (WaitForSingleObject(s.worker.native_handle(), 0) != WAIT_OBJECT_0)
             return;
         s.worker.join();
+        job_queue::settle(s, s.current, s.result);
+        std::scoped_lock lock(s.mutex);
+        if (s.result == 0)
+            job_queue::deliver(s, s.current, s.declaredOutput);
+        s.declaredOutput.clear();
     }
     if (s.activeSystem)
     {
         repaint::verify(s);
         systems::finished(s);
     }
+    job_queue::drop_cancelled(s, [&](const State::QueuedJob &job) {
+        std::scoped_lock lock(s.mutex);
+        s.reports[job.page].clear();
+        s.reportCodes[job.page] = job_queue::kCancelled;
+        s.history.push_back({job.args.front(), job_queue::kCancelled, job.looks});
+        ++s.completed;
+    });
     if (s.queue.empty() || (!map_editor_process && rsr::ui::hibernate::rebuild_active()))
         return; /* host: no new jobs while ReBuild is active; ReBuild's own process keeps its project records */
-    auto item = std::move(s.queue.front());
+    s.current = std::move(s.queue.front());
+    auto &item = s.current;
     s.activeSystem = std::move(item.system);
     if (s.activeSystem)
         systems::event(s, -1);
     auto args = std::move(item.args);
     const auto page = item.page;
-    const auto preparedPage = item.preparedPage;
-    const auto preparedId = item.preparedId;
+    const bool looks = item.looks;
     auto projectFile = std::move(item.projectFile);
-    if (preparedId)
-        for (auto &row : s.prepared[preparedPage])
-            if (row.id == preparedId)
-                row.state = 2;
+    if (args.front() != "conversion-batch") // a batch reports the start of each row itself
+        job_queue::mark(s, item, job_queue::Converting);
     s.queue.erase(s.queue.begin());
     s.running = true;
     s.cancel = false;
     auto python = s.python;
-    s.worker = std::thread([&s, args = std::move(args), python, page, preparedPage, preparedId,
+    s.worker = std::thread([&s, args = std::move(args), python, page, looks,
                             projectFile = std::move(projectFile)] {
         int code = 2;
         std::string report;
@@ -830,13 +858,26 @@ void tick(State &s)
         s.reports[page] = s.lastReport;
         s.reportCodes[page] = code;
         s.result = code;
-        if (preparedId)
-            s.preparedCompletions.push_back({preparedPage, preparedId, code});
-        s.history.push_back(args.front() + ": " + (code == 0 ? "completed" : "failed (" + std::to_string(code) + ")"));
+        s.history.push_back({args.front(), code, looks});
         s.log += "\nExit code: " + std::to_string(code) + "\n";
         ++s.completed;
         s.running = false;
     });
+}
+bool jobs_active(const State &s, int page)
+{
+    return job_queue::active(s, job_page(page));
+}
+void cancel_jobs(State &s, int page)
+{
+    job_queue::cancel(s, job_page(page), [&] {
+        if (auto h = s.job.load())
+            TerminateJobObject(h, ui::job_log::kCancelled);
+    });
+}
+void cancel_current_job(State &s)
+{
+    cancel_jobs(s, job_queue::current_page(s, s.page));
 }
 std::string key(State &s, const V &f)
 {
@@ -2482,9 +2523,7 @@ void register_shell_commands()
         "catalog.cancel", "Cancel job", "Catalog", ui::Icon::Stop,
         [] {
             auto &s = state();
-            s.queue.clear();
-            if (auto h = s.job.load())
-                TerminateJobObject(h, ui::job_log::kCancelled);
+            cancel_current_job(s);
         },
         "catalog", "stop");
     auto &groups = state().catalog["tools"];
@@ -2562,9 +2601,7 @@ void job_status_row(State &s)
     ImGui::SameLine(0, m.space_l);
     if (ui::icon_button("##cancel-job", ui::Icon::Stop, "Cancel job", false, ui::Tone::Neutral))
     {
-        s.queue.clear();
-        if (auto h = s.job.load())
-            TerminateJobObject(h, ui::job_log::kCancelled);
+        cancel_current_job(s);
     }
     ImGui::SameLine();
     if (ui::icon_button("##clear-log", ui::Icon::Trash, "Clear log"))

@@ -86,6 +86,9 @@ namespace rsr
 {
 void test_game_material_packages();
 void test_material_references();
+void test_job_queue();
+void test_port_selection();
+void test_prepared_record();
 void test_asset_locator_order();
 }
 namespace
@@ -1138,6 +1141,9 @@ void self_test()
     check_family("efct-edit", efct_edit::test_efct_edit);
     check_family("guid", test_guid);
     check_family("wrap", test_wrap);
+    check_family("job-queue", test_job_queue);
+    check_family("port-selection", test_port_selection);
+    check_family("prepared-record", test_prepared_record);
     check_family("rpak-resident-models", test_rpak_resident_models);
     check_family("rpak-codec", test_rpak_codec);
     check_family("studio-model", test_studio_model);

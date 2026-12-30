@@ -153,8 +153,12 @@ const ModelsView::Entry &models_entry(const State::PreparedAsset &row)
              it != end && !ec; it.increment(ec))
             if (lower(path_text(it->path().extension())) == ".rmdl")
             {
-                e.converted = path_text(it->path(), false);
-                break;
+                // A model can come with others, such as its broken pieces; its own keeps its name.
+                const bool own = lower(path_text(it->path().stem())) == lower(path_text(path.stem()));
+                if (own || e.converted.empty())
+                    e.converted = path_text(it->path(), false);
+                if (own)
+                    break;
             }
     return entries.emplace(id, std::move(e)).first->second;
 }
@@ -173,9 +177,7 @@ void models_field(State &s, const V &f)
 }
 void models_cancel(State &s)
 {
-    s.queue.clear();
-    if (auto h = s.job.load())
-        TerminateJobObject(h, 130);
+    cancel_jobs(s, s.page);
 }
 void models_page(State &s)
 {
@@ -206,6 +208,7 @@ void models_page(State &s)
     rsr::ui::palette::set_context("catalog");
     register_catalog_operations(s);
     prepared_register_palette();
+    prepared_watch(s);
     static const bool captured = rsr::env_setting_w(L"RSR_GUI_CAPTURE_PATH", nullptr, 0) != 0;
     static const bool expandAll = captured && rsr::env_setting_w(L"RSR_GUI_CAPTURE_EXPAND_OPTIONS", nullptr, 0);
     static const bool captureBatch = captured && rsr::env_setting_w(L"RSR_GUI_CAPTURE_RUN_BATCH", nullptr, 0);
@@ -334,11 +337,11 @@ void models_page(State &s)
         for (int i = 0; i < int(rows.size()); ++i)
         {
             const auto &e = models_entry(rows[i]);
-            pending += rows[i].state != 3;
+            pending += prepared_state(rows[i]) != job_queue::Converted;
             failed += rows[i].state == 4;
             ++formats[report_view::words({"versions", e.format.c_str()})];
             if (queue_icontains(e.name, view.filter))
-                c.groups[rows[i].state == 4 ? 0 : rows[i].state == 3 ? 2 : 1].rows.push_back(i);
+                c.groups[rows[i].state == 4 ? 0 : prepared_state(rows[i]) == 3 ? 2 : 1].rows.push_back(i);
         }
         if (!rows.empty())
         {
@@ -362,12 +365,13 @@ void models_page(State &s)
             r.title = e.name;
             const auto game = report_view::words({"versions", e.format.c_str()});
             r.detail = e.format.empty() ? e.ext : game.empty() ? e.format : game + ", " + e.format;
-            static const char *const states[] = {"", ", queued", ", converting", ", converted", ", failed"};
-            if (row.state > 0 && row.state < int(std::size(states)))
-                r.detail += states[row.state];
+            static const char *const states[] = {"", ", queued", ", converting", ", converted", ", failed", ", cancelled"};
+            const int state = prepared_state(row);
+            if (state > 0 && state < int(std::size(states)))
+                r.detail += states[state];
             r.tip = row.path + "\n" + (row.output.empty() ? std::string("Output: use tool settings") : row.output);
             r.state = row.state == 4   ? stage::RowState::Blocked
-                      : row.state == 3 ? stage::RowState::Done
+                      : state == 3 ? stage::RowState::Done
                       : row.state == 2 ? stage::RowState::Working
                                        : stage::RowState::Waiting;
             r.selected = selected == i;
@@ -652,9 +656,9 @@ void models_page(State &s)
             stage::Sheet sheet;
             sheet.name = entry->name;
             sheet.tip = asset->path;
-            static const char *const states[] = {"ready to convert", "queued", "converting", "converted", "failed"};
+            static const char *const states[] = {"ready to convert", "queued", "converting", "converted", "failed", "cancelled"};
             sheet.status = (entry->format.empty() ? entry->ext : std::string("Model")) + ", " +
-                           states[std::clamp(asset->state, 0, int(std::size(states)) - 1)];
+                           states[std::clamp(prepared_state(*asset), 0, int(std::size(states)) - 1)];
             sheet.blocked = asset->state == 4;
             sheet.removable = !busy;
             sheet.remove_tip = "Remove from the list";

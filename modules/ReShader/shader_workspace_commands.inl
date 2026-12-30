@@ -32,6 +32,10 @@ void shader_run_command(State &s, ShaderWorkspace &w)
     case ShaderCmd::RunAll:
         shader_run_batch(s, w, w.batch, false);
         break;
+    case ShaderCmd::CancelRun:
+        if (w.runPhase)
+            cancel_jobs(s, w.runPage);
+        break;
     case ShaderCmd::RunJob:
         shader_run_one(s, w, arg < 0 ? w.job : arg);
         break;
@@ -307,6 +311,8 @@ void shader_register_palette()
     static const Item items[] = {
         {"reshader.run-all", "Run all shader jobs", "reshader", ui::Module::RePort, ShaderCmd::RunAll, 0, ui::Icon::Play,
          "batch convert run", ReportShadersPage},
+        {"reshader.cancel", "Cancel shader jobs", "reshader", ui::Module::RePort, ShaderCmd::CancelRun, 0, ui::Icon::Stop,
+         "stop abort", ReportShadersPage},
         {"reshader.run-job", "Convert this shader job", "reshader", ui::Module::RePort, ShaderCmd::RunJob, 0, ui::Icon::Play,
          "job convert single", ReportShadersPage},
         {"reshader.open-batch", "Open shader batch", "reshader", ui::Module::RePort, ShaderCmd::OpenBatch, 0,

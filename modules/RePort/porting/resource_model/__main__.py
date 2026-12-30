@@ -52,6 +52,8 @@ def _publish(outputs, output, source, receipt):
     if isinstance(report, dict):
         report['output'] = str(destination)
     print(f'Output: {destination}', file=sys.stderr, flush=True)
+    # The app reads this line: the folder is not always the one asked for.
+    print(json.dumps({'schema': 'resource-conversion-output-v1', 'output': str(destination)}), file=sys.stderr, flush=True)
     return destination
 
 

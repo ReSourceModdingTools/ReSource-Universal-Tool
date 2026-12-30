@@ -3735,8 +3735,10 @@ void studio_details(State &s, ID3D11Device *device)
         return;
     if (s.editor.selection().size() != 1)
     {
-        if (s.editor.selection().empty())
-            entity_scripts_ui::map_section(s); // the map's own level scripts
+        // The map's own level scripts, unless the Scripts category shows them: 1 text editor at a time.
+        if (s.editor.selection().empty() &&
+            ImGui::GetFrameCount() - entity_scripts_ui::ui_of(s).placed_frame > 1)
+            entity_scripts_ui::map_section(s);
         inspector(s);
         return;
     }

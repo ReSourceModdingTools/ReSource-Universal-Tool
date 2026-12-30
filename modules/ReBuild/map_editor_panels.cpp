@@ -33,6 +33,7 @@ void pane_header(const char *label)
 #include "map_editor_inspector_notes.inl"
 
 #include "rb_entity_editor_s3.inl"
+#include "map_editor_cheat_sheet.inl"
 
 #include "map_entity_io_panel.inl"
 

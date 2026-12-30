@@ -75,12 +75,20 @@ void place(State &s, std::string name, bool bind)
 
 bool palette(State &s, int category, const char *filter)
 {
-    if (category != 1) // Entities are added from the Entities category only.
+    // Which classes a Place category lists; the others list none.
+    const auto listed_here = [category](std::string_view name) {
+        return category == 1                       ? true
+               : category == scripts_category      ? entity_io::script_class(name)
+               : category == script_props_category ? rb_class_is_s3("script_prop", name)
+                                                   : rb_class_is_s3("mover", name);
+    };
+    if (category != 1 && category != scripts_category && category != script_props_category &&
+        category != movers_category)
         return false;
     static bool bind = false;
     // Built again only when another game is chosen.
     static const S3EntityClass *listed = nullptr;
-    static std::vector<EntityClassGroup> groups;
+    static std::map<int, std::vector<EntityClassGroup>> lists;
     const auto classes = rb_entity_schema_s3();
     if (classes.empty())
     {
@@ -91,12 +99,17 @@ bool palette(State &s, int category, const char *filter)
         return true;
     }
     if (listed != classes.data())
+        lists.clear();
+    listed = classes.data();
+    const auto [list, fresh] = lists.try_emplace(category);
+    auto &groups = list->second;
+    if (fresh)
     {
         std::vector<std::string_view> names;
         for (const auto &cls : classes)
-            names.push_back(cls.classname);
+            if (listed_here(cls.classname))
+                names.push_back(cls.classname);
         groups = group_entity_classes(names);
-        listed = classes.data();
     }
     auto visible = [&](const EntityClassRow &row) {
         return !*filter || matches(entity_class_words(row.classname), filter) || matches(row.classname, filter) ||
@@ -109,7 +122,8 @@ bool palette(State &s, int category, const char *filter)
         return false;
     ImGui::PushID("s3-palette");
     ImGui::BeginDisabled(busy(s));
-    ImGui::SeparatorText("All entities");
+    if (category == 1)
+        ImGui::SeparatorText("All entities");
     if (!s.editor.selection().empty())
         ImGui::Checkbox("Use selected brushes", &bind),
             ImGui::SetItemTooltip("Turn the selected brushes into the entity you pick instead of placing a point");

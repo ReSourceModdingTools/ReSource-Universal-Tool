@@ -252,6 +252,39 @@
     "prop_"
    ]
   },
+  "script_prop": {
+   "kinds": [
+    "prop"
+   ],
+   "except_kinds": [
+    "static_prop"
+   ]
+  },
+  "mover": {
+   "kinds": [
+    "linear_mover",
+    "physics_mover",
+    "script_mover",
+    "train_node"
+   ],
+   "exact": [
+    "func_physbox",
+    "func_pushable",
+    "simple_physics_brush"
+   ],
+   "prefixes": [
+    "func_door",
+    "func_rot",
+    "func_train",
+    "func_tracktrain",
+    "move_",
+    "phys_",
+    "prop_physics",
+    "script_mover",
+    "script_rotator",
+    "script_seesaw"
+   ]
+  },
   "static_prop": {
    "exact": [
     "prop_static"

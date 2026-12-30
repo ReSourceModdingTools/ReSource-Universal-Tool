@@ -2679,6 +2679,8 @@ struct State
         asset_preview_revision{~std::uint64_t{}}, auto_sky_prop_serial{~std::uint64_t{0}};
     bool asset_marker_rebuild{}, asset_append_more{};
     bool demo_capture{}, live_reflections{}, show_shortcuts{};
+    bool show_cheat_sheet{}, cheat_bindings{}, cheat_turn{}; // the Cheat Sheet, its page, and a page asked for
+    std::string cheat_filter;
     float live_reflection_hz = 1;
     unsigned live_reflection_resolution = 128;
     double last_reflection_time = -100;
@@ -3573,6 +3575,9 @@ bool details(State &s, const Entity &e);
 } // namespace s3_editor
 
 void place_script_entity(State &s);
+void place_map_scripts(State &s); // the map's own scripts in the Scripts category
+void open_cheat_sheet(State &s, bool bindings, std::string filter = {});
+void draw_cheat_sheet(State &s);
 bool draw_entity_io(State &s, const Entity &e);
 // Surface materials of the selection, read from the brush faces in the document
 // (the material lives on Face::material, never in entity properties). Selection
@@ -5654,8 +5659,8 @@ void tool_body(State &s, ID3D11Device *device);
 const char *tool_title(const State &s);
 void model_browser_settings(State &s, ID3D11Device *device); // map_editor_right.inl
 void model_browser_list(State &s, ID3D11Device *device);
-// Place category that hosts material painting and blending.
-constexpr int paint_category = 13;
+// Place categories other code names (indexes into draw_place_panel's list); paint hosts painting and blending.
+constexpr int scripts_category = 13, script_props_category = 14, movers_category = 15, paint_category = 16;
 void draw_place_panel(State &s, ID3D11Device *device);
 namespace skybox_wf
 {

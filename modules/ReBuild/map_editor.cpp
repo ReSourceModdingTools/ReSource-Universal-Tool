@@ -231,6 +231,7 @@ void draw_map_editor(ID3D11Device *device)
             }
             ImGui::End();
         }
+        draw_cheat_sheet(s);
         if (!(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable))
             draw_editor_authoring_windows(s, false);
         const bool docked_ui =

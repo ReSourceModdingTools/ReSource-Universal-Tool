@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "surface_values",
   "label": "Surface values",
-  "category": "Surface",
+  "category": "Lighting",
   "description": "Constant gloss, specular, ambient occlusion and opacity.",
   "params": [
     {

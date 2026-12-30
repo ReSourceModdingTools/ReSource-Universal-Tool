@@ -440,6 +440,7 @@ void shader_build_views(State &s, ShaderWorkspace &w)
         v.stages = r.stages;
         v.package = r.package;
         v.work = r.work;
+        v.manifest = r.manifest;
         v.verified = r.verified;
         if (r.status == "exported" || r.status == "packed" || r.status == "verified_offline" ||
             r.status == "verified_readback")
@@ -546,6 +547,7 @@ void shader_read_report(State &s, ShaderWorkspace &w)
             r.reason = str(row, "reason");
             r.package = str(row, "package");
             r.work = str(row, "work_directory");
+            r.manifest = str(row, "manifest");
             r.verified = flag(row, "rsx_verified");
             r.percent = -1;
             if (row.HasMember("progress_percent") && row["progress_percent"].IsUint() &&

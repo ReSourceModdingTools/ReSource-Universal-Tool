@@ -1,0 +1,86 @@
+{
+  "schema": "resource-shader-parameters-v1",
+  "groups": [
+    {
+      "label": "Color",
+      "parameters": [
+        {"name": "c_albedoTint", "label": "Albedo tint", "common": true},
+        {"name": "c_opacity", "label": "Opacity", "common": true},
+        {"name": "c_overbrightFactor", "label": "Overbright"},
+        {"name": "c_fogColorFactor", "label": "Fog color"}
+      ]
+    },
+    {
+      "label": "Specular and gloss",
+      "parameters": [
+        {"name": "c_perfGloss", "label": "Gloss", "common": true},
+        {"name": "c_glossScale", "label": "Gloss scale", "common": true},
+        {"name": "c_perfSpecColor", "label": "Specular color", "common": true},
+        {"name": "c_specularTint", "label": "Specular tint", "common": true},
+        {"name": "c_specIntensity", "label": "Specular intensity", "common": true},
+        {"name": "c_useAlphaModulateSpecular", "label": "Alpha modulates specular"}
+      ]
+    },
+    {
+      "label": "Emissive",
+      "parameters": [
+        {"name": "c_emissiveTint", "label": "Emissive tint", "common": true},
+        {"name": "c_emissiveColor", "label": "Emissive color", "common": true},
+        {"name": "c_useAlphaModulateEmissive", "label": "Alpha modulates emissive"}
+      ]
+    },
+    {
+      "label": "Textures",
+      "parameters": [
+        {"name": "c_normalStrength", "label": "Normal map strength", "common": true},
+        {"name": "c_useAmbientOcclusion", "label": "Ambient occlusion", "common": true},
+        {"name": "c_useDetail", "label": "Detail texture"},
+        {"name": "c_detailTiling", "label": "Detail tiling", "common": true},
+        {"name": "c_uvScale", "label": "UV tiling", "common": true}
+      ]
+    },
+    {
+      "label": "UV",
+      "parameters": [
+        {"uv": ["c_uv1RotScaleX", "c_uv1RotScaleY", "c_uv1Translate"], "label": "Texture 1", "common": true},
+        {"uv": ["c_uv2RotScaleX", "c_uv2RotScaleY", "c_uv2Translate"], "label": "Texture 2", "common": false},
+        {"uv": ["c_uv3RotScaleX", "c_uv3RotScaleY", "c_uv3Translate"], "label": "Texture 3", "common": false},
+        {"uv": ["c_uv4RotScaleX", "c_uv4RotScaleY", "c_uv4Translate"], "label": "Texture 4", "common": false},
+        {"uv": ["c_uv5RotScaleX", "c_uv5RotScaleY", "c_uv5Translate"], "label": "Texture 5", "common": false}
+      ]
+    },
+    {
+      "label": "Opacity and fade",
+      "parameters": [
+        {"name": "c_alphaTestReference", "label": "Alpha test reference", "common": true},
+        {"name": "c_alphaEdgeFadeExponent", "label": "Edge fade exponent"},
+        {"name": "c_alphaEdgeFadeInner", "label": "Edge fade inner"},
+        {"name": "c_alphaEdgeFadeOuter", "label": "Edge fade outer"},
+        {"name": "c_alphaDistanceFadeScale", "label": "Distance fade scale"},
+        {"name": "c_alphaDistanceFadeBias", "label": "Distance fade bias"},
+        {"name": "c_layerBlendRamp", "label": "Layer blend ramp"}
+      ]
+    },
+    {
+      "label": "Distortion",
+      "parameters": [
+        {"name": "c_uvDistortionIntensity", "label": "UV distortion"},
+        {"name": "c_uvDistortion2Intensity", "label": "UV distortion 2"},
+        {"name": "c_refractScale", "label": "Refraction scale"},
+        {"name": "c_refractTint", "label": "Refraction tint"},
+        {"name": "c_vertexDisplacementScale", "label": "Vertex displacement"}
+      ]
+    },
+    {
+      "label": "Rendering",
+      "parameters": [
+        {"name": "c_shadowBias", "label": "Shadow bias"},
+        {"name": "c_aspectRatioMulV", "label": "Aspect ratio V"},
+        {"name": "c_tsaaMotionAlphaThreshold", "label": "TSAA motion alpha threshold"},
+        {"name": "c_tsaaMotionAlphaRamp", "label": "TSAA motion alpha ramp"},
+        {"name": "c_tsaaResponsiveFlag", "label": "TSAA responsive"},
+        {"name": "c_dofOpacityLuminanceScale", "label": "Depth of field opacity luminance"}
+      ]
+    }
+  ]
+}

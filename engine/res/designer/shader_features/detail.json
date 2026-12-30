@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "detail",
   "label": "Detail texture",
-  "category": "Detail",
+  "category": "Textures",
   "description": "Adds tiled detail to a colour (overlay around mid grey).",
   "params": [
     {

@@ -139,9 +139,16 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         break;
     }
     case ShaderCmd::ExportUber: {
-        if (shader_value(s, "output").empty())
-            shader_value(s, "output") = pick(false, true);
-        if (!shader_value(s, "output").empty())
+        /* The writer never replaces a file, so a file that is there already asks for another name. */
+        auto &output = shader_value(s, "output");
+        std::error_code ec;
+        if (output.empty() || fs::exists(path_utf8(output), ec))
+        {
+            output = pick(false, true);
+            if (!output.empty() && !path_utf8(output).has_extension())
+                output += ".uber";
+        }
+        if (!output.empty())
         {
             auto path = rsr::workspace_root() / "projects" / ("uber-values-" + std::to_string(GetTickCount64()) + ".json");
             write(path, json(w.edits));
@@ -304,12 +311,12 @@ void shader_register_palette()
          ui::Icon::Folder, "results", ReportShadersPage},
         {"reshader.open-report", "Open shader batch report", "reshader", ui::Module::RePort, ShaderCmd::OpenReport, 0,
          ui::Icon::File, "results json", ReportShadersPage},
-        {"reshader.uber", "Uber buffer workspace", "", ui::Module::ReShader, ShaderCmd::None, 1, ui::Icon::Buffers,
-         "material buffer fields"},
-        {"reshader.load-uber", "Load reflected uber fields", "", ui::Module::Buffers, ShaderCmd::LoadUber, 1,
-         ui::Icon::Refresh, "uber buffer reflect"},
-        {"reshader.export-uber", "Export .uber", "", ui::Module::Buffers, ShaderCmd::ExportUber, 1, ui::Icon::Download,
-         "uber buffer save"},
+        {"reshader.uber", "Parameters of a material", "", ui::Module::ReShader, ShaderCmd::None, 1, ui::Icon::Buffers,
+         "buffers uber buffer material fields values"},
+        {"reshader.load-uber", "Read the parameters again", "", ui::Module::ReShader, ShaderCmd::LoadUber, 1,
+         ui::Icon::Refresh, "load reflected uber fields buffers"},
+        {"reshader.export-uber", "Save parameters", "", ui::Module::ReShader, ShaderCmd::ExportUber, 1, ui::Icon::Download,
+         "export .uber buffer buffers"},
         {"redesign.save-pack", "Save and pack material", "redesign", ui::Module::ReDesign, ShaderCmd::SavePack, -1,
          ui::Icon::RePackage, "rpak"},
         {"redesign.save", "Save material project", "redesign", ui::Module::ReDesign, ShaderCmd::SaveProject, -1,

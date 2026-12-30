@@ -596,7 +596,7 @@ def stream_files(exe, root):
     said = build("first", False)
     assert (built / "first.opt.starpak").is_file() and "second.rpak cannot be read" in said
 
-    for level in (1, 22):
+    for level in (-5, -1, 1, 22):
         build("packed", False, "packed", compressLevel=level)
         assert (built / "packed.rpak").read_bytes()[7] & 0x80, f"compressLevel {level} compresses"
     build("packed", False, "packed", compressLevel=0)

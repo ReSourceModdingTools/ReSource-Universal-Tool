@@ -73,7 +73,7 @@ internal static class BatchOutput
             }
             foreach (Pack pack in packs)
             {
-                if (pack.Compression > 0 && HasPayload(pack.Path))
+                if (pack.Compression != 0 && HasPayload(pack.Path))
                     PakCompression.Rewrite(pack.Path, true, pack.Compression, pack.Workers);
                 publish.Add((pack.Path, Path.Combine(directory, Path.GetFileName(pack.Path))));
             }

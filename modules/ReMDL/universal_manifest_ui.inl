@@ -337,9 +337,12 @@ void run_prepared_batch(State &s)
         s.action = savedAction;
         s.tool = savedTool;
         enqueue(s, {"conversion-batch", "--manifest", path_text(path, false), "--workers", workers});
+        auto &job = s.queue.back(); // the batch owns every row it converts
+        job.preparedPage = s.page;
         for (auto &row : rows)
-            if (row.state != 3)
-                row.state = 1;
+            if (row.state != job_queue::Converted)
+                job.preparedRows.push_back(row.id);
+        job_queue::mark(s, job, job_queue::Queued);
     }
     catch (...)
     {
@@ -428,18 +431,11 @@ void prepared_convert(State &s)
 }
 void prepared_cancel(State &s)
 {
-    auto &rows = s.prepared[s.page];
-    s.cancel = true;
-    s.queue.clear();
-    if (auto h = s.job.load())
-        TerminateJobObject(h, 130);
-    for (auto &row : rows)
-        if (row.state == 1 || row.state == 2)
-            row.state = 4;
+    cancel_jobs(s, s.page);
 }
 bool prepared_busy(const State &s)
 {
-    return s.running || !s.queue.empty();
+    return jobs_active(s, s.page);
 }
 /* Menu items for the catalog header's Queue menu and the sidebar's batch menu. */
 void prepared_menu_items(State &s)
@@ -543,6 +539,7 @@ const char *prepared_state_label(int state)
            : state == 4 ? "Failed"
            : state == 2 ? "Converting"
            : state == 1 ? "Queued"
+           : state == 5 ? "Cancelled"
                         : "Prepared";
 }
 ui::Tone prepared_state_tone(int state)

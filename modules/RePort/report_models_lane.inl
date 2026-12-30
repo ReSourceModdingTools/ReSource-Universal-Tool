@@ -173,9 +173,7 @@ void models_field(State &s, const V &f)
 }
 void models_cancel(State &s)
 {
-    s.queue.clear();
-    if (auto h = s.job.load())
-        TerminateJobObject(h, 130);
+    cancel_jobs(s, s.page);
 }
 void models_page(State &s)
 {
@@ -362,7 +360,7 @@ void models_page(State &s)
             r.title = e.name;
             const auto game = report_view::words({"versions", e.format.c_str()});
             r.detail = e.format.empty() ? e.ext : game.empty() ? e.format : game + ", " + e.format;
-            static const char *const states[] = {"", ", queued", ", converting", ", converted", ", failed"};
+            static const char *const states[] = {"", ", queued", ", converting", ", converted", ", failed", ", cancelled"};
             if (row.state > 0 && row.state < int(std::size(states)))
                 r.detail += states[row.state];
             r.tip = row.path + "\n" + (row.output.empty() ? std::string("Output: use tool settings") : row.output);

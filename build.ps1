@@ -50,7 +50,7 @@ $sourceFiles += @('tests/settings_tests.cpp','tests/game_material_packages_tests
 $sourceFiles += @('modules/ReIgnite/efct_edit.cpp','tests/efct_edit_tests.cpp','modules/ReIgnite/efct_rpak_patch.cpp')
 # Shader and material designers. Their data (engine/res/designer, modules/ReShader/designer) is read in place from the RUT root.
 $sourceFiles += @('modules/ReShader/shader_composer.cpp')
-$sourceFiles += @('modules/ReIgnite/efct.cpp','modules/RePort/efct_report.cpp','tests/efct_tests.cpp','formats/guid.cpp','tests/guid_tests.cpp','tests/port_selection_tests.cpp','tests/wrap_tests.cpp','tests/rpak_resident_models_tests.cpp','tests/rpak_codec_tests.cpp')
+$sourceFiles += @('modules/ReIgnite/efct.cpp','modules/RePort/efct_report.cpp','tests/efct_tests.cpp','formats/guid.cpp','tests/guid_tests.cpp','tests/job_queue_tests.cpp','tests/port_selection_tests.cpp','tests/wrap_tests.cpp','tests/rpak_resident_models_tests.cpp','tests/rpak_codec_tests.cpp')
 $sourceFiles += @('modules/ReMDL/studio_model.cpp','tests/studio_model_tests.cpp')
 $sourceFiles += @('modules/ReBuild/map_world_view.cpp','formats/patch_document.cpp','formats/rpak_chain.cpp','tests/rpak_chain_tests.cpp','engine/scene_view.cpp','engine/texture_gpu.cpp','engine/texture_streaming.cpp','modules/ReDesign/efct_material.cpp','modules/ReIgnite/efct_render_bridge.cpp')
 $sourceFiles += @('formats/structured.cpp','formats/auxiliary.cpp','formats/native_blocks.cpp','tests/native_blocks_tests.cpp','modules/Converter/model_preview.cpp','modules/ReAudition/audio.cpp')

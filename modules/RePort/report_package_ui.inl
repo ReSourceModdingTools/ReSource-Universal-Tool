@@ -774,6 +774,7 @@ void porting_ui(State &s)
     const size_t ready = view.rowsReady;
     const bool missingRows = view.rowsMissing;
     const bool active = s.running || !s.queue.empty() || view.awaiting != 0;
+    const bool ownJob = view.awaiting != 0 || jobs_active(s, PortingPage); // only this lane's jobs can be cancelled here
     const auto packer = effective_pack_tool(s);
     const bool packReady =
         pref("pack", "false") != "true" || (!packer.empty() && fs::is_regular_file(path_utf8(packer)));
@@ -795,10 +796,7 @@ void porting_ui(State &s)
         ++view.rowsRevision;
     };
     auto cancelPort = [&]() {
-        s.queue.clear();
-        s.cancel = true;
-        if (auto job = s.job.load())
-            TerminateJobObject(job, 130);
+        cancel_jobs(s, PortingPage);
         view.awaiting = 0;
         view.inspecting = false;
         view.valid = false;
@@ -865,7 +863,7 @@ void porting_ui(State &s)
             startPort();
             break;
         case PortCancel:
-            if (active)
+            if (ownJob)
                 cancelPort();
             break;
         case PortToggleLog:
@@ -1151,11 +1149,12 @@ void porting_ui(State &s)
         ui::HeaderTail tail;
         tail.log_label = view.logLabel;
         tail.log_tone = view.logDock ? ui::Tone::Accent : ui::Tone::Dim;
-        tail.primary_label = active ? "Cancel" : view.portLabel;
-        tail.primary_icon = active ? ui::Icon::Stop : ui::Icon::RePort;
-        tail.primary_enabled = active || canStart;
+        tail.primary_label = ownJob ? "Cancel" : view.portLabel;
+        tail.primary_icon = ownJob ? ui::Icon::Stop : ui::Icon::RePort;
+        tail.primary_enabled = ownJob || canStart;
         tail.primary_tooltip =
-            active              ? "Stop the running inspection or port"
+            ownJob              ? "Stop the running inspection or port"
+            : active            ? "Another job is running"
             : canStart          ? "Port and validate every queued asset. Source files are preserved."
             : view.rows.Empty() ? "Add assets to the queue first"
             : !packReady        ? "Locate RePackage in Preferences > Paths before packing"
@@ -1167,7 +1166,7 @@ void porting_ui(State &s)
         if (headerResult & ui::HeaderLogClicked)
             runCommand(PortToggleLog);
         if (headerResult & ui::HeaderPrimaryClicked)
-            runCommand(active ? PortCancel : PortStart);
+            runCommand(ownJob ? PortCancel : PortStart);
     };
     refreshView(); // commands above may have changed the rows
 

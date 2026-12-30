@@ -9,6 +9,7 @@
 #include <windows.h>
 #include "formats/parallel_open.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/job_queue.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/settings.hpp"
 #include <cstdio>
@@ -254,11 +255,13 @@ struct State
         std::vector<std::string> args;
         int page;
         int preparedPage = -1;
-        unsigned long long preparedId = 0;
+        std::vector<unsigned long long> preparedRows; // rows of the prepared list this job works on
+        bool cancelled = false;
         std::string projectFile;
         std::optional<SystemsRun> system;
     };
     std::vector<QueuedJob> queue;
+    QueuedJob current; // the job that runs; the UI thread owns it
     std::map<int, std::string> reports;
     std::map<int, int> reportCodes;
     std::vector<std::string> history;
@@ -311,6 +314,11 @@ void load(State &s);
 void settings(State &s);
 std::string effective_pack_tool(const State &s);
 void tick(State &s);
+// Cancels the jobs of 1 page: the running one and those still waiting. Jobs of other pages go on.
+void cancel_jobs(State &s, int page);
+bool jobs_active(const State &s, int page); // a job of this page runs or waits
+// Cancels the running job, for controls that belong to no page.
+void cancel_current_job(State &s);
 std::string key(State &s, const V &f);
 std::string &value(State &s, const V &f);
 std::vector<std::string> arguments(State &s);

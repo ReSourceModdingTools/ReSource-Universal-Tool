@@ -493,7 +493,42 @@ inline void row_paint(ImVec2 p, float w, const std::string &label, const std::st
     }
     text_within(type(on ? Face::Semi : Face::Body, 18), {x, p.y}, h, p.x + w - rw - 8 * s, ink, label);
 }
-/* An object's model in a note rounded square, else an icon. */
+/* A bar to drag and a box to type in, as wide as the next item. The bar covers barLo to barHi; a typed value may go as
+   far as lo and hi. `step` rounds the value, 0 keeps it. */
+inline bool slider(const char *id, double &v, double barLo, double barHi, double lo, double hi, double step,
+                   const char *format, std::string_view tip)
+{
+    const auto &t = ui::tok();
+    const float s = sc(), w = ImGui::CalcItemWidth(), h = ImGui::GetFrameHeight(), box = 92 * s, bar = w - box - 12 * s;
+    const double was = v;
+    auto rounded = [&](double x) { return std::clamp(step > 0 ? std::round(x / step) * step : x, lo, std::max(lo, hi)); };
+    ImGui::PushID(id);
+    ImGui::BeginGroup();
+    if (bar > 40 * s)
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float half = 4 * s, y = p.y + h * .5f, x0 = p.x + half, x1 = p.x + bar - half;
+        ImGui::BeginDisabled(!(barHi > barLo));
+        ImGui::InvisibleButton("##bar", {bar, h});
+        if (ImGui::IsItemActive())
+            v = rounded(barLo + std::clamp(double((ImGui::GetIO().MousePos.x - x0) / (x1 - x0)), 0., 1.) * (barHi - barLo));
+        ImGui::EndDisabled();
+        tips::show(tip);
+        const float x = x0 + (x1 - x0) * float(barHi > barLo ? std::clamp((v - barLo) / (barHi - barLo), 0., 1.) : 0.);
+        fill({p.x, y - 3 * s}, {p.x + bar, y + 3 * s}, t.raised, 3 * s);
+        fill({p.x, y - 3 * s}, {x, y + 3 * s}, t.accent, 3 * s);
+        fill({x - half, y - 9 * s}, {x + half, y + 9 * s}, strong(), 3 * s);
+        ImGui::SameLine(0, 12 * s);
+    }
+    ImGui::SetNextItemWidth(bar > 40 * s ? box : w);
+    if (double typed = v; ImGui::InputDouble("##box", &typed, 0, 0, format))
+        v = rounded(typed);
+    tips::show(tip);
+    ImGui::EndGroup();
+    ImGui::PopID();
+    return v != was;
+}
+/* An object's model in a small rounded square, else an icon. */
 inline void thumb(Ui &u, const std::string &actor, ui::Icon icon, ImVec2 p, float side)
 {
     const auto &t = ui::tok();

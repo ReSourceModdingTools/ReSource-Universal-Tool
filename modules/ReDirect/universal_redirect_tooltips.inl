@@ -311,7 +311,7 @@ inline const Entry &entry(Id id)
         {"Search this actor's animations by name"},
         {"Click to preview it on the actor, double-click to add it, or drag it onto the timeline"},
         {"Add the chosen animation to the actor's track at the playhead", nullptr, Why::PickAnimation},
-        {"Put the chosen animation in the selected clip", nullptr, Why::PickAnimation},
+        {"Click to use it in this clip, drag it onto the timeline, or right-click to add it as a new clip", nullptr, Why::PickAnimation},
         {"Delete the selected items. Enter also confirms", "redirect.delete"},
         {"Click to add it to the scene"},
         {"Pick its model in the panel after adding it"},

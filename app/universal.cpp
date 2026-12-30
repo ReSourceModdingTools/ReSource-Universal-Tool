@@ -802,11 +802,19 @@ void tick(State &s)
         std::scoped_lock lock(s.mutex);
         s.studioArtifactEvents.clear();
     }
+    const auto now = [] {
+        FILETIME time{};
+        GetSystemTimePreciseAsFileTime(&time);
+        return (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    };
     if (run)
+    {
+        run->began = now();
         run->state = State::JobRun::Running;
+    }
     auto python = s.python;
     s.worker = std::thread([&s, args = std::move(args), python, page, preparedPage, preparedId,
-                            projectFile = std::move(projectFile), run] {
+                            projectFile = std::move(projectFile), run, now] {
         int code = 2;
         std::string report;
         try
@@ -847,6 +855,7 @@ void tick(State &s)
         if (run)
         {
             run->code = code;
+            run->ended = now();
             run->report = s.lastReport;
             run->artifacts = std::move(s.studioArtifactEvents);
             s.studioArtifactEvents.clear();

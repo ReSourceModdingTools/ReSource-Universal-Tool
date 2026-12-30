@@ -261,6 +261,7 @@ struct State
         };
         std::atomic<int> state{Waiting};
         int code = 2;
+        unsigned long long began = 0, ended = 0; // system time in 100 ns, as Windows stamps files
         std::string report;
         std::vector<std::string> artifacts; // artifact events of this run
     };

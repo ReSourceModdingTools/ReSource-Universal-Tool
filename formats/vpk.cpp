@@ -7,6 +7,7 @@
 #include "foundation/load_trace.hpp"
 #include "formats/lzham.hpp"
 #include "formats/parallel_open.hpp"
+#include "formats/tf2_model_preview.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -455,9 +456,14 @@ Package open_vpk(const fs::path &path)
         if (name.ends_with(".mdl"))
         {
             auto stem = name.substr(0, name.size() - 4);
-            for (auto suffix : {".vvd", ".vtx", ".dx90.vtx", ".dx80.vtx", ".sw.vtx", ".phy", ".ani"})
-                if (auto it = paths.find(stem + suffix); it != paths.end())
+            const auto beside = [&](std::string_view suffix) {
+                if (auto it = paths.find(stem + std::string(suffix)); it != paths.end())
                     a.dependency_names.push_back(it->second);
+            };
+            for (auto suffix : {".vvd", ".vvc", ".phy", ".ani"})
+                beside(suffix);
+            for (auto suffix : kStripFileSuffixes)
+                beside(suffix);
         }
         if (name.ends_with(".vmt") && a.native_export)
             materials.push_back(&a);

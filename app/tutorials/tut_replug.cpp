@@ -1,5 +1,5 @@
 // RePlug tutorials. Contract: research/tutorials/API.md. Example sources: app/tutorials/examples/replug.
-// The replug.* requests are handled by tutorial_hooks in modules/RePlug/replug_ui.inl. Removing a plugin and rolling back are always
+// The replug.* requests are handled by tutorial_hooks in modules/ReDeploy/plugins/replug_ui.inl. Removing a plugin and rolling back are always
 // the user's own click, and only ever aimed at the practice game folder here.
 #include "foundation/core.hpp"
 #include "foundation/ui_tutorial.hpp"
@@ -37,7 +37,7 @@ bool make_placeholder(const std::filesystem::path &out, std::string &error)
     return write_text(out, "Placeholder for the RePlug tutorial (" + out.filename().string() + "). This is a text file.\n",
                       error);
 }
-// RePlug's own record of what it installed (modules/RePlug/scripts/universal_replug.py), so that 1 practice plugin can be removed.
+// RePlug's own record of what it installed (modules/ReDeploy/scripts/universal_replug.py), so that 1 practice plugin can be removed.
 bool make_record(const std::filesystem::path &out, std::string &error)
 {
     std::ifstream in(out.parent_path().parent_path() / PACKAGES COMPASS, std::ios::binary);

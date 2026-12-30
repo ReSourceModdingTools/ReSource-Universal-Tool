@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'modules/RePlug/scripts'))
+sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import universal_replug as replug  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/live_content'

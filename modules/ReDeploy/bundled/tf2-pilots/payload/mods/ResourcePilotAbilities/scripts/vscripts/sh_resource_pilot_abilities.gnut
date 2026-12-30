@@ -202,6 +202,7 @@ void function ResourcePilotAbilities_Register()
     PrecacheParticleSystem( $"resource/tf2/abilities/wpn_grenade_frag" )
     PrecacheParticleSystem( $"resource/tf2/abilities/wpn_vortex_projectile_satchel" )
     PrecacheParticleSystem( $"resource/tf2/abilities/wpn_vortex_projectile_satchel_FP" )
+    ResourceTF2Sentry_Precache()
     AddCallback_EntitiesDidLoad( ResourcePilotAbilities_Init )
 }
 
@@ -218,6 +219,7 @@ void function ResourcePilotAbilities_Init()
     ResourceTF2Ability_MpWeaponDeployableCover_Init()
     ResourceTF2Boost_Init()
     ResourceTF2Ability_DeployableTurrentWeapon_Init()
+    ResourceTF2Sentry_Init()
     ResourceTF2Ability_MpWeaponFragDrone_Init()
     ResourceTF2Ability_MpWeaponSmartPistol_Init()
     RegisterCustomWeaponDamageDef( "mp_weapon_resource_tf2_arc_trap", "Arc Trap" )  // on both sides, or the numbers of later weapons differ

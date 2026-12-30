@@ -1,0 +1,103 @@
+// The laser, the camera light and the death of a sentry. Titanfall 2 has them in the scripts of the class, not in those of the
+// weapon that deploys it, so they are for every npc_turret_sentry. The AI setting aim_laser_disabled 1 leaves the laser out.
+global function ResourceTF2Sentry_Precache
+global function ResourceTF2Sentry_Init
+
+const asset SENTRY_LASER_ENEMY = $"resource/tf2/abilities/P_wpn_lasercannon_aim_short"
+const asset SENTRY_LASER_FRIENDLY = $"resource/tf2/abilities/P_wpn_lasercannon_aim_short_blue"
+const asset SENTRY_LIGHT_ENEMY = $"resource/tf2/abilities/runway_light_red"
+const asset SENTRY_LIGHT_FRIENDLY = $"resource/tf2/abilities/runway_light_blue"
+const asset SENTRY_DEATH_FX = $"resource/tf2/abilities/P_impact_exp_med_air"
+const string SENTRY_DEATH_SOUND = "SentryTurret_DeathExplo"
+const string SENTRY_EYE = "camera_glow"
+
+void function ResourceTF2Sentry_Precache()
+{
+    PrecacheParticleSystem( SENTRY_LASER_ENEMY )
+    PrecacheParticleSystem( SENTRY_LASER_FRIENDLY )
+    PrecacheParticleSystem( SENTRY_LIGHT_ENEMY )
+    PrecacheParticleSystem( SENTRY_LIGHT_FRIENDLY )
+    PrecacheParticleSystem( SENTRY_DEATH_FX )
+}
+
+void function ResourceTF2Sentry_Init()
+{
+#if SERVER
+    AddSpawnCallback( "npc_turret_sentry", ResourceTF2Sentry_OnSpawned )
+    AddDeathCallback( "npc_turret_sentry", ResourceTF2Sentry_OnDeath )
+#endif
+#if CLIENT
+    AddCreateCallback( "npc_turret_sentry", ResourceTF2Sentry_OnCreated )
+#endif
+}
+
+#if SERVER
+void function ResourceTF2Sentry_OnSpawned( entity turret )
+{
+    turret.UnsetUsable()
+    if ( turret.LookupAttachment( SENTRY_EYE ) <= 0 )
+        return
+    if ( turret.Dev_GetAISettingByKeyField( "aim_laser_disabled" ) == 1 )
+        return
+    thread ResourceTF2Sentry_Laser( turret )
+}
+
+void function ResourceTF2Sentry_Laser( entity turret )
+{
+    turret.EndSignal( "OnDeath" )
+    turret.EndSignal( "OnDestroy" )
+
+    entity enemyLaser = PlayLoopFXOnEntity( SENTRY_LASER_ENEMY, turret, SENTRY_EYE, null, null, ENTITY_VISIBLE_TO_ENEMY )
+    entity friendlyLaser = PlayLoopFXOnEntity( SENTRY_LASER_FRIENDLY, turret, SENTRY_EYE, null, null, ENTITY_VISIBLE_TO_FRIENDLY )
+
+    OnThreadEnd(
+        function() : ( enemyLaser, friendlyLaser )
+        {
+            if ( IsValid( enemyLaser ) )
+                EffectStop( enemyLaser )
+            if ( IsValid( friendlyLaser ) )
+                EffectStop( friendlyLaser )
+        }
+    )
+
+    WaitForever()
+}
+
+void function ResourceTF2Sentry_OnDeath( entity turret, var damageInfo )
+{
+    turret.SetBodygroup( 0, 1 )
+    EmitSoundAtPosition( turret.GetTeam(), turret.GetOrigin(), SENTRY_DEATH_SOUND )
+    PlayFX( SENTRY_DEATH_FX, turret.GetOrigin() + <0, 0, 38> )
+}
+#endif
+
+#if CLIENT
+void function ResourceTF2Sentry_OnCreated( entity turret )
+{
+    thread ResourceTF2Sentry_Light( turret )
+}
+
+void function ResourceTF2Sentry_Light( entity turret )
+{
+    turret.EndSignal( "OnDeath" )
+    turret.EndSignal( "OnDestroy" )
+
+    int eye = turret.LookupAttachment( SENTRY_EYE )
+    entity viewer = GetLocalViewPlayer()
+    if ( eye <= 0 || !IsAlive( turret ) || turret.GetTeam() == TEAM_UNASSIGNED || !IsValid( viewer ) )
+        return
+
+    asset light = turret.GetTeam() == viewer.GetTeam() ? SENTRY_LIGHT_FRIENDLY : SENTRY_LIGHT_ENEMY
+    int effect = StartParticleEffectOnEntity( turret, GetParticleSystemIndex( light ), FX_PATTACH_POINT_FOLLOW, eye )
+
+    OnThreadEnd(
+        function() : ( effect )
+        {
+            if ( EffectDoesExist( effect ) )
+                EffectStop( effect, true, false )
+        }
+    )
+
+    WaitForever()
+}
+#endif

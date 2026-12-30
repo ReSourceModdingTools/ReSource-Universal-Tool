@@ -1,6 +1,7 @@
 """Break blocks in PHY text: compile, decompile, recompile, package references. Needs a built remdl.exe."""
 
 from pathlib import Path
+import os
 import struct
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-REMDL = ROOT / 'modules/ReMDL/studio/bin/remdl.exe'
+REMDL = Path(os.environ.get('REMDL', ROOT / 'modules/ReMDL/studio/bin/remdl.exe'))
 sys.path.insert(0, str(ROOT / 'formats/scripts'))
 import model_break_pieces as pieces  # noqa: E402
 
@@ -120,13 +121,12 @@ class BreakBlocks(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('512 bytes', result.stderr)
 
-    def test_generated_blocks_are_refused(self):
+    def test_generated_blocks_are_left_out(self):
         for name in ('solid', 'editparams'):
             with self.subTest(name):
                 result, _ = self.compile(block(name, ('index', '0')), name=name)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(f'cannot contain {name}', result.stderr)
-
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"the {name} block of $collisiontext is left out", result.stderr)
 
 class PackageReferences(unittest.TestCase):
     def test_both_headers(self):

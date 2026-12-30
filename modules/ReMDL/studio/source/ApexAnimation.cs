@@ -43,16 +43,17 @@ static partial class StudioCompiler
         int width = clip.Blend?.Width ?? 1;
         int height = clip.Blend?.Height ?? 1;
         int variants = checked(width * height);
-        if (width < 1 || height < 1 || variants > 256
+        if (width < 1 || height < 1
             || (clip.Blend?.AdditionalFrames.Length ?? 0) != variants - 1
             || (width > 1 && xParameter < 0) || (height > 1 && yParameter < 0))
             throw new FormatException("Invalid Apex clip blend grid.");
         StudioPose[][][] samples = [clip.Frames, .. clip.Blend?.AdditionalFrames ?? []];
         int frames = clip.Frames.Length;
-        if (frames is < 1 or > 16384 || (long)frames * bones.Length * variants > MaxPoseSamples
+        if (frames < 1 || (long)frames * bones.Length * variants > MaxPoseSamples
             || samples.Any(variant => variant.Length != frames || variant.Any(frame => frame.Length != bones.Length))
-            || !float.IsFinite(clip.Fps) || clip.Fps is <= 0 or > 2048
-            || (clip.RootMotion is not null && clip.RootMotion.Length != frames))
+            || !float.IsFinite(clip.Fps) || clip.Fps <= 0
+            || (clip.RootMotion is not null && clip.RootMotion.Length != frames)
+            || clip.Blend?.AdditionalMotion is { } moves && moves.Any(one => one.Length != frames))
             throw new FormatException("Unsupported Apex clip size or frame rate.");
 
         bool hasScale = samples.Any(variant => variant.Any(frame => frame.Any(pose => pose.Scale.HasValue)));
@@ -110,11 +111,14 @@ static partial class StudioCompiler
         WriteSequenceLabels(54, seq, clip, model.Reserve, model.Int, model.Byte, model.String);
         WriteIkLocks(54, seq, clip.IkLocks, model.Reserve, model.Int, model.Float, ikChainCount);
         int motion = clip.RootMotion is null ? 0 : WriteApexFrameMovement(model, clip.RootMotion);
+        int[] motions = Enumerable.Range(0, variants).Select(i => i == 0 || motion == 0
+            || clip.Blend?.AdditionalMotion is not { } others || others[i - 1].SequenceEqual(clip.RootMotion!)
+            ? motion : WriteApexFrameMovement(model, others[i - 1])).ToArray();
         for (int i = 0; i < variants; i++)
         {
             string name = "@" + clip.Name
                 + (i == 0 ? "" : "_" + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            int anim = WriteApexAnimation(model, bones, samples[i], name, clip.Fps, flags, motion,
+            int anim = WriteApexAnimation(model, bones, samples[i], name, clip.Fps, flags, motions[i],
                 clip.Native?.Animations is { } nativeAnimations ? nativeAnimations[i] : null);
             model.Int(blend + i * 4, anim - seq);
         }
@@ -395,7 +399,7 @@ static partial class StudioCompiler
     private static StudioClip[] DecodeApexClips(ModelInput model, StudioBone[] bones)
     {
         int count = model.I32(0xc0);
-        if (count is < 0 or > 1024)
+        if (count < 0)
             throw new FormatException("Invalid Apex local sequence count.");
         if (count == 0)
             return [];
@@ -425,17 +429,16 @@ static partial class StudioCompiler
         if (width == 0 || height == 0)
             return null;
         int count = checked(width * height);
-        if (width < 1 || height < 1 || count > 256)
+        if (width < 1 || height < 1)
             throw new FormatException($"Apex sequence {label} has an invalid blend grid.");
         int blend = checked(seq + model.I32(seq + 0x3c));
         model.Check(blend, count * 4);
         int flags = model.I32(seq + 0x0c);
         var variants = new StudioPose[count][][];
-        Vector4[]? motion = null;
+        var motions = new Vector4[]?[count];
         bool additive = false;
         var nativeAnimations = new List<NativeAnimationFeatures>();
         float fps = 0;
-        int frameCount = 0;
         for (int i = 0; i < count; i++)
         {
             int anim = checked(seq + model.I32(blend + i * 4));
@@ -451,7 +454,7 @@ static partial class StudioCompiler
             float rate = model.F32(anim + 8);
             if (frames == 0 && (animFlags & ApexAnimValid) == 0)
                 return null;
-            if (frames is < 1 or > 16384 || !float.IsFinite(rate) || rate is <= 0 or > 2048)
+            if (frames < 1 || !float.IsFinite(rate) || rate <= 0)
                 throw new FormatException("Invalid Apex animation frame count or rate.");
             if (count == 1 && frames == 1 && (animFlags & ApexAnimValid) == 0
                 && ((flags & 0x80000) != 0 || label == "@ref")
@@ -472,16 +475,12 @@ static partial class StudioCompiler
             {
                 additive = variantAdditive;
                 fps = rate;
-                frameCount = frames;
-                motion = variantMotion;
             }
-            else if (frames != frameCount || rate != fps || variantAdditive != additive
-                || (variantMotion is null) != (motion is null)
-                || (motion is not null && !motion.SequenceEqual(variantMotion!)))
-            {
-                throw new FormatException(
-                    $"Apex sequence {label} has differing frame rates, flags, or motion across blends.");
-            }
+            else if (variantAdditive != additive)
+                throw new FormatException($"{label} blends an animation with a pose, which is not supported.");
+            else if (rate != fps)
+                Note($"$sequence {label} blends animations of different rates. It plays at {fps} fps.");
+            motions[i] = variantMotion;
             int poseCount = checked(frames * bones.Length);
             if (poseCount > posesBudget)
                 throw new FormatException("Apex model exceeds the animation pose limit.");
@@ -498,9 +497,18 @@ static partial class StudioCompiler
             nativeAnimations.Add(ReadNativeAnimation(model, anim, frames, bones.Length));
         }
 
+        int length = variants.Max(frames => frames.Length);
+        if (variants.Any(frames => frames.Length != length))
+        {
+            Note($"$sequence {label} blends animations of different lengths. All get {length} frames.");
+            variants = variants.Select(frames => ResampleFrames(frames, length)).ToArray();
+        }
+        // An animation that stays in place takes part in a moving blend with no movement.
+        Vector4[][]? moving = motions.All(one => one is null) ? null
+            : motions.Select(one => one is null ? new Vector4[length] : ResampleMotion(one, length)).ToArray();
         StudioBlend? grid = count == 1 ? null : new StudioBlend(width, height, variants[1..],
             ReadApexBlendAxis(model, poseParameterSource ?? model, seq, 0, width),
-            ReadApexBlendAxis(model, poseParameterSource ?? model, seq, 1, height));
+            ReadApexBlendAxis(model, poseParameterSource ?? model, seq, 1, height), moving?[1..]);
         int chainCount = (poseParameterSource ?? model).I32(0x124);
         if (chainCount is < 0 or > 256)
             throw new FormatException("Invalid Apex IK chain count.");
@@ -511,7 +519,7 @@ static partial class StudioCompiler
         ModelInput parameterSource = poseParameterSource ?? model;
         return new StudioClip(label, fps, (flags & 1) != 0, variants[0],
             additive || (flags & ApexAdditiveFlag) != 0, grid,
-            (flags & ApexPostFlag) != 0, motion, locks, ReadSequenceTransition(model, seq, transitions),
+            (flags & ApexPostFlag) != 0, moving?[0], locks, ReadSequenceTransition(model, seq, transitions),
             Activity: activity, Modifiers: modifiers, Events: events, BoneWeights: weights,
             FadeIn: model.F32(seq + 0x68), FadeOut: model.F32(seq + 0x6c),
             Layers: ReadAnimationLayers(model, 54, seq, parameterSource),

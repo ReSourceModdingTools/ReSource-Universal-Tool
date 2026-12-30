@@ -48,8 +48,12 @@ static partial class StudioCompiler
         {
             StudioAnimEvent item = events[i];
             ValidateEventCycle(item.Cycle);
-            if (item.Options.Length >= eventOptionsBytes || item.Options.Any(ch => ch is '\0' or > '\u00ff'))
-                throw new FormatException($"Animation event options must fit {eventOptionsBytes - 1} Latin-1 bytes.");
+            if (item.Options.Any(ch => ch is '\0' or > '\u00ff'))
+                throw new FormatException($"Event {item.Name ?? item.Id.ToString()} of {clip.Name} has characters "
+                    + "the game cannot store.");
+            if (item.Options.Length >= eventOptionsBytes)
+                throw new FormatException($"The text of event {item.Name ?? item.Id.ToString()} of {clip.Name} has "
+                    + $"{item.Options.Length} characters. The game stores up to {eventOptionsBytes - 1}.");
             int row = eventTable + i * eventBytes;
             writeInt(row, BitConverter.SingleToInt32Bits(item.Cycle));
             writeInt(row + 4, item.Id);
@@ -108,7 +112,7 @@ static partial class StudioCompiler
             }
         }
 
-        var events = new StudioAnimEvent[eventCount];
+        var events = new List<StudioAnimEvent>();
         if (eventCount != 0)
         {
             int offset = model.I32(seq + 0x1c);
@@ -120,15 +124,22 @@ static partial class StudioCompiler
             {
                 int row = table + i * eventBytes;
                 float cycle = model.F32(row);
+                // Respawn's compiler divided by 0 for an event on a 1 frame animation. No time ever matches such an
+                // event, so the game never fires it.
+                if (float.IsNaN(cycle))
+                {
+                    Note("an animation event without a time never fires and is left out.");
+                    continue;
+                }
                 ValidateEventCycle(cycle);
                 int label = model.I32(row + EventOptionsOffset + eventOptionsBytes);
                 string? name = label == 0 ? null : model.CString(checked(row + label));
                 string options = model.CStringLatin1(row + EventOptionsOffset, eventOptionsBytes);
-                events[i] = new StudioAnimEvent(cycle, model.I32(row + 4), model.I32(row + 8),
-                    string.IsNullOrEmpty(name) ? null : name, options);
+                events.Add(new StudioAnimEvent(cycle, model.I32(row + 4), model.I32(row + 8),
+                    string.IsNullOrEmpty(name) ? null : name, options));
             }
         }
-        return (activity, modifiers, events);
+        return (activity, modifiers, events.ToArray());
     }
 
     private static int SequenceEventOptionCapacity(int version) => version switch
@@ -140,8 +151,8 @@ static partial class StudioCompiler
 
     private static void ValidateEventCycle(float cycle)
     {
-        if (!float.IsFinite(cycle) || cycle is < 0 or > 1)
-            throw new FormatException("Animation event cycle must be between 0 and 1.");
+        if (!float.IsFinite(cycle))
+            throw new FormatException("An animation event has a time that is not a number.");
     }
 }
 

@@ -333,7 +333,8 @@ static partial class StudioCompiler
         for (int i = 0; i < attachments.Length; i++)
         {
             var attachment = attachments[i]; ValidateBoneName(attachment.Name);
-            if (!names.Add(attachment.Name)) throw new FormatException("Duplicate attachment name.");
+            // A repeated name is valid native data. The game takes the first one, and the rest keep their numbers.
+            names.Add(attachment.Name);
             int bone = Array.FindIndex(asset.Bones,
                 item => item.Name.Equals(attachment.Bone, StringComparison.OrdinalIgnoreCase));
             if (bone < 0) throw new FormatException("Attachment references an absent bone.");

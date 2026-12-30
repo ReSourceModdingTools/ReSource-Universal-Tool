@@ -12,8 +12,14 @@ static partial class StudioCompiler
         int[] map = BoneRemap(mesh.Bones, bones);
         var names = bones.Select((bone, i) => (bone.Name, i))
             .ToDictionary(x => x.Name, x => x.i, StringComparer.OrdinalIgnoreCase);
-        int Bone(string name) => names.TryGetValue(name, out int id) ? id
-            : throw new FormatException($"Unknown ragdoll bone: {name}");
+        const int Missing = -1;
+        int Bone(string name)
+        {
+            if (names.TryGetValue(name, out int id))
+                return id;
+            Note($"the collision names bone {name}, which the model does not have.");
+            return Missing;
+        }
 
         float mass = 1, inertia = 1, damping = 0, rotationDamping = 0;
         string surface = "default";
@@ -41,31 +47,26 @@ static partial class StudioCompiler
                 case "$damping": damping = Number(Take()); break;
                 case "$rotdamping": rotationDamping = Number(Take()); break;
                 case "$surfaceprop": surface = Take(); break;
-                case "$rootbone": requestedRoot = Bone(Take()); break;
-                case "$concaveperjoint": allowSeparate = true; break;
+                case "$rootbone": requestedRoot = Bone(Take()) is var named and >= 0 ? named : null; break;
+                case "$concaveperjoint" or "$concave": allowSeparate = true; break;
                 case "$noselfcollisions": noSelfCollisions = true; break;
                 case "$jointskip": skip.Add(Bone(Take())); break;
                 case "$jointmerge": merges.Add(new StudioJointPair(Bone(Take()), Bone(Take()))); break;
                 case "$jointcollide": pairs.Add(new StudioJointPair(Bone(Take()), Bone(Take()))); break;
                 case "$jointparent":
-                    if (!parents.TryAdd(Bone(Take()), Bone(Take())))
-                        throw new FormatException("Duplicate exact ragdoll parent.");
+                    parents[Bone(Take())] = Bone(Take());
                     break;
                 case "$jointsurfaceprop":
-                    if (!surfaces.TryAdd(Bone(Take()), Take()))
-                        throw new FormatException("Duplicate joint surface property.");
+                    surfaces[Bone(Take())] = Take();
                     break;
                 case "$jointmass" or "$jointmassbias" or "$jointinertia" or "$jointdamping" or "$jointrotdamping":
-                    if (!solidProperties.TryAdd((Bone(Take()), command), Number(Take())))
-                        throw new FormatException("Duplicate joint physics property.");
+                    solidProperties[(Bone(Take()), command)] = Number(Take());
                     break;
-                case "$animatedfriction" when animated is null:
+                case "$animatedfriction":
                     animated = [Number(Take()), Number(Take()), Number(Take()), Number(Take()), Number(Take())];
                     break;
-                case "$solidorder" when order is null:
+                case "$solidorder":
                     int count = BoneId(Take());
-                    if (count is < 1 or > 32)
-                        throw new FormatException("Invalid ragdoll solid order size.");
                     order = new int[count];
                     for (int i = 0; i < count; i++)
                         order[i] = Bone(Take());
@@ -84,22 +85,26 @@ static partial class StudioCompiler
                         (min, max) = (-360, 360);
                     else if (mode != "limit")
                         throw new FormatException("Ragdoll constraint mode must be limit, fixed or free.");
-                    if (!axes.TryAdd((bone, axis), (min, max, native ? friction : friction * .2f)))
-                        throw new FormatException("Duplicate ragdoll bone/axis constraint.");
+                    if (min > max)
+                        (min, max) = (max, min);
+                    axes[(bone, axis)] = (min, max, native ? friction : friction * .2f);
                     break;
                 default:
-                    throw new FormatException($"Unsupported ragdoll option: {command}");
+                    if (!command.StartsWith('$'))
+                        throw new FormatException($"Unexpected collision value: {command}");
+                    while (next < options.Length && !options[next].StartsWith('$')) next++;
+                    if (command is not ("$maxconvexpieces" or "$remove2d" or "$assumeworldspace"))
+                        Note($"collision option {command} has no counterpart in the output and is not used.");
+                    break;
             }
         }
         if (!float.IsFinite(mass) || mass <= 0)
             throw new FormatException("Ragdoll mass must be finite and positive.");
-        if (mesh.Corners.Length > 12_288)
-            throw new FormatException("Collision SMD exceeds the supported triangle budget.");
 
         var mergedTo = new Dictionary<int, int>();
+        merges.RemoveAll(pair => pair.First == Missing || pair.Second == Missing || pair.First == pair.Second);
         foreach (var pair in merges)
-            if (pair.First == pair.Second || !mergedTo.TryAdd(pair.Second, pair.First))
-                throw new FormatException("Invalid or duplicate merged ragdoll bone.");
+            mergedTo[pair.Second] = pair.First;
         int Resolve(int bone)
         {
             for (int step = 0; mergedTo.TryGetValue(bone, out int target); step++)
@@ -113,21 +118,17 @@ static partial class StudioCompiler
 
         int Assign(Corner item)
         {
-            int bone = item.Weights switch
-            {
-                null => map[0],
-                [var link] when MathF.Abs(link.Weight - 1) <= .0001f => map[link.Bone],
-                _ => throw new FormatException("Each ragdoll collision vertex must be rigidly weighted.")
-            };
-            return Resolve(bone);
+            // A solid moves with 1 bone, so a blended vertex goes to the bone that holds most of it.
+            return Resolve(item.Weights is { Length: > 0 } links ? map[links.MaxBy(link => link.Weight).Bone] : map[0]);
         }
 
         var groups = new Dictionary<(int Bone, string Material), List<Vector3>>();
         for (int i = 0; i < mesh.Corners.Length; i += 3)
         {
             int bone = Assign(mesh.Corners[i]);
-            if (Assign(mesh.Corners[i + 1]) != bone || Assign(mesh.Corners[i + 2]) != bone)
-                throw new FormatException("A ragdoll collision triangle spans multiple physical bones.");
+            int second = Assign(mesh.Corners[i + 1]);
+            if (second == Assign(mesh.Corners[i + 2]))
+                bone = second;
             if (skip.Contains(bone))
                 continue;
             var key = (bone, allowSeparate ? mesh.Corners[i].Material.ToLowerInvariant() : "");
@@ -136,9 +137,16 @@ static partial class StudioCompiler
             for (int j = 0; j < 3; j++)
                 points.Add(mesh.Corners[i + j].Position);
         }
-        var physical = groups.Keys.Select(key => key.Bone).ToHashSet();
+        // Without $concaveperjoint every joint is 1 hull around all of its triangles.
+        var hullsByBone = groups.GroupBy(group => group.Key.Bone).Select(group => (Bone: group.Key,
+            Hulls: group.SelectMany(item => CollisionPieces(item.Value.ToArray(), allowSeparate))
+                .Select(piece => ConvexCollisionHull(piece, group.Key)).OfType<StudioCollisionHull>().ToArray()))
+            .Where(item => item.Hulls.Length != 0).ToDictionary(item => item.Bone, item => item.Hulls);
+        var physical = hullsByBone.Keys.ToHashSet();
+        // The collision masks of a ragdoll have 32 bits.
         if (physical.Count is < 1 or > 32)
-            throw new FormatException("Ragdoll needs 1–32 active physical bones.");
+            throw new FormatException($"The collision has solids on {physical.Count} bones. A ragdoll holds 1 to 32. "
+                + "$jointmerge and $jointskip reduce them.");
         int? PhysicalParent(int bone)
         {
             for (int parent = bones[bone].Parent; parent >= 0; parent = bones[parent].Parent)
@@ -152,55 +160,52 @@ static partial class StudioCompiler
         else
         {
             var roots = physical.Where(bone => !PhysicalParent(bone).HasValue).ToArray();
+            root = roots.OrderBy(bone => bone).First();
             if (roots.Length != 1)
-                throw new FormatException("Specify $rootbone when the collision skeleton has multiple physical roots.");
-            root = roots[0];
+                Note($"the collision has {roots.Length} separate roots. $rootbone is not stated, so "
+                    + $"{bones[root].Name} is the root.");
         }
-        if (!physical.Contains(root) || parents.ContainsKey(root))
-            throw new FormatException("Ragdoll root has no solid or incorrectly declares a parent.");
+        if (!physical.Contains(root))
+        {
+            // The nearest solid below the stated root carries the ragdoll.
+            bool Below(int bone)
+            {
+                for (int at = bone; at >= 0; at = bones[at].Parent)
+                    if (at == root) return true;
+                return false;
+            }
+            var under = physical.Where(Below).Order().ToArray();
+            int stand = under.Length != 0 ? under[0] : physical.Min();
+            Note($"the collision root {bones[root].Name} has no solid. {bones[stand].Name} is used.");
+            root = stand;
+        }
+        parents.Remove(root);
 
         order ??= new[] { root }.Concat(physical.Where(bone => bone != root).Order()).ToArray();
-        if (!physical.SetEquals(order) || order.Length != physical.Count || order[0] != root)
-            throw new FormatException("Ragdoll solid order does not match its active physical bones.");
+        order = order.Where(physical.Contains).Distinct().ToArray();
+        order = order.Concat(physical.Except(order).Order()).ToArray();
         float? Property(int bone, string command) =>
             solidProperties.TryGetValue((bone, command), out float value) ? value : null;
         var solids = order.Select(bone => new StudioRagdollSolid(bone, Property(bone, "$jointmass"),
             Property(bone, "$jointinertia") ?? inertia, Property(bone, "$jointdamping") ?? damping,
             Property(bone, "$jointrotdamping") ?? rotationDamping, surfaces.GetValueOrDefault(bone) ?? surface,
-            bone == root ? null : parents.TryGetValue(bone, out int parent) ? parent : PhysicalParent(bone) ?? root,
+            bone == root ? null : parents.TryGetValue(bone, out int parent) && physical.Contains(parent)
+                && parent != bone ? parent : PhysicalParent(bone) ?? root,
             Property(bone, "$jointmassbias"))).ToArray();
-        if (solidProperties.Keys.Any(key => !physical.Contains(key.Item1))
-            || parents.Keys.Any(bone => !physical.Contains(bone))
-            || surfaces.Keys.Any(bone => !physical.Contains(bone)))
-            throw new FormatException("Joint properties refer to a bone without a collision solid.");
         var solidsByBone = solids.ToDictionary(solid => solid.Bone);
         var constraints = new List<StudioJointConstraint>();
         foreach (var ((bone, axis), values) in axes)
         {
+            // A limit works between a solid and its parent. The root and bones without a solid have none.
             if (!solidsByBone.TryGetValue(bone, out var solid) || solid.Parent is not int parent)
-                throw new FormatException("Joint constraints require a nonroot collision solid.");
+                continue;
             constraints.Add(new StudioJointConstraint(bone, parent, axis, values.Min, values.Max, values.Friction));
         }
         var ragdoll = new StudioRagdoll(root, solids, constraints.ToArray(), noSelfCollisions,
-            pairs.ToArray(), merges.ToArray(), animated);
+            pairs.Where(pair => physical.Contains(pair.First) && physical.Contains(pair.Second)
+                && pair.First != pair.Second).ToArray(), merges.ToArray(), animated);
         ValidateRagdoll(ragdoll, bones);
-        var hulls = new List<StudioCollisionHull>();
-        foreach (var solid in solids)
-        {
-            foreach (var group in groups.Where(item => item.Key.Bone == solid.Bone))
-            {
-                var vertices = new List<Vector3>();
-                var lookup = new Dictionary<Vector3, int>();
-                int[] indices = group.Value.Select(point =>
-                {
-                    if (lookup.TryAdd(point, vertices.Count))
-                        vertices.Add(point);
-                    return lookup[point];
-                }).ToArray();
-                hulls.Add(new StudioCollisionHull(vertices.ToArray(), indices, solid.Bone));
-            }
-        }
-        return new StudioCollision(hulls.ToArray(), mass, ragdoll);
+        return new StudioCollision(solids.SelectMany(solid => hullsByBone[solid.Bone]).ToArray(), mass, ragdoll);
     }
 
     private static string ArticulatedQc(string relative, StudioCollision collision, StudioBone[] bones)

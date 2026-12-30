@@ -10,7 +10,7 @@ sealed record StudioAutoLayer(string Sequence, string? Pose, uint Flags, float S
 sealed record StudioPoseParameter(string Name, float Start, float End, float Loop = 0);
 sealed record StudioBlendAxis(string Name, float Start, float End, float[]? Keys = null, float Loop = 0);
 sealed record StudioBlend(int Width, int Height, StudioPose[][][] AdditionalFrames,
-    StudioBlendAxis? X = null, StudioBlendAxis? Y = null);
+    StudioBlendAxis? X = null, StudioBlendAxis? Y = null, Vector4[][]? AdditionalMotion = null);
 sealed record StudioTransitionEdge(ushort Destination, ushort Sequence);
 sealed record StudioTransitions(string[] Nodes, byte[] Matrix, StudioTransitionEdge[][]? ApexRows = null);
 sealed record StudioSequenceTransition(string? Entry, string? Exit, int Flags = 0,
@@ -33,7 +33,9 @@ sealed record StudioAsset(StudioBone[] Bones, Corner[] Corners, StudioClip[] Cli
 
 static partial class StudioCompiler
 {
+    // Vertices, animation tracks and hitboxes store the bone in 1 byte.
     private const int MaxBones = 256;
+    private const int MaxVertexInfluences = 16;
     // Decoded element counts are bounded by host memory and the CLR array length, never by preset numbers.
     private static int poseSampleCapacity, decodedCornerCapacity;
     private static int MaxPoseSamples => poseSampleCapacity != 0 ? poseSampleCapacity
@@ -55,44 +57,93 @@ static partial class StudioCompiler
 
     private sealed record ParsedSmd(StudioBone[] Bones, Corner[] Corners, StudioPose[][] Frames,
         bool HasMesh = false, float? SourceFps = null);
-    private sealed record QcLine(string[] Fields, string Path);
-    private sealed record SequenceInput(string Name, string[] Paths, float Fps, bool Loop, bool FpsAuthored,
-        bool Additive, bool Post, int Width, StudioBlendAxis[] Axes, string? Motion, IkLockInput[] Locks,
-        StudioSequenceTransition? Transition, StudioSequenceActivity? Activity,
-        StudioActivityModifier[] Modifiers, EventInput[] Events, string? WeightList, string?[] AnimationWeightLists,
-        float FadeIn, float FadeOut, string? SubtractSource, int SubtractFrame, int? FirstFrame, int? LastFrame,
-        bool Reverse, StudioAutoLayer[] Layers, string? NativeFile, NativeSequenceFeatures? NativeOptions,
-        bool NoAnimation = false);
-    private sealed record AnimationAlias(string Path, string? WeightList);
-    private sealed record EventInput(float? Cycle, int? Frame, int Id, int Type, string? Name, string Options);
-    private sealed record IkLockInput(string Name, float Position, float Rotation, int Flags);
     private sealed record IkInput(string Name, string[] Bones, bool Explicit, Vector3 Knee,
-        float? Cosine, int LinkType, Vector3[]? LinkKnees);
+        float? Cosine, int LinkType, Vector3[]? LinkKnees,
+        float Height = 18, float Radius = 0, float Floor = 0);
 
     private static (string Name, StudioAsset Asset) ReadQc(string path, int jobs, bool skeletonOnly = false,
-        string[]? extraSources = null, HashSet<string>? appendStack = null, bool allowEmptyGeometry = false,
-        ModelInputBudget? inputBudget = null)
+        string[]? extraSources = null, HashSet<string>? appendStack = null, bool allowEmptyGeometry = false)
     {
         path = LocalPath(path);
         appendStack ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (appendStack.Count >= 16 || !appendStack.Add(path))
-            throw new FormatException("QC append cycle or nesting limit reached.");
+        if (!appendStack.Add(path))
+            throw new FormatException($"{path} appends itself.");
+        // Every reference may also be stated from the folder of the main QC.
+        string[] folders = SourceFolders.ToArray();
+        float scale = SourceScale;
+        SourceFolders.Insert(0, Path.GetDirectoryName(path)!);
+        SourceScale = 1;
         try
         {
-            return ReadQcCore(path, jobs, skeletonOnly, extraSources ?? [], appendStack, allowEmptyGeometry,
-                inputBudget ?? new ModelInputBudget());
+            var result = ReadQcCore(path, jobs, skeletonOnly, extraSources ?? [], appendStack, allowEmptyGeometry);
+            return appendStack.Count > 1 ? result : (result.Name, DropUnknownLayers(result.Asset));
         }
         finally
         {
             appendStack.Remove(path);
+            SourceFolders.Clear();
+            SourceFolders.AddRange(folders);
+            SourceScale = scale;
         }
     }
 
+    // $scale of the QC being read. It applies to every source file and attachment the QC names.
+    private static float SourceScale = 1;
+
+    // Commands this compiler reads. Any other command is reported and left out.
+    private static readonly HashSet<string> QcCommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "$jigglebone", "$lod", "$modelname", "$staticprop", "$model", "$body", "$native-rig", "$rig", "$append",
+        "$appendanimation", "$bodygroup", "$texturegroup", "$skinname", "$cdmaterials", "$renamematerial", "$material",
+        "$animation", "$weightlist", "$defaultweightlist", "$sequence", "$apexbvh", "$collisionjoints",
+        "$collisionmodel", "$collisiontext", "$transitionnodes", "$transitionrow", "$apextransitionrow",
+        "$apextransitionappend", "$skiptransition", "$ikchain", "$ikchainlinks", "$poseparameter", "$attachment",
+        "$definebone", "$scale", "$unlockdefinebones", "$include", "$eyeposition", "$illumposition", "$bbox", "$cbox",
+        "$surfaceprop", "$contents", "$jointsurfaceprop", "$jointcontents", "$bonemerge", "$includemodel",
+        "$casttextureshadows", "$sectionframes", "$opaque", "$mostlyopaque", "$noforcedfade",
+        "$forcephonemecrossfade", "$ambientboost", "$donotcastshadows", "$hboxset", "$hbox", "$skipboneinbbox",
+        "$bonefollowers", "$keyvalues", "$maxverts"
+    };
+
+    private static StudioAsset DropUnknownLayers(StudioAsset asset)
+    {
+        var known = asset.Clips.Select(clip => clip.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return asset with { Clips = asset.Clips.Select(clip => clip.Layers is not { Length: > 0 } layers ? clip
+            : clip with { Layers = layers.Where(layer =>
+            {
+                if (known.Contains(layer.Sequence) || layer.Sequence.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                Note($"$sequence {clip.Name}: layer {layer.Sequence} is not a sequence of this model and is left out.");
+                return false;
+            }).ToArray() }).ToArray() };
+    }
+
+    private static NativeAttachment ParseAttachment(string[] fields)
+    {
+        var pose = ReadPose([fields[3], fields[4], fields[5], "0", "0", "0"], 0, true);
+        int flags = 0;
+        for (int i = 6; i < fields.Length; i++)
+            switch (fields[i].ToLowerInvariant())
+            {
+                case "rotate" when i + 3 < fields.Length:
+                    pose = ReadPose([fields[3], fields[4], fields[5], .. fields[(i + 1)..(i + 4)]], 0, true);
+                    i += 3;
+                    break;
+                case "world_align": flags |= 0x10000; break;
+                case "rigid": break;
+                case var option:
+                    throw new FormatException($"attachment {fields[1]}: unsupported option {option}.");
+            }
+        var m = Matrix4x4.CreateFromQuaternion(pose.Rotation);
+        var at = pose.Position * SourceScale;
+        return new NativeAttachment(fields[1], fields[2],
+            [m.M11, m.M21, m.M31, at.X, m.M12, m.M22, m.M32, at.Y, m.M13, m.M23, m.M33, at.Z]) { Flags = flags };
+    }
+
     private static (string Name, StudioAsset Asset) ReadQcCore(string path, int jobs, bool skeletonOnly,
-        string[] extraSources, HashSet<string> appendStack, bool allowEmptyGeometry, ModelInputBudget budget)
+        string[] extraSources, HashSet<string> appendStack, bool allowEmptyGeometry)
     {
         string? name = null;
-        string? mesh = null;
         string? rigSource = null;
         var jiggles = new List<string[]>();
         string? nativeRigFile = null;
@@ -106,163 +157,166 @@ static partial class StudioCompiler
         var skinNames = new Dictionary<int, string>();
         StudioSkinGroup? skinGroup = null;
         string? collisionMesh = null;
-        string[]? ragdollOptions = null;
+        string[] collisionOptions = [];
+        bool ragdollCollision = false;
         CollisionTextBlock[]? collisionText = null;
         BvhInput? bvh = null;
-        float collisionMass = 1;
-        bool staticProp = false;
+        bool staticProp = false, unlockedBones = false;
         var declarations = new List<string[]>();
         var attachments = new List<NativeAttachment>();
+        var attachmentLines = new List<string[]>();
         var metadata = new QcModelMetadata();
         var levels = new List<LodSource>();
-        var sequences = new List<(string[] Fields, string Source)>();
+        var sequenceLines = new List<QcLine>();
         var ikInputs = new List<IkInput>();
         var transitionNodes = new List<string>();
         var apexRows = new Dictionary<string, StudioTransitionEdge[]>(StringComparer.OrdinalIgnoreCase);
         var transitionRows = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var skips = new List<string[]>();
         var poseParameters = new Dictionary<string, StudioPoseParameter>(StringComparer.OrdinalIgnoreCase);
-        var aliases = new Dictionary<string, AnimationAlias>(StringComparer.OrdinalIgnoreCase);
+        var animations = new Dictionary<string, SequenceInput>(StringComparer.OrdinalIgnoreCase);
         var weightLists = new Dictionary<string, Dictionary<string, float>>(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, float>? defaultWeights = null;
-        int fileCount = 0;
-        void VisitQc(string included)
-        {
-            budget.Consume();
-            budget.ConsumeQc(new FileInfo(included).Length);
-            if (++fileCount > 64)
-                throw new FormatException("QC include count exceeds 64.");
-        }
-        var includes = extraSources.Where(IsQci);
-        var activeIncludes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var scope = new QcScope();
         IEnumerable<QcLine> Primary()
         {
-            if (Path.GetExtension(path).ToLowerInvariant() is not (".smd" or ".dmx"))
-                return ReadQcLines(path, activeIncludes, VisitQc);
+            if (!IsModelSource(path))
+                return ReadQcLines(path, scope);
             string stem = Regex.Replace(Path.GetFileNameWithoutExtension(path), @"[^A-Za-z0-9_-]", "_");
-            return new QcLine[]
-            {
-                new(["$modelname", stem + ".mdl"], path),
-                new(["$body", "mesh", Path.GetFileName(path)], path)
-            };
+            var modelName = new QcLine(["$modelname", stem + ".mdl"], path);
+            return ReadSmdSource(path, false, 1).HasMesh
+                ? [modelName, new(["$body", "mesh", Path.GetFileName(path)], path)]
+                : [modelName, new(["$sequence", stem, Path.GetFileName(path)], path)];
         }
-        var statements = Primary().Concat(includes.SelectMany(file => ReadQcLines(file, activeIncludes, VisitQc)));
-        foreach (var statement in statements)
+
+        // A command that holds 1 value may be stated again, and the last one counts.
+        void Once<T>(string command, T? current, T value) where T : class
+        {
+            if (current is not null && !(current is string[] row && value is string[] other ? row.SequenceEqual(other)
+                : current.Equals(value)))
+                Note($"{command} is stated more than once. The last one is used.");
+        }
+
+        void Read(QcLine statement)
         {
             string[] fields = statement.Fields;
-            switch (fields[0].ToLowerInvariant())
+            string command = fields[0].ToLowerInvariant();
+            switch (command)
             {
                 case "$jigglebone" when fields.Length >= 5:
                     jiggles.Add(fields); break;
-                case "$lod" when fields.Length>=2 && levels.Count<7:
-                    levels.Add(ParseLod(statement.Path,fields));
+                case "$lod" when fields.Length >= 2:
+                    // The model header has 8 levels, the first of which is the model itself.
+                    if (levels.Count == 7)
+                        throw new FormatException("A model holds 7 $lod levels at most.");
+                    levels.Add(ParseLod(statement.Path, fields));
                     break;
-                case "$modelname" when fields.Length == 2 && name is null:
-                    name = fields[1].Replace('\\', '/');
+                case "$modelname" when fields.Length >= 2:
+                    string stated = fields[1].Replace('\\', '/');
+                    Once(command, name, stated);
+                    name = stated;
                     break;
-                case "$staticprop" when fields.Length == 1 && !staticProp:
+                case "$staticprop":
                     staticProp = true;
                     break;
-                case "$model" or "$body" when fields.Length == 3 && bodies.Count < 256:
+                case "$scale" when fields.Length == 2:
+                    SourceScale = Number(fields[1]);
+                    if (SourceScale <= 0) throw new FormatException("The scale must be above 0.");
+                    break;
+                case "$unlockdefinebones":
+                    unlockedBones = true;
+                    break;
+                case "$model" or "$body" when fields.Length >= 3:
                     ValidateBoneName(fields[1]);
                     bodies.Add(new BodyInput(fields[1], [StudioOption(statement.Path, fields[2])]));
+                    if (fields.Length > 3)
+                        Note($"{command} options after the mesh (faces, eyes, scale) are not used.");
                     break;
-                case "$native-rig" when fields.Length == 2 && nativeRigFile is null:
+                case "$native-rig" when fields.Length == 2:
                     nativeRigFile = LocalPath(Path.GetFullPath(fields[1], Path.GetDirectoryName(statement.Path)!));
                     break;
-                case "$rig" when fields.Length == 2 && rigSource is null:
-                    rigSource = ResolveSmd(statement.Path, fields[1]);
+                case "$rig" when fields.Length == 2:
+                    string rig = ResolveSmd(statement.Path, fields[1]);
+                    Once(command, rigSource, rig);
+                    rigSource = rig;
                     break;
-                case "$append" when fields.Length == 2 && appends.Count < 64:
+                case "$append" or "$include" when fields.Length == 2:
                     appends.Add(new AppendInput(ResolveAppend(statement.Path, fields[1])));
                     break;
-                case "$appendanimation" when fields.Length is 3 or 4 && appends.Count < 64:
+                case "$appendanimation" when fields.Length is 3 or 4:
                     ValidateBoneName(fields[1]);
                     float appendRate = fields.Length == 4 ? Number(fields[3]) : 30;
-                    if (appendRate is <= 0 or > 1000)
-                        throw new FormatException("Appended animation FPS must be in (0,1000].");
+                    if (appendRate <= 0)
+                        throw new FormatException("Appended animation FPS must be above 0.");
                     appends.Add(new AppendInput(ResolveSmd(statement.Path, fields[2]), fields[1], appendRate));
                     break;
-                case "$bodygroup" when fields.Length >= 3 && bodies.Count < 256:
+                case "$bodygroup" when fields.Length >= 3:
                     bodies.Add(ParseBody(fields, statement.Path));
                     break;
-                case "$texturegroup" when fields.Length >= 5 && skinGroup is null:
+                case "$texturegroup" when fields.Length >= 4:
+                    if (skinGroup is not null)
+                        Note($"{command} is stated more than once. The last one is used.");
                     skinGroup = ParseTextureGroup(fields);
                     break;
-                case "$skinname" when fields.Length == 3 && skinNames.Count < 255:
+                case "$skinname" when fields.Length == 3:
                     ValidateBoneName(fields[2]);
-                    if (!skinNames.TryAdd(BoneId(fields[1]), fields[2]))
-                        throw new FormatException("Duplicate skin family name.");
+                    skinNames[BoneId(fields[1])] = fields[2];
                     break;
-                case "$cdmaterials" when fields.Length >= 2 && materialPaths.Count + fields.Length <= 65:
+                case "$cdmaterials":
                     materialPaths.AddRange(fields.Skip(1).Select(NormalizeMaterialPath));
                     break;
-                case "$renamematerial" when fields.Length == 3 && materialRenames.Count < 256:
-                    if (!materialRenames.TryAdd(NormalizeMaterial(fields[1]), NormalizeMaterial(fields[2])))
-                        throw new FormatException("Duplicate material rename.");
+                case "$renamematerial" when fields.Length == 3:
+                    materialRenames[NormalizeMaterial(fields[1])] = NormalizeMaterial(fields[2]);
                     break;
-                case "$material" when fields.Length == 4 && materialOverrides.Count < 256:
+                case "$material" when fields.Length == 4:
                     var material = ParseMaterialOverride(fields);
-                    if (materialOverrides.Any(item =>
-                        item.Name.Equals(material.Name, StringComparison.OrdinalIgnoreCase)))
-                        throw new FormatException($"Duplicate material override: {material.Name}");
+                    materialOverrides.RemoveAll(item =>
+                        item.Name.Equals(material.Name, StringComparison.OrdinalIgnoreCase));
                     materialOverrides.Add(material);
                     break;
-                case "$animation" when fields.Length == 3 || fields.Length == 5
-                    && fields[3].Equals("weightlist", StringComparison.OrdinalIgnoreCase):
-                    ValidateBoneName(fields[1]);
-                    if (fields.Length == 5)
-                        ValidateBoneName(fields[4]);
-                    if (!aliases.TryAdd(fields[1], new AnimationAlias(ResolveSmd(statement.Path, fields[2]),
-                        fields.Length == 5 ? fields[4] : null)))
-                        throw new FormatException($"Duplicate animation name: {fields[1]}");
+                case "$animation" when fields.Length >= 3:
+                    if (animations.ContainsKey(fields[1]))
+                        Note($"$animation {fields[1]} is stated more than once. The last one is used.");
+                    animations[fields[1]] = ParseSequence(statement, animations);
                     break;
-                case "$weightlist" when fields.Length >= 2 && weightLists.Count < 128:
+                case "$weightlist" when fields.Length >= 2:
                     ValidateBoneName(fields[1]);
-                    if (!weightLists.TryAdd(fields[1], ParseWeightEntries(fields, 2)))
-                        throw new FormatException($"Duplicate weight list: {fields[1]}");
+                    if (weightLists.ContainsKey(fields[1]))
+                        Note($"$weightlist {fields[1]} is stated more than once. The last one is used.");
+                    weightLists[fields[1]] = ParseWeightEntries(fields, 2);
                     break;
-                case "$defaultweightlist" when defaultWeights is null:
+                case "$defaultweightlist":
                     defaultWeights = ParseWeightEntries(fields, 1);
                     break;
                 case "$sequence" when fields.Length >= 3:
-                    sequences.Add((fields, statement.Path));
+                    sequenceLines.Add(statement);
                     break;
-                case "$apexbvh" when fields.Length >= 2 && bvh is null:
+                case "$apexbvh" when fields.Length >= 2:
                     string bvhPath = IsBvhDocument(fields[1])
                         ? ResolveAppend(statement.Path, fields[1]) : ResolveSmd(statement.Path, fields[1]);
                     bvh = new BvhInput(bvhPath, fields[2..], statement.Path);
                     break;
-                case "$collisionjoints" when fields.Length >= 2 && collisionMesh is null:
-                    collisionMesh = ResolveSmd(statement.Path, fields[1]);
-                    ragdollOptions = fields[2..];
+                case "$collisionjoints" or "$collisionmodel" when fields.Length >= 2:
+                    string solid = ResolveSmd(statement.Path, fields[1]);
+                    Once("The collision of the model", collisionMesh, solid);
+                    collisionMesh = solid;
+                    collisionOptions = fields[2..];
+                    ragdollCollision = command == "$collisionjoints";
                     break;
-                case "$collisionmodel" when collisionMesh is null && fields.Length is 2 or 4:
-                    collisionMesh = ResolveSmd(statement.Path, fields[1]);
-                    if (fields.Length == 4)
-                    {
-                        if (!fields[2].Equals("$mass", StringComparison.OrdinalIgnoreCase))
-                            throw new FormatException("Only $mass is supported in a $collisionmodel block.");
-                        collisionMass = Number(fields[3]);
-                    }
-                    if (!float.IsFinite(collisionMass) || collisionMass <= 0)
-                        throw new FormatException("Collision mass must be finite and positive.");
-                    break;
-                case "$collisiontext" when collisionText is null:
+                case "$collisiontext":
                     collisionText = ReadCollisionText(fields[1..], statement.Path);
                     break;
-                case "$transitionnodes" when fields.Length >= 2 && transitionNodes.Count + fields.Length - 1 <= 255:
+                case "$transitionnodes" when fields.Length >= 2:
                     transitionNodes.AddRange(fields[1..]);
                     break;
-                case "$transitionrow" when fields.Length is >= 3 and <= 257:
-                    if (transitionRows.Count >= 255
-                        || !transitionRows.TryAdd(fields[1], fields[2..].Select(text =>
+                case "$transitionrow" when fields.Length >= 3:
+                    if (!transitionRows.TryAdd(fields[1], fields[2..].Select(text =>
                             byte.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out byte id)
                                 ? id : throw new FormatException("Invalid transition cell.")).ToArray()))
                         throw new FormatException("Invalid or repeated transition row.");
                     break;
                 case "$apextransitionrow" or "$apextransitionappend"
-                    when fields.Length is >= 2 and <= 512 && fields.Length % 2 == 0:
+                    when fields.Length >= 2 && fields.Length % 2 == 0:
                     var row = new StudioTransitionEdge[(fields.Length - 2) / 2];
                     for (int i = 0; i < row.Length; i++)
                     {
@@ -273,70 +327,99 @@ static partial class StudioCompiler
                             throw new FormatException("Invalid Apex transition edge.");
                         row[i] = new StudioTransitionEdge(node, sequence);
                     }
-                    if (fields[0].Equals("$apextransitionappend", StringComparison.OrdinalIgnoreCase))
+                    if (command == "$apextransitionappend")
                     {
-                        if (!apexRows.TryGetValue(fields[1], out var oldRow) || oldRow.Length + row.Length > 65536)
+                        if (!apexRows.TryGetValue(fields[1], out var oldRow))
                             throw new FormatException("Invalid Apex transition row continuation.");
                         apexRows[fields[1]] = oldRow.Concat(row).ToArray();
                     }
-                    else if (apexRows.Count >= 255 || !apexRows.TryAdd(fields[1], row))
+                    else if (!apexRows.TryAdd(fields[1], row))
                     {
-                        throw new FormatException("Repeated or excessive Apex transition row.");
+                        throw new FormatException("Repeated Apex transition row.");
                     }
                     break;
-                case "$skiptransition" when fields.Length is >= 3 and <= 256:
-                    if (skips.Count >= 256)
-                        throw new FormatException("Too many $skiptransition groups.");
+                case "$skiptransition" when fields.Length >= 3:
                     skips.Add(fields[1..]);
                     break;
                 case "$ikchain" or "$ikchainlinks" when fields.Length >= 3:
-                    if (ikInputs.Count >= 256)
-                        throw new FormatException("QC defines too many IK chains.");
-                    ikInputs.Add(ParseIk(fields));
+                    var chain = ParseIk(fields);
+                    int known = ikInputs.FindIndex(one =>
+                        one.Name.Equals(chain.Name, StringComparison.OrdinalIgnoreCase));
+                    if (known < 0)
+                        ikInputs.Add(chain);
+                    else
+                    {
+                        Note($"$ikchain {chain.Name} is stated more than once. The last one is used.");
+                        ikInputs[known] = chain;
+                    }
                     break;
                 case "$poseparameter" when fields.Length >= 4:
                     var parameter = ParsePoseParameter(fields);
-                    if (!poseParameters.TryAdd(parameter.Name, parameter))
-                        throw new FormatException("Duplicate QC pose parameter.");
+                    if (poseParameters.TryGetValue(parameter.Name, out var earlier) && earlier != parameter)
+                        Note($"$poseparameter {parameter.Name} is stated more than once. The last one is used.");
+                    poseParameters[parameter.Name] = parameter;
                     break;
-                case "$attachment" when attachments.Count < 4096 && (fields.Length == 6 ||
-                    fields.Length == 10 && fields[6].Equals("rotate", StringComparison.OrdinalIgnoreCase)):
-                {
-                    var pose = ReadPose([fields[3], fields[4], fields[5],
-                        .. (fields.Length == 10 ? fields[7..] : new[] {"0","0","0"})], 0, true);
-                    var m = Matrix4x4.CreateFromQuaternion(pose.Rotation);
-                    var attachment = new NativeAttachment(fields[1], fields[2],
-                        [m.M11, m.M21, m.M31, pose.Position.X,
-                         m.M12, m.M22, m.M32, pose.Position.Y,
-                         m.M13, m.M23, m.M33, pose.Position.Z]);
-                    var previous = attachments.Find(a =>
-                        a.Name.Equals(attachment.Name, StringComparison.OrdinalIgnoreCase));
-                    if (previous is null)
-                        attachments.Add(attachment);
-                    else if (!EquivalentAttachment(previous, attachment))
-                        throw new FormatException($"Conflicting attachment definitions for '{attachment.Name}'.");
+                case "$attachment" when fields.Length >= 6:
+                    attachmentLines.Add(fields);
                     break;
-                }
                 case "$definebone" when fields.Length is 9 or 12 or 15:
                     declarations.Add(fields);
                     break;
                 default:
-                    if (!ReadModelDirective(metadata, fields))
-                        throw new FormatException(
-                            $"{statement.Path}: unsupported, malformed or repeated QC command: {fields[0]}");
+                    if (ReadModelDirective(metadata, fields))
+                        break;
+                    if (QcCommands.Contains(command))
+                        throw new FormatException("its values are missing or do not fit the command.");
+                    Note($"{fields[0]} has no counterpart in the output and is not used.");
                     break;
             }
         }
-        var optionPaths = bodies.SelectMany(body => body.Options).Select(option => option.Path).OfType<string>();
-        mesh = optionPaths.FirstOrDefault();
+        foreach (var statement in Primary().Concat(extraSources.Where(IsQci)
+            .SelectMany(file => ReadQcLines(file, scope))))
+        {
+            try { Read(statement); }
+            catch (FormatException error)
+            {
+                throw new FormatException($"{statement.Path}({statement.Rows[0]}): {statement.Fields[0]}: "
+                    + error.Message, error);
+            }
+        }
+        var sequences = new List<SequenceInput>();
+        foreach (var line in sequenceLines)
+        {
+            try { sequences.Add(ParseSequence(line, animations)); }
+            catch (FormatException error)
+            {
+                throw new FormatException($"{line.Path}({line.Rows[0]}): {error.Message}", error);
+            }
+        }
+        attachments.AddRange(attachmentLines.Select(ParseAttachment));
+        if (attachments.Count > 1)
+        {
+            // The engine finds an attachment by its first match, so a later one of the same name only takes a slot.
+            var distinct = new List<NativeAttachment>();
+            foreach (var item in attachments)
+                if (!distinct.Any(one => one.Name.Equals(item.Name, StringComparison.OrdinalIgnoreCase)
+                    && EquivalentAttachment(one, item)))
+                    distinct.Add(item);
+            attachments = distinct;
+        }
+
+        var optionPaths = bodies.SelectMany(body => body.Options).Select(option => option.Path).OfType<string>()
+            .ToArray();
+        string? mesh = optionPaths.FirstOrDefault();
         if (allowEmptyGeometry && rigSource is null && mesh is null && sequences.Count != 0)
-            rigSource = ParseSequence(sequences[0].Fields, sequences[0].Source, aliases).Paths[0];
-        if (name is null || (mesh is null && rigSource is null))
-            throw new FormatException("QC requires $modelname and a render mesh or $rig source.");
+            rigSource = sequences[0].Paths[0];
+        if (mesh is null && rigSource is null)
+            throw new FormatException("The QC names no mesh, rig or animation. $body, $bodygroup or $sequence add one.");
+        if (name is null)
+        {
+            name = Regex.Replace(Path.GetFileNameWithoutExtension(path), @"[^A-Za-z0-9_-]", "_");
+            Note($"the QC has no $modelname. The model is named {name}.");
+        }
         if (name.EndsWith(".rmdl", StringComparison.OrdinalIgnoreCase)) name = name[..^5] + ".mdl";
+        else if (!name.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase)) name += ".mdl";
         ValidateModelName(name);
-        if (bodies.Sum(body => body.Options.Length) > 256)
-            throw new FormatException("QC has too many body alternatives.");
         var parsedBodies = new Dictionary<string, ParsedSmd>(StringComparer.OrdinalIgnoreCase);
         int geometryBudget = MaxDecodedCorners;
         foreach (string sourcePath in optionPaths)
@@ -348,141 +431,186 @@ static partial class StudioCompiler
             }
             geometryBudget -= parsed.Corners.Length;
             if (geometryBudget < 0)
-                throw new FormatException("Bodygroups exceed the total geometry budget.");
+                throw new FormatException("Bodygroups exceed the memory available for geometry.");
         }
         var sourceSkeletons = parsedBodies.Values.Select(file => file.Bones);
         if (rigSource is not null)
             sourceSkeletons = new[] { ReadSmdSource(rigSource, false, 1).Bones }.Concat(sourceSkeletons);
-        StudioBone[] mergedBones = MergeSkeletons(sourceSkeletons);
-        var groups = bodies.Select(group => new StudioBodyGroup(group.Name, group.Options.Select(option =>
+        StudioBone[] modelBones = ApplyDeclarations(declarations, MergeSkeletons(sourceSkeletons), unlockedBones);
+        StudioBone[] mergedBones = staticProp ? StaticSkeleton(modelBones, attachments, metadata) : modelBones;
+        // The single bone of a static model is the model itself, so its geometry keeps its place in the world.
+        Corner[] Place(Corner[] corners, StudioBone[] bones)
         {
-            if (option.Path is null)
-                return new StudioBodyOption(option.Name, []);
-            var parsed = parsedBodies[option.Path];
-            return new StudioBodyOption(option.Name,
-                RemapCorners(parsed.Corners, BoneRemap(parsed.Bones, mergedBones), materialRenames));
-        }).ToArray())).ToArray();
+            var placed = AdaptCorners(corners, bones, modelBones, materialRenames);
+            return ReferenceEquals(modelBones, mergedBones) ? placed
+                : placed.Select(corner => corner with { Weights = null }).ToArray();
+        }
+        var groups = bodies.Select(group => new StudioBodyGroup(group.Name, group.Options.Select(option =>
+            option.Path is null ? new StudioBodyOption(option.Name, [])
+                : new StudioBodyOption(option.Name,
+                    Place(parsedBodies[option.Path].Corners, parsedBodies[option.Path].Bones))).ToArray())).ToArray();
         var allCorners = groups.SelectMany(group => group.Options).SelectMany(option => option.Corners).ToArray();
-        var reference = new ParsedSmd(mergedBones, allCorners, [mergedBones.Select(bone => bone.Bind).ToArray()]);
         if (skinGroup is not null && materialRenames.Count > 0)
             skinGroup = skinGroup with { Families = skinGroup.Families.Select(family =>
                 family.Select(material => materialRenames.GetValueOrDefault(material) ?? material).ToArray())
                 .ToArray() };
         skinGroup = NormalizeSkinGroup(skinGroup, allCorners, skinNames);
-        ValidateDeclarations(declarations, reference.Bones);
-        ResolveMetadata(metadata, reference.Bones, attachments);
+        ResolveMetadata(metadata, mergedBones, attachments);
         var resolvedWeights = weightLists.ToDictionary(item => item.Key,
-            item => ResolveBoneWeights(item.Value, reference.Bones), StringComparer.OrdinalIgnoreCase);
+            item => ResolveBoneWeights(item.Value, mergedBones), StringComparer.OrdinalIgnoreCase);
         float[]? defaultBoneWeights = defaultWeights is null ? null
-            : ResolveBoneWeights(defaultWeights, reference.Bones);
+            : ResolveBoneWeights(defaultWeights, mergedBones);
 
-        if (staticProp && (reference.Bones.Length != 1 || reference.Bones[0].Bind.Position != Vector3.Zero
-            || MathF.Abs(reference.Bones[0].Bind.Rotation.W) < 0.999999f))
-            throw new FormatException("$staticprop requires one root with an identity bind pose.");
         if (skeletonOnly)
         {
-            var skeleton = new StudioAsset(reference.Bones, [], [], staticProp);
+            var skeleton = new StudioAsset(mergedBones, [], [], staticProp);
             foreach (var input in appends)
-                skeleton = AppendToAsset(skeleton, input, jobs, appendStack, true, budget);
+                skeleton = AppendToAsset(skeleton, input, jobs, appendStack, true);
             return (name, skeleton);
         }
-        var inputClips = sequences.Select(one => ParseSequence(one.Fields, one.Source, aliases)).ToArray();
-        if (inputClips.Length > 256
-            || inputClips.DistinctBy(one => one.Name, StringComparer.OrdinalIgnoreCase).Count() != inputClips.Length)
-            throw new FormatException("QC contains too many sequences or duplicate sequence names.");
-        var ikChains = ResolveIk(ikInputs, reference.Bones);
+        var sequenceNames = new HashSet<string>(sequences.Select(one => one.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (var group in sequences.GroupBy(one => one.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(one => one.Count() > 1).ToArray())
+        {
+            // The game finds the first one by name. The others play through their activities, so they stay in the model.
+            int number = 2;
+            foreach (var later in group.Skip(1))
+            {
+                string unique;
+                do unique = FormattableString.Invariant($"{group.Key}_{number++}"); while (!sequenceNames.Add(unique));
+                sequences[sequences.FindIndex(one => ReferenceEquals(one, later))] = later with { Name = unique };
+                Note($"2 sequences have the name {group.Key}. The later one is now {unique}.");
+            }
+        }
+        if (staticProp && sequences.Count != 0)
+        {
+            // A static model has no animation data. Its rest pose sequence says nothing new.
+            if (sequences.Any(one => !one.NoAnimation && one.Paths.Length + one.Events.Length > 1
+                || one.Additive || one.Motion is not null))
+                Note("$staticprop leaves out the animated sequences of the QC.");
+            sequences.Clear();
+        }
+        if (staticProp)
+            ikInputs.Clear();
+        var ikChains = ResolveIk(ikInputs, mergedBones);
         var ikIndices = ikChains.Select((chain, index) => (chain.Name, index))
             .ToDictionary(one => one.Name, one => one.index, StringComparer.OrdinalIgnoreCase);
-        if (staticProp && ikChains.Length != 0)
-            throw new FormatException("$staticprop cannot define IK chains.");
         var clips = new List<StudioClip>();
-        int samples = 0;
+        long samples = 0;
         int libraryPoseBudget = QcLibraryPoseBudget();
-        var animationSources = new AnimationSourceCache(staticProp ? []
-            : inputClips.Where(clip => !clip.NoAnimation).SelectMany(clip => clip.Paths), jobs);
-        foreach (var sequence in inputClips)
+        static bool Empty(SequenceInput sequence, int cell) =>
+            sequence.NoAnimation || sequence.Sources[cell] is { } source && Empty(source, 0);
+        static float? AuthoredRate(SequenceInput? sequence, int cell) => sequence is null ? null
+            : sequence.FpsAuthored ? sequence.Fps : AuthoredRate(sequence.Sources[cell], 0);
+        var animationSources = new AnimationSourceCache(sequences.SelectMany(sequence =>
+            sequence.Paths.Where((_, cell) => !Empty(sequence, cell))), jobs);
+        var subtractions = new Dictionary<(string, SequenceInput?, int), StudioPose[]>();
+        foreach (var sequence in sequences)
         {
-            if (staticProp)
+            foreach (var axis in sequence.Axes.Concat(sequence.UnusedAxes))
             {
-                if (sequence.Paths is [var bindPath] && !sequence.Additive && sequence.Motion is null
-                    && !sequence.Loop && sequence.Locks.Length == 0 && sequence.Transition is null
-                    && sequence.Activity is null && sequence.Modifiers.Length == 0 && sequence.Events.Length == 0
-                    && sequence.WeightList is null && sequence.AnimationWeightLists.All(value => value is null)
-                    && sequence.Layers.Length == 0
-                    && sequence.NativeOptions is null && sequence.NativeFile is null
-                    && sequence.FirstFrame is null && sequence.SubtractSource is null
-                    && (string.Equals(bindPath, mesh, StringComparison.OrdinalIgnoreCase)
-                        || RemapFrames(ReadSmdSource(bindPath, false, 1), reference.Bones).Length == 1))
-                    continue;
-                throw new FormatException("$staticprop cannot include animated sequences.");
+                // A blend wider than its parameter widens the parameter.
+                float low = MathF.Min(axis.Start, axis.End), high = MathF.Max(axis.Start, axis.End);
+                poseParameters[axis.Name] = poseParameters.TryGetValue(axis.Name, out var declared)
+                    ? declared with { Start = MathF.Min(low, declared.Start), End = MathF.Max(high, declared.End),
+                        Loop = declared.Loop != 0 ? declared.Loop : axis.Loop }
+                    : new StudioPoseParameter(axis.Name, low, high, axis.Loop);
             }
-            foreach (var axis in sequence.Axes)
-                if (poseParameters.TryGetValue(axis.Name, out StudioPoseParameter? declared)
-                    && (MathF.Min(axis.Start, axis.End) < declared.Start
-                        || MathF.Max(axis.Start, axis.End) > declared.End))
-                    throw new FormatException($"Blend range exceeds pose parameter {axis.Name}.");
             var variants = new List<StudioPose[][]>();
-            float? rate = sequence.FpsAuthored ? sequence.Fps : null;
-            foreach (string animationPath in sequence.Paths)
+            float? rate = null;
+            for (int cell = 0; cell < sequence.Paths.Length; cell++)
             {
-                // noanimation has no pose samples, even when an exporter names an empty SMD.
-                var animation = sequence.NoAnimation
-                    ? new ParsedSmd(reference.Bones, [], [reference.Bones.Select(b => b.Bind).ToArray()])
-                    : animationSources.Take(animationPath);
-                float clipRate = sequence.FpsAuthored ? sequence.Fps : animation.SourceFps ?? sequence.Fps;
+                float clipRate;
+                StudioPose[][] frames;
+                if (Empty(sequence, cell))
+                {
+                    // noanimation has no pose samples, even when an exporter names an empty SMD.
+                    clipRate = AuthoredRate(sequence, cell) ?? sequence.Fps;
+                    frames = [mergedBones.Select(bone => sequence.Additive
+                        ? new StudioPose(Vector3.Zero, Quaternion.Identity) : bone.Bind).ToArray()];
+                }
+                else
+                {
+                    var animation = animationSources.Take(sequence.Paths[cell]);
+                    clipRate = AuthoredRate(sequence, cell) ?? animation.SourceFps ?? sequence.Fps;
+                    try { frames = PrepareSequenceFrames(sequence, cell, animation, mergedBones, subtractions); }
+                    catch (FormatException error)
+                    {
+                        throw new FormatException($"$sequence {sequence.Name}: {error.Message}", error);
+                    }
+                }
                 if (rate.HasValue && rate.Value != clipRate)
-                    throw new FormatException(
-                        "Blend sources have different playback rates. Set a common QC fps explicitly.");
-                rate = clipRate;
-                var frames = PrepareSequenceFrames(sequence, animation, reference.Bones, aliases);
-                samples = checked(samples + frames.Length * reference.Bones.Length);
+                    Note($"$sequence {sequence.Name} blends animations of different rates. It plays at {rate} fps.");
+                rate ??= clipRate;
+                samples += (long)frames.Length * mergedBones.Length;
                 if (samples > libraryPoseBudget)
-                    throw new FormatException($"QC animation pose budget exceeded "
-                        + $"({libraryPoseBudget} samples available for this memory pool).");
-                if (variants.Count > 0 && variants[0].Length != frames.Length)
-                    throw new FormatException("All animations of a blend grid must have the same frame count.");
+                    throw new FormatException($"The animations need more memory than is free "
+                        + $"({libraryPoseBudget} poses fit).");
                 variants.Add(frames);
+            }
+            int length = variants.Max(frames => frames.Length);
+            if (variants.Any(frames => frames.Length != length))
+            {
+                // A blend grid holds 1 length. Its animations play over the same cycle, so shorter ones are spread.
+                Note($"$sequence {sequence.Name} blends animations of different lengths. All get {length} frames.");
+                variants = variants.Select(frames => ResampleFrames(frames, length)).ToList();
             }
             StudioBlend? blend = variants.Count > 1 ? new StudioBlend(sequence.Width,
                 variants.Count / sequence.Width, variants.Skip(1).ToArray(),
                 sequence.Width > 1 ? sequence.Axes[0] : null,
                 variants.Count / sequence.Width > 1 ? sequence.Axes[^1] : null) : null;
-            if (sequence.Motion is not null && (sequence.Additive || blend is not null))
-                throw new FormatException("Explicit root movement currently requires a single non-additive clip.");
-            var events = sequence.Events.Select(item => ResolveEvent(item, variants[0].Length)).ToArray();
-            CheckAnimationWindows(sequence.Name, events, variants[0].Length);
+            Vector4[][] motions = [];
+            if (sequence.Motion is { } motionFiles)
+            {
+                if (motionFiles.Length != 1 && motionFiles.Length != variants.Count)
+                    throw new FormatException($"$sequence {sequence.Name} has {variants.Count} animations and "
+                        + $"{motionFiles.Length} rootmotion files. Give 1 file, or 1 per animation.");
+                motions = variants.Select((_, cell) => ResampleMotion(
+                    ReadRootMotion(motionFiles[motionFiles.Length == 1 ? 0 : cell]), length)).ToArray();
+                if (blend is not null)
+                    blend = blend with { AdditionalMotion = motions[1..] };
+            }
+            var events = sequence.Events.Select(item => ResolveEvent(item, length)).ToArray();
+            CheckAnimationWindows(sequence.Name, events, length);
             clips.Add(new StudioClip(sequence.Name, rate ?? sequence.Fps, sequence.Loop, variants[0],
                 sequence.Additive, blend, sequence.Post,
-                sequence.Motion is null ? null : ReadRootMotion(sequence.Motion, variants[0].Length),
+                motions.FirstOrDefault(),
                 sequence.Locks.Select(one => new StudioIkLock(ikIndices.TryGetValue(one.Name, out int chain)
                     ? chain : throw new FormatException($"Unknown IK lock chain: {one.Name}"),
                     one.Position, one.Rotation, one.Flags)).ToArray(), sequence.Transition,
                 sequence.Activity, sequence.Modifiers,
                 events,
-                sequence.NoAnimation ? new float[reference.Bones.Length]
+                sequence.NoAnimation ? new float[mergedBones.Length]
                     : ResolveSequenceWeights(sequence, resolvedWeights, defaultBoneWeights),
-                sequence.FadeIn, sequence.FadeOut, sequence.Layers,
-                MergeNativeOptions(sequence.NativeOptions, sequence.NativeFile)));
+                sequence.FadeIn, sequence.FadeOut, ResolveLayers(sequence, length),
+                AddIkRules(MergeNativeOptions(sequence.NativeOptions, sequence.NativeFile), sequence, variants,
+                    mergedBones, ikChains, ikInputs)));
         }
 
-        var transitions = BuildTransitions(transitionNodes.Count == 0 ? null : transitionNodes.ToArray(),
-            transitionRows, apexRows, skips, clips);
-        if (staticProp && transitions is not null)
-            throw new FormatException("$staticprop cannot define a transition matrix.");
+        var transitions = staticProp ? null : BuildTransitions(
+            transitionNodes.Count == 0 ? null : transitionNodes.ToArray(), transitionRows, apexRows, skips, clips);
+        var friction = collisionText?.FirstOrDefault(block =>
+            block.Name.Equals("animatedfriction", StringComparison.OrdinalIgnoreCase));
+        if (friction is not null && ragdollCollision && !collisionOptions.Contains("$animatedfriction",
+            StringComparer.OrdinalIgnoreCase))
+            collisionOptions = [.. collisionOptions, "$animatedfriction", .. AnimatedFrictionKeys.Select(key =>
+                friction.Fields.LastOrDefault(pair => pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value
+                    ?? "0")];
+        collisionText = collisionText?.Where(block => !IsGeneratedCollisionBlock(block.Name)).ToArray();
         if (collisionText is { Length: > 0 } && collisionMesh is null)
             throw new FormatException("$collisiontext needs $collisionmodel or $collisionjoints in the same QC. "
                 + "Its blocks are stored with the physics data.");
-        var asset = new StudioAsset(reference.Bones, reference.Corners, clips.ToArray(), staticProp, ikChains,
+        var asset = new StudioAsset(mergedBones, allCorners, clips.ToArray(), staticProp, ikChains,
             transitions,
-            collisionMesh is null ? null : (ragdollOptions is null
-                ? ReadCollisionSmd(collisionMesh, reference.Bones, collisionMass, staticProp)
-                : ReadRagdollSmd(collisionMesh, ragdollOptions, reference.Bones, staticProp))
+            collisionMesh is null ? null : (ragdollCollision && !staticProp
+                ? ReadRagdollSmd(collisionMesh, collisionOptions, mergedBones, staticProp)
+                : ReadCollisionSmd(collisionMesh, mergedBones, collisionOptions, staticProp))
                 with { TextBlocks = collisionText },
             groups, skinGroup, materialPaths.Count == 0 ? null : materialPaths.ToArray(),
             materialOverrides.Count == 0 ? null : materialOverrides.ToArray(),
-            bvh is null ? null : ReadBvhInput(bvh, reference.Bones));
-        if (appends.Count > 64)
-            throw new FormatException("Too many appended assets.");
+            bvh is null ? null : ReadBvhInput(bvh, mergedBones));
+        if (asset.Collision is { Hulls.Length: 0 })
+            asset = asset with { Collision = null };
         asset = asset with
         {
             PoseParameters = poseParameters.Values.ToArray(),
@@ -492,473 +620,127 @@ static partial class StudioCompiler
         if (levels.Count > 0)
             asset = asset with
             {
-                Lods = ResolveLods(levels, bodies, parsedBodies, mergedBones, materialRenames, jobs, geometryBudget)
+                Lods = ResolveLods(levels, bodies, parsedBodies, modelBones, materialRenames, jobs, geometryBudget)
             };
-        if (jiggles.Count > 0)
+        if (levels.Count > 0 && !ReferenceEquals(modelBones, mergedBones))
+            asset = asset with { Lods = asset.Lods!.Select(level => level with { Bodies = level.Bodies.Select(body =>
+                body with { Options = body.Options.Select(option => option with { Corners = option.Corners.Select(
+                    corner => corner with { Weights = null }).ToArray() }).ToArray() }).ToArray() }).ToArray() };
+        if (jiggles.Count > 0 && !staticProp)
             asset = ApplyNativeRig(asset,
                 new NativeRigFeatures(jiggles.Select(f => ParseJiggle(f, asset.Bones)).ToArray()));
         if (nativeRigFile is not null)
             asset = ApplyNativeRig(asset, ReadAnimationOptions<NativeRigFeatures>(nativeRigFile));
         foreach (var input in appends)
-            asset = AppendToAsset(asset, input, jobs, appendStack, false, budget);
+            asset = AppendToAsset(asset, input, jobs, appendStack, false);
+        if (asset.Bones.Length > MaxBones)
+            throw new FormatException($"The model has {asset.Bones.Length} bones. The format holds {MaxBones}.");
         ResolveBoneFollowers(metadata, asset.Bones, asset.Collision);
         if (!allowEmptyGeometry && asset.Corners.Length == 0)
             throw new FormatException("The output model needs at least one render mesh.");
         return (name, asset);
     }
 
-    private static IEnumerable<QcLine> ReadQcLines(string path, HashSet<string> active, Action<string> visit)
+    /// <summary>The 1 bone of a static model. Whatever is stated from another bone moves over to it.</summary>
+    private static StudioBone[] StaticSkeleton(StudioBone[] bones, List<NativeAttachment> attachments,
+        QcModelMetadata metadata)
     {
-        path = LocalPath(path);
-        visit(path);
-        if (active.Count >= 16 || !active.Add(path))
-            throw new FormatException("QC include cycle or nesting limit reached.");
-        try
+        if (bones is [var only] && only.Bind.Position == Vector3.Zero && MathF.Abs(only.Bind.Rotation.W) >= 0.999999f)
+            return bones;
+        var root = new StudioBone(bones[0].Name, -1, new StudioPose(Vector3.Zero, Quaternion.Identity));
+        var world = RestMatrices(bones);
+        var index = bones.Select((bone, i) => (bone.Name, i))
+            .ToDictionary(one => one.Name, one => one.i, StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < attachments.Count; i++)
         {
-            var lines = ReadText(path).Select(Tokenize)
-                .Where(fields => fields.Length != 0).ToArray();
-            for (int i = 0; i < lines.Length; i++)
-            {
-                string[] fields = lines[i];
-                if (fields.Length == 2 && (fields[0].Equals("$include", StringComparison.OrdinalIgnoreCase)
-                    || fields[0].Equals("$append", StringComparison.OrdinalIgnoreCase)
-                    && Path.GetExtension(fields[1]).Equals(".qci", StringComparison.OrdinalIgnoreCase)))
-                {
-                    string include = LocalPath(Path.GetFullPath(fields[1], Path.GetDirectoryName(path)!));
-                    if (Path.GetExtension(include).ToLowerInvariant() is not (".qc" or ".qci"))
-                        throw new FormatException("QC includes require .qc or .qci files.");
-                    foreach (var line in ReadQcLines(include, active, visit))
-                        yield return line;
-                    continue;
-                }
-
-                string command = fields[0].ToLowerInvariant();
-                if (command is "$jigglebone" or "$lod" or "$keyvalues" or "$sequence" or "$weightlist"
-                    or "$defaultweightlist" or "$collisionmodel" or "$collisionjoints" or "$apexbvh" or "$bodygroup"
-                    or "$texturegroup" or "$collisiontext")
-                {
-                    if (!fields.Contains(OpenBrace) && i + 1 < lines.Length && lines[i + 1][0] == OpenBrace)
-                        fields = fields.Concat(lines[++i]).ToArray();
-                    int opening = Array.IndexOf(fields, OpenBrace);
-                    if (opening >= 0)
-                    {
-                        var block = fields.ToList();
-                        int nesting = 0;
-                        int closing = -1;
-                        for (int token = opening; ; token++)
-                        {
-                            if (token == block.Count)
-                            {
-                                if (block.Count > 70_000 || ++i >= lines.Length)
-                                    throw new FormatException("Sequence block is too large or unterminated.");
-                                block.AddRange(lines[i]);
-                            }
-                            string value = block[token];
-                            if (value == OpenBrace)
-                                nesting++;
-                            else if (value == CloseBrace && --nesting == 0)
-                            {
-                                closing = token;
-                                break;
-                            }
-                            int maxNesting = command == "$keyvalues" ? 32
-                                : command is "$jigglebone" or "$sequence" or "$texturegroup" or "$collisiontext" ? 2 : 1;
-                            if (nesting > maxNesting)
-                                throw new FormatException($"{command} braces are nested too deeply.");
-                        }
-                        bool validOpening = command switch
-                        {
-                            "$sequence" => opening is 2 or 3,
-                            "$jigglebone" or "$lod" or "$weightlist" or "$collisionmodel" or "$collisionjoints"
-                                or "$apexbvh" or "$bodygroup" or "$texturegroup" => opening == 2,
-                            _ => opening == 1
-                        };
-                        if (closing != block.Count - 1 || !validOpening)
-                            throw new FormatException($"Expected one {command} block.");
-                        block.RemoveAt(closing);
-                        block.RemoveAt(opening);
-                        fields = block.ToArray();
-                    }
-                }
-                yield return new QcLine(fields, path);
-            }
-        }
-        finally
-        {
-            active.Remove(path);
-        }
-    }
-
-    private static SequenceInput ParseSequence(string[] fields, string qc, Dictionary<string, AnimationAlias> aliases)
-    {
-        ValidateBoneName(fields[1]);
-        float fps = 30;
-        bool loop = false;
-        bool fpsSet = false;
-        bool delta = false;
-        bool post = false;
-        int width = 0;
-        string? motion = null;
-        string? entry = null;
-        string? exit = null;
-        int transitionFlags = 0;
-        float? entryPhase = null;
-        float? exitPhase = null;
-        string? nativeFile = null, cyclePose = null, nativeKeyValues = null;
-        int nativeFlags = 0;
-        bool noAnimation = false;
-        var layers = new List<StudioAutoLayer>();
-        bool hasTransition = false;
-        float fadeIn = .2f, fadeOut = .2f;
-        string? subtractSource = null; int subtractFrame = 0;
-        int? firstFrame = null, lastFrame = null; bool reverse = false;
-        StudioSequenceActivity? activity = null;
-        var modifiers = new List<StudioActivityModifier>();
-        var events = new List<EventInput>();
-        var axes = new List<StudioBlendAxis>();
-        var paths = new List<string>();
-        var sourceLists = new List<string?>();
-        string? weightList = null;
-        var keys = new Dictionary<string, float[]>(StringComparer.OrdinalIgnoreCase);
-        var loops = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
-        var locks = new List<IkLockInput>();
-        for (int i = 2; i < fields.Length; i++)
-        {
-            switch (fields[i].ToLowerInvariant())
-            {
-                case "loop" when !loop:
-                    loop = true;
-                    break;
-                case "fps" when !fpsSet && i + 1 < fields.Length:
-                    fps = Number(fields[++i]);
-                    fpsSet = true;
-                    break;
-                case "delta" or "predelta" when !delta:
-                    post = fields[i].Equals("delta", StringComparison.OrdinalIgnoreCase);
-                    delta = true;
-                    break;
-                case "noanimation" when !noAnimation: noAnimation = true; break;
-                case "snap": nativeFlags |= 2; break;
-                case "autoplay": nativeFlags |= 8; break;
-                case "realtime": nativeFlags |= 0x100; break;
-                case "local": nativeFlags |= 0x200; break;
-                case "hidden": nativeFlags |= 0x400; break;
-                case "cyclepose" when cyclePose is null && i + 1 < fields.Length:
-                    cyclePose = fields[++i]; ValidateBoneName(cyclePose); nativeFlags |= 0x80; break;
-                case "keyvalues" when nativeKeyValues is null && i + 1 < fields.Length && fields[i + 1] == OpenBrace:
-                    int nesting = 0; var keyText = new System.Text.StringBuilder();
-                    for (i++; i < fields.Length; i++)
-                    {
-                        string token = fields[i];
-                        if (token == OpenBrace) { nesting++; keyText.Append("{ "); }
-                        else if (token == CloseBrace) { keyText.Append("} "); if (--nesting == 0) break; }
-                        else keyText.Append(System.Text.Json.JsonSerializer.Serialize(token)).Append(' ');
-                    }
-                    if (nesting != 0) throw new FormatException("Unterminated sequence keyvalues block.");
-                    nativeKeyValues = keyText.ToString(); break;
-                case "native" when nativeFile is null && i + 1 < fields.Length:
-                    nativeFile = LocalPath(Path.GetFullPath(fields[++i], Path.GetDirectoryName(qc)!));
-                    break;
-                case "addlayer" when i + 1 < fields.Length && layers.Count < 256:
-                    layers.Add(new StudioAutoLayer(fields[++i], null, 0, 0, 0, 1, 1));
-                    break;
-                case "autolayer" when i + 7 < fields.Length && layers.Count < 256:
-                    string layerSequence = fields[++i], layerPose = fields[++i];
-                    if (!uint.TryParse(fields[++i], NumberStyles.Integer, CultureInfo.InvariantCulture,
-                            out uint layerFlags))
-                        throw new FormatException("Invalid autolayer flags.");
-                    layers.Add(new StudioAutoLayer(layerSequence, layerPose.Length == 0 ? null : layerPose,
-                        layerFlags, Number(fields[++i]), Number(fields[++i]), Number(fields[++i]), Number(fields[++i])));
-                    break;
-                case "fadein" when i + 1 < fields.Length:
-                    fadeIn = Number(fields[++i]);
-                    if (fadeIn < 0) throw new FormatException("fadein must be nonnegative.");
-                    break;
-                case "fadeout" when i + 1 < fields.Length:
-                    fadeOut = Number(fields[++i]);
-                    if (fadeOut < 0) throw new FormatException("fadeout must be nonnegative.");
-                    break;
-                case "subtract" or "presubtract" when subtractSource is null && i + 2 < fields.Length:
-                    post = fields[i].Equals("subtract", StringComparison.OrdinalIgnoreCase);
-                    delta = true;
-                    string subtract = fields[++i];
-                    subtractSource = aliases.TryGetValue(subtract, out var subtractAlias) ? subtractAlias.Path
-                        : ResolveSmd(qc, subtract);
-                    subtractFrame = ReadIntField(fields[++i], "subtraction frame");
-                    if (subtractFrame < 0) throw new FormatException("Subtraction frame must be nonnegative.");
-                    break;
-                case "frames" when firstFrame is null && i + 2 < fields.Length:
-                    firstFrame = ReadIntField(fields[++i], "first frame");
-                    lastFrame = ReadIntField(fields[++i], "last frame");
-                    if (firstFrame < 0 || lastFrame < firstFrame) throw new FormatException("Invalid frame range.");
-                    break;
-                case "reverse" when !reverse:
-                    reverse = true;
-                    break;
-                case "weightlist" when weightList is null && i + 1 < fields.Length:
-                    weightList = fields[++i];
-                    ValidateBoneName(weightList);
-                    break;
-                case "activity" when activity is null && i + 2 < fields.Length:
-                    activity = ParseActivity(fields[++i], -1, ReadIntField(fields[++i], "activity weight"));
-                    break;
-                case "activitymeta" when activity is null && i + 3 < fields.Length:
-                    activity = ParseActivity(fields[++i], ReadIntField(fields[++i], "activity ID"),
-                        ReadIntField(fields[++i], "activity weight"));
-                    break;
-                case var token when activity is null && token.StartsWith("act_", StringComparison.Ordinal)
-                    && token.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '_') && i + 1 < fields.Length:
-                    activity = ParseActivity(fields[i], -1, ReadIntField(fields[++i], "activity weight"));
-                    break;
-                case "activitymodifier" or "activitymodifier_not"
-                    when i + 1 < fields.Length:
-                    bool negated = fields[i].Equals("activitymodifier_not", StringComparison.OrdinalIgnoreCase);
-                    string modifier = fields[++i];
-                    if (!negated && modifier.StartsWith('!'))
-                    {
-                        negated = true;
-                        modifier = modifier[1..];
-                    }
-                    if (i + 1 < fields.Length && fields[i + 1].Equals("negate", StringComparison.OrdinalIgnoreCase))
-                    {
-                        negated = true;
-                        i++;
-                    }
-                    ValidateBoneName(modifier);
-                    modifiers.Add(new StudioActivityModifier(modifier, negated));
-                    break;
-                case "activitymodifiermeta" when i + 2 < fields.Length:
-                    string exactModifier = fields[++i];
-                    ValidateBoneName(exactModifier);
-                    modifiers.Add(new StudioActivityModifier(exactModifier, fields[++i] switch
-                    {
-                        "0" => false,
-                        "1" => true,
-                        _ => throw new FormatException("Modifier negation must be 0 or 1.")
-                    }));
-                    break;
-                case OpenBrace:
-                    int endToken = Array.IndexOf(fields, CloseBrace, i + 1);
-                    if (endToken < 0 || endToken - i is < 4 or > 5
-                        || !fields[i + 1].Equals("event", StringComparison.OrdinalIgnoreCase))
-                        throw new FormatException("Expected { event ID_OR_NAME FRAME [OPTIONS] }.");
-                    events.Add(ParseFrameEvent(fields[i + 2], fields[i + 3],
-                        endToken - i == 5 ? fields[i + 4] : ""));
-                    i = endToken;
-                    break;
-                case "event" when i + 2 < fields.Length:
-                    events.Add(ParseFrameEvent(fields[++i], fields[++i], ""));
-                    break;
-                case "eventcycle" or "eventcycle64" when i + 5 < fields.Length:
-                    bool encoded = fields[i].Equals("eventcycle64", StringComparison.OrdinalIgnoreCase);
-                    float cycle = Number(fields[++i]);
-                    int eventId = ReadIntField(fields[++i], "event ID");
-                    int eventType = ReadIntField(fields[++i], "event type");
-                    string eventName = fields[++i];
-                    if (eventName.Length != 0)
-                        ValidateBoneName(eventName);
-                    string options = fields[++i];
-                    if (encoded)
-                    {
-                        if (options.Length > 344)
-                            throw new FormatException("Encoded event options exceed 255 bytes.");
-                        options = System.Text.Encoding.Latin1.GetString(Convert.FromBase64String(options));
-                    }
-                    ValidateEventOptions(options);
-                    events.Add(new EventInput(cycle, null, eventId, eventType,
-                        eventName.Length == 0 ? null : eventName, options));
-                    break;
-                case "node" when !hasTransition && i + 1 < fields.Length:
-                    entry = exit = fields[++i];
-                    hasTransition = true;
-                    break;
-                case "transition" or "rtransition" when !hasTransition && i + 2 < fields.Length:
-                    transitionFlags = fields[i].Equals("rtransition", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-                    entry = fields[++i];
-                    exit = fields[++i];
-                    hasTransition = true;
-                    break;
-                case "transitionmeta"
-                    when !hasTransition && entryPhase is null && exitPhase is null && i + 5 < fields.Length:
-                    entry = fields[++i];
-                    exit = fields[++i];
-                    if (!int.TryParse(fields[++i], NumberStyles.Integer, CultureInfo.InvariantCulture,
-                            out transitionFlags))
-                        throw new FormatException("Invalid transition node flags.");
-                    entryPhase = Number(fields[++i]);
-                    exitPhase = Number(fields[++i]);
-                    hasTransition = true;
-                    break;
-                case "entryphase" when entryPhase is null && i + 1 < fields.Length:
-                    entryPhase = Number(fields[++i]);
-                    break;
-                case "exitphase" when exitPhase is null && i + 1 < fields.Length:
-                    exitPhase = Number(fields[++i]);
-                    break;
-                case "blendwidth" when width == 0 && i + 1 < fields.Length:
-                    width = BoneId(fields[++i]);
-                    if (width == 0)
-                        throw new FormatException("Blend width must be positive.");
-                    break;
-                case "blend" when axes.Count < 2 && i + 3 < fields.Length:
-                    string name = fields[++i];
-                    ValidateBoneName(name);
-                    float start = Number(fields[++i]);
-                    float end = Number(fields[++i]);
-                    if (start == end || axes.Any(axis => axis.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                        throw new FormatException("Invalid or duplicate blend axis.");
-                    axes.Add(new StudioBlendAxis(name, start, end));
-                    break;
-                case "blendloop" when i + 2 < fields.Length && loops.Count < 2:
-                    string loopAxis = fields[++i];
-                    float period = Number(fields[++i]);
-                    if (period <= 0 || !loops.TryAdd(loopAxis, period))
-                        throw new FormatException("Invalid or duplicate blend loop.");
-                    break;
-                case "blendkeys" when i + 3 < fields.Length && keys.Count < 2:
-                    string axisName = fields[++i];
-                    int keyCount = BoneId(fields[++i]);
-                    if (keyCount is < 2 or > 64 || i + keyCount >= fields.Length)
-                        throw new FormatException("Invalid blend key count.");
-                    var values = new float[keyCount];
-                    for (int key = 0; key < keyCount; key++)
-                        values[key] = Number(fields[++i]);
-                    if (!keys.TryAdd(axisName, values))
-                        throw new FormatException("Duplicate blend keys.");
-                    break;
-                case "iklock" when i + 3 < fields.Length:
-                    string chain = fields[++i];
-                    ValidateBoneName(chain);
-                    float posWeight = Number(fields[++i]);
-                    float rotWeight = Number(fields[++i]);
-                    int flags = 0;
-                    if (i + 2 < fields.Length && fields[i + 1].Equals("flags", StringComparison.OrdinalIgnoreCase))
-                    {
-                        i += 2;
-                        if (!int.TryParse(fields[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out flags))
-                            throw new FormatException("Invalid IK lock flags.");
-                    }
-                    if (posWeight is < 0 or > 1 || rotWeight is < 0 or > 1
-                        || locks.Any(item => item.Name.Equals(chain, StringComparison.OrdinalIgnoreCase)))
-                        throw new FormatException("Invalid weights or duplicate IK lock chain.");
-                    locks.Add(new IkLockInput(chain, posWeight, rotWeight, flags));
-                    break;
-                case "rootmotion" when motion is null && i + 1 < fields.Length:
-                    motion = LocalPath(Path.GetFullPath(fields[++i], Path.GetDirectoryName(qc)!));
-                    if (!motion.EndsWith(".motion", StringComparison.OrdinalIgnoreCase))
-                        throw new FormatException("Explicit root motion requires a .motion file.");
-                    break;
-                default:
-                    if (paths.Count >= 64)
-                        throw new FormatException("Blend grid exceeds the 64-clip limit.");
-                    if (aliases.TryGetValue(fields[i], out var alias))
-                    {
-                        paths.Add(alias.Path);
-                        sourceLists.Add(alias.WeightList);
-                    }
-                    else
-                    {
-                        paths.Add(ResolveSmd(qc, fields[i]));
-                        sourceLists.Add(null);
-                    }
-                    break;
-            }
-        }
-        if (fps <= 0 || fps > 1000 || paths.Count == 0)
-            throw new FormatException("Sequence needs clips and FPS in the range (0, 1000].");
-        if (width == 0)
-            width = paths.Count;
-        int height = paths.Count / width;
-        if (paths.Count % width != 0 || axes.Count != (width > 1 ? 1 : 0) + (height > 1 ? 1 : 0))
-            throw new FormatException(
-                "Blend grid needs a rectangular clip list and an axis for every active dimension.");
-        for (int i = 0; i < axes.Count; i++)
-        {
-            var axis = axes[i];
-            loops.Remove(axis.Name, out float period);
-            if (!keys.Remove(axis.Name, out float[]? positions))
-            {
-                axes[i] = axis with { Loop = period };
+            var item = attachments[i];
+            if (!index.TryGetValue(item.Bone, out int bone))
                 continue;
-            }
-            int dimension = i == 0 && width > 1 ? width : height;
-            if (positions.Length != dimension
-                || Enumerable.Range(1, positions.Length - 1).Any(index =>
-                    axis.End > axis.Start ? positions[index] <= positions[index - 1]
-                        : positions[index] >= positions[index - 1]))
-                throw new FormatException("Blend keys must be strictly ordered, and have one value per sample.");
-            axes[i] = axis with { Keys = positions, Loop = period };
+            var a = item.Matrix;
+            var local = new Matrix4x4(a[0], a[4], a[8], 0, a[1], a[5], a[9], 0, a[2], a[6], a[10], 0,
+                a[3], a[7], a[11], 1) * world[bone];
+            attachments[i] = item with { Bone = root.Name, Matrix = [local.M11, local.M21, local.M31, local.M41,
+                local.M12, local.M22, local.M32, local.M42, local.M13, local.M23, local.M33, local.M43] };
         }
-        if (keys.Count != 0 || loops.Count != 0)
-            throw new FormatException("Blend keys or loop refer to an unknown axis.");
-        foreach (string? node in new[] { entry, exit })
-            if (!string.IsNullOrEmpty(node))
-                ValidateBoneName(node);
-        StudioSequenceTransition? transition = hasTransition || entryPhase.HasValue || exitPhase.HasValue
-            ? new StudioSequenceTransition(string.IsNullOrEmpty(entry) ? null : entry,
-                string.IsNullOrEmpty(exit) ? null : exit, transitionFlags, entryPhase ?? 0, exitPhase ?? 0)
-            : null;
-        var nativeOptions = nativeFlags == 0 && nativeKeyValues is null ? null
-            : new NativeSequenceFeatures(Flags: nativeFlags, CyclePose: cyclePose, KeyValues: nativeKeyValues);
-        return new SequenceInput(fields[1], paths.ToArray(), fps, loop, fpsSet, delta, post, width, axes.ToArray(),
-            motion, locks.ToArray(), transition, activity, modifiers.ToArray(), events.ToArray(),
-            weightList, sourceLists.ToArray(), fadeIn, fadeOut, subtractSource, subtractFrame, firstFrame, lastFrame,
-            reverse, layers.ToArray(), nativeFile, nativeOptions, noAnimation);
+        foreach (var set in metadata.Sets)
+            for (int i = 0; i < set.Boxes.Count; i++)
+            {
+                var box = set.Boxes[i];
+                if (!index.TryGetValue(box.Bone, out int bone))
+                    continue;
+                var points = Enumerable.Range(0, 8).Select(corner => Vector3.Transform(new Vector3(
+                    (corner & 1) == 0 ? box.Bounds.Min.X : box.Bounds.Max.X,
+                    (corner & 2) == 0 ? box.Bounds.Min.Y : box.Bounds.Max.Y,
+                    (corner & 4) == 0 ? box.Bounds.Min.Z : box.Bounds.Max.Z), world[bone])).ToArray();
+                set.Boxes[i] = box with { Bone = root.Name,
+                    Bounds = new QcBounds(points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max)) };
+            }
+        if (metadata.HitBones.Count != 0)
+        {
+            metadata.HitBones.Clear();
+            metadata.HitBones.Add(root.Name);
+        }
+        if (metadata.Surfaces.TryGetValue(root.Name, out string? surface) && metadata.Surface == "default")
+            metadata.Surface = surface;
+        metadata.Surfaces.Clear();
+        metadata.Masks.Clear();
+        metadata.Merge.Clear();
+        return [root];
     }
 
-    private static StudioCollision ReadCollisionSmd(string path, StudioBone[] bones, float mass, bool staticProp)
+    private static StudioCollision ReadCollisionSmd(string path, StudioBone[] bones, float mass, bool staticProp) =>
+        ReadCollisionSmd(path, bones, ["$mass", mass.ToString("R", CultureInfo.InvariantCulture)], staticProp);
+
+    /// <summary>1 solid that belongs to the whole model. Its shape stands in model space, so the skeleton of the
+    /// collision source does not matter.</summary>
+    private static StudioCollision ReadCollisionSmd(string path, StudioBone[] bones, string[] options, bool staticProp)
     {
-        var source = ReadMeshSmd(path, 1);
-        if (!staticProp || bones.Length != 1 || source.Bones.Length != 1
-            || source.Bones[0].Bind.Position != Vector3.Zero
-            || MathF.Abs(source.Bones[0].Bind.Rotation.W) < 0.999999f
-            || source.Corners.Any(corner => corner.Weights is not null))
-            throw new FormatException("$collisionmodel requires a rigid static prop and one identity root.");
-        if (source.Corners.Length > 12_288)
-            throw new FormatException("Collision SMD exceeds the supported triangle budget.");
-        var groups = new Dictionary<string, List<Corner>>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < source.Corners.Length; i += 3)
+        float mass = 1;
+        bool concave = false;
+        for (int next = 0; next < options.Length;)
         {
-            string material = source.Corners[i].Material;
-            if (!groups.TryGetValue(material, out var group))
-                groups.Add(material, group = []);
-            group.Add(source.Corners[i]);
-            group.Add(source.Corners[i + 1]);
-            group.Add(source.Corners[i + 2]);
-        }
-        var hulls = new List<StudioCollisionHull>();
-        foreach (var group in groups.Values)
-        {
-            var vertices = new List<Vector3>();
-            var byPoint = new Dictionary<Vector3, int>();
-            var indices = new int[group.Count];
-            for (int i = 0; i < group.Count; i++)
+            string option = options[next++].ToLowerInvariant();
+            int first = next;
+            while (next < options.Length && !options[next].StartsWith('$')) next++;
+            string[] values = options[first..next];
+            switch (option)
             {
-                Vector3 point = group[i].Position;
-                if (point.LengthSquared() > 3e12f)
-                    throw new FormatException("Collision vertex is outside the supported range.");
-                if (!byPoint.TryGetValue(point, out int index))
-                {
-                    byPoint.Add(point, index = vertices.Count);
-                    vertices.Add(point);
-                }
-                indices[i] = index;
+                case "$mass" when values.Length == 1: mass = Number(values[0]); break;
+                case "$concave" or "$concaveperjoint" when values.Length == 0: concave = true; break;
+                case "$maxconvexpieces" or "$remove2d" or "$assumeworldspace": break;
+                case "$mass": throw new FormatException("$mass needs 1 value.");
+                default:
+                    Note($"collision option {option} has no counterpart in a solid without joints and is not used.");
+                    break;
             }
-            hulls.Add(new StudioCollisionHull(vertices.ToArray(), indices));
         }
-        return new StudioCollision(hulls.ToArray(), mass);
+        ValidateCollisionMass(mass);
+        var corners = ReadMeshSmd(path, 1).Corners;
+        var hulls = corners.Chunk(3).GroupBy(triangle => triangle[0].Material, StringComparer.OrdinalIgnoreCase)
+            .SelectMany(group => CollisionPieces(group.SelectMany(triangle => triangle)
+                .Select(corner => corner.Position).ToArray(), concave))
+            .Select(piece => ConvexCollisionHull(piece, 0)).OfType<StudioCollisionHull>().ToArray();
+        if (hulls.Length == 0)
+            Note($"{Path.GetFileName(path)} has no shape with a volume. The model gets no collision.");
+        return new StudioCollision(hulls, mass);
     }
 
     private static Dictionary<string, float> ParseWeightEntries(string[] fields, int first)
     {
-        if ((fields.Length - first) % 2 != 0 || (fields.Length - first) / 2 > MaxBones)
-            throw new FormatException("A weight list needs bone/weight pairs.");
         var entries = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
-        for (int i = first; i < fields.Length; i += 2)
+        for (int i = first; i < fields.Length;)
         {
+            if (fields[i].Equals("posweight", StringComparison.OrdinalIgnoreCase) && i + 1 < fields.Length)
+            {
+                Note("weight list option posweight has no counterpart in the output and is not used.");
+                i += 2;
+                continue;
+            }
+            if (i + 1 == fields.Length)
+                throw new FormatException($"Weight list bone {fields[i]} has no weight.");
             ValidateBoneName(fields[i]);
-            if (!entries.TryAdd(fields[i], Number(fields[i + 1])))
-                throw new FormatException($"Duplicate weight for bone {fields[i]}.");
+            entries[fields[i]] = Number(fields[i + 1]);
+            i += 2;
         }
         return entries;
     }
@@ -968,7 +750,7 @@ static partial class StudioCompiler
         var names = new HashSet<string>(bones.Select(bone => bone.Name), StringComparer.OrdinalIgnoreCase);
         foreach (string name in entries.Keys)
             if (!names.Contains(name))
-                throw new FormatException($"Unknown weight-list bone: {name}");
+                Note($"a weight list names bone {name}, which the model does not have.");
         var weights = new float[bones.Length];
         for (int i = 0; i < weights.Length; i++)
             weights[i] = entries.TryGetValue(bones[i].Name, out float value)
@@ -977,26 +759,10 @@ static partial class StudioCompiler
     }
 
     private static float[]? ResolveSequenceWeights(SequenceInput sequence,
-        Dictionary<string, float[]> lists, float[]? defaultWeights)
-    {
-        float[]? Lookup(string? name) => name is null ? defaultWeights
-            : lists.TryGetValue(name, out float[]? result) ? result
-                : throw new FormatException($"Unknown sequence weight list: {name}");
-
-        if (sequence.WeightList is not null)
-            return Lookup(sequence.WeightList);
-        float[]? weights = Lookup(sequence.AnimationWeightLists[0]);
-        foreach (string? name in sequence.AnimationWeightLists.Skip(1))
-        {
-            var candidate = Lookup(name);
-            bool equal = weights is null
-                ? candidate is null || candidate.All(value => value == 1)
-                : candidate is null ? weights.All(value => value == 1) : weights.SequenceEqual(candidate);
-            if (!equal)
-                throw new FormatException("All animations in a blend grid need the same sequence weight list.");
-        }
-        return weights;
-    }
+        Dictionary<string, float[]> lists, float[]? defaultWeights) =>
+        sequence.WeightList is null ? defaultWeights
+            : lists.TryGetValue(sequence.WeightList, out float[]? result) ? result
+                : throw new FormatException($"{sequence.Name}: unknown weight list {sequence.WeightList}.");
 
     private static int ReadIntField(string text, string field)
     {
@@ -1007,41 +773,6 @@ static partial class StudioCompiler
         if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
             return value;
         throw new FormatException($"Invalid {field}.");
-    }
-
-    private static StudioSequenceActivity ParseActivity(string name, int id, int weight)
-    {
-        if (name.Length != 0)
-            ValidateBoneName(name);
-        return new StudioSequenceActivity(name.Length == 0 ? null : name, id, weight);
-    }
-
-    private static EventInput ParseFrameEvent(string identity, string frame, string options)
-    {
-        ValidateEventOptions(options);
-        if (int.TryParse(identity, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
-            || identity.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-            && int.TryParse(identity.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out id))
-            return new EventInput(null, BoneId(frame), id, 0, null, options);
-        ValidateBoneName(identity);
-        return new EventInput(null, BoneId(frame), 0, 0x400, identity, options);
-    }
-
-    private static StudioAnimEvent ResolveEvent(EventInput item, int frames)
-    {
-        if (item.Cycle is float cycle)
-            return new StudioAnimEvent(cycle, item.Id, item.Type, item.Name, item.Options);
-        int frame = item.Frame!.Value;
-        if (frame >= frames)
-            throw new FormatException($"Animation event frame {frame} exceeds its {frames}-frame sequence.");
-        return new StudioAnimEvent(frames == 1 ? 0 : (float)frame / (frames - 1),
-            item.Id, item.Type, item.Name, item.Options);
-    }
-
-    private static void ValidateEventOptions(string options)
-    {
-        if (options.Length > 255 || options.Any(value => value is '\0' or > '\u00ff'))
-            throw new FormatException("Event options must fit in 255 non-NUL bytes.");
     }
 
     private static StudioTransitions? BuildTransitions(string[]? declared,
@@ -1167,7 +898,7 @@ static partial class StudioCompiler
         return new StudioTransitions(names.ToArray(), matrix, apexOutput);
     }
 
-    private static Vector4[] ReadRootMotion(string path, int count)
+    private static Vector4[] ReadRootMotion(string path)
     {
         var result = new List<Vector4>();
         foreach (string line in ReadText(path))
@@ -1175,7 +906,7 @@ static partial class StudioCompiler
             var fields = Tokenize(line);
             if (fields.Length == 0)
                 continue;
-            if (fields.Length != 5 || result.Count >= count || BoneId(fields[0]) != result.Count)
+            if (fields.Length != 5 || BoneId(fields[0]) != result.Count)
                 throw new FormatException("Root motion needs one numbered XYZ/yaw row per animation frame.");
             Vector3 point = RotateFromSmd(new Vector3(Number(fields[1]), Number(fields[2]), Number(fields[3])));
             float yaw = Number(fields[4]);
@@ -1183,10 +914,19 @@ static partial class StudioCompiler
                 throw new FormatException("Root motion sample is outside the supported range.");
             result.Add(new Vector4(point, yaw));
         }
-        if (result.Count != count)
-            throw new FormatException("Root motion sample count does not match its sequence.");
+        if (result.Count == 0)
+            throw new FormatException($"{path} holds no movement.");
         return result.ToArray();
     }
+
+    // Spreads movement over another number of frames, the same way as the poses of a blended animation.
+    private static Vector4[] ResampleMotion(Vector4[] motion, int count) => motion.Length == count ? motion
+        : Enumerable.Range(0, count).Select(frame =>
+        {
+            float at = count == 1 ? 0 : frame * (motion.Length - 1) / (float)(count - 1);
+            int low = Math.Min((int)at, motion.Length - 1);
+            return Vector4.Lerp(motion[low], motion[Math.Min(low + 1, motion.Length - 1)], at - low);
+        }).ToArray();
 
     private static IkInput ParseIk(string[] fields)
     {
@@ -1203,39 +943,62 @@ static partial class StudioCompiler
         float? cosine = null;
         Vector3[]? knees = null;
         int? type = null;
-        bool kneeSet = false;
+        float height = 18, radius = 0, floor = 0;
+        void Need(string option, int count)
+        {
+            if (next + count > fields.Length)
+                throw new FormatException($"IK chain {fields[1]}: {option} needs {count} values.");
+        }
         while (next < fields.Length)
         {
-            switch (fields[next++].ToLowerInvariant())
+            string option = fields[next++].ToLowerInvariant();
+            switch (option)
             {
-                case "knee" when !kneeSet && next + 2 < fields.Length:
+                case "knee":
+                    Need(option, 3);
                     knee = ReadSmdVector(fields, next);
                     next += 3;
-                    kneeSet = true;
                     break;
-                case "cosine" when cosine is null && next < fields.Length:
+                case "cosine":
+                    Need(option, 1);
                     cosine = Number(fields[next++]);
                     break;
-                case "type" when explicitLinks && type is null && next < fields.Length:
-                    if (!int.TryParse(fields[next++], NumberStyles.Integer, CultureInfo.InvariantCulture,
-                            out int parsedType))
-                        throw new FormatException("Invalid IK link type.");
-                    type = parsedType;
+                case "height":
+                    Need(option, 1);
+                    height = Number(fields[next++]);
                     break;
-                case "knees" when explicitLinks && !kneeSet && next + 3 * bones.Length <= fields.Length:
+                case "pad" or "radius":
+                    Need(option, 1);
+                    radius = Number(fields[next++]) / (option == "pad" ? 2 : 1);
+                    break;
+                case "floor":
+                    Need(option, 1);
+                    floor = Number(fields[next++]);
+                    break;
+                case "center":
+                    Need(option, 3);
+                    next += 3;
+                    Note("IK chain option center has no counterpart in the output and is not used.");
+                    break;
+                case "type" when explicitLinks:
+                    Need(option, 1);
+                    type = ReadIntField(fields[next++], "IK link type");
+                    break;
+                case "knees" when explicitLinks:
+                    Need(option, 3 * bones.Length);
                     knees = new Vector3[bones.Length];
                     for (int i = 0; i < knees.Length; i++, next += 3)
                         knees[i] = ReadSmdVector(fields, next);
                     knee = knees[0];
-                    kneeSet = true;
                     break;
                 default:
-                    throw new FormatException("Unsupported or repeated IK chain option.");
+                    throw new FormatException($"IK chain {fields[1]}: unknown option {fields[next - 1]}.");
             }
         }
         if (cosine is < -1 or > 1 || !float.IsFinite(knee.LengthSquared()))
             throw new FormatException("Invalid IK direction or cosine.");
-        return new IkInput(fields[1], bones, explicitLinks, knee, cosine, type ?? 0, knees);
+        return new IkInput(fields[1], bones, explicitLinks, knee, cosine, type ?? 0, knees,
+            height, radius, floor);
     }
 
     private static Vector3 ReadSmdVector(string[] fields, int at) =>
@@ -1273,15 +1036,6 @@ static partial class StudioCompiler
             });
         }
         return results.ToArray();
-    }
-
-    private static string ResolveSmd(string qc, string reference)
-    {
-        if (Path.GetExtension(reference).Length == 0)
-            reference += ".smd";
-        if (!IsModelSource(reference))
-            throw new FormatException("Expected SMD or supported DMX input.");
-        return LocalPath(Path.GetFullPath(reference, Path.GetDirectoryName(qc)!));
     }
 
     private static string LocalPath(string path)
@@ -1343,262 +1097,49 @@ static partial class StudioCompiler
         }
     }
 
-    private static ParsedSmd ReadMeshSmd(string path, int jobs) => ReadSmdSource(path, true, jobs);
-
-    private static bool IsModelSource(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ".smd" or ".dmx";
-
-    private static ParsedSmd ReadSmdSource(string path, bool mesh, int jobs)
+    /// <summary>Applies $definebone. A declared bind replaces the one of the mesh, and a declared bone the meshes do
+    /// not have is added.</summary>
+    private static StudioBone[] ApplyDeclarations(List<string[]> declarations, StudioBone[] source, bool unlocked)
     {
-        if (Path.GetExtension(path).Equals(".dmx", StringComparison.OrdinalIgnoreCase))
-            return ReadDmxSource(LocalPath(path), mesh, jobs);
-        using var lines = ReadText(LocalPath(path)).Select(Tokenize)
-            .Where(line => line.Length != 0).GetEnumerator();
-        string[]? Next() => lines.MoveNext() ? lines.Current : null;
-        if (Next() is not ["version", "1"] || Next() is not ["nodes"])
-            throw new FormatException("Expected SMD v1 nodes and skeleton sections.");
-
-        var nodes = new Dictionary<int, (string Name, int Parent)>();
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string[]? current = Next();
-        while (current is not ["end"])
-        {
-            if (nodes.Count >= MaxBones || current is not [var id, var name, var parent])
-                throw new FormatException("SMD bone table is malformed or too large.");
-            ValidateBoneName(name);
-            if (!nodes.TryAdd(BoneId(id), (name, parent == "-1" ? -1 : BoneId(parent))) || !names.Add(name))
-                throw new FormatException($"Duplicate SMD bone ID or name: {name}");
-            current = Next();
-        }
-        var byId = new Dictionary<int, int>();
-        var hierarchy = new List<(string Name, int Parent)>();
-        var visiting = new HashSet<int>();
-        foreach (int id in nodes.Keys)
-            Visit(id);
-        if (hierarchy.Count == 0 || Next() is not ["skeleton"])
-            throw new FormatException("SMD is missing a bone table or skeleton.");
-        current = Next();
-
-        var frames = new List<StudioPose[]>();
-        var present = new HashSet<int>();
-        while (current is not ["end"])
-        {
-            if ((long)(frames.Count + 1) * hierarchy.Count > MaxPoseSamples
-                || (mesh && frames.Count != 0)
-                || current is not ["time", var frame] || BoneId(frame) != frames.Count)
-                throw new FormatException(
-                    "SMD frames must start at zero and be contiguous. Reference meshes need exactly one frame.");
-            var pose = frames.Count == 0 ? new StudioPose[hierarchy.Count] : (StudioPose[])frames[^1].Clone();
-            present.Clear();
-            current = Next();
-            while (current is { } row && row[0] is not ("end" or "time"))
-            {
-                if (row.Length is not (7 or 10) || !byId.TryGetValue(BoneId(row[0]), out int id) || !present.Add(id))
-                    throw new FormatException("Unexpected or duplicate bone in SMD frame.");
-                pose[id] = ReadPose(row, 1, false);
-                current = Next();
-            }
-            if (frames.Count == 0 && present.Count != hierarchy.Count)
-                throw new FormatException("SMD frame zero must contain every detected bone.");
-            frames.Add(pose);
-        }
-        if (frames.Count == 0)
-            throw new FormatException("SMD skeleton is empty.");
-
-        var bones = hierarchy.Select((bone, i) => new StudioBone(bone.Name, bone.Parent, frames[0][i])).ToArray();
-        current = Next();
-        bool hasMesh = current is ["triangles"];
-        if (!mesh)
-        {
-            if (current is not null && !hasMesh)
-                throw new FormatException("Unexpected section following SMD skeleton.");
-            return new ParsedSmd(bones, [], frames.ToArray(), hasMesh);
-        }
-        if (!hasMesh)
-            throw new FormatException("SMD is missing a triangles section.");
-
-        const int BatchTriangles = 4096;
-        var blocks = new List<Corner[]>();
-        var batch = new string[BatchTriangles * 4][];
-        int totalCorners = 0;
-        current = Next();
-        while (current is not ["end"])
-        {
-            int count = 0;
-            while (count < BatchTriangles && current is not ["end"])
-            {
-                if ((long)totalCorners + 3L * (count + 1) > MaxDecodedCorners)
-                    throw new FormatException("SMD exceeds available memory for decoded triangles.");
-                int row = 4 * count++;
-                batch[row] = current ?? throw new FormatException("SMD triangles are unterminated.");
-                for (int i = 1; i < 4; i++)
-                    batch[row + i] = Next() ?? throw new FormatException("SMD triangle is incomplete.");
-                current = Next();
-            }
-            var corners = new Corner[3 * count];
-            if (count >= 2048 && jobs > 1)
-            {
-                var errors = new FormatException?[count];
-                Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = jobs }, index =>
-                {
-                    try { ReadWeightedTriangle(batch, 4 * index, corners, 3 * index, byId); }
-                    catch (FormatException error) { errors[index] = error; }
-                });
-                if (errors.FirstOrDefault(error => error is not null) is { } first)
-                    throw first;
-            }
-            else
-            {
-                for (int i = 0; i < count; i++)
-                    ReadWeightedTriangle(batch, 4 * i, corners, 3 * i, byId);
-            }
-            blocks.Add(corners);
-            totalCorners += corners.Length;
-        }
-        if (totalCorners == 0 || Next() is not null)
-            throw new FormatException("SMD triangles are empty or have trailing sections.");
-        var combined = new Corner[totalCorners];
-        int output = 0;
-        foreach (var block in blocks)
-        {
-            block.CopyTo(combined, output);
-            output += block.Length;
-        }
-        return new ParsedSmd(bones, combined, frames.ToArray(), true);
-
-        void Visit(int id)
-        {
-            if (byId.ContainsKey(id))
-                return;
-            if (!nodes.TryGetValue(id, out var node) || !visiting.Add(id))
-                throw new FormatException("SMD bone hierarchy contains an unknown parent or a cycle.");
-            if (node.Parent >= 0)
-                Visit(node.Parent);
-            byId.Add(id, hierarchy.Count);
-            hierarchy.Add((node.Name, node.Parent < 0 ? -1 : byId[node.Parent]));
-            visiting.Remove(id);
-        }
-    }
-
-    private static readonly SearchValues<char> MaterialPathCharacters =
-        SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./\\-");
-
-    private static void ReadWeightedTriangle(string[][] lines, int start, Corner[] corners, int output,
-        Dictionary<int, int> byId)
-    {
-        if (lines[start] is not [var material] || material.Length == 0
-            || material.AsSpan().ContainsAnyExcept(MaterialPathCharacters))
-            throw new FormatException("Triangle requires an ASCII SMD material path.");
-        material = material.Replace('\\', '/');
-        // One slot per link plus the implicit primary remainder; insertion order is preserved.
-        Span<int> linkBones = stackalloc int[17];
-        Span<float> linkWeights = stackalloc float[17];
-        for (int i = 0; i < 3; i++)
-        {
-            string[] row = lines[start + 1 + i];
-            if (row.Length < 9 || !byId.TryGetValue(BoneId(row[0]), out int primary))
-                throw new FormatException("SMD corner refers to an unknown bone or lacks vertex fields.");
-            int links = row.Length == 9 ? 0 : BoneId(row[9]);
-            if (links > 16 || (row.Length != 9 && row.Length != 10 + 2 * links))
-                throw new FormatException("SMD corner has an invalid weight link count.");
-            BoneWeight[]? weights = primary == 0 ? null : [new BoneWeight(primary, 1)];
-            if (links != 0)
-            {
-                int used = 0;
-                float sum = 0;
-                for (int j = 0; j < links; j++)
-                {
-                    if (!byId.TryGetValue(BoneId(row[10 + j * 2]), out int target))
-                        throw new FormatException("SMD weight refers to an unknown bone.");
-                    float weight = Number(row[11 + j * 2]);
-                    if (weight < 0 || weight > 1 || linkBones[..used].Contains(target))
-                        throw new FormatException("SMD weight is outside [0, 1] or duplicates a bone.");
-                    linkBones[used] = target;
-                    linkWeights[used++] = weight;
-                    sum += weight;
-                }
-                if (sum > 1.0001f)
-                    throw new FormatException("SMD weights exceed one.");
-                if (sum < 0.9999f)
-                {
-                    int slot = linkBones[..used].IndexOf(primary);
-                    if (slot < 0)
-                    {
-                        linkBones[used] = primary;
-                        linkWeights[used++] = 1 - sum;
-                    }
-                    else
-                        linkWeights[slot] += 1 - sum;
-                }
-                else if (sum != 1)
-                    for (int j = 0; j < used; j++)
-                        linkWeights[j] /= sum;
-                int positive = 0;
-                for (int j = 0; j < used; j++)
-                    if (linkWeights[j] > 0)
-                        positive++;
-                weights = new BoneWeight[positive];
-                for (int j = 0, k = 0; j < used; j++)
-                    if (linkWeights[j] > 0)
-                        weights[k++] = new BoneWeight(linkBones[j], linkWeights[j]);
-                if (weights.Length > 16)
-                    throw new FormatException("SMD corner uses more than sixteen influences.");
-                if (weights is [BoneWeight { Bone: 0, Weight: 1 }])
-                    weights = null;
-            }
-            var position = new Vector3(Number(row[1]), Number(row[2]), Number(row[3]));
-            var normal = new Vector3(Number(row[4]), Number(row[5]), Number(row[6]));
-            float length = normal.Length();
-            if (!float.IsFinite(length) || length < 0.000001f)
-                throw new FormatException("SMD vertex normal has invalid length.");
-            corners[output + i] = new Corner(RotateFromSmd(position), RotateFromSmd(normal / length),
-                new Vector2(Number(row[7]), 1 - Number(row[8])), material, weights);
-        }
-    }
-
-    private static StudioPose[][] RemapFrames(ParsedSmd animation, StudioBone[] reference)
-    {
-        var map = animation.Bones.Select((bone, i) => (bone.Name, i))
-            .ToDictionary(row => row.Name, row => row.i, StringComparer.OrdinalIgnoreCase);
-        if (map.Count != reference.Length)
-            throw new FormatException("Animation SMD and reference SMD have different bone counts.");
-        var order = new int[reference.Length];
-        for (int i = 0; i < order.Length; i++)
-        {
-            var bone = reference[i];
-            if (!map.TryGetValue(bone.Name, out order[i]))
-                throw new FormatException($"Animation is missing bone {bone.Name}.");
-            int parent = animation.Bones[order[i]].Parent;
-            if (parent < 0 ? bone.Parent >= 0 : (bone.Parent < 0
-                || !animation.Bones[parent].Name.Equals(reference[bone.Parent].Name,
-                    StringComparison.OrdinalIgnoreCase)))
-                throw new FormatException($"Animation parent differs for bone {bone.Name}.");
-        }
-        return animation.Frames.Select(frame => order.Select(index => frame[index]).ToArray()).ToArray();
-    }
-
-    private static void ValidateDeclarations(List<string[]> declarations, StudioBone[] bones)
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var byName = bones.ToDictionary(bone => bone.Name, StringComparer.OrdinalIgnoreCase);
+        int moved = 0;
+        var bones = source.ToList();
+        var index = bones.Select((bone, i) => (bone.Name, i))
+            .ToDictionary(one => one.Name, one => one.i, StringComparer.OrdinalIgnoreCase);
         foreach (string[] fields in declarations)
         {
-            if (!seen.Add(fields[1]) || !byName.TryGetValue(fields[1], out var bone))
-                throw new FormatException($"$definebone repeats or refers to an unknown bone: {fields[1]}");
-            string declaredParent = bone.Parent < 0 ? "" : bones[bone.Parent].Name;
-            if (!string.Equals(fields[2], declaredParent, StringComparison.OrdinalIgnoreCase))
-                throw new FormatException($"$definebone parent differs for bone {bone.Name}.");
-            // Short Source declarations store pitch/yaw/roll. SMD bind poses use X/Y/Z.
+            string name = fields[1];
+            ValidateBoneName(name);
             // Source QC stores pitch/yaw/roll. Native exports may use XYZ.
-            // Only accept an ordering that agrees with the actual SMD bind.
-            var sourcePose = ReadPose([fields[3], fields[4], fields[5], fields[8], fields[6], fields[7]], 0, true);
-            var xyzPose = ReadPose(fields, 3, true);
-            bool Matches(StudioPose pose) => Vector3.Distance(pose.Position, bone.Bind.Position) <= 0.001f
-                && MathF.Abs(Quaternion.Dot(pose.Rotation, bone.Bind.Rotation)) >= 0.99999f;
-            if ((!Matches(sourcePose) && !Matches(xyzPose))
-                || fields.Skip(9).Any(field => MathF.Abs(Number(field)) > 0.001f))
-                throw new FormatException($"$definebone bind transform or fixup differs for bone {bone.Name}.");
+            var pose = ReadPose([fields[3], fields[4], fields[5], fields[8], fields[6], fields[7]], 0, true);
+            var other = ReadPose(fields, 3, true);
+            if (fields.Skip(9).Any(field => MathF.Abs(Number(field)) > 0.001f))
+                Note("$definebone realignment values have no counterpart in the output and are not used.");
+            int parent = -1;
+            if (fields[2].Length != 0 && !index.TryGetValue(fields[2], out parent))
+                throw new FormatException($"$definebone {name} names the unknown parent {fields[2]}.");
+            if (!index.TryGetValue(name, out int bone))
+            {
+                index.Add(name, bones.Count);
+                bones.Add(new StudioBone(name, parent, pose));
+                continue;
+            }
+            var current = bones[bone];
+            if (current.Parent != parent)
+            {
+                Note($"$definebone {name} has another parent than the mesh. The parent of the mesh is used.");
+                continue;
+            }
+            float Turn(StudioPose one) => MathF.Abs(Quaternion.Dot(one.Rotation, current.Bind.Rotation));
+            if (Turn(other) > Turn(pose))
+                pose = other;
+            if (unlocked || Vector3.Distance(pose.Position, current.Bind.Position) <= 0.001f && Turn(pose) >= 0.99999f)
+                continue;
+            moved++;
+            bones[bone] = current with { Bind = pose with { Scale = current.Bind.Scale } };
         }
+        if (moved != 0)
+            Note($"$definebone gives {moved} bones another rest pose than the mesh. The mesh moves to the declared one.");
+        return bones.ToArray();
     }
 
     private static StudioPose ReadPose(string[] fields, int at, bool degrees)

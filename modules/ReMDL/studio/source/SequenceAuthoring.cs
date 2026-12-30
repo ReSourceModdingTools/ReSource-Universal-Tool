@@ -41,26 +41,25 @@ static partial class StudioCompiler
         }));
 
         var sequence = ParseSequence(tokens.ToArray(), Path.Combine(directory, name + ".qci"),
-            new Dictionary<string, AnimationAlias>(StringComparer.OrdinalIgnoreCase));
+            new Dictionary<string, SequenceInput>(StringComparer.OrdinalIgnoreCase));
         int poseBudget = MaxPoseSamples;
-        foreach (string path in sequence.Paths)
+        for (int cell = 0; cell < sequence.Paths.Length; cell++)
         {
+            string path = sequence.Paths[cell];
             var animation = string.Equals(path, input, StringComparison.OrdinalIgnoreCase)
                 ? reference : ReadSmdSource(path, false, 1);
-            if (animation.Frames.Length != reference.Frames.Length)
-                throw new FormatException("Blend clips have different frame counts.");
             poseBudget -= checked(animation.Frames.Length * animation.Bones.Length);
             if (poseBudget < 0)
                 throw new FormatException("Sequence exceeds the animation pose budget.");
-            PrepareSequenceFrames(sequence, animation, reference.Bones, new Dictionary<string, AnimationAlias>());
+            PrepareSequenceFrames(sequence, cell, animation, reference.Bones);
         }
         int eventFrames = sequence.FirstFrame is { } first
             ? sequence.LastFrame!.Value - first + 1
             : reference.Frames.Length;
         CheckAnimationWindows(name, sequence.Events.Select(item => ResolveEvent(item, eventFrames)).ToArray(),
             eventFrames);
-        if (sequence.Motion is not null)
-            ReadRootMotion(sequence.Motion, reference.Frames.Length);
+        foreach (string motion in sequence.Motion ?? [])
+            ReadRootMotion(motion);
 
         var text = new StringBuilder($"$sequence \"{name}\" {{\n");
         if (options.TryGetValue("--pose-parameters", out var parameterFile))

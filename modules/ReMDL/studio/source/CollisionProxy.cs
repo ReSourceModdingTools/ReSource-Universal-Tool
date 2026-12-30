@@ -268,7 +268,7 @@ static partial class StudioCompiler
         // Validate the final single-precision geometry using the same rules as native emission.
         BuildApexCollisionShape(hull);
         using var buffer = new TfBuffer();
-        TfWriteCollisionSolid(buffer, hull, bones, articulated: false);
+        TfWriteCollisionSolid(buffer, [hull], bones, articulated: false);
         return hull;
     }
 

@@ -1,5 +1,6 @@
 """Script animation windows: QC round trip, engine limits, TF|2 omission, settings catalog. QC tests need remdl.exe."""
 
+import os
 import copy
 import json
 from pathlib import Path

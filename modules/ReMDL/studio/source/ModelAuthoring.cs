@@ -46,8 +46,6 @@ static partial class StudioCompiler
                 default:
                     throw new FormatException($"Unsupported $bodygroup option: {fields[i]}");
             }
-            if (options.Count > 256)
-                throw new FormatException("Bodygroup has too many alternatives.");
         }
         if (options.Count == 0)
             throw new FormatException("Bodygroup has no alternatives.");
@@ -57,12 +55,12 @@ static partial class StudioCompiler
     private static BodyOptionInput StudioOption(string qc, string source)
     {
         string path = ResolveSmd(qc, source);
-        string name = Path.GetFileNameWithoutExtension(path);
+        string name = Path.GetFileNameWithoutExtension(source.Replace('\\', '/'));
         ValidateBoneName(name);
         return new BodyOptionInput(name, path);
     }
 
-    private static StudioSkinGroup ParseTextureGroup(string[] fields)
+    private static StudioSkinGroup? ParseTextureGroup(string[] fields)
     {
         ValidateBoneName(fields[1]);
         var families = new List<string[]>();
@@ -72,24 +70,40 @@ static partial class StudioCompiler
             if (fields[i++] != OpenBrace)
                 throw new FormatException("$texturegroup needs one braced row per skin family.");
             int close = Array.IndexOf(fields, CloseBrace, i);
-            if (close < i || close - i > 256 || families.Count >= 256)
-                throw new FormatException("Invalid or oversized skin family.");
-            families.Add(fields[i..close].Select(NormalizeMaterial).ToArray());
+            if (close < i)
+                throw new FormatException("Unterminated skin family.");
+            if (close > i)
+                families.Add(fields[i..close].Where(name => name != OpenBrace).Select(NormalizeMaterial).ToArray());
             i = close + 1;
         }
-        if (families.Count == 0 || families.Any(family => family.Length != families[0].Length)
-            || families[0].Distinct(StringComparer.OrdinalIgnoreCase).Count() != families[0].Length)
-            throw new FormatException("Skin families need equal widths and unique base material slots.");
-        return new StudioSkinGroup(fields[1], families.ToArray());
+        if (families.Count == 0)
+            return null;
+        return CompactSkinGroup(new StudioSkinGroup(fields[1], families.ToArray()));
+    }
+
+    // Each column replaces 1 material of the model. A row that ends early keeps the base material, and a column whose
+    // base material already has a column can never be reached.
+    private static StudioSkinGroup CompactSkinGroup(StudioSkinGroup group)
+    {
+        string[] basis = group.Families[0];
+        if (group.Families.Any(family => family.Length != basis.Length))
+            Note($"$texturegroup {group.Name} has skin families of different lengths. "
+                + "Missing entries keep the material of the first family.");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int[] columns = Enumerable.Range(0, basis.Length).Where(at => seen.Add(basis[at])).ToArray();
+        if (columns.Length != basis.Length)
+            Note($"$texturegroup {group.Name} lists a base material more than once. The first column is used.");
+        return group with { Families = group.Families.Select(family =>
+            columns.Select(at => at < family.Length ? family[at] : basis[at]).ToArray()).ToArray() };
     }
 
     private static string NormalizeMaterial(string name)
     {
-        name = name.Replace('\\', '/');
-        if (name.Length is < 1 or > 255 || !Regex.IsMatch(name, @"\A[a-zA-Z0-9_./-]+\z")
-            || name.Split('/').Any(part => part is "" or "." or ".."))
+        string path = string.Join('/', name.Replace('\\', '/').Split('/').Where(part => part is not ("" or ".")));
+        if (path.Length is < 1 or > 255 || path.Any(character => character is < ' ' or > '~' or '"')
+            || path.Split('/').Contains(".."))
             throw new FormatException($"Invalid model material reference: {name}");
-        return name;
+        return path;
     }
 
     private static string NormalizeMaterialPath(string name)
@@ -97,9 +111,8 @@ static partial class StudioCompiler
         name = name.Replace('\\', '/');
         if (name.Length == 0)
             return name;
-        string trimmed = name.TrimEnd('/');
-        NormalizeMaterial(trimmed);
-        return name;
+        string trimmed = name.Trim('/');
+        return trimmed.Length == 0 ? "" : NormalizeMaterial(trimmed) + (name.EndsWith('/') ? "/" : "");
     }
 
     private static StudioMaterialInfo ParseMaterialOverride(string[] fields)
@@ -135,13 +148,10 @@ static partial class StudioCompiler
                 throw new FormatException("$skinname requires $texturegroup.");
             return null;
         }
+        group = CompactSkinGroup(group);
         var used = new HashSet<string>(group.Families[0], StringComparer.OrdinalIgnoreCase);
-        if (used.Count != group.Families[0].Length)
-            throw new FormatException("Skin group aliases collapse two default slots to the same material.");
         string[] remainder = corners.Select(c => c.Material).Where(used.Add).ToArray();
         string[][] families = group.Families.Select(family => family.Concat(remainder).ToArray()).ToArray();
-        if (families[0].Length > 256)
-            throw new FormatException("Skin families exceed 256 base slots.");
         string?[]? names = group.FamilyNames;
         if (labels?.Count > 0)
         {
@@ -179,17 +189,14 @@ static partial class StudioCompiler
                 if (ordinals.TryGetValue(bone.Name, out int existing))
                 {
                     StudioBone original = result[existing];
-                    if (parent != original.Parent
-                        || Vector3.DistanceSquared(original.Bind.Position, bone.Bind.Position) > 1e-6f
-                        || MathF.Abs(Quaternion.Dot(original.Bind.Rotation, bone.Bind.Rotation)) < 0.99999f
-                        || Vector3.DistanceSquared(original.Bind.Scale ?? Vector3.One,
-                            bone.Bind.Scale ?? Vector3.One) > 1e-8f)
-                        throw new FormatException($"Incompatible parent or bind pose for bone {bone.Name}.");
+                    if (parent != original.Parent)
+                        Note($"bone {bone.Name} has different parents in the sources. The first one is used.");
+                    else if (!SameBind(original.Bind, bone.Bind))
+                        Note($"bone {bone.Name} has different rest poses in the sources. "
+                            + "Every mesh moves to the first one.");
                 }
                 else
                 {
-                    if (result.Count >= MaxBones)
-                        throw new FormatException("Merged sources exceed the bone limit.");
                     existing = result.Count;
                     ordinals.Add(bone.Name, existing);
                     result.Add(bone with { Parent = parent });
@@ -198,6 +205,65 @@ static partial class StudioCompiler
             }
         }
         return result.ToArray();
+    }
+
+    private static bool SameBind(StudioPose first, StudioPose second) =>
+        Vector3.DistanceSquared(first.Position, second.Position) <= 1e-6f
+        && MathF.Abs(Quaternion.Dot(first.Rotation, second.Rotation)) >= 0.99999f
+        && Vector3.DistanceSquared(first.Scale ?? Vector3.One, second.Scale ?? Vector3.One) <= 1e-8f;
+
+    private static Matrix4x4[] RestMatrices(StudioBone[] bones)
+    {
+        var world = new Matrix4x4[bones.Length];
+        var ready = new bool[bones.Length];
+        for (int i = 0; i < bones.Length; i++)
+            Resolve(i);
+        return world;
+
+        Matrix4x4 Resolve(int bone)
+        {
+            if (ready[bone])
+                return world[bone];
+            var bind = bones[bone].Bind;
+            var local = Matrix4x4.CreateScale(bind.Scale ?? Vector3.One)
+                * Matrix4x4.CreateFromQuaternion(bind.Rotation) * Matrix4x4.CreateTranslation(bind.Position);
+            world[bone] = bones[bone].Parent < 0 ? local : local * Resolve(bones[bone].Parent);
+            ready[bone] = true;
+            return world[bone];
+        }
+    }
+
+    /// <summary>Geometry of a source on the model's skeleton. A mesh made on another rest pose is carried over to the
+    /// model's by its own weights, so it deforms the way it was weighted.</summary>
+    private static Corner[] AdaptCorners(Corner[] corners, StudioBone[] source, StudioBone[] destination,
+        Dictionary<string, string>? renames = null)
+    {
+        int[] map = BoneRemap(source, destination);
+        bool same = Enumerable.Range(0, source.Length).All(i => SameBind(source[i].Bind, destination[map[i]].Bind)
+            && (source[i].Parent < 0 ? -1 : map[source[i].Parent]) == destination[map[i]].Parent);
+        if (!same)
+        {
+            var from = RestMatrices(source);
+            var to = RestMatrices(destination);
+            var move = new Matrix4x4[source.Length];
+            for (int i = 0; i < move.Length; i++)
+                move[i] = Matrix4x4.Invert(from[i], out var inverse) ? inverse * to[map[i]]
+                    : throw new FormatException($"Bone {source[i].Name} has no usable rest pose.");
+            var moved = new Corner[corners.Length];
+            for (int i = 0; i < corners.Length; i++)
+            {
+                Vector3 position = Vector3.Zero, normal = Vector3.Zero;
+                foreach (var link in corners[i].Weights ?? [new BoneWeight(0, 1)])
+                {
+                    position += link.Weight * Vector3.Transform(corners[i].Position, move[link.Bone]);
+                    normal += link.Weight * Vector3.TransformNormal(corners[i].Normal, move[link.Bone]);
+                }
+                moved[i] = corners[i] with { Position = position,
+                    Normal = normal.LengthSquared() > 1e-12f ? Vector3.Normalize(normal) : corners[i].Normal };
+            }
+            corners = moved;
+        }
+        return RemapCorners(corners, map, renames);
     }
 
     private static int[] BoneRemap(StudioBone[] source, StudioBone[] destination)

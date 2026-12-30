@@ -2,41 +2,19 @@ using System.Globalization;
 
 static partial class StudioCompiler
 {
-    private sealed class ModelInputBudget
-    {
-        private int remaining = 256;
-        private long qcRemaining = 64L * 1024 * 1024;
-
-        public void ConsumeQc(long bytes)
-        {
-            if (bytes < 0 || bytes > qcRemaining)
-                throw new FormatException("Total QC and QCI byte budget exceeded.");
-            qcRemaining -= bytes;
-        }
-
-        public void Consume()
-        {
-            if (--remaining < 0)
-                throw new FormatException("Total QC include and append input limit exceeded.");
-        }
-    }
-
     private sealed record AppendInput(string Path, string? AnimationName = null, float? Fps = null);
 
-    private static string ResolveAppend(string qc, string value) =>
-        LocalPath(Path.GetFullPath(value, Path.GetDirectoryName(qc)!));
+    private static string ResolveAppend(string qc, string value) => FindSource(qc, value, [""]);
 
     private static StudioAsset AppendToAsset(StudioAsset destination, AppendInput input, int jobs,
-        HashSet<string> active, bool skeletonOnly, ModelInputBudget budget)
+        HashSet<string> active, bool skeletonOnly)
     {
-        budget.Consume();
         string path = input.Path;
         StudioAsset source;
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
             case ".qc":
-                source = ReadQc(path, jobs, skeletonOnly, appendStack: active, allowEmptyGeometry: true,
-                    inputBudget: budget).Asset;
+                source = ReadQc(path, jobs, skeletonOnly, appendStack: active, allowEmptyGeometry: true).Asset;
                 break;
             case ".smd":
             case ".dmx":
@@ -83,9 +61,8 @@ static partial class StudioCompiler
             throw new FormatException("Appended assets exceed the animation pose budget.");
         var clips = AdaptClips(destination, bones, first, 0)
             .Concat(AdaptClips(source, bones, second, destination.IkChains?.Length ?? 0)).ToArray();
-        if (clips.Length > 256
-            || clips.Length != clips.Select(clip => clip.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count())
-            throw new FormatException("Appended assets have duplicate sequence names or exceed 256 sequences.");
+        if (clips.Length != clips.Select(clip => clip.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count())
+            throw new FormatException("Appended assets have duplicate sequence names.");
         if (destination.Transitions is not null && source.Transitions is not null)
             throw new FormatException(
                 "Appending two independent transition graphs requires a combined authored graph.");

@@ -16,7 +16,7 @@ sealed class QcModelMetadata
     internal readonly Dictionary<string,int> Masks = new(StringComparer.OrdinalIgnoreCase);
     internal readonly HashSet<string> Merge = new(StringComparer.OrdinalIgnoreCase);
     internal readonly HashSet<string> HitBones = new(StringComparer.OrdinalIgnoreCase);
-    internal readonly HashSet<string> Single = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly Dictionary<string,string> Single = new(StringComparer.OrdinalIgnoreCase);
     internal readonly List<string> Includes = new();
     internal readonly List<string> Followers = new();
     internal readonly List<QcHitboxSet> Sets = new();
@@ -29,9 +29,7 @@ static partial class StudioCompiler
     private static QcBounds QcBox(string[] f, int i)
     {
         var min=QcPoint(f,i); var max=QcPoint(f,i+3);
-        if (min.X>max.X || min.Y>max.Y || min.Z>max.Z)
-            throw new FormatException($"{f[0]} minimum exceeds maximum.");
-        return new(min,max);
+        return new(Vector3.Min(min,max),Vector3.Max(min,max));
     }
 
     private static int QcContents(IEnumerable<string> tokens)
@@ -61,8 +59,8 @@ static partial class StudioCompiler
 
     private static string QcText(string text)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length>4095 || text.Any(char.IsControl))
-            throw new FormatException("Invalid model metadata string.");
+        if (string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl))
+            throw new FormatException("A name is empty or has control characters.");
         return text;
     }
 
@@ -70,15 +68,14 @@ static partial class StudioCompiler
     {
         if (meta.Sets.Count==0) meta.Sets.Add(new("default",new()));
         var set=meta.Sets[^1];
-        if (set.Boxes.Count>=65536
-            || !int.TryParse(f[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out int group))
-            throw new FormatException("Invalid hitbox count or group.");
+        if (!int.TryParse(f[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out int group))
+            throw new FormatException("Invalid hitbox group.");
         string name="",hitGroup=""; bool critical=false;
         for(int i=9;i<f.Length;i++)
         {
             if(f[i].Equals("force_crit",StringComparison.OrdinalIgnoreCase)) critical=true;
             else if(f[i].Equals("hitdata_group",StringComparison.OrdinalIgnoreCase) && i+1<f.Length)
-                hitGroup=QcText(f[++i]);
+                hitGroup=f[++i];
             else if(i==9) name=f[i];
             else throw new FormatException($"Unknown hitbox option '{f[i]}'.");
         }
@@ -99,18 +96,16 @@ static partial class StudioCompiler
                 break;
             case "$bbox" when f.Length==7: meta.Hull=QcBox(f,1); break;
             case "$cbox" when f.Length==7: meta.View=QcBox(f,1); break;
-            case "$surfaceprop" when f.Length==2: meta.Surface=QcText(f[1]); break;
+            case "$surfaceprop" when f.Length==2: meta.Surface=Surface(f[1]); break;
             case "$contents" when f.Length>=2: meta.Contents=QcContents(f.Skip(1)); break;
             case "$jointsurfaceprop" when f.Length==3:
-                if(!meta.Surfaces.TryAdd(f[1],QcText(f[2])))
-                    throw new FormatException($"Repeated surface for '{f[1]}'.");
+                meta.Surfaces[f[1]]=Surface(f[2]);
                 return true;
             case "$jointcontents" when f.Length>=3:
-                if(!meta.Masks.TryAdd(f[1],QcContents(f.Skip(2))))
-                    throw new FormatException($"Repeated contents for '{f[1]}'.");
+                meta.Masks[f[1]]=QcContents(f.Skip(2));
                 return true;
             case "$bonemerge" when f.Length==2: meta.Merge.Add(QcText(f[1])); return true;
-            case "$includemodel" when f.Length==2 && meta.Includes.Count<4096:
+            case "$includemodel" when f.Length==2:
                 string path=QcText(f[1]).Replace('\\','/');
                 if(path.Contains(':')||path.Split('/').Any(s=>s is "" or "." or ".."))
                     throw new FormatException("Expected a relative model include path.");
@@ -124,9 +119,12 @@ static partial class StudioCompiler
                     "Warning: $sectionframes is a source packing hint. ReMDL uses the target animation section size.");
                 break;
             case "$opaque" when f.Length==1: meta.Flags|=4; break;
+            case "$mostlyopaque" when f.Length==1: meta.Flags|=8; break;
+            case "$noforcedfade" when f.Length==1: meta.Flags|=0x800; break;
+            case "$forcephonemecrossfade" when f.Length==1: meta.Flags|=0x1000; break;
             case "$ambientboost" when f.Length==1: meta.Flags|=0x10000; break;
             case "$donotcastshadows" when f.Length==1: meta.Flags|=0x20000; break;
-            case "$hboxset" when f.Length==2 && meta.Sets.Count<4096:
+            case "$hboxset" when f.Length==2:
                 meta.Sets.Add(new(QcText(f[1]),new())); return true;
             case "$hbox" when f.Length>=9: ParseHitbox(meta,f); return true;
             case "$skipboneinbbox" when f.Length==1:
@@ -135,9 +133,8 @@ static partial class StudioCompiler
             case "$bonefollowers" when f.Length>=2:
                 foreach(var name in f.Skip(1))
                 {
-                    if(meta.Followers.Contains(name,StringComparer.OrdinalIgnoreCase))
-                        throw new FormatException($"Repeated bone follower '{name}'.");
-                    meta.Followers.Add(QcText(name));
+                    if(!meta.Followers.Contains(name,StringComparer.OrdinalIgnoreCase))
+                        meta.Followers.Add(QcText(name));
                 }
                 break;
             case "$keyvalues":
@@ -150,8 +147,6 @@ static partial class StudioCompiler
                     else text.Append('"').Append(field).Append("\" ");
                 }
                 meta.KeyValues=text.Append("\n}\n").ToString();
-                if(Encoding.UTF8.GetByteCount(meta.KeyValues)>=16*1024*1024)
-                    throw new FormatException("Keyvalues too large.");
                 break;
             case "$maxverts" when f.Length==2
                 && int.TryParse(f[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out int limit) && limit>0:
@@ -160,15 +155,30 @@ static partial class StudioCompiler
                 break;
             default:return false;
         }
-        if(!meta.Single.Add(key))throw new FormatException($"Repeated QC command: {key}");
+        string stated=string.Join(' ',f.Skip(1));
+        if(meta.Single.TryGetValue(key,out string? earlier) && earlier!=stated)
+            Note($"{key} is stated more than once. The last one is used.");
+        meta.Single[key]=stated;
         return true;
+
+        static string Surface(string name)
+        {
+            if(name.Trim().Length!=0)return QcText(name);
+            Note("an empty surface property means default.");
+            return "default";
+        }
     }
 
     private static void ResolveMetadata(QcModelMetadata meta, StudioBone[] bones, List<NativeAttachment> attachments)
     {
         var known=bones.Select(b=>b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach(var bone in meta.Surfaces.Keys.Concat(meta.Masks.Keys).Concat(meta.Merge).Concat(meta.HitBones))
-            if(!known.Contains(bone))throw new FormatException($"Model metadata refers to unknown bone '{bone}'.");
+        foreach(var bone in meta.Surfaces.Keys.Concat(meta.Masks.Keys).Concat(meta.Merge).Concat(meta.HitBones)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Where(bone=>!known.Contains(bone)).ToArray())
+        {
+            Note($"the QC gives surfaces, contents or hitboxes to bone {bone}, which the model does not have.");
+            meta.Surfaces.Remove(bone);meta.Masks.Remove(bone);meta.Merge.Remove(bone);meta.HitBones.Remove(bone);
+            foreach(var set in meta.Sets)set.Boxes.RemoveAll(box=>box.Bone.Equals(bone,StringComparison.OrdinalIgnoreCase));
+        }
         if(meta.IlluminationBone is string parent && meta.Illumination is Vector3 p)
         {
             if(!known.Contains(parent))throw new FormatException($"Unknown illumination bone '{parent}'.");

@@ -241,7 +241,14 @@ static partial class StudioCompiler
 
     private static ApexCollisionSolidShape BuildApexSolid(StudioCollisionHull[] hulls)
     {
-        ApexCollisionShape[] shapes = hulls.Select(BuildApexCollisionShape).ToArray();
+        // Moving a hull into the space of its bone rounds its points, which can bend a flat face. The hull is then built
+        // again from the moved points.
+        ApexCollisionShape[] shapes = hulls
+            .Select(hull => IsConvexHull(hull) ? hull
+                : ConvexCollisionHull(hull.Indices.Select(index => hull.Vertices[index]).ToArray(), hull.Bone))
+            .OfType<StudioCollisionHull>().Select(BuildApexCollisionShape).ToArray();
+        if (shapes.Length == 0)
+            throw new FormatException("A collision solid has no volume.");
         double volume = shapes.Sum(shape => (double)shape.Volume);
         Vector3 MassAverage(Func<ApexCollisionShape, Vector3> get)
         {

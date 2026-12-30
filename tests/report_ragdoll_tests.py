@@ -78,13 +78,11 @@ class Ragdolls(unittest.TestCase):
         _, physics = self.source('$collisionjoints "limb.smd" {\n$mass 80\n$rootbone "root"\n}\n')
         checksum = struct.unpack_from('<I', physics, 12)[0]
         self.assertEqual(ragdoll_physics(physics, physics, expected_checksum=checksum), (physics, None))
-        for embedded, beside, expected in (
-            (physics, physics + b'\0', checksum),
-            (physics, b'', checksum ^ 1),
-        ):
-            kept, problem = ragdoll_physics(embedded, beside, expected_checksum=expected)
-            self.assertIsNone(kept)
-            self.assertIn('ragdoll', problem)
+        # Titanfall files hold ragdolls whose checksum differs from the model, and the game uses them.
+        self.assertEqual(ragdoll_physics(physics, b'', expected_checksum=checksum ^ 1), (physics, None))
+        kept, problem = ragdoll_physics(physics, physics + b'\0', expected_checksum=checksum)
+        self.assertIsNone(kept)
+        self.assertIn('ragdoll', problem)
 
 
 if __name__ == '__main__':

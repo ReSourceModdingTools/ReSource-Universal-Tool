@@ -19,30 +19,29 @@ static partial class StudioCompiler
             throw new FormatException("TF|2 collision mass must be finite and positive.");
 
         bool articulated = model.Ragdoll is not null;
-        StudioCollisionHull[] ordered;
+        StudioCollisionHull[][] ordered;
         if (model.Ragdoll is { } ragdoll)
         {
-            if (ragdoll.Solids.Length is < 1 or > 32 || model.Hulls.Length != ragdoll.Solids.Length)
-                throw new FormatException("TF|2 articulated physics needs one convex hull per physical solid.");
-            var byBone = new Dictionary<int, StudioCollisionHull>();
-            foreach (StudioCollisionHull hull in model.Hulls)
-                if ((uint)hull.Bone >= bones.Length || !byBone.TryAdd(hull.Bone, hull))
-                    throw new FormatException("TF|2 articulated physics needs unique, valid solid bones.");
+            if (ragdoll.Solids.Length is < 1 or > 32 )
+                throw new FormatException("A TF|2 ragdoll has between 1 and 32 parts.");
+            var byBone = model.Hulls.GroupBy(hull => hull.Bone).ToDictionary(group => group.Key, group => group.ToArray());
+            if (byBone.Keys.Any(bone => (uint)bone >= bones.Length) || byBone.Count != ragdoll.Solids.Length)
+                throw new FormatException("The ragdoll parts do not match the bones of the collision mesh.");
             var seen = new HashSet<int>();
-            ordered = new StudioCollisionHull[ragdoll.Solids.Length];
+            ordered = new StudioCollisionHull[ragdoll.Solids.Length][];
             for (int i = 0; i < ordered.Length; i++)
             {
                 int bone = ragdoll.Solids[i].Bone;
-                if (!seen.Add(bone) || !byBone.TryGetValue(bone, out var hull))
+                if (!seen.Add(bone) || !byBone.TryGetValue(bone, out var hulls))
                     throw new FormatException("TF|2 ragdoll solid list does not match its collision mesh bones.");
-                ordered[i] = hull;
+                ordered[i] = hulls;
             }
         }
         else
         {
-            if (model.Hulls is not [var hull] || hull.Bone != 0 || bones.Length != 1 || bones[0].Parent != -1)
-                throw new FormatException("TF|2 rigid physics needs one convex hull on a single root bone.");
-            ordered = [hull];
+            if (model.Hulls.Length == 0)
+                throw new FormatException("The collision has no shape.");
+            ordered = [model.Hulls];
         }
 
         using var phy = new TfBuffer();
@@ -74,14 +73,19 @@ editparams {
         return phy.ToArray();
     }
 
-    private static float TfWriteCollisionSolid(TfBuffer phy, StudioCollisionHull hull, StudioBone[] bones,
-        bool articulated)
+    // 1 convex piece in physics space, with what the solid needs to combine its pieces.
+    private sealed record TfPiece(Vector3[] Points, int[] Triangles, Vector3[] Normals, int[] Opposite,
+        float Tolerance, Vector3 Min, Vector3 Max, double Volume, Vector3 Centroid, Vector3 Variance, Vector3 Areas);
+
+    private static TfPiece TfMeasureHull(StudioCollisionHull hull, StudioBone[] bones, bool articulated)
     {
         if (hull.Vertices.Length is < 4 or > TfMaxCompactPoints || hull.Indices.Length < 12
             || hull.Indices.Length > 3 * TfMaxCompactTriangles || hull.Indices.Length % 3 != 0)
             throw new FormatException("TF|2 convex collision shape exceeds its supported face or point range.");
 
-        if (!Matrix4x4.Invert(CollisionBoneToModel(bones, hull.Bone), out Matrix4x4 inverse))
+        // The parts of a ragdoll are stated in the space of their bone, a single rigid shape in model space.
+        var inverse = Matrix4x4.Identity;
+        if (articulated && !Matrix4x4.Invert(CollisionBoneToModel(bones, hull.Bone), out inverse))
             throw new FormatException("TF|2 collision bone bind matrix is singular.");
         Vector3[] points = hull.Vertices.Select(point => TfIvpPoint(Vector3.Transform(point, inverse))).ToArray();
         var center = Vector3.Zero;
@@ -156,25 +160,61 @@ editparams {
         Vector3 centroidDelta = centroidIntegral * inverseVolume;
         Vector3 centroid = center + centroidDelta;
         Vector3 variance = Vector3.Max(Vector3.Zero, momentIntegral * inverseVolume - centroidDelta * centroidDelta);
+        return new(points, triangles, normals, opposite, planeTolerance, min, max, totalVolume, centroid, variance,
+            areaSums);
+    }
+
+    private static float TfWriteCollisionSolid(TfBuffer phy, StudioCollisionHull[] hulls, StudioBone[] bones,
+        bool articulated)
+    {
+        TfPiece[] pieces = hulls.Select(hull => TfMeasureHull(hull, bones, articulated)).ToArray();
+        double totalVolume = pieces.Sum(piece => piece.Volume);
+        var centroid = Vector3.Zero;
+        foreach (var piece in pieces)
+            centroid += piece.Centroid * (float)(piece.Volume / totalVolume);
+        var variance = Vector3.Zero;
+        var areas = Vector3.Zero;
+        Vector3 min = pieces[0].Min;
+        Vector3 max = pieces[0].Max;
+        float upperRadius = 0;
+        foreach (var piece in pieces)
+        {
+            Vector3 shift = piece.Centroid - centroid;
+            variance += (piece.Variance + shift * shift) * (float)(piece.Volume / totalVolume);
+            areas += piece.Areas;
+            min = Vector3.Min(min, piece.Min);
+            max = Vector3.Max(max, piece.Max);
+            foreach (Vector3 point in piece.Points)
+                upperRadius = MathF.Max(upperRadius, Vector3.Distance(point, centroid));
+        }
         Vector3 inertia = new(variance.Y + variance.Z, variance.X + variance.Z, variance.X + variance.Y);
         if (!float.IsFinite(inertia.LengthSquared()) || inertia.X <= 0 || inertia.Y <= 0 || inertia.Z <= 0)
             throw new FormatException("TF|2 collision rotational inertia is invalid.");
-        float upperRadius = 0;
-        foreach (Vector3 point in points)
-            upperRadius = MathF.Max(upperRadius, Vector3.Distance(point, centroid));
 
         int solid = phy.Reserve(TfCompactHeaderBytes);
         int legacy = phy.Reserve(TfLegacyHeaderBytes);
-        int ledge = phy.Reserve(16);
-        int faces = phy.Reserve(TfPhysicsTriangleBytes * normals.Length);
-        int pointTable = phy.Reserve(16 * points.Length);
-        int node = phy.Reserve(TfPhysicsNodeBytes);
+        int client = articulated ? hulls[0].Bone + 1 : 0;
+        int[] ledges = pieces.Select(piece => TfWriteLedge(phy, piece, client)).ToArray();
+        // The hull around all pieces lets a trace skip the whole solid. It is optional.
+        int around = -1;
+        if (pieces.Length > 1 && ConvexCollisionHull(hulls.SelectMany(hull => hull.Vertices).ToArray(), hulls[0].Bone)
+            is { } outer && outer.Indices.Length <= 3 * TfMaxCompactTriangles)
+            around = TfWriteLedge(phy, TfMeasureHull(outer, bones, articulated), 0);
+        int node = phy.Length;
+        TfWriteHullTree(phy, pieces, ledges, Enumerable.Range(0, pieces.Length).ToArray());
+        if (around != -1)
+        {
+            phy.Int(node + 4, around - node);
+            phy.Int(around + 4, node - around);
+            phy.Byte(around + 8, 5); // compact, with children
+        }
         int surfaceSize = phy.Length - legacy;
         phy.Int(solid, phy.Length - solid - 4);
         phy.Int(solid + 4, 0x59485056); // VPHY
         phy.Short(solid + 8, 0x100);
         phy.Int(solid + 12, surfaceSize);
-        phy.Vector(solid + 16, Vector3.Clamp(areaSums /
+        Vector3 span = max - min;
+        phy.Vector(solid + 16, Vector3.Clamp(areas /
             new Vector3(4 * span.Y * span.Z, 4 * span.X * span.Z, 4 * span.X * span.Y),
             Vector3.Zero, Vector3.One));
         phy.Vector(legacy, centroid);
@@ -183,36 +223,65 @@ editparams {
         phy.Int(legacy + 28, checked(surfaceSize << 8) | 255);
         phy.Int(legacy + 32, node - legacy);
         phy.Int(legacy + 44, 0x53505649); // IVPS
+        return (float)(totalVolume / Math.Pow(TfInchToMeter, 3));
+    }
+
+    private static int TfWriteLedge(TfBuffer phy, TfPiece piece, int client)
+    {
+        var (points, triangles, normals) = (piece.Points, piece.Triangles, piece.Normals);
+        int ledge = phy.Reserve(16);
+        int faces = phy.Reserve(TfPhysicsTriangleBytes * normals.Length);
+        int pointTable = phy.Reserve(16 * points.Length);
         phy.Int(ledge, pointTable - ledge);
-        phy.Int(ledge + 4, articulated ? hull.Bone + 1 : 0);
-        phy.Int(ledge + 8, ((node - ledge) / 16 << 8) | 4);
+        phy.Int(ledge + 4, client);
+        phy.Int(ledge + 8, ((phy.Length - ledge) / 16 << 8) | 4);
         phy.Short(ledge + 12, checked((ushort)normals.Length));
         for (int i = 0; i < normals.Length; i++)
         {
             int row = faces + TfPhysicsTriangleBytes * i;
-            phy.Int(row, i | (TfPierceFace(i, points, triangles, normals, planeTolerance) << 12));
+            phy.Int(row, i | (TfPierceFace(i, points, triangles, normals, piece.Tolerance) << 12));
             for (int j = 0; j < 3; j++)
             {
                 int edge = i * 3 + j;
-                int peer = opposite[edge];
+                int peer = piece.Opposite[edge];
                 int offset = (peer / 3 - i) * 4 + peer % 3 - j;
                 if (offset is < -16384 or > 16383)
                     throw new FormatException("TF|2 compact hull edge exceeds the signed 15-bit range.");
                 phy.Int(row + 4 * (j + 1), triangles[edge] | ((offset & 0x7fff) << 16));
             }
         }
-
         for (int i = 0; i < points.Length; i++)
             phy.Vector(pointTable + 16 * i, points[i]);
-        phy.Int(node + 4, ledge - node);
-        phy.Vector(node + 8, (min + max) * 0.5f);
-        Vector3 half = span * 0.5f;
+        return ledge;
+    }
+
+    // Each node holds the box around its pieces. The first child follows its node, the other one is at an offset.
+    private static void TfWriteHullTree(TfBuffer phy, TfPiece[] pieces, int[] ledges, int[] members)
+    {
+        int node = phy.Reserve(TfPhysicsNodeBytes);
+        Vector3 min = pieces[members[0]].Min;
+        Vector3 max = pieces[members[0]].Max;
+        foreach (int member in members)
+        {
+            min = Vector3.Min(min, pieces[member].Min);
+            max = Vector3.Max(max, pieces[member].Max);
+        }
+        Vector3 half = (max - min) * 0.5f;
         float radius = half.Length();
+        phy.Vector(node + 8, (min + max) * 0.5f);
         phy.Float(node + 20, radius);
         for (int axis = 0; axis < 3; axis++)
             phy.Byte(node + 24 + axis, (byte)Math.Clamp((int)MathF.Ceiling(250 * half[axis] / radius), 0, 255));
-
-        return (float)(totalVolume / Math.Pow(TfInchToMeter, 3));
+        if (members.Length == 1)
+        {
+            phy.Int(node + 4, ledges[members[0]] - node);
+            return;
+        }
+        int split = half.X >= half.Y && half.X >= half.Z ? 0 : half.Y >= half.Z ? 1 : 2;
+        int[] ordered = members.OrderBy(member => pieces[member].Min[split] + pieces[member].Max[split]).ToArray();
+        TfWriteHullTree(phy, pieces, ledges, ordered[..(ordered.Length / 2)]);
+        phy.Int(node, phy.Length - node);
+        TfWriteHullTree(phy, pieces, ledges, ordered[(ordered.Length / 2)..]);
     }
 
     private static int TfPierceFace(int own, Vector3[] points, int[] triangles, Vector3[] normals, float epsilon)
@@ -343,7 +412,8 @@ editparams {
                 if (!byIndex.TryGetValue(vertex, out int index))
                 {
                     Vector3 local = TfModelPoint(compact.Vec3(checked(pointTable + 16 * vertex)));
-                    Vector3 point = Vector3.Transform(local, world[bone]);
+                    // Without a bone the shape is in model space.
+                    Vector3 point = clientData == 0 ? local : Vector3.Transform(local, world[bone]);
                     if (!float.IsFinite(point.LengthSquared()))
                         throw new FormatException("TF|2 collision contains a non-finite point.");
                     index = points.Count;

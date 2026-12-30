@@ -1,10 +1,12 @@
 #include "formats/ui_image_profiles.hpp"
 #include "formats/settings.hpp"
 #include "formats/auxiliary.hpp"
+#include "formats/native_blocks.hpp"
 #include "engine/texture_gpu.hpp"
 #include "foundation/resource_pool.hpp"
 #include "formats/rpak_other_codecs.hpp"
 #include <d3dcompiler.h>
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -48,6 +50,9 @@ struct Reader
     }
     std::string text(U field) const
     {
+        // An empty pointer has no text; its bytes would read as page 0 offset 0.
+        if (!std::ranges::binary_search(*relocation_table(p), field))
+            return {};
         auto begin = ptr(field, 1).offset;
         for (const auto &segment : p.segments)
             if (begin >= segment.file_offset && begin < segment.file_offset + segment.size)
@@ -281,6 +286,8 @@ UiImageProfile inspect_ui_image_profile(const Package &p, const Asset &a)
     auto h = a.header.offset, d = a.data.offset;
     UiImageProfile info;
     info.name = r.text(d + 48);
+    if (info.name.empty())
+        info.name = "0x" + hex64(a.guid);
     const auto flags = r.v.u16(h + 18);
     info.compression = (flags >> 4) & 3;
     auto stream = stream_payload(p, a, U(r.v.u16(h + 16)) << 12);

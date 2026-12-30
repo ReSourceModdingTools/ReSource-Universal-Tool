@@ -1,6 +1,7 @@
 #include "formats/native_blocks.hpp"
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <set>
 namespace rsr
 {
@@ -41,6 +42,47 @@ struct Pages
         throw Error("Native block address is outside the package pages");
     }
 };
+std::vector<U> read_relocations(const Package &p)
+{
+    const Pages t(p);
+    std::vector<U> out(static_cast<std::size_t>(t.relocation_count));
+    for (std::size_t i = 0; i < out.size(); ++i)
+    {
+        out[i] = t.address(t.relocations + i * 8);
+        t.v.require(out[i], 8);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+}
+std::shared_ptr<const std::vector<U>> relocation_table(const Package &p)
+{
+    using Table = std::shared_ptr<const std::vector<U>>;
+    // A test may still change these bytes.
+    if (p.storage && p.storage->fixture())
+        return std::make_shared<const std::vector<U>>(read_relocations(p));
+    struct Entry
+    {
+        std::once_flag once;
+        Table table;
+    };
+    // Sorted once for all assets read from a package. Entries go when their storage is released.
+    using Key = std::weak_ptr<const ByteStorage>;
+    static std::mutex mutex;
+    static std::map<Key, std::shared_ptr<Entry>, std::owner_less<>> tables;
+    std::shared_ptr<Entry> entry;
+    {
+        std::lock_guard lock(mutex);
+        auto it = tables.find(p.storage);
+        if (it == tables.end())
+        {
+            std::erase_if(tables, [](const auto &row) { return row.first.expired(); });
+            it = tables.emplace(Key(p.storage), std::make_shared<Entry>()).first;
+        }
+        entry = it->second;
+    }
+    std::call_once(entry->once, [&] { entry->table = std::make_shared<const std::vector<U>>(read_relocations(p)); });
+    return entry->table;
 }
 NativeBlocks native_blocks(const Package &p, const Asset &a, std::span<const Range> extents)
 {

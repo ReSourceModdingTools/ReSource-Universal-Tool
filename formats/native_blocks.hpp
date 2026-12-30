@@ -2,6 +2,9 @@
 #include "foundation/core.hpp"
 namespace rsr
 {
+// Sorted file offsets of every pointer the game sets when it loads this RPAK. A pointer field that is not in here is
+// empty, whatever its bytes say: page 0 offset 0 is a real place. An open package keeps its table.
+std::shared_ptr<const std::vector<std::uint64_t>> relocation_table(const Package &);
 // The memory of 1 RPAK asset, cut out of its package pages so another writer can place it again.
 struct NativeBlock
 {

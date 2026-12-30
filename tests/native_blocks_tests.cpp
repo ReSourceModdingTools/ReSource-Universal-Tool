@@ -47,6 +47,7 @@ void test_native_blocks()
     p.assets.resize(2);
     p.assets[0].header = {head, 24};
     p.assets[1].header = {data + 16, 8};
+    need(*relocation_table(p) == std::vector<std::uint64_t>{head, head + 8, data}, "only listed fields are pointers");
     const std::vector<Range> table{{data, 16}};
     const auto out = native_blocks(p, p.assets[0], table);
     need(out.blocks.size() == 3, "block count");

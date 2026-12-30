@@ -1,0 +1,20 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "TF|2 Utility Wheel",
+  "about": "Hold the heal key to choose your ordnance and gear from the wheel. It shows what your installed mods bring: Firestar, Gravity Star, Arc and Frag Grenade, Satchel and Electric Smoke. Healing items are gone from it. Set resource_wheel_items to choose what it shows; empty brings the heal wheel back.",
+  "category": "titanfall2",
+  "order": 80,
+  "needs": [
+    "core-script-overrides",
+    "tf2-hud-parts",
+    "tf2-pilot-health"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "ReSourceUtilityWheel"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

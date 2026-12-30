@@ -473,6 +473,25 @@ void alternation_tests(const Build& build)
     }
     check(fired.empty(), "alternation: slow changes are outside the span");
 
+    // Burst fire: 1 selector takes turns between the burst and the wait for the next one.
+    const auto fires = [&](const char* first, const char* second, bool attacks) {
+        Watchdog fresh;
+        fresh.configure(settings);
+        std::vector<Firing> out;
+        for (int i = 0; i < 12; ++i)
+        {
+            Snapshot now = at(100 + i * 0.1, 3, 1 + i % 2);
+            now.selector = i % 2 ? second : first;
+            now.last_attack = attacks ? now.time : 0;
+            fresh.decision(now, out);
+        }
+        return !out.empty();
+    };
+    check(!fires("RangeAttack", "RangeAttack", true), "alternation: the bursts of 1 attack are no flip");
+    check(fires("RangeAttack", "RangeAttack", false), "alternation: 1 selector without an attack is a flip");
+    check(fires("RangeAttack", "Chase", true), "alternation: 2 selectors are a flip, attack or not");
+    check(fires("", "", true), "alternation: unknown selectors are a flip");
+
     // Masks.
     watchdog.set_protected({"SelectSchedule_Flinch"});
     check(!watchdog.add_mask(1, "CNPC_X::Flinch", time), "mask: a protected selector is never masked");

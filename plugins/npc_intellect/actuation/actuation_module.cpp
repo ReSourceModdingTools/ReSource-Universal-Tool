@@ -1,6 +1,7 @@
 // Module "actuation": the hands of every soldier in the game. This file is the only part that touches the game: it
 // reads and writes the fields the bindings name, calls the game's own functions and hands their events to the core.
 // A place in the game that cannot be trusted switches off only the part that needs it.
+#include "../core/engine_class.hpp"
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"
@@ -116,6 +117,7 @@ class ActuationModule final : public Module, public EngineHands
 
     bool manages(Handle npc) const override;
     bool bears_arms(Handle npc) const override;
+    std::string native_class(Handle npc) const override;
     bool body(Handle who, BodyFacts& out) const override;
     bool weapon(Handle npc, WeaponFacts& out) const override;
     bool start_leg(Handle npc, const LegRequest& leg) override;
@@ -277,6 +279,7 @@ class ActuationModule final : public Module, public EngineHands
     int number_of(void* entity, std::string_view name) const;
     void read_layout(Host& host);
     void* behavior(void* npc) const;
+    mutable EngineClasses classes_;
     bool has_condition(const void* npc, int bit) const
     {
         const int held = read<unsigned char>(npc, at_.conditions + static_cast<std::size_t>(bit / 8));
@@ -1249,6 +1252,12 @@ bool ActuationModule::manages(Handle who) const
 {
     void* const npc = npc_of(who);
     return npc && behavior(npc) && weapon_of(npc);
+}
+
+std::string ActuationModule::native_class(Handle who) const
+{
+    const void* const npc = npc_of(who);
+    return npc ? classes_.native(host_->image(), npc) : std::string();
 }
 
 bool ActuationModule::bears_arms(Handle who) const

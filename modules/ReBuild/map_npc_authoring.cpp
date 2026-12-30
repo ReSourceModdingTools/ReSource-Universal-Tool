@@ -1,4 +1,5 @@
 // ReBuild NPCs, scripted encounters and graph sources.
+#include "foundation/map_pak_lists.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
 #include "formats/map_entity_output.hpp"
 #include "foundation/rb_profile.hpp"
@@ -1205,7 +1206,7 @@ bool npc_asset_loaded(std::string_view asset_name)
 {
     return npc_asset_source(asset_name).loaded;
 }
-NpcAssetSource npc_asset_source(std::string_view asset_name)
+NpcAssetSource npc_asset_source(std::string_view asset_name, std::string_view map)
 {
     NpcAssetSource out;
     namespace fs = std::filesystem;
@@ -1228,24 +1229,13 @@ NpcAssetSource npc_asset_source(std::string_view asset_name)
                 return {true, true, {}};
             continue;
         }
-        // A mod's packages are mounted at startup when the mod is on and its preload.rson lists them.
+        // A mod that is on names what it loads: on every map, and on 1 map.
         const auto mod = folder.parent_path().parent_path();
         const auto id = rsr::game::vdf_value(mod / "mod.vdf", "id");
         if (id.empty() || rsr::game::vdf_value(mod.parent_path() / "mods.vdf", id) == "0")
             continue;
-        const auto name = rsr::lower(rsr::path_text(package.filename()));
-        std::ifstream list(folder / "preload.rson");
-        for (std::string line; std::getline(list, line);)
-        {
-            line = rsr::lower(line.substr(0, line.find("//")));
-            for (auto &c : line)
-                if (c == '"' || c == ',' || c == '[' || c == ']')
-                    c = ' ';
-            std::istringstream words(line);
-            for (std::string word; words >> word;)
-                if (word == name && std::find(out.mods.begin(), out.mods.end(), mod) == out.mods.end())
-                    out.mods.push_back(mod);
-        }
+        if (mod_loads_pak(mod, package, map) && std::find(out.mods.begin(), out.mods.end(), mod) == out.mods.end())
+            out.mods.push_back(mod);
     }
     out.loaded = !out.mods.empty();
     return out;

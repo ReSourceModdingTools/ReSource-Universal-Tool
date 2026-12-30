@@ -1,0 +1,26 @@
+// Pilots of Titanfall 2 have no shields. The changed game scripts ask here before they give a player any.
+
+global function ResourcePilotShields_Enabled
+global function ResourcePilotShields_AddItem
+global function ResourcePilotShields_IsRemovedItem
+
+struct
+{
+	table<string, bool> items
+} file
+
+bool function ResourcePilotShields_Enabled()
+{
+	return GetConVarBool( "resource_pilot_shields" )
+}
+
+// An item that does nothing but give shields.
+void function ResourcePilotShields_AddItem( string ref )
+{
+	file.items[ ref ] <- true
+}
+
+bool function ResourcePilotShields_IsRemovedItem( string ref )
+{
+	return !ResourcePilotShields_Enabled() && ref in file.items
+}

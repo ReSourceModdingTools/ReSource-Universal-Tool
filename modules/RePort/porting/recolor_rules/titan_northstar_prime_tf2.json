@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "Northstar Prime",
  "models": [
   "models/titans/light/titan_light_northstar_prime.mdl"
  ],

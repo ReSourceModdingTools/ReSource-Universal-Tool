@@ -14,6 +14,7 @@
 #ifdef RESOURCE_ORDINARY_OBSERVER
 #include "ordinary_native_probe.h"
 #include "projected_decal_native.h"
+#include "cloak_look.h"
 #include <cstdio>
 #endif
 
@@ -544,6 +545,7 @@ bool IsCanonicalRoute(std::string_view route)
 
 void ClearSession()
 {
+    native::ClearCloakLooks();
     selectedModels.clear();
     activeSession.store(0);
     publisher.Clear();
@@ -669,6 +671,9 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             return Reject("ReSource material plugin: failed to pin native bindings.\n");
         sdk::Host hostCallbacks{ActiveValues, ResolveMaterial, OnScriptWrite, StartDemoSession};
         hostCallbacks.selectModel = SelectModelAlias;
+        hostCallbacks.setCloakLook = [](std::uint32_t entityHandle, bool on) {
+            return ClientThread() && native::SetCloakLook(entityHandle, on);
+        };
         hostCallbacks.readDefault = ReadAuthoredDefault;
         hostCallbacks.readEngine = ReadEngineValue;
         hostCallbacks.readCatalogEngine = ReadCatalogEngine;
@@ -708,6 +713,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
         return false;
     sdk::Remove(*plugins);
     ClearSession();
+    native::RemoveCloakLook();
     entityTable.store(0);
     plugins = nullptr;
     clientThread = {};

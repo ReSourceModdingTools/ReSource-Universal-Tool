@@ -1,7 +1,6 @@
 """Bodies, hands and held items of characters, ported by the existing porter from the user's own source game."""
 
-from pathlib import Path, PurePosixPath
-import re
+from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
@@ -22,7 +21,7 @@ def included(path):
     root = next(p for p in Path(path).parents if p.name.casefold() == 'models').parent
     pending, seen = [Path(path)], set()
     while pending:
-        for route in port_models._source_metadata(pending.pop().read_bytes())['includes']:
+        for route in port_models.included_routes(pending.pop().read_bytes()):
             if route.casefold() not in seen:
                 seen.add(route.casefold())
                 pending.append(root / route)
@@ -65,11 +64,12 @@ class Characters(tf2port.Port):
 
 
 @rut_job_log.tracked('character models', name=1)
-def port(names, pack, *, props=(), tools, source, profile, game, work, report=lambda text: None):
+def port(names, pack, *, props=(), tools, source, profile, game, work, change=None, report=lambda text: None):
     """1 pak with these models. Returns (pak, {source path: route in the game}).
 
     Characters are ported without a collision mesh: the engine uses the hitboxes of the model and the hull of the class.
     props are models that belong to them and are objects of their own, as gibs are. They keep their collision.
+    change(manifests) returns the manifests to pack, as in tf2port.port_models.
     A model that cannot be ported is an error, because a class that names it would crash the game.
     """
     label, units = source.data['label'], []
@@ -83,16 +83,7 @@ def port(names, pack, *, props=(), tools, source, profile, game, work, report=la
     report(f'Converting {len(units)} models from {label}')
     Path(work).mkdir(parents=True, exist_ok=True)
     pak, ported, blocked = Characters(tools, source, profile, tf2port.templates(profile, game, ()), work,
-                                      tf2port.surface_manifest(profile, game), whole=True).port(units, pack)
+                                      tf2port.surface_manifest(profile, game), change=change, whole=True).port(units, pack)
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
-    rule = profile['evidence']['mdl_']['route']
-    content = [a['name'] for a in tf2port.made(tools, pak).values() if a['type'] == 'mdl_']
-    routes = {}
-    for unit in ported:
-        stem = tf2port.porter_stem(PurePosixPath(unit['source']).stem)
-        hits = [n for n in content if (m := re.match(rule, n)) and PurePosixPath(n).stem == stem and unit['sha256'].startswith(m['hash'])]
-        if len(hits) != 1:
-            raise ValueError(f'{unit["name"]} is not in the finished pak')
-        routes[unit['name']] = hits[0]
-    return pak, routes
+    return pak, tf2port.finished_routes(tools, profile, pak, ported)

@@ -235,7 +235,7 @@ bool ActuationCore::see(Handle npc)
 {
     if (soldiers_.find(npc) != soldiers_.end())
         return true;
-    if (!hands_.manages(npc) && !hands_.bears_arms(npc))
+    if ((!hands_.manages(npc) && !hands_.bears_arms(npc)) || own_behavior(npc))
         return false;
     soldiers_.emplace(npc, SoldierHands());
     tell("actuation.managed", npc, {});
@@ -1289,6 +1289,12 @@ Handle ActuationCore::outgoing(Handle npc) const
 bool ActuationCore::manages(Handle npc) const
 {
     return find(npc) != nullptr;
+}
+
+bool ActuationCore::own_behavior(Handle npc) const
+{
+    const std::vector<std::string>& classes = settings_.own_behavior;
+    return !classes.empty() && std::find(classes.begin(), classes.end(), hands_.native_class(npc)) != classes.end();
 }
 
 bool ActuationCore::unarmed(Handle npc) const

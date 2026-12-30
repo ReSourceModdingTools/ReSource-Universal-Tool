@@ -383,15 +383,13 @@ def _hash(file):
 
 
 def _material_names(model):
-    data = port_models._read(model)
-    _check(
-        data[:4] == b"IDST" and port_models._int(data, 4) == 53,
-        "Packed material resolution currently supports TF|2 MDL53 models",
-    )
-    metadata = port_models._source_metadata(data)
-    family = "fix" if port_models._int(data, 156) & 0x10 else "skn"
+    """The full material names of a Source model and the family that its draws need."""
+    from resource_model.material_search import model_material_names
+    from resource_model.model import parse_model
+
+    parsed = parse_model(port_models._read(model))
     # Skins that the source game adds when it loads the model name materials that the model itself does not.
-    return metadata["materials"] + runtime_skins.materials(model), family
+    return model_material_names(parsed, model) + runtime_skins.materials(model), "fix" if parsed.flags & 0x10 else "skn"
 
 
 def place_runtime_skins(models, packages, rsx_exe, work, emit=None, cancel=None, cache=None):

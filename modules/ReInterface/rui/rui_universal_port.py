@@ -19,6 +19,7 @@ from rui_consolidate import consolidate_packages
 from rui_fonts import face_slots
 from rui_pack import recompile_project
 from rui_retail_bridge import adapter_widget, install_program
+from rui_preview_bindings import text_images
 from rui_retail_converter import DOTNET, HOME, atlas_catalog, sprite_hash, sprite_source
 from rui_retail_layout import convert_layout
 from rui_unpack import (
@@ -71,18 +72,55 @@ def widget_names(source, assets, name):
     return {widget: private_name(name, widget, guids[widget], digest) for widget in assets}
 
 
+NAME_POOL = 0xFFFF  # an atlas points at each image name with 16 bits
+
+
+def _by_name_pool(manifests, folder):
+    """Lists of UIMG recipes, each with no more image names than 1 atlas can hold. A recipe on the border is cut in 2."""
+    lists, room = [[]], NAME_POOL
+    for manifest in manifests:
+        document = json.loads(Path(manifest).read_text())
+        entry = document['files'][0]
+        images, slices, start = entry['images'], entry.get('sliceDescriptors', []), 0
+        cuts = []
+        for at, image in enumerate(images):
+            size = len(image['path'].encode()) + 1
+            if size >= room and (at > start or lists[-1]):
+                cuts.append((lists[-1], start, at))
+                lists.append([])
+                start, room = at, NAME_POOL
+            room -= size
+        cuts.append((lists[-1], start, len(images)))
+        for target, first, last in cuts:
+            if last - first == len(images):
+                target.append(manifest)
+            elif last > first:  # the images with slices come first, so both lists are cut at the same place
+                part = {**entry, 'images': images[first:last], 'sliceDescriptors': slices[first:last]}
+                part['unkCount'] = len(part['sliceDescriptors'])
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f'{Path(manifest).stem}_{len(list(folder.iterdir()))}.json'
+                path.write_text(json.dumps({**document, 'files': [part]}))
+                target.append(path)
+    return lists
+
+
 @rut_job_log.tracked('atlas pack', name=2, note=lambda r, *a, **k: f'{len(r)} packages')
 def pack_atlases(recipes, output, name):
     """Pack UIMG recipes into as few atlases as their formats allow. Returns the packages in load order."""
-    paks, manifests, groups = output / 'paks/Win64', [], {}
+    paks, manifests, groups, sheets = output / 'paks/Win64', [], {}, {}
     for manifest in map(Path, consolidate_atlas_recipes(recipes, output / 'atlas_shared', name + '_shared')['manifests']):
         document = json.loads(manifest.read_text())
+        for image in document['files'][0]['images']:
+            if sheets.setdefault(sprite_hash(image['path']), manifest) != manifest:
+                raise ValueError(f'2 different pictures are named {image["path"]}. The game needs 1 atlas for each name.')
         sheet = (Path(document['assetsDir']) / document['files'][0]['atlas']).with_suffix('.dds')
         with sheet.open('rb') as stream:
             head = stream.read(148)
         bc7 = head[84:88] == b'DX10' and struct.unpack_from('<I', head, 128)[0] in (98, 99)
         groups.setdefault(head[128:132] if bc7 else manifest, []).append(manifest)
-    for key, group in groups.items():
+    parts = [(key, part) for key, group in groups.items()
+             for part in (_by_name_pool(group, output / 'atlas_names') if isinstance(key, bytes) else [group])]
+    for key, group in parts:
         if isinstance(key, bytes):
             try:
                 folder = output / 'atlas_packed' / str(len(manifests))
@@ -109,11 +147,6 @@ def pack_atlases(recipes, output, name):
     return names
 
 
-def text_images(program):
-    """The images that the format texts of a callback program name: %$rui/image%."""
-    return {name.decode() for name in re.findall(rb'%\$([!-$&-~]+)%', Path(program).read_bytes())}
-
-
 @rut_job_log.tracked('interface')
 def convert_universal(
     source,
@@ -134,6 +167,7 @@ def convert_universal(
     source_images=None,
     target_images=None,
     faces=None,
+    text_names=(),
 ):
     """Convert by format and ABI, without a counterpart-name lookup or widget list.
 
@@ -143,6 +177,7 @@ def convert_universal(
     source_images is atlas_catalog([source, *resources]) and target_images atlas_catalog([*targets, *target_resources])
     when the caller already made them.
     faces is rui_fonts.face_slots(source, the ui packages of the target). Without it the targets that have fonts decide.
+    text_names are the images that a package loaded beside this one holds for texts (rui_text_images). This one then keeps its own under private names.
     """
     source = Path(source).resolve(strict=True)
     output = Path(output).resolve()
@@ -167,7 +202,7 @@ def convert_universal(
     paks = output / 'paks/Win64'
     paks.mkdir(parents=True)
     (output / 'widgets').mkdir()
-    wanted = set(additional_images)
+    wanted, in_text = set(additional_images), set()
     widgets = []
     widget_paks = []
     projects = []
@@ -188,6 +223,7 @@ def convert_universal(
         bindings = retail.get('preview_bindings', {})
         wanted.update(bindings.get('images', {}).values())
         wanted.update(bindings.get('image_dependencies', []))
+        in_text.update(bindings.get('text_images', []))
         widgets.append(
             dict(
                 source_name=widget,
@@ -208,12 +244,14 @@ def convert_universal(
         source_images = atlas_catalog([source, *resources], output / 'resource_sources/retail') if wanted else {}
     if target_images is None:
         target_images = atlas_catalog([*targets, *target_resources], output / 'resource_sources/s3') if wanted else {}
-    # A text that the widget code builds names its images itself (%$rui/image%): those keep their own name, so the target's own one stays.
-    in_text = text_images(source_dll)
-    # Any other image of the target game with the same name can be another picture, so it only stands in when the source has none.
-    ours = sorted(image for image in wanted if sprite_source(source_images, image) and not (image in in_text and sprite_source(target_images, image)))
+    # An image of the target game with the same name can be another picture, so it only stands in when the source has none.
+    ours = sorted(image for image in wanted if sprite_source(source_images, image))
     unavailable = sorted(image for image in wanted - set(ours) if not sprite_source(target_images, image))
-    image_aliases = {image: image if image in in_text else name + '/' + image for image in ours}
+    # The game looks up the images that a text names (%$rui/image%) without the adapter, so those the target lacks keep their name.
+    in_text = (in_text | text_images(Path(source_dll).read_bytes())) - set(text_names)
+    image_aliases = {
+        image: image if image in in_text and not sprite_source(target_images, image) else name + '/' + image for image in ours
+    }
     # Imported sprite identities stay private even when no target installation
     # was supplied. Other mods may already import any of these source images.
     program = install_program(source_dll, paks)

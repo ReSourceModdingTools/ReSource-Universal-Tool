@@ -21,7 +21,7 @@
    "need": "Script Material Control plugin (ResourceMaterial)", "affects": "runs the material changes of the map's scripts",
    "evidence": "plugins/material_runtime_plugin registers the ResourceMaterial_ client script functions. Animation compiled into a material needs no plugin."},
   {"id": "npc_mod", "when": "npc_model_mod", "need": "{mod} mod", "affects": "holds the model of {count} ({names}). Without it they are left out", "unit": ["NPC", "NPCs"],
-   "evidence": "NPC models come from the AI settings and are not packed with a map. The holder is the enabled mod whose preload.rson lists the package."},
+   "evidence": "NPC models come from the AI settings and are not packed with a map. The holder is the enabled mod whose preload.rson, or PakList for this map, lists the package."},
   {"id": "npc_absent", "when": "npc_model_absent", "need": "Models that this install does not have", "affects": "{count} ({names}) are left out without them", "unit": ["NPC", "NPCs"],
    "evidence": "No installed package holds the model the AI settings name."},
   {"id": "scene_mod", "when": "scene_model_mod", "need": "{mod} mod", "affects": "holds {names}, used in {count}. Without it a stand-in plays the part, or the part is left out", "unit": ["scene", "scenes"],

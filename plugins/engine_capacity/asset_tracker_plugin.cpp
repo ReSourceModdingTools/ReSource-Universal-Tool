@@ -20,6 +20,10 @@
 #include "weapon_mod_names.hpp"
 #include "server_sound_registry.hpp"
 #include "sound_bank_slots.hpp"
+#include "bullet_map_limit.hpp"
+#include "dependents_index.hpp"
+#include "weapon_types.hpp"
+#include "key_callbacks.hpp"
 #pragma comment(lib, "bcrypt.lib")
 namespace
 {
@@ -33,6 +37,10 @@ PartialMapCubemapCleanup partialMapCleanup;
 WeaponModNameStorage weaponModNames;
 ServerSoundRegistry serverSounds;
 SoundBankSlots soundBanks;
+BulletMapLimit bulletLimit;
+DependentsIndex dependentsIndex;
+WeaponTypes weaponTypes;
+KeyCallbacks keyCallbacks;
 std::uintptr_t host = 0, sdkHost = 0;
 bool prepared = false;
 std::string status = "Not prepared";
@@ -301,6 +309,10 @@ std::vector<Write> makeReplacement()
                     checked32(static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(storage.materialPointers)) -
                               static_cast<std::int64_t>(host));
                 break;
+            case Kind::FeedbackModuleOffset:
+                value = checked32(static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(storage.feedbackEntries)) -
+                                  static_cast<std::int64_t>(host));
+                break;
             case Kind::Capacity:
                 require(site.value == stockCapacity || site.value == stockCapacity - 1, "Unknown capacity operand");
                 value =
@@ -313,6 +325,7 @@ std::vector<Write> makeReplacement()
     };
     append(host, kSites);
     append(host, kMaterialSites);
+    append(host, kFeedbackSites);
     append(sdkHost, kSdkSites);
     return result;
 }
@@ -345,6 +358,12 @@ bool install()
         auto bytes = unhex(site.before);
         require(!std::memcmp(reinterpret_cast<void *>(host + site.rva), bytes.data(), bytes.size()),
                 "Material registry before-byte mismatch; no changes made");
+    }
+    for (auto &site : kFeedbackSites)
+    {
+        auto bytes = unhex(site.before);
+        require(!std::memcmp(reinterpret_cast<void *>(host + site.rva), bytes.data(), bytes.size()),
+                "Texture feedback before-byte mismatch; no changes made");
     }
     for (auto &site : kSdkSites)
     {
@@ -386,7 +405,15 @@ bool install()
     replacement.push_back({cubemapRelease.address, std::move(cubemapRelease.before), std::move(cubemapRelease.after)});
     for (auto &patch : serverSounds.Prepare(host, [](const char *line) { logStatus(line); }))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
-    for (auto &patch : soundBanks.Prepare(host))
+    for (auto &patch : soundBanks.Prepare(host, [](const char *line) { logStatus(line); }))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : bulletLimit.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : dependentsIndex.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : weaponTypes.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : keyCallbacks.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     // The ID bitmap already supports 65536 entries, but the original pointer
     // table has only 32768. Its index 35160 aliases the TLS context cache.
@@ -472,6 +499,10 @@ bool install()
     partialMapCleanup.Publish();
     serverSounds.Publish();
     soundBanks.Publish();
+    bulletLimit.Publish();
+    dependentsIndex.Publish();
+    weaponTypes.Publish();
+    keyCallbacks.Publish();
     prepared = true;
     bool restored = true;
     for (auto &page : pages)
@@ -487,7 +518,7 @@ bool install()
         "%s%u native + %u current-SDK sites: capacity %u -> %u; trackers=%p hashItems=%p preservedLive=%u "
         "migratedFree=%u stockLoadedGuidSlots/hashBuckets unchanged at %u%s",
         uninitialized ? "Prepared pre-init " : "Migrated under native FIFO ",
-        unsigned(std::size(kSites) + std::size(kMaterialSites)), unsigned(std::size(kSdkSites)), stockCapacity,
+        unsigned(std::size(kSites) + std::size(kMaterialSites) + std::size(kFeedbackSites)), unsigned(std::size(kSdkSites)), stockCapacity,
         expandedCapacity, storage.trackers, storage.hashItems, migration.oldUsed, migration.freeCount,
         expandedCapacity,
         restored ? "" : "; page protection restoration failed, restart required");
@@ -525,6 +556,12 @@ bool install()
     std::snprintf(text, sizeof(text), "Sound bank lists of client and server expanded %u -> %u banks",
                   unsigned(SoundBankSlots::stockBanks), unsigned(SoundBankSlots::banks));
     logStatus(text);
+    std::snprintf(text, sizeof(text), "Server bullets that hit nothing end at the map limit, %.0f to %.0f",
+                  BulletMapLimit::Low(), BulletMapLimit::High());
+    logStatus(text);
+    std::snprintf(text, sizeof(text), "Weapon types of client and server expanded %u -> %u",
+                  WeaponTypes::stockTypes - 1, WeaponTypes::types - 1);
+    logStatus(text);
     std::snprintf(
         text, sizeof(text),
         "Material object pool expanded %u -> %u; original live pointers preserved=%u; "
@@ -542,7 +579,8 @@ bool active()
     return pool.buffer == storage.trackers && pool.capacity == expandedCapacity && pool.stride == trackerStride &&
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
            materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
-           serverSounds.Active() && soundBanks.Active();
+           serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && dependentsIndex.Active() &&
+           weaponTypes.Active() && keyCallbacks.Active();
 }
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdk)
@@ -563,6 +601,9 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             partialMapCleanup.DiscardUnpublished();
             serverSounds.DiscardUnpublished();
             soundBanks.DiscardUnpublished();
+            bulletLimit.DiscardUnpublished();
+            weaponTypes.DiscardUnpublished();
+            keyCallbacks.DiscardUnpublished();
             materialMapping.DiscardUnpublished();
             materialAllocator.DiscardUnpublished();
         }

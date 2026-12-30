@@ -31,11 +31,12 @@ struct NpcModelUse
     NpcAssetSource source;
 };
 using NpcModelLookup = std::function<NpcModelUse(const Entity &)>;
-// Reads the installed game's AI settings and asset index, waiting for both to load.
-NpcModelLookup installed_npc_models(const std::atomic_bool *cancel = nullptr);
+// Reads the installed game's AI settings and asset index, waiting for both to load. With a map, what mods load for that
+// map counts as loaded.
+NpcModelLookup installed_npc_models(const std::atomic_bool *cancel = nullptr, std::string map = {});
 // Where a model named by a script comes from; empty when nothing can be said (no asset index).
 using ModelSourceLookup = std::function<std::optional<NpcAssetSource>(const std::string &model)>;
-ModelSourceLookup installed_model_sources(const std::atomic_bool *cancel = nullptr);
+ModelSourceLookup installed_model_sources(const std::atomic_bool *cancel = nullptr, std::string map = {});
 struct MapRequirements
 {
     std::vector<MapRequirement> needs;                       // rule order

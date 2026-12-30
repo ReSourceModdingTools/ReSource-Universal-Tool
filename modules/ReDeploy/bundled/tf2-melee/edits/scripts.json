@@ -1,0 +1,22 @@
+{
+  "sh_damage_types.nut": [
+    {
+      "at": "^melee_data_knife$",
+      "do": "after",
+      "text": [
+        "\tmelee_resource_tf2_data_knife",
+        "\tmelee_resource_tf2_kunai",
+        "\tmp_weapon_resource_tf2_kunai_primary"
+      ]
+    },
+    {
+      "at": "^\\[ eDamageSourceId\\.melee_data_knife \\]",
+      "do": "after",
+      "text": [
+        "\t\t[ eDamageSourceId.melee_resource_tf2_data_knife ] \t\t\t= \"Data Knife\",",
+        "\t\t[ eDamageSourceId.melee_resource_tf2_kunai ] \t\t\t\t= \"Kunai\",",
+        "\t\t[ eDamageSourceId.mp_weapon_resource_tf2_kunai_primary ] \t= \"Kunai\","
+      ]
+    }
+  ]
+}

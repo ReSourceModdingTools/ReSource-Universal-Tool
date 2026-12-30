@@ -43,6 +43,8 @@ struct Host
     const char *(*projectWorldDecal)(std::string_view route, const std::array<float, 3> &position,
                                      const std::array<float, 3> &normal, float scale, float fadeDelay,
                                      float fadeDuration) = nullptr;
+    // The handle is of a live client entity.
+    bool (*setCloakLook)(std::uint32_t entityHandle, bool on) = nullptr;
     bool (*selectModel)(std::uint64_t session, const MaterialKey &key, std::string_view model) = nullptr;
 };
 

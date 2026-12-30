@@ -33,6 +33,12 @@ class Shipped(unittest.TestCase):
                 self.assertLessEqual(set(mod['plugins']), plugins)
                 self.assertLessEqual(set(mod['sources']), set(bundled.tf2port.load_profile()['sources']))
 
+    def test_the_game_loads_every_mod(self):
+        for mod in bundled.catalog()[0].values():
+            if mod['payload']:
+                with self.subTest(mod=mod['id']):
+                    bundled._check_settings(mod['folder'] / mod['payload'])
+
 
 class Sounds(unittest.TestCase):
     """A port whose recipe made no sound bank still brings the sounds that its animations name."""
@@ -152,6 +158,13 @@ class Catalog(unittest.TestCase):
         self.assertEqual([p.name for p in (self.game / 'mods').iterdir()], ['mods.vdf'])
         self.assertEqual([m['installed'] for m in bundled.listing(self.game)['mods']], [False, False])
 
+    def test_a_mod_the_game_would_leave_out_is_refused_before_its_recipe(self):
+        self.add('Top1Mod', recipe='recipe.py', sources=['other'])
+        self.write(self.mods / 'top1mod/recipe.py', 'def build(job):\n    raise SystemExit("ran")\n')
+        mod = bundled.catalog()[0]['top1mod']
+        with tempfile.TemporaryDirectory() as work, self.assertRaisesRegex(ValueError, 'Top1Mod: Mod id may contain only'):
+            bundled._build(mod, self.game, {'other': self.source}, Path(work), print)
+
     def test_nothing_changes_when_something_is_missing(self):
         self.add('BaseMod')
         self.add('TopMod', needs=['basemod'], sources=['other'], recipe='recipe.py')
@@ -160,6 +173,30 @@ class Catalog(unittest.TestCase):
         self.source.rename(self.top / 'gone')
         self.assertRaisesRegex(ValueError, 'Other game was not found', bundled.install, self.game, ['topmod'])
         self.assertFalse((self.game / 'mods/BaseMod').exists())
+
+    def test_a_mod_says_which_plugin_is_missing_or_off(self):
+        dll = 'ResourceRePaintCompanion.dll'
+        profile = next(g for g in json.loads(replug.PROFILES.read_text(encoding='utf-8'))['games'].values()
+                       if g.get('pluginListing') and g.get('pluginLoader'))
+        loader, plugins = profile['pluginLoader'], self.game / profile['pluginDir']
+        self.write(self.game / profile['executable'], '')
+        self.write(self.game / loader['dir'] / loader['file'], '')
+        self.write(plugins / profile['pluginListing'], '')
+        self.add('Camos')
+        source = self.mods / 'camos/payload/mods/Camos'
+        self.write(source / 'resource_requirements.json',
+                   json.dumps({'format': 'resource-mod-requirements-v1', 'plugins': [{'file': dll, 'contract': 1}]}))
+        needs = lambda rows: [r['message'] for r in rows if r['kind'] == 'needs_plugin']  # noqa: E731
+        missing = 'Needs the plugin RePaintCompanion, which is not installed. Install it in RePlug.'
+        plan = redeploy.install_plan(self.game, source)
+        self.assertEqual((plan['ok'], needs(plan['collisions'])), (True, [missing]))
+        self.assertEqual(redeploy.install(self.game, source, enable=False)['warnings'], ['Camos: ' + missing])
+        self.write(plugins / dll, '')
+        off = missing.replace('not installed', 'installed but switched off')
+        self.assertEqual(redeploy.set_enabled(self.game, 'Camos', False)['warnings'], [])
+        self.assertEqual(redeploy.set_enabled(self.game, 'Camos', True)['warnings'], ['Camos: ' + off])
+        self.write(plugins / profile['pluginListing'], dll + '\n')
+        self.assertEqual(needs(redeploy.scan(self.game)['mods'][0]['issues']), [])
 
     def test_game_files_are_not_replaced(self):
         self.add('BaseMod')

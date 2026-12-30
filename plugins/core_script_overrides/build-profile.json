@@ -3,6 +3,23 @@
  "name": "ResourceCoreScriptOverrides",
  "standard": "c++20",
  "sources": [
-  "core_script_overrides.cpp"
+  "core_script_overrides.cpp",
+  "../../foundation/plugin_mods.cpp",
+  "../../formats/guid.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
  ]
 }

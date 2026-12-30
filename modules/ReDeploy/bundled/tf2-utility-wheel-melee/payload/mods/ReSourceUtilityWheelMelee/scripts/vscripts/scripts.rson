@@ -1,0 +1,5 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+	sh_resource_utility_wheel_melee.gnut
+]

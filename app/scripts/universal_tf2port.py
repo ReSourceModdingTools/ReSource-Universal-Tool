@@ -22,6 +22,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import filecmp
+import fnmatch
 import hashlib
 import json
 import os
@@ -118,6 +119,10 @@ class Tools:
             raise RuntimeError((done.stderr or done.stdout).strip()[-500:] or f'ReSearch stopped with code {done.returncode}') from None
 
     def list(self, packages, *filters):
+        loose = [p for p in packages if Path(p).is_dir()]
+        if loose:
+            packed = [p for p in packages if p not in loose]
+            return [row for folder in loose for row in loose_files(folder, *filters)] + (self.list(packed, *filters) if packed else [])
         data = self._json(['list', *packages, *filters])
         if data.get('passed') is False:
             raise RuntimeError(data.get('error') or '; '.join(data.get('errors', [])) or 'ReSearch could not list the package')
@@ -163,6 +168,11 @@ class Tools:
 
     def extract_all(self, package, names, folder):
         """Files of 1 archive, decoded, below folder. 1 run reads them all, on every core."""
+        if Path(package).is_dir():  # Files of a folder are read where they are.
+            paths = [Path(package) / n for n in names]
+            if lacking := [n for n, path in zip(names, paths) if not path.is_file()]:
+                raise RuntimeError(f'{", ".join(lacking)} is not in {package}')
+            return paths
         self._json(['export', package, *(a for n in names for a in ('--name-exact', n)), '--model-format', 'native', '--no-auto-dependencies', '--out', folder])
         paths = [Path(folder) / n for n in names]
         if lacking := [n for n, path in zip(names, paths) if not path.is_file()]:
@@ -193,6 +203,25 @@ class Tools:
         except ValueError:
             data = {'status': 'failed', 'error': last or f'The porter stopped with code {done.returncode}'}
         return data
+
+
+def loose_files(folder, *filters):
+    """The files below a folder, as ReSearch lists those of an archive. Takes its --match and --type filters."""
+    wanted = list(zip(filters[::2], filters[1::2]))
+    if unknown := {flag for flag, _ in wanted} - {'--match', '--type'}:
+        raise ValueError(f'A folder cannot be listed with {", ".join(sorted(unknown))}')
+    folder, rows = Path(folder), []
+    for path in sorted(folder.rglob('*')):
+        if not path.is_file():
+            continue
+        name, kind = path.relative_to(folder).as_posix(), path.suffix[1:].casefold()
+        plain = name.casefold()
+        # A pattern with * or ? describes the whole name, any other text a part of it.
+        if all(kind == value.casefold() if flag == '--type'
+               else fnmatch.fnmatchcase(plain, value.casefold()) if any(c in value for c in '*?') else value.replace('\\', '/').casefold() in plain
+               for flag, value in wanted):
+            rows.append({'name': name, 'type': kind, 'package': str(folder)})
+    return rows
 
 
 # ---------------------------------------------------------------- the source install
@@ -227,15 +256,21 @@ def _steam_install(source_id):
         sys.path.pop(0)
 
 
+def is_loose(source, folder):
+    """True for a folder that holds the unpacked files of the game and not the game itself."""
+    names = source.get('loose_content', ())
+    return bool(names) and all((Path(folder) / n).is_dir() for n in names)
+
+
 def find_source(profile, source_id, chosen=None):
     """The install folder of the source game, or None. A folder counts only when it holds the game and its content."""
     source = profile['sources'][source_id]
     source_id = source.get('id', source_id)
     games = json.loads((ROOT / profile['game_profiles']).read_text(encoding='utf-8-sig'))
-    game = games['games'][source_id]
+    game = source.get('game') or games['games'][source_id]
 
     def valid(folder):
-        return (folder / game['executable']).is_file() and any((folder / c).is_dir() for c in source['content'])
+        return is_loose(source, folder) or (folder / game['executable']).is_file() and any((folder / c).is_dir() for c in source['content'])
 
     if chosen:
         if not valid(Path(chosen)):
@@ -260,6 +295,7 @@ class Source:
 
     def __init__(self, tools, profile, source_id, root):
         self.tools, self.root, self.data = tools, Path(root), profile['sources'][source_id]
+        self.loose = is_loose(self.data, self.root)
         self._cache = self._models = None
         self._surfaces, self._making_surfaces = {}, threading.Lock()
         self._holders, self._contents, self._loose = {}, {}, None
@@ -278,11 +314,20 @@ class Source:
                 self._cache, self.unreadable = self.tools.index('source', folders)
             return self._cache
 
+    def archives(self):
+        """The archives with the loose files of the game, those of the whole game first. An unpacked game is 1 archive: its folder."""
+        if self.loose:
+            return [self.root]
+        shared = self.data.get('shared_archives', ())
+        return sorted(self.root.glob(self.data['model_archives']), key=lambda a: (not any(re.search(p, a.name) for p in shared), a.name.casefold()))
+
     def rel(self, package):
         return Path(package).relative_to(self.root).as_posix()
 
     def holders(self, guids):
         """{guid: [package]} from the index."""
+        if self.loose:
+            return {g: [] for g in guids}
         if lacking := sorted(set(guids) - self._holders.keys()):
             found = self.tools.locate(self._index(), guids=lacking)
             self._holders.update({g: sorted({str(c['package']) for c in rows}) for g, rows in found.items()})
@@ -298,7 +343,7 @@ class Source:
         """The archive that holds this material as a loose file, first the given one, else None."""
         if self._loose is None:
             first, last = (part.replace('\\', '/').casefold() for part in self.data['loose_material'])
-            archives, self._loose = sorted(self.root.glob(self.data['model_archives'])), {}
+            archives, self._loose = self.archives(), {}
             for row in self.tools.list(archives, '--match', first) if archives else ():
                 found = row['name'].replace('\\', '/').casefold()
                 if found.startswith(first) and found.endswith(last):
@@ -326,7 +371,7 @@ class Source:
         """{file stem as the porter spells it: [(archive, name)]}"""
         with self._once:
             if self._models is None:
-                archives, models = sorted(self.root.glob(self.data['model_archives'])), {}
+                archives, models = self.archives(), {}
                 for row in self.tools.list(archives, '--type', self.data['model_type']) if archives else ():
                     stem = porter_stem(PurePosixPath(row['name'].replace('\\', '/')).stem)
                     models.setdefault(stem, []).append((row['package'], row['name']))
@@ -432,14 +477,14 @@ class Source:
     def model_files(self, names):
         """The files of these models and of the models that hold their animations."""
         _porter_modules()
-        from port_models import _source_metadata
+        from port_models import included_routes
 
         seen, waiting, out = set(), list(names), []
         while waiting := list(dict.fromkeys(n for n in waiting if n.casefold() not in seen)):
             seen |= {n.casefold() for n in waiting}
             files = [path for path, _ in self.files([row[:2] for row in self.named_models(waiting) if row])]
             out += files
-            waiting = [n for path in files for n in _source_metadata(Path(path).read_bytes())['includes']]
+            waiting = [n for path in files for n in included_routes(Path(path).read_bytes())]
         return out
 
     def surfaces(self, folder):
@@ -453,16 +498,24 @@ class Source:
         key = str(folder)
         if key not in self._surfaces and (name := self.data.get('surfaces')):
             def extract(names):
+                if self.loose:
+                    return [shutil.copyfile(self.root / n, _made(Path(folder) / n)) for n in names if (self.root / n).is_file()]
                 return [self.tools.extract(rows[0]['package'], n, folder) for n, rows in self.tools.locate(self._index(), names=names).items() if rows]
             if listed := extract([name]):
                 extract([n.replace('\\', '/').casefold() for n in re.findall(self.data['surface_file'], listed[0].read_text(encoding='utf-8-sig'))])
                 _porter_modules()
                 from resource_model.surface_cache import create_surface_cache, resolve_titanfall2_surface_cache
                 made = str(Path(folder) / 'surface-ids.json')
+                Path(made).unlink(missing_ok=True)  # an earlier port in this work folder
                 create_surface_cache(listed[0], made, engine_profile='titanfall2')
                 resolve_titanfall2_surface_cache(made)
                 self._surfaces[key] = made
         return self._surfaces.get(key)
+
+
+def _made(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def porter_stem(stem):
@@ -627,8 +680,8 @@ class Port:
         for unit in self.read(units):
             (blocked if 'reason' in unit else ready).append(unit)
         if unknown := [u for u in ready if u.get('materials') is None]:
-            for unit, (materials, loose) in zip(unknown, self.model_materials([(u['file'], self.archives[u['file']]) for u in unknown])):
-                unit['materials'], unit['loose'] = materials, loose
+            for unit, (materials, loose, draws) in zip(unknown, self.model_materials([(u['file'], self.archives[u['file']]) for u in unknown])):
+                unit['materials'], unit['loose'], unit['draws'] = materials, loose, draws
         out = []
         self.source.holders({name_guid(m) for u in ready if not u.get('packages') for m in u['materials']})  # 1 question for all of them
         for unit in side_by_side(self.choose, ready):
@@ -649,7 +702,7 @@ class Port:
             unit['file'] = self.place(found, folder / found[1])
             self.archives[unit['file']] = found[0]
         found = [u for u in models if 'file' in u]
-        for unit, lacking in zip(found, self.include([(u['file'], self.work / 'models' / u['file'].relative_to(self.work / 'models').parts[0]) for u in found])):
+        for unit, lacking in zip(found, self.include([(u['file'], self.source.root if self.source.loose else self.work / 'models' / u['file'].relative_to(self.work / 'models').parts[0]) for u in found])):
             if lacking:
                 unit['reason'] = f'{lacking}, which holds its animations, is not in this {label} install'
         self.place_skins([u for u in found if 'reason' not in u])
@@ -669,6 +722,8 @@ class Port:
 
     def place(self, found, target):
         """Give a file of the source its place in the work folder, without a second copy where the drive allows it."""
+        if self.source.loose:  # It stays where it is, with its companions and materials beside it, and is never written or linked.
+            return self.source.files([found[:2]])[0][0]
         if not target.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
             (path, _), = self.source.files([found[:2]])
@@ -684,13 +739,13 @@ class Port:
         Returns the name of a missing one, or None, for each.
         """
         _porter_modules()
-        from port_models import _source_metadata
+        from port_models import included_routes
 
         lacking, seen, waiting = [None] * len(models), [set() for _ in models], [(at, path) for at, (path, _) in enumerate(models)]
         while waiting:
             asked = []
             for at, path in waiting:
-                for name in _source_metadata(Path(path).read_bytes())['includes']:
+                for name in included_routes(Path(path).read_bytes()):
                     if name.casefold() not in seen[at]:
                         seen[at].add(name.casefold())
                         asked.append((at, name))
@@ -728,7 +783,7 @@ class Port:
         return None if lacking else list(tables)
 
     def model_materials(self, models):
-        """(RPAK materials, archives of the loose ones) of each (file, archive) known by name only: the porter says which ones it looks for.
+        """(RPAK materials, archives of the loose ones, {material: kind of vertices it draws}) of each (file, archive) known by name only: the porter says which ones it looks for.
 
         1 run answers for all of them. Nearly all the time of a run is the start of the program.
         """
@@ -745,7 +800,7 @@ class Port:
         names = {m: [f'material/{m}{s}.rpak'.replace('\\', '/').casefold().replace('material/material/', 'material/') for s in ('', *self.source.data['material_suffixes'])]
                  for materials in asked for m in materials}
         known = self.source.packages_with(sorted({n for v in names.values() for n in v})) if names else {}
-        for (_, archive), materials in zip(models, asked):
+        for (path, archive), materials in zip(models, asked):
             out, loose = [], set()
             for name in materials:
                 found = next((n for n in names[name] if known[n]), None)
@@ -753,7 +808,9 @@ class Port:
                     loose.add(self.source.rel(holder))
                     continue
                 out.append(found or names[name][0])
-            yield sorted(out), sorted(loose)
+            own = rows[_same_file(path)]
+            draws = {m: r['draw_family'] for r in own if r.get('draw_family') for m in (*r.get('direct_materials', ()), *(m.replace('\\', '/').casefold() for m in materials))}
+            yield sorted(out), sorted(loose), draws
 
     def run(self, units, mode, pack, name, number=0, extra=()):
         out, options = self.work / f'run{number}', self.profile['port']
@@ -766,7 +823,7 @@ class Port:
                 '--material-policy', options['material_policy'], '--deduplicate', '--no-sounds', '--work-cache', self.work / 'cache']
         # The archives of a model also hold the loose materials that are in no RPAK.
         archives = {a for u in units if u['type'] == 'mdl_' for a in (u['archive'], *u.get('loose', ()))}
-        for package in [*request['packages'], *sorted(str(self.source.root / a) for a in archives)]:
+        for package in [*request['packages'], *sorted(str(self.source.root / a) for a in archives if not self.source.loose)]:
             args += ['--source-package', package]
         for package in self.targets:
             args += ['--target-package', package]
@@ -781,13 +838,16 @@ class Port:
         return result
 
     def groups(self, units):
-        """Units whose packages can be used together: no material of the group has 2 providers."""
+        """Units that 1 run can convert: no material of the group has 2 providers, or draws 2 kinds of vertices (a run makes each material once)."""
         groups = []
         for unit in units:
             for group in groups:
                 packages = {p for u in (*group['units'], unit) for p in u['packages']}
                 named = {name_guid(m) for u in (*group['units'], unit) for m in u['materials']}
                 tables = self.source.contents([str(self.source.root / p) for p in sorted(packages)]).values()
+                draws = unit.get('draws', {})
+                if any(kind != draws.get(m, kind) for u in group['units'] for m, kind in u.get('draws', {}).items()):
+                    continue
                 if group['collision'] == unit['collision'] and self.is_cockpit(group['units'][0]) == self.is_cockpit(unit) and all(sum(g in t for t in tables) == 1 for g in named):
                     group['units'].append(unit)
                     break
@@ -939,6 +999,7 @@ def check_effects(paks, game=None, report=lambda text: None):
     """Refuse paks, in load order, with effects that crash the game: while it loads, or when they play.
 
     game: the game folder. A material that neither the paks nor the game have is then reported.
+    Returns {pak: its assets}.
     """
     _porter_modules()
     from efct_pack import check_materials, check_registration, material_asset
@@ -947,7 +1008,7 @@ def check_effects(paks, game=None, report=lambda text: None):
     rows = {p: tools.list([p]) for p in paks}
     effects = check_registration([p for p in paks if any(row['type'] == 'efct' for row in rows[p])])
     if not effects:
-        return
+        return rows
     elsewhere = check_materials(effects, {int(row['guid'], 16) for found in rows.values() for row in found if row.get('guid')})
     if game and elsewhere:
         def materials(pak):
@@ -960,6 +1021,26 @@ def check_effects(paks, game=None, report=lambda text: None):
         known = set().union(*side_by_side(materials, sorted((Path(game) / 'paks/Win64').glob('*.rpak'))))
         if absent := [f'{name} ({kind})' for name, kind in elsewhere if name_guid(material_asset(name, kind)) not in known]:
             report('No pak has these particle materials: ' + ', '.join(absent))
+    return rows
+
+
+def check_loading(paks, game=None, report=lambda text: None):
+    """Refuse paks, in load order, that crash the game (effects, see check_effects) or hang it when it closes (image names)."""
+    rows = check_effects(paks, game, report)
+    from atlas_names import check
+
+    check([p for p in paks if any(row['type'] == 'uimg' for row in Tools().list([p]))], rut_paths.HOST)
+    return rows
+
+
+def require_plugin(folder, file, contract=1):
+    """Say in the requirements of a mod that it needs this plugin. What they already say stays."""
+    path = Path(folder) / 'resource_requirements.json'
+    data = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {'format': 'resource-mod-requirements-v1'}
+    plugins = data.setdefault('plugins', [])
+    if all(row['file'].casefold() != file.casefold() for row in plugins):
+        plugins.append({'file': file, 'contract': contract})
+        path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
 def bind_streams(pak, target, directory, streams):
@@ -993,7 +1074,7 @@ def newer_than_installed(pak, mod):
                 stream.write(struct.pack('<q', max(there) + 1))
 
 
-def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=None, report=lambda text: None):
+def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
     A pak names the place of its stream files, and only a game that draws opens them. So all platforms of a mod folder use 1 copy.
@@ -1002,7 +1083,7 @@ def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=Non
     game, report: see check_effects. With the game a pak is also dated after the ones it replaces there.
     """
     paks = [Path(p) for p in paks]
-    check_effects(paks, game, report)
+    content = check_loading(paks, game, report)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:
@@ -1019,6 +1100,10 @@ def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=Non
         bind_streams(pak, target / pak.name, place, streams)
         if game:
             newer_than_installed(target / pak.name, Path(game) / redeploy.MODS_DIR / (installed or Path(folder).name))
+    import port_camos
+
+    if any(row.get('guid') and guid_key(row['guid']) == name_guid(port_camos.list_route(p.stem)) for p in paks for row in content[p]):
+        require_plugin(folder, port_camos.PLUGIN_FILE)
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')
@@ -1030,7 +1115,21 @@ def ported_routes(profile, routes, source, sha256):
     return [r for r in routes if (m := re.match(profile['evidence']['mdl_']['route'], r)) and PurePosixPath(r).stem == stem and sha256.startswith(m['hash'])]
 
 
-def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None,
+def finished_routes(tools, profile, pak, units):
+    """{source path: its route in the finished pak}. A model that only holds animations has no geometry there: its rig stands for it."""
+    names = [a['name'] for a in made(tools, pak).values() if a['type'] in ('mdl_', 'arig')]
+    routes = {}
+    for unit in units:
+        stem = porter_stem(PurePosixPath(unit['source']).stem)
+        hits = ported_routes(profile, names, unit['source'], unit['sha256']) or [
+            n for n in names if re.match(profile['evidence']['mdl_']['library_route'], n) and PurePosixPath(n).stem == stem]
+        if len(hits) != 1:
+            raise ValueError(f'{unit["name"]} is {"more than once" if hits else "not"} in the finished pak')
+        routes[unit['name']] = hits[0]
+    return routes
+
+
+def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None, camos=True,
                 report=lambda text: None):
     """Port models known by their source path into 1 pak of the mod folder, for clients and servers.
 
@@ -1051,13 +1150,7 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
     pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True).port(units, pack)
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
-    routes = {}
-    content = [a['name'] for a in made(tools, pak).values() if a['type'] == 'mdl_']
-    for unit in ported:
-        hits = ported_routes(profile, content, unit['source'], unit['sha256'])
-        if len(hits) != 1:
-            raise ValueError(f'{unit["name"]} is not in the finished pak')
-        routes[unit['name']] = hits[0]
+    routes = finished_routes(tools, profile, pak, ported)
     for platform in profile['port']['platforms']:
         stage_paks([pak], folder, platform)
     rut_scratch.remove(work)  # the converted files are many times the size of the pak, and a mod can port models more than once
@@ -1150,8 +1243,14 @@ def share(tools, source, profile, source_id, folder, out, targets, work, require
                 raise RuntimeError(f'{listing.name} could not be edited')
             if not any(left.values()):
                 listing.unlink()
-        for settings in (staged / redeploy.PAKS['level_settings_dir']).glob('*' + redeploy.PAKS['level_settings_suffix']):
-            _drop_entries(settings, names, 'level')
+        own = staged / redeploy.own_level_dir(folder.name)
+        for place in (staged / redeploy.PAKS['level_settings_dir'], own):
+            for settings in place.glob('*' + redeploy.PAKS['level_settings_suffix']):
+                _drop_entries(settings, names, 'level')
+        if own.is_dir() and out.name.casefold() != folder.name.casefold():  # the place names the mod's folder
+            target = staged / redeploy.own_level_dir(out.name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            own.rename(target)
         (staged / profile['manifest']).write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         os.replace(staged, out)
     finally:
@@ -1343,9 +1442,9 @@ def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=
             for level, context in load['levels'].items():
                 levels[level] = context if levels.get(level, context) == context else redeploy.PAKS['contexts'][-1]
         for level, context in levels.items():
-            path = staged / redeploy.PAKS['level_settings_dir'] / (level + redeploy.PAKS['level_settings_suffix'])
+            path = staged / redeploy.own_level_dir(out.name) / (level + redeploy.PAKS['level_settings_suffix'])
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f'"{level}"\n{{\n    "{redeploy.PAKS["level_pak_key"]}"\n    {{\n        "{pak.name}" "{redeploy.PAKS["contexts"].index(context)}"\n    }}\n}}\n', encoding='utf-8')
+            path.write_text(f'"{level}"\n{{\n    "{redeploy.PAKS["level_pak_key"]}"\n    {{\n        "{pak.name}" "{redeploy.PAKS["contexts"].index(context)}"\n    }}\n}}\n', encoding='utf-8', newline='\n')
         (staged / redeploy.SETTINGS_FILE).write_text(mod_vdf({
             'name': f'{manifest["mod"]} local content', 'id': mod_id, 'author': 'ReSource Universal Tool', 'version': '1.0.0',
             'description': f'Content made on this PC from its own {label} install. Do not share this folder.'}), encoding='utf-8')

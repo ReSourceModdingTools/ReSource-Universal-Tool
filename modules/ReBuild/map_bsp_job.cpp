@@ -1231,7 +1231,7 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             const rsr::job_log::Bind bound(place);
             const rsr::job_log::Item task("task", "EventNames", false, false);
             const Stopwatch watch{Clock::now(), event_names_ms};
-            event_names = collect_event_names(document, script_files, installed_npc_models(&events_cancel),
+            event_names = collect_event_names(document, script_files, installed_npc_models(&events_cancel, std::string(mp_name)),
                                               unread_events, &events_cancel);
         });
         begin_stage("Snapshot");
@@ -1372,9 +1372,9 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
         // scripts again from the packaged project, so that project carries the label's text.
         {
             begin_stage("Requirements");
-            const auto npc_models = installed_npc_models(job_options.cancel);
+            const auto npc_models = installed_npc_models(job_options.cancel, std::string(mp_name));
             const auto needs = collect_map_requirements(document, isolation.unpacked, npc_models,
-                                                        installed_model_sources(job_options.cancel));
+                                                        installed_model_sources(job_options.cancel, std::string(mp_name)));
             for (const auto &r : needs.needs)
                 result.warnings.push_back("This map needs " + r.need + ": " + r.affects + ".");
             for (const auto &[object, text] : needs.problems)

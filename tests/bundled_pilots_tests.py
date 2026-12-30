@@ -310,6 +310,7 @@ class LooseMaterials(unittest.TestCase):
                 return [{'package': str(a), 'name': name} for a in archives for name in held[Path(a)] if text in name]
 
             source = tf2port.Source.__new__(tf2port.Source)
+            source.loose = False
             source.root, source.tools, source._loose = Path(temp), types.SimpleNamespace(list=listed), None
             source.data = {'loose_material': ['materials/', '.vmt'], 'model_archives': 'vpk/*_dir.vpk'}
             self.assertEqual(source.loose_material(own, 'A'), str(own))
@@ -353,6 +354,44 @@ class Bundles(unittest.TestCase):
         self.assertIn('!= "mp_ability_holopilot" &&', new)
         self.assertIn('!= "mp_ability_resource_tf2_holopilot"', new)
 
+    def test_a_renamed_npc_type_keeps_its_entity_class(self):
+        # BaseClass names an entity of the engine, not a type; scripts make the entity from it.
+        for route, change in json.loads((BUNDLED / 'tf2-pilots/edits/scripts.json').read_text(encoding='utf-8')).items():
+            if '/aisettings/' in route:
+                with self.subTest(route=route):
+                    self.assertNotIn('"' + Path(change['source']).stem + '"', change['words'])
+
+    def test_a_weapon_calls_our_script_also_through_a_base_file(self):
+        module = recipe('tf2-pilots')
+        module.edits = lambda name: {
+            'weapons.json': {'scripts/weapons/mine.txt': {'source': 'scripts/weapons/a.txt', 'change': {}}},
+            'scripts.json': {'scripts/vscripts/mine.nut': {'source': 'a.nut', 'sha256': script_edits.digest('Fire()'), 'words': {'Fire': 'MyFire'}, 'edits': []}}}[name]
+        read = {'scripts/weapons/a.txt': '#base "b.txt"\nWeaponData\n{\n}\n', 'scripts/weapons/b.txt': 'WeaponData\n{\n"OnFire" "Fire"\n}\n', 'a.nut': 'Fire()'}
+        with tempfile.TemporaryDirectory() as folder:
+            texts = module.ability_texts(types.SimpleNamespace(output=Path(folder)), types.SimpleNamespace(text=read.__getitem__))
+        self.assertIn('"MyFire"', texts['scripts/weapons/mine.txt'][0])
+
+    def test_the_sentry_placement_asks_for_the_class_name_season_3_has(self):
+        words = recipe('tf2-pilots').edits('scripts.json')['scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut']['words']
+        self.assertEqual(words['GetSignifierName'], 'GetNetworkedClassName')
+        self.assertEqual(words['DispatchSpawn'], 'ResourceTF2Ability_DispatchSpawn')
+
+    def test_a_card_ends_and_tells_the_players_as_in_titanfall_2(self):
+        rows = recipe('tf2-pilots').edits('scripts.json')
+        turret = rows['scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut']
+        self.assertFalse([e for e in turret['edits'] if 'if (' in e[2] and '_inf' in e[2]])  # the AI settings hold the lifetime, for every sentry
+        self.assertIn([911, 9, 'ref )'], turret['edits'])
+        trap = rows['scripts/vscripts/weapons/resource_tf2_mp_weapon_arc_trap.nut']
+        self.assertEqual(trap['words']['Minimap_PingForPlayer'], 'ResourceTF2Boost_PingMinimapForPlayer')
+        boosts = (BUNDLED / 'tf2-pilots/payload/mods/ResourcePilotAbilities/scripts/vscripts/sh_resource_tf2_boosts.gnut').read_text('utf-8')
+        self.assertIn('RegisterSignal( %s )' % trap['words']['"BoostRefunded"'], boosts)
+        for name in ('RadarJammerUsed', 'PingMinimap'):
+            call = 'ServerCallback_ResourceTF2Boost_' + name
+            self.assertIn(f'ScriptRemote_RegisterClientFunction( "{call}"', boosts)
+            self.assertIn(f'"{call}", ', boosts)
+            self.assertIn(f'global function {call}', boosts)
+            self.assertIn(f'void function {call}(', boosts)
+
     def test_season_3_scripts_keep_their_line_ends_and_text(self):
         module = recipe('tf2-pilots')
         text = 'void function Go( entity a )\r\n{\r\n\tRun( a )\r\n}\r\n'
@@ -390,6 +429,8 @@ class EffectMaterials(unittest.TestCase):
         self.assertEqual({('particle/x/spark', 'ptcu'), ('particle/x/spark', 'ptcs')}, set(materials))
         with self.assertRaisesRegex(ValueError, 'Ambiguous'):
             add_material(materials, {'source_name': 'material/particle/x/spark_ptcs.rpak'})
+
+
 class RosterScriptTests(unittest.TestCase):
     def test_the_roster_registers_every_model_on_both_sides(self):
         module = recipe('tf2-pilots')
@@ -447,7 +488,7 @@ class RosterScriptTests(unittest.TestCase):
             pak.write_bytes(head + b''.join(tables) + b'BODY')
             for name in ('own.starpak', 'own.opt.starpak'):
                 (Path(folder) / name).write_bytes(b'x')
-            with unittest.mock.patch.object(tf2port, 'check_effects'):
+            with unittest.mock.patch.object(tf2port, 'check_loading'):
                 for platform in ('Win64', 'Win64_server'):
                     tf2port.stage_paks([pak], Path(folder) / 'Mod', platform)
             # The server's pak names the same stream files, so there is no second copy.

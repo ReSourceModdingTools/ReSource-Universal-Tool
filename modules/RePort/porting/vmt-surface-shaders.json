@@ -1,0 +1,22 @@
+{
+  "_doc": "Lit model VMTs (VertexLitGeneric, LightmappedGeneric) as Titanfall 2 materials. Measured on the 574 materials that Titanfall 1 has as VMT and Titanfall 2 has as skn/fix asset of the same name: Respawn's own conversion. Each VMT flag sets its own state bits, and the set of features names 1 shader set for each vertex family.",
+  "shader_source": "tf2",
+  "shader_package": "r2/paks/Win64/common.rpak",
+  "shaders": {
+    "": ["0x78770d4c64604199", "0x0e65a5f64bb90a55"],
+    "vertex": ["0xef93230a71c8e8e4", "0xbf4e3e6a0337a5d3"],
+    "tint": ["0xd95c294146488100", "0x0a2918ce4232896d"],
+    "emissive": ["0x3cd317ccbc8cb490", "0x6da00759ddadc0a3"],
+    "emissive entity": ["0x1ee7ee3b8cc8d095", "0x4fb4ddc8a18230c6"],
+    "emissive vertex": ["0xa41554b11419cf50", "0xb69b379a149ca11f"],
+    "emissive tint": ["0xddcdf8c08de6ca73", "0xacef3206fa732456"],
+    "emissive entity tint": ["0x66b92d248517b872", "0x370e2a9cf0fad121"],
+    "cutout": ["0x3e0e0404cbf57005", "0x512dc906d88b4d1c"],
+    "cutout tint": ["0x0df8397e088f494e", "0x3ec5290b29b05561"],
+    "blend": ["0x19e02a31e52f8354", "0x4aad19bf06508f67"],
+    "blend emissive": ["0xc36188d744d9bf8c", "0x931ca436bd7924b7"],
+    "add": ["0xb944ac5efb6bf895", "0xcbca8f47e31f72a0"]
+  },
+  "optional": ["vertex", "entity", "tint", "emissive"],
+  "_optional_doc": "Features left out, in this order, when no shader set has them all. The material reports it."
+}

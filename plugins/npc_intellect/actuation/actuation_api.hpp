@@ -206,6 +206,11 @@ class Actuation
   public:
     // Whether the NPC can be steered and shaped: it has the game's assault behavior and a weapon with NPC fire data.
     virtual bool manages(Handle npc) const = 0;
+    // He fights by the behavior file of his type alone: nobody plans for him, steers him or corrects him.
+    virtual bool own_behavior(Handle) const
+    {
+        return false;
+    }
     // A soldier like the others, but nobody gave him a weapon. Not one who dropped his or gave himself up.
     virtual bool unarmed(Handle) const
     {
@@ -317,6 +322,15 @@ class Actuation
     // The model `to` for somebody whose own has `from` in its name. False: it has not, or this level has not loaded `to`,
     // and he stays as he is. Not in the middle of a decision, and not while a scripted animation plays: it would end.
     virtual bool wear_model(Handle, std::string_view /*from*/, const std::string& /*to*/, std::string&)
+    {
+        return false;
+    }
+    // The name of his model, and another one for anybody, also for who is not managed. The same limits as above.
+    virtual std::string model_of(Handle) const
+    {
+        return {};
+    }
+    virtual bool give_model(Handle, const std::string&)
     {
         return false;
     }

@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+from .companions import SOURCE_COMPANIONS
 from .input_files import read_input
 
 from .rigs import parse_skeleton, RigError
@@ -16,7 +17,9 @@ class ProjectError(ValueError):
 
 def _identity(value):
     value = value.decode('utf8', 'surrogateescape') if isinstance(value, bytes) else str(value)
+    # The engine reads runs of slashes as 1, and old compilers wrote them ("models/\\\\robots").
     parts = value.replace('\\', '/').split('/')
+    parts = [part for i, part in enumerate(parts) if part or i in (0, len(parts) - 1)]
     if not value or value.startswith(('/', '\\')) or ':' in value or any(p in ('', '.', '..') for p in parts):
         raise ProjectError(f'Invalid declared model/library identity {value!r}; use a relative full asset path')
     return '/'.join(parts).casefold()
@@ -143,13 +146,7 @@ def plan_project(sources, *, library_sources=None, profile=None):
         # Explicit aliases may intentionally bind an exported filename to the
         # exact declared include path; retain both identities in the receipt.
         companions = {}
-        for role, suffixes in (
-            ('vtx', ('.dx11.vtx', '.dx90.vtx', '.vtx')),
-            ('vvd', ('.vvd',)),
-            ('vvc', ('.vvc',)),
-            ('external_ani', ('.ani',)),
-            ('physics', ('.phy',)),
-        ):
+        for role, suffixes in SOURCE_COMPANIONS:
             matches = []
             for suffix in suffixes:
                 candidate = Path(path).with_suffix(suffix)

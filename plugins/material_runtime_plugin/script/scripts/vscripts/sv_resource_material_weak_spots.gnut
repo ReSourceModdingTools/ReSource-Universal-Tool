@@ -1,0 +1,26 @@
+global function CodeCallback_ResourceMaterial_ModInit
+
+// A hit on a weak spot is a critical hit, as in Titanfall 2. The Season 3 damage script kept the rule for Titans only.
+void function CodeCallback_ResourceMaterial_ModInit()
+{
+	AddDamageCallback( "npc_super_spectre", ReaperWeakSpot_OnDamaged )
+	AddDamageCallback( "npc_stalker", StalkerWeakSpot_OnDamaged )
+}
+
+void function ReaperWeakSpot_OnDamaged( entity npc, var damageInfo )
+{
+	if ( !CritWeaponInDamageInfo( damageInfo ) )
+		return
+	if ( !IsCriticalHit( DamageInfo_GetAttacker( damageInfo ), npc, DamageInfo_GetHitBox( damageInfo ), DamageInfo_GetDamage( damageInfo ), DamageInfo_GetDamageType( damageInfo ) ) )
+		return
+
+	DamageInfo_ScaleDamage( damageInfo, GetCriticalScaler( npc, damageInfo ) )
+	DamageInfo_AddCustomDamageType( damageInfo, DF_CRITICAL )
+}
+
+// The Stalker's own script does the damage of its power supply.
+void function StalkerWeakSpot_OnDamaged( entity npc, var damageInfo )
+{
+	if ( DamageInfo_GetHitGroup( damageInfo ) == HITGROUP_GEAR )
+		DamageInfo_AddCustomDamageType( damageInfo, DF_CRITICAL )
+}

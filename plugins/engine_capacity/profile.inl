@@ -8,7 +8,8 @@ enum class Kind
     HashItemsRip,
     Capacity,
     MaterialRip,
-    MaterialModuleOffset
+    MaterialModuleOffset,
+    FeedbackModuleOffset
 };
 struct Site
 {
@@ -58,4 +59,13 @@ constexpr std::uintptr_t kMaterialRegistry = 0xc19a630, kMaterialBitmap = 0x2717
 constexpr Site kMaterialSites[] = {
     {0x3b4b7f, "488d0daa5ade0b", Kind::MaterialRip, 3, 4, 0},
     {0x3f5389, "498b84c530a6190c", Kind::MaterialModuleOffset, 4, 4, 0},
+};
+// Texture streaming feedback, GpuTexStream_DispatchAndReadbackFeedback 0x1403f4f80:
+// u16 entry index per material id at RVA 0x271a9a00, 0xffff = no entry yet. The
+// engine has room for 32768 ids; the entries themselves follow at 0x271b9a00, so
+// a higher id read entry data and its request went to another material's textures.
+constexpr Site kFeedbackSites[] = {
+    {0x3f5266, "664189b445009a1a27", Kind::FeedbackModuleOffset, 5, 4, 0},
+    {0x3f52a7, "410fb78c55009a1a27", Kind::FeedbackModuleOffset, 5, 4, 0},
+    {0x3f52bd, "6641899c55009a1a27", Kind::FeedbackModuleOffset, 5, 4, 0},
 };

@@ -25,7 +25,7 @@ import subprocess
 import sys
 
 HOME = Path(__file__).resolve().parents[2]
-HOST = HOME / 'build' / 'resource_universal.exe'
+HOST = rut_paths.HOST
 PACKER = (Path(__file__).resolve().parents[2] / 'modules/RePackage/repackage/bin/RePackage.exe')
 
 
@@ -945,6 +945,7 @@ def main(argv=None):
         # Status and logs of running and earlier jobs; only reads them.
         return rut_job_log.main(args[1:])
     configure_paths()
+    rut_paths.HOST = HOST
     os.environ['RESOURCE_RESEARCH_HOST'] = str(HOST)
     if not args or args[0] in ('--help', 'help'):
         print(

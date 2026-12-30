@@ -24,11 +24,7 @@ class SourceFiles:
     def names(self):
         """{route in lower case: (archive, name)} of every loose file of the game."""
         if self._names is None:
-            shared = self.source.data.get('shared_archives', ())
-            archives = sorted(
-                self.source.root.glob(self.source.data['model_archives']),
-                key=lambda a: (not any(re.search(p, a.name) for p in shared), a.name.casefold()),
-            )
+            archives = self.source.archives()
             rank, found = {str(a).casefold(): i for i, a in enumerate(archives)}, {}
             for row in self.tools.list(archives):
                 route, place = slashes(row['name']).casefold(), rank[str(Path(row['package'])).casefold()]

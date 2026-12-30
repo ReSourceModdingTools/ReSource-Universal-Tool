@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf1_imc_grunt
+{
+    DefaultModelName "@models/humans/imc_grunt/battle_rifle/imc_grunt_battle_rifle.mdl@"
+    DefaultModelName_IMC "@models/humans/imc_grunt/battle_rifle/imc_grunt_battle_rifle.mdl@"
+    DefaultModelName_MIL "@models/humans/imc_grunt/battle_rifle/imc_grunt_battle_rifle.mdl@"
+    DefaultWeapon "mp_weapon_rspn101"
+}

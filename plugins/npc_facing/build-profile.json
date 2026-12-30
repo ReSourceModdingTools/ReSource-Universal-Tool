@@ -1,0 +1,8 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceNpcFacing",
+ "standard": "c++20",
+ "sources": [
+  "npc_facing.cpp"
+ ]
+}

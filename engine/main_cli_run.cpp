@@ -39,6 +39,7 @@
 #include "formats/audio.hpp"
 #include "formats/settings.hpp"
 #include "formats/native_blocks.hpp"
+#include "formats/rpak_resident_models.hpp"
 #include "formats/wrap.hpp"
 #include "formats/blender_bridge.hpp"
 #include "formats/cast_export.hpp"
@@ -1135,6 +1136,7 @@ void self_test()
     check_family("efct-edit", efct_edit::test_efct_edit);
     check_family("guid", test_guid);
     check_family("wrap", test_wrap);
+    check_family("rpak-resident-models", test_rpak_resident_models);
     check_family("rpak-codec", test_rpak_codec);
     check_family("studio-model", test_studio_model);
     check_family("datapoint", test_datapoint_animation);

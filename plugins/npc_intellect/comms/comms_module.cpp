@@ -37,6 +37,7 @@ namespace npci
 {
 namespace
 {
+constexpr const char* kOwnVoiceTask = "comms.own_voice"; // of script-bridge.json
 constexpr char kSettingsFile[] = "comms.json";
 constexpr double kRadians = 0.017453292519943295;
 // What another module tells of a man who gives up, and of one who fights again.
@@ -126,6 +127,7 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
         playing_.erase(soldier);
         soldiers_.erase(soldier);
         given_.erase(soldier);
+        own_voices_.erase(soldier);
         bus_->forget(soldier);
     }
     bool speaking(Handle soldier) const override
@@ -173,6 +175,7 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     Handle speaker(SpeakerRule rule, const Event& event) const override;
     Audience audience(Handle speaker) const override;
     bool mute(Handle speaker) const override;
+    std::string own_voice(Handle soldier) const override;
     double delay_scale(Handle who) const override;
     void add_facts(Event& what) const override;
     bool has_sound(const Take& take) const override
@@ -299,6 +302,7 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     std::map<Handle, Holding> holding_;
     std::map<Handle, Soldier> soldiers_;
     std::map<Handle, Playing> playing_;
+    mutable std::map<Handle, std::string> own_voices_; // what the script read in their AI settings
     std::set<Handle> given_; // radios this module gave to leaders. A script may take 1 away again
     std::map<SquadId, int> losses_;
     std::vector<std::string> watched_;
@@ -562,6 +566,7 @@ void CommsModule::level_start(Host&)
     held_buttons_.clear();
     holding_.clear();
     soldiers_.clear();
+    own_voices_.clear();
     playing_.clear();
     given_.clear();
     losses_.clear();
@@ -715,6 +720,22 @@ bool CommsModule::mute(Handle speaker) const
         return view.traits.mechanical;
     // Nobody knows whether he has a mouth. Only somebody a script gave a voice speaks.
     return bus_->director.voice_of(speaker) < 0;
+}
+
+std::string CommsModule::own_voice(Handle soldier) const
+{
+    if (const auto known = own_voices_.find(soldier); known != own_voices_.end())
+        return known->second;
+    ScriptBridge* const scripts = service_of<ScriptBridge>(*host_, "script_bridge");
+    if (!scripts || !scripts->can_run(kOwnVoiceTask))
+        return {};
+    Event facts;
+    facts.time = now();
+    facts.source = soldier;
+    ScriptValue result;
+    if (scripts->run(kOwnVoiceTask, facts, &result, nullptr) != ScriptStatus::done)
+        return {};
+    return own_voices_.emplace(soldier, result.text).first->second;
 }
 
 double CommsModule::delay_scale(Handle who) const

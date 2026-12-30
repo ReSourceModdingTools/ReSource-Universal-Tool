@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "Tone Prime",
  "models": [
   "models/titans/medium/titan_medium_tone_prime.mdl"
  ],

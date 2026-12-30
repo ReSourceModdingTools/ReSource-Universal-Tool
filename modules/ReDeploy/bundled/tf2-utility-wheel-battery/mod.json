@@ -1,0 +1,18 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "TF|2 Utility Wheel Battery",
+  "about": "Puts the Titan battery you carry on the utility wheel. Choose it to drop it, so that a teammate can take it.",
+  "category": "titanfall2",
+  "order": 81,
+  "needs": [
+    "tf2-pilots",
+    "tf2-utility-wheel"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "ReSourceUtilityWheelBattery"
+  ],
+  "payload": "payload"
+}

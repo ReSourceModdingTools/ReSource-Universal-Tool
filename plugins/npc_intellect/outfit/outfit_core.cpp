@@ -70,6 +70,34 @@ std::vector<std::string> words_of(const Json& entry, SettingsSection& part, cons
     return entry.IsObject() ? texts(entry, name) : std::vector<std::string>{};
 }
 
+// A model, or several to try in order, for a part of the name of the model somebody has.
+std::vector<std::pair<std::string, std::string>> read_swap(SettingsSection& part, const std::string& place,
+                                                           SettingsReport& report)
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    const Json* const swap = part.nested("swap");
+    if (!swap)
+        return out;
+    bool good = swap->IsObject();
+    if (good)
+        for (const auto& pair : swap->GetObject())
+        {
+            const auto wears = [&](const Json& model) {
+                good = good && model.IsString();
+                if (model.IsString())
+                    out.emplace_back(pair.name.GetString(), model.GetString());
+            };
+            if (pair.value.IsArray())
+                for (const Json& model : pair.value.GetArray())
+                    wears(model);
+            else
+                wears(pair.value);
+        }
+    if (!good)
+        report.errors.push_back(place + ".swap needs a model, or several to try in order, for a model");
+    return out;
+}
+
 // Left out: no test.
 SoldierTests read_tests(SettingsSection& part, const char* name, const std::string& place, SettingsReport& report)
 {
@@ -341,26 +369,7 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                      if (std::find(roles.begin(), roles.end(), role) == roles.end())
                          report.errors.push_back(place + ": there is no role " + role);
                  row.bodygroups = words_of(entry, part, "bodygroups");
-                 if (const Json* const swap = part.nested("swap"))
-                 {
-                     bool good = swap->IsObject();
-                     if (good)
-                         for (const auto& pair : swap->GetObject())
-                         {
-                             const auto wears = [&](const Json& model) {
-                                 good = good && model.IsString();
-                                 if (model.IsString())
-                                     row.swap.emplace_back(pair.name.GetString(), model.GetString());
-                             };
-                             if (pair.value.IsArray())
-                                 for (const Json& model : pair.value.GetArray())
-                                     wears(model);
-                             else
-                                 wears(pair.value);
-                         }
-                     if (!good)
-                         report.errors.push_back(place + ".swap needs a model, or several to try in order, for a model");
-                 }
+                 row.swap = read_swap(part, place, report);
                  if (const Json* const skins = part.nested("skins"))
                  {
                      bool good = skins->IsArray();
@@ -376,6 +385,28 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                  }
                  next.looks.push_back(std::move(row));
              });
+        ids.clear();
+        if (const Json* const rows = file.nested("skins"))
+            each(rows, "skins", report, [&](const Json& entry, SettingsSection& part, const std::string& place) {
+                SkinRow row;
+                read_id(part, place, ids, row.id, report);
+                row.models = words_of(entry, part, "models");
+                if (row.models.empty())
+                    report.errors.push_back(place + ".models needs a part of the name of a model");
+                const Json* const shares = part.nested("shares");
+                bool good = shares && shares->IsObject();
+                if (good)
+                    for (const auto& pair : shares->GetObject())
+                    {
+                        good = good && pair.value.IsNumber() && pair.value.GetDouble() >= 0;
+                        if (pair.value.IsNumber())
+                            row.shares.emplace_back(pair.name.GetString(), pair.value.GetDouble());
+                    }
+                if (!good)
+                    report.errors.push_back(place + ".shares needs a number from 0 up for each skin");
+                row.swap = read_swap(part, place, report);
+                next.skins.push_back(std::move(row));
+            });
         ids.clear();
         each(file.nested("effects"), "effects", report,
              [&](const Json&, SettingsSection& part, const std::string& place) {
@@ -412,6 +443,44 @@ void OutfitBook::configure(const OutfitSettings& settings)
 {
     settings_ = settings;
     ready_ = true;
+}
+
+const SkinRow* OutfitBook::skins_of(std::string_view model) const
+{
+    for (const SkinRow& row : settings_.skins)
+        if (std::any_of(row.models.begin(), row.models.end(),
+                        [&](const std::string& part) { return model.find(part) != std::string_view::npos; }))
+            return &row;
+    return nullptr;
+}
+
+std::string OutfitBook::draw_skin(const SkinRow& row, Random& chance)
+{
+    double total = 0;
+    for (const auto& [skin, share] : row.shares)
+        total += share;
+    double left = chance.real() * total;
+    for (const auto& [skin, share] : row.shares)
+    {
+        if (left < share)
+            return skin;
+        left -= share;
+    }
+    return {};
+}
+
+bool OutfitBook::set_skin_share(std::string_view id, std::string_view name, double share)
+{
+    if (!(share >= 0) || !std::isfinite(share))
+        return false;
+    for (SkinRow& row : settings_.skins)
+        for (auto& [skin, now] : row.shares)
+            if (row.id == id && skin == name)
+            {
+                now = share;
+                return true;
+            }
+    return false;
 }
 
 bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chance, Outfit& out, Appearance& look,

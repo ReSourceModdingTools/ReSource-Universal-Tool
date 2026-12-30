@@ -395,6 +395,13 @@
     ]
    }
   ],
+  "comms.own_voice": [
+   {
+    "function": "NpcIntellect_OwnVoice",
+    "signature": "string functionref( entity )",
+    "args": [ { "type": "entity", "from": "source" } ]
+   }
+  ],
   "security.say": [
    {
     "function": "NpcIntellect_SecuritySay",
@@ -931,6 +938,17 @@
     "args": [
      { "type": "entity", "from": "source" },
      { "type": "int", "from": "skin" }
+    ]
+   }
+  ],
+  "outfit.named_skin": [
+   {
+    "function": "NpcIntellect_WearNamedSkin",
+    "signature": "bool functionref( entity, string, int )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "skin" },
+     { "type": "int", "from": "drawn" }
     ]
    }
   ],

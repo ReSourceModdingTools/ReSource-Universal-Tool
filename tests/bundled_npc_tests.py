@@ -29,7 +29,8 @@ import universal_mod_merge  # noqa: E402
 import universal_worker  # noqa: E402,F401  (every module of RUT is on the path, as in the app)
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
-MODS = ('tf2-human-npcs', 'tf2-robot-npcs', 'tf2-turrets', 'tf2-spectre-racks', 'tf2-leeching')
+MODS = ('tf2-human-npcs', 'tf2-robot-npcs', 'tf2-turrets', 'tf2-spectre-racks', 'tf2-leeching',
+        'tf2-pilot-health', 'tf2-utility-wheel', 'tf2-utility-wheel-battery', 'tf2-melee', 'tf2-utility-wheel-melee')
 CLASSES = 'classes\n{\n\timport npc_one.txt\n\timport npc_two.txt\n}\n'
 TYPE = 'npc_one\n{\n\tDefaultModelName\t"models/a/one.rmdl"\n\tHealth\t"10"\n\tHealth\t"20"\t[$mp]\n}\n'
 SCRIPT = 'void function One()\n{\n\tint a = 1\n\tint b = 2\n}\n\nvoid function Two()\n{\n\tint a = 1\n}\n'
@@ -181,6 +182,122 @@ class Dropship(unittest.TestCase):
             self.assertIn(f'.{field} <-', self.ship)
 
 
+class UtilityWheel(unittest.TestCase):
+    folder = BUNDLED / 'tf2-utility-wheel'
+    script = next(folder.rglob('sh_resource_utility_wheel.gnut')).read_text(encoding='utf-8')
+
+    def test_functions_the_game_calls_are_global(self):
+        called = set(re.findall(r'(UtilityWheel_\w+)\(', (self.folder / 'edits/scripts.json').read_text(encoding='utf-8')))
+        self.assertTrue(called)
+        self.assertLessEqual(called, set(re.findall(r'^global function (\w+)', self.script, re.M)))
+
+    def test_every_converted_picture_is_listed(self):
+        spec = importlib.util.spec_from_file_location('wheel_recipe', self.folder / 'recipe.py')
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        text = recipe.icons({'rui/pilot_loadout/ordnance/frag': 'a/frag', 'rui/hud/other': 'a/other'})
+        self.assertIn('images[ $"rui/pilot_loadout/ordnance/frag" ] <- $"a/frag"', text)
+        self.assertIn('images[ $"rui/hud/other" ] <- $"a/other"', text)  # the Kunai shows the stock melee picture
+        with self.assertRaises(ValueError):
+            recipe.icons({})
+
+
+class ModIds(unittest.TestCase):
+    def test_the_game_accepts_every_id_and_finds_its_callbacks(self):
+        """The SDK skips a mod whose ID has anything but letters, periods and underscores."""
+        for settings in BUNDLED.glob('*/payload/mods/*/mod.vdf'):
+            with self.subTest(settings.parent.name):
+                name = re.search(r'^\s*"?id"?\s+"([^"]+)"', settings.read_text(encoding='utf-8'), re.M | re.I)[1]
+                self.assertRegex(name, r'^[A-Za-z._]+$')
+                scripts = ''.join(path.read_text(encoding='utf-8') for path in settings.parent.glob('scripts/vscripts/**/*nut'))
+                for found in re.findall(r'^global function \w*CodeCallback_(\w+)_ModInit', scripts, re.M):
+                    self.assertEqual(found, name.replace('.', '_'))
+
+
+class Melee(unittest.TestCase):
+    folder = BUNDLED / 'tf2-melee'
+
+    def test_every_held_weapon_has_its_model_attack_and_damage_name(self):
+        weapons = next(self.folder.rglob('scripts/weapons'))
+        held = {path.stem: dict(re.findall(r'^\s*"([^"]+)"\s+"([^"]*)"', path.read_text(encoding='utf-8'), re.M)) for path in weapons.glob('mp_weapon_*.txt')}
+        script = next(self.folder.rglob('sh_resource_tf2_melee.gnut')).read_text(encoding='utf-8')
+        models = json.loads((self.folder / 'models.json').read_text(encoding='utf-8'))
+        models = [row['name'] for row in models]
+        names = (self.folder / 'edits/scripts.json').read_text(encoding='utf-8')
+        self.assertEqual(len(held), 2)
+        for name, keys in held.items():
+            attack = keys['resource_melee_attack_weapon']
+            self.assertIn(f'"{name}"', script)
+            self.assertIn(keys['viewmodel'], models)
+            self.assertTrue((weapons / f'{attack}.txt').is_file())
+            self.assertIn(f'eDamageSourceId.{attack} ', names)
+
+    def recipe(self):
+        spec = importlib.util.spec_from_file_location('melee_recipe', self.folder / 'recipe.py')
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        return recipe
+
+    def test_a_widget_that_season_3_lacks_only_has_a_display(self):
+        path = BUNDLED / 'tf2-hud/hud_scripts.py'
+        spec = importlib.util.spec_from_file_location('tf2_hud_scripts', path)
+        hud = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hud)
+        widgets = {'both': ['new_both'], 'dropped': ['new_dropped']}
+        args = widgets, {name: {} for name in widgets}, {name: (1, 1) for name in widgets}, []
+        body = hud.contracts(*args, {'ui/both.rpak'}).split('bool function HasOriginal(')[1].split('\n}')[0]
+        self.assertIn('case $"ui/dropped.rpak":', body)
+        self.assertNotIn('ui/both.rpak', body)
+        self.assertNotIn('switch', hud.contracts(*args, {'ui/both.rpak', 'ui/dropped.rpak'}).split('bool function HasOriginal(')[1].split('\n}')[0])
+
+    def test_a_blade_that_points_the_other_way_is_turned(self):
+        recipe = self.recipe()
+
+        def model(blade):
+            # a root bone, and a weapon bone at 1, 10, 2 that carries a blade along y, wide on z
+            size = recipe.BONE_BYTES
+            studio = bytearray(0x200 + 2 * size)
+            struct.pack_into('<2i', studio, recipe.BONES, 2, 0x200)
+            for bone, (name, parent, at) in enumerate(((b'root', -1, (0, 0, 0)), (b'weapon_bone', 0, (1, 10, 2)))):
+                row, text = 0x200 + bone * size, len(studio)
+                studio += name + b'\0'
+                struct.pack_into('<2i', studio, row, text - row, parent)
+                struct.pack_into('<12f', studio, row + 84, 1, 0, 0, -at[0], 0, 1, 0, -at[1], 0, 0, 1, -at[2])
+            table = len(studio)
+            struct.pack_into('<i', studio, recipe.LINEAR_BONES, table)
+            studio += struct.pack('<7i', 2, 0, 0, 0, 0, 0, 28) + studio[0x200 + 84:0x200 + 132] + studio[0x200 + size + 84:0x200 + size + 132]
+            rows = [(1.1, 10 + blade, 2.0), (0.9, 10 - blade / 4, 1.0), (1.0, 10.0, 3.0)]
+            mesh = bytearray(200)
+            mesh[:4] = b'0tVG'
+            for at, value in ((32, 80), (40, 1), (64, 152)):
+                struct.pack_into('<q', mesh, at, value)
+            struct.pack_into('<Q3I', mesh, 80, 1, 0, 12, 3)
+            struct.pack_into('<9f', mesh, 152, *(value for row in rows for value in row))
+            return bytes(studio), bytes(mesh), table + 28
+
+        (ours, mesh, table), (theirs, other, _) = model(-9.0), model(11.0)
+        self.assertEqual(recipe.turned(theirs, other, theirs, other), theirs)
+        new = recipe.turned(ours, mesh, theirs, other)
+        _, m = recipe.matrix(new, 1)
+        self.assertEqual(new[table + 48:table + 96], struct.pack('<12f', *m))
+        self.assertEqual(recipe.matrix(new, 0), recipe.matrix(ours, 0))
+        tip = recipe.points(mesh)[0]
+        for got, want in zip((sum(m[4 * row + axis] * tip[axis] for axis in range(3)) + m[4 * row + 3] for row in range(3)), (-0.1, 9.0, 0.0)):
+            self.assertAlmostEqual(got, want, 4)
+
+    def test_a_renamed_model_is_complete(self):
+        recipe = self.recipe()
+        studio = bytearray(0x100)
+        studio[:8] = b'IDST\x36\0\0\0'
+        struct.pack_into('<I', studio, recipe.LENGTH, len(studio))
+        new = recipe.named(bytes(studio), 'mdl/a/b.rmdl')
+        at = struct.unpack_from('<I', new, recipe.NAME)[0]
+        self.assertEqual(new[at:new.index(0, at)], b'mdl/a/b.rmdl')
+        self.assertEqual(struct.unpack_from('<I', new, recipe.LENGTH)[0], len(new))
+        with self.assertRaises(ValueError):
+            recipe.named(bytes(studio[:-4]), 'mdl/a/b.rmdl')
+
+
 class WeakSpots(unittest.TestCase):
     """Every ported model with a weak spot marker gets skins that show it. The ones it had hide it."""
 
@@ -290,6 +407,26 @@ class WeakSpots(unittest.TestCase):
         self.assertTrue(any(b'#define PROXY_PEAK_ADDITIVE (1)' in s and b'#define PROXY_PEAK_SAMPLE_ALPHA (1)' in s for s in sources))
 
 
+class Looks(unittest.TestCase):
+    def test_the_profile_the_menu_and_the_rules_name_the_same_skins(self):
+        """A name the model does not have would silently leave the original skin."""
+        profile = ROOT / 'plugins/npc_intellect/profile/outfit.json'
+        text = re.sub(r'(?m)^\s*//.*$', '', profile.read_text(encoding='utf-8'))
+        menu = (ROOT / 'plugins/npc_intellect/dev/dev_menu.gnut').read_text(encoding='utf-8')
+        menu = {name: json.loads(f'[{skins}]') for name, skins in re.findall(r'DevMenu_Skin\( "[^"]+", "(\w+)", \[ (.*?) \] \)', menu)}
+        rules = [json.loads(p.read_text(encoding='utf-8')) for p in (ROOT / 'modules/RePort/porting/recolor_rules').glob('*.json')]
+        looks = {Path(m).stem: [v.get('skin', k) for k, v in r['variants'].items()] for r in rules for m in r['models']}
+        rows = json.loads(text)['skins']
+        self.assertEqual([r['id'] for r in rows], list(menu))
+        for row in rows:
+            names = [name for name in row['shares'] if name]
+            self.assertEqual(names, menu[row['id']])
+            routes = [*row.get('swap', {}).values(), *(m for m in row['models'] if m.endswith('.rmdl'))]
+            self.assertTrue(routes)
+            for stem in {Path(route).stem for route in routes} & looks.keys():
+                self.assertEqual(names, looks[stem], stem)
+
+
 def project(banks, body=b'body'):
     """A sound project with these banks, in the order of the real one: stored data, then rows and names."""
     data = bytearray(0x100) + body
@@ -306,6 +443,25 @@ def project(banks, body=b'body'):
     struct.pack_into('<I', data, mod_banks.ROWS, rows)
     data[mod_banks.COUNT] = len(banks)
     return bytes(data)
+
+
+class ImpactSounds(unittest.TestCase):
+    OURS = ('ImpactTable\r\n{\r\n\tInfo\r\n\t{\r\n\t\t"ricochet"\t"Lost.One"\r\n\t}\r\n\tSound_victim_from_AI // of an NPC\r\n\t{\r\n'
+            '\t\t"F" "Lost.One" // skin\r\n\t\t"P" "Kept.One"\r\n\t\t"H" "Lost.Two"\r\n\t\t//"F" "Lost.One"\r\n\t}\r\n}\r\n')
+    THEIRS = ('ImpactTable\n{\n\tInfo\n\t{\n\t\t"ricochet"\t"Here.One"\n\t}\n\tSound\n\t{\n\t\t"F" "Other.One"\n\t}\n\tSound_victim_from_AI\n\t{\n'
+              '\t\t"F" "Here.One"\n\t\t"P" "Here.Two"\n\t\t"H" "Gone.Too"\n\t}\n}\n')
+
+    def heard(self, text):
+        return npc_mods.heard_impacts(text, self.THEIRS, {'here_one', 'here_two', 'other_one', 'kept_one'}, lambda name: name.replace('.', '_').casefold())
+
+    def test_only_a_lost_sound_takes_the_one_of_the_same_place(self):
+        text, changes = self.heard(self.OURS)
+        self.assertEqual(changes, [('Lost.One', 'Here.One')])
+        self.assertEqual(text, self.OURS.replace('"F" "Lost.One" // skin', '"F" "Here.One" // skin'))
+
+    def test_a_second_pass_changes_nothing(self):
+        text, _ = self.heard(self.OURS)
+        self.assertEqual(self.heard(text), (text, []))
 
 
 class SoundProject(Folder):
@@ -356,6 +512,19 @@ class Shipped(unittest.TestCase):
                             self.assertIn(edit['do'], ('before', 'after', 'replace'))
                             if isinstance(edit['text'], str):
                                 self.assertTrue((path.parent / edit['text']).is_file())
+
+    def test_every_mod_with_npc_types_adds_them_to_the_class_list(self):
+        # The engine reads only the files the class list imports: a type that is not in it is an invalid setting in a script.
+        found = 0
+        for recipe in sorted(BUNDLED.glob('*/recipe.py')):
+            names = [p.as_posix() for p in (recipe.parent / 'payload').rglob('*.txt')]
+            for path in recipe.parent.glob('edits/*.json'):
+                names += json.loads(path.read_text(encoding='utf-8'))
+            if any(ai_data.SETTINGS['folder'] + '/' in name for name in names):
+                found += 1
+                with self.subTest(mod=recipe.parent.name):
+                    self.assertIn('npc_mods.add_types(', recipe.read_text(encoding='utf-8'))
+        self.assertGreater(found, 1)
 
     def test_payload_holds_no_assets_of_a_game(self):
         ours = {'.gnut', '.nut', '.txt', '.rson', '.vdf', '.json'}

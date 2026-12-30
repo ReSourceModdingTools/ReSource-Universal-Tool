@@ -763,7 +763,7 @@ def _read_rle_values(r, offset, frames, limit):
 def decode_rle_section(data, offset, bone_count, frames, *, rest_pose=None, additive=False):
     """Decode target-relative RLE coordinates for explicit sampled resection."""
     r = Reader(data)
-    _count(bone_count, r)
+    _count(bone_count)  # 4 bits of flags each, bounded where they are read
     if rest_pose is not None and len(rest_pose) != bone_count:
         raise AnimationError('rest_pose bone count differs from animation')
     if frames < 1 or frames * bone_count > 16000000:
@@ -1130,7 +1130,7 @@ def decode_datapoint_section(
     r = Reader(data)
     if datapoint_profile not in ('converter', 'template'):
         raise AnimationError('datapoint_profile must be converter or template')
-    bones = _count(bone_count, r)
+    bones = _count(bone_count)  # 4 bits of flags each, bounded where they are read
     if rest_pose is not None and len(rest_pose) != bones:
         raise AnimationError('rest_pose bone count differs from animation')
     if frames < 1 or frames * bones > 16000000:
@@ -2879,6 +2879,9 @@ def encode_bone_section(bone_count, channels, *, compression_error=None, compres
             scale, axes = channels[bone][name]
             if len(axes) != 3 or len({len(axis) for axis in axes}) != 1 or not axes[0]:
                 raise AnimationError("inconsistent channel sample counts")
+            if len(axes[0]) == 1:
+                # The last section of a clip is its last frame. The engine reads a frame and the next one from a track.
+                axes = [[*axis, *axis] for axis in axes]
             if name == "position":
                 if not math.isfinite(scale) or scale <= 0:
                     raise AnimationError("invalid position quantization scale")
@@ -3285,9 +3288,10 @@ def convert_model_sequences(
                 raise AnimationError("unsupported nonempty source movement/IK/hierarchy data")
             frames = _count(r.i32(p + 16))
             source_flags = r.i32(p + 12)
-            frame_codec = bool(source_flags & 64)
-            if frame_codec and (r.i32(4) not in (49, 52) or source_flags & 32):
-                raise AnimationError('unverified frame-animation version or ALLZEROS context')
+            # ALLZEROS owns no bone data, whichever codec it names: a delta that changes nothing.
+            frame_codec = bool(source_flags & 64) and not source_flags & 32
+            if frame_codec and r.i32(4) not in (49, 52):
+                raise AnimationError('unverified frame-animation version')
             flags = (source_flags & ~(32 | 64)) | (0 if source_flags & 32 else 0x20000) | (seq.scalars.get(12, 0) & 4)
             anim = Animation(_name(r, p, 4), r.f32(p + 8), flags, frames, [], interval)
             if frames < 1 or interval < 0:
@@ -3353,7 +3357,7 @@ def convert_model_sequences(
                         start_cycle, end_cycle = r.f32(q + cycle_offset), r.f32(q + cycle_offset + 12)
                         if not all(math.isfinite(value) for value in scales):
                             raise AnimationError('nonfinite compressed IK scale')
-                        if version == 53 and end_cycle < start_cycle:
+                        if version in (52, 53) and end_cycle < start_cycle:
                             _, first_section = _ik_aux_shape(frames, begin, r.unpack('<4f', q + cycle_offset))
                             f32 = lambda x: struct.unpack('<f', struct.pack('<f', x))[0]
                             coordinate = f32(f32(f32(end_cycle - start_cycle) * (frames - 1)) + begin)

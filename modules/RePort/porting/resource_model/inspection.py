@@ -4,6 +4,7 @@ from pathlib import Path
 import hashlib
 import struct
 
+from .companions import SOURCE_COMPANIONS
 from .model import parse_model, embedded_companions
 from .rigs import parse_skeleton
 from .animations import model_sequence_names
@@ -144,31 +145,22 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
             role='model' if vertices else 'animation-library',
         )
         if result['role'] == 'model' and version in (52, 53) and physics_mode != 'omit':
-            if version == 53:
-                counts = struct.unpack_from('<3i', data, 412)
-            else:
-                secondary = struct.unpack_from('<i', data, 400)[0]
-                if secondary and not 0 <= secondary <= len(data) - 48:
-                    raise ValueError('Source52 secondary header exceeds its source extent')
-                counts = struct.unpack_from('<3i', data, secondary + 36) if secondary else (0, 0, 0)
+            from .collision import source_tree_fields
+
+            fields = source_tree_fields(data)
+            counts = struct.unpack_from('<3i', data, fields + 4) if fields is not None else (0, 0, 0)
             result['per_triangle_collision_counts'] = dict(zip(('nodes', 'leaves', 'vertices'), counts))
             if any(counts):
-                if version == 53:
-                    from .collision_bvh2 import parse_source_bvh2, decode_source_bvh2
+                from .collision_bvh2 import parse_source_bvh2, decode_source_bvh2
 
-                    decoded = decode_source_bvh2(parse_source_bvh2(data))
-                    result['per_triangle_collision_requires_mapping'] = True
-                    result['per_triangle_collision_triangles'] = len(decoded.triangles)
-                    diagnostic(
-                        'explicit_bvh2_target_query_mapping',
-                        'Verified Source53 per-triangle geometry requires target surface mapping; Apex native query tolerances and hit ordering apply',
-                        'warning',
-                    )
-                else:
-                    diagnostic(
-                        'unsupported_bvh2_collision',
-                        'Nonempty Source52 per-triangle BVH2 requires a verified pointer/codec profile; model conversion refuses',
-                    )
+                decoded = decode_source_bvh2(parse_source_bvh2(data))
+                result['per_triangle_collision_requires_mapping'] = True
+                result['per_triangle_collision_triangles'] = len(decoded.triangles)
+                diagnostic(
+                    'explicit_bvh2_target_query_mapping',
+                    'Verified Source per-triangle geometry requires target surface mapping; Apex native query tolerances and hit ordering apply',
+                    'warning',
+                )
             if version == 53:
                 from .collision import parse_source53_collision
 
@@ -188,18 +180,13 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
                 'unverified_bone_controller_layout',
                 f'Source declares {controllers} bone controllers; faithful target controller relocation is not yet verified',
             )
-        names = list(model.materials)
-        directories = [folder for folder in model.material_dirs if folder]
-        if version in (48, 49, 52):
-            if len(directories) > 1:
-                diagnostic(
-                    'ambiguous_material_directories',
-                    'Multiple nonempty material search directories require an explicit identity mapping; no basename-only resolution was performed',
-                )
-                names = []
-            elif directories:
-                names = [directories[0].rstrip('/\\') + '/' + name.lstrip('/\\') for name in names]
-        result['materials'] = names
+        from .material_search import MaterialSearchError, model_material_names
+
+        try:
+            result['materials'] = model_material_names(model, source, root=root)
+        except MaterialSearchError as error:
+            diagnostic('ambiguous_material_directories', error)
+            result['materials'] = []
         embedded = embedded_companions(data)
         offsets = struct.unpack_from('<4i', data, 0x1AC) if version == 53 else (0, 0, 0, 0)
         physics = []
@@ -217,13 +204,7 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
                 else:
                     result['embedded_geometry'][kind] = info
         physical = []
-        for kind, suffixes in (
-            ('vtx', ('.dx11.vtx', '.dx90.vtx', '.vtx')),
-            ('vvd', ('.vvd',)),
-            ('vvc', ('.vvc',)),
-            ('external_ani', ('.ani',)),
-            ('physics', ('.phy',)),
-        ):
+        for kind, suffixes in SOURCE_COMPANIONS:
             candidates = []
             for suffix in suffixes:
                 file = source.with_suffix(suffix)
@@ -252,6 +233,11 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
         selected = {}
         for kind in ('vtx', 'vvd', 'vvc'):
             external = result['companion_details'].get(kind, [])
+            if kind == 'vvc' and not model.flags & 0x3000000:
+                # The model declares no colors and no second UV set, so nothing reads this file. It can be of another compile.
+                if external:
+                    diagnostic('unused_geometry_companion', 'The model does not declare the VVC beside it', 'info')
+                continue
             if external:
                 selected[kind] = {'storage': 'external', **external[0]}
                 stored = result['embedded_geometry'].get(kind)

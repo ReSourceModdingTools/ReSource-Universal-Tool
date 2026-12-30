@@ -125,7 +125,7 @@ def plan_with_surface_catalog(
     _verify_catalog(catalog)
     mappings = {}
     for job in initial.jobs:
-        if job['role'] != 'model' or job['source_version'] != 53:
+        if job['role'] != 'model' or job['source_version'] not in (52, 53):
             continue
         data = read_input(job['source'])
         if hashlib.sha256(data).hexdigest() != job['source_sha256']:
@@ -152,7 +152,7 @@ def plan_with_surface_catalog(
     if type(allow_unused) is not bool:
         raise ProjectError('Unused surface-catalog policy must be Boolean')
     if not mappings and not allow_unused:
-        raise ProjectError('Surface catalog was unused: no eligible Source53 model has referenced collision geometry')
+        raise ProjectError('Surface catalog was unused: no eligible Source52 or Source53 model has referenced collision geometry')
     _verify_catalog(catalog)
     verify_plan(initial)
     options = json.loads(_canonical(initial.profile))

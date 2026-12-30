@@ -576,6 +576,29 @@ def particle_textures(exe, root):
     assert placed == {"ptcu": (9, 0), "ptcs": (9, 0), "rgdp": (7, 2)}, placed
 
 
+def material_slots(exe, root):
+    """A material that stores fewer texture slots than its shaders have gets the missing ones, empty."""
+    manifest, document = fixture(root)
+    folder = root / "assets/material"
+    folder.mkdir()
+    (folder / "test.uber").write_bytes(bytes(16))
+    (folder / "test.json").write_text(json.dumps(
+        {"name": "test", "shaderType": "rgdu", "shaderSet": "0xABC0000000000001", "width": 1, "height": 1, "textures": {}}
+    ), encoding="utf-8")
+    pixel_textures = 7
+    shaders = b"MSW\3\1" + struct.pack("<2Q3H2B2I", 0xABC0000000000002, 0xABC0000000000003, pixel_textures, 0, 0, 0, 0, 0, 0)
+    (folder / "shaders.msw").write_bytes(shaders)
+    document.update(name="slots", keepClientOnly=True, files=[
+        {"_type": "shds", "_path": "material/shaders.rpak", "$guid": "0xABC0000000000001"},
+        {"_type": "matl", "_path": "material/test.rpak"},
+    ])
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest)
+    image = Image(root / "built/slots.rpak")
+    header, _ = image.assets["matl"]
+    assert image.target(header + 104) - image.target(header + 96) == pixel_textures * 8
+
+
 def mipmapped(width):
     """A DDS with every mip level and no equal parts, large enough to stream."""
     levels = width.bit_length()
@@ -705,7 +728,9 @@ def main():
         particle_textures(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         stream_files(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        material_slots(args.executable, Path(directory))
+    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":

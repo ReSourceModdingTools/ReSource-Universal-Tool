@@ -149,9 +149,8 @@ internal static partial class RenderAssets
         {
             if (shaderSet.Type != "shds")
                 throw new InvalidDataException($"Material shaderSet references local {shaderSet.Type} '{shaderSet.Path}'.");
-            int minimumSlots = ReadShaderSetTextureCount(shaderSet);
-            if (slotCount < minimumSlots)
-                throw new InvalidDataException($"Material allocates {slotCount} texture slots, but its local shader set requires {minimumSlots}. Set textureSlotCount to at least {minimumSlots}.");
+            // Some stock materials store fewer slots than their shaders have. An empty slot more is safe, a missing one is not.
+            slotCount = Math.Max(slotCount, ReadShaderSetTextureCount(shaderSet));
         }
         int handlesOffset = Align(nameBytes.Length, 8);
         int streamsOffset = handlesOffset + slotCount * 8;

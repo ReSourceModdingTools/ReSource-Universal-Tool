@@ -2633,6 +2633,10 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         ImVec2 dragPivot{};
         bool dragPending = false, nativeAutomatic = false, nativeFieldsDirty = false;
         bool nativeSelectPreview = false, openWidgets = false;
+        std::vector<RuiWidgetRow> widgetRows;                       // every RUI of the installed games
+        std::future<std::vector<RuiWidgetRow>> widgetLoad;
+        std::optional<std::uint64_t> widgetRowsVersion;             // the read of the index the rows are from
+        std::string widgetPackage, widgetError;                     // the 1 package listed instead, if any
         bool dirty = false, nativeJob = false, committing = false, saving = false;
         bool previewDeferred = false; // an argument preview change arrived while the queue was busy
         // Preview-only motion compiled from each layer's bindings with the current argument values.
@@ -3021,6 +3025,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             {
                 v.nativeWidgets.CopyFrom(result["widgets"], v.nativeWidgets.GetAllocator());
                 v.widgetFilter.clear();
+                v.widgetPackage = s.values["rui/list/path"];
                 v.openWidgets = true;
                 v.selectTab = 2;
             }
@@ -3436,6 +3441,22 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         droppedProject.clear();
         openProject(path);
     }
+    // Lists the widgets of 1 package; the result opens in "RPAK widgets".
+    const auto listPackage = [&](const std::string &path) {
+        const auto &actions = s.catalog["tools"][NativeRuiPage]["actions"];
+        for (unsigned i = 0; i < actions.Size(); ++i)
+            if (str(actions[i], "id") == "list")
+            {
+                s.tool = NativeRuiPage;
+                s.action = i;
+                s.values["rui/list/path"] = path;
+                v.nativeWidgets.SetArray();
+                v.inspectorAction = "list";
+                submitNative(arguments(s), false);
+                return true;
+            }
+        return false;
+    };
     auto &captureOpen = s.values["rui/native/@capture-open"];
     if (!busy && !v.awaiting && v.captureWidget)
     {
@@ -3456,9 +3477,6 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         {
             captureOpen.clear();
             std::vector<std::string> args{"rui", "decompile", s.values["rui/list/path"], "--asset", guid};
-            const auto &decoder = s.values["rui/list/decoder"];
-            if (!decoder.empty())
-                args.insert(args.end(), {"--decoder", decoder});
             v.inspectorAction = "decompile";
             try
             {
@@ -3482,21 +3500,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         path.erase(path.find_last_not_of(" \t\"") + 1);
         const auto extension = lower(path_text(path_utf8(path).extension()));
         if (extension == ".rpak")
-        {
-            const auto &actions = s.catalog["tools"][NativeRuiPage]["actions"];
-            for (unsigned i = 0; i < actions.Size(); ++i)
-                if (str(actions[i], "id") == "list")
-                {
-                    s.tool = NativeRuiPage;
-                    s.action = i;
-                    s.values["rui/list/path"] = path;
-                    v.nativeWidgets.SetArray();
-                    v.inspectorAction = "list";
-                    v.captureWidget = true;
-                    submitNative(arguments(s), false);
-                    break;
-                }
-        }
+            v.captureWidget = listPackage(path);
         else if (extension == ".json")
             openProject(path);
         else if (extension == ".cpp" || extension == ".txt")
@@ -4728,8 +4732,6 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         RSR_TUT_STATE("nativerui.placed_sphere", placed == "sphere");
         RSR_TUT_STATE("nativerui.placed_embedded", placed == "embedded");
         RSR_TUT_STATE("nativerui.placed_screen", placed == "screen");
-        RSR_TUT_STATE("nativerui.list_path_set", !s.values["rui/list/path"].empty());
-        RSR_TUT_STATE("nativerui.widgets_listed", v.nativeWidgets.IsArray() && !v.nativeWidgets.Empty());
         RSR_TUT_STATE("nativerui.project_saved", v.status.starts_with("Saved decompiled RUI to"));
         RSR_TUT_STATE("nativerui.widget_on_stage", v.mode == 2 && ((staged && live) || (open && !workspaceFile)));
         RSR_TUT_STATE("nativerui.live_open", live);
@@ -5300,51 +5302,132 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         if (request("decompile"))
             s.values["rui/native/@prepared-operation"] = "decompile";
         if (request("browse"))
-            s.values["rui/native/@prepared-operation"] = "list";
+        {
+            v.widgetPackage.clear();
+            v.openWidgets = true;
+        }
         if (v.openWidgets)
         {
             ImGui::OpenPopup("RPAK widgets");
             v.openWidgets = false;
         }
-        if (ImGui::BeginPopupModal("RPAK widgets", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        const bool browsing = ImGui::BeginPopupModal("RPAK widgets", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+        RSR_TUT_STATE("nativerui.widgets_open", browsing);
+        if (browsing)
         {
             RSR_TUT_TARGET_WINDOW("nativerui.widgets");
-            ImGui::SetNextItemWidth(480.f);
-            ImGui::InputTextWithHint("##widget-filter", "Filter by widget name or GUID", &v.widgetFilter);
-            std::string query = v.widgetFilter;
-            std::transform(query.begin(), query.end(), query.begin(),
-                           [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-            ImGui::BeginChild("catalog-widgets", {540.f, 360.f},
-                              ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX | ImGuiChildFlags_ResizeY);
-            for (const auto &widget : v.nativeWidgets.GetArray())
+            std::vector<RuiWidgetRow> listed;
+            std::string note;
+            if (!v.widgetPackage.empty())
             {
-                const auto guid = str(widget, "guid");
-                const auto label = str(widget, "name") + "   " + guid;
-                auto match = label;
-                std::transform(match.begin(), match.end(), match.begin(),
-                               [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-                if (match.find(query) == std::string::npos)
-                    continue;
-                if (ImGui::Selectable(label.c_str()))
-                {
+                if (v.nativeWidgets.IsArray())
+                    for (const auto &widget : v.nativeWidgets.GetArray())
+                        listed.push_back(rui_widget_row(str(widget, "name"), str(widget, "guid"), v.widgetPackage));
+            }
+            else
+            {
+                // The index of the installed games knows every RUI and its package.
+                const auto status = installed_asset_index_status();
+                std::string why;
+                const auto installed = installed_asset_index(&why);
+                if (v.widgetLoad.valid() && v.widgetLoad.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
                     try
                     {
-                        std::vector<std::string> args{"rui", "decompile", s.values["rui/list/path"], "--asset",
-                                                      guid};
-                        const auto &decoder = s.values["rui/list/decoder"];
-                        if (!decoder.empty())
-                            args.insert(args.end(), {"--decoder", decoder});
-                        v.inspectorAction = "decompile";
-                        decompileNative(std::move(args));
-                        ImGui::CloseCurrentPopup();
+                        v.widgetRows = v.widgetLoad.get();
+                        v.widgetError.clear();
                     }
                     catch (const std::exception &cause)
                     {
-                        v.status = cause.what();
+                        v.widgetError = cause.what();
                     }
+                if (installed && !v.widgetLoad.valid() && v.widgetRowsVersion != status.version)
+                {
+                    v.widgetRowsVersion = status.version;
+                    v.widgetLoad = std::async(std::launch::async, [installed] { return installed_rui_widgets(*installed); });
                 }
+                if (!installed)
+                    note = !why.empty()     ? "The installed games could not be read: " + why
+                           : status.total ? "Reading game files: " + std::to_string(status.done) + " of " +
+                                                std::to_string(status.total)
+                                          : std::string("Reading game files");
+                else if (v.widgetLoad.valid() && v.widgetRows.empty())
+                    note = "Looking up the RUI of the installed games";
+                else if (!v.widgetError.empty())
+                    note = v.widgetError;
+                else if (v.widgetRows.empty())
+                    note = "No RUI was found in the installed games.";
+            }
+            const auto &rows = v.widgetPackage.empty() ? v.widgetRows : listed;
+            const float em = ImGui::GetFontSize();
+            ImGui::TextUnformatted(v.widgetPackage.empty() ? "RUI of the installed games" : v.widgetPackage.c_str());
+            ImGui::SetNextItemWidth(em * 30);
+            ImGui::InputTextWithHint("##widget-filter", "Filter by widget name, package or GUID", &v.widgetFilter);
+            const auto query = lower(v.widgetFilter);
+            std::vector<const RuiWidgetRow *> matches;
+            for (const auto &row : rows)
+                if (row.search.find(query) != std::string::npos)
+                    matches.push_back(&row);
+            const RuiWidgetRow *chosen = nullptr;
+            ImGui::BeginChild("catalog-widgets", {em * 48, em * 24},
+                              ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX | ImGuiChildFlags_ResizeY);
+            if (!note.empty())
+                ImGui::TextWrapped("%s", note.c_str());
+            if (!matches.empty() &&
+                ImGui::BeginTable("widgets", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_RowBg))
+            {
+                ImGui::TableSetupScrollFreeze(0, 1);
+                ImGui::TableSetupColumn("Widget", ImGuiTableColumnFlags_WidthStretch, 3.f);
+                ImGui::TableSetupColumn("Game", ImGuiTableColumnFlags_WidthStretch, 1.f);
+                ImGui::TableSetupColumn("Package", ImGuiTableColumnFlags_WidthStretch, 2.f);
+                ImGui::TableHeadersRow();
+                ImGuiListClipper clipper;
+                clipper.Begin(int(matches.size()));
+                while (clipper.Step())
+                    for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+                    {
+                        const auto &row = *matches[std::size_t(i)];
+                        ImGui::PushID(i);
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        if (ImGui::Selectable(row.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
+                            chosen = &row;
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("%s\n%s", row.package.c_str(), row.guid.c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(row.game.c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(row.file.c_str());
+                        ImGui::PopID();
+                    }
+                ImGui::EndTable();
             }
             ImGui::EndChild();
+            if (chosen)
+                try
+                {
+                    v.inspectorAction = "decompile";
+                    decompileNative({"rui", "decompile", chosen->package, "--asset", chosen->guid});
+                    ImGui::CloseCurrentPopup();
+                }
+                catch (const std::exception &cause)
+                {
+                    v.status = cause.what();
+                }
+            if (rui_button("Other RPAK..."))
+                if (const auto path = pick(); !path.empty())
+                {
+                    if (lower(path_text(path_utf8(path).extension())) != ".rpak")
+                        v.status = "Choose an RPAK file.";
+                    else if (listPackage(path))
+                        ImGui::CloseCurrentPopup();
+                }
+            if (!v.widgetPackage.empty())
+            {
+                ImGui::SameLine();
+                if (rui_button("Installed games"))
+                    v.widgetPackage.clear();
+            }
+            ImGui::SameLine();
             if (rui_button("Close"))
                 ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
@@ -7194,7 +7277,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         for (auto &field : action["fields"].GetArray())
         {
             const auto key = str(field, "key");
-            if (key == "rsx_text" || key == "image_defaults_json" || key == "image_layer_draft" ||
+            // argparse.SUPPRESS: the worker fills these in itself.
+            if (str(field, "help") == "==SUPPRESS==" || key == "rsx_text" || key == "image_defaults_json" || key == "image_layer_draft" ||
                 (positionedLayers &&
                  (key == "image" || key == "anchor_job" || key == "image_canvas" || key == "opacity")) ||
                 (v.inspectorAction == "decompile" && key == "output"))

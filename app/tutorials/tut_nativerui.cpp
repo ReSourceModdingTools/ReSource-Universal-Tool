@@ -218,39 +218,23 @@ RSR_TUTORIAL("nativerui.decompile", "nativerui", "Take a widget out of a game fi
 {
     t.examples("nativerui");
     t.unsaved("nativerui.unsaved");
-    t.step("Browse a package",
-           "\"Browse RPAK widgets...\" in the \"File\" menu lists the widgets in 1 RPAK. Use it when you do not "
-           "know the name of the widget. It changes nothing.")
+    t.step("Browse the game",
+           "\"Browse RPAK widgets...\" in the \"File\" menu lists the widgets of your installed games. Use it when you "
+           "do not know the name of the widget. It changes nothing.")
         .target("reinterface.file")
         .focus("nativerui.file.browse")
         .action("Open File and choose Browse RPAK widgets...")
         .missing("The File button is at the top left of the page.")
-        .on_state("nativerui.operation_open")
+        .on_state("nativerui.widgets_open")
         .wait_state("nativerui.idle")
         .request("nativerui.operation", "list");
-    t.step("Choose the package",
-           "This window asks for what the job needs. A * marks a box you must fill in. \"Path *\" is the RPAK file. "
-           "This step needs a game file of your own, so press Skip step if you have none.")
-        .open("nativerui.operation", "list")
-        .target("nativerui.operation.field.path")
-        .focus("nativerui.operation_window")
-        .action("Pick an RPAK file in Path *.")
-        .missing("Open File and choose Browse RPAK widgets... to see this window.")
-        .on_state("nativerui.list_path_set");
-    t.step("Run it",
-           "\"Run operation\" starts the job. The list opens when the tool has read the file. \"Cancel\" closes the "
-           "window.")
-        .open("nativerui.operation", "list")
-        .target("nativerui.operation.run")
-        .focus("nativerui.operation_window")
-        .action("Click Run operation, or press Skip step.")
-        .missing("Open File and choose Browse RPAK widgets... to see this window.")
-        .on_state("nativerui.widgets_listed");
     t.step("Find and open a widget",
-           "Type part of a name to shorten the list. Click a widget to decompile it and open it.")
+           "Type part of a name to shorten the list. Click a widget to decompile it and open it. \"Other RPAK...\" "
+           "lists the widgets of a package you pick yourself.")
+        .open("nativerui.operation", "list")
         .target("nativerui.widgets")
         .action("Click a widget, or press Skip step.")
-        .missing("The list opens after a package has been read.")
+        .missing("Open File and choose Browse RPAK widgets... to see this list.")
         .on_state("nativerui.game_widget_open");
     t.step("When you know the name",
            "\"Decompile RPAK...\" opens 1 widget directly. Enter the package in \"Path *\" and the widget's name or "

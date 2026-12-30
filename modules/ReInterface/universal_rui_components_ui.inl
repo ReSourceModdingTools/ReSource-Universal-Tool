@@ -5,6 +5,32 @@ bool is_native_rui_project(const V &project)
            project.HasMember("sections") && project["sections"].IsObject();
 }
 
+// 1 copy of a RUI in the widget list: which RUI, and the package it is read from.
+struct RuiWidgetRow
+{
+    std::string name, guid, package, file, game, search;
+};
+RuiWidgetRow rui_widget_row(std::string name, std::string guid, std::string package, unsigned version = 0)
+{
+    RuiWidgetRow row{std::move(name), std::move(guid), std::move(package)};
+    row.file = path_text(path_utf8(row.package).filename(), false);
+    // The RUI version of each game, as in is_native_rui_project.
+    row.game = version == 30 ? "TF|2" : version == 39 ? "Apex" : version ? "RUI v" + std::to_string(version) : "";
+    row.search = lower(row.name + "   " + row.guid + "   " + row.file + "   " + row.game);
+    return row;
+}
+// Every RUI of the installed games, 1 row for each package that holds it. Not for the UI thread.
+std::vector<RuiWidgetRow> installed_rui_widgets(const AssetLocator &installed)
+{
+    std::vector<RuiWidgetRow> rows;
+    for (const auto &name : installed.names_of_type("ui"))
+        for (auto &asset : installed.find_name(name).candidates)
+            if (asset.type == "ui")
+                rows.push_back(rui_widget_row(std::move(asset.name), hex64(asset.guid),
+                                              path_text(asset.source.package, false), asset.version));
+    return rows;
+}
+
 std::ifstream open_rui_section(const std::string &path, const V &entry)
 {
     const auto relative = path_utf8(str(entry, "file"));

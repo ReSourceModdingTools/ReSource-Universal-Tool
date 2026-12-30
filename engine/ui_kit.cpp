@@ -2,6 +2,7 @@
 // Rules: no per-frame heap allocation, no separators in UI text, flat fills and 1 px lines only.
 #include "engine/ui_kit.hpp"
 #include "foundation/ui_tutorial.hpp"
+#include "foundation/ui_drive.hpp"
 #include "formats/settings.hpp"
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -256,6 +257,8 @@ const char *label_end(const char *label)
 
 void tooltip(const char *text)
 {
+    if (ui_drive::active())
+        ui_drive::hint(text);
     if (text && *text && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", text);
 }
@@ -1601,7 +1604,7 @@ bool segmented(const char *id, int *value, const char *const *labels, int count,
         x += seg_w;
     }
     ImGui::PopID();
-    if (tutorial::g_live)
+    if (RSR_TUT_LIVE_)
         tutorial::detail::mark_group(RSR_TUT_FAMILY_("kit.segmented.", Int), id, all.Min, all.Max, changed);
     changed |= RSR_TUT_INT_N("kit.segmented.", id, value);
     return changed;
@@ -1650,6 +1653,10 @@ bool toggle_switch(const char *id, bool *on)
         changed = true;
     }
     const bool active = on && *on;
+    [[maybe_unused]] ImGuiContext &g = *ImGui::GetCurrentContext();
+    IMGUI_TEST_ENGINE_ITEM_INFO(window->GetID(id), id,
+                                g.LastItemData.StatusFlags | ImGuiItemStatusFlags_Checkable |
+                                    (active ? ImGuiItemStatusFlags_Checked : 0));
     const float top = p.y + (h - track) * .5f, radius = track * .5f;
     auto *d = window->DrawList;
     d->AddRectFilled({p.x, top}, {p.x + w, top + track}, active ? t.accent : hovered ? t.hover : t.bg, radius);
@@ -1688,7 +1695,7 @@ bool icon_toggle(const char *id, Icon ic, bool *on, const char *tip, const char 
     ImGui::PopID();
     auto *d = window->DrawList;
     const ImRect whole(bb.Min, cb.Max.x > bb.Max.x ? cb.Max : bb.Max);
-    if (tutorial::g_live)
+    if (RSR_TUT_LIVE_)
         tutorial::detail::mark_group(RSR_TUT_FAMILY_("kit.icon_toggle.", Bool), id, whole.Min, whole.Max, changed);
     changed |= RSR_TUT_BOOL_N("kit.icon_toggle.", id, on);
     if (active)

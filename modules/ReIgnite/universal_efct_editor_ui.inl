@@ -446,7 +446,7 @@ std::vector<fs::path> file_dialog(bool save, const wchar_t *title, const wchar_t
     o.lpstrDefExt = extension;
     o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_EXPLORER | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST) |
               (multiple ? OFN_ALLOWMULTISELECT : 0);
-    if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)))
+    if (!(save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)))
         return {};
     std::vector<fs::path> out;
     const wchar_t *p = buffer.data();

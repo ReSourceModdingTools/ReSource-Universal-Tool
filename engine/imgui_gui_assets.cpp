@@ -768,7 +768,7 @@ void save(App &a, bool overwrite)
                         L"STARPAKs may be shared with other packages, so they will be saved as patched copies in a "
                         L"folder you choose:") +
                 streamed;
-        if (MessageBoxW(a.window, text.c_str(), L"Overwrite original RPak",
+        if (rsr::dialogs::message(a.window, text.c_str(), L"Overwrite original RPak",
                         MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
             return;
     }

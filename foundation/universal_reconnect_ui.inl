@@ -314,7 +314,7 @@ std::string file_dialog(bool save, const wchar_t *filter, const char *ext, const
     o.nMaxFile = DWORD(p.size());
     o.lpstrFilter = filter;
     o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)))
+    if (!(save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)))
         return {};
     auto path = path_text(fs::path(p.data()), false);
     if (save && ext && !path.ends_with(ext))

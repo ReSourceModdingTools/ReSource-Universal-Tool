@@ -1,6 +1,8 @@
 #include "engine/ui_kit.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/ui_tutorial.hpp"
+#include "foundation/ui_drive.hpp"
 #include "foundation/local_folder.hpp"
 #include "engine/ui_thumbnails.hpp"
 #include "engine/ui_command_palette.hpp"
@@ -333,6 +335,12 @@ static int run_command(int argc, wchar_t **argv)
             return rsr::run_cli_checked(args);
         }
 
+        // Before anything reads the settings: the driver works on settings of its own.
+        if (!args.empty() && (args.front() == "ui-drive" || args.front() == "ui-drive-self-test"))
+        {
+            attach_command_console();
+            return args.front() == "ui-drive" ? rsr::ui_drive::command(args) : rsr::ui_drive::self_test();
+        }
         rsr::universal_find_game_install();
         if (!args.empty() && args.front() == "--ui-capture")
             return rsr::run_ui_capture(args);
@@ -1846,7 +1854,8 @@ static int run_command(int argc, wchar_t **argv)
     catch (const std::exception &e)
     {
         if (gui_launch)
-            MessageBoxW(nullptr, rsr::path_utf8(e.what()).c_str(), L"ReSource Universal Tool", MB_OK | MB_ICONERROR);
+            rsr::dialogs::message(nullptr, rsr::path_utf8(e.what()).c_str(), L"ReSource Universal Tool",
+                                  MB_OK | MB_ICONERROR);
         std::cerr << "{\"passed\":false,\"error\":" << rsr::json_string(e.what()) << "}\n";
         return 2;
     }

@@ -2,6 +2,7 @@
 #include "imgui_gui_shared.hpp"
 #include "foundation/alloc_trace.hpp"
 #include "foundation/ui_tutorial.hpp"
+#include "foundation/ui_drive.hpp"
 #include "formats/scratch.hpp"
 #include <thread>
 namespace rsr
@@ -270,8 +271,9 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
                     SetPropW(host, L"ReSource.EditorClosePrompt", HANDLE(1));
                 const bool closing =
                     universal_request_editor_close(hwnd) &&
-                    (!unsaved(*a) || MessageBoxW(hwnd, L"Discard staged package changes and close?", L"Unsaved changes",
-                                                 MB_YESNO | MB_ICONQUESTION) == IDYES);
+                    (!unsaved(*a) ||
+                     rsr::dialogs::message(hwnd, L"Discard staged package changes and close?", L"Unsaved changes",
+                                           MB_YESNO | MB_ICONQUESTION) == IDYES);
                 if (host)
                 {
                     RemovePropW(host, L"ReSource.EditorClosePrompt");
@@ -396,6 +398,7 @@ void render_gui_frame(App &a)
     appearance_begin_frame();
     if (!a.capture_path.empty())
         ui::tutorial::capture_input();
+    ui_drive::frame_begin();
     ImGui::NewFrame();
     free_roam_new_frame();
     ImGuiErrorRecoveryState guiState;
@@ -421,6 +424,7 @@ void render_gui_frame(App &a)
     a.context->OMSetRenderTargets(1, &target, nullptr);
     a.context->ClearRenderTargetView(target, clear);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    ui_drive::frame_end();
 }
 void shutdown_gui()
 {
@@ -436,6 +440,7 @@ void shutdown_gui()
 int run_gui(std::string_view explicit_settings, const std::vector<fs::path> &startup)
 {
     using namespace igui;
+    ui_drive::begin();
     // Work folders of runs that crashed or were killed.
     const std::jthread scratch_cleanup([] { sweep_scratch(); });
     const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -520,6 +525,11 @@ int run_gui(std::string_view explicit_settings, const std::vector<fs::path> &sta
         if (SUCCEEDED(ole) && FAILED(RegisterDragDrop(a.window, &window_drop_target)))
             window_drop_target.app = nullptr;
     }
+    ui_drive::attach(a.window, &window_drop_target, [&a](const fs::path &path) {
+        const auto before = std::exchange(a.capture_path, path);
+        capture(a);
+        a.capture_path = before;
+    });
     ShowWindow(a.window, GetEnvironmentVariableW(L"RUT_LOADTIME_HIDDEN", nullptr, 0) ? SW_HIDE
                          : editorHost.parent                                         ? SW_SHOWNOACTIVATE
                                                                                      : SW_SHOW);
@@ -605,7 +615,7 @@ int run_gui(std::string_view explicit_settings, const std::vector<fs::path> &sta
             const bool vsync = PreviewFrameRate::Settings().vsync;
             const HRESULT hr = a.swap->Present(vsync ? 1 : 0, !vsync && a.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
             if (hr == DXGI_STATUS_OCCLUDED)
-                a.occluded = true;
+                a.occluded = !ui_drive::active(); // a driven window has no viewer and is drawn all the same
             else if (FAILED(hr))
             {
                 static bool logged = false;

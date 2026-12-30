@@ -126,7 +126,7 @@ void file(Panel &p, bool save, std::string &status)
                                     : L"ReBuild brush preset (*.rbrush)\0*.rbrush\0\0";
     dialog.lpstrDefExt = building ? L"rbuilding" : L"rbrush";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)))
+    if (!(save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)))
         return;
     std::filesystem::path target(path);
     const bool is_building = !_wcsicmp(target.extension().c_str(), L".rbuilding");

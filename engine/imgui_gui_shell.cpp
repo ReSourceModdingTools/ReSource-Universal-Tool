@@ -78,7 +78,7 @@ void unload(App &a, bool all, std::optional<std::size_t> package, bool confirm)
     if (a.busy)
         return;
     if (confirm && unsaved(a) &&
-        MessageBoxW(a.window, L"Discard staged edits before unloading packages?", L"Unsaved changes",
+        rsr::dialogs::message(a.window, L"Discard staged edits before unloading packages?", L"Unsaved changes",
                     MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
     std::set<std::size_t> removed;
@@ -158,7 +158,7 @@ void saved_result(App &a, Result &r)
         (r.overwritten.empty()
              ? L""
              : L"\n\nOverwritten packages are unloaded and loaded again so previews and exports use the new bytes.");
-    if (MessageBoxW(a.window, prompt.c_str(), L"Patched RPak saved", MB_YESNO | MB_ICONINFORMATION) != IDYES)
+    if (rsr::dialogs::message(a.window, prompt.c_str(), L"Patched RPak saved", MB_YESNO | MB_ICONINFORMATION) != IDYES)
         return;
     for (const auto &[path, fresh] : r.overwritten)
     {
@@ -232,7 +232,7 @@ void choose_codec(App &a)
     d.lpstrFile = file.data();
     d.nMaxFile = DWORD(file.size());
     d.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!GetOpenFileNameW(&d))
+    if (!rsr::dialogs::open_file(&d))
         return;
     set_audio_codec_path(file.data());
     a.preferences.audio_codec = path_text(audio_codec_path(), false);
@@ -254,7 +254,7 @@ void choose_oodle(App &a)
     d.lpstrFile = file.data();
     d.nMaxFile = DWORD(file.size());
     d.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!GetOpenFileNameW(&d))
+    if (!rsr::dialogs::open_file(&d))
         return;
     set_wrap_oodle_library(file.data());
     a.preferences.wrap_codec = path_text(wrap_oodle_library(), false);
@@ -343,7 +343,7 @@ fs::path pick_one_file(HWND owner, const wchar_t *title, const wchar_t *filter, 
     dialog.lpstrFile = file.data();
     dialog.nMaxFile = DWORD(file.size());
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (saving ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(saving ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)))
+    if (!(saving ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)))
         return {};
     return file.data();
 }
@@ -752,7 +752,7 @@ void snapshot(App &a)
     dialog.lpstrFile = file.data();
     dialog.nMaxFile = DWORD(file.size());
     dialog.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
-    if (!GetSaveFileNameW(&dialog))
+    if (!rsr::dialogs::save_file(&dialog))
         return;
     save_scene_preview_png(a.scene, file.data());
     a.message("Saved preview: " + path_text(file.data()));

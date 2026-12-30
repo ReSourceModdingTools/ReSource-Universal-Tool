@@ -8,6 +8,7 @@
 #include "modules/ReBuild/map_number_fields.hpp"
 #include "engine/preview_canvas_input.hpp"
 #include "misc/cpp/imgui_stdlib.h"
+#include "foundation/dialogs.hpp"
 #include "foundation/keybindings.hpp"
 #include <windows.h>
 #include <commdlg.h>
@@ -38,7 +39,7 @@ std::filesystem::path browse()
     dialog.lpstrFilter = L"Compiled baked Apex BSP (*.bsp)\0*.bsp\0\0";
     dialog.lpstrDefExt = L"bsp";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-    return GetOpenFileNameW(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
+    return rsr::dialogs::open_file(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
 }
 }
 struct MapBakedScenePanelState::Impl

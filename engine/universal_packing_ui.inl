@@ -432,8 +432,8 @@ std::vector<std::string> pick(bool folder = false, bool save = false, bool multi
 {
     std::vector<std::string> result;
     IFileDialog *dialog = nullptr;
-    HRESULT hr = save ? CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))
-                      : CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
+    HRESULT hr = save ? rsr::dialogs::create_save(&dialog)
+                      : rsr::dialogs::create_open(&dialog);
     if (FAILED(hr))
         return result;
     DWORD flags;

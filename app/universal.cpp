@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "formats/parallel_open.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/publish_rename.hpp"
@@ -391,7 +392,7 @@ std::string pick(bool folder, bool save)
         BROWSEINFOW b{};
         b.lpszTitle = L"Select folder";
         b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-        auto id = SHBrowseForFolderW(&b);
+        auto id = rsr::dialogs::browse_folder(&b);
         if (!id)
             return {};
         auto ok = SHGetPathFromIDListW(id, p);
@@ -403,7 +404,7 @@ std::string pick(bool folder, bool save)
     o.nMaxFile = 32768;
     o.lpstrFilter = L"All files\0*.*\0\0";
     o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)) ? path_text(fs::path(p), false) : "";
+    return (save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)) ? path_text(fs::path(p), false) : "";
 }
 void tip(const char *s)
 {
@@ -3301,7 +3302,7 @@ bool sequence_confirm_close(HWND owner)
     auto &u = skit::view();
     if (!u.open || !u.dirty)
         return true;
-    const int answer = MessageBoxW(owner, L"The scene has unsaved changes. Save them before closing?",
+    const int answer = rsr::dialogs::message(owner, L"The scene has unsaved changes. Save them before closing?",
                                    L"ReDirect", MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDCANCEL)
         return false;

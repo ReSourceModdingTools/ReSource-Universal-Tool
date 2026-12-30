@@ -1465,7 +1465,7 @@ void view_config_source(App &a)
             dialog.lpstrFile = file.data();
             dialog.nMaxFile = DWORD(file.size());
             dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-            if (GetOpenFileNameW(&dialog))
+            if (rsr::dialogs::open_file(&dialog))
             {
                 v.loose = file.data();
                 v.selection = path_text(v.loose);

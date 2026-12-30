@@ -1,4 +1,5 @@
 // Original trigger browser / designer. No runtime entity is synthesized here.
+#include "foundation/dialogs.hpp"
 #include "modules/ReBuild/rb_triggers_ui.hpp"
 #include "formats/map_trigger_designer.hpp"
 #include "modules/ReBuild/map_trigger_placement.hpp"
@@ -343,7 +344,7 @@ std::filesystem::path draft_dialog(bool save, const std::filesystem::path &exist
     dialog.lpstrFilter = L"Trigger template (*.rtrigger)\0*.rtrigger\0\0";
     dialog.lpstrDefExt = L"rtrigger";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))
+    if (save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog))
         return std::filesystem::path(path.data());
     auto code = CommDlgExtendedError();
     if (code)

@@ -1,5 +1,6 @@
 // ReBuild panel registry, layout presets (JSON) and the docking recipe. See modules/ReBuild/map_editor_panels.hpp.
 #include "modules/ReBuild/map_editor_panels.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/keybindings.hpp"
 #include "foundation/core.hpp"
 #include "formats/scratch.hpp"
@@ -832,7 +833,7 @@ std::filesystem::path pick_file(bool save, std::string_view suggested)
     o.nMaxFile = MAX_PATH;
     o.lpstrDefExt = L"json";
     o.Flags = OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)) ? std::filesystem::path(buffer)
+    return (save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)) ? std::filesystem::path(buffer)
                                                                 : std::filesystem::path{};
 }
 

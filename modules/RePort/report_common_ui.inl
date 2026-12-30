@@ -9,7 +9,7 @@ std::vector<std::string> porting_pick_files()
 {
     std::vector<std::string> paths;
     Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+    if (FAILED(rsr::dialogs::create_open(&dialog)))
         return paths;
     DWORD options = 0;
     dialog->GetOptions(&options);

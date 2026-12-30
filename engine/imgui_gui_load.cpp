@@ -205,7 +205,7 @@ std::vector<fs::path> pick_files(HWND owner)
 {
     std::vector<fs::path> out;
     ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+    if (FAILED(rsr::dialogs::create_open(&dialog)))
         throw Error("Cannot open file picker");
     DWORD options = 0;
     dialog->GetOptions(&options);
@@ -254,7 +254,7 @@ fs::path pick_folder(HWND owner, const wchar_t *title, const fs::path &remember)
         }
     }
     IFileOpenDialog *dialog = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+    if (FAILED(rsr::dialogs::create_open(&dialog)))
         throw Error("Cannot open folder picker");
     struct Release
     {

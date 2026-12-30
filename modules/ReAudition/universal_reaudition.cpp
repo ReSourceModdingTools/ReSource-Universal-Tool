@@ -1,5 +1,6 @@
 // ReAudition page and the embedded map editor host, compiled as their own translation unit.
 #define RUT_UNIVERSAL_TU_AUDIO
+#include "foundation/dialogs.hpp"
 #include "app/universal_internal.hpp"
 #include "foundation/job_log.hpp"
 #include "app/universal_redirect.hpp"
@@ -83,6 +84,15 @@ void reaudition_draw(State &s)
     ReAudition::service().configure(fs::u8path(s.python).wstring());
     ReAudition::page().bankReader = readPreviewBank;
     ReAudition::page().draw(s.dropped[AudioPage]);
+}
+
+bool reaudition_confirm_close(HWND owner)
+{
+    if (ReAudition::page().confirmReplace(owner))
+        return true;
+    state().page = AudioPage;
+    state().workspace = true;
+    return false;
 }
 
 void map_editor_draw(bool live)

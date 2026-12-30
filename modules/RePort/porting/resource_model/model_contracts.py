@@ -7,7 +7,7 @@ from .binary import FormatError
 from .bundle import asset_path
 from .identity import asset_guid
 from .input_files import read_input
-from .rig_contracts import _manifest_records, read_dependency_arrays, MAX_METADATA
+from .rig_contracts import _manifest_records, read_dependency_arrays
 
 
 def load_external_model_contract(dependency_metadata, *, asset_manifest, owner_name, asset_versions=(10, 12)):
@@ -26,7 +26,7 @@ def load_external_model_contract(dependency_metadata, *, asset_manifest, owner_n
     paths = [Path(dependency_metadata).resolve(), Path(asset_manifest).resolve()]
     if paths[0] == paths[1]:
         raise FormatError('Model metadata and export report must be separate files')
-    buffers = [read_input(path, MAX_METADATA) for path in paths]
+    buffers = [read_input(path) for path in paths]
     records = _manifest_records(buffers[1])
     owner = records.get(owner_name.casefold())
     if owner is None or owner['type'] != 'mdl_' or owner['asset_version'] not in asset_versions:

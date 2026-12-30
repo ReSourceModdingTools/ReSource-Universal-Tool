@@ -22,6 +22,9 @@ struct ModelThumbnailResult
     // Texture quality actually bound for the drawn image (LOD 0 geometry, each material texture's bound top-mip size
     // against its full resolution), or what is still being waited for. Never empty once an image is returned.
     std::string quality;
+    // Model space (Source units, the drawn pose) to the image: clip = (x, y, z, 1) * camera (row vectors), image x and
+    // y in -1..1 with +y up. Set with the image unless a palette skins it, so callers can draw the model's own bounds on it.
+    std::optional<std::array<float, 16>> camera;
 };
 // reference: the bind (A) pose stood upright by the root from its own sequence data before framing
 // (model_reference_pose); the stored bind pose when it has none.
@@ -41,10 +44,9 @@ enum class ModelThumbnailPose
 // own materials through the shared model-material shader (model_material.hpp),
 // requested from the map asset worker like viewport props. Nothing is shown until every material is settled
 // with every texture at its full-resolution top mip (no partial or lower-mip image is ever drawn or cached).
-// Camera: the shared three-quarter view from diagonally above, chosen from the
-// model's own footprint (thumbnail_view.hpp), framed tightly on the projected geometry. Key, fill and rim lights plus a
-// studio
-// environment. Fully textured renders are cached on disk
+// Camera: the view that shows the most of the model's own box (thumbnail_view::showing), framed tightly on the
+// projected geometry, in the light of the preview studio. The background is transparent (straight alpha): the caller
+// draws the panel, card or tile behind it. Fully textured renders are cached on disk
 // (<RUT root>/cache/thumbnails) by model path, content hash and renderer version.
 // elevation_extent > 0 replaces that camera with a true-scale front elevation: orthographic, the model seen from its
 // own forward (+X) with +Z up, the square raster covering elevation_extent model units each way, the drawn geometry's
@@ -66,20 +68,30 @@ ModelThumbnailResult map_model_thumbnail(ID3D11Device *, const std::shared_ptr<c
                                          unsigned pixels = 0);
 // Edge in device pixels of thumbnails whose caller passes no display size, and of scene thumbnails.
 inline constexpr unsigned model_thumbnail_pixels = 256;
-// The display (sRGB, 0-1) colour every model and scene thumbnail is rendered on, for callers that frame a thumbnail
-// or stand in for a missing one on the same ground.
+// The display (sRGB, 0-1) colour scene thumbnails are rendered on, for callers that frame a thumbnail or stand in for a
+// missing one on the same ground.
 inline constexpr std::array<float, 3> model_thumbnail_background{.055f, .071f, .086f};
 // The finished render saved under a source identity (map_model_thumbnail's identity argument), available without
 // decoding the model. An identity that names a file on disk is keyed on that file's size and last write too, so an
 // edited file never shows its old render. Null when none is stored or while it is still being read.
 ID3D11ShaderResourceView *map_model_thumbnail_stored(ID3D11Device *, const std::string &identity,
                                                      std::uint64_t ui_frame);
+// A rig that no loaded sequence places lies in its bind frame (Y up), and an action can place it leaning.
+// upright: stood up, for a picture of the model.
+// as_stored: left so, for a model placed in a map: the game does not stand it up either.
+enum class UnplacedRig
+{
+    upright,
+    as_stored
+};
 // The model's reference pose: the bind (A) pose with the whole mesh carried rigidly by the root bone's frame-0
 // transform from its single-frame or first absolute sequence (root pose world x root inverse bind), which stands
-// bone-frame models upright. No limb is posed. Null with the reason in note when the stored bind pose stays.
+// bone-frame models upright; without such a sequence the box in the model's header tells how it stands. No limb is
+// posed. Null with the reason in note when the stored bind pose stays.
 // Shared by every model thumbnail renderer and placement preview.
 std::shared_ptr<const ModelPreview> model_reference_pose(const std::vector<Package> &, const Package &owner,
-                                                         const Asset &mdl, const ModelPreview &, std::string &note);
+                                                         const Asset &mdl, const ModelPreview &, std::string &note,
+                                                         UnplacedRig unplaced = UnplacedRig::upright);
 // The same reference pose for a studio model (MDL), from the sequences stored in the file itself. palette receives 1
 // skinning matrix per bone (bone markers and attachments follow the drawn mesh with it).
 std::shared_ptr<const ModelPreview> studio_reference_pose(std::span<const std::uint8_t> mdl, const ModelPreview &,

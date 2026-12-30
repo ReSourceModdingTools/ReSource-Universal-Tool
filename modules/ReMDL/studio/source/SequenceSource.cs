@@ -278,6 +278,8 @@ static partial class StudioCompiler
                     string options = Take(option);
                     if (option == "eventcycle64")
                         options = System.Text.Encoding.Latin1.GetString(Convert.FromBase64String(options));
+                    else
+                        options = EventBytes(options);
                     ValidateEventOptions(options);
                     events.Add(new EventInput(cycle, null, eventId, eventType,
                         eventName.Length == 0 ? null : eventName, options));
@@ -695,6 +697,7 @@ static partial class StudioCompiler
 
     private static EventInput ParseFrameEvent(string identity, string frame, string options)
     {
+        options = EventBytes(options);
         ValidateEventOptions(options);
         int at = (int)MathF.Round(Number(frame));
         if (int.TryParse(identity, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
@@ -718,6 +721,25 @@ static partial class StudioCompiler
     }
 
     // The event record holds char[256], terminator included.
+    // Event options are bytes in the game; they are kept as 1 character per byte, so nothing in them is lost.
+    private static string EventBytes(string text) =>
+        System.Text.Encoding.Latin1.GetString(System.Text.Encoding.UTF8.GetBytes(text));
+
+    // The options as text for a QC file, or null when only their bytes can say them.
+    private static string? EventPlainText(string options)
+    {
+        try
+        {
+            string text = new System.Text.UTF8Encoding(false, true)
+                .GetString(System.Text.Encoding.Latin1.GetBytes(options));
+            return text.Any(character => char.IsControl(character) || character == '"') ? null : text;
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return null;
+        }
+    }
+
     private static void ValidateEventOptions(string options)
     {
         if (options.Length > 255 || options.Any(value => value is '\0' or > '\u00ff'))

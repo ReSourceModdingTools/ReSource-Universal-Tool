@@ -28,6 +28,8 @@ void reshader_menus(ShaderWorkspace &w)
     {
         if (ImGui::MenuItem("Run all", "Ctrl Enter", false, !w.runPhase && !w.batch["jobs"].Empty()))
             w.cmd = ShaderCmd::RunAll;
+        if (ImGui::MenuItem("Cancel jobs", nullptr, false, w.runPhase != 0))
+            w.cmd = ShaderCmd::CancelRun;
         if (ImGui::MenuItem("Run settings"))
         {
             w.props = true;

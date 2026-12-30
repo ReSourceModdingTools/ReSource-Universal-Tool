@@ -495,7 +495,8 @@ void bankRows()
         auto count =
             entry.events < 0 ? String{} : std::to_string(entry.events) + (entry.events == 1 ? " event" : " events");
         float reserve = count.empty() ? 0.f : CalcTextSize(count.c_str()).x + 8;
-        if (pick(path_text(entry.path.filename(), false).c_str(), source == filename, -1, Icon::List, 29, reserve))
+        if (pick(path_text(entry.path.filename(), false).c_str(), source == filename, -1, Icon::List, 29, reserve) &&
+            confirmReplace(GetActiveWindow()))
         {
             path = filename;
             ship = path_text(folder, false);
@@ -525,10 +526,10 @@ void projects()
         next();
         const bool openPressed = pick("Open");
         RSR_TUT_TARGET("reaudition.sound.drawer.open");
-        if ((openPressed || enter) && !path.empty())
+        if ((openPressed || enter) && !path.empty() && confirmReplace(GetActiveWindow()))
             open();
         next();
-        if (pick(analysis.valid() ? "Analysing" : "Analyse WAV") && busy.empty())
+        if (pick(analysis.valid() ? "Analysing" : "Analyse WAV") && busy.empty() && !analysis.valid() && confirmReplace(GetActiveWindow()))
             readWave();
         if (!projectFile.empty())
         {

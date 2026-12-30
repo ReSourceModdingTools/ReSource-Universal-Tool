@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, json, re, stat, sys, subprocess, datetime, os, threading
+import copy, hashlib, json, re, stat, sys, subprocess, datetime, os, tempfile, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -33,8 +33,17 @@ for _row in PROFILE['types']:
     for _ext in _row.get('companions', []):
         COMPANION_OWNERS.setdefault(_ext, []).append(_row['ext'])
 PACKABLE_EXTS = {row['ext'].lower() for row in PROFILE['types'] if row['ext']}
+CANCELLED = 130  # The exit code of a worker the user stopped, kCancelled in engine/ui_job_log.hpp.
+NOTE = 'note: '  # RePackage begins a line for the user with it.
 # Build-map keys owned by the editor; everything else in an opened manifest is preserved as 'extra'.
 MANIFEST_KEYS = ('name', 'version', 'assetsDir', 'outputDir', 'keepDevOnly', *RPAK['stream_files'])
+
+
+# What a build writes: packages and the files that belong to them.
+FINISHED_EXTS = {
+    x.lower()
+    for x in (RPAK['package_extension'], *RPAK['build_outputs'], *(Path(v).suffix for v in RPAK['stream_files'].values()))
+}
 
 
 def rule(t, key, default=None):
@@ -54,6 +63,17 @@ def _guid_value(value):
 def companions(t):
     """Companion file extensions the profile declares for asset type t."""
     return list(TYPE_RULES.get(t, {}).get('companions', []))
+
+
+def _replace_json(path, value):
+    """Readers see the old file or the complete new one, also when the write fails halfway."""
+    path = Path(path)
+    temp = path.with_name(path.name + '.tmp')
+    try:
+        temp.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def read_json(path):
@@ -422,6 +442,9 @@ def add(state, paths, *, declared='', _known_sources=None):
         except Exception as ex:
             state['messages'].append(str(ex))
             t = ''
+        if not t and ext in FINISHED_EXTS:
+            state['messages'].append('This is a finished package. Export its assets in ReSearch first: ' + str(f))
+            continue
         if not t and ext not in PACKABLE_EXTS:
             # No profiled RPAK type reads this format (Source models, images, VTF/VMT, ...).
             state['messages'].append('Convert before packing: ' + str(f))
@@ -586,6 +609,15 @@ def discover(state, *, map_io=map, view=None):
         path = f'{root}/0x{guid:016x}{RPAK["package_extension"]}'
         return path if paths.is_file(source_for(state, path, t, paths)) else None
 
+    def located(e, lp, t, find):
+        """What find says about a reference. A reference that names no file of the asset folder is the asset's own fault."""
+        try:
+            return find()
+        except ValueError as ex:
+            e['warnings'].append(str(ex))
+            e['links'].append({'type': t, 'path': str(lp), 'state': 'missing', 'source': ''})
+            return None
+
     def inspect_entry(e):
         discovery_dirs = set()
         f = Path(e['source'])
@@ -626,8 +658,8 @@ def discover(state, *, map_io=map, view=None):
                 if seqs:
                     e['fields']['$sequences'] = [logical(x, state['assetsDir'], 'aseq') for x in seqs]
         for k, t in [('$animrigs', 'arig'), ('$sequences', 'aseq')]:
-            for x in e['fields'].get(k, []):
-                refs.append((x, t))
+            listed = e['fields'].get(k, [])
+            refs.extend((x, t) for x in (listed if isinstance(listed, list) else []))  # problems() refuses another kind.
         if e['_type'] == 'matl':
             try:
                 j = paths.read_json(f)
@@ -675,11 +707,13 @@ def discover(state, *, map_io=map, view=None):
                 guid = int(lp, 16)
                 if not guid:
                     continue  # An empty slot.
-                lp = local_path(guid, t) or lp
+                lp = located(e, lp, t, lambda: local_path(guid, t)) or lp
             if not isinstance(lp, str) or lp.lower().startswith('0x'):
                 checked.append((lp, t, None, False))
             else:
-                p = source_for(state, lp, t, paths)
+                p = located(e, lp, t, lambda: source_for(state, lp, t, paths))
+                if p is None:
+                    continue
                 if p not in present:
                     present[p] = paths.is_file(p), str(p.parent)
                 exists, folder = present[p]
@@ -719,7 +753,11 @@ def discover(state, *, map_io=map, view=None):
                 key = os.path.normcase(str(path))
                 if key not in known:
                     old = len(state['entries'])
-                    add(state, [str(path)], _known_sources=known)
+                    try:
+                        add(state, [str(path)], _known_sources=known)
+                    except (KeyError, OSError, ValueError) as ex:
+                        e['warnings'].append(f'{path.name} was not added: {ex}')
+                        continue
                     if len(state['entries']) > old:
                         child = state['entries'][-1]
                         child['_type'] = t
@@ -730,6 +768,37 @@ def discover(state, *, map_io=map, view=None):
                     known[key]['fields']['$disableStreaming'] = True
     _join_atlases(state)
     state['_discovery_dirs'] = sorted(discovery_dirs)
+
+
+def _identity_faults(state):
+    """(row, message) of the entries the packer refuses for their type, path or GUID. The packer alone knows how a path and a
+    $guid become an identity, so it is asked."""
+    if not state['entries'] or state.get('version') not in RPAK['versions'] or not os.path.isdir(state.get('assetsDir') or ''):
+        return []
+    try:
+        exe = resolve_repackage(state)
+    except ValueError:
+        return []  # A build says that the packer is missing.
+    data = {**state.get('extra', {}), 'name': RPAK['default_package_name']}
+    data.update((k, state[k]) for k in ('version', 'assetsDir'))
+    data['files'] = [
+        {'_type': e['_type'], '_path': e['_path'], **({'$guid': e['fields']['$guid']} if '$guid' in e['fields'] else {})}
+        for e in state['entries']
+    ]
+    with tempfile.TemporaryDirectory(prefix='rut-packing-') as folder:
+        listed = Path(folder) / 'build.json'
+        listed.write_text(json.dumps(data), encoding='utf-8')
+        said = subprocess.run(
+            [str(exe), '-identities', str(listed)],
+            capture_output=True,
+            encoding='utf-8',
+            errors='replace',
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+    if said.returncode:
+        state['messages'] = [*state.get('messages', []), 'The names were not checked. ' + said.stderr.strip()]
+        return []
+    return [(fault['row'], fault['message']) for fault in json.loads(said.stdout)]
 
 
 def problems(state, *, map_io=map, view=None):
@@ -767,6 +836,11 @@ def problems(state, *, map_io=map, view=None):
         errors = []
         key = None
         tag = Path(e['source']).name + ': '
+        lp = e['_path']
+        norm = lp.replace('\\', '/')
+        if not lp or ':' in norm or norm.startswith('/') or '..' in Path(norm).parts:
+            errors.append(tag + 'The asset path must be a path inside the asset folder')
+            return key, errors
         try:
             e['inspection'] = asset_inspection.inspect(
                 e['source'], state.get('version', RPAK['default_version']), read=paths.read_json
@@ -804,11 +878,6 @@ def problems(state, *, map_io=map, view=None):
             return key, errors
         if e['_type'] not in TYPES:
             errors.append(tag + 'RePackage cannot pack this type')
-            return key, errors
-        lp = e['_path']
-        norm = lp.replace('\\', '/')
-        if not lp or ':' in norm or norm.startswith('/') or '..' in Path(norm).parts:
-            errors.append(tag + 'The asset path must be a path inside the asset folder')
             return key, errors
         key = norm.lower()
         if not isinstance(e.get('fields', {}), dict):
@@ -872,7 +941,12 @@ def problems(state, *, map_io=map, view=None):
 
     issues = [{'row': None, 'message': message} for message in errors]
     seen = set()
-    for i, (key, row_errors) in enumerate(map_io(check_row, enumerate(state['entries']))):
+    rows = list(map_io(check_row, enumerate(state['entries'])))
+    keys = [key for key, _ in rows]
+    for i, message in _identity_faults(state):
+        if not rows[i][1] and keys.index(keys[i]) == i:  # A row with a problem of its own, or an equal path, is named already.
+            rows[i][1].append(Path(state['entries'][i]['source']).name + ': ' + message)
+    for i, (key, row_errors) in enumerate(rows):
         tag = Path(state['entries'][i]['source']).name + ': '
         if key is not None:
             if key in seen:
@@ -909,6 +983,11 @@ def _manifest_data(state):
     return result
 
 
+def contents(state):
+    """What a saved list would hold, as a short text to compare. It works for a list with problems too."""
+    return hashlib.sha256(json.dumps(_manifest_data(state), sort_keys=True).encode()).hexdigest()
+
+
 def open_manifest(state, path, *, map_io=map, view=None):
     j = read_json(path)
     base = Path(path).resolve().parent
@@ -931,7 +1010,10 @@ def open_manifest(state, path, *, map_io=map, view=None):
             raise ValueError('An asset in this list has no type or path')
         t = e['_type']
         lp = e['_path']
-        f = source_for(fresh, lp, t, paths)
+        try:
+            f = source_for(fresh, lp, t, paths)
+        except ValueError:
+            f = Path(fresh['assetsDir']) / lp  # problems() says what is wrong with the path; the other assets open.
         return {
             'source': str(f),
             '_type': t,
@@ -944,6 +1026,35 @@ def open_manifest(state, path, *, map_io=map, view=None):
     fresh['entries'] = list(map(open_entry, j['files']))  # The view lists each folder once; threads only slow that down.
     fresh['status'] = 'Opened ' + str(path)
     return fresh
+
+
+def _pack(exe, buildfile, out, log, cancel=None, timeout=None):
+    """Run the packer and return its exit code. cancel: the file whose appearance stops the build.
+
+    A stopped build leaves the output folder as it was and ends this process with the exit code of a cancelled job.
+    """
+    hidden = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    began = time.monotonic()
+    packer = subprocess.Popen(
+        [str(exe), str(buildfile)], cwd=buildfile.parent, stdout=log, stderr=subprocess.STDOUT, creationflags=hidden
+    )
+    while True:
+        try:
+            return packer.wait(0.1)
+        except subprocess.TimeoutExpired:
+            cancelled = cancel and Path(cancel).exists()
+            late = timeout and time.monotonic() - began > timeout
+            if not cancelled and not late:
+                continue
+        packer.kill()
+        packer.wait()
+        back = subprocess.run([str(exe), '-recover', str(out)], stdout=log, stderr=subprocess.STDOUT, creationflags=hidden)
+        if back.returncode:
+            raise ValueError(f'The build was stopped, but the files before it could not be put back in {out}')
+        if late:
+            raise ValueError(f'The package was not ready after {timeout} seconds')
+        log.flush()
+        os._exit(CANCELLED)  # Without an end in the job log, as for every job the window stops.
 
 
 def run(state, request, *, map_io=map):
@@ -977,17 +1088,21 @@ def run(state, request, *, map_io=map):
     elif action == 'discover':
         discover(state, map_io=map_io)
     elif action == 'open':
+        listed = state.get('manifestPath', '') if request.get('edit') else str(request['path'])
         state = open_manifest(state, request['path'], map_io=map_io)
+        state['manifestPath'] = listed  # The file the user saves to; an edit of the text comes from a file of the window.
         discover(state, map_io=map_io)
     elif action == 'save':
         output = Path(request['path'])
-        data = manifest(state, map_io=map_io)
-        errors = []
-        # Atomic replacement, with overwrite confirmation handled by native Save dialog.
-        temp = output.with_suffix(output.suffix + '.tmp')
-        temp.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
-        temp.replace(output)
+        _replace_json(output, _manifest_data(state))  # Problems only stop a build; unfinished work is saved too.
+        state['manifestPath'] = str(output)
         state['status'] = 'Saved ' + str(output)
+        # A list names its files by their path in the asset folder, so these would be gone when it is opened again.
+        state['messages'] += [
+            f'{e["source"]} is outside the asset folder. The saved list cannot find it again'
+            for e in state['entries']
+            if not e['_path']
+        ]
     elif action == 'build':
         data = manifest(state, map_io=map_io)
         errors = []
@@ -998,48 +1113,27 @@ def run(state, request, *, map_io=map):
         buildfile.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
         out = Path(data['outputDir'])
         out.mkdir(parents=True, exist_ok=True)
-        # Preserve prior outputs before letting RePackage replace them.
-        previous = [out / (data['name'] + ext) for ext in RPAK['build_outputs']]
-        previous += [
-            out / Path(data[k].replace('\\', '/')).name
-            for k in ['streamFileMandatory', 'streamFileOptional']
-            if data.get(k)
-        ]
-        if data.get('streamFileMandatory'):
-            previous.append((out / Path(data['streamFileMandatory'].replace('\\', '/')).name).with_suffix('.starmap'))
-        import shutil
-
-        for old in previous:
-            if old.is_file():
-                history = run / 'previous_outputs'
-                history.mkdir(exist_ok=True)
-                shutil.copy2(old, history / old.name)
+        # RePackage puts all outputs in place at the end, in 1 step. Until then, and when it fails, the old ones stay.
         with (run / 'build.log').open('wb') as log:
-            result = subprocess.run(
-                [str(exe.resolve()), str(buildfile)],
-                cwd=run,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-                timeout=state.get('buildTimeoutSeconds'),
-            )
+            exitcode = _pack(exe, buildfile, out, log, request.get('cancel'), state.get('buildTimeoutSeconds'))
         log = (run / 'build.log').read_text(errors='replace')
         state['buildPacker'] = str(exe)
         state['buildLog'] = log
         state['buildLogPath'] = str(run / 'build.log')
-        state['buildExitCode'] = result.returncode
+        state['buildExitCode'] = exitcode
         package = out / (data['name'] + RPAK['package_extension'])
         state['builtRpak'] = str(package)
-        if result.returncode or not package.is_file():
+        if exitcode or not package.is_file():
             said = [line.strip() for line in log.splitlines() if line.strip()]
             raise ValueError('The package could not be built. ' + (said[-1] if said else 'RePackage gave no reason.'))
-        starmaps = [p for p in previous if p.suffix == '.starmap']
+        state['messages'] += [line[len(NOTE) :] for line in log.splitlines() if line.startswith(NOTE)]
+        starmaps = [
+            out / Path(data[k].replace('\\', '/')).with_suffix('.starmap').name for k in RPAK['stream_files'] if data.get(k)
+        ][:1]  # RePackage names it after the first STARPAK.
         notes = rut_streams.deduplicate([package], starmaps)
         with (run / 'build.log').open('a', encoding='utf-8') as extra:
             extra.writelines(note + '\n' for note in notes)
         state['buildLog'] = '\n'.join([log.rstrip(), *notes]) + '\n'
-        # The replaced outputs were only kept for a failed build.
-        shutil.rmtree(run / 'previous_outputs', ignore_errors=True)
         state['status'] = 'Built ' + str(package)
     # Validate once; the preview reuses that result instead of re-inspecting every asset.
     state['errors'] = errors if errors is not None else problems(state, map_io=map_io)
@@ -1068,4 +1162,5 @@ if __name__ == '__main__':
         state['errors'] = [str(ex)]
         # Validation has already listed its own issues; otherwise the action itself failed and may be tried again.
         state['issues'] = state.get('issues') or [{'row': None, 'message': str(ex), 'failed': True}]
-    statepath.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+    state['contents'] = contents(state)  # Also after a failure: the list may have changed since the last run.
+    _replace_json(statepath, state)

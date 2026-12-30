@@ -143,5 +143,69 @@ void test_atlas()
     View v{dds};
     check(v.u32(12) == 8 && v.u32(16) == 8 && v.u32(140) == 2 && dds.size() == 148 + 2 * 8 * 8 * 4,
           "DDS array header/payload");
+    // A saved sheet opens again as it was, and what opened builds the same sheet.
+    {
+        fs::create_directories(root / "images");
+        const auto save_png = [&](const char *file, unsigned width, unsigned height) {
+            const auto picture = image(file, width, height);
+            const auto data = encode_texture_png(width, height, picture.rgba);
+            const auto path = root / "images" / file;
+            std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(data.data()), data.size());
+            return path;
+        };
+        // Sizes that pack in another order than the sources have.
+        const std::vector<fs::path> files{save_png("small.png", 8, 8), save_png("wide.png", 40, 12),
+                                          save_png("tall.png", 12, 40)};
+        const auto reopen = [&](AtlasOptions wanted, const char *name) {
+            auto images = load_atlas_images(files);
+            for (std::size_t i = 0; i < images.size(); ++i)
+                images[i].name = "named/image_" + std::to_string(i);
+            const auto saved = create_atlas(images, wanted);
+            export_atlas(saved, root / name, name);
+            const auto opened = open_atlas(root / name / (std::string(name) + ".atlas.json"));
+            check(opened.name == name && opened.missing.empty() && opened.sources.size() == files.size(),
+                  "saved sheet: name or images changed");
+            for (std::size_t i = 0; i < files.size(); ++i)
+                check(fs::equivalent(opened.sources[i], files[i]) && opened.names[i] == images[i].name,
+                      "saved sheet: order or image names changed");
+            const auto &o = opened.options;
+            check(o.mode == wanted.mode && o.padding == wanted.padding && o.extrusion == wanted.extrusion &&
+                      o.srgb == wanted.srgb && o.expanded_ui_registry == wanted.expanded_ui_registry &&
+                      o.existing_ui_entries == wanted.existing_ui_entries,
+                  "saved sheet: settings changed");
+            if (wanted.mode == AtlasMode::particles)
+                check(o.duration == wanted.duration && o.loop == wanted.loop, "saved sheet: length or loop changed");
+            auto again_images = load_atlas_images(opened.sources);
+            for (std::size_t i = 0; i < again_images.size(); ++i)
+                again_images[i].name = opened.names[i];
+            check(create_atlas(again_images, o).rgba == saved.rgba, "saved sheet builds another sheet");
+        };
+        AtlasOptions pictures;
+        pictures.padding = 6;
+        pictures.extrusion = 2;
+        pictures.srgb = false;
+        pictures.expanded_ui_registry = true;
+        pictures.existing_ui_entries = 17;
+        reopen(pictures, "saved_ui");
+        for (const auto &path : files)
+        { // the frames of an animation have 1 size
+            const auto name = path.filename().string();
+            save_png(name.c_str(), 16, 16);
+        }
+        AtlasOptions animated;
+        animated.mode = AtlasMode::particles;
+        animated.duration = 2.5f;
+        animated.loop = false;
+        reopen(animated, "saved_frames");
+        fs::remove(files[1]);
+        const auto partial = open_atlas(root / "saved_ui/saved_ui.atlas.json");
+        check(partial.sources.size() == 2 && partial.missing == std::vector<std::string>{"named/image_1"} &&
+                  partial.names[1] == "named/image_2",
+              "saved sheet: a missing image is not reported");
+        fs::remove(files[0]);
+        fs::remove(files[2]);
+        fails([&] { open_atlas(root / "saved_ui/saved_ui.atlas.json"); });
+        fails([&] { open_atlas(root / "ui/build.json"); });
+    }
 }
 }

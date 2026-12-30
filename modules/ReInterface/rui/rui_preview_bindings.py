@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
+import json
 from functools import lru_cache
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -722,6 +723,11 @@ def _compared_numbers(listing):
     return sorted(value for value in out if 0 < value < 1 << 31)
 
 
+def preview_schemas():
+    """The binding schemas the preview reads, the one written now first. The preview reads the same file."""
+    return json.loads(Path(__file__).with_name('preview_bindings_schemas.json').read_text(encoding='utf-8'))
+
+
 def text_images(data):
     """The images that texts name themselves, as in '`1%$rui/image%`0 '."""
     return {name.decode() for name in re.findall(rb'%\$([!-$&-~]+)%', data)}
@@ -811,7 +817,7 @@ def collect_preview_bindings(
     from rui_preview_inputs import game_palette
     from rui_native_layout import ARGUMENT_TYPES, NUMBER_DEFAULTS, STRING_DEFAULTS, encode_default
 
-    result = {'schema': 'resource-rui-preview-bindings-v23', 'images': {}, 'text': {}}
+    result = {'schema': preview_schemas()[0], 'images': {}, 'text': {}}
     in_text = set()
     retail = report.get('native_version') == 30
     layout = report.get('layout', {})

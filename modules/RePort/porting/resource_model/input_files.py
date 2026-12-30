@@ -1,15 +1,18 @@
-"""Bounded inert file/control reads; never evaluate control-file contents."""
+"""Inert file/control reads; never evaluate control-file contents."""
 
 import json
 from pathlib import Path
 from .binary import FormatError
 
 
-def read_input(path, maximum=512 * 1024**2):
+def read_input(path, maximum=None):
+    """The whole file. maximum: the size the file is known to have, or the largest its format can hold."""
     path = Path(path)
-    size = path.stat().st_size if path.is_file() else maximum + 1
-    if size > maximum:
-        raise FormatError('Input is missing, not a regular file, or exceeds its byte limit: ' + str(path))
+    if not path.is_file():
+        raise FormatError('Input is missing or not a regular file: ' + str(path))
+    size = path.stat().st_size
+    if maximum is not None and size > maximum:
+        raise FormatError(f'Input has {size} bytes, more than the {maximum} expected: {path}')
     with path.open('rb') as stream:
         result = stream.read(size + 1)
     if len(result) != size:
@@ -18,13 +21,11 @@ def read_input(path, maximum=512 * 1024**2):
 
 
 def decode_control(data):
-    if not isinstance(data, (bytes, bytearray)) or len(data) > 16 * 1024**2:
-        raise FormatError('JSON control data must be a bounded byte buffer')
+    if not isinstance(data, (bytes, bytearray)):
+        raise FormatError('JSON control data must be a byte buffer')
 
     def pairs(items):
         result = {}
-        if len(items) > 100000:
-            raise FormatError('JSON control object has too many entries')
         for key, value in items:
             if key in result:
                 raise FormatError('Duplicate JSON control key: ' + key)
@@ -44,4 +45,4 @@ def decode_control(data):
 
 
 def read_control(path):
-    return decode_control(read_input(path, 16 * 1024**2))
+    return decode_control(read_input(path))

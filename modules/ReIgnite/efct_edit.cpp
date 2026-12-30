@@ -8,6 +8,7 @@
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
 #include "foundation/guid.hpp"
 #include "foundation/package_time.hpp"
+#include "foundation/replace_file.hpp"
 #include <foundation/core/render/preview/efct_native_class_registry.h>
 #include <rapidjson/document.h>
 #ifndef NOMINMAX
@@ -16,9 +17,9 @@
 #include <windows.h>
 #undef GetObject
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -140,17 +141,6 @@ std::string read_text(const std::filesystem::path &path)
     if (s.starts_with("\xEF\xBB\xBF"))
         s.erase(0, 3);
     return s;
-}
-void write_bytes(const std::filesystem::path &path, std::span<const std::uint8_t> bytes)
-{
-    if (path.has_parent_path())
-        std::filesystem::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-        throw Error("Cannot write " + path_text(path));
-    out.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
-    if (!out)
-        throw Error("Cannot write " + path_text(path));
 }
 rapidjson::Document parse_json(std::string_view text)
 {
@@ -747,6 +737,85 @@ EfctOperator make_operator(const OperatorSchema &s)
     sync_operator(op);
     return op;
 }
+namespace
+{
+std::uint64_t effect_guid(const std::string &name)
+{
+    return string_to_guid("effect/" + name + ".rpak");
+}
+void put_element_ids(EfctElement &e)
+{
+    put_n(e.header, 8, 8, string_to_guid("efct-element/" + e.name));
+    put_n(e.header, 16, 8, string_to_guid("efct-element-id/" + e.name));
+}
+// `n` moved from the effect `old` to `name`: the prefix changes; a name outside it becomes <name>/<leaf>.
+std::string name_under(const std::string &n, const std::string &old, const std::string &name)
+{
+    if (n == old)
+        return name;
+    if (!old.empty() && n.starts_with(old + "/"))
+        return name + n.substr(old.size());
+    return name + "/" + n.substr(n.find_last_of('/') + 1);
+}
+std::set<std::string> element_names(std::span<const EfctDefinition> open)
+{
+    std::set<std::string> out;
+    for (const auto &d : open)
+        for (const auto &e : d.elements)
+            out.insert(e.name);
+    return out;
+}
+}
+std::string free_name(const std::string &name, const std::set<std::string> &taken)
+{
+    auto out = name;
+    for (std::size_t n = 2; taken.contains(out); ++n)
+        out = name + std::to_string(n);
+    return out;
+}
+void rename_element(EfctElement &e, std::string name)
+{
+    e.name = std::move(name);
+    if (e.header.size() != 0x140)
+        e.header.resize(0x140);
+    put_element_ids(e);
+    for (auto &g : e.groups)
+        for (auto &op : g)
+            if (op.prefix.size() >= 32)
+            {
+                static std::mt19937_64 random{std::random_device{}()};
+                put_n(op.prefix, 16, 8, random());
+                put_n(op.prefix, 24, 8, random());
+            }
+    sync_header(e);
+}
+EfctDefinition duplicate_effect(const EfctDefinition &d, std::span<const EfctDefinition> open)
+{
+    std::set<std::string> effects;
+    for (const auto &o : open)
+        effects.insert(o.name);
+    auto elements = element_names(open);
+    auto copy = d;
+    copy.name = free_name(d.name + "_copy", effects);
+    copy.guid = effect_guid(copy.name);
+    std::map<std::string, std::string> renamed; // elements that shared a name still do
+    for (auto &e : copy.elements)
+    {
+        auto &name = renamed[e.name];
+        if (name.empty())
+            elements.insert(name = free_name(name_under(e.name, d.name, copy.name), elements));
+        rename_element(e, name);
+        e.source = {};
+    }
+    return copy;
+}
+EfctElement duplicate_element(const EfctElement &e, std::span<const EfctDefinition> open)
+{
+    auto copy = e;
+    rename_element(copy, free_name(e.name + "_copy", element_names(open)));
+    copy.source = {};
+    return copy;
+}
 EfctElement make_element(std::string name)
 {
     const auto &schema = Schema::get();
@@ -759,18 +828,53 @@ EfctElement make_element(std::string name)
     read_particle_counts(e);
     if (!e.maximum_particles)
         e.maximum_particles = 1;
-    put_n(e.header, 8, 8, string_to_guid("efct-element/" + e.name));
-    put_n(e.header, 16, 8, string_to_guid("efct-element-id/" + e.name));
+    put_element_ids(e);
     sync_header(e);
     return e;
+}
+EfctElement new_element(const EfctDefinition &d, std::span<const EfctDefinition> open)
+{
+    const auto taken = element_names(open);
+    auto n = d.elements.size();
+    const auto name = [&] { return d.name + "/element_" + std::to_string(n); };
+    while (taken.contains(name()))
+        ++n;
+    return make_element(name());
 }
 EfctDefinition make_definition(std::string name)
 {
     EfctDefinition d;
     d.name = name;
-    d.guid = string_to_guid("effect/" + name + ".rpak");
+    d.guid = effect_guid(name);
     d.elements.push_back(make_element(std::move(name)));
     return d;
+}
+std::optional<std::uint32_t> child_target(const EfctDefinition &d, std::size_t element)
+{
+    const auto count = d.elements.size();
+    // Elements that lead to this one, through any number of links.
+    std::vector<char> leads(count, 0);
+    leads.at(element) = 1;
+    for (bool more = true; more;)
+    {
+        more = false;
+        for (std::size_t i = 0; i < count; ++i)
+            if (!leads[i] && std::ranges::any_of(d.elements[i].children,
+                                                 [&](const auto &c) { return c.index < count && leads[c.index]; }))
+                leads[i] = more = true;
+    }
+    std::optional<std::uint32_t> linked;
+    for (std::size_t step = 1; step < count; ++step)
+    {
+        const auto i = std::uint32_t((element + step) % count);
+        if (leads[i])
+            continue;
+        if (std::ranges::none_of(d.elements[element].children, [&](const auto &c) { return c.index == i; }))
+            return i;
+        if (!linked)
+            linked = i;
+    }
+    return linked;
 }
 void sync_header(EfctElement &e)
 {
@@ -1011,55 +1115,137 @@ std::vector<Issue> validate(const EfctDefinition &d)
 }
 
 // ---- undo ---------------------------------------------------------------------------------
-void History::reset(const EfctDefinition &d)
+namespace
 {
-    states_.clear();
-    states_.emplace_back("Open", d);
-    at_ = 0;
+std::uint64_t next_number()
+{
+    static std::atomic<std::uint64_t> last{0};
+    return ++last;
 }
-void History::commit(const EfctDefinition &d, std::string label)
+std::shared_ptr<const History::Entry> entry(const OpenEffect &e, std::uint64_t id = next_number())
 {
-    if (states_.empty())
-    {
-        reset(d);
-        return;
-    }
-    states_.erase(states_.begin() + std::ptrdiff_t(at_ + 1), states_.end());
-    states_.emplace_back(std::move(label), d);
+    return std::make_shared<const History::Entry>(History::Entry{id, e});
+}
+}
+const std::vector<std::shared_ptr<const History::Entry>> &History::now() const
+{
+    return steps_[at_].effects;
+}
+void History::reset(std::span<const OpenEffect> open, bool saved)
+{
+    Step first{"Open", {}, 0};
+    for (const auto &e : open)
+        first.effects.push_back(entry(e));
+    steps_.assign(1, std::move(first));
+    at_ = changed_ = 0;
+    document_ = next_number();
+    saved_.clear();
+    if (saved)
+        mark_saved(snapshot());
+}
+void History::push(std::vector<std::shared_ptr<const Entry>> effects, std::string label, std::size_t changed)
+{
+    steps_.erase(steps_.begin() + std::ptrdiff_t(at_ + 1), steps_.end());
+    steps_.push_back({std::move(label), std::move(effects), changed});
     const auto cap = std::size_t((std::max)(1.0, rsr::runtime_setting("efctUndoDepth", 200))); // setting efctUndoDepth
-    if (states_.size() > cap)
-        states_.erase(states_.begin(), states_.begin() + std::ptrdiff_t(states_.size() - cap));
-    at_ = states_.size() - 1;
+    if (steps_.size() > cap)
+        steps_.erase(steps_.begin(), steps_.begin() + std::ptrdiff_t(steps_.size() - cap));
+    at_ = steps_.size() - 1;
+    changed_ = changed;
+}
+void History::edit(std::size_t index, const OpenEffect &e, std::string label)
+{
+    auto effects = now();
+    auto &slot = effects.at(index);
+    slot = entry(e, slot->id);
+    push(std::move(effects), std::move(label), index);
+}
+void History::add(std::span<const OpenEffect> open, std::string label)
+{
+    auto effects = now();
+    const auto first = effects.size();
+    for (const auto &e : open)
+        effects.push_back(entry(e));
+    push(std::move(effects), std::move(label), first);
+}
+void History::remove(std::size_t index, std::string label)
+{
+    auto effects = now();
+    if (index >= effects.size())
+        throw Error("No such effect");
+    effects.erase(effects.begin() + std::ptrdiff_t(index));
+    push(std::move(effects), std::move(label), index);
 }
 bool History::can_undo() const
 {
-    return at_ > 0 && at_ < states_.size();
+    return at_ > 0;
 }
 bool History::can_redo() const
 {
-    return at_ + 1 < states_.size();
+    return at_ + 1 < steps_.size();
 }
-const EfctDefinition *History::undo()
+bool History::undo()
 {
     if (!can_undo())
-        return nullptr;
-    --at_;
-    return &states_[at_].second;
+        return false;
+    changed_ = steps_[at_--].changed;
+    return true;
 }
-const EfctDefinition *History::redo()
+bool History::redo()
 {
     if (!can_redo())
-        return nullptr;
-    ++at_;
-    return &states_[at_].second;
+        return false;
+    changed_ = steps_[++at_].changed;
+    return true;
 }
 std::string History::undo_label() const
 {
-    return can_undo() ? states_[at_].first : std::string();
+    return can_undo() ? steps_[at_].label : std::string();
 }
 std::string History::redo_label() const
 {
-    return can_redo() ? states_[at_ + 1].first : std::string();
+    return can_redo() ? steps_[at_ + 1].label : std::string();
+}
+std::vector<OpenEffect> History::effects() const
+{
+    std::vector<OpenEffect> out;
+    for (const auto &e : now())
+        out.push_back(e->effect);
+    return out;
+}
+std::size_t History::changed() const
+{
+    return changed_;
+}
+History::Snapshot History::snapshot() const
+{
+    return {document_, now(), true};
+}
+void History::mark_saved(const Snapshot &written)
+{
+    if (written.document != document_)
+        return;
+    // An effect that was removed is not missing from a save that never covered every effect.
+    std::erase_if(saved_, [&](const auto &s) {
+        return written.whole || std::ranges::none_of(now(), [&](const auto &e) { return e->id == s.first; });
+    });
+    for (const auto &e : written.effects)
+        saved_[e->id] = e;
+}
+bool History::unsaved() const
+{
+    if (now().size() != saved_.size())
+        return true;
+    for (std::size_t i = 0; i < now().size(); ++i)
+        if (unsaved(i))
+            return true;
+    return false;
+}
+bool History::unsaved(std::size_t index) const
+{
+    const auto &e = now().at(index);
+    const auto found = saved_.find(e->id);
+    return found == saved_.end() || found->second != e;
 }
 
 // ---- interchange ----------------------------------------------------------------------------
@@ -1608,7 +1794,7 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
 void save_rpak(std::span<const EfctDefinition> defs, const std::filesystem::path &path)
 {
     const auto bytes = write_rpak(defs);
-    write_bytes(path, bytes);
+    replace_file(path, bytes);
 }
 
 // ---- templates ------------------------------------------------------------------------------
@@ -1661,36 +1847,12 @@ std::vector<EfctDefinition> instantiate_all(const Template &t, std::string name)
     if (defs.empty())
         throw Error("Template " + t.id + " holds no effects");
     const std::string old = defs.front().name;
-    // Old root prefix -> new name; names outside the prefix become <name>/<leaf>.
-    auto rename = [&](const std::string &n) -> std::string {
-        if (n == old)
-            return name;
-        if (!old.empty() && n.starts_with(old + "/"))
-            return name + n.substr(old.size());
-        const auto slash = n.find_last_of('/');
-        return name + "/" + (slash == std::string::npos ? n : n.substr(slash + 1));
-    };
     for (auto &d : defs)
     {
-        d.name = rename(d.name);
-        d.guid = string_to_guid("effect/" + d.name + ".rpak");
+        d.name = name_under(d.name, old, name);
+        d.guid = effect_guid(d.name);
         for (auto &e : d.elements)
-        {
-            e.name = rename(e.name);
-            if (e.header.size() != 0x140)
-                e.header.resize(0x140);
-            put_n(e.header, 8, 8, string_to_guid("efct-element/" + e.name));
-            put_n(e.header, 16, 8, string_to_guid("efct-element-id/" + e.name));
-            for (auto &g : e.groups)
-                for (auto &op : g)
-                    if (op.prefix.size() >= 32)
-                    {
-                        static std::mt19937_64 random{std::random_device{}()};
-                        put_n(op.prefix, 16, 8, random());
-                        put_n(op.prefix, 24, 8, random());
-                    }
-            sync_header(e);
-        }
+            rename_element(e, name_under(e.name, old, name));
     }
     return defs;
 }
@@ -1739,11 +1901,11 @@ int run_cli(std::span<const std::wstring> wargs)
         if (ext == ".json")
         {
             const auto text = to_pack_json(defs);
-            write_bytes(out, std::span(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()));
+            replace_file(out, std::span(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()));
             return text.size();
         }
         const auto bytes = write_rpak(defs);
-        write_bytes(out, bytes);
+        replace_file(out, bytes);
         return bytes.size();
     };
     auto receipt = [&](std::string_view schema, const std::filesystem::path &out, std::size_t bytes,
@@ -1809,7 +1971,7 @@ int run_cli(std::span<const std::wstring> wargs)
         const auto defs = from_pack_json(text);
         const auto out = destination(positional[1]);
         const auto bytes = write_rpak(defs);
-        write_bytes(out, bytes);
+        replace_file(out, bytes);
         receipt("resource-efct-pack-receipt-v1", out, bytes.size(), defs);
         return 0;
     }
@@ -1845,7 +2007,7 @@ int run_cli(std::span<const std::wstring> wargs)
                                        : "EFCT asset not found: " + options["--asset"]);
         const auto out = destination(positional[1]);
         const auto text = to_pack_json(defs);
-        write_bytes(out, std::span(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()));
+        replace_file(out, std::span(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()));
         receipt("resource-efct-unpack-receipt-v1", out, text.size(), defs);
         return 0;
     }

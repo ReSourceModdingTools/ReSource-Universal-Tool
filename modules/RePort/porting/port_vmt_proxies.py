@@ -681,7 +681,7 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
 
     def integer(key, fallback=None):
         value = atlas_info.get(key, fallback)
-        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65536:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError('Invalid atlas ' + key)
         return value
 
@@ -697,7 +697,7 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
     frame_w = integer('frame_width', cell_w)
     frame_h = integer('frame_height', cell_h)
     origin = atlas_info.get('content_origin', [atlas_info.get('padding', 0)] * 2)
-    if len(origin) != 2 or any(isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < 65536 for v in origin):
+    if len(origin) != 2 or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in origin):
         raise ValueError('Invalid atlas content origin.')
     if (
         columns * cell_w > width

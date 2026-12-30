@@ -466,6 +466,7 @@ void poll_embedded_editor_close()
         KillTimer(editorCloseOwner, editorCloseTimer);
         editorCloseOwner = nullptr;
         editor.closePosted = false;
+        universal_closing_declined();
         return;
     }
     if (!editor.process)

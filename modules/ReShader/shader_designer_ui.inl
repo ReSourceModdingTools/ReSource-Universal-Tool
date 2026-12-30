@@ -683,12 +683,15 @@ const std::vector<ShaderDesignReference> &shader_design_references(const std::st
 /* ---------------------------------------------------------------- handoffs, drops, capture */
 /* Opens a design in ReShader: an empty string is File, New, JSON text loads in place, anything else is the
    path of a design file. */
+bool shader_design_confirm_clear(State &s, ShaderDesigner &d);
 void shader_designer_open(State &s, const std::string &designJson)
 {
     auto &d = shader_designer();
     const auto start = designJson.find_first_not_of(" \t\r\n");
     if (start == std::string::npos)
         d.cmd = ShaderDesignCmd::New;
+    else if (!shader_design_confirm_clear(s, d))
+        return;
     else
         try
         {
@@ -723,6 +726,8 @@ void shader_designer_drop(State &s, const std::vector<std::string> &paths)
         const auto ext = lower(path_text(path_utf8(path).extension()));
         if (ext == ".json")
         {
+            if (!shader_design_confirm_clear(s, d))
+                continue;
             const auto error = shader_design_load(d, read(path_utf8(path)));
             if (error.empty())
                 d.designPath = path;
@@ -854,11 +859,28 @@ bool shader_design_confirm_clear(State &s, ShaderDesigner &d)
 {
     if (!shader_design_unsaved(d))
         return true;
-    const int answer = MessageBoxW(GetActiveWindow(), L"The shader has unsaved changes. Save them first?", L"ReShader",
-                                   MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::message(GetActiveWindow(), L"The shader has unsaved changes. Save them first?", L"ReShader",
+                                             MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDYES)
         return shader_design_save(s, d, false);
     return answer == IDNO;
+}
+/* Closing RUT with an unsaved shader. */
+bool shader_design_confirm_close(HWND)
+{
+    auto &s = state();
+    try
+    {
+        if (shader_design_confirm_clear(s, shader_designer()))
+            return true;
+    }
+    catch (const std::exception &e)
+    {
+        s.error = std::string("Shader: ") + e.what();
+    }
+    s.page = ShadersPage;
+    s.workspace = true;
+    return false;
 }
 /* Back to no shader and no game material. */
 void shader_design_clear(ShaderDesigner &d)

@@ -41,6 +41,7 @@ std::filesystem::path root(); // universal.cpp: RUT root (exe folder parent)
 namespace rsr::ui::tutorial
 {
 bool g_live = false;
+const Observer *g_observer = nullptr;
 
 namespace blur
 {
@@ -1066,6 +1067,8 @@ const char *joined(const char *prefix, const char *suffix) noexcept
 }
 void mark_item(const char *id, IdKind) noexcept
 {
+    if (g_observer)
+        g_observer->item(id);
     if (!run().active)
         return;
     if (auto *m = interest(id))
@@ -1074,7 +1077,7 @@ void mark_item(const char *id, IdKind) noexcept
 void mark_item_n(const char *prefix, const char *suffix, IdKind kind) noexcept
 {
     auto &r = run();
-    if (!r.active || r.marks.empty())
+    if (!g_observer && (!r.active || r.marks.empty()))
         return;
     char id[320];
     if (joined_id(id, prefix, suffix))
@@ -1082,6 +1085,8 @@ void mark_item_n(const char *prefix, const char *suffix, IdKind kind) noexcept
 }
 void mark_rect(const char *id, const ImVec2 &min, const ImVec2 &max) noexcept
 {
+    if (g_observer)
+        g_observer->rect(id, min, max);
     if (!run().active)
         return;
     if (auto *m = interest(id))
@@ -1090,7 +1095,7 @@ void mark_rect(const char *id, const ImVec2 &min, const ImVec2 &max) noexcept
 void mark_rect_n(const char *prefix, const char *suffix, const ImVec2 &min, const ImVec2 &max) noexcept
 {
     auto &r = run();
-    if (!r.active || r.marks.empty())
+    if (!g_observer && (!r.active || r.marks.empty()))
         return;
     char id[320];
     if (joined_id(id, prefix, suffix))
@@ -1099,10 +1104,14 @@ void mark_rect_n(const char *prefix, const char *suffix, const ImVec2 &min, cons
 void mark_group(const char *prefix, const char *suffix, const ImVec2 &min, const ImVec2 &max, bool edited) noexcept
 {
     auto &r = run();
-    if (!r.active || r.marks.empty())
+    if (!g_observer && (!r.active || r.marks.empty()))
         return;
     char id[320];
     if (!joined_id(id, prefix, suffix))
+        return;
+    if (g_observer)
+        g_observer->rect(id, min, max);
+    if (!r.active)
         return;
     if (auto *m = interest(id))
     {
@@ -1113,6 +1122,8 @@ void mark_group(const char *prefix, const char *suffix, const ImVec2 &min, const
 }
 void mark_window(const char *id) noexcept
 {
+    if (g_observer)
+        g_observer->rect(id, GImGui->CurrentWindow->Rect().Min, GImGui->CurrentWindow->Rect().Max);
     if (!run().active)
         return;
     if (auto *m = interest(id))
@@ -1125,6 +1136,8 @@ bool bind_bool(const char *id, bool *value) noexcept
 {
     if (!value)
         return false;
+    if (g_observer)
+        g_observer->value(id, IdKind::Bool, value);
     return bound(
         id, IdKind::Bool, [&](Saved &s) { s.b = *value; }, [&](const Saved &s) { *value = s.b; },
         [&](const Line &line, bool) {
@@ -1140,6 +1153,8 @@ bool bind_int(const char *id, int *value) noexcept
 {
     if (!value)
         return false;
+    if (g_observer)
+        g_observer->value(id, IdKind::Int, value);
     return bound(
         id, IdKind::Int, [&](Saved &s) { s.i = *value; }, [&](const Saved &s) { *value = s.i; },
         [&](const Line &line, bool) {
@@ -1155,6 +1170,8 @@ bool bind_float(const char *id, float *value) noexcept
 {
     if (!value)
         return false;
+    if (g_observer)
+        g_observer->value(id, IdKind::Float, value);
     return bound(
         id, IdKind::Float, [&](Saved &s) { s.f = *value; }, [&](const Saved &s) { *value = s.f; },
         [&](const Line &line, bool first) {
@@ -1177,6 +1194,8 @@ bool bind_text(const char *id, char *buffer, std::size_t capacity) noexcept
 {
     if (!buffer || capacity < 2)
         return false;
+    if (g_observer)
+        g_observer->value(id, IdKind::Text, buffer);
     return bound(
         id, IdKind::Text, [&](Saved &s) { s.s = buffer; },
         [&](const Saved &s) {
@@ -1201,6 +1220,8 @@ bool bind_string(const char *id, std::string *value) noexcept
 {
     if (!value)
         return false;
+    if (g_observer)
+        g_observer->value(id, IdKind::Text, value->c_str());
     return bound(
         id, IdKind::Text, [&](Saved &s) { s.s = *value; }, [&](const Saved &s) { *value = s.s; },
         [&](const Line &line, bool) {
@@ -1217,6 +1238,8 @@ bool bind_string(const char *id, std::string *value) noexcept
 }
 void report_state(const char *id, bool value) noexcept
 {
+    if (g_observer)
+        g_observer->state(id, value);
     auto &r = run();
     if (!r.active)
         return;

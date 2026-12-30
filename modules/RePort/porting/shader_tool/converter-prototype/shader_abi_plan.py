@@ -13,6 +13,10 @@ from convert_reflection import inspect
 from disassemble_material_shaders import disassemble
 
 
+# A D3D11 constant buffer: D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT registers of 16 bytes.
+CBUFFER_BYTES = 4096 * 16
+
+
 def canonical(name):
     value = name.casefold()
     if value.startswith('c_'):
@@ -20,28 +24,24 @@ def canonical(name):
     return value.replace('_', '')
 
 
-def scalar_lanes(shape, prefix, at, work):
+def scalar_lanes(shape, prefix, at):
     """Expand reflected32-bit cbuffer types using HLSL array/matrix packing."""
-    work[0] += 1
-    if work[0] > 65536:
-        raise ValueError('ABI scalar expansion exceeds bounded work.')
+    if at >= CBUFFER_BYTES:
+        raise ValueError('Shader field lies outside a D3D11 constant buffer.')
     elements = shape['elements']
     if elements:
-        if elements > 4096:
-            raise ValueError('ABI array exceeds 4096 elements.')
         single = dict(shape, elements=0)
-        _, extent = scalar_lanes(single, prefix, 0, work)
+        values, extent = scalar_lanes(single, f'{prefix}[0]', at)
         stride = (extent + 15) // 16 * 16
-        values = []
-        for i in range(elements):
-            lanes, _ = scalar_lanes(single, f'{prefix}[{i}]', at + i * stride, work)
+        for i in range(1, elements):
+            lanes, _ = scalar_lanes(single, f'{prefix}[{i}]', at + i * stride)
             values.extend(lanes)
         return values, stride * (elements - 1) + extent
     if shape['members']:
         values, extent = [], 0
         for member in shape['members']:
             lanes, size = scalar_lanes(
-                member['type'], prefix + '.' + canonical(member['name']), at + member['offset'], work
+                member['type'], prefix + '.' + canonical(member['name']), at + member['offset']
             )
             values.extend(lanes)
             extent = max(extent, member['offset'] + size)
@@ -67,7 +67,7 @@ def field_lanes(buffer, used_only=False):
         if used_only and not field['used']:
             continue
         try:
-            values, _ = scalar_lanes(field['type'], canonical(field['name']), field['offset'], [0])
+            values, _ = scalar_lanes(field['type'], canonical(field['name']), field['offset'])
             for name, offset, kind in values:
                 if offset < field['offset'] or offset + 4 > field['offset'] + field['bytes']:
                     raise ValueError('Expanded scalar escapes its declared reflected field.')

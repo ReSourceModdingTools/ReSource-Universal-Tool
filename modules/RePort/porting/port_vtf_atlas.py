@@ -98,7 +98,7 @@ def inspect_vtf_frames(source):
     high = []
     if minor >= 3:
         count = struct.unpack_from("<I", header, 68)[0]
-        _check(count <= 4096 and 80 + count * 8 <= header_size, "Invalid VTF resource table extent.")
+        _check(80 + count * 8 <= header_size, "Invalid VTF resource table extent.")
         with source.open("rb") as stream:
             stream.seek(80)
             table = stream.read(count * 8)

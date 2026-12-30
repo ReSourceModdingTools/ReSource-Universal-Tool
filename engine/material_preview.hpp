@@ -9,6 +9,7 @@
 // visible (ReBuild active immediately, any other module after an idle period) the service releases every
 // GPU object, material library and package it owns, cancels its queued jobs, removes its per-frame hook and
 // refuses new work until a consumer ticks again. Finished images stay in a small CPU cache.
+#include "engine/model_material.hpp"
 #include "engine/studio_render.hpp"
 #include "engine/ui_thumbnails.hpp"
 #include <array>
@@ -64,6 +65,22 @@ struct MaterialPreviewProgram
     std::vector<std::pair<int, std::shared_ptr<const ui::RgbaImage>>> textures;
     std::vector<std::pair<int, std::filesystem::path>> texture_files;
 };
+// Another look for 1 material of what a request draws, as it would be once it is packed that way: every submesh with
+// that material shows it, through the material's own shader. Slots and names that the shader doesn't read change nothing.
+struct MaterialPreviewOverride
+{
+    struct Texture
+    {
+        unsigned slot = 0;                         // texture slot of the material
+        std::filesystem::path file;                // its sRGB formats are sampled as sRGB, as the game does
+        std::shared_ptr<const ui::RgbaImage> image; // wins over the file
+        bool srgb = false;                         // the image is sRGB encoded
+    };
+    std::uint64_t material = 0;
+    std::vector<Texture> textures;
+    std::vector<MaterialParameterValue> parameters;
+    unsigned cull = 0; // material_rasterizer_cull(); 0 keeps the material's own
+};
 struct MaterialPreviewRequest
 {
     std::vector<std::filesystem::path> packages; // first package holds the material; the rest supply shared textures
@@ -77,6 +94,18 @@ struct MaterialPreviewRequest
     const Package *model_package = nullptr;
     const Asset *model_asset = nullptr;
     std::shared_ptr<const ModelPreview> model;
+    // The skin (row of the model's skin table) its materials come from; a row the model doesn't have shows skin 0.
+    unsigned skin = 0;
+    // A camo pattern as SetCamo puts it on: every material that takes a camo shows it in the game's camo slot.
+    // The image wins over the file; without either such a material keeps its own texture.
+    std::shared_ptr<const ui::RgbaImage> camo;
+    std::filesystem::path camo_file;
+    // The pattern's texture has an sRGB format. The game's shader blends the stored values, so most patterns have none.
+    bool camo_srgb = false;
+    // The materials that show the pattern, by GUID, in place of the ones that take a camo: a camo mask that is still
+    // being chosen. They show it where their shader reads its detail texture.
+    std::vector<std::uint64_t> camo_materials;
+    std::vector<MaterialPreviewOverride> overrides; // none: every material as the game has it
     MaterialPreviewShape shape = MaterialPreviewShape::Sphere;
     std::shared_ptr<const ui::RgbaImage> layer;
     std::shared_ptr<const MaterialPreviewSurface> surface; // authored textures instead of guid/layer

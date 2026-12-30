@@ -114,7 +114,7 @@ static partial class StudioCompiler
             AppendNativeBvh(text, files, stem, tree);
         else
             AppendEditableBvh(text, files, stem, tree);
-        files.Add(".bvh.qci", Encoding.ASCII.GetBytes(text.ToString()));
+        files.Add(".bvh.qci", Encoding.UTF8.GetBytes(text.ToString()));
         WriteOutputs(output, stem, files);
     }
 
@@ -145,7 +145,7 @@ static partial class StudioCompiler
                     Normal = normal, Uv = Vector2.Zero, Material = "bvh", Weights = null
                 };
         }
-        files.Add(".bvh.smd", Encoding.ASCII.GetBytes(WriteEditableMesh(bones, geometry, 1)));
+        files.Add(".bvh.smd", Encoding.UTF8.GetBytes(WriteEditableMesh(bones, geometry, 1)));
         qc.Append(CultureInfo.InvariantCulture,
             $"$apexbvh \"{stem}.bvh.smd\" {{\n  $surface {tree.Surface}\n  $contents {tree.Contents}\n"
             + $"  $maingroup {tree.MainGroup}\n  $tracegroup {tree.TraceGroup}\n"
@@ -155,7 +155,7 @@ static partial class StudioCompiler
             var text = new StringBuilder();
             foreach (byte mask in masks)
                 text.Append(CultureInfo.InvariantCulture, $"{mask}\n");
-            files.Add(".bvhmask", Encoding.ASCII.GetBytes(text.ToString()));
+            files.Add(".bvhmask", Encoding.UTF8.GetBytes(text.ToString()));
             qc.Append($"  $edgemasks \"{stem}.bvhmask\"\n");
         }
         qc.Append("}\n");

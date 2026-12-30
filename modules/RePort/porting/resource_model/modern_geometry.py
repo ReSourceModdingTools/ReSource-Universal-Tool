@@ -9,14 +9,14 @@ import hashlib
 import math
 import re
 import struct
-from .concurrency import memory_byte_budget, INT32_FORMAT_MAX
+from .format_profiles import limit
 
 
 class ModernGeometryError(ValueError):
     pass
 
 
-MAX_BYTES = memory_byte_budget(INT32_FORMAT_MAX)
+MAX_BYTES = limit('file_bytes')
 SOURCE_PROFILE = 'apex-v12.1-vg2'
 TARGET_PROFILE = 's3-vg1-shared-streams'
 METADATA_PROFILE = 'zeroed-shared-vg-mesh48'
@@ -238,8 +238,8 @@ def convert_vg12_1(
         raise ModernGeometryError(
             'Select explicit apex-v12.1-vg2; VG magic/version cannot identify its RMDL subversion'
         )
-    if not isinstance(data, (bytes, bytearray)) or len(data) > MAX_BYTES:
-        raise ModernGeometryError('VG source exceeds 512MiB or is not bytes')
+    if not isinstance(data, (bytes, bytearray)):
+        raise ModernGeometryError('VG source is not bytes')
     data = bytes(data)
     _bones(bone_count, bone_remap)
     if weight_profile not in ('packed-three', 'packed-extended'):
@@ -248,7 +248,7 @@ def convert_vg12_1(
     if not isinstance(metadata_source_sha256, str) or not re.fullmatch('[0-9a-f]{64}', metadata_source_sha256):
         raise ModernGeometryError('Matching RMDL metadata source SHA256 provenance is required')
     magic, version, lod_index, lod_count, group, lod_map, relative = _read(data, '4s5iq', 0)
-    if magic != b'0tVG' or version != 1 or not 1 <= lod_count <= 8:
+    if magic != b'0tVG' or version != 1 or not 1 <= lod_count <= limit('lods'):
         raise ModernGeometryError('Invalid explicit VG2 header or LOD count')
     if lod_index or group or lod_map:
         raise ModernGeometryError('Nonzero VG2 chunk/group/LOD-map metadata requires a verified target mapping')
@@ -260,8 +260,8 @@ def convert_vg12_1(
     def stream(at, field, count, stride, kind):
         offset = _read(data, 'q', at + field)[0]
         size = count * stride
-        if count < 0 or size > MAX_BYTES:
-            raise ModernGeometryError('VG source stream count exceeds bounded profile')
+        if count < 0:
+            raise ModernGeometryError('VG source stream count is negative')
         if not size:
             return b''
         start = at + field + offset
@@ -331,7 +331,7 @@ def convert_vg12_1(
         + sum(len(m.vertices) + len(m.indices) + len(m.extra) + len(m.legacy) + len(m.strips) for m in meshes)
     )
     if size > MAX_BYTES:
-        raise ModernGeometryError('Relocated shared VG1 output exceeds 512MiB')
+        raise ModernGeometryError('The converted VG is larger than its signed int32 offsets reach')
     vertices = bytearray()
     indices = bytearray()
     extra = bytearray()
@@ -403,8 +403,6 @@ def convert_vg12_1(
 
 def validate_shared_vg1(data, *, bone_count, weight_profile='packed-three', metadata_profile=None):
     """Validate the admitted VG1 shared streams, including packed64 positions."""
-    if len(data) > MAX_BYTES:
-        raise ModernGeometryError('Shared VG1 exceeds 512MiB')
     if weight_profile not in ('packed-three', 'packed-extended'):
         raise ModernGeometryError('Unknown shared VG1 weight profile')
     magic, version, reserved, size, *pairs = _read(data, '4s3I18Q', 0)
@@ -424,7 +422,7 @@ def validate_shared_vg1(data, *, bone_count, weight_profile='packed-three', meta
     end = header_end
     for i, stride in enumerate((1, 72, 2, 1, 1, 48, 8, 16, 35)):
         at, count = pairs[i * 2 : i * 2 + 2]
-        if at != end or count * stride > MAX_BYTES:
+        if at != end:
             raise ModernGeometryError('Shared VG1 tables overlap or leave gaps')
         _span(data, at, count * stride)
         tables.append((at, count))
@@ -438,7 +436,8 @@ def validate_shared_vg1(data, *, bone_count, weight_profile='packed-three', meta
     if metadata_profile is None:
         metadata_profile = STREAMING_METADATA_PROFILE if any(metadata) else METADATA_PROFILE
     _check_metadata(metadata, metadata_profile)
-    if not 1 <= lc <= 8 or mc > 65535:
+    # The first mesh of a LOD is a uint16.
+    if not 1 <= lc <= limit('lods') or mc > 65535:
         raise ModernGeometryError('Shared VG1 LOD/mesh counts exceed profile')
     cursor = 0
     for i in range(lc):

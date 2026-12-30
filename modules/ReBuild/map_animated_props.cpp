@@ -1308,7 +1308,8 @@ void looping_sequences(const std::vector<Package> &packages, std::size_t package
     if (loops.empty())
         return;
     std::string note;
-    const auto reference = model_reference_pose(packages, p, a, core.bind, note); // null: the bind pose stands
+    const auto reference = model_reference_pose(packages, p, a, core.bind, note,
+                                                UnplacedRig::as_stored); // null: the bind pose stands
     Bounds stands;
     for (const auto &v : (reference ? *reference : core.bind).vertices)
         stands.take(v.position);

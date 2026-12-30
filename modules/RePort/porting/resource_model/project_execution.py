@@ -444,7 +444,7 @@ def execute_project(
                 raise ProjectError(f'{identity}: included rig {child} has no shared bone names')
             bad = [name for name in common if model[name] != library[name]]
             if bad:
-                raise ProjectError(f'{identity}: included rig {child} has incompatible shared bone parents: {bad[:5]}')
+                raise ProjectError(f'{identity}: included rig {child} has incompatible shared bone parents: {bad}')
             structural.append(
                 {
                     'model': identity,
@@ -601,10 +601,7 @@ def execute_project(
         largest_job_bytes,
         expanded_work_bytes=largest_animation_work + (192 * 1024**2 if event_policy != 'preserve' else 0),
     )
-    memory = execution.get('available_memory_bytes')
-    retained_budget = memory if memory is not None else 128 * 1024**2
     retained_bytes = 0
-    execution['retained_output_budget_bytes'] = retained_budget
     payloads = {}
     for identity, job in jobs.items():
         payload = {
@@ -665,11 +662,6 @@ def execute_project(
                 raise ProjectError(f'{identity}: producer output is not bytes: {route}')
         size = sum(len(raw) + len(route.encode('utf8')) + 128 for route, raw in converted.items())
         size += len(json.dumps(receipt).encode('utf8'))
-        if retained_bytes + size > retained_budget:
-            raise ProjectError(
-                f'Retained converted output budget exceeded by {identity}: '
-                f'{retained_bytes+size} bytes exceeds {retained_budget}; no output was published'
-            )
         retained_bytes += size
 
     # Recheck hashes immediately before producer submission and again after all

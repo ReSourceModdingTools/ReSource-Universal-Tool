@@ -18,7 +18,6 @@ import re
 import tempfile
 
 from port_packages import _entry_guid, _map_io, asset_path_guid, manifest_core
-from porting_core import fits_in_memory
 
 from resource_model.format_profiles import _profile as _format_profile
 
@@ -50,8 +49,6 @@ def _sha(path):
 
 
 def _metadata(path):
-    if not fits_in_memory(path.stat().st_size):
-        raise ValueError('Deduplication material metadata does not fit in available memory.')
     value = json.loads(path.read_text(encoding='utf-8-sig'))
     if not isinstance(value, dict):
         raise ValueError('Deduplication material metadata must be an object.')
@@ -472,6 +469,6 @@ def order_entries_for_packing(entries, assets_root, *, view=None):
         cycle = sorted(
             (_route(materials[g]['_path']) for g, n in pending.items() if n), key=lambda p: (p.casefold(), p)
         )
-        raise ValueError('Cyclic material-pass dependencies prevent safe packing: ' + ', '.join(cycle[:20]))
+        raise ValueError('Cyclic material-pass dependencies prevent safe packing: ' + ', '.join(cycle))
     iterator = iter(ordered)
     return [next(iterator) if entry['_type'] == 'matl' else entry for entry in entries]

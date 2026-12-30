@@ -59,7 +59,7 @@ static partial class StudioCompiler
             for (int i = 0; i < modelCount; i++)
             {
                 int option = model + 148 * i;
-                string name = TfReadOptionName(mdl, option);
+                string name = mdl.FixedName(option, 64);
                 var triangles = new List<Corner>();
                 TfReadBodyModel(mdl, vtx, vvd, bones.Length, option, vtxModel + 8 * i, lodCount,
                     vertexData, vertexCount, remap, materials, triangles, ref remainingRecords, ref remainingCorners);
@@ -68,22 +68,6 @@ static partial class StudioCompiler
             groups[part] = new StudioBodyGroup(bodyName, options);
         }
         return groups;
-    }
-
-    private static string TfReadOptionName(ModelInput mdl, int offset)
-    {
-        Span<char> name = stackalloc char[64];
-        int length = 0;
-        while (length < name.Length)
-        {
-            int value = mdl.U8(offset + length);
-            if (value == 0)
-                break;
-            if (value is < 32 or > 126)
-                throw new FormatException("Unsupported non-ASCII TF|2 body option name.");
-            name[length++] = (char)value;
-        }
-        return new string(name[..length]);
     }
 
     private static void TfReadBodyModel(ModelInput mdl, ModelInput vtx, ModelInput vvd, int boneCount,

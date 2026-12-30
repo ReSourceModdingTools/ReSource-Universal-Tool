@@ -415,7 +415,10 @@ struct StageTarget
         };
         for (std::size_t i = 0; i < out.size(); i += 4)
         {
-            const unsigned alpha = out[i + 3];
+            // Light added without coverage has more colour than its alpha can hold, so alpha rises to hold it.
+            const float light = decoded[std::max({out[i], out[i + 1], out[i + 2]})] * 255.f;
+            const unsigned alpha = std::max(unsigned(out[i + 3]), unsigned(std::ceil(light)));
+            out[i + 3] = std::uint8_t(alpha);
             if (alpha == 0 || alpha == 255)
                 continue;
             for (unsigned c = 0; c < 3; ++c)
@@ -425,7 +428,8 @@ struct StageTarget
     }
 };
 
-// Shows the premultiplied stage target on the canvas, or its difference from a reference image.
+// Shows the premultiplied stage target on the canvas, or its difference from a reference image. Light that a RUI adds
+// without covering anything has no alpha, so ImGui's own straight-alpha blend would drop it.
 struct StagePresenter
 {
     struct Parameters
@@ -454,7 +458,7 @@ SamplerState linearClamp : register(s0);
 cbuffer Present : register(b1) { float4 referenceRect; float difference; float gain; float2 unused; };
 float4 main(float4 position : SV_Position, float4 color : COLOR0, float2 uv : TEXCOORD0) : SV_Target {
     float4 pixel = stage.Sample(linearClamp, uv);
-    if (difference <= 0) return pixel;
+    if (difference <= 0) return pixel * float4(color.rgb * color.a, color.a);
     float2 at = (uv - referenceRect.xy) / referenceRect.zw;
     float4 other = reference.Sample(linearClamp, at);
     bool outside = any(at < 0) || any(at > 1);
@@ -496,11 +500,18 @@ float4 main(float4 position : SV_Position, float4 color : COLOR0, float2 uv : TE
         context->OMSetBlendState(draw.blend, nullptr, UINT_MAX);
     }
 
-    void draw(ImDrawList &painter, const StageTarget &stage, ImVec2 origin, ImVec2 end,
-              ID3D11ShaderResourceView *reference = nullptr, const Parameters &parameters = {}) const
+    // Between begin and CompositePipeline::end, images of a stage's view can be drawn in any shape.
+    void begin(ImDrawList &painter, ID3D11ShaderResourceView *reference = nullptr,
+               const Parameters &parameters = {}) const
     {
         const Draw command{shader.Get(), constants.Get(), reference, blend.Get(), parameters};
         painter.AddCallback(bind, const_cast<Draw *>(&command), sizeof(command));
+    }
+
+    void draw(ImDrawList &painter, const StageTarget &stage, ImVec2 origin, ImVec2 end,
+              ID3D11ShaderResourceView *reference = nullptr, const Parameters &parameters = {}) const
+    {
+        begin(painter, reference, parameters);
         painter.AddImage(reinterpret_cast<ImTextureID>(stage.view.Get()), origin, end);
         CompositePipeline::end(painter);
     }

@@ -92,11 +92,11 @@ static partial class StudioCompiler
                 if (item.Frame is { } frame && (frame < 0 || frame >= outputFrames))
                     throw new FormatException("Event frame exceeds sequence.");
                 float cycle = item.Cycle ?? (outputFrames > 1 ? item.Frame!.Value / (float)(outputFrames - 1) : 0);
-                ValidateEventCycle(cycle); ValidateEventOptions(item.Options);
+                ValidateEventCycle(cycle); ValidateEventOptions(EventBytes(item.Options));
                 tokens.AddRange(["eventcycle64", cycle.ToString("R", CultureInfo.InvariantCulture),
                     item.Id.ToString(CultureInfo.InvariantCulture),
                     item.Type.ToString(CultureInfo.InvariantCulture),
-                    item.Name ?? "", Convert.ToBase64String(Encoding.Latin1.GetBytes(item.Options))]);
+                    item.Name ?? "", Convert.ToBase64String(Encoding.UTF8.GetBytes(item.Options))]);
             }
         }
         if (options.TryGetValue("--modifiers", out var modifierPath))

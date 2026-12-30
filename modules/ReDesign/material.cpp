@@ -463,6 +463,14 @@ static std::uint64_t pass_material_guid(const Layout &q, const View &v, Offset h
 {
     return q.legacy ? (i == 3 ? 0 : v.u64(h + 48 + (i == 4 ? 3 : i) * 8)) : v.u64(h + 48 + i * 8);
 }
+std::uint32_t material_glue_flags(const Package &p, const Asset &a)
+{
+    if (p.format != "rpak" || a.type != "matl")
+        throw Error("Material requires an RPAK MATL asset");
+    const auto q = profile(a);
+    local_extent(p, a.header.offset, a.header.size);
+    return p.view().u32(a.header.offset + q.flags);
+}
 MaterialPreviewInfo material_preview_info(const Package &p, const Asset &a)
 {
     return material_preview_info({}, p, a);

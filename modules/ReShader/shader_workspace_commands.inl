@@ -32,6 +32,10 @@ void shader_run_command(State &s, ShaderWorkspace &w)
     case ShaderCmd::RunAll:
         shader_run_batch(s, w, w.batch, false);
         break;
+    case ShaderCmd::CancelRun:
+        if (w.runPhase)
+            cancel_jobs(s, w.runPage);
+        break;
     case ShaderCmd::RunJob:
         shader_run_one(s, w, arg < 0 ? w.job : arg);
         break;
@@ -133,9 +137,21 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         break;
     case ShaderCmd::LoadUber: {
         if (shader_materials_context(s))
+        {
             shader_load_uber(s, w, shader_value(s, "shaderset"), shader_value(s, "uber"));
-        else
-            shader_load_uber(s, w, {}, {});
+            break;
+        }
+        if (shader_parameters_unsaved(w))
+            if (const int answer = shader_parameters_question(GetActiveWindow()); answer != IDNO)
+            {
+                // The changed parameters belong to the files they were read from.
+                shader_value(s, "shader") = w.fieldsShader;
+                shader_value(s, "buffer") = w.fieldsBuffer;
+                if (answer == IDYES)
+                    w.cmd = ShaderCmd::ExportUber;
+                break;
+            }
+        shader_load_uber(s, w, {}, {});
         break;
     }
     case ShaderCmd::ExportUber: {
@@ -154,6 +170,8 @@ void shader_run_command(State &s, ShaderWorkspace &w)
             write(path, json(w.edits));
             shader_value(s, "values") = path_text(path, false);
             enqueue(s, arguments(s));
+            w.sentEdits = json(w.edits);
+            w.sentOutput = output;
         }
         break;
     }
@@ -243,6 +261,9 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         break;
     }
     case ShaderCmd::LoadLibrary: {
+        // The new material's state replaces an edited one; slot files stay.
+        if (shader_materials_context(s) && w.renderState != w.reference && !md_confirm_leave(s, w, GetActiveWindow()))
+            break;
         shader_load_library(s, w, arg);
         break;
     }
@@ -290,6 +311,8 @@ void shader_register_palette()
     static const Item items[] = {
         {"reshader.run-all", "Run all shader jobs", "reshader", ui::Module::RePort, ShaderCmd::RunAll, 0, ui::Icon::Play,
          "batch convert run", ReportShadersPage},
+        {"reshader.cancel", "Cancel shader jobs", "reshader", ui::Module::RePort, ShaderCmd::CancelRun, 0, ui::Icon::Stop,
+         "stop abort", ReportShadersPage},
         {"reshader.run-job", "Convert this shader job", "reshader", ui::Module::RePort, ShaderCmd::RunJob, 0, ui::Icon::Play,
          "job convert single", ReportShadersPage},
         {"reshader.open-batch", "Open shader batch", "reshader", ui::Module::RePort, ShaderCmd::OpenBatch, 0,

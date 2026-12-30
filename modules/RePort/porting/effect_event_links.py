@@ -168,10 +168,6 @@ def relink_project(manifest, aliases, known_names=()):
             raise ValueError('Sequence asset leaves native project')
         files.append(path)
     files = sorted(set(files))
-    from porting_core import fits_in_memory
-
-    if not fits_in_memory(max((p.stat().st_size for p in files), default=0)):
-        raise ValueError('A sequence does not fit in available memory')
     edits = {}
     rows = []
     unresolved = set()

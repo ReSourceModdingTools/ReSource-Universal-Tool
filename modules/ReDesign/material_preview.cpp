@@ -13,7 +13,7 @@
 #include "formats/model_preview.hpp"
 #include "foundation/thumbnail_view.hpp"
 #include "formats/map_model_thumbnails.hpp"
-#include "engine/preview_studio.hpp"
+#include "engine/preview_studio_cube.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <d3d11.h>
@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <bit>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -50,8 +51,7 @@ using Clock = std::chrono::steady_clock;
 
 constexpr unsigned kSupersample = preview_studio::supersample, kMsaa = 4,
                    kShadowResolution = preview_studio::shadow_resolution;
-constexpr double kModelFill =
-    .9; // model images: the projected model spans 90% of the frame, the rest is room for bloom and edge AA
+constexpr double kModelFill = .97; // model images: the projected model's longer side spans the frame, less room for edge AA
 constexpr double kSphereRadius = 40, kCubeHalf = 34; // game units; textures repeat every 128 units like world brushes
 constexpr int kIdleFrames = 600;                     // other modules: release after ~5-10 s without a consumer
 constexpr std::size_t kImageCacheBytes = 48u << 20;
@@ -166,6 +166,7 @@ struct ModelRange
     std::uint64_t guid = 0;
     UINT first = 0, count = 0;
     std::string material; // Source models name their materials instead of using a GUID
+    std::uint32_t slot = 0; // the model's material slot, which a skin row maps to a material
 };
 struct ModelMesh
 {
@@ -174,9 +175,7 @@ struct ModelMesh
     double radius = 1, height = 1, half_x = 1, half_y = 1;
     std::array<double, 3> origin{}; // model-space point placed at 0,0,0
     std::vector<std::string> material_search_paths;
-    // LOD 0 positions (as placed) and the three-quarter view chosen from them, for thumbnail framing.
-    std::vector<float> points;
-    double eye_azimuth = 0;
+    std::vector<float> points; // LOD 0 positions (as placed), for thumbnail framing
 };
 struct ModelEntry
 {
@@ -225,7 +224,8 @@ struct Gpu
     ComPtr<ID3D11Buffer> post;
     ComPtr<ID3D11SamplerState> linear;
     ComPtr<ID3D11DepthStencilState> depth_opaque, depth_transparent, depth_off;
-    ComPtr<ID3D11Buffer> camera, studio;
+    ComPtr<ID3D11Buffer> camera, studio, stage; // studio: light of the studio's own surface shaders; stage: of the floor
+    preview_studio::StudioCube studio_cube;     // what the game's shaders reflect
     std::array<Mesh, 2> meshes;
     // GPU meshes, most recent first (max 8); each holds its model so a freed model's address is never reused
     // as a key.
@@ -410,7 +410,29 @@ std::string request_identity(const MaterialPreviewRequest &r)
     if (r.surface)
         return surface_identity(*r.surface);
     auto m = model_key(r);
-    return m.empty() ? binding_key(r, r.guid, {r.material_name}) : m;
+    auto k = m.empty() ? binding_key(r, r.guid, {r.material_name}) : m + ":skin" + std::to_string(r.skin);
+    if (r.camo || !r.camo_file.empty())
+        k += ":camo:" + (r.camo ? "img" + std::to_string(image_serial(r.camo))
+                                : r.camo_file.generic_string() + '@' + std::to_string(file_stamp(r.camo_file))) +
+             (r.camo_srgb ? ":srgb" : "");
+    if (r.camo || !r.camo_file.empty())
+        for (const auto guid : r.camo_materials)
+            k += ":on" + std::to_string(guid);
+    for (const auto &o : r.overrides)
+    {
+        k += ":as" + std::to_string(o.material) + ",cull" + std::to_string(o.cull);
+        for (const auto &t : o.textures)
+            k += '|' + std::to_string(t.slot) + '=' +
+                 (t.image ? "img" + std::to_string(image_serial(t.image)) + (t.srgb ? ":srgb" : "")
+                          : t.file.generic_string() + '@' + std::to_string(file_stamp(t.file)));
+        for (const auto &p : o.parameters)
+        {
+            k += '|' + p.name + '=';
+            for (const double value : p.values)
+                k += std::to_string(std::bit_cast<std::uint64_t>(value)) + ',';
+        }
+    }
+    return k;
 }
 
 // ---- geometry (editor vertex records, 16 floats) -------------------------------------------------
@@ -695,6 +717,7 @@ void create_gpu(Service &s, ID3D11Device *device, ID3D11DeviceContext *context)
     hr_check(device->CreateBuffer(&cb, nullptr, &g->camera), "Create preview camera");
     cb.ByteWidth = sizeof(StudioConstants);
     hr_check(device->CreateBuffer(&cb, nullptr, &g->studio), "Create preview studio constants");
+    hr_check(device->CreateBuffer(&cb, nullptr, &g->stage), "Create preview stage constants");
     for (int shape = 0; shape < 2; ++shape)
     {
         const auto verts = shape == 0 ? sphere_vertices() : cube_vertices();
@@ -1076,21 +1099,17 @@ std::shared_ptr<ModelMesh> model_mesh(Gpu &g, const std::shared_ptr<const ModelP
         throw Error("Model has no LOD 0 geometry");
     const float cx = (lo[0] + hi[0]) * .5f, cy = (lo[1] + hi[1]) * .5f, cz = lo[2];
     std::vector<V> verts;
-    {
-        thumbnail_view::Footprint footprint;
-        each_shown_vertex(m, [&](const PreviewVertex &v) {
-            const auto &p = v.position;
-            out->points.insert(out->points.end(), {p[0] - cx, p[1] - cy, p[2] - cz});
-            footprint.add(p[0] - cx, p[1] - cy);
-        });
-        out->eye_azimuth = thumbnail_view::eye_azimuth(footprint);
-    }
+    each_shown_vertex(m, [&](const PreviewVertex &v) {
+        const auto &p = v.position;
+        out->points.insert(out->points.end(), {p[0] - cx, p[1] - cy, p[2] - cz});
+    });
     for (const auto &sm : m.submeshes)
     {
         if (!lod0(sm))
             continue;
         ModelRange r;
         r.first = UINT(verts.size());
+        r.slot = sm.material_slot;
         if (sm.material_slot < m.materials.size())
         {
             r.guid = m.materials[sm.material_slot].guid;
@@ -1192,6 +1211,14 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         model_shape = mm;
         mesh = &mm->mesh;
         ranges = mm->ranges;
+        if (const auto &skins = me->model->skin_families; job.req.skin && job.req.skin < skins.size())
+            for (auto &r : ranges)
+                if (const auto &row = skins[job.req.skin];
+                    r.slot < row.size() && row[r.slot] < me->model->materials.size())
+                {
+                    r.guid = me->model->materials[row[r.slot]].guid;
+                    r.material = me->model->materials[row[r.slot]].name;
+                }
         height = mm->radius;
         target_z = mm->height * .5;
         occ_z = std::min(mm->radius, mm->height * .5);
@@ -1281,6 +1308,58 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
                 entries[i].reset();
             }
         }
+    if (job.req.camo || !job.req.camo_file.empty())
+    {
+        ComPtr<ID3D11ShaderResourceView> pattern;
+        const auto state = texture_view(s, g, job.req.camo_file, job.req.camo, job.req.camo_srgb, pattern, &error);
+        if (state == Step::Failed)
+            return Step::Failed;
+        waiting |= state == Step::Retry;
+        std::lock_guard lock(s.mu);
+        const auto &chosen = job.req.camo_materials;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+        {
+            auto &e = entries[i];
+            if (!pattern || !e || e->state != BindingEntry::State::Ready)
+                continue;
+            const bool own = !chosen.empty();
+            if (own ? std::find(chosen.begin(), chosen.end(), ranges[i].guid) == chosen.end() : !e->binding.takes_camo)
+                continue;
+            auto worn = std::make_shared<BindingEntry>(*e);
+            worn->binding = e->binding.with_camo(pattern.Get(), own);
+            e = std::move(worn);
+        }
+    }
+    for (const auto &look : job.req.overrides)
+    {
+        std::vector<ComPtr<ID3D11ShaderResourceView>> held(look.textures.size());
+        std::vector<std::pair<unsigned, ID3D11ShaderResourceView *>> views;
+        bool read = true;
+        for (std::size_t i = 0; i < held.size(); ++i)
+        {
+            const auto &t = look.textures[i];
+            const auto state = texture_view(s, g, t.file, t.image, t.image ? t.srgb : true, held[i], &error);
+            if (state == Step::Failed)
+                return Step::Failed;
+            read &= state == Step::Done;
+            views.emplace_back(t.slot, held[i].Get());
+        }
+        waiting |= !read;
+        if (!read)
+            continue;
+        std::lock_guard lock(s.mu);
+        for (std::size_t i = 0; i < entries.size(); ++i)
+        {
+            auto &e = entries[i];
+            if (!e || ranges[i].guid != look.material || e->state != BindingEntry::State::Ready)
+                continue;
+            auto worn = std::make_shared<BindingEntry>(*e);
+            worn->binding = e->binding.with_override(
+                g.device.Get(), views, look.parameters,
+                look.cull ? std::optional(D3D11_CULL_MODE(look.cull)) : std::nullopt);
+            e = std::move(worn);
+        }
+    }
     if (job.studio || job.req.studio)
         return studio_job(s, g, job, *mesh, ranges, entries, model_shape, waiting, blocking, first_error, surface, error);
     if (waiting)
@@ -1352,11 +1431,13 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     const double fov = 26 * 3.14159265358979323846 / 180, focal = 1 / std::tan(fov * .5);
     const double pitch = live ? double(live->orbit.pitch) : .25,
                  yaw = 3.1966 + job.req.orbit * .01745329252 + (live ? double(live->orbit.yaw) : 0.0);
-    // Model images (thumbnails, inspector renders): the shared three-quarter view from diagonally above, chosen
-    // from the model's own footprint (thumbnail_view.hpp); the request's orbit turns it. Live views keep their orbit.
+    // Model images (thumbnails, inspector renders): the view that shows the most of the model's own box, as every asset
+    // thumbnail takes it (thumbnail_view::showing); the request's orbit turns it. Live views keep their orbit.
     const bool model_view = is_model && !live && model_shape && !model_shape->points.empty();
     const auto model_basis =
-        thumbnail_view::basis(model_view ? model_shape->eye_azimuth + job.req.orbit * .01745329252 : 0.0);
+        model_view ? thumbnail_view::showing({model_shape->half_x * 2, model_shape->half_y * 2, model_shape->height},
+                                             job.req.orbit * .01745329252)
+                   : thumbnail_view::Basis{};
     const map::Vec3 dir =
         model_view ? map::Vec3{model_basis.forward[0], model_basis.forward[1], model_basis.forward[2]}
                    : map::Vec3{std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), -std::sin(pitch)};
@@ -1456,6 +1537,8 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         const double c = std::cos(live->orbit.light), sn = std::sin(live->orbit.light);
         sun = {kToSun.x * c - kToSun.y * sn, kToSun.x * sn + kToSun.y * c, kToSun.z};
     }
+    if (job.req.lighting == 2)
+        sun = {-sun.x, -sun.y, sun.z}; // rim light: from behind
     map::NativeFrame nf;
     nf.camera_origin[0] = float(eye.x);
     nf.camera_origin[1] = float(eye.y);
@@ -1463,16 +1546,31 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     nf.sun_direction[0] = float(sun.x);
     nf.sun_direction[1] = float(sun.y);
     nf.sun_direction[2] = float(sun.z);
-    for (int k = 0; k < 3; ++k)
-    {
-        nf.sun_color[k] = kSunColor;
-        nf.sky_color[k] = kSkyColor;
-    }
     nf.render_target_size[0] = float(w);
     nf.render_target_size[1] = float(h);
     nf.z_near = float(n);
     nf.z_far = float(f);
-    nf.environment_cube = nullptr;
+    // Game shaders and the user's own textures stand in the studio's light rig, as the model thumbnails do: key light,
+    // reflection cube and directional ambient, all turned to the sun. Designed surface code and palette layers have an
+    // environment made from their sun and sky, so they keep those.
+    const float sun_scale = job.req.lighting == 1 ? 1.6f : job.req.lighting == 2 ? .65f : 1.f,
+                sky_scale = job.req.lighting == 1 ? 1.45f : job.req.lighting == 2 ? .4f : 1.f;
+    const auto to_studio = preview_studio::orientation_for_key(sun.x, sun.y);
+    const bool studio_light = !program && !layer;
+    nf.environment_cube = studio_light ? g.studio_cube.get(g.device.Get(), &ctx, to_studio) : nullptr;
+    if (studio_light && !nf.environment_cube)
+    {
+        static std::string logged;
+        if (std::exchange(logged, g.studio_cube.last_error()) != g.studio_cube.last_error())
+            std::fprintf(stderr, "[material preview] studio reflections: %s\n", logged.c_str());
+    }
+    for (int k = 0; k < 3; ++k)
+    {
+        nf.sun_color[k] = (nf.environment_cube ? preview_studio::key_color : kSunColor) * sun_scale;
+        nf.sky_color[k] = (nf.environment_cube ? preview_studio::studio_ambient().mean[k] : kSkyColor) * sky_scale;
+    }
+    if (nf.environment_cube)
+        preview_studio::ambient_gradient(to_studio, nf.sky_color, nf.ambient_gradient);
     // Saved so the caller's frame (backbuffer, viewport) is untouched.
     ComPtr<ID3D11RenderTargetView> saved_rtv;
     ComPtr<ID3D11DepthStencilView> saved_dsv;
@@ -1520,7 +1618,7 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     sr.center = {0, 0, target_z};
     sr.half_extent = std::clamp(height * 2.2, 64.0,
                                 16384.0); /* the shadow system accepts 64..16384 units; small props failed below */
-    sr.light = job.req.lighting == 2 ? map::Vec3{-sun.x, -sun.y, sun.z} : sun;
+    sr.light = sun;
     sr.geometry_stamp = geometry_stamp;
     sr.material_stamp = material_stamp;
     sr.frame_serial = ++g.shadow_serial;
@@ -1532,19 +1630,19 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     const bool shadow_ok = g.shadow->update(mesh->vertices.Get(), mesh->count, casters, sr, shadow_error);
     // Frame constants.
     ctx.UpdateSubresource(g.camera.Get(), 0, nullptr, &cam, 0, 0);
-    StudioConstants st{{float(sun.x), float(sun.y), float(sun.z), 0}, {kSunColor, kSunColor, kSunColor, 0},
-                       {kSkyColor, kSkyColor, kSkyColor, 0},          {0, 0, float(occ_z), float(occ_r)},
+    const float key = kSunColor * sun_scale, fill = kSkyColor * sky_scale;
+    StudioConstants st{{float(sun.x), float(sun.y), float(sun.z), 0}, {key, key, key, 0},
+                       {fill, fill, fill, 0},          {0, 0, float(occ_z), float(occ_r)},
                        {preview_studio::floor_albedo[0], preview_studio::floor_albedo[1], preview_studio::floor_albedo[2],
                         transparent ? 1.f : 0.f},  {float(w), float(h), float(kSupersample), 1}};
-    if (job.req.lighting)
+    ctx.UpdateSubresource(g.studio.Get(), 0, nullptr, &st, 0, 0);
+    if (nf.environment_cube) // the boxes are aimed at the model: the floor takes the key light and the ceiling's light
         for (int k = 0; k < 3; ++k)
         {
-            st.sun_color[k] = nf.sun_color[k] *= job.req.lighting == 1 ? 1.6f : .65f;
-            st.sky[k] = nf.sky_color[k] *= job.req.lighting == 1 ? 1.45f : .4f;
-            if (job.req.lighting == 2 && k < 2)
-                st.sun[k] = nf.sun_direction[k] *= -1;
+            st.sun_color[k] = nf.sun_color[k];
+            st.sky[k] = preview_studio::room_ceiling[k] * sky_scale;
         }
-    ctx.UpdateSubresource(g.studio.Get(), 0, nullptr, &st, 0, 0);
+    ctx.UpdateSubresource(g.stage.Get(), 0, nullptr, &st, 0, 0);
     const float clear[4] = {0, 0, 0, transparent ? 0.f : 1.f};
     ID3D11RenderTargetView *rtv = tg.hdr_msaa_rtv.Get();
     ctx.OMSetRenderTargets(1, &rtv, tg.dsv.Get());
@@ -1556,7 +1654,7 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     ctx.HSSetShader(nullptr, nullptr, 0);
     ctx.DSSetShader(nullptr, nullptr, 0);
     ctx.GSSetShader(nullptr, nullptr, 0);
-    ID3D11Buffer *cbs[2] = {g.camera.Get(), g.studio.Get()};
+    ID3D11Buffer *cbs[2] = {g.camera.Get(), g.studio.Get()}, *stage[2] = {g.camera.Get(), g.stage.Get()};
     auto draw_backdrop = [&] {
         ctx.OMSetBlendState(nullptr, nullptr, 0xffffffff);
         ctx.OMSetDepthStencilState(g.depth_off.Get(), 0);
@@ -1564,7 +1662,7 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx.VSSetShader(g.full_vs.Get(), nullptr, 0);
         ctx.PSSetShader(g.backdrop_ps.Get(), nullptr, 0);
-        ctx.PSSetConstantBuffers(0, 2, cbs);
+        ctx.PSSetConstantBuffers(0, 2, stage);
         ctx.Draw(3, 0);
     };
     auto draw_floor = [&] {
@@ -1574,9 +1672,9 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx.VSSetShader(g.ground_vs.Get(), nullptr, 0);
         ctx.GSSetShader(nullptr, nullptr, 0);
-        ctx.VSSetConstantBuffers(0, 2, cbs);
+        ctx.VSSetConstantBuffers(0, 2, stage);
         ctx.PSSetShader(g.ground_ps.Get(), nullptr, 0);
-        ctx.PSSetConstantBuffers(0, 2, cbs);
+        ctx.PSSetConstantBuffers(0, 2, stage);
         g.shadow->bind_receiver(shadow_ok);
         ctx.Draw(6, 0);
     };
@@ -1598,7 +1696,8 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         ctx.OMSetBlendState(nullptr, nullptr, 0xffffffff);
         ctx.RSSetState(g.raster.Get());
         g.shadow->bind_receiver(shadow_ok);
-        draw_surface(g, ctx, *mesh, cbs, surface, *job.req.surface, !transparent);
+        draw_surface(g, ctx, *mesh, nf.environment_cube ? stage : cbs, surface, *job.req.surface, !transparent, 0, ~0u,
+                     nullptr, nf.environment_cube ? &nf : nullptr);
     }
     else if (layer)
         draw_layer(g, ctx, *mesh, cbs, layer.Get());
@@ -2174,10 +2273,22 @@ std::shared_ptr<const MaterialPreviewImage> material_preview_poll(const Material
     return {};
 }
 
-ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, ui::ThumbSize size)
+namespace
+{
+// A list's picture of a model shows the model alone, as the shared model thumbnails do (map_model_thumbnail): no floor,
+// shadow or backdrop, so the card or row that shows it is its ground. Studio images bring their own.
+MaterialPreviewRequest thumb_request(const MaterialPreviewRequest &request, unsigned side)
 {
     auto r = request;
-    r.side = ui::thumb_side(size);
+    r.side = side;
+    r.transparent |= !r.studio && (r.model || r.model_asset);
+    return r;
+}
+}
+
+ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, ui::ThumbSize size)
+{
+    const auto r = thumb_request(request, ui::thumb_side(size));
     const auto key = material_preview_key(r);
     auto cached = ui::thumbnail_cached(key, size);
     if (cached.ready || cached.pending || cached.failed)
@@ -2255,8 +2366,7 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
         std::erase_if(g_sized_thumbs, [frame](const auto &e) { return frame - e.second.used > 1; });
         std::erase_if(g_sized_latest, [](const auto &e) { return !g_sized_thumbs.contains(e.second); });
     }
-    auto r = request;
-    r.side = material_preview_thumb_side(pixels);
+    const auto r = thumb_request(request, material_preview_thumb_side(pixels));
     const auto key = material_preview_key(r);
     ui::ThumbResult out;
     auto &entry = g_sized_thumbs[key];
@@ -2269,9 +2379,7 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
     }
     if (!entry.subject)
     {
-        auto subject = request;
-        subject.side = 0;
-        entry.subject = material_preview_key(subject);
+        entry.subject = material_preview_key(thumb_request(request, 0));
         entry.first = frame;
     }
     // Until this size is rendered the subject's last picture stands in, and a size that is still changing (a dragged
@@ -2327,8 +2435,7 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
 
 std::string material_preview_failure(const MaterialPreviewRequest &request, unsigned pixels)
 {
-    auto r = request;
-    r.side = material_preview_thumb_side(pixels);
+    const auto r = thumb_request(request, material_preview_thumb_side(pixels));
     const auto key = material_preview_key(r);
     auto &s = service();
     std::lock_guard lock(s.mu);

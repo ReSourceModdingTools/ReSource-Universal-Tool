@@ -145,8 +145,8 @@ class ResolutionCache:
         identity = self._key(rsx_exe, packages)
         values = list(guids)
         _check(
-            len(values) <= 10_000_000 and all(_selector_valid(value) for value in values),
-            'Invalid/excessive bulk source selector list.',
+            all(_selector_valid(value) for value in values),
+            'Invalid bulk source selector list.',
         )
         selected = sorted(set(values), key=str)
         roots = {}
@@ -563,7 +563,6 @@ def resolve_vpk_materials(
         if identity not in seen:
             supplied.append(path)
             seen.add(identity)
-    _check(len(supplied) <= 10_000_000, "Excessive supplied RPAK count")
     if not supplied and not any(Path(p).suffix.casefold() == '.vpk' for p in packages):
         return {"evidence": {}, "missing": ["material/" + key + ".rpak" for key in requested], "exported": []}
     _check(rsx_exe and Path(rsx_exe).is_file(), "Locate ReSource ReSearch before resolving packed materials")
@@ -793,7 +792,6 @@ def resolve_missing_material_files(root, packages, rsx_exe, emit=None, cancel=No
         _check(
             material.is_relative_to(root) and not material.is_symlink(), 'Native material leaves selected source root.'
         )
-        _check(material.stat().st_size <= 4 * 1024 * 1024, 'Excessive native material metadata.')
         obj = json.loads(material.read_text(encoding='utf-8-sig'))
         if not isinstance(obj, dict) or 'shaderType' not in obj:
             continue

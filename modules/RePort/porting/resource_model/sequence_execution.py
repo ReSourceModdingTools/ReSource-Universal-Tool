@@ -88,9 +88,9 @@ def execute_sequences(
         count, table = reader.unpack('2i', studio('localanim_pair', version))
         stride = studio('animdesc_stride', version)
         work = 0
-        for at in reader.array(table, count, stride, maximum=65536):
+        for at in reader.array(table, count, stride):
             frames = reader.i32(at + 16)
-            if frames < 0 or frames > 1000000:
+            if frames < 0:
                 raise FormatError('Invalid source animation duration in workload estimate')
             work += frames * bone_count
         settings['source_frame_bone_estimate'] = work
@@ -119,9 +119,6 @@ def execute_sequences(
     result = {}
     reports = {}
     retained = 0
-    receipt_bytes = receipt_records = 0
-    memory = settings.get('available_memory_bytes')
-    budget = memory if memory else 128 * 1024**2
     try:
         for indices in chunks:
             futures[
@@ -132,13 +129,7 @@ def execute_sequences(
             expected = {labels[index] + '.rseq' for index in futures[future]}
             if set(converted) != expected or result.keys() & converted.keys():
                 raise FormatError('Parallel sequence worker changed source identities')
-            receipt_bytes += report.get('event_policy_receipt_bytes', 0)
-            receipt_records += len(report.get('removed_events', []))
-            if receipt_bytes > 64 * 1024**2 or receipt_records > 65536:
-                raise FormatError('Parallel removed-event receipts exceed the aggregate resource budget')
             retained += sum(len(raw) for raw in converted.values())
-            if retained > budget:
-                raise FormatError('Parallel sequence output exceeds retained-memory budget')
             result.update(converted)
             reports[futures[future][0]] = {'source_indices': futures[future], 'report': report}
     except BaseException:

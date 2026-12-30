@@ -127,7 +127,7 @@ void rml_enqueue(State &s, ReportMaterialsLane &l, const char *kind, std::vector
 void rml_track(State &s, ReportMaterialsLane &l)
 {
     const size_t queued = size_t(std::count_if(s.queue.begin(), s.queue.end(),
-                                               [](const auto &j) { return j.page == ReportMaterialsPage; }));
+                                               [](const auto &j) { return j.page == ReportMaterialsPage && !j.cancelled; }));
     if (queued < l.queuedSeen)
     {
         for (size_t n = l.queuedSeen - queued; n-- && !l.pending.empty();)
@@ -135,7 +135,7 @@ void rml_track(State &s, ReportMaterialsLane &l)
             l.runningKind = l.pending.front();
             l.pending.pop_front();
         }
-        l.mine = s.running;
+        l.mine = s.running && s.current.page == ReportMaterialsPage;
     }
     l.queuedSeen = queued;
     if (!s.running)
@@ -148,13 +148,7 @@ void rml_track(State &s, ReportMaterialsLane &l)
 }
 void rml_cancel(State &s, ReportMaterialsLane &l)
 {
-    std::erase_if(s.queue, [](const auto &j) { return j.page == ReportMaterialsPage; });
-    for (auto &row : s.prepared[ReportMaterialsPage])
-        if (row.state == 1)
-            row.state = 0;
-    if (l.mine)
-        if (auto h = s.job.load())
-            TerminateJobObject(h, 130);
+    cancel_jobs(s, ReportMaterialsPage);
     l.pending.clear();
     l.queuedSeen = 0;
 }
@@ -486,7 +480,7 @@ void rml_run_batch(State &s, ReportMaterialsLane &l, int batch)
 /* ---------------------------------------------------------------- drawing */
 const char *rml_state_label(int state)
 {
-    return state == 1 ? "Queued" : state == 2 ? "Running" : state == 3 ? "Converted" : state == 4 ? "Failed" : nullptr;
+    return state == 1 ? "Queued" : state == 2 ? "Running" : state == 3 ? "Converted" : state == 4 ? "Failed" : state == 5 ? "Cancelled" : nullptr;
 }
 void rml_texture_card(ShaderWorkspace &w, const char *id, const std::string &path, const char *caption, float side)
 {

@@ -100,7 +100,8 @@ static partial class StudioCompiler
     private static string NormalizeMaterial(string name)
     {
         string path = string.Join('/', name.Replace('\\', '/').Split('/').Where(part => part is not ("" or ".")));
-        if (path.Length is < 1 or > 255 || path.Any(character => character is < ' ' or > '~' or '"')
+        ValidatePathLetters("The material path", path);
+        if (path.Length is < 1 or > 255 || path.Contains('"')
             || path.Split('/').Contains(".."))
             throw new FormatException($"Invalid model material reference: {name}");
         return path;

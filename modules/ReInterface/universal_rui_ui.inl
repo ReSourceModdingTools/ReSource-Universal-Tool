@@ -2614,6 +2614,16 @@ int rui_tabs(ImVec2 at, int current, float &right)
     return clicked;
 }
 
+/* The open widget and Game RUI live in rui_tool_layout, which hands out their close questions. */
+std::function<bool(HWND)> ruiWidgetClose, ruiNativeClose;
+bool rui_widget_confirm_close(HWND owner)
+{
+    return !ruiWidgetClose || ruiWidgetClose(owner);
+}
+bool rui_native_confirm_close(HWND owner)
+{
+    return !ruiNativeClose || ruiNativeClose(owner);
+}
 void rui_tool_layout(State &s, ID3D11Device *device)
 {
     struct View
@@ -2658,6 +2668,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         ImVec2 canvasMenuAt{};
         bool pasteRequest = false;
         bool deleteRequest = false; // the trash button of the properties panel
+        std::string sentWidget, savedNative; // the texts a running save writes and the last Save project wrote
+        bool saveRequest = false; // Yes was answered when RUT was closed
         bool nativeHasImageInputs = false, openReport = false;
         int layer = -1, argument = -1, edit = -1, lastPage = -1, selectTab = -1, discardAction = 0;
         size_t awaiting = 0;
@@ -2776,7 +2788,64 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 });
             });
     };
+    // The lambdas from here to openNative only use the static view: closing RUT runs them outside this function.
+    static const auto saveNative = [] {
+        const auto parent = pick(true);
+        if (parent.empty())
+            return false;
+        try
+        {
+            const auto saved = save_rui_decompile(v.nativeProject, v.nativePath, path_utf8(parent), v.nativeImages);
+            v.nativeImages.dirty = false;
+            v.savedNative = json(v.nativeProject);
+            v.status = "Saved to " + path_text(saved, false);
+            return true;
+        }
+        catch (const std::exception &cause)
+        {
+            v.status = cause.what();
+            return false;
+        }
+    };
+    static const auto nativeUnsaved = [] {
+        return is_native_rui_project(v.nativeProject) &&
+               (v.nativeImages.dirty || (v.nativeFieldsDirty && json(v.nativeProject) != v.savedNative)) &&
+               !rsr::ui::tutorial::in_workspace(path_utf8(v.nativePath));
+    };
+    static const auto leaveNative = [](HWND owner) {
+        if (!nativeUnsaved())
+            return true;
+        const int answer = rsr::dialogs::message(owner, L"The game RUI has unsaved changes. Save them first?", L"ReInterface",
+                                                 MB_YESNOCANCEL | MB_ICONQUESTION);
+        return answer == IDYES ? saveNative() : answer == IDNO;
+    };
+    if (!ruiNativeClose)
+    {
+        ruiNativeClose = [](HWND owner) {
+            if (leaveNative(owner))
+                return true;
+            v.selectTab = 2;
+            state().page = NativeRuiPage;
+            state().workspace = true;
+            return false;
+        };
+        ruiWidgetClose = [](HWND owner) {
+            if (!v.dirty || (!v.path.empty() && rsr::ui::tutorial::in_workspace(path_utf8(v.path))))
+                return true;
+            const int answer = rsr::dialogs::message(owner, L"The widget has unsaved changes. Save them first?", L"ReInterface",
+                                                     MB_YESNOCANCEL | MB_ICONQUESTION);
+            if (answer == IDNO)
+                return true;
+            v.saveRequest = answer == IDYES; // saving checks the widget in a job, so RUT stays open
+            v.selectTab = 0;
+            state().page = RuiEditorPage;
+            state().workspace = true;
+            return false;
+        };
+    }
     auto openNative = [&](const std::string &path, const V &data, bool automatic = false) {
+        if (!leaveNative(GetActiveWindow()))
+            return false;
         v.nativePath = path;
         v.nativeBundle.SetNull();
         v.nativeAutomatic = automatic;
@@ -2797,6 +2866,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         if (automatic)
             v.nativeView = v.openFor < 0 ? 1 : v.openFor; // opened to be looked at, so it plays at once
         v.openFor = -1;
+        return true;
     };
     auto changeNative = [&](RuiPreviewAction action) {
         using Kind = RuiPreviewAction::Kind;
@@ -3090,8 +3160,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         control.Parse(read(path_utf8(path)).c_str());
                         if (control.HasParseError() || !is_native_rui_project(control))
                             throw Error("The RUI could not be read.");
-                        openNative(path, control, true);
-                        v.status = "Opened. Use File, Save project to keep a copy.";
+                        if (openNative(path, control, true))
+                            v.status = "Opened. Use File, Save project to keep a copy.";
                     }
                     catch (const std::exception &cause)
                     {
@@ -3106,7 +3176,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             if (v.saving)
             {
                 v.path = v.savePath;
-                v.dirty = false;
+                v.dirty = json(v.project) != v.sentWidget; // it can be edited while it is saved
                 v.saving = false;
                 v.savePath.clear();
                 v.status = "Saved " + v.path;
@@ -3153,8 +3223,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 control.Parse(read(path_utf8(path)).c_str());
                 if (control.HasParseError() || !is_native_rui_project(control))
                     throw Error("The RUI could not be read.");
-                openNative(path, control, true);
-                v.status = "Opened. Use File, Save project to keep a copy.";
+                if (openNative(path, control, true))
+                    v.status = "Opened. Use File, Save project to keep a copy.";
             }
         }
         catch (const std::exception &cause)
@@ -3258,8 +3328,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             }
             if (!candidate.HasParseError() && is_native_rui_project(candidate))
             {
-                openNative(path_text(fs::absolute(file).lexically_normal(), false), candidate);
-                v.status = "Opened the RUI project";
+                if (openNative(path_text(fs::absolute(file).lexically_normal(), false), candidate))
+                    v.status = "Opened the RUI project";
                 return;
             }
             if (candidate.HasParseError() || str(candidate, "format") != "s3-rui-preview")
@@ -3299,7 +3369,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         auto path = asNew || v.path.empty() ? pick(false, true) : v.path;
         if (path.empty())
             return;
-        write(scratch, json(v.project));
+        v.sentWidget = json(v.project);
+        write(scratch, v.sentWidget);
         v.savePath = path;
         v.saving = true;
         v.nativeJob = false;
@@ -4749,8 +4820,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         namespace tut = rsr::ui::tutorial;
         const bool open = is_native_rui_project(v.nativeProject);
         const bool workspaceFile = open && !v.nativePath.empty() && tut::in_workspace(path_utf8(v.nativePath));
-        const bool edited = v.nativeFieldsDirty || v.nativeImages.dirty;
-        const bool unsaved = open && edited && !workspaceFile;
+        const bool unsaved = nativeUnsaved();
         std::error_code error;
         const bool practice = workspaceFile && v.mode == 2 && !busy &&
                               fs::equivalent(path_utf8(v.nativePath), tut::example("nativerui/practice_control/control.json"), error);
@@ -5072,6 +5142,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
     }
     if (v.mode == 1)
         v.mode = 2;
+    if (!busy && std::exchange(v.saveRequest, false))
+        save(false);
     const auto newWidget = [&] {
         v.mode = 0;
         v.begun = true;
@@ -7094,23 +7166,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     v.nativeImages.dirty || !v.nativeImages.layers.empty())
                 {
                     if (request("save"))
-                    {
-                        const auto parent = pick(true);
-                        if (!parent.empty())
-                        {
-                            try
-                            {
-                                const auto saved = save_rui_decompile(v.nativeProject, v.nativePath, path_utf8(parent),
-                                                                      v.nativeImages);
-                                v.nativeImages.dirty = false;
-                                v.status = "Saved to " + path_text(saved, false);
-                            }
-                            catch (const std::exception &cause)
-                            {
-                                v.status = cause.what();
-                            }
-                        }
-                    }
+                        saveNative();
                 }
                 ImGui::SameLine();
                 ImGui::BeginDisabled(!v.nativeImages.layers.empty());

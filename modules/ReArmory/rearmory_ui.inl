@@ -70,7 +70,7 @@ struct Thumb
     std::shared_future<ModelLoad> job;
     ModelLoad m;
     std::future<float> measure;
-    float aspect = 0; /* height over width on the gun wall, once measured */
+    float aspect = 0; /* height over width, once measured */
 };
 enum Page : int
 {
@@ -127,6 +127,7 @@ struct Ui
     std::string tableId, tableRecord, tableRow, tableName, tableGame;
     ui::ListView tableList;
     bool textDirty = false;
+    std::string fileText, sentText; // the weapon file as last read, and the text the last save wrote
     std::map<std::string, std::string> edits;
     unsigned scratchN = 0;
     fs::path scratch;
@@ -793,10 +794,13 @@ void refresh(Ui &u, State &s)
             add_path(a, "--index", names);
     });
 }
+bool leave_text(Ui &u, State &s, const char *question);
 void open_project(Ui &u, State &s, const std::string &project)
 {
     if (project != u.project)
     {
+        if (!leave_text(u, s, "The weapon script has unsaved text. Save it before opening another weapon?"))
+            return;
         u.applied.clear();
         u.selMod.clear();
         u.selKey.clear();
@@ -831,6 +835,8 @@ struct EditOp
 void edit_ops(Ui &u, State &s, const std::string &label, const std::vector<EditOp> &ops)
 {
     if (u.project.empty() || ops.empty())
+        return;
+    if (!leave_text(u, s, "The weapon script has unsaved text. Save it before this change?"))
         return;
     rapidjson::StringBuffer b;
     rapidjson::Writer<rapidjson::StringBuffer> w(b);
@@ -869,14 +875,63 @@ void set_key(Ui &u, State &s, const std::string &key, const std::string &value)
     u.list.hold(key); // the new value may no longer match the filter; the row stays where it was edited
     edit(u, s, "set", key_path(u, key), &value);
 }
+constexpr const char *kSaveText = "Save weapon file";
 void save_text(Ui &u, State &s)
 {
     if (u.project.empty() || !u.textDirty)
         return;
     const auto file = fresh(u, "text", ".txt");
     write(file, u.text);
-    start(u, s, Kind::Edit, "Save weapon file",
+    u.sentText = u.text;
+    start(u, s, Kind::Edit, kSaveText,
           {"rearmory", "write-text", u.project, "--text-file", path_text(file, false), "--in-place"});
+}
+void collect(Ui &u, State &s, const std::function<bool(const Job &)> &wanted);
+bool tutorial_project(const Ui &u);
+/* Waits for edits still being written, so the unsaved mark and the file are current. */
+void settle_edits(Ui &u, State &s)
+{
+    const auto edits = [](const Job &j) { return j.kind == Kind::Edit; };
+    for (auto &j : u.jobs)
+        if (edits(j))
+            j.f.wait();
+    collect(u, s, edits);
+}
+/* Asked before typed text would be replaced: Yes saves it, No drops it. False: the text stays and nothing else may
+   happen (Cancel, or it could not be saved, which the page says). */
+bool leave_text(Ui &u, State &s, const char *question)
+{
+    if (!u.textDirty)
+        return true;
+    settle_edits(u, s);
+    if (u.textDirty && !tutorial_project(u))
+    {
+        const int answer = rsr::dialogs::message(GetActiveWindow(), wide(question).c_str(), L"ReArmory",
+                                                 MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (answer != IDYES && answer != IDNO)
+            return false;
+        if (answer == IDYES)
+        {
+            save_text(u, s);
+            settle_edits(u, s);
+            return !u.textDirty;
+        }
+    }
+    u.textDirty = false;
+    return true;
+}
+/* Asked on window close, as the other modules do. */
+bool confirm_close(HWND)
+{
+    auto &u = view();
+    auto &s = state();
+    settle_edits(u, s);
+    if (leave_text(u, s, "The weapon script has unsaved text. Save it before closing?"))
+        return true;
+    s.page = ReArmoryPage;
+    s.workspace = true;
+    u.page = kScriptPage;
+    return false;
 }
 std::vector<std::string> install_args(const Ui &u, const State &s)
 {
@@ -931,8 +986,15 @@ void finish(Ui &u, State &s, Job &j, J &d)
             break;
         u.doc.Swap(d);
         u.hasDoc = true;
-        u.text = text_of(member(u.doc, "text"));
-        u.textDirty = false;
+        {
+            const auto text = text_of(member(u.doc, "text"));
+            if (!u.textDirty)
+                u.text = text;
+            else if (text != u.fileText && text != u.sentText)
+                u.notice = "The weapon file changed while its text was edited here. Saving the text replaces that change";
+            u.fileText = text;
+            u.textDirty = u.text != text;
+        }
         u.edits.clear();
         std::vector<std::string> keep;
         for (auto &m : u.applied)
@@ -970,6 +1032,8 @@ void finish(Ui &u, State &s, Job &j, J &d)
         refresh(u, s); // the weapon's own checks use the tables
         break;
     case Kind::Edit:
+        if (j.label == kSaveText)
+            u.textDirty = u.text != u.sentText; // text typed since then is still unsaved
         u.tableStale = true;
         refresh(u, s);
         refresh_workspace(u, s);
@@ -1023,12 +1087,12 @@ void finish(Ui &u, State &s, Job &j, J &d)
         break;
     }
 }
-void poll(Ui &u, State &s)
+/* Takes the finished jobs that are wanted. They leave the list first: finishing a job can start new ones. */
+void collect(Ui &u, State &s, const std::function<bool(const Job &)> &wanted)
 {
-    /* collect first: finishing a job can start new ones */
     std::vector<Job> done;
     for (auto it = u.jobs.begin(); it != u.jobs.end();)
-        if (ready(it->f))
+        if (wanted(*it) && ready(it->f))
         {
             done.push_back(std::move(*it));
             it = u.jobs.erase(it);
@@ -1051,6 +1115,10 @@ void poll(Ui &u, State &s)
             u.notice = j.label + ": " + err;
         note_log(u, j.label + " failed: " + err);
     }
+}
+void poll(Ui &u, State &s)
+{
+    collect(u, s, [](const Job &) { return true; });
     if (job_of(u, Kind::Workspace))
     {
         load_snapshot(u, s);
@@ -1851,42 +1919,12 @@ enum class ThumbState
     NoMesh, /* loaded, but only bones and animations: nothing of its own to draw */
     Failed
 };
-/* On the wall a gun hangs in profile without a backdrop: the shared thumbnail camera turned back from its
-   three-quarter angle to face the long side. */
-constexpr int kWallOrbit = -int(thumbnail_view::kThreeQuarterDegrees);
-/* Height over width of a model as that camera sees it. */
-float wall_aspect(const ModelPreview &m)
+/* Height over width of a model as its picture shows it: only what the thumbnail draws counts. */
+float picture_aspect(const ModelPreview &m)
 {
-    /* only what the thumbnail draws counts: the most detailed LOD with the default bodies */
-    std::vector<bool> drawn(m.vertices.size(), m.submeshes.empty());
-    auto lod = std::numeric_limits<std::uint32_t>::max();
-    for (const auto &mesh : m.submeshes)
-        lod = std::min(lod, mesh.lod);
-    for (const auto &mesh : m.submeshes)
-        if (mesh.lod == lod && !mesh.bodymodel)
-            for (size_t i = mesh.first_index; i < std::min(m.indices.size(), size_t(mesh.first_index) + mesh.index_count); ++i)
-                if (m.indices[i] < drawn.size())
-                    drawn[m.indices[i]] = true;
-    thumbnail_view::Footprint f;
-    for (size_t i = 0; i < m.vertices.size(); ++i)
-        if (drawn[i])
-            f.add(m.vertices[i].position[0], m.vertices[i].position[1]);
-    const auto b = thumbnail_view::basis(thumbnail_view::eye_azimuth(f) + kWallOrbit * std::numbers::pi / 180);
-    double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
-    for (size_t n = 0; n < m.vertices.size(); ++n)
-    {
-        if (!drawn[n])
-            continue;
-        const auto &v = m.vertices[n];
-        const thumbnail_view::Vec p{v.position[0], v.position[1], v.position[2]};
-        const double at[2] = {thumbnail_view::dot(p, b.right), thumbnail_view::dot(p, b.up)};
-        for (int i = 0; i < 2; ++i)
-        {
-            lo[i] = std::min(lo[i], at[i]);
-            hi[i] = std::max(hi[i], at[i]);
-        }
-    }
-    return hi[0] > lo[0] && hi[1] > lo[1] ? float((hi[1] - lo[1]) / (hi[0] - lo[0])) : 1.f;
+    return float(thumbnail_view::showing_aspect([&](auto add) {
+        each_shown_vertex(m, [&](const PreviewVertex &v) { add(v.position[0], v.position[1], v.position[2]); });
+    }));
 }
 /* The side a square picture is drawn at so that a model of this aspect (height over width) fills the box. */
 float picture_side(ImVec2 box, float aspect)
@@ -1895,12 +1933,10 @@ float picture_side(ImVec2 box, float aspect)
 }
 /* The render of one request at the size its box shows it; Busy while the shared renderer works on it. */
 ImTextureID request_thumb(Ui &u, MaterialPreviewRequest req, const std::string &ref, std::string &why, ThumbState &state,
-                          bool wall, ImVec2 box, float aspect)
+                          ImVec2 box, float aspect)
 {
     const float scale = std::max(1.f, ImGui::GetIO().DisplayFramebufferScale.x);
-    const auto size = unsigned(std::ceil(std::max(1.f, picture_side(box, wall ? aspect : 1.f)) * scale));
-    req.transparent = wall;
-    req.orbit = wall ? kWallOrbit : req.orbit;
+    const auto size = unsigned(std::ceil(std::max(1.f, picture_side(box, aspect)) * scale));
     const auto th = material_preview_thumb(req, size);
     if (th.ready)
     {
@@ -1921,7 +1957,7 @@ ImTextureID request_thumb(Ui &u, MaterialPreviewRequest req, const std::string &
     return {};
 }
 ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::string &ref, std::string &why,
-                        ThumbState &state, bool wall, ImVec2 box, float &aspect)
+                        ThumbState &state, ImVec2 box, float &aspect)
 {
     auto &t = u.thumbs[project + "\n" + ref];
     if (t.job.valid() && ready(t.job))
@@ -1938,7 +1974,7 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
     }
     if (t.m.model)
     {
-        if (wall && !(t.aspect > 0))
+        if (!(t.aspect > 0))
         {
             /* the thumbnail draws the reference pose, so that is what is measured; it reads sequence data */
             if (!t.measure.valid())
@@ -1949,13 +1985,13 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
                         std::string note;
                         if (r.model_package && r.model_asset)
                             if (auto posed = ::rsr::map::model_reference_pose(*m.packs, *r.model_package, *r.model_asset, *m.model, note))
-                                return wall_aspect(*posed);
+                                return picture_aspect(*posed);
                     }
                     catch (const std::exception &)
                     {
                         /* no readable sequence: the thumbnail keeps the bind pose too */
                     }
-                    return wall_aspect(*m.model);
+                    return picture_aspect(*m.model);
                 });
             if (!ready(t.measure))
             {
@@ -1966,7 +2002,7 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
             t.aspect = t.measure.get();
         }
         aspect = t.aspect;
-        return request_thumb(u, thumb_request(t.m), ref, why, state, wall, box, aspect);
+        return request_thumb(u, thumb_request(t.m), ref, why, state, box, aspect);
     }
     if (!t.m.error.empty())
     {
@@ -2020,11 +2056,10 @@ struct Picture
 {
     ImTextureID tex{};
     std::string shown, why;
-    float aspect = 1;     /* height over width of the model, wall pictures only */
+    float aspect = 1;     /* height over width of the model */
     bool missing = false; /* nothing to draw and nothing still loading */
 };
-Picture model_picture(Ui &u, State &s, const std::string &project, const std::vector<std::string> &refs, bool wall,
-                      ImVec2 box)
+Picture model_picture(Ui &u, State &s, const std::string &project, const std::vector<std::string> &refs, ImVec2 box)
 {
     Picture out;
     std::string meshless;
@@ -2034,7 +2069,7 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
         std::string w;
         ThumbState st = ThumbState::Busy;
         out.missing = false;
-        out.tex = model_thumb(u, s, project, ref, w, st, wall, box, out.aspect);
+        out.tex = model_thumb(u, s, project, ref, w, st, box, out.aspect);
         if (st == ThumbState::Ready)
         {
             out.shown = ref;
@@ -2062,7 +2097,7 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
             ThumbState st = ThumbState::Busy;
             std::string w;
             out.aspect = 1;
-            out.tex = request_thumb(u, *req, u.armsThumbAsset->name, w, st, wall, box, out.aspect);
+            out.tex = request_thumb(u, *req, u.armsThumbAsset->name, w, st, box, out.aspect);
             waiting = st == ThumbState::Busy;
             if (out.tex)
                 out.shown = meshless + "\nNo visible mesh; showing the first-person arms " + u.armsThumbAsset->name;
@@ -2082,9 +2117,9 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
    clicked. */
 bool thumb_box(Ui &u, State &s, const char *id, ImVec2 p, ImVec2 size, const std::string &project, const std::string &ref)
 {
-    const auto pic = model_picture(u, s, project, {ref}, false, size);
+    const auto pic = model_picture(u, s, project, {ref}, size);
     const ImVec2 q{p.x + size.x, p.y + size.y};
-    const float side = std::min(size.x, size.y);
+    const float side = picture_side(size, pic.aspect);
     const ImVec2 a{p.x + (size.x - side) * .5f, p.y + (size.y - side) * .5f};
     const bool hit = hit_area(id, p, q);
     rect(p, q, C(u, "picture"), L(u, "field_radius"));
@@ -4362,7 +4397,7 @@ void weapons_list(Ui &u, State &s, float w, float h)
             Picture pic;
             const ImVec2 room{ww - 2 * inset, picture - 2 * inset};
             if (ImGui::IsRectVisible(a, b))
-                pic = model_picture(u, s, project, weapon_model_refs(u, x), true, room);
+                pic = model_picture(u, s, project, weapon_model_refs(u, x), room);
             tip(weapon + "\n" + (err.empty() ? origin_text(u, x) : err) +
                 (pic.tex || pic.why.empty() ? std::string() : "\n" + pic.why));
             wall_picture(u, pic, {a.x + inset, a.y + inset}, {m.x - inset, m.y - inset});
@@ -5113,7 +5148,9 @@ void file_menu(Ui &u, State &s)
         name(2);
     RSR_TUT_CONTROL("rearmory.duplicate");
     if (menu_row(u, "Open", w))
-        if (auto folder = pick(true); !folder.empty())
+        if (auto folder = pick(true);
+            !folder.empty() &&
+            leave_text(u, s, "The weapon script has unsaved text. Save it before opening another weapon?"))
         {
             /* a project folder opens in its workspace; any other folder becomes the workspace */
             if (path_exists(path_utf8(folder) / "rearmory.json"))

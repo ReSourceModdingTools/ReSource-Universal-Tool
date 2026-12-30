@@ -18,6 +18,7 @@ enum class ShaderCmd : int
     SaveBatchAs,
     LoadExample,
     RunAll,
+    CancelRun,
     RunJob,
     NewJob,
     RemoveJob,
@@ -218,6 +219,7 @@ struct ShaderWorkspace
     bool convertOptions = false; // More options of the Convert tab, and its page
     int convertTab = 0;
     std::string fieldsShader, fieldsBuffer; // the files the last read of the parameters was for
+    std::string sentEdits, sentOutput; // the changed parameters as last sent to a file, and that file
     void framePreview()
     {
         orbit = light = 0;
@@ -239,6 +241,7 @@ struct ShaderWorkspace
     /* Batch run in flight: request file, run ID, host page, phase (0 idle, 1 queued, 2 running) and live progress. */
     std::string runRequest, runId, runError;
     int runPage = -1, runPhase = 0, runIndex = -1, runCount = 0;
+    bool runCancelled = false; // the last run ended by a cancel
     size_t runCompleted = 0, progressSeen = 0;
     std::shared_ptr<ShaderRefJob> refJob;
     std::string logText;
@@ -954,6 +957,44 @@ void shader_open(const std::string &path, bool folder)
         return;
     const auto p = path_utf8(path);
     ShellExecuteW(nullptr, L"open", (folder ? p.parent_path() : p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+/* Changed parameters that are in no file yet. The writer never replaces a file, so a file at the sent path holds them. */
+bool shader_parameters_unsaved(const ShaderWorkspace &w)
+{
+    if (!w.edits.IsObject() || !w.edits.MemberCount() ||
+        (!w.fieldsShader.empty() && ui::tutorial::in_workspace(path_utf8(w.fieldsShader))))
+        return false;
+    std::error_code ec;
+    return w.sentOutput.empty() || w.sentEdits != json(w.edits) || !fs::is_regular_file(path_utf8(w.sentOutput), ec);
+}
+/* The changed parameters are shared with ReDesign: they belong to its material when it uses the shader they are for. */
+bool shader_parameters_of_material(const State &s, const ShaderWorkspace &w)
+{
+    const auto it = s.values.find("materials/create/shaderset");
+    return !w.fieldsShader.empty() && it != s.values.end() && it->second == w.fieldsShader;
+}
+int shader_parameters_question(HWND owner)
+{
+    return rsr::dialogs::message(owner, L"The changed parameters are not saved. Save them first?", L"ReShader",
+                                 MB_YESNOCANCEL | MB_ICONQUESTION);
+}
+/* Closing RUT with changed parameters. Saving runs as a job, so RUT stays open and shows the page. */
+bool shader_parameters_confirm_close(HWND owner)
+{
+    auto &s = state();
+    auto &w = shader_workspace();
+    if (!shader_parameters_unsaved(w) || shader_parameters_of_material(s, w))
+        return true;
+    const int answer = shader_parameters_question(owner);
+    if (answer == IDNO)
+        return true;
+    if (answer == IDYES)
+    {
+        s.page = BuffersPage;
+        s.workspace = true;
+        w.cmd = ShaderCmd::ExportUber;
+    }
+    return false;
 }
 /* Uber reflection through the material-buffer tool, run from ReShader's Uber workspace or from ReDesign. */
 void shader_load_uber(State &s, ShaderWorkspace &w, const std::string &shader, const std::string &buffer)

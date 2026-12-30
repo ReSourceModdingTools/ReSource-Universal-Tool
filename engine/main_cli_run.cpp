@@ -2,6 +2,7 @@
 // and its rsr::run_cli / run_cli_checked / load_profile entry points. Only the headers this code uses are included,
 // so map-editor header edits no longer recompile it; wmain stays in main.cpp.
 #include "engine/ui_kit.hpp"
+#include "foundation/close_questions.hpp"
 #include "foundation/load_trace.hpp"
 #include "foundation/local_folder.hpp"
 #include "foundation/map_vpk_source.hpp"
@@ -18,6 +19,7 @@
 #include "foundation/resource_pool.hpp"
 #include <wrl/client.h>
 #include "formats/atlas.hpp"
+#include "modules/ReDesign/camo/camo_design.hpp"
 #include "engine/scene_view.hpp"
 #include "foundation/universal.hpp"
 #include "formats/contextual_export.hpp"
@@ -85,6 +87,9 @@ namespace rsr
 {
 void test_game_material_packages();
 void test_material_references();
+void test_job_queue();
+void test_port_selection();
+void test_prepared_record();
 void test_asset_locator_order();
 }
 namespace
@@ -1113,6 +1118,7 @@ void self_test()
     };
     check_family("rpak", test_rpak);
     check_family("rpak-chain", test_rpak_chain);
+    check_family("close-questions", test_close_questions);
     check_family("stream-dedup", test_stream_dedup);
     check_family("scratch-cleanup", test_scratch);
     check_family("vpk", test_vpk);
@@ -1136,6 +1142,9 @@ void self_test()
     check_family("efct-edit", efct_edit::test_efct_edit);
     check_family("guid", test_guid);
     check_family("wrap", test_wrap);
+    check_family("job-queue", test_job_queue);
+    check_family("port-selection", test_port_selection);
+    check_family("prepared-record", test_prepared_record);
     check_family("rpak-resident-models", test_rpak_resident_models);
     check_family("rpak-codec", test_rpak_codec);
     check_family("studio-model", test_studio_model);
@@ -1153,6 +1162,7 @@ void self_test()
     check_family("animation-preview", test_animation_preview);
     check_family("audio", test_audio);
     check_family("atlas", test_atlas);
+    check_family("camo design", test_camo_design);
     check_family("settings", test_settings);
     check_family("game-material-packages", test_game_material_packages);
     check_family("material-references", test_material_references);
@@ -1233,7 +1243,7 @@ int run(Options o)
                "Module groups: [--project FILE] GROUP [ARGUMENTS] (GROUP --help for usage)\n  project pipeline maps "
                    "audio research porting models studio shaders materials material-buffer shader-native\n  "
                    "shader-design atlas particles packing rui rui-project conversion-batch catalog native-analysis "
-                   "\n  menu-lighting runtime-diagnostics source-bloom source-customization\n"
+                   "\n  menu-lighting runtime-diagnostics source-bloom source-customization camos\n"
                    "  redeploy plugins relocalize rearmory cleanup sequence interact efct-edit source-exposure\n"
                "Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is forensic data, not "
                "conversion-ready.\n";

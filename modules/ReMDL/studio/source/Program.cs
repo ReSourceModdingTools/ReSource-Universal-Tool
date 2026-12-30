@@ -16,15 +16,22 @@ static partial class StudioCompiler
 
     public static int Main(string[] arguments)
     {
+        // The programs that start ReMDL read its output as UTF-8. The console's own code page drops letters of paths.
+        if (Console.IsOutputRedirected)
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+        if (Console.IsErrorRedirected)
+            Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
         if (arguments.Length == 0 || arguments is ["--help"] or ["-h"]
             || arguments.Length == 2 && arguments[1] is "--help" or "-h")
         {
             Console.WriteLine("""
                 remdl gui
                 remdl append --target tf2|apex-s3|both --out DIR [--jobs N]
+                    [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
                     [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc -- SOURCES...
                 remdl compile --target tf2|apex-s3|both --out DIR [--jobs N]
+                    [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
                     [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc
                 remdl decompile --out DIR [--jobs N] [--vg FILE] [--phy FILE] [--modelname PATH] [--definebone]
@@ -49,8 +56,13 @@ static partial class StudioCompiler
                 remdl texturegroup-create --out DIR --name NAME skins.json
                 remdl materials-create --out DIR --name NAME materials.json
                 remdl sequence-metadata [--rig input.rrig] input.mdl|input.rmdl|input.rseq
-                remdl sequence-create --out DIR [--name NAME] [--fps N] [--loop] [--weightlist NAME] [--activity NAME]
-                    [--activity-weight N] input.smd|input.dmx [-- QC_SEQUENCE_OPTIONS]
+                remdl sequence-create --out DIR [--name NAME] [--fps N] [--loop] [--weightlist NAME]
+                    [--activity NAME] [--activity-weight N] [--activity-id N] [--modifiers FILE.json]
+                    [--delta | --predelta] [--subtract FILE.smd [--subtract-frame N]]
+                    [--fadein SECONDS] [--fadeout SECONDS] [--frames-start N] [--frames-end N] [--reverse]
+                    [--snap] [--autoplay] [--hidden] [--realtime] [--cycle-pose NAME]
+                    [--events FILE.json] [--blend FILE.json] [--pose-parameters FILE.json] [--layers FILE.json]
+                    [--native FILE.json] input.smd|input.dmx [-- QC_SEQUENCE_OPTIONS]
                 remdl weightlist-create --out DIR --name NAME
                     input.qc|input.smd|input.dmx|input.mdl|input.rmdl|input.rrig [-- BONE WEIGHT ...]
                 remdl -definebones input.qc|input.smd|input.dmx|input.mdl|input.rmdl|input.rrig
@@ -357,7 +369,7 @@ static partial class StudioCompiler
             {
                 var withCollision = files.ToDictionary(item => item.Key, item => item.Value);
                 withCollision.Add(".collision.smd",
-                    Encoding.ASCII.GetBytes(WriteCollisionSmd(asset.Bones, asset.Collision)));
+                    Encoding.UTF8.GetBytes(WriteCollisionSmd(asset.Bones, asset.Collision)));
                 files = withCollision;
             }
             WriteOutputs(output, Path.ChangeExtension(name, null)!, files);

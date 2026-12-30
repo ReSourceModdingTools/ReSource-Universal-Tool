@@ -222,7 +222,7 @@ std::string project_tool_label(const std::string &tool)
                       {"packing", "RePackage"},
                       {"rui", "Native RUI"},
                       {"rui-project", "ReInterface"},
-                      {"atlas", "Atlas"},
+                      {"atlas", "Sheets"},
                       {"particles", "ReIgnite"},
                       {"audio", "ReAudition"},
                       {"sequence", "Sequence"},

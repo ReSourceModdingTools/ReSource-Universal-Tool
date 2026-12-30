@@ -172,7 +172,7 @@ void animation_audio_controls(App &a)
             dialog.lpstrFile = file.data();
             dialog.nMaxFile = DWORD(file.size());
             dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-            if (GetOpenFileNameW(&dialog))
+            if (rsr::dialogs::open_file(&dialog))
             {
                 a.animation_audio.clear();
                 a.animation_bank = file.data();

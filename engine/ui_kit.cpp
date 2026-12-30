@@ -2,6 +2,7 @@
 // Rules: no per-frame heap allocation, no separators in UI text, flat fills and 1 px lines only.
 #include "engine/ui_kit.hpp"
 #include "foundation/ui_tutorial.hpp"
+#include "foundation/ui_drive.hpp"
 #include "formats/settings.hpp"
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -256,6 +257,8 @@ const char *label_end(const char *label)
 
 void tooltip(const char *text)
 {
+    if (ui_drive::active())
+        ui_drive::hint(text);
     if (text && *text && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", text);
 }
@@ -1149,10 +1152,10 @@ const ModuleInfo &module_info(Module module)
         {"Model converter", "Models", Icon::Converter, hex(0x6fa8dc), "Convert models between formats", false},
         {"ReShader", "Shaders and materials", Icon::ReShader, hex(0xb07cff), "Design and generate shaders"},
         {"RePaint", "Shaders and materials", Icon::RePaint, hex(0x33d6aa),
-         "Build camo palettes, model skins and materials"},
-        {"ReDesign", "Shaders and materials", Icon::ReDesign, hex(0xe06c9f), "Design and generate materials"},
+         "Camo palettes, model skins and materials", false},
+        {"ReDesign", "Shaders and materials", Icon::ReDesign, hex(0xe06c9f), "Design materials, camos and texture sheets"},
         {"Buffers", "Shaders and materials", Icon::Buffers, hex(0xc58af9), "Parameters of a material", false},
-        {"Atlas", "Shaders and materials", Icon::Atlas, hex(0x7cc46a), "Pack texture atlases"},
+        {"Atlas", "Shaders and materials", Icon::Atlas, hex(0x7cc46a), "Texture atlases, interface pictures and flipbooks", false},
         {"ReBuild", "Editors", Icon::ReBuild, hex(0x4caf7a), "Edit maps"},
         {"ReInterface", "Editors", Icon::ReInterface, hex(0x58c4dc), "Edit RUI layouts, widgets and use prompts"},
         {"ReLocalize", "Editors", Icon::ReLocalize, hex(0xd555c8), "Load, compare, merge and check localization"},
@@ -1632,7 +1635,7 @@ bool segmented(const char *id, int *value, const char *const *labels, int count,
         x += seg_w;
     }
     ImGui::PopID();
-    if (tutorial::g_live)
+    if (RSR_TUT_LIVE_)
         tutorial::detail::mark_group(RSR_TUT_FAMILY_("kit.segmented.", Int), id, all.Min, all.Max, changed);
     changed |= RSR_TUT_INT_N("kit.segmented.", id, value);
     return changed;
@@ -1681,6 +1684,10 @@ bool toggle_switch(const char *id, bool *on)
         changed = true;
     }
     const bool active = on && *on;
+    [[maybe_unused]] ImGuiContext &g = *ImGui::GetCurrentContext();
+    IMGUI_TEST_ENGINE_ITEM_INFO(window->GetID(id), id,
+                                g.LastItemData.StatusFlags | ImGuiItemStatusFlags_Checkable |
+                                    (active ? ImGuiItemStatusFlags_Checked : 0));
     const float top = p.y + (h - track) * .5f, radius = track * .5f;
     auto *d = window->DrawList;
     d->AddRectFilled({p.x, top}, {p.x + w, top + track}, active ? t.accent : hovered ? t.hover : t.bg, radius);
@@ -1719,7 +1726,7 @@ bool icon_toggle(const char *id, Icon ic, bool *on, const char *tip, const char 
     ImGui::PopID();
     auto *d = window->DrawList;
     const ImRect whole(bb.Min, cb.Max.x > bb.Max.x ? cb.Max : bb.Max);
-    if (tutorial::g_live)
+    if (RSR_TUT_LIVE_)
         tutorial::detail::mark_group(RSR_TUT_FAMILY_("kit.icon_toggle.", Bool), id, whole.Min, whole.Max, changed);
     changed |= RSR_TUT_BOOL_N("kit.icon_toggle.", id, on);
     if (active)

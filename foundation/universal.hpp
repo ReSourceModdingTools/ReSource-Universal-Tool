@@ -55,6 +55,7 @@ bool universal_reshader_pending();
 // True while the captured page still loads what it shows (--ui-capture waits for it).
 bool universal_capture_loading();
 bool universal_atlas_status(float height);
+bool universal_camo_status(float height);
 bool universal_map_editor_active();
 bool universal_compact_studio();
 // True in the host process while the embedded ReBuild is the active module (ui_hibernate.hpp).

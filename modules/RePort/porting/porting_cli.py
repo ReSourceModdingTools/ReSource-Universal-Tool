@@ -36,8 +36,6 @@ RUNTIME_PROXY_CONTRACTS = (
 
 def read_json(path):
     path = Path(path).resolve(strict=True)
-    if not core.fits_in_memory(path.stat().st_size):
-        raise ValueError('JSON control file does not fit in available memory.')
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     if not isinstance(data, dict):
         raise ValueError('JSON control file must contain an object.')

@@ -37,6 +37,18 @@ inline constexpr bool material_is_decal(std::uint32_t glue_flags)
 {
     return (glue_flags & (1u << 0)) != 0;
 }
+// The game puts the camo that SetCamo picked in this pixel texture slot of a material with the camo flag; without a camo
+// the slot keeps the material's own texture (scripts: port_camos.py FLAG and SLOT).
+inline constexpr unsigned kMaterialCamoSlot = 8;
+inline constexpr bool material_takes_camo(std::uint32_t glue_flags)
+{
+    return (glue_flags & (1u << 18)) != 0;
+}
+// What the shaders of the game and of a port call the texture that a camo replaces (scripts: camo_mod.py DETAIL_NAMES).
+inline constexpr bool material_detail_texture(std::string_view name)
+{
+    return name == "detailTexture" || name == "detailMap" || name == "detailColorMap";
+}
 struct MaterialRenderState
 {
     std::array<std::uint32_t, 8> blend_states{};
@@ -139,5 +151,7 @@ struct MaterialSurfaceProps
 };
 MaterialSurfaceProps material_surface_props(const Package &, const Asset &);
 MaterialPreviewInfo material_preview_info(const Package &, const Asset &);
+// Only the glue flags of the header, for a pass over every material of the game.
+std::uint32_t material_glue_flags(const Package &, const Asset &);
 MaterialPreviewInfo material_preview_info(std::span<const Package> loaded, const Package &, const Asset &);
 }

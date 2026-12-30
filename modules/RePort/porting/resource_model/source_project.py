@@ -6,15 +6,10 @@ import hashlib
 import threading
 from .project import ProjectError, _include_records
 from .rigs import parse_skeleton
-from .concurrency import memory_byte_budget
+from .format_profiles import limit
 
 _INCLUDE_CACHE = OrderedDict()
 _INCLUDE_CACHE_LOCK = threading.Lock()
-_INCLUDE_CACHE_BYTES = [0]
-
-
-def _record_bytes(records):
-    return sum(len(str(identity)) + len(str(name)) + 64 for identity, name in records) + 64
 
 
 def _declared_includes(data):
@@ -34,13 +29,8 @@ def _declared_includes(data):
     # Concurrent decoders may compute the same immutable result; publication is
     # bounded and deterministic and does not serialize unrelated parsing work.
     with _INCLUDE_CACHE_LOCK:
-        if key not in _INCLUDE_CACHE:
-            _INCLUDE_CACHE_BYTES[0] += _record_bytes(records)
         _INCLUDE_CACHE[key] = records
         _INCLUDE_CACHE.move_to_end(key)
-        # Evict only when the retained metadata exceeds the measured memory allowance.
-        while len(_INCLUDE_CACHE) > 1 and _INCLUDE_CACHE_BYTES[0] > memory_byte_budget():
-            _INCLUDE_CACHE_BYTES[0] -= _record_bytes(_INCLUDE_CACHE.popitem(last=False)[1])
     return records
 
 
@@ -54,22 +44,18 @@ def resolve_libraries(source, *, root=None, absent=None):
     bindings = {}
     visited = set()
     active = set()
-    total = 0
 
-    def visit(path, depth):
-        nonlocal total
-        if depth > 32 or len(visited) >= 128:
-            raise ProjectError('Source include graph exceeds bounded depth/model count')
+    def open_model(path):
+        """The includes a model declares, or None for a model that is done already."""
         path = path.resolve(strict=True)
         if path in active:
             raise ProjectError('Cyclic source include graph')
         if path in visited:
-            return
+            return None
         before = path.stat()
         size = before.st_size
-        total += size
-        if size > 512 * 1024**2 or total > 1024**3:
-            raise ProjectError('Source include graph exceeds the input byte budget')
+        if size > limit('file_bytes'):
+            raise ProjectError(f'{path.name} is larger than its signed int32 offsets reach')
         data = path.read_bytes()
         after = path.stat()
         if len(data) != size or (
@@ -83,22 +69,32 @@ def resolve_libraries(source, *, root=None, absent=None):
         records = _declared_includes(data)
         visited.add(path)
         active.add(path)
-        for identity, name in records:
-            candidate = root.joinpath(*name.replace('\\', '/').split('/')) if root is not None else None
-            if candidate is None or not candidate.is_file():
-                if absent is None:
-                    raise ProjectError(f'The animation file {name} that the model uses was not found')
-                if name not in absent:
-                    absent.append(name)
-                continue
-            resolved = candidate.resolve(strict=True)
-            if root not in resolved.parents or candidate.is_symlink():
-                raise ProjectError('Included library leaves the explicit source root')
-            if identity in bindings and bindings[identity] != resolved:
-                raise ProjectError('Declared library identity resolves to conflicting paths')
-            bindings[identity] = resolved
-            visit(resolved, depth + 1)
-        active.remove(path)
+        return path, iter(records)
 
-    visit(source, 0)
+    # Neither the format nor the engine limits how deep includes go, so the walk keeps its own stack.
+    stack = [open_model(source)]
+    while stack:
+        path, records = stack[-1]
+        record = next(records, None)
+        if record is None:
+            active.remove(path)
+            stack.pop()
+            continue
+        identity, name = record
+        candidate = root.joinpath(*name.replace('\\', '/').split('/')) if root is not None else None
+        if candidate is None or not candidate.is_file():
+            if absent is None:
+                raise ProjectError(f'The animation file {name} that the model uses was not found')
+            if name not in absent:
+                absent.append(name)
+            continue
+        resolved = candidate.resolve(strict=True)
+        if root not in resolved.parents or candidate.is_symlink():
+            raise ProjectError('Included library leaves the explicit source root')
+        if identity in bindings and bindings[identity] != resolved:
+            raise ProjectError('Declared library identity resolves to conflicting paths')
+        bindings[identity] = resolved
+        opened = open_model(resolved)
+        if opened:
+            stack.append(opened)
     return bindings

@@ -13,7 +13,6 @@ import hashlib
 from pathlib import Path
 import re
 
-from porting_core import fits_in_memory
 
 _DEPENDENCY_STATUS = re.compile(
     r'\b(?:needs?|missing|unresolved|blocked)\s+'
@@ -44,11 +43,9 @@ class MissingDependenciesError(ValueError):
             'No jobs were removed. Supply the matching local exports or selected packages, resolve the dependencies, '
             'or explicitly remove the affected jobs before retrying.',
         ]
-        for asset in self.assets[:20]:
+        for asset in self.assets:
             missing = '; '.join(asset['missing_dependencies']) or asset['note'] or 'Required dependency is unavailable.'
             lines.append(asset['path'] + ': ' + missing)
-        if len(self.assets) > 20:
-            lines.append(f'... and {len(self.assets)-20} more affected jobs.')
         super().__init__('\n'.join(lines))
 
     def to_event(self):
@@ -252,8 +249,6 @@ def classify_material_shader_context(rows, evidence=None):
                 continue
             if receipt.is_symlink() or not receipt.resolve().is_relative_to(root):
                 raise ValueError('Shader-context source evidence leaves its selected root.')
-            if not fits_in_memory(receipt.stat().st_size):
-                raise ValueError('Shader-context source evidence does not fit in available memory.')
             document = json.loads(receipt.read_text(encoding='utf-8-sig'))
             if not isinstance(document, dict) or document.get('schema') != 'resource-port-source-evidence-v1':
                 raise ValueError('Unsupported shader-context source-evidence schema.')
@@ -271,8 +266,6 @@ def classify_material_shader_context(rows, evidence=None):
         if metadata is not None and metadata.get('sha256') != proof['sha256']:
             raise ValueError('Shader-context source evidence does not match current bytes: ' + str(path))
         if extension == '.json':
-            if not fits_in_memory(proof['bytes']):
-                raise ValueError('Shader-context source evidence does not fit in available memory: ' + str(path))
             try:
                 data = json.loads(path.read_text(encoding='utf-8-sig'))
             except (ValueError, UnicodeError):

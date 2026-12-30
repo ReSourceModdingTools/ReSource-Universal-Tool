@@ -116,7 +116,7 @@ Rig decode(const Package &p, const Asset &a)
             throw Error("Only the IDST54 rig Studio layout is supported");
         result.bones = studio.u32(160);
         const U boneOffset = studio.u32(164);
-        if (result.bones > 65535 || boneOffset < 548)
+        if (boneOffset < 548)
             throw Error("Rig bone count/table base is invalid");
         studio.require(boneOffset, result.bones * 184);
         std::vector<std::int64_t> parents;
@@ -253,13 +253,13 @@ NativeRigProfile inspect_native_rig_profile(const Package &p, const Asset &a)
         v.require(at, bytes);
         extent = std::max(extent, at + bytes);
     };
-    auto string = [&](U base, U field, U maximum = (std::numeric_limits<U>::max)()) {
+    auto string = [&](U base, U field) {
         const unsigned raw = v.u16(field);
         if (!raw)
             return;
         const U at = base + offset(raw);
         v.require(at, 1);
-        const auto text = v.cstring(at, size_t(std::min<U>(maximum, v.size() - at)));
+        const auto text = v.cstring(at);
         span(at, text.size() + 1);
     };
     auto array = [&](U base, U field, U count, U stride) {
@@ -283,7 +283,7 @@ NativeRigProfile inspect_native_rig_profile(const Package &p, const Asset &a)
     span(0, major == 16 ? 224 : 228);
     string(0, 8);
     string(0, 166);
-    string(0, 168, 16 * 1024 * 1024);
+    string(0, 168);
     string(0, 200);
     // Bone surface strings and the one fully declared procedural payload.
     for (unsigned i = 0; i < out.bones; ++i)

@@ -190,11 +190,11 @@ RSR_TUTORIAL("home.page", "home", "The Home page in detail", "Search, quick acti
     t.step("The card menu",
            "Right-click a card for more choices: pin the module to the tabs, switch between ribbon and tabs, or open "
            "the \"All modules\" grid.")
-        .target("home.module.atlas")
-        .action("Right-click the Atlas card.")
+        .target("home.module.redesign")
+        .action("Right-click the ReDesign card.")
         .missing(kOnHome)
         .on_state("shell.module_menu.open")
-        .request("shell.module_menu.show", "atlas");
+        .request("shell.module_menu.show", "redesign");
 
     t.step("Tutorials on Home",
            "TUTORIALS is the last part of the page. Click a module name to show its tutorials. The tutorial \"How "
@@ -234,22 +234,22 @@ RSR_TUTORIAL("home.ribbon", "home", "Module ribbon and tabs", "2 ways to show th
     t.step("The right-click menu",
            "Every entry has a right-click menu with choices for that module and for the row.")
         .open("shell.layout.set", "ribbon")
-        .target("shell.ribbon.atlas")
-        .action("Right-click \"Atlas\" in the ribbon.")
+        .target("shell.ribbon.redesign")
+        .action("Right-click \"ReDesign\" in the ribbon.")
         .missing(kInRibbon)
         .on_state("shell.module_menu.open")
-        .request("shell.module_menu.show", "atlas");
+        .request("shell.module_menu.show", "redesign");
 
     t.step("Pin a module",
            "\"Pin to tabs\" adds the module to the row of tabs. If it is already pinned, the entry reads \"Unpin from "
            "tabs\". Pins only matter in tabs mode.")
-        .open("shell.module_menu.show", "atlas")
+        .open("shell.module_menu.show", "redesign")
         .target("shell.module_menu.pin")
         .missing(kInModuleMenu);
 
     t.step("Switch to tabs",
            "This entry switches the whole row. In ribbon mode it reads \"Show modules as tabs\".")
-        .open("shell.module_menu.show", "atlas")
+        .open("shell.module_menu.show", "redesign")
         .target("shell.module_menu.mode")
         .action("Click \"Show modules as tabs\".")
         .missing(kInModuleMenu)
@@ -330,11 +330,11 @@ RSR_TUTORIAL("home.grid", "home", "The All modules grid", "Filter the modules, p
            "are restored when the tutorial ends.")
         .open("shell.layout.keep")
         .open("shell.modules.grid.show")
-        .target("shell.modules.pin.atlas")
-        .action("Click the pin next to Atlas.")
-        .missing("The pin is at the right of the Atlas row in the grid. Clear \"Filter modules\" to see that row.")
+        .target("shell.modules.pin.redesign")
+        .action("Click the pin next to ReDesign.")
+        .missing("The pin is at the right of the ReDesign row in the grid. Clear \"Filter modules\" to see that row.")
         .on_click()
-        .press("shell.modules.pin.atlas");
+        .press("shell.modules.pin.redesign");
 
     t.step("Ribbon or Tabs",
            "This switch sets how modules are shown under the menu bar. \"Ribbon\" shows all of them. \"Tabs\" shows "
@@ -631,12 +631,12 @@ RSR_TUTORIAL("home.tutorials", "home", "How tutorials work", "Start, leave, cont
         .missing(kOnHome);
 
     t.step("Show a module's tutorials", "Click a module name to show its tutorials. Click it again to hide them.")
-        .target("home.tutorials.module.atlas")
+        .target("home.tutorials.module.redesign")
         .focus("home.tutorials")
-        .action("Click \"Atlas\" in the list.")
+        .action("Click \"ReDesign\" in the list.")
         .missing(kOnHome)
         .on_click()
-        .press("home.tutorials.module.atlas");
+        .press("home.tutorials.module.redesign");
 
     t.step("Start, continue or run again",
            "Click a row to start that tutorial. If you left one early, you can continue where you stopped. You can "

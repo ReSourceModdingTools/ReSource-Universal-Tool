@@ -37,8 +37,10 @@ static partial class StudioCompiler
                 ".rmdl" => 54,
                 _ => throw new FormatException("Sequence metadata expects an MDL, RMDL or Apex Season 3 RSEQ.")
             };
-            if (model.U32(0) != 0x54534449 || model.I32(4) != version || model.I32(0x50) != model.Length)
-                throw new FormatException($"Expected a complete IDST v{version} file.");
+            ValidateModelLayout(model, version);
+            if (model.I32(0x50) != model.Length)
+                throw new FormatException($"{Path.GetFileName(path)} is cut off or has extra bytes: its header says "
+                    + $"{model.I32(0x50)} bytes and the file has {model.Length}.");
             int headerBytes = version == 53 ? 0x2cc : 0x224;
             model.Check(0, headerBytes);
             stride = version == 53 ? 232 : 208;

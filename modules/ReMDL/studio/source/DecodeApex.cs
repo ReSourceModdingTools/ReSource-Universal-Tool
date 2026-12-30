@@ -27,8 +27,11 @@ static partial class StudioCompiler
             throw new InvalidDataException("Apex Season 3 RMDL has an invalid declared size.");
         mdl = mdl.Slice(0, mdlSize);
         vg.Check(0, vgHeaderSize);
-        if (vg.U32(0) != 0x47567430 || vg.I32(4) != 1)
-            throw new InvalidDataException("Expected the Apex Season 3 VG revision 1 companion (0tVG).");
+        if (vg.U32(0) != 0x47567430)
+            throw new InvalidDataException($"{Path.GetFileName(vg.Path)} does not start as Apex model geometry (0tVG).");
+        if (vg.I32(4) != 1)
+            throw new InvalidDataException($"{Path.GetFileName(vg.Path)} holds geometry of revision {vg.I32(4)}. "
+                + "ReMDL reads revision 1, the one of Apex Season 3.");
         int vgSize = vg.I32(12);
         if (vgSize < vgHeaderSize)
             throw new InvalidDataException("Apex Season 3 VG has an invalid declared size.");
@@ -82,7 +85,7 @@ static partial class StudioCompiler
                     options[option] = new StudioBodyOption("blank", []);
                     continue;
                 }
-                string name = ReadApexFixedName(mdl, model, 64);
+                string name = mdl.FixedName(model, 64);
                 int meshStart = checked(model + mdl.I32(model + 80));
                 mdl.Check(meshStart, checked(meshCount * 92));
                 var corners = new List<Corner>();
@@ -139,22 +142,6 @@ static partial class StudioCompiler
             throw new InvalidDataException(
                 $"Apex Season 3 VG section at header offset {offset} exceeds the declared data range.");
         return vg.Slice((int)start, (int)count * stride);
-    }
-
-    private static string ReadApexFixedName(ModelInput mdl, int at, int length)
-    {
-        Span<byte> bytes = stackalloc byte[length];
-        int size = 0;
-        for (; size < bytes.Length; size++)
-        {
-            byte value = mdl.U8(at + size);
-            if (value == 0)
-                break;
-            if (value is < 32 or > 126)
-                throw new FormatException("Apex model name contains invalid bytes.");
-            bytes[size] = value;
-        }
-        return System.Text.Encoding.ASCII.GetString(bytes[..size]);
     }
 
     private static StudioMaterialInfo[]? DecodeApexMaterialInfo(ModelInput mdl)

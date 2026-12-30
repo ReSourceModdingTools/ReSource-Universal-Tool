@@ -85,6 +85,17 @@ enum class IdKind : std::uint8_t
 
 extern bool g_live; // true only while a tutorial runs; the one test every macro makes when tutorials are off
 
+// Somebody else who wants to know where the marked controls are (the GUI driver). The marks reach it with or without a
+// tutorial; nothing a module does depends on it.
+struct Observer
+{
+    void (*item)(const char *id);                                        // the last item carries this id
+    void (*rect)(const char *id, const ImVec2 &min, const ImVec2 &max);  // a region of the current window
+    void (*value)(const char *id, IdKind kind, const void *value);       // bool, int, float or const char
+    void (*state)(const char *id, bool value);
+};
+extern const Observer *g_observer;
+
 namespace detail
 {
 template <std::size_t N> struct Lit
@@ -142,7 +153,7 @@ void on_exit(std::function<void()> restore);
 #define RSR_TUT_ID_(id, kind) (::rsr::ui::tutorial::detail::Declared<id, ::rsr::ui::tutorial::IdKind::kind, false>::text())
 #define RSR_TUT_FAMILY_(prefix, kind)                                                                                  \
     (::rsr::ui::tutorial::detail::Declared<prefix, ::rsr::ui::tutorial::IdKind::kind, true>::text())
-#define RSR_TUT_LIVE_ (::rsr::ui::tutorial::g_live)
+#define RSR_TUT_LIVE_ (::rsr::ui::tutorial::g_live || ::rsr::ui::tutorial::g_observer)
 
 // ---- things a step can highlight. Place the macro directly after the widget (it reads the last ImGui item).
 // Highlight only. Use for anything that writes, exports, deletes, builds or installs: the user clicks those.

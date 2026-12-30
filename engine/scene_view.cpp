@@ -520,6 +520,14 @@ void set_scene_model_bones(HWND window, bool visible)
     SendMessageW(s.bonesControl, BM_SETCHECK, visible ? BST_CHECKED : BST_UNCHECKED, 0);
     InvalidateRect(window, nullptr, FALSE);
 }
+void set_scene_model_mesh(HWND window, bool visible)
+{
+    auto &s = scene_detail::get(window);
+    if (!s.modelGpu || s.modelGpu->meshVisible == visible)
+        return;
+    s.modelGpu->meshVisible = visible;
+    InvalidateRect(window, nullptr, FALSE);
+}
 void set_scene_companion_model(HWND window, std::shared_ptr<const ModelPreview> model)
 {
     auto &s = scene_detail::get(window);

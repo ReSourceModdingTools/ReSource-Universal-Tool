@@ -346,7 +346,7 @@ std::string file_dialog(bool save, const wchar_t *filter, const char *ext, const
     o.nMaxFile = DWORD(p.size());
     o.lpstrFilter = filter;
     o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)))
+    if (!(save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)))
         return {};
     auto path = path_text(fs::path(p.data()), false);
     if (save && ext && !path.ends_with(ext))
@@ -384,6 +384,19 @@ bool save(Ui &u, bool as)
     log(u, "Saved " + path);
     RSR_TUT_EVENT("reconnect.saved");
     return true;
+}
+bool confirm_close(HWND owner)
+{
+    auto &u = view();
+    if (!u.open || !u.dirty || (!u.path.empty() && ui::tutorial::in_workspace(path_utf8(u.path))))
+        return true;
+    const int answer = rsr::dialogs::message(owner, L"The prompts have unsaved changes. Save them first?", L"ReConnect",
+                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDNO || (answer == IDYES && save(u, false)))
+        return true;
+    state().page = ReConnectPage;
+    state().workspace = true;
+    return false;
 }
 void open_file(Ui &u, const std::string &path)
 {

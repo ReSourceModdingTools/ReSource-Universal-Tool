@@ -58,7 +58,6 @@ class _Read:
         self.header_size = {'121': 520, '13': 536, '14': 544, '16': 224, '17': 228, '19': 228}[profile]
         self.r.range(0, self.header_size)
         self.used = bytearray(self.header_size)
-        self.string_bytes = 0
 
     def field(self, offset, fmt):
         size = struct.calcsize('<' + fmt)
@@ -73,11 +72,7 @@ class _Read:
         return _offset(word) if self.compact else word
 
     def string(self, offset):
-        value = self.r.cstring(offset)
-        self.string_bytes += len(value.encode('utf8')) + 1
-        if self.string_bytes > 16 * 1024 * 1024:
-            raise FormatError('Modern rig repeated-string resource budget exceeded')
-        return value
+        return self.r.cstring(offset)
 
     def relative_string(self, base, field, compact=None):
         compact = self.compact if compact is None else compact
@@ -361,7 +356,6 @@ def _write_nodes(writer, nodes, order):
     if order is not None:
         if (
             not isinstance(order, (list, tuple))
-            or len(order) > 65536
             or any(type(value) is not int or value < 0 for value in order)
             or len(set(order)) != len(order)
         ):
@@ -593,7 +587,7 @@ def _s3_state(data):
     state['bone_order'] = (
         list(r.slice(names_at, len(skeleton.bones)))
         if names_at
-        else sorted(range(len(skeleton.bones)), key=lambda i: state['bones'][i]['name'])
+        else sorted(range(len(skeleton.bones)), key=lambda i: state['bones'][i]['name'].encode('utf-8').lower())
     )
     if sorted(state['bone_order']) != list(range(len(skeleton.bones))):
         raise FormatError('S3 bone-name table is not a permutation')

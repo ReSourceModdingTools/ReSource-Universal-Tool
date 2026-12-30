@@ -1,3 +1,4 @@
+#include "foundation/dialogs.hpp"
 #include "map_editor_internal.hpp"
 #include "map_cheat_sheet.hpp"
 #include "map_script_outliner.hpp"
@@ -359,6 +360,8 @@ void authoring_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVe
     if (guard_tools::viewport(s, hovered, ray, draw, origin, size))
         return;
     if (gameplay_tools::viewport(s, hovered, ray, draw, origin, size))
+        return;
+    if (place_ui::light_viewport(s, hovered, ray, draw, origin, size))
         return;
     if (s.authoring == AuthoringMode::None)
         return;

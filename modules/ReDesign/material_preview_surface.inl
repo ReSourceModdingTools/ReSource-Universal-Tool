@@ -61,7 +61,8 @@ struct SurfaceViews
 };
 struct SurfaceConstants
 {
-    float tint[4], flags[4], flags2[4], pad[4];
+    float tint[4], flags[4], flags2[4], flags3[4];
+    float ambient[3][4]; // per colour channel: gradient by direction, mean
 };
 
 void decode_surface(const std::shared_ptr<SurfaceTexture> &t, const std::filesystem::path &path,
@@ -299,12 +300,14 @@ Step surface_views(Service &s, Gpu &g, const MaterialPreviewSurface &f, SurfaceV
 }
 
 constexpr char kSurfaceSource[] = R"HLSL(
-cbuffer Surface:register(b3){float4 surfTint;float4 surfFlags;float4 surfFlags2;float4 surfFlags3;};
+cbuffer Surface:register(b3){float4 surfTint;float4 surfFlags;float4 surfFlags2;float4 surfFlags3;
+ float4 surfAmbient[3];};
 // surfTint: rgb tint, w gloss scale. surfFlags: albedo, normal, gloss, specular set.
-// surfFlags2: x AO set, y flat, w clay grid. surfFlags3: x emissive set.
+// surfFlags2: x AO set, y flat, w clay grid. surfFlags3: x emissive set, y studio light (surfStudio, surfAmbient).
 Texture2D<float4> surfAlbedo:register(t6);Texture2D<float4> surfNormal:register(t7);
 Texture2D<float4> surfGloss:register(t8);Texture2D<float4> surfSpecular:register(t9);
 Texture2D<float4> surfAo:register(t10);Texture2D<float4> surfEmissive:register(t11);
+TextureCube<float4> surfStudio:register(t12);
 SamplerState surfSampler:register(s3);
 struct SurfVertex {float4 p:SV_Position;float3 w:TEXCOORD0;float3 n:NORMAL;float2 uv:TEXCOORD2;};
 SurfVertex surfaceVS(float3 p:POSITION,float3 n:NORMAL,float2 uv:TEXCOORD2){
@@ -314,10 +317,15 @@ float3 surfLinear(float3 c){return c<=0.04045?c/12.92:pow((c+0.055)/1.055,2.4);}
 float3 surfUntonemap(float3 y){
  y=clamp(y,0,.98);const float3 a=2.51-2.43*y,b=.03-.59*y,c=-.14*y;return (-b+sqrt(b*b-4*a*c))/(2*a);}
 // Studio environment: the sky above the horizon, the lit floor below it, blurred across the horizon by roughness.
+// With the studio light it is the reflection cube the game's shaders take: 1 mip per roughness, 8 fully rough.
 float3 surfEnvironment(float3 d,float rough){
+ if(surfFlags3.y>.5)return surfStudio.SampleLevel(surfSampler,d,rough*8).rgb;
  const float3 ground=floorAlbedo.rgb*(sunColor.rgb*saturate(sunDir.z)+skyColor.rgb);
  const float3 sky=skyColor.rgb*lerp(.7,1.3,saturate(d.z));
  return lerp(ground,sky,smoothstep(-.05-rough*.6,.05+rough*.6,d.z));}
+float3 surfDiffuse(float3 N){
+ if(surfFlags3.y<.5)return surfEnvironment(N,1);
+ return float3(dot(surfAmbient[0],float4(N,1)),dot(surfAmbient[1],float4(N,1)),dot(surfAmbient[2],float4(N,1)));}
 // Tangent frame from screen derivatives (dP/du, dP/dv), scaled to unit length of the longer axis; green follows
 // +v like the game's normal maps.
 void surfFrame(float3 N,float3 w,float2 uv,out float3 T,out float3 B){
@@ -339,7 +347,7 @@ float3 surfShade(float3 w,float3 geometric,float3 N,float3 V,float3 base,float r
  const float a004=min(r4.x*r4.x,exp2(-9.28*ndv))*r4.x+r4.y;const float2 AB=float2(-1.04,1.04)*a004+r4.zw;
  const float3 R=reflect(-V,N);const float horizon=saturate(1+1.3*dot(R,geometric));
  const float3 envSplit=f0*AB.x+AB.y;
- const float3 ambient=base*surfEnvironment(N,1)*(1-envSplit)+surfEnvironment(R,rough)*envSplit*horizon*horizon;
+ const float3 ambient=base*surfDiffuse(N)*(1-envSplit)+surfEnvironment(R,rough)*envSplit*horizon*horizon;
  return (direct+ambient)*occ;}
 float4 surfacePS(SurfVertex i):SV_Target{
  float3 N=normalize(i.n);const float3 V=normalize(eye.xyz-i.w);const float3 geometric=N;
@@ -361,10 +369,11 @@ float4 surfacePS(SurfVertex i):SV_Target{
 )HLSL";
 
 // first/count select a draw range (models draw one submesh); depth overrides the opaque depth state
-// (translucent materials).
+// (translucent materials). light: the studio's reflection cube and ambient, as game shaders get them; null keeps the
+// environment made from the sun and sky constants.
 void draw_surface(Gpu &g, ID3D11DeviceContext &ctx, const Mesh &mesh, ID3D11Buffer **cbs, const SurfaceViews &views,
                   const MaterialPreviewSurface &f, bool grid, UINT first = 0, UINT count = ~0u,
-                  ID3D11DepthStencilState *depth = nullptr);
+                  ID3D11DepthStencilState *depth = nullptr, const map::NativeFrame *light = nullptr);
 // Studio surface shader, its layout, anisotropic wrap sampler and constants (created once per GPU).
 void ensure_surface(Gpu &g)
 {
@@ -395,16 +404,23 @@ void ensure_surface(Gpu &g)
     }
 }
 void draw_surface(Gpu &g, ID3D11DeviceContext &ctx, const Mesh &mesh, ID3D11Buffer **cbs, const SurfaceViews &views,
-                  const MaterialPreviewSurface &f, bool grid, UINT first, UINT count, ID3D11DepthStencilState *depth)
+                  const MaterialPreviewSurface &f, bool grid, UINT first, UINT count, ID3D11DepthStencilState *depth,
+                  const map::NativeFrame *light)
 {
     ensure_surface(g);
     auto set = [&](int r) {
         return views.srv[size_t(r)] ? 1.f : 0.f;
     };
-    const SurfaceConstants c{{f.tint[0], f.tint[1], f.tint[2], f.gloss_scale},
+    SurfaceConstants c{{f.tint[0], f.tint[1], f.tint[2], f.gloss_scale},
                              {set(kSurfaceAlbedo), set(kSurfaceNormal), set(kSurfaceGloss), set(kSurfaceSpecular)},
                              {set(kSurfaceAo), f.flat ? 1.f : 0.f, 0, grid ? 1.f : 0.f},
-                             {set(kSurfaceEmissive), 0, 0, 0}};
+                             {set(kSurfaceEmissive), light ? 1.f : 0.f, 0, 0}};
+    for (int channel = 0; light && channel < 3; ++channel)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+            c.ambient[channel][axis] = light->ambient_gradient[channel][axis];
+        c.ambient[channel][3] = light->sky_color[channel];
+    }
     ctx.UpdateSubresource(g.surface_cb.Get(), 0, nullptr, &c, 0, 0);
     UINT stride = sizeof(V), offset = 0;
     auto vb = mesh.vertices.Get();
@@ -420,6 +436,8 @@ void draw_surface(Gpu &g, ID3D11DeviceContext &ctx, const Mesh &mesh, ID3D11Buff
     for (int r = 0; r < kSurfaceRoles; ++r)
         srv[r] = views.srv[size_t(r)].Get();
     ctx.PSSetShaderResources(6, kSurfaceRoles, srv);
+    ID3D11ShaderResourceView *cube = light ? light->environment_cube : nullptr;
+    ctx.PSSetShaderResources(12, 1, &cube);
     ID3D11SamplerState *smp = g.surface_sampler.Get();
     ctx.PSSetSamplers(3, 1, &smp);
     ctx.OMSetDepthStencilState(depth ? depth : g.depth_opaque.Get(), 0);
@@ -428,8 +446,8 @@ void draw_surface(Gpu &g, ID3D11DeviceContext &ctx, const Mesh &mesh, ID3D11Buff
 
 // ---- Authored surface code (ReShader designer) -----------------------------------------------------------------
 // The designer's generated rut_surface() is compiled together with engine/res/designer/rut_preview_surface.hlsl, which
-// feeds it the studio vertex data and lights its RutSurface with surfShade (the same lighting as authored
-// surfaces). #include directives are expanded here (relative to the including file, then engine/res/designer and its
+// feeds it the studio vertex data and lights its RutSurface with surfShade (the shading of authored surfaces
+// under the plain sun and sky). #include directives are expanded here (relative to the including file, then engine/res/designer and its
 // shader_families/shader_features folders), so the source is self-contained and the shader compile cache applies.
 // Resource registers are not fixed: RUT_TEXTURE2D/RUT_SAMPLER/RUT_PARAM declare plain globals and reflection of
 // the compiled pixel shader says where each one landed.
@@ -790,6 +808,8 @@ void draw_program(Gpu &g, ID3D11DeviceContext &ctx, const Mesh &mesh, ID3D11Buff
     ctx.VSSetConstantBuffers(0, 2, cbs);
     ctx.PSSetShader(e.ps.Get(), nullptr, 0);
     ctx.PSSetConstantBuffers(0, 2, cbs);
+    ID3D11Buffer *no_surface = nullptr; // surfFlags3.y 0: designed code keeps the light of the sun and sky constants
+    ctx.PSSetConstantBuffers(3, 1, &no_surface);
     if (e.params)
     {
         ID3D11Buffer *b = e.params.Get();

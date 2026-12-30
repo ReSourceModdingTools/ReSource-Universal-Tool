@@ -398,6 +398,8 @@ void buffers_capture_open(State &s)
             doc.Parse(read(path_utf8(path)).c_str());
             if (!doc.HasParseError() && doc.IsObject() && str(doc, "schema") == "resource-material-design-v1")
             {
+                if (!md_confirm_leave_elsewhere(s, w, GetActiveWindow()))
+                    continue;
                 s.tool = tool;
                 s.action = 0;
                 md_load_design(s, w, doc); // a saved material design: its slot files and roles
@@ -458,8 +460,7 @@ void shader_buffers_tutorial(State &s, ShaderWorkspace &w)
         if (!seen.empty())
             RSR_TUT_EVENT("buffers.loaded");
     }
-    const bool edited = w.edits.IsObject() && w.edits.MemberCount();
-    const bool unsaved = edited && !practice(shader);
+    const bool unsaved = shader_parameters_unsaved(w) && !practice(shader);
     const auto keep_view = [&w] {
         tut::on_exit([&w, props = w.props, files = w.openParameters, maximized = w.maximized, mesh = w.mesh, flat = w.flat,
                       grid = w.grid] {
@@ -854,17 +855,17 @@ void reshader_lane_body(State &s, ShaderWorkspace &w)
     tail.secondary_enabled = !w.views.empty();
     tail.secondary_tooltip = "Write the job list to a file";
     const std::string primary = w.views.empty() ? "Run all" : "Run all " + std::to_string(w.views.size());
-    tail.primary_label = primary.c_str();
-    tail.primary_icon = ui::Icon::Play;
-    tail.primary_enabled = !w.views.empty() && !w.runPhase;
-    tail.primary_tooltip = w.runPhase ? "A conversion is running" : w.views.empty() ? "Add a job first" : "Convert every job";
+    tail.primary_label = w.runPhase ? "Cancel" : primary.c_str();
+    tail.primary_icon = w.runPhase ? ui::Icon::Stop : ui::Icon::Play;
+    tail.primary_enabled = w.runPhase || !w.views.empty();
+    tail.primary_tooltip = w.runPhase ? "Cancel this lane's jobs" : w.views.empty() ? "Add a job first" : "Convert every job";
     int used = 0;
     if (!report_header(s, [&] { reshader_menus(w); }, tail, &used))
         return;
     if (used & ui::HeaderSecondaryClicked)
         w.cmd = ShaderCmd::SaveBatchAs;
     if (used & ui::HeaderPrimaryClicked)
-        w.cmd = ShaderCmd::RunAll;
+        w.cmd = w.runPhase ? ShaderCmd::CancelRun : ShaderCmd::RunAll;
     if (used & ui::HeaderLogClicked)
     {
         const auto failed = std::find_if(w.views.begin(), w.views.end(), [](const auto &v) { return v.state == 3; });

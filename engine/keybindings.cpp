@@ -1,4 +1,5 @@
 // Application-wide shortcut registry, persistence and presets. See foundation/keybindings.hpp.
+#include "foundation/dialogs.hpp"
 #include "foundation/keybindings.hpp"
 #include "foundation/ui_tutorial.hpp"
 #ifndef NOMINMAX
@@ -1435,7 +1436,7 @@ std::filesystem::path pick_json(bool save)
     o.nMaxFile = DWORD(storage.size());
     o.lpstrDefExt = L"json";
     o.Flags = OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)) ? std::filesystem::path(buffer)
+    return (save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)) ? std::filesystem::path(buffer)
                                                                 : std::filesystem::path{};
 }
 void report_status(const Report &rep, std::string_view what)

@@ -7,14 +7,14 @@ It does not establish whether an arbitrary RMDL and VG form a matching pair.
 import hashlib
 import struct
 
-from .modern_geometry import ModernGeometryError, MAX_BYTES
+from .modern_geometry import ModernGeometryError
 
 
 def extract_vg12_1_metadata(data, *, source_profile):
     if source_profile != 'apex-v12.1-rmdl':
         raise ModernGeometryError('Select explicit apex-v12.1-rmdl metadata profile; IDST54 is ambiguous')
-    if not isinstance(data, (bytes, bytearray)) or not 520 <= len(data) <= MAX_BYTES:
-        raise ModernGeometryError('Explicit RMDL12.1 metadata input requires its bounded520-byte header')
+    if not isinstance(data, (bytes, bytearray)) or len(data) < 520:
+        raise ModernGeometryError('Explicit RMDL12.1 metadata input requires its 520 byte header')
     data = bytes(data)
     if data[:8] != b'IDST\x36\0\0\0':
         raise ModernGeometryError('Expected IDST54 with explicitly selected RMDL12.1 layout')

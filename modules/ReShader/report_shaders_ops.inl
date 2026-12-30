@@ -247,13 +247,14 @@ void shader_run_one(State &s, ShaderWorkspace &w, int index)
     one.AddMember("jobs", list, a);
     shader_run_batch(s, w, one, true);
 }
-bool shader_run_queued(const State &s, const ShaderWorkspace &w)
+/* This run's job while it waits in the host queue. */
+const State::QueuedJob *shader_run_queued(const State &s, const ShaderWorkspace &w)
 {
     for (const auto &q : s.queue)
         for (const auto &a : q.args)
             if (a == w.runRequest)
-                return true;
-    return false;
+                return &q;
+    return nullptr;
 }
 /* Run status line for the shelf and status bar. */
 const char *shader_run_text(const State &s, const ShaderWorkspace &w, char *out, size_t size)
@@ -299,8 +300,17 @@ bool shader_track_run(State &s, ShaderWorkspace &w)
             w.runCount = e["count"].GetInt();
         ++w.viewRev;
     }
-    if (shader_run_queued(s, w))
+    if (const auto *waiting = shader_run_queued(s, w))
     {
+        if (waiting->cancelled)
+        {
+            /* It never started, so there is no report to read. */
+            w.runPhase = 0;
+            w.runCancelled = true;
+            w.runError.clear();
+            ++w.viewRev;
+            return true;
+        }
         if (w.runPhase != 1)
         {
             w.runPhase = 1;
@@ -308,12 +318,12 @@ bool shader_track_run(State &s, ShaderWorkspace &w)
         }
         return false;
     }
-    /* Dequeued: the host runs one job at a time, so a running worker is this run;
-       none running means it already ended. */
+    /* Dequeued: the host runs one job at a time, so a running worker of this page is this run;
+       otherwise it already ended. */
     if (w.runPhase == 1)
     {
         w.runPhase = 2;
-        w.runCompleted = s.running ? s.completed.load() : SIZE_MAX;
+        w.runCompleted = s.running && s.current.page == w.runPage ? s.completed.load() : SIZE_MAX;
         ++w.viewRev;
     }
     if (w.runCompleted != SIZE_MAX && s.completed.load() <= w.runCompleted)
@@ -332,7 +342,8 @@ bool shader_track_run(State &s, ShaderWorkspace &w)
     w.reportSeen[shader_page_slot(w.runPage)] =
         0; // always read this run's report, even when its text repeats
     w.runError.clear();
-    if (code != 0)
+    w.runCancelled = code == job_queue::kCancelled;
+    if (code != 0 && !w.runCancelled)
     {
         /* Surface the worker's own error lines (stderr is merged into the report); JSON result and event lines are
            data. */
@@ -374,8 +385,9 @@ void shader_settle_run(ShaderWorkspace &w)
         auto &r = it->second;
         if (r.status == "Queued" || r.status == "converting")
         {
-            r.status = "failed";
-            r.reason = w.runError.empty()
+            r.status = w.runCancelled ? "cancelled" : "failed";
+            r.reason = w.runCancelled       ? ""
+                       : w.runError.empty()
                            ? "The converter ended without a result for this job. Open the log for details."
                            : w.runError;
         }
@@ -494,6 +506,12 @@ void shader_build_views(State &s, ShaderWorkspace &w)
             v.status = "Converting";
             if (r.percent >= 0)
                 v.status += " " + std::to_string(r.percent) + "%";
+        }
+        else if (r.status == "cancelled")
+        {
+            v.state = 0;
+            v.tone = ui::Tone::Dim;
+            v.status = "Cancelled";
         }
         else if (w.runPhase)
         {

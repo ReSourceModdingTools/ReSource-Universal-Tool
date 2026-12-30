@@ -652,6 +652,7 @@ void pk_properties()
     const ImVec2 packageAt = ImGui::GetCursorScreenPos();
     pc_heading("Package");
     pui::prop_label("Name");
+    const auto namedBefore = pk_stream_names(get(state, "name"));
     bool nameChanged = pk_text("##pk-name", u.fName, state, "name");
     if (RSR_TUT_STRING("repackage.package.name", &u.fName))
     {
@@ -664,11 +665,13 @@ void pk_properties()
         else
             u.fName = pk_str(state, "name"); /* a late restore must not touch the user's own package */
     }
-    if (nameChanged)
+    if (nameChanged) /* a STARPAK that carries the package's name follows it, one with its own name stays */
     {
         const auto named = pk_stream_names(get(state, "name"));
-        set(state, "streamFileMandatory", named.first);
-        set(state, "streamFileOptional", named.second);
+        if (get(state, "streamFileMandatory") == namedBefore.first)
+            set(state, "streamFileMandatory", named.first);
+        if (get(state, "streamFileOptional") == namedBefore.second)
+            set(state, "streamFileOptional", named.second);
     }
     tip("The file name of the package, without .rpak. Letters, digits, _ and - only.");
     pk_path_row(

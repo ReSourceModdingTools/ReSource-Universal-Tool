@@ -11,9 +11,7 @@ def append_viewmodel_slide(data, sequences, labels, bones):
     reader = Reader(data)
     node_field = studio('node_pair', version)
     count, unused, table = reader.unpack('3i', node_field)
-    if not 0 <= count <= 4096:
-        raise ValueError('Invalid transition node count for slide adaptation')
-    nodes = [reader.cstring(reader.i32(table + i * 4)) for i in range(count)]
+    nodes = [reader.cstring(reader.i32(at)) for at in reader.array(table, count, 4)]
     decoded = [parse_rseq(sequences[label + '.rseq'], bones) for label in labels]
     adapted = adapt_s3_slide_sequences(decoded, nodes, viewmodel=True)
     result = dict(sequences)

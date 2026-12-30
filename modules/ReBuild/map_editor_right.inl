@@ -2961,7 +2961,7 @@ void model_browser_settings(State &s, ID3D11Device *device)
         dialog.lpstrFile = paths.data();
         dialog.nMaxFile = DWORD(paths.size());
         dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_ALLOWMULTISELECT | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-        if (GetOpenFileNameW(&dialog))
+        if (rsr::dialogs::open_file(&dialog))
         {
             std::vector<std::string> files;
             auto root = std::filesystem::path(paths.data());
@@ -3730,6 +3730,8 @@ bool draw(State &s, ID3D11Device *device)
 void studio_details(State &s, ID3D11Device *device)
 {
     tool_kit::panel_device() = device; // panels below without a device parameter draw thumbnails too
+    if (place_ui::next_object(s, device)) // what is on the cursor, before what is selected
+        return;
     // Class, size and scale of every selection come first (one undo step per edit).
     if (object_overview::draw(s, device))
         return;

@@ -715,7 +715,7 @@ void viewport(State &s, ID3D11Device *device)
     auth_part.emplace("vp:authoring-handles");
     bool draft_handles = s.active_right_tab == 8 && s.trigger_preview;
     bool handle_hit = trigger_draft_handles(s, draw, origin, size, hovered) || gameplay_tools::owns_click() ||
-                      zipline_tool().consumed;
+                      zipline_tool().consumed || place_ui::owns_click();
     handle_hit |= decal_edit::handles(s, hovered, cursor_ray(), draw, origin, size);
     auth_part.emplace("vp:authoring-resize");
     bool resize_hot = false;

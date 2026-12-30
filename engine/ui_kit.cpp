@@ -1151,7 +1151,7 @@ const ModuleInfo &module_info(Module module)
         {"RePaint", "Shaders and materials", Icon::RePaint, hex(0x33d6aa),
          "Build camo palettes, model skins and materials"},
         {"ReDesign", "Shaders and materials", Icon::ReDesign, hex(0xe06c9f), "Design and generate materials"},
-        {"Buffers", "Shaders and materials", Icon::Buffers, hex(0xc58af9), "Edit uber buffers"},
+        {"Buffers", "Shaders and materials", Icon::Buffers, hex(0xc58af9), "Parameters of a material", false},
         {"Atlas", "Shaders and materials", Icon::Atlas, hex(0x7cc46a), "Pack texture atlases"},
         {"ReBuild", "Editors", Icon::ReBuild, hex(0x4caf7a), "Edit maps"},
         {"ReInterface", "Editors", Icon::ReInterface, hex(0x58c4dc), "Edit RUI layouts"},

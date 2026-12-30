@@ -1413,9 +1413,9 @@ struct ShellModule
     const char *label;
     const char *brand;
 };
-/* Same order as ui::Module, so kShellModules[int(m)].module==m. BuffersPage is ReShader's Uber tab.
-   ModelConverter stays for saved ids and project maps; it is unlisted (ui::module_listed) and opens the RePort
-   Models lane. */
+/* Same order as ui::Module, so kShellModules[int(m)].module==m. BuffersPage is ReShader's Parameters tab.
+   ModelConverter and Buffers stay for saved ids and project maps; they are unlisted (ui::module_listed) and open the
+   RePort Models lane and ReShader's Parameters tab. */
 constexpr ShellModule kShellModules[] = {
     {ui::Module::ReSearch, ReSearchPage, "ReSearch", "research"},
     {ui::Module::RePort, PortingPage, "RePort", "report"},
@@ -1519,17 +1519,20 @@ ui::Module page_module(int page)
             return e.module;
     return ui::Module::Settings;
 }
-/* Listed module whose workspace shows a page: a report lane shows in RePort, the Game RUI page in ReInterface. */
+/* Listed module whose workspace shows a page: a report lane shows in RePort, the Game RUI page in ReInterface,
+   the Parameters page in ReShader. */
 ui::Module page_host(int page)
 {
-    return page == NativeRuiPage ? ui::Module::ReInterface : page_module(page);
+    return page == NativeRuiPage ? ui::Module::ReInterface
+           : page == BuffersPage ? ui::Module::ReShader
+                                 : page_module(page);
 }
 /* ui::Module::Count stands for the Home launcher, which is not a module. */
 ui::Module current_module(const State &s)
 {
     return !s.workspace ? ui::Module::ReSearch : s.page == HomePage ? ui::Module::Count : page_host(s.page);
 }
-/* ui2 S2 router: BuffersPage is shown as ReShader's Uber tab. ReShader's own tab strip can use these. */
+/* ui2 S2 router: BuffersPage is shown as ReShader's Parameters tab. ReShader's own tabs use these. */
 bool shader_uber_tab(const State &s)
 {
     return s.page == BuffersPage;

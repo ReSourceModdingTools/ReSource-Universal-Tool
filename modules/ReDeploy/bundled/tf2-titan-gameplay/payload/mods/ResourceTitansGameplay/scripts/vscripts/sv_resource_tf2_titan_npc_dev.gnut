@@ -35,6 +35,7 @@ bool function ClientCommand_TitanNpc( entity player, array<string> args )
 			case "camo":
 			case "paint":
 			case "noseart":
+			case "guncamo":
 				if ( args.len() > 1 )
 					ResourceTF2TitanLooks_Pick( titan, titan, args[0], args[1] )
 				break

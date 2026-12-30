@@ -1,4 +1,4 @@
-// The camo, the paint, the nose art and the Titanfall of a Titan, picked by command. The looks have the numbers of Titanfall 2.
+// The camo, the paint, the nose art, the camo of the gun and the Titanfall of a Titan, picked by command. The looks have the numbers of Titanfall 2.
 global function ResourceTF2TitanLooks_Init
 global function ResourceTF2TitanLooks_Pick
 global function ResourceTF2TitanLooks_Dress
@@ -9,6 +9,7 @@ struct TitanLook
 	int paint = 0
 	int camo = 0
 	int noseArt = 0
+	int gunCamo = 0
 }
 
 struct
@@ -23,6 +24,7 @@ void function ResourceTF2TitanLooks_Init()
 	AddClientCommandCallback( "resource_titan_camo", ClientCommand_TitanCamo )
 	AddClientCommandCallback( "resource_titan_paint", ClientCommand_TitanPaint )
 	AddClientCommandCallback( "resource_titan_noseart", ClientCommand_TitanNoseArt )
+	AddClientCommandCallback( "resource_titan_guncamo", ClientCommand_TitanGunCamo )
 	AddClientCommandCallback( "resource_titan_titanfall", ClientCommand_TitanTitanfall )
 	AddSoulTransferFunc( MoveNoseArt )
 }
@@ -43,6 +45,12 @@ bool function ClientCommand_TitanPaint( entity player, array<string> args )
 bool function ClientCommand_TitanNoseArt( entity player, array<string> args )
 {
 	PickForPlayer( player, "noseart", args )
+	return true
+}
+
+bool function ClientCommand_TitanGunCamo( entity player, array<string> args )
+{
+	PickForPlayer( player, "guncamo", args )
 	return true
 }
 
@@ -100,6 +108,23 @@ bool function ResourceTF2TitanLooks_Pick( entity owner, entity titan, string kin
 		return true
 	}
 
+	if ( kind == "guncamo" )
+	{
+		int gunCamo = NumberOf( word, look.gunCamo, CamoNumbers() )
+		if ( gunCamo < 0 )
+		{
+			printt( "[Titan look] a Titan gun has no camo", word, "but these:", ListOf( CamoNumbers() ) )
+			return false
+		}
+
+		look.gunCamo = gunCamo
+		file.looks[ owner ] <- look
+		foreach ( entity weapon in titan.GetMainWeapons() )
+			ResourceTF2Titan_PaintGun( weapon, gunCamo )
+		printt( "[Titan look]", titan, "gun camo", gunCamo )
+		return true
+	}
+
 	bool isCamo = kind == "camo"
 	array<int> numbers = isCamo ? CamoNumbers() : PaintNumbers( titan )
 	int number = NumberOf( word, isCamo ? look.camo : look.paint, numbers )
@@ -132,6 +157,7 @@ void function ResourceTF2TitanLooks_Dress( entity player, TitanLoadoutDef loadou
 	loadout.primeCamoIndex = look.camo
 	loadout.decalIndex = look.noseArt
 	loadout.primeDecalIndex = look.noseArt
+	loadout.primaryCamoIndex = look.gunCamo
 }
 
 // 0 is the one that the model has itself: no material stands in for that number.

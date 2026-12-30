@@ -38,6 +38,9 @@ void function Entries()
 	SetupDevFunc( "Next nose art", Run, "resource_titan_noseart next" )
 	SetupDevFunc( "Previous nose art", Run, "resource_titan_noseart previous" )
 	SetupDevFunc( "First nose art", Run, "resource_titan_noseart off" )
+	SetupDevFunc( "Next gun camo", Run, "resource_titan_guncamo next" )
+	SetupDevFunc( "Previous gun camo", Run, "resource_titan_guncamo previous" )
+	SetupDevFunc( "No gun camo", Run, "resource_titan_guncamo off" )
 	SetupDevMenu( "Choose the Titan", OpenChoice )
 }
 

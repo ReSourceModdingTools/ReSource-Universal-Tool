@@ -91,6 +91,9 @@ struct ModelMaterialBinding
     // uses t0..3/s0. Caller selects a distinct PS constant slot for each layer.
     void bind_map_layer(ID3D11DeviceContext *, unsigned layer, unsigned constant_slot) const;
     ID3D11ShaderResourceView *texture_view(unsigned role = 0) const;
+    // The colour texture a surface without vertex paint shows, for flat pictures of the material: such surfaces are
+    // written with vertex alpha 1, where a two-layer material draws its painted layer in full, else the albedo.
+    ID3D11ShaderResourceView *picture_view() const;
     // Owning reference to the role's current view, read under the streaming slot lock (safe on any thread; a raw
     // texture_view() pointer can be released by a texture-streaming swap at any time).
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> texture_hold(unsigned role = 0) const;

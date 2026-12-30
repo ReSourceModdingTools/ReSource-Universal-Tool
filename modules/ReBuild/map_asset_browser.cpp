@@ -50,6 +50,24 @@ bool contains(std::string_view value, std::string_view search)
 {
     return search.empty() || normalized(value).find(normalized(search)) != std::string::npos;
 }
+using PassOwners = std::shared_ptr<const std::map<std::string, std::vector<std::string>>>;
+// Pass materials (shadow, prepass, colour pass) of the loaded catalog and the visible materials they belong to, from
+// the material role index; filled in once every header is read. UI thread only.
+const PassOwners &pass_owners()
+{
+    static MapMaterialRoleView view;
+    map_material_roles(MapMaterialRole::World, view);
+    return view.depth_pass_owners;
+}
+// The visible materials `asset` (a catalog name) is only a pass of; null when it draws by itself.
+const std::vector<std::string> *owners_of_pass(const std::string &asset)
+{
+    const auto &owners = pass_owners();
+    if (!owners)
+        return nullptr;
+    const auto found = owners->find(asset);
+    return found == owners->end() || found->second.empty() ? nullptr : &found->second;
+}
 struct Tile
 {
     std::string name, preview, package, blocker;
@@ -64,6 +82,7 @@ struct BrowserState
     int preview = 160; // shared picker tile size (map_picker_tile_size), px at UI scale 1
     bool world_only = true;
     std::uint64_t revision = UINT64_MAX;
+    PassOwners pass_owners; // the ones the tiles were built with
     std::vector<std::string> used;
     std::vector<Tile> tiles;
     std::vector<std::string> shelf;
@@ -85,9 +104,12 @@ BrowserState state;
 void refresh(std::span<const std::string> used)
 {
     auto revision = map_assets_catalog_revision();
-    if (state.revision == revision && std::equal(used.begin(), used.end(), state.used.begin(), state.used.end()))
+    const auto &owners = pass_owners();
+    if (state.revision == revision && state.pass_owners == owners &&
+        std::equal(used.begin(), used.end(), state.used.begin(), state.used.end()))
         return;
     state.revision = revision;
+    state.pass_owners = owners;
     std::vector<std::string> copied_used(used.begin(), used.end());
     state.used = std::move(copied_used);
     std::map<std::string, Tile> tiles;
@@ -140,6 +162,15 @@ void refresh(std::span<const std::string> used)
         if (!tile.assignable && tile.blocker.empty())
             tile.blocker = "Preview-only material family; world surfaces need a " +
                            map_material_names().world_suffix() + " provider";
+        // A world material that is only a pass of another one draws nothing by itself.
+        if (tile.assignable)
+            if (const auto *visible = owners_of_pass(asset.name))
+            {
+                tile.assignable = false;
+                if (tile.blocker.empty())
+                    tile.blocker = "Only a render pass of " + author_name(visible->front()) +
+                                   ". It shows nothing by itself, use that material instead";
+            }
     }
     state.tiles.clear();
     for (auto &[unused, tile] : tiles)
@@ -349,7 +380,8 @@ MapAssetSelection tool_selection(const Tile &tile)
 bool world_material_supported(const MapAssetEntry &entry)
 {
     return entry.kind == MapAssetKind::Material &&
-           normalized(entry.name).ends_with(map_material_names().world_suffix() + map_material_names().packed);
+           normalized(entry.name).ends_with(map_material_names().world_suffix() + map_material_names().packed) &&
+           !owners_of_pass(entry.name);
 }
 bool dependencies_ready(const MapAssetEntry &entry)
 {
@@ -612,7 +644,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                     map_assets_request_material_guid(entry->guid);
                     auto *material = map_assets_get_material_guid(entry->guid);
                     if (material)
-                        image = material->texture_view();
+                        image = material->picture_view();
                 }
                 const ImVec2 low{origin.x + 4, origin.y + 4}, high{low.x + thumb, low.y + thumb};
                 if (image)
@@ -858,7 +890,7 @@ ID3D11ShaderResourceView *map_material_shelf_preview(ID3D11Device *device, const
     if (it->catalog_index != SIZE_MAX)
         map_assets_request_material(it->preview);
     auto *binding = map_assets_get_material(it->preview);
-    return binding ? binding->texture_view() : nullptr;
+    return binding ? binding->picture_view() : nullptr;
 }
 namespace
 {
@@ -969,7 +1001,7 @@ MapMaterialSurface map_material_surface(const std::string &name)
         out.reason = "material has no texture dimensions";
         return out;
     }
-    out.preview = binding->texture_view();
+    out.preview = binding->picture_view();
     out.usable = true;
     return out;
 }
@@ -1154,7 +1186,7 @@ void draw_map_material_browser(std::string &selected, std::span<const std::strin
                     const auto lit =
                         tile.tool ? MapMaterialThumbnail{} : map_material_thumbnail(tile.preview, {}, thumb);
                     void *texture = lit.texture                                  ? lit.texture
-                                    : binding && binding->texture_view() ? static_cast<void *>(binding->texture_view())
+                                    : binding && binding->picture_view() ? static_cast<void *>(binding->picture_view())
                                     : tool                               ? static_cast<void *>(tool->texture.GetSRV())
                                                                          : nullptr;
                     if (texture)

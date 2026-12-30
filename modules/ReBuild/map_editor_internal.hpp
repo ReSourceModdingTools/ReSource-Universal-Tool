@@ -4608,7 +4608,7 @@ inline ID3D11ShaderResourceView *material_preview(const std::string &name, const
     {
         std::lock_guard lock(map_assets_mutex());
         if (const auto *binding = map_assets_get_material(name))
-            return binding->texture_view();
+            return binding->picture_view();
         if (provider.empty() && map_assets_request_material_visible(name))
             return nullptr;
     }
@@ -4621,7 +4621,7 @@ inline ID3D11ShaderResourceView *material_preview(const std::string &name, const
     }
     std::lock_guard lock(map_assets_mutex());
     if (const auto *binding = map_assets_get_material_from(package, asset))
-        return binding->texture_view();
+        return binding->picture_view();
     map_assets_request_material_from(package, asset);
     return nullptr;
 }

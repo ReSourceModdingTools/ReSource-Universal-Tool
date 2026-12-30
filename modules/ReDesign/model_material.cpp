@@ -1384,6 +1384,13 @@ ID3D11ShaderResourceView *ModelMaterialBinding::texture_view(unsigned role) cons
 {
     return *this && role < 4 ? implementation->textures[role].GetSRV() : nullptr;
 }
+ID3D11ShaderResourceView *ModelMaterialBinding::picture_view() const
+{
+    if (!*this)
+        return nullptr;
+    auto *painted = implementation->textures[4].GetSRV();
+    return painted ? painted : implementation->textures[0].GetSRV();
+}
 Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> ModelMaterialBinding::texture_hold(unsigned role) const
 {
     if (!*this || role >= 4)

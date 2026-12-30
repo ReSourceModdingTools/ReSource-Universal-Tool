@@ -1,0 +1,162 @@
+// What the operating system of a Titan says to its Pilot, as in Titanfall 2. The conversations and the sounds of each voice are
+// in sh_resource_tf2_titan_voice_data.gnut, which is made from the game.
+global function ResourceTF2TitanVoice_Init
+#if CLIENT
+global function ResourceTF2TitanVoice_Line
+global function ResourceTF2TitanVoice_Killed
+
+const float CORE_LINE_GAP = 30.0
+const float DAMAGE_LINE_GAP = 20.0
+const float DAMAGE_LINE_HEALTH = 0.6
+const float TITAN_KILL_DELAY = 1.3 // the explosion of a Titan has to clear
+const float PILOT_KILL_DELAY = 0.8
+
+struct
+{
+	float coreLineTime = -9999.0
+} file
+#endif
+
+// Runs with the other conversations of the game. The server sends the number of a conversation, so both sides need the same order.
+void function ResourceTF2TitanVoice_Init()
+{
+	foreach ( ResourceTF2TitanConversation row in ResourceTF2TitanVoiceData_Conversations() )
+		RegisterConversation( row.name, row.priority, row.debounce )
+
+#if CLIENT
+	AddCreateCallback( "titan_cockpit", TitanCockpitCreated )
+	AddCallback_OnPetTitanModeChanged( ModeChanged )
+#endif
+}
+
+#if CLIENT
+bool function IsPrime( asset settings )
+{
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
+	{
+		if ( row.settings == settings )
+			return row.prime
+	}
+
+	return false
+}
+
+// The sound of a conversation in the voice of the player's Titan, "" when that voice has no such line.
+string function ResourceTF2TitanVoice_Line( entity player, string conversationName )
+{
+	entity titan = player.IsTitan() ? player : player.GetPetTitan()
+	if ( !IsValid( titan ) )
+		return ""
+
+	asset settings = ResourceTF2Titan_SettingsOf( titan )
+	string voice = ResourceTF2Titan_CharacterName( settings ).tolower()
+	if ( IsPrime( settings ) )
+		voice += "_prime"
+
+	table<string, string> lines = ResourceTF2TitanVoiceData_Lines( voice )
+	string key = conversationName.tolower()
+	return key in lines ? lines[ key ] : ""
+}
+
+void function TitanCockpitCreated( entity cockpit )
+{
+	entity player = GetLocalViewPlayer()
+	if ( IsAlive( player ) && player.IsTitan() && IsTitanCockpitModelName( cockpit.GetModelName() ) )
+		thread TitanVoiceThink( cockpit, player )
+}
+
+// The lines that Titanfall 2 starts from its Titan HUD: the core is ready, the Titan takes heavy damage, a friend got off.
+void function TitanVoiceThink( entity cockpit, entity player )
+{
+	cockpit.EndSignal( "OnDestroy" )
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "OnDeath" )
+
+	bool coreWasReady = false
+	bool friendRides = false
+	float lastHealthFrac = 1.0
+	while ( player.IsTitan() )
+	{
+		bool coreReady = IsCoreChargeAvailable( player, player.GetTitanSoul() )
+		if ( coreReady && !coreWasReady )
+			CoreReady( player )
+		coreWasReady = coreReady
+
+		float healthFrac = max( GetShieldHealthFrac( player ), GetHealthFrac( player ) )
+		if ( healthFrac < DAMAGE_LINE_HEALTH && healthFrac < lastHealthFrac && player.p.nextAllowWarningTime < Time() )
+		{
+			string line = "briefCriticalDamage"
+			if ( GetDoomedState( player ) )
+				line = TitanEjectIsDisabled() ? "doomState" : "halfDoomState"
+			TitanCockpit_PlayDialog( player, line )
+			player.p.nextAllowWarningTime = Time() + DAMAGE_LINE_GAP
+		}
+		if ( healthFrac == 1.0 )
+			player.p.nextAllowWarningTime = 0.0
+		lastHealthFrac = healthFrac
+
+		entity rider = ResourceTF2Rodeo_GetPilot( player )
+		if ( friendRides && !IsValid( rider ) )
+			TitanCockpit_PlayDialog( player, "allyRodeoDetach" )
+		friendRides = IsValid( rider ) && rider.GetTeam() == player.GetTeam()
+
+		WaitFrame()
+	}
+}
+
+void function CoreReady( entity player )
+{
+	if ( Time() - file.coreLineTime <= CORE_LINE_GAP || !player.p.allowCoreMessages )
+		return
+
+	file.coreLineTime = Time()
+	string ornull conversationName = GetCoreOSConversationName( player, "core_online" )
+	if ( conversationName != null )
+		TitanCockpit_PlayDialog( player, expect string( conversationName ) )
+}
+
+void function ResourceTF2TitanVoice_Killed( entity attacker, entity victim )
+{
+	if ( attacker != GetLocalViewPlayer() || !victim.IsPlayer() )
+		return
+
+	if ( victim.IsTitan() )
+		thread PlayLater( attacker, TITAN_KILL_DELAY, "elimTarget" )
+	else
+		thread PlayLater( attacker, PILOT_KILL_DELAY, "elimEnemyPilot" )
+}
+
+void function PlayLater( entity player, float delay, string conversationName )
+{
+	player.EndSignal( "OnDestroy" )
+	entity cockpit = player.GetCockpit()
+	if ( !IsValid( cockpit ) )
+		return
+
+	cockpit.EndSignal( "OnDestroy" )
+	wait delay
+	TitanCockpit_PlayDialog( player, conversationName )
+}
+
+// The Pilot told the waiting Titan to follow or to guard. These 2 lines do not wait for others.
+void function ModeChanged( entity player )
+{
+	if ( player != GetLocalClientPlayer() || !IsAlive( player.GetPetTitan() ) || player.GetHotDropImpactTime() != 0.0 )
+		return
+
+	bool follow = player.GetPetTitanMode() == eNPCTitanMode.FOLLOW
+	string guardLine = ResourceTF2TitanVoice_Line( player, AUTO_TITAN_GUARD_MODE_DIAG_SUFFIX )
+	string followLine = ResourceTF2TitanVoice_Line( player, AUTO_TITAN_FOLLOW_MODE_DIAG_SUFFIX )
+	// Quick presses do not stack the lines.
+	foreach ( string sound in [ guardLine, followLine, AUTO_TITAN_GUARD_MODE_SOUND, AUTO_TITAN_FOLLOW_MODE_SOUND ] )
+	{
+		if ( sound != "" )
+			StopSoundOnEntity( player, sound )
+	}
+
+	string line = follow ? followLine : guardLine
+	if ( line != "" )
+		EmitSoundOnEntity( player, line )
+	EmitSoundOnEntity( player, follow ? AUTO_TITAN_FOLLOW_MODE_SOUND : AUTO_TITAN_GUARD_MODE_SOUND )
+}
+#endif

@@ -13,7 +13,7 @@ CLASS, MODEL, BEHAVIOR = (re.compile(VALUE.format(k)) for k in ('npc_titan_playe
 BASE = re.compile(r'(?im)^[ \t]*#base[ \t]+"([^"]+)"')
 LABEL = re.compile(r'(?im)^([ \t]*"?title"?[ \t]+)"?(#\w+)"?')
 PARTS = 'primary', 'melee', 'ordnance', 'special', 'antirodeo', 'coreAbility'  # the same names in the table and the script
-FLAGS = {'keepTitle': 'keep_title_on_autotitan', 'startWithShields': 'start_with_shields', 'damageStates': 'use_damage_states'}  # script field: key of a class
+FLAGS = {'keepTitle': 'keep_title_on_autotitan', 'startWithShields': 'start_with_shields', 'damageStates': 'use_damage_states', 'prime': 'isprime'}  # script field: key of a class
 
 
 def flat(text):
@@ -81,6 +81,7 @@ STRUCTS = """global struct ResourceTF2TitanClass
 	bool keepTitle
 	bool startWithShields
 	bool damageStates
+	bool prime
 	array<string> mods
 	int imcSkin
 	int militiaSkin

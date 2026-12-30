@@ -18,7 +18,9 @@ import rui_hud  # noqa: E402
 import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
 import titan_mods  # noqa: E402
+import port_sounds  # noqa: E402
 import titan_npcs  # noqa: E402
+import titan_voices  # noqa: E402
 import titans  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilots import effects  # noqa: E402
@@ -36,6 +38,7 @@ DOME_EFFECT = 'P_shield_hld_01_CP'  # what is seen of it. Season 3 has the effec
 KIT = 'TITAN_TITANFALL_PASSIVE'  # the passives that say how a Titan arrives
 NAMESPACE = 'resource/tf2/titan_gameplay'
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
+VOICE = 'scripts/vscripts/sh_resource_tf2_titan_voice_data.gnut'
 DAMAGE = 'scripts/vscripts/cl_resource_tf2_titan_damage.gnut'
 
 
@@ -69,6 +72,21 @@ def table_file(tools, pak, name, work):
 def table(tools, pak, name, work):
     with table_file(tools, pak, name, work).open(encoding='utf-8', newline='') as stream:
         return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
+
+
+def voice_lines(job, tools, root, common, rows):
+    """The script with what the Titans say to their Pilot; without the sound bank of the source game the Titans stay silent."""
+    from miles_v13_import import LegacyBank
+
+    conversations = table(tools, common, 'titan_os_conversations', job.work / 'conversations')
+    bank = port_sounds.source_install([root])[1]
+    if bank is None:
+        job.report('The source game has no sound bank, so the Titans do not speak')
+    names = titan_voices.voices(rows)
+    spoken = titan_voices.lines(names, [row['conversationname'] for row in conversations], LegacyBank(bank).events if bank else ())
+    if bank and (silent := [name for name in names if name not in spoken]):
+        job.report('These Titan voices have no sounds in the source game: ' + ', '.join(silent))
+    return titan_voices.script(conversations, spoken)
 
 
 def npc_types(job, folder, files, classes, routes, label):
@@ -127,6 +145,7 @@ def build(job):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
     write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome,
                                           f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits))
+    write(folder / VOICE, voice_lines(job, tools, root, common, rows))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT])
     # The 2 mods this one is made for count even while the user has them switched off.

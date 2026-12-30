@@ -619,6 +619,16 @@
 			"text": [
 				"\tint attachID = shieldEnt.LookupAttachment( shieldEnt.IsTitan() ? \"exp_torso_main\" : \"ref\" )"
 			]
+		},
+		{
+			"in": "ServerCallback_OnEntityKilled",
+			"at": "^if \\( IsValid\\( attacker \\) && attacker\\.IsPlayer\\(\\) \\)$",
+			"do": "before",
+			"text": [
+				"\tif ( IsValid( attacker ) && IsValid( victim ) )",
+				"\t\tResourceTF2TitanVoice_Killed( attacker, victim )",
+				""
+			]
 		}
 	],
 	"rodeo/sh_rodeo_titan_anim.nut": [

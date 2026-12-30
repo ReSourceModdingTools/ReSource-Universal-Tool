@@ -80,9 +80,17 @@ class Sounds(unittest.TestCase):
         self.made('mods/A/paks/Win64/a.rpak', scripts + 'client/cl_own.nut', scripts + 'other.nut')
         self.assertEqual(self.scripts, ['mods/A', scripts + 'client/cl_own.nut'])
 
-    def test_a_recipe_with_a_bank_or_without_packages_is_left_alone(self):
+    def test_texts_without_a_package_get_their_sounds(self):
+        self.assertEqual(self.made('mods/A/scripts/a.txt'), [('mods/A', 'resource_a_port', [])])
+
+    def test_a_mod_without_a_recipe_gets_its_sounds(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(bundled, '_sounds') as sounds:
+            bundled.make({'id': 'a-port', 'payload': None, 'recipe': None, 'sources': []}, Path(folder), {}, Path(folder), None)
+        sounds.assert_called_once()
+
+    def test_a_mod_with_a_bank_or_that_says_nothing_is_left_alone(self):
         self.assertEqual(self.made('mods/A/paks/Win64/a.rpak', 'audio/ship/own.mbnk'), [])
-        self.assertEqual(self.made('mods/A/scripts/a.txt'), [])
+        self.assertEqual(self.made('mods/A/models/a.rmdl'), [])
 
 
 class Catalog(unittest.TestCase):
@@ -96,7 +104,7 @@ class Catalog(unittest.TestCase):
         self.write(self.source / 'a.txt', 'made from ')
         find = lambda names, chosen=None: {n: self.source if self.source.is_dir() else None for n in names}  # noqa: E731
         for owner, name, value in (
-            (bundled, 'FOLDER', self.mods), (bundled, '_sources', find),
+            (bundled, 'FOLDER', self.mods), (bundled, '_sources', find), (bundled, '_sounds', lambda mod, job: None),
             (bundled.tf2port, 'load_profile', lambda: {'sources': {'other': {'label': 'Other game'}}}),
             (bundled.rut_paths, 'WORKSPACE', self.top), (redeploy, '_game_closed', lambda game: None),
             (replug, 'listing', lambda game: {'bundled': [], 'plugins': []}),

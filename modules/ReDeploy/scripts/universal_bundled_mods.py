@@ -36,6 +36,7 @@ sys.path.append(str(rut_paths.ROOT / 'modules/ReAudition/audio_authoring'))
 import rut_job_log  # noqa: E402
 import mod_banks  # noqa: E402
 import port_sounds  # noqa: E402
+import sound_names  # noqa: E402
 from bundled_progress import Progress, measured  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
@@ -230,23 +231,26 @@ def make(mod, game, sources, work, report):
         spec = importlib.util.spec_from_file_location('rut_bundled_' + mod['id'].replace('-', '_'), path)
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
-        job = Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report)
-        with job.finished(mod):
+    job = Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report)
+    with job.finished(mod):
+        if mod['recipe']:
             recipe.build(job)
-        _check_settings(output)
+    _check_settings(output)
     return output
 
 
 def _sounds(mod, job):
-    """The sounds that a finished port names, for a recipe that made no sound bank itself: in its animations, settings and texts,
+    """The sounds that a finished port names, for a mod that has no sound bank yet: in its animations, settings and texts,
     and in the game's own scripts that only run because of this mod (game_scripts, file name patterns)."""
     # mod['mods'] has the ids of the mods, and a folder can have another name.
     folders = sorted(p for p in (job.place / redeploy.MODS_DIR).glob('*') if p.is_dir())
     packages = sorted(p for folder in folders for p in (folder / 'paks/Win64').glob('*.rpak'))
-    if not packages or any((job.place / mod_banks.SHIP).glob('*.mbnk')):
+    asks = packages or any(sound_names.text_files(folders))
+    if not asks or any((job.place / mod_banks.SHIP).glob('*.mbnk')):
         return
+    owner = packages[0].parents[2] if packages else folders[0]
     made = mod_banks.add_bank(
-        job.game, packages[0].parents[2], job.place, job.work / 'port-sounds', mod['sounds'] or 'resource_' + mod['id'].replace('-', '_'),
+        job.game, owner, job.place, job.work / 'port-sounds', mod['sounds'] or 'resource_' + mod['id'].replace('-', '_'),
         sources=list(job.sources.values()), packages=packages,
         scripts=[*folders, *(p for shape in mod['game_scripts'] for p in sorted((job.game / GAME_SCRIPTS).rglob(shape)) if p.is_file())])
     for _, text in port_sounds.messages(made):

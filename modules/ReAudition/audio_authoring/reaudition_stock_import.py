@@ -55,6 +55,7 @@ def shared_directory(catalog):
 
 from miles_records import expand_event, extent, f32, u16, u32
 from miles_v40_pack import CURVE_SHAPES, DISTANCE_CURVES, EDITABLE, NAME_MAX, SELECTION_MODES, SETTINGS
+from miles_v13_mix import voice_class
 from miles_v40_occlusion import expression, filter_chain, filters_to_json
 from reaudition_stock_catalog import StockCatalog, text_at
 
@@ -337,7 +338,7 @@ class EventReader:
         if record[0x61] != 1:
             raise ValueError("Multiple native subgroups cannot become one editable Play action.")
         group = group_base + 4 * u16(record, group_table)
-        extent(record, group, 0x58)
+        extent(record, group, 0x7C)
         if u16(record, group + 0x10):
             raise ValueError("A controller switches this action's active subgroup.")
         if record[group + 8] > record[group + 7] + 1:
@@ -401,12 +402,24 @@ class EventReader:
                     reasons.append(f"Action {key}: {error}")
         if rtpc:
             row["rtpc"] = rtpc
-        for field, offset, bounds in (("pitch_random_st", 0x0C, (0, 24)), ("start_delay_ms", 0x50, (0, 600_000))):
-            if f32(record, offset):
-                self.try_field(row, field, lambda: in_range(f32(record, offset), *bounds, field), reasons)
+        # The subgroup has a delay of its own and the fades of the sound (delay +0x3C bit2, fade in +0x34 bit1, fade out +0x78).
+        subgroup = u16(record, group + 0x12)
+        delay = (0 if flags & 32 else f32(record, 0x50)) + (0 if subgroup & 4 else f32(record, group + 0x3C))
+        if subgroup & 4:
+            reasons.append("The start delay of the subgroup follows an expression.")
+        if subgroup & 2 or f32(record, group + 0x34) or record[group + 0x70] & 0x20 or f32(record, group + 0x78):
+            reasons.append("The fades of the subgroup have no editable action field.")
+        for field, value, bounds in (("pitch_random_st", f32(record, 0x0C), (0, 24)), ("start_delay_ms", delay, (0, 600_000))):
+            if value:
+                self.try_field(row, field, lambda: in_range(value, *bounds, field), reasons)
         if f32(record, 8):
             reasons.append("Native gain randomization has no editable action field.")
-        row["native_scalar_words"] = {hex(at): u32(record, at) for at in (0x10, 0x14, 0x18, 0x2C, 0x34, 0x40, 0x4C)}
+        row["native_scalar_words"] = {hex(at): u32(record, at) for at in (0x10, 0x14, 0x18, 0x2C, 0x34, 0x40)}
+        voice = voice_class(record, self.data)
+        if isinstance(voice, tuple):
+            row["native_voice_choice"] = dict(classes=list(voice[0]), controller=voice[1][0], curve=voice[1][1].hex())
+        else:
+            row["native_scalar_words"]["0x4c"] = voice
         row["filters"] = filters_to_json(filter_chain(self.data, u32(record, 0x30)))
         self.routes(record, row, reasons)
         return row

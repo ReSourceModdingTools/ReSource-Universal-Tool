@@ -1,0 +1,51 @@
+{
+	"sh_dialogue.gnut": [
+		{
+			"in": "DialogueShared_Init",
+			"at": "^Weapon_Dialogue_Init\\(\\)$",
+			"do": "after",
+			"text": [
+				"\tResourceTF2TitanVoice_Init()"
+			]
+		}
+	],
+	"client/cl_utility.gnut": [
+		{
+			"in": "CoreActivatedVO",
+			"at": "^TitanCockpit_PlayDialog\\( player, conversationName \\)$",
+			"do": "uncomment"
+		}
+	],
+	"titan/cl_titan_dialogue.gnut": [
+		{
+			"in": "TitanCockpit_PlayDialog",
+			"at": "^if \\( !IsConnected\\(\\) \\)",
+			"do": "uncomment",
+			"to": "^\\s*PlayOneLinerConversationOnEntWithPriority\\( conversationName, soundAlias, player, priority \\)$",
+			"words": {
+				"GenerateTitanOSAlias(": "ResourceTF2TitanVoice_Line("
+			}
+		},
+		{
+			"in": "TitanCockpit_PlayDialog",
+			"at": "^else$",
+			"do": "uncomment",
+			"to": "^\\t\\}$"
+		},
+		{
+			"in": "TitanCockpit_PlayDialog",
+			"at": "^\\}$",
+			"do": "uncomment"
+		},
+		{
+			"in": "TitanCockpit_PlayDialog",
+			"at": "^if \\( Time\\(\\) - GetConversationLastPlayedTime",
+			"do": "before",
+			"text": [
+				"\tif ( !DoesConversationExist( conversationName ) || ResourceTF2TitanVoice_Line( player, conversationName ) == \"\" ) // not every voice has every line",
+				"\t\treturn",
+				""
+			]
+		}
+	]
+}

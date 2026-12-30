@@ -23,6 +23,7 @@ import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
 import titan_mods  # noqa: E402
 import titan_npcs  # noqa: E402
+import titan_voices  # noqa: E402
 import titans  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilots import character_models  # noqa: E402
@@ -369,6 +370,20 @@ class OlderGame(unittest.TestCase):
         for path in scripts.rglob('*.gnut'):
             if path.name != 'sh_resource_tf2_titan_list.gnut':
                 self.assertNotRegex(path.read_text(encoding='utf-8'), r'ResourceTF2TitanData_(Classes|Loadouts)\(', path.name)
+
+
+class Voices(unittest.TestCase):
+    def test_each_class_speaks_with_the_sounds_its_voice_has(self):
+        def row(**values):
+            return {'settings': {'top': {}, 'global': values}}
+
+        names = titan_voices.voices([row(titanCharacterName='Big'), row(titanCharacterName='big', isPrime='1'), row(), row(titanCharacterName='mute')])
+        self.assertEqual(names, ['big', 'big_prime', 'ion', 'mute'])
+        spoken = titan_voices.lines(names, ['embark', 'coreOn'], ['diag_gs_titanBig_embark', 'diag_gs_titanbig_prime_coreon', 'diag_gs_titanion_other'])
+        self.assertEqual(spoken, {'big': {'embark': 'diag_gs_titanBig_embark'}, 'big_prime': {'coreOn': 'diag_gs_titanbig_prime_coreon'}})
+        text = titan_voices.script([{'conversationname': 'coreOn', 'priority': '400', 'debounce': '3'}], spoken)
+        for line in ('row.name = "coreOn"', 'row.priority = 400', 'row.debounce = 3.0', 'case "big_prime":', 'lines[ "coreon" ] <- "diag_gs_titanbig_prime_coreon"'):
+            self.assertIn(line, text)
 
 
 if __name__ == '__main__':

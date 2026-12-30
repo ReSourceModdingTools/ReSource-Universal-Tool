@@ -14,6 +14,7 @@ import sys
 import wave
 import audio_profiles
 from bank_states import free_start, moved
+from miles_v13_mix import write_voice_class
 from miles_v40_occlusion import (
     chain_controllers,
     controller_inputs,
@@ -776,6 +777,7 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
                     "route_mode_flags",
                     "native_scalar_words",
                     "native_curves",
+                    "native_voice_choice",
                     "filters",
                 ),
             )
@@ -1035,6 +1037,11 @@ def apply_play_authoring(play, action, routes, expressions, controllers, used, i
         if offset not in (0x10, 0x14, 0x18, 0x2C, 0x34, 0x40, 0x4C):
             raise ValueError("Unsupported native scalar word")
         struct.pack_into("<I", play, offset, integer(value, 0, 0xFFFFFFFF, "Native scalar word"))
+    if "priority_class" not in action and (choice := action.get("native_voice_choice")):
+        keys(choice, ("classes", "controller", "curve"), ())
+        value = curve_from_json(choice, "the voice class")
+        used.update({value[0]} - {None})
+        write_voice_class(play, (bytes(choice["classes"]), value), lambda v: pack_expression(v, intern, expressions, append))
     at = 0x80
     for i, route in enumerate(routes):
         route_spatial = route.get("spatial", spatial)

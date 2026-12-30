@@ -98,6 +98,8 @@ class EventCopies:
         struct.pack_into('<I', play, 0x30, pack_filter_chain(chain, self.intern, self.expressions, self.chains, self.append))
         group = 4 * u16(play, 0x72) + 4 * u16(play, 4 * u16(play, 0x7A))
         self._curves(play, group, _known(u16(play, group + 0x12), GROUP_CURVES, 'a group'), GROUP_CURVES)
+        if play[group + 0x70] & 0x20:
+            self._curve(play, group + 0x78)
         if u32(play, group + 0x2C) != NONE:
             raise ValueError('a group has an unknown reference')
         seen = set()
@@ -113,6 +115,8 @@ class EventCopies:
             bits = u16(play, at + 2)
             if bits & 0x8000:
                 self._curve(play, at + 8)
+            if bits & 0x1000:
+                self._curve(play, at + 12)
             at += 16 + 8 * (bits & 0xFFF)
         return next_state
 

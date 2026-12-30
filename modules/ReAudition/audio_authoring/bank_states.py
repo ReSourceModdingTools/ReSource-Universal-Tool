@@ -18,7 +18,8 @@ NONE = 0xFFFFFFFF
 EXTERNAL = 0x80000000  # a number of the project, not of the bank
 PROJECT_TAG = 0xFC
 # The parameter of a play that is an expression when its flag at 0x7C is set.
-PLAY_FLAGS = ((1, 0x3C), (4, 0x38), (32, 0x50), (64, 0x40), (128, 0x44), (512, 0x48))
+PLAY_FLAGS = ((1, 0x3C), (4, 0x38), (32, 0x50), (64, 0x40), (128, 0x44), (512, 0x48),
+              (0x400, 0x4C))
 PLAY_EXPRESSIONS = (0x1C, 0x20, 0x24, 0x28)
 
 
@@ -77,13 +78,17 @@ def _play_references(record):
         flags = u16(record, route + 2)
         if flags & 0x8000:
             yield route + 8, 'expression'
+        if flags & 0x1000:
+            yield route + 12, 'expression'
         route += 16 + 8 * (flags & 0xFFF)
     groups, layers, tree, table = (4 * u16(record, offset) for offset in (0x72, 0x74, 0x76, 0x7A))
     seen = set()
     for index in range(record[0x61]):
         group = groups + 4 * u16(record, table + 2 * index)
         flags = u16(record, group + 0x12)
-        yield from ((group + offset, 'expression') for flag, offset in ((2, 0x34), (0x200, 0x54)) if flags & flag)
+        yield from ((group + offset, 'expression') for flag, offset in ((2, 0x34), (4, 0x3C), (0x200, 0x54)) if flags & flag)
+        if record[group + 0x70] & 0x20:
+            yield group + 0x78, 'expression'
         for i in range(record[group + 4]):
             layer = layers + 4 * record[group + 6] + 0x20 * i
             if layer in seen:

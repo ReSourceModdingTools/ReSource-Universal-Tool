@@ -29,7 +29,26 @@ def asked(seq, registry):
     out += sorted({k for a in seq.get('actors', []) if isinstance(a, dict) for k in ACTOR_FIELDS if a.get(k)})
     out += sorted({k for _, c in _clips(seq) for k in ('on_event', 'event_actor') if c.get(k)})
     out += sorted({c['type'] for _, c in _clips(seq) if registry['clip_types'].get(c.get('type'), {}).get('managed_only')})
+    out += sorted({k for _, c in _clips(seq) for k in _switched_on(c, registry, 'managed_only')})
     return out
+
+
+def _switched_on(clip, registry, flag):
+    """The settings of a clip that are on and that the registry marks with a flag."""
+    params = clip.get('params')
+    specs = registry['clip_types'].get(clip.get('type'), {}).get('params', {})
+    return [k for k, spec in specs.items() if spec.get(flag) and isinstance(params, dict) and params.get(k)]
+
+
+def left_out(clip, registry):
+    """What the plain exporter cannot do of a clip: the whole clip (its type) or some of its settings."""
+    kind = [clip['type']] if registry['clip_types'].get(clip.get('type'), {}).get('managed_only') else []
+    return kind or _switched_on(clip, registry, 'managed_only')
+
+
+def repeats(clip, registry):
+    """True when a clip plays its animation again and again until it ends."""
+    return bool(_switched_on(clip, registry, 'repeats'))
 
 
 def is_npc(actor, registry, evidence):
@@ -86,7 +105,7 @@ class _Scene:
         self.api, self.seq, self.registry, self.evidence, self.rows = api, seq, registry, evidence, rows
         self.names = api._Names(seq)
         self.fn = self.names.func
-        self.unsupported, self.slots, self.functions = [], [], []
+        self.unsupported, self.slots, self.functions, self.extra = [], [], [], []
         self.anchor = seq.get('anchor')
         self.actors = {a['id']: a for a in seq.get('actors', [])}
         self.npcs = {i for i, a in self.actors.items() if is_npc(a, registry, evidence)}
@@ -96,6 +115,7 @@ class _Scene:
         for track, clip in _clips(seq):
             if track.get('actor') in self.clips:
                 self.clips[track['actor']].append(clip)
+        self.previous = api.previous_clips(seq, registry)
 
     # ---- text helpers
 
@@ -263,13 +283,23 @@ class _Scene:
 
     # ---- steps
 
+    def end(self, clip):
+        """When a clip ends; one that holds a state (such as the view) also ends when another clip changes it."""
+        end, spec = clip['start'] + clip['length'], self.registry['clip_types'][clip['type']]
+        if spec.get('ends_with_state'):
+            for _, other in _clips(self.seq):
+                kind = self.registry['clip_types'][other['type']]
+                if spec['sets_state'] in (kind.get('sets_state'), kind.get('clears_state')) and clip['start'] + self.api.EPS < other['start'] < end:
+                    end = other['start']
+        return end
+
     def values(self, actor_id, clip):
         spec, params = self.registry['clip_types'][clip['type']], dict(clip.get('params', {}))
         values = {
             'actor': 'actor' if actor_id else 'null',
             'actor_or_null': 'actor' if actor_id else 'null',
             'length': self.api._num(clip['length']),
-            'ends': 'begin + ' + self.api._num(clip['start'] + clip['length']),
+            'ends': 'begin + ' + self.api._num(self.end(clip)),
             'scene': self.fn(''),
             '_params': params,
         }
@@ -290,7 +320,7 @@ class _Scene:
         where = f'clip {clip["id"]} ({clip["type"]})'
         checks = []
         for key, pspec in spec.get('params', {}).items():
-            if pspec['type'] == 'actor_ref' and clip.get('params', {}).get(key):
+            if pspec['type'] == 'actor_ref' and not pspec.get('may_be_gone') and clip.get('params', {}).get(key):
                 checks.append(f'IsValid( {values["p:" + key]} )')
         name = clip.get('params', {}).get('sequence') if actor_id else None
         inner = indent + ('\t' if checks else '')
@@ -309,20 +339,59 @@ class _Scene:
             # A placement point belongs to the animation it was made for; a stand-in's replacement plays where it stands.
             placed = [k for k in values['_params'] if k == 'ref' or k.startswith('ref_') or k == 'use_ref_attachment']
             swapped = [n for n, c in enumerate(candidates(self.actors[actor_id])) if name in c[2] and options[n]]
-            if placed and swapped:
+
+            def play(values, indent):
+                if not (placed and swapped):
+                    return self.emit(group, values, indent, where)
                 plain = dict(values, _params={k: v for k, v in values['_params'].items() if k not in placed})
-                in_place = self.emit(group, plain, inner + '\t\t', where)
-                ops = self.emit(group, values, inner + '\t\t', where)
+                in_place = self.emit(group, plain, indent + '\t', where)
+                ops = self.emit(group, values, indent + '\t', where)
                 test = ' || '.join(f'file.pick_{actor_id} == {n}' for n in swapped)
-                ops = [f'{inner}\tif ( {test} )', inner + '\t{'] + in_place + [inner + '\t}', inner + '\telse', inner + '\t{'] + ops + [inner + '\t}']
-            else:
-                ops = self.emit(group, values, inner + '\t', where)
+                return [f'{indent}if ( {test} )', indent + '{'] + in_place + [indent + '}', indent + 'else', indent + '{'] + ops + [indent + '}']
+
+            ops = play(values, inner + '\t')
+            if ops and repeats(clip, self.registry):
+                ops.append(f'{inner}\tthread {self.repeat(actor_id, clip, spec, values, checks, play, where)}( actor, sequence_{clip["id"]}, begin )')
             lines += [f'{inner}if ( sequence_{clip["id"]} != "" )', inner + '{'] + ops + [inner + '}'] if ops else []
         else:
+            prior = self.previous.get(clip['id'])
+            if prior and self.registry['clip_types'][prior['type']].get('preview', {}).get('follow'):
+                lines += self.emit(spec.get('after_follow_ops', []), dict(values, previous=self.names.handle(prior['id'])), inner, where)
             lines += self.emit(spec.get('managed_ops', spec.get('ops', [])), values, inner, where)
+            if spec.get('preview', {}).get('follow'):
+                self.need(FOLLOW)
         if checks and lines:
             lines = [f'{indent}if ( {" && ".join(checks)} )', indent + '{'] + lines + [indent + '}']
         return lines
+
+    def need(self, helpers):
+        if helpers not in self.extra:
+            self.extra.append(helpers)
+
+    def repeat(self, aid, clip, spec, values, checks, play, where):
+        """The function that plays a clip's animation again until the clip ends; returns its name."""
+        rule, num = self.registry['managed']['repeat'], self.api._num
+        self.need(PLAYED)
+        name, stop = 'Loop_' + clip['id'], 'EndLoop_' + clip['id']
+        again = dict(values, _params={k: v for k, v in values['_params'].items() if k not in rule['first_only']})
+        body = self.end_signals(aid) + [f'\tfloat ends = {values["ends"]}', '\tarray<bool> playing = [ true ]']
+        end = clip['start'] + clip['length']
+        # An animation that starts right then takes over by itself.
+        if not any(c is not clip and not c.get('on_event') and 'sequence' in c.get('params', {}) and abs(c['start'] - end) <= self.api.EPS for c in self.clips[aid]):
+            stops = self.emit(spec.get('reset_ops', []), values, '\t\t', where + ' end')
+            self.function(stop, 'entity actor, float ends, array<bool> playing', self.end_signals(aid) + [f'\t{self.fn("Until")}( ends )', '\tif ( playing[0] )', '\t{'] + stops + ['\t}'])
+            body.append(f'\tthread {self.fn(stop)}( actor, ends, playing )')
+        body += [
+            '\twhile ( true )', '\t{',
+            '\t\tarray<bool> done = [ false ]', f'\t\twaitthread {self.fn("PlayedOut")}( actor, done )',
+            '\t\tif ( !done[0] )', '\t\t{', '\t\t\tplaying[0] = false // another animation took over', '\t\t\treturn', '\t\t}',
+            '\t\tif ( Time() >= ends )', '\t\t\treturn',
+        ]
+        if checks:
+            body += [f'\t\tif ( !( {" && ".join(checks)} ) )', '\t\t\treturn']
+        body += self.emit(rule['before'], values, '\t\t', where) + play(again, '\t\t') + self.emit(rule['after'], values, '\t\t', where) + ['\t}']
+        self.function(name, f'entity actor, string sequence_{clip["id"]}, float begin', body)
+        return self.fn(name)
 
     def track(self, track):
         aid = track.get('actor')
@@ -410,13 +479,71 @@ void function {EndSound}( entity actor, string sound, float time )
 }
 '''
 
+# Added only to scenes that use them.
+PLAYED = '''void function {PlayedOut}( entity actor, array<bool> done )
+{
+	actor.EndSignal( "OnAnimationInterrupted" )
+	actor.WaitSignal( "OnAnimationDone" )
+	done[0] = true
+}
+'''
+
+FOLLOW = '''vector function {FollowAt}( vector point, float yaw, float distance, float height )
+{
+	return point - RotateVector( < distance, 0.0, 0.0 >, < 0.0, yaw, 0.0 > ) + < 0.0, 0.0, height >
+}
+
+void function {Follow}( entity target, entity carrier, entity camera, float distance, float height, float angle, float lookHeight, float smoothing, float ends )
+{
+	array<bool> lost = [ true ]
+	if ( IsValid( target ) && IsValid( carrier ) && IsValid( camera ) && ( !target.IsNPC() || IsAlive( target ) ) )
+		waitthread {FollowTarget}( target, carrier, camera, distance, height, angle, lookHeight, smoothing, ends, lost )
+	if ( IsValid( carrier ) )
+		carrier.NonPhysicsStop()
+	if ( !lost[0] )
+		return
+	// The target died or was removed: players get their own view back.
+	foreach ( entity player in GetPlayerArray() )
+		player.ClearViewEntity()
+}
+
+void function {FollowTarget}( entity target, entity carrier, entity camera, float distance, float height, float angle, float lookHeight, float smoothing, float ends, array<bool> lost )
+{
+	target.EndSignal( "OnDestroy" )
+	target.EndSignal( "OnDeath" )
+	carrier.EndSignal( "OnDestroy" )
+	float pitch = VectorToAngles( < distance, 0.0, lookHeight - height > ).x
+	vector point = target.GetOrigin()
+	float yaw = target.GetAngles().y
+	float last = Time()
+	carrier.SetOrigin( {FollowAt}( point, yaw + angle, distance, height ) )
+	carrier.SetAngles( < pitch, yaw + angle, 0.0 > )
+	foreach ( entity player in GetPlayerArray() )
+		player.SetViewEntity( camera, true )
+	while ( true )
+	{
+		WaitFrame()
+		if ( Time() >= ends )
+			break
+		float passed = Time() - last
+		last = Time()
+		float part = smoothing > 0.0 ? passed / ( passed + smoothing ) : 1.0
+		point += ( target.GetOrigin() - point ) * part
+		yaw += AngleDiff( yaw, target.GetAngles().y ) * part
+		carrier.NonPhysicsMoveTo( {FollowAt}( point, yaw + angle, distance, height ), 0.1, 0.0, 0.0 )
+		carrier.NonPhysicsRotateTo( < pitch, yaw + angle, 0.0 >, 0.1, 0.0, 0.0 )
+	}
+	lost[0] = false
+}
+'''
+
 
 # Read back by scene_script() in formats/map_scripts.inl: a scene that repeats, and how it does without map settings.
 REPEAT = '// Repeat '
 
 
 def _helpers(text, scene):
-    for name in ('At', 'Turn', 'Until', 'Find', 'CanPlay', 'PutDown', 'EndEffect', 'EndRope', 'EndSound'):
+    for name in ('At', 'Turn', 'Until', 'Find', 'CanPlay', 'PutDown', 'EndEffect', 'EndRope', 'EndSound', 'PlayedOut', 'FollowAt', 'FollowTarget', 'Follow'):
         text = text.replace('{' + name + '}', scene.fn(name))
     return text.replace('{place}', 'file.anchorOrigin' if scene.anchor else '< 0.0, 0.0, 0.0 >')
 
@@ -605,6 +732,7 @@ def build(api, seq, registry, evidence, source_sha, rows, callback=None):
         text += f'// Call before the level is ready: driver then runs in place of the scene\'s own start.\nvoid function {fn("SetDriver")}( void functionref() driver )\n{{\n\tfile.driver = driver\n}}\n\n'
     text += '\n'.join(s.functions + extra) + '\n'
     text += (_helpers(HELPERS, s) + '\n' if s.anchor else '') + _helpers(COMMON, s)
+    text += ''.join('\n' + _helpers(helpers, s) for helpers in s.extra)
     if callback:
         text += f'\nvoid function {callback}()\n{{\n\t{fn("Init")}()\n}}\n'
     return text, s.unsupported, {

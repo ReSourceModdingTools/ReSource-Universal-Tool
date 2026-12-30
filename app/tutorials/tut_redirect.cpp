@@ -623,7 +623,7 @@ RSR_TUTORIAL("redirect.animation", "redirect", "Models and animations", "Give an
         .open("redirect.show", "object");
     practice(t, "Adjust timing",
              "An animation is a clip like any other. Drag its middle to change when it plays, or an edge to change how "
-             "long it lasts.")
+             "long it lasts. Turn on Loop to repeat the animation until the clip ends.")
         .target("redirect.timeline")
         .missing("The timeline is below the 3D view.");
 }
@@ -661,7 +661,8 @@ RSR_TUTORIAL("redirect.camera", "redirect", "Camera, sound and effects", "Direct
         .request("redirect.do", "add_camera_cut");
     practice(t, "Camera move",
              "This clip moves the camera from where the last camera clip left it to a new place. The cut fills all the free "
-             "time, so make room first.")
+             "time, so make room first. To keep the camera on an actor instead, add Camera follow and choose the actor, "
+             "distance, height and angle.")
         .target("redirect.timeline")
         .focus("redirect.side")
         .action("Drag the right edge of the Camera cut to the left. Right-click the free time after it and choose Camera, "

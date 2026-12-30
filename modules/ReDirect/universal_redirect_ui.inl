@@ -330,6 +330,7 @@ std::string where_text(Ui &u, const Sel &s);
 std::string row_name(Ui &u, Kind kind, int index);
 std::string track_title(Ui &u, int index);
 std::string clip_title(Ui &u, const V &clip);
+std::string named_caption(Ui &u, const V &clip);
 std::string id_name(Ui &u, const std::string &id);
 ui::Icon kind_icon(Kind k)
 {
@@ -1780,6 +1781,8 @@ std::string track_title(Ui &u, int index)
 std::string clip_title(Ui &u, const V &clip)
 {
     if (auto l = text_of(member(clip, "label")); !l.empty())
+        return l;
+    if (auto l = named_caption(u, clip); !l.empty())
         return l;
     if (const ClipType *t = clip_type(u, text_of(member(clip, "type"))))
         return t->label;
@@ -5471,7 +5474,9 @@ void viewport(Ui &u, State &s)
                         {
                             const double local =
                                 time - num(member(*sg, "start_time")) + num(member(*sg, "initial_time"));
-                            const bool loop = idle || move || animation_info(*c.clip).looping;
+                            const V *again = member(*sg, "loop"); /* the clip's own Loop setting */
+                            const bool loop = idle || move || animation_info(*c.clip).looping ||
+                                              (again && again->IsBool() && again->GetBool());
                             pose = sampled_pose(c.clip, local, loop);
                             if (auto *own = member(*sg, "use_ref_attachment");
                                 own && own->IsBool() && own->GetBool())
@@ -5765,9 +5770,26 @@ void viewport(Ui &u, State &s)
                 if (read3(member(c, "origin"), o))
                 {
                     read3(member(c, "angles"), g);
+                    /* A camera that follows an actor carries along when the actor is held by, or plays against,
+                       another one: the preview data only knows the actor's own path. */
+                    if (const auto target = text_of(member(c, "follow")); actor_row(u, target))
+                    {
+                        const double at = num(member(c, "follow_time"));
+                        double p[3]{}, a[3]{};
+                        read3(member(*actor_row(u, target), "origin"), p);
+                        read3(member(*actor_row(u, target), "angles"), a);
+                        actor_at(u, target, at, p, a, nullptr);
+                        const auto own = actor_world(p, a), now = world_at(target, at, nullptr);
+                        const auto yaw = [](const PreviewMatrix &w) { return std::atan2(double(w[4]), double(w[0])); };
+                        const double turn = yaw(now) - yaw(own), dx = o[0] - p[0], dy = o[1] - p[1];
+                        o[0] = now[3] + dx * std::cos(turn) - dy * std::sin(turn);
+                        o[1] = now[7] + dx * std::sin(turn) + dy * std::cos(turn);
+                        o[2] += now[11] - own[11];
+                        g[1] += turn * 180 / std::numbers::pi;
+                    }
                     const double fov = num(member(c, "fov"), 0);
                     notes.push_back({"Camera: " + text_of(member(c, "clip")), t.text});
-                    const auto key = dump(c);
+                    const auto key = dump(c) + std::format(" {:.3f} {:.3f} {:.3f} {:.3f}", o[0], o[1], o[2], g[1]);
                     if (key != vp.cameraKey)
                     {
                         set_scene_camera_pose(vp.scene, {float(o[0]), float(o[1]), float(o[2])},

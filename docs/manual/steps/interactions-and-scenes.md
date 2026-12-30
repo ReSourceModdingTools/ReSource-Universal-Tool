@@ -239,7 +239,7 @@ Give an object a model and animate it.
 4. **The animation list.** Add animation lists the animations this actor's model can play. If it says it is waiting for the model, the model is still loading or none has been picked.
 5. **Search and preview.** Click a name in the list to see that animation on the actor. A preview does not change the scene.
 6. **Put it on the timeline.** Double-click a name or click the Add button to add the animation at the playhead. You can also drag it onto a track. With an animation clip selected, a click in the list replaces its animation.
-7. **Adjust timing.** An animation is a clip like any other. Drag its middle to change when it plays, or an edge to change how long it lasts.
+7. **Adjust timing.** An animation is a clip like any other. Drag its middle to change when it plays, or an edge to change how long it lasts. Turn on Loop to repeat the animation until the clip ends.
 
 ## ReDirect: camera, sound and effects
 
@@ -249,7 +249,7 @@ Direct what players see and hear.
 2. **The scene track.** Click the name of the scene track, the last one in the list.
 3. **Choose the moment.** Click the ruler just after the Quiet opening clip. The camera should take over right after the quiet opening.
 4. **Camera cut.** Open Add a clip at the playhead, then choose Camera and Camera cut. A cut switches to a camera at once. Camera position is where the camera stands, and Camera rotation is the direction it looks in.
-5. **Camera move.** Drag the right edge of the Camera cut to the left. Right-click the free time after it and choose Camera, then Camera move. This clip moves the camera from where the last camera clip left it to a new place. The cut fills all the free time, so make room first.
+5. **Camera move.** Drag the right edge of the Camera cut to the left. Right-click the free time after it and choose Camera, then Camera move. This clip moves the camera from where the last camera clip left it to a new place. The cut fills all the free time, so make room first. To keep the camera on an actor instead, add Camera follow and choose the actor, distance, height and angle.
 6. **Return the view.** Make room after the camera move, then add Return view to players. End with Return view to players. Without it, players keep looking through your camera.
 7. **Sounds.** Play sound comes from an object, so it goes on that object's track. Sound at a place comes from a spot in the world. Dialogue can also show a subtitle. You choose the sound in the clip's settings, from the sounds in your game files.
 8. **Effects.** An effect is something like smoke or sparks. Effect in world stays in 1 place, and Effect on actor follows an object. You choose effects from your game files too.

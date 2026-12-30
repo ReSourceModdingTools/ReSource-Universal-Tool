@@ -731,7 +731,7 @@
     "camera": {
       "label": "Camera",
       "color": "26282c",
-      "card": {"order": 2, "label": "Camera shot", "note": "Cut, move, return"},
+      "card": {"order": 2, "label": "Camera shot", "note": "Cut, move, follow, return"},
       "icon": "Camera",
       "help": "Camera shots for the scene."
     },
@@ -964,6 +964,14 @@
           "label": "Snap to that point",
           "help": "Places the animation at the attach point instead of the object's center.",
           "type": "bool"
+        },
+        "loop": {
+          "label": "Loop",
+          "help": "Repeats the animation until the clip ends.",
+          "type": "bool",
+          "default": false,
+          "repeats": true,
+          "managed_only": true
         }
       },
       "ops": [
@@ -1098,6 +1106,14 @@
             0
           ],
           "space": "angles"
+        },
+        "loop": {
+          "label": "Loop",
+          "help": "Repeats the animation until the clip ends.",
+          "type": "bool",
+          "default": false,
+          "repeats": true,
+          "managed_only": true
         }
       },
       "ops": [
@@ -1216,6 +1232,14 @@
           "type": "float",
           "default": 0.0,
           "min": 0
+        },
+        "loop": {
+          "label": "Loop",
+          "help": "Repeats the animation until the clip ends.",
+          "type": "bool",
+          "default": false,
+          "repeats": true,
+          "managed_only": true
         }
       },
       "ops": [
@@ -1997,10 +2021,108 @@
       "entity": "camera_carrier",
       "entity_from_previous": [
         "camera_cut",
-        "camera_move"
+        "camera_move",
+        "camera_follow"
+      ],
+      "after_follow_ops": [
+        {
+          "apis": [
+            "SetOrigin",
+            "SetAngles",
+            "GetOrigin",
+            "GetAngles"
+          ],
+          "code": "{carrier}.SetOrigin( {previous}.GetOrigin() )\n{carrier}.SetAngles( {previous}.GetAngles() )"
+        }
       ],
       "sets_state": "view",
       "evidence": "Camera parented to a script mover moved with NonPhysicsMoveTo/RotateTo (registered mover APIs)"
+    },
+    "camera_follow": {
+      "label": "Camera follow",
+      "help": "Keeps the camera on an actor until the clip ends. Players get their view back if the actor dies or is removed.",
+      "caption": {
+        "text": "Follow",
+        "param": "actor"
+      },
+      "group": "camera",
+      "receiver": "world",
+      "params": {
+        "actor": {
+          "label": "Follow",
+          "help": "The actor the camera follows.",
+          "type": "actor_ref",
+          "required": true,
+          "may_be_gone": true
+        },
+        "distance": {
+          "label": "Distance",
+          "help": "How far the camera is from the actor.",
+          "type": "float",
+          "default": 200.0,
+          "min": 0
+        },
+        "height": {
+          "label": "Height",
+          "help": "How high the camera is above the actor's feet.",
+          "type": "float",
+          "default": 80.0
+        },
+        "angle": {
+          "label": "Angle",
+          "help": "Where the camera is around the actor: 0 is behind, 90 is on its right, 180 is in front.",
+          "type": "float",
+          "default": 0.0
+        },
+        "smoothing": {
+          "label": "Smoothing",
+          "unit": "s",
+          "help": "How softly the camera catches up with the actor. 0 stays right on it.",
+          "type": "float",
+          "default": 0.25,
+          "min": 0
+        },
+        "look_height": {
+          "label": "Look at height",
+          "help": "The height on the actor that the camera looks at.",
+          "type": "float",
+          "default": 40.0,
+          "advanced": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "GetPlayerArray",
+            "SetViewEntity",
+            "ClearViewEntity",
+            "NonPhysicsMoveTo",
+            "NonPhysicsRotateTo",
+            "NonPhysicsStop",
+            "IsNPC",
+            "WaitFrame",
+            "AngleDiff",
+            "VectorToAngles"
+          ],
+          "code": "thread {scene}Follow( {p:actor}, {carrier}, {entity}, {p:distance}, {p:height}, {p:angle}, {p:look_height}, {p:smoothing}, {ends} )"
+        }
+      ],
+      "preview": {
+        "kind": "camera",
+        "follow": {
+          "actor": "actor",
+          "distance": "distance",
+          "height": "height",
+          "angle": "angle",
+          "look_height": "look_height",
+          "smoothing": "smoothing"
+        }
+      },
+      "entity": "camera_carrier",
+      "sets_state": "view",
+      "ends_with_state": true,
+      "managed_only": true,
+      "evidence": "A mover sent to its owner's place with NonPhysicsMoveTo( origin, 0.1, 0.0, 0.0 ) every frame: UpdateMoverPosition (ai/_ai_drone.gnut); view given back with ClearViewEntity (mp/_base_gametype.gnut)"
     },
     "camera_release": {
       "label": "Return view to players",
@@ -2909,6 +3031,28 @@
     "npc_categories": [
       "NPCs"
     ],
+    "repeat": {
+      "about": "A clip with its repeats setting on plays again each time the animation has played out (OnAnimationDone) and stops when the clip ends. first_only settings count for the first time; the speed is kept, because starting an animation sets it back to 1.",
+      "first_only": [
+        "initial_time"
+      ],
+      "before": [
+        {
+          "apis": [
+            "Anim_GetPlaybackRate"
+          ],
+          "code": "float rate = {actor}.Anim_GetPlaybackRate()"
+        }
+      ],
+      "after": [
+        {
+          "apis": [
+            "Anim_SetPlaybackRate"
+          ],
+          "code": "{actor}.Anim_SetPlaybackRate( rate )"
+        }
+      ]
+    },
     "apis": [
       "IsValid",
       "IsAlive",

@@ -497,7 +497,19 @@ void swap_animation(Ui &u, const AnimEntry &e)
     set_member(clip["params"], param.c_str(), V(e.name.c_str(), a), a);
     touched(u);
 }
-/* The text a clip shows on its lane: its label, else the animation it plays (readable), else its type's label. */
+/* What the registry's caption calls a clip after the item it is set to, such as Follow Prowler; empty without one. */
+std::string named_caption(Ui &u, const V &clip)
+{
+    const V *c = registry_clip(u, text_of(member(clip, "type")));
+    const V *caption = c ? member(*c, "caption") : nullptr;
+    const V *ps = member(clip, "params");
+    if (!caption || !ps || !ps->IsObject())
+        return {};
+    const auto id = text_of(member(*ps, text_of(member(*caption, "param")).c_str()));
+    return id.empty() ? std::string() : text_of(member(*caption, "text")) + " " + id_name(u, id);
+}
+/* The text a clip shows on its lane: its label, else the animation it plays (readable), else the registry's caption,
+   else its type's label. */
 std::string clip_caption(Ui &u, int track, const V &clip, const ClipType *type)
 {
     auto name = text_of(member(clip, "label"));
@@ -507,6 +519,8 @@ std::string clip_caption(Ui &u, int track, const V &clip, const ClipType *type)
     const V *ps = member(clip, "params");
     if (auto seq = param.empty() || !ps ? std::string() : text_of(member(*ps, param.c_str())); !seq.empty())
         return animation_label(track_actor(u, track), seq);
+    if (name = named_caption(u, clip); !name.empty())
+        return name;
     return type ? type->label : std::string();
 }
 

@@ -1470,7 +1470,8 @@ int shell_module_by_brand(std::string_view brand)
         {/*kRenamed*/ "retriever", "research"}, {/*kRenamed*/ "reefct", "reignite"},
         {/*kRenamed*/ "rebuilder", "rebuild"},  {/*kRenamed*/ "reverberate", "reaudition"},
         {/*kRenamed*/ "sequence", "redirect"},  {/*kRenamed*/ "squirrel", "rewire"},
-        {/*kRenamed*/ "interact", "reconnect"}, {"nativerui", "reinterface"}};
+        {/*kRenamed*/ "interact", "reconnect"}, {"nativerui", "reinterface"},
+        {"repaint", "redesign"},                {"atlas", "redesign"}};
     for (const auto &[legacy, current] : kRenamedBrands)
         if (brand == legacy)
             brand = current;
@@ -1519,9 +1520,12 @@ ui::Module page_module(int page)
             return e.module;
     return ui::Module::Settings;
 }
-/* Listed module whose workspace shows a page: a report lane shows in RePort, the Game RUI page in ReInterface. */
+/* Listed module whose workspace shows a page: a report lane shows in RePort, the Game RUI page in ReInterface, the camo
+   and sheet pages in ReDesign. */
 ui::Module page_host(int page)
 {
+    if (page == RePaintPage || page == AtlasPage)
+        return ui::Module::ReDesign;
     return page == NativeRuiPage ? ui::Module::ReInterface : page_module(page);
 }
 /* ui::Module::Count stands for the Home launcher, which is not a module. */
@@ -2694,6 +2698,7 @@ void property_field(State &s, const V &f)
     ImGui::Dummy({0, m.space_xs});
 }
 #include "modules/RePort/report_models_ui.inl"
+#include "modules/ReDesign/redesign_tabs.inl"
 #include "modules/ReDesign/camo/universal_repaint_ui.inl"
 #include "foundation/universal_steam_libraries.inl"
 
@@ -3820,6 +3825,7 @@ void universal_navigation()
         {
             registered = true;
             register_hibernation_services();
+            redesign_palette_tabs();
         }
     }
     if (!switch_stress_active)

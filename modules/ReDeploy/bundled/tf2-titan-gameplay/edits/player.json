@@ -453,6 +453,57 @@
 			"text": [
 				"\tResourceTF2Rodeo_SetCooldown( player )"
 			]
+		},
+		{
+			"in": "StoreWeapons",
+			"at": "^sw\\.inventoryIndex = i$",
+			"do": "replace",
+			"text": [
+				"\t\tsw.inventoryIndex = weapon.GetInventoryIndex() // the slot: a pilot can have a free one in between"
+			]
+		},
+		{
+			"in": "GiveWeaponsFromStoredArray",
+			"at": "^int activeWeaponSlot = 0",
+			"do": "replace",
+			"text": [
+				"\tint activeWeaponSlot = -1"
+			]
+		},
+		{
+			"in": "GiveWeaponsFromStoredArray",
+			"at": "^if \\( storedWeapon\\.activeWeapon \\)",
+			"do": "replace",
+			"text": [
+				"\t\t\t\tif ( storedWeapon.activeWeapon || activeWeaponSlot == -1 )",
+				"\t\t\t\t\tactiveWeaponSlot = storedWeapon.inventoryIndex"
+			],
+			"to": "^activeWeaponSlot = i$"
+		},
+		{
+			"in": "GiveWeaponsFromStoredArray",
+			"at": "^player\\.SetActiveWeaponBySlot\\(",
+			"do": "replace",
+			"text": [
+				"\tif ( activeWeaponSlot != -1 )",
+				"\t\tplayer.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, activeWeaponSlot )"
+			]
+		},
+		{
+			"in": "StorePilotWeapons",
+			"at": "^player\\.p\\.storedWeapons = StoreWeapons",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_StoreWeaponLooks( player )"
+			]
+		},
+		{
+			"in": "RetrievePilotWeapons",
+			"at": "^GiveWeaponsFromStoredArray\\(",
+			"do": "after",
+			"text": [
+				"\tResourceTF2Titan_RestoreWeaponLooks( player )"
+			]
 		}
 	],
 	"titan/sh_titan.gnut": [

@@ -145,6 +145,20 @@ try:
         except ValueError as error:
             check(str(error).startswith(('The package could not', 'cut.dds')), 'a failed build says why: ' + str(error))
         check(not list((WORK / 'workspace').rglob('previous_outputs')), 'a build makes no copies of the old outputs')
+        same = WORK / 'same'
+        files = [put(same, f'texture/{name}.dds', DDS) for name in ('one', 'two', 'three')]
+        state = {**added(same, files), 'repackageExe': str(packer)}
+        check(not packing.run(state, {'action': 'validate'})['errors'], 'different names are fine')
+        # A GUID in any spelling, and the GUID another path has.
+        hashed = subprocess.run([str(packer), '-pakguid', 'texture/two.rpak'], capture_output=True, text=True).stdout.strip()
+        for row, guid in ((0, hashed), (0, int(hashed, 16)), (2, hashed.lower())):
+            state['entries'][row]['fields']['$guid'] = guid
+            found = packing.run(state, {'action': 'validate'})['issues']
+            check(len(found) == 1 and 'share GUID' in found[0]['message'], '2 assets with 1 GUID are found before a build')
+            del state['entries'][row]['fields']['$guid']
+        state['entries'][1]['fields']['$guid'] = '0x0'
+        found = packing.run(state, {'action': 'validate'})['issues']
+        check([x['row'] for x in found] == [1] and 'GUID zero' in found[0]['message'], 'and a GUID of 0')
         # Cancel: the window makes the file while the build runs.
         slow = WORK / 'slow'
         names = [put(slow, f'raw/{i}.bin', os.urandom(1 << 20) * 64) for i in range(4)]

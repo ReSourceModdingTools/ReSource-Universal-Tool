@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, json, re, stat, sys, subprocess, datetime, os, threading, time
+import copy, json, re, stat, sys, subprocess, datetime, os, tempfile, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -770,6 +770,37 @@ def discover(state, *, map_io=map, view=None):
     state['_discovery_dirs'] = sorted(discovery_dirs)
 
 
+def _identity_faults(state):
+    """(row, message) of the entries the packer refuses for their type, path or GUID. The packer alone knows how a path and a
+    $guid become an identity, so it is asked."""
+    if not state['entries'] or state.get('version') not in RPAK['versions'] or not os.path.isdir(state.get('assetsDir') or ''):
+        return []
+    try:
+        exe = resolve_repackage(state)
+    except ValueError:
+        return []  # A build says that the packer is missing.
+    data = {**state.get('extra', {}), 'name': RPAK['default_package_name']}
+    data.update((k, state[k]) for k in ('version', 'assetsDir'))
+    data['files'] = [
+        {'_type': e['_type'], '_path': e['_path'], **({'$guid': e['fields']['$guid']} if '$guid' in e['fields'] else {})}
+        for e in state['entries']
+    ]
+    with tempfile.TemporaryDirectory(prefix='rut-packing-') as folder:
+        listed = Path(folder) / 'build.json'
+        listed.write_text(json.dumps(data), encoding='utf-8')
+        said = subprocess.run(
+            [str(exe), '-identities', str(listed)],
+            capture_output=True,
+            encoding='utf-8',
+            errors='replace',
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+    if said.returncode:
+        state['messages'] = [*state.get('messages', []), 'The names were not checked. ' + said.stderr.strip()]
+        return []
+    return [(fault['row'], fault['message']) for fault in json.loads(said.stdout)]
+
+
 def problems(state, *, map_io=map, view=None):
     """Messages that block a build. state['issues'] gets the same messages with the entry each one belongs to."""
     errors = []
@@ -910,7 +941,12 @@ def problems(state, *, map_io=map, view=None):
 
     issues = [{'row': None, 'message': message} for message in errors]
     seen = set()
-    for i, (key, row_errors) in enumerate(map_io(check_row, enumerate(state['entries']))):
+    rows = list(map_io(check_row, enumerate(state['entries'])))
+    keys = [key for key, _ in rows]
+    for i, message in _identity_faults(state):
+        if not rows[i][1] and keys.index(keys[i]) == i:  # A row with a problem of its own, or an equal path, is named already.
+            rows[i][1].append(Path(state['entries'][i]['source']).name + ': ' + message)
+    for i, (key, row_errors) in enumerate(rows):
         tag = Path(state['entries'][i]['source']).name + ': '
         if key is not None:
             if key in seen:

@@ -134,7 +134,8 @@ internal sealed class BuildManifest
     internal int ReservedUiEntries { get; }
     internal DateTime? CreatedTime { get; }
 
-    internal BuildManifest(string manifestPath, JsonElement document, string? outputDirectory, JsonElement batch = default)
+    internal BuildManifest(string manifestPath, JsonElement document, string? outputDirectory, JsonElement batch = default,
+        List<(int Row, string Message)>? faults = null)
     {
         string basePath = Path.GetDirectoryName(manifestPath)!;
         if (document.ValueKind != JsonValueKind.Object)
@@ -179,20 +180,35 @@ internal sealed class BuildManifest
         if (entries.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("The files member must be an array.");
 
+        int row = -1;
         foreach (JsonElement entry in entries.EnumerateArray())
         {
-            if (entry.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("Each files entry must be an object.");
-            var input = new AssetInput(this, entry);
-            _ = Resolve(input.Path);
-            if (input.Type == "anir" && !KeepServerOnly || IsClientAsset(input.Type) && !KeepClientOnly)
-                continue;
-            if (!Supports(input.Type, Version))
-                throw new InvalidDataException($"Asset type '{input.Type}' does not support RPak v{Version} ({input.Path}).");
-            Add(input);
-            declared.Add(input);
+            row++;
+            try
+            {
+                Declare(entry);
+            }
+            catch (InvalidDataException error) when (faults is not null)
+            {
+                faults.Add((row, error.Message));
+            }
         }
-        OpenSources();
+        if (faults is null)
+            OpenSources();
+    }
+
+    private void Declare(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Each files entry must be an object.");
+        var input = new AssetInput(this, entry);
+        _ = Resolve(input.Path);
+        if (input.Type == "anir" && !KeepServerOnly || IsClientAsset(input.Type) && !KeepClientOnly)
+            return;
+        if (!Supports(input.Type, Version))
+            throw new InvalidDataException($"Asset type '{input.Type}' does not support RPak v{Version} ({input.Path}).");
+        Add(input);
+        declared.Add(input);
     }
 
     // Windows and antivirus programs check a file the first time it is opened. Encoding opens one file after

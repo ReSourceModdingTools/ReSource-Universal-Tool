@@ -306,9 +306,12 @@ class Run
             }
             action = !actions.empty() ? actions.front() : with_picture ? "picture" : throw Fail("the step does nothing");
             fill(step, step);
+            if (const auto where = text_at(step, "in"); !where.empty() && where != "editor")
+                throw Fail("\"in\" next to a step is \"editor\", the editor's own window; to look inside a panel, use \"within\" in "
+                           "the widget");
             step.RemoveMember("picture");
             if (!member(step, "timeout"))
-                put(step, "timeout", Value(action == "wait" || action == "open" || action == "close" ? 60. : action == "expect" ? 2. : action == "run" ? 600. : 5.), step);
+                put(step, "timeout", Value(action == "wait" || action == "open" || action == "close" ? 60. : action == "expect" ? 2. : action == "run" || action == "find" ? 600. : 5.), step);
             if (action != "picture")
                 act(action, step, result);
         }
@@ -407,7 +410,9 @@ class Run
             for (const auto &m : v.GetObject())
                 variables[m.name.GetString()] = text_of(m.value);
         else if (action == "find")
-            find(v, result);
+            find(v, timeout, result);
+        else if (action == "copy")
+            copy(v, result);
         else if (action == "run")
             run(step, v, timeout, result);
         else if (action == "jobs")
@@ -440,7 +445,8 @@ class Run
         GetExitCodeProcess(process.h, &code);
         char hex[32];
         std::snprintf(hex, sizeof hex, " (0x%08lX)", code);
-        return "RUT ended with code " + std::to_string(code) + (code > 255 ? hex : "") + (code ? ": it crashed" : "");
+        return "RUT ended with code " + std::to_string(code) + (code > 255 ? hex : "") + (code ? ": it crashed" : "") +
+               (code && fs::exists(workspace / "crash.txt") ? "\n" + read_text(workspace / "crash.txt") : "");
     }
     Handle start_process(const std::vector<std::wstring> &args, HANDLE output)
     {
@@ -485,6 +491,8 @@ class Run
     {
         if (process && alive())
             throw Fail("RUT is already open");
+        std::error_code ec;
+        fs::remove(workspace / "crash.txt", ec);
         pipe_base = L"rut-ui-drive-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++starts);
         for (int i = 0; i < 2; ++i)
         {
@@ -863,7 +871,7 @@ class Run
     }
 
     // ---------------------------------------------------------------------------------------- files to work on
-    void find(const Value &v, Json &result)
+    void find(const Value &v, double timeout, Json &result)
     {
         const auto files = text_at(v, "files"), as = text_at(v, "as");
         if (files.empty() || as.empty())
@@ -897,17 +905,107 @@ class Run
             });
         else if (pick != "first")
             throw Fail("\"pick\" is first, smallest or largest");
+        if (const auto *holds = member(v, "holds"))
+            all = holding(std::move(all), *holds, std::size_t(std::max(1., number_at(v, "nth", 1))), as, timeout);
         const auto nth = std::size_t(std::max(1., number_at(v, "nth", 1)));
         if (nth > all.size())
-            throw Fail("only " + std::to_string(all.size()) + " files fit " + files);
+            throw Fail("only " + std::to_string(all.size()) + " files fit " + files +
+                       (member(v, "holds") ? " and hold " + json_line(*member(v, "holds")) : ""));
         const auto &f = all[nth - 1];
+        put(result, "path", shown(f.path), result);
         variables[as] = shown(f.path);
         variables[as + ".name"] = shown(f.path.filename());
         variables[as + ".stem"] = shown(f.path.stem());
         variables[as + ".folder"] = shown(f.path.parent_path());
-        put(result, "path", shown(f.path), result);
         put(result, "bytes", Value(std::uint64_t(f.bytes)), result);
         put(result, "fitting", Value(std::uint64_t(all.size())), result);
+    }
+    // A file or folder into the folder of the run, so the script can change it.
+    void copy(const Value &v, Json &result)
+    {
+        const fs::path from = full_path(text_at(v, "from")), to = full_path(text_at(v, "to"));
+        const auto inside = to.lexically_relative(full_path(out.string()));
+        if (to.empty() || inside.empty() || *inside.begin() == "..")
+            throw Fail("\"copy\" writes only inside ${out}, not to " + shown(to));
+        std::error_code ec;
+        fs::create_directories(to.parent_path(), ec);
+        fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        if (ec)
+            throw Fail("cannot copy " + shown(from) + " to " + shown(to) + ": " + ec.message());
+        put(result, "path", shown(to), result);
+    }
+    // RUT's own command line in the workspace of the run: its exit code and what it said.
+    std::pair<DWORD, std::string> command_line(const std::vector<std::wstring> &args, double timeout)
+    {
+        const fs::path file = out / "run-output.txt";
+        SECURITY_ATTRIBUTES share{sizeof share, nullptr, TRUE};
+        DWORD code = 0;
+        {
+            Handle output(CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &share, CREATE_ALWAYS, 0, nullptr));
+            if (!output)
+                throw Fail(windows_error("cannot write the command's output"));
+            Handle tool = start_process(args, output.h);
+            if (WaitForSingleObject(tool.h, DWORD(std::max(0., timeout) * 1000)) != WAIT_OBJECT_0)
+            {
+                TerminateProcess(tool.h, 1);
+                WaitForSingleObject(tool.h, 5000);
+                throw Fail("the command did not end in time");
+            }
+            GetExitCodeProcess(tool.h, &code);
+        }
+        auto text = read_text(file);
+        std::error_code ec;
+        fs::remove(file, ec);
+        return {code, std::move(text)};
+    }
+    // The packages with assets of a kind in them, in the same order, up to the wanted one. The chosen asset of that one
+    // becomes ${as.asset} and ${as.guid}.
+    std::vector<Found> holding(std::vector<Found> all, const Value &spec, std::size_t wanted, const std::string &as,
+                               double timeout)
+    {
+        const auto type = spec.IsString() ? text_of(spec) : text_at(spec, "type");
+        const auto match = text_at(spec, "match");
+        const auto least = std::size_t(std::max(1., number_at(spec, "at_least", 1)));
+        const auto nth = std::size_t(std::max(1., number_at(spec, "nth", 1)));
+        const auto until = Clock::now() + std::chrono::duration<double>(timeout);
+        std::vector<Found> kept;
+        for (auto &f : all)
+        {
+            std::vector<std::wstring> args{L"list", f.path.wstring(), L"--format", L"csv"};
+            if (!type.empty())
+                args.insert(args.end(), {L"--type", wide(type)});
+            if (!match.empty())
+                args.insert(args.end(), {L"--match", wide(match)});
+            const auto [code, text] =
+                command_line(args, std::chrono::duration<double>(until - Clock::now()).count());
+            // type, GUID, file and asset name, each in quotes; the first row says so.
+            std::vector<std::vector<std::string>> rows;
+            for (std::size_t at = 0; code == 0 && at < text.size();)
+            {
+                const auto end = std::min(text.find('\n', at), text.size());
+                std::vector<std::string> cells;
+                for (std::size_t open = text.find('"', at); open < end; open = text.find('"', open))
+                {
+                    const auto close = text.find('"', open + 1);
+                    if (close >= end)
+                        break;
+                    cells.push_back(text.substr(open + 1, close - open - 1));
+                    open = close + 1;
+                }
+                if (cells.size() == 4)
+                    rows.push_back(std::move(cells));
+                at = end + 1;
+            }
+            if (rows.size() < std::max(least, nth))
+                continue;
+            variables[as + ".guid"] = rows[nth - 1][1];
+            variables[as + ".asset"] = rows[nth - 1][3];
+            variables[as + ".assets"] = std::to_string(rows.size());
+            kept.push_back(std::move(f));
+            if (kept.size() == wanted)
+                break;
+        }
+        return kept;
     }
     // RUT's own command line, to check what the window wrote.
     void run(const Value &step, const Value &v, double timeout, Json &result)
@@ -917,25 +1015,7 @@ class Run
             throw Fail("\"run\" is a list: the command and its arguments");
         for (const auto &a : v.GetArray())
             args.push_back(wide(text_of(a)));
-        const fs::path file = out / "run-output.txt";
-        SECURITY_ATTRIBUTES share{sizeof share, nullptr, TRUE};
-        DWORD code = 0;
-        {
-            Handle output(CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &share, CREATE_ALWAYS, 0, nullptr));
-            if (!output)
-                throw Fail(windows_error("cannot write the command's output"));
-            Handle tool = start_process(args, output.h);
-            if (WaitForSingleObject(tool.h, DWORD(timeout * 1000)) != WAIT_OBJECT_0)
-            {
-                TerminateProcess(tool.h, 1);
-                WaitForSingleObject(tool.h, 5000);
-                throw Fail("the command did not end in time");
-            }
-            GetExitCodeProcess(tool.h, &code);
-        }
-        const auto text = read_text(file);
-        std::error_code ec;
-        fs::remove(file, ec);
+        const auto [code, text] = command_line(args, timeout);
         put(result, "exit", Value(unsigned(code)), result);
         put(result, "output", text, result);
         if (double(code) != number_at(step, "exit", 0))

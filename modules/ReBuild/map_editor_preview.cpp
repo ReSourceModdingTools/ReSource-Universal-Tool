@@ -27,7 +27,7 @@
 #include "modules/ReBuild/load_sampler.hpp"
 #include "foundation/load_trace.hpp"
 #include "modules/ReBuild/map_gpu_profile.hpp"
-#include "modules/ReBuild/crash_trace.hpp"
+#include "foundation/crash_trace.hpp"
 #include "engine/texture_streaming.hpp"
 #include "foundation/core.hpp"
 #include <iostream>

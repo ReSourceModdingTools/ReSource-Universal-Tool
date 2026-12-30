@@ -13,7 +13,7 @@ Starts the normal RUT on a desktop of its own, so there is no window, no taskbar
 | Pictures | `<out>/pictures/NNN-name.png` |
 | Exit code | 0 passed, 1 failed, 2 not run (no script, bad JSON) |
 
-A failed step stops the run and adds a picture and every text on the screen to the report. RUT and everything it started end with the run.
+A failed step stops the run and adds a picture and every text on the screen to the report; when RUT crashed, its call stack too. RUT and everything it started end with the run.
 
 ## The script
 
@@ -32,18 +32,20 @@ A failed step stops the run and adds a picture and every text on the screen to t
 | Key | Meaning |
 |---|---|
 | `vars` | values for `${name}` in any text; `--set` wins |
-| `size` | inside of the window in pixels |
+| `size` | inside of the window in pixels; without it RUT's own first size |
 | `start` | `false`: the script opens RUT itself with an `open` step |
 | `keep_going` | `true`: go on after a failed step; the run still fails |
 
 Always set: `${out}`, `${workspace}`, `${script}` (folder of the script), `${rut}` (the program), `${game}` (the Season 3 folder RUT finds). Comments and trailing commas are allowed.
+
+A new workspace is a first start: a module offers its tutorial. `{"click": {"tip": "Skip tutorial"}}` closes the offer.
 
 Every step does 1 thing and may add:
 
 | Key | Meaning |
 |---|---|
 | `name` | what the report calls it |
-| `timeout` | seconds. Without it: 60 for `wait`, `open` and `close`, 600 for `run`, 2 for `expect`, 5 for the rest |
+| `timeout` | seconds. Without it: 60 for `wait`, `open` and `close`, 600 for `run` and `find`, 2 for `expect`, 5 for the rest |
 | `picture` | `true` or a name: a picture after the step |
 | `fails` | the step must fail and the reason must contain this text |
 | `in` | `"editor"`: the ReBuild editor, which is a window of its own inside RUT |
@@ -62,7 +64,7 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 | `within` | a widget or window around it |
 | `nth` | 1 is the first, -1 the last. 2 fitting widgets without `nth` are an error that names both |
 | `at` | `[0.9, 0.5]`: where on the widget, as parts of its width and height |
-| `scroll` | `false`: do not look for it with the wheel |
+| `scroll` | `false`: do not bring it into view with the wheel |
 
 `[x, y]` is a point in the window. A widget out of view is brought there with the wheel, also in lists that only know the rows in view. A click fails, as for a person, when the widget is `disabled`, `covered` by something else, `off screen`, or not there.
 
@@ -107,7 +109,9 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 {"size": [1280, 720]}
 {"picture": "result"}
 {"find": {"install": "*Titanfall*", "files": "**/*.rpak", "pick": "smallest", "at_least_bytes": 100000, "as": "pack"}}
+{"find": {"files": "${game}/paks/Win64/*.rpak", "pick": "smallest", "holds": "efct", "as": "pack"}}
 {"set": {"target": "${out}/exports"}}
+{"copy": {"from": "${script}/example.json", "to": "${out}/mine.json"}}
 {"run": ["setup"], "contains": "Game:"}
 {"close": true}
 {"open": {"files": ["${pack}"]}}
@@ -116,12 +120,13 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 
 | Step | Notes |
 |---|---|
-| `type` | with `into` it replaces the text of the field (`"replace": false` adds) and checks what the field holds afterwards. Sliders are opened with Ctrl+click, as by hand |
+| `type` | with `into` it replaces the text of the field (`"replace": false` adds) and checks what the field holds afterwards. It fails when the field loses the caret on the way. Sliders are opened with Ctrl+click, as by hand |
 | `answer` | file, folder and message boxes. Checks like the real dialog: the file must exist, a file that is there needs `"overwrite": true`, the button must exist. While a box is open every other step fails and names it |
 | `wait`, `expect` | the same conditions; `wait` has the longer time. Several keys must all hold; a list means each of them. `text`, `no_text`, `widget`, `gone`, `enabled`, `disabled`, `on`, `off`, `value`, `count`, `module`, `state`, `typing`, `clipboard`; `dialog`, `job`, `file`, `no_file` and `closed` stand alone |
 | `job` | the first job of the run that fits and was not waited for yet. A failed job fails the step at once with its error. `log`: text the job's log must have |
 | `file` | `*` and `?` stay in 1 folder, `**` crosses folders. Only files written since the script began, unless `"old": true`. `count`, `contains` |
-| `find` | without `in` or `install`, `files` is a full path. `pick` is `first`, `smallest` or `largest`, `nth` goes on from there. Also sets `${as.name}`, `${as.stem}` and `${as.folder}` |
+| `find` | without `in` or `install`, `files` is a full path. `pick` is `first`, `smallest` or `largest`, `nth` goes on from there. `holds` takes only packages with an asset of that type; `{"type", "match", "at_least", "nth"}` says more, and `${as.asset}`, `${as.guid}` and `${as.assets}` are the name and GUID of the chosen asset and the number of them. Also sets `${as.name}`, `${as.stem}` and `${as.folder}` |
+| `copy` | a file or folder into `${out}`, for a script that saves over what it opened |
 | `run` | RUT's own command line with the workspace of the run, to judge a result. `exit`: the expected code |
 | `close` | the close button. When RUT asks something first, the next step answers it and `{"wait": {"closed": true}}` waits for the end |
 | `dialogs` | the open dialogs, and the files, folders and links RUT gave to Windows to open. They are noted, never opened |
@@ -150,7 +155,7 @@ A dialog the script does not answer fails the next step with its title and text.
 
 ## What only a person can do
 
-Minimise, maximise and resize by the window frame (use `size`), look inside the real Windows file dialog, hear sound, drag something out of RUT into another program, and use a program that RUT opens.
+Minimise, maximise and resize by the window frame (use `size`), look inside the real Windows file dialog, hear sound, drag something out of RUT into another program, use a program that RUT opens, and answer the windows of the Python tools RUT starts (they stay on the hidden desktop).
 
 ## Tests
 

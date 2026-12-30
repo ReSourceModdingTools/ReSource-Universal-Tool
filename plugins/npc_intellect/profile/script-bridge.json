@@ -35,7 +35,7 @@
   "client": {
    "read": ["*"],
    "write": ["debug."],
-   "query": ["comms.", "script.", "debug.", "core."],
+   "query": ["comms.", "script.", "debug.", "core.", "actuation.ai_types", "actuation.model_loaded"],
    "command": ["debug."],
    "events": ["tap.", "comm.", "debug.", "settings.changed"],
    "publish": [],
@@ -47,7 +47,7 @@
   "ui": {
    "read": ["*"],
    "write": ["debug."],
-   "query": ["comms.", "script.", "debug.", "core."],
+   "query": ["comms.", "script.", "debug.", "core.", "actuation.ai_types", "actuation.model_loaded"],
    "command": ["debug."],
    "events": ["tap.", "comm.", "debug.", "settings.changed"],
    "publish": [],

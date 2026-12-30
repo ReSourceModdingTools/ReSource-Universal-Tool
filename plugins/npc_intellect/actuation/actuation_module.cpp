@@ -14,6 +14,7 @@
 #include "clip_reader.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <iterator>
@@ -21,6 +22,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -201,6 +203,8 @@ class ActuationModule final : public Module, public EngineHands
     bool set_ai_settings(Handle npc, const std::string& name, std::string& error) override;
     bool has_ai_settings(const std::string& name) const override;
     std::string ai_settings_model(const std::string& name) const override;
+    bool ai_types(std::vector<AiType>& out) const override;
+    bool model_loaded(const std::string& model) const override;
     bool look(Handle npc, const Vec3& at, double seconds) override;
     bool turn_to(Handle npc, const Vec3& at) override;
     bool visible_part(const Vec3& eye, Handle target, Vec3& out, double& share) const override;
@@ -430,6 +434,10 @@ class ActuationModule final : public Module, public EngineHands
     std::int64_t heavy_ = 0;
     const Field* model_index_ = nullptr;
     const Field* type_model_ = nullptr;
+    std::uint32_t ai_settings_count_ = 0;
+    // The letters of AiType in the game's record, in the order of its members.
+    std::array<const Field*, 5> type_words_{};
+    std::array<const Field*, 2> type_flags_{};
     const Field* idle_sequence_ = nullptr;
     const Field* move_sequence_ = nullptr;
     const Field* path_ = nullptr;
@@ -782,6 +790,17 @@ bool ActuationModule::load(Host& host)
     take(host, "set_model", set_model_);
     model_index_ = host.build().field("entity.model_index");
     type_model_ = host.build().field("ai_settings.default_model");
+    type_words_ = {host.build().field("ai_settings.name"), host.build().field("ai_settings.base_class"),
+                   host.build().field("ai_settings.title"), type_model_, host.build().field("ai_settings.default_weapon")};
+    type_flags_ = {host.build().field("ai_settings.mechanical"), host.build().field("ai_settings.non_combat")};
+    const auto lacks = [](const Field* field) { return !field; };
+    if (!host.build().global("ai_settings_count", ai_settings_count_) ||
+        std::any_of(type_words_.begin(), type_words_.end(), lacks) ||
+        std::any_of(type_flags_.begin(), type_flags_.end(), lacks))
+    {
+        ai_settings_count_ = 0;
+        plugin::warn("actuation: the bindings lack a part of ai_settings, scripts cannot list the kinds of NPC");
+    }
     idle_sequence_ = host.build().field("npc.idle_sequence");
     move_sequence_ = host.build().field("path.move_sequence");
     path_ = host.build().field("navigator.path");
@@ -2542,6 +2561,49 @@ std::string ActuationModule::ai_settings_model(const std::string& name) const
     const auto* const words = reinterpret_cast<const char*>(
         rows + static_cast<std::size_t>(row) * ai_settings_stride_ + type_model_->at);
     return std::string(words, std::find(words, words + type_model_->size, '\0'));
+}
+
+bool ActuationModule::model_loaded(const std::string& model) const
+{
+    void* const models =
+        model_info_ ? read<void*>(reinterpret_cast<const void*>(host_->image().base + model_info_), 0) : nullptr;
+    if (!models || model.empty())
+        return false;
+    const auto has = [&](const std::string& name) {
+        return virtual_at<ModelIndexFn>(models, model_index_slot_)(models, name.c_str()) > 0;
+    };
+    // The game's own settings still use the folder's name in the source files.
+    constexpr std::string_view source = "models/";
+    return has(model) || (model.starts_with(source) && has("mdl/" + model.substr(source.size())));
+}
+
+bool ActuationModule::ai_types(std::vector<AiType>& out) const
+{
+    const auto global = [&](std::uint32_t at) { return reinterpret_cast<const void*>(host_->image().base + at); };
+    const auto* const rows = ai_settings_count_ ? read<const unsigned char*>(global(ai_settings_), 0) : nullptr;
+    if (!rows)
+        return false;
+    const int count = read<int>(global(ai_settings_count_), 0);
+    for (int row = 0; row < count; ++row)
+    {
+        const unsigned char* const record = rows + static_cast<std::size_t>(row) * ai_settings_stride_;
+        const auto words = [&](std::size_t which) {
+            const auto* const text = reinterpret_cast<const char*>(record + type_words_[which]->at);
+            return std::string(text, std::find(text, text + type_words_[which]->size, '\0'));
+        };
+        AiType type;
+        type.name = words(0);
+        type.base = words(1);
+        type.title = words(2);
+        type.model = words(3);
+        type.weapon = words(4);
+        type.mechanical = record[type_flags_[0]->at] != 0;
+        type.non_combat = record[type_flags_[1]->at] != 0;
+        type.loaded = model_loaded(type.model);
+        if (!type.name.empty() && !type.base.empty())
+            out.push_back(std::move(type));
+    }
+    return true;
 }
 
 bool ActuationModule::set_ai_settings(Handle who, const std::string& name, std::string& error)

@@ -497,7 +497,7 @@ def read_model12_1(
     )
 
 
-def _embed_sequences(output, sequences, bones):
+def embed_sequences(output, sequences, bones):
     if not sequences:
         append_reference_sequence(output, bones)
         return
@@ -656,7 +656,7 @@ def convert_model12_1(
         # Do not substitute the legacy Source writer's explicit defaults.
         struct.pack_into('<i', out, 204, 0)
     _append_native_panels(out, source.panels)
-    _embed_sequences(out, source.sequences, source.model.bone_count)
+    embed_sequences(out, source.sequences, source.model.bone_count)
     if source.external_contract is not None:
         struct.pack_into('<3i', out, 344, -1, 0, 0)
     metadata = extract_vg12_1_metadata(data, source_profile=PROFILE)

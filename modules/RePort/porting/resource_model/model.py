@@ -16,6 +16,9 @@ from .geometry import (
 from .format_profiles import studio, studio_shift_from
 from .source_skins import split_names
 
+# Studio versions of Source 2013, Titanfall 1 and TF|2 that parse_model reads without a profile.
+SOURCE_VERSIONS = (48, 49, 52, 53)
+
 
 def string(data, start):
     if start < 0 or start >= len(data):
@@ -86,8 +89,10 @@ def parse_model(data, *, source_profile=None):
         raise GeometryError(
             'Version54 requires explicit source_profile="apex8"; file version does not identify the subversion'
         )
-    if version not in (48, 49, 52, 53) and not native8:
-        raise GeometryError(f'Model source version {version} is unsupported; expected 48, 49, 52 or 53')
+    if version not in SOURCE_VERSIONS and not native8:
+        raise GeometryError(
+            f'Model source version {version} is unsupported; expected one of {", ".join(map(str, SOURCE_VERSIONS))}'
+        )
     shift = 4 if version in (53, 54) else 0
     length = unpack(data, 'i', 76 + shift)[0]
     if length < (548 if native8 else 408) or length > len(data):

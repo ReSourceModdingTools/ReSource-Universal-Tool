@@ -23,14 +23,52 @@ static partial class StudioCompiler
             ".rmdl" => 54,
             _ => throw new FormatException("Expected a TF|2 .mdl or Apex Season 3 .rmdl.")
         };
-        if (model.U32(0) != 0x54534449 || model.I32(4) != version)
-            throw new FormatException($"Expected an IDST v{version} model.");
+        ValidateModelLayout(model, version);
         int size = model.I32(0x50);
         int minimum = version == 53 ? 0x1cc : 0x224;
         if (size < minimum || size != model.Length)
-            throw new FormatException("Invalid model header length.");
+            throw new FormatException($"{Path.GetFileName(path)} is cut off or has extra bytes: its header says "
+                + $"{size} bytes and the file has {model.Length}.");
         var bones = ReadBinaryBones(model, model.I32(0xa4), model.I32(0xa0), version == 53 ? 244 : 184, minimum);
         return (model, version, bones, (model.I32(0x9c) & 0x10) != 0);
+    }
+
+    // Every version has its own tables, so the version found decides which tool can read the file.
+    private static void ValidateModelLayout(ModelInput model, int version)
+    {
+        string file = Path.GetFileName(model.Path);
+        if (model.Length < 8 || model.U32(0) != 0x54534449)
+            throw new FormatException($"{file} does not start as a Source model (IDST). "
+                + "It is damaged or is not a loose model file.");
+        int found = model.I32(4);
+        if (found != version)
+            throw new FormatException(found switch
+            {
+                53 => $"{file} is a TF|2 model (v53). Give it the .mdl extension.",
+                54 => $"{file} is an Apex model (v54). Give it the .rmdl extension.",
+                52 => $"{file} is a Titanfall 1 model (v52). RePort converts it, and Decompile in RUT does it by itself.",
+                48 or 49 => $"{file} is a Source model (v{found}) from before Titanfall. RePort converts it, and "
+                    + "Decompile in RUT does it by itself.",
+                _ => $"{file} is a model of version {found}. ReMDL reads TF|2 (v53) and Apex Season 3 (v54)."
+            });
+        if (version == 54 && LaterApexLayout(model) is { } later)
+            throw new FormatException($"{file} is an Apex model of studio layout {later}, which is newer than Season 3. "
+                + "The file is not damaged. ReMDL reads the Season 3 layout only.");
+    }
+
+    // All Apex layouts say v54. The later ones have a shorter header with the source file name right behind it, and
+    // the offset of that name is in the header. In the Season 3 layout these places hold values below its own
+    // header size of 548 that cannot be the same: a table offset (404, 416) or a count of bones (408).
+    private static string? LaterApexLayout(ModelInput model)
+    {
+        foreach (var (field, header, name) in new[]
+        {
+            (404, 520, "12.1"), (408, 524, "12.2 or 12.3"), (408, 532, "12.4"), (408, 536, "12.5 to 13.1"),
+            (416, 544, "14 or 15")
+        })
+            if (model.Length >= header && model.I32(field) == header)
+                return name;
+        return null;
     }
 
     private static StudioBone[] ReadBinaryBones(ModelInput model, int start, int count, int stride, int minimum)
@@ -80,6 +118,7 @@ static partial class StudioCompiler
             throw new FormatException("--vg is valid only for Apex Season 3 RMDL.");
         StudioBodyGroup[] groups = version == 53
             ? DecodeTfBodyGroups(model, bones)
+            : model.I32(0xec) == 0 ? []
             : DecodeApexBodyGroups(model,
                 ModelInput.Open(LocalPath(vgPath ?? Path.ChangeExtension(input, ".vg"))), bones);
         bool hasMesh = groups.SelectMany(group => group.Options).Any(option => option.Corners.Length != 0);
@@ -150,7 +189,7 @@ static partial class StudioCompiler
             var collision = ReadModelCollision(model, version, bones, phyPath);
             if (collision is not null)
             {
-                files.Add(".collision.smd", Encoding.ASCII.GetBytes(WriteCollisionSmd(bones, collision)));
+                files.Add(".collision.smd", Encoding.UTF8.GetBytes(WriteCollisionSmd(bones, collision)));
                 qc.Append(collision.Ragdoll is null ? CollisionQc(stem + ".collision.smd", collision.Mass)
                     : ArticulatedQc(stem + ".collision.smd", collision, bones));
                 qc.Append(CollisionTextQc(collision));
@@ -204,7 +243,7 @@ static partial class StudioCompiler
         }
         for (int i = 0; i < clips.Length; i++)
             AppendEditableSequence(qc, files, stem, $".anim-{i:D3}", bones, clips[i], ikChains);
-        files.Add(".qc", Encoding.ASCII.GetBytes(qc.ToString()));
+        files.Add(".qc", Encoding.UTF8.GetBytes(qc.ToString()));
         WriteOutputs(output, stem, files);
     }
 
@@ -238,7 +277,7 @@ static partial class StudioCompiler
                 ValidateBoneName(name);
                 string suffix = first ? ".smd" : $".body-{group:D3}-{option:D3}.smd";
                 first = false;
-                files.Add(suffix, Encoding.ASCII.GetBytes(WriteEditableMesh(bones, entry.Corners, jobs)));
+                files.Add(suffix, Encoding.UTF8.GetBytes(WriteEditableMesh(bones, entry.Corners, jobs)));
                 qc.Append($"  studiomodel \"{name}\" \"{stem}{suffix}\"\n");
             }
             qc.Append("}\n");
@@ -282,8 +321,8 @@ static partial class StudioCompiler
         string name = stem + ".collision.smd";
         WriteOutputs(output, stem, new Dictionary<string, byte[]>
         {
-            [".collision.smd"] = Encoding.ASCII.GetBytes(WriteCollisionSmd(bones, collision)),
-            [".collision.qci"] = Encoding.ASCII.GetBytes((collision.Ragdoll is null
+            [".collision.smd"] = Encoding.UTF8.GetBytes(WriteCollisionSmd(bones, collision)),
+            [".collision.qci"] = Encoding.UTF8.GetBytes((collision.Ragdoll is null
                 ? CollisionQc(name, collision.Mass)
                 : ArticulatedQc(name, collision, bones)) + CollisionTextQc(collision))
         });
@@ -322,7 +361,8 @@ static partial class StudioCompiler
         var physics = ModelInput.Open(path);
         if (physics.Length != size || physics.I32(12) != model.I32(8))
             throw new FormatException("Apex PHY size or checksum does not match the RMDL.");
-        return DecodeApexCollision(physics, bones);
+        return IsCompactPhysics(physics) ? DecodeCompactCollision(physics, bones)
+            : DecodeApexCollision(physics, bones);
     }
 
     private static string WriteCollisionSmd(StudioBone[] bones, StudioCollision collision)
@@ -428,7 +468,7 @@ static partial class StudioCompiler
                         $"{i} {sample.Y:R} {-sample.X:R} {sample.Z:R} {sample.W:R}\n");
                 }
                 string suffix = clipSuffix + (cell == 0 ? "" : $"-blend-{cell:D2}") + ".motion";
-                files.Add(suffix, Encoding.ASCII.GetBytes(text.ToString()));
+                files.Add(suffix, Encoding.UTF8.GetBytes(text.ToString()));
                 qc.Append($" \"{stem}{suffix}\"");
             }
             qc.Append('\n');
@@ -461,8 +501,9 @@ static partial class StudioCompiler
             if (item.Name is not null)
                 ValidateBoneName(item.Name);
             ValidateEventOptions(item.Options);
-            bool encode = item.Options.Any(character => character is < ' ' or > '~' or '"');
-            string text = encode ? Convert.ToBase64String(Encoding.Latin1.GetBytes(item.Options)) : item.Options;
+            string? plain = EventPlainText(item.Options);
+            bool encode = plain is null;
+            string text = plain ?? Convert.ToBase64String(Encoding.Latin1.GetBytes(item.Options));
             string keyword = encode ? "eventcycle64" : "eventcycle";
             qc.Append(CultureInfo.InvariantCulture,
                 $"  {keyword} {item.Cycle:R} {item.Id} 0x{item.Type:x8} \"{item.Name ?? ""}\" \"{text}\"\n");
@@ -482,7 +523,7 @@ static partial class StudioCompiler
         void WriteVariant(string suffix, StudioPose[][] frames)
         {
             string extension = suffix + ".smd";
-            files.Add(extension, Encoding.ASCII.GetBytes(WriteSkeletonSmd(bones, frames)));
+            files.Add(extension, Encoding.UTF8.GetBytes(WriteSkeletonSmd(bones, frames)));
             qc.Append($"  \"{stem}{extension}\"\n");
         }
     }
@@ -541,6 +582,7 @@ static partial class StudioCompiler
             // Triangles arrive grouped by mesh, so validate each run of the same material once.
             if (!string.Equals(material, validMaterial, StringComparison.Ordinal))
             {
+                ValidatePathLetters("The material path", material);
                 if (material.StartsWith("//", StringComparison.Ordinal) || !SafeQcPath().IsMatch(material))
                     throw new FormatException(
                         $"Material cannot be expressed in the supported SMD dialect: {material}");
@@ -616,11 +658,37 @@ static partial class StudioCompiler
         return $"$definebone \"{bone.Name}\" \"{parent}\" {SourcePoseText(bone.Bind, true)} 0 0 0 0 0 0";
     }));
 
+    // Names inside a model are bytes to the game, so a name may hold any letter; UTF-8 is what the files are written in.
     private static void ValidateBoneName(string name)
     {
-        if (name.Length is < 1 or > 255 || name.Any(character => character is < ' ' or > '~' or '"' or '\\'))
-            throw new FormatException("Bone name cannot be expressed in QC/SMD.");
+        if (name.Length == 0)
+            throw new FormatException("A name in the model or its source is empty.");
+        int bad = Array.FindIndex(name.ToCharArray(), character => char.IsControl(character) || character is '"' or '\\');
+        if (bad >= 0)
+            throw new FormatException($"The name \"{PrintableText(name)}\" has {LetterText(name, bad)}. "
+                + "QC and SMD files cannot hold it in a name.");
+        if (Encoding.UTF8.GetByteCount(name) > 255)
+            throw new FormatException($"The name \"{name}\" has {Encoding.UTF8.GetByteCount(name)} bytes. "
+                + "A name has up to 255.");
     }
+
+    // The game opens files by paths of plain letters and makes the asset GUID from the same bytes.
+    private static void ValidatePathLetters(string what, string path)
+    {
+        int at = path.AsSpan().IndexOfAnyExceptInRange(' ', '~');
+        if (at >= 0)
+            throw new FormatException($"{what} \"{PrintableText(path)}\" has {LetterText(path, at)}. "
+                + "The game finds files only by names of the letters a to z, digits and ASCII signs.");
+    }
+
+    private static string LetterText(string text, int at)
+    {
+        int code = Rune.TryGetRuneAt(text, at, out Rune rune) ? rune.Value : text[at];
+        return char.IsControl(text[at]) ? $"the control character U+{code:X4}" : $"the character {rune} (U+{code:X4})";
+    }
+
+    private static string PrintableText(string text) =>
+        string.Concat(text.Select(character => char.IsControl(character) ? '?' : character));
 
     private static int BoneId(string value)
     {
@@ -634,6 +702,7 @@ static partial class StudioCompiler
 
     private static void ValidateModelName(string name)
     {
+        ValidatePathLetters("The model path", name);
         if (!name.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase)
             || Path.GetFileNameWithoutExtension(name).Length == 0
             || !SafeQcPath().IsMatch(name)

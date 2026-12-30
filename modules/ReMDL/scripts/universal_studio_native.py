@@ -48,12 +48,11 @@ def main(argv=None):
     from resource_model.rigs import parse_skeleton, seed_model54
     from resource_model.identity import asset_guid
     from resource_model.binary import Reader
+    from resource_model.input_files import read_input
     import universal_cleanup as cleanup
 
     source = cleanup.input_path(args.input)
-    if source.stat().st_size > 128 * 1024 * 1024:
-        raise ValueError('Native animation input exceeds 128 MiB.')
-    data = source.read_bytes()
+    data = read_input(source)
     output = cleanup.checked(args.out)
     if output.exists():
         raise ValueError('Choose a new output directory; native inputs and previous outputs are preserved.')
@@ -64,9 +63,7 @@ def main(argv=None):
         'hierarchy_mode': args.hierarchy_mode,
     }
     rig_path = cleanup.input_path(args.rig) if args.rig else None
-    if rig_path is not None and rig_path.stat().st_size > 128 * 1024 * 1024:
-        raise ValueError('Native rig input exceeds 128 MiB.')
-    rig_data = rig_path.read_bytes() if rig_path else None
+    rig_data = read_input(rig_path) if rig_path else None
     extension = source.suffix.lower()
     model = data if extension in ('.mdl', '.rmdl') else None
     if rig_data is None and model is None:
@@ -99,8 +96,6 @@ def main(argv=None):
     elif extension == '.rmdl':
         reader = Reader(data)
         count, table = reader.unpack('<ii', 0xC0)
-        if not 0 <= count <= 1024:
-            raise ValueError('Invalid native sequence count.')
         reader.slice(table, count * 208)
         for i in range(count):
             sequences.append(
@@ -116,8 +111,7 @@ def main(argv=None):
     elif extension == '.mdl':
         reader = Reader(data)
         count, table = reader.unpack('<ii', 0xC0)
-        if not 0 <= count <= 1024:
-            raise ValueError('Invalid native sequence count.')
+        reader.slice(table, count * 212)
         guids = {i: asset_guid(f'animseq/{source.stem}.sequence-{i:03}.rseq') for i in range(count)}
         converted = convert_model_sequences(
             data,
@@ -125,7 +119,6 @@ def main(argv=None):
             layer_guids=guids,
             hierarchy_mode=args.hierarchy_mode,
             conversion_report=report,
-            output_budget_bytes=512 * 1024 * 1024 - len(rig_data),
         )
         sequences = [parse_rseq(blob, bones) for blob in converted.values()]
     else:
@@ -137,8 +130,7 @@ def main(argv=None):
     entries = []
     for i, sequence in enumerate(sequences):
         name = f'{source.stem}.sequence-{i:03}.rseq'
-        remaining = 512 * 1024 * 1024 - sum(map(len, files.values()))
-        files[name] = write_rseq(sequence, maximum_bytes=remaining)
+        files[name] = write_rseq(sequence)
         entries.append(
             {
                 'name': sequence.name,
@@ -150,8 +142,6 @@ def main(argv=None):
     report['sequences'] = entries
     files[source.stem + '.normalization.json'] = json.dumps(report, indent=2).encode()
     total = sum(map(len, files.values()))
-    if total > 512 * 1024 * 1024:
-        raise ValueError('Normalized bank exceeds 512 MiB.')
     output.mkdir(parents=True)
     handle = cleanup.start_output(
         output, 'studio-native:' + str(source), inputs=[str(source), *([args.rig] if args.rig else [])]

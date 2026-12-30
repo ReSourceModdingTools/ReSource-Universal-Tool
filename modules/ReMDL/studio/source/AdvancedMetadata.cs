@@ -194,9 +194,9 @@ static partial class StudioCompiler
 
     private static void ValidateIkName(string name, HashSet<string> names)
     {
-        if (name.Length < 1 || name.Any(ch => ch is < ' ' or > '~' or '"' or '\\')
-            || !names.Add(name))
-            throw new FormatException("IK chain name is invalid or repeated.");
+        ValidateBoneName(name);
+        if (!names.Add(name))
+            throw new FormatException($"The IK chain {name} is repeated.");
     }
 
     private static void ValidateIkLinks(int[] links, Vector3[] knees, float cosine, int boneCount)

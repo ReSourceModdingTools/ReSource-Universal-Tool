@@ -170,7 +170,7 @@ static partial class StudioCompiler
                 $"\"volume\" \"{shapes[0].Volume:R}\"\n}}\neditparams {{\n\"rootname\" \"\"\n" +
                 $"\"totalmass\" \"{collision.Mass:R}\"\n\"concave\" \"{(shapes[0].Hulls.Length > 1 ? 1 : 0)}\"\n}}\n");
         text += WriteCollisionText(collision.TextBlocks, apex: true);
-        byte[] body = new byte[properties + Encoding.ASCII.GetByteCount(text) + 1];
+        byte[] body = new byte[properties + Encoding.UTF8.GetByteCount(text) + 1];
         void Int(int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(at, 4), value);
         void Word(int at, int value) =>
             BinaryPrimitives.WriteInt64LittleEndian(body.AsSpan(ApexPhyHeaderSize + at, 8), value);
@@ -235,7 +235,7 @@ static partial class StudioCompiler
                 data = edges + hull.Edges.Length * PhyEdgeSize;
             }
         }
-        Encoding.ASCII.GetBytes(text, body.AsSpan(properties));
+        Encoding.UTF8.GetBytes(text, body.AsSpan(properties));
         return body;
     }
 
@@ -436,19 +436,10 @@ static partial class StudioCompiler
 
     private static string PhyProperties(ModelInput file, int at)
     {
-        // Scan to the terminator or the end of the file; the text length is defined by the data, not a cap.
-        int end = file.Length;
-        var data = new StringBuilder(Math.Min(end - at, 4096));
-        for (int i = at; i < end; i++)
-        {
-            byte value = file.U8(i);
-            if (value == 0)
-                return data.ToString();
-            if (value > 126 || (value < 32 && value is not (9 or 10 or 13)))
-                throw new FormatException("Apex physics properties contain invalid text.");
-            data.Append((char)value);
-        }
-        throw new FormatException("Apex physics properties are not terminated.");
+        string text = file.Text(at);
+        if (text.Any(character => char.IsControl(character) && character is not ('\t' or '\n' or '\r')))
+            throw new FormatException("Apex physics properties contain invalid text.");
+        return text;
     }
 
     private static void CheckCollisionVertex(Vector3 value)

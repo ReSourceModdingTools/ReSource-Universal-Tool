@@ -54,7 +54,7 @@ static partial class StudioCompiler
         }
         ValidateApexBvhSelectors(source.MainGroup, source.TraceGroup);
         if (source.Surface is < 0 or > 255 || source.SurfaceName.Length > 255
-            || source.SurfaceName.Any(ch => ch is < ' ' or > '~'))
+            || source.SurfaceName.Any(char.IsControl))
             throw new FormatException("Apex embedded BVH surface metadata is outside its native range.");
         int verticesCount = source.Corners.Length;
         if (verticesCount < 3 || verticesCount > MaxDecodedCorners || verticesCount % 3 != 0)
@@ -677,7 +677,7 @@ static partial class StudioCompiler
         {
             StudioApexBvhSurface row = source.Surfaces[i];
             if (row is null || row.Contents >= source.Contents.Length || row.Name is null
-                || row.Name.Length > 255 || row.Name.Any(ch => ch is < ' ' or > '~'))
+                || row.Name.Length > 255 || row.Name.Any(char.IsControl))
                 throw new FormatException("Invalid authored Apex BVH surface metadata.");
             int at = surfaces + i * 8;
             model.UShort(at, unchecked((ushort)row.Flags));

@@ -33,7 +33,7 @@ static partial class StudioCompiler
         var hull = BuildCollisionProxy(ReadCollisionProxyCorners(input, vgPath), bones, settings.DirectionCount,
             settings.Padding);
         string smd = WriteCollisionSmd(bones, new StudioCollision([hull]));
-        WriteOutputs(output, stem, new Dictionary<string, byte[]> { [".smd"] = Encoding.ASCII.GetBytes(smd) });
+        WriteOutputs(output, stem, new Dictionary<string, byte[]> { [".smd"] = Encoding.UTF8.GetBytes(smd) });
     }
 
     private static StudioAsset AddCompileCollision(StudioAsset asset, string? shape, string? padding, string? file)

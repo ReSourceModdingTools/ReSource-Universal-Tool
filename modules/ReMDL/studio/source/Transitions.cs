@@ -194,8 +194,10 @@ static partial class StudioCompiler
             throw new FormatException("Transition graphs require between 1 and 255 names.");
         var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string name in names)
-            if (name.Length is < 1 or > 255
-                || name.Any(ch => ch is < ' ' or > '~' or '"' or '\\') || !unique.Add(name))
-                throw new FormatException("Transition node name is invalid or repeated.");
+        {
+            ValidateBoneName(name);
+            if (!unique.Add(name))
+                throw new FormatException($"The transition node {name} is repeated.");
+        }
     }
 }

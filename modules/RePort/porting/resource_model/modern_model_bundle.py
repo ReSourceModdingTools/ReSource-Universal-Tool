@@ -8,7 +8,7 @@ from .binary import FormatError
 from .bundle import asset_path
 from .input_files import read_input, decode_control
 from .concurrency import resolve_execution
-from .modern_model import PROFILE, convert_model12_1, preflight_model12_1_resources
+from .modern_model import MAX_BYTES, PROFILE, convert_model12_1, preflight_model12_1_resources
 from .model_contracts import verify_external_model_contract
 
 
@@ -56,8 +56,8 @@ def convert_modern_model_bundle(
     if native_physics is not None:
         paths.append(Path(native_physics).resolve())
     sizes = [path.stat().st_size for path in paths]
-    if any(size > 512 * 1024**2 for size in sizes):
-        raise FormatError('Modern model input exceeds 512MiB')
+    if any(size > MAX_BYTES for size in sizes):
+        raise FormatError('A model file is larger than its format or the free memory allows')
     admission = resolve_execution(1, 'serial', 1, expanded_work_bytes=8 * sum(sizes))
     buffers = [read_input(path, maximum=size) for path, size in zip(paths, sizes)]
     external_raw = buffers[2] if external is not None else None

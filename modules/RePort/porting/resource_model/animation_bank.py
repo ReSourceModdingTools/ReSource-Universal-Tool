@@ -1,6 +1,7 @@
 """Preserve authored global animations that have no source sequence wrapper."""
 
 from .animations import (
+    OUTPUT_BUDGET_MAX,
     inspect_source_animation_references,
     convert_unreferenced_model_animations,
     preflight_model_animation_resources,
@@ -18,7 +19,7 @@ def complete_source_bank(
     prefix,
     *,
     external_ani=None,
-    output_budget_bytes=512 * 1024 * 1024,
+    output_budget_bytes=OUTPUT_BUDGET_MAX,
     hierarchy_mode='reject',
     hierarchy_position_tolerance=0.01,
     hierarchy_angular_tolerance=0.001,
@@ -26,7 +27,7 @@ def complete_source_bank(
     datapoint_basis='preserve',
     compression_error=None
 ):
-    if type(output_budget_bytes) is not int or not 0 < output_budget_bytes <= 512 * 1024 * 1024:
+    if type(output_budget_bytes) is not int or not 0 < output_budget_bytes <= OUTPUT_BUDGET_MAX:
         raise FormatError('Invalid complete animation bank output budget')
     retained = sum(len(raw) for raw in sequences.values())
     if retained > output_budget_bytes:

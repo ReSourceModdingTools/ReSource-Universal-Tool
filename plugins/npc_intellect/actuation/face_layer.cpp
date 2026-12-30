@@ -12,6 +12,8 @@ bool ActuationCore::wear_face(Handle npc, const std::string& sequence, double we
     SoldierHands* const row = find(npc);
     if (!row)
         return false;
+    if (lacks(npc).has(Mechanic::face))
+        return refuse("a machine wears no expression");
     const ClipFacts* const facts = known_clip(npc, sequence);
     if ((facts ? facts->seconds : hands_.clip_seconds(npc, sequence)) <= 0)
         return refuse("his model has no clip " + sequence);

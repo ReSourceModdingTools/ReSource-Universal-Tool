@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../actuation/mechanics.hpp"
 #include "../data/settings_json.hpp"
 #include "../kernel/kernel.hpp"
 #include "../kernel/types.hpp"
@@ -222,6 +223,7 @@ struct MemberFacts
     double panic_resistance = 0;
     double footing = 0;
     double yields = 0; // how readily he surrenders
+    Mechanics lacks;   // of a living body: a machine trips, flinches and surrenders not
     std::vector<Wound> wounds; // since the last step
     bool flinches = false;     // the game plays its own flinch
     bool taken = false; // his body does what no hit may cut short: a climb, a throw, a ride, a roll, a scene

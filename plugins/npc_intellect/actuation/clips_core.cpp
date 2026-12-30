@@ -90,7 +90,7 @@ bool read_hit_rules(const Json& rows, std::vector<std::string>& out, Problems& p
             continue;
         }
         report_unknown_keys(row,
-                            {"about", "does", "weapons", "except", "flags", "head", "titan", "share", "within",
+                            {"about", "does", "weapons", "except", "flags", "head", "titan", "living", "share", "within",
                              "chance", "adds", "effect", "attach", "sound", "seconds"},
                             where, problems);
         std::string lines;
@@ -112,7 +112,7 @@ bool read_hit_rules(const Json& rows, std::vector<std::string>& out, Problems& p
             text(row, name, word);
             add(name, word);
         }
-        for (const char* const name : {"head", "titan"})
+        for (const char* const name : {"head", "titan", "living"})
         {
             bool on = false;
             flag(row, name, on);
@@ -599,10 +599,18 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               "salute_condition", "can_shoot_condition", "friend_in_way_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
                               "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "priorities",
-                              "corner", "ended_clips_fade", "alert_idle", "own_behavior"},
+                              "corner", "ended_clips_fade", "alert_idle", "own_behavior", "mechanical_lacks"},
                              "actuation", problems);
     good = read_priorities(document, read.priorities, problems) && good;
     read.own_behavior = texts(document, "own_behavior");
+    for (const std::string& name : texts(document, "mechanical_lacks"))
+        if (const auto known = mechanic_named(name))
+            read.mechanical_lacks.add(*known);
+        else
+        {
+            problems.push_back("mechanical_lacks: nobody knows " + name);
+            good = false;
+        }
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
     good = wanted_text(document, "leg_fallback_combat", read.leg_fallback_combat, problems) && good;
     good = wanted_text(document, "salute_condition", read.salute_condition, problems) && good;

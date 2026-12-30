@@ -84,6 +84,7 @@ struct IdleMan
     bool ordered = false;  // his squad wants him somewhere
     bool wanted = false;   // a guard post or patrol path of the map waits for him: he ends what he does
     bool armed = true;
+    bool pastimes = true; // a machine has none: it stands where it belongs
 };
 
 struct IdlePlace

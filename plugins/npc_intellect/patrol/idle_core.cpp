@@ -273,6 +273,11 @@ bool IdleLife::able(const IdleWorld& world, Handle who, const IdlePhase& phase) 
 
 void IdleLife::consider(IdleWorld& world, const std::vector<IdleMan>& men, const IdleMan& man, Life& life, double now)
 {
+    if (!man.pastimes)
+    {
+        life.next = now + settings_.look;
+        return;
+    }
     std::vector<std::size_t> open;
     double soonest = -1;
     for (std::size_t at = 0; at < settings_.rows.size(); ++at)
@@ -387,7 +392,7 @@ Handle IdleLife::free_mate(const std::vector<IdleMan>& men, const IdleMan& man, 
         const double away = static_cast<double>(distance(other.at, man.at));
         const auto his = lives_.find(other.who);
         const bool busy = his != lives_.end() && his->second.phase != Phase::none;
-        if (other.who == man.who || busy || other.wanted || !other.calm || !other.free || other.moving || other.scripted ||
+        if (other.who == man.who || busy || other.wanted || !other.pastimes || !other.calm || !other.free || other.moving || other.scripted ||
             away > (other.who == rather ? within : best))
             continue;
         out = other.who;

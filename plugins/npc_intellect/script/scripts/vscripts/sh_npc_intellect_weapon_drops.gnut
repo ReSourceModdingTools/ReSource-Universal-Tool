@@ -1,7 +1,8 @@
 // ReSource Universal Tool: NPC Intellect. A gun an NPC loses is a real weapon that lies there with its rounds, as in the
-// Titanfall 2 campaign: it lights up, shows its prompt and can be taken, and what the player held lies there instead.
+// Titanfall 2 campaign: it lights up, shows what it is and can be taken, and what the player held lies there instead.
 // The engine of this game can still do all of that. What it left out: an NPC other than a Titan loses his gun when he
-// dies, the callback of a dropped weapon does nothing, its highlights are not known and its prompt is turned off.
+// dies, the callback of a dropped weapon does nothing, its highlights are not known and its prompt is turned off: this
+// game shows its loot with a panel of its own, which only knows its loot props. A real weapon gets the same panel here.
 global function NpcIntellect_WatchWeaponDrops
 #if SERVER
 global function NpcIntellect_WeaponLies
@@ -30,6 +31,13 @@ struct
 } file
 #endif
 
+#if CLIENT
+struct
+{
+    var panel = null // of the weapon the player would take
+} file
+#endif
+
 void function NpcIntellect_WatchWeaponDrops()
 {
     if ( IsLobby() )
@@ -40,17 +48,21 @@ void function NpcIntellect_WatchWeaponDrops()
     NpcIntellect_AddCallback_WeaponDropped( NpcIntellect_WeaponLies )
 #endif
 #if CLIENT
-    SetConVarInt( "cl_prevent_weapon_text_hints", 0 )
+    AddCallback_UseEntGainFocus( ShowWeaponPanel )
+    AddCallback_UseEntLoseFocus( HideWeaponPanel )
 #endif
 }
 
 // Server and client tell each other a highlight by its number, which is its place in the order they were added. The game
 // adds its own after it has started the mods, so these come when it is through: number 0 is on all that has none.
+// The color of an outline is the tier of the loot in this game, and the one Titanfall 2 has for the weapon the player
+// would take is that of an heirloom here. So it is the game's own color of a common weapon.
 void function KnowHighlights()
 {
-    KnowHighlight( LIES_FRESH, HIGHLIGHT_FILL_SONAR, 4.0, HIGHLIGHT_COLOR_INTERACT, false )
-    KnowHighlight( LIES_ACTIVE, HIGHLIGHT_FILL_SONAR, 6.0, HIGHLIGHT_COLOR_ENEMY, false )
-    KnowHighlight( LIES_NORMAL, 0, 4.0, HIGHLIGHT_COLOR_INTERACT, true )
+    vector common = shGlobal.highlight[ "survival_item_weapon" ].paramVecs[ 0 ]
+    KnowHighlight( LIES_FRESH, HIGHLIGHT_FILL_SONAR, 4.0, common, false )
+    KnowHighlight( LIES_ACTIVE, HIGHLIGHT_FILL_SONAR, 6.0, common, false )
+    KnowHighlight( LIES_NORMAL, 0, 4.0, common, true )
 }
 
 void function KnowHighlight( string name, int fill, float radius, vector color, bool fadesInSights )
@@ -153,5 +165,122 @@ void function WeaponLiesThread( entity weapon, int drop )
     wait max( until - Time(), 0.0 )
     if ( file.lying[ weapon ] == drop && !IsValid( weapon.GetWeaponOwner() ) )
         weapon.Destroy()
+}
+#endif
+
+#if CLIENT
+void function HideWeaponPanel( entity ent )
+{
+    if ( file.panel != null )
+        RuiDestroyIfAlive( file.panel )
+    file.panel = null
+}
+
+// The game's panel for a weapon on the ground, filled from the weapon itself. A weapon without a row in the loot tables,
+// as every ported one, is a common one.
+void function ShowWeaponPanel( entity ent )
+{
+    HideWeaponPanel( ent )
+    entity player = GetLocalViewPlayer()
+    if ( !IsValid( ent ) || ent.GetNetworkedClassName() != "weaponx" || !IsValid( player ) || player.IsTitan() )
+        return
+
+    string weaponName = ent.GetWeaponClassName()
+    LootData row = SURVIVAL_GetLootDataFromWeapon( ent )
+    bool isLoot = SURVIVAL_Loot_IsRefValid( row.ref )
+
+    bool compact = GetLootPromptStyle() == eLootPromptStyle.COMPACT
+    var rui = CreateFullscreenRui( compact ? WEAPON_PICKUP_HINT_COMPACT_RUI : WEAPON_PICKUP_HINT_DEFAULT_RUI, 1 )
+    file.panel = rui
+
+    RuiSetBool( rui, "isVisible", true )
+    RuiSetBool( rui, "isFocused", true )
+    RuiSetBool( rui, "isTooltip", false )
+    RuiSetBool( rui, "isPinged", false )
+    RuiSetBool( rui, "isPingedByUs", false )
+    RuiSetBool( rui, "canPing", false )
+    RuiSetBool( rui, "isFocusedOnOtherWaypoint", false )
+    RuiSetInt( rui, "lootTier", isLoot ? row.tier : eLootTier.COMMON )
+    RuiSetImage( rui, "iconImage", GetWeaponInfoFileKeyFieldAsset_Global( weaponName, "hud_icon" ) )
+    RuiSetFloat2( rui, "iconScale", <2.0, 1.0, 0.0> )
+    RuiSetString( rui, "titleText", Localize( PanelText( weaponName, "printname" ) ).toupper() )
+    RuiSetString( rui, "subText", PanelText( weaponName, "description" ) )
+    RuiSetString( rui, "passiveText", "" )
+    RuiSetString( rui, "passiveDesc", "" )
+    RuiSetString( rui, "skinName", "" )
+    RuiSetInt( rui, "skinTier", 0 )
+    RuiSetInt( rui, "propertyValue", -1 )
+    RuiSetInt( rui, "replacePropertyValue", -1 )
+    RuiSetBool( rui, "hasReplace", false )
+    RuiSetBool( rui, "hasAttach1", false )
+    RuiSetInt( rui, "numTags", 0 )
+    RuiSetString( rui, "attachSwapText", "" )
+    RuiSetString( rui, "altUsePromptText", "" )
+    RuiSetString( rui, "usePromptText", TakeText( player ) )
+
+    string kind = Localize( SURVIVAL_Loot_GetGeneralTypeStringFromType( eLootType.MAINWEAPON ) )
+    RuiSetString( rui, "typeText", Localize( "#LOOT_TYPE_WEAPON", kind ) )
+    RuiSetString( rui, "typeTextTag", isLoot ? SURVIVAL_Loot_GetDetailTypeStringFromRef( row.ref ) : "" )
+
+    asset ammoIcon = row.fakeAmmoIcon
+    string ammo = PanelText( weaponName, "ammo_pool_type" )
+    if ( ammo != "" && SURVIVAL_Loot_IsRefValid( ammo ) )
+        ammoIcon = SURVIVAL_Loot_GetLootDataByRef( ammo ).hudIcon
+    RuiSetImage( rui, "ammoImage", ammoIcon )
+
+    ShowAttachments( rui, ent, row )
+
+    RuiTrackFloat3( rui, "worldPos", ent, RUI_TRACK_ABSORIGIN_FOLLOW )
+    RuiSetFloat( rui, "zOffset", ent.GetBoundingMaxs().z )
+}
+
+string function PanelText( string weaponName, string key )
+{
+    var text = GetWeaponInfoFileKeyField_Global( weaponName, key )
+    if ( text == null )
+        return ""
+    return expect string( text )
+}
+
+// The engine lets him swap the gun he had last when both of his places are taken.
+string function TakeText( entity player )
+{
+    if ( IsValid( player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_0 ) ) && IsValid( player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_1 ) ) )
+    {
+        entity held = player.GetLatestPrimaryWeaponForIndexZeroOrOne( eActiveInventorySlot.mainHand )
+        if ( IsValid( held ) )
+        {
+            string verb = GetLootPromptStyle() == eLootPromptStyle.COMPACT ? "#ACTION_REPLACE" : "#ACTION_EQUIP"
+            return Localize( "#LOOT_ACTION_ON_ITEM", "%&use%", Localize( verb ), Localize( PanelText( held.GetWeaponClassName(), "printname" ) ) )
+        }
+    }
+    return Localize( "#LOOT_ACTION", "%&use%", SURVIVAL_GetStringForLootAction( eLootAction.EQUIP ) )
+}
+
+// What is on the weapon, in the 5 places the panel has.
+void function ShowAttachments( var rui, entity weapon, LootData row )
+{
+    for ( int place = 1; place <= 5; place++ )
+    {
+        asset empty = $""
+        asset icon = $""
+        int tier = -1
+        if ( place <= row.supportedAttachments.len() )
+        {
+            string point = row.supportedAttachments[ place - 1 ]
+            empty = emptyAttachmentSlotImages[ GetAttachmentPointStyle( point, row.ref ) ]
+            tier = 0
+            string mod = GetInstalledWeaponAttachmentForPoint( weapon, point )
+            if ( SURVIVAL_Loot_IsRefValid( mod ) )
+            {
+                LootData attached = SURVIVAL_Loot_GetLootDataByRef( mod )
+                icon = attached.hudIcon
+                tier = SURVIVAL_Weapon_IsAttachmentLocked( row.ref ) ? row.tier : attached.tier
+            }
+        }
+        RuiSetImage( rui, "attachEmptyImage" + place, empty )
+        RuiSetImage( rui, "attachImage" + place, icon )
+        RuiSetInt( rui, "attachTier" + place, tier )
+    }
 }
 #endif

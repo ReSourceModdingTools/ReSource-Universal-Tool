@@ -95,7 +95,7 @@
   // is not enough the pulling alone goes on, joined where both men lie and stand the nearest to how they were.
   {"id": "dragged_to_cover", "of": "downed", "when": {"since_s": [1], "left_s": [6], "exposed": [0.05], "mark.tended": [0, 0]}, "rank": 70,
    "again_s": 20,
-   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900}],
+   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900, "when": {"mechanical": [0, 0]}}],
    "place": {"kind": "cover", "within": 300},
    "stages": [
     {"id": "come", "timeout_s": 8, "go": [{"part": "medic", "to": "subject", "apart": 40}],
@@ -115,7 +115,7 @@
   // Treated where he lies, from the moment of the loop that is the nearest to every other. He gets up the way PlayerStandsBackUp of _revive.gnut shows it.
   {"id": "tended", "of": "downed", "when": {"since_s": [1], "left_s": [6], "mark.tended": [0, 0]},
    "rank": 60, "again_s": 15,
-   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900}],
+   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900, "when": {"mechanical": [0, 0]}}],
    "stages": [
     {"id": "come", "timeout_s": 8, "go": [{"part": "medic", "to": "subject", "apart": 40}],
      "effects": [{"do": "stabilise"}]},
@@ -214,7 +214,7 @@
   // The medic sees to a man who can still stand, also in a fight, as long as nobody hits one of the 2.
   {"id": "hurt_treated", "of": "soldier", "when": {"mechanical": [0, 0], "health": [0, 0.5], "hit_s": [3]},
    "rank": 45, "again_s": 60,
-   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 800, "when": {"hit_s": [3]}}],
+   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 800, "when": {"mechanical": [0, 0], "hit_s": [3]}}],
    "stages": [
     {"id": "come", "root": "subject", "timeout_s": 15, "go": [{"part": "medic", "to": "subject", "apart": 40}],
      "clips": [{"part": "subject", "clips": ["CQB_pained_idle"]}]},

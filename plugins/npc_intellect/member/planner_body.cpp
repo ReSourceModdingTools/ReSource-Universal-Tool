@@ -96,6 +96,11 @@ bool MemberPlanner::yield(const MemberFacts& facts, PlannerWorld& world, const P
     {
         // Script or another module may have disarmed him: then he behaves like one who gave up himself.
         const bool told = has_order_ && order_.kind == rule.order && facts.now >= at_.order;
+        if (told && facts.lacks.has(Mechanic::surrender))
+        {
+            finish(false, "never_yields", out);
+            return false;
+        }
         if (!told && !facts.stood_down)
             return false;
         if (facts.busy && !facts.stood_down)
@@ -197,13 +202,13 @@ bool MemberPlanner::trip(const MemberFacts& facts, PlannerWorld& world, const Pl
     for (const Wound& wound : facts.wounds)
     {
         const WoundRow* const row = pick_wound(settings.moves, wound, facts.speed, facts.crouched);
-        if (row && !row->disables.empty() && !facts.riding && !facts.stood_down && !out.disable &&
+        if (row && !row->disables.empty() && !facts.lacks.has(Mechanic::down) && !facts.riding && !facts.stood_down && !out.disable &&
             random_.chance(curve_at(row->disables, facts.footing)))
         {
             // Whoever moves his body then says so with the next facts. A model that cannot lie there just trips.
             out.disable = true;
         }
-        if (move_.down_until >= 0 || !row || !random_.chance(curve_at(row->chance, facts.footing)))
+        if (move_.down_until >= 0 || !row || facts.lacks.has(Mechanic::stumble) || !random_.chance(curve_at(row->chance, facts.footing)))
             continue;
         move_.limps_until = std::max(move_.limps_until, facts.now + row->limps_s);
         move_.limp_stress = row->limp_stress;
@@ -244,7 +249,8 @@ bool MemberPlanner::fetch(const MemberFacts& facts, PlannerWorld& world, const P
                        random_.chance(curve_at(row.chance, facts.footing));
             });
         };
-        if (!facts.held && !facts.unarmed && !facts.riding && !facts.in_synced_melee && !out.disable &&
+        if (!facts.lacks.has(Mechanic::drop_weapon) && !facts.held && !facts.unarmed && !facts.riding &&
+            !facts.in_synced_melee && !out.disable &&
             std::any_of(facts.wounds.begin(), facts.wounds.end(), drops))
         {
             out.drop_weapon = true;
@@ -525,7 +531,7 @@ bool MemberPlanner::stride(const MemberFacts& facts, PlannerWorld& world, const 
 void MemberPlanner::flinch(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
                            MemberAction& out)
 {
-    if (facts.near_misses <= 0 || facts.now < move_.flinches_at || !facts.in_cover || under_way_ || out.go ||
+    if (facts.lacks.has(Mechanic::flinch) || facts.near_misses <= 0 || facts.now < move_.flinches_at || !facts.in_cover || under_way_ || out.go ||
         reflex_ != Reflex::none || !facts.has_threat || !current_.has_fire_from)
         return;
     const Side side = side_of(facts.threat_at - facts.position, current_.fire_from - facts.position);
@@ -569,7 +575,7 @@ void MemberPlanner::show_hit(const MemberFacts& facts, PlannerWorld& world, cons
                              MemberAction& out)
 {
     // The clip of a burning man shows it.
-    if (facts.wounds.empty() || facts.burning)
+    if (facts.lacks.has(Mechanic::flinch) || facts.wounds.empty() || facts.burning)
         return;
     bool body = !facts.held && !facts.stood_down && !facts.taken && !facts.flinches && !facts.in_synced_melee &&
                       !out.disable && !move_.yields && !move_.dazed && move_.down_until < 0 &&
@@ -634,7 +640,7 @@ void MemberPlanner::shown(const std::vector<MoveClip>& clips, const MoveClip& no
 void MemberPlanner::wince(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
                           MemberAction& out)
 {
-    if ((facts.near_misses <= 0 && !facts.burning) || facts.held || facts.stood_down || facts.busy ||
+    if (facts.lacks.has(Mechanic::flinch) || (facts.near_misses <= 0 && !facts.burning) || facts.held || facts.stood_down || facts.busy ||
         facts.flinches || facts.riding || facts.in_synced_melee || out.ride || out.disable || !out.schedule.empty() ||
         move_.yields || move_.dazed || move_.down_until >= 0 || move_.cut_until >= 0 ||
         facts.now < move_.winced_until)

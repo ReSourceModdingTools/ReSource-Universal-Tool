@@ -273,7 +273,7 @@ class MedicModule final : public Module, public MedicWorld
         if (!squads_ || !squads_->member(who, view))
             return false;
         if (name == "mechanical")
-            out = view.traits.mechanical ? 1 : 0;
+            out = hands_->mechanical(who) ? 1 : 0;
         else if (name == "leader")
             out = view.leader ? 1 : 0;
         else if (name == "mates")

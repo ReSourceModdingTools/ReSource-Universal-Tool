@@ -430,6 +430,8 @@ bool ActuationCore::set_downable(Handle npc, bool on)
         tell("soldier.bled_out", npc, {}, row->hit.attacker);
         return true;
     }
+    if (on && lacks(npc).has(Mechanic::down))
+        return refuse("a machine does not lie wounded");
     const bool before = row->downable;
     row->downable = on;
     if (hold_death(npc, *row))
@@ -445,6 +447,7 @@ bool ActuationCore::drop_weapon(Handle npc, std::string& error)
                             : row->weapon_down || row->stood_down ? "he holds none"
                             : row->dies                          ? "he is out of the fight"
                             : row->riding                        ? "he is on a line"
+                            : lacks(npc).has(Mechanic::drop_weapon) ? "a machine does not let go of its weapon"
                                                                  : nullptr;
     if (why || settings_.jobs.drop_weapon.empty() ||
         !hands_.script_job(settings_.jobs.drop_weapon, npc, kNoHandle, nullptr, 1))
@@ -549,6 +552,7 @@ bool ActuationCore::disable(Handle npc, std::string& error)
                             : row->downed || row->dies      ? "he is down already"
                             : row->stood_down               ? "he has surrendered"
                             : row->riding                   ? "he is on a line"
+                            : lacks(npc).has(Mechanic::down) ? "a machine does not lie wounded"
                             : settings_.jobs.disable.empty() ? "the data names no script for it"
                                                             : nullptr;
     if (why)
@@ -611,6 +615,8 @@ bool ActuationCore::set_dying(Handle npc, std::string_view sequence)
         return false;
     if (!sequence.empty() && hands_.clip_seconds(npc, sequence) <= 0)
         return refuse("his model has no clip " + std::string(sequence));
+    if (!sequence.empty() && lacks(npc).has(Mechanic::dying_clip))
+        return refuse("a machine does not die in a clip");
     std::string before = std::exchange(row->dying, std::string(sequence));
     if (hold_death(npc, *row))
         return true;

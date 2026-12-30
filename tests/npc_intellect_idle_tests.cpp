@@ -128,6 +128,18 @@ constexpr const char* kSeat =
     R"({"id": "sit", "still": 2, "pause": [100, 100], "place": "seat", "within": 300,
         "stay": {"clips": ["sit"], "seconds": [15, 15]}, "leave": {"clips": ["rise"]}, "alarm": {"clips": ["jump"]}})";
 
+void machine_tests()
+{
+    for (const bool machine : {false, true})
+    {
+        Post post(kSeat);
+        post.men.front().pastimes = !machine;
+        const Vec3 before = post.hands.to;
+        post.run(10);
+        check((distance(before, post.hands.to) > 0) != machine, "idle: a man looks for a seat, a machine does not");
+    }
+}
+
 void shipped_tests()
 {
     std::string text_in;
@@ -346,6 +358,7 @@ const npci_tests::Suite suite("idle", [] {
     visit_tests();
     arms_tests();
     shipped_tests();
+    machine_tests();
     seat_tests();
     alarm_tests();
     company_tests();

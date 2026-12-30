@@ -42,6 +42,11 @@ class EngineHands
     {
         return {};
     }
+    // The AI settings of his type call him a machine.
+    virtual bool mechanical(Handle) const
+    {
+        return false;
+    }
     // His type carries weapons, whether or not he has one now.
     virtual bool bears_arms(Handle) const
     {
@@ -573,6 +578,8 @@ class ActuationCore final : public Actuation, public ClipHands
 
     bool manages(Handle npc) const override;
     bool own_behavior(Handle npc) const override;
+    bool mechanical(Handle npc) const override;
+    Mechanics lacks(Handle npc) const override;
     bool unarmed(Handle npc) const override;
     bool move_to(Handle npc, const LegRequest& leg) override;
     bool stop_leg(Handle npc) override;

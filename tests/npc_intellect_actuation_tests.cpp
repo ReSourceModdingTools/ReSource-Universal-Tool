@@ -121,6 +121,11 @@ struct FakeHands final : EngineHands
     {
         return !bare && (npc == kSoldier || npc == kMate);
     }
+    bool machine = false;
+    bool mechanical(Handle npc) const override
+    {
+        return machine && npc == kSoldier;
+    }
     std::string made_of = "CNPC_Soldier";
     std::string native_class(Handle) const override
     {
@@ -1804,6 +1809,33 @@ void captain_tests()
         check(fresh.core.see(kSoldier) != alone && fresh.core.manages(kSoldier) != alone &&
                   fresh.core.own_behavior(kSoldier) == alone,
               alone ? "a Titan is left to his behavior file" : "a soldier is taken over");
+    }
+    for (const bool machine : {false, true})
+    {
+        BodyScene scene;
+        ActuationSettings shipped;
+        Problems wrong;
+        check(read_actuation_settings(shipped_text("actuation.json"), shipped, wrong), "actuation.json loads");
+        scene.data.settings.mechanical_lacks = shipped.mechanical_lacks;
+        scene.core.set_settings(scene.data.settings);
+        scene.hands.machine = machine;
+        for (std::size_t i = 0; i < std::size(kMechanicNames); ++i)
+            check(scene.core.lacks(kSoldier).has(static_cast<Mechanic>(i)) == machine &&
+                      !scene.core.lacks(kMate).has(static_cast<Mechanic>(i)),
+                  std::string(machine ? "a machine lacks " : "a man has ") + std::string(kMechanicNames[i]));
+        check(scene.core.set_downable(kSoldier, true, error) != machine, "only a man can lie wounded");
+        check(scene.core.drop_weapon(kSoldier, error) != machine, "only a man lets go of his weapon");
+        if (machine)
+            check(!scene.core.stand_down(kSoldier, true, error) && !scene.core.stood_down(kSoldier) && !error.empty(),
+                  "a machine does not give itself up");
+    }
+    {
+        ActuationSettings read;
+        Problems wrong;
+        std::string text = shipped_text("actuation.json");
+        text.replace(text.find("\"pastime\""), 9, "\"nonsense\"");
+        read_actuation_settings(text, read, wrong);
+        check(!wrong.empty() && !read.mechanical_lacks.has(Mechanic::pastime), "an unknown mechanic is named");
     }
     const std::string other = "mdl/humans/other_soldier.rmdl";
     dressed.hands.model_loaded = false;

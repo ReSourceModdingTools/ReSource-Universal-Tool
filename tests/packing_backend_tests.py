@@ -7,6 +7,7 @@ files. The last check builds a package when the bundled packer is present.
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -98,6 +99,63 @@ try:
     same = [[(e['_type'], e['_path'], e['fields']) for e in s['entries']] for s in (state, again)]
     check(sorted(map(str, same[0])) == sorted(map(str, same[1])), 'a saved manifest opens with the same assets')
 
+    # 1 reference that cannot be used belongs to its asset; the rest of the list goes on.
+    root = WORK / 'references'
+    material = json.loads((EXAMPLES / 'links/material/tutorial/crate.json').read_text(encoding='utf-8'))
+    material['$textures'] = {'0': '../outside.rpak', '1': 'texture/good.rpak'}
+    source = put(root, 'material/crate.json', material)
+    put(root, 'material/crate.uber', (EXAMPLES / 'links/material/tutorial/crate.uber').read_bytes())
+    put(root, 'texture/good.dds', DDS)
+    state = added(root, [source, put(root, 'texture/other.dds', DDS)])
+    check(len(state['entries']) == 3, 'the assets around a broken reference are found')
+    links = {x['path']: x['state'] for x in state['entries'][0]['links']}
+    check(links.get('../outside.rpak') == 'missing', 'a broken reference is listed with its asset')
+    check(any('outside.rpak' in w for w in state['entries'][0]['warnings']), 'and named in its warnings')
+    state['entries'][1]['fields']['$sequences'] = None
+    state = packing.run(state, {'action': 'discover'})
+    check(any('$sequences must be a list' in e for e in state['errors']), 'a wrong list of links is a problem to fix')
+    lost = {'name': 'lost', 'version': 8, 'assetsDir': str(root), 'outputDir': 'out'}
+    lost['files'] = [{'_type': 'txtr', '_path': '../outside.rpak'}, {'_type': 'txtr', '_path': 'texture/good.rpak'}]
+    state = packing.run({}, {'action': 'open', 'path': put(WORK, 'lost.json', lost)})
+    check(len(state['entries']) == 2, 'a list with 1 wrong path opens')
+    check([x['row'] for x in state['issues'] if x['row'] is not None] == [0], 'and says which asset is wrong')
+
+    # Problems stop a build, never a save.
+    unfinished = added(WORK / 'references', [str(WORK / 'references/texture/good.dds')])
+    unfinished.update(name='not ready', outputDir='')
+    saved = WORK / 'unfinished.json'
+    state = packing.run(unfinished, {'action': 'save', 'path': str(saved)})
+    check(state['status'].startswith('Saved ') and state['errors'], 'a list with problems is saved and keeps them')
+    again = packing.run({}, {'action': 'open', 'path': str(saved)})
+    check(again['name'] == 'not ready' and len(again['entries']) == 1, 'and opens as it was')
+
+    finished = [put(WORK / 'finished', 'done' + ext, b'RPak') for ext in ('.rpak', '.starpak', '.opt.starpak', '.starmap')]
+    state = added(WORK / 'finished', finished)
+    check(sum('Export its assets in ReSearch' in m for m in state['messages']) == 4, 'a finished package says where to go')
+    state = added(WORK / 'finished', [put(WORK / 'finished', 'model.mdl', b'IDST')])
+    check(state['messages'][0].startswith('Convert before packing'), 'another format is converted first')
+
+    # The window asks before unsaved work is replaced: it compares what the list holds with what was saved.
+    session, request = WORK / 'session.json', WORK / 'request.json'
+
+    def worked(state, **asked):
+        session.write_text(json.dumps(state), encoding='utf-8')
+        request.write_text(json.dumps(asked), encoding='utf-8')
+        subprocess.run([sys.executable, packing.__file__, str(session), str(request)], check=True)
+        return json.loads(session.read_text(encoding='utf-8'))
+
+    wrong = added(ready_root := WORK / 'contents', [put(WORK / 'contents', 'texture/a.dds', DDS)])
+    wrong['entries'][0]['_path'] = '../a.rpak'  # A problem, so there is no preview to compare.
+    saved = worked(wrong, action='save', path=str(ready_root / 'list.json'))
+    check(saved['errors'] and saved['contents'] == worked(saved, action='validate')['contents'], 'a saved list is unchanged')
+    opened = worked(saved, action='open', path=str(ready_root / 'list.json'))
+    check(opened['contents'] == saved['contents'], 'and after it was opened')
+    check(opened['manifestPath'] == saved['manifestPath'] == str(ready_root / 'list.json'), 'and the file it came from is known')
+    text = worked(opened, action='open', path=put(WORK, 'text.json', (ready_root / 'list.json').read_bytes()), edit=True)
+    check(text['status'].startswith('Opened') and text['manifestPath'] == saved['manifestPath'], 'also after an edit of its text')
+    opened['entries'][0]['fields']['$guid'] = '0x5'
+    failed = worked(opened, action='open', path=str(ready_root / 'missing.json'))
+    check(failed['status'].startswith('Error') and failed['contents'] != saved['contents'], 'an edit is seen, also after a failure')
     packer = ROOT / 'modules/RePackage/repackage/bin/RePackage.exe'
     packer = Path(os.environ.get('RUT_TEST_PACKER') or packer)
     if packer.is_file():
@@ -107,6 +165,39 @@ try:
             check(False, 'a damaged texture stops the build')
         except ValueError as error:
             check(str(error).startswith(('The package could not', 'cut.dds')), 'a failed build says why: ' + str(error))
+        check(not list((WORK / 'workspace').rglob('previous_outputs')), 'a build makes no copies of the old outputs')
+        same = WORK / 'same'
+        files = [put(same, f'texture/{name}.dds', DDS) for name in ('one', 'two', 'three')]
+        state = {**added(same, files), 'repackageExe': str(packer)}
+        check(not packing.run(state, {'action': 'validate'})['errors'], 'different names are fine')
+        # A GUID in any spelling, and the GUID another path has.
+        hashed = subprocess.run([str(packer), '-pakguid', 'texture/two.rpak'], capture_output=True, text=True).stdout.strip()
+        for row, guid in ((0, hashed), (0, int(hashed, 16)), (2, hashed.lower())):
+            state['entries'][row]['fields']['$guid'] = guid
+            found = packing.run(state, {'action': 'validate'})['issues']
+            check(len(found) == 1 and 'share GUID' in found[0]['message'], '2 assets with 1 GUID are found before a build')
+            del state['entries'][row]['fields']['$guid']
+        state['entries'][1]['fields']['$guid'] = '0x0'
+        found = packing.run(state, {'action': 'validate'})['issues']
+        check([x['row'] for x in found] == [1] and 'GUID zero' in found[0]['message'], 'and a GUID of 0')
+        # Cancel: the window makes the file while the build runs.
+        slow = WORK / 'slow'
+        names = [put(slow, f'raw/{i}.bin', os.urandom(1 << 20) * 64) for i in range(4)]
+        state = packing.run(fresh(slow), {'action': 'add', 'paths': names, 'type': 'wrap'})
+        state['repackageExe'] = str(packer)
+        out = WORK / 'out'
+        out.mkdir(exist_ok=True)
+        (out / 'test_pack.rpak').write_bytes(b'before')
+        before = {f.name: f.read_bytes() for f in out.iterdir()}
+        session, stop = WORK / 'session.json', WORK / 'cancel'
+        session.write_text(json.dumps(state))
+        request = put(WORK, 'request.json', {'action': 'build', 'cancel': str(stop)})
+        stop.write_bytes(b'')
+        worker = subprocess.run([sys.executable, packing.__file__, str(session), request], capture_output=True, text=True)
+        check(worker.returncode == packing.CANCELLED, 'a cancelled build ends as cancelled ' + worker.stderr[-300:])
+        check({f.name: f.read_bytes() for f in out.iterdir()} == before, 'and leaves the old outputs and nothing else')
+        check(json.loads(session.read_text()) == state, 'and the list')
+        stop.unlink()
         ready = added(EXAMPLES / 'assets', [str(p) for p in (EXAMPLES / 'assets').rglob('*') if p.is_file()])
         built = packing.run(ready, {'action': 'build', 'packer': str(packer)})
         check(Path(built['builtRpak']).stat().st_size and built['buildExitCode'] == 0, 'the package builds')

@@ -4,6 +4,7 @@
 }
 #include "engine/ui_thumbnails.hpp"
 #include "foundation/runtime_settings.hpp"
+#include "foundation/spawn.hpp"
 #include "engine/ui_job_log.hpp"
 #include "engine/ui_texture_inspector.hpp"
 #include "engine/ui_command_palette.hpp"
@@ -33,9 +34,59 @@ namespace fs = std::filesystem;
 using namespace rapidjson;
 Document state;
 fs::path app, stateFile, requestFile;
-HANDLE worker = nullptr;
+HANDLE worker = nullptr, workerJob = nullptr;
 DWORD workerId = 0;
+/* A process and all it starts belong to 1 job, so none of them outlives RUT, also when RUT crashes. */
+bool pk_start(std::wstring &command, HANDLE &process, HANDLE &job, DWORD *id = nullptr)
+{
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    job = CreateJobObjectW(nullptr, nullptr);
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) ||
+        !spawn_process(nullptr, command.data(), CREATE_NO_WINDOW, app.c_str(), si, pi, job))
+    {
+        if (job)
+            CloseHandle(job);
+        job = nullptr;
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    process = pi.hProcess;
+    if (id)
+        *id = pi.dwProcessId;
+    return true;
+}
+/* Closes both handles; what still runs ends. */
+void pk_end(HANDLE &process, HANDLE &job)
+{
+    if (job)
+    {
+        TerminateJobObject(job, ::rsr::ui::job_log::kCancelled);
+        CloseHandle(job);
+    }
+    if (process)
+        CloseHandle(process);
+    process = job = nullptr;
+}
 std::string workerAction, savedBefore;
+/* The build looks for this file: it then stops the packer and puts the output folder back as it was. */
+fs::path buildCancelFile()
+{
+    return stateFile.parent_path() / "cancel-build";
+}
+bool buildCancelling = false;
+constexpr char kBuildCancelled[] = "Build cancelled";
+void pk_cancel_build()
+{
+    if (!worker || workerAction != "build" || buildCancelling)
+        return;
+    write(buildCancelFile(), "");
+    buildCancelling = true;
+}
+/* what waits until the list is saved: "new", or "open" with its path */
+std::string afterSave, afterSavePath;
 bool workerEdit = false;
 std::vector<std::string> workerGraphInputs, workerGraphOutputs;
 std::map<std::string, std::pair<std::uintmax_t, fs::file_time_type>> workerGraphBefore;
@@ -51,7 +102,7 @@ bool graph_output_changed(const std::string &path)
     return found == workerGraphBefore.end() ||
            found->second != std::pair{fs::file_size(path_utf8(path)), fs::last_write_time(path_utf8(path))};
 }
-HANDLE validationProcess = nullptr;
+HANDLE validationProcess = nullptr, validationJob = nullptr;
 unsigned long long projectRevision = 0, checkedRevision = 0;
 double validationDue = -1;
 fs::path validationState, validationRequest;
@@ -71,6 +122,7 @@ double buildStarted = 0;
 void pk_on_worker_done(bool build, bool passed);
 void pk_sync_session();
 bool pk_is_manifest(const std::string &path);
+bool pk_tutorial_active();
 
 std::vector<std::string> dropped;
 int selected = -1;
@@ -513,6 +565,7 @@ fs::path packingScript()
     return ::rsr::root() / "modules" / "RePackage" / "packing" / "manifest_core.py";
 }
 bool pk_tutorial_keep(const char *action, const std::vector<std::string> &paths, const std::string &path);
+bool pk_leave_list(const std::string &action, const std::string &path);
 bool run(const char *action, const std::vector<std::string> &paths = {}, const std::string &path = "",
          bool edit = false, const char *type = nullptr, int row = -1)
 {
@@ -531,6 +584,8 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
         status = "Enter the package name and output folder in Properties.";
         return false;
     }
+    if ((!std::strcmp(action, "new") || (!std::strcmp(action, "open") && !edit)) && !pk_leave_list(action, path))
+        return false;
     ++projectRevision;
     validationDue = -1;
     Document request(kObjectType);
@@ -539,10 +594,16 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
     if (edit)
         request.AddMember("edit", true, a);
     if (!std::strcmp(action, "build"))
+    {
         request.AddMember("packer", Value(effective_pack_tool(::rsr::state()).c_str(), a), a);
+        std::error_code ec;
+        fs::remove(buildCancelFile(), ec);
+        buildCancelling = false;
+        request.AddMember("cancel", Value(path_text(buildCancelFile(), false).c_str(), a), a);
+    }
     workerAction = action;
     workerEdit = edit;
-    savedBefore = get(state, "savedPreview");
+    savedBefore = get(state, "savedContents");
     if (workerAction == "build")
         buildStarted = seconds();
     workerGraphInputs.clear();
@@ -599,17 +660,12 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
     write(requestFile, json(request));
     std::wstring cmd = pythonCommand() + L" \"" + packingScript().wstring() + L"\" \"" +
                        stateFile.wstring() + L"\" \"" + requestFile.wstring() + L"\"";
-    STARTUPINFOW si{sizeof(si)};
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, app.c_str(), &si, &pi))
+    if (!pk_start(cmd, worker, workerJob, &workerId))
     {
         status = "Could not start. Check Python in Settings, then try again.";
         workerAction.clear();
         return false;
     }
-    worker = pi.hProcess;
-    CloseHandle(pi.hThread);
-    workerId = pi.dwProcessId;
     if (workerAction == "build")
         ::rsr::ui::job_log::started(workerId);
     status = std::string(action) == "build" ? "Building RPAK with RePackage..." : "Updating...";
@@ -621,18 +677,19 @@ void poll()
     {
         DWORD code = 0;
         GetExitCodeProcess(worker, &code);
-        CloseHandle(worker);
-        worker = nullptr;
+        pk_end(worker, workerJob);
+        const bool cancelled = workerAction == "build" && code == ::rsr::ui::job_log::kCancelled;
         if (workerAction == "build")
             ::rsr::ui::job_log::ended(workerId, code);
-        load();
+        if (!code)
+            load();
         ensureRowIds();
         /* before the session follows it: a failed action must not count as a new manifest */
-        status = code ? "Could not finish. Your list is unchanged." : get(state, "status");
+        status = cancelled ? kBuildCancelled : code ? "Could not finish. Your list is unchanged." : get(state, "status");
         pk_sync_session();
         ++projectRevision;
         ++structRev;
-        if (workerAction == "build")
+        if (workerAction == "build" && !cancelled)
         {
             const auto package = get(state, "builtRpak");
             const bool passed = !code && status.starts_with("Built ") && !package.empty() &&
@@ -656,7 +713,7 @@ void poll()
             pk_on_worker_done(true, passed);
         }
         const bool finished = !code && !status.starts_with("Error");
-        if (workerAction == "build")
+        if (workerAction == "build" && !cancelled)
             RSR_TUT_EVENT("repackage.build_finished"); /* passed or failed; the next step explains both */
         if (finished && workerAction == "validate")
             RSR_TUT_EVENT("repackage.validated");
@@ -664,10 +721,16 @@ void poll()
             RSR_TUT_EVENT("repackage.discovered");
         if (finished && workerAction == "save")
             RSR_TUT_EVENT("repackage.saved");
+        const bool savedList = finished && workerAction == "save";
         workerAction.clear();
         workerGraphInputs.clear();
         workerGraphOutputs.clear();
         workerGraphBefore.clear();
+        if (code)
+            validationDue = seconds(); /* the list was not read back, so what is known about it may be old */
+        const auto next = std::exchange(afterSave, {}), path = std::exchange(afterSavePath, {});
+        if (savedList && !next.empty())
+            run(next.c_str(), {}, path);
     }
 }
 // Dedicated validation snapshots: never reload editable state from a background result.
@@ -675,7 +738,7 @@ bool mergeValidation(const Document &result, unsigned long long revision)
 {
     if (revision != projectRevision || worker || !result.IsObject())
         return false;
-    for (const char *key : {"errors", "issues", "preview"})
+    for (const char *key : {"errors", "issues", "preview", "contents"})
         if (result.HasMember(key))
         {
             if (!state.HasMember(key))
@@ -706,17 +769,20 @@ void pollValidation()
     {
         DWORD code = 0;
         GetExitCodeProcess(validationProcess, &code);
-        CloseHandle(validationProcess);
-        validationProcess = nullptr;
+        pk_end(validationProcess, validationJob);
+        bool read = false;
         if (code == 0)
         {
             std::ifstream f(validationState, std::ios::binary);
             std::string text((std::istreambuf_iterator<char>(f)), {});
             Document result;
             result.Parse(text.c_str());
-            if (!result.HasParseError())
+            read = !result.HasParseError();
+            if (read)
                 mergeValidation(result, checkedRevision);
         }
+        if (!read)
+            status = "Could not check the package. Press Check to try again.";
     }
     if (worker || validationProcess || validationDue < 0 || seconds() < validationDue || !state.HasMember("entries"))
         return;
@@ -726,13 +792,8 @@ void pollValidation()
     write(validationRequest, "{\"action\":\"validate\"}");
     std::wstring cmd = pythonCommand() + L" \"" + packingScript().wstring() + L"\" \"" +
                        validationState.wstring() + L"\" \"" + validationRequest.wstring() + L"\"";
-    STARTUPINFOW si{sizeof(si)};
-    PROCESS_INFORMATION pi{};
-    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, app.c_str(), &si, &pi))
-    {
-        validationProcess = pi.hProcess;
-        CloseHandle(pi.hThread);
-    }
+    if (!pk_start(cmd, validationProcess, validationJob))
+        status = "Could not check the package. Check Python in Settings, then try again.";
 }
 int selectionSelfTest()
 {
@@ -1219,6 +1280,7 @@ struct PkScanRules
     std::map<std::wstring, std::vector<std::wstring>> sidecarOf;
     std::string rawType; /* takes any file without reading it */
     std::set<int> rawVersions;
+    std::vector<std::string> types; /* everything RePackage packs, in the order of the shelves */
 };
 PkScanRules pk_scan_rules()
 {
@@ -1240,6 +1302,7 @@ PkScanRules pk_scan_rules()
         {
             if (!t.IsObject())
                 continue;
+            r.types.push_back(pk_str(t, "type"));
             if (t.HasMember("raw_file") && t["raw_file"].IsBool() && t["raw_file"].GetBool() && !*pk_str(t, "ext"))
             {
                 r.rawType = pk_str(t, "type");
@@ -1255,6 +1318,9 @@ PkScanRules pk_scan_rules()
                     if (c.IsString())
                         r.companions.insert(low(c.GetString()));
         }
+    std::stable_sort(r.types.begin(), r.types.end(), [](const std::string &a, const std::string &b) {
+        return pk_order(&pk_type(a.c_str())) < pk_order(&pk_type(b.c_str()));
+    });
     if (d.HasMember("scan") && d["scan"].IsObject() && d["scan"].HasMember("sidecar_of") &&
         d["scan"]["sidecar_of"].IsObject())
         for (auto it = d["scan"]["sidecar_of"].MemberBegin(); it != d["scan"]["sidecar_of"].MemberEnd(); ++it)
@@ -1264,19 +1330,19 @@ PkScanRules pk_scan_rules()
                         r.sidecarOf[low(it->name.GetString())].push_back(low(x.GetString()));
     return r;
 }
-/* The type that packs any file unchanged, read once from the shared profile. */
-const PkScanRules &pk_raw_rules()
+/* The shared profile, read once. */
+const PkScanRules &pk_rules()
 {
     static const PkScanRules rules = pk_scan_rules();
     return rules;
 }
 const char *pk_raw_type()
 {
-    return pk_raw_rules().rawType.c_str();
+    return pk_rules().rawType.c_str();
 }
 bool pk_raw_fits()
 {
-    return pk_raw_rules().rawVersions.contains(pk_version());
+    return pk_rules().rawVersions.contains(pk_version());
 }
 void pk_scan_run(PkScan &job)
 {
@@ -1393,10 +1459,6 @@ std::string pk_users(const std::vector<int> &rows)
     else if (rows.size() > 2)
         s += ", " + u.rows[rows[1]].name + " and " + std::to_string(rows.size() - 2) + " more";
     return s;
-}
-std::string pk_hash(const char *text)
-{
-    return std::to_string(std::hash<std::string_view>{}(text));
 }
 /* The last action failed, not validation, so it may simply be tried again. The engine marks the issue; the next
    validation replaces it. */
@@ -1788,8 +1850,10 @@ void pk_rebuild()
     u.footer += std::to_string(u.rows.size()) + (u.rows.size() == 1 ? " asset, " : " assets, ") +
                 std::to_string(unchecked) + " to check";
     {
-        const auto saved = get(state, "savedPreview");
-        u.saved = saved.empty() || u.errors ? "" : saved == pk_hash(pk_str(state, "preview")) ? "saved" : "unsaved";
+        const auto saved = get(state, "savedContents");
+        u.saved = saved.empty() || !*pk_str(state, "manifestPath") ? ""
+                  : saved == get(state, "contents")                ? "saved"
+                                                                   : "unsaved";
     }
     pk_load_build();
     {
@@ -1872,8 +1936,7 @@ void pk_new()
 {
     if (worker)
         return;
-    if (run("new"))
-        clearSelection();
+    run("new");
 }
 void pk_open()
 {
@@ -1881,10 +1944,7 @@ void pk_open()
         return;
     auto p = pick(false, false, false, L"*.json");
     if (!p.empty())
-    {
         run("open", {}, p[0]);
-        clearSelection();
-    }
 }
 void pk_save()
 {
@@ -1893,6 +1953,36 @@ void pk_save()
     auto p = pick(false, true, false, L"*.json");
     if (!p.empty())
         run("save", {}, p[0]);
+}
+/* An edit that was not checked yet counts: "contents" does not hold it. */
+bool pk_unsaved()
+{
+    const auto saved = get(state, "savedContents");
+    if (saved.empty()) /* never saved or opened */
+        return state.HasMember("entries") && state["entries"].IsArray() && !state["entries"].Empty();
+    return validationProcess || validationDue >= 0 || saved != get(state, "contents");
+}
+/* Every way to replace the list comes through here. True when it may go now; after Save it goes on by itself. */
+bool pk_leave_list(const std::string &action, const std::string &path)
+{
+    if (pk_tutorial_active() || !pk_unsaved())
+        return true;
+    const int answer = rsr::dialogs::message(GetActiveWindow(), L"This package list has unsaved changes. Save them?",
+                                             L"RePackage", MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDNO)
+        return true;
+    if (answer != IDYES)
+        return false;
+    auto file = get(state, "manifestPath");
+    if (file.empty())
+        if (const auto p = pick(false, true, false, L"*.json"); !p.empty())
+            file = p[0];
+    if (!file.empty() && run("save", {}, file))
+    {
+        afterSave = action;
+        afterSavePath = path;
+    }
+    return false;
 }
 void pk_build()
 {
@@ -1958,22 +2048,24 @@ void pk_sync_session()
     auto &u = pk();
     if (workerAction != "build")
         u.lastBuildOpen = false;
+    else if (status == kBuildCancelled)
+        u.buildSeconds = -1;
     if (status.starts_with("Error") || status.starts_with("Could not"))
     {
         if (workerAction == "open" && u.jsonMode == 1)
             u.jsonError = status;
         return;
     }
-    if (workerAction == "save" || workerAction == "open")
+    if (workerAction == "save" || workerAction == "open" || workerAction == "new")
     {
         /* what the file on disk holds; an edit applied from the JSON view is not on disk yet */
-        const auto mark = workerAction == "open" && workerEdit ? savedBefore : pk_hash(pk_str(state, "preview"));
+        const auto mark = workerAction == "open" && workerEdit ? savedBefore : get(state, "contents");
         /* not an edit of the package, so nothing has to be validated again */
         if (!mark.empty())
         {
             auto &a = state.GetAllocator();
-            state.RemoveMember("savedPreview");
-            state.AddMember("savedPreview", Value(mark.c_str(), a), a);
+            state.RemoveMember("savedContents");
+            state.AddMember("savedContents", Value(mark.c_str(), a), a);
         }
     }
     if (workerAction == "open" || workerAction == "new")
@@ -2204,16 +2296,14 @@ PkTutorial &pk_tutorial()
     static PkTutorial t;
     return t;
 }
+bool pk_tutorial_active()
+{
+    return pk_tutorial().active;
+}
 void pk_tutorial_stop_workers()
 {
-    for (auto *handle : {&worker, &validationProcess})
-        if (*handle)
-        {
-            if (WaitForSingleObject(*handle, 0) == WAIT_TIMEOUT)
-                TerminateProcess(*handle, 130);
-            CloseHandle(*handle);
-            *handle = nullptr;
-        }
+    pk_end(worker, workerJob);
+    pk_end(validationProcess, validationJob);
     workerAction.clear();
     workerGraphInputs.clear();
     workerGraphOutputs.clear();
@@ -2330,8 +2420,8 @@ void pk_tutorial_open_kept(void *data)
     if (worker)
         pui::notify(pui::NotifyKind::Info, "RePackage is busy", "Open the list again when it has finished", "Open",
                     &pk_tutorial_open_kept, data);
-    else if (run("open", {}, path))
-        clearSelection();
+    else
+        run("open", {}, path);
 }
 /* Called first by run(). While a tutorial runs, the user's own files must not end up in the example list, which is
    dropped on exit. Files are kept for the user's list. A manifest replaces a list, so it waits for the user's click.
@@ -2668,7 +2758,7 @@ void pk_status_label()
     if (worker)
     {
         std::snprintf(u.logLabel, sizeof u.logLabel, "%s",
-                      workerAction == "build" ? "Building RPAK" : "Updating");
+                      workerAction != "build" ? "Updating" : buildCancelling ? "Cancelling" : "Building RPAK");
         u.logTone = pui::Tone::Accent;
         return;
     }
@@ -2711,7 +2801,7 @@ void pk_header()
     const auto &m = pui::met();
     pui::Module next = pui::Module::RePackage;
     pui::area_header_begin("repackage-header", pui::Module::RePackage, &next);
-    const bool idle = worker == nullptr;
+    const bool idle = worker == nullptr, building = !idle && workerAction == "build";
     if (pui::header_menu_begin("Package"))
     {
         if (ImGui::IsWindowAppearing())
@@ -2728,6 +2818,8 @@ void pk_header()
         if (ImGui::MenuItem("Build RPAK", "Ctrl+B", false,
                             idle && u.packerFound && !u.rows.empty() && (!u.errors || pk_action_failed())))
             pk_build();
+        if (ImGui::MenuItem("Cancel build", nullptr, false, building && !buildCancelling))
+            pk_cancel_build();
         if (ImGui::MenuItem("Open output folder"))
             pk_open_output();
         RSR_TUT_TARGET("repackage.menu.open_output");
@@ -2851,12 +2943,13 @@ void pk_header()
     tail.log_label =
         u.logLabel[0] && freeWidth > 60 * m.scale ? pk_mid(u.logLabel, freeWidth, shortLog, sizeof shortLog) : nullptr;
     tail.log_tone = u.logTone;
-    tail.primary_label = "Build RPAK";
-    tail.primary_icon = pui::Icon::Play;
+    tail.primary_label = building ? "Cancel build" : "Build RPAK";
+    tail.primary_icon = building ? pui::Icon::Stop : pui::Icon::Play;
     const bool blocked = u.errors && !pk_action_failed();
-    tail.primary_enabled = idle && u.packerFound && !u.rows.empty() && !blocked;
+    tail.primary_enabled = building ? !buildCancelling : idle && u.packerFound && !u.rows.empty() && !blocked;
     tail.primary_tooltip =
-        blocked && !u.rows.empty() ? "Resolve what Properties lists first."
+        building ? "Stop the build. The files of the build before it stay as they are."
+        : blocked && !u.rows.empty() ? "Resolve what Properties lists first."
         : u.rows.empty()           ? "Add assets first."
         : u.packerFound
             ? "Build the package into the output folder (Ctrl+B)."
@@ -2868,7 +2961,7 @@ void pk_header()
         u.logOpen = u.logOpen || !blocked;
     }
     if (r & pui::HeaderPrimaryClicked)
-        pk_build();
+        building ? pk_cancel_build() : pk_build();
     (void)m;
     if (next != pui::Module::RePackage)
         switch_module(::rsr::state(), next);
@@ -3123,14 +3216,15 @@ void shutdown()
         return;
     if (!worker)
         write(stateFile, json(state));
-    for (auto *handle : {&worker, &validationProcess})
-        if (*handle)
-        {
-            if (WaitForSingleObject(*handle, 0) == WAIT_TIMEOUT)
-                TerminateProcess(*handle, 130);
-            CloseHandle(*handle);
-            *handle = nullptr;
-        }
+    if (worker && workerAction == "build")
+    {
+        /* time to put the output folder back; if that is not enough, the next build into it does the rest */
+        pk_cancel_build();
+        WaitForSingleObject(worker, 2000);
+        ::rsr::ui::job_log::ended(workerId, ::rsr::ui::job_log::kCancelled);
+    }
+    pk_end(worker, workerJob);
+    pk_end(validationProcess, validationJob);
 }
 // Isolated demo data for --ui-capture RePackage only.
 void pk_test_dds(const fs::path &file, int w, int h, unsigned rgb)

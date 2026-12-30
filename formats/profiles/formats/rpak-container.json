@@ -95,6 +95,9 @@
       "uimg": 10,
       "anir": 1,
       "Ptch": 1,
+      "rlcd": 0,
+      "rson": 1,
+      "hsys": 2,
       "font": 7,
       "ui": 30
     }

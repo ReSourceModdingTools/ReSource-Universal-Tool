@@ -610,7 +610,7 @@ void reshader_parameters_side(State &s, ShaderWorkspace &w)
     const ImVec2 q{wide ? p.x + room - open - save - 8 * sc : p.x, wide || !ready ? p.y : p.y + 40 * sc};
     if (look::tool("open", ui::Icon::Folder, "Open parameters", q, w.openParameters ? look::kOn : look::kDark, open))
         w.openParameters = !w.openParameters;
-    RSR_TUT_TARGET("buffers.open");
+    RSR_TUT_CONTROL("buffers.open");
     ImGui::BeginDisabled(!ready);
     if (look::tool("save", ui::Icon::Download, "Save parameters", {q.x + open + 8 * sc, q.y}, look::kDark, save))
         w.cmd = ShaderCmd::ExportUber;

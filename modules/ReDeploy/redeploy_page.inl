@@ -255,7 +255,7 @@ void plugin_card(Ui &u, const replug::Plugin &x, ImVec2 a, ImVec2 b, bool powere
         u.plugin = true;
         u.bundled = replug::scaffold().open = false;
     }
-    RSR_TUT_TARGET_N("replug.plugin.", x.name);
+    RSR_TUT_CONTROL_N("replug.plugin.", x.name);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
         ImGui::SetTooltip("%s", x.name.c_str());
     ImGui::PopID();

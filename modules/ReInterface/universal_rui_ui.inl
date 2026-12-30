@@ -4857,7 +4857,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             }
         if (const char *part = RSR_TUT_REQUEST("nativerui.section"))
             showEdit(part);
-        if (RSR_TUT_REQUEST("nativerui.every_part"))
+        if (RSR_TUT_REQUEST("nativerui.show_every_part"))
         {
             tut::on_exit([all = ruiShowEveryPart] { ruiShowEveryPart = all; });
             ruiShowEveryPart = true;

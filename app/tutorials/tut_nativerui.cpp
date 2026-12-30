@@ -850,7 +850,7 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
                   "A transform is a rule that makes a box. It starts from another box and moves, resizes or turns it. "
                   "Jobs are then drawn in these boxes. The rules run from top to bottom, and each rule can use the "
                   "boxes made before it. \"Show every part\" adds this part to the list.")
-        .open("nativerui.every_part")
+        .open("nativerui.show_every_part")
         .target("nativerui.part.Transforms")
         .focus("nativerui.every_part")
         .focus("nativerui.part_panel")
@@ -1102,7 +1102,7 @@ RSR_TUTORIAL("nativerui.data", "nativerui", "Relocations and raw data",
                   "A game file is divided into blocks called pages. A relocation is a link that says \"the data for "
                   "this place is over there\". You cannot edit relocations here. The tool writes them again when it "
                   "builds the widget. \"Show every part\" adds this part to the list.")
-        .open("nativerui.every_part")
+        .open("nativerui.show_every_part")
         .target("nativerui.part.Relocations")
         .focus("nativerui.every_part")
         .focus("nativerui.part_panel")

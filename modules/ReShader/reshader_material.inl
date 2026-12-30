@@ -922,7 +922,7 @@ void reshader_code_side(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPre
                 pack = look::icon_text_width(ui::Icon::RePackage, "Pack into RPAKs", false);
     if (look::tool("details", ui::Icon::Info, "Shader details", q, details ? look::kOn : look::kDark, info))
         d.bottomTab = details ? 0 : 1;
-    RSR_TUT_TARGET("reshader.details");
+    RSR_TUT_CONTROL("reshader.details");
     ImGui::BeginDisabled(!shader_design_exportable(d));
     if (look::tool("export", ui::Icon::Download, "Export files", {right - files - pack - 8 * s, q.y}, look::kDark, files))
         d.cmd = ShaderDesignCmd::Export;

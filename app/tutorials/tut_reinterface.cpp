@@ -977,21 +977,21 @@ RSR_TUTORIAL("reinterface.files", "reinterface", "Open and check files",
         .on_click()
         .press("reinterface.unsaved.keep");
     t.step("The Tools menu",
-           "\"Tools\" holds commands that work on files. \"Inspect\" reads a file and describes it. \"Convert\" turns "
-           "1 kind of file into another. \"Batch\" processes many files at once.")
+           "\"Tools\" holds commands that work on files. \"Check\" reads a file and describes it. \"Build\" makes a "
+           "file for the game. \"Many at once\" works on many files.")
         .target("reinterface.tools")
         .focus("reinterface.tools_menu")
         .action("Click Tools.")
         .missing("Tools is at the top left of the page, beside File.")
         .on_state("reinterface.tools_menu_open")
         .request("reinterface.open_tools_menu");
-    t.step("Read a layout export",
-           "\"Open RSX Layout Export...\" reads a text file made by RSX, a program that looks inside game files. The "
+    t.step("Read a layout text file",
+           "\"Read a layout text file...\" reads a text file made by RSX, a program that looks inside game files. The "
            "file lists the arguments of 1 interface piece. This step uses a practice file, and the tool only reads it.")
         .open("reinterface.open_tools_menu")
-        .target("reinterface.tools.Open RSX Layout Export...")
+        .target("reinterface.tools.inspect")
         .focus("reinterface.tools")
-        .action("Choose Open RSX Layout Export... and pick the file below.")
+        .action("Choose Read a layout text file... and pick the file below.")
         .missing("Click Tools at the top left. The entry is in the menu.")
         .path(LAYOUT)
         .on_state("reinterface.report_open")

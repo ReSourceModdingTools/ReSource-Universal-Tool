@@ -71,7 +71,7 @@ Step live_step(Tutorial &t, const char *title, const char *body)
 {
     return t.step(title, body)
         .need("nativerui.widget_on_stage",
-              "This step needs a widget from a game on the stage. Open one with Decompile RPAK... in the File menu, "
+              "This step needs a widget from a game on the stage. Open one with Open a game RUI... in the File menu, "
               "or press Skip step to read on.");
 }
 
@@ -165,8 +165,7 @@ RSR_TUTORIAL("nativerui.basics", "nativerui", "Start here",
         .on_click()
         .set_int("kit.segmented.native-view", 0);
     part_step(t, "Canvas and placement", "The open widget",
-              "This box describes the widget: its name, GUID, file, size, and the number of styles and jobs it has. A "
-              "GUID is a long number that identifies a game file. A job is 1 drawing step.")
+              "This box shows the name and the size of the widget.")
         .target("nativerui.outline")
         .missing("The box is on the left side of the page.");
     practice_step(t, "The parts list",
@@ -191,13 +190,13 @@ RSR_TUTORIAL("nativerui.basics", "nativerui", "Start here",
         .target("nativerui.preview")
         .missing("The preview is in the middle of the page.");
     practice_step(t, "Preview options",
-                  "\"Render draft\" redraws the preview with your unsaved changes. Other options appear in this box "
+                  "\"Refresh preview\" redraws the preview with your unsaved changes. Other options appear in this box "
                   "when the widget needs them.")
         .target("nativerui.render_draft")
         .focus("nativerui.options")
         .focus("nativerui.preview")
-        .action("Click Render draft.")
-        .missing("Render draft is in the box below the parts list on the left.")
+        .action("Click Refresh preview.")
+        .missing("Refresh preview is in the box below the parts list on the left.")
         .on_click();
     practice_step(t, "Make more room",
                   "Drag the lines beside the preview to change the width of the panels. A wider right panel helps with "
@@ -218,53 +217,25 @@ RSR_TUTORIAL("nativerui.decompile", "nativerui", "Take a widget out of a game fi
 {
     t.examples("nativerui");
     t.unsaved("nativerui.unsaved");
-    t.step("Browse a package",
-           "\"Browse RPAK widgets...\" in the \"File\" menu lists the widgets in 1 RPAK. Use it when you do not "
-           "know the name of the widget. It changes nothing.")
+    t.step("Browse the game",
+           "\"Open a game RUI...\" in the \"File\" menu lists the widgets of your installed games. It changes nothing.")
         .target("reinterface.file")
         .focus("nativerui.file.browse")
-        .action("Open File and choose Browse RPAK widgets...")
+        .action("Open File and choose Open a game RUI...")
         .missing("The File button is at the top left of the page.")
-        .on_state("nativerui.operation_open")
+        .on_state("nativerui.widgets_open")
         .wait_state("nativerui.idle")
         .request("nativerui.operation", "list");
-    t.step("Choose the package",
-           "This window asks for what the job needs. A * marks a box you must fill in. \"Path *\" is the RPAK file. "
-           "This step needs a game file of your own, so press Skip step if you have none.")
-        .open("nativerui.operation", "list")
-        .target("nativerui.operation.field.path")
-        .focus("nativerui.operation_window")
-        .action("Pick an RPAK file in Path *.")
-        .missing("Open File and choose Browse RPAK widgets... to see this window.")
-        .on_state("nativerui.list_path_set");
-    t.step("Run it",
-           "\"Run operation\" starts the job. The list opens when the tool has read the file. \"Cancel\" closes the "
-           "window.")
-        .open("nativerui.operation", "list")
-        .target("nativerui.operation.run")
-        .focus("nativerui.operation_window")
-        .action("Click Run operation, or press Skip step.")
-        .missing("Open File and choose Browse RPAK widgets... to see this window.")
-        .on_state("nativerui.widgets_listed");
     t.step("Find and open a widget",
-           "Type part of a name to shorten the list. Click a widget to decompile it and open it.")
+           "Type part of a name to shorten the list. Click a widget to open it. \"Other package...\" lists the widgets "
+           "of a file you pick yourself. You can also drop a game package on the ReInterface page.")
+        .open("nativerui.operation", "list")
         .target("nativerui.widgets")
         .action("Click a widget, or press Skip step.")
-        .missing("The list opens after a package has been read.")
+        .missing("Open File and choose Open a game RUI... to see this list.")
         .on_state("nativerui.game_widget_open");
-    t.step("When you know the name",
-           "\"Decompile RPAK...\" opens 1 widget directly. Enter the package in \"Path *\" and the widget's name or "
-           "GUID in \"Asset\". You can also drop an RPAK on the ReInterface page.")
-        .target("reinterface.file")
-        .focus("nativerui.file.decompile")
-        .focus("nativerui.operation_window")
-        .action("Open File and choose Decompile RPAK...")
-        .missing("The File button is at the top left of the page.")
-        .on_state("nativerui.decompile_open")
-        .wait_state("nativerui.idle")
-        .request("nativerui.operation", "decompile");
     practice_step(t, "Keep a copy",
-                  "A decompiled widget is kept in a temporary folder at first. \"Save project...\" asks for a folder "
+                  "A widget from a game is kept in a temporary folder at first. \"Save project...\" asks for a folder "
                   "and writes the project there with your changes. You can try it with the practice project.")
         .open("reinterface.open_file_menu")
         .target("nativerui.file.save_project")
@@ -336,9 +307,9 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .wait_state("nativerui.idle")
         .request("nativerui.set_place", "preview_depth=true");
     placement_step(t, "Compare with the game",
-                      "\"Capture native world pass\" asks a running game to draw the widget in the world and shows the "
-                      "picture as \"Native world pass output\". Use it to check the preview against the real result. "
-                      "It needs a running game and a widget from it. Without them it says \"World pass unavailable\".")
+                      "\"Compare with the running game\" asks a running game to draw the widget in the world and shows "
+                      "the picture here. Use it to check the preview against the real result. It needs a running game "
+                      "and a widget from it.")
         .target("nativerui.world_pass")
         .focus("nativerui.part_panel")
         .missing("Choose World plane in Placement first. The button is below the boxes.");
@@ -427,7 +398,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
     practice_step(t, "Export the script",
                   "\"Placement script...\" in the \"Build\" menu writes a script file with this placement. A script is "
                   "a text file with instructions for the game. You choose the file name in the next window, and "
-                  "nothing is written until you press \"Run operation\".")
+                  "nothing is written until you press \"Start\".")
         .open("reinterface.open_build_menu")
         .target("nativerui.build.placement")
         .focus("reinterface.build")
@@ -563,61 +534,60 @@ RSR_TUTORIAL("nativerui.images", "nativerui", "Add and animate image layers",
         .wait_state("nativerui.idle")
         .request("nativerui.set_image", "arguments=show_bar = 1\nbindings=opacity = show_bar * pulse(time)");
     part_step(t, "Image layers", "Use an input the widget already has",
-                 "Some widgets have an image input, a place the game fills with a picture. For these, the \"Bind image "
-                 "input...\" button appears. It gives the input a starting picture of your own.")
+                 "Some widgets have an image input, a place the game fills with a picture. For these, the \"Set an "
+                 "image input...\" button appears. It gives the input a starting picture of your own.")
         .target("nativerui.image.bind")
         .focus("nativerui.part_panel")
-        .action("Click Bind image input...")
+        .action("Click Set an image input...")
         .missing("Click Image layers in the parts list on the left. The button is beside Add image layer...")
         .on_state("nativerui.binding_open")
         .wait_state("nativerui.idle")
         .request("nativerui.operation", "add-input");
     t.step("Choose the input",
-           "A widget can have several inputs. \"Image input\" lists them as slots, with the location where each one is "
-           "stored. \"Arguments\" shows the same slots with their names.")
+           "A widget can have several inputs. \"Image input\" lists them by name.")
         .need("nativerui.practice_open", "This step uses the practice project.")
         .open("nativerui.operation", "add-input")
         .target("nativerui.binding.input")
         .focus("nativerui.binding")
-        .missing("Click Image layers in the parts list on the left, then Bind image input... on the right.");
-    t.step("Make an atlas",
-           "The game reads pictures from an atlas, which is 1 big picture that holds many small ones. \"Export atlas "
-           "for local image...\" asks for your picture and a folder, writes an atlas recipe there and fills in the "
-           "path for you. The recipe must still be packed before the game can use it.")
+        .missing("Click Image layers in the parts list on the left, then Set an image input... on the right.");
+    t.step("Use your own picture",
+           "\"Use my own picture...\" asks for your picture and a folder, makes the picture ready for the game there "
+           "and fills in its name for you. It must still be packed in RePackage before the game can use it.")
         .need("nativerui.practice_open", "This step uses the practice project.")
         .open("nativerui.operation", "add-input")
         .target("nativerui.binding.export")
         .focus("nativerui.binding")
         .action("Press Next, or click the button and choose a folder.")
-        .missing("Click Image layers in the parts list on the left, then Bind image input... on the right.");
-    t.step("Type the path",
-           "If the picture is already in an atlas, type its name in \"Atlas image path\". This is the name inside the "
-           "game, not a file on your disk. \"Apply Image\" stays grey while the box is empty.")
+        .missing("Click Image layers in the parts list on the left, then Set an image input... on the right.");
+    t.step("Type the name",
+           "If the picture is already in the game, type its name in \"Picture name in the game\". It is not a file on "
+           "your disk. \"Apply image\" stays grey while the box is empty.")
         .need("nativerui.practice_open", "This step uses the practice project.")
         .open("nativerui.operation", "add-input")
         .target("nativerui.binding.path")
         .focus("nativerui.binding.apply")
         .focus("nativerui.binding")
-        .action("Type rui/practice/icon in Atlas image path.")
-        .missing("Click Image layers in the parts list on the left, then Bind image input... on the right.")
+        .action("Type rui/practice/icon in Picture name in the game.")
+        .missing("Click Image layers in the parts list on the left, then Set an image input... on the right.")
         .on_state("nativerui.binding_filled")
         .type("nativerui.binding.path", "rui/practice/icon");
     t.step("Apply or cancel",
-           "\"Apply Image\" stores the picture as the default in your project. It does not write a game file, so build "
-           "the widget to see it in the game. \"Cancel\" closes the window without a change.")
+           "\"Apply image\" stores the picture in your project. It does not write a game file, so build the widget to "
+           "see it in the game. \"Cancel\" closes the window without a change.")
         .need("nativerui.practice_open", "This step uses the practice project.")
         .open("nativerui.operation", "add-input")
         .target("nativerui.binding.apply")
         .focus("nativerui.binding.cancel")
         .focus("nativerui.binding")
-        .action("Click Apply Image.")
-        .missing("Click Image layers in the parts list on the left, then Bind image input... on the right.")
+        .action("Click Apply image.")
+        .missing("Click Image layers in the parts list on the left, then Set an image input... on the right.")
         .on_state("nativerui.input_bound")
         .type("nativerui.binding.path", "rui/practice/icon")
         .press("nativerui.binding.apply");
     practice_step(t, "Build a widget with image layers",
-                  "Build a widget that has image layers with \"UI RPAK bundle...\" in the \"Build\" menu. \"Recompile "
-                  "RPAK...\" is grey while there are image layers. The tutorial about building explains both.")
+                  "Build a widget that has image layers with \"Build for the game...\" in the \"Build\" menu. \"Build "
+                  "the package only...\" is grey while there are image layers. The tutorial about building explains "
+                  "both.")
         .target("reinterface.build")
         .missing("Build is in the bar at the top of the page.");
 }
@@ -628,8 +598,8 @@ RSR_TUTORIAL("nativerui.values", "nativerui", "Arguments and default values",
     t.examples("nativerui");
     t.unsaved("nativerui.unsaved");
     fresh_step(t, "Arguments of the widget",
-               "Arguments are the values the game sends to the widget, such as a name or an amount. Each row shows "
-               "the name, the type and where the value is stored.")
+               "Arguments are the values the game sends to the widget, such as a name or an amount. Each row shows the "
+               "name and the type.")
         .target("nativerui.argument.health")
         .focus("nativerui.part.Arguments")
         .focus("nativerui.part_panel")
@@ -639,16 +609,16 @@ RSR_TUTORIAL("nativerui.values", "nativerui", "Arguments and default values",
         .request("nativerui.section", "Arguments")
         .press("nativerui.argument.health");
     part_step(t, "Arguments", "Read a row",
-                 "The type comes after the name. A \"float\" is a number that can have a decimal part, and an "
-                 "\"image\" is a picture. The word byte and its number say where the value is stored. The last part is "
-                 "the hash, a short code the game uses in place of the name.")
+                 "The type comes after the name. A \"float\" is a number that can have a decimal part, and an \"image\" "
+                 "is a picture. The number at the end is the place of the value. The parts \"Styles\" and \"Render "
+                 "jobs\" use the same number to point to it.")
         .target("nativerui.argument.glow")
         .focus("nativerui.argument.picture")
         .focus("nativerui.part_panel")
         .missing("Click Arguments in the parts list on the left. The rows are on the right.");
     part_step(t, "Arguments", "Change a default",
-              "\"Default\" is the value the widget starts with. After you change it, \"Restore stock default\" appears "
-              "and brings the original back.")
+              "\"Default\" is the value the widget starts with. After you change it, \"Restore the original\" appears "
+              "and brings the first value back.")
         .target("nativerui.argument_default")
         .focus("nativerui.argument_restore")
         .focus("nativerui.argument.health")
@@ -659,37 +629,18 @@ RSR_TUTORIAL("nativerui.values", "nativerui", "Arguments and default values",
         .wait_state("nativerui.idle")
         .request("nativerui.set_default", "health=80");
     part_step(t, "Arguments", "Put the original back",
-                 "\"Restore stock default\" is shown only after you change a value. Stock means the value that came "
-                 "with the widget. Use it when a change did not help.")
+                 "\"Restore the original\" is shown only after you change a value. Use it when a change did not help.")
         .target("nativerui.argument_restore")
         .focus("nativerui.argument_default")
-        .action("Click Restore stock default.")
+        .action("Click Restore the original.")
         .missing("Open the row health and change Default first. The button is beside it.")
         .on_click()
         .request("nativerui.open_row", "health")
         .press("nativerui.argument_restore");
     part_step(t, "Arguments", "Rows without a default",
-                 "Some rows say \"No editable value in the authored defaults block.\" The game always supplies those "
-                 "values, so there is nothing to change here. An older project can show a plain table with \"Slot\", "
-                 "\"Type\", \"Value offset\", \"Short hash\" and \"Default\". You can read that table but not edit it.")
+                 "Some rows say \"The game always sets this value.\" There is nothing to change in those rows.")
         .target("nativerui.part_panel")
         .missing("Click Arguments in the parts list on the left. The rows are on the right.");
-    part_step(t, "Arguments", "Argument clusters",
-              "The game finds arguments through small lookup groups called clusters, which this table lists. Most "
-              "people never need to change anything here.")
-        .target("nativerui.clusters")
-        .focus("nativerui.part_panel")
-        .action("Click Argument clusters.")
-        .missing("Click Arguments in the parts list on the left and scroll down on the right.")
-        .on_click()
-        .press("nativerui.clusters");
-    part_step(t, "Arguments", "Read the cluster table",
-                 "\"First slot\" and \"Count\" say which arguments a cluster holds. \"Hash multiplier\" and "
-                 "\"Hash addend\" are the 2 numbers the game uses to find a name quickly. \"Default bytes\" and "
-                 "\"Instance bytes\" say how much memory the widget needs.")
-        .target("nativerui.part_panel")
-        .focus("nativerui.clusters")
-        .missing("Click Arguments in the parts list on the left. Argument clusters is at the end on the right.");
 }
 
 RSR_TUTORIAL("nativerui.styles", "nativerui", "Styles",
@@ -747,9 +698,8 @@ RSR_TUTORIAL("nativerui.styles", "nativerui", "Styles",
         .target("nativerui.part_panel")
         .missing("Click Styles in the parts list on the left. Then open Style 0 on the right.");
     part_step(t, "Styles", "Text styles",
-                 "\"Type\" at the top of a style says what it is for. Type 0 is for text. Only text styles have \"Font "
-                 "face data offset\" and \"Text height data offset\". In TF|2 the first of them is \"Font face ID\", "
-                 "which is the number of the font itself.")
+                 "Only text styles have \"Text height data offset\" and a font: \"Font face data offset\", or in TF|2 "
+                 "\"Font face ID\", which is the number of the font itself.")
         .target("nativerui.style.Style 1")
         .focus("nativerui.style.Style 0")
         .action("Open Style 1 and compare it with Style 0.")
@@ -757,12 +707,12 @@ RSR_TUTORIAL("nativerui.styles", "nativerui", "Styles",
         .on_click()
         .press("nativerui.style.Style 1");
     practice_step(t, "See the result",
-                     "Each job says which style it uses, so 1 change here can show in several places. \"Render draft\" "
-                     "redraws the preview with your change.")
+                     "Each job says which style it uses, so 1 change here can show in several places. \"Refresh "
+                     "preview\" redraws the preview with your change.")
         .target("nativerui.render_draft")
         .focus("nativerui.part.Render jobs")
         .focus("nativerui.preview")
-        .missing("Render draft is in the box below the parts list on the left.");
+        .missing("Refresh preview is in the box below the parts list on the left.");
 }
 
 RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
@@ -853,23 +803,23 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .open("nativerui.open_row", "job 1");
     part_step(t, "Render jobs", "Jobs that show a camera or movie",
                  "Some jobs show a picture the game makes while it runs, such as a camera view or a movie. The game "
-                 "draws it into a numbered slot. \"Native render-target slot\" picks the slot the widget starts with. "
-                 "\"Engine or callback default\" leaves the choice to the game.")
+                 "keeps these pictures in numbered places. \"Live picture\" picks the one the widget starts with. \"The "
+                 "game decides\" leaves the choice to the game.")
         .target("nativerui.job.target_slot")
         .focus("nativerui.job.2")
-        .action("Choose 3 in Native render-target slot.")
+        .action("Choose 3 in Live picture.")
         .missing("Click Render jobs in the parts list on the left and scroll below the table. Then open Job 2.")
         .on_state("nativerui.slot_changed")
         .request("nativerui.open_row", "job 2")
         .wait_state("nativerui.idle")
         .request("nativerui.slot_example");
-    part_step(t, "Render jobs", "Undo the slot",
-                 "\"Restore target default\" appears after you change the slot. It returns to the slot the widget came "
-                 "with. Some jobs say \"Set by the game\" here, which means they have no slot you can choose.")
+    part_step(t, "Render jobs", "Undo the live picture",
+                 "\"Restore the original picture\" appears after you change the live picture. Some jobs say \"Set by "
+                 "the game\" here, which means there is nothing to choose.")
         .target("nativerui.job.target_restore")
         .focus("nativerui.job.target_slot")
-        .action("Click Restore target default.")
-        .missing("Open Job 2 and choose a slot first. The button is below it.")
+        .action("Click Restore the original picture.")
+        .missing("Open Job 2 and choose a live picture first. The button is below it.")
         .on_click()
         .request("nativerui.open_row", "job 2")
         .press("nativerui.job.target_restore");
@@ -879,8 +829,8 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .target("nativerui.part_panel")
         .missing("Click Render jobs in the parts list on the left. The table is on the right.");
     part_step(t, "Render jobs", "Look at 1 job",
-              "With a widget from a game, an open job has the \"Preview job\" button, which draws only that job. The "
-              "list in the preview options does the same, and \"All jobs\" shows everything again. The practice "
+              "With a widget from a game, an open job has the \"Show only this\" button, which draws only that job. The "
+              "list in the preview options does the same, and \"All layers\" shows everything again. The practice "
               "project has no real pictures, so the button may be missing here.")
         .target("nativerui.job_preview")
         .focus("nativerui.options")
@@ -904,9 +854,9 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
         .on_click()
         .press("nativerui.part.Transforms");
     part_step(t, "Transforms", "The original rules",
-                 "With a widget from a game, this part first lists the widget's own rules by name and byte. Open a "
-                 "rule to change its numbers. \"No operands for this opcode.\" means the rule has no numbers. The "
-                 "practice project has no rules yet, so it says \"Decompile the package first\".")
+                 "With a widget from a game, this part first lists the widget's own rules by name. Open a rule to "
+                 "change its numbers. \"This rule has no numbers.\" means there is nothing to change. The practice "
+                 "project has no rules yet, so it says \"Open the RUI from a game first\".")
         .target("nativerui.part_panel")
         .missing("Click Transforms in the parts list on the left. The rules are on the right.");
     part_step(t, "Transforms", "Edit the list itself",
@@ -999,11 +949,11 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
         .on_click()
         .press("nativerui.transform.group_remove");
     part_step(t, "Transforms", "Go back to the original",
-                 "\"Restore stock program\" discards your copy and shows the rules the widget came with. It does not "
-                 "ask first, so save the project before you use it on real work.")
+                 "\"Restore the original rules\" discards your copy and shows the rules the widget came with. It does "
+                 "not ask first, so save the project before you use it on real work.")
         .target("nativerui.transform.restore")
         .focus("nativerui.part_panel")
-        .action("Click Restore stock program.")
+        .action("Click Restore the original rules.")
         .missing("Click Transforms in the parts list on the left. The button is shown while you edit the list.")
         .on_state("nativerui.transform_stock")
         .press("nativerui.transform.restore");
@@ -1187,9 +1137,8 @@ RSR_TUTORIAL("nativerui.preview", "nativerui", "Fill in the preview",
     t.examples("nativerui");
     t.unsaved("nativerui.unsaved");
     practice_step(t, "What the box tells you",
-                     "This box counts what the widget draws: pictures, masks, text and nested widgets. \"Some jobs "
-                     "need game inputs\" means the game would normally supply something here. The next steps show how "
-                     "to fill it in. The practice project shows only a few of these options.")
+                     "\"Some layers need values from the game\" means the game would normally supply something here. "
+                     "The next steps show how to fill it in. The practice project shows only a few of these options.")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
@@ -1200,9 +1149,9 @@ RSR_TUTORIAL("nativerui.preview", "nativerui", "Fill in the preview",
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
     practice_step(t, "Add missing files",
-                  "Pictures are often stored in another package. With a widget from a game, \"Add resource package\" "
-                  "lets you choose that package, and the preview can then use the files inside. This needs game files "
-                  "of your own.")
+                  "Pictures are often stored in another package. With a widget from a game, \"Add a game file\" lets "
+                  "you choose that package, and the preview can then use the files inside. This needs game files of "
+                  "your own.")
         .target("nativerui.options")
         .missing("The preview options are below the parts list on the left.");
     practice_step(t, "Sample values",
@@ -1213,9 +1162,9 @@ RSR_TUTORIAL("nativerui.preview", "nativerui", "Fill in the preview",
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
     practice_step(t, "Counters that belong together",
-                     "Some widgets show the same number in more than 1 place, such as the ammo left and its bar. "
-                     "\"Share counter samples across widgets\" uses the same test number for all of them. \"Reset "
-                     "sample numbers\" returns to the numbers the tool chose.")
+                     "Some widgets show the same number in more than 1 place, such as the ammo left and its bar. \"Same "
+                     "counters in every RUI\" uses the same test number for all of them. \"Reset sample numbers\" "
+                     "returns to the numbers the tool chose.")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
@@ -1225,62 +1174,61 @@ RSR_TUTORIAL("nativerui.preview", "nativerui", "Fill in the preview",
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
-    practice_step(t, "Values for callbacks",
-                     "A callback is code in the game that works out a value for the widget. The preview cannot run it, "
-                     "so \"Callback inputs\" lets you type the values that code would use. In a text box, press Enter "
-                     "to apply.")
+    practice_step(t, "Values the game works out",
+                     "The game works out some values with its own code, which the preview does not have. \"Values from "
+                     "the game\" lets you type them. In a text box, press Enter to apply.")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
-    practice_step(t, "Jobs that cannot be placed",
-                     "If the position of a job depends on the game, the job is left out. \"Show unresolved job "
-                     "bounds\" draws an outline for such a job, so you know that it exists.")
+    practice_step(t, "Layers that cannot be drawn",
+                     "If the position of a layer depends on the game, the layer is left out. \"Outline layers that "
+                     "cannot be drawn\" shows where such a layer is, so you know that it exists.")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
-    practice_step(t, "Pick 1 job",
-                     "The list named \"All jobs\" selects a single job. The preview then shows only that job, and more "
-                     "options for it appear below. \"Missing input\" names what the job still needs.")
+    practice_step(t, "Pick 1 layer",
+                     "The list named \"All layers\" selects 1 layer. The preview then shows only that layer, and more "
+                     "options for it appear below. \"Missing\" names what the layer still needs.")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
-    practice_step(t, "Your own files for 1 job",
-                  "When you select 1 job in the list, more options can appear. Depending on the job, you can use a "
-                  "local image, use a local mask or attach a nested control. A mask is a picture that hides parts of "
-                  "another picture. A nested control is another widget shown inside this one.")
+    practice_step(t, "Your own files for 1 layer",
+                  "When you select 1 layer in the list, more options can appear. Depending on the layer, you can use a "
+                  "local image, use a local mask or open the inner RUI. A mask is a picture that hides parts of another "
+                  "picture. An inner RUI is another widget shown inside this one.")
         .target("nativerui.options")
         .missing("The preview options are below the parts list on the left.");
     practice_step(t, "Name the picture yourself",
-                     "Jobs that show a camera, a movie or a scene have a box for an \"RPAK texture path or GUID\". "
-                     "Type the name or GUID of a picture from a loaded package. Then press \"Bind scene texture\" or "
-                     "\"Bind target texture\", whichever is shown.")
+                     "Layers that show a camera, a movie or a scene have a box for the \"Name of a game picture\". Type "
+                     "the name of a picture from an added game file. Then press \"Use this picture\".")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
-    practice_step(t, "Fill a camera slot",
-                     "For a job with a render-target slot, \"Assign slot image...\" puts a picture file in the slot. "
-                     "\"Assign captured scene\" uses the scene from a capture you opened. A screenshot is enough when "
-                     "you only need to judge the layout.")
+    practice_step(t, "Fill a camera picture",
+                     "For a layer with a live picture, \"Use a picture file...\" shows a file of yours. \"Use the "
+                     "captured scene\" uses the scene from a capture you opened. A screenshot is enough when you only "
+                     "need to judge the layout.")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
-    practice_step(t, "Read a slot from the game",
-                     "\"Capture live slot\" copies what is in the slot from a running game. A slot can hold several "
-                     "pictures, and \"Plane\" picks one. The game must be running and showing a widget of yours.")
+    practice_step(t, "Take a picture from the game",
+                     "\"Take it from the game\" copies the live picture from a running game. There can be several "
+                     "versions of it, and \"Version\" picks one. The game must be running and showing a widget of "
+                     "yours.")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
     practice_step(t, "Preview appearance",
-                  "\"Fit visible jobs\" fits the view to what the widget draws. \"Additive image preview\" adds the "
-                  "picture's light to the background, as glowing surfaces do. \"Without colour\" shows the widget in "
-                  "grey. These options change only the preview, not the widget.")
+                  "\"Fit to what is drawn\" fits the view to what the widget draws. \"Glow on dark\" adds the picture's "
+                  "light to the background, as glowing surfaces do. \"Without colour\" shows the widget in grey. These "
+                  "options change only the preview, not the widget.")
         .target("nativerui.options")
         .focus("nativerui.preview")
         .missing("The preview options are below the parts list on the left.");
     practice_step(t, "Values from a running game",
-                  "\"Capture running game\" reads the widget's values from a game that is already running. \"Open "
-                  "captured state\" loads values from a saved capture. \"Clear capture\" returns to the normal "
-                  "preview. Use these with a widget from your own game.")
+                  "\"Use values of the running game\" reads the widget's values from a game that is already running. "
+                  "\"Open saved values\" loads them from a file. \"Back to test values\" returns to the normal preview. "
+                  "Use these with a widget from your own game.")
         .target("nativerui.options")
         .missing("The preview options are below the parts list on the left.");
 }
@@ -1292,7 +1240,7 @@ RSR_TUTORIAL("nativerui.build", "nativerui", "Build files for the game",
     t.unsaved("nativerui.unsaved");
     practice_step(t, "The Build menu",
                   "\"Build\" turns the open project into files. In this mode it has 4 entries. Each one opens a "
-                  "window where you choose the output. Nothing is written until you press \"Run operation\".")
+                  "window where you choose the output. Nothing is written until you press \"Start\".")
         .target("reinterface.build")
         .focus("nativerui.build.bundle")
         .focus("nativerui.build.recompile")
@@ -1302,80 +1250,79 @@ RSR_TUTORIAL("nativerui.build", "nativerui", "Build files for the game",
         .missing("Build is in the bar at the top of the page.")
         .on_state("reinterface.build_menu_open")
         .request("reinterface.open_build_menu");
-    practice_step(t, "Bundle or recompile",
-                  "\"UI RPAK bundle...\" makes a folder with the widget's package and the extra files it needs. Use it "
-                  "for widgets with image layers. \"Recompile RPAK...\" makes only the package from the project, and "
-                  "works only without image layers.")
+    practice_step(t, "Everything or only the package",
+                  "\"Build for the game...\" makes a folder with the widget's package and the extra files it needs. Use "
+                  "it for widgets with image layers. \"Build the package only...\" makes only the package from the "
+                  "project, and works only without image layers.")
         .open("reinterface.open_build_menu")
         .target("nativerui.build.bundle")
         .focus("nativerui.build.recompile")
         .missing("Click Build at the top of the page. The entries are in the menu.");
-    practice_step(t, "Fill in a bundle",
-                  "\"Path *\" is your project. \"Output location *\" is where the new files go. Do it for me opens "
-                  "the window with an output folder made for the tutorial. A box without a * can stay empty.")
+    practice_step(t, "Fill in the window",
+                  "\"RUI project or package\" is your project. \"Output location\" is where the new files go. Do it for "
+                  "me opens the window with an output folder made for the tutorial. A box without a * can stay empty.")
         .target("nativerui.operation.field.output")
         .focus("nativerui.operation.field.path")
         .focus("nativerui.operation_window")
-        .action("Click Do it for me, or open Build and choose UI RPAK bundle...")
-        .missing("Open Build and choose UI RPAK bundle... to see this window.")
+        .action("Click Do it for me, or open Build and choose Build for the game...")
+        .missing("Open Build and choose Build for the game... to see this window.")
         .on_state("nativerui.operation_open")
         .wait_state("nativerui.idle")
         .request("nativerui.operation", "bundle");
     practice_step(t, "Read the whole window",
-                     "The window is named \"Native RUI operation\". It lists every setting of the job, so scroll down "
-                     "to see them all. If your project has image layers, a line tells you how many pictures go into "
-                     "the bundle.")
+                     "The settings you need are at the top. \"Advanced\" holds the ones most people can leave alone. If "
+                     "your project has image layers, a line tells you how many pictures are added.")
         .open("nativerui.operation", "bundle")
         .target("nativerui.operation_window")
         .focus("nativerui.operation.run")
-        .missing("Open Build and choose UI RPAK bundle... to see this window.");
+        .missing("Open Build and choose Build for the game... to see this window.");
     practice_step(t, "Run the build",
-                  "\"Run operation\" starts the build once the boxes are filled in correctly. The practice project is "
-                  "not a complete game widget, so leave this window with \"Cancel\". Use a widget of your own for a "
-                  "real build.")
+                  "\"Start\" starts the build once the boxes are filled in correctly. The practice project is not a "
+                  "complete game widget, so leave this window with \"Cancel\". Use a widget of your own for a real "
+                  "build.")
         .open("nativerui.operation", "bundle")
         .target("nativerui.operation.cancel")
         .focus("nativerui.operation.run")
         .focus("nativerui.operation_window")
         .action("Click Cancel.")
-        .missing("Open Build and choose UI RPAK bundle... to see this window.")
+        .missing("Open Build and choose Build for the game... to see this window.")
         .on_click()
         .press("nativerui.operation.cancel");
-    practice_step(t, "The callback template",
-                  "Some widgets need extra code called a callback. \"Callback template\" writes a starting code file "
-                  "for people who can write C++. Otherwise you can ignore it.")
+    practice_step(t, "The code template",
+                  "\"C++ code template...\" writes a starting code file for people who can write C++. Otherwise you can "
+                  "ignore it.")
         .open("reinterface.open_build_menu")
         .target("nativerui.build.callback")
         .missing("Click Build at the top of the page. The entry is in the menu.");
     t.step("Test in game",
-           "\"Test in game\" is grey until you have built a bundle. It does not start the game. It opens a list of "
+           "\"Test in game\" is grey until you have built for the game. It does not start the game. It opens a list of "
            "console commands for the widget you built. The console is the window in the game where you type commands.")
         .target("reinterface.test_in_game")
         .missing("Test in game is in the bar at the top of the page.");
-    t.step("Squirrel controls",
-           "\"Test in game\" opens a window named \"Squirrel controls\". Click a command's button to copy it, then "
-           "paste it into the game console. \"Copy commands\" copies them all. Under \"Argument preview\" you can try "
-           "values first, and \"Reset to defaults\" puts the defaults back.")
+    t.step("Copy the commands",
+           "Click a command's button in this window to copy it, then paste it into the game console. \"Copy commands\" "
+           "copies them all. Under \"Try values\" you can try values first, and \"Reset to defaults\" puts the defaults "
+           "back.")
         .target("nativerui.squirrel")
         .focus("reinterface.test_in_game")
-        .missing("The window opens from Test in game after you have built a bundle.");
+        .missing("The window opens from Test in game after you have built for the game.");
     t.step("Find the files",
-           "\"Open bundle folder\" in the same window opens the folder with everything the build made. Copy the "
-           "files from there to your mod.")
+           "\"Open the folder\" in the same window opens the folder with everything the build made. Copy the files from "
+           "there to your mod.")
         .target("nativerui.squirrel.folder")
         .focus("nativerui.squirrel")
-        .missing("The button is in the window that Test in game opens after you have built a bundle.");
-    t.step("Check the job bytes",
-           "\"Check v39 Job Bytes...\" in the \"Tools\" menu inspects the bytes of render jobs, the drawing steps of a "
-           "widget. It only reads, so nothing on your disk changes. It runs only when you click it yourself.")
+        .missing("The button is in the window that Test in game opens after you have built for the game.");
+    t.step("Check layer data",
+           "\"Check layer data...\" in the \"Tools\" menu checks a file with the layers of a widget. It only reads, so "
+           "nothing on your disk changes.")
         .open("reinterface.open_tools_menu")
-        .target("reinterface.tools.Check v39 Job Bytes...")
+        .target("reinterface.tools.jobs")
         .focus("reinterface.tools")
         .missing("Click Tools at the top left. The entry is in the menu.");
     t.step("Many widgets at once",
-           "The \"Tools\" menu can also work on whole sets. \"Decompile All...\" takes the widgets out of a package "
-           "and \"Recompile All...\" builds many projects. \"Validate RPAK...\" only checks a package and writes no "
-           "output. Apex Season 3 uses RUI version 39, and TF|2 uses 30.")
+           "The \"Tools\" menu can also work on whole sets. \"Take out every RUI of a package...\" saves all widgets of "
+           "a game file and \"Build every project in a folder...\" builds many projects. \"Check every RUI of a "
+           "package...\" only checks and writes no files.")
         .target("reinterface.tools")
         .focus("reinterface.tools_menu")
         .action("Click Tools to see the entries.")

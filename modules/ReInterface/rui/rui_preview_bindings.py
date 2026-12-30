@@ -1192,6 +1192,7 @@ def resolve_argument_keys(manifest, values):
     from rui_argument_hash import argument_hash
 
     result = {}
+    retail = manifest.get('native_version') == 30
     for key, value in values.items():
         if key.isdigit():
             result[key] = value
@@ -1205,7 +1206,7 @@ def resolve_argument_keys(manifest, values):
                     if row.get('kind')
                     and row.get('hash')
                     and int(row['hash'], 16)
-                    == (argument_hash(key, row.get('flags', 0), cluster['multiplier'], cluster['addend'], False) >> 4)
+                    == (argument_hash(key, row.get('flags', 0), cluster['multiplier'], cluster['addend'], retail) >> 4)
                     & 0xFFFF
                 ),
                 None,
@@ -1250,6 +1251,9 @@ def analyze_saved_project(
         explicit = json.loads(arguments_json) if arguments_json else {}
         if not isinstance(declared, dict) or not isinstance(explicit, dict):
             raise ValueError('Expected preview arguments keyed by instance byte offset')
+        declared = resolve_argument_keys(manifest, declared)
+        if declared:
+            manifest['preview_arguments'] = declared
         explicit = resolve_argument_keys(manifest, explicit)
         if draft_defaults_json is not None:
             draft = json.loads(draft_defaults_json)

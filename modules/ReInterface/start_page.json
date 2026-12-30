@@ -1,6 +1,28 @@
 {
     "samples": [
-        "dataknife_upper_panel",
-        "dataknife_lower_panel"
+        {
+            "name": "dataknife_upper_panel",
+            "arguments": {
+                "hackStartTime": 1,
+                "hackEndTime": 11,
+                "stageDuration": 2,
+                "currentStageDuration": 2,
+                "accStageTime": 8,
+                "stageCounter": 3,
+                "CounterWidget1__finalDigit": 14,
+                "CounterWidget2__finalDigit": 12
+            }
+        },
+        {
+            "name": "dataknife_lower_panel",
+            "arguments": {
+                "hackStartTime": 1,
+                "hackEndTime": 11,
+                "stageDuration": 2,
+                "currentStageDuration": 2,
+                "accStageTime": 8,
+                "stageCounter": 3
+            }
+        }
     ]
 }

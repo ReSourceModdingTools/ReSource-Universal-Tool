@@ -734,7 +734,8 @@ def main():
     unpack = commands.add_parser('decompile', help='Extract a classic Season 3 v39 RUI layout')
     unpack.add_argument('path', type=Path)
     unpack.add_argument('-o', '--output', required=True, type=Path)
-    unpack.add_argument('--decoder', type=Path, help='External RTech decoder for compressed RPAK8')
+    # The worker names the decoder of the running RUT; only a direct command line needs these options.
+    unpack.add_argument('--decoder', type=Path, help=argparse.SUPPRESS)
     unpack.add_argument(
         '--reference-text', dest='rsx_text', type=Path, help='Optional independent RUI layout text argument comparison'
     )
@@ -742,7 +743,7 @@ def main():
     unpack.add_argument('--asset', help='Native RUI name or GUID (omit for the first widget in the package)')
     widgets = commands.add_parser('list', help='List classic v39 widget names and GUIDs in an RPAK')
     widgets.add_argument('path', type=Path)
-    widgets.add_argument('--decoder', type=Path, help='External RTech decoder for compressed RPAK8')
+    widgets.add_argument('--decoder', type=Path, help=argparse.SUPPRESS)
     script = commands.add_parser('export-script', help='Export S3 VScript for the native project placement')
     script.add_argument('path', type=Path, help='Native control.json')
     script.add_argument('-o', '--output', type=Path, required=True, help='New .gnut file')
@@ -816,7 +817,7 @@ def main():
         if name != 'validate-batch':
             batch.add_argument('-o', '--output', required=True, type=Path)
         if name != 'recompile-batch':
-            batch.add_argument('--decoder', type=Path, help='External RTech decoder for compressed packages')
+            batch.add_argument('--decoder', type=Path, help=argparse.SUPPRESS)
     preview_bindings = commands.add_parser(
         'preview-bindings', help='Resolve resources for an existing classic v39 control.json'
     )

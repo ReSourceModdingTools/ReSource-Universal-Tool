@@ -1,6 +1,7 @@
 /* The page shown while nothing is open: what ReInterface builds, ways to begin, and what else it does. Its pictures are
-   a RUI of the installed games, read when the page opens (start_page.json names the ones to try, in order). Until one is
-   read the places for it stay empty and the page says why. */
+   a RUI of the installed games, read when the page opens. start_page.json names the ones to try, in order, and what a
+   script has told each by then: a RUI that no script has touched shows only its first moment. Game time is 10 when the
+   RUI is made. Until one is read the places for it stay empty and the page says why. */
 namespace rui_start
 {
 using namespace rui_look;
@@ -23,36 +24,71 @@ struct Sample
     NativeRuiPreview preview;
     unsigned version = 0;            // of the package entry it was read from
     std::vector<std::size_t> drawn; // layers that show
+    float turn = 0.f;               // radians that put its text upright
+    ImVec2 canvas{1.f, 1.f};        // it fills once turned
 };
+
+struct Wanted
+{
+    LocatedAsset asset;
+    std::string arguments; // JSON object, by argument name
+};
+
+/* A RUI made for a surface that is turned in the world has all its text turned the same way. This is the turn back, or
+   none when the text is upright or does not agree. */
+inline float upright_turn(const NativeRuiPreview &preview, const std::vector<std::size_t> &drawn)
+{
+    std::optional<ImVec2> line;
+    for (const auto at : drawn)
+    {
+        const auto &layer = preview.layers[at];
+        if (layer.type != 0)
+            continue;
+        const ImVec2 along{layer.frame.x.x * preview.width, layer.frame.x.y * preview.height};
+        const float length = std::hypot(along.x, along.y);
+        if (!(length > 0.f) || !std::isfinite(length))
+            continue;
+        const ImVec2 unit{along.x / length, along.y / length};
+        if (line && line->x * unit.x + line->y * unit.y < .999f)
+            return 0.f;
+        line = unit;
+    }
+    return line ? -std::atan2(line->y, line->x) : 0.f;
+}
 
 /* The installed copies of the RUIs start_page.json names, grouped by name in its order. The newest RUI version leads:
    it is the one ReInterface builds. */
-inline std::vector<LocatedAsset> find_samples(const AssetLocator &installed)
+inline std::vector<Wanted> find_samples(const AssetLocator &installed)
 {
     const auto file = root() / "modules" / "ReInterface" / "start_page.json";
     J list;
     list.Parse(read(file).c_str());
     if (list.HasParseError() || !list.IsObject() || !list.HasMember("samples") || !list["samples"].IsArray())
         throw Error(path_text(file.filename()) + " has no list of samples");
-    std::vector<LocatedAsset> out;
-    for (const auto &name : list["samples"].GetArray())
-        if (name.IsString())
+    std::vector<Wanted> out;
+    for (const auto &sample : list["samples"].GetArray())
+        if (sample.IsObject() && sample.HasMember("name") && sample["name"].IsString())
         {
+            std::string arguments;
+            if (sample.HasMember("arguments") && sample["arguments"].IsObject())
+                arguments = json(sample["arguments"]);
             const auto first = std::ptrdiff_t(out.size());
             for (auto &asset :
-                 installed.find_guid(string_to_guid("ui/" + std::string(name.GetString()) + ".rpak")).candidates)
+                 installed.find_guid(string_to_guid("ui/" + std::string(sample["name"].GetString()) + ".rpak"))
+                     .candidates)
                 if (asset.type == "ui")
-                    out.push_back(std::move(asset));
+                    out.push_back({std::move(asset), arguments});
             std::stable_sort(out.begin() + first, out.end(),
-                             [](const auto &a, const auto &b) { return a.version > b.version; });
+                             [](const auto &a, const auto &b) { return a.asset.version > b.asset.version; });
         }
     if (out.empty())
         throw Error("no installed game has the RUIs this page shows");
     return out;
 }
 
-inline Sample read_sample(const LocatedAsset &asset, ID3D11Device *device, const std::string &python)
+inline Sample read_sample(const Wanted &wanted, ID3D11Device *device, const std::string &python)
 {
+    const auto &asset = wanted.asset;
     const auto folder = rui_decompile_folder();
     const auto clean = [&] {
         std::error_code ignored;
@@ -74,6 +110,14 @@ inline Sample read_sample(const LocatedAsset &asset, ID3D11Device *device, const
         project.Parse(read(control).c_str());
         if (project.HasParseError() || !is_native_rui_project(project))
             throw Error("the worker did not write a valid RUI");
+        if (!wanted.arguments.empty())
+        {
+            J arguments(&project.GetAllocator());
+            arguments.Parse(wanted.arguments.c_str());
+            project.RemoveMember("preview_arguments");
+            project.AddMember("preview_arguments", V(std::move(static_cast<V &>(arguments))), project.GetAllocator());
+            write(control, json(project)); // the evaluator reads the file
+        }
         RuiPreviewInputs inputs;
         inputs.dummyText = false; // only what the game draws
         if (project.HasMember("image_defaults"))
@@ -99,6 +143,9 @@ inline Sample read_sample(const LocatedAsset &asset, ID3D11Device *device, const
                 out.drawn.push_back(i);
         if (!preview_ready(preview) || !preview.imageCount || out.drawn.empty())
             throw Error(asset.name + " draws no images");
+        out.turn = upright_turn(preview, out.drawn);
+        const float c = std::abs(std::cos(out.turn)), s = std::abs(std::sin(out.turn));
+        out.canvas = {preview.width * c + preview.height * s, preview.width * s + preview.height * c};
     }
     catch (...)
     {
@@ -126,7 +173,7 @@ class Pictures
             try
             {
                 samples.push_back(load.get());
-                shown = found[next - 1].guid;
+                shown = found[next - 1].asset.guid;
                 reason.clear();
             }
             catch (const std::exception &cause)
@@ -155,7 +202,7 @@ class Pictures
         }
         while (next < found.size() &&
                std::any_of(samples.begin(), samples.end(), [&](const Sample &sample) {
-                   return found[next].guid != shown || sample.version == found[next].version;
+                   return found[next].asset.guid != shown || sample.version == found[next].asset.version;
                }))
             ++next;
         if (next == found.size())
@@ -163,9 +210,9 @@ class Pictures
             settled = true;
             return;
         }
-        load = std::async(std::launch::async, [asset = found[next++],
+        load = std::async(std::launch::async, [wanted = found[next++],
                                                device = Microsoft::WRL::ComPtr<ID3D11Device>(device), python] {
-            return read_sample(asset, device.Get(), python);
+            return read_sample(wanted, device.Get(), python);
         });
     }
     bool loading() const
@@ -189,8 +236,7 @@ class Pictures
     }
     ImVec2 canvas(std::size_t copy = 0) const
     {
-        return copy < samples.size() ? ImVec2{samples[copy].preview.width, samples[copy].preview.height}
-                                     : ImVec2{1, 1};
+        return copy < samples.size() ? samples[copy].canvas : ImVec2{1, 1};
     }
     float aspect() const
     {
@@ -285,8 +331,18 @@ class Pictures
         try
         {
             const auto flat = rui_stage_projection(nullptr);
-            native_rui_preview::paint_layers(preview, &list, origin, k, {}, additive, &flat, preview.width * k,
-                                             preview.height * k);
+            const ImVec2 centre{origin.x + sample.canvas.x * k * .5f, origin.y + sample.canvas.y * k * .5f};
+            const int start = list.VtxBuffer.Size;
+            native_rui_preview::paint_layers(
+                preview, &list, {centre.x - preview.width * k * .5f, centre.y - preview.height * k * .5f}, k, {},
+                additive, &flat, preview.width * k, preview.height * k);
+            const float c = std::cos(sample.turn), s = std::sin(sample.turn);
+            for (int i = start; i < list.VtxBuffer.Size; ++i)
+            {
+                auto &at = list.VtxBuffer[i].pos;
+                const float x = at.x - centre.x, y = at.y - centre.y;
+                at = {centre.x + x * c - y * s, centre.y + x * s + y * c};
+            }
             render();
         }
         catch (...)
@@ -303,7 +359,7 @@ class Pictures
         GpuTexture texture;
     };
     ID3D11Device *device = nullptr;
-    std::vector<LocatedAsset> found; // installed copies to try
+    std::vector<Wanted> found; // installed copies to try
     std::size_t next = 0;            // of them
     std::uint64_t shown = 0;         // the RUI the page shows
     std::vector<Sample> samples;

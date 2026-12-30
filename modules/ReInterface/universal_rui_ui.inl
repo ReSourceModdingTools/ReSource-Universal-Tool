@@ -2593,7 +2593,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         std::map<std::string, std::string> fields;
         std::string path,
             status = kRuiBegin,
-            inspector = "Open a RUI layout text export, inspect render-job bytes, or decompile a native RPAK.";
+            inspector = "No report yet.";
         std::string candidate, savePath, modal, pendingPath, inspectorAction;
         int mode = 0; // 0 Widget, 1 Tools, 2 Game RUI
         bool applyNow = false, requestImageExport = false, openSquirrel = false;
@@ -2616,9 +2616,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         int dragLayer = -1;
         ImVec2 dragOffset{}, dragSize{}, canvasOrigin{}, canvasEnd{};
         ImRect canvasPane; // visible part of the canvas
-        bool canvasWhole = false;
+        bool canvasWhole = true; // a new widget opens on its whole canvas, a project on its layers
         native_rui_preview::ContentBounds canvasContent;
-        std::string canvasContentKey;
+        std::string canvasContentKey, canvasLayersKey;
         float canvasScale = 0;
         bool alignmentSnapping = true;
         native_rui_preview::Playback playback; // widget timeline
@@ -2633,6 +2633,10 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         ImVec2 dragPivot{};
         bool dragPending = false, nativeAutomatic = false, nativeFieldsDirty = false;
         bool nativeSelectPreview = false, openWidgets = false;
+        std::vector<RuiWidgetRow> widgetRows;                       // every RUI of the installed games
+        std::future<std::vector<RuiWidgetRow>> widgetLoad;
+        std::optional<std::uint64_t> widgetRowsVersion;             // the read of the index the rows are from
+        std::string widgetPackage, widgetError;                     // the 1 package listed instead, if any
         bool dirty = false, nativeJob = false, committing = false, saving = false;
         bool previewDeferred = false; // an argument preview change arrived while the queue was busy
         // Preview-only motion compiled from each layer's bindings with the current argument values.
@@ -2971,7 +2975,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         if (v.nativeJob)
         {
             v.inspector = parsed && resultCode == 0 ? json(result) : raw;
-            v.status = "Native RUI operation finished";
+            v.status = "Done";
             {
                 // Reports matter for inspection and batch tools; editing actions report through the status line.
                 static const std::set<std::string> quiet{"bundle",    "decompile",     "list",
@@ -3004,8 +3008,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                         previous == std::string::npos ? end + 1 : end - previous);
                 }
                 if (detail.empty())
-                    detail = "Worker exited with code " + std::to_string(resultCode) + ".";
-                v.status = "RUI " + v.inspectorAction + " failed. " + detail;
+                    detail = "It stopped without saying why. Tools, Last report has the details.";
+                v.status = "This failed: " + detail;
                 if (v.inspector.empty())
                     v.inspector = v.status;
                 v.selectTab = 1;
@@ -3014,13 +3018,14 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 result["squirrel"].IsObject())
             {
                 v.nativeBundle.CopyFrom(result, v.nativeBundle.GetAllocator());
-                v.status = "Animated bundle ready. Open Squirrel controls to copy the console commands.";
+                v.status = "Build ready. Click Test in game for the console commands.";
             }
             if (resultCode == 0 && v.inspectorAction == "list" && parsed && result.HasMember("widgets") &&
                 result["widgets"].IsArray())
             {
                 v.nativeWidgets.CopyFrom(result["widgets"], v.nativeWidgets.GetAllocator());
                 v.widgetFilter.clear();
+                v.widgetPackage = s.values["rui/list/path"];
                 v.openWidgets = true;
                 v.selectTab = 2;
             }
@@ -3032,17 +3037,17 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     try
                     {
                         if (path.empty())
-                            throw Error("The worker did not report a control.json path");
+                            throw Error("The RUI could not be read.");
                         J control;
                         control.Parse(read(path_utf8(path)).c_str());
                         if (control.HasParseError() || !is_native_rui_project(control))
-                            throw Error("The worker did not produce a valid control.json");
+                            throw Error("The RUI could not be read.");
                         openNative(path, control, true);
-                        v.status = "Decompiled RUI opened from a temporary folder";
+                        v.status = "Opened. Use File, Save project to keep a copy.";
                     }
                     catch (const std::exception &cause)
                     {
-                        v.status = std::string("RUI decompile could not open the requested widget. ") + cause.what();
+                        v.status = std::string("Could not open the RUI. ") + cause.what();
                         v.selectTab = 1;
                     }
                 }
@@ -3099,9 +3104,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 J control;
                 control.Parse(read(path_utf8(path)).c_str());
                 if (control.HasParseError() || !is_native_rui_project(control))
-                    throw Error("The worker did not produce the requested control.json");
+                    throw Error("The RUI could not be read.");
                 openNative(path, control, true);
-                v.status = "Decompiled RUI opened from a temporary folder";
+                v.status = "Opened. Use File, Save project to keep a copy.";
             }
         }
         catch (const std::exception &cause)
@@ -3186,6 +3191,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         v.overrides.SetObject();
         v.layer = v.argument = -1;
         v.discardAction = 0;
+        v.canvasWhole = true;
+        v.canvasContentKey.clear();
         requestPreview(json(v.project), false);
     };
     auto openProject = [&](const std::string &path, bool discardConfirmed = false) {
@@ -3197,11 +3204,11 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             if (!candidate.HasParseError() && is_native_rui_project(candidate))
             {
                 openNative(path_text(fs::absolute(file).lexically_normal(), false), candidate);
-                v.status = "Opened native RUI project";
+                v.status = "Opened the RUI project";
                 return;
             }
             if (candidate.HasParseError() || str(candidate, "format") != "s3-rui-preview")
-                throw Error("Choose a widget project or a decompiled native control.json");
+                throw Error("Choose a widget or RUI project file.");
             if (v.dirty && !discardConfirmed)
             {
                 v.pendingPath = path;
@@ -3329,12 +3336,13 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             setText(item, "color", light > .5f ? "#202020" : "#FFFFFF", item.GetAllocator());
         }
         setText(item, "anchor", "center", item.GetAllocator());
-        const auto mouse = v.spawnAt ? *v.spawnAt : ImGui::GetMousePos();
-        v.spawnAt.reset();
-        const bool over = v.canvasScale > 0 && v.canvasPane.Contains(mouse) && mouse.x >= v.canvasOrigin.x && mouse.y >= v.canvasOrigin.y &&
+        // Only a place picked on the canvas counts. The pointer of a menu or button is not one.
+        const auto mouse = v.spawnAt.value_or(ImVec2{});
+        const bool over = v.spawnAt && v.canvasScale > 0 && v.canvasPane.Contains(mouse) && mouse.x >= v.canvasOrigin.x && mouse.y >= v.canvasOrigin.y &&
                           mouse.x < v.canvasEnd.x && mouse.y < v.canvasEnd.y;
         item["x"].SetDouble(over ? (mouse.x - v.canvasOrigin.x) / v.canvasScale - cw * .5 : 0.);
         item["y"].SetDouble(over ? (mouse.y - v.canvasOrigin.y) / v.canvasScale - ch * .5 : 0.);
+        v.spawnAt.reset();
     };
     auto openImageLayer = [&](const std::string &path) {
         try
@@ -3371,11 +3379,11 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         v.nativeJob = true;
         // The running job has already left the queue but has not completed yet.
         v.awaiting = s.completed.load() + s.queue.size() + (s.running ? 1 : 0);
-        v.status = "Processing native RUI...";
+        v.status = "Working...";
     };
     const auto decompileNative = [&](std::vector<std::string> args) {
         if (args.size() <= 2 || args[2].empty() || args[2].starts_with("--"))
-            throw Error("Choose an RPAK to decompile.");
+            throw Error("Choose a game package (.rpak).");
         const auto folder = rui_decompile_folder();
         args.emplace_back("--output");
         args.push_back(path_text(folder, false));
@@ -3433,6 +3441,22 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         droppedProject.clear();
         openProject(path);
     }
+    // Lists the widgets of 1 package; the result opens in "Game RUI list".
+    const auto listPackage = [&](const std::string &path) {
+        const auto &actions = s.catalog["tools"][NativeRuiPage]["actions"];
+        for (unsigned i = 0; i < actions.Size(); ++i)
+            if (str(actions[i], "id") == "list")
+            {
+                s.tool = NativeRuiPage;
+                s.action = i;
+                s.values["rui/list/path"] = path;
+                v.nativeWidgets.SetArray();
+                v.inspectorAction = "list";
+                submitNative(arguments(s), false);
+                return true;
+            }
+        return false;
+    };
     auto &captureOpen = s.values["rui/native/@capture-open"];
     if (!busy && !v.awaiting && v.captureWidget)
     {
@@ -3453,9 +3477,6 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         {
             captureOpen.clear();
             std::vector<std::string> args{"rui", "decompile", s.values["rui/list/path"], "--asset", guid};
-            const auto &decoder = s.values["rui/list/decoder"];
-            if (!decoder.empty())
-                args.insert(args.end(), {"--decoder", decoder});
             v.inspectorAction = "decompile";
             try
             {
@@ -3479,21 +3500,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         path.erase(path.find_last_not_of(" \t\"") + 1);
         const auto extension = lower(path_text(path_utf8(path).extension()));
         if (extension == ".rpak")
-        {
-            const auto &actions = s.catalog["tools"][NativeRuiPage]["actions"];
-            for (unsigned i = 0; i < actions.Size(); ++i)
-                if (str(actions[i], "id") == "list")
-                {
-                    s.tool = NativeRuiPage;
-                    s.action = i;
-                    s.values["rui/list/path"] = path;
-                    v.nativeWidgets.SetArray();
-                    v.inspectorAction = "list";
-                    v.captureWidget = true;
-                    submitNative(arguments(s), false);
-                    break;
-                }
-        }
+            v.captureWidget = listPackage(path);
         else if (extension == ".json")
             openProject(path);
         else if (extension == ".cpp" || extension == ".txt")
@@ -3508,6 +3515,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         if (v.status == "Preview updated")
         {
             v.path = v.pendingPath;
+            v.canvasWhole = !v.preview.HasMember("preview_layers") || !v.preview["preview_layers"].IsArray() ||
+                            v.preview["preview_layers"].Empty();
+            v.canvasContentKey.clear();
             v.dirty = false;
             v.layer = v.argument = -1;
             v.images.clear();
@@ -4722,8 +4732,6 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         RSR_TUT_STATE("nativerui.placed_sphere", placed == "sphere");
         RSR_TUT_STATE("nativerui.placed_embedded", placed == "embedded");
         RSR_TUT_STATE("nativerui.placed_screen", placed == "screen");
-        RSR_TUT_STATE("nativerui.list_path_set", !s.values["rui/list/path"].empty());
-        RSR_TUT_STATE("nativerui.widgets_listed", v.nativeWidgets.IsArray() && !v.nativeWidgets.Empty());
         RSR_TUT_STATE("nativerui.project_saved", v.status.starts_with("Saved decompiled RUI to"));
         RSR_TUT_STATE("nativerui.widget_on_stage", v.mode == 2 && ((staged && live) || (open && !workspaceFile)));
         RSR_TUT_STATE("nativerui.live_open", live);
@@ -4939,7 +4947,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         }
             }
         }
-        if (const char *action = !busy && !ImGui::IsPopupOpen("Native RUI operation") ? RSR_TUT_REQUEST("nativerui.operation") : nullptr)
+        if (const char *action = !busy && !ImGui::IsPopupOpen("###rui-operation") ? RSR_TUT_REQUEST("nativerui.operation") : nullptr)
         {
             const std::string_view name = action;
             // Only opens the window. Files that would be written point at the tutorial workspace; Run stays the user's click.
@@ -5064,12 +5072,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     v.nativeRequest = "save";
                 RSR_TUT_TARGET("nativerui.file.save_project");
                 ImGui::Separator();
-                if (ImGui::MenuItem("Decompile RPAK..."))
-                {
-                    v.nativeRequest = "decompile";
-                }
-                RSR_TUT_TARGET("nativerui.file.decompile");
-                if (ImGui::MenuItem("Browse RPAK widgets..."))
+                if (ImGui::MenuItem("Open a game RUI..."))
                 {
                     v.nativeRequest = "browse";
                 }
@@ -5113,15 +5116,17 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 const char *label;
                 const char *command;
             };
-            const Action actions[] = {{"Open RSX Layout Export...", "inspect"}, {"Check v39 Job Bytes...", "jobs"},
-                                      {"Decompile RPAK...", "decompile"},       {"Recompile Project...", "recompile"},
-                                      {"Decompile All...", "decompile-batch"},  {"Recompile All...", "recompile-batch"},
-                                      {"Validate RPAK...", "validate-batch"}};
-            const char *groups[] = {"Inspect", "Convert", "Batch"};
+            const Action actions[] = {{"Read a layout text file...", "inspect"},
+                                      {"Check layer data...", "jobs"},
+                                      {"Build a RUI project...", "recompile"},
+                                      {"Take out every RUI of a package...", "decompile-batch"},
+                                      {"Build every project in a folder...", "recompile-batch"},
+                                      {"Check every RUI of a package...", "validate-batch"}};
+            const char *groups[] = {"Check", "Build", "Many at once"};
             for (int i = 0; i < int(std::size(actions)); ++i)
             {
-                const int group = i < 2 ? 0 : i < 4 ? 1 : 2;
-                if (i == 0 || i == 2 || i == 4)
+                const int group = i < 2 ? 0 : i < 3 ? 1 : 2;
+                if (i == 0 || i == 2 || i == 3)
                 {
                     if (i)
                         ImGui::Separator();
@@ -5131,6 +5136,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 {
                     v.inspectorAction = actions[i].command;
                     v.modal = actions[i].label;
+                    v.modal.resize(v.modal.size() - std::strlen("..."));
                     for (unsigned toolGroup = 0; toolGroup < s.catalog["tools"].Size(); ++toolGroup)
                         if (str(s.catalog["tools"][toolGroup], "id") == "rui")
                         {
@@ -5142,7 +5148,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         }
                     openNativeOperation = true;
                 }
-                RSR_TUT_TARGET_N("reinterface.tools.", actions[i].label);
+                RSR_TUT_TARGET_N("reinterface.tools.", actions[i].command);
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Last report...", nullptr, false, !v.inspector.empty()))
@@ -5162,7 +5168,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             const char *modes[] = {"Widget", "Game RUI"};
             const int modeIds[] = {0, 2};
             const char *modeHelp[] = {"Build a standalone widget: layers, arguments and animation.",
-                                      "Edit a decompiled game RUI and its image layers."};
+                                      "Edit a RUI of a game and add pictures to it."};
             float modesWidth = 4 * s1;
             for (auto label : modes)
                 modesWidth += rui_look::icon_text_width(rsr::ui::Icon::None, label, true);
@@ -5216,9 +5222,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         RSR_TUT_TARGET("reinterface.test_in_game");
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", canTest ? "Console commands and argument preview for the last bundle."
+            ImGui::SetTooltip("%s", canTest ? "Console commands and test values for the last build."
                                     : start ? "Open or make an interface first."
-                                            : "Build a UI RPAK bundle in Game RUI mode first.");
+                                            : "Choose Build, then Build for the game, in Game RUI first.");
         const ImVec2 buildAt = inBar(rightX + testWidth + 8 * s1, 36 * s1);
         ImGui::BeginDisabled(start);
         if (rui_look::tool("Build", rsr::ui::Icon::Upload, "Build", buildAt, rui_look::kOn, buildWidth))
@@ -5242,19 +5248,19 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 RSR_TUT_TARGET("reinterface.build.export_images");
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                     ImGui::SetTooltip("%s",
-                                      images ? "Export visible image layers as a Season 3 atlas recipe and HUD script."
+                                      images ? "Export the visible pictures with a script that shows them in Apex Season 3."
                                              : "Add a visible image layer first.");
             }
             else
             {
                 const bool nativeOpen = is_native_rui_project(v.nativeProject);
-                if (ImGui::MenuItem("UI RPAK bundle..."))
+                if (ImGui::MenuItem("Build for the game..."))
                 {
                     v.mode = 2;
                     v.nativeRequest = "bundle";
                 }
                 RSR_TUT_TARGET("nativerui.build.bundle");
-                if (ImGui::MenuItem("Recompile RPAK...", nullptr, false, nativeOpen && v.nativeImages.layers.empty()))
+                if (ImGui::MenuItem("Build the package only...", nullptr, false, nativeOpen && v.nativeImages.layers.empty()))
                 {
                     v.mode = 2;
                     v.nativeRequest = "recompile";
@@ -5262,14 +5268,14 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 RSR_TUT_TARGET("nativerui.build.recompile");
                 if (nativeOpen && !v.nativeImages.layers.empty() &&
                     ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("Widgets with image layers compile through UI RPAK bundle.");
+                    ImGui::SetTooltip("A RUI with added pictures needs Build for the game.");
                 if (ImGui::MenuItem("Placement script...", nullptr, false, nativeOpen))
                 {
                     v.mode = 2;
                     v.nativeRequest = "placement";
                 }
                 RSR_TUT_TARGET("nativerui.build.placement");
-                if (ImGui::MenuItem("Callback template", nullptr, false, nativeOpen))
+                if (ImGui::MenuItem("C++ code template...", nullptr, false, nativeOpen))
                 {
                     v.mode = 2;
                     v.nativeRequest = "callback";
@@ -5291,54 +5297,133 @@ void rui_tool_layout(State &s, ID3D11Device *device)
     };
     // Choosing a RUI of a game package, from the start page or with a game RUI open.
     const auto widgetCatalog = [&] {
-        if (request("decompile"))
-            s.values["rui/native/@prepared-operation"] = "decompile";
         if (request("browse"))
-            s.values["rui/native/@prepared-operation"] = "list";
+        {
+            v.widgetPackage.clear();
+            v.openWidgets = true;
+        }
         if (v.openWidgets)
         {
-            ImGui::OpenPopup("RPAK widgets");
+            ImGui::OpenPopup("Game RUI list");
             v.openWidgets = false;
         }
-        if (ImGui::BeginPopupModal("RPAK widgets", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        const bool browsing = ImGui::BeginPopupModal("Game RUI list", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+        RSR_TUT_STATE("nativerui.widgets_open", browsing);
+        if (browsing)
         {
             RSR_TUT_TARGET_WINDOW("nativerui.widgets");
-            ImGui::SetNextItemWidth(480.f);
-            ImGui::InputTextWithHint("##widget-filter", "Filter by widget name or GUID", &v.widgetFilter);
-            std::string query = v.widgetFilter;
-            std::transform(query.begin(), query.end(), query.begin(),
-                           [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-            ImGui::BeginChild("catalog-widgets", {540.f, 360.f},
-                              ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX | ImGuiChildFlags_ResizeY);
-            for (const auto &widget : v.nativeWidgets.GetArray())
+            std::vector<RuiWidgetRow> listed;
+            std::string note;
+            if (!v.widgetPackage.empty())
             {
-                const auto guid = str(widget, "guid");
-                const auto label = str(widget, "name") + "   " + guid;
-                auto match = label;
-                std::transform(match.begin(), match.end(), match.begin(),
-                               [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-                if (match.find(query) == std::string::npos)
-                    continue;
-                if (ImGui::Selectable(label.c_str()))
-                {
+                if (v.nativeWidgets.IsArray())
+                    for (const auto &widget : v.nativeWidgets.GetArray())
+                        listed.push_back(rui_widget_row(str(widget, "name"), str(widget, "guid"), v.widgetPackage));
+            }
+            else
+            {
+                // The index of the installed games knows every RUI and its package.
+                const auto status = installed_asset_index_status();
+                std::string why;
+                const auto installed = installed_asset_index(&why);
+                if (v.widgetLoad.valid() && v.widgetLoad.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
                     try
                     {
-                        std::vector<std::string> args{"rui", "decompile", s.values["rui/list/path"], "--asset",
-                                                      guid};
-                        const auto &decoder = s.values["rui/list/decoder"];
-                        if (!decoder.empty())
-                            args.insert(args.end(), {"--decoder", decoder});
-                        v.inspectorAction = "decompile";
-                        decompileNative(std::move(args));
-                        ImGui::CloseCurrentPopup();
+                        v.widgetRows = v.widgetLoad.get();
+                        v.widgetError.clear();
                     }
                     catch (const std::exception &cause)
                     {
-                        v.status = cause.what();
+                        v.widgetError = cause.what();
                     }
+                if (installed && !v.widgetLoad.valid() && v.widgetRowsVersion != status.version)
+                {
+                    v.widgetRowsVersion = status.version;
+                    v.widgetLoad = std::async(std::launch::async, [installed] { return installed_rui_widgets(*installed); });
                 }
+                if (!installed)
+                    note = !why.empty()     ? "The installed games could not be read: " + why
+                           : status.total ? "Reading game files: " + std::to_string(status.done) + " of " +
+                                                std::to_string(status.total)
+                                          : std::string("Reading game files");
+                else if (v.widgetLoad.valid() && v.widgetRows.empty())
+                    note = "Looking up the RUI of the installed games";
+                else if (!v.widgetError.empty())
+                    note = v.widgetError;
+                else if (v.widgetRows.empty())
+                    note = "No RUI was found in the installed games.";
+            }
+            const auto &rows = v.widgetPackage.empty() ? v.widgetRows : listed;
+            const float em = ImGui::GetFontSize();
+            ImGui::TextUnformatted(v.widgetPackage.empty() ? "RUI of the installed games" : v.widgetPackage.c_str());
+            ImGui::SetNextItemWidth(em * 30);
+            ImGui::InputTextWithHint("##widget-filter", "Filter by name or package", &v.widgetFilter);
+            const auto query = lower(v.widgetFilter);
+            std::vector<const RuiWidgetRow *> matches;
+            for (const auto &row : rows)
+                if (row.search.find(query) != std::string::npos)
+                    matches.push_back(&row);
+            const RuiWidgetRow *chosen = nullptr;
+            ImGui::BeginChild("catalog-widgets", {em * 48, em * 24},
+                              ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX | ImGuiChildFlags_ResizeY);
+            if (!note.empty())
+                ImGui::TextWrapped("%s", note.c_str());
+            if (!matches.empty() &&
+                ImGui::BeginTable("widgets", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_RowBg))
+            {
+                ImGui::TableSetupScrollFreeze(0, 1);
+                ImGui::TableSetupColumn("Widget", ImGuiTableColumnFlags_WidthStretch, 3.f);
+                ImGui::TableSetupColumn("Game", ImGuiTableColumnFlags_WidthStretch, 1.f);
+                ImGui::TableSetupColumn("Package", ImGuiTableColumnFlags_WidthStretch, 2.f);
+                ImGui::TableHeadersRow();
+                ImGuiListClipper clipper;
+                clipper.Begin(int(matches.size()));
+                while (clipper.Step())
+                    for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+                    {
+                        const auto &row = *matches[std::size_t(i)];
+                        ImGui::PushID(i);
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        if (ImGui::Selectable(row.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
+                            chosen = &row;
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("%s", row.package.c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(row.game.c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(row.file.c_str());
+                        ImGui::PopID();
+                    }
+                ImGui::EndTable();
             }
             ImGui::EndChild();
+            if (chosen)
+                try
+                {
+                    v.inspectorAction = "decompile";
+                    decompileNative({"rui", "decompile", chosen->package, "--asset", chosen->guid});
+                    ImGui::CloseCurrentPopup();
+                }
+                catch (const std::exception &cause)
+                {
+                    v.status = cause.what();
+                }
+            if (rui_button("Other package..."))
+                if (const auto path = pick(); !path.empty())
+                {
+                    if (lower(path_text(path_utf8(path).extension())) != ".rpak")
+                        v.status = "Choose a game package (.rpak).";
+                    else if (listPackage(path))
+                        ImGui::CloseCurrentPopup();
+                }
+            if (!v.widgetPackage.empty())
+            {
+                ImGui::SameLine();
+                if (rui_button("Installed games"))
+                    v.widgetPackage.clear();
+            }
+            ImGui::SameLine();
             if (rui_button("Close"))
                 ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
@@ -5474,7 +5559,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             {
                 auto source = std::move(droppedImage);
                 droppedImage.clear();
+                v.spawnAt = ImGui::GetMousePos(); // a dropped file goes where it was let go
                 openImageLayer(source);
+                v.spawnAt.reset();
             }
             const auto *previewLayers = v.preview.HasMember("preview_layers") ? &v.preview["preview_layers"] : nullptr;
             const bool hasImages =
@@ -6025,32 +6112,39 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 const double timelineTime = rui_motion::localTime(play.time, duration, play.loop);
                 auto avail = ImGui::GetContentRegionAvail();
                 avail.y -= native_rui_preview::playback_timeline_height(avail.x, play, !marks.empty(), false);
-                // The canvas is framed on its layers. The frame only grows, so editing a layer does not move the view.
+                // The canvas is framed on its layers. The frame only grows, and rest positions are read when layers
+                // are added, removed, shown or hidden, so moving or resizing a layer does not move the view.
                 const auto &framedLayers = v.preview["preview_layers"];
-                std::string shown = v.path + ' ' + std::to_string(width) + ' ' + std::to_string(height);
+                std::string shown = v.path + ' ' + std::to_string(width) + ' ' + std::to_string(height), names;
                 for (const auto &layer : framedLayers.GetArray())
-                    shown += ' ' + str(layer, "name") + (flag(layer, "visible") ? "+" : "-");
+                    names += ' ' + str(layer, "name") + (flag(layer, "visible") ? "+" : "-");
                 if (shown != v.canvasContentKey)
                 {
                     v.canvasContentKey = std::move(shown);
                     v.canvasContent = {};
+                    v.canvasLayersKey.clear();
                 }
                 if (v.dragLayer < 0)
+                {
+                    const bool atRest = names != v.canvasLayersKey;
+                    v.canvasLayersKey = std::move(names);
                     for (unsigned i = 0; i < framedLayers.Size(); ++i)
                     {
                         const auto &layer = framedLayers[i];
                         if (!flag(layer, "visible"))
                             continue;
-                        const auto include = [&](double left, double top, double right, double bottom) {
-                            const ImVec2 low{std::clamp(float(left) / width, 0.f, 1.f),
-                                             std::clamp(float(top) / height, 0.f, 1.f)},
-                                high{std::clamp(float(right) / width, 0.f, 1.f),
-                                     std::clamp(float(bottom) / height, 0.f, 1.f)};
+                        const auto include = [&](ImVec2 low, ImVec2 high) {
                             if (native_rui_preview::ContentBounds::valid(low, high))
                                 v.canvasContent.include(low, high);
                         };
-                        const auto &box = layer["bounds"];
-                        include(box[0].GetDouble(), box[1].GetDouble(), box[2].GetDouble(), box[3].GetDouble());
+                        // A layer at rest is framed whole, also where it leaves the canvas.
+                        if (atRest)
+                        {
+                            const auto &box = layer["bounds"];
+                            include({float(box[0].GetDouble()) / width, float(box[1].GetDouble()) / height},
+                                    {float(box[2].GetDouble()) / width, float(box[3].GetDouble()) / height});
+                        }
+                        // Motion counts only on the canvas: layers often wait or leave far outside it.
                         const V *moving = i < v.liveMotion.Size() && v.liveMotion[i].IsObject() ? &v.liveMotion[i] : nullptr;
                         if (moving || layer.HasMember("motion"))
                         {
@@ -6059,9 +6153,12 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                             const double nowX = (width - now.width) * anchor.x + now.x,
                                          nowY = (height - now.height) * anchor.y + now.y;
                             if (now.visible)
-                                include(nowX, nowY, nowX + now.width, nowY + now.height);
+                                include({std::clamp(float(nowX) / width, 0.f, 1.f), std::clamp(float(nowY) / height, 0.f, 1.f)},
+                                        {std::clamp(float(nowX + now.width) / width, 0.f, 1.f),
+                                         std::clamp(float(nowY + now.height) / height, 0.f, 1.f)});
                         }
                     }
+                }
                 const bool framed = !v.canvasWhole && v.canvasContent.any();
                 const ImVec2 frameLow = framed ? v.canvasContent.low : ImVec2{0.f, 0.f},
                              frameHigh = framed ? v.canvasContent.high : ImVec2{1.f, 1.f};
@@ -6145,12 +6242,26 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     ImGui::InvisibleButton("RUI canvas", avail);
                     RSR_TUT_TARGET("reinterface.canvas");
                     const ImVec2 mouse = ImGui::GetIO().MousePos;
-                    auto layerRect = [&](const V &layer, ImVec2 offset = {}) {
+                    // Where a layer is drawn now, in canvas units. Drawing, picking, dragging and snapping all use it.
+                    auto layerBox = [&](unsigned i) {
+                        const auto &layer = layers[i];
+                        if (liveMotion(i) || layer.HasMember("motion"))
+                        {
+                            // Animated geometry re-applies the backend anchor rule: (canvas - size) * anchor + offset.
+                            const auto now = rui_motion::sample(layer, timelineTime, duration, liveMotion(i));
+                            const auto a = rui_motion::anchor(str(layer, "anchor"));
+                            const float left = (width - float(now.width)) * a.x + float(now.x),
+                                        top = (height - float(now.height)) * a.y + float(now.y);
+                            return ImRect{{left, top}, {left + float(now.width), top + float(now.height)}};
+                        }
                         const auto &bounds = layer["bounds"];
-                        return ImRect{{origin.x + (float(bounds[0].GetDouble()) + offset.x) * scale,
-                                       origin.y + (float(bounds[1].GetDouble()) + offset.y) * scale},
-                                      {origin.x + (float(bounds[2].GetDouble()) + offset.x) * scale,
-                                       origin.y + (float(bounds[3].GetDouble()) + offset.y) * scale}};
+                        return ImRect{{float(bounds[0].GetDouble()), float(bounds[1].GetDouble())},
+                                      {float(bounds[2].GetDouble()), float(bounds[3].GetDouble())}};
+                    };
+                    auto layerRect = [&](unsigned i, ImVec2 offset = {}) {
+                        const auto box = layerBox(i);
+                        return ImRect{{origin.x + (box.Min.x + offset.x) * scale, origin.y + (box.Min.y + offset.y) * scale},
+                                      {origin.x + (box.Max.x + offset.x) * scale, origin.y + (box.Max.y + offset.y) * scale}};
                     };
                     const ImVec2 handles[] = {{0, 0}, {.5f, 0}, {1, 0}, {1, .5f}, {1, 1}, {.5f, 1}, {0, 1}, {0, .5f}};
                     const ImGuiMouseCursor cursors[] = {ImGuiMouseCursor_ResizeNWSE, ImGuiMouseCursor_ResizeNS,
@@ -6181,21 +6292,33 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         degrees = std::fmod(degrees + 360.f, 180.f);
                         return byDirection[int(std::lround(degrees / 45.f)) % 4];
                     };
-                    const float knobAway = 20 * s1;
+                    // The upright box around a layer as it is turned: what an eye lines up.
+                    auto uprightBox = [&](unsigned i) {
+                        const auto box = layerBox(i);
+                        const float angle = layerAngle(i);
+                        if (angle == 0.f)
+                            return box;
+                        const ImVec2 centre = box.GetCenter();
+                        const float c = std::abs(std::cos(angle)), s = std::abs(std::sin(angle));
+                        const ImVec2 half{(box.GetWidth() * c + box.GetHeight() * s) * .5f,
+                                          (box.GetWidth() * s + box.GetHeight() * c) * .5f};
+                        return ImRect{{centre.x - half.x, centre.y - half.y}, {centre.x + half.x, centre.y + half.y}};
+                    };
+                    const float knobAway = 20 * s1, handleHalf = 7 * s1;
                     int hotHandle = -1, hotLayer = -1;
                     float hotAngle = 0.f;
                     if (!busy && ImGui::IsItemHovered())
                     {
                         if (v.layer >= 0 && v.layer < int(layers.Size()))
                         {
-                            const auto rect = layerRect(layers[v.layer]);
+                            const auto rect = layerRect(unsigned(v.layer));
                             hotAngle = layerAngle(unsigned(v.layer));
                             const ImVec2 local = toLocal(mouse, rect.GetCenter(), hotAngle);
                             for (int i = 0; i < 8; ++i)
                             {
                                 const ImVec2 at{rect.Min.x + (rect.Max.x - rect.Min.x) * handles[i].x,
                                                 rect.Min.y + (rect.Max.y - rect.Min.y) * handles[i].y};
-                                if (std::abs(local.x - at.x) <= 6 && std::abs(local.y - at.y) <= 6)
+                                if (std::abs(local.x - at.x) <= handleHalf && std::abs(local.y - at.y) <= handleHalf)
                                 {
                                     hotHandle = i;
                                     break;
@@ -6227,7 +6350,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         }
                         for (auto index = layers.Size(); index > 0; --index)
                         {
-                            const auto r = layerRect(layers[index - 1]);
+                            const auto r = layerRect(unsigned(index - 1));
                             if (r.Contains(toLocal(mouse, r.GetCenter(), layerAngle(unsigned(index - 1)))))
                             {
                                 hotLayer = int(index - 1);
@@ -6270,6 +6393,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                             {
                                 v.spawnAt = v.canvasMenuAt;
                                 openImageLayer(picked);
+                                v.spawnAt.reset();
                             }
                         }
                         ImGui::Separator();
@@ -6328,7 +6452,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                 v.dragOffset = {dx, dy};
                             else
                             {
-                                const auto rect = layerRect(layers[v.dragLayer]);
+                                const auto rect = layerRect(unsigned(v.dragLayer));
                                 const float w = (rect.Max.x - rect.Min.x) / scale,
                                             h = (rect.Max.y - rect.Min.y) / scale;
                                 const auto handle = handles[v.dragHandle];
@@ -6354,11 +6478,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                             if (v.dragHandle != 8 && (v.dragHandle < 0 || v.dragAngle == 0.f) && v.alignmentSnapping &&
                                 !ImGui::GetIO().KeyAlt)
                             {
-                                const auto &base = layers[v.dragLayer]["bounds"];
-                                const float boundLeft = float(base[0].GetDouble()),
-                                            boundTop = float(base[1].GetDouble());
-                                const float boundRight = float(base[2].GetDouble()),
-                                            boundBottom = float(base[3].GetDouble());
+                                const auto base = uprightBox(unsigned(v.dragLayer));
                                 std::vector<float> targetsX, targetsY;
                                 targetsX.reserve(5 + layers.Size() * 3);
                                 targetsY.reserve(5 + layers.Size() * 3);
@@ -6371,16 +6491,14 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                     if (int(i) != v.dragLayer && !(v.dragHandle < 0 && v.selection.count(int(i))) &&
                                         flag(layers[i], "visible"))
                                     {
-                                        const auto &b = layers[i]["bounds"];
-                                        const float x0 = float(b[0].GetDouble()), y0 = float(b[1].GetDouble()),
-                                                    x1 = float(b[2].GetDouble()), y1 = float(b[3].GetDouble());
-                                        targetsX.insert(targetsX.end(), {x0, (x0 + x1) * .5f, x1});
-                                        targetsY.insert(targetsY.end(), {y0, (y0 + y1) * .5f, y1});
+                                        const auto b = uprightBox(i);
+                                        targetsX.insert(targetsX.end(), {b.Min.x, b.GetCenter().x, b.Max.x});
+                                        targetsY.insert(targetsY.end(), {b.Min.y, b.GetCenter().y, b.Max.y});
                                     }
                                 const auto snapAxis = [&](const std::vector<float> &targets, float lo, float hi,
                                                           float &offset, float &size, float edge,
                                                           std::optional<float> &guide) {
-                                    float correction = 0, best = 6.f / scale;
+                                    float correction = 0, best = 6.f * s1 / scale;
                                     const auto probe = [&](float point) {
                                         for (float target : targets)
                                         {
@@ -6419,9 +6537,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                     }
                                 };
                                 const auto edge = v.dragHandle < 0 ? ImVec2{} : handles[v.dragHandle];
-                                snapAxis(targetsX, boundLeft, boundRight, v.dragOffset.x, v.dragSize.x, edge.x,
+                                snapAxis(targetsX, base.Min.x, base.Max.x, v.dragOffset.x, v.dragSize.x, edge.x,
                                          snapGuideX);
-                                snapAxis(targetsY, boundTop, boundBottom, v.dragOffset.y, v.dragSize.y, edge.y,
+                                snapAxis(targetsY, base.Min.y, base.Max.y, v.dragOffset.y, v.dragSize.y, edge.y,
                                          snapGuideY);
                             }
                         }
@@ -6503,7 +6621,6 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     auto draw = ImGui::GetWindowDrawList();
                     draw->PushClipRect(v.canvasPane.Min, v.canvasPane.Max, true);
                     draw->AddRectFilled(origin, end, hex(str(v.preview, "background")));
-                    draw->PushClipRect(origin, end, true);
                     ImRect selectedRect;
                     float selectedAngle = 0.f;
                     std::vector<std::pair<ImRect, float>> otherSelected;
@@ -6517,23 +6634,13 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                                                           v.selection.count(int(index)))
                                                 ? v.dragOffset
                                                 : ImVec2{};
-                        auto rect = layerRect(layer, offset);
+                        auto rect = layerRect(index, offset);
                         if (int(index) == v.dragLayer)
                         {
                             rect.Max.x += v.dragSize.x * scale;
                             rect.Max.y += v.dragSize.y * scale;
                         }
                         const auto motion = rui_motion::sample(layer, timelineTime, duration, liveMotion(index));
-                        if (int(index) != v.dragLayer && (liveMotion(index) || layer.HasMember("motion")))
-                        {
-                            // Animated geometry re-applies the backend anchor rule: (canvas - size) * anchor + offset.
-                            const auto a = rui_motion::anchor(str(layer, "anchor"));
-                            const float animLeft = (width - float(motion.width)) * a.x + float(motion.x),
-                                        animTop = (height - float(motion.height)) * a.y + float(motion.y);
-                            rect = ImRect{{origin.x + animLeft * scale, origin.y + animTop * scale},
-                                          {origin.x + (animLeft + float(motion.width)) * scale,
-                                           origin.y + (animTop + float(motion.height)) * scale}};
-                        }
                         if (int(index) != v.layer && v.selection.count(int(index)))
                             otherSelected.push_back({rect, float(motion.rotation) * .0174532925f});
                         if (int(index) == v.layer)
@@ -6627,7 +6734,19 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                               motion.rotation + (int(index) == v.dragLayer ? v.dragRotation : 0.f),
                                               motion.opacity);
                     }
-                    draw->PopClipRect(); // handles may lie outside the canvas
+                    // The canvas edge: what lies outside stays visible but dimmed.
+                    {
+                        const ImRect &view = v.canvasPane;
+                        const ImVec2 lo{std::clamp(origin.x, view.Min.x, view.Max.x), std::clamp(origin.y, view.Min.y, view.Max.y)},
+                            hi{std::clamp(end.x, view.Min.x, view.Max.x), std::clamp(end.y, view.Min.y, view.Max.y)};
+                        const ImU32 shade = rsr::ui::with_alpha(rui_look::kDeep, .72f);
+                        draw->AddRectFilled(view.Min, {view.Max.x, lo.y}, shade);
+                        draw->AddRectFilled({view.Min.x, hi.y}, view.Max, shade);
+                        draw->AddRectFilled({view.Min.x, lo.y}, {lo.x, hi.y}, shade);
+                        draw->AddRectFilled({hi.x, lo.y}, {view.Max.x, hi.y}, shade);
+                        draw->AddRect({origin.x - s1, origin.y - s1}, {end.x + s1, end.y + s1}, rui_look::kFieldLine, 0.f, 0,
+                                      std::max(1.f, s1));
+                    }
                     for (const auto &[box, angle] : otherSelected)
                     {
                         const ImVec2 c = box.GetCenter();
@@ -6673,23 +6792,24 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         for (const auto handle : handles)
                         {
                             const ImVec2 at = handlePoint(handle);
-                            draw->AddRectFilled({at.x - 7, at.y - 7}, {at.x + 7, at.y + 7}, rui_look::kWhite);
-                            draw->AddRectFilled({at.x - 5, at.y - 5}, {at.x + 5, at.y + 5}, color);
+                            const float inner = handleHalf - 2 * s1;
+                            draw->AddRectFilled({at.x - handleHalf, at.y - handleHalf},
+                                                {at.x + handleHalf, at.y + handleHalf}, rui_look::kWhite);
+                            draw->AddRectFilled({at.x - inner, at.y - inner}, {at.x + inner, at.y + inner}, color);
                         }
                     }
                     if (snapGuideX || snapGuideY)
                     {
                         const ImU32 gridColor = IM_COL32(75, 170, 245, 65), guideColor = IM_COL32(75, 190, 255, 255);
                         const auto dashed = [&](ImVec2 a, ImVec2 b, ImU32 color) {
-                            if (a.x == b.x)
+                            const float step = 10 * s1, dash = 5 * s1, weight = std::max(1.f, s1);
+                            const bool upright = a.x == b.x;
+                            const float last = upright ? b.y : b.x;
+                            for (float at = upright ? a.y : a.x; at < last; at += step)
                             {
-                                for (float y = a.y; y < b.y; y += 10.f)
-                                    draw->AddLine({a.x, y}, {a.x, std::min(y + 5.f, b.y)}, color);
-                            }
-                            else
-                            {
-                                for (float x = a.x; x < b.x; x += 10.f)
-                                    draw->AddLine({x, a.y}, {std::min(x + 5.f, b.x), a.y}, color);
+                                const float stop = std::min(at + dash, last);
+                                draw->AddLine(upright ? ImVec2{a.x, at} : ImVec2{at, a.y},
+                                              upright ? ImVec2{a.x, stop} : ImVec2{stop, a.y}, color, weight);
                             }
                         };
                         for (int i = 1; i < 4; ++i)
@@ -6702,12 +6822,12 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         if (snapGuideX)
                         {
                             const float x = origin.x + *snapGuideX * scale;
-                            dashed({x, origin.y}, {x, end.y}, guideColor);
+                            dashed({x, v.canvasPane.Min.y}, {x, v.canvasPane.Max.y}, guideColor);
                         }
                         if (snapGuideY)
                         {
                             const float y = origin.y + *snapGuideY * scale;
-                            dashed({origin.x, y}, {end.x, y}, guideColor);
+                            dashed({v.canvasPane.Min.x, y}, {v.canvasPane.Max.x, y}, guideColor);
                         }
                     }
                     draw->PopClipRect();
@@ -6739,7 +6859,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         if (tools.button("fit", rsr::ui::Icon::Layers, "Fit layers", !v.canvasWhole))
                         {
                             v.canvasWhole = false;
-                            v.canvasContent = {};
+                            v.canvasContentKey.clear();
                         }
                         RSR_TUT_CONTROL("reinterface.fit_layers");
                         tip("Fill the preview with the visible layers.");
@@ -6793,12 +6913,10 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             {
                 v.inspectorAction = std::move(preparedOperation);
                 preparedOperation.clear();
-                v.modal = v.inspectorAction == "bundle"                     ? "Build UI RPAK Bundle"
-                          : v.inspectorAction == "decompile"                ? "Decompile RPAK"
-                          : v.inspectorAction == "list"                     ? "Browse RPAK Widgets"
-                          : v.inspectorAction == "export-callback-template" ? "Export Callback Template"
-                          : v.inspectorAction == "export-script"            ? "Export Placement Script"
-                                                                            : "Recompile Project";
+                v.modal = v.inspectorAction == "bundle"                     ? "Build for the game"
+                          : v.inspectorAction == "export-callback-template" ? "C++ code template"
+                          : v.inspectorAction == "export-script"            ? "Placement script"
+                                                                            : "Build the package only";
                 s.tool = NativeRuiPage;
                 const auto &actions = s.catalog["tools"][s.tool]["actions"];
                 for (unsigned i = 0; i < actions.Size(); ++i)
@@ -6835,16 +6953,16 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             if (v.nativeBundle.IsObject())
             {
                 if (request("squirrel") || std::exchange(v.openSquirrel, false))
-                    ImGui::OpenPopup("Squirrel controls");
-                if (ImGui::BeginPopupModal("Squirrel controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+                    ImGui::OpenPopup("Test in game");
+                if (ImGui::BeginPopupModal("Test in game", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
                 {
                     RSR_TUT_TARGET_WINDOW("nativerui.squirrel");
                     const auto &api = v.nativeBundle["squirrel"];
                     const auto bundle = str(v.nativeBundle, "output");
-                    ImGui::TextWrapped("Run commands in the Apex console");
+                    ImGui::TextWrapped("Click a command to copy it, then paste it into the game console");
                     rsr::ui::help_tooltip(
                         "Set: layer number, X, Y, width, height (0 to 1), rotation in degrees, opacity (0 to 1)");
-                    if (!bundle.empty() && rui_aligned_button("Open bundle folder"))
+                    if (!bundle.empty() && rui_aligned_button("Open the folder"))
                         ShellExecuteW(nullptr, L"open", path_utf8(bundle).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                     if (!bundle.empty()) RSR_TUT_TARGET("nativerui.squirrel.folder");
                     if (api.HasMember("commands") && api["commands"].IsObject())
@@ -6874,7 +6992,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         auto &editor = v.nativeImages;
                         const std::string prefix =
                             api.HasMember("prefix") && api["prefix"].IsString() ? api["prefix"].GetString() : "";
-                        ImGui::SeparatorText("Argument preview");
+                        ImGui::SeparatorText("Try values");
                         bool changed = false;
                         for (auto item = api["arguments"].MemberBegin(); item != api["arguments"].MemberEnd(); ++item)
                         {
@@ -6912,7 +7030,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         if (rui_aligned_button("Reset to defaults"))
                             editor.argumentOverrides.clear();
                         if (editor.layers.empty())
-                            ImGui::TextDisabled("Open the image layers to preview");
+                            ImGui::TextDisabled("Open Image layers to see the change");
                     }
                     if (rui_aligned_button("Close"))
                         ImGui::CloseCurrentPopup();
@@ -6934,7 +7052,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                 const auto saved = save_rui_decompile(v.nativeProject, v.nativePath, path_utf8(parent),
                                                                       v.nativeImages);
                                 v.nativeImages.dirty = false;
-                                v.status = "Saved decompiled RUI to " + path_text(saved, false);
+                                v.status = "Saved to " + path_text(saved, false);
                             }
                             catch (const std::exception &cause)
                             {
@@ -6978,16 +7096,20 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         v.nativeImages.selectTab = true;
                     }
                 }
-                std::vector<std::pair<unsigned, unsigned>> imageInputs;
+                struct ImageInput
+                {
+                    unsigned offset;
+                    std::string name;
+                };
+                std::vector<ImageInput> imageInputs;
                 if (v.nativeProject.HasMember("argument_descriptors") &&
                     v.nativeProject["argument_descriptors"].IsArray())
                 {
                     for (const auto &input : v.nativeProject["argument_descriptors"].GetArray())
                     {
                         if (input.IsObject() && input.HasMember("kind") && input["kind"].IsInt() &&
-                            input["kind"].GetInt() == 12 && input.HasMember("slot") && input["slot"].IsUint() &&
-                            input.HasMember("offset") && input["offset"].IsUint())
-                            imageInputs.emplace_back(input["slot"].GetUint(), input["offset"].GetUint());
+                            input["kind"].GetInt() == 12 && input.HasMember("offset") && input["offset"].IsUint())
+                            imageInputs.push_back({input["offset"].GetUint(), str(input, "name")});
                     }
                 }
                 v.nativeHasImageInputs = !imageInputs.empty();
@@ -6995,7 +7117,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 {
                     if (request("add-input"))
                     {
-                        v.imageOffset = imageInputs.front().second;
+                        v.imageOffset = imageInputs.front().offset;
                         const auto input = v.nativeInputs.arguments.find(v.imageOffset);
                         v.nativeImagePath = input != v.nativeInputs.arguments.end() &&
                                                     std::holds_alternative<std::string>(input->second)
@@ -7006,22 +7128,29 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     }
                 }
                 if (openNativeImage)
-                    ImGui::OpenPopup("Native image binding");
-                ruiBindingOpen = ImGui::IsPopupOpen("Native image binding");
+                    ImGui::OpenPopup("Picture of an image input");
+                ruiBindingOpen = ImGui::IsPopupOpen("Picture of an image input");
                 RSR_TUT_STATE("nativerui.binding_open", ruiBindingOpen);
-                if (ImGui::BeginPopupModal("Native image binding", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+                if (ImGui::BeginPopupModal("Picture of an image input", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
                 {
                     RSR_TUT_TARGET_WINDOW("nativerui.binding");
-                    ImGui::TextWrapped("Default for a native Image input");
-                    const auto selection = "Value offset " + std::to_string(v.imageOffset);
+                    const auto inputName = [&](unsigned at) {
+                        const auto row = std::find_if(imageInputs.begin(), imageInputs.end(),
+                                                      [&](const auto &input) { return input.offset == at; });
+                        return row == imageInputs.end() ? std::string("Choose an input")
+                               : row->name.empty() ? "Picture " + std::to_string(row - imageInputs.begin() + 1)
+                                                   : row->name;
+                    };
+                    const auto selection = inputName(v.imageOffset);
                     ImGui::SetNextItemWidth(400);
                     if (ImGui::BeginCombo("Image input", selection.c_str()))
                     {
-                        for (const auto &[slot, offset] : imageInputs)
+                        for (const auto &[offset, name] : imageInputs)
                         {
-                            const auto label =
-                                "Slot " + std::to_string(slot) + " (offset " + std::to_string(offset) + ")";
-                            if (ImGui::Selectable(label.c_str(), offset == v.imageOffset))
+                            ImGui::PushID(int(offset));
+                            const bool picked = ImGui::Selectable(inputName(offset).c_str(), offset == v.imageOffset);
+                            ImGui::PopID();
+                            if (picked)
                             {
                                 v.imageOffset = offset;
                                 const auto input = v.nativeInputs.arguments.find(offset);
@@ -7035,9 +7164,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     }
                     RSR_TUT_TARGET("nativerui.binding.input");
                     ImGui::SetNextItemWidth(400);
-                    ImGui::InputText("Atlas image path", &v.nativeImagePath);
+                    ImGui::InputText("Picture name in the game", &v.nativeImagePath);
                     (void)RSR_TUT_STRING("nativerui.binding.path", &v.nativeImagePath);
-                    if (rui_aligned_button("Export atlas for local image..."))
+                    if (rui_aligned_button("Use my own picture..."))
                     {
                         try
                         {
@@ -7049,7 +7178,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                 {
                                     v.nativeImagePath = export_rui_native_image(path_utf8(file), path_utf8(parent));
                                     v.status =
-                                        "Atlas recipe exported. Build its RPAK and load it with the recompiled RUI.";
+                                        "Picture exported. Pack it in RePackage and load it with this RUI.";
                                     v.nativeImageError.clear();
                                 }
                             }
@@ -7060,11 +7189,10 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         }
                     }
                     RSR_TUT_TARGET("nativerui.binding.export");
-                    ImGui::TextWrapped("Packs a custom image atlas with this RUI");
                     if (!v.nativeImageError.empty())
                         ImGui::TextWrapped("%s", v.nativeImageError.c_str());
                     ImGui::BeginDisabled(v.nativeImagePath.empty() || v.nativePreviewLoad.valid());
-                    if (rui_primary_button("Apply Image"))
+                    if (rui_primary_button("Apply image"))
                     {
                         auto &allocator = v.nativeProject.GetAllocator();
                         if (!v.nativeProject.HasMember("image_defaults"))
@@ -7072,7 +7200,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         const auto key = std::to_string(v.imageOffset);
                         setText(v.nativeProject["image_defaults"], key.c_str(), v.nativeImagePath, allocator);
                         changeNative({RuiPreviewAction::Kind::Argument, v.imageOffset, v.nativeImagePath});
-                        v.status = "Native image default edited. Recompile to export the RPAK.";
+                        v.status = "Picture set. Build the RUI to use it in the game.";
                         ImGui::CloseCurrentPopup();
                     }
                     RSR_TUT_CONTROL("nativerui.binding.apply");
@@ -7100,14 +7228,14 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         if (rui_aligned_button("Add image layer..."))
                             v.nativeRequest = "add-layer";
                         RSR_TUT_TARGET("nativerui.image.add");
-                        tip("Add a PNG overlay. Drag its corner on the preview to resize it.");
+                        tip("Add a PNG picture. Drag its corner on the preview to resize it.");
                         if (v.nativeHasImageInputs)
                         {
                             ImGui::SameLine();
-                            if (rui_aligned_button("Bind image input..."))
+                            if (rui_aligned_button("Set an image input..."))
                                 v.nativeRequest = "add-input";
                             RSR_TUT_TARGET("nativerui.image.bind");
-                            tip("Point one of the widget's image inputs at a local image.");
+                            tip("Give a picture to a place that the game fills.");
                         }
                         v.nativeImages.controls(width, height, device);
                     },
@@ -7117,31 +7245,28 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     v.nativeFieldsDirty, v.nativeSelectPreview,
                     [&]() {
                         ImGui::BeginDisabled(busy || v.nativePreviewLoad.valid());
-                        if (rui_aligned_button("Render draft"))
+                        if (rui_aligned_button("Refresh preview"))
                             v.nativeRequest = "render";
                         RSR_TUT_TARGET("nativerui.render_draft");
                         ImGui::EndDisabled();
                         tip("Render the preview again from the unsaved edits.");
                     });
             else
-                ImGui::TextDisabled("Open a control.json or an RPAK");
+                ImGui::TextDisabled("Open a game RUI from the File menu");
             ImGui::EndChild();
         }
     }
     if (openNativeOperation)
     {
-        ImGui::OpenPopup("Native RUI operation");
+        ImGui::OpenPopup("###rui-operation");
         ImGui::SetNextWindowFocus();
     }
     ImGui::SetNextWindowSize({700, 0}, ImGuiCond_Appearing);
     ImGui::SetNextWindowSizeConstraints({420, 180}, {1000, 760});
-    RSR_TUT_STATE("nativerui.operation_open", ImGui::IsPopupOpen("Native RUI operation"));
-    RSR_TUT_STATE("nativerui.decompile_open", ImGui::IsPopupOpen("Native RUI operation") && v.inspectorAction == "decompile");
-    if (ImGui::BeginPopupModal("Native RUI operation", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    RSR_TUT_STATE("nativerui.operation_open", ImGui::IsPopupOpen("###rui-operation"));
+    if (ImGui::BeginPopupModal((v.modal + "###rui-operation").c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         RSR_TUT_TARGET_WINDOW("nativerui.operation_window");
-        ImGui::TextUnformatted(v.modal.c_str());
-        ImGui::SetNextItemWidth(640);
         auto &action = s.catalog["tools"][s.tool]["actions"][s.action];
         ImGui::BeginChild("Operation parameters", {0, std::min(480.f, ImGui::GetMainViewport()->WorkSize.y * .55f)},
                           ImGuiChildFlags_ResizeY);
@@ -7149,33 +7274,42 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             v.inspectorAction == "bundle" && s.values["rui/bundle/path"] == v.nativePath &&
             (v.nativeImages.dirty || v.nativeProject.HasMember("image_layers") || !v.nativeImages.layers.empty());
         if (positionedLayers)
-            ImGui::Text("%zu positioned PNG layers", v.nativeImages.layers.size());
-        for (auto &field : action["fields"].GetArray())
-        {
+            ImGui::Text("%zu added pictures", v.nativeImages.layers.size());
+        const auto listed = [&](const V &field) {
             const auto key = str(field, "key");
-            if (key == "rsx_text" || key == "image_defaults_json" || key == "image_layer_draft" ||
-                (positionedLayers &&
-                 (key == "image" || key == "anchor_job" || key == "image_canvas" || key == "opacity")) ||
-                (v.inspectorAction == "decompile" && key == "output"))
-                continue;
+            // Suppressed options are filled in by the worker; it also uses every core by itself.
+            return !(str(field, "help") == "==SUPPRESS==" || key == "workers" || key == "rsx_text" ||
+                     key == "image_defaults_json" || key == "image_layer_draft" ||
+                     (positionedLayers &&
+                      (key == "image" || key == "anchor_job" || key == "image_canvas" || key == "opacity")));
+        };
+        const auto draw = [&](V &field) {
+            const auto key = str(field, "key");
+            rui_name_field(field, v.inspectorAction, s.catalog.GetAllocator());
             const ImVec2 fieldTop = ImGui::GetCursorScreenPos();
             command_field(s, field);
             RSR_TUT_TARGET_RECT_N("nativerui.operation.field.", key, fieldTop, ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetCursorScreenPos().y));
-        }
+        };
+        bool rare = false;
+        for (auto &field : action["fields"].GetArray())
+            if (listed(field))
+            {
+                if (rui_rare_field(str(field, "key")))
+                    rare = true;
+                else
+                    draw(field);
+            }
+        if (rare && ImGui::CollapsingHeader("Advanced"))
+            for (auto &field : action["fields"].GetArray())
+                if (listed(field) && rui_rare_field(str(field, "key")))
+                    draw(field);
         ImGui::EndChild();
-        if (rui_primary_button("Run operation"))
+        if (rui_primary_button("Start"))
         {
             try
             {
-                s.values["rui/decompile/rsx_text"].clear();
-                if (v.inspectorAction == "decompile")
                 {
-                    s.values["rui/decompile/output"].clear();
-                    decompileNative(arguments(s));
-                }
-                else
-                {
-                    const bool writesOutput = v.inspectorAction != "inspect" && v.inspectorAction != "list" &&
+                    const bool writesOutput = v.inspectorAction != "inspect" &&
                                               v.inspectorAction != "jobs" && v.inspectorAction != "validate-batch";
                     auto args = arguments(s);
                     if (positionedLayers && s.values["rui/bundle/path"] == v.nativePath)
@@ -7198,7 +7332,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     {
                         auto source = std::find(args.begin(), args.end(), v.nativePath);
                         if (source == args.end())
-                            throw Error("The compile operation has no native project path.");
+                            throw Error("Choose the open RUI project as the source.");
                         const auto draft =
                             save_rui_decompile(v.nativeProject, v.nativePath, rui_decompile_folder(), v.nativeImages);
                         *source = path_text(draft / "control.json", false);

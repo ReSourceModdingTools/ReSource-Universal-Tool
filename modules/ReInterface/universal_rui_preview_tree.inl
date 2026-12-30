@@ -534,7 +534,7 @@ class PreviewTree
             if (layer.type == 0 && layer.input && dummyOffsets.contains(*layer.input))
             {
                 layer.dummyText = true;
-                layer.unresolvedInput = "Text from callback at offset " + std::to_string(*layer.input);
+                layer.unresolvedInput = std::string("text that the game writes");
                 ++preview.runtimeLayers;
             }
         }
@@ -597,6 +597,7 @@ class PreviewTree
                 names && rows && rows->IsArray())
             {
                 const auto *used = field(still->report, "preview_values");
+                const auto *declared = field(manifest, "preview_arguments"), *live = field(still->frame, "scalars");
                 for (const auto &row : rows->GetArray())
                 {
                     const auto type = str(row, "type");
@@ -612,6 +613,13 @@ class PreviewTree
                             continue; // tried by the evaluator, not stated by the game
                         value = field(*set, "value");
                     }
+                    const auto prefer = [&](const V *values, const std::string &by) {
+                        if (const auto *set = values ? field(*values, by.c_str()) : nullptr)
+                            value = set;
+                    };
+                    prefer(declared, key);
+                    prefer(declared, name);
+                    prefer(live, key); // the callback works on its own arguments
                     if (name.empty() || !value)
                         continue;
                     if (value->IsBool())
@@ -718,7 +726,7 @@ class PreviewTree
                 // job frames on this canvas.
                 preview.measuredNested[layout.jobs[layer.index].offset] = {nested.width, nested.height, nested.width,
                                                                            nested.height};
-                ImVec2 low{FLT_MAX, FLT_MAX}, high{FLT_MIN, FLT_MIN};
+                ImVec2 low{FLT_MAX, FLT_MAX}, high{-FLT_MAX, -FLT_MAX};
                 bool placed = false;
                 for (const auto &content : nested.layers)
                 {

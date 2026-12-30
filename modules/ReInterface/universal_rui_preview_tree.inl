@@ -597,6 +597,7 @@ class PreviewTree
                 names && rows && rows->IsArray())
             {
                 const auto *used = field(still->report, "preview_values");
+                const auto *declared = field(manifest, "preview_arguments"), *live = field(still->frame, "scalars");
                 for (const auto &row : rows->GetArray())
                 {
                     const auto type = str(row, "type");
@@ -612,6 +613,13 @@ class PreviewTree
                             continue; // tried by the evaluator, not stated by the game
                         value = field(*set, "value");
                     }
+                    const auto prefer = [&](const V *values, const std::string &by) {
+                        if (const auto *set = values ? field(*values, by.c_str()) : nullptr)
+                            value = set;
+                    };
+                    prefer(declared, key);
+                    prefer(declared, name);
+                    prefer(live, key); // the callback works on its own arguments
                     if (name.empty() || !value)
                         continue;
                     if (value->IsBool())

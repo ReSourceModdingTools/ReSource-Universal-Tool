@@ -10,6 +10,11 @@ enum class AtlasMode
 };
 // The largest 2D texture edge D3D11 accepts (D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION; atlas.cpp asserts the match).
 inline constexpr unsigned atlas_dimension_limit = 16384;
+// UI images the game can hold at the same time, over all loaded sheets.
+constexpr unsigned atlas_ui_capacity(bool expanded)
+{
+    return expanded ? 32768 : 8192;
+}
 struct AtlasOptions
 {
     AtlasMode mode = AtlasMode::ui;

@@ -177,6 +177,8 @@ struct Ui
     GpuTexture texture;
     int selected = -1;
     bool dirty = true, outlines = true, checker = true, playing = false;
+    bool details = false;  // the full workspace instead of the short view
+    bool autoBuild = true; // the short view packs the sheet again; off after a try, so a failure is not repeated
     float initialInspectorZoom = 0;
     bool captureLoaded = false;
     SheetRole role = SheetRole::User;
@@ -236,6 +238,7 @@ struct TutorialSession
     std::set<std::string> complete;                     /* example folders that were loaded in full */
     int reveal = -1;
     Panel confirm = Panel::None; /* the open rename or group panel to confirm */
+    bool details = false;
     bool searchBack = false;     /* the user's search text goes back once more after the field has drawn */
     /* the user's view */
     Panel panel = Panel::None;
@@ -374,7 +377,7 @@ void add(std::vector<fs::path> paths)
         {
             s.sources.push_back(p);
             s.names.push_back(path_text(p.stem()));
-            s.dirty = true;
+            s.dirty = s.autoBuild = true;
             s.cache.clear();
         }
     }
@@ -395,6 +398,7 @@ void build()
     if (busy() || s.sources.empty())
         return;
     s.error.clear();
+    s.autoBuild = false;
     s.progress = std::make_shared<JobProgress>();
     auto paths = s.sources;
     s.pendingNames = s.names;
@@ -494,6 +498,7 @@ void start_export()
         });
     });
 }
+void remember_sheet(const std::string &folder);
 void finish_export(bool passed)
 {
     auto &s = ui();
@@ -509,6 +514,8 @@ void finish_export(bool passed)
     {
         s.status = "Export complete: " + s.output;
         s.lastExport = s.output;
+        if (!tutorial_sheet(s))
+            remember_sheet(s.output);
         kit::notify(kit::NotifyKind::Ok, "Atlas exported", s.name.c_str());
     }
     universal_record_outputs("atlas", "export", s.exportInputs, passed ? s.exportOutputs : std::vector<std::string>{},
@@ -565,6 +572,7 @@ void collect(ID3D11Device *device)
             s.cache = s.result->images;
             s.texture = upload_dds(device, atlas_dds(s.result->width, s.result->height, s.result->rgba, false));
             s.dirty = s.pendingNames != s.names;
+            s.autoBuild |= s.dirty;
             s.pendingNames.clear();
             s.result->options.duration = s.options.duration;
             s.result->options.loop = s.options.loop;
@@ -840,7 +848,7 @@ void apply_order(Ui &s, const std::vector<int> &order)
         }
     count_picked(s);
     s.cache.clear();
-    s.dirty = true;
+    s.dirty = s.autoBuild = true;
     s.layoutDirty = true;
     remap(s);
 }
@@ -1009,7 +1017,7 @@ void set_loop(Ui &s, bool loop)
 }
 void mark(Ui &s)
 {
-    s.dirty = true;
+    s.dirty = s.autoBuild = true;
 }
 
 /* ---------------------------------------------------------------- sheets */
@@ -1045,6 +1053,7 @@ void switch_sheet(Ui &s, int k)
     if (busy() || k == s.sheet || k < 0 || k >= int(s.sheets.size()))
         return;
     s.panel = Panel::None;
+    s.autoBuild = true;
     swap_sheet(s, s.sheets[s.sheet]);
     swap_sheet(s, s.sheets[k]);
     s.sheet = k;
@@ -1510,15 +1519,23 @@ void canvas_panel(Ui &s, ImVec2 size)
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
-    kit::chip("Atlas canvas", kit::Tone::Dim);
-    ImGui::SameLine(0, m.space_xs);
-    kit::chip("Drag frames to reorder", kit::Tone::Dim);
-    if (s.result && s.dirty && size.x >= 450 * m.scale)
+    if (s.details)
+    {
+        kit::chip("Atlas canvas", kit::Tone::Dim);
+        ImGui::SameLine(0, m.space_xs);
+        kit::chip("Drag frames to reorder", kit::Tone::Dim);
+    }
+    else if (kit::secondary_button("Fit", kit::Icon::Maximize))
+    {
+        s.zoom = 1;
+        s.pan = {0, 0};
+    }
+    if (s.details && s.result && s.dirty && size.x >= 450 * m.scale)
     {
         ImGui::SameLine(0, m.space_xs);
         kit::chip("Settings changed", kit::Tone::Warn, true, "Build the preview to apply the changes");
     }
-    const float footH = m.chip_h + m.space_s;
+    const float footH = s.details ? m.chip_h + m.space_s : 0;
     ImVec2 avail = ImGui::GetContentRegionAvail();
     avail.x = std::max(1.f, avail.x);
     avail.y = std::max(1.f, avail.y - footH);
@@ -1530,8 +1547,8 @@ void canvas_panel(Ui &s, ImVec2 size)
             ImGui::TextDisabled("Packing the preview...");
         else if (!s.sources.empty())
         {
-            ImGui::TextDisabled("Build the preview to see the packed sheet");
-            if (kit::primary_button("Build preview", kit::Icon::Play))
+            ImGui::TextDisabled(s.details ? "Build the preview to see the packed sheet" : "The sheet is not built");
+            if (kit::primary_button(s.details ? "Build preview" : "Build again", kit::Icon::Play))
                 build();
         }
         ImGui::EndChild();
@@ -1628,7 +1645,12 @@ void canvas_panel(Ui &s, ImVec2 size)
         }
         const int src = r < int(s.rectSrc.size()) ? s.rectSrc[r] : -1;
         const bool sel = src >= 0 && src < int(s.picked.size()) && s.picked[src];
-        if (sel)
+        if (sel && !s.details)
+        {
+            d->AddRectFilled(qa, qb, kit::with_alpha(idc, .18f));
+            d->AddRect(qa, qb, IM_COL32_WHITE, 0, 0, 3 * m.scale);
+        }
+        else if (sel)
             d->AddRect(qa, qb, idc, 0, 0, 2 * m.scale);
         else if (r == hoverRect)
             d->AddRect(qa, qb, kit::with_alpha(idc, .7f));
@@ -1644,6 +1666,11 @@ void canvas_panel(Ui &s, ImVec2 size)
     {
         const auto &q = a.rects[hoverRect];
         ImGui::SetTooltip("%s\n%u x %u at %u, %u", a.images[q.input].name.c_str(), q.width, q.height, q.x, q.y);
+    }
+    if (!s.details)
+    {
+        ImGui::EndChild();
+        return;
     }
     ImGui::SetCursorScreenPos({lo.x, hi.y + m.space_s});
     char buf[64];
@@ -1700,26 +1727,14 @@ void advance(Ui &s)
         s.frame = next;
     }
 }
-void flipbook(Ui &s, ImVec2 size)
+/* The current frame between lo and hi, filling `share` of the shorter side. */
+void flipbook_picture(Ui &s, ImVec2 lo, ImVec2 hi, float share)
 {
-    const auto &t = kit::tok();
-    const auto &m = kit::met();
     auto *d = ImGui::GetWindowDrawList();
-    if (!s.result || !has_tex(s) || s.result->rects.empty())
-    {
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + size.y * .4f);
-        ImGui::TextWrapped("%s", s.sources.empty() ? "Frames play here once the sheet is built"
-                                                   : "Build the preview to play the frames");
-        return;
-    }
     auto &a = *s.result;
     const unsigned n = unsigned(a.rects.size());
-    const float stripH = std::round(30 * m.scale);
-    const bool wrap = size.x < 430 * m.scale;
-    const float controlsH = m.control_h + m.space_s + stripH + m.space_s + (wrap ? m.control_h + m.space_xs : 0);
-    const ImVec2 lo = ImGui::GetCursorScreenPos(), hi{lo.x + size.x, lo.y + size.y - controlsH};
     const auto &q = a.rects[s.frame];
-    const float box = std::max(1.f, std::min(hi.x - lo.x, hi.y - lo.y) * .60f);
+    const float box = std::max(1.f, std::min(hi.x - lo.x, hi.y - lo.y) * share);
     const ImVec2 c{(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f};
     const ImVec2 bl{c.x - box * .5f, c.y - box * .5f}, bh{c.x + box * .5f, c.y + box * .5f};
     d->AddRectFilled(bl, bh, IM_COL32(20, 18, 16, 255));
@@ -1741,6 +1756,26 @@ void flipbook(Ui &s, ImVec2 size)
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && s.frame < s.rectSrc.size())
             open_inspector(s, s.rectSrc[s.frame]);
     }
+}
+void flipbook(Ui &s, ImVec2 size)
+{
+    const auto &t = kit::tok();
+    const auto &m = kit::met();
+    auto *d = ImGui::GetWindowDrawList();
+    if (!s.result || !has_tex(s) || s.result->rects.empty())
+    {
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + size.y * .4f);
+        ImGui::TextWrapped("%s", s.sources.empty() ? "Frames play here once the sheet is built"
+                                                   : "Build the preview to play the frames");
+        return;
+    }
+    auto &a = *s.result;
+    const unsigned n = unsigned(a.rects.size());
+    const float stripH = std::round(30 * m.scale);
+    const bool wrap = size.x < 430 * m.scale;
+    const float controlsH = m.control_h + m.space_s + stripH + m.space_s + (wrap ? m.control_h + m.space_xs : 0);
+    const ImVec2 lo = ImGui::GetCursorScreenPos(), hi{lo.x + size.x, lo.y + size.y - controlsH};
+    flipbook_picture(s, lo, hi, .60f);
     ImGui::SetCursorScreenPos({lo.x, hi.y + m.space_s});
     if (kit::icon_button("play", s.playing ? kit::Icon::Pause : kit::Icon::Play,
                          s.playing ? "Pause  Shift+Space" : "Play  Shift+Space", s.playing, kit::Tone::Accent))
@@ -2377,6 +2412,13 @@ void export_tab(Ui &s)
 }
 
 #include "universal_atlas_panels.inl"
+#include "universal_atlas_simple.inl"
+/* A tab of the full workspace, for F3. */
+void show_tab(int tab)
+{
+    ui().details = true;
+    ui().propTab = tab;
+}
 void register_palette()
 {
     static bool done = false;
@@ -2402,7 +2444,7 @@ void register_palette()
     add("atlas.clear", "Clear sheet", kit::Icon::Trash, [] { ui().openClear = true; }, "remove all frames");
     add("atlas.new_sheet", "New sheet", kit::Icon::Plus, [] { new_sheet(ui()); }, "atlas sheet add");
     add("atlas.rename", "Rename selected frames", kit::Icon::Edit, [] { ui().openRename = true; }, "batch rename F2");
-    add("atlas.group", "Group selected frames", kit::Icon::Folder, [] { ui().openGroup = true; }, "folder move");
+    add("atlas.group", "Group selected frames", kit::Icon::Folder, [] { ui().details = ui().openGroup = true; }, "folder move");
     add("atlas.remove", "Remove selected frames", kit::Icon::Trash, [] { remove_picked(ui()); }, "delete frames");
     add("atlas.sort", "Sort frames by name", kit::Icon::List, [] { sort_by_name(ui()); }, "order alphabetical");
     add(
@@ -2441,9 +2483,23 @@ void register_palette()
             s.padOverlay = !s.padOverlay;
         },
         "view extrude");
-    add("atlas.tab_frame", "Frame properties", kit::Icon::Image, [] { ui().propTab = 0; }, "tab");
-    add("atlas.tab_sheet", "Sheet settings", kit::Icon::Grid, [] { ui().propTab = 1; }, "tab purpose size padding");
-    add("atlas.tab_export", "Export settings", kit::Icon::Upload, [] { ui().propTab = 2; }, "tab output folder");
+    add("atlas.tab_frame", "Frame properties", kit::Icon::Image, [] { show_tab(0); }, "tab");
+    add("atlas.tab_sheet", "Sheet settings", kit::Icon::Grid, [] { show_tab(1); }, "tab purpose size padding");
+    add("atlas.tab_export", "Export settings", kit::Icon::Upload, [] { show_tab(2); }, "tab output folder");
+}
+/* Rows of the header of the full workspace: what does not fit in the first row gets rows of its own. */
+bool header_compact(float width)
+{
+    return width < 1400 * kit::met().scale;
+}
+bool header_narrow(float width)
+{
+    return width < 1160 * kit::met().scale;
+}
+float header_height(float width)
+{
+    const auto &m = kit::met();
+    return m.header_h + m.strip_h + m.header2_h * float(1 + header_compact(width) + header_narrow(width));
 }
 void header(Ui &s)
 {
@@ -2454,8 +2510,7 @@ void header(Ui &s)
     kit::area_header_begin("atlas-hdr", kit::Module::ReDesign, &next);
     RSR_TUT_TARGET("atlas.modules");
     redesign_tabs(kit::Module::Atlas, next);
-    const bool compact = width < 1400 * m.scale;
-    const bool narrow = width < 1160 * m.scale;
+    const bool compact = header_compact(width), narrow = header_narrow(width);
     auto commands = [&] {
         panel_button(s, Panel::Images, "Images");
         panel_button(s, Panel::Pack, "Pack");
@@ -2548,6 +2603,8 @@ void header(Ui &s)
     }
     /* Row 2: edges, colour space, loop, efficiency, view toggles and zoom. */
     kit::area_header_row2_begin("atlas-row2");
+    if (kit::chip("Fewer settings", kit::Tone::Accent, false, "Back to the short view of the sheet"))
+        s.details = false;
     ImGui::BeginDisabled(b);
     {
         int padding = int(s.options.padding), extrusion = int(s.options.extrusion);
@@ -2655,6 +2712,11 @@ void header(Ui &s)
 bool shellFooter = false;
 void hint_row(Ui &s, float h)
 {
+    if (!s.details)
+    {
+        simple_hint_row(s, h);
+        return;
+    }
     const auto &m = kit::met();
     const auto &t = kit::tok();
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -2746,6 +2808,7 @@ void tutorial_finish(Ui &s, bool &maximized)
         }
     s.role = SheetRole::User;
     s.panel = q.panel;
+    s.details = q.details;
     s.filters = q.filters;
     s.outlines = q.outlines;
     s.checker = q.checker;
@@ -2786,6 +2849,7 @@ void tutorial_begin(Ui &s, bool &maximized)
         rebuild_groups(s);
         q.active = true;
         q.panel = s.panel;
+        q.details = s.details;
         q.filters = s.filters;
         q.outlines = s.outlines;
         q.checker = s.checker;
@@ -3245,10 +3309,12 @@ void draw(ID3D11Device *device)
     static bool maximized = false;
     tutorial_finish(s, maximized);
     tutorial_requests(s, maximized);
+    if (tutorial().active)
+        s.details = true; // the tutorials explain the full workspace
     tutorial_states(s, maximized);
     if (s.layoutDirty)
         rebuild_groups(s);
-    if (focused && rsr::keys::pressed("atlas.maximize"))
+    if (focused && s.details && rsr::keys::pressed("atlas.maximize"))
         maximized = !maximized;
     if (focused && s.result && rsr::keys::pressed("atlas.play_pause"))
     {
@@ -3265,6 +3331,21 @@ void draw(ID3D11Device *device)
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {m.space_s, 6 * m.scale});
     const ImVec2 origin = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
     const float hintH = shellFooter ? 0.f : std::round(24 * m.scale), bodyH = std::max(120.f, avail.y - hintH);
+    if (!s.details)
+    {
+        draw_simple(s, origin, {avail.x, bodyH});
+        if (hintH > 0)
+        {
+            ImGui::SetCursorScreenPos({origin.x, origin.y + bodyH});
+            simple_hint_row(s, hintH);
+        }
+        shellFooter = false;
+        ImGui::PopStyleVar(2);
+        if (!ImGui::GetDragDropPayload() && kit::drag_active())
+            kit::drop_overlay("Drop images or folders to add them");
+        ImGui::PopID();
+        return;
+    }
     const kit::PaneSpec framesPane{maximized ? nullptr : "atlas.frames",
                                    std::clamp(avail.x * .182f, 220 * m.scale, 340 * m.scale), kit::pane_list_least()};
     const kit::PaneSpec propsPane{maximized ? nullptr : "atlas.props",
@@ -3273,14 +3354,12 @@ void draw(ID3D11Device *device)
     const bool fullHeader = kit::pane_fit(avail, framesPane, propsPane, centreLeast).rest < 620 * m.scale;
     const float sideTop =
         !fullHeader ? 0
-                    : m.header_h + m.strip_h +
-                          m.header2_h * (1 + (avail.x < 1040 * m.scale) + (avail.x < 860 * m.scale));
+                    : header_height(avail.x);
     const auto panes = kit::pane_sides({origin.x, origin.y + sideTop}, {avail.x, std::max(1.f, bodyH - sideTop)},
                                        framesPane, propsPane, centreLeast);
     const float leftW = panes.first, rightW = panes.second, centreW = panes.rest;
     const float headerW = fullHeader ? avail.x : centreW;
-    const float headerH =
-        m.header_h + m.strip_h + m.header2_h * (1 + (headerW < 1040 * m.scale) + (headerW < 860 * m.scale));
+    const float headerH = header_height(headerW);
     ImGui::SetCursorScreenPos({origin.x + (fullHeader ? 0 : leftW), origin.y});
     ImGui::BeginChild("atlas-toolbar", {headerW, headerH}, 0,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);

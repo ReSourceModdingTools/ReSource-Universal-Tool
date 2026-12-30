@@ -345,7 +345,7 @@ AtlasResult create_atlas(std::vector<AtlasImage> images, AtlasOptions options)
     }
     if (options.mode == AtlasMode::ui)
     {
-        const unsigned capacity = options.expanded_ui_registry ? 32768 : 8192;
+        const unsigned capacity = atlas_ui_capacity(options.expanded_ui_registry);
         need(options.existing_ui_entries <= capacity && images.size() <= capacity - options.existing_ui_entries,
              "UI atlas exceeds remaining shared S3 registry slots; reserve room for all other loaded atlases");
         need(stringBytes < 65535,

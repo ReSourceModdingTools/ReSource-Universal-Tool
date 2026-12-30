@@ -391,6 +391,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
         prior.held = false;
         const bool armed = s.authoring != AuthoringMode::None || s.sculpt_mode || s.material_paint_mode ||
                            rt.tool_tab == PropTab::Triggers || rt.tool_tab == PropTab::NavMesh ||
+                           (rt.tool_tab == PropTab::Tool && s.show_displacements && !s.show_primitives) ||
                            (rt.tool_tab == PropTab::Authoring && s.authoring_page);
         rt.place_open = armed ? -2 : -1;
     }

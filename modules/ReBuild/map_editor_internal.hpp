@@ -2708,6 +2708,8 @@ struct State
     bool live_paint_transaction{};
     TerrainPaintOptions live_paint_options;
     TerrainPaintStats live_paint_stats;
+    std::vector<FaceRef> live_paint_faces; // brush faces this stroke turned into terrain
+    std::vector<FaceRef> fresh_terrain_faces; // the same, across strokes, until the view shows them as terrain
     std::size_t live_paint_processed{};
     double live_paint_time = -1e30;
     std::string effect_filter, model_filter, manual_model;
@@ -4228,7 +4230,8 @@ void stroke_begin(State &s);
 bool sculpt_dab(State &s, ObjectId target, const TerrainBrushOptions &options, std::string &error);
 bool material_dab(State &s, ObjectId target, const TerrainMaterialPaintOptions &options, std::string &error);
 void stroke_end(State &s);
-void paint_stroke_end(State &s, std::span<const TerrainPoint> stroke, const TerrainPaintOptions &options);
+void paint_stroke_end(State &s, std::span<const TerrainPoint> stroke, const TerrainPaintOptions &options,
+                      std::vector<FaceRef> faces = {});
 // --ui-capture ReBuild with RUT_CAPTURE_ACTION: runs, adjusts and undoes an action and reports what happened.
 bool capture_action(State &s, const std::string &action, std::string &report);
 } // namespace redo_box
@@ -4339,6 +4342,8 @@ void merge_overlapping_terrain(State &s);
 void place_player_start(State &s);
 void place_point_light(State &s);
 void displacement_from_face(State &s);
+// Lays terrain with the face's own material over a brush face, so the terrain brushes work on it.
+bool lay_terrain_on_face(State &s, FaceRef face, double cell_size, std::string &error);
 // map_editor_place.inl
 void place_box(State &s);
 void place_shape(State &s, BrushPrimitiveKind kind);
@@ -6559,9 +6564,12 @@ inline bool viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 
             std::string error;
             set_trigger_draft_class(d, t.trigger_armed, error);
             if (t.trigger_settings.property("classname") == t.trigger_armed)
+            {
+                d.properties.clear(); // the settings began as the start values, so a key taken out stays out
                 for (const auto &[key, value] : t.trigger_settings.properties)
                     if (key != "classname")
                         d.properties[key] = value;
+            }
             d.minimum = t.drawing.bounds.minimum;
             d.maximum = t.drawing.bounds.maximum;
             ObjectId id{};

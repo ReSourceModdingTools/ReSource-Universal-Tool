@@ -34,6 +34,13 @@ void rail_open_paths(State &s)
     s.authoring_page = path_tools::page;
     focus_prop_tab(s, PropTab::Authoring);
 }
+void rail_open_displacement(State &s)
+{
+    activate_authoring(s, AuthoringMode::None);
+    s.authoring_page = 0;
+    s.show_primitives = false;
+    displacement_from_face(s);
+}
 const RailTool rail_tools[] = {
     {"Shape", "Add shape", SI::Geometry, "Solid blocks and shapes that make up the world", "Geometry", nullptr, true},
     {"Surface", "Paint", SI::Paint, "Click a face to give it the current material", nullptr, nullptr, false,
@@ -44,6 +51,11 @@ const RailTool rail_tools[] = {
      rail_authoring<AuthoringMode::Decal>},
     {"Landscape", "Terrain", SI::Sculpt, "Sculpted ground", "Terrain", "Terrain brush", true,
      [](const State &s) { return s.authoring == AuthoringMode::TerrainPaint || s.sculpt_mode; }},
+    {"Landscape", "Displacement", SI::BuildUp, "Turns a brush face into ground you can sculpt", nullptr, nullptr, false,
+     [](const State &s) {
+         return rail_tab<PropTab::Tool>(s) && s.show_displacements && !s.show_primitives;
+     },
+     rail_open_displacement},
     {"Landscape", "Vegetation", SI::Vegetation, "Paints the models you pick where you drag", "Props", "Vegetation",
      false, rail_authoring<AuthoringMode::Vegetation>},
     {"Landscape", "Scatter", SI::Scatter, "Fills an area with the Vegetation tool's models", "Props", "Vegetation",
@@ -52,7 +64,7 @@ const RailTool rail_tools[] = {
      rail_authoring<AuthoringMode::Water>},
     {"Landscape", "Skybox", SI::Sky, "The sky around the map", "Sky", "Skybox", true, rail_page<2>},
     {"Place", "Model", SI::Prop, "Models that decorate the map", "Props", nullptr, true},
-    {"Place", "Generators", SI::Generators, "Buildings, towers, fences, bridges and stairs made from settings", nullptr,
+    {"Place", "Structure Templates", SI::Generators, "Buildings, towers, fences, bridges and stairs made from settings", nullptr,
      nullptr, false, [](const State &s) { return rail_page<brush_presets::page>(s) && s.presets.editing; },
      [](State &s) { brush_presets::open(s, brush_presets::Building); }},
     {"Place", "Entity", SI::Entity, "Things with behaviour, placed as points or volumes", "Entities", nullptr, true},

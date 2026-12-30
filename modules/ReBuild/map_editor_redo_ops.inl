@@ -425,7 +425,8 @@ void stroke_end(State &s)
         ops::offer_material(s, r.token, std::move(r.material));
     r = {};
 }
-void paint_stroke_end(State &s, std::span<const TerrainPoint> stroke, const TerrainPaintOptions &options)
+void paint_stroke_end(State &s, std::span<const TerrainPoint> stroke, const TerrainPaintOptions &options,
+                      std::vector<FaceRef> faces)
 {
     auto &r = stroke_record();
     if (!r.open || stroke.empty())
@@ -445,14 +446,20 @@ void paint_stroke_end(State &s, std::span<const TerrainPoint> stroke, const Terr
     offer(s, token, "Paint terrain",
           {number("Radius", o.radius, "u", u, 0), number("Cell size", o.cell_size, "u", u, 0),
            number("Height", o.height, "u", u)},
-          [points, o, layer, surface_brush](State &st, const std::vector<Field> &f, std::string &err) {
+          [points, o, layer, surface_brush, faces = std::move(faces)](State &st, const std::vector<Field> &f,
+                                                                      std::string &err) {
+              for (const auto &face : faces)
+                  if (!lay_terrain_on_face(st, face, f[1].value, err))
+                      return false;
               auto again = o;
               again.radius = f[0].value;
               again.cell_size = f[1].value;
               again.height = f[2].value;
               ObjectId made = layer;
               TerrainPaintStats stats;
-              if (!commit_terrain_paint(st.editor, *points, again, layer, made, stats, err, &surface_brush))
+              // A face that already had the material only became terrain: nothing was left to paint.
+              if (!commit_terrain_paint(st.editor, *points, again, layer, made, stats, err, &surface_brush) &&
+                  (faces.empty() || !err.empty()))
                   return false;
               st.paint_layer = made;
               return true;

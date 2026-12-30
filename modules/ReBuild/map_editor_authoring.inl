@@ -190,17 +190,15 @@ void draw_editor_authoring_windows(State &s, bool embedded)
     }
     if (s.show_displacements)
     {
-        if (begin("Displacement surfaces", s.show_displacements, {410, 590}))
+        if (begin("Displacement", s.show_displacements, {410, 590}))
         {
-            (void)0;
-            if (ImGui::Button("Select a brush face"))
+            tool_kit::hint(s.selected_face ? "Face picked. Set the surface below, then create it."
+                                           : "Click a brush face in the view to turn it into ground you can sculpt.");
+            if (!s.face_mode && ImGui::Button("Pick a face"))
             {
                 activate_authoring(s, AuthoringMode::None);
                 s.face_mode = true;
             }
-            if (s.selected_face)
-                ImGui::Text("Brush %llu / face %zu", static_cast<unsigned long long>(s.selected_face->brush_id),
-                            s.selected_face->face_index + 1);
             bool settings_changed = false;
             if (s.selected_face)
             {
@@ -230,9 +228,11 @@ void draw_editor_authoring_windows(State &s, bool embedded)
                         s.face_mode = false;
                         s.sculpt_mode = true;
                         s.selected_face.reset();
+                        s.show_displacements = false;
+                        focus_prop_tab(s, PropTab::Terrain); // the brushes that shape it
                         changed(s);
-                        s.displacement_status =
-                            "Surface created. Sculpt, smooth, add noise or paint material blends in Terrain tools.";
+                        s.displacement_status.clear();
+                        s.status = "Surface created. Drag on it to sculpt.";
                     }
                     else
                         s.displacement_status = error;

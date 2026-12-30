@@ -1226,14 +1226,14 @@ RSR_TUTORIAL("reshader.shortcuts", "reshader", "Keyboard shortcuts", "The keys t
         .open("reshader.show", "all")
         .target("reshader.preview")
         .missing(PREVIEW_MISSING);
-    finished_step(t, "Library", "T hides and shows the feature library.")
+    finished_step(t, "The effects", "T hides and shows the list of effects.")
         .target("reshader.preview")
         .focus("reshader.library")
         .missing(PREVIEW_MISSING)
         .action("Press T.")
         .on_state("reshader.library_hidden")
         .request("reshader.hide", "library");
-    finished_step(t, "Library again", "Press the same key to bring it back.")
+    finished_step(t, "The effects again", "Press the same key to bring it back.")
         .target("reshader.preview")
         .missing(PREVIEW_MISSING)
         .action("Press T again.")

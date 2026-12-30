@@ -175,7 +175,8 @@ struct
 } file
 
 // Console: script DEV_SpawnType( "npc_soldier_tf1_bish" ): 1 NPC of any AI type, 99 = an enemy of every player
-void function DEV_SpawnType( string aiType, int team = 99 )
+// skin: the name his model has for it, for a body whose skin says what he is.
+void function DEV_SpawnType( string aiType, int team = 99, string skin = "" )
 {
 	entity player = GetPlayerArray()[0]
 	vector origin = GetPlayerCrosshairOrigin( player )
@@ -184,6 +185,14 @@ void function DEV_SpawnType( string aiType, int team = 99 )
 	SetSpawnOption_AISettings( npc, aiType )
 	DispatchSpawn( npc )
 	file.testSpawned.append( npc )
+	if ( skin != "" )
+	{
+		int index = npc.GetSkinIndexByName( skin )
+		if ( index < 0 )
+			printt( "Test NPC:", npc.GetModelName(), "has no skin", skin )
+		else
+			npc.SetSkin( index )
+	}
 	entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
 	printt( "Test NPC:", aiType, npc.GetModelName(), "in hand", IsValid( held ) ? held.GetWeaponClassName() : "none" )
 }

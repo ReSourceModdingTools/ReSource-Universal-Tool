@@ -119,6 +119,7 @@ class ActuationModule final : public Module, public EngineHands
     bool manages(Handle npc) const override;
     bool bears_arms(Handle npc) const override;
     bool mechanical(Handle npc) const override;
+    void report(const std::string& line) const override;
     std::string native_class(Handle npc) const override;
     bool body(Handle who, BodyFacts& out) const override;
     bool weapon(Handle npc, WeaponFacts& out) const override;
@@ -1277,6 +1278,11 @@ bool ActuationModule::bears_arms(Handle who) const
     // The weapon his type spawns with. The machines and animals have none there.
     return rows && row >= 0 &&
            read<char>(rows, static_cast<std::size_t>(row) * ai_settings_stride_ + at_.default_weapon) != 0;
+}
+
+void ActuationModule::report(const std::string& line) const
+{
+    plugin::log("actuation: %s", line.c_str());
 }
 
 bool ActuationModule::mechanical(Handle who) const

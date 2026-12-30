@@ -22,12 +22,14 @@ enum class Mechanic : std::uint8_t
     stress, // fire at him makes his aim worse
     face,
     pastime, // he sits, leans, drinks and chats while all is calm
-    corpse   // his body is one to find, check, search and carry off
+    corpse,  // his body is one to find, check, search and carry off
+    chosen_clip // the plugin picks him a clip made for soldiers. What the game itself lets him play stays
 };
 
 inline constexpr std::string_view kMechanicNames[] = {"surrender", "drop_weapon", "down",   "dying_clip",
                                                       "stumble",   "flinch",      "cower",  "daze",
-                                                      "stress",    "face",        "pastime", "corpse"};
+                                                      "stress",    "face",        "pastime", "corpse",
+                                                      "chosen_clip"};
 
 inline std::optional<Mechanic> mechanic_named(std::string_view name)
 {

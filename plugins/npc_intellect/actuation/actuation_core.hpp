@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,6 +43,8 @@ class EngineHands
     {
         return {};
     }
+    // A line for the log of the game.
+    virtual void report(const std::string&) const {}
     // The AI settings of his type call him a machine.
     virtual bool mechanical(Handle) const
     {
@@ -580,6 +583,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool own_behavior(Handle npc) const override;
     bool mechanical(Handle npc) const override;
     Mechanics lacks(Handle npc) const override;
+    bool soldiers_clips(Handle npc, std::string_view what) const override;
     bool unarmed(Handle npc) const override;
     bool move_to(Handle npc, const LegRequest& leg) override;
     bool stop_leg(Handle npc) override;
@@ -804,6 +808,7 @@ class ActuationCore final : public Actuation, public ClipHands
     mutable std::map<std::string, ModelClips, std::less<>> models_;
     mutable std::map<std::string, std::vector<ClipFacts>, std::less<>> facts_; // by model
     std::map<Handle, SoldierHands> guests_; // NPCs that are not managed, while a clip plays
+    mutable std::set<std::string> withheld_; // model and use of the clips a machine did without, each told once
     mutable std::string why_;
     mutable Handle asked_ = kNoHandle; // whom the order at work is about, for the debugger
     double now_ = 0;

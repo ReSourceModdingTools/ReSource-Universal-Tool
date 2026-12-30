@@ -457,6 +457,68 @@ void skin_tests()
     check(!book.skins_of("mdl/test/no_such_model.rmdl"), "outfit: a model without a row has no skins");
 }
 
+void body_tests()
+{
+    const OutfitSettings settings = shipped();
+    Kernel kernel;
+    OutfitBook book;
+    book.configure(settings);
+    const auto role_of = [&](const char* model, const std::string& skin, double rank = 0) {
+        Recruit one = recruit(1, rank);
+        one.body = book.body_of(model, [&](const std::string& name) { return name == skin; });
+        Outfit outfit;
+        Appearance look;
+        book.forget(1);
+        book.draw(one, everything, kernel.stream("outfit", 1), outfit, look);
+        check(!one.body || look.swap.empty(), "outfit: a body that says who he is stays");
+        return one.body ? outfit.role : std::string();
+    };
+    check(role_of("models/humans/imc_grunt/battle_rifle/imc_grunt_battle_rifle.rmdl", "") == "rifleman",
+          "outfit: IMC Rifleman of Titanfall 1");
+    check(role_of("models/humans/imc_grunt/captain/imc_grunt_captain.rmdl", "", 2) == "comms",
+          "outfit: IMC Grunt Captain of Titanfall 1, whatever his rank");
+    check(role_of("models/humans/imc_grunt/anti_titan/imc_grunt_anti_titan.rmdl", "") == "demolitionist",
+          "outfit: IMC Anti-Titan of Titanfall 1");
+    const char* const militia = "models/humans/mcor_grunt/battle_rifle/mcor_grunt_battle_rifle.rmdl";
+    check(role_of(militia, "imc_urban") == "shotgunner" && role_of(militia, "").empty(),
+          "outfit: a Militia Rifleman is a Shotgunner only in the colors of the IMC");
+    check(role_of("models/humans/mcor_grunt/captain/mcor_grunt_captain.rmdl", "imc_urban") == "medic",
+          "outfit: a Militia Grunt Captain in the colors of the IMC is a Medic");
+    check(book.skin_tells(militia) && !book.skin_tells("models/humans/grunts/imc_grunt_rifle.rmdl"),
+          "outfit: whose skin says who he is");
+    check(role_of("models/humans/grunts/imc_grunt_shield_captain.rmdl", "").empty() &&
+              role_of("models/humans/grunts/imc_grunt_rifle.rmdl", "").empty(),
+          "outfit: the bodies of Titanfall 2 say nothing");
+
+    check(role_of("models/humans/imc_pilot/male_dm/imc_pilot_male_dm.rmdl", "") == "sniper" &&
+              book.ability(1, settings.cloak.ability),
+          "outfit: IMC Marksman of Titanfall 1 can cloak");
+    Random& chance = kernel.stream("cloak");
+    using Cloak = OutfitBook::Cloak;
+    const CloakSettings& cloak = settings.cloak;
+    const double most = cloak.pause.middle + cloak.pause.margin;
+    check(book.cloak(1, true, true, 0, chance) == Cloak::stays || cloak.pause.middle == 0,
+          "outfit: nobody cloaks as he arrives");
+    check(book.cloak(1, false, true, most, chance) == Cloak::stays, "outfit: who stands does not cloak");
+    check(book.cloak(1, true, false, most, chance) == Cloak::stays, "outfit: who is not free does not cloak");
+    check(book.cloak(1, true, true, most, chance) == Cloak::begins, "outfit: on his way he cloaks");
+    check(book.cloak(1, false, true, most + cloak.stands / 2, chance) == Cloak::stays &&
+              book.cloak(1, false, true, most + cloak.stands, chance) == Cloak::ends,
+          "outfit: the cloak ends where he stays");
+    check(book.cloak(1, true, true, most + cloak.stands + 0.1, chance) == Cloak::stays,
+          "outfit: a pause before he cloaks again");
+    const double again = 2 * most + cloak.stands;
+    check(book.cloak(1, true, true, again, chance) == Cloak::begins &&
+              book.cloak(1, true, true, again + cloak.seconds, chance) == Cloak::stays &&
+              book.cloak(1, true, true, again + cloak.seconds + most, chance) == Cloak::begins,
+          "outfit: a cloak ends by itself and comes back after its pause");
+    Outfit outfit;
+    Appearance look;
+    book.draw(recruit(2), everything, chance, outfit, look, "sniper");
+    check(book.cloak(2, true, true, 1000, chance) == Cloak::stays && !book.ability(2, cloak.ability),
+          "outfit: another sniper has no cloak");
+}
+
 void second_weapon_tests()
 {
     const OutfitSettings settings = shipped();
@@ -503,6 +565,7 @@ void second_weapon_tests()
 
 const npci_tests::Suite suite("outfit", [] {
     second_weapon_tests();
+    body_tests();
     settings_tests();
     skin_tests();
     draw_tests();

@@ -209,6 +209,13 @@ class RepertoireModule final : public Module, public Repertoire
                 why_not = "nothing here can read his body and his clips";
             return false;
         }
+        // The uses sort the clips by what they show, not by whose they are.
+        const auto refused = [&](Handle who) { return !bodies->soldiers_clips(who, ask.use); };
+        if (refused(ask.npc) || std::any_of(ask.partners.begin(), ask.partners.end(), refused))
+        {
+            why_not = "a machine gets no clip of the soldiers";
+            return false;
+        }
         AskState state;
         const auto own = model_of(ask.npc);
         std::vector<std::shared_ptr<const ModelRepertoire>> held;

@@ -42,6 +42,28 @@ def same_build(one, other):
     return all(abs(a - b) <= max(abs(a), abs(b), 1) * HALF_STEP for name in one.keys() & other.keys() for a, b in zip(one[name], other[name]))
 
 
+def _other_file(other, name):
+    row = other.named_model(name)
+    if not row:
+        raise ValueError(f'{name} is not in this {other.data["label"]} install')
+    return Path(other.files([row[:2]])[0][0])
+
+
+def _activities(body, find):
+    """The activities a body has clips for, with those of the animation models it names. find(name): the file of a model."""
+    from port_models import included_routes
+    from resource_model.source_sequences import sequences
+
+    found, seen, waiting = set(), set(), [_plain(body)]
+    while waiting:
+        if (name := waiting.pop()) not in seen:
+            seen.add(name)
+            data = find(name).read_bytes()
+            found.update(activity for _, activity in sequences(data) if activity)
+            waiting += map(_plain, included_routes(data))
+    return found
+
+
 class SourceSet:
     def __init__(self, root, folder):
         self.root, self.folder = Path(root), Path(folder)
@@ -130,10 +152,7 @@ class SourceSet:
         from resource_model.source_sequences import keep_sequences, sequences, set_includes
 
         def read(name):
-            row = other.named_model(name)
-            if not row:
-                raise ValueError(f'{name} is not in this {other.data["label"]} install')
-            return Path(other.files([row[:2]])[0][0])
+            return _other_file(other, name)
 
         path, like = self.folder / _plain(body), read(counterpart).read_bytes()
         if not same_build(path.read_bytes(), like):
@@ -163,6 +182,11 @@ class SourceSet:
             added[copy] = len(own)
         path.write_bytes(set_includes(path.read_bytes(), [*libraries, *added]))
         return added
+
+    def lacks(self, body, like, other):
+        """The activities that like, a body of other (a universal_tf2port.Source), has clips for and body has none for."""
+        ours = _activities(body, lambda name: self.folder / name)
+        return sorted({activity.upper() for activity in _activities(like, lambda name: _other_file(other, name))} - {activity.upper() for activity in ours})
 
     def animate_own(self, body, prefix, labels=None, events=None, other=None):
         """Give body the animation models it names in its own game, and nothing else.

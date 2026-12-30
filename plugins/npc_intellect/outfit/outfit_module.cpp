@@ -28,6 +28,8 @@ constexpr const char* kSecondWeaponTask = "outfit.second_weapon";
 constexpr const char* kBodygroupTask = "outfit.bodygroup";
 constexpr const char* kSkinTask = "outfit.skin";
 constexpr const char* kNamedSkinTask = "outfit.named_skin";
+constexpr const char* kWearsSkinTask = "outfit.wears_skin";
+constexpr const char* kCloakTask = "outfit.cloak";
 constexpr const char* kTopHealthTask = "outfit.top_health";
 constexpr const char* kImmuneTask = "outfit.immune";
 
@@ -139,6 +141,9 @@ class OutfitModule final : public Module, public Outfits
         // Weapons and models change here and not in the middle of a decision.
         for (const Handle who : std::exchange(waiting_, {}))
         {
+            // Where the skin says who he is, it comes first.
+            if (book_.skin_tells(hands_->model_of(who)))
+                draw_skin(who);
             const std::string had = hands_->model_of(who);
             if (!book_.decided(who))
                 dress(who, {}, nullptr);
@@ -273,6 +278,13 @@ class OutfitModule final : public Module, public Outfits
         recruit.squad = view.squad;
         recruit.rank = view.traits.rank;
         recruit.facts = facts_of(who, view);
+        recruit.body = book_.body_of(hands_->model_of(who), [&](const std::string& skin) {
+            Event facts;
+            facts.source = who;
+            facts.time = host_->time();
+            facts.set("skin", std::string_view(skin));
+            return run(kWearsSkinTask, facts);
+        });
         Outfit outfit;
         Appearance look;
         const auto loaded = [this](const std::string& weapon) {
@@ -441,7 +453,26 @@ class OutfitModule final : public Module, public Outfits
             host.kernel().publish(std::move(said));
         }
         for (const auto& [who, body] : bodies)
+        {
             mend(who, body, passed);
+            cloak(who, body, now);
+        }
+    }
+
+    // He goes unseen to where he is going. The game itself ends it as he shoots, for a type with "decloakOnShoot".
+    void cloak(Handle who, const BodyFacts& body, double now)
+    {
+        DroppedWeapon dropped;
+        const bool free = !body.scripted && !hands_->downed(who) && !hands_->stood_down(who) &&
+                          !hands_->weapon_dropped(who, dropped);
+        const auto step = book_.cloak(who, body.moving, free, now, host_->kernel().stream("cloak", who));
+        if (step == OutfitBook::Cloak::stays)
+            return;
+        Event facts;
+        facts.source = who;
+        facts.time = now;
+        facts.set("seconds", step == OutfitBook::Cloak::begins ? book_.settings().cloak.seconds : 0.0);
+        run(kCloakTask, facts);
     }
 
     void mend(Handle who, const BodyFacts& body, double passed)

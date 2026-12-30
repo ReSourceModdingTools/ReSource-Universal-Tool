@@ -262,7 +262,7 @@ bool heard_him(const void* npc, Handle target)
 
 unsigned char __fastcall hook_update(void* npc, void* target, const Vec3* position, int reason, void* reporter)
 {
-    if (!npc || !position || !is_entity(target))
+    if (!npc || !position || !is_entity(target) || g_host->leaves_alone(npc))
         return g_update(npc, target, position, reason, reporter);
     if (reason == g_reasons.heard && !heard_him(npc, handle_of(target)))
         return 0;
@@ -298,7 +298,7 @@ bool __fastcall hook_notice(void* senses, void* target)
     // The game's own answer comes first: it keeps its list of glimpses and lets the NPC turn its head.
     const bool engine = g_notice(senses, target);
     void* const npc = senses ? read<void*>(senses, g_layout.owner) : nullptr;
-    if (!npc || !is_entity(target) ||
+    if (!npc || !is_entity(target) || g_host->leaves_alone(npc) ||
         read<std::int32_t>(npc, g_layout.team) == read<std::int32_t>(target, g_layout.team))
         return engine;
 

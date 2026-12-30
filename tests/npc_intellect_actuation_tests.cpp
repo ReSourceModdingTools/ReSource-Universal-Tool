@@ -356,6 +356,11 @@ struct FakeHands final : EngineHands
     {
         return model_worn;
     }
+    mutable std::vector<std::string> reports;
+    void report(const std::string& line) const override
+    {
+        reports.push_back(line);
+    }
     bool set_model(Handle, const std::string& name, std::string& error) override
     {
         if (!model_loaded)
@@ -1861,6 +1866,12 @@ void captain_tests()
                   (std::string(machine ? "a machine lacks " : "a man has ") + std::string(kMechanicNames[i])).c_str());
         check(scene.core.set_downable(kSoldier, true) != machine, "only a man can lie wounded");
         check(scene.core.drop_weapon(kSoldier, scene.error) != machine, "only a man lets go of his weapon");
+        check(scene.core.soldiers_clips(kSoldier, "turn") != machine && scene.core.soldiers_clips(kMate, "turn") &&
+                  (scene.core.clips(kSoldier) == nullptr) == machine && scene.core.clips(kMate),
+              machine ? "a machine gets no clip measured for soldiers" : "a soldier has his measured clips");
+        check(scene.core.soldiers_clips(kSoldier, "turn") != machine && scene.core.soldiers_clips(kSoldier, "roll") != machine &&
+                  scene.hands.reports.size() == (machine ? 2u : 0u),
+              "each clip a machine does without is told once");
         if (machine)
             check(!scene.core.stand_down(kSoldier, true, scene.error) && !scene.core.stood_down(kSoldier) && !scene.error.empty(),
                   "a machine does not give itself up");

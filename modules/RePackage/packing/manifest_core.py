@@ -37,6 +37,13 @@ PACKABLE_EXTS = {row['ext'].lower() for row in PROFILE['types'] if row['ext']}
 MANIFEST_KEYS = ('name', 'version', 'assetsDir', 'outputDir', 'keepDevOnly', *RPAK['stream_files'])
 
 
+# What a build writes: packages and the files that belong to them.
+FINISHED_EXTS = {
+    x.lower()
+    for x in (RPAK['package_extension'], *RPAK['build_outputs'], *(Path(v).suffix for v in RPAK['stream_files'].values()))
+}
+
+
 def rule(t, key, default=None):
     return TYPE_RULES.get(t, {}).get(key, default)
 
@@ -433,6 +440,9 @@ def add(state, paths, *, declared='', _known_sources=None):
         except Exception as ex:
             state['messages'].append(str(ex))
             t = ''
+        if not t and ext in FINISHED_EXTS:
+            state['messages'].append('This is a finished package. Export its assets in ReSearch first: ' + str(f))
+            continue
         if not t and ext not in PACKABLE_EXTS:
             # No profiled RPAK type reads this format (Source models, images, VTF/VMT, ...).
             state['messages'].append('Convert before packing: ' + str(f))

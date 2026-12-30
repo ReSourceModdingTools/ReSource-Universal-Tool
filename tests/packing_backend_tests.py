@@ -128,6 +128,12 @@ try:
     again = packing.run({}, {'action': 'open', 'path': str(saved)})
     check(again['name'] == 'not ready' and len(again['entries']) == 1, 'and opens as it was')
 
+    finished = [put(WORK / 'finished', 'done' + ext, b'RPak') for ext in ('.rpak', '.starpak', '.opt.starpak', '.starmap')]
+    state = added(WORK / 'finished', finished)
+    check(sum('Export its assets in ReSearch' in m for m in state['messages']) == 4, 'a finished package says where to go')
+    state = added(WORK / 'finished', [put(WORK / 'finished', 'model.mdl', b'IDST')])
+    check(state['messages'][0].startswith('Convert before packing'), 'another format is converted first')
+
     packer = ROOT / 'modules/RePackage/repackage/bin/RePackage.exe'
     packer = Path(os.environ.get('RUT_TEST_PACKER') or packer)
     if packer.is_file():

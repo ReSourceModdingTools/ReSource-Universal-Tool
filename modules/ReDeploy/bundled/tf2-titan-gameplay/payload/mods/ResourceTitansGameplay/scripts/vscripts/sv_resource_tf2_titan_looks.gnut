@@ -1,17 +1,20 @@
-// The camo, the paint and the Titanfall of a Titan, picked by command. Camos and paints have the numbers of Titanfall 2.
+// The camo, the paint, the nose art and the Titanfall of a Titan, picked by command. The looks have the numbers of Titanfall 2.
 global function ResourceTF2TitanLooks_Init
 global function ResourceTF2TitanLooks_Pick
 global function ResourceTF2TitanLooks_Dress
+global function ResourceTF2TitanLooks_SetNoseArt
 
 struct TitanLook
 {
 	int paint = 0
 	int camo = 0
+	int noseArt = 0
 }
 
 struct
 {
 	table<entity, TitanLook> looks // of a player for every Titan they call, or of 1 NPC Titan
+	table<entity, int> noseArts // that a Titan shows now
 	table<entity, string> kits // the passive of a player for the Titanfall
 } file
 
@@ -19,7 +22,9 @@ void function ResourceTF2TitanLooks_Init()
 {
 	AddClientCommandCallback( "resource_titan_camo", ClientCommand_TitanCamo )
 	AddClientCommandCallback( "resource_titan_paint", ClientCommand_TitanPaint )
+	AddClientCommandCallback( "resource_titan_noseart", ClientCommand_TitanNoseArt )
 	AddClientCommandCallback( "resource_titan_titanfall", ClientCommand_TitanTitanfall )
+	AddSoulTransferFunc( MoveNoseArt )
 }
 
 // "resource_titan_camo 40", also next, previous and off. The next Titans of the player wear it too.
@@ -32,6 +37,12 @@ bool function ClientCommand_TitanCamo( entity player, array<string> args )
 bool function ClientCommand_TitanPaint( entity player, array<string> args )
 {
 	PickForPlayer( player, "paint", args )
+	return true
+}
+
+bool function ClientCommand_TitanNoseArt( entity player, array<string> args )
+{
+	PickForPlayer( player, "noseart", args )
 	return true
 }
 
@@ -71,6 +82,24 @@ bool function ResourceTF2TitanLooks_Pick( entity owner, entity titan, string kin
 	if ( owner in file.looks )
 		look = file.looks[ owner ]
 
+	if ( kind == "noseart" )
+	{
+		array<int> arts = NoseArtNumbers( titan )
+		int art = NumberOf( word, look.noseArt, arts )
+		if ( art < 0 )
+		{
+			printt( "[Titan look]", titan, "has no nose art", word, "but these:", ListOf( arts ) )
+			return false
+		}
+
+		// It goes with any camo and any paint.
+		look.noseArt = art
+		file.looks[ owner ] <- look
+		ResourceTF2TitanLooks_SetNoseArt( titan, art )
+		printt( "[Titan look]", titan, "nose art", art )
+		return true
+	}
+
 	bool isCamo = kind == "camo"
 	array<int> numbers = isCamo ? CamoNumbers() : PaintNumbers( titan )
 	int number = NumberOf( word, isCamo ? look.camo : look.paint, numbers )
@@ -101,6 +130,30 @@ void function ResourceTF2TitanLooks_Dress( entity player, TitanLoadoutDef loadou
 	loadout.primeSkinIndex = look.paint
 	loadout.camoIndex = look.camo
 	loadout.primeCamoIndex = look.camo
+	loadout.decalIndex = look.noseArt
+	loadout.primeDecalIndex = look.noseArt
+}
+
+// 0 is the one that the model has itself: no material stands in for that number.
+void function ResourceTF2TitanLooks_SetNoseArt( entity titan, int number )
+{
+	int now = titan in file.noseArts ? file.noseArts[ titan ] : 0
+	if ( number == now )
+		return
+	file.noseArts[ titan ] <- number
+	titan.SetSkinModByName( "decal" + string( number ) )
+}
+
+// The soul goes from the Titan to its Pilot and back, and to nobody when the Titan is gone.
+void function MoveNoseArt( entity soul, entity titan, entity oldTitan )
+{
+	if ( oldTitan == null || !( oldTitan in file.noseArts ) )
+		return
+	if ( titan != null )
+		ResourceTF2TitanLooks_SetNoseArt( titan, file.noseArts[ oldTitan ] )
+	if ( IsValid( oldTitan ) )
+		ResourceTF2TitanLooks_SetNoseArt( oldTitan, 0 ) // a Pilot can get into another Titan later
+	delete file.noseArts[ oldTitan ]
 }
 
 // -1 for a word that names none of the numbers.
@@ -142,6 +195,14 @@ array<int> function PaintNumbers( entity titan )
 		if ( skin != TITAN_SKIN_INDEX_CAMO && titan.GetSkinIndexByName( "skin" + string( skin ) ) > 0 )
 			numbers.append( skin )
 	}
+	return numbers
+}
+
+array<int> function NoseArtNumbers( entity titan )
+{
+	array<int> numbers
+	for ( int number = 1; number < ResourceTF2TitanData_NoseArts( titan.GetModelName() ); number++ )
+		numbers.append( number )
 	return numbers
 }
 

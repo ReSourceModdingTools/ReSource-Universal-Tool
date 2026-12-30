@@ -1220,11 +1220,11 @@ def material_links(mapping):
     return MaterialLinks(targets, guid_targets, family_targets, current_targets)
 
 
-def links_material(links, name, kind):
-    """Whether a material of this name was made for the vertices of a model material of this type."""
+def linked_material(links, name, kind):
+    """What a material of this name became for the vertices of a model material of this type, or None."""
     family, canonical = _material_family(kind), _canonical_material(name)
     target = links.families.get((canonical, family)) or links.targets.get(canonical)
-    return target is not None and _material_family(target['kind']) == family
+    return target if target is not None and _material_family(target['kind']) == family else None
 
 
 def relink_materials(model_file, mapping, *, required_rigid_shader=None):

@@ -357,6 +357,10 @@ class OlderGame(unittest.TestCase):
             self.assertIn(line, text)
         self.assertIn('row.title = "#old_one"', text)
 
+    def test_the_data_script_knows_how_many_nose_arts_a_model_has(self):
+        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], [('mdl/a.rmdl', 30)])
+        self.assertIn('int function ResourceTF2TitanData_NoseArts( asset model )\n{\n\tif ( model == $"mdl/a.rmdl" )\n\t\treturn 30\n\treturn 0\n}', text)
+
     def test_the_titans_of_titanfall_1_are_for_players_and_land_with_a_dome(self):
         folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
         recipe = (folder / 'recipe.py').read_text(encoding='utf-8')

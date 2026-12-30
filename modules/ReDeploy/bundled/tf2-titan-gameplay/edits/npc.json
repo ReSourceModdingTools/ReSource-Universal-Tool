@@ -50,6 +50,7 @@
 				"\t\tnpc.SetSkin( TITAN_SKIN_INDEX_CAMO )\n\t\tnpc.SetCamo( camoIndex )\n": "\t\tResourceTF2Titan_Paint( npc, 0, TITAN_SKIN_INDEX_CAMO, camoIndex )\n",
 				"\t\t\tnpc.SetSkin( skin )\n": "\t\t\tResourceTF2Titan_Paint( npc, skin, TITAN_SKIN_INDEX_CAMO, -1 )\n",
 				"GetTitanDecalIndexFromLoadoutAndPrimeStatus (": "ResourceTF2Titan_DecalIndex(",
+				"npc.SetDecal( decalIndex )": "ResourceTF2TitanLooks_SetNoseArt( npc, decalIndex )",
 				"local maxHealth = GetPlayerSettingsFieldForClassName_Health( npc.ai.titanSettings.titanSetFile )": "float maxHealth = GetGlobalSettingsFloat( npc.ai.titanSettings.titanSetFile, \"health\" )",
 				"npc.SetMaxHealth( maxHealth )": "npc.SetMaxHealth( int( maxHealth ) )",
 				"npc.SetHealth( maxHealth )": "npc.SetHealth( int( maxHealth ) )",

@@ -641,26 +641,37 @@ def choose_packages(named, holders, contents, rank, absent):
     holders(guids) gives the packages of each GUID, contents(packages) their tables. GUIDs that no package of the game
     has are added to absent: the porter decides about those.
     """
-    chosen, named = {}, set(named)
-    while True:
-        have = set().union(*chosen.values()) if chosen else set()
-        first = named - have
-        lacking = first or closure(named, chosen.values()) - have - absent
-        if not lacking:
-            return list(chosen)
-        found = holders(lacking)
-        if not first:
-            absent |= {g for g in lacking if not found.get(g)}
-            lacking -= absent
+    named, dead_ends = set(named), set()
+
+    def extend(chosen):
+        while True:
+            have = set().union(*chosen.values()) if chosen else set()
+            first = named - have
+            lacking = first or closure(named, chosen.values()) - have - absent
             if not lacking:
-                continue
-        tables = contents(sorted({p for g in lacking for p in found.get(g, ())} - chosen.keys()))
-        fits = {p: t for p, t in tables.items() if not (named & have & t.keys())}
-        if not fits:
+                return list(chosen)
+            found = holders(lacking)
+            if first:
+                break
+            absent.update(g for g in lacking if not found.get(g))
+            lacking -= absent
+            if lacking:
+                break
+        held = frozenset(named & have)
+        if first and held in dead_ends:
             return None
+        tables = contents(sorted({p for g in lacking for p in found.get(g, ())} - chosen.keys()))
+        fits = {p: t for p, t in tables.items() if not (held & t.keys())}
         outside = lambda t: len(closure(named & t.keys(), [t]) - t.keys() - absent) if first else 0  # noqa: E731
-        best = max(fits, key=lambda p: (len(fits[p].keys() & lacking), -outside(fits[p]), rank(p)))
-        chosen[best] = fits[best]
+        # The package with the most can leave a rest that only comes together with what it has already, so the others follow.
+        for best in sorted(fits, key=lambda p: (len(fits[p].keys() & lacking), -outside(fits[p]), rank(p)), reverse=True):
+            if done := extend({**chosen, best: fits[best]}):
+                return done
+        if first:
+            dead_ends.add(held)
+        return None
+
+    return extend({})
 
 
 def _same_file(path):

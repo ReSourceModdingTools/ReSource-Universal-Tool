@@ -1,7 +1,7 @@
 """Titans that work: their classes, NPC types, behaviors and loadouts from Titanfall 2, and the game's own Titan scripts brought back."""
 
 import csv
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import sys
 
 import rut_paths
@@ -71,6 +71,12 @@ def table(tools, pak, name, work):
         return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
 
 
+def nose_arts(entries, routes):
+    """[(converted model, how many nose arts it has)] from the list of the source game with the skins of its models."""
+    counts = {route: len(entries.get(PurePosixPath(model.replace('\\', '/')).name.casefold(), {}).get('decals') or ()) for model, route in routes.items()}
+    return sorted((route, count) for route, count in counts.items() if count)
+
+
 def npc_types(job, folder, files, classes, routes, label):
     """Write the types with their behaviors. Season 3 has 2 of the types itself; those get the class and body of the source game."""
     texts, missing = titan_npcs.types(files.names, files.text, classes)
@@ -126,7 +132,7 @@ def build(job):
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
     write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome,
-                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits))
+                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits, nose_arts(source.runtime_skins(), routes)))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT])
     # The 2 mods this one is made for count even while the user has them switched off.

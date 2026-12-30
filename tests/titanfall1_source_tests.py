@@ -439,6 +439,15 @@ class Groups(unittest.TestCase):
         groups = universal_tf2port.Port.groups(SimpleNamespace(source=source, is_cockpit=lambda unit: False), units)
         self.assertEqual([[u['name'] for u in g['units']] for g in groups], [['body', 'arms', 'crate', 'known'], ['panel']])
 
+    def test_the_package_with_the_most_materials_is_left_when_the_rest_does_not_go_with_it(self):
+        packages = {'most': dict.fromkeys('abc', ()), 'left': dict.fromkeys('ab', ()), 'right': dict.fromkeys('cd', ())}
+        choose = lambda names: universal_tf2port.choose_packages(  # noqa: E731
+            names, lambda guids: {g: [p for p in packages if g in packages[p]] for g in guids}, lambda some: {p: packages[p] for p in some}, lambda p: 0, set())
+        self.assertEqual(choose('abcd'), ['left', 'right'])
+        self.assertEqual(choose('abc'), ['most'])
+        del packages['left']
+        self.assertIsNone(choose('abcd'))
+
 
 class Counterparts(unittest.TestCase):
     def test_the_longest_start_counts_and_a_model_without_libraries_keeps_its_own(self):

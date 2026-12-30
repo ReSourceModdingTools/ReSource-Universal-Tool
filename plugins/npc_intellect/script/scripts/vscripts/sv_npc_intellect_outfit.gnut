@@ -6,6 +6,8 @@ global function NpcIntellect_CarrySecondWeapon
 global function NpcIntellect_WearBodygroup
 global function NpcIntellect_WearSkin
 global function NpcIntellect_WearNamedSkin
+global function NpcIntellect_WearsSkin
+global function NpcIntellect_Cloak
 global function NpcIntellect_SetTopHealth
 global function NpcIntellect_SetImmunities
 
@@ -115,6 +117,56 @@ bool function NpcIntellect_WearNamedSkin( entity npc, string skin, int drawn )
         return false
     npc.SetSkin( index )
     return true
+}
+
+// Whether that is the skin he has on, by the name his model has for it.
+bool function NpcIntellect_WearsSkin( entity npc, string skin )
+{
+    if ( !IsValid( npc ) || !npc.IsNPC() )
+        return false
+    int index = npc.GetSkinIndexByName( skin )
+    return index >= 0 && npc.GetSkin() == index
+}
+
+// Cloaks him for that long, 0 ends it. For a type of NPC that has "canCloak". With "decloakOnShoot" the game ends it as
+// he shoots. Fades and sounds are those of a Pilot. The EnableCloak of the game is for players: its end plays a sound
+// only a player can get.
+bool function NpcIntellect_Cloak( entity npc, float seconds )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() )
+        return false
+    if ( seconds <= 0 )
+    {
+        if ( npc.IsCloaked( true ) )
+            npc.SetCloakDuration( 0, 0, CLOAK_FADE_OUT )
+        return true
+    }
+    if ( !npc.CanCloak() || npc.IsCloaked( true ) )
+        return false
+    npc.SetCloakDuration( CLOAK_FADE_IN, seconds, CLOAK_FADE_OUT )
+    thread CloakSoundThread( npc )
+    return true
+}
+
+void function CloakSoundThread( entity npc )
+{
+    npc.EndSignal( "OnDestroy" )
+    EmitSoundOnEntity( npc, "cloak_on_3P" )
+    EmitSoundOnEntity( npc, "cloak_sustain_loop_3P" )
+    OnThreadEnd(
+        function() : ( npc )
+        {
+            if ( !IsValid( npc ) )
+                return
+            StopSoundOnEntity( npc, "cloak_sustain_loop_3P" )
+            if ( npc.IsCloaked( true ) )
+                npc.SetCloakDuration( 0, 0, 0 )
+        }
+    )
+    npc.EndSignal( "OnDeath" )
+    WaitFrame()
+    while ( npc.IsCloaked( true ) )
+        WaitFrame()
 }
 
 // More or less top health. What he has now stays, unless it is above the new top.

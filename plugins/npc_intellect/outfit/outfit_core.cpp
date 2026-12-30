@@ -236,6 +236,24 @@ void read_who_and_weapons(SettingsSection& part, const std::string& place, Row& 
     }
 }
 
+std::map<std::string, double, std::less<>> read_abilities(SettingsSection& part, const std::string& place,
+                                                          SettingsReport& report)
+{
+    std::map<std::string, double, std::less<>> out;
+    const Json* const abilities = part.nested("abilities");
+    if (!abilities)
+        return out;
+    if (abilities->IsObject())
+        for (const auto& ability : abilities->GetObject())
+            if (ability.value.IsNumber())
+                out.emplace(ability.name.GetString(), ability.value.GetDouble());
+            else
+                report.errors.push_back(place + ".abilities." + ability.name.GetString() + " needs a number");
+    else
+        report.errors.push_back(place + ".abilities needs names with numbers");
+    return out;
+}
+
 RoleRow read_role(const Json& entry, SettingsSection& part, const std::string& place, SettingsReport& report)
 {
     RoleRow row;
@@ -248,17 +266,7 @@ RoleRow read_role(const Json& entry, SettingsSection& part, const std::string& p
         row.seniority = read_spread(spread, place + ".seniority", report);
     if (const Json* const traits = part.nested("traits"))
         row.traits = read_curves(traits, place + ".traits", report);
-    if (const Json* const abilities = part.nested("abilities"))
-    {
-        if (abilities->IsObject())
-            for (const auto& ability : abilities->GetObject())
-                if (ability.value.IsNumber())
-                    row.abilities.emplace(ability.name.GetString(), ability.value.GetDouble());
-                else
-                    report.errors.push_back(place + ".abilities." + ability.name.GetString() + " needs a number");
-        else
-            report.errors.push_back(place + ".abilities needs names with numbers");
-    }
+    row.abilities = read_abilities(part, place, report);
     if (const Json* const auras = part.nested("auras"))
         each(auras, place + ".auras", report, [&](const Json&, SettingsSection& aura, const std::string& where) {
             Aura one;
@@ -408,6 +416,33 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                 next.skins.push_back(std::move(row));
             });
         ids.clear();
+        if (const Json* const rows = file.nested("bodies"))
+            each(rows, "bodies", report, [&](const Json& entry, SettingsSection& part, const std::string& place) {
+                BodyRow row;
+                read_id(part, place, ids, row.id, report);
+                row.models = words_of(entry, part, "models");
+                if (row.models.empty())
+                    report.errors.push_back(place + ".models needs a part of the name of a model");
+                row.skins = words_of(entry, part, "skins");
+                part.words("role", row.role);
+                if (std::find(roles.begin(), roles.end(), row.role) == roles.end())
+                    report.errors.push_back(place + ": there is no role " + row.role);
+                row.abilities = read_abilities(part, place, report);
+                next.bodies.push_back(std::move(row));
+            });
+        if (const Json* const row = file.nested("cloak"))
+        {
+            SettingsSection part(row, "cloak", report);
+            part.words("ability", next.cloak.ability);
+            if (next.cloak.ability.empty())
+                report.errors.push_back("cloak needs the ability of who can do it");
+            part.positive("seconds", next.cloak.seconds);
+            SettingsSection pause(part.nested("pause"), "cloak.pause", report);
+            pause.number("middle", next.cloak.pause.middle);
+            pause.number("margin", next.cloak.pause.margin);
+            part.number("stands", next.cloak.stands);
+        }
+        ids.clear();
         each(file.nested("effects"), "effects", report,
              [&](const Json&, SettingsSection& part, const std::string& place) {
                  EffectRow row;
@@ -454,6 +489,64 @@ const SkinRow* OutfitBook::skins_of(std::string_view model) const
     return nullptr;
 }
 
+namespace
+{
+bool names_part_of(const BodyRow& row, std::string_view model)
+{
+    return std::any_of(row.models.begin(), row.models.end(),
+                       [&](const std::string& part) { return model.find(part) != std::string_view::npos; });
+}
+} // namespace
+
+const BodyRow* OutfitBook::body_of(std::string_view model, const Wears& wears) const
+{
+    for (const BodyRow& row : settings_.bodies)
+        if (names_part_of(row, model) && (row.skins.empty() || (wears && std::any_of(row.skins.begin(), row.skins.end(), wears))))
+            return &row;
+    return nullptr;
+}
+
+bool OutfitBook::skin_tells(std::string_view model) const
+{
+    return std::any_of(settings_.bodies.begin(), settings_.bodies.end(),
+                       [&](const BodyRow& row) { return !row.skins.empty() && names_part_of(row, model); });
+}
+
+OutfitBook::Cloak OutfitBook::cloak(Handle who, bool moves, bool free, double now, Random& chance)
+{
+    const CloakSettings& settings = settings_.cloak;
+    if (settings.ability.empty() || !ability(who, settings.ability))
+        return Cloak::stays;
+    const auto pause = [&] {
+        return std::max(0.0, settings.pause.middle + chance.range(-settings.pause.margin, settings.pause.margin));
+    };
+    const auto [known, first] = cloaks_.try_emplace(who);
+    Cloaked& his = known->second;
+    if (first)
+        his.next = now + chance.real() * pause();
+    if (moves)
+        his.moved = now;
+    if (his.on)
+    {
+        // The game ends it by itself when its time is over.
+        if (now >= his.until)
+            his.on = false;
+        else if (!free || now >= his.moved + settings.stands)
+        {
+            his.on = false;
+            his.next = now + pause();
+            return Cloak::ends;
+        }
+        return Cloak::stays;
+    }
+    if (!moves || !free || now < his.next)
+        return Cloak::stays;
+    his.on = true;
+    his.until = now + settings.seconds;
+    his.next = his.until + pause();
+    return Cloak::begins;
+}
+
 std::string OutfitBook::draw_skin(const SkinRow& row, Random& chance)
 {
     double total = 0;
@@ -486,12 +579,16 @@ bool OutfitBook::set_skin_share(std::string_view id, std::string_view name, doub
 bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chance, Outfit& out, Appearance& look,
                       std::string_view role)
 {
+    if (role.empty() && recruit.body)
+        role = recruit.body->role;
     Man& man = men_[recruit.who];
     // Another role takes nothing off his back.
     const std::string on_his_back = man.outfit.second_weapon;
     const std::vector<std::string> what_for = man.second_purposes;
     man = {};
     man.squad = recruit.squad;
+    if (recruit.body)
+        man.abilities = recruit.body->abilities;
 
     // The weapon entry of each open role. A role whose weapons this level lacks is not open: its traits fit them.
     struct Open
@@ -582,7 +679,8 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
     {
         if (!one.roles.empty() && std::find(one.roles.begin(), one.roles.end(), row.id) == one.roles.end())
             continue;
-        look.swap.insert(look.swap.end(), one.swap.begin(), one.swap.end());
+        if (!recruit.body)
+            look.swap.insert(look.swap.end(), one.swap.begin(), one.swap.end());
         for (const std::string& group : one.bodygroups)
             look.bodygroups.emplace_back(group, chance.real());
         if (const int* const skin = pick(one.skins, chance))
@@ -661,6 +759,7 @@ void OutfitBook::forget(Handle who)
 {
     men_.erase(who);
     gifts_.erase(who);
+    cloaks_.erase(who);
     running_.erase(who);
     const auto his = [&](const auto& entry) { return entry.first.first == who; };
     std::erase_if(given_, his);
@@ -672,6 +771,7 @@ void OutfitBook::clear()
     men_.clear();
     since_second_.clear();
     gifts_.clear();
+    cloaks_.clear();
     running_.clear();
     given_.clear();
     got_.clear();
@@ -796,7 +896,10 @@ const double* OutfitBook::ability(Handle who, std::string_view name) const
     const RoleRow* const role = role_of(who);
     if (!role)
         return nullptr;
-    const auto found = role->abilities.find(name);
-    return found != role->abilities.end() ? &found->second : nullptr;
+    if (const auto found = role->abilities.find(name); found != role->abilities.end())
+        return &found->second;
+    const auto& his = men_.at(who).abilities;
+    const auto found = his.find(name);
+    return found != his.end() ? &found->second : nullptr;
 }
 } // namespace npci

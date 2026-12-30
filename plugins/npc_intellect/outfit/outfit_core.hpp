@@ -123,6 +123,25 @@ struct SkinRow
     std::vector<std::pair<std::string, std::string>> swap; // as in LookRow, for whoever gets a skin his model lacks
 };
 
+// A body that says what its man is, whoever he stands with: he gets the role and keeps the body.
+struct BodyRow
+{
+    std::string id;
+    std::vector<std::string> models; // a part of the name of the model somebody has
+    std::vector<std::string> skins;  // he wears 1 of these. Empty: any
+    std::string role;
+    std::map<std::string, double, std::less<>> abilities; // besides those of the role
+};
+
+// How somebody with the ability goes unseen from one place to the next.
+struct CloakSettings
+{
+    std::string ability;
+    double seconds = 0;
+    Spread pause;      // before he does it again
+    double stands = 0; // seconds he stands before it ends
+};
+
 // Something a man does to another one near him, with an end and a pause.
 struct EffectRow
 {
@@ -152,6 +171,8 @@ struct OutfitSettings
     std::vector<ExperienceRow> experience;
     std::vector<LookRow> looks;
     std::vector<SkinRow> skins;
+    std::vector<BodyRow> bodies;
+    CloakSettings cloak;
     std::vector<EffectRow> effects;
 };
 
@@ -163,6 +184,7 @@ struct Recruit
     SquadId squad = kNoSquad;
     double rank = 0;
     SoldierFacts facts;
+    const BodyRow* body = nullptr; // what his body says he is
 };
 
 struct Appearance
@@ -229,6 +251,22 @@ class OutfitBook
     // The first row for a model, null without one. A skin from it, empty: he keeps what he has.
     const SkinRow* skins_of(std::string_view model) const;
     static std::string draw_skin(const SkinRow& row, Random& chance);
+    // Whether he wears the skin of that name now.
+    using Wears = std::function<bool(const std::string& skin)>;
+    // The first row for a model and the skin on it, null without one.
+    const BodyRow* body_of(std::string_view model, const Wears& wears) const;
+    bool skin_tells(std::string_view model) const;
+
+    // Whether somebody with the ability starts or ends to be cloaked now. moves: he is on his way somewhere. free:
+    // nothing else has his body.
+    enum class Cloak : std::uint8_t
+    {
+        stays,
+        begins,
+        ends
+    };
+    Cloak cloak(Handle who, bool moves, bool free, double now, Random& chance);
+
     // Until the file is read again.
     bool set_skin_share(std::string_view row, std::string_view skin, double share);
 
@@ -243,6 +281,14 @@ class OutfitBook
         bool dressed = false;
         Outfit outfit;
         std::vector<std::string> second_purposes;
+        std::map<std::string, double, std::less<>> abilities; // of his body
+    };
+    struct Cloaked
+    {
+        double until = 0;  // of the one he has
+        double next = 0;   // when he may do it again
+        double moved = 0;  // when he was last on his way
+        bool on = false;
     };
     // The strongest of each kind.
     struct Given
@@ -266,6 +312,7 @@ class OutfitBook
     std::map<Handle, Man> men_;
     std::map<std::string, int> since_second_; // men who could have had one since the last who got it, by row
     std::map<Handle, Gifts> gifts_;
+    std::map<Handle, Cloaked> cloaks_;
     std::map<Handle, std::map<std::string, Running>> running_; // who has it, by effect
     // When an effect was last given by and to somebody.
     std::map<std::pair<Handle, std::string>, double> given_, got_;

@@ -952,6 +952,26 @@
     ]
    }
   ],
+  "outfit.wears_skin": [
+   {
+    "function": "NpcIntellect_WearsSkin",
+    "signature": "bool functionref( entity, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "skin" }
+    ]
+   }
+  ],
+  "outfit.cloak": [
+   {
+    "function": "NpcIntellect_Cloak",
+    "signature": "bool functionref( entity, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "float", "from": "seconds" }
+    ]
+   }
+  ],
   "outfit.top_health": [
    {
     "function": "NpcIntellect_SetTopHealth",

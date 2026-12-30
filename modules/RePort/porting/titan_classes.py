@@ -21,8 +21,6 @@ MODS = 'classmods'
 WORDS = {'armortype': {'normal': 0, 'heavy': 1}, 'smartammolocktype': {'none': 0, 'small': 1, 'large': 2, 'special': 3, 'any': 4}}
 TITAN = 1  # generalClass
 GIBS = re.compile(r'precache_gibmodel(\d+)')
-# Season 3 plays these from the view of the pilot and from outside; Titanfall 2 has 1 name.
-SOUNDS = {'sound_crouchtostand': 'sound_crouchtostand_{}', 'sound_standtocrouch': 'sound_standtocrouch_{}', 'sound_wallrunimpact': 'sound_wallrunimpact_{}'}
 # The engine reads a number up to the first letter that does not belong to it, so "250//280" is 250.
 LEADING = re.compile(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?=//)')
 TYPE, CAMPAIGN_TYPE = 'aisettingsfile', 'sp_aisettingsfile'
@@ -113,8 +111,7 @@ def class_changes(row, fields, native, models):
     known, pose_defaults = native
     settings, own = row['settings'], {f['name'].casefold(): f for f in fields}
     source = {**{k: v for k, v in known.items() if v is not None}, **settings['top'], **settings['global']}
-    for old, new in SOUNDS.items():
-        source.update({new.format(view): source[old] for view in ('1p', '3p') if old in source and new.format(view) in own})
+    source = movement_profile.split_sounds(source, own)
     values, unplaced = {}, []
     for key, value in source.items():
         field = own.get(key)
@@ -153,7 +150,7 @@ def class_changes(row, fields, native, models):
             else:
                 made[given[key]['name']] = v
         poses.append(player_settings.settings_object(rows, made))
-    return {**values, 'poseSettings': poses}, sorted(set(unplaced) - SOUNDS.keys() - {k for k in unplaced if GIBS.fullmatch(k)})
+    return {**values, 'poseSettings': poses}, sorted(set(unplaced) - movement_profile.SPLIT_SOUNDS.keys() - {k for k in unplaced if GIBS.fullmatch(k)})
 
 
 def modifiers(row, layout, template, models):

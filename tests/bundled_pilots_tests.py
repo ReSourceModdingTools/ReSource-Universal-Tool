@@ -51,6 +51,14 @@ class Movement(unittest.TestCase):
         self.assertFalse(movement_profile.convertible('1 2', 'float3', 'x'))
         self.assertTrue(movement_profile.convertible('1 2 3', 'float3', 'x'))
 
+    def test_1_sound_of_titanfall_2_fills_both_views(self):
+        sets = {'a.set': '"PlayerSettings" { "global" { "sound_wallrunImpact" "wallrun_impact" "sound_wallrunSlip" "" } }'}
+        names = ('sound_wallrunImpact_1p', 'sound_wallrunImpact_3p', 'sound_wallrunSlip')
+        fields = [*(field(n, 'stock', 'string') for n in names), field('poseSettings', [[]] * len(movement_profile.POSES), 'array')]
+        values, _, missing = movement_profile.profile(fields, movement_profile.lineage(sets.__getitem__, 'a.set'), ({}, {}))
+        self.assertEqual([values[n] for n in names], ['wallrun_impact', 'wallrun_impact', ''])
+        self.assertEqual([], missing)
+
     def test_changed_settings_keep_every_other_field(self):
         fields = [field('jumpHeight', 60.0), field('other', 5, 'int')]
         found = dict(player_settings.settings_object(fields, {'jumpHeight': 80.0}))

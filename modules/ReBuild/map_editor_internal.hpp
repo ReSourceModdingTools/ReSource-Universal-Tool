@@ -2827,6 +2827,7 @@ struct State
         std::vector<Entity> shown_entities;
         std::vector<TerrainMesh> shown_terrains;
         std::uint64_t shown_serial{}; // new value whenever shown* change (place_refresh)
+        bool entity_keys{};           // 1 entity picked by its class: the Place pane edits its keys before the click
         std::uint64_t armed_serial{}; // new value for each begin_placement, so a pane knows its own hologram
         std::vector<std::array<Vec3, 2>> edges; // turned and rested on z=0
         Vec3 rest{};                            // lift that rests the turned payload on z=0
@@ -4354,6 +4355,10 @@ void update_placement(State &s, std::vector<Brush> brushes, std::vector<Entity> 
 double turn_keys(int *axis, std::string &typed, bool hovered);
 void turn_hint(ImDrawList *draw, ImVec2 origin, ImVec2 size, const int *axis, const std::string &typed);
 void arm_entity_placement(State &s, Entity e);
+// The keys of an entity that is still on the cursor, on top of the Place pane. Draws nothing for other holograms.
+void placement_entity_keys(State &s, ID3D11Device *device);
+// Name, rotation (when turns) and class keys of an entity that is not in the map yet. True when one changed.
+bool next_entity_rows(State &s, Entity &entity, ID3D11Device *device, bool turns);
 bool begin_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place, std::string &message,
                             std::vector<std::string> point_keys);
 bool refresh_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place,
@@ -5960,6 +5965,7 @@ struct Tools
     std::size_t pick_output{};
     bool pick_new{};
     double trigger_height = 128;
+    Entity trigger_settings, npc_settings; // keys the user set for the next trigger and the next NPC or point
     tk::BoxDraw drawing;
     ObjectId drawing_selects{}; // a click (no drag) that started on this entity selects it
     tk::BoxDrag handles;
@@ -6552,6 +6558,10 @@ inline bool viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 
             TriggerDraft d;
             std::string error;
             set_trigger_draft_class(d, t.trigger_armed, error);
+            if (t.trigger_settings.property("classname") == t.trigger_armed)
+                for (const auto &[key, value] : t.trigger_settings.properties)
+                    if (key != "classname")
+                        d.properties[key] = value;
             d.minimum = t.drawing.bounds.minimum;
             d.maximum = t.drawing.bounds.maximum;
             ObjectId id{};
@@ -6663,6 +6673,9 @@ inline bool viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 
             e.set_property("classname", classname);
             e.set_property("origin", number_text(at.x) + " " + number_text(at.y) + " " + number_text(at.z));
             e.set_property("angles", "0 " + number_text(std::round(yaw)) + " 0");
+            if (t.npc_settings.property("classname") == classname)
+                for (const auto &[key, value] : t.npc_settings.properties)
+                    e.set_property(key, value);
             d.entities.push_back(std::move(e));
             return true;
         }))

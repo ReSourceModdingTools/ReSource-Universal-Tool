@@ -6,12 +6,6 @@ namespace gameplay_tools
 {
 
 // ------------------------------------------------------------------ panel pieces
-// The tile under the mouse this frame, so a panel can describe it below its grid.
-inline const Entry *&hovered_tile()
-{
-    static const Entry *e = nullptr;
-    return e;
-}
 // Model a class's tile shows: the same rule the placement hologram uses (placement::class_model), so a tile and the
 // hologram it arms show one model.
 inline const std::string &class_model(std::string_view classname)
@@ -87,8 +81,6 @@ bool tiles(const Group &g, const std::string &filter, std::string &armed, bool t
                 picked = true;
             }
             ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                hovered_tile() = e;
             if (!why.empty() || !note.empty())
                 tk::tip((e->about + "\n" + (why.empty() ? note : why)).c_str());
             else
@@ -412,6 +404,26 @@ inline void outputs_list(State &s, ObjectId id, bool can_edit)
 }
 
 // ------------------------------------------------------------------ panels
+// Keys of the armed class before it is placed. Another class starts from its own defaults.
+inline void next_settings(State &s, const char *title, const std::string &armed, Entity &settings, bool turns,
+                          bool can_edit)
+{
+    if (armed.empty())
+        return;
+    if (settings.property("classname") != armed)
+    {
+        settings = {};
+        settings.set_property("classname", armed);
+    }
+    ImGui::PushID(title);
+    if (panel_ui::group(title))
+    {
+        ImGui::BeginDisabled(!can_edit);
+        next_entity_rows(s, settings, tk::panel_device(), turns);
+        ImGui::EndDisabled();
+    }
+    ImGui::PopID();
+}
 inline void npc_panel(State &s, ID3D11Device *device, bool can_edit)
 {
     auto &t = tools();
@@ -419,15 +431,7 @@ inline void npc_panel(State &s, ID3D11Device *device, bool can_edit)
     refresh(s);
     tk::hint("Pick a tile, then click in the viewport. Esc stops placing.");
     tk::presets("npcs");
-    tk::search("##npc-search", t.npc_search, "Search NPCs and points");
-    ImGui::BeginDisabled(!can_edit);
-    for (const auto &g : npc_tiles())
-        if (tiles(g, t.npc_search, t.npc_armed, true, device, [](std::string_view) { return true; }))
-        {
-            t.npc_graph = g.spec->ai_graph;
-            t.pick = Pick::None;
-        }
-    ImGui::EndDisabled();
+    next_settings(s, "Settings of the next one", t.npc_armed, t.npc_settings, true, can_edit);
     if (const auto id = selected_entity(s); id && node(id))
     {
         const auto *n = node(id);
@@ -458,6 +462,16 @@ inline void npc_panel(State &s, ID3D11Device *device, bool can_edit)
             rebuild_and_focus(s, false);
         }
     }
+    // What can be placed comes last, under every setting.
+    tk::search("##npc-search", t.npc_search, "Search NPCs and points");
+    ImGui::BeginDisabled(!can_edit);
+    for (const auto &g : npc_tiles())
+        if (tiles(g, t.npc_search, t.npc_armed, true, device, [](std::string_view) { return true; }))
+        {
+            t.npc_graph = g.spec->ai_graph;
+            t.pick = Pick::None;
+        }
+    ImGui::EndDisabled();
 }
 inline void trigger_panel(State &s, bool can_edit)
 {
@@ -478,9 +492,25 @@ inline void trigger_panel(State &s, bool can_edit)
         t.trigger_armed.clear();
     tk::hint("Pick a type, then drag in the viewport to draw a trigger.");
     tk::presets("triggers");
+    // What the armed type does; the tiles explain the others on hover.
+    if (const Entry *shown = find_entry(trigger_tiles(), t.trigger_armed); shown && shown->described)
+        ImGui::TextWrapped("%s", shown->about.c_str());
+    tk::value("Height (u)", "##trigger-height", t.trigger_height, std::max(1., double(s.grid)) * .25, 1, tool_extent(s),
+              "%.0f", "Height of new triggers");
+    if (selected)
+    {
+        kit::section_title(caption(*selected).c_str());
+        if (const auto *e = find_entry(trigger_tiles(), selected->classname))
+            tk::tip(e->about.c_str());
+        outputs_list(s, id, can_edit);
+        if (panel_ui::group("Trigger settings"))
+            engine_keys(s, id, can_edit);
+    }
+    else
+        next_settings(s, "Settings of the next trigger", t.trigger_armed, t.trigger_settings, false, can_edit);
+    // The types to pick from come last, under every setting.
     tk::search("##trigger-search", t.trigger_search, "Search trigger types");
     ImGui::BeginDisabled(!can_edit);
-    hovered_tile() = nullptr;
     for (const auto &g : trigger_tiles())
         if (tiles(g, t.trigger_search, t.trigger_armed, false, tk::panel_device(),
                   [](std::string_view c) { return trigger_placeable(c); }) &&
@@ -499,24 +529,5 @@ inline void trigger_panel(State &s, bool can_edit)
             });
         }
     ImGui::EndDisabled();
-    // What the hovered (else the armed) type does, always visible under the grid.
-    {
-        const Entry *shown = hovered_tile();
-        if (!shown)
-            shown = find_entry(trigger_tiles(), t.trigger_armed);
-        if (shown && shown->described)
-            ImGui::TextWrapped("%s", shown->about.c_str());
-    }
-    tk::value("Height (u)", "##trigger-height", t.trigger_height, std::max(1., double(s.grid)) * .25, 1, tool_extent(s),
-              "%.0f", "Height of new triggers");
-    if (selected)
-    {
-        kit::section_title(caption(*selected).c_str());
-        if (const auto *e = find_entry(trigger_tiles(), selected->classname))
-            tk::tip(e->about.c_str());
-        outputs_list(s, id, can_edit);
-        if (tk::advanced("trigger-keys", "Trigger properties"))
-            engine_keys(s, id, can_edit);
-    }
 }
 }

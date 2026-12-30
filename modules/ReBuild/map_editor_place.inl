@@ -486,6 +486,9 @@ void draw_place_panel(State &s, ID3D11Device *device)
             return;
         }
         head();
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+        placement_entity_keys(s, device);
+        ImGui::PopStyleVar();
         if (rt.place_open == -2)
         {
             bool close = false;

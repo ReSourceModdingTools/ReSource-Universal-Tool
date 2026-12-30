@@ -838,6 +838,7 @@ void arm_entity_placement(State &s, Entity e)
     e.set_property("origin", "0 0 0");
     const auto name = e.property("classname");
     begin_placement(s, {}, {std::move(e)});
+    s.place.entity_keys = true;
     s.status = "Click to place " + name + ". Esc cancels.";
 }
 // What a tool adds to a copy of the map; empty, with the reason in message, when it adds nothing.

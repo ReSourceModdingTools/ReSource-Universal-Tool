@@ -268,6 +268,73 @@ void model_place_key(State &s, const Entity &entity, const std::string &cls, con
     }
     ImGui::PopID();
 }
+// The class's own editor keys (schema class_keys shortcuts), then every other key it takes.
+void class_key_rows(State &s, const Entity &entity, const std::string &cls, const std::set<std::string> &keys, bool live,
+                    ID3D11Device *device, std::optional<PropEdit> &edit)
+{
+    static std::string key_filter;
+    std::vector<std::string> shortcuts;
+    for (const auto *row : rb_class_keys_s3(cls))
+        if (row->shortcut && keys.count(std::string(row->name)) &&
+            std::find(shortcuts.begin(), shortcuts.end(), row->name) == shortcuts.end())
+            shortcuts.emplace_back(row->name);
+    for (const auto &key : shortcuts)
+        model_place_key(s, entity, cls, key, live, device, edit);
+    // A class without shortcuts shows its keys at once.
+    if (keys.size() <= shortcuts.size() ||
+        !ImGui::CollapsingHeader("More keys", shortcuts.empty() ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+        return;
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##place-key-filter", "Filter keys", &key_filter);
+    for (const auto &key : keys)
+        if (std::find(shortcuts.begin(), shortcuts.end(), key) == shortcuts.end() &&
+            (key_filter.empty() || ImStristr(key.c_str(), nullptr, key_filter.c_str(), nullptr)))
+            model_place_key(s, entity, cls, key, live, device, edit);
+}
+bool next_entity_rows(State &s, Entity &entity, ID3D11Device *device, bool turns)
+{
+    const auto cls = entity.property("classname");
+    std::optional<PropEdit> edit;
+    if (turns)
+    {
+        static constexpr const char *names[] = {"P", "Y", "R"};
+        Vec3 a{};
+        placement::read3(entity.property("angles"), a);
+        double v[] = {a.x, a.y, a.z};
+        if (inspector_pickers::number_row("rotation", "Rotation", names, v, 1, -std::numeric_limits<double>::max(),
+                                          "%.2f", true, "Pitch, yaw and roll in degrees", false) >= 0)
+            edit = {"angles", placement::text3({v[0], v[1], v[2]})};
+    }
+    std::set<std::string> keys;
+    prop_schema_choices(keys, cls);
+    for (const auto &[key, value] : entity.properties)
+        keys.insert(key);
+    // The class was picked, the viewport sets the position, and rotation has its own row.
+    for (auto frame : {"classname", "origin", "angles"})
+        keys.erase(frame);
+    class_key_rows(s, entity, cls, keys, true, device, edit);
+    if (!edit)
+        return false;
+    if (edit->second.empty())
+        std::erase_if(entity.properties, [&](const auto &kv) { return kv.first == edit->first; });
+    else
+        entity.set_property(edit->first, edit->second);
+    return true;
+}
+void placement_entity_keys(State &s, ID3D11Device *device)
+{
+    if (!placing(s) || !s.place.entity_keys || s.place.entities.size() != 1)
+        return;
+    Entity entity = s.place.entities.front();
+    ImGui::PushID("placement-entity-keys");
+    if (rsr::ui::section_header("Settings of the next entity"))
+    {
+        ImGui::TextWrapped("%s", model_class_label(entity.property("classname")).c_str());
+        if (next_entity_rows(s, entity, device, true))
+            update_placement(s, {}, {std::move(entity)});
+    }
+    ImGui::PopID();
+}
 // Sets a key of the placed entity, or of the model placed next (placed null). An empty value removes the key.
 bool model_row_put(State &s, const Entity *placed, const PropEdit &edit)
 {
@@ -301,7 +368,6 @@ bool model_rows(State &s, const Entity *placed, const Entity &entity, bool pane,
 {
     // Process lifetime: the previews hold GPU resources that must not be released after the device at exit.
     static auto &previews = *new std::array<PropPreview, 2>;
-    static std::string key_filter;
     namespace pick = inspector_pickers;
     const auto cls = entity.property("classname"), path = entity.property("model");
     const auto owner = "model-" + std::to_string(entity.id);
@@ -382,23 +448,7 @@ bool model_rows(State &s, const Entity *placed, const Entity &entity, bool pane,
     {
         for (auto frame : {"classname", "model", "origin", "angles", "modelscale", "skin"})
             keys.erase(frame);
-        // The class's own editor keys (schema class_keys shortcuts), then every other key it takes.
-        std::vector<std::string> shortcuts;
-        for (const auto *row : rb_class_keys_s3(cls))
-            if (row->shortcut && keys.count(std::string(row->name)) &&
-                std::find(shortcuts.begin(), shortcuts.end(), row->name) == shortcuts.end())
-                shortcuts.emplace_back(row->name);
-        for (const auto &key : shortcuts)
-            model_place_key(s, entity, cls, key, live, device, edit);
-        if (ImGui::CollapsingHeader("More keys"))
-        {
-            ImGui::SetNextItemWidth(-1);
-            ImGui::InputTextWithHint("##place-key-filter", "Filter keys", &key_filter);
-            for (const auto &key : keys)
-                if (std::find(shortcuts.begin(), shortcuts.end(), key) == shortcuts.end() &&
-                    (key_filter.empty() || ImStristr(key.c_str(), nullptr, key_filter.c_str(), nullptr)))
-                    model_place_key(s, entity, cls, key, live, device, edit);
-        }
+        class_key_rows(s, entity, cls, keys, live, device, edit);
     }
     ImGui::PopID();
     if (!type.empty())

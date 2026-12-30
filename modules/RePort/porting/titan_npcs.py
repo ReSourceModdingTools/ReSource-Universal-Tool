@@ -89,6 +89,7 @@ STRUCTS = """global struct ResourceTF2TitanClass
 global struct ResourceTF2TitanLoadout
 {
 	string titanClass
+	string title
 	string primeRef
 	bool playable
 	int difficulty
@@ -116,7 +117,8 @@ def _flag(row, name):
 
 def data_rows(rows, properties):
     """The fields of the 2 structs, for the classes and for the loadouts of the source game. A row of the loadouts can also have the
-    names of weapon mods: {'primaryMods': [name]}, and the passives that Titans of a player get: {'passives': [name]}."""
+    names of weapon mods: {'primaryMods': [name]}, the passives that Titans of a player get: {'passives': [name]}, and the name that
+    players read: {'title': text}. Without one the text of the source game for the Titan is used."""
     known = {row['id'] for row in rows}
     classes = [[f'settings = $"{titan_classes.route(r["id"])}"', f'name = {quote(r["id"])}', f'path = {quote(titan_classes.route(r["id"]))}',
                 *(f'{field} = {_flag(r, key)}' for field, key in FLAGS.items()),
@@ -127,7 +129,8 @@ def data_rows(rows, properties):
         sets = {key: row.get(key, '').casefold() for key in ('setFile', 'primeSetFile')}
         if sets['setFile'] not in known:
             raise ValueError(f'The Titan {row["titanRef"]} has no class {row["setFile"]}')
-        loadouts.append([f'titanClass = {quote(row["titanRef"])}', f'primeRef = {quote(row.get("primeTitanRef", ""))}',
+        loadouts.append([f'titanClass = {quote(row["titanRef"])}', f'title = {quote(row.get("title", "#" + row["titanRef"]))}',
+                         f'primeRef = {quote(row.get("primeTitanRef", ""))}',
                          f'playable = {row["mp_npcUseAllowed"].casefold()}', f'difficulty = {int(row["difficulty"])}',
                          *(f'{key} = $"{titan_classes.route(name)}"' for key, name in sets.items() if name in known),
                          *(f'{key} = {quote(row[key])}' for key in PARTS),

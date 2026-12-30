@@ -1,4 +1,4 @@
-"""The Titans of Titanfall 1 as NPC Titans that fight, on top of the classes and NPC types of the same chassis in Titanfall 2."""
+"""The Titans of Titanfall 1 for players and NPCs, on top of the classes and NPC types of the same chassis in Titanfall 2."""
 
 import json
 from pathlib import Path
@@ -42,6 +42,8 @@ LEAVE_OUT = {
     'painonsurprisehit': 'the pain animations are those of Titanfall 2',
     'defaultmodelname': 'the type names its own body', 'defaultweapon': 'the loadout has the weapon'}
 DASH, DASH_TYPE = '_dash_core', 'npc_titan_stryder_rocketeer_dash_core'  # how a Titan dodges with this core
+# Every Titan of Titanfall 1 lands with a dome. It takes the place that the kit for a Titanfall has among the passives of Titanfall 2.
+PASSIVES = ['', '', 'pas_bubbleshield']
 CONSTANT = r'(?m)^\s*const\s+{}\s*=\s*([\d.]+)'
 
 
@@ -150,7 +152,8 @@ def build(job):
             write(types / f'{row["type"]}{DASH}.txt', dash_type(row, made))
     npc_mods.add_types(job.game, folder)
 
-    loadouts = [{'titanRef': f'tf1_{chassis}', 'setFile': f'titan_tf1_{chassis}', 'mp_npcUseAllowed': 'false', 'difficulty': '1',
+    loadouts = [{'titanRef': f'tf1_{chassis}', 'setFile': f'titan_tf1_{chassis}', 'mp_npcUseAllowed': 'true', 'difficulty': '1',
+                 'title': chassis.capitalize(), 'passives': PASSIVES,
                  'primary': BECAME.get(primary, primary), 'melee': 'melee_titan_punch', 'ordnance': ORDNANCE, 'special': SPECIAL,
                  'antirodeo': 'mp_titanability_smoke', 'coreAbility': CORE,
                  **{f'{part}Mods': [MOD] for part in ('primary', 'ordnance', 'special')}} for chassis, primary in PRIMARY.items()]

@@ -6,6 +6,7 @@ Usage: python tests/bundled_titans_tests.py
 from pathlib import Path
 from types import SimpleNamespace
 import json
+import re
 import struct
 import sys
 import tempfile
@@ -146,6 +147,26 @@ class InAndOut(unittest.TestCase):
         thread = self.function('sv_resource_tf2_titan_rodeo.gnut', 'HoldWeaponsBack')
         for call in ('HolsterAndDisableWeapons(', 'DeployAndEnableWeapons('):
             self.assertEqual((text.count(call), thread.count(call)), (1, 1), call)
+
+    def test_every_move_between_the_spots_of_a_rodeo_has_its_clips(self):
+        rodeo, spots = ((self.SCRIPTS / f'sv_resource_tf2_titan_rodeo{part}.gnut').read_text('utf-8') for part in ('', '_spots'))
+        self.assertIn('sv_resource_tf2_titan_rodeo_spots.gnut', (self.SCRIPTS / 'scripts.rson').read_text('utf-8'))
+        self.assertIn('ResourceTF2RodeoSpots_Init()', self.function('sv_resource_tf2_titan_rodeo.gnut', 'ResourceTF2Rodeo_Init'))
+        names = set(re.findall(r'return "(rodeo_\w+)"', self.function('sv_resource_tf2_titan_rodeo.gnut', 'SpotName')))
+        self.assertEqual(len(names), 3)
+        poses = set(re.findall(r'AddPose\( "([^"]+)"', spots))
+        for prefix in ('pt_', 'ptpov_'):
+            for name in names:
+                for other in names - {name}:
+                    self.assertIn(f"{prefix}{name}_to_{other.removeprefix('rodeo_')}", poses)
+                if name != 'rodeo_back_right':  # that spot has the aliases of the game
+                    self.assertLessEqual({f'{prefix}{name}_entrance', f'{prefix}{name}_idle'}, poses)
+
+    def test_only_one_rider_works_at_the_hatch(self):
+        ride = self.function('sv_resource_tf2_titan_rodeo.gnut', 'RideTitan')
+        self.assertIn('!HatchIsTaken( soul )', ride)
+        self.assertRegex(ride, r'if \( ride.working && ride.enemy \)\s+waitthread Attack')
+        self.assertIn('ResourceTF2RodeoSpots_Leave( ride.pilot )', self.function('sv_resource_tf2_titan_rodeo.gnut', 'EndRide'))
 
     def test_the_body_returns_after_the_animation_view_ends(self):
         self.assertTrue(any('ReturnPilotBody' in t for t in self.edits('PlayerEndsDisembarkThread')))
@@ -334,6 +355,20 @@ class OlderGame(unittest.TestCase):
         text = titan_npcs.more('Old_', [{'id': 'titan_old', 'settings': settings, 'skins': {'militiaSkin': 1}}], [row], ['mdl/a.rmdl'])
         for line in ('row.militiaSkin = 1', 'row.primaryMods.append( "old" )', '$"mdl/a.rmdl",', 'global function Old_Models'):
             self.assertIn(line, text)
+        self.assertIn('row.title = "#old_one"', text)
+
+    def test_the_titans_of_titanfall_1_are_for_players_and_land_with_a_dome(self):
+        folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
+        recipe = (folder / 'recipe.py').read_text(encoding='utf-8')
+        self.assertIn("'mp_npcUseAllowed': 'true'", recipe)
+        # The kit for a Titanfall is the third passive of a loadout.
+        self.assertIn("PASSIVES = ['', '', 'pas_bubbleshield']", recipe)
+
+    def test_every_script_reads_the_titans_of_all_mods(self):
+        scripts = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts'
+        for path in scripts.rglob('*.gnut'):
+            if path.name != 'sh_resource_tf2_titan_list.gnut':
+                self.assertNotRegex(path.read_text(encoding='utf-8'), r'ResourceTF2TitanData_(Classes|Loadouts)\(', path.name)
 
 
 if __name__ == '__main__':

@@ -369,7 +369,7 @@ static partial class StudioCompiler
             {
                 var withCollision = files.ToDictionary(item => item.Key, item => item.Value);
                 withCollision.Add(".collision.smd",
-                    Encoding.ASCII.GetBytes(WriteCollisionSmd(asset.Bones, asset.Collision)));
+                    Encoding.UTF8.GetBytes(WriteCollisionSmd(asset.Bones, asset.Collision)));
                 files = withCollision;
             }
             WriteOutputs(output, Path.ChangeExtension(name, null)!, files);

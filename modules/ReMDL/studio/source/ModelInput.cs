@@ -69,9 +69,54 @@ sealed class ModelInput
         int end = bytes.IndexOf((byte)0);
         if (end < 0)
             throw new FormatException("Unterminated model string.");
-        foreach (byte value in bytes[..end])
-            if (value is < 32 or > 126)
-                throw new FormatException("Unsupported non-ASCII model string.");
-        return Encoding.ASCII.GetString(bytes[..end]);
+        return Name(bytes[..end], at);
+    }
+
+    /// A name in a field of fixed width: it ends at the first zero byte or fills the field.
+    public string FixedName(int at, int width)
+    {
+        var bytes = Span(at, width);
+        int end = bytes.IndexOf((byte)0);
+        if (end < 0)
+        {
+            // A field that was filled by bytes can end inside a letter, which has up to 4 of them.
+            end = width;
+            for (int cut = 1; cut < 4 && cut < width; cut++)
+                if (!System.Text.Unicode.Utf8.IsValid(bytes[..end]) && System.Text.Unicode.Utf8.IsValid(bytes[..^cut]))
+                    end = width - cut;
+        }
+        return Name(bytes[..end], at);
+    }
+
+    /// Text with no names to match may be of any age; bytes that are not UTF-8 stay 1 character each.
+    public string Text(int at)
+    {
+        string text = CStringLatin1(at, Length - at);
+        try
+        {
+            return StrictUtf8.GetString(Encoding.Latin1.GetBytes(text));
+        }
+        catch (DecoderFallbackException)
+        {
+            return text;
+        }
+    }
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    private static string Name(ReadOnlySpan<byte> bytes, int at)
+    {
+        try
+        {
+            string text = StrictUtf8.GetString(bytes);
+            if (!text.Any(char.IsControl))
+                return text;
+        }
+        catch (DecoderFallbackException)
+        {
+        }
+        throw new FormatException($"The text at byte {at} of the model is not a name (bytes "
+            + $"{Convert.ToHexString(bytes[..Math.Min(bytes.Length, 32)])}{(bytes.Length > 32 ? " and more" : "")}). "
+            + "The file is damaged or has another layout.");
     }
 }

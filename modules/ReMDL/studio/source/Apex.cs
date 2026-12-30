@@ -808,8 +808,7 @@ static partial class StudioCompiler
 
         public void Text(int offset, string value, int limit)
         {
-            ReadOnlySpan<char> input = value.AsSpan(0, Math.Min(value.Length, limit));
-            Encoding.ASCII.GetBytes(input, data.GetBuffer().AsSpan(offset, limit));
+            Encoding.UTF8.GetEncoder().Convert(value, data.GetBuffer().AsSpan(offset, limit), true, out _, out _, out _);
         }
 
         public void Byte(int offset, byte value) => data.GetBuffer()[offset] = value;

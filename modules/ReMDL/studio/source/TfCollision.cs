@@ -376,7 +376,7 @@ editparams {
         }
 
         phy.Check(solidOffset, 1);
-        string settings = phy.CStringLatin1(solidOffset, phy.Length - solidOffset);
+        string settings = phy.Text(solidOffset);
         var (mass, ragdoll, blocks) = ReadRagdollProperties(settings, bones, solidCount, nativeBones);
         return new StudioCollision(hulls.ToArray(), mass, ragdoll, blocks);
     }

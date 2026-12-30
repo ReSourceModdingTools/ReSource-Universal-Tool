@@ -82,7 +82,7 @@ static partial class StudioCompiler
                     options[option] = new StudioBodyOption("blank", []);
                     continue;
                 }
-                string name = ReadApexFixedName(mdl, model, 64);
+                string name = mdl.FixedName(model, 64);
                 int meshStart = checked(model + mdl.I32(model + 80));
                 mdl.Check(meshStart, checked(meshCount * 92));
                 var corners = new List<Corner>();
@@ -139,22 +139,6 @@ static partial class StudioCompiler
             throw new InvalidDataException(
                 $"Apex Season 3 VG section at header offset {offset} exceeds the declared data range.");
         return vg.Slice((int)start, (int)count * stride);
-    }
-
-    private static string ReadApexFixedName(ModelInput mdl, int at, int length)
-    {
-        Span<byte> bytes = stackalloc byte[length];
-        int size = 0;
-        for (; size < bytes.Length; size++)
-        {
-            byte value = mdl.U8(at + size);
-            if (value == 0)
-                break;
-            if (value is < 32 or > 126)
-                throw new FormatException("Apex model name contains invalid bytes.");
-            bytes[size] = value;
-        }
-        return System.Text.Encoding.ASCII.GetString(bytes[..size]);
     }
 
     private static StudioMaterialInfo[]? DecodeApexMaterialInfo(ModelInput mdl)

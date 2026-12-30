@@ -1121,6 +1121,8 @@ void do_export(Ui &u, State &s, bool choose)
     entity_args(u.entityMode, a);
     if (auto g = game_root(s); !g.empty())
         a.insert(a.end(), {"--game-root", g});
+    /* The files belong in the chosen folder, so an earlier run with another folder never stands in for this one. */
+    a.insert(a.end(), {"--stage-cache", "off"});
     enqueue(s, a);
     u.exportQueued = true;
     u.exportInstall = false;
@@ -1143,6 +1145,8 @@ void do_install(Ui &u, State &s)
         return;
     std::vector<std::string> a = {"sequence", "install", "--input", u.path, "--game", g, "--game-root", g};
     entity_args(u.entityMode, a);
+    /* The files belong in the chosen folder, so an earlier run with another folder never stands in for this one. */
+    a.insert(a.end(), {"--stage-cache", "off"});
     enqueue(s, a);
     u.exportQueued = true;
     u.exportInstall = true;

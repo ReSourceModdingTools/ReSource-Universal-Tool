@@ -93,7 +93,9 @@
     "npc_destructor",
     "selector_registrar",
     "get_new_schedule",
-    "think_pass"
+    "think_pass",
+    "stance_activity",
+    "try_start_move"
    ]
   },
   {

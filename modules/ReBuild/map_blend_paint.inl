@@ -6,10 +6,17 @@ namespace blend_paint
 {
 namespace tk = tool_kit;
 namespace kit = rsr::ui;
-constexpr std::size_t capacity = std::tuple_size_v<decltype(TerrainVertex::material_weights)>;
-// One colour per layer slot in the Amounts view (panel rows and viewport).
-constexpr std::array<ImU32, capacity> layer_colours{IM_COL32(224, 178, 90, 255), IM_COL32(224, 101, 90, 255),
-                                                    IM_COL32(107, 196, 109, 255), IM_COL32(90, 162, 232, 255)};
+// One colour per layer in the Amounts view (panel rows and viewport). Past the first ones each layer takes a hue the
+// golden ratio away from the last, so no 2 are alike however many there are.
+ImU32 layer_colour(std::size_t layer)
+{
+    constexpr std::array first{IM_COL32(224, 178, 90, 255), IM_COL32(224, 101, 90, 255), IM_COL32(107, 196, 109, 255),
+                               IM_COL32(90, 162, 232, 255)};
+    if (layer < first.size())
+        return first[layer];
+    const double hue = .78 + double(layer - first.size()) * .6180339887498949;
+    return ImU32(ImColor::HSV(float(hue - std::floor(hue)), .6f, .88f));
+}
 constexpr ImU32 ring_colour = IM_COL32(255, 255, 255, 235), erase_colour = IM_COL32(255, 154, 122, 255),
                 star_colour = IM_COL32(255, 211, 92, 255);
 
@@ -84,8 +91,6 @@ struct Runtime
     bool eyedropper = false; // switched on by a button; Alt turns it on while held
     int pick_up = int(PickUp::Material);
     int amounts = 0; // viewport view: 0 Materials, 1 Amounts
-    std::string replacing; // new material waiting for a layer to replace, on terrain replace_on
-    ObjectId replace_on{};
     ObjectId listed{}; // terrain the panel lists while none is selected: the one last under the brush
     std::optional<FaceRef> brush_face; // clicked brush face the "not terrain" card is about
     ImVec2 card{};
@@ -181,8 +186,7 @@ void initialize_preferences()
                 setup.square = square != 0;
                 setup.projected = projected != 0;
             }
-            else if (std::sscanf(line, "Material=%f %n", &amount, &at) == 1 && at > 0 && line[at] &&
-                     setup.materials.size() < capacity)
+            else if (std::sscanf(line, "Material=%f %n", &amount, &at) == 1 && at > 0 && line[at])
                 setup.materials.push_back({line + at, amount});
             return;
         }
@@ -232,20 +236,12 @@ const TerrainMesh *surface(const State &s, ObjectId id)
 }
 std::vector<std::string> layers_of(const TerrainMesh &mesh)
 {
-    auto layers = mesh.material_layers;
-    if (layers.empty() && !mesh.materials.empty())
-        layers.push_back(mesh.materials.front());
-    return layers;
+    return terrain_surface_layers(mesh);
 }
 int layer_index(const std::vector<std::string> &layers, std::string_view name)
 {
     const auto at = std::find(layers.begin(), layers.end(), name);
     return at == layers.end() ? -1 : int(at - layers.begin());
-}
-void stop_replacing()
-{
-    rt().replacing.clear();
-    rt().replace_on = {};
 }
 // Paint with 1 material.
 void hold(const std::string &name)
@@ -253,7 +249,6 @@ void hold(const std::string &name)
     auto &r = rt();
     r.material = name;
     r.blend.clear();
-    stop_replacing();
     remember(world_shelf(), name);
 }
 bool apply_layers(State &s, ObjectId id, const std::vector<std::string> &layers)
@@ -268,25 +263,6 @@ bool apply_layers(State &s, ObjectId id, const std::vector<std::string> &layers)
     if (!error.empty())
         s.status = error;
     return false;
-}
-// Gives layer index another material; the painted amounts stay.
-bool replace_layer(State &s, const TerrainMesh &mesh, std::size_t index, const std::string &name)
-{
-    finish_material_stroke(s);
-    auto next = mesh;
-    next.material_layers = layers_of(mesh);
-    if (index >= next.material_layers.size() || layer_index(next.material_layers, name) >= 0)
-        return false;
-    const auto old = std::exchange(next.material_layers[index], name);
-    std::string error;
-    if (!s.editor.replace_terrain(std::move(next), error))
-    {
-        s.status = error;
-        return false;
-    }
-    changed(s);
-    s.status = tk::leaf(name) + " took the place of " + tk::leaf(old);
-    return true;
 }
 std::vector<std::string> brush_materials()
 {
@@ -303,7 +279,7 @@ std::vector<std::string> brush_materials()
     return names;
 }
 // Makes the terrain hold every material the brush paints. False when the stroke has to wait: a layer was just added
-// (its own undo step, the surface is rebuilt with it) or the user has to choose a layer to replace.
+// (its own undo step, the surface is rebuilt with it).
 bool ready_layers(State &s, const TerrainMesh &mesh)
 {
     auto &r = rt();
@@ -313,15 +289,6 @@ bool ready_layers(State &s, const TerrainMesh &mesh)
     {
         if (layer_index(layers, name) >= 0)
             continue;
-        if (layers.size() >= capacity)
-        {
-            r.replacing = name;
-            r.replace_on = mesh.id;
-            s.editor.select(mesh.id);
-            selection_changed(s);
-            s.status = "This terrain already has " + std::to_string(capacity) + " materials. Choose one to replace.";
-            return false;
-        }
         layers.push_back(name);
         added += (added.empty() ? "" : " and ") + tk::leaf(name);
     }
@@ -337,7 +304,7 @@ struct Measure
 {
     ObjectId id{};
     std::uint64_t revision = ~0ull;
-    std::array<double, 4> share{};
+    std::vector<double> share;
     std::size_t mixed = 0;
     std::vector<TerrainMaterialWeightChange> fix;
 };
@@ -362,8 +329,15 @@ std::vector<Share> spot(const State &s, const PickResult &hit)
     std::vector<Share> out;
     if (const auto *mesh = surface(s, hit.id))
     {
-        const auto layers = layers_of(*mesh);
-        std::array<float, 4> weights{};
+        if (mesh->material_layers.empty()) // not painted yet: the triangle's own material
+        {
+            if (hit.mesh && hit.face_index < mesh->triangles.size())
+                if (const auto &name = terrain_triangle_material(*mesh, mesh->triangles[hit.face_index]); !name.empty())
+                    out.push_back({name, 1.f});
+            return out;
+        }
+        const auto &layers = mesh->material_layers;
+        std::vector<float> weights;
         if (!terrain_material_weights_at(*mesh, hit.mesh ? hit.face_index : mesh->triangles.size(),
                                          {hit.position.x, hit.position.y, hit.position.z}, weights))
             return out;
@@ -2465,17 +2439,10 @@ void layer_rows(State &s, const TerrainMesh &mesh)
     const auto &m = kit::met();
     const auto &t = kit::tok();
     const auto layers = layers_of(mesh);
-    const bool replacing = !r.replacing.empty() && r.replace_on == mesh.id;
-    heading_text(replacing ? "Replace which material?" : "On this terrain");
-    if (replacing)
-        note("This terrain already has " + std::to_string(capacity) + " materials. " + tk::leaf(r.replacing) +
-             " will take the place of the one you choose.");
-    else
-    {
-        const auto count = std::to_string(layers.size()) + " of " + std::to_string(capacity);
-        ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(count.c_str()).x);
-        ImGui::TextDisabled("%s", count.c_str());
-    }
+    heading_text("On this terrain");
+    const auto count = std::to_string(layers.size());
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(count.c_str()).x);
+    ImGui::TextDisabled("%s", count.c_str());
     const auto &measured = measure(s, mesh);
     const float height = studio_px(50), gap = studio_px(11), pad = studio_px(5);
     for (std::size_t i = 0; i < layers.size(); ++i)
@@ -2486,14 +2453,13 @@ void layer_rows(State &s, const TerrainMesh &mesh)
         const ImVec2 q{p.x + width, p.y + height};
         ImGui::SetNextItemAllowOverlap();
         const bool clicked = ImGui::InvisibleButton("##layer", {width, height});
-        tk::tip(replacing ? "Replace this material. Its painted amounts stay."
-                          : ("Paint with " + layers[i]).c_str());
-        const bool orders = layers.size() > 1 && !replacing;
+        tk::tip(("Paint with " + layers[i]).c_str());
+        const bool orders = layers.size() > 1;
         if (orders)
             ImGui::OpenPopupOnItemClick("layer-menu", ImGuiPopupFlags_MouseButtonRight);
         const auto after = ImGui::GetCursorScreenPos();
         const bool over = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, q),
-                   menu = orders && ImGui::IsPopupOpen("layer-menu"), held = !replacing && layers[i] == r.material;
+                   menu = orders && ImGui::IsPopupOpen("layer-menu"), held = layers[i] == r.material;
         auto *d = ImGui::GetWindowDrawList();
         if (held || over || menu)
             d->AddRectFilled(p, q, held ? t.accent_soft : t.hover, studio_px(6));
@@ -2501,14 +2467,14 @@ void layer_rows(State &s, const TerrainMesh &mesh)
         if (r.amounts)
         {
             const float tall = studio_px(28), wide = studio_px(14), at = p.y + (height - tall) / 2;
-            d->AddRectFilled({x, at}, {x + wide, at + tall}, layer_colours[i], studio_px(3));
+            d->AddRectFilled({x, at}, {x + wide, at + tall}, layer_colour(i), studio_px(3));
             x += wide + gap;
         }
         const float side = height - pad * 2;
         thumb(d, {x, p.y + pad}, side, layers[i], studio_px(5));
         x += side + gap;
         const float line = p.y + (height - ImGui::GetTextLineHeight()) / 2;
-        const auto share = std::to_string(std::lround(measured.share[i] * 100)) + "%";
+        const auto share = std::to_string(std::lround((i < measured.share.size() ? measured.share[i] : 0.) * 100)) + "%";
         const float right = q.x - gap - ImGui::CalcTextSize(share.c_str()).x;
         d->AddText({right, line}, t.dim, share.c_str());
         float end = right - m.space_s;
@@ -2543,17 +2509,8 @@ void layer_rows(State &s, const TerrainMesh &mesh)
             apply_layers(s, mesh.id, next);
             return; // the terrain changed: its rows are drawn again next frame
         }
-        if (!clicked)
-            continue;
-        if (!replacing)
-        {
+        if (clicked)
             hold(layers[i]);
-            continue;
-        }
-        const auto name_in = r.replacing;
-        if (replace_layer(s, mesh, i, name_in))
-            stop_replacing();
-        return;
     }
     if (r.amounts && measured.mixed &&
         note("Striped spots mix 3 or more materials. The game draws 2.", measured.fix.empty() ? nullptr : "Keep top 2"))
@@ -2701,8 +2658,6 @@ void panel(State &s)
     if (r.material.empty() && mesh)
         if (const auto layers = layers_of(*mesh); !layers.empty())
             r.material = layers.back();
-    if (!r.replacing.empty() && !surface(s, r.replace_on))
-        stop_replacing();
     ImGui::PushID("blend-paint");
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {studio_px(8), studio_px(8)});
     panel_header(s);
@@ -2750,10 +2705,13 @@ void request_overlay(State &s, const TerrainMesh *mesh, const PickResult *brush)
     if (r.amounts)
     {
         o.amounts = true;
-        for (std::size_t i = 0; i < capacity; ++i)
+        std::size_t layers = std::tuple_size_v<TerrainDrawWeights>;
+        for (const auto &terrain : s.editor.document().terrains)
+            layers = std::max(layers, terrain.material_layers.size());
+        for (std::size_t i = 0; i < layers; ++i)
         {
-            const auto c = ImGui::ColorConvertU32ToFloat4(layer_colours[i]);
-            o.colours[i] = {c.x, c.y, c.z, 1};
+            const auto c = ImGui::ColorConvertU32ToFloat4(layer_colour(i));
+            o.colours.push_back({c.x, c.y, c.z, 1});
         }
     }
     if (mesh && brush && !r.amounts)
@@ -2955,9 +2913,6 @@ void paint(State &s, const TerrainMesh &mesh, const PickResult &hit, bool erase)
                 }
                 return;
             }
-            // Waiting for the user: only a new click asks again.
-            if (r.replace_on == mesh.id && !r.replacing.empty() && !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                return;
             if (!ready_layers(s, mesh))
                 return;
         }
@@ -2998,6 +2953,7 @@ void paint(State &s, const TerrainMesh &mesh, const PickResult &hit, bool erase)
     {
         options.opacity = r.amount;
         options.blend = !r.blend.empty();
+        options.weights.assign(mesh.material_layers.size(), 0.f);
         for (const auto &share : r.blend)
             if (const int layer = layer_index(mesh.material_layers, share.name); layer >= 0)
                 options.weights[std::size_t(layer)] = share.amount;
@@ -3040,7 +2996,7 @@ void viewport(State &s, bool hovered, const PickResult &hit, ImDrawList *d, ImVe
 {
     auto &r = rt();
     auto &io = ImGui::GetIO();
-    const bool escape = (s.material_stroke || r.brush_face || !r.replacing.empty() || r.eyedropper ||
+    const bool escape = (s.material_stroke || r.brush_face || r.eyedropper ||
                          paint_drawer_open()) &&
                         take_escape(ImGui::GetID("##paint-escape"));
     if (s.material_stroke && (io.AppFocusLost || s.flying || !io.MouseDown[0] || escape))
@@ -3052,8 +3008,6 @@ void viewport(State &s, bool hovered, const PickResult &hit, ImDrawList *d, ImVe
     {
         if (r.brush_face)
             r.brush_face.reset();
-        else if (!r.replacing.empty())
-            stop_replacing();
         else if (r.eyedropper)
             r.eyedropper = false;
         else

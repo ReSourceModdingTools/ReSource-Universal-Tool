@@ -222,28 +222,12 @@ bool commit_terrain_paint(Editor &editor, std::span<const TerrainPoint> stroke, 
                     surface = &layer;
             if (!surface)
                 continue;
-            auto layers = surface->material_layers;
-            if (layers.empty())
-            {
-                if (surface->materials.size() != 1)
-                {
-                    refuse(target, "uses " + std::to_string(surface->materials.size()) +
-                                       " per-triangle materials, so it has no blend layers to paint");
-                    continue;
-                }
-                if (surface->materials.front() == options.material)
-                    continue;
-                layers.push_back(surface->materials.front());
-            }
+            auto layers = terrain_surface_layers(*surface);
+            if (surface->material_layers.empty() && layers.size() == 1 && layers.front() == options.material)
+                continue;
             auto found = std::find(layers.begin(), layers.end(), options.material);
             if (found == layers.end())
             {
-                if (layers.size() >= std::tuple_size_v<decltype(TerrainVertex::material_weights)>)
-                {
-                    refuse(target, "already blends " + std::to_string(layers.size()) +
-                                       " materials, the most a terrain vertex stores");
-                    continue;
-                }
                 layers.push_back(options.material);
                 found = layers.end() - 1;
             }

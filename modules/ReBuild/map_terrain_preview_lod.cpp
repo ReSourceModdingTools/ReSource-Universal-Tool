@@ -70,10 +70,9 @@ bool normal_matches(const TerrainVertex &p, const TerrainVertex &q, const Terrai
     for (unsigned c = 0; c < 4; ++c)
         if (p.color[c] != q.color[c] || p.color[c] != r.color[c] || p.color[c] != v.color[c])
             return false;
-    for (unsigned c = 0; c < 4; ++c)
-        if (p.material_weights[c] != q.material_weights[c] || p.material_weights[c] != r.material_weights[c] ||
-            p.material_weights[c] != v.material_weights[c])
-            return false;
+    if (p.material_weights != q.material_weights || p.material_weights != r.material_weights ||
+        p.material_weights != v.material_weights)
+        return false;
     // Native raw normal interpolation is part of the preview appearance. Keep
     // strong authored directional changes, small-magnitude special normals and
     // nonaffine normal detail exact even when positions and UVs look planar.

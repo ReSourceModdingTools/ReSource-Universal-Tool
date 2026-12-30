@@ -1,5 +1,6 @@
 #pragma once
 // Original ReSource terrain mesh backend. No Radiant implementation copied.
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 #include "foundation/map_gameplay_contents.hpp"
@@ -16,13 +18,131 @@ struct TerrainPoint
 {
     double x{}, y{}, z{};
 };
+// The shares of a terrain's blend materials at a vertex, by layer index, adding up to 1. A terrain may have any number
+// of layers; a vertex stores the ones it holds. The game draws 2 layers on a triangle, and a vertex keeps the 4
+// strongest, so the rest of a blend is there when a neighbour or a later stroke makes it 1 of those 2.
+class TerrainLayerWeights
+{
+  public:
+    struct Share
+    {
+        std::uint32_t layer{};
+        float weight{};
+        friend bool operator==(const Share &, const Share &) = default;
+    };
+    // All of layer 0.
+    TerrainLayerWeights() = default;
+    static TerrainLayerWeights only(std::size_t layer)
+    {
+        TerrainLayerWeights out;
+        out.shares_[0].layer = std::uint32_t(layer);
+        return out;
+    }
+    // 1 weight per layer, in layer order. Kept as given; when more layers hold a share than a vertex stores, the
+    // strongest ones stay and grow to the same total.
+    static TerrainLayerWeights of(std::span<const float> weights);
+    // The weights between 2 vertices, at fraction t from a to b.
+    static TerrainLayerWeights blended(const TerrainLayerWeights &a, const TerrainLayerWeights &b, double t);
+    float operator[](std::size_t layer) const
+    {
+        for (const auto &share : shares_)
+            if (share.weight != 0 && share.layer == layer)
+                return share.weight;
+        return 0;
+    }
+    // Stored shares in layer order; a weight of 0 is an unused place.
+    const std::array<Share, 4> &shares() const
+    {
+        return shares_;
+    }
+    // 1 weight per layer. Shares of layers past the end are left out.
+    void spread(std::span<float> weights) const
+    {
+        std::ranges::fill(weights, 0.f);
+        for (const auto &share : shares_)
+            if (share.weight != 0 && share.layer < weights.size())
+                weights[share.layer] = share.weight;
+    }
+    friend bool operator==(const TerrainLayerWeights &, const TerrainLayerWeights &) = default;
+
+  private:
+    struct Gather;
+    std::array<Share, 4> shares_{Share{0, 1.f}};
+};
+// Takes shares in layer order and keeps the strongest.
+struct TerrainLayerWeights::Gather
+{
+    std::array<Share, 4> kept{};
+    std::size_t used{};
+    double total{};
+    void add(Share share)
+    {
+        if (share.weight == 0)
+            return;
+        total += share.weight;
+        if (used < kept.size())
+        {
+            kept[used++] = share;
+            return;
+        }
+        std::size_t least = 0;
+        for (std::size_t i = 1; i < kept.size(); ++i)
+            if (kept[i].weight <= kept[least].weight)
+                least = i;
+        if (!(share.weight > kept[least].weight))
+            return;
+        for (std::size_t i = least; i + 1 < kept.size(); ++i)
+            kept[i] = kept[i + 1];
+        kept.back() = share;
+    }
+    TerrainLayerWeights finish() const
+    {
+        TerrainLayerWeights out;
+        double sum = 0;
+        for (const auto &share : kept)
+            sum += share.weight;
+        out.shares_ = kept;
+        if (sum > 0 && sum != total)
+            for (auto &share : out.shares_)
+                share.weight = float(share.weight * (total / sum));
+        return out;
+    }
+};
+inline TerrainLayerWeights TerrainLayerWeights::of(std::span<const float> weights)
+{
+    Gather gather;
+    for (std::size_t layer = 0; layer < weights.size(); ++layer)
+        gather.add({std::uint32_t(layer), weights[layer]});
+    return gather.finish();
+}
+inline TerrainLayerWeights TerrainLayerWeights::blended(const TerrainLayerWeights &a, const TerrainLayerWeights &b,
+                                                        double t)
+{
+    Gather gather;
+    const auto more = [](const std::array<Share, 4> &shares, std::size_t &at) {
+        while (at < shares.size() && shares[at].weight == 0)
+            ++at;
+        return at < shares.size();
+    };
+    for (std::size_t i = 0, j = 0;;)
+    {
+        const bool left = more(a.shares_, i), right = more(b.shares_, j);
+        if (!left && !right)
+            return gather.finish();
+        const auto layer = !right || (left && a.shares_[i].layer < b.shares_[j].layer) ? a.shares_[i].layer
+                                                                                        : b.shares_[j].layer;
+        const double from = left && a.shares_[i].layer == layer ? a.shares_[i++].weight : 0.f;
+        const double to = right && b.shares_[j].layer == layer ? b.shares_[j++].weight : 0.f;
+        gather.add({layer, float(from + (to - from) * t)});
+    }
+}
 struct TerrainVertex
 {
     TerrainPoint position;
     std::array<double, 2> uv{};
     TerrainPoint normal{0, 0, 1};
     std::array<std::uint8_t, 4> color{255, 255, 255, 255};
-    std::array<float, 4> material_weights{1, 0, 0, 0};
+    TerrainLayerWeights material_weights;
     std::array<float, 2> lightmap_uv{-1.f, -1.f}; /* imported baked-lightmap atlas UV; negative = none */
     float water_depth{-1.f}; /* water surfaces: depth to ground below (units); negative = unknown */
     // Tangent of the source mesh (rBSP vertex lumps 0x49 and 0x4A): xyz = unit tangent in world space, w = +1 or
@@ -208,12 +328,20 @@ TerrainMesh make_flat_terrain_grid(std::uint32_t columns, std::uint32_t rows, do
 // whose 2 triangles differ in material or gameplay contents stay as they are.
 void fit_terrain_grid_diagonals(TerrainMesh &mesh);
 bool validate_terrain(const TerrainMesh &mesh, std::string &error);
+// The blend materials of a surface: its layers, or the materials its triangles use when it has none yet.
+std::vector<std::string> terrain_surface_layers(const TerrainMesh &);
+// Gives a surface without layers the layers of terrain_surface_layers, every triangle all of its own material.
+void make_terrain_layers(TerrainMesh &);
+// Gives triangles all of 1 layer. A vertex that other triangles use too is copied, so the paint ends at the edge of
+// these triangles. False when they already hold only that layer.
+bool fill_terrain_layer(TerrainMesh &, std::span<const std::uint32_t> triangles, std::size_t layer);
 void test_map_terrain_brush();
 // Original one-level conforming 1->4 subdivision; preserves geometry, IDs,
 // UV seams and material slots. Surface-only, fixed 64 MiB conservative
 // source/output/scratch budget. Failure leaves output untouched (alias-safe).
 bool refine_terrain(const TerrainMesh &input, TerrainMesh &output, std::string &error);
 void test_map_terrain_refine();
+void test_map_terrain_layers();
 // Solidify a Surface mesh: keeps the top, adds an underside offset by `thickness` along the position-welded
 // vertex normals (flipped winding) and skirt walls on every open edge (UVs at the top's texel density, smooth
 // normals around each rim). Imported lightmap UVs stay on the top; new faces have none (compile charts them).

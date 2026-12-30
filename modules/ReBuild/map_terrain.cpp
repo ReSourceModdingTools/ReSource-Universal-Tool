@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <tuple>
+#include <span>
+#include <utility>
 #include <numeric>
 #include <stdexcept>
 #include <unordered_map>
@@ -14,8 +15,6 @@ namespace
 // Triangle indices and material ids are stored as uint32 (TerrainTriangle).
 constexpr std::size_t max_vertices = (std::numeric_limits<std::uint32_t>::max)(), max_triangles = SIZE_MAX,
                       max_materials = std::size_t((std::numeric_limits<std::uint32_t>::max)()) + 1;
-// Per-vertex blend weights carry one channel per surface layer.
-constexpr std::size_t max_layers = std::tuple_size_v<decltype(TerrainVertex::material_weights)>;
 TerrainPoint add(TerrainPoint a, TerrainPoint b)
 {
     return {a.x + b.x, a.y + b.y, a.z + b.z};
@@ -93,6 +92,73 @@ void unique(std::vector<std::uint32_t> &v)
     v.erase(std::unique(v.begin(), v.end()), v.end());
 }
 }
+std::vector<std::string> terrain_surface_layers(const TerrainMesh &mesh)
+{
+    if (!mesh.material_layers.empty())
+        return mesh.material_layers;
+    std::vector<std::uint8_t> used(mesh.materials.size());
+    std::size_t left = used.size();
+    for (auto triangle = mesh.triangles.begin(); left && triangle != mesh.triangles.end(); ++triangle)
+        if (triangle->material < used.size() && !std::exchange(used[triangle->material], std::uint8_t{1}))
+            --left;
+    std::vector<std::string> layers;
+    for (std::size_t i = 0; i < used.size(); ++i)
+        if (used[i] && std::find(layers.begin(), layers.end(), mesh.materials[i]) == layers.end())
+            layers.push_back(mesh.materials[i]);
+    if (layers.empty() && !mesh.materials.empty())
+        layers.push_back(mesh.materials.front());
+    return layers;
+}
+void make_terrain_layers(TerrainMesh &mesh)
+{
+    if (!mesh.material_layers.empty())
+        return;
+    auto layers = terrain_surface_layers(mesh);
+    std::vector<std::vector<std::uint32_t>> triangles(layers.size());
+    for (std::uint32_t t = 0; t < mesh.triangles.size(); ++t)
+        if (const auto material = mesh.triangles[t].material; material < mesh.materials.size())
+            triangles[std::size_t(std::find(layers.begin(), layers.end(), mesh.materials[material]) - layers.begin())]
+                .push_back(t);
+    mesh.material_layers = std::move(layers);
+    for (std::size_t layer = 1; layer < triangles.size(); ++layer) // every vertex starts with all of layer 0
+        if (!triangles[layer].empty())
+            fill_terrain_layer(mesh, triangles[layer], layer);
+}
+bool fill_terrain_layer(TerrainMesh &mesh, std::span<const std::uint32_t> triangles, std::size_t layer)
+{
+    const auto full = TerrainLayerWeights::only(layer);
+    if (std::ranges::all_of(triangles, [&](std::uint32_t t) {
+            return std::ranges::all_of(mesh.triangles[t].indices,
+                                       [&](std::uint32_t i) { return mesh.vertices[i].material_weights == full; });
+        }))
+        return false;
+    std::vector<std::uint8_t> filled(mesh.triangles.size()), shared(mesh.vertices.size());
+    for (auto t : triangles)
+        filled[t] = 1;
+    for (std::size_t t = 0; t < mesh.triangles.size(); ++t)
+        if (!filled[t])
+            for (auto i : mesh.triangles[t].indices)
+                shared[i] = 1;
+    std::unordered_map<std::uint32_t, std::uint32_t> copies;
+    for (auto t : triangles)
+        for (auto &i : mesh.triangles[t].indices)
+        {
+            if (mesh.vertices[i].material_weights == full)
+                continue;
+            if (i < shared.size() && shared[i])
+            {
+                const auto [copy, made] = copies.try_emplace(i, std::uint32_t(mesh.vertices.size()));
+                if (made)
+                {
+                    const auto vertex = mesh.vertices[i];
+                    mesh.vertices.push_back(vertex);
+                }
+                i = copy->second;
+            }
+            mesh.vertices[i].material_weights = full;
+        }
+    return true;
+}
 bool validate_terrain(const TerrainMesh &m, std::string &error)
 {
     error.clear();
@@ -109,8 +175,8 @@ bool validate_terrain(const TerrainMesh &m, std::string &error)
     for (const auto &material : m.materials)
         if (material.empty() || material.find_first_of("\r\n\0", 0, 3) != std::string::npos)
             return fail("Invalid terrain material name");
-    if (m.material_layers.size() > max_layers || (!m.material_layers.empty() && m.kind != TerrainMeshKind::Surface))
-        return fail("Material blending supports one layer per vertex weight channel");
+    if (!m.material_layers.empty() && m.kind != TerrainMeshKind::Surface)
+        return fail("Only terrain surfaces blend materials");
     for (std::size_t i = 0; i < m.material_layers.size(); ++i)
     {
         const auto &name = m.material_layers[i];
@@ -123,12 +189,11 @@ bool validate_terrain(const TerrainMesh &m, std::string &error)
     for (const auto &v : m.vertices)
     {
         double sum = 0;
-        for (unsigned c = 0; c < max_layers; ++c)
+        for (const auto &[layer, weight] : v.material_weights.shares())
         {
-            auto weight = v.material_weights[c];
             if (!std::isfinite(weight) || weight < 0 || weight > 1)
                 return fail("Invalid terrain material weight");
-            if (!m.material_layers.empty() && c >= m.material_layers.size() && weight != 0)
+            if (!m.material_layers.empty() && layer >= m.material_layers.size() && weight != 0)
                 return fail("Terrain weight references a missing material layer");
             sum += weight;
         }
@@ -137,7 +202,7 @@ bool validate_terrain(const TerrainMesh &m, std::string &error)
     }
     if (m.material_layers.empty())
         for (const auto &v : m.vertices)
-            if (v.material_weights != std::array<float, 4>{1, 0, 0, 0})
+            if (v.material_weights != TerrainLayerWeights{})
                 return fail("Material weights require configured terrain layers");
     for (const auto &v : m.vertices)
         if (!bounded(v.position) || !finite(v.normal) || dotp(v.normal, v.normal) < 1e-20 || !std::isfinite(v.uv[0]) ||

@@ -43,22 +43,40 @@ TerrainTriangleLayers terrain_triangle_layers(const TerrainMesh &mesh, const Ter
 TerrainTriangleLayers terrain_triangle_layers(const std::array<TerrainLayerWeights, 3> &corners, std::size_t layers)
 {
     TerrainTriangleLayers out;
-    layers = std::min(layers, std::tuple_size_v<TerrainLayerWeights>);
     if (layers == 0)
         return out;
-    std::array<double, std::tuple_size_v<TerrainLayerWeights>> sum{};
+    // The layers the corners hold, with their summed shares. Equal sums go to the lower layer.
+    struct Held
+    {
+        std::size_t layer{};
+        double sum{};
+    };
+    std::array<Held, 3 * std::tuple_size_v<std::remove_cvref_t<decltype(corners[0].shares())>>> held{};
+    std::size_t count = 0;
     for (const auto &w : corners)
-        for (std::size_t l = 0; l < layers; ++l)
-            sum[l] += w[l];
-    std::size_t first = 0;
-    for (std::size_t l = 1; l < layers; ++l)
-        if (sum[l] > sum[first])
-            first = l;
+        for (const auto &share : w.shares())
+        {
+            if (!(share.weight > 0) || share.layer >= layers)
+                continue;
+            auto *end = held.data() + count;
+            auto *at = std::find_if(held.data(), end, [&](const Held &h) { return h.layer == share.layer; });
+            if (at == end)
+                *at = {share.layer, 0}, ++count;
+            at->sum += share.weight;
+        }
+    const auto strongest = [&](std::size_t except) {
+        const Held *best = nullptr;
+        for (std::size_t i = 0; i < count; ++i)
+            if (const auto &h = held[i]; h.layer != except && (!best || h.sum > best->sum ||
+                                                               (h.sum == best->sum && h.layer < best->layer)))
+                best = &h;
+        return best ? best->layer : kNoTerrainLayer;
+    };
+    std::size_t first = strongest(kNoTerrainLayer);
+    if (first == kNoTerrainLayer)
+        first = 0;
     out.strongest = out.base = first;
-    std::size_t second = kNoTerrainLayer;
-    for (std::size_t l = 0; l < layers; ++l)
-        if (l != first && sum[l] > 0 && (second == kNoTerrainLayer || sum[l] > sum[second]))
-            second = l;
+    const std::size_t second = strongest(first);
     if (second == kNoTerrainLayer)
         return out;
     out.base = std::min(first, second);
@@ -67,8 +85,9 @@ TerrainTriangleLayers terrain_triangle_layers(const std::array<TerrainLayerWeigh
     {
         const auto &w = corners[c];
         double total = 0;
-        for (std::size_t l = 0; l < layers; ++l)
-            total += std::max(0.f, w[l]);
+        for (const auto &share : w.shares())
+            if (share.layer < layers)
+                total += std::max(0.f, share.weight);
         const double pair = std::max(0.f, w[out.base]) + std::max(0.f, w[out.top]);
         out.top_weight[c] = pair > 0 ? float(std::max(0.f, w[out.top]) / pair) : 0.f;
         if (total > 0)
@@ -76,10 +95,10 @@ TerrainTriangleLayers terrain_triangle_layers(const std::array<TerrainLayerWeigh
     }
     return out;
 }
-std::array<std::size_t, std::tuple_size_v<TerrainLayerWeights>> terrain_layer_order(const TerrainTriangleLayers &pair,
-                                                                                    std::size_t layers)
+std::array<std::size_t, std::tuple_size_v<TerrainDrawWeights>> terrain_layer_order(const TerrainTriangleLayers &pair,
+                                                                                   std::size_t layers)
 {
-    std::array<std::size_t, std::tuple_size_v<TerrainLayerWeights>> order;
+    std::array<std::size_t, std::tuple_size_v<TerrainDrawWeights>> order;
     order.fill(kNoTerrainLayer);
     if (pair.top == kNoTerrainLayer)
     {
@@ -94,10 +113,10 @@ std::array<std::size_t, std::tuple_size_v<TerrainLayerWeights>> terrain_layer_or
             order[next++] = l;
     return order;
 }
-TerrainLayerWeights terrain_layer_vertex_weights(const TerrainTriangleLayers &pair, const TerrainLayerWeights &painted,
-                                                 std::size_t corner, std::size_t layers)
+TerrainDrawWeights terrain_layer_vertex_weights(const TerrainTriangleLayers &pair, const TerrainLayerWeights &painted,
+                                                std::size_t corner, std::size_t layers)
 {
-    TerrainLayerWeights out{};
+    TerrainDrawWeights out{};
     if (pair.top == kNoTerrainLayer)
     {
         out[0] = 1;
@@ -109,11 +128,12 @@ TerrainLayerWeights terrain_layer_vertex_weights(const TerrainTriangleLayers &pa
     if (sum > 0)
         out[1] = std::max(0.f, painted[pair.base]) / sum;
     bool rest = false;
-    for (std::size_t i = 2; i < order.size(); ++i)
-        if (order[i] != kNoTerrainLayer)
+    for (const auto &share : painted.shares())
+        if (share.weight > 0 && share.layer < layers && share.layer != pair.top && share.layer != pair.base)
         {
-            out[i] = std::max(0.f, painted[order[i]]) / (sum > 0 ? sum : 1.f);
-            rest |= out[i] > 0;
+            const auto place = std::find(order.begin() + 2, order.end() - 1, std::size_t(share.layer)) - order.begin();
+            out[place] += share.weight / (sum > 0 ? sum : 1.f);
+            rest = true;
         }
     if (!(sum > 0) && !rest)
         out[1] = 1; // an unpainted corner shows the base layer, as COLOR.a 0 does

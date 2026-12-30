@@ -1,4 +1,5 @@
 #include "formats/map_terrain_material_paint.hpp"
+#include "modules/ReBuild/map_terrain_blend.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -24,19 +25,20 @@ bool finite(TerrainPoint p)
 {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
 }
-std::array<float, 4> normalized(std::array<float, 4> weights, unsigned layers)
+// Makes the shares, 1 per layer, add up to 1. Without any share the base layer covers all.
+void normalize(std::vector<float> &weights)
 {
     double sum = 0;
-    for (unsigned i = 0; i < 4; ++i)
-    {
-        weights[i] = i < layers ? std::max(0.f, weights[i]) : 0;
-        sum += weights[i];
-    }
+    for (auto &v : weights)
+        sum += v = std::max(0.f, v);
     if (sum <= 1e-20)
-        return {1, 0, 0, 0};
+    {
+        std::ranges::fill(weights, 0.f);
+        weights.front() = 1;
+        return;
+    }
     for (auto &v : weights)
         v = float(v / sum);
-    return weights;
 }
 double influence(double distance, const TerrainMaterialPaintOptions &o)
 {
@@ -143,7 +145,7 @@ bool TerrainMaterialPainter::paint(const TerrainMesh &mesh, const TerrainMateria
             nodes_.empty())
             throw std::runtime_error("Material paint geometry cache is stale");
         const auto layers = unsigned(mesh.material_layers.size());
-        if (!layers || layers > 4 || o.layer >= layers)
+        if (!layers || o.layer >= layers)
             throw std::runtime_error("Choose a configured terrain material layer");
         if (o.mode != TerrainMaterialPaintMode::Paint && o.mode != TerrainMaterialPaintMode::Erase &&
             o.mode != TerrainMaterialPaintMode::Smooth)
@@ -158,11 +160,11 @@ bool TerrainMaterialPainter::paint(const TerrainMesh &mesh, const TerrainMateria
             throw std::runtime_error("Unknown material brush falloff");
         if (!std::isfinite(o.opacity) || o.opacity < 0 || o.opacity > 1)
             throw std::runtime_error("Invalid material brush amount");
-        std::array<float, 4> blend{};
+        std::vector<float> blend;
         if (o.blend)
         {
             float sum = 0;
-            for (unsigned c = 0; c < 4; ++c)
+            for (std::size_t c = 0; c < o.weights.size(); ++c)
             {
                 if (!std::isfinite(o.weights[c]) || o.weights[c] < 0 || (c >= layers && o.weights[c] > 0))
                     throw std::runtime_error("The picked blend does not match this terrain's layers");
@@ -170,7 +172,9 @@ bool TerrainMaterialPainter::paint(const TerrainMesh &mesh, const TerrainMateria
             }
             if (sum <= 0)
                 throw std::runtime_error("The picked blend holds no layer");
-            blend = normalized(o.weights, layers);
+            blend = o.weights;
+            blend.resize(layers);
+            normalize(blend);
         }
         const auto magnitude = std::sqrt(dot(o.direction, o.direction));
         if (!std::isfinite(magnitude) || magnitude < 1e-12)
@@ -199,6 +203,7 @@ bool TerrainMaterialPainter::paint(const TerrainMesh &mesh, const TerrainMateria
         };
         TerrainMaterialPaintEdit edit;
         std::vector<std::uint32_t> stack{0};
+        std::vector<float> target(layers), weights(layers);
         while (!stack.empty())
         {
             if (o.cancel && o.cancel->load(std::memory_order_relaxed))
@@ -227,7 +232,7 @@ bool TerrainMaterialPainter::paint(const TerrainMesh &mesh, const TerrainMateria
                 if (!falloff || o.strength == 0 || o.seconds == 0)
                     continue;
                 const auto alpha = 1 - std::exp(-o.strength * o.seconds * falloff);
-                auto target = vertex.material_weights;
+                vertex.material_weights.spread(target);
                 if (o.mode == TerrainMaterialPaintMode::Paint)
                 {
                     if (o.blend)
@@ -257,24 +262,25 @@ bool TerrainMaterialPainter::paint(const TerrainMesh &mesh, const TerrainMateria
                             continue;
                         target[o.layer == 0 ? 1 : 0] = 1;
                     }
-                    target = normalized(target, layers);
+                    normalize(target);
                 }
                 else
                 {
                     const auto count = offsets_[i + 1] - offsets_[i];
                     if (!count)
                         continue;
-                    target = {};
+                    std::ranges::fill(target, 0.f);
                     for (auto j = offsets_[i]; j < offsets_[i + 1]; ++j)
-                        for (unsigned c = 0; c < layers; ++c)
-                            target[c] += mesh.vertices[neighbors_[j]].material_weights[c] / float(count);
+                        for (const auto &share : mesh.vertices[neighbors_[j]].material_weights.shares())
+                            if (share.weight != 0)
+                                target[share.layer] += share.weight / float(count);
                 }
-                auto weights = vertex.material_weights;
-                for (unsigned c = 0; c < 4; ++c)
+                vertex.material_weights.spread(weights);
+                for (unsigned c = 0; c < layers; ++c)
                     weights[c] = float(weights[c] + (target[c] - weights[c]) * alpha);
-                weights = normalized(weights, layers);
-                if (weights != vertex.material_weights)
-                    edit.vertices.push_back({i, vertex.material_weights, weights});
+                normalize(weights);
+                if (const auto after = TerrainLayerWeights::of(weights); after != vertex.material_weights)
+                    edit.vertices.push_back({i, vertex.material_weights, after});
             }
         }
         output = std::move(edit);
@@ -295,50 +301,32 @@ double triangle_area(const TerrainMesh &mesh, const TerrainTriangle &t)
     const TerrainPoint n{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
     return std::sqrt(dot(n, n)) * .5;
 }
-// Layers that show on a triangle (bit per layer) and each layer's summed share.
-unsigned shown_layers(const std::array<std::array<float, 4>, 3> &corners, std::array<float, 4> &sum)
+using Corners = std::array<TerrainLayerWeights, 3>;
+// How many layers show on a triangle.
+std::size_t shown_layers(const Corners &corners)
 {
-    unsigned mask = 0;
-    sum = {};
+    std::array<std::uint32_t, 3 * std::tuple_size_v<std::remove_cvref_t<decltype(corners[0].shares())>>> shown;
+    std::size_t count = 0;
     for (const auto &w : corners)
-        for (unsigned c = 0; c < 4; ++c)
-        {
-            sum[c] += w[c];
-            if (w[c] > terrain_visible_weight)
-                mask |= 1u << c;
-        }
-    return mask;
+        for (const auto &share : w.shares())
+            if (share.weight > terrain_visible_weight &&
+                std::find(shown.begin(), shown.begin() + count, share.layer) == shown.begin() + count)
+                shown[count++] = share.layer;
+    return count;
 }
-unsigned layer_count(unsigned mask)
-{
-    unsigned n = 0;
-    for (; mask; mask &= mask - 1)
-        ++n;
-    return n;
-}
-// The 2 strongest layers, as a bit mask. Equal shares go to the lower layer, as terrain_triangle_layers does.
-unsigned strongest_two(const std::array<float, 4> &sum)
-{
-    unsigned first = 0;
-    for (unsigned c = 1; c < 4; ++c)
-        if (sum[c] > sum[first])
-            first = c;
-    unsigned second = first ? 0 : 1;
-    for (unsigned c = 0; c < 4; ++c)
-        if (c != first && sum[c] > sum[second])
-            second = c;
-    return 1u << first | 1u << second;
-}
-// Keeps the masked layers and normalizes; false when nothing would change or nothing would be left.
-bool keep_layers(std::array<float, 4> &weights, unsigned mask)
+// Keeps the layers of the pair and normalizes; false when nothing would change or nothing would be left.
+bool keep_layers(TerrainLayerWeights &weights, const TerrainTriangleLayers &pair, std::vector<float> &row)
 {
     float kept = 0, dropped = 0;
-    for (unsigned c = 0; c < 4; ++c)
-        (mask & 1u << c ? kept : dropped) += weights[c];
+    const auto stays = [&](std::size_t layer) { return layer == pair.base || layer == pair.top; };
+    for (const auto &share : weights.shares())
+        (stays(share.layer) ? kept : dropped) += share.weight;
     if (dropped <= 0 || kept <= terrain_visible_weight)
         return false;
-    for (unsigned c = 0; c < 4; ++c)
-        weights[c] = mask & 1u << c ? weights[c] / kept : 0;
+    weights.spread(row);
+    for (std::size_t c = 0; c < row.size(); ++c)
+        row[c] = stays(c) ? row[c] / kept : 0;
+    weights = TerrainLayerWeights::of(row);
     return true;
 }
 }
@@ -346,17 +334,18 @@ double terrain_material_influence(double distance, const TerrainMaterialPaintOpt
 {
     return influence(distance, options);
 }
-std::array<double, 4> terrain_material_coverage(const TerrainMesh &mesh)
+std::vector<double> terrain_material_coverage(const TerrainMesh &mesh)
 {
-    std::array<double, 4> share{};
+    std::vector<double> share(std::max<std::size_t>(1, mesh.material_layers.size()));
     double total = 0;
     for (const auto &t : mesh.triangles)
     {
         const double area = triangle_area(mesh, t);
         total += area;
         for (auto i : t.indices)
-            for (unsigned c = 0; c < 4; ++c)
-                share[c] += area * mesh.vertices[i].material_weights[c] / 3;
+            for (const auto &held : mesh.vertices[i].material_weights.shares())
+                if (held.weight != 0 && held.layer < share.size())
+                    share[held.layer] += area * held.weight / 3;
     }
     if (total > 0)
         for (auto &v : share)
@@ -366,35 +355,35 @@ std::array<double, 4> terrain_material_coverage(const TerrainMesh &mesh)
 std::size_t terrain_mixed_triangles(const TerrainMesh &mesh)
 {
     std::size_t mixed = 0;
-    std::array<float, 4> sum;
     for (const auto &t : mesh.triangles)
-        mixed += layer_count(shown_layers({mesh.vertices[t.indices[0]].material_weights,
-                                           mesh.vertices[t.indices[1]].material_weights,
-                                           mesh.vertices[t.indices[2]].material_weights},
-                                          sum)) > 2;
+        mixed += shown_layers({mesh.vertices[t.indices[0]].material_weights,
+                               mesh.vertices[t.indices[1]].material_weights,
+                               mesh.vertices[t.indices[2]].material_weights}) > 2;
     return mixed;
 }
 std::vector<TerrainMaterialWeightChange> terrain_keep_top_two(const TerrainMesh &mesh)
 {
-    std::vector<std::array<float, 4>> weights(mesh.vertices.size());
+    const auto layers = mesh.material_layers.size();
+    std::vector<float> row(layers);
+    std::vector<TerrainLayerWeights> weights(mesh.vertices.size());
     for (std::size_t i = 0; i < weights.size(); ++i)
     {
         weights[i] = mesh.vertices[i].material_weights;
-        keep_layers(weights[i], strongest_two(weights[i]));
+        keep_layers(weights[i], terrain_triangle_layers({weights[i], weights[i], weights[i]}, layers), row);
     }
     // Every step takes at least 1 layer from a vertex and never adds one, so this ends.
-    std::array<float, 4> sum;
     for (bool again = true; again;)
     {
         again = false;
         for (const auto &t : mesh.triangles)
         {
             const auto &i = t.indices;
-            if (layer_count(shown_layers({weights[i[0]], weights[i[1]], weights[i[2]]}, sum)) <= 2)
+            const Corners corners{weights[i[0]], weights[i[1]], weights[i[2]]};
+            if (shown_layers(corners) <= 2)
                 continue;
-            const auto keep = strongest_two(sum);
+            const auto keep = terrain_triangle_layers(corners, layers);
             for (auto v : i)
-                again |= keep_layers(weights[v], keep);
+                again |= keep_layers(weights[v], keep, row);
         }
     }
     std::vector<TerrainMaterialWeightChange> changes;
@@ -404,7 +393,7 @@ std::vector<TerrainMaterialWeightChange> terrain_keep_top_two(const TerrainMesh 
     return changes;
 }
 bool terrain_material_weights_at(const TerrainMesh &mesh, std::size_t triangle, TerrainPoint point,
-                                 std::array<float, 4> &weights)
+                                 std::vector<float> &weights)
 {
     // Barycentric coordinates of the closest point inside the triangle; returns its squared distance.
     auto closest = [&](const TerrainTriangle &t, std::array<double, 3> &at) {
@@ -469,11 +458,12 @@ bool terrain_material_weights_at(const TerrainMesh &mesh, std::size_t triangle, 
             }
     if (found == mesh.triangles.size())
         return false;
-    std::array<float, 4> sum{};
+    weights.assign(std::max<std::size_t>(1, mesh.material_layers.size()), 0.f);
     for (unsigned c = 0; c < 3; ++c)
-        for (unsigned l = 0; l < 4; ++l)
-            sum[l] += float(mesh.vertices[mesh.triangles[found].indices[c]].material_weights[l] * at[c]);
-    weights = normalized(sum, unsigned(std::min<std::size_t>(4, std::max<std::size_t>(1, mesh.material_layers.size()))));
+        for (const auto &share : mesh.vertices[mesh.triangles[found].indices[c]].material_weights.shares())
+            if (share.weight != 0 && share.layer < weights.size())
+                weights[share.layer] += float(share.weight * at[c]);
+    normalize(weights);
     return true;
 }
 }

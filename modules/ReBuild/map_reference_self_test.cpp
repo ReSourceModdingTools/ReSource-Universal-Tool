@@ -191,7 +191,7 @@ void check_surface_collision(Checker &t)
             TerrainVertex v;
             v.position = {column * 64.0, row * 64.0, ground};
             v.uv = {double(column), double(row)};
-            v.material_weights = {1 - paint[column], paint[column], 0, 0};
+            v.material_weights = TerrainLayerWeights::of(std::array{1 - paint[column], paint[column]});
             mesh.vertices.push_back(v);
         }
     for (std::uint32_t column = 0; column + 1 < paint.size(); ++column)

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace rsr::map
@@ -381,10 +382,45 @@ bool erode_selected_terrain_hydraulic(Editor &editor, const HydraulicErosionOpti
         error = "Hydraulic erosion selection is not a terrain layer.";
         return false;
     }
+    // Paint that ends at a face edge gives a point 1 vertex per side. Water runs over the point, so the copies are
+    // 1 vertex while it erodes.
+    TerrainMesh welded = *found;
+    std::vector<std::uint32_t> vertex_of(welded.vertices.size());
+    {
+        std::map<std::array<double, 8>, std::uint32_t> points;
+        std::vector<TerrainVertex> kept;
+        for (std::size_t i = 0; i < welded.vertices.size(); ++i)
+        {
+            const auto &v = welded.vertices[i];
+            const auto [at, made] = points.try_emplace({v.position.x, v.position.y, v.position.z, v.normal.x, v.normal.y,
+                                                        v.normal.z, v.uv[0], v.uv[1]},
+                                                       std::uint32_t(kept.size()));
+            if (made)
+                kept.push_back(v);
+            vertex_of[i] = at->second;
+        }
+        if (kept.size() != welded.vertices.size())
+        {
+            welded.vertices = std::move(kept);
+            for (auto &triangle : welded.triangles)
+                for (auto &index : triangle.indices)
+                    index = vertex_of[index];
+        }
+    }
     TerrainMesh result;
     HydraulicErosionStats next;
-    if (!erode_terrain_hydraulic(*found, options, result, next, error))
+    if (!erode_terrain_hydraulic(welded, options, result, next, error))
         return false;
+    if (result.vertices.size() != found->vertices.size())
+    {
+        TerrainMesh split = *found;
+        for (std::size_t i = 0; i < split.vertices.size(); ++i)
+        {
+            split.vertices[i].position = result.vertices[vertex_of[i]].position;
+            split.vertices[i].normal = result.vertices[vertex_of[i]].normal;
+        }
+        result = std::move(split);
+    }
     if (next.changed_vertices)
     {
         if (options.cancel && options.cancel->load(std::memory_order_relaxed))

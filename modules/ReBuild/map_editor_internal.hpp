@@ -556,10 +556,12 @@ struct Triangle
     std::uint8_t reserved[6]{};
 };
 const std::string &terrain_draw_material(const TerrainMesh &terrain, std::size_t material_slot);
+const std::string &terrain_triangle_material(const TerrainMesh &terrain, const TerrainTriangle &triangle);
 std::vector<std::array<double, 2>> terrain_projection_sizes(const TerrainMesh &terrain);
 // The layers a triangle draws with and the number of their material run.
 TerrainTriangleLayers terrain_draw_layers(const TerrainMesh &terrain, const std::array<TerrainLayerWeights, 3> &corners);
-std::size_t terrain_run_key(const TerrainTriangleLayers &pair);
+std::size_t terrain_run_key(const TerrainTriangleLayers &pair, std::size_t layers);
+std::size_t terrain_run_keys(const TerrainMesh &terrain);
 struct FaceOutline
 {
     ObjectId brush_id;
@@ -1427,7 +1429,7 @@ struct MapBlendOverlay
     std::vector<Ghost> ghosts; // brush materials, drawn inside the brush
     std::vector<Range> ranges;
     bool amounts = false; // colour every range by its layer weights
-    std::array<std::array<float, 4>, 4> colours{};
+    std::vector<std::array<float, 4>> colours; // 1 per layer
     std::array<float, 3> centre{}, normal{}, tangent{}, bitangent{};
     float radius = 1, hardness = 0;
     int falloff = 0; // TerrainFalloff
@@ -2859,7 +2861,6 @@ struct State
     ObjectId material_stroke_id{}, material_settings_id{};
     double material_brush_time = -1e30;
     TerrainMaterialPaintOptions material_brush;
-    std::array<std::string, 4> material_layers;
     MapMaterialAuditState material_audit;
     TerrainStitchOptions terrain_stitch;
     bool marquee_active = false, marquee_add = false, marquee_started = false;

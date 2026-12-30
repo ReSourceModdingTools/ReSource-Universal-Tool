@@ -31,13 +31,13 @@ struct TerrainMaterialPaintOptions
     double opacity{1};
     // Paint: work toward this blend of layers instead of the single layer (a blend picked up from the map).
     bool blend{};
-    std::array<float, 4> weights{};
+    std::vector<float> weights; // 1 per layer; missing ones are 0
     const std::atomic_bool *cancel{};
 };
 struct TerrainMaterialWeightChange
 {
     std::uint32_t index{};
-    std::array<float, 4> before{}, after{};
+    TerrainLayerWeights before, after;
 };
 struct TerrainMaterialPaintEdit
 {
@@ -48,16 +48,16 @@ struct TerrainMaterialPaintEdit
 double terrain_material_influence(double distance, const TerrainMaterialPaintOptions &);
 // A second layer's share reaches the game as an 8 bit vertex colour (COLOR.a): smaller shares do not show.
 inline constexpr float terrain_visible_weight = 1.f / 255.f;
-// Area share of each layer, 0..1, adding up to 1 on a mesh with area.
-std::array<double, 4> terrain_material_coverage(const TerrainMesh &);
+// Area share of each layer (at least 1), 0..1, adding up to 1 on a mesh with area.
+std::vector<double> terrain_material_coverage(const TerrainMesh &);
 // Triangles where more than 2 layers show. The game draws the 2 strongest of each triangle and drops the rest.
 std::size_t terrain_mixed_triangles(const TerrainMesh &);
 // Weight changes that leave at most the 2 strongest layers at each vertex and on each triangle. Only removes shares:
 // a triangle whose corners each hold a different layer alone stays as painted.
 std::vector<TerrainMaterialWeightChange> terrain_keep_top_two(const TerrainMesh &);
-// Weights on the surface at point. triangle is tried first; when point is not on it, the nearest triangle is used.
+// Weights on the surface at point, 1 per layer (at least 1). triangle is tried first; when point is not on it, the nearest triangle is used.
 bool terrain_material_weights_at(const TerrainMesh &, std::size_t triangle, TerrainPoint point,
-                                 std::array<float, 4> &weights);
+                                 std::vector<float> &weights);
 // Position index and topological neighbors only: no copy of terrain geometry.
 // Reset after geometry changes; material weights may change between dabs.
 class TerrainMaterialPainter

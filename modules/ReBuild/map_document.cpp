@@ -1889,11 +1889,6 @@ bool Editor::terrain_material_brush(ObjectId target, const TerrainMaterialPaintO
 bool Editor::set_terrain_material_layers(ObjectId target, std::vector<std::string> layers, std::string &error)
 {
     error.clear();
-    if (layers.size() > 4)
-    {
-        error = "Terrain supports up to four blend materials";
-        return false;
-    }
     for (std::size_t i = 0; i < layers.size(); ++i)
     {
         if (!safe_material(layers[i]))
@@ -1918,27 +1913,34 @@ bool Editor::set_terrain_material_layers(ObjectId target, std::vector<std::strin
     if (terrain->material_layers == layers)
         return false;
     auto mesh = *terrain;
+    if (!layers.empty())
+        make_terrain_layers(mesh); // the triangles keep the materials they show
     const auto previous = mesh.material_layers;
     mesh.material_layers = std::move(layers);
+    std::vector<std::size_t> moved(previous.size()); // where each layer goes; a removed one shows the base
+    for (std::size_t old = 0; old < previous.size(); ++old)
+        if (auto found = std::find(mesh.material_layers.begin(), mesh.material_layers.end(), previous[old]);
+            found != mesh.material_layers.end())
+            moved[old] = std::size_t(found - mesh.material_layers.begin());
+    std::vector<float> weights(mesh.material_layers.size());
     for (auto &vertex : mesh.vertices)
     {
-        std::array<float, 4> weights{1, 0, 0, 0};
-        if (!previous.empty() && !mesh.material_layers.empty())
+        if (weights.empty())
         {
-            weights = {};
-            for (unsigned old = 0; old < previous.size(); ++old)
-            {
-                auto found = std::find(mesh.material_layers.begin(), mesh.material_layers.end(), previous[old]);
-                weights[found == mesh.material_layers.end() ? 0 : std::size_t(found - mesh.material_layers.begin())] +=
-                    vertex.material_weights[old];
-            }
+            vertex.material_weights = {};
+            continue;
         }
+        std::ranges::fill(weights, 0.f);
         double sum = 0;
-        for (auto weight : weights)
-            sum += weight;
+        for (const auto &share : vertex.material_weights.shares())
+            if (share.weight != 0)
+            {
+                weights[moved[share.layer]] += share.weight;
+                sum += share.weight;
+            }
         for (auto &weight : weights)
             weight = float(weight / sum);
-        vertex.material_weights = weights;
+        vertex.material_weights = TerrainLayerWeights::of(weights);
     }
     if (!replace_terrain(std::move(mesh), error))
         return false;
@@ -2870,6 +2872,21 @@ bool Editor::assign_mesh_triangle_materials(ObjectId mesh, const std::vector<std
             error = "The mesh changed.";
             return false;
         }
+    if (!found->material_layers.empty())
+    {
+        // A painted surface draws its layers: the faces get all of the material's layer.
+        TerrainMesh next = *found;
+        const auto layer = std::size_t(std::find(next.material_layers.begin(), next.material_layers.end(), material) -
+                                       next.material_layers.begin());
+        if (layer == next.material_layers.size())
+            next.material_layers.push_back(material);
+        if (!fill_terrain_layer(next, triangles, layer))
+            return false;
+        if (!replace_terrain(std::move(next), error))
+            return false;
+        material_painter_revision_ = 0;
+        return true;
+    }
     const auto slot = std::find(found->materials.begin(), found->materials.end(), material);
     const auto wanted = std::uint32_t(slot - found->materials.begin());
     if (slot != found->materials.end() && std::all_of(triangles.begin(), triangles.end(), [&](std::uint32_t t) {

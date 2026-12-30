@@ -16,6 +16,7 @@ struct CamoModel
     std::string name; // asset name
     std::uint64_t guid = 0;
     fs::path package;
+    unsigned skins = 1;                      // how many the model has; camos baked into a mod are skins of it
     int camo_skin = -1;                      // the first skin with a material that takes a camo
     std::vector<std::uint64_t> plain, camo; // the materials that skin 0 and that skin draw with, in the same order
 };

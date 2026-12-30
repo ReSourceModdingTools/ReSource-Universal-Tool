@@ -252,6 +252,13 @@ CamoLibrary read_camo_library(const AssetLocator &index, std::stop_token stop,
     for (std::size_t i = 0; i < found.size(); ++i)
         for (auto &m : found[i].models)
         {
+            const auto copy = std::uint32_t(out.copies.size());
+            out.copies.push_back({m.name, m.guid, packages[i]});
+            for (std::size_t k = 0; k < m.skins.size(); ++k)
+                for (const auto guid : m.skins[k])
+                    if (guid)
+                        if (auto &uses = out.uses[guid]; uses.empty() || uses.back().copy != copy)
+                            uses.push_back({copy, std::uint32_t(k)});
             CamoModel model{m.name, m.guid, packages[i], unsigned(m.skins.size())};
             for (std::size_t k = 0; k < m.skins.size() && model.camo_skin < 0; ++k)
                 if (std::any_of(m.skins[k].begin(), m.skins[k].end(), [&](auto guid) { return takes.count(guid) > 0; }))

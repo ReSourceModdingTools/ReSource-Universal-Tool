@@ -20,6 +20,18 @@ struct CamoModel
     int camo_skin = -1;                      // the first skin with a material that takes a camo
     std::vector<std::uint64_t> plain, camo; // the materials that skin 0 and that skin draw with, in the same order
 };
+/* A model as 1 package has it. The same model can be in a mod too, with other materials. */
+struct ModelCopy
+{
+    std::string name; // asset name
+    std::uint64_t guid = 0;
+    fs::path package;
+};
+struct MaterialUse
+{
+    std::uint32_t copy = 0; // in CamoLibrary::copies
+    std::uint32_t skin = 0; // the first skin that draws with the material
+};
 struct CamoEntry
 {
     std::string name; // as RePaintCompanion_GetCamoIndex takes it
@@ -31,6 +43,8 @@ struct CamoLibrary
     std::vector<CamoModel> models;                              // by name
     std::vector<CamoEntry> camos;                               // the game's list in its order, then those of mods
     std::unordered_map<std::uint64_t, std::string> materials; // names of the materials of the models
+    std::vector<ModelCopy> copies;
+    std::unordered_map<std::uint64_t, std::vector<MaterialUse>> uses; // by material, over all skins
     std::string warning;                                        // packages that could not be read
     const CamoModel *model(std::string_view name) const;
     const CamoEntry *camo(std::string_view name) const;

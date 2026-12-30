@@ -501,15 +501,79 @@ void redesign_slot_strip(ShaderWorkspace &w, const std::vector<DesignSlot> &slot
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
-/* True once a slot draws a texture of the user in place of the game's. */
-bool redesign_authored(const ShaderWorkspace &w, const std::vector<DesignSlot> &slots)
+/* A flag word of the render state. The JSON holds it as "0x6" or as a number; it is written back the way it came. */
+std::optional<std::uint64_t> redesign_state_word(const V &state, const char *key)
 {
-    return std::any_of(slots.begin(), slots.end(), [&](const DesignSlot &slot) {
-        return !slot.path->empty() && (slot.texture < 0 || w.textures[slot.texture].enabled);
-    });
+    if (!state.IsObject() || !state.HasMember(key))
+        return {};
+    const auto &v = state[key];
+    if (v.IsUint64())
+        return v.GetUint64();
+    if (!v.IsString() || !v.GetStringLength())
+        return {};
+    char *end = nullptr;
+    const auto word = std::strtoull(v.GetString(), &end, 0);
+    if (*end)
+        return {};
+    return word;
 }
-/* The live material on a sphere (mesh 0) or cube (1), shared by the short and the full view. */
-void redesign_preview(ShaderWorkspace &w, const std::vector<DesignSlot> &slots, ImVec2 at, ImVec2 area, int mesh)
+/* The numbers of a parameter; empty when its text holds none. */
+std::vector<double> redesign_parameter(std::string_view text)
+{
+    std::vector<double> out;
+    while (!text.empty())
+    {
+        const auto from = text.find_first_not_of(" ,\t");
+        if (from == text.npos)
+            break;
+        text.remove_prefix(from);
+        const std::string word(text.substr(0, text.find_first_of(" ,\t")));
+        text.remove_prefix(word.size());
+        char *end = nullptr;
+        const double value = word == "true" ? 1 : word == "false" ? 0 : std::strtod(word.c_str(), &end);
+        if (end && (*end || end == word.c_str()))
+            return {};
+        out.push_back(value);
+    }
+    return out;
+}
+/* The edited material as a look for the game material it started from. */
+MaterialPreviewOverride redesign_override(ShaderWorkspace &w, std::uint64_t material)
+{
+    MaterialPreviewOverride look;
+    look.material = material;
+    for (const auto &texture : w.textures)
+        if (texture.enabled && !texture.dds.empty() && texture.slot >= 0)
+            look.textures.push_back({unsigned(texture.slot), path_utf8(texture.dds), nullptr, false});
+    const auto add = [&](const char *name, const char *text) {
+        if (auto values = redesign_parameter(text); !values.empty())
+            look.parameters.push_back({name, std::move(values)});
+    };
+    // Without a file the fields are the empty layout of the shader, so only what was typed counts.
+    if (shader_has_fields(w) && !shader_value(state(), "uber").empty())
+    {
+        for (const auto &field : w.uberDoc["fields"].GetArray())
+            if (field.HasMember("name") && field["name"].IsString())
+                add(field["name"].GetString(), shader_uber_value(w, field));
+    }
+    else if (w.edits.IsObject())
+        for (auto edit = w.edits.MemberBegin(); edit != w.edits.MemberEnd(); ++edit)
+            if (edit->value.IsString())
+                add(edit->name.GetString(), edit->value.GetString());
+    J now, was;
+    now.Parse(w.renderState.c_str());
+    was.Parse(w.reference.c_str());
+    if (!now.HasParseError() && !was.HasParseError())
+    {
+        const auto flags = redesign_state_word(now, "rasterizerFlags"), before = redesign_state_word(was, "rasterizerFlags");
+        if (flags && flags != before)
+            look.cull = material_rasterizer_cull(std::uint16_t(*flags));
+    }
+    return look;
+}
+/* The live material on a sphere (mesh 0) or cube (1), or on a model that uses it. Shared by the short and the full view. */
+void redesign_preview(ShaderWorkspace &w, const std::vector<DesignSlot> &slots, ImVec2 at, ImVec2 area, int mesh,
+                      const MaterialPreviewRequest *model = nullptr)
 {
     const int n = int(slots.size());
     w.avg.reset();
@@ -527,15 +591,17 @@ void redesign_preview(ShaderWorkspace &w, const std::vector<DesignSlot> &slots, 
         tint.y *= c[1];
         tint.z *= c[2];
     }
-    const bool authored = redesign_authored(w, slots);
-    /* A game reference with no authored textures yet renders through the native game shader path; authored
-       textures use the texture renderer. */
+    /* A material that starts from a game material is drawn by the game's shader, with the user's textures, parameters
+       and culling in it. Without one there is no shader to draw with, so the texture renderer shows the textures. */
     MaterialPreviewRequest native;
     auto *ref = w.materialTab == 0 ? shader_current_reference(w) : nullptr;
-    if (!authored && ref &&
-        shader_native_request(*ref, mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere,
-                              native))
+    if (ref && model)
+        native = *model;
+    if (ref && (model || shader_native_request(
+                             *ref, mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere, native)))
     {
+        if (auto look = redesign_override(w, ref->guid); look.textures.size() + look.parameters.size() + look.cull)
+            native.overrides.push_back(std::move(look));
         ImGui::SetCursorScreenPos(at);
         shader_live_view("design-native", native, w.orbit, w.light, area, false);
         ImGui::SetCursorScreenPos({at.x, at.y + area.y});
@@ -1107,6 +1173,8 @@ void redesign_advanced_tab(State &s, ShaderWorkspace &w)
 struct MdSimple
 {
     bool details = false, full = false, large = false; // all settings; the preview alone; the chosen texture alone
+    bool onModel = true;       // the preview shows a model that uses the material, when there is one
+    std::string model;         // its name; the first of the list when it doesn't use the material
     bool openPack = false, openRevert = false, pack = false; // pack: the open question ends in packing, not only saving
     std::string sizeOf, sizeText; // the texture the size was read from
 };

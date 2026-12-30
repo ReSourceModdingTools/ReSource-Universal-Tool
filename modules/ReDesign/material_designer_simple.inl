@@ -1,22 +1,6 @@
 /* The Material tab as it opens: the materials of the game at the left, the live preview over the textures in the middle,
    the settings most materials need at the right. "More settings" opens the full workspace (MdSimple::details), which
    holds every other command. Both work on the same material. */
-/* A flag word of the render state. The JSON holds it as "0x6" or as a number; it is written back the way it came. */
-std::optional<std::uint64_t> redesign_state_word(const V &state, const char *key)
-{
-    if (!state.IsObject() || !state.HasMember(key))
-        return {};
-    const auto &v = state[key];
-    if (v.IsUint64())
-        return v.GetUint64();
-    if (!v.IsString() || !v.GetStringLength())
-        return {};
-    char *end = nullptr;
-    const auto word = std::strtoull(v.GetString(), &end, 0);
-    if (*end)
-        return {};
-    return word;
-}
 void redesign_set_state_word(J &state, const char *key, std::uint64_t word)
 {
     auto &v = state[key];
@@ -38,11 +22,24 @@ void redesign_render_states(ShaderWorkspace &w)
     state.Parse(w.renderState.c_str());
     if (state.HasParseError())
         return;
-    const auto raster = redesign_state_word(state, "rasterizerFlags"), glue = redesign_state_word(state, "glueFlags");
+    const auto raster = redesign_state_word(state, "rasterizerFlags"), glue = redesign_state_word(state, "glueFlags"),
+               glue2 = redesign_state_word(state, "glueFlags2");
     const unsigned cull = raster ? material_rasterizer_cull(std::uint16_t(*raster)) : 0;
-    if (!cull && !glue)
+    if (!cull && !glue && !glue2)
         return;
     look::heading("Render states");
+    if (glue2)
+    {
+        constexpr std::uint64_t noShadows = 1u << 3;
+        bool cast = !(*glue2 & noShadows);
+        if (look::toggle("Cast shadows", &cast))
+        {
+            redesign_set_state_word(state, "glueFlags2", cast ? *glue2 & ~noShadows : *glue2 | noShadows);
+            w.renderState = json(state);
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("A model has no shadow only when none of its materials cast one");
+    }
     if (cull)
     {
         bool both = cull == 1;
@@ -66,10 +63,9 @@ void redesign_render_states(ShaderWorkspace &w)
     }
     if (glue)
     {
-        look::field("Translucent", 60);
-        ImGui::TextUnformatted(material_draws_translucent(std::uint32_t(*glue)) ? "Yes" : "No");
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Comes with the shader of the material");
+        const char *const said = material_draws_translucent(std::uint32_t(*glue)) ? "Yes, set by the shader" : "No, set by the shader";
+        look::field("Translucent", ImGui::CalcTextSize(said).x / look::sc());
+        ImGui::TextUnformatted(said);
     }
 }
 /* Material, package and folder have to be known before anything is written; asked once, then kept. */
@@ -347,6 +343,79 @@ void redesign_simple_bench(ShaderWorkspace &w, const std::vector<DesignSlot> &sl
     ImGui::EndChild();
     ImGui::EndChild();
 }
+/* The model of the preview: the chosen one while it uses the material, else the first. */
+const MaterialModel *redesign_model(const std::vector<MaterialModel> &models)
+{
+    const auto it = std::find_if(models.begin(), models.end(),
+                                 [&](const MaterialModel &each) { return each.name == redesign_simple().model; });
+    return it != models.end() ? &*it : models.empty() ? nullptr : &models.front();
+}
+void redesign_simple_models(ShaderWorkspace &w, const ShaderLibraryItem &material)
+{
+    auto &v = redesign_simple();
+    const auto &m = ui::met();
+    const auto &found = models_with_material(material.guid);
+    look::heading("Models using this material", found.reading ? "" : std::to_string(found.models.size()));
+    if (found.models.empty())
+    {
+        w.previewPending |= found.reading;
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", found.reading         ? "Reading the models"
+                                  : found.error.empty() ? "None in the installed game"
+                                                        : found.error.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy({0, m.space_xs});
+        return;
+    }
+    constexpr float high = 64;
+    const float gap = 6 * m.scale, line = high * m.scale + gap;
+    const auto *shown = v.onModel ? redesign_model(found.models) : nullptr;
+    // 3 and a half, so that a longer list looks like one.
+    ImGui::BeginChild("material-models", {0, std::min(3.5f, float(found.models.size())) * line});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, gap});
+    ImGuiListClipper clip;
+    clip.Begin(int(found.models.size()), line);
+    while (clip.Step())
+        for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i)
+        {
+            const auto &model = found.models[std::size_t(i)];
+            const auto slash = model.name.find_last_of("/\\");
+            const auto cut = slash == std::string::npos ? 0 : slash + 1;
+            const auto dot = model.name.rfind('.');
+            ImGui::PushID(i);
+            if (look::row("row", model.name.substr(cut, dot == std::string::npos || dot < cut ? dot : dot - cut),
+                          model.name.substr(0, cut ? cut - 1 : 0), shown == &model, high, [&](ImVec2 a, ImVec2 b) {
+                              MaterialPreviewRequest r;
+                              std::string error;
+                              if (!material_model_request(model, r, error))
+                              {
+                                  if (error.empty())
+                                      w.previewPending = true;
+                                  else
+                                      ui::missing_picture(look::dl(), a, b);
+                                  return;
+                              }
+                              const auto thumb = material_preview_thumb(r, unsigned(std::max(1.f, b.x - a.x)));
+                              if (thumb.ready)
+                                  look::dl()->AddImage(thumb.texture, a, b);
+                              else if (thumb.failed)
+                                  ui::missing_picture(look::dl(), a, b);
+                              else
+                                  w.previewPending = true;
+                          }))
+            {
+                v.model = model.name;
+                v.onModel = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", model.name.c_str());
+            ImGui::PopID();
+        }
+    clip.End();
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+    ImGui::Dummy({0, m.space_xs});
+}
 void redesign_simple_centre(ShaderWorkspace &w, const std::vector<DesignSlot> &slots, ImVec2 size)
 {
     auto &v = redesign_simple();
@@ -372,11 +441,35 @@ void redesign_simple_centre(ShaderWorkspace &w, const std::vector<DesignSlot> &s
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     shader_stage("##simple-stage", w, {size.x, h});
     const float bar = m.control_h + 2 * m.space_m;
-    redesign_preview(w, slots, {o.x, o.y + bar}, {size.x, std::max(1.f, h - bar)}, w.mesh);
+    const auto *ref = w.materialTab == 0 ? shader_current_reference(w) : nullptr;
+    const auto *model = ref ? redesign_model(models_with_material(ref->guid).models) : nullptr;
+    const ImVec2 at{o.x, o.y + bar}, area{size.x, std::max(1.f, h - bar)};
+    MaterialPreviewRequest request;
+    std::string error;
+    if (!model || !v.onModel)
+        redesign_preview(w, slots, at, area, w.mesh);
+    else if (material_model_request(*model, request, error))
+        redesign_preview(w, slots, at, area, w.mesh, &request);
+    else
+    {
+        w.previewPending |= error.empty();
+        const std::string said = error.empty() ? "Opening the model" : "The model did not open. " + error;
+        ImGui::SetCursorScreenPos({at.x + m.space_l, at.y + area.y * .5f});
+        ImGui::PushTextWrapPos(size.x - m.space_l);
+        ImGui::TextUnformatted(said.c_str());
+        ImGui::PopTextWrapPos();
+    }
     ImGui::SetCursorScreenPos({o.x + m.space_l, o.y + m.space_m});
-    static const char *const shapes[] = {"Sphere", "Cube"};
-    static const ui::Icon icons[] = {ui::Icon::Sphere, ui::Icon::Cube};
-    ui::segmented("shape", &w.mesh, shapes, 2, icons);
+    static const char *const shapes[] = {"Model", "Sphere", "Cube"};
+    static const ui::Icon icons[] = {ui::Icon::ReMDL, ui::Icon::Sphere, ui::Icon::Cube};
+    const int skip = model ? 0 : 1; // no Model without one
+    int shape = (model && v.onModel ? 0 : 1 + w.mesh) - skip;
+    if (ui::segmented("shape", &shape, shapes + skip, 3 - skip, icons + skip))
+    {
+        v.onModel = model ? shape == 0 : v.onModel;
+        if (shape + skip)
+            w.mesh = shape + skip - 1;
+    }
     static float fullW = 0;
     ImGui::SetCursorScreenPos({o.x + size.x - m.space_l - fullW, o.y + m.space_m});
     if (ui::secondary_button(v.full ? "Back" : "Full view", v.full ? ui::Icon::ChevronLeft : ui::Icon::Maximize))
@@ -450,6 +543,8 @@ void redesign_simple_settings(State &s, ShaderWorkspace &w, const std::vector<De
             slot.path->clear();
         ImGui::Dummy({0, m.space_xs});
     }
+    if (const auto *ref = tab == 0 ? shader_current_reference(w) : nullptr)
+        redesign_simple_models(w, *ref);
     look::heading("Material");
     if (tab == 0)
         shader_option(s, "type");

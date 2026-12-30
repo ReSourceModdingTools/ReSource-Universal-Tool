@@ -440,13 +440,14 @@ ModelSet open_model(const fs::path &file, std::uint64_t guid)
 /* The packages of a model on screen; null while they open. At most 1 starts in a frame, so a fast scroll stays smooth. */
 const ModelSet *model_set(Ui &u, const CamoModel &model)
 {
-    auto it = u.sets.find(model.name);
+    const auto key = model.name + '\n' + path_text(model.package, false);
+    auto it = u.sets.find(key);
     if (it == u.sets.end())
     {
         if (u.startedFrame == ImGui::GetFrameCount())
             return nullptr;
         u.startedFrame = ImGui::GetFrameCount();
-        it = u.sets.emplace(model.name, Kept<ModelSet>{}).first;
+        it = u.sets.emplace(key, Kept<ModelSet>{}).first;
         it->second.job = std::async(std::launch::async, open_model, model.package, model.guid).share();
     }
     it->second.used = ImGui::GetFrameCount();

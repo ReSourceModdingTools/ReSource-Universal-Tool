@@ -16,10 +16,13 @@ import model_looks  # noqa: E402
 import titans  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilots import character_models  # noqa: E402
+from weapons.sequence_effects import SequenceEffects  # noqa: E402
+from weapons import assets  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 FOLDER = 'mods/ResourceTitans'
 PACK = 'tf2_titans'
+EFFECTS = 'resource/tf2/titans'
 LOOKS = 'modules/RePort/porting/recolor_rules'
 MENU = 'scripts/vscripts/sh_resource_titan_looks.gnut'
 
@@ -58,9 +61,12 @@ def build(job):
         raise ValueError(f'{source.data["label"]} has no Titans')
     job.report(f'{len(roster)} Titan types use {len(present)} models')
     looks = [json.loads(p.read_text(encoding='utf-8')) for p in sorted((rut_paths.ROOT / LOOKS).glob('titan_*.json'))]
+    started = SequenceEffects(present, files, namespace=EFFECTS, name=PACK, work=job.work / 'effects', tools=tools, source=source,
+                              profile=profile, game=job.game, report=job.report)
     pak, routes = character_models.port(characters, PACK, props=[n for n in present if n not in characters], tools=tools, source=source,
                                    profile=profile, game=job.game, work=job.work / 'models', report=job.report,
-                                   change=lambda manifests: model_looks.add_looks(manifests, looks, report=job.report))
+                                   change=lambda manifests: model_looks.add_looks(started.link(manifests), looks, report=job.report))
+    effect_paks = started.paks(routes)
     for platform in profile['port']['platforms']:
-        tf2port.stage_paks([pak], job.output / FOLDER, platform, game=job.game, report=job.report)
+        tf2port.stage_paks([pak, *(effect_paks if platform == assets.CLIENT else ())], job.output / FOLDER, platform, game=job.game, report=job.report)
     write_menu(job.output / FOLDER / MENU, looks, routes)

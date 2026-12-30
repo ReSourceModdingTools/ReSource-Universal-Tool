@@ -11,8 +11,8 @@ global function ResourceTF2Titan_TitansThatHit
 global function ResourceTF2Titan_EnemyTeam
 global function ResourceTF2Titan_CreditCoreForDamage
 
-const asset BATTERY_FX = $"P_xo_battery"
-const asset BATTERY_FX_AMPED = $"P_xo_battery_amped"
+const asset BATTERY_FX = $"resource/tf2/titan_gameplay/P_xo_battery"
+const asset BATTERY_FX_AMPED = $"resource/tf2/titan_gameplay/P_xo_battery_amped"
 
 // Damage of the shield grows with every touch: floor + a + b * touches + c * touches squared
 struct DomeDamage

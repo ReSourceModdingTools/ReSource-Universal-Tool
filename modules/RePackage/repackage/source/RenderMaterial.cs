@@ -6,6 +6,8 @@ internal static partial class RenderAssets
     private static readonly string[] MaterialFamilies =
         ["rgdu", "rgdp", "rgdc", "sknu", "sknp", "sknc", "wldu", "wldc", "ptcu", "ptcs", "rgbs"];
 
+    private const uint SkinModFlag = 0x2000;
+
     private static readonly string[] LegacyMaterialFamilies = ["skn", "fix", "wld", "gen", "rgd", "legacy"];
 
     private static readonly string[] MaterialReferences =
@@ -159,14 +161,28 @@ internal static partial class RenderAssets
             uberPath += ".uber";
         if (uberPath.Length == 0)
             uberPath = StringValue(Option(input, meta, "uberPath"), "uberPath", Path.ChangeExtension(input.Path, ".uber"));
-        if (new FileInfo(input.Resolve(uberPath)).Length > System.Array.MaxLength - 16)
+        if (new FileInfo(input.Resolve(uberPath)).Length > System.Array.MaxLength - 32)
             throw new InvalidDataException("Material Uber payload and descriptor exceed array extent.");
         byte[] uber = input.Read(uberPath);
+        // A material can stand in for another one on every entity that has a skin mod of this name.
+        ulong skinModBase = OptionalReference(input, Option(input, meta, "skinModBase"));
+        string skinMod = StringValue(Option(input, meta, "skinMod"), "skinMod");
+        if ((skinModBase != 0) != (skinMod.Length != 0))
+            throw new InvalidDataException($"'{input.Path}' needs both a skin mod and the material that it replaces, or neither.");
+        if (legacy && skinModBase != 0)
+            throw new InvalidDataException("MATL v12 has no skin mods.");
+        int uberOffset = skinModBase != 0 ? 32 : 16;
         // Even a zero-length payload needs an addressable relocation target.
-        byte[] cpu = new byte[16 + Math.Max(1, uber.Length)];
+        byte[] cpu = new byte[uberOffset + Math.Max(1, uber.Length)];
         Put32(cpu, 8, (uint)uber.Length);
         Put32(cpu, 12, (uint)Number("uberVersion", uint.MaxValue, 3));
-        uber.CopyTo(cpu, 16);
+        uber.CopyTo(cpu, uberOffset);
+        if (skinModBase != 0)
+        {
+            Put64(cpu, 16, skinModBase);
+            Put16(cpu, 24, (ushort)AssetGuid.Hash(skinMod));
+            Put32(header, flagsOffset, (uint)Number("glueFlags", uint.MaxValue) | SkinModFlag);
+        }
 
         ulong textureAnimation = OptionalReference(input, Option(input, meta, "textureAnimation"));
         if (legacy && (references[3] != 0 || textureAnimation != 0 ||
@@ -183,7 +199,7 @@ internal static partial class RenderAssets
             builder.Relocate(At(headerPage, 40), At(namesPage, surface2Offset));
         builder.Relocate(At(headerPage, textureHandlesOffset), At(namesPage, handlesOffset));
         builder.Relocate(At(headerPage, textureHandlesOffset + 8), At(namesPage, streamsOffset));
-        builder.Relocate(At(cpuPage), At(cpuPage, 16));
+        builder.Relocate(At(cpuPage), At(cpuPage, uberOffset));
         foreach ((int slot, ulong guid) in textures)
             if (guid != 0)
                 builder.Reference(At(namesPage, handlesOffset + slot * 8), guid);

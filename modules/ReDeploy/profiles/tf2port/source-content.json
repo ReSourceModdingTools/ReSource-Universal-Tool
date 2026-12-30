@@ -45,6 +45,7 @@
       "shared_archives": ["_common"],
       "material_suffixes": [],
       "loose_material": ["materials/", ".vmt"],
+      "cockpits": ["scripts/players/", "cockpitmodel"],
       "surfaces": "scripts/surfaceproperties_manifest.txt",
       "surface_file": "(?i)\"file\"\\s+\"([^\"]+)\"",
       "target": "apex-s3",

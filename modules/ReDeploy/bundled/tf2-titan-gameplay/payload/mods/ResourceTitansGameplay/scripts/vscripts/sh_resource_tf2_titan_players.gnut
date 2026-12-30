@@ -4,6 +4,7 @@ untyped
 global function ResourceTF2TitanPlayers_Init
 global function ResourceTF2TitanPlayers_RegisterNetworking
 global function ResourceTF2Rodeo_GetPilot
+global function ResourceTF2Rodeo_SpotCount
 global function ResourceTF2Titan_PlayerHasFastEmbark
 global function ResourceTF2Titan_Route
 global function ResourceTF2Titan_Chosen
@@ -38,12 +39,23 @@ global enum eResourceTF2RodeoEvent
 	BATTERY_STOLEN,
 }
 
+global enum eResourceTF2RodeoSpot
+{
+	NONE = -1,
+	BACK_RIGHT,
+	BACK_LEFT,
+	FRONT,
+	_count,
+}
+
 const string FAST_EMBARK_KIT = "pas_fast_embark"
 const float STAGGER_DEBOUNCE = 1.0
 const float STAGGER_DAMAGE = 1000.0
 const int HATCH_BOLTS = 6
-const asset HATCH_BOLT_FX = $"xo_spark_bolt"
-const asset SEGMENT_LOST_FX = $"P_titan_state_change"
+const float SPOT_HINT_TIME = 5.0
+const string SPOT_HINT = "%moveleft% or %moveright% to climb to another spot"
+const asset HATCH_BOLT_FX = $"resource/tf2/titan_gameplay/xo_spark_bolt"
+const asset SEGMENT_LOST_FX = $"resource/tf2/titan_gameplay/P_titan_state_change"
 const vector SEGMENT_LOST_COLOR = < 1, 0.06, 0 >
 
 // The attacks that can make a Titan stumble. Names, because a list of the game has them only while the Titan weapons are on.
@@ -104,7 +116,7 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterSignal( "StopAmpedWeapons" )
 #else
 	// The cockpit scripts set up only the models they know as Titan cockpits.
-	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanData_Classes() )
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
 		AddTitanCockpitModelName( GetGlobalSettingsAsset( row.settings, "cockpitModel" ) )
 	// The character button of the keyboard and of the gamepad (down) is the Titan button.
 	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
@@ -119,6 +131,8 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterSignal( "TitanBindingsThink" )
 	RegisterSignal( "PetTitanModeChanged" )
 	RegisterSignal( "UpdateRodeoAlert" )
+	RegisterSignal( "ResourceTF2RodeoSpotChanged" )
+	RegisterNetworkedVariableChangeCallback_int( "resourceTf2RodeoSpot", RodeoSpotChanged )
 	RegisterSignal( "OnSyncedMelee" ) // Season 3 registers it on the server only
 	PrecacheParticleSystem( HATCH_BOLT_FX )
 	PrecacheParticleSystem( SEGMENT_LOST_FX )
@@ -130,6 +144,8 @@ void function ResourceTF2TitanPlayers_Init()
 void function ResourceTF2TitanPlayers_RegisterNetworking()
 {
 	RegisterNetworkedVariable( "resourceTf2ChosenTitan", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
+	// The spot of a rider plus 1, for everyone and for who joins later. The engine sends the animation and its start time itself.
+	RegisterNetworkedVariable( "resourceTf2RodeoSpot", SNDC_PLAYER_GLOBAL, SNVT_INT, 0 )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanDisembark" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "SCB_TitanDialogue" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanLostHealthSegment" )
@@ -148,6 +164,13 @@ string function ResourceTF2Titan_Route( asset settings )
 	if ( text.len() > 3 && text.slice( 0, 2 ) == "$\"" )
 		return text.slice( 2, text.len() - 1 )
 	return text
+}
+
+// How many Pilots can ride on 1 Titan.
+int function ResourceTF2Rodeo_SpotCount()
+{
+	int all = eResourceTF2RodeoSpot._count
+	return maxint( 1, minint( GetCurrentPlaylistVarInt( "titan_rodeo_spots", all ), all ) )
 }
 
 // The pilot who rides on this Titan. A player who is getting in or out is attached to the Titan too, but does not ride.
@@ -499,6 +522,52 @@ void function ServerCallback_ResourceTF2Rodeo_Event( int event, int otherHandle 
 			Announce( player, "#RODEO_STOLE_BATTERY_ANNOUNCEMENT", name )
 			break
 	}
+}
+
+void function RodeoSpotChanged( entity player, int oldSpot, int newSpot, bool changed )
+{
+	if ( !changed || player != GetLocalClientPlayer() )
+		return
+	player.Signal( "ResourceTF2RodeoSpotChanged" )
+	if ( newSpot > 0 )
+		thread SpotHint( player )
+}
+
+// Tells a rider that he can climb to another spot, each time one is free.
+void function SpotHint( entity player )
+{
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "ResourceTF2RodeoSpotChanged" )
+	OnThreadEnd(
+		function() : ()
+		{
+			HidePlayerHint( SPOT_HINT )
+		}
+	)
+	bool shown = false
+	while ( true )
+	{
+		bool free = SpotIsFree( player.GetParent() )
+		if ( free && !shown )
+			AddPlayerHint( SPOT_HINT_TIME, 0.25, $"", SPOT_HINT )
+		else if ( !free && shown )
+			HidePlayerHint( SPOT_HINT )
+		shown = free
+		wait 0.25
+	}
+}
+
+bool function SpotIsFree( entity titan )
+{
+	if ( !IsValid( titan ) )
+		return false
+	int riders = 0
+	foreach ( entity player in GetPlayerArray() )
+	{
+		if ( player.GetParent() == titan && player.GetPlayerNetInt( "resourceTf2RodeoSpot" ) > 0 )
+			riders++
+	}
+	return riders < ResourceTF2Rodeo_SpotCount()
 }
 
 void function Announce( entity player, string title, string name )

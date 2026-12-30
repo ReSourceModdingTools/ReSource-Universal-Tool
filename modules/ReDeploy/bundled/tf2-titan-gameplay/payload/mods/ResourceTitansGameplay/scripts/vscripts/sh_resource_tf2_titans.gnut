@@ -26,6 +26,7 @@ global function ResourceTF2Titan_SetSoulBatteryCount
 global function ResourceTF2Titan_GivePassive
 global function ResourceTF2Titan_TakePassive
 global function ResourceTF2Titan_GiveLoadout
+global function ResourceTF2Titan_PaintGun
 global function ResourceTF2Titan_ReplaceLoadout
 global function ResourceTF2Titan_FillLoadoutForPrimary
 global function ResourceTF2Titan_ShowLandingRings
@@ -414,9 +415,7 @@ void function ResourceTF2Titan_GiveLoadout( entity titan, TitanLoadoutDef loadou
 	if ( loadout.primary != "" )
 	{
 		entity weapon = titan.GiveWeapon( loadout.primary, WEAPON_INVENTORY_SLOT_ANY, loadout.primaryMods )
-		ResourceTF2Titan_Paint( weapon, 0, WEAPON_SKIN_INDEX_CAMO, loadout.primaryCamoIndex )
-		weapon.SetWeaponSkin( weapon.GetSkin() )
-		weapon.SetWeaponCamo( weapon.GetCamo() )
+		ResourceTF2Titan_PaintGun( weapon, loadout.primaryCamoIndex )
 	}
 
 	GiveToSlot( titan, loadout.ordnance, OFFHAND_ORDNANCE, loadout.ordnanceMods )
@@ -429,6 +428,14 @@ void function ResourceTF2Titan_GiveLoadout( entity titan, TitanLoadoutDef loadou
 
 	foreach ( callbackFunc in svGlobal.onTitanGetsNewLoadoutCallbacks )
 		callbackFunc( titan, loadout )
+}
+
+// The gun in the world and the one that the player sees in the cockpit.
+void function ResourceTF2Titan_PaintGun( entity weapon, int camo )
+{
+	ResourceTF2Titan_Paint( weapon, 0, WEAPON_SKIN_INDEX_CAMO, camo )
+	weapon.SetWeaponSkin( weapon.GetSkin() )
+	weapon.SetWeaponCamo( weapon.GetCamo() )
 }
 
 // Titanfall 2 calls this ReplaceTitanLoadoutWhereDifferent.

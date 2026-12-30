@@ -33,6 +33,12 @@ struct PakLists
     static constexpr const char *level_folder = "scripts/levels/settings/", *level_suffix = ".kv", *level_key = "PakList";
     static constexpr const char *server_platform = "Win64_server"; // where a dedicated server reads its packages
 };
+// Packages of a dedicated server hold the same assets as those of the game under the same names, without what only a
+// client draws: the models have no geometry, and there are no materials, textures or shaders.
+inline bool dedicated_server_package(const std::filesystem::path &package)
+{
+    return lower(path_text(package.parent_path().filename())) == lower(PakLists::server_platform);
+}
 // Where a level list is looked for in a mod. The SDK looks twice (engine/cmodel_bsp.cpp): Mod_LoadLevelCorePaks asks the
 // whole search path for <level_folder><map>.kv, and pluginsystem/modsystem.cpp makes every mod folder part of that path;
 // Mod_LoadLevelModPaks asks it for mods/<folder>/<level_folder><map>.kv of each enabled mod. A list in the shared place

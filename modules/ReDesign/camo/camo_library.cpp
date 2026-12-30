@@ -6,6 +6,7 @@
 #include "formats/parallel_open.hpp"
 #include "formats/studio_model.hpp"
 #include "foundation/guid.hpp"
+#include "foundation/map_pak_lists.hpp"
 #include "modules/ReDesign/camo/camo_design.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -196,7 +197,8 @@ CamoLibrary read_camo_library(const AssetLocator &index, std::stop_token stop,
                               [&](std::size_t name, const fs::path &package, std::string_view, std::string_view) {
                                   if (!last || *last != package)
                                   {
-                                      if (lowered(path_text(package.extension())) != ".rpak")
+                                      if (lowered(path_text(package.extension())) != ".rpak" ||
+                                          map::dedicated_server_package(package))
                                           return;
                                       if (every)
                                       {

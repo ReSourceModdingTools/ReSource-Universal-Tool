@@ -19,15 +19,6 @@ global function ResourceTF2RodeoSpots_Push
 global function ResourceTF2RodeoSpots_HasPose
 global function ResourceTF2RodeoSpots_Pose
 
-global enum eResourceTF2RodeoSpot
-{
-	NONE = -1,
-	BACK_RIGHT,
-	BACK_LEFT,
-	FRONT,
-	_count,
-}
-
 const float STEER_STICK = 0.5 // the prototype of Titanfall 1 for climbing around
 const string COMMON = "of the Atlas"
 
@@ -35,6 +26,7 @@ struct Seat
 {
 	entity soul
 	int spot
+	bool released = false // the stick was let go here: 1 push is 1 move
 	int push = 0 // -1 left, 1 right: a command instead of the stick
 }
 
@@ -56,9 +48,7 @@ bool function ResourceTF2RodeoSpots_IsClassic()
 
 int function SpotCount()
 {
-	int all = eResourceTF2RodeoSpot._count
-	int count = file.testSpots > 0 ? file.testSpots : GetCurrentPlaylistVarInt( "titan_rodeo_spots", all )
-	return maxint( 1, minint( count, all ) )
+	return file.testSpots > 0 ? minint( file.testSpots, eResourceTF2RodeoSpot._count ) : ResourceTF2Rodeo_SpotCount()
 }
 
 // "" and 0 give the settings of the playlist back.
@@ -129,12 +119,15 @@ void function ResourceTF2RodeoSpots_Take( entity pilot, entity soul, int spot )
 	seat.soul = soul
 	seat.spot = spot
 	file.seats[ pilot ] <- seat
+	pilot.SetPlayerNetInt( "resourceTf2RodeoSpot", spot + 1 )
 }
 
 void function ResourceTF2RodeoSpots_Leave( entity pilot )
 {
 	if ( pilot in file.seats )
 		delete file.seats[ pilot ]
+	if ( IsValid( pilot ) )
+		pilot.SetPlayerNetInt( "resourceTf2RodeoSpot", 0 )
 }
 
 int function ResourceTF2RodeoSpots_SpotOf( entity pilot )
@@ -151,7 +144,9 @@ int function ResourceTF2RodeoSpots_Steer( entity pilot )
 	int direction = seat.push
 	seat.push = 0
 	float right = pilot.GetInputAxisRight()
-	if ( direction == 0 && fabs( right ) > STEER_STICK && fabs( right ) >= fabs( pilot.GetInputAxisForward() ) )
+	if ( fabs( right ) <= STEER_STICK )
+		seat.released = true
+	else if ( direction == 0 && seat.released && fabs( right ) >= fabs( pilot.GetInputAxisForward() ) )
 		direction = right > 0 ? 1 : -1
 	if ( direction == 0 )
 		return eResourceTF2RodeoSpot.NONE
@@ -193,34 +188,34 @@ void function ResourceTF2RodeoSpots_Init()
 	AddPose( "hatch_rodeo_core_opening", "hatch_rodeo_panel_opening" )
 	AddPose( "hatch_rodeo_core_open", "hatch_rodeo_panel_open_idle" )
 	AddPose( "hatch_rodeo_core_closed", "hatch_rodeo_panel_close_idle" )
-	AddPose( "hatch_rodeo_core_damage_0", "hatch_rodeo_panel_damage_state_0_idle" )
-	AddPose( "hatch_rodeo_core_damage_1", "hatch_rodeo_panel_damage_state_1_idle" )
-	AddPose( "hatch_rodeo_core_damage_2", "hatch_rodeo_panel_damage_state_2_idle" )
-	AddPose( "hatch_rodeo_core_damage_3", "hatch_rodeo_panel_damage_state_3_idle" )
-	AddPose( "hatch_rodeo_core_damage_4", "hatch_rodeo_panel_damage_state_final_idle" )
-	AddPose( "pt_rodeo_back_left_entrance", "pt_rodeo_entrance_l_left" )
-	AddPose( "ptpov_rodeo_back_left_entrance", "ptpov_rodeo_entrance_l_left" )
-	AddPose( "pt_rodeo_front_entrance", "pt_rodeo_entrance_f_front" )
-	AddPose( "ptpov_rodeo_front_entrance", "ptpov_rodeo_entrance_f_front" )
-	AddPose( "pt_rodeo_back_left_idle", "pt_rodeo_ride_l_idle", COMMON, "pt_rodeo_stryder_ride_l_idle" )
-	AddPose( "ptpov_rodeo_back_left_idle", "ptpov_rodeo_ride_l_idle" )
-	AddPose( "pt_rodeo_front_idle", "pt_rodeo_ride_f_idle", COMMON, "pt_rodeo_stryder_ride_f_idle" )
-	AddPose( "ptpov_rodeo_front_idle", "ptpov_rodeo_ride_f_idle" )
+	AddPose( "hatch_rodeo_core_damage_0", "hatch_Rodeo_Panel_Damage_State_0_Idle" )
+	AddPose( "hatch_rodeo_core_damage_1", "hatch_Rodeo_Panel_Damage_State_1_Idle" )
+	AddPose( "hatch_rodeo_core_damage_2", "hatch_Rodeo_Panel_Damage_State_2_Idle" )
+	AddPose( "hatch_rodeo_core_damage_3", "hatch_Rodeo_Panel_Damage_State_3_Idle" )
+	AddPose( "hatch_rodeo_core_damage_4", "hatch_Rodeo_Panel_Damage_State_final_Idle" )
+	AddPose( "pt_rodeo_back_left_entrance", "pt_rodeo_entrance_L_left" )
+	AddPose( "ptpov_rodeo_back_left_entrance", "ptpov_rodeo_entrance_L_left" )
+	AddPose( "pt_rodeo_front_entrance", "pt_rodeo_entrance_F_front" )
+	AddPose( "ptpov_rodeo_front_entrance", "ptpov_rodeo_entrance_F_front" )
+	AddPose( "pt_rodeo_back_left_idle", "pt_rodeo_ride_L_idle", COMMON, "pt_rodeo_stryder_ride_L_idle" )
+	AddPose( "ptpov_rodeo_back_left_idle", "ptpov_rodeo_ride_L_idle" )
+	AddPose( "pt_rodeo_front_idle", "pt_rodeo_ride_F_idle", COMMON, "pt_rodeo_stryder_ride_F_idle" )
+	AddPose( "ptpov_rodeo_front_idle", "ptpov_rodeo_ride_F_idle" )
 	// No battery return for the Ogre here: its Pilot has to go to the right side for it.
-	AddPose( "pt_rodeo_back_left_apply_battery", "pt_rodeo_ride_l_return_battery", "", "pt_rodeo_stryder_ride_l_return_battery" )
-	AddPose( "ptpov_rodeo_back_left_apply_battery", "ptpov_rodeo_ride_l_return_battery" )
-	AddPose( "pt_rodeo_back_right_to_back_left", "pt_rodeo_trans_r2l", COMMON, "pt_rodeo_stryder_trans_r2l" )
-	AddPose( "pt_rodeo_back_right_to_front", "pt_rodeo_trans_r2f", COMMON, "pt_rodeo_stryder_trans_r2f" )
-	AddPose( "pt_rodeo_back_left_to_back_right", "pt_rodeo_trans_l2r", COMMON, "pt_rodeo_stryder_trans_l2r" )
-	AddPose( "pt_rodeo_back_left_to_front", "pt_rodeo_trans_l2f", COMMON, "pt_rodeo_stryder_trans_l2f" )
-	AddPose( "pt_rodeo_front_to_back_right", "pt_rodeo_trans_f2r", COMMON, "pt_rodeo_stryder_trans_f2r" )
-	AddPose( "pt_rodeo_front_to_back_left", "pt_rodeo_trans_f2l", COMMON, "pt_rodeo_stryder_trans_f2l" )
-	AddPose( "ptpov_rodeo_back_right_to_back_left", "ptpov_rodeo_trans_r2l" )
-	AddPose( "ptpov_rodeo_back_right_to_front", "ptpov_rodeo_trans_r2f" )
-	AddPose( "ptpov_rodeo_back_left_to_back_right", "ptpov_rodeo_trans_l2r" )
-	AddPose( "ptpov_rodeo_back_left_to_front", "ptpov_rodeo_trans_l2f" )
-	AddPose( "ptpov_rodeo_front_to_back_right", "ptpov_rodeo_trans_f2r" )
-	AddPose( "ptpov_rodeo_front_to_back_left", "ptpov_rodeo_trans_f2l" )
+	AddPose( "pt_rodeo_back_left_apply_battery", "pt_rodeo_ride_L_return_battery", "", "pt_rodeo_stryder_ride_L_return_battery" )
+	AddPose( "ptpov_rodeo_back_left_apply_battery", "ptpov_rodeo_ride_L_return_battery" )
+	AddPose( "pt_rodeo_back_right_to_back_left", "pt_rodeo_trans_R2L", COMMON, "pt_rodeo_stryder_trans_R2L" )
+	AddPose( "pt_rodeo_back_right_to_front", "pt_rodeo_trans_R2F", COMMON, "pt_rodeo_stryder_trans_R2F" )
+	AddPose( "pt_rodeo_back_left_to_back_right", "pt_rodeo_trans_L2R", COMMON, "pt_rodeo_stryder_trans_L2R" )
+	AddPose( "pt_rodeo_back_left_to_front", "pt_rodeo_trans_L2F", COMMON, "pt_rodeo_stryder_trans_L2F" )
+	AddPose( "pt_rodeo_front_to_back_right", "pt_rodeo_trans_F2R", COMMON, "pt_rodeo_stryder_trans_F2R" )
+	AddPose( "pt_rodeo_front_to_back_left", "pt_rodeo_trans_F2L", COMMON, "pt_rodeo_stryder_trans_F2L" )
+	AddPose( "ptpov_rodeo_back_right_to_back_left", "ptpov_rodeo_trans_R2L" )
+	AddPose( "ptpov_rodeo_back_right_to_front", "ptpov_rodeo_trans_R2F" )
+	AddPose( "ptpov_rodeo_back_left_to_back_right", "ptpov_rodeo_trans_L2R" )
+	AddPose( "ptpov_rodeo_back_left_to_front", "ptpov_rodeo_trans_L2F" )
+	AddPose( "ptpov_rodeo_front_to_back_right", "ptpov_rodeo_trans_F2R" )
+	AddPose( "ptpov_rodeo_front_to_back_left", "ptpov_rodeo_trans_F2L" )
 }
 
 void function AddPose( string name, string atlas, string ogre = COMMON, string stryder = COMMON )

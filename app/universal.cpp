@@ -713,10 +713,10 @@ void event(State &, int);
 void finished(State &);
 void run(State &);
 }
-void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
+std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, bool recordInProject)
 {
     if (args.empty())
-        return;
+        return nullptr;
     State::QueuedJob job{std::move(args), s.page == NativeRuiPage ? RuiEditorPage : s.page};
     if (job.page == GameSystemsPage || job.page == RePaintPage)
         job.system = systems::snapshot(s, s.tool, s.action);
@@ -751,7 +751,9 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
                 break;
             }
     }
+    auto run = job.run = std::make_shared<State::JobRun>();
     s.queue.push_back(std::move(job));
+    return run;
 }
 #include "modules/RePaint/universal_repaint_outputs.inl"
 void tick(State &s)
@@ -792,12 +794,19 @@ void tick(State &s)
         for (auto &row : s.prepared[preparedPage])
             if (row.id == preparedId)
                 row.state = 2;
+    auto run = item.run;
     s.queue.erase(s.queue.begin());
     s.running = true;
     s.cancel = false;
+    {
+        std::scoped_lock lock(s.mutex);
+        s.studioArtifactEvents.clear();
+    }
+    if (run)
+        run->state = State::JobRun::Running;
     auto python = s.python;
     s.worker = std::thread([&s, args = std::move(args), python, page, preparedPage, preparedId,
-                            projectFile = std::move(projectFile)] {
+                            projectFile = std::move(projectFile), run] {
         int code = 2;
         std::string report;
         try
@@ -835,6 +844,14 @@ void tick(State &s)
         s.history.push_back(args.front() + ": " + (code == 0 ? "completed" : "failed (" + std::to_string(code) + ")"));
         s.log += "\nExit code: " + std::to_string(code) + "\n";
         ++s.completed;
+        if (run)
+        {
+            run->code = code;
+            run->report = s.lastReport;
+            run->artifacts = std::move(s.studioArtifactEvents);
+            s.studioArtifactEvents.clear();
+            run->state = State::JobRun::Finished;
+        }
         s.running = false;
     });
 }

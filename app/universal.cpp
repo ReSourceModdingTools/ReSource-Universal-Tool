@@ -1404,41 +1404,49 @@ void open_report_lane(State &s, int page)
    Ribbon or pinned module tabs, the all-modules grid with pins, module switching.
    The ribbon caches brand textures per device, size and theme. */
 constexpr int ReSearchPage = -1;
+/* What becomes of files dropped on a module's page. */
+enum class Drops
+{
+    None,   // the module takes no files; the shell says so
+    Routed, // process_conversion_drops hands them on
+    Own     // the module reads State::dropped itself
+};
 struct ShellModule
 {
     ui::Module module;
     int page;
     const char *label;
     const char *brand;
+    Drops drops = Drops::None;
 };
 /* Same order as ui::Module, so kShellModules[int(m)].module==m. BuffersPage is ReShader's Uber tab.
    ModelConverter stays for saved ids and project maps; it is unlisted (ui::module_listed) and opens the RePort
    Models lane. */
 constexpr ShellModule kShellModules[] = {
     {ui::Module::ReSearch, ReSearchPage, "ReSearch", "research"},
-    {ui::Module::RePort, PortingPage, "RePort", "report"},
-    {ui::Module::RePackage, PackingPage, "RePackage", "repackage"},
-    {ui::Module::ReIgnite, EfctEditorPage, "ReIgnite", "reignite"},
-    {ui::Module::Project, ProjectPage, "Project", "project"},
-    {ui::Module::ReMDL, StudioPage, "ReMDL", "remdl"},
-    {ui::Module::ModelConverter, ModelsPage, "Converter", "converter"},
-    {ui::Module::ReShader, ShadersPage, "ReShader", "reshader"},
+    {ui::Module::RePort, PortingPage, "RePort", "report", Drops::Own},
+    {ui::Module::RePackage, PackingPage, "RePackage", "repackage", Drops::Routed},
+    {ui::Module::ReIgnite, EfctEditorPage, "ReIgnite", "reignite", Drops::Own},
+    {ui::Module::Project, ProjectPage, "Project", "project", Drops::Own},
+    {ui::Module::ReMDL, StudioPage, "ReMDL", "remdl", Drops::Routed},
+    {ui::Module::ModelConverter, ModelsPage, "Converter", "converter", Drops::Routed},
+    {ui::Module::ReShader, ShadersPage, "ReShader", "reshader", Drops::Routed},
     {ui::Module::RePaint, RePaintPage, "RePaint", "repaint"},
-    {ui::Module::ReDesign, MaterialsPage, "ReDesign", "redesign"},
-    {ui::Module::Buffers, BuffersPage, "Buffers", "buffers"},
-    {ui::Module::Atlas, AtlasPage, "Atlas", "atlas"},
-    {ui::Module::ReBuild, MapEditorPage, "ReBuild", "rebuild"},
-    {ui::Module::ReInterface, RuiEditorPage, "ReInterface", "reinterface"},
+    {ui::Module::ReDesign, MaterialsPage, "ReDesign", "redesign", Drops::Routed},
+    {ui::Module::Buffers, BuffersPage, "Buffers", "buffers", Drops::Routed},
+    {ui::Module::Atlas, AtlasPage, "Atlas", "atlas", Drops::Routed},
+    {ui::Module::ReBuild, MapEditorPage, "ReBuild", "rebuild", Drops::Own},
+    {ui::Module::ReInterface, RuiEditorPage, "ReInterface", "reinterface", Drops::Routed},
     {ui::Module::ReLocalize, ReLocalizePage, "ReLocalize", "relocalize"},
-    {ui::Module::NativeRui, NativeRuiPage, "Native RUI", "nativerui"},
-    {ui::Module::ReAudition, AudioPage, "ReAudition", "reaudition"},
+    {ui::Module::NativeRui, NativeRuiPage, "Native RUI", "nativerui", Drops::Routed},
+    {ui::Module::ReAudition, AudioPage, "ReAudition", "reaudition", Drops::Own},
     {ui::Module::ReDirect, ReDirectPage, "ReDirect", "redirect"},
     {ui::Module::ReWire, ReWirePage, "ReWire", "rewire"},
     {ui::Module::ReEngineer, NativeAnalysisPage, "ReEngineer", "reengineer"},
     {ui::Module::GameSystems, GameSystemsPage, "Systems", "systems"},
     {ui::Module::ReConnect, ReConnectPage, "ReConnect", "reconnect"},
     {ui::Module::ReArmory, ReArmoryPage, "ReArmory", "rearmory"},
-    {ui::Module::ReDeploy, ReDeployPage, "ReDeploy", "redeploy"},
+    {ui::Module::ReDeploy, ReDeployPage, "ReDeploy", "redeploy", Drops::Own},
     {ui::Module::RePlug, RePlugPage, "RePlug", "replug"},
     {ui::Module::Settings, SettingsPage, "Settings", "settings"},
 };
@@ -1516,6 +1524,12 @@ ui::Module page_module(int page)
         if (e.page == page)
             return e.module;
     return ui::Module::Settings;
+}
+Drops page_drops(int page)
+{
+    if (manifest_page(page))
+        return Drops::Routed;
+    return page == HomePage ? Drops::None : kShellModules[int(page_module(page))].drops;
 }
 /* Listed module whose workspace shows a page: a report lane shows in RePort, the Game RUI page in ReInterface. */
 ui::Module page_host(int page)
@@ -2894,6 +2908,12 @@ bool universal_drop_files(const std::vector<std::string> &paths)
         }
         return true;
     }
+    if (page_drops(s.page) == Drops::None)
+    {
+        const std::string name = s.page == HomePage ? "Home" : kShellModules[int(page_module(s.page))].label;
+        ui::notify(ui::NotifyKind::Warn, (name + " takes no dropped files").c_str(), "Nothing was opened.");
+        return true;
+    }
     auto &pending = s.dropped[s.page];
     pending.insert(pending.end(), paths.begin(), paths.end());
     return true;
@@ -4115,7 +4135,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         ImGui::BeginChild("tool-content", {0, 0});
         try
         {
-            if (page != AudioPage)
+            if (page_drops(page) == Drops::Routed)
                 process_conversion_drops(s);
         }
         catch (const std::exception &error)

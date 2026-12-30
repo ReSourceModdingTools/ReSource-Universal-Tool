@@ -135,6 +135,24 @@ try:
     state = added(WORK / 'finished', [put(WORK / 'finished', 'model.mdl', b'IDST')])
     check(state['messages'][0].startswith('Convert before packing'), 'another format is converted first')
 
+    # The window asks before unsaved work is replaced: it compares what the list holds with what was saved.
+    session, request = WORK / 'session.json', WORK / 'request.json'
+
+    def worked(state, **asked):
+        session.write_text(json.dumps(state), encoding='utf-8')
+        request.write_text(json.dumps(asked), encoding='utf-8')
+        subprocess.run([sys.executable, packing.__file__, str(session), str(request)], check=True)
+        return json.loads(session.read_text(encoding='utf-8'))
+
+    wrong = added(ready_root := WORK / 'contents', [put(WORK / 'contents', 'texture/a.dds', DDS)])
+    wrong['entries'][0]['_path'] = '../a.rpak'  # A problem, so there is no preview to compare.
+    saved = worked(wrong, action='save', path=str(ready_root / 'list.json'))
+    check(saved['errors'] and saved['contents'] == worked(saved, action='validate')['contents'], 'a saved list is unchanged')
+    opened = worked(saved, action='open', path=str(ready_root / 'list.json'))
+    check(opened['contents'] == saved['contents'], 'and after it was opened')
+    opened['entries'][0]['fields']['$guid'] = '0x5'
+    failed = worked(opened, action='open', path=str(ready_root / 'missing.json'))
+    check(failed['status'].startswith('Error') and failed['contents'] != saved['contents'], 'an edit is seen, also after a failure')
     packer = ROOT / 'modules/RePackage/repackage/bin/RePackage.exe'
     packer = Path(os.environ.get('RUT_TEST_PACKER') or packer)
     if packer.is_file():

@@ -36,6 +36,8 @@ fs::path app, stateFile, requestFile;
 HANDLE worker = nullptr;
 DWORD workerId = 0;
 std::string workerAction, savedBefore;
+/* what waits until the list is saved: "new", or "open" with its path */
+std::string afterSave, afterSavePath;
 bool workerEdit = false;
 std::vector<std::string> workerGraphInputs, workerGraphOutputs;
 std::map<std::string, std::pair<std::uintmax_t, fs::file_time_type>> workerGraphBefore;
@@ -71,6 +73,7 @@ double buildStarted = 0;
 void pk_on_worker_done(bool build, bool passed);
 void pk_sync_session();
 bool pk_is_manifest(const std::string &path);
+bool pk_tutorial_active();
 
 std::vector<std::string> dropped;
 int selected = -1;
@@ -513,6 +516,7 @@ fs::path packingScript()
     return ::rsr::root() / "modules" / "RePackage" / "packing" / "manifest_core.py";
 }
 bool pk_tutorial_keep(const char *action, const std::vector<std::string> &paths, const std::string &path);
+bool pk_leave_list(const std::string &action, const std::string &path);
 bool run(const char *action, const std::vector<std::string> &paths = {}, const std::string &path = "",
          bool edit = false, const char *type = nullptr, int row = -1)
 {
@@ -531,6 +535,8 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
         status = "Enter the package name and output folder in Properties.";
         return false;
     }
+    if ((!std::strcmp(action, "new") || (!std::strcmp(action, "open") && !edit)) && !pk_leave_list(action, path))
+        return false;
     ++projectRevision;
     validationDue = -1;
     Document request(kObjectType);
@@ -542,7 +548,7 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
         request.AddMember("packer", Value(effective_pack_tool(::rsr::state()).c_str(), a), a);
     workerAction = action;
     workerEdit = edit;
-    savedBefore = get(state, "savedPreview");
+    savedBefore = get(state, "savedContents");
     if (workerAction == "build")
         buildStarted = seconds();
     workerGraphInputs.clear();
@@ -664,10 +670,16 @@ void poll()
             RSR_TUT_EVENT("repackage.discovered");
         if (finished && workerAction == "save")
             RSR_TUT_EVENT("repackage.saved");
+        const bool savedList = finished && workerAction == "save";
         workerAction.clear();
         workerGraphInputs.clear();
         workerGraphOutputs.clear();
         workerGraphBefore.clear();
+        if (code)
+            validationDue = seconds(); /* the list was not read back, so what is known about it may be old */
+        const auto next = std::exchange(afterSave, {}), path = std::exchange(afterSavePath, {});
+        if (savedList && !next.empty())
+            run(next.c_str(), {}, path);
     }
 }
 // Dedicated validation snapshots: never reload editable state from a background result.
@@ -675,7 +687,7 @@ bool mergeValidation(const Document &result, unsigned long long revision)
 {
     if (revision != projectRevision || worker || !result.IsObject())
         return false;
-    for (const char *key : {"errors", "issues", "preview"})
+    for (const char *key : {"errors", "issues", "preview", "contents"})
         if (result.HasMember(key))
         {
             if (!state.HasMember(key))
@@ -1394,10 +1406,6 @@ std::string pk_users(const std::vector<int> &rows)
         s += ", " + u.rows[rows[1]].name + " and " + std::to_string(rows.size() - 2) + " more";
     return s;
 }
-std::string pk_hash(const char *text)
-{
-    return std::to_string(std::hash<std::string_view>{}(text));
-}
 /* The last action failed, not validation, so it may simply be tried again. The engine marks the issue; the next
    validation replaces it. */
 bool pk_action_failed()
@@ -1788,8 +1796,10 @@ void pk_rebuild()
     u.footer += std::to_string(u.rows.size()) + (u.rows.size() == 1 ? " asset, " : " assets, ") +
                 std::to_string(unchecked) + " to check";
     {
-        const auto saved = get(state, "savedPreview");
-        u.saved = saved.empty() || u.errors ? "" : saved == pk_hash(pk_str(state, "preview")) ? "saved" : "unsaved";
+        const auto saved = get(state, "savedContents");
+        u.saved = saved.empty() || !*pk_str(state, "manifestPath") ? ""
+                  : saved == get(state, "contents")                ? "saved"
+                                                                   : "unsaved";
     }
     pk_load_build();
     {
@@ -1872,8 +1882,7 @@ void pk_new()
 {
     if (worker)
         return;
-    if (run("new"))
-        clearSelection();
+    run("new");
 }
 void pk_open()
 {
@@ -1881,10 +1890,7 @@ void pk_open()
         return;
     auto p = pick(false, false, false, L"*.json");
     if (!p.empty())
-    {
         run("open", {}, p[0]);
-        clearSelection();
-    }
 }
 void pk_save()
 {
@@ -1893,6 +1899,36 @@ void pk_save()
     auto p = pick(false, true, false, L"*.json");
     if (!p.empty())
         run("save", {}, p[0]);
+}
+/* An edit that was not checked yet counts: "contents" does not hold it. */
+bool pk_unsaved()
+{
+    const auto saved = get(state, "savedContents");
+    if (saved.empty()) /* never saved or opened */
+        return state.HasMember("entries") && state["entries"].IsArray() && !state["entries"].Empty();
+    return validationProcess || validationDue >= 0 || saved != get(state, "contents");
+}
+/* Every way to replace the list comes through here. True when it may go now; after Save it goes on by itself. */
+bool pk_leave_list(const std::string &action, const std::string &path)
+{
+    if (pk_tutorial_active() || !pk_unsaved())
+        return true;
+    const int answer = MessageBoxW(GetActiveWindow(), L"This package list has unsaved changes. Save them?", L"RePackage",
+                                   MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDNO)
+        return true;
+    if (answer != IDYES)
+        return false;
+    auto file = get(state, "manifestPath");
+    if (file.empty())
+        if (const auto p = pick(false, true, false, L"*.json"); !p.empty())
+            file = p[0];
+    if (!file.empty() && run("save", {}, file))
+    {
+        afterSave = action;
+        afterSavePath = path;
+    }
+    return false;
 }
 void pk_build()
 {
@@ -1964,16 +2000,16 @@ void pk_sync_session()
             u.jsonError = status;
         return;
     }
-    if (workerAction == "save" || workerAction == "open")
+    if (workerAction == "save" || workerAction == "open" || workerAction == "new")
     {
         /* what the file on disk holds; an edit applied from the JSON view is not on disk yet */
-        const auto mark = workerAction == "open" && workerEdit ? savedBefore : pk_hash(pk_str(state, "preview"));
+        const auto mark = workerAction == "open" && workerEdit ? savedBefore : get(state, "contents");
         /* not an edit of the package, so nothing has to be validated again */
         if (!mark.empty())
         {
             auto &a = state.GetAllocator();
-            state.RemoveMember("savedPreview");
-            state.AddMember("savedPreview", Value(mark.c_str(), a), a);
+            state.RemoveMember("savedContents");
+            state.AddMember("savedContents", Value(mark.c_str(), a), a);
         }
     }
     if (workerAction == "open" || workerAction == "new")
@@ -2204,6 +2240,10 @@ PkTutorial &pk_tutorial()
     static PkTutorial t;
     return t;
 }
+bool pk_tutorial_active()
+{
+    return pk_tutorial().active;
+}
 void pk_tutorial_stop_workers()
 {
     for (auto *handle : {&worker, &validationProcess})
@@ -2330,8 +2370,8 @@ void pk_tutorial_open_kept(void *data)
     if (worker)
         pui::notify(pui::NotifyKind::Info, "RePackage is busy", "Open the list again when it has finished", "Open",
                     &pk_tutorial_open_kept, data);
-    else if (run("open", {}, path))
-        clearSelection();
+    else
+        run("open", {}, path);
 }
 /* Called first by run(). While a tutorial runs, the user's own files must not end up in the example list, which is
    dropped on exit. Files are kept for the user's list. A manifest replaces a list, so it waits for the user's click.

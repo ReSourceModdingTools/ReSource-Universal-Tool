@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, json, re, stat, sys, subprocess, datetime, os, tempfile, threading, time
+import copy, hashlib, json, re, stat, sys, subprocess, datetime, os, tempfile, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -983,6 +983,11 @@ def _manifest_data(state):
     return result
 
 
+def contents(state):
+    """What a saved list would hold, as a short text to compare. It works for a list with problems too."""
+    return hashlib.sha256(json.dumps(_manifest_data(state), sort_keys=True).encode()).hexdigest()
+
+
 def open_manifest(state, path, *, map_io=map, view=None):
     j = read_json(path)
     base = Path(path).resolve().parent
@@ -1154,4 +1159,5 @@ if __name__ == '__main__':
         state['errors'] = [str(ex)]
         # Validation has already listed its own issues; otherwise the action itself failed and may be tried again.
         state['issues'] = state.get('issues') or [{'row': None, 'message': str(ex), 'failed': True}]
+    state['contents'] = contents(state)  # Also after a failure: the list may have changed since the last run.
     _replace_json(statepath, state)

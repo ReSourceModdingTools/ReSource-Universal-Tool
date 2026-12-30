@@ -19,7 +19,7 @@ import studio_skins
 
 LIST = 'scripts/skins.rson'
 SUFFIX = '.skins'
-SCHEMA = 'resource-runtime-skins-v1'
+SCHEMA = 'resource-runtime-skins-v2'
 
 
 def _canonical(name):
@@ -77,11 +77,13 @@ def place(models, entries, present):
     """Write the skins of the models that the list has beside them. present(routes) says which of the materials the game has.
 
     A slot whose material the game does not have keeps the default look. models are all models of the port: which of them have
-    a material themselves, for vertices of another kind, is written down too. Returns {model: [package names of the materials]}.
+    a material themselves, for vertices of another kind, is written down too. A model that only has another kind of vertices
+    because some have no normal gets those from its faces and the usual vertices, so it can show these materials.
+    Returns {model: [package names of the materials]}.
     """
     from port_models import _source_metadata, required_model_frame_profile
 
-    found, frames, owners = {}, {}, {}
+    found, frames, owned = {}, {}, {}
     models = [path for path in map(Path, models)]
     if not any(path.name.casefold() in entries for path in models):
         return {}
@@ -90,17 +92,29 @@ def place(models, entries, present):
         if studio[:8] != b'IDST\x35\0\0\0':
             continue
         frames[path] = required_model_frame_profile(studio)
-        for name in _source_metadata(studio)['materials']:
-            owners.setdefault(route(studio, name), set()).add(frames[path])
+        owned[path] = {route(studio, name) for name in _source_metadata(studio)['materials']}
         if (entry := entries.get(path.name.casefold())) and (skins := source_skins(studio, entry)):
             found[path] = studio, *skins
     have = present(sorted({route(studio, n) for studio, _, rows in found.values() for row in rows for n in row})) if found else ()
+    shown = {path: {name: route(studio, name) for row in rows for name in row if route(studio, name) in have} for path, (studio, _, rows) in found.items()}
+
+    def others(path):
+        made = {}
+        for model, names in owned.items():
+            for name in names:
+                made.setdefault(name, set()).add(frames[model])
+        return sorted(name for name, target in shown[path].items() if frames[path] not in made.get(target, {frames[path]}))
+
+    # A model that changes its vertices changes which kind its own materials are made for, so look again after each one.
+    while changed := next((p for p in found if others(p) and frames[p] != required_model_frame_profile(found[p][0], normals_from_faces=True)), None):
+        frames[changed] = required_model_frame_profile(found[changed][0], normals_from_faces=True)
     out = {}
     for path, (studio, own, rows) in found.items():
-        rows = [[name if route(studio, name) in have else None for name in row] for row in rows]
-        others = sorted({name for row in rows for name in row if name and frames[path] not in owners.get(route(studio, name), {frames[path]})})
-        path.with_suffix(SUFFIX).write_text(json.dumps({'schema': SCHEMA, 'slots': own, 'skins': rows, 'others': others}, indent=1) + '\n', encoding='utf-8')
-        out[path] = sorted({route(studio, name) for row in rows for name in row if name})
+        rows = [[name if name in shown[path] else None for name in row] for row in rows]
+        path.with_suffix(SUFFIX).write_text(
+            json.dumps({'schema': SCHEMA, 'slots': own, 'skins': rows, 'others': others(path), 'frame': frames[path]}, indent=1) + '\n',
+            encoding='utf-8')
+        out[path] = sorted(set(shown[path].values()))
     return out
 
 
@@ -124,6 +138,14 @@ def of_others(model):
     """The materials of the skins that only other models of the port have themselves, for vertices of another kind."""
     data = _placed(model)
     return set(data['others']) if data else set()
+
+
+def frame_profile(model, studio):
+    """The kind of vertices that a source model is converted with."""
+    from port_models import required_model_frame_profile
+
+    data = _placed(model)
+    return data['frame'] if data else required_model_frame_profile(studio)
 
 
 def materials(model):

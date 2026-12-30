@@ -87,7 +87,7 @@ class Skins(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(port_models, '_source_metadata', lambda d: {'materials': own[d[8:]]}),
-            mock.patch.object(port_models, 'required_model_frame_profile', lambda d: frames[d[8:]]),
+            mock.patch.object(port_models, 'required_model_frame_profile', lambda d, **faces: frames[d[8:]]),
             mock.patch.object(runtime_skins, 'source_skins', lambda d, e: (['a'], [[n] for n in e['skins']])),
             mock.patch.object(runtime_skins, 'route', lambda d, n: n),
         ):
@@ -98,7 +98,28 @@ class Skins(unittest.TestCase):
             self.assertEqual(placed, {Path(folder) / 'body.mdl': ['a', 'a_free', 'a_paint', 'a_same']})
             self.assertEqual(runtime_skins.of_others(Path(folder) / 'body.mdl'), {'a_paint'})
             self.assertEqual(runtime_skins.read(Path(folder) / 'body.mdl')[1][-1], [None])
+            self.assertEqual(runtime_skins.frame_profile(Path(folder) / 'body.mdl', b''), 'float32')
             self.assertEqual(runtime_skins.of_others(Path(folder) / 'other.mdl'), set())
+
+    def test_a_model_whose_faces_give_its_missing_normals_shows_the_paints_of_other_models(self):
+        import port_models
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(port_models, '_source_metadata', lambda d: {'materials': [d[8:].decode()]}),
+            mock.patch.object(port_models, 'required_model_frame_profile',
+                              lambda d, normals_from_faces=False: 'float32' if d[8:] == b'a' and not normals_from_faces else 'packed'),
+            mock.patch.object(runtime_skins, 'source_skins', lambda d, e: (['a'], [[n] for n in e['skins']])),
+            mock.patch.object(runtime_skins, 'route', lambda d, n: n),
+        ):
+            for name in ('a', 'a_paint'):
+                (Path(folder) / f'{name}.mdl').write_bytes(b'IDST\x35\0\0\0' + name.encode())
+            body = Path(folder) / 'a.mdl'
+            models = sorted(Path(folder).glob('*.mdl'))
+            for listed, frame in ((['a', 'a_paint'], 'packed'), (['a', 'a_new'], 'float32')):
+                runtime_skins.place(models, {'a.mdl': {'skinMaterialSlots': 1, 'skins': listed}}, set)
+                self.assertEqual(runtime_skins.frame_profile(body, b''), frame)
+                self.assertEqual(runtime_skins.of_others(body), set())
 
     def test_a_camo_is_told_from_a_paint_by_its_material(self):
         with tempfile.TemporaryDirectory() as folder:

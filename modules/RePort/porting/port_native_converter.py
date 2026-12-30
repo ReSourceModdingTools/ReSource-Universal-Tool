@@ -353,7 +353,7 @@ def convert(
         'omit_physics': physics_mode == 'omit',
         'adapt_slide': adapt_slide,
         'preserve_compatible_physics': physics_mode == 'preserve',
-        'normal_tangent_profile': existing.required_model_frame_profile(original),
+        'normal_tangent_profile': existing.runtime_skins.frame_profile(source, original),
     }
     if surface_manifest is not None or surface_cache is not None:
         if collision_mapping is not None:

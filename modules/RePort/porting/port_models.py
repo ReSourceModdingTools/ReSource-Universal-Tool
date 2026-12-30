@@ -775,11 +775,13 @@ _FRAME_PROFILES = OrderedDict()
 _FRAME_LOCK = threading.Lock()
 
 
-def required_model_frame_profile(data):
+def required_model_frame_profile(data, *, normals_from_faces=False):
     """Use native float TBN when Source53 physically contains zero normals.
 
     This is data-preserving layout selection, not normal repair. The matching
     material context must explicitly select an admitted float-input shader.
+    normals_from_faces: the profile when the writer gives those vertices the
+    normals of their faces, which it does for the packed profile.
     """
     from resource_model.model import parse_model, embedded_companions
     from resource_model.geometry import vvd_summary
@@ -790,7 +792,7 @@ def required_model_frame_profile(data):
     with _FRAME_LOCK:
         if key in _FRAME_PROFILES:
             _FRAME_PROFILES.move_to_end(key)
-            return _FRAME_PROFILES[key]
+            return _FRAME_PROFILES[key][normals_from_faces]
     model = parse_model(data)
     embedded = embedded_companions(data)
     if not embedded.get('vvd'):
@@ -807,24 +809,17 @@ def required_model_frame_profile(data):
         colors=bool(model.flags & 0x1000000),
         uv2=bool(model.flags & 0x2000000),
     )
-    profile = (
-        'float32'
-        if zero_normal
-        or (
-            model.bone_count > 1
-            and any(
-                not 0 <= round((axis + bias) * 1024) < limit
-                for corner in (low, high)
-                for axis, bias, limit in zip(corner, (1024, 1024, 2048), (1 << 21, 1 << 21, 1 << 22))
-            )
-        )
-        else 'packed'
+    outside = model.bone_count > 1 and any(
+        not 0 <= round((axis + bias) * 1024) < limit
+        for corner in (low, high)
+        for axis, bias, limit in zip(corner, (1024, 1024, 2048), (1 << 21, 1 << 21, 1 << 22))
     )
+    profiles = tuple('float32' if needed else 'packed' for needed in (zero_normal or outside, outside))
     with _FRAME_LOCK:
-        _FRAME_PROFILES[key] = profile
+        _FRAME_PROFILES[key] = profiles
         if len(_FRAME_PROFILES) > 4096:
             _FRAME_PROFILES.popitem(last=False)
-    return profile
+    return profiles[normals_from_faces]
 
 
 def route_suffixes(index):
@@ -1111,7 +1106,7 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         "draw_family": draw_family,
         "packed_vertex_color": packed_vertex_color,
         "mesh_vertex_color": mesh_vertex_color,
-        "normal_tangent_profile": required_model_frame_profile(data),
+        "normal_tangent_profile": runtime_skins.frame_profile(source, data),
     }
 
 

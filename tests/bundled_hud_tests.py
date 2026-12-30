@@ -20,6 +20,7 @@ import rut_paths  # noqa: E402,F401
 import rui_adapter  # noqa: E402
 import rui_crosshair  # noqa: E402
 import rui_lifetime  # noqa: E402
+import rui_retail_bridge  # noqa: E402
 import rui_universal_port  # noqa: E402
 
 
@@ -114,6 +115,24 @@ class AdapterTests(unittest.TestCase):
         self.run_widget(library.a_two__hidden, b'rui/7', 8)
         self.assertEqual(self.run_widget(library.z_one__hidden, b'rui/7', 8)[1], 0)  # the program has no such export
 
+    def test_a_colour_below_black_is_light_only_on_a_mesh_and_only_past_white(self):
+        program(self.folder / 'program.dll', ['one'], CODE)
+        row = dict(source_name='one', job_offsets=[(8, 12)], retail_module='program.dll', source_profile='classic-tf2-v30')
+        bright, light = {48: -2.5}, (52, 56, 48)
+        rows = [dict(row, name='flat', scalar_overrides=bright), dict(row, name='mesh', scalar_overrides=bright, lights=[light]),
+                dict(row, name='dim', scalar_overrides={48: -0.5}, lights=[light])]
+        rui_adapter.write_adapter(self.folder / 'mod_widgets.dll', rows)
+        library = ctypes.WinDLL(str(self.folder / 'mod_widgets.dll'))
+        self.addCleanup(self.unload, library)
+        self.assertEqual([self.run_widget(f, b'rui/7', 8)[-1] for f in (library.flat, library.mesh, library.dim)], [-2.5, 2.5, -0.5])
+
+    def test_the_colours_come_from_the_styles_and_the_meshes_from_the_weapon(self):
+        words = [2, 20, 24, 28, 4, 0, 0, 0, 4, 32, 36, 40, 4, *[4] * 4, 4, 0, 0, 4, 0, 36, *[0] * 11]
+        project = {'layout': {'style_words': [words]}, 'retail_conversion': {'zero_offset': 0, 'one_offset': 4}}
+        self.assertEqual(rui_retail_bridge.scene_lights(project), [(20, 24, 28)])
+        text = 'WeaponData\n{\n"ui" "ui/a"\nUiData1\n{\n"ui" "ui/b"\n"mesh" "m/x"\n"Args"\n{\n"vis" "one"\n}\n}\nRUI_Crosshair { "ui" "ui/c" } // "mesh" "m"\n}\n'
+        self.assertEqual(rui_retail_bridge.mesh_widgets(text), {'b'})
+
     def test_rejects_names_that_cannot_work(self):
         row = dict(name='a', source_name='b', retail_module='p.dll', source_profile='classic-tf2-v30', job_offsets=[])
         with self.assertRaises(ValueError):
@@ -151,6 +170,25 @@ var function Make( asset ruiAsset, int sortKey )
 }
 void function UpdateImageAndScaleOnMinimapRUI( asset image, float scale )
 {
+}
+void function Packages()
+{
+\tRegisterDefaultMinimapPackage( "npc_titan", MINIMAP_OBJECT_RUI, TitanInit )
+\tRegisterDefaultMinimapPackage( "npc_drone", MINIMAP_OBJECT_RUI, DroneInit )
+\tRegisterMinimapPackage( "prop_script", 3, MINIMAP_OBJECT_RUI, VaultInit )
+}
+void function TitanInit( entity ent, var rui )
+{
+\tRuiSetBool( rui, "a", false )
+}
+void function DroneInit( entity ent, var rui )
+{
+\tRuiSetFloat( rui, "smallIcon", 1.0 )
+\tRuiSetBool( rui, "a", false )
+}
+var function CreateMinimapRuiForEnt( entity ent, entity viewPlayer, asset minimapAsset )
+{
+\treturn null
 }
 """,
     'client/cl_gamestate.gnut': 'global function ClGameState_GetRui\nvoid function A()\n{\n\tRuiSetInt( rui, "a", 1 )\n}\n',
@@ -332,7 +370,7 @@ class HudTests(unittest.TestCase):
         tables['titan_properties'] = [dict(setFile='titan_one', **slots)]
         # In another order, and with an upgrade of the core meter, which is not one of the numbered ones.
         tables['titan_passives'] = [dict(passive=f'pas_vanguard_{n}', name=f'#GEAR_{n.upper()}', image='rui/hud/gun') for n in ('coremeter', 'core2', 'core1')]
-        widgets = ('ammo_counter', 'crosshair_plus', 'minimap_base', 'scoreboard_ping', 'targetinfo_a', 'not_the_hud')
+        widgets = ('ammo_counter', 'crosshair_plus', 'minimap_base', 'minimap_object', 'scoreboard_ping', 'targetinfo_a', 'not_the_hud')
         source = types.SimpleNamespace(data={'patch_suffix': r'\((\d+)\)$', 'label': 'Titanfall 2'}, root=retail)
         said = []
         with (
@@ -342,6 +380,7 @@ class HudTests(unittest.TestCase):
             mock.patch.object(convert, 'face_slots', return_value={}),
             mock.patch.object(convert.rui, 'widget_names', lambda source, assets, name: {w: f'{name}_{w}_00000000' for w in assets}),
             mock.patch.object(convert.rui_text_images, 'installed', return_value=set()),
+            mock.patch.object(convert, 'own_images', return_value=[]),
             mock.patch.object(convert, 'key_caps', return_value=([], [], {'key_square_pc': 'ui/mine.rpak'})),
             mock.patch.object(module, 'table', lambda tools, pak, name, work: tables[name]),
             mock.patch.object(module, 'overviews', return_value={'overviews/a': 4096}),
@@ -388,6 +427,8 @@ class HudTests(unittest.TestCase):
         minimap = (overrides / 'scripts/vscripts/client/cl_minimap.gnut').read_text()
         self.assertIn('case "overviews\\\\a": return nativeScale * 4096.0 / 1024.0', minimap)
         self.assertIn('ResourceTitanfallHUD_SetMinimapScale( rui, mapScale, file.resourceTF2MapImage )', minimap)
+        # Only a set-up of this script that sets nothing the widget of Titanfall 2 lacks: not DroneInit, and VaultInit is elsewhere.
+        self.assertEqual(re.findall(r'setup == (\w+)', minimap), ['TitanInit'])
         contracts = (mod / 'scripts/vscripts/cl_resource_titanfall_hud_contracts.gnut').read_text()
         self.assertIn('// also ui/resource_titanfall_hud_ammo_counter_00c0ffee.rpak', contracts)
         self.assertNotIn('not_the_hud', contracts)
@@ -494,6 +535,30 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
         paks = {p.name for p in (folder / 'out/paks/Win64').iterdir()}
         self.assertLessEqual({'mine_widgets.rpak', 'mine_widgets.dll', 'preload.rson'}, paks)
+
+
+class DefaultImages(unittest.TestCase):
+    def test_default_images_get_the_name_the_port_registers(self):
+        """The game looks up the default of an image argument itself: an unknown name draws the picture for errors."""
+        import universal_tf2port as tf2port
+        from rui_unpack import extract_native, open_native_package
+
+        root = tf2port.find_source(tf2port.load_profile(), 'tf2')
+        host = rui_universal_port.HOME / 'build/resource_universal.exe'
+        if root is None or not host.is_file():
+            self.skipTest('needs Titanfall 2 and a built RUT')
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        source = sorted((root / 'r2/paks/Win64').glob('ui(*).rpak'))[-1]
+        report = rui_universal_port.convert_universal(source, folder / 'out', assets=['minimap_object', 'minimap_ping'], name='mine')
+        self.assertTrue(report['image_aliases'])
+        pak = folder / 'out/paks/Win64/mine_widgets.rpak'
+        with open_native_package(pak, host) as (package, _):
+            for row in report['widgets']:
+                _, project = extract_native(package, row['name'])
+                found = {a['name']: a['default'] for a in project['argument_descriptors'] if a['type'] == 'Image' and 'default' in a}
+                self.assertTrue(found)
+                self.assertLessEqual({image for image in found.values() if image}, set(report['image_aliases'].values()), row['source_name'])
 
 
 class InstalledNames(unittest.TestCase):

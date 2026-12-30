@@ -1,5 +1,6 @@
 """Pair converted widgets with their original callback program, for rui_adapter.write_adapter."""
 
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -28,8 +29,32 @@ def install_program(source_dll, destination):
     return dict(module=leaf, sha256=image.sha, exports={row['name'] for row in inventory['exports'] if not row['forwarder']})
 
 
-def adapter_widget(project, program, *, image_aliases=None, source_profile='classic-tf2-v30', scalar_overrides=None):
-    """The write_adapter row of one converted project."""
+def mesh_widgets(text):
+    """The widgets that a weapon file of Titanfall 2 draws on a mesh of the model: blocks with "ui" and "mesh"."""
+    out, stack = set(), [{}]
+    for token in re.finditer(r'//[^\n]*|([{}])|"([^"\n]*)"[ \t]*(?:"([^"\n]*)")?', text):
+        if token[1] == '{':
+            stack.append({})
+        elif token[1] == '}' and len(stack) > 1:
+            block = stack.pop()
+            if block.get('mesh') and block.get('ui'):
+                out.add(block['ui'].replace('\\', '/').removeprefix('ui/').removesuffix('.rpak'))
+        elif token[3] is not None:
+            stack[-1][token[2].casefold()] = token[3]
+    return out
+
+
+def scene_lights(project):
+    """Instance offsets of the red, green and blue floats of every colour of the styles, unless another property uses them too."""
+    colours, others = set(), {project['retail_conversion'][name] for name in ('zero_offset', 'one_offset')}
+    for words in project['layout']['style_words']:
+        colours.update(tuple(words[at : at + 3]) for at in (1, 5, 9))
+        others.update(word for at, word in enumerate(words) if at and at not in (1, 2, 3, 5, 6, 7, 9, 10, 11))
+    return sorted(colour for colour in colours if others.isdisjoint(colour))
+
+
+def adapter_widget(project, program, *, image_aliases=None, source_profile='classic-tf2-v30', scalar_overrides=None, in_scene=False):
+    """The write_adapter row of one converted project. in_scene: the widget is drawn on a mesh, so its colours are light."""
     if source_profile not in PROFILES:
         raise ValueError(f'Unsupported callback program: {source_profile}')
     source_name = project['retail_conversion']['source_name']
@@ -45,4 +70,5 @@ def adapter_widget(project, program, *, image_aliases=None, source_profile='clas
         job_offsets=[tuple(row) for row in project['retail_conversion']['job_offsets']],
         image_aliases=dict(image_aliases or {}),
         scalar_overrides=dict(scalar_overrides or {}),
+        lights=scene_lights(project) if in_scene else [],
     )

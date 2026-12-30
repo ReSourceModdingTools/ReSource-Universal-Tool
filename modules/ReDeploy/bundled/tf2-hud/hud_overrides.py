@@ -113,9 +113,41 @@ void function ResourceTitanfallHUD_UpdateGameState()
 # ---------------------------------------------------------------- minimap
 
 
-def minimap(edit, overviews):
-    """overviews {image: width of its texture}."""
+OBJECT_WIDGET = 'minimap_object'
+# RegisterMinimapPackage and RegisterDefaultMinimapPackage: the widget of an object and the function that sets it up.
+PACKAGE = re.compile(r'^[^\S\n]*Register(?:Default)?MinimapPackage\([^\n]*?\bMINIMAP_OBJECT_RUI\s*,\s*(\w+)', re.M)
+SET_CALL = re.compile(r'\b' + hud_scripts.PREFIX + r'Rui(?:Set|Track)\w*\(\s*rui\s*,\s*"(\w+)"')
+
+
+def object_setups(text, arguments):
+    """The set-up functions of map objects for which the widget of Titanfall 2 has every argument.
+
+    Only functions of this file count: those of other scripts set the widget of Season 3 without the HUD.
+    """
+    found = []
+    for name in dict.fromkeys(PACKAGE.findall(text)):
+        body = re.search(r'^void function ' + name + r'\s*\([^\n]*\)[^\S\n]*\n\{\n(.*?)^\}', text, re.M | re.S)
+        if body and set(SET_CALL.findall(re.sub(r'//[^\n]*', '', body[1]))) <= set(arguments):
+            found.append(name)
+    return found
+
+
+def minimap(edit, overviews, objects):
+    """overviews {image: width of its texture}, objects: the arguments of the map-object widget of Titanfall 2."""
     edit.route_calls()
+    setups = object_setups(edit.text, objects)
+    if setups:
+        edit.enter('CreateMinimapRuiForEnt', ['minimapAsset = ResourceTitanfallHUD_ObjectWidget( ent, minimapAsset )'])
+        edit.append('''
+// Without an image from a script a Titan shows the one of its widget, and Season 3 no longer has that picture.
+asset function ResourceTitanfallHUD_ObjectWidget( entity ent, asset source )
+{
+    if ( source != MINIMAP_OBJECT_RUI || !ResourceTitanfallHUD_IsEnabled() )
+        return source
+    void functionref( entity, var ) setup = minimapAssetMap[ expect string( ent.GetNetworkedClassName() ) ][ ent.Minimap_GetCustomState() ].initFunction
+''' + ''.join(f'    if ( setup == {name} )\n        return $"ui/{OBJECT_WIDGET}.rpak"\n' for name in setups) + '''    return source
+}
+''')
     # The circular base of Titanfall 2 holds its own frame.
     edit.replace('show the minimap', 'InitHUDRui( rui, true )', 'InitHUDRui( rui, true )\n\tResourceTitanfallHUD_RuiSetVisible( rui, true )')
     edit.declare('ResourceTitanfallHUD_UpdateMinimap', 'ClMinimap_Init')
@@ -223,12 +255,13 @@ void function ResourceTitanfallHUD_SetMinimapScale( var rui, float nativeScale, 
 void function ResourceTitanfallHUD_TrackMinimapZoom( var rui, entity player )
 {
     var display = ResourceTitanfallHUD_GetDisplayRui( rui )
-    if ( display == rui )
+    if ( !ResourceTitanfallHUD_IsConverted( display ) )
     {
         ResourceTitanfallHUD_RuiTrackFloat( rui, "minimapZoomScale", player, RUI_TRACK_MINIMAP_ZOOM_SCALE )
         return
     }
-    RuiTrackFloat( rui, "minimapZoomScale", player, RUI_TRACK_MINIMAP_ZOOM_SCALE )
+    if ( display != rui )
+        RuiTrackFloat( rui, "minimapZoomScale", player, RUI_TRACK_MINIMAP_ZOOM_SCALE )
     if ( ResourceTitanfallHUD_AllowArgument( display, "minimapZoomScale", "Float" ) )
         RuiSetFloat( display, "minimapZoomScale", file.minimapZoomScale )
 }
@@ -408,10 +441,10 @@ def named_widgets(edit, routes):
     edit.sub('name the widgets', f'"({names})"', lambda m: f'"{routes[m[1]]}"')
 
 
-def scripts(overviews):
-    """{route below platform: operation} of the scripts the HUD changes."""
+def scripts(overviews, objects):
+    """{route below platform: operation} of the scripts the HUD changes. overviews and objects as in minimap()."""
     return {
-        VSCRIPTS + 'client/cl_minimap.gnut': lambda edit: minimap(edit, overviews),
+        VSCRIPTS + 'client/cl_minimap.gnut': lambda edit: minimap(edit, overviews, objects),
         VSCRIPTS + 'client/cl_gamestate.gnut': gamestate,
         VSCRIPTS + 'client/cl_obituary.gnut': wrapped,
         VSCRIPTS + 'client/cl_damage_indicator.gnut': wrapped,

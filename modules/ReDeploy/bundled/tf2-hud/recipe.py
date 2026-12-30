@@ -237,7 +237,7 @@ def localizations(tools, source, game, folder, aliases, work):
     return [route_of('%language%')] if written else []
 
 
-def write_overrides(job, routes, config_routes, weapons, widths, used):
+def write_overrides(job, routes, config_routes, weapons, widths, used, objects):
     platform, target = job.game / 'platform', job.output / FOLDER / 'overrides'
 
     def change(path, edit_text):
@@ -262,7 +262,7 @@ def write_overrides(job, routes, config_routes, weapons, widths, used):
             raise ValueError(f'{path} is missing')
         change(path, run)
 
-    for route, operation in hud_overrides.scripts(widths).items():
+    for route, operation in hud_overrides.scripts(widths, objects).items():
         edited(route, operation)
     boards = {old: new for old, new in routes.items() if old.startswith(('ui/scoreboard_', 'ui/score_header.'))}
     for route in hud_overrides.LAYOUTS:
@@ -321,6 +321,7 @@ def build(job):
     write_overrides(
         job, routes, rui_crosshair.config_routes(routes, aliases), weapons,
         overviews(tools, job.game, job.work / 'overviews'), used_classes(tools, job.game, job.work / 'classes'),
+        arguments.get(hud_overrides.OBJECT_WIDGET, ()),
     )
     written = localizations(tools, source, job.game, job.output / FOLDER, aliases, job.work / 'texts')
     manifest = job.output / FOLDER / 'mod.vdf'

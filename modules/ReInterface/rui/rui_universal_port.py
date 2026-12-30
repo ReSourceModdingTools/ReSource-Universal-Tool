@@ -17,6 +17,7 @@ from rui_adapter import write_adapter
 from rui_atlas_port import build_atlas_recipe, compact_atlas_recipes, consolidate_atlas_recipes
 from rui_consolidate import consolidate_packages
 from rui_fonts import face_slots
+from rui_native_layout import ARGUMENT_TYPES
 from rui_pack import recompile_project
 from rui_retail_bridge import adapter_widget, install_program
 from rui_preview_bindings import text_images
@@ -30,6 +31,8 @@ from rui_unpack import (
     extract_native,
     write_native_project,
 )
+
+IMAGE_ARGUMENT = ARGUMENT_TYPES.index('Image')
 
 
 def retail_projects(source, selected, output, decoder):
@@ -147,6 +150,14 @@ def pack_atlases(recipes, output, name):
     return names
 
 
+def default_images(project):
+    """[(value offset, argument, image)] of the image arguments that have an image before a script sets one."""
+    return [
+        (row['offset'], row.get('name'), row['default'])
+        for row in project.get('argument_descriptors', []) if row.get('kind') == IMAGE_ARGUMENT and row.get('default')
+    ]
+
+
 @rut_job_log.tracked('interface')
 def convert_universal(
     source,
@@ -168,6 +179,7 @@ def convert_universal(
     target_images=None,
     faces=None,
     text_names=(),
+    on_mesh=(),
 ):
     """Convert by format and ABI, without a counterpart-name lookup or widget list.
 
@@ -178,6 +190,7 @@ def convert_universal(
     when the caller already made them.
     faces is rui_fonts.face_slots(source, the ui packages of the target). Without it the targets that have fonts decide.
     text_names are the images that a package loaded beside this one holds for texts (rui_text_images). This one then keeps its own under private names.
+    on_mesh are the widgets that a model shows (rui_retail_bridge.mesh_widgets): their colours are light in the scene.
     """
     source = Path(source).resolve(strict=True)
     output = Path(output).resolve()
@@ -215,14 +228,13 @@ def convert_universal(
             project = convert_layout(
                 Path(retail['project']), output / 'projects/s3' / widget / str(index), each, faces=faces, **(layout_options or {}).get(widget, {})
             )
-            packed = recompile_project(Path(project['project']), output / 'widgets' / (each + '.rpak'), private_name=each, with_module=True)
-            widget_paks.append(output / 'widgets' / (each + '.rpak'))
             projects.append(project)
             if not index:
-                converted, report = project, packed
+                converted = project
         bindings = retail.get('preview_bindings', {})
         wanted.update(bindings.get('images', {}).values())
         wanted.update(bindings.get('image_dependencies', []))
+        wanted.update(image for _, _, image in default_images(converted))
         in_text.update(bindings.get('text_images', []))
         widgets.append(
             dict(
@@ -230,7 +242,6 @@ def convert_universal(
                 name=own_name,
                 other_names=names[1:],
                 route='ui/' + own_name,
-                guid=report['guid'],
                 source_layout_preserved=True,
                 source_instance_bytes=converted['retail_conversion']['source_instance_bytes'],
                 target_instance_bytes=converted['counts']['instance_bytes'],
@@ -252,10 +263,29 @@ def convert_universal(
     image_aliases = {
         image: image if image in in_text and not sprite_source(target_images, image) else name + '/' + image for image in ours
     }
+    # The game itself looks up the default of an image argument, without the adapter: it needs the new name.
+    blank_defaults = {}
+    guids = {}
+    for project in projects:
+        renamed = {}
+        for offset, argument, image in default_images(project):
+            if image in image_aliases:
+                renamed[str(offset)] = image_aliases[image]
+            elif not sprite_source(target_images, image):  # an unknown name draws the picture for errors, an empty one draws nothing
+                renamed[str(offset)] = ''
+                blank_defaults.setdefault(image, set()).add(f'{project["retail_conversion"]["source_name"]}.{argument}')
+        each = project['name']
+        packed = recompile_project(
+            Path(project['project']), output / 'widgets' / (each + '.rpak'), private_name=each, with_module=True, image_defaults=renamed
+        )
+        widget_paks.append(output / 'widgets' / (each + '.rpak'))
+        guids[each] = packed['guid']
+    for row in widgets:
+        row['guid'] = guids[row['name']]
     # Imported sprite identities stay private even when no target installation
     # was supplied. Other mods may already import any of these source images.
     program = install_program(source_dll, paks)
-    rows = [adapter_widget(project, program, image_aliases=image_aliases) for project in projects]
+    rows = [adapter_widget(project, program, image_aliases=image_aliases, in_scene=project['retail_conversion']['source_name'] in on_mesh) for project in projects]
     consolidate_packages([*widget_paks, *(pak for pak, _ in more_widgets)], paks / f'{name}_widgets.rpak')
     adapter = write_adapter(paks / f'{name}_widgets.dll', [*rows, *(row for _, row in more_widgets)])
     grouped = {}
@@ -290,6 +320,7 @@ def convert_universal(
         adapter=adapter,
         program=program['module'],
         missing_images=unavailable,
+        blank_defaults={image: sorted(places) for image, places in sorted(blank_defaults.items())},
         load_order=load_order,
         target_counterpart_required=False,
         image_aliases=image_aliases,

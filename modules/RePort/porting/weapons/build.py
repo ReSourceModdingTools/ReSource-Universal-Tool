@@ -34,6 +34,7 @@ from pilots import config_edits, effects, script_edits  # noqa: E402
 import port_sounds  # noqa: E402
 from resource_model.panels import panel_names  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
+from rui_retail_bridge import mesh_widgets  # noqa: E402
 from rui_retail_converter import atlas_catalog  # noqa: E402
 import rui_hud  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
@@ -242,6 +243,7 @@ class Mod:
         self.work = games.work / spec['name']
         ui = spec.get('ui', {})
         self.ui_name, self.widgets = ui.get('name', spec['name']), {}
+        self.on_mesh = set()  # the widgets that a model shows
         self.shared_widgets = {}  # those of the installed HUD parts, when the spec says ui.parts
         self.names = assets.Names(spec, effects=games.effects, images=games.stock_images, stock_widgets=games.stock_widgets, label=games.label)
         if spec.get('classes', {}).get('impacts') == 'own':
@@ -303,6 +305,7 @@ class Mod:
         made = self.texts()
         for text, _ in made.values():
             self.names.harvest(text)
+            self.on_mesh |= mesh_widgets(text)
         for path in self.folder.rglob('*nut'):
             self.names.harvest(texts.decode(path.read_bytes())[0])
         for name in self.spec.get('effects', {}).get('also', ()):
@@ -416,7 +419,7 @@ class Mod:
         report = rui.convert_universal(
             games.ui, out, assets=self.own_widgets, name=self.ui_name, source_images=games.images,
             also_named=ui.get('widgets', {}), target_images=games.stock_ui_images,
-            faces=games.faces)
+            faces=games.faces, on_mesh=self.on_mesh)
         for image in report['missing_images']:
             games.report(f'{games.source.data["label"]} has no image {image}')
         self.widgets = report

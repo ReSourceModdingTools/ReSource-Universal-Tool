@@ -13,6 +13,7 @@ Scripts:
     weapons/resource_tf2_mp_ability_shifter.nut
     weapons/resource_tf2_mp_ability_grapple.nut
     weapons/resource_tf2_mp_ability_holopilot.nut
+    weapons/resource_tf2_sh_sonar.gnut
     weapons/resource_tf2_mp_weapon_grenade_sonar.nut
     weapons/resource_tf2_mp_weapon_deployable_cover.nut
     sh_resource_tf2_boosts.gnut

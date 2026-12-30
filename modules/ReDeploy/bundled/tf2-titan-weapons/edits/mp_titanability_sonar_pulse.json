@@ -3,29 +3,34 @@
 	"sha256": "ee0210e476802db9c1a712260c4fbc0e68858992c507e0154346ae96e32e9772",
 	"edits": [
 		[
+			625,
+			1,
+			"\"ServerCallback_ResourceTF2Titan_SonarPulseFromPosition\""
+		],
+		[
 			628,
 			10,
 			""
 		],
 		[
+			712,
+			1,
+			"ResourceTF2Titan_SonarStart"
+		],
+		[
 			732,
-			5,
-			""
+			1,
+			"ResourceTF2Titan_IncrementSonarPerTeam"
 		],
 		[
-			749,
-			0,
-			"sonarOwner,"
+			756,
+			1,
+			"ResourceTF2Titan_DecrementSonarPerTeam"
 		],
 		[
-			755,
-			5,
-			""
-		],
-		[
-			776,
-			0,
-			", sonarOwner"
+			771,
+			1,
+			"ResourceTF2Titan_SonarEnd"
 		],
 		[
 			952,

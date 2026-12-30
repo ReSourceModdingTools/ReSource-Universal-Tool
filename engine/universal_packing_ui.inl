@@ -770,15 +770,19 @@ void pollValidation()
         DWORD code = 0;
         GetExitCodeProcess(validationProcess, &code);
         pk_end(validationProcess, validationJob);
+        bool read = false;
         if (code == 0)
         {
             std::ifstream f(validationState, std::ios::binary);
             std::string text((std::istreambuf_iterator<char>(f)), {});
             Document result;
             result.Parse(text.c_str());
-            if (!result.HasParseError())
+            read = !result.HasParseError();
+            if (read)
                 mergeValidation(result, checkedRevision);
         }
+        if (!read)
+            status = "Could not check the package. Press Check to try again.";
     }
     if (worker || validationProcess || validationDue < 0 || seconds() < validationDue || !state.HasMember("entries"))
         return;
@@ -788,7 +792,8 @@ void pollValidation()
     write(validationRequest, "{\"action\":\"validate\"}");
     std::wstring cmd = pythonCommand() + L" \"" + packingScript().wstring() + L"\" \"" +
                        validationState.wstring() + L"\" \"" + validationRequest.wstring() + L"\"";
-    pk_start(cmd, validationProcess, validationJob);
+    if (!pk_start(cmd, validationProcess, validationJob))
+        status = "Could not check the package. Check Python in Settings, then try again.";
 }
 int selectionSelfTest()
 {

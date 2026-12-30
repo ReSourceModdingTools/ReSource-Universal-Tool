@@ -77,7 +77,12 @@ void reshader_file_menu(ShaderDesigner &d, ShaderWorkspace &w, ReShaderTab tab)
         list("Save as...", ShaderCmd::SaveBatchAs);
         list("Open the example", ShaderCmd::LoadExample);
         ImGui::Separator();
-        list("Convert 1 shader file...", ShaderCmd::ConvertShader);
+        if (ImGui::MenuItem("Convert 1 shader file..."))
+        {
+            reshader_show_tab(w, ReShaderTab::Convert);
+            w.convertOptions = true;
+            w.convertTab = 2; // 1 file
+        }
         list("Open the report", ShaderCmd::OpenReport, !w.reportPath.empty());
         ImGui::EndMenu();
     }
@@ -623,6 +628,8 @@ void reshader_parameters_side(State &s, ShaderWorkspace &w)
     }
     if (ready)
     {
+        if (std::exchange(w.uberTab, 0)) // the log or the output file was asked for
+            ImGui::GetStateStorage()->SetBool(ImGui::GetID("shader-details"), true);
         const bool details = ui::more_options("shader-details", -1, "Shader details");
         if (details)
         {

@@ -55,7 +55,7 @@ void reshader_menus(ShaderWorkspace &w)
     }
     if (ui::header_menu_begin("Tools"))
     {
-        if (ImGui::MenuItem("Edit Uber"))
+        if (ImGui::MenuItem("Edit parameters"))
             w.pendingSpace = 1;
         if (ImGui::MenuItem("Convert one shader"))
         {

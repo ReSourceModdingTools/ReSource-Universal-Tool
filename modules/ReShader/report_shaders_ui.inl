@@ -247,7 +247,7 @@ void reshader_job_tab(State &, ShaderWorkspace &w)
     }
     RSR_TUT_TARGET_RECT("report.shaders.result", resultAt, ImVec2(resultAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
     ImGui::Dummy({0, m.space_s});
-    stage::heading("Uber buffer");
+    stage::heading("Parameters");
     if (shader_has_fields(w))
     {
         ImGui::Text("%u fields", w.uberDoc["fields"].Size());
@@ -263,7 +263,7 @@ void reshader_job_tab(State &, ShaderWorkspace &w)
     }
     else
         ImGui::TextDisabled("No reflected fields loaded");
-    if (ui::secondary_button("Edit in Uber buffer", ui::Icon::Buffers, {-FLT_MIN, 0}))
+    if (ui::secondary_button("Edit parameters", ui::Icon::Buffers, {-FLT_MIN, 0}))
         w.cmd = ShaderCmd::OpenUber;
 }
 void reshader_packing_tab(State &s, ShaderWorkspace &w)
@@ -461,10 +461,10 @@ void shader_buffers_tutorial(State &s, ShaderWorkspace &w)
     const bool edited = w.edits.IsObject() && w.edits.MemberCount();
     const bool unsaved = edited && !practice(shader);
     const auto keep_view = [&w] {
-        tut::on_exit([&w, props = w.props, tab = w.uberTab, maximized = w.maximized, mesh = w.mesh, flat = w.flat,
+        tut::on_exit([&w, props = w.props, files = w.openParameters, maximized = w.maximized, mesh = w.mesh, flat = w.flat,
                       grid = w.grid] {
             w.props = props;
-            w.uberTab = tab;
+            w.openParameters = files;
             w.maximized = maximized;
             w.mesh = mesh;
             w.flat = flat;
@@ -476,7 +476,9 @@ void shader_buffers_tutorial(State &s, ShaderWorkspace &w)
         keep_view();
         w.props = true;
         w.maximized = false;
-        w.uberTab = std::string(arg) == "log" ? 1 : 0;
+        w.uberTab = std::string(arg) == "details" ? 1 : 0;
+        if (std::string(arg) == "files")
+            w.openParameters = true;
     }
     if (RSR_TUT_DO("buffers.hide"))
     {
@@ -561,7 +563,6 @@ void shader_buffers_tutorial(State &s, ShaderWorkspace &w)
     std::error_code ec;
     RSR_TUT_STATE("buffers.output_in_practice", practice(output));
     RSR_TUT_STATE("buffers.exported", practice(output) && idle && fs::is_regular_file(path_utf8(output), ec));
-    RSR_TUT_STATE("buffers.tab_log", w.props && w.uberTab == 1);
     RSR_TUT_STATE("buffers.side_hidden", !w.props);
     RSR_TUT_STATE("buffers.side_shown", w.props);
 }
@@ -803,7 +804,7 @@ void reshader_lane_centre(State &s, ShaderWorkspace &w, const stage::LaneSize &s
     ImGui::EndChild();
     const std::vector<std::string> tabs{"Conversion plan", "Log"};
     auto bench = stage::bench_begin("shaders-bench", &w.bench, tabs);
-    if (bench.button("uber", "Edit Uber", true, "Open the Buffers page"))
+    if (bench.button("uber", "Edit parameters", true, "Open the Parameters tab of ReShader"))
         w.pendingSpace = 1;
     RSR_TUT_TARGET("report.shaders.edit_uber");
     if (bench.button("inspect", "Inspect", v != nullptr, "Inspect the source contract of this job's shader set"))

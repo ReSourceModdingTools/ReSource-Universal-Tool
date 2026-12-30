@@ -75,7 +75,11 @@ void reshader_material_picker(ShaderDesigner &d)
     ImGui::SetNextWindowPos(view->GetWorkCenter(), ImGuiCond_Appearing, {.5f, .5f});
     reshader_look::Panel colors(false);
     if (!ImGui::BeginPopup("game-material"))
+    {
+        if (d.referenceJson.empty())
+            d.useWhenBuilt = false; // the list was closed without a choice
         return;
+    }
     reshader_look::heading("Start from a game material");
     if (ImGui::IsWindowAppearing())
         ImGui::SetKeyboardFocusHere();
@@ -253,6 +257,7 @@ void reshader_rack(ShaderDesigner &d, ImVec2 size)
         if (look::area("card", a, b))
         {
             d.selected = i;
+            d.bottom = false; // its settings take the place of the code
             shader_workspace().props = true;
         }
         const bool over = ImGui::IsItemHovered();

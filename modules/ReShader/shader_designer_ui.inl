@@ -1056,8 +1056,9 @@ void shader_design_tutorial(State &s, ShaderDesigner &d, ShaderWorkspace &w)
             w.library = on;
         if (all || part == "properties")
             w.props = on;
-        if (all || part == "code")
-            d.bottom = on;
+        /* The Code panel takes the place of the effects and of the settings. */
+        if (part == "code" || on)
+            d.bottom = part == "code" && on;
         if (on)
             w.maximized = false;
     };

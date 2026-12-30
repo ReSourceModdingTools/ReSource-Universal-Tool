@@ -104,7 +104,7 @@ Step load_step(Tutorial &t, const char *tab)
                   "This uses small camo textures, a crate and a material made for this tutorial. Your own fields come "
                   "back when the tutorial ends.")
         .target("repaint.work")
-        .missing("The left side of RePaint shows the steps of the open tab.")
+        .missing("The left side of the Camo tab shows the steps of the open tab.")
         .action("Click Do it for me.")
         .path("repaint")
         .on_state("repaint.example_open")
@@ -125,8 +125,8 @@ RSR_TUTORIAL_LESSON("repaint.example_open", "Load the practice files")
 RSR_TUTORIAL("repaint.start", "repaint", "Start here", "Turn 4 camo textures into a palette and see what comes next.")
 {
     begin(t);
-    t.step("What RePaint is for",
-           "RePaint adds camos to a model. The work has 3 parts: pack camo textures into a palette, add skins to the "
+    t.step("What the Camo tab is for",
+           "The Camo tab adds camos to a model. The work has 3 parts: pack camo textures into a palette, add skins to the "
            "model, and build a material for each camo.");
     load_step(t, "palette");
     paint_step(t, "The 3 tabs",
@@ -135,7 +135,7 @@ RSR_TUTORIAL("repaint.start", "repaint", "Start here", "Turn 4 camo textures int
         .target("repaint.tab.palette")
         .focus("repaint.tab.model")
         .focus("repaint.tab.material")
-        .missing("The tabs are at the top of RePaint.")
+        .missing("The tabs are at the top of the Camo tab.")
         .action("Click Create palette.")
         .on_click()
         .press("repaint.tab.palette");
@@ -148,7 +148,7 @@ RSR_TUTORIAL("repaint.start", "repaint", "Start here", "Turn 4 camo textures int
     paint_step(t, "Look at a camo", "Every layer also has a tile under the preview. Click the forest camo.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.tile.practice_forest")
-        .missing("The tiles are under the preview, in the middle of RePaint.")
+        .missing("The tiles are under the preview, in the middle of the Camo tab.")
         .action("Click the practice_forest tile.")
         .on_click()
         .press("repaint.tile.practice_forest");
@@ -156,7 +156,7 @@ RSR_TUTORIAL("repaint.start", "repaint", "Start here", "Turn 4 camo textures int
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.scene")
         .sharp()
-        .missing("The preview is in the middle of RePaint.")
+        .missing("The preview is in the middle of the Camo tab.")
         .action("Drag in the preview, or click Next.");
     paint_step(t, "Do the textures match?",
                "All layers must have the same size, format and number of mip levels. Matched means they do. Needs "
@@ -165,7 +165,7 @@ RSR_TUTORIAL("repaint.start", "repaint", "Start here", "Turn 4 camo textures int
         .target("repaint.step.2")
         .missing("Check texture profiles is on the left, under the list.");
     paint_step(t, "Where the palette goes",
-               "Save output is the file that will be written. RePaint suggests a name next to your first texture. In "
+               "Save output is the file that will be written. The Camo tab suggests a name next to your first texture. In "
                "this tutorial it is in a practice folder.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.field.output")
@@ -191,7 +191,7 @@ RSR_TUTORIAL("repaint.start", "repaint", "Start here", "Turn 4 camo textures int
                "uses.")
         .target("repaint.tab.model")
         .focus("repaint.tab.material")
-        .missing("The tabs are at the top of RePaint.");
+        .missing("The tabs are at the top of the Camo tab.");
     t.step("Well done",
            "You built a camo palette. The other tutorials cover the palette, the preview, the model, the material and "
            "the log in detail. Pick them from the Tutorials menu in the menu bar.");
@@ -202,7 +202,7 @@ RSR_TUTORIAL_LESSON("repaint.mismatch", "Load a texture that does not fit")
 {
     t.step("Load a texture that does not fit", "This list includes a 5th practice texture with a different size.")
         .target("repaint.work")
-        .missing("The left side of RePaint shows the list of textures.")
+        .missing("The left side of the Camo tab shows the list of textures.")
         .action("Click Do it for me.")
         .on_state("repaint.mismatch")
         .request("repaint.load_example", "palette;practice_small")
@@ -214,7 +214,7 @@ RSR_TUTORIAL("repaint.palette", "repaint", "Create a palette", "Order the camo t
     begin(t);
     t.step("Load 5 textures", "4 of these practice textures match. The 5th does not, so you can see what happens.")
         .target("repaint.work")
-        .missing("The left side of RePaint shows the list of textures.")
+        .missing("The left side of the Camo tab shows the list of textures.")
         .action("Click Do it for me.")
         .path("repaint/palette")
         .on_state("repaint.mismatch")
@@ -228,7 +228,7 @@ RSR_TUTORIAL("repaint.palette", "repaint", "Create a palette", "Order the camo t
         .missing("Add DDS files is under the list on the left.")
         .action("Click Next.");
     paint_step(t, "Which files work",
-               "Each file must be a single 2D texture saved as DDS with a DX10 header. RePaint does not convert or "
+               "Each file must be a single 2D texture saved as DDS with a DX10 header. The Camo tab does not convert or "
                "resize textures.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.sources")
@@ -270,9 +270,9 @@ RSR_TUTORIAL("repaint.palette", "repaint", "Create a palette", "Order the camo t
                "mip levels. Recompression is Off, so no quality is lost.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.details")
-        .missing("Texture profile is on the right of RePaint.");
+        .missing("Texture profile is on the right of the Camo tab.");
     paint_step(t, "Choose the output file",
-               "Type a path or click the folder to choose a place. If the file already exists, RePaint replaces it "
+               "Type a path or click the folder to choose a place. If the file already exists, the Camo tab replaces it "
                "without asking. Use a new name to keep an old palette.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.field.output")
@@ -303,7 +303,7 @@ RSR_TUTORIAL("repaint.preview", "repaint", "The preview", "View a camo on differ
     paint_step(t, "Pick a layer", "The tiles show every layer with its number. The selected tile has a coloured edge.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.tile.practice_sand")
-        .missing("The tiles are under the preview, in the middle of RePaint.")
+        .missing("The tiles are under the preview, in the middle of the Camo tab.")
         .action("Click the practice_sand tile.")
         .on_click()
         .press("repaint.tile.practice_sand");
@@ -329,14 +329,14 @@ RSR_TUTORIAL("repaint.preview", "repaint", "The preview", "View a camo on differ
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.scene")
         .sharp()
-        .missing("The preview is in the middle of RePaint.")
+        .missing("The preview is in the middle of the Camo tab.")
         .action("Drag in the preview.")
         .on_state("repaint.turned");
     paint_step(t, "Zoom", "Turn the mouse wheel to make the picture larger or smaller.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.scene")
         .sharp()
-        .missing("The preview is in the middle of RePaint.")
+        .missing("The preview is in the middle of the Camo tab.")
         .action("Turn the mouse wheel over the preview.")
         .on_state("repaint.zoomed");
     paint_step(t, "Reset the view", "Reset view restores the original angle, zoom and light.")
@@ -348,7 +348,7 @@ RSR_TUTORIAL("repaint.preview", "repaint", "The preview", "View a camo on differ
         .press("repaint.reset_view");
     paint_step(t, "See it on the model",
                "In Apply to model the shape box also has Model. It shows your model with its game materials. For that, "
-               "RePaint needs an RPAK that holds those materials. There is none for the practice crate, so the preview "
+               "The Camo tab needs an RPAK that holds those materials. There is none for the practice crate, so the preview "
                "stays empty.")
         .open("repaint.show", SHOW_MODEL)
         .target("repaint.shape")
@@ -371,7 +371,7 @@ RSR_TUTORIAL("repaint.model", "repaint", "Apply to a model", "Give a model 1 new
                "layer 0. The shape of the model and its existing skins stay the same.")
         .open("repaint.show", SHOW_MODEL)
         .target("repaint.work")
-        .missing("The left side of RePaint shows the steps of the open tab.");
+        .missing("The left side of the Camo tab shows the steps of the open tab.");
     paint_step(t, "The model",
                "The model must be an RMDL for Apex Season 3, version 54. It must already have a 2nd skin that uses camo "
                "materials. The practice crate was made that way.")
@@ -381,14 +381,14 @@ RSR_TUTORIAL("repaint.model", "repaint", "Apply to a model", "Give a model 1 new
         .missing("The path is under Choose a model, on the left.");
     paint_step(t, "The material list",
                "The model identifies its materials only by numbers, called GUIDs. This JSON file says which material "
-               "each GUID belongs to. If a file named materials_by_guid.json is next to the model, RePaint finds it by "
+               "each GUID belongs to. If a file named materials_by_guid.json is next to the model, the Camo tab finds it by "
                "itself.")
         .open("repaint.show", SHOW_MODEL)
         .target("repaint.field.metadata")
         .focus("repaint.browse.metadata")
         .missing("The path is under Match material slots, on the left.");
     paint_step(t, "Layer count",
-               "This is the number of layers in the palette. RePaint reads it from the palette report, or counts your "
+               "This is the number of layers in the palette. The Camo tab reads it from the palette report, or counts your "
                "textures if there is no report yet.")
         .open("repaint.show", SHOW_MODEL)
         .target("repaint.field.layers")
@@ -432,7 +432,7 @@ RSR_TUTORIAL("repaint.model", "repaint", "Apply to a model", "Give a model 1 new
                "Each new skin points to a material that does not exist yet. You make these in Build material, 1 for "
                "each layer after layer 0.")
         .target("repaint.tab.material")
-        .missing("Build material is a tab at the top of RePaint.");
+        .missing("Build material is a tab at the top of the Camo tab.");
 }
 
 // -------------------------------------------------------------------------------------------------------- material
@@ -445,7 +445,7 @@ RSR_TUTORIAL("repaint.material", "repaint", "Build a material", "Make the materi
                "your model uses.")
         .open("repaint.show", SHOW_MATERIAL)
         .target("repaint.work")
-        .missing("The left side of RePaint shows the steps of the open tab.");
+        .missing("The left side of the Camo tab shows the steps of the open tab.");
     paint_step(t, "The material file",
                "This is the JSON file of an exported material. The material must have its camo override turned on. The "
                "practice file was written for this tutorial with made up numbers, so it will not work in a game.")
@@ -458,7 +458,7 @@ RSR_TUTORIAL("repaint.material", "repaint", "Build a material", "Make the materi
         .open("repaint.show", SHOW_MATERIAL)
         .target("repaint.tile.practice_forest")
         .focus("repaint.layer_box")
-        .missing("The tiles are under the preview, in the middle of RePaint.")
+        .missing("The tiles are under the preview, in the middle of the Camo tab.")
         .action("Click the practice_forest tile.")
         .on_click()
         .press("repaint.tile.practice_forest");
@@ -469,14 +469,14 @@ RSR_TUTORIAL("repaint.material", "repaint", "Build a material", "Make the materi
         .target("repaint.layer_box")
         .missing("The box is under Select a palette layer, on the left.");
     paint_step(t, "Uber data",
-               "This file holds the settings of the material, such as its colours. RePaint looks for a .uber file with the "
+               "This file holds the settings of the material, such as its colours. The Camo tab looks for a .uber file with the "
                "same name as the material.")
         .open("repaint.show", SHOW_MATERIAL)
         .target("repaint.field.uber")
         .focus("repaint.browse.uber")
         .missing("Uber data is on the right, under Detected values.");
     paint_step(t, "Shader profile",
-               "This JSON file describes the modified shader that can read a palette. RePaint looks for "
+               "This JSON file describes the modified shader that can read a palette. The Camo tab looks for "
                "camo_patched.json next to the material.")
         .open("repaint.show", SHOW_MATERIAL)
         .target("repaint.field.shader")
@@ -512,7 +512,7 @@ RSR_TUTORIAL("repaint.material", "repaint", "Build a material", "Make the materi
         .missing("Expected files is at the bottom of the right side.")
         .path("repaint/material");
     t.step("The last step",
-           "RePaint makes the files but does not install them. To see the camos in the game, pack the palette, the "
+           "The Camo tab makes the files but does not install them. To see the camos in the game, pack the palette, the "
            "model and the materials into an RPAK, for example with RePackage.");
 }
 RSR_TUTORIAL_LESSON("repaint.layer_chosen", "Choose a layer")
@@ -520,7 +520,7 @@ RSR_TUTORIAL_LESSON("repaint.layer_chosen", "Choose a layer")
     paint_step(t, "Choose a layer", "The material needs a palette layer. Click a tile under the preview.")
         .open("repaint.show", SHOW_MATERIAL)
         .target("repaint.tile.practice_forest")
-        .missing("The tiles are under the preview, in the middle of RePaint.")
+        .missing("The tiles are under the preview, in the middle of the Camo tab.")
         .action("Click the practice_forest tile.")
         .on_state("repaint.layer_chosen")
         .press("repaint.tile.practice_forest");
@@ -540,7 +540,7 @@ RSR_TUTORIAL("repaint.advanced", "repaint", "Advanced options", "Find every fiel
         .on_click()
         .press("repaint.advanced");
     paint_step(t, "Switch the tab here",
-               "The 3 buttons at the top switch to another tab of RePaint. They also close this window.")
+               "The 3 buttons at the top switch between the 3 steps. They also close this window.")
         .open("repaint.show", SHOW_MATERIAL ";advanced=1")
         .target("repaint.advanced_tab.palette")
         .focus("repaint.advanced_tab.model")
@@ -581,7 +581,7 @@ RSR_TUTORIAL("repaint.advanced", "repaint", "Advanced options", "Find every fiel
     paint_step(t, "Job queue",
                "This row shows whether RUT is working, how many jobs are waiting and how many are finished. The "
                "buttons cancel the job, clear the log and save the log. Cancel stops every waiting job, not only those "
-               "from RePaint.")
+               "from the Camo tab.")
         .open("repaint.show", SHOW_MATERIAL ";advanced=1")
         .target("repaint.jobs")
         .missing("Job queue is near the bottom of the Advanced window.");
@@ -606,11 +606,11 @@ RSR_TUTORIAL("repaint.log", "repaint", "The log and the command", "See what a bu
         .action("Click Build palette and wait for Built.")
         .on_state("repaint.built_palette");
     paint_step(t, "Live log",
-               "Each job adds lines with the time, the part of RePaint and what happened. If a build fails, the reason "
+               "Each job adds lines with the time, the part of the tab and what happened. If a build fails, the reason "
                "is shown here.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.events")
-        .missing("The log is at the bottom of RePaint.");
+        .missing("The log is at the bottom of the Camo tab.");
     paint_step(t, "After the build", "This tells you what to check in the files that were written. The advice depends "
                                      "on the open tab.")
         .open("repaint.show", SHOW_PALETTE)
@@ -631,7 +631,7 @@ RSR_TUTORIAL("repaint.log", "repaint", "The log and the command", "See what a bu
         .on_click()
         .press("repaint.log_tab.log");
     paint_step(t, "Clear the log",
-               "Reset log removes all RePaint messages, including those of your own earlier jobs. The files stay. You "
+               "Reset log removes all messages of the Camo tab, including those of your own earlier jobs. The files stay. You "
                "do not need to click it now.")
         .open("repaint.show", SHOW_PALETTE)
         .target("repaint.reset_log")
@@ -642,6 +642,6 @@ RSR_TUTORIAL("repaint.log", "repaint", "The log and the command", "See what a bu
                "names that field.")
         .target("repaint.footer")
         .focus("repaint.project")
-        .missing("The bar is at the very bottom of RePaint.");
+        .missing("The bar is at the very bottom of the Camo tab.");
 }
 } // namespace

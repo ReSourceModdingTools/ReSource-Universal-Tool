@@ -1,0 +1,100 @@
+// Measures what the game does with the animation of a character, on the server and the client. Only the dev command starts it.
+global function ResourceTF2TitanAnimProbe_Init
+#if SERVER
+global function ResourceTF2TitanAnimProbe_Start
+#endif
+#if CLIENT
+global function ServerCallback_ResourceTF2Titan_AnimProbe
+#endif
+
+const float PROBE_TIME = 12.0
+const int PROBE_LINES = 60
+const string PROBE_ATTACHMENT = "CHESTFOCUS"
+
+#if SERVER
+const string PROBE_SIDE = "SERVER"
+#else
+const string PROBE_SIDE = "CLIENT"
+#endif
+
+void function ResourceTF2TitanAnimProbe_Init()
+{
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_AnimProbe" )
+}
+
+#if SERVER
+void function ResourceTF2TitanAnimProbe_Start( entity player, entity target )
+{
+	thread Probe( target )
+	Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Titan_AnimProbe", target.GetEncodedEHandle() )
+}
+#endif
+
+#if CLIENT
+void function ServerCallback_ResourceTF2Titan_AnimProbe( int handle )
+{
+	entity target = GetEntityFromEncodedEHandle( handle )
+	if ( IsValid( target ) )
+		thread Probe( target )
+}
+#endif
+
+// A clip that runs keeps its start time. A start time that moves with every frame means that something starts the clip again and again.
+// The height of the chest shows if the pose moves as well.
+void function Probe( entity target )
+{
+	target.EndSignal( "OnDestroy" )
+	int frames = 0
+	int restarts = 0
+	int clipChanges = 0
+	int rateChanges = 0
+	int still = 0
+	int lines = 0
+	string lastClip = ""
+	float lastStart = 0.0
+	float lastRate = 0.0
+	float lastCycle = 0.0
+	float lowest = 99999.0
+	float highest = -99999.0
+	float begin = Time()
+
+	printt( "[Titan anim]", PROBE_SIDE, "begin", target, "model", target.GetModelName() )
+	while ( Time() < begin + PROBE_TIME )
+	{
+		string clip = target.GetCurrentSequenceName()
+		float start = target.Anim_GetStartTime()
+		float rate = target.Anim_GetPlaybackRate()
+		float cycle = target.GetCycle()
+		float chest = 0.0
+		int attachment = target.LookupAttachment( PROBE_ATTACHMENT )
+		if ( attachment > 0 )
+			chest = target.GetAttachmentOrigin( attachment ).z - target.GetOrigin().z
+		lowest = min( lowest, chest )
+		highest = max( highest, chest )
+
+		bool changed = frames == 0 || clip != lastClip || rate != lastRate || start != lastStart
+		if ( frames > 0 )
+		{
+			if ( clip != lastClip )
+				clipChanges++
+			if ( rate != lastRate )
+				rateChanges++
+			if ( start != lastStart )
+				restarts++
+			if ( cycle == lastCycle )
+				still++
+		}
+		if ( changed && lines < PROBE_LINES )
+		{
+			lines++
+			printt( "[Titan anim]", PROBE_SIDE, "time", Time(), "clip", clip, "cycle", cycle, "start", start, "rate", rate, "speed", Length( target.GetVelocity() ), "ground", target.IsOnGround(), "scripted", target.Anim_IsActive(), "chest", chest )
+		}
+		lastClip = clip
+		lastStart = start
+		lastRate = rate
+		lastCycle = cycle
+		frames++
+		WaitFrame()
+	}
+	printt( "[Titan anim]", PROBE_SIDE, "end", target, "frames", frames, "restarts", restarts, "clip changes", clipChanges, "rate changes", rateChanges, "frames with the same cycle", still, "chest from", lowest, "to", highest, "last clip", lastClip )
+}

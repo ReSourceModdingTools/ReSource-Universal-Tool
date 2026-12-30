@@ -200,5 +200,25 @@
         "\t\tif ( IsValid( incapShield ) ) // none without shields"
       ]
     }
+  ],
+  "pilot/cl_pilot_health_hud.gnut": [
+    {
+      "in": "",
+      "at": "^const FX_HEALTH\\s",
+      "done": "^const FX_HEALTH\\s*= \\$\"P_health_hex\"",
+      "do": "replace",
+      "text": [
+        "const FX_HEALTH                  = $\"P_health_hex\" // Titanfall 2"
+      ]
+    },
+    {
+      "in": "DamageOverlayUpdate",
+      "at": "^while \\( player\\.s\\.healthFX\\.len\\(\\) > \\d+ \\)$",
+      "done": "^while \\( player\\.s\\.healthFX\\.len\\(\\) > 10 \\)",
+      "do": "replace",
+      "text": [
+        "\twhile ( player.s.healthFX.len() > 10 ) // Titanfall 2"
+      ]
+    }
   ]
 }

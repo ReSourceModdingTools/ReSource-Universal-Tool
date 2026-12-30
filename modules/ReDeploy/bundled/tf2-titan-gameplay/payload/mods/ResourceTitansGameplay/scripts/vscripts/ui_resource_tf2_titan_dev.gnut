@@ -1,6 +1,8 @@
 // The dev menu entries for the Titans of players.
 global function UICodeCallback_ResourceTitanGameplay_ModInit
 
+const string EMBARK_VIEW = "resource_titan_embark_third_person"
+
 void function UICodeCallback_ResourceTitanGameplay_ModInit()
 {
 	AddUICallback_OnDevMenuLoaded( AddEntry )
@@ -22,11 +24,13 @@ void function Entries()
 	SetupDevFunc( "Fill the Titan meter", Run, "resource_titan_dev meter" )
 	SetupDevFunc( "Call in a Titan", Run, "resource_titan_dev call" )
 	SetupDevFunc( "Embark", Run, "resource_titan_dev embark" )
+	SetupDevFunc( GetConVarInt( EMBARK_VIEW ) == 1 ? "Embark in first person" : "Embark in third person", SwitchEmbarkView, "" )
 	SetupDevFunc( "Disembark", Run, "resource_titan_dev disembark" )
 	SetupDevFunc( "Fill the core", Run, "resource_titan_dev core" )
 	SetupDevFunc( "Give a battery", Run, "resource_titan_dev battery" )
 	SetupDevFunc( "Doom the Titan", Run, "resource_titan_dev doom" )
 	SetupDevFunc( "Eject", Run, "resource_titan_dev eject" )
+	SetupDevFunc( "Measure the animation for 12 seconds", Run, "resource_titan_dev anim" )
 	SetupDevFunc( "Titanfall with a dome", Run, "resource_titan_titanfall bubbleshield" )
 	SetupDevFunc( "Warpfall", Run, "resource_titan_titanfall warpfall" )
 	SetupDevFunc( "Next camo", Run, "resource_titan_camo next" )
@@ -60,6 +64,12 @@ void function Choices()
 		int start = route.find( "/mp/" ) + 4
 		SetupDevFunc( Localize( row.title ), Run, "resource_titan_choose " + route.slice( start, route.find( ".rpak" ) ) )
 	}
+}
+
+void function SwitchEmbarkView( var unused )
+{
+	SetConVarInt( EMBARK_VIEW, GetConVarInt( EMBARK_VIEW ) == 1 ? 0 : 1 )
+	ClientCommand( "resource_titan_embark_view " + GetConVarInt( EMBARK_VIEW ) )
 }
 
 void function Run( var command )

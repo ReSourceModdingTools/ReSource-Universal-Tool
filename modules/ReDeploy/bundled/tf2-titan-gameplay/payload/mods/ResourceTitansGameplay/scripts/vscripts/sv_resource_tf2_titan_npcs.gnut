@@ -39,6 +39,8 @@ void function ResourceTF2TitanNpcs_Init()
 	PrecacheParticleSystem( ResourceTF2TitanData_DomeEffect() )
 	PrecacheParticleSystem( BATTERY_FX )
 	PrecacheParticleSystem( BATTERY_FX_AMPED )
+	foreach ( string impact in ResourceTF2TitanData_Impacts() )
+		PrecacheImpactEffectTable( impact )
 
 	file.titan.floor = 250.0
 	file.titan.growth = [ 12.0, 5.0, 2.0 ]

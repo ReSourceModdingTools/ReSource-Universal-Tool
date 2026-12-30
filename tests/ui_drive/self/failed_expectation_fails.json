@@ -1,0 +1,7 @@
+{
+  "about": "Must fail: a text that is not on the screen",
+  "steps": [
+    {"module": "Settings"},
+    {"expect": {"text": "no such words anywhere"}}
+  ]
+}

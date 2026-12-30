@@ -1,0 +1,18 @@
+{
+  "about": "ReIgnite: open a real effect from a package, save it as JSON, check the file",
+  "steps": [
+    {"find": {"files": "${game}/paks/Win64/*.rpak", "pick": "smallest", "holds": "efct", "as": "pack"}},
+    {"module": "ReIgnite"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": "Open RPak"},
+    {"answer": {"path": "${pack}"}},
+    {"type": {"into": "Filter by name", "text": "${pack.asset}"}, "timeout": 120},
+    {"click": {"label": "asset", "nth": 1}, "timeout": 60},
+    {"click": {"id": "reignite.button.Open"}},
+    {"wait": {"text": "Opened ${pack.asset}"}, "picture": "effect"},
+    {"click": "Save JSON"},
+    {"answer": {"path": "${out}/effect.json"}},
+    {"wait": {"file": "${out}/effect.json", "contains": "${pack.asset}"}},
+    {"close": true}
+  ]
+}

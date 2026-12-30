@@ -3,6 +3,7 @@
 // same ImGui back end and the same modules as for a person.
 #include "engine/ui_drive_internal.hpp"
 #include "engine/ui_kit.hpp"
+#include "foundation/crash_trace.hpp"
 #include "foundation/ui_tutorial.hpp"
 #include "foundation/universal.hpp"
 #include <imgui.h>
@@ -57,6 +58,7 @@ struct Pane
     ImRect rect, inner;
     ImVec2 scroll, scroll_max;
     bool popup = false, child = false, takes_mouse = true;
+    bool waits = false; // an open menu or box takes the mouse first
 };
 struct Screen
 {
@@ -245,6 +247,21 @@ std::string trimmed(std::string_view s)
         }
     return out;
 }
+// The smallest widget that shows this point of its window; -1: none.
+int widget_at(const Screen &screen, ImGuiID root, ImVec2 at)
+{
+    int found = -1;
+    float best = FLT_MAX;
+    for (std::size_t i = 0; i < screen.items.size(); ++i)
+    {
+        const auto &item = screen.items[i];
+        if (item.is_window || !item.id || item.root != root || !item.rect.Contains(at) || !item.clip.Contains(at))
+            continue;
+        if (const float area = item.rect.GetArea(); area < best)
+            best = area, found = int(i);
+    }
+    return found;
+}
 void read_texts(Screen &screen)
 {
     ImGuiContext &g = *GImGui;
@@ -261,6 +278,7 @@ void read_texts(Screen &screen)
         const ImGuiWindow *window = owner == owners.end() ? nullptr : owner->second;
         Text run;
         float pen = 0, line = 0, em = 0;
+        ImVec2 last;
         const auto finish = [&] {
             run.text = trimmed(run.text);
             const ImVec2 at = run.rect.GetCenter();
@@ -306,15 +324,21 @@ void read_texts(Screen &screen)
                 const float left = a.pos.x - (a.uv.x - glyph.U0) * per_u - glyph.X0 * scale;
                 const float size = known->size * scale, gap = left - pen;
                 if (!run.text.empty() && (std::abs(top - line) > size * .2f || std::abs(size - em) > size * .1f ||
-                                          gap < -size * .35f || gap > size * .8f))
+                                          gap < -size * .35f || gap > size * 1.2f))
                     finish();
+                const bool word = !run.text.empty() && gap > known->space * scale * .6f;
+                const ImVec2 middle = (a.pos + c.pos) * .5f;
+                // The names of 2 widgets side by side, such as those of a menu bar, are 2 texts.
+                if (word && widget_at(screen, run.root, middle) != widget_at(screen, run.root, last))
+                    finish();
+                last = middle;
                 if (run.text.empty())
                 {
                     run.rect = ImRect(a.pos, c.pos);
                     line = top;
                     em = size;
                 }
-                else if (gap > known->space * scale * .6f)
+                else if (word)
                     run.text += ' ';
                 append(run.text, glyph.Codepoint);
                 run.rect.Add(ImRect(a.pos, c.pos));
@@ -342,14 +366,14 @@ Screen look_now()
     s.popups = g.OpenPopupStack.Size;
     s.module = universal_current_module();
     std::set<ImGuiID> windows, scrollbars;
-    for (const auto *w : g.Windows)
+    for (auto *w : g.Windows)
     {
         windows.insert(w->ID);
         windows.insert(w->ChildId);
         if (!w->Active || w->Hidden)
             continue;
         for (const auto axis : {ImGuiAxis_X, ImGuiAxis_Y})
-            scrollbars.insert(ImGui::GetWindowScrollbarID(const_cast<ImGuiWindow *>(w), axis));
+            scrollbars.insert(ImGui::GetWindowScrollbarID(w, axis));
         Pane p;
         p.id = w->ID;
         p.root = root_of(w);
@@ -362,6 +386,7 @@ Screen look_now()
         p.popup = w->Flags & ImGuiWindowFlags_Popup;
         p.child = w->Flags & ImGuiWindowFlags_ChildWindow;
         p.takes_mouse = !(w->Flags & ImGuiWindowFlags_NoMouseInputs);
+        p.waits = !ImGui::IsWindowContentHoverable(w);
         s.panes.push_back(std::move(p));
     }
     for (auto &i : s.items)
@@ -370,16 +395,7 @@ Screen look_now()
     // A text belongs to the smallest widget around it.
     for (auto &t : s.texts)
     {
-        const ImVec2 at = t.rect.GetCenter();
-        float best = FLT_MAX;
-        for (std::size_t i = 0; i < s.items.size(); ++i)
-        {
-            const auto &item = s.items[i];
-            if (item.is_window || !item.id || item.root != t.root || !item.rect.Contains(at))
-                continue;
-            if (const float area = item.rect.GetArea(); area < best)
-                best = area, t.item = int(i);
-        }
+        t.item = widget_at(s, t.root, t.rect.GetCenter());
         if (t.item >= 0)
         {
             auto &text = s.items[std::size_t(t.item)].text;
@@ -1042,9 +1058,11 @@ Target point_at(const Value &spec, bool must_work = true)
             const bool in_view = seen.Contains(wanted) && seen.GetWidth() > 0 && seen.GetHeight() > 0;
             if (!in_view)
             {
-                if (bring_into_view(*found, s))
+                const bool wheel = bool_at(spec, "scroll", true);
+                if (wheel && bring_into_view(*found, s))
                     continue;
-                reason = "off screen: " + brief(*found, s) + " is not in view and the wheel does not bring it there";
+                reason = "off screen: " + brief(*found, s) + " is not in view" +
+                         (wheel ? " and the wheel does not bring it there" : "");
             }
             else
             {
@@ -1073,6 +1091,11 @@ Target point_at(const Value &spec, bool must_work = true)
                     {
                         reason = "covered: " + brief(*found, now) + " lies under '" + now.pane_name(now.hovered_pane) + "'";
                         continue;
+                    }
+                    if (!now.hovered && pane->waits)
+                    {
+                        reason = "covered: " + brief(*found, now) + " waits until the open menu or box is closed";
+                        break;
                     }
                     if (now.hovered && now.hovered != found->id)
                     {
@@ -1478,6 +1501,8 @@ void type_step(const Value &v, Json &json)
         if (replace && s.typed != text && text.find('\n') == std::string::npos)
             throw Fail("the field holds '" + s.typed + "' after typing '" + text + "'");
     }
+    else if (text.find('\n') == std::string::npos) // Enter may end the typing, a letter may not
+        throw Fail("the field lost the caret while '" + text + "' was typed");
     if (bool_at(v, "enter", false))
         keys("Enter");
 }
@@ -1869,6 +1894,8 @@ void attach(HWND__ *window, IDropTarget *drop, std::function<void(const fs::path
 {
     if (!active())
         return;
+    if (const auto folder = _wgetenv(L"RUT_WORKSPACE"); folder && *folder)
+        crash_trace::write_to(fs::path(folder) / "crash.txt");
     shell = window;
     drop_target = drop;
     take_picture = std::move(picture);
@@ -1956,7 +1983,10 @@ void ImGuiTestEngineHook_ItemAdd(ImGuiContext *ctx, ImGuiID id, const ImRect &bb
     if (!w || w->Hidden || !active())
         return;
     const auto [it, fresh] = recorded.try_emplace(id, int(recording.size()));
-    if (fresh)
+    // 2 widgets of a window can share an ID by mistake: both are on screen.
+    if (!fresh && !recording[std::size_t(it->second)].rect.Overlaps(data ? data->Rect : bb))
+        it->second = int(recording.size());
+    if (std::size_t(it->second) == recording.size())
         recording.emplace_back();
     auto &item = recording[std::size_t(it->second)];
     item.id = id;

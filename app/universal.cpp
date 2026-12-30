@@ -725,10 +725,10 @@ int job_page(int page)
 {
     return page == NativeRuiPage ? RuiEditorPage : page;
 }
-void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
+std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, bool recordInProject)
 {
     if (args.empty())
-        return;
+        return nullptr;
     State::QueuedJob job{std::move(args), job_page(s.page)};
     if (job.page == GameSystemsPage || job.page == RePaintPage)
         job.system = systems::snapshot(s, s.tool, s.action);
@@ -769,7 +769,9 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
                 break;
             }
     }
+    auto run = job.run = std::make_shared<State::JobRun>();
     s.queue.push_back(std::move(job));
+    return run;
 }
 void tick(State &s)
 {
@@ -816,12 +818,27 @@ void tick(State &s)
     auto projectFile = std::move(item.projectFile);
     if (args.front() != "conversion-batch") // a batch reports the start of each row itself
         job_queue::mark(s, item, job_queue::Converting);
+    auto run = item.run;
     s.queue.erase(s.queue.begin());
     s.running = true;
     s.cancel = false;
+    {
+        std::scoped_lock lock(s.mutex);
+        s.studioArtifactEvents.clear();
+    }
+    const auto now = [] {
+        FILETIME time{};
+        GetSystemTimePreciseAsFileTime(&time);
+        return (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    };
+    if (run)
+    {
+        run->began = now();
+        run->state = State::JobRun::Running;
+    }
     auto python = s.python;
     s.worker = std::thread([&s, args = std::move(args), python, page, looks,
-                            projectFile = std::move(projectFile)] {
+                            projectFile = std::move(projectFile), run, now] {
         int code = 2;
         std::string report;
         try
@@ -857,6 +874,15 @@ void tick(State &s)
         s.history.push_back({args.front(), code, looks});
         s.log += "\nExit code: " + std::to_string(code) + "\n";
         ++s.completed;
+        if (run)
+        {
+            run->code = code;
+            run->ended = now();
+            run->report = s.lastReport;
+            run->artifacts = std::move(s.studioArtifactEvents);
+            s.studioArtifactEvents.clear();
+            run->state = State::JobRun::Finished;
+        }
         s.running = false;
     });
 }

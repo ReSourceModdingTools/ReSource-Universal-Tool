@@ -216,27 +216,26 @@ void draw_tool_rail(State &s)
             row(tool);
     ImGui::PopStyleVar();
 }
-// Title strip of the pane a rail row opened. Its x hides the pane; any row shows it again.
+// Title of the pane a rail row opened. Its x hides the pane; any row shows it again.
 void draw_tool_pane_header(State &s)
 {
     const auto &m = ui::met();
-    const auto &brand = ui::brand_tok();
+    const auto &t = ui::tok();
     const auto *tool = rail_tool_current(s);
     const auto p = ImGui::GetCursorScreenPos();
     const float w = ImGui::GetContentRegionAvail().x, h = m.control_h;
     auto *d = ImGui::GetWindowDrawList();
-    d->AddRectFilled(p, {p.x + w, p.y + h}, brand.bone, m.radius_s);
-    ui::push_font_semibold();
-    studio_text({p.x + m.space_s, p.y}, std::max(1.f, w - h - m.space_s), h, tool ? tool->label : "Place", brand.ink);
-    ui::pop_font();
+    ImGui::PushFont(ui::role_font(ui::FontRole::Brand), 0);
+    studio_text(p, std::max(1.f, w - h), h, tool ? tool->label : "Place", t.text);
+    ImGui::PopFont();
     ImGui::SetCursorScreenPos({p.x + std::max(0.f, w - h), p.y});
     if (ImGui::InvisibleButton("##hide-pane", {h, h}))
         layout_rt.slot_hidden[std::size_t(Slot::Left)] = true;
     if (ImGui::IsItemHovered())
     {
-        d->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui::with_alpha(brand.ink, .15f), m.radius_s);
+        d->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), t.hover, m.radius_s);
         ImGui::SetTooltip("Hide this pane. Any tool on the left shows it again.");
     }
-    ui::draw_icon(d, ui::Icon::Close, {p.x + w - h / 2, p.y + h / 2}, h / 2, brand.ink);
+    ui::draw_icon(d, ui::Icon::Close, {p.x + w - h / 2, p.y + h / 2}, h / 2, t.dim);
     ImGui::SetCursorScreenPos({p.x, p.y + h + m.space_xs});
 }

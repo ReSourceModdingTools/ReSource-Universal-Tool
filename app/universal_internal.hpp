@@ -259,6 +259,22 @@ struct State
     }
     std::optional<SystemsRun> activeSystem;
     std::map<std::string, std::pair<SystemsRun, int>> systemResults;
+    // 1 queued command, for the page that asked for it. The other members are valid once state is Finished; a run
+    // whose job is cancelled or gone from the queue while it is still Waiting never starts.
+    struct JobRun
+    {
+        enum
+        {
+            Waiting,
+            Running,
+            Finished
+        };
+        std::atomic<int> state{Waiting};
+        int code = 2;
+        unsigned long long began = 0, ended = 0; // system time in 100 ns, as Windows stamps files
+        std::string report;
+        std::vector<std::string> artifacts; // artifact events of this run
+    };
     struct QueuedJob
     {
         std::vector<std::string> args;
@@ -270,6 +286,7 @@ struct State
         bool looks = false; // reads or checks its input and makes nothing
         std::string projectFile;
         std::optional<SystemsRun> system;
+        std::shared_ptr<JobRun> run;
     };
     std::vector<QueuedJob> queue;
     QueuedJob current; // the job that runs; the UI thread owns it
@@ -314,7 +331,7 @@ void tip(const char *s);
 const std::string &python_in_use();
 int process(const std::vector<std::string> &args, const std::string &python, std::string *output, State *owner,
             const std::string &projectFile = {}, bool mergeStderr = false);
-void enqueue(State &s, std::vector<std::string> args, bool recordInProject = true);
+std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, bool recordInProject = true);
 void switch_module(State &s, ui::Module m);
 std::string json(const V &v);
 bool flag(const V &v, const char *key);

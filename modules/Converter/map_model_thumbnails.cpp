@@ -30,6 +30,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -146,6 +147,7 @@ struct Prepared
     std::array<float, 3> eye{};
     // Perspective planes (eye distance) view_projection was made from; 0 for the orthographic elevation.
     double near_plane = 0, far_plane = 0;
+    std::optional<std::array<float, 16>> camera; // ModelThumbnailResult::camera; empty when skinned
     fs::path cache; // empty: never written to disk
     Bytes cached;   // disk hit, pixels*pixels display-encoded RGBA
     unsigned pixels = side; // displayed edge of the image
@@ -948,6 +950,27 @@ template <class Each> void frame_projection(Prepared &out, double radius, Each e
     constexpr double rad = std::numbers::pi / 180;
     out.eye = {0, 0, float(-radius / std::sin(field_of_view_degrees * rad * .5))};
 }
+// The camera of a cached render, stored beside its image.
+fs::path camera_path(fs::path image)
+{
+    return image.replace_extension(".camera");
+}
+std::optional<std::array<float, 16>> read_camera(const fs::path &image)
+{
+    std::array<float, 16> m{};
+    std::ifstream in(camera_path(image), std::ios::binary);
+    if (!in.read(reinterpret_cast<char *>(m.data()), sizeof m) ||
+        !std::all_of(m.begin(), m.end(), [](float v) { return std::isfinite(v); }))
+        return {};
+    return m;
+}
+void write_camera(const fs::path &image, const std::array<float, 16> &camera)
+{
+    std::error_code ec;
+    fs::create_directories(image.parent_path(), ec);
+    std::ofstream(camera_path(image), std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char *>(camera.data()), sizeof camera);
+}
 Prepared prepare(std::shared_ptr<const ModelPreview> model, std::shared_ptr<const std::vector<Package>> packages,
                  bool reference, bool skinned, double elevation, unsigned pixels)
 {
@@ -970,8 +993,12 @@ Prepared prepare(std::shared_ptr<const ModelPreview> model, std::shared_ptr<cons
         {
             try
             {
-                out.cached = decode_png(out.cache, pixels);
-                return out;
+                out.camera = read_camera(out.cache);
+                if (out.camera) // without its camera the image is drawn again
+                {
+                    out.cached = decode_png(out.cache, pixels);
+                    return out;
+                }
             }
             catch (const std::exception &)
             {
@@ -1173,10 +1200,28 @@ Prepared prepare(std::shared_ptr<const ModelPreview> model, std::shared_ptr<cons
         out.ranges.push_back(std::move(range));
     }
     if (!skinned)
+    {
         frame_projection(out, radius, [&](auto visit) {
             for (const auto &v : out.vertices)
                 visit(double(v.position[0]), double(v.position[1]), double(v.position[2]));
         });
+        // view = rows * (model - centre), clip = view * view_projection
+        std::array<float, 16> clip{};
+        for (unsigned c = 0; c < 4; ++c)
+        {
+            double offset = out.view_projection[12 + c];
+            for (unsigned a = 0; a < 3; ++a)
+            {
+                double v = 0;
+                for (unsigned k = 0; k < 3; ++k)
+                    v += out.rows[k][a] * out.view_projection[k * 4 + c];
+                clip[a * 4 + c] = float(v);
+                offset -= v * center[a];
+            }
+            clip[12 + c] = float(offset);
+        }
+        out.camera = clip;
+    }
     return out;
 }
 // One GPU-skinned pose: frames the box of every bone's transformed bind bounds and returns the palette with the
@@ -1535,6 +1580,7 @@ struct Image
     double look_yaw = 0, look_pitch = 0;
     unsigned size = side; // displayed edge in device pixels
     std::string quality;  // what the drawn image was rendered from (ModelThumbnailResult::quality)
+    std::optional<std::array<float, 16>> camera; // ModelThumbnailResult::camera
     // Derived once from the drawn geometry and its projection (render): which screen winding faces the viewer (the
     // side the authored vertex normals point to), and each range's clip depth for back-to-front translucent order.
     std::shared_ptr<const std::vector<PreviewMatrix>> skinning;
@@ -2562,6 +2608,7 @@ struct Thumbnails
             {
                 image.prepared = std::make_shared<Prepared>(image.job.get());
                 image.pose = image.prepared->cached.empty() ? image.prepared->pose : "disk cache";
+                image.camera = image.prepared->camera;
             }
             catch (const std::exception &e)
             {
@@ -2614,6 +2661,8 @@ struct Thumbnails
                 {
                     try
                     {
+                        if (p.camera)
+                            write_camera(p.cache, *p.camera);
                         save(image, p.cache);
                         image.cache = p.cache;
                     }
@@ -2736,7 +2785,8 @@ ModelThumbnailResult map_model_thumbnail(ID3D11Device *device, const std::shared
                 image.output.view &&
                     (image.skinned ? image.final && !image.pose_dirty : !image.prepared && !image.job.valid()),
                 image.pose,
-                image.quality.empty() ? std::string("LOD 0; preparing geometry") : image.quality};
+                image.quality.empty() ? std::string("LOD 0; preparing geometry") : image.quality,
+                image.camera};
     }
     catch (const std::exception &e)
     {

@@ -158,7 +158,10 @@ void draw_cheat_sheet(State &s)
     if (!s.show_cheat_sheet)
         return;
     if (s.cheat_turn)
+    {
+        ImGui::SetNextWindowCollapsed(false);
         ImGui::SetNextWindowFocus();
+    }
     ImGui::SetNextWindowSize({studio_px(700), studio_px(650)}, ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Cheat Sheet", &s.show_cheat_sheet))
     {

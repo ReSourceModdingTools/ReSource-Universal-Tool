@@ -871,18 +871,27 @@ void studio_new_qc(State &s, StudioPageUi &v)
             break;
         }
 }
+/* The queue is shared by all pages: this page shows, waits for and cancels only its own job. */
+bool studio_running(const State &s)
+{
+    return jobs_active(s, StudioPage);
+}
+int studio_result(State &s)
+{
+    for (const auto &job : s.queue)
+        if (job.page == StudioPage && job.cancelled)
+            return job_queue::kCancelled; // cancelled before its turn: the queue records it only then
+    std::scoped_lock lock(s.mutex);
+    const auto code = s.reportCodes.find(StudioPage);
+    return code == s.reportCodes.end() ? 0 : code->second;
+}
 void studio_cancel(State &s)
 {
-    if (!s.running)
-        return;
-    s.cancel = true;
-    s.queue.clear();
-    if (auto h = s.job.load())
-        TerminateJobObject(h, 130);
+    cancel_jobs(s, StudioPage);
 }
 void studio_run(State &s, StudioPageUi &v, const StudioProfileUi &p, const V &action)
 {
-    if (s.running)
+    if (studio_running(s))
         return;
     try
     {
@@ -1020,8 +1029,9 @@ void studio_index_log(State &s, StudioPageUi &v)
 }
 void studio_track_run(State &s, StudioPageUi &v)
 {
-    const bool running = s.running.load();
-    if (running && !v.wasRunning)
+    const bool running = studio_running(s);
+    const bool waiting = running && !(s.running && s.current.page == StudioPage); // behind a job of another page
+    if (waiting || (running && !v.wasRunning))
     {
         v.runStart = ImGui::GetTime();
         {
@@ -1034,7 +1044,7 @@ void studio_track_run(State &s, StudioPageUi &v)
     {
         v.lastSeconds = ImGui::GetTime() - v.runStart;
         ++v.runs;
-        if (s.result.load() == 0)
+        if (studio_result(s) == 0)
         {
             studio_collect_artifacts(s);
             studio_scan_outputs(v);
@@ -1046,8 +1056,10 @@ void studio_track_run(State &s, StudioPageUi &v)
             v.outputs.clear();
             v.outputModel.clear();
         }
-        const int code = s.result.load();
-        if (code != 0)
+        const int code = studio_result(s);
+        if (code == job_queue::kCancelled)
+            v.summary = v.runTask + " was cancelled";
+        else if (code != 0)
             v.summary = v.runTask + " failed with exit code " + std::to_string(code);
         else if (!v.outputModel.empty())
             v.summary = "Compiled " + path_text(path_utf8(v.outputModel).filename());
@@ -1571,9 +1583,10 @@ void studio_header(State &s, StudioPageUi &v, const V &actions, const StudioProf
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem(v.custom ? "Run ReMDL" : p.label, studio_key_label("remdl.run", keys), false, !s.running))
+        if (ImGui::MenuItem(v.custom ? "Run ReMDL" : p.label, studio_key_label("remdl.run", keys), false,
+                            !studio_running(s)))
             studio_run(s, v, p, action);
-        if (ImGui::MenuItem("Cancel", nullptr, false, s.running.load()))
+        if (ImGui::MenuItem("Cancel", nullptr, false, studio_running(s)))
             studio_cancel(s);
         sui::header_menu_end();
     }
@@ -1962,12 +1975,12 @@ void studio_log_dock(State &s, StudioPageUi &v, const V &actions, float height)
     sui::segmented("dock-tab", &v.dockTab, tabs, 2);
     if (v.dockTab == 0)
     {
-        if (v.runs > 0 || s.running)
+        if (v.runs > 0 || studio_running(s))
         {
             ImGui::SameLine(0, m.space_m);
-            if (s.running)
+            if (studio_running(s))
                 sui::chip("Running", sui::Tone::Accent, true);
-            else if (s.result.load() == 0)
+            else if (studio_result(s) == 0)
                 sui::chip("Succeeded", sui::Tone::Ok, true);
             else
                 sui::chip("Failed", sui::Tone::Err, true);
@@ -2063,7 +2076,7 @@ void studio_log_dock(State &s, StudioPageUi &v, const V &actions, float height)
                         ImGui::PopStyleColor();
                     }
             }
-            if (v.followLog && s.running &&
+            if (v.followLog && studio_running(s) &&
                 ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - ImGui::GetTextLineHeight() * 3)
                 ImGui::SetScrollHereY(1);
         }
@@ -2133,7 +2146,7 @@ void studio_summary_bar(State &s, StudioPageUi &v, float height)
     ImGui::SameLine(0, m.space_s);
     ImGui::AlignTextToFramePadding();
     char text[96];
-    if (s.running)
+    if (studio_running(s))
     {
         std::snprintf(text, sizeof text, "%s   %.0f s", v.runTask.empty() ? "Running" : v.runTask.c_str(),
                       ImGui::GetTime() - v.runStart);
@@ -2147,7 +2160,7 @@ void studio_summary_bar(State &s, StudioPageUi &v, float height)
     }
     else
     {
-        ImGui::PushStyleColor(ImGuiCol_Text, s.result.load() == 0 ? t.text : t.err);
+        ImGui::PushStyleColor(ImGuiCol_Text, studio_result(s) == 0 ? t.text : t.err);
         ImGui::TextUnformatted(v.summary.c_str());
         ImGui::PopStyleColor();
         if (v.warnings > 0)
@@ -2177,12 +2190,12 @@ void studio_summary_bar(State &s, StudioPageUi &v, float height)
         ImGui::PopStyleColor();
     }
     const char *logLabel = v.logDock ? "Hide log" : "Show log";
-    const float w = (v.lastOutput.empty() || s.running
+    const float w = (v.lastOutput.empty() || studio_running(s)
                          ? 0
                          : ImGui::CalcTextSize("Open output").x + ImGui::GetFontSize() * .7f + m.space_xs + m.space_l) +
                     ImGui::CalcTextSize(logLabel).x + ImGui::GetFontSize() * .7f + m.space_xs;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + m.space_m, ImGui::GetWindowContentRegionMax().x - w));
-    if (!v.lastOutput.empty() && !s.running)
+    if (!v.lastOutput.empty() && !studio_running(s))
     {
         if (sui::link_button("Open output", sui::Icon::Folder))
             studio_open_output(v);
@@ -2449,7 +2462,7 @@ void studio_properties(State &s, StudioPageUi &v, const V &actions, const Studio
     ImGui::PopID();
     ImGui::Dummy({0, m.space_s});
     std::string keys = ::rsr::keys::label("remdl.run");
-    if (s.running)
+    if (studio_running(s))
     {
         if (sui::secondary_button("Cancel", sui::Icon::Stop, {-FLT_MIN, m.button_h * 1.2f}))
             studio_cancel(s);
@@ -2605,8 +2618,8 @@ void studio_status_bar(State &s, StudioPageUi &v, float height)
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {m.space_xs, m.space_xs});
     const float lh = ImGui::GetTextLineHeight();
     ImGui::SetCursorPosY((height - lh) * .5f);
-    const bool running = s.running.load();
-    const bool failed = !running && v.runs > 0 && s.result.load() != 0;
+    const bool running = studio_running(s);
+    const bool failed = !running && v.runs > 0 && studio_result(s) != 0;
     const char *message = running ? "Running" : failed ? "Last command failed" : "Ready";
     const auto tone = running ? sui::Tone::Accent : failed ? sui::Tone::Err : sui::Tone::Ok;
     const auto tint = sui::tone_color(tone);

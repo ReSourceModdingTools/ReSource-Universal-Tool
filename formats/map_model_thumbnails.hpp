@@ -73,12 +73,22 @@ inline constexpr std::array<float, 3> model_thumbnail_background{.055f, .071f, .
 // edited file never shows its old render. Null when none is stored or while it is still being read.
 ID3D11ShaderResourceView *map_model_thumbnail_stored(ID3D11Device *, const std::string &identity,
                                                      std::uint64_t ui_frame);
+// A rig that no loaded sequence places lies in its bind frame (Y up), and an action can place it leaning.
+// upright: stood up, for a picture of the model.
+// as_stored: left so, for a model placed in a map: the game does not stand it up either.
+enum class UnplacedRig
+{
+    upright,
+    as_stored
+};
 // The model's reference pose: the bind (A) pose with the whole mesh carried rigidly by the root bone's frame-0
 // transform from its single-frame or first absolute sequence (root pose world x root inverse bind), which stands
-// bone-frame models upright. No limb is posed. Null with the reason in note when the stored bind pose stays.
+// bone-frame models upright; without such a sequence the box in the model's header tells how it stands. No limb is
+// posed. Null with the reason in note when the stored bind pose stays.
 // Shared by every model thumbnail renderer and placement preview.
 std::shared_ptr<const ModelPreview> model_reference_pose(const std::vector<Package> &, const Package &owner,
-                                                         const Asset &mdl, const ModelPreview &, std::string &note);
+                                                         const Asset &mdl, const ModelPreview &, std::string &note,
+                                                         UnplacedRig unplaced = UnplacedRig::upright);
 // The same reference pose for a studio model (MDL), from the sequences stored in the file itself. palette receives 1
 // skinning matrix per bone (bone markers and attachments follow the drawn mesh with it).
 std::shared_ptr<const ModelPreview> studio_reference_pose(std::span<const std::uint8_t> mdl, const ModelPreview &,

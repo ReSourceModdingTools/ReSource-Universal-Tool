@@ -13,6 +13,7 @@
 #include "foundation/publish_rename.hpp"
 #include "engine/map_asset_preview.hpp"
 #include "formats/animation_preview.hpp"
+#include "formats/model_metadata.hpp"
 #include "engine/model_material.hpp"
 #include "engine/texture_streaming.hpp"
 #include "engine/scene_view.hpp"
@@ -58,7 +59,7 @@ constexpr unsigned supersample = preview_studio::supersample;
 // texture at its full-resolution top mip (older images could hold streamed lower mips).
 // 13: model images on the preview stage (preview_studio.hpp) instead of studio lights and a reflection cubemap.
 // 14: bind (A) pose with only the root carried upright (reference_root); 12-13 skinned the limbs into a sequence pose.
-constexpr unsigned renderer_version = 25; // 15: real game shaders (native_draw), reverse-Z
+constexpr unsigned renderer_version = 26; // 15: real game shaders (native_draw), reverse-Z
 // 16: frame 0 of the model's idle-activity sequence fully skinned (reference_sample); 14-15 drew the bind pose with the
 // root of an arbitrary sequence (lying titans, characters facing away, helper-bone pieces at their bind offsets).
 // 17-18: bind (A) pose placed rigidly by the root of the model's idle-activity sequence; 16 skinned the limbs into
@@ -75,6 +76,8 @@ constexpr unsigned renderer_version = 25; // 15: real game shaders (native_draw)
 // images reflected a smooth sky under an even ambient, so metal and gloss looked like plastic.
 // 25: transparent background without floor or shadow, a brighter studio, and the view that shows the most of the model
 // (thumbnail_view::showing) instead of a fixed three-quarter view from above.
+// 26: a rig without a loaded sequence, or placed leaning by an action, stands upright (stands_turned); without a
+// sequence it lay on its side in its bind frame.
 constexpr double field_of_view_degrees = 30, frame_margin = .03;
 // Scene thumbnails (map_scene_thumbnail): eye inside the scene, 90 degree field, horizon on the lower third (a shifted
 // frustum keeps verticals upright). Version of everything that changes their pixels.
@@ -446,8 +449,33 @@ struct RigSequence
     AnimationInfo info;
     std::function<std::shared_ptr<const AnimationClip>()> load;
 };
-std::optional<ReferenceSample> reference_sample(std::span<const RigSequence> sequences, const ModelPreview &model,
-                                                std::string &note)
+// The box a model's header declares, which is written with the model standing upright (Z up). Empty when unreadable.
+using HeaderBox = std::function<std::optional<std::array<PreviewVec3, 2>>()>;
+// Rigs are bound Y up, and the turn that stands them up (x, y, z to z, x, y) is stored in their sequences. Without that
+// turn the declared box tells whether the bind frame has to be turned: it fits the mesh as stored or as turned.
+// One that fits both the same way (a cube, a ball) says nothing, and then the frame every rig is bound in decides.
+// Static props have no rig frame: they are stored upright.
+bool stands_turned(const ModelPreview &model, const HeaderBox &header_box)
+{
+    constexpr unsigned static_prop = 0x10;
+    if (model.studio_flags & static_prop || !header_box)
+        return false;
+    const auto box = header_box();
+    if (!box)
+        return false;
+    double stored = 0, turned = 0, size = 0;
+    for (unsigned c = 0; c < 3; ++c)
+    {
+        const unsigned from = (c + 2) % 3;
+        stored += std::abs((*box)[0][c] - model.bounds_min[c]) + std::abs((*box)[1][c] - model.bounds_max[c]);
+        turned += std::abs((*box)[0][c] - model.bounds_min[from]) + std::abs((*box)[1][c] - model.bounds_max[from]);
+        size += (*box)[1][c] - (*box)[0][c];
+    }
+    constexpr double same = .02; // of the size: the declared box is padded and rounded
+    return size > 0 && turned <= stored + same * size;
+}
+std::optional<ReferenceSample> placed_sample(std::span<const RigSequence> sequences, const ModelPreview &model,
+                                             std::string &note)
 {
     std::size_t root = model.bones.size();
     for (std::size_t i = 0; i < model.bones.size(); ++i)
@@ -603,6 +631,69 @@ std::optional<ReferenceSample> reference_sample(std::span<const RigSequence> seq
            out.source;
     return out;
 }
+// The rig's own up axis (Y of its bind frame) no longer points up: a sequence placed it leaning (a fall, a reload).
+bool leans(const PreviewMatrix &root)
+{
+    const double up = root[9], length = std::hypot(double(root[1]), double(root[5]), up);
+    constexpr double rounding = 1e-3;
+    return !(up >= length * (1 - rounding));
+}
+// As placed by a sequence. A rig that no sequence places, or that leans, stands upright when the box in the model's
+// header says so: what is shown is the model, not the action.
+std::optional<ReferenceSample> reference_sample(std::span<const RigSequence> sequences, const ModelPreview &model,
+                                                std::string &note, const HeaderBox &header_box)
+{
+    auto placed = placed_sample(sequences, model, note);
+    if (placed && !leans(placed->root))
+        return placed;
+    const auto root = std::find_if(model.bones.begin(), model.bones.end(), [](const auto &b) { return b.parent < 0; });
+    if (root == model.bones.end() || !stands_turned(model, header_box))
+        return placed;
+    PreviewMatrix inverse{};
+    for (unsigned k = 0; k < 12; ++k)
+        inverse[k] = root->inverse_bind[k];
+    constexpr PreviewMatrix upright{0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0};
+    const auto stands = affine_multiply(upright, affine_multiply(root->world, inverse));
+    for (float x : stands)
+        if (!std::isfinite(x))
+            return placed;
+    if (!placed)
+        placed.emplace();
+    placed->root = stands;
+    placed->source = "the box in the model's header";
+    note += "; stood upright by " + placed->source;
+    return placed;
+}
+// The box in the header of a packaged model. The package outlives the result.
+HeaderBox package_box(const Package &owner, const Asset &mdl)
+{
+    return [&owner, &mdl]() -> std::optional<std::array<PreviewVec3, 2>> {
+        try
+        {
+            const auto metadata = model_metadata(owner, mdl);
+            return std::array{metadata.hull_min, metadata.hull_max};
+        }
+        catch (const std::exception &)
+        {
+            return std::nullopt;
+        }
+    };
+}
+// The box in the header of an MDL. The bytes outlive the result.
+HeaderBox studio_box(std::span<const std::uint8_t> mdl)
+{
+    return [mdl]() -> std::optional<std::array<PreviewVec3, 2>> {
+        try
+        {
+            const auto metadata = inspect_model_metadata(mdl);
+            return std::array{metadata.hull_min, metadata.hull_max};
+        }
+        catch (const std::exception &)
+        {
+            return std::nullopt;
+        }
+    };
+}
 // The sequences a packaged model declares, as far as the packages hold them. The packages outlive the result.
 std::vector<RigSequence> package_sequences(std::span<const Package> packages, const Package &owner, const Asset &mdl,
                                            const ModelPreview &model)
@@ -646,15 +737,17 @@ std::vector<RigSequence> studio_sequences(std::span<const std::uint8_t> mdl, con
 std::optional<PreviewMatrix> reference_root(std::span<const Package> packages, const Package &owner, const Asset &mdl,
                                             const ModelPreview &model, std::string &note)
 {
-    auto sample = reference_sample(package_sequences(packages, owner, mdl, model), model, note);
+    auto sample = reference_sample(package_sequences(packages, owner, mdl, model), model, note,
+                                   package_box(owner, mdl));
     if (!sample)
         return std::nullopt;
     return sample->root;
 }
 std::shared_ptr<const ModelPreview> reference_pose(std::span<const RigSequence> sequences, const ModelPreview &model,
-                                                   std::string &note, std::vector<PreviewMatrix> *palette = nullptr)
+                                                   std::string &note, const HeaderBox &header_box,
+                                                   std::vector<PreviewMatrix> *palette = nullptr)
 {
-    const auto sample = reference_sample(sequences, model, note);
+    const auto sample = reference_sample(sequences, model, note, header_box);
     if (!sample)
         return nullptr;
     // The bind pose is the rig's own rest (bone table locals chained to world), not the space the vertices were
@@ -941,7 +1034,8 @@ Prepared prepare(std::shared_ptr<const ModelPreview> model, std::shared_ptr<cons
                 if (base->bones.empty())
                     out.pose = "bind pose: model has no bones";
                 else
-                    posed = reference_pose(package_sequences(*packages, *owner, *mdl, *base), *base, out.pose);
+                    posed = reference_pose(package_sequences(*packages, *owner, *mdl, *base), *base, out.pose,
+                                           package_box(*owner, *mdl));
             }
         }
         catch (const std::exception &e)
@@ -2547,16 +2641,19 @@ struct Thumbnails
 std::unique_ptr<Thumbnails> service;
 }
 std::shared_ptr<const ModelPreview> model_reference_pose(const std::vector<Package> &packages, const Package &owner,
-                                                         const Asset &mdl, const ModelPreview &model, std::string &note)
+                                                         const Asset &mdl, const ModelPreview &model, std::string &note,
+                                                         UnplacedRig unplaced)
 {
-    return model.bones.empty() ? (note = "bind pose: model has no bones", nullptr)
-                               : reference_pose(package_sequences(packages, owner, mdl, model), model, note);
+    return model.bones.empty()
+               ? (note = "bind pose: model has no bones", nullptr)
+               : reference_pose(package_sequences(packages, owner, mdl, model), model, note,
+                                unplaced == UnplacedRig::upright ? package_box(owner, mdl) : HeaderBox{});
 }
 std::shared_ptr<const ModelPreview> studio_reference_pose(std::span<const std::uint8_t> mdl, const ModelPreview &model,
                                                           std::string &note, std::vector<PreviewMatrix> *palette)
 {
     return model.bones.empty() ? (note = "bind pose: model has no bones", nullptr)
-                               : reference_pose(studio_sequences(mdl, model), model, note, palette);
+                               : reference_pose(studio_sequences(mdl, model), model, note, studio_box(mdl), palette);
 }
 std::optional<PreviewMatrix> model_reference_root(std::span<const Package> packages, const Package &owner,
                                                   const Asset &mdl, const ModelPreview &model, std::string &note)

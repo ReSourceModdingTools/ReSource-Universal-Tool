@@ -60,6 +60,11 @@ static partial class StudioCompiler
         int empty = model.String("");
         model.Align(4);
         int weights = model.Reserve(bones.Length * 4);
+        // The weight list has no count. Respawn's modifier table always follows it, also when it is empty, so the
+        // distance between the 2 tells how many bones the clip has.
+        model.Int(seq + 0xb8, model.Length - seq);
+        WriteActivityModifiers(seq, clip.Modifiers, model.Reserve, model.Int, model.Byte, model.String);
+        model.Align(4);
         int blend = model.Reserve(variants * 4);
         model.Int(seq, -seq);
         model.Int(seq + 4, label - seq);

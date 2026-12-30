@@ -352,6 +352,34 @@ void test_animation_preview()
         check(!inspect_studio_animations(bytes)[0].blocker.empty(),
               "TF1 external ANI blocked entry preserves geometry");
     }
+    {
+        // The rig supplies the bone count when no modifier table ends the weight list, as in older Blender exports.
+        auto bytes = fixture();
+        put(bytes, 184, 0);
+        check(inspect_animation(bytes).bones == 0, "unknown bone count is not guessed");
+        auto clip = load_animation(bytes, skeleton);
+        check(animation_info(*clip).bones == 1, "bone count from the rig");
+        check(std::abs(sample_animation(*clip, .25, false).local[0].position[0] - 8) < 1e-5, "same pose");
+        // Another table between the weights and the modifiers.
+        put(bytes, 184, 400);
+        check(animation_info(*load_animation(bytes, skeleton)).bones == 1, "closest table ends the weight list");
+        auto larger = skeleton;
+        larger.bones.push_back(skeleton.bones[0]);
+        for (const unsigned modifiers : {0u, 212u, 400u})
+        {
+            put(bytes, 184, modifiers);
+            bool rejected = false;
+            try
+            {
+                (void)load_animation(bytes, larger);
+            }
+            catch (const Error &e)
+            {
+                rejected = std::string(e.what()).find("different bone counts") != std::string::npos;
+            }
+            check(rejected, "a rig with more bones than the weight list is rejected");
+        }
+    }
     // DP is now covered by native section/runtime fixtures; it is no longer an unsupported-profile rejection.
     for (unsigned mutation = 0; mutation < 3; ++mutation)
     {

@@ -136,7 +136,29 @@ struct Descriptor
     U anim_data_guid = 0, movement = 0, movement_array = 0;
     unsigned movement_count = 0;
 };
-Descriptor describe(View v, unsigned blend)
+// Bones of a v7 weight list. The list has no count of its own: the rig that owns the sequence supplies it, as in the
+// game. Without a rig only a modifier table right after the list tells the count; 0 when it is not known. For a rig that
+// does not fit, the count that the sequence itself shows.
+unsigned sequence_weight_bones(View v, unsigned rig_bones)
+{
+    const U weights = v.u32(156), modifiers = v.u32(184);
+    if (modifiers && (modifiers < weights || (modifiers - weights) % 4))
+        bad("invalid packed weight span");
+    const U span = modifiers ? (modifiers - weights) / 4 : 0;
+    if (!rig_bones || span == rig_bones)
+        return unsigned(std::min<U>(span, UINT32_MAX));
+    // Another table may follow the list first. The closest one ends it, so the bones of the rig have to fit before it,
+    // and fill it when there is a modifier table to compare with.
+    U end = v.size();
+    for (const U field : {4, 8, 28, 60, 152, 160, 168, 172, 184, 200})
+        if (const U at = v.u32(field); at > weights)
+            end = std::min(end, at);
+    const U room = end > weights ? (end - weights) / 4 : 0;
+    if (modifiers ? room == rig_bones : room >= rig_bones)
+        return rig_bones;
+    return unsigned(std::min<U>(modifiers ? span : room, UINT32_MAX));
+}
+Descriptor describe(View v, unsigned blend, unsigned rig_bones = 0)
 {
     v.require(0, 208);
     Descriptor d;
@@ -152,13 +174,10 @@ Descriptor describe(View v, unsigned blend)
         bad("blend selection outside sequence grid");
     if (U(v.u32(68)) * v.u32(72) != d.info.blends)
         bad("invalid blend grid");
-    const auto weights = v.u32(156), modifiers = v.u32(184);
-    if (modifiers < weights || (modifiers - weights) % 4)
-        bad("invalid packed weight span");
-    d.info.bones = (modifiers - weights) / 4;
+    d.info.bones = sequence_weight_bones(v, rig_bones);
     if (d.info.bones > 4096)
         bad("bone count exceeds supported limit");
-    v.require(weights, U(d.info.bones) * 4);
+    v.require(v.u32(156), U(d.info.bones) * 4);
     const auto blends = relative(v, 0, 60);
     v.require(blends, U(d.info.blends) * 4);
     if (!v.u32(blends + U(blend) * 4))
@@ -438,7 +457,7 @@ Descriptor describe_profiled(const SequenceBuffers &data, unsigned blend)
             bad("compact sectioned animation without initial stall section is not established");
         return d;
     }
-    auto d = describe(View{data.studio}, blend);
+    auto d = describe(View{data.studio}, blend, data.bones);
     d.profile = data.version;
     d.stall = data.header != 48;
     if (d.stall)
@@ -1486,7 +1505,7 @@ std::shared_ptr<const AnimationClip> load_animation(std::span<const std::uint8_t
 {
     auto clip = std::make_shared<AnimationClip>();
     clip->bytes.assign(rseq.begin(), rseq.end());
-    clip->desc = describe(View{clip->bytes}, blend);
+    clip->desc = describe(View{clip->bytes}, blend, unsigned(skeleton.bones.size()));
     clip->source_rig_guid = skeleton.source_guid;
     clip->source_rig_name = skeleton.name;
     clip->skeleton = skeleton.bones;

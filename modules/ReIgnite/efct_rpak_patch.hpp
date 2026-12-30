@@ -16,6 +16,7 @@ struct RpakSaveResult
 {
     std::filesystem::path written, backup;
     std::vector<std::string> replaced, added, warnings;
+    std::vector<std::uint64_t> skipped; // effects left out: not in the package, and add_missing is off
 };
 // Throws std::runtime_error with a readable message on failure; never leaves a partial file
 // (writes to a temp file, then renames).

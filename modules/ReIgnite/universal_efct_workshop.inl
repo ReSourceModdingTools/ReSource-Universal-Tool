@@ -145,8 +145,8 @@ void header_bar(const State &st)
     {
         const auto set = active_packages(st);
         const std::string label = s.loader.valid() ? "Loading packages"
-                                  : d && !s.sourcePackage.empty() && set->size() > 0
-                                      ? path_text(s.sourcePackage.filename())
+                                  : d && !d->source.empty() && set->size() > 0
+                                      ? path_text(d->source.filename())
                                       : counted(set->size(), "package", "packages");
         if (place(label, s.loader.valid() ? kHot : kDim, Face::Body, 16,
                   "See, add and clear the packages in use", "packages"))

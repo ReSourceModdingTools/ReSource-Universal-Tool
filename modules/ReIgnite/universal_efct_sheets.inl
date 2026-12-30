@@ -1332,16 +1332,21 @@ void save_sheet(const State &st)
     const bool asking = s.dock == "Overwrite RPak?", overwrite = s.patchMode == 1;
     auto backup = source;
     backup += L".rut-backup";
+    const auto writes = patch_effects(source);
     {
         Sheet c;
-        const auto *d = current();
+        // The shown effect, if it is one of those that are written.
+        const Doc *d = writes.empty() ? nullptr : &s.docs[writes[0]];
+        for (const auto i : writes)
+            if (int(i) == s.sel.doc)
+                d = &s.docs[i];
         if (d)
         {
             plate_band(*c, d->def.name.empty() ? "(unnamed)" : d->def.name,
-                       s.docs.size() > 1 ? "and " + counted(s.docs.size() - 1, "more effect", "more effects") : "Replaces matching assets only",
+                       writes.size() > 1 ? "and " + counted(writes.size() - 1, "more effect", "more effects") : "Replaces matching assets only",
                        [&](ImVec2 a, ImVec2 b) {
                            fill(a, b, kStage);
-                           if (!draw_picture(document_picture(), a, b))
+                           if (d != current() || !draw_picture(document_picture(), a, b)) // the picture is of the shown effect
                                kit::draw_icon(dl(), kit::Icon::Bolt, centre(a, b), 36 * u, kDim);
                        });
             std::vector<Cell> cells;
@@ -1354,7 +1359,7 @@ void save_sheet(const State &st)
                                  {
                                      const auto picked = file_dialog(false, L"Source RPak", L"RPak (*.rpak)\0*.rpak\0All files\0*.*\0\0", L"rpak");
                                      if (!picked.empty())
-                                         s.patchSource = path_text(picked[0], false);
+                                         s.patchSource = path_text(picked[0], false), s.patchEvery = false;
                                  }
                                  ImGui::EndDisabled();
                              }});
@@ -1365,6 +1370,9 @@ void save_sheet(const State &st)
         c->space(10);
         if (!valid)
             c->note("", s.patchSource.empty() ? "Choose the package to save into." : "Source package not found.", kErr);
+        if (const auto rest = s.docs.size() - writes.size())
+            c->note(counted(rest, "effect is", "effects are") + " not written here",
+                    "From another package. Save into that package next.");
         if (asking)
         {
             const bool kept = fs::exists(backup, ec);

@@ -205,8 +205,11 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         else if (options.add_missing)
             plans.push_back({&d, SIZE_MAX, true});
         else
+        {
+            result.skipped.push_back(d.guid);
             result.warnings.push_back("skipped " + guid_text(d.guid) + " (" + d.name +
                                       "): not in package and add_missing is off");
+        }
     }
     require(!plans.empty(), "nothing to write");
     auto each_element = [&](const Asset &a, const auto &visit) {

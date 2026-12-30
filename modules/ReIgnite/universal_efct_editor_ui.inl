@@ -123,8 +123,8 @@ struct Ui
     std::string status, error;
     std::optional<Handoff> handoff;
     // Save into an existing RPak (efct_rpak_patch.hpp).
-    fs::path sourcePackage;
     std::string patchSource;
+    bool patchEvery = false; // write every open effect, wherever it came from
     int patchMode = 0;
     bool patchBackup = true, patchAddMissing = true, openPatchPopup = false, openPatchConfirm = false,
          openPatchResult = false;
@@ -582,7 +582,9 @@ bool unsaved()
     return ui().uncommitted || ui().history.unsaved();
 }
 // saved: the effects are what the file at `path` holds; a new effect is not saved anywhere yet.
-void adopt_document(std::vector<EfctDefinition> defs, bool append, const fs::path &path = {}, int format = 0, bool saved = true)
+// source: the package they were opened from.
+void adopt_document(std::vector<EfctDefinition> defs, bool append, const fs::path &path = {}, int format = 0, bool saved = true,
+                    const fs::path &source = {})
 {
     auto &s = ui();
     if (append)
@@ -596,7 +598,7 @@ void adopt_document(std::vector<EfctDefinition> defs, bool append, const fs::pat
     }
     const int first = int(s.docs.size());
     for (auto &d : defs)
-        s.docs.push_back({std::move(d), {}});
+        s.docs.push_back({std::move(d), source});
     if (append)
         s.history.add(std::span(s.docs).subspan(std::size_t(first)), "Add effect");
     else
@@ -966,11 +968,9 @@ void open_asset(const PackageSet &set, std::size_t p, std::size_t a, bool append
         if (def.guid == 0)
             def.guid = (*set)[p].assets[a].guid;
         s.packages = set;
-        if (!append)
-            s.sourcePackage = (*set)[p].path;
         std::vector<EfctDefinition> defs;
         defs.push_back(std::move(def));
-        adopt_document(std::move(defs), append, (*set)[p].path, 0);
+        adopt_document(std::move(defs), append, (*set)[p].path, 0, true, (*set)[p].path);
         s.status = "Opened " + s.docs.back().def.name;
     }
     catch (const std::exception &e)
@@ -1115,6 +1115,10 @@ void collect_save()
     {
         s.patchResult = s.saver.get();
         s.patchError.clear();
+        if (std::erase_if(s.saving.effects, [&](const auto &e) {
+                return std::ranges::find(s.patchResult->skipped, e->effect.def.guid) != s.patchResult->skipped.end();
+            }))
+            s.saving.whole = false;
         s.history.mark_saved(s.saving);
         s.status = "Saved into " + path_text(s.patchResult->written);
         RSR_TUT_EVENT("reignite.package_saved");
@@ -1358,6 +1362,7 @@ void save_rpak(bool ask)
             if (const auto others = ee::other_assets(path, own); !others.empty())
             {
                 s.patchSource = path_text(path, false);
+                s.patchEvery = true;
                 s.patchMode = 1;
                 s.patchAddMissing = true;
                 s.openPatchConfirm = true;
@@ -1377,6 +1382,25 @@ void save_rpak(bool ask)
         s.error = e.what();
     }
 }
+// Open effects that a save into `package` writes: the ones opened from it and the ones that come from no package. For a
+// package that none of them came from, all.
+std::vector<std::size_t> patch_effects(const fs::path &package)
+{
+    auto &s = ui();
+    std::map<fs::path, bool> same;
+    const auto from = [&](const fs::path &source) {
+        const auto [found, fresh] = same.try_emplace(source, source == package);
+        if (std::error_code ec; fresh && !found->second)
+            found->second = fs::equivalent(source, package, ec);
+        return found->second;
+    };
+    const bool every = s.patchEvery || std::ranges::none_of(s.docs, [&](const Doc &d) { return !d.source.empty() && from(d.source); });
+    std::vector<std::size_t> out;
+    for (std::size_t i = 0; i < s.docs.size(); ++i)
+        if (every || s.docs[i].source.empty() || from(s.docs[i].source))
+            out.push_back(i);
+    return out;
+}
 void start_patch(fs::path source, fs::path out, bool overwrite)
 {
     auto &s = ui();
@@ -1384,6 +1408,15 @@ void start_patch(fs::path source, fs::path out, bool overwrite)
         return;
     settle_edit();
     s.saving = s.history.snapshot();
+    std::vector<EfctDefinition> defs;
+    ee::History::Snapshot written{s.saving.document, {}, false};
+    for (const auto i : patch_effects(source))
+    {
+        defs.push_back(s.docs[i].def);
+        written.effects.push_back(s.saving.effects[i]);
+    }
+    if (defs.size() != s.docs.size())
+        s.saving = std::move(written);
     ee::RpakSaveOptions options;
     options.overwrite_original = overwrite;
     options.keep_backup = s.patchBackup;
@@ -1391,7 +1424,7 @@ void start_patch(fs::path source, fs::path out, bool overwrite)
     s.saverStarted = ImGui::GetTime();
     s.status = "Saving into " + path_text(source.filename()) + "...";
     s.saver = std::async(std::launch::async,
-                         [source = std::move(source), out = std::move(out), options, defs = all_definitions()] {
+                         [source = std::move(source), out = std::move(out), options, defs = std::move(defs)] {
                              return rsr::job_log::run("reignite", "save into " + path_text(source.filename()), nullptr, [&] {
                                  rsr::job_log::step("Save package", 1);
                                  auto saved = rsr::job_log::item("package", path_text(source, false), [&] {
@@ -1407,12 +1440,20 @@ void start_patch(fs::path source, fs::path out, bool overwrite)
                              });
                          });
 }
-// Package the effect came from, else the first loaded effects.rpak-like package holding one of the GUIDs.
+// Package the shown effect came from, or the 1st unsaved one when the shown one is saved; else the first loaded effects.rpak-like package holding one of the GUIDs.
 fs::path default_patch_source(const State &st)
 {
     auto &s = ui();
-    if (!s.sourcePackage.empty())
-        return s.sourcePackage;
+    if (const auto *d = current())
+    {
+        if (!d->source.empty() && s.history.unsaved(std::size_t(s.sel.doc)))
+            return d->source;
+        for (std::size_t i = 0; i < s.docs.size(); ++i)
+            if (!s.docs[i].source.empty() && s.history.unsaved(i))
+                return s.docs[i].source;
+        if (!d->source.empty())
+            return d->source;
+    }
     auto set = active_packages(st);
     for (auto &d : s.docs)
         for (auto &p : *set)
@@ -1627,7 +1668,9 @@ void save_into_rpak(const State &st)
     auto &s = ui();
     if (s.saver.valid() || s.docs.empty())
         return;
+    settle_edit();
     s.patchSource = path_text(default_patch_source(st));
+    s.patchEvery = false;
     s.openPatchPopup = true;
 }
 // Asked on window close, as the other modules do. A save that needs another answer (which package, overwrite it)
@@ -2509,7 +2552,7 @@ struct TutorialKeep
     std::vector<Doc> docs;
     ee::History history;
     Selection sel;
-    fs::path path, source;
+    fs::path path;
     int format = 0;
     bool outliner = true, stack = true, properties = true, maximized = false, playing = true, loop = true;
     int propTab = 0, stackTab = 0, patchMode = 0;
@@ -2554,7 +2597,6 @@ void tutorial_restore()
         s.uncommitted = false;
         s.documentPath = std::move(k.path);
         s.documentFormat = k.format;
-        s.sourcePackage = std::move(k.source);
         s.sel = k.sel;
         s.issuesDirty = true;
         s.sceneGuid = 0;
@@ -2616,14 +2658,12 @@ bool tutorial_take_document()
         k.docs = std::move(s.docs);
         k.history = std::exchange(s.history, {});
         k.path = s.documentPath;
-        k.source = s.sourcePackage;
         k.format = s.documentFormat;
         k.sel = s.sel;
         k.moved = true;
         s.docs.clear();
     }
     k.created = k.awaitNew = false;
-    s.sourcePackage.clear();
     s.outlinerFilter[0] = 0;
     s.pendingDiscard = nullptr;
     s.dock.clear();

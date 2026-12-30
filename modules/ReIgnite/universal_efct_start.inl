@@ -419,8 +419,7 @@ void open_card(const State &st, int card)
         return;
     }
     const auto package = hero->package;
-    s.sourcePackage = package;
-    adopt_document({hero->def}, false, package, 0);
+    adopt_document({hero->def}, false, package, 0, true, package);
     s.status = "Opened " + hero->def.name;
     if (!loaded)
     {

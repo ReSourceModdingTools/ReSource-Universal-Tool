@@ -206,9 +206,16 @@ void test_history(const EfctDefinition &d)
     part.effects.pop_back();
     part.whole = false;
     h.mark_saved(part);
-    check(h.unsaved(), "an effect the save left out stays unsaved");
+    check(h.unsaved() && !h.unsaved(0) && h.unsaved(1), "an effect the save left out stays unsaved");
     h.mark_saved(h.snapshot());
     check(!h.unsaved(), "all written");
+    // Remove 1 of 2 and save the other into its package.
+    h.remove(1, "Remove effect");
+    check(h.unsaved(), "a removal is a change");
+    part = h.snapshot();
+    part.whole = false;
+    h.mark_saved(part);
+    check(!h.unsaved(), "the effect that is left is written");
     // A save that ends after another document was opened says nothing about it.
     const auto old = h.snapshot();
     h.reset(std::span(&second, 1), false);

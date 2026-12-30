@@ -171,6 +171,7 @@ class History
     Snapshot snapshot() const;
     void mark_saved(const Snapshot &); // ignored when another document was opened since
     bool unsaved() const;              // the open effects differ from what was last written or opened
+    bool unsaved(std::size_t index) const;
 
   private:
     struct Step

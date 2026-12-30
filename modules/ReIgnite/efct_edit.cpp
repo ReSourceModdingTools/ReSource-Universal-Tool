@@ -1225,17 +1225,27 @@ void History::mark_saved(const Snapshot &written)
 {
     if (written.document != document_)
         return;
-    if (written.whole)
-        saved_.clear();
+    // An effect that was removed is not missing from a save that never covered every effect.
+    std::erase_if(saved_, [&](const auto &s) {
+        return written.whole || std::ranges::none_of(now(), [&](const auto &e) { return e->id == s.first; });
+    });
     for (const auto &e : written.effects)
         saved_[e->id] = e;
 }
 bool History::unsaved() const
 {
-    return now().size() != saved_.size() || std::ranges::any_of(now(), [&](const auto &e) {
-               const auto found = saved_.find(e->id);
-               return found == saved_.end() || found->second != e;
-           });
+    if (now().size() != saved_.size())
+        return true;
+    for (std::size_t i = 0; i < now().size(); ++i)
+        if (unsaved(i))
+            return true;
+    return false;
+}
+bool History::unsaved(std::size_t index) const
+{
+    const auto &e = now().at(index);
+    const auto found = saved_.find(e->id);
+    return found == saved_.end() || found->second != e;
 }
 
 // ---- interchange ----------------------------------------------------------------------------

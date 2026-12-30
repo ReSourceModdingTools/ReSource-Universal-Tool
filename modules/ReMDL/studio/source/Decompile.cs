@@ -23,14 +23,52 @@ static partial class StudioCompiler
             ".rmdl" => 54,
             _ => throw new FormatException("Expected a TF|2 .mdl or Apex Season 3 .rmdl.")
         };
-        if (model.U32(0) != 0x54534449 || model.I32(4) != version)
-            throw new FormatException($"Expected an IDST v{version} model.");
+        ValidateModelLayout(model, version);
         int size = model.I32(0x50);
         int minimum = version == 53 ? 0x1cc : 0x224;
         if (size < minimum || size != model.Length)
-            throw new FormatException("Invalid model header length.");
+            throw new FormatException($"{Path.GetFileName(path)} is cut off or has extra bytes: its header says "
+                + $"{size} bytes and the file has {model.Length}.");
         var bones = ReadBinaryBones(model, model.I32(0xa4), model.I32(0xa0), version == 53 ? 244 : 184, minimum);
         return (model, version, bones, (model.I32(0x9c) & 0x10) != 0);
+    }
+
+    // Every version has its own tables, so the version found decides which tool can read the file.
+    private static void ValidateModelLayout(ModelInput model, int version)
+    {
+        string file = Path.GetFileName(model.Path);
+        if (model.Length < 8 || model.U32(0) != 0x54534449)
+            throw new FormatException($"{file} does not start as a Source model (IDST). "
+                + "It is damaged or is not a loose model file.");
+        int found = model.I32(4);
+        if (found != version)
+            throw new FormatException(found switch
+            {
+                53 => $"{file} is a TF|2 model (v53). Give it the .mdl extension.",
+                54 => $"{file} is an Apex model (v54). Give it the .rmdl extension.",
+                52 => $"{file} is a Titanfall 1 model (v52). RePort converts it, and Decompile in RUT does it by itself.",
+                48 or 49 => $"{file} is a Source model (v{found}) from before Titanfall. RePort converts it, and "
+                    + "Decompile in RUT does it by itself.",
+                _ => $"{file} is a model of version {found}. ReMDL reads TF|2 (v53) and Apex Season 3 (v54)."
+            });
+        if (version == 54 && LaterApexLayout(model) is { } later)
+            throw new FormatException($"{file} is an Apex model of studio layout {later}, which is newer than Season 3. "
+                + "The file is not damaged. ReMDL reads the Season 3 layout only.");
+    }
+
+    // All Apex layouts say v54. The later ones have a shorter header with the source file name right behind it, and
+    // the offset of that name is in the header. In the Season 3 layout these places hold values below its own
+    // header size of 548 that cannot be the same: a table offset (404, 416) or a count of bones (408).
+    private static string? LaterApexLayout(ModelInput model)
+    {
+        foreach (var (field, header, name) in new[]
+        {
+            (404, 520, "12.1"), (408, 524, "12.2 or 12.3"), (408, 532, "12.4"), (408, 536, "12.5 to 13.1"),
+            (416, 544, "14 or 15")
+        })
+            if (model.Length >= header && model.I32(field) == header)
+                return name;
+        return null;
     }
 
     private static StudioBone[] ReadBinaryBones(ModelInput model, int start, int count, int stride, int minimum)

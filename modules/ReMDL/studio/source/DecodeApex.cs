@@ -27,8 +27,11 @@ static partial class StudioCompiler
             throw new InvalidDataException("Apex Season 3 RMDL has an invalid declared size.");
         mdl = mdl.Slice(0, mdlSize);
         vg.Check(0, vgHeaderSize);
-        if (vg.U32(0) != 0x47567430 || vg.I32(4) != 1)
-            throw new InvalidDataException("Expected the Apex Season 3 VG revision 1 companion (0tVG).");
+        if (vg.U32(0) != 0x47567430)
+            throw new InvalidDataException($"{Path.GetFileName(vg.Path)} does not start as Apex model geometry (0tVG).");
+        if (vg.I32(4) != 1)
+            throw new InvalidDataException($"{Path.GetFileName(vg.Path)} holds geometry of revision {vg.I32(4)}. "
+                + "ReMDL reads revision 1, the one of Apex Season 3.");
         int vgSize = vg.I32(12);
         if (vgSize < vgHeaderSize)
             throw new InvalidDataException("Apex Season 3 VG has an invalid declared size.");

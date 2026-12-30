@@ -395,8 +395,8 @@ static partial class StudioCompiler
         if (!Path.GetExtension(path).Equals(".rrig", StringComparison.OrdinalIgnoreCase))
             throw new FormatException("Expected a loose Apex Season 3 .rrig.");
         var rig = ModelInput.Open(path);
-        if (rig.U32(0) != 0x54534449 || rig.I32(4) != 54
-            || rig.I32(0x50) != rig.Length || rig.I32(0xec) != 0)
+        ValidateModelLayout(rig, 54);
+        if (rig.I32(0x50) != rig.Length || rig.I32(0xec) != 0)
             throw new FormatException("Expected a loose Apex Season 3 IDST v54 animation rig.");
         return (rig, ReadBinaryBones(rig, rig.I32(0xa4), rig.I32(0xa0), 184, 0x224));
     }

@@ -19,6 +19,8 @@
       "_loose_material_doc": "Path of a material that is a loose file in the archives, before and after its name.",
       "cockpits": ["scripts/players/", "cockpitmodel"],
       "_cockpits_doc": "Folder of the player settings, and the key that names the cockpit model. The engine draws cockpits after it has read which textures the frame needs, so the textures of these models are stored without streaming.",
+      "loose_texture": ["materials/", ".vtf"],
+      "_loose_texture_doc": "The same for a texture that a loose material names. It can be in another archive than the material.",
       "surfaces": "scripts/surfaceproperties_manifest.txt",
       "surface_file": "(?i)\"file\"\\s+\"([^\"]+)\"",
       "_surfaces_doc": "Surface list of the source game, and how it names its files. A model whose collision triangles name surfaces needs it.",

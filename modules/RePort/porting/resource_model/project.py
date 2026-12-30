@@ -3,6 +3,7 @@
 from dataclasses import dataclass, asdict
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 from .companions import SOURCE_COMPANIONS

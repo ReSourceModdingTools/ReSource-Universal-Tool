@@ -762,6 +762,33 @@ EfctDefinition make_definition(std::string name)
     d.elements.push_back(make_element(std::move(name)));
     return d;
 }
+std::optional<std::uint32_t> child_target(const EfctDefinition &d, std::size_t element)
+{
+    const auto count = d.elements.size();
+    // Elements that lead to this one, through any number of links.
+    std::vector<char> leads(count, 0);
+    leads.at(element) = 1;
+    for (bool more = true; more;)
+    {
+        more = false;
+        for (std::size_t i = 0; i < count; ++i)
+            if (!leads[i] && std::ranges::any_of(d.elements[i].children,
+                                                 [&](const auto &c) { return c.index < count && leads[c.index]; }))
+                leads[i] = more = true;
+    }
+    std::optional<std::uint32_t> linked;
+    for (std::size_t step = 1; step < count; ++step)
+    {
+        const auto i = std::uint32_t((element + step) % count);
+        if (leads[i])
+            continue;
+        if (std::ranges::none_of(d.elements[element].children, [&](const auto &c) { return c.index == i; }))
+            return i;
+        if (!linked)
+            linked = i;
+    }
+    return linked;
+}
 void sync_header(EfctElement &e)
 {
     if (e.header.size() != 0x140)

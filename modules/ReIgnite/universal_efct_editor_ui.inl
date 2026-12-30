@@ -1671,16 +1671,30 @@ void add_element()
     s.sel = {s.sel.doc, int(d->def.elements.size()) - 1};
     commit("Add element");
 }
+void add_child_link(int doc, int element)
+{
+    auto &s = ui();
+    auto &def = s.docs[std::size_t(doc)].def;
+    const auto target = ee::child_target(def, std::size_t(element));
+    if (!target)
+    {
+        s.error = def.elements.size() < 2 ? "A child link needs a 2nd element. Add 1 first."
+                                          : "Every other element already leads to this one, so a link would make a loop.";
+        return;
+    }
+    auto &children = def.elements[std::size_t(element)].children;
+    EfctChild child;
+    child.index = *target;
+    children.push_back(child);
+    s.sel = {doc, element, -1, -1, int(children.size()) - 1};
+    s.propTab = PropElement;
+    commit(doc, "Add child link");
+}
 void add_child_link()
 {
     auto &s = ui();
-    auto *d = current();
-    if (!d || s.sel.element < 0)
-        return;
-    auto &el = d->def.elements[s.sel.element];
-    el.children.push_back({});
-    s.sel = {s.sel.doc, s.sel.element, -1, -1, int(el.children.size()) - 1};
-    commit("Add child link");
+    if (current() && s.sel.element >= 0)
+        add_child_link(s.sel.doc, s.sel.element);
 }
 void duplicate_selected()
 {
@@ -2243,13 +2257,9 @@ void apply_row_edit(const RowEdit &m)
         schedule_compile();
         break;
     }
-    case 11: {
-        auto &el = def.elements[m.e];
-        el.children.push_back({});
-        s.sel = {d, m.e, -1, -1, int(el.children.size()) - 1};
-        commit(d, "Add child link");
+    case 11:
+        add_child_link(d, m.e);
         break;
-    }
     }
 }
 #include "universal_efct_workshop.inl"

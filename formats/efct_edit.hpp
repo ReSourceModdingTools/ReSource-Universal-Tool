@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -96,6 +97,9 @@ void write_header(const FieldSchema &, EfctElement &, const Value &);
 EfctOperator make_operator(const OperatorSchema &); // defaults from profile
 EfctElement make_element(std::string name);         // header defaults (engine defaults)
 EfctDefinition make_definition(std::string name);   // one element, no operators
+// Element that a new child link of `element` can point at without a loop: the next one it has no link to, else the next
+// one at all. Empty when every other element leads back to it.
+std::optional<std::uint32_t> child_target(const EfctDefinition &, std::size_t element);
 void sync_header(EfctElement &);                    // name/material/max particles/counts -> header bytes
 void sync_operator(EfctOperator &);                 // prefix descriptor (+2 bytes,+8 offset,+10 total) from sizes
 // What the encoder writes: element order kept as given (shipped effects.rpak stores parents

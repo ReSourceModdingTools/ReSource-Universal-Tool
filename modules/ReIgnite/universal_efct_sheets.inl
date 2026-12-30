@@ -501,11 +501,7 @@ void child_links(Column &c, int d, int e)
         ImGui::PopID();
     }
     if (push("child-add", "Add child link", c.p, {c.w, 36 * u}, [] { auto l = kPlainButton; l.icon = kit::Icon::Plus; return l; }()))
-    {
-        children.push_back({});
-        s.sel.child = int(children.size()) - 1;
-        commit(d, "Add child link");
-    }
+        add_child_link(d, e);
     RSR_TUT_TARGET("reignite.child_add");
     c.p.y += 40 * u;
     RSR_TUT_TARGET_RECT("reignite.child_links", start, ImVec2(start.x + c.w, c.p.y));
@@ -805,12 +801,7 @@ void child_rows(Column &c, int d, int e, bool named)
     ButtonLook plus = kPlainButton;
     plus.icon = kit::Icon::Plus;
     if (push("child-add", "Add child link", c.p, {c.w, 36 * u}, plus))
-    {
-        children.push_back({});
-        s.sel = {d, e, -1, -1, int(children.size()) - 1};
-        s.propTab = PropElement;
-        commit(d, "Add child link");
-    }
+        add_child_link(d, e);
     c.p.y += 44 * u;
     if (moveA >= 0)
     {

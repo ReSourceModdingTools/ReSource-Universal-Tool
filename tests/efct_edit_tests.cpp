@@ -214,6 +214,26 @@ void test_history(const EfctDefinition &d)
     h.mark_saved(old);
     check(h.unsaved(), "a late save leaves the new document alone");
 }
+void test_child_target()
+{
+    auto d = make_definition("rut_selftest/links");
+    const auto link = [&](std::size_t from, std::uint32_t to) {
+        EfctChild c;
+        c.index = to;
+        d.elements[from].children.push_back(c);
+    };
+    check(!child_target(d, 0), "a single element has nothing to link to");
+    d.elements.push_back(make_element("b"));
+    d.elements.push_back(make_element("c"));
+    check(child_target(d, 0) == 1u && child_target(d, 2) == 0u, "a new link points at another element");
+    link(0, 1);
+    check(child_target(d, 0) == 2u, "at one it has no link to");
+    check(child_target(d, 1) == 2u, "and at none that leads back");
+    link(1, 2);
+    check(!child_target(d, 2), "no target when every element leads back");
+    link(0, 2);
+    check(child_target(d, 0) == 1u, "a 2nd link to the same element when all have 1");
+}
 void test_efct_edit()
 {
     const auto &schema = Schema::get();
@@ -279,6 +299,7 @@ void test_efct_edit()
     for (const auto &issue : validate(d))
         check(issue.severity < 2, "validate: " + issue.text);
     test_history(d);
+    test_child_target();
     registration_order(d);
     round_trip(d);
     if (auto corpus = corpus_effect())

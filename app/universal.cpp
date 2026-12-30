@@ -1411,44 +1411,69 @@ enum class Drops
     Routed, // process_conversion_drops hands them on
     Own     // the module reads State::dropped itself
 };
+bool sequence_confirm_close(HWND owner);
+/* What closing RUT does about a module's unsaved work: the question it asks, or the reason why there is nothing to ask.
+   A module without this does not compile; tests/unsaved_work_tests.py checks the reasons against the modules. */
+struct UnsavedWork
+{
+    bool (*ask)(HWND owner) = nullptr;
+    const char *none = nullptr;
+    consteval UnsavedWork(bool (*question)(HWND)) : ask(question)
+    {
+        if (!question)
+            throw "a question is a function";
+    }
+    consteval UnsavedWork(const char *reason) : none(reason)
+    {
+        if (!reason || !*reason)
+            throw "say why there is no unsaved work";
+    }
+};
 struct ShellModule
 {
     ui::Module module;
     int page;
     const char *label;
     const char *brand;
+    UnsavedWork unsaved;
     Drops drops = Drops::None;
 };
 /* Same order as ui::Module, so kShellModules[int(m)].module==m. BuffersPage is ReShader's Parameters tab.
    ModelConverter and Buffers stay for saved ids and project maps; they are unlisted (ui::module_listed) and open the
    RePort Models lane and ReShader's Parameters tab. */
 constexpr ShellModule kShellModules[] = {
-    {ui::Module::ReSearch, ReSearchPage, "ReSearch", "research"},
-    {ui::Module::RePort, PortingPage, "RePort", "report", Drops::Own},
-    {ui::Module::RePackage, PackingPage, "RePackage", "repackage", Drops::Routed},
-    {ui::Module::ReIgnite, EfctEditorPage, "ReIgnite", "reignite", Drops::Own},
-    {ui::Module::Project, ProjectPage, "Project", "project", Drops::Own},
-    {ui::Module::ReMDL, StudioPage, "ReMDL", "remdl", Drops::Routed},
-    {ui::Module::ModelConverter, ModelsPage, "Converter", "converter", Drops::Routed},
-    {ui::Module::ReShader, ShadersPage, "ReShader", "reshader", Drops::Routed},
-    {ui::Module::RePaint, RePaintPage, "RePaint", "repaint"},
-    {ui::Module::ReDesign, MaterialsPage, "ReDesign", "redesign", Drops::Routed},
-    {ui::Module::Buffers, BuffersPage, "Buffers", "buffers", Drops::Routed},
-    {ui::Module::Atlas, AtlasPage, "Atlas", "atlas", Drops::Routed},
-    {ui::Module::ReBuild, MapEditorPage, "ReBuild", "rebuild", Drops::Own},
-    {ui::Module::ReInterface, RuiEditorPage, "ReInterface", "reinterface", Drops::Routed},
-    {ui::Module::ReLocalize, ReLocalizePage, "ReLocalize", "relocalize"},
-    {ui::Module::NativeRui, NativeRuiPage, "Native RUI", "nativerui", Drops::Routed},
-    {ui::Module::ReAudition, AudioPage, "ReAudition", "reaudition", Drops::Own},
-    {ui::Module::ReDirect, ReDirectPage, "ReDirect", "redirect"},
-    {ui::Module::ReWire, ReWirePage, "ReWire", "rewire"},
-    {ui::Module::ReEngineer, NativeAnalysisPage, "ReEngineer", "reengineer"},
-    {ui::Module::GameSystems, GameSystemsPage, "Systems", "systems"},
-    {ui::Module::ReConnect, ReConnectPage, "ReConnect", "reconnect"},
-    {ui::Module::ReArmory, ReArmoryPage, "ReArmory", "rearmory"},
-    {ui::Module::ReDeploy, ReDeployPage, "ReDeploy", "redeploy", Drops::Own},
-    {ui::Module::RePlug, RePlugPage, "RePlug", "replug"},
-    {ui::Module::Settings, SettingsPage, "Settings", "settings"},
+    {ui::Module::ReSearch, ReSearchPage, "ReSearch", "research", igui::research_confirm_close},
+    {ui::Module::RePort, PortingPage, "RePort", "report",
+     "Lists of files to convert; each job writes its own output", Drops::Own},
+    {ui::Module::RePackage, PackingPage, "RePackage", "repackage", PackingOriginal::confirm_close, Drops::Routed},
+    {ui::Module::ReIgnite, EfctEditorPage, "ReIgnite", "reignite", EfctEditorWorkspace::confirm_close, Drops::Own},
+    {ui::Module::Project, ProjectPage, "Project", "project", project_confirm_close, Drops::Own},
+    {ui::Module::ReMDL, StudioPage, "ReMDL", "remdl", studio_confirm_close_qcs, Drops::Routed},
+    {ui::Module::ModelConverter, ModelsPage, "Converter", "converter",
+     "A list of files to convert; each job writes its own output", Drops::Routed},
+    {ui::Module::ReShader, ShadersPage, "ReShader", "reshader", shader_design_confirm_close, Drops::Routed},
+    {ui::Module::RePaint, RePaintPage, "RePaint", "repaint",
+     "Choices for the next camo; each job writes its own output"},
+    {ui::Module::ReDesign, MaterialsPage, "ReDesign", "redesign", material_designer_confirm_close, Drops::Routed},
+    {ui::Module::Buffers, BuffersPage, "Buffers", "buffers", shader_parameters_confirm_close, Drops::Routed},
+    {ui::Module::Atlas, AtlasPage, "Atlas", "atlas", AtlasWorkspace::confirm_close, Drops::Routed},
+    {ui::Module::ReBuild, MapEditorPage, "ReBuild", "rebuild", request_embedded_editor_close, Drops::Own},
+    {ui::Module::ReInterface, RuiEditorPage, "ReInterface", "reinterface", rui_widget_confirm_close, Drops::Routed},
+    {ui::Module::ReLocalize, ReLocalizePage, "ReLocalize", "relocalize", reloc_ui::confirm_close},
+    {ui::Module::NativeRui, NativeRuiPage, "Native RUI", "nativerui", rui_native_confirm_close, Drops::Routed},
+    {ui::Module::ReAudition, AudioPage, "ReAudition", "reaudition", reaudition_confirm_close, Drops::Own},
+    {ui::Module::ReDirect, ReDirectPage, "ReDirect", "redirect", sequence_confirm_close},
+    {ui::Module::ReWire, ReWirePage, "ReWire", "rewire", sqre_ui::confirm_close},
+    {ui::Module::ReEngineer, NativeAnalysisPage, "ReEngineer", "reengineer",
+     "Shows what a file holds and changes nothing"},
+    {ui::Module::GameSystems, GameSystemsPage, "Systems", "systems",
+     "Choices for the next operation; each job writes its own output"},
+    {ui::Module::ReConnect, ReConnectPage, "ReConnect", "reconnect", interact::confirm_close},
+    {ui::Module::ReArmory, ReArmoryPage, "ReArmory", "rearmory", rearmory::confirm_close},
+    {ui::Module::ReDeploy, ReDeployPage, "ReDeploy", "redeploy",
+     "Every change is written to the game folder at once", Drops::Own},
+    {ui::Module::RePlug, RePlugPage, "RePlug", "replug", "Every change is written at once"},
+    {ui::Module::Settings, SettingsPage, "Settings", "settings", "Every setting is saved when it changes"},
 };
 static_assert(std::size(kShellModules) == std::size_t(ui::kModuleCount), "shell table must cover every module");
 /* Settings ends the ribbon and closes the last column in the grid. */
@@ -2320,6 +2345,7 @@ void register_shell_commands()
         e.label = label;
         e.group = group;
         e.icon = icon;
+        e.enabled = std::move(enabled);
         e.run = std::move(run);
         e.context = context;
         e.keywords = keywords;
@@ -2345,7 +2371,6 @@ void register_shell_commands()
             s.workspace = true;
             s.page = HomePage;
             s.focus = true;
-        e.enabled = std::move(enabled);
         },
         "", "start launcher recent");
     add(
@@ -2410,6 +2435,8 @@ void register_shell_commands()
                 enqueue(s, arguments(s));
         },
         "catalog", "convert run queue");
+    // Only for a page that reads what is added to it, like the files dropped on it.
+    const auto takes_inputs = [] { return page_drops(state().page) != Drops::None; };
     add(
         "catalog.add_files", "Add input files", "Catalog", ui::Icon::File, [] { catalog_add_input(false); }, "catalog",
         "inputs models", takes_inputs);
@@ -2435,8 +2462,6 @@ void register_shell_commands()
             auto &s = state();
             if (s.page == GameSystemsPage)
                 s.systemsTab = 1;
-    // Only for a page that reads what is added to it, like the files dropped on it.
-    const auto takes_inputs = [] { return page_drops(state().page) != Drops::None; };
             else
                 catalogTab = 1;
         },
@@ -3351,8 +3376,12 @@ bool sequence_confirm_close(HWND owner)
    and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
 {
-    return studio_confirm_close_qcs(owner) && sqre_ui::confirm_close(owner) && sequence_confirm_close(owner) &&
-           EfctEditorWorkspace::confirm_close(owner) && request_embedded_editor_close(owner);
+    ui::tutorial::stop(); // puts the user's own work back in the modules, so that they are asked about it
+    for (const auto &module : kShellModules)
+        if (module.unsaved.ask && module.unsaved.ask != request_embedded_editor_close && !module.unsaved.ask(owner))
+            return false;
+    /* ReBuild asks in its own window: it answers later by closing RUT again, so every other module comes first. */
+    return request_embedded_editor_close(owner);
 }
 void universal_persist_for_exit()
 {

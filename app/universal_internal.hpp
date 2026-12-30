@@ -127,6 +127,10 @@
 #include "engine/material_preview.hpp"
 namespace rsr
 {
+namespace igui
+{
+bool research_confirm_close(HWND owner); // engine/imgui_gui_load.cpp
+}
 namespace universal_internal
 {
 using J = rapidjson::Document;
@@ -455,6 +459,7 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
 void poll();
 void capture_sample(State &);
 bool capture_loading();
+bool confirm_close(HWND owner);
 void shutdown();
 } // namespace PackingOriginal
 #endif
@@ -464,6 +469,9 @@ struct ShaderWorkspace;
 ShaderWorkspace &shader_workspace();
 std::string &shader_value(State &s, const char *name);
 void shader_test_fixture(ShaderWorkspace &w);
+bool shader_design_confirm_close(HWND owner);
+bool shader_parameters_confirm_close(HWND owner);
+bool material_designer_confirm_close(HWND owner);
 void material_designer_ui(State &s);
 void material_designer_drop(State &s, const std::vector<std::string> &files);
 bool material_designer_loading();
@@ -483,11 +491,14 @@ void shader_designer_ui(State &s);
 bool is_rui_image_file(const std::string &extension);
 void rui_capture_sample(State &s);
 void rui_tool_layout(State &s, ID3D11Device *device);
+bool rui_widget_confirm_close(HWND owner);
+bool rui_native_confirm_close(HWND owner);
 namespace interact
 {
 extern Microsoft::WRL::ComPtr<ID3D11Device> previewDeviceHud;
 bool loading();
 void draw(State &s);
+bool confirm_close(HWND owner);
 void capture_sample(State &s, bool flow);
 } // namespace interact
 #endif
@@ -515,6 +526,7 @@ void show_plugins();
 // universal_rearmory.cpp: rearmory_ui.inl.
 namespace rearmory
 {
+bool confirm_close(HWND owner);
 void draw(State &s);
 bool loading();
 void shutdown();
@@ -526,6 +538,7 @@ void capture_sample(State &s);
 namespace reloc_ui
 {
 void draw(State &s);
+bool confirm_close(HWND owner);
 bool loading();
 void capture_sample(State &s);
 } // namespace reloc_ui
@@ -538,6 +551,7 @@ bool busy();
 void shutdown();
 void add(std::vector<fs::path> paths);
 void collect_exports();
+bool confirm_close(HWND owner);
 void collect(ID3D11Device *device);
 extern bool captureRequested;
 extern int captureVariant;
@@ -552,6 +566,7 @@ void reaudition_park(bool parked);
 void reaudition_capture_view(const char *view);
 void reaudition_wait_discovery();
 void reaudition_draw(State &s);
+bool reaudition_confirm_close(HWND owner);
 void map_editor_draw(bool live);
 extern float editorRibbonBottom;
 void update_embedded_editor_visibility(int page);
@@ -572,6 +587,7 @@ void native_analysis_workspace_ui(State &s);
 // universal_project.cpp: Project workspace and its capture fixtures (was universal_project_ui.inl part 2).
 bool project_capture_demo();
 void project_workspace_ui(State &s);
+bool project_confirm_close(HWND owner);
 void reengineer_capture_data(State &s, int variant);
 bool reengineer_capture_sample(State &s);
 bool reengineer_capture_loading(State &s);

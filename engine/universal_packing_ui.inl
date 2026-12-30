@@ -3106,6 +3106,17 @@ void draw_embedded(const fs::path &base)
     form(base);
     ImGui::PopFont();
 }
+/* The manifest itself is kept between runs; files that are still being added are not in it yet. */
+bool confirm_close(HWND owner)
+{
+    if (!initialized || (pendingAdd.empty() && (!worker || workerAction == "build")) ||
+        MessageBoxW(owner, L"Files are still being added to the package. Close without them?", L"RePackage",
+                    MB_YESNO | MB_ICONQUESTION) == IDYES)
+        return true;
+    ::rsr::universal_internal::state().page = PackingPage;
+    ::rsr::universal_internal::state().workspace = true;
+    return false;
+}
 void shutdown()
 {
     if (!initialized)

@@ -321,6 +321,13 @@ bool unsaved(const App &a)
             return true;
     return false;
 }
+bool research_confirm_close(HWND owner)
+{
+    const auto *a = reinterpret_cast<App *>(GetWindowLongPtrW(owner, GWLP_USERDATA));
+    return !a || !unsaved(*a) ||
+           MessageBoxW(owner, L"Discard staged package changes and close?", L"ReSearch", MB_YESNO | MB_ICONQUESTION) ==
+               IDYES;
+}
 void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
 {
     if (!editor)

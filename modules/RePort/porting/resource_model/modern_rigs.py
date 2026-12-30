@@ -593,7 +593,7 @@ def _s3_state(data):
     state['bone_order'] = (
         list(r.slice(names_at, len(skeleton.bones)))
         if names_at
-        else sorted(range(len(skeleton.bones)), key=lambda i: state['bones'][i]['name'])
+        else sorted(range(len(skeleton.bones)), key=lambda i: state['bones'][i]['name'].encode('utf-8').lower())
     )
     if sorted(state['bone_order']) != list(range(len(skeleton.bones))):
         raise FormatError('S3 bone-name table is not a permutation')

@@ -225,7 +225,7 @@ static partial class StudioCompiler
             TfBindMatrix(i, bones, world, visited);
         int sorted = 0;
         foreach (int index in Enumerable.Range(0, bones.Length)
-                     .OrderBy(i => bones[i].Name, StringComparer.OrdinalIgnoreCase))
+                     .OrderBy(i => bones[i].Name, GameNameOrder))
             mdl.Byte(byName + sorted++, (byte)index);
 
         bool[] ikBones = CollectIkBones(bones, asset.IkChains);

@@ -391,7 +391,7 @@ std::vector<Cell> element_cells(int d, int e, bool name)
                          auto &el = field();
                          if (drag_text("##max", grouped(std::size_t(el.maximum_particles)), at, w, 25 * sc(), saira(21), kInk,
                                        [&](const char *id) {
-                                           return ImGui::DragScalar(id, ImGuiDataType_U64, &el.maximum_particles, 1.f);
+                                           return ImGui::DragScalar(id, ImGuiDataType_U32, &el.maximum_particles, 1.f);
                                        }))
                              live_change("Edit Max particles");
                          done("Max particles");

@@ -2563,7 +2563,7 @@ void effect_hierarchy(const EfctDefinition &definition)
         if (ImGui::TreeNodeEx(("[" + std::to_string(i) + "] " + element.name).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
         {
             ImGui::TextWrapped("Material: %s", element.material.c_str());
-            ImGui::Text("Maximum particles: %llu", static_cast<unsigned long long>(element.maximum_particles));
+            ImGui::Text("Maximum particles: %u", element.maximum_particles);
             for (std::size_t group = 0; group < element.groups.size(); ++group)
             {
                 const auto &operators = element.groups[group];

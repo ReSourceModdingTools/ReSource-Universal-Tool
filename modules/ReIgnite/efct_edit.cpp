@@ -668,17 +668,22 @@ Value read_header(const FieldSchema &f, const EfctElement &e)
     }
     if (f.offset == 0x38 && f.size == 4)
     {
-        v.f[0] = static_cast<std::int32_t>(e.maximum_particles & 0xffffffffu);
+        v.f[0] = static_cast<std::int32_t>(e.maximum_particles);
         return v;
     }
     if (f.offset == 0x3C && f.size == 4)
     {
-        v.f[0] = static_cast<std::int32_t>(e.maximum_particles >> 32);
+        v.f[0] = static_cast<std::int32_t>(e.initial_particles);
         return v;
     }
     if (e.header.size() < 0x140)
         throw Error("EFCT element header is truncated");
     return read_value(e.header, f);
+}
+void read_particle_counts(EfctElement &e)
+{
+    e.maximum_particles = static_cast<std::uint32_t>(get_n(e.header, 0x38, 4));
+    e.initial_particles = static_cast<std::uint32_t>(get_n(e.header, 0x3C, 4));
 }
 void write_header(const FieldSchema &f, EfctElement &e, const Value &v)
 {
@@ -703,7 +708,7 @@ void write_header(const FieldSchema &f, EfctElement &e, const Value &v)
         e.header.resize(0x140);
     write_value(e.header, f, v);
     if (f.offset >= 0x38 && f.offset < 0x40)
-        e.maximum_particles = get_n(e.header, 0x38, 8);
+        read_particle_counts(e);
 }
 
 // ---- structural edits ---------------------------------------------------------------------
@@ -750,7 +755,7 @@ EfctElement make_element(std::string name)
     for (const auto &f : schema.header)
         if (f.editable && f.kind != FieldKind::String)
             write_value(e.header, f, default_value(f));
-    e.maximum_particles = get_n(e.header, 0x38, 8);
+    read_particle_counts(e);
     if (!e.maximum_particles)
         e.maximum_particles = 1;
     put_n(e.header, 8, 8, string_to_guid("efct-element/" + e.name));
@@ -774,7 +779,8 @@ void sync_header(EfctElement &e)
     put_n(e.header, 0x18, 8, 0);
     put_n(e.header, 0x20, 8, 0);                   // children / scripts pointers
     put_n(e.header, 0x28, 8, e.children.size());   // child count (u32) + script count (0)
-    put_n(e.header, 0x38, 8, e.maximum_particles); // max particles (+ initial particles in the high dword)
+    put_n(e.header, 0x38, 4, e.maximum_particles);
+    put_n(e.header, 0x3C, 4, e.initial_particles);
     const U material = e.material.size() + 1;
     put_n(e.header, 0x40, 8, 0);
     put_n(e.header, 0x48, 8, material);
@@ -929,14 +935,15 @@ std::vector<Issue> validate(const EfctDefinition &d)
             out.push_back({1, ei, -1, -1, "2 elements are named '" + e.name + "'. Give each its own name"});
         if (e.header.size() != 0x140)
             out.push_back({2, ei, -1, -1, "The element is damaged and cannot be saved"});
-        const auto maximum = e.maximum_particles & 0xffffffffu, initial = e.maximum_particles >> 32;
+        const auto maximum = e.maximum_particles, initial = e.initial_particles;
         if (!maximum)
             out.push_back({2, ei, -1, -1, "Max particles is 0. Set it to 1 or more"});
         if (maximum > 5000 && maximum <= 0x7fffffffu)
             out.push_back({1, ei, -1, -1, "The game uses at most 5000 particles for each element"});
-        if (initial)
-            out.push_back({2, ei, -1, -1,
-                           "A package cannot store initial_particles. Set it to 0"});
+        if (initial > 0x7fffffffu)
+            out.push_back({2, ei, -1, -1, "The particles at the start are fewer than 0. Set them to 0 or more"});
+        else if (initial)
+            out.push_back({0, ei, -1, -1, "The game starts with these particles already there. The preview does not show them"});
         for (std::size_t c = 0; c < e.children.size(); ++c)
         {
             const auto &child = e.children[c];
@@ -1119,7 +1126,7 @@ std::string to_pack_json(std::span<const EfctDefinition> defs)
             out << "{\"name\":" << json_string(e.name) << ",\"id\":" << json_string(element_id(e.header))
                 << ",\"material\":" << json_string(e.material)
                 << ",\"fallback\":" << json_string(e.fallback) << ",\"maximumParticles\":" << e.maximum_particles
-                << ",\"headerHex\":" << json_string(hex(e.header)) << ",\"children\":[";
+                << ",\"initialParticles\":" << e.initial_particles << ",\"headerHex\":" << json_string(hex(e.header)) << ",\"children\":[";
             for (std::size_t j = 0; j < e.children.size(); ++j)
             {
                 if (j)
@@ -1187,7 +1194,19 @@ std::vector<EfctDefinition> from_pack_json(std::string_view json)
             if (auto id = member(element, "id"); id && id->IsString())
                 set_element_id(e.header, id->GetString());
             if (auto m = member(element, "maximumParticles"))
-                e.maximum_particles = json_u64(*m, "maximumParticles");
+            {
+                // Older files hold both counts in 1 number, the start count in its high half.
+                const auto counts = json_u64(*m, "maximumParticles");
+                e.maximum_particles = static_cast<std::uint32_t>(counts);
+                e.initial_particles = static_cast<std::uint32_t>(counts >> 32);
+            }
+            if (auto m = member(element, "initialParticles"))
+            {
+                const auto count = json_u64(*m, "initialParticles");
+                if (count > 0x7fffffffu)
+                    throw Error("initialParticles is outside 0..2^31-1");
+                e.initial_particles = static_cast<std::uint32_t>(count);
+            }
             if (auto children = member(element, "children"); children && children->IsArray())
                 for (const auto &c : children->GetArray())
                 {
@@ -1339,7 +1358,10 @@ EncodedEfct encode_efct_asset(const EfctDefinition &d)
         pointer(at, names[i]);
         if (!e.maximum_particles || e.maximum_particles > 0x7fffffffu)
             throw Error("EFCT element '" + e.name + "' needs maximum particles in 1..2^31-1");
-        put_n(b, at + 0x38, 8, e.maximum_particles);
+        if (e.initial_particles > 0x7fffffffu)
+            throw Error("EFCT element '" + e.name + "' needs initial particles in 0..2^31-1");
+        put_n(b, at + 0x38, 4, e.maximum_particles);
+        put_n(b, at + 0x3C, 4, e.initial_particles);
     }
     for (std::size_t i = 0; i < n; ++i)
     {

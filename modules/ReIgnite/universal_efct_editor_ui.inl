@@ -80,6 +80,8 @@ struct Ui
     std::string assetFilter;
     int assetPick = -1;
     bool assetAppend = false;
+    bool loadBehind = false; // the packages being loaded belong to the effect that is already open
+    int startCard = -1;      // the start page card waiting for a new effect to show its subject on
     bool openAssetPopup = false, openNewPopup = false, openDiscardPopup = false, openPalette = false;
     // --ui-capture: RUT_CAPTURE_OPEN packages are loading; RUT_CAPTURE_SELECT picks the effect once they arrive.
     bool captureActive = false, captureOpenPending = false;
@@ -1133,7 +1135,7 @@ void collect(const State &st)
             {
                 s.packages = loaded;
                 rebuild_assets(s.packages);
-                s.openAssetPopup = true;
+                s.openAssetPopup = !s.loadBehind || s.docs.empty();
                 if (s.captureOpenPending)
                 {
                     // Same route as picking a row in "Open EFCT asset" and pressing Open.
@@ -1153,13 +1155,13 @@ void collect(const State &st)
                         s.assetFilter = s.captureSelect;
                 }
             }
-            s.autoLoad = false;
+            s.autoLoad = s.loadBehind = false;
             schedule_compile();
         }
         catch (const std::exception &e)
         {
             s.error = e.what();
-            s.autoLoad = false;
+            s.autoLoad = s.loadBehind = false;
             s.captureOpenPending = false;
         }
     }
@@ -1468,11 +1470,15 @@ void open_add_operator(int d, int e, int g)
     s.paletteGroup = g;
     s.openPalette = true;
 }
-void save_current()
+void save_into_rpak(const State &st);
+// Back to where the effect came from: its own file, or the package it was opened from.
+void save_current(const State &st)
 {
     auto &s = ui();
     if (s.documentFormat == 2)
         save_rpak(false);
+    else if (!s.documentFormat && !s.documentPath.empty())
+        save_into_rpak(st);
     else
         save_json(false);
 }
@@ -1647,10 +1653,22 @@ void toggle_play()
     auto &s = ui();
     s.playing = !s.playing;
 }
-void restart_effect()
+// The view commands work on the preview; without one they say why.
+bool preview_runs()
 {
     auto &s = ui();
     if (s.scene)
+        return true;
+    const std::string why = s.docs.empty()  ? "Open an effect first."
+                            : s.sceneFailed ? "The preview could not start. " + s.blocker
+                                            : "The preview is still starting. Try again in a moment.";
+    kit::notify(kit::NotifyKind::Info, "There is no preview yet", why.c_str());
+    return false;
+}
+void restart_effect()
+{
+    auto &s = ui();
+    if (preview_runs())
     {
         restart_scene_view(s.scene);
         s.manualTime = 0;
@@ -1667,13 +1685,13 @@ void toggle_loop()
 void fit_camera()
 {
     auto &s = ui();
-    if (s.scene)
+    if (preview_runs())
         reset_scene_camera(s.scene);
 }
 void camera_mode(SceneCameraMode mode)
 {
     auto &s = ui();
-    if (s.scene)
+    if (preview_runs())
         set_scene_camera(s.scene, mode);
 }
 void open_dock(const char *id)
@@ -1737,7 +1755,7 @@ const std::vector<Command> &commands()
         c.push_back({"File", "Open JSON", nullptr, [](const State &) {
                          open_json();
                      }});
-        c.push_back({"File", "Save", "efct.save", [](const State &) { save_current(); }, has_doc});
+        c.push_back({"File", "Save", "efct.save", [](const State &st) { save_current(st); }, has_doc});
         c.push_back({"File", "Save JSON as", nullptr, [](const State &) { save_json(true); }, has_doc});
         c.push_back({"File", "Save RPak", nullptr, [](const State &) { save_rpak(true); }, has_doc});
         c.push_back({"File", "Save into RPak", nullptr, [](const State &st) { save_into_rpak(st); }, can_save_into});
@@ -1813,7 +1831,7 @@ const std::vector<Command> &commands()
                      }});
         c.push_back({"View", "Grid", nullptr, [](const State &) {
                          auto &s = ui();
-                         if (s.scene)
+                         if (preview_runs())
                          {
                              bool g = false, a = false;
                              scene_orientation_helpers(s.scene, g, a);
@@ -1822,7 +1840,7 @@ const std::vector<Command> &commands()
                      }});
         c.push_back({"View", "Axis gizmo", nullptr, [](const State &) {
                          auto &s = ui();
-                         if (s.scene)
+                         if (preview_runs())
                          {
                              bool g = false, a = false;
                              scene_orientation_helpers(s.scene, g, a);
@@ -2362,7 +2380,7 @@ void page_keys(const State &st)
     else if (rsr::keys::pressed("efct.redo"))
         redo();
     if (rsr::keys::pressed("efct.save"))
-        save_current();
+        save_current(st);
     if (!s.dock.empty() && ImGui::IsKeyPressed(ImGuiKey_Escape))
     {
         s.dock.clear();
@@ -2695,7 +2713,7 @@ void tutorial_write_element(std::string_view text)
     }
     else
     {
-        el.maximum_particles = std::stoull(value);
+        el.maximum_particles = std::uint32_t(std::stoul(value));
         label = "Max particles";
     }
     ee::sync_header(el);
@@ -3001,6 +3019,10 @@ void draw(const State &st, ID3D11Device *device)
     studio_frame(device);
     header_bar(st);
     collect_dock_requests();
+    if (s.startCard >= 0 && !s.docs.empty())
+        show_card(st, std::exchange(s.startCard, -1));
+    else if (s.dock != "New EFCT")
+        s.startCard = -1; // the new effect was not made
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float bodyH = std::max(1.f, avail.y - kFooter * u);
     const bool start = s.docs.empty();

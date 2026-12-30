@@ -24,7 +24,7 @@ struct EfctElement
 {
     std::string name, material;
     std::string fallback; // the effect that takes over when "fallback max count" of these are active
-    std::uint64_t maximum_particles = 0;
+    std::uint32_t maximum_particles = 0, initial_particles = 0; // 2 numbers side by side at 0x38 and 0x3C
     Bytes header;
     std::vector<EfctChild> children;
     std::array<std::vector<EfctOperator>, 6> groups;

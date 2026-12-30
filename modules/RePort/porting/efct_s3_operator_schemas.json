@@ -9104,6 +9104,20 @@
        false
       ],
       [
+       "flip texture coord u",
+       4,
+       "B",
+       20,
+       false
+      ],
+      [
+       "flip texture coord v",
+       4,
+       "B",
+       21,
+       false
+      ],
+      [
        "orientation_2_axis",
        2,
        "i",

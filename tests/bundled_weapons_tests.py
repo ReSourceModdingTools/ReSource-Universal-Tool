@@ -26,7 +26,7 @@ from weapon_config import parse_weapon_config  # noqa: E402
 from resource_model import panels  # noqa: E402
 import rui_fonts  # noqa: E402
 from rui_engine_slots import provided_fonts  # noqa: E402
-from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, springs, status_effects  # noqa: E402
+from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, sequence_effects, springs, status_effects  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -327,12 +327,42 @@ class Changes(unittest.TestCase):
             (run / 'assets').mkdir(parents=True)
             (run / 'assets/a.rseq').write_bytes(b'1')
             (run / 'build.json').write_text(json.dumps({'assetsDir': str(run / 'assets'), 'files': []}))
-            made = build.changed_copy(run / 'build.json', '_events')
+            made = sequence_effects.changed_copy(run / 'build.json', '_events')
             place = Path(json.loads(made.read_text())['assetsDir'])
             (place / 'b').write_bytes(b'2')
             (place / 'b').replace(place / 'a.rseq')
             self.assertEqual(((run / 'assets/a.rseq').read_bytes(), (place / 'a.rseq').read_bytes()), (b'1', b'2'))
             self.assertEqual(made.parent.name, 'run1_events')
+
+
+class SequenceEffectNames(unittest.TestCase):
+    @staticmethod
+    def sequence(*options):
+        data = bytearray(208 + 272 * len(options))
+        struct.pack_into('<ii', data, 24, len(options), 208)
+        for index, text in enumerate(options):
+            at, name = 208 + 272 * index, len(data)
+            data += b'AE_CL_CREATE_PARTICLE_EFFECT\0'
+            data[at + 12:at + 12 + len(text)] = text.encode()
+            struct.pack_into('<i', data, at + 268, name - at)
+        return bytes(data)
+
+    def test_the_effects_of_a_sequence_are_read_and_renamed(self):
+        from effect_event_links import rewrite, sequence_effects as started
+
+        data = self.sequence('P_Swipe follow HAND', 'P_Gone follow HAND')
+        self.assertEqual(started(data), {'P_Swipe', 'P_Gone'})
+        changed, found = rewrite(data, {'P_Swipe': 'ns/P_Swipe'})
+        self.assertEqual(started(changed), {'ns/P_Swipe', 'P_Gone'})
+        self.assertEqual(found['unresolved'], ['P_Gone'])
+
+    def test_a_started_effect_that_was_not_converted_is_refused(self):
+        rows = {'edits': [{'changes': [{'source': 'P_Swipe'}]}], 'unresolved': ['P_Gone']}
+        with mock.patch.object(sequence_effects, 'changed_copy', lambda path, suffix: path), \
+                mock.patch.object(sequence_effects, 'relink_project', lambda path, aliases: rows):
+            self.assertEqual(sequence_effects.linked(['a'], ['P_Swipe'], {'p_swipe'}, 'ns'), ([Path('a')], {'P_Gone'}))
+            with self.assertRaises(ValueError):
+                sequence_effects.linked(['a'], ['P_Swipe'], set(), 'ns')
 
 
 class Script(unittest.TestCase):

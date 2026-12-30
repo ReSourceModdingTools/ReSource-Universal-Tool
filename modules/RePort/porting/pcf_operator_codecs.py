@@ -1244,6 +1244,8 @@ SCHEMAS = {
             ('animation rate', 3, 'f', 0, 0.1),
             ('animation_fit_lifetime', 4, 'B', 4, False),
             ('orientation_type', 2, 'i', 8, 0),
+            ('flip texture coord u', 4, 'B', 20, False),
+            ('flip texture coord v', 4, 'B', 21, False),
             ('orientation_2_axis', 2, 'i', 24, 2),
             ('orientation control point', 2, 'i', 36, -1),
             ('cull system when CP normal faces away from camera', 2, 'i', 48, -1),

@@ -1430,13 +1430,9 @@ fs::path default_patch_source(const State &st)
                     return p.path;
     return {};
 }
-void open_json()
+void open_json_file(const fs::path &path)
 {
-    auto picked =
-        file_dialog(false, L"Open effect JSON", L"Effect JSON (*.json)\0*.json\0All files\0*.*\0\0", L"json");
-    if (picked.empty())
-        return;
-    guard_discard([path = picked[0]] {
+    guard_discard([path] {
         auto &s = ui();
         try
         {
@@ -1450,6 +1446,33 @@ void open_json()
             s.error = e.what();
         }
     });
+}
+void open_json()
+{
+    auto picked =
+        file_dialog(false, L"Open effect JSON", L"Effect JSON (*.json)\0*.json\0All files\0*.*\0\0", L"json");
+    if (!picked.empty())
+        open_json_file(picked[0]);
+}
+// Files dropped on the page open like the ones picked under File: any number of RPaks, or 1 effect JSON.
+void take_drops()
+{
+    auto &s = ui();
+    auto &dropped = state().dropped[EfctEditorPage];
+    if (dropped.empty() || s.loader.valid())
+        return;
+    std::vector<fs::path> paths;
+    for (const auto &text : std::exchange(dropped, {}))
+        paths.push_back(path_utf8(text));
+    const auto all = [&](const wchar_t *extension) {
+        return std::ranges::all_of(paths, [&](const fs::path &p) { return !_wcsicmp(p.extension().c_str(), extension); });
+    };
+    if (all(L".rpak"))
+        start_load(std::move(paths), s.packages);
+    else if (paths.size() == 1 && all(L".json"))
+        open_json_file(paths[0]);
+    else
+        s.error = "ReIgnite opens RPaks, or 1 effect JSON at a time. Nothing was opened.";
 }
 // ---- ReIgnite layout: commands, palette, menubar and command bar (ui2 E2) --------------------------
 const char *const kPresetNames[] = {"Edit", "Stack", "Preview"};
@@ -3061,6 +3084,7 @@ void draw(const State &st, ID3D11Device *device)
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6 * u, 5 * u});
     auto &s = ui();
     schema();
+    take_drops();
     resolve_handoff(st);
     g_paletteState = &st;
     register_palette();

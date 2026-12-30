@@ -17,6 +17,8 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
+sys.path.append(str(Path(__file__).with_name('shader_tool') / 'converter-prototype'))
+from material_creator import resource_definition  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from resource_model.concurrency import ProgramPool, model_batch, process_pool  # noqa: E402
 import runtime_skins  # noqa: E402
@@ -119,8 +121,6 @@ def rows_of(folder):
 
 def reflection(code):
     """{'textures': {slot: name}, 'fields': {name: (offset, bytes)}} a compiled shader names itself, or None."""
-    from material_creator import resource_definition
-
     chunk = resource_definition(code)
     if chunk is None:
         return None
@@ -245,39 +245,211 @@ def candidates(name, endings):
                 yield '/'.join([*folders[start:], '_'.join(words[:end])]) + ending
 
 
-def originals(source, names, loose_root=None):
-    """{port material: ('matl', name, packages) or ('vmt', path)}."""
-    endings = ['', *source.data['material_suffixes']]
-    keys = {}
-    for name in names:
-        for candidate in candidates(name, endings):
-            if candidate not in keys:
-                keys[candidate] = tf2port.name_guid(f'material/{candidate}.rpak')
-    held = source.holders(set(keys.values()))
+def originals(names, endings, known):
+    """{port material: (name, key)} of the source game's own material. known: the keys of its materials."""
     out = {}
     for name in names:
-        for candidate in candidates(name, endings):
-            if packages := held[keys[candidate]]:
-                out[name] = 'matl', candidate, keys[candidate], packages
-                break
-            if loose_root and (vmt := loose_root / 'materials' / f'{candidate}.vmt').is_file():
-                out[name] = 'vmt', candidate, str(vmt), ()
+        for candidate in candidates(name, ['', *endings]):
+            guid = key(tf2port.name_guid(f'material/{candidate}.rpak'))
+            if guid in known:
+                out[name] = candidate, guid
                 break
     return out
 
 
-def vmt(path):
-    """{key: value} of a loose material, the shader under ''."""
-    text = re.sub(r'//[^\n]*', '', Path(path).read_bytes().decode('latin-1'))
-    words = [a or b for a, b in re.findall(r'"([^"]*)"|([^\s"{}]+)', text)]
-    return {'': words[0].casefold(), **{k.casefold(): v for k, v in zip(words[1::2], words[2::2])}} if words else {}
+def source_assets(tools, installed):
+    """(Source, asset rows) of the installed source game."""
+    import port_sounds
+
+    install, _ = port_sounds.source_install(())
+    profile = tf2port.load_profile()
+    source = tf2port.Source(tools, profile, profile['default_source'], install)
+    return source, installed._list(tools, sorted(p for c in source.data['content'] for p in (install / c).rglob('*.rpak')))
 
 
-def vtf(path):
-    """(width, height, mips) of a loose texture."""
-    with Path(path).open('rb') as file:
-        head = file.read(64)
-    return (*struct.unpack_from('<HH', head, 16), head[56]) if head[:3] == b'VTF' else None
+def few_packages(holders, wanted):
+    """{package: keys} that has every wanted key once, from as few packages as a simple choice gives. holders: {key: [packages]}."""
+    left, out = {guid for guid in wanted if guid in holders}, {}
+    has = defaultdict(set)
+    for guid in left:
+        for package in holders[guid]:
+            has[package].add(guid)
+    while left:
+        package = max(sorted(has), key=lambda p: len(has[p] & left))
+        out[package] = has.pop(package) & left
+        left -= out[package]
+    return out
+
+
+# ---------------------------------------------------------------- check 7: materials
+
+ASKED = ('shaderSet', '$depthShadowMaterial', '$depthPrepassMaterial', '$depthVSMMaterial', '$depthShadowTightMaterial', '$colpassMaterial', '$textureAnimation', 'snapshotMaterial')
+
+
+def differences(port, original, textures):
+    """[(cause, detail)] of 1 material against its original.
+
+    Both are {'textures': {texture name of the shader: key}, 'surface': surface type}; textures: {key: (width, height, mips)}.
+    """
+    out = []
+    for name, was in sorted(original['textures'].items()):
+        if name not in port['textures']:
+            continue  # the new shader does not read it
+        now = port['textures'][name]
+        if not now:
+            out.append(('shader reads a texture that the port left empty', name))
+        elif was in textures and now in textures and textures[now][0] * textures[now][1] < textures[was][0] * textures[was][1]:
+            out.append(('texture is smaller than the original', '{} {} instead of {}'.format(name, *('x'.join(map(str, textures[k][:2])) for k in (now, was)))))
+        elif was in textures and now in textures and textures[now][:2] == textures[was][:2] and textures[now][2] < textures[was][2]:
+            out.append(('texture has fewer mips than the original', f'{name} {textures[now][2]} instead of {textures[was][2]}'))
+    if original['surface'] and port['surface'] != original['surface']:
+        out.append(('surface type is not that of the original', f'{port["surface"] or "none"} instead of {original["surface"]}'))
+    return out
+
+
+def _records(tools, installed, wanted, folder, *options):
+    """{key: exported JSON} of the wanted assets. wanted: {package: keys}."""
+    folders, failed = exported(tools, wanted, folder, *options)
+    installed.unread += failed
+    return {key(row['guid']): json.loads(path.read_text(encoding='utf-8'))
+            for _, at in folders for row, paths in rows_of(at) for path in paths if path.suffix == '.json'}
+
+
+def _slots(material):
+    return {int(slot): key(guid) for slot, guid in material['$textures'].items()}
+
+
+def _named_textures(tools, installed, sets, places, needs, folder):
+    """{shader set: {slot: texture name}} that its pixel shader reads."""
+    shaders = {guid: {key(g) for g in needs[guid]} for guid in sets if guid in needs}
+    folders, failed = exported(tools, few_packages(places, set().union(*shaders.values())), folder)
+    installed.unread += failed
+    files = [(key(row['guid']), path) for _, at in folders for row, paths in rows_of(at) for path in paths if path.suffix == '.msw']
+    pool, _ = process_pool(None)
+    read = {guid: found['textures'] for guid, found in pool.map(_shader_file, files, chunksize=16)}
+    return {guid: {slot: name for part in parts for slot, name in read.get(part, {}).items()} for guid, parts in shaders.items()}
+
+
+def materials(tools, installed, folder):
+    """Every ported material, with what it asks for, its textures and its surface, against the material of the source game."""
+    places = {guid: [row['package']] for guid, row in installed.known.items()}
+    rows = {key(row['guid']): row for row in installed.assets if row['type'] == 'matl'}
+    ported = _records(tools, installed, few_packages(places, rows), folder / 'materials')
+    found = []
+    for guid, material in ported.items():
+        asked = {field: key(material.get(field) or '0') for field in ASKED}
+        asked |= {f'texture {slot}': texture for slot, texture in _slots(material).items()}
+        if lost := sorted(f'{field} {value:016x}' for field, value in asked.items() if value and value not in installed.known):
+            found.append(Finding('materials', 'asks for an asset that no pak has', rows[guid]['name'], ', '.join(lost)))
+    passes = {key(material[field]) for material in ported.values() for field in ASKED if 'Material' in field and material.get(field)}
+    drawn = {guid: material for guid, material in ported.items() if material['$textures'] and guid not in passes}
+
+    holders, old_needs, known = defaultdict(list), {}, set()
+    source, listed = source_assets(tools, installed)
+    for row in listed:
+        guid = key(row['guid'])
+        holders[guid].append(row['package'])
+        old_needs[guid] = row['dependencies']
+        if row['type'] == 'matl':
+            known.add(guid)
+    pairs = originals(sorted({rows[guid]['name'] for guid in drawn}), source.data['material_suffixes'], known)
+    was = _records(tools, installed, few_packages(holders, {guid for _, guid in pairs.values()}), folder / 'originals')
+    needs = {guid: row['dependencies'] for guid, row in installed.known.items() if row['type'] == 'shds'}
+    names = _named_textures(tools, installed, {key(m['shaderSet']) for m in drawn.values()}, places, needs, folder / 'shaders')
+    old_names = _named_textures(tools, installed, {key(m['shaderSet']) for m in was.values()}, holders, old_needs, folder / 'original-shaders')
+
+    def described(material, named):
+        slots = _slots(material)
+        read = named.get(key(material['shaderSet']), {})
+        return {'textures': {name: slots.get(slot, 0) for slot, name in read.items()}, 'surface': material.get('surfaceProp')}
+
+    new = {guid: described(m, names) for guid, m in drawn.items()}
+    old = {guid: described(m, old_names) for guid, m in was.items()}
+    for row in old.values():
+        row['textures'] = {name: guid for name, guid in row['textures'].items() if guid}
+    sizes = {}
+    for side, sides, at in ((new, places, 'textures'), (old, holders, 'original-textures')):
+        wanted = {guid for row in side.values() for guid in row['textures'].values()}
+        for guid, data in _records(tools, installed, few_packages(sides, wanted), folder / at, '--texture-format', 'metadata').items():
+            sizes[guid] = data['width'], data['height'], data['mips']
+    for guid, row in new.items():
+        pair = pairs.get(rows[guid]['name'])
+        for cause, detail in differences(row, old[pair[1]], sizes) if pair and pair[1] in old else ():
+            found.append(Finding('materials', cause, rows[guid]['name'], detail, original=pair[0]))
+    return found, {'materials': len(ported), 'compared': sum(rows[g]['name'] in pairs for g in drawn), 'without an original': sum(rows[g]['name'] not in pairs for g in drawn)}
+
+
+# ---------------------------------------------------------------- check 8: what models and other assets ask for
+
+
+def references(tools, installed, folder):
+    """Every ported asset asks for assets that a pak has, and a model or rig has the key of its own name.
+
+    The game finds a model by its key and then the rig by the name that the rig holds.
+    """
+    found = []
+    for row in installed.assets:
+        if lost := sorted(guid for guid in row['dependencies'] if key(guid) not in installed.known):
+            found.append(Finding('references', 'asks for an asset that no pak has', row['name'], ', '.join(lost)))
+        if row['type'] in ('mdl_', 'arig') and row['name'] and key(tf2port.name_guid(row['name'])) != key(row['guid']):
+            found.append(Finding('references', 'the game looks it up by a name that is not its own', f'{Path(row["package"]).name}: {row["guid"]}', row['name']))
+    return found, {'assets': len(installed.assets)}
+
+
+# ---------------------------------------------------------------- check 9: images of menus and the HUD
+
+PLACE = ('u', 'v', 'size_u', 'size_v', 'name', 'hash')  # where an image is in its atlas and what it is called; a port changes both
+
+
+def _images(tools, installed, packages, folder):
+    """{image key: [(fields, slices, atlas and name)]} of the atlases in these packages."""
+    folders, failed = exported(tools, dict.fromkeys(packages), folder, '--type', 'uimg')
+    installed.unread += failed
+    out = defaultdict(list)
+    for package, at in folders:
+        for _, paths in rows_of(at):
+            for data in (json.loads(p.read_text(encoding='utf-8')) for p in paths if p.suffix == '.json'):
+                slices = data['slice_descriptors']
+                for index, values in enumerate(data['rows']):
+                    row = dict(zip(data['columns'], values))
+                    out[row['hash']].append(({k: v for k, v in row.items() if k not in PLACE}, slices[index] if index < len(slices) else None,
+                                             f'{Path(package).name}: {row["name"]}'))
+    return out
+
+
+def image_original(image, name, original):
+    """The key that a ported image has in the original game: a port can put its own folders before the name."""
+    from rui_retail_converter import sprite_hash
+
+    folders = (name or '').split('/')
+    tails = (sprite_hash('/'.join(folders[at:])).removeprefix('0x') for at in range(len(folders)))
+    return next((key for tail in (image.removeprefix('0x'), *tails) for key in (tail, '0x' + tail) if key in original), None)
+
+
+def image_differences(ported, original):
+    """[(cause, image)] of ported images whose fields or slices no original with that name has."""
+    out = []
+    for image in ported.keys() & original.keys():
+        for fields, slices, place in ported[image]:
+            if not any(slices == was for _, was, _ in original[image]):
+                out.append(('image stretches in another way than the original', place))
+            elif not any(fields == was for was, *_ in original[image]):
+                was = original[image][0][0]
+                out.append(('image has other settings than the original', f'{place}: ' + ', '.join(f'{k} {v} instead of {was.get(k)}' for k, v in fields.items() if v != was.get(k))))
+    return sorted(out)
+
+
+def images(tools, installed, folder):
+    """Every ported menu and HUD image against the image of the source game with the same name."""
+    made = _images(tools, installed, {row['package'] for row in installed.assets if row['type'] == 'uimg'}, folder / 'ported')
+    _, listed = source_assets(tools, installed)
+    original = _images(tools, installed, {row['package'] for row in listed if row['type'] == 'uimg'}, folder / 'originals')
+    ported = defaultdict(list)
+    for image, rows in made.items():
+        for row in rows:
+            ported[image_original(image, row[2].partition(': ')[2], original)].append(row)
+    found = [Finding('images', cause, place) for cause, place in image_differences(ported, original)]
+    return found, {'images': len(made), 'compared': len(ported.keys() & original.keys())}
 
 
 # ---------------------------------------------------------------- check 6: effects
@@ -366,7 +538,7 @@ def effects(tools, installed, folder):
     return undrawn(asked, defined, installed.known), {'asked': len(asked), 'sequences': len(files)}
 
 
-CHECKS = {'sounds': sounds, 'effects': effects}
+CHECKS = {'sounds': sounds, 'effects': effects, 'materials': materials, 'references': references, 'images': images}
 
 
 def main():

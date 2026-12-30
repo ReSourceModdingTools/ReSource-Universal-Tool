@@ -56,6 +56,10 @@ SOURCE_NAMES = {
         'second dimension 0-2 (-1 disables)': 'second dimension',
         'scale from conrol point (radius 1/radius 2/offset)': 'scale from conrol point',
     },
+    'position along ring': {
+        'Override CP (X/Y/Z *= Radius/Thickness/Speed)': 'scale CP',
+        'Override CP 2 (X/Y/Z *= Pitch/Yaw/Roll)': 'angle scale CP',
+    },
     'remap difference of sequential particle vector to scalar': {
         'difference minimum': 'input minimum',
         'difference maximum': 'input maximum',

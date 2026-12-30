@@ -87,6 +87,60 @@ class Types(Folder):
         self.assertEqual(script.read_text(), 'const asset A = $"mdl/ports/one.rmdl"\n')
 
 
+class PortSteps(Folder):
+    """What every NPC mod does to its models between the conversion and the pak."""
+
+    def ported(self, routes_of_source, routes_of_other=None):
+        import universal_tf2port as tf2port
+        from weapons import sequence_effects, source_files
+
+        made, calls = [], {}
+
+        class Effects:
+            def __init__(self, models, files, **options):
+                made.append((models, options))
+
+            def link(self, manifests):
+                return [m + '+effects' for m in manifests]
+
+            def paks(self, routes):
+                return ['effects.rpak']
+
+        def port_models(names, folder, pack, **options):
+            calls.update(options, names=names)
+            return {name: 'mdl/' + name for name in names}
+
+        files = lambda tools, source, work: SimpleNamespace(names=source.routes)  # noqa: E731
+        own, other = SimpleNamespace(routes=routes_of_source), routes_of_other and SimpleNamespace(routes=routes_of_other)
+        job = SimpleNamespace(game=self.game, work=self.top / 'work', sources={'one': self.top}, report=lambda text: None)
+        self.write(self.mod / 'scripts/vscripts/a.gnut', '$"@models/a.mdl@"\n')
+        with mock.patch.multiple(tf2port, Tools=mock.DEFAULT, Source=lambda *_: own, port_models=port_models), \
+                mock.patch.object(sequence_effects, 'SequenceEffects', Effects), mock.patch.object(source_files, 'SourceFiles', files):
+            npc_mods.port(job, self.mod, 'pack', change=lambda manifests: [m + '+first' for m in manifests], particles=other)
+        return made, calls, own, other
+
+    def test_the_sequences_start_converted_effects_and_only_a_client_loads_them(self):
+        made, calls, own, _ = self.ported({'particles/a.pcf': 0})
+        ((models, options),) = made
+        self.assertEqual((models, options['source'], options['namespace']), (['models/a.mdl'], own, 'resource/pack'))
+        self.assertEqual(calls['change'](['m']), ['m+first+effects'])
+        self.assertEqual(calls['drawn']({}), ['effects.rpak'])
+
+    def test_a_game_without_effects_takes_those_of_the_other_one(self):
+        made, _, own, other = self.ported({'models/a.mdl': 0}, {'particles/a.pcf': 0})
+        self.assertEqual((made[0][1]['source'], made[0][1]['animated']), (other, own))
+        made, calls, *_ = self.ported({'models/a.mdl': 0})
+        self.assertEqual((made, calls['drawn'], calls['change'](['m'])), ([], None, ['m+first']))
+
+
+class PluginWeapons(unittest.TestCase):
+    def test_no_weapon_of_a_plugin_copies_the_route_of_a_ported_model(self):
+        # A route holds a hash and is made by the port. A copy goes stale, and the mod that has the model names it anyway.
+        files = list((ROOT / 'plugins').rglob('scripts/weapons/*.txt'))
+        self.assertTrue(files)
+        self.assertEqual([p.name for p in files if 'mdl/ports/' in p.read_text(encoding='utf-8')], [])
+
+
 class Scripts(unittest.TestCase):
     def test_edit_stays_in_its_function_and_applies_once(self):
         edits = [{'in': 'Two', 'at': '^int a = 1$', 'do': 'after', 'text': ['\tint c = 3']},

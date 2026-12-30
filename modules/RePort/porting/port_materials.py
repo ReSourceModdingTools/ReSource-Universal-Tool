@@ -945,9 +945,9 @@ def _decode_565(word):
 
 def _tint_vtf(path, tint, cancel=None):
     """Bounded supported VTF -> sRGB RGBA DDS, retaining every mip and alpha bit."""
-    from porting_core import inspect_vtf
+    from porting_core import inspect_still_vtf
 
-    info = inspect_vtf(path)
+    info = inspect_still_vtf(path)
     _check(info['fmt'] in {0, 2, 3, 12, 13, 14, 15, 20}, 'Unsupported static secondary VTF format.')
     _check(
         fits_in_memory(

@@ -24,7 +24,7 @@ Light on walls is calculated when the map is baked. After you change a light, ba
 | `_distance` | Where the light ends, used when the key above is empty |
 | `_fifty_percent_distance` | Where half of the light is left |
 | `_half_bright_fraction` | The same as a part of the whole distance |
-| `_cone` | Outer angle of a spot, measured from the middle, above 0 and up to 90 |
+| `_cone` | Outer angle of a spot, measured from the middle, above 0 and up to 90. When the map loads, the game cuts it to `light_maxcone`, which is 85 by default |
 | `_inner_cone` | Angle inside which it is fully bright |
 | `_exponent` | How soft the edge of a spot is. Above 1 is softer. 1 when not set |
 | `pitch` | Up and down. Here a negative number looks down |

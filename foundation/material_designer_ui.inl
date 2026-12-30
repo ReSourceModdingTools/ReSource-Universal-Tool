@@ -1239,7 +1239,9 @@ bool md_unsaved(State &s, ShaderWorkspace &w)
     if (md_tutorial().active)
         return false;
     auto own = [](const std::string &path) { return !path.empty() && !ui::tutorial::in_workspace(path_utf8(path)); };
-    bool work = own(w.fields["particle-source"]) || w.edits.MemberCount() || w.renderState != w.reference;
+    bool work = own(w.fields["particle-source"]) ||
+                (w.edits.MemberCount() && (!shader_parameters_unsaved(w) || shader_parameters_of_material(s, w))) ||
+                w.renderState != w.reference;
     for (const auto *list : {&w.textures, &w.materialTextures, &w.opaqueTextures})
         for (const auto &t : *list)
             work |= own(t.dds);
@@ -1979,6 +1981,8 @@ void material_designer_open_material(State &s, const std::string &material)
     auto &w = shader_workspace();
     try
     {
+        if (!md_confirm_leave(s, w, GetActiveWindow()))
+            return;
         if (str(doc, "schema") == "resource-material-design-v1")
         {
             md_load_design(s, w, doc);

@@ -398,6 +398,8 @@ void buffers_capture_open(State &s)
             doc.Parse(read(path_utf8(path)).c_str());
             if (!doc.HasParseError() && doc.IsObject() && str(doc, "schema") == "resource-material-design-v1")
             {
+                if (!md_confirm_leave_elsewhere(s, w, GetActiveWindow()))
+                    continue;
                 s.tool = tool;
                 s.action = 0;
                 md_load_design(s, w, doc); // a saved material design: its slot files and roles
@@ -458,8 +460,7 @@ void shader_buffers_tutorial(State &s, ShaderWorkspace &w)
         if (!seen.empty())
             RSR_TUT_EVENT("buffers.loaded");
     }
-    const bool edited = w.edits.IsObject() && w.edits.MemberCount();
-    const bool unsaved = edited && !practice(shader);
+    const bool unsaved = shader_parameters_unsaved(w) && !practice(shader);
     const auto keep_view = [&w] {
         tut::on_exit([&w, props = w.props, files = w.openParameters, maximized = w.maximized, mesh = w.mesh, flat = w.flat,
                       grid = w.grid] {

@@ -478,6 +478,53 @@ void md_load_design(State &s, ShaderWorkspace &w, const V &doc)
     md_apply_uber(w);
     d.savedWork = md_design_json(s, w);
 }
+// False when no file was chosen.
+bool md_save_design(State &s, ShaderWorkspace &w)
+{
+    const auto picked = pick(false, true);
+    if (picked.empty())
+        return false;
+    const auto text = md_design_json(s, w);
+    write(path_utf8(picked), text);
+    material_designer().savedWork = text;
+    return true;
+}
+bool md_unsaved(State &s, ShaderWorkspace &w);
+// Asked before the open material is replaced or RUT closes. False keeps it.
+bool md_confirm_leave(State &s, ShaderWorkspace &w, HWND owner)
+{
+    if (!md_unsaved(s, w))
+        return true;
+    const int answer = MessageBoxW(owner, L"The material has unsaved changes. Save them first?", L"ReDesign",
+                                   MB_YESNOCANCEL | MB_ICONQUESTION);
+    return answer == IDYES ? md_save_design(s, w) : answer == IDNO;
+}
+// The same question from another page: the design is read from its own tool, whatever page is open.
+bool md_confirm_leave_elsewhere(State &s, ShaderWorkspace &w, HWND owner)
+{
+    const int tool = s.tool, action = s.action;
+    bool leave = false;
+    try
+    {
+        leave = md_bind_catalog(s) < 0 || md_confirm_leave(s, w, owner);
+    }
+    catch (const std::exception &e)
+    {
+        s.error = e.what();
+    }
+    s.tool = tool;
+    s.action = action;
+    return leave;
+}
+bool material_designer_confirm_close(HWND owner)
+{
+    auto &s = state();
+    if (md_confirm_leave_elsewhere(s, shader_workspace(), owner))
+        return true;
+    s.page = MaterialsPage;
+    s.workspace = true;
+    return false;
+}
 // Header menu commands that need a file dialog, run inside the page's error scope.
 void md_run_command(State &s, ShaderWorkspace &w)
 {
@@ -494,16 +541,10 @@ void md_run_command(State &s, ShaderWorkspace &w)
             doc.Parse(read(path_utf8(picked)).c_str());
             if (doc.HasParseError() || !doc.IsObject() || str(doc, "schema") != "resource-material-design-v1")
                 throw Error("Not a material design file");
-            md_load_design(s, w, doc);
+            if (md_confirm_leave(s, w, GetActiveWindow()))
+                md_load_design(s, w, doc);
         }
     }
     else if (command == "save-design")
-    {
-        if (auto picked = pick(false, true); !picked.empty())
-        {
-            const auto text = md_design_json(s, w);
-            write(path_utf8(picked), text);
-            material_designer().savedWork = text;
-        }
-    }
+        md_save_design(s, w);
 }

@@ -136,12 +136,8 @@ void function UpdateTitanMode( var rui, entity player, int mode )
     if ( mode == eResourceTF2MeterMode.PET )
     {
         entity titan = player.GetPetTitan()
-        string name = ResourceTitanHUD_GetNameOfTitan( titan )
-        if ( ResourceTitanData_Has( name ) )
-        {
-            RuiSetImage( rui, "goalBuildingIcon", ResourceTitanData_Get( name ).followIcon )
-            RuiSetImage( rui, "goalReadyIcon", ResourceTitanData_Get( name ).guardIcon )
-        }
+        RuiSetImage( rui, "goalBuildingIcon", ResourceTitanHUD_GetIconOfTitan( titan, false ) )
+        RuiSetImage( rui, "goalReadyIcon", ResourceTitanHUD_GetIconOfTitan( titan, true ) )
         RuiSetBool( rui, "isPetDoomed", titan.GetTitanSoul().IsDoomed() )
         RuiSetInt( rui, "goalSubState", player.GetPetTitanMode() )
     }

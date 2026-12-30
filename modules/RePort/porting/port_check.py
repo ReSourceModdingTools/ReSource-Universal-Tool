@@ -278,3 +278,118 @@ def vtf(path):
     with Path(path).open('rb') as file:
         head = file.read(64)
     return (*struct.unpack_from('<HH', head, 16), head[56]) if head[:3] == b'VTF' else None
+
+
+# ---------------------------------------------------------------- check 6: effects
+
+
+def _started(item):
+    """(key, effects that 1 rseq starts) of (key, path)."""
+    from effect_event_links import sequence_effects
+
+    where, path = item
+    return where, {name.casefold() for name in sequence_effects(Path(path).read_bytes())}
+
+
+def undrawn(asked, defined, provided):
+    """[Finding] of the started effects that draw a material or model which no pak has, or that no pak has themselves.
+
+    asked: {effect: places that start it}. defined: {effect: (whether a port made it, effect)}, the first definition of each
+    name. provided: the GUIDs of all loaded assets. Names are in lower case.
+    """
+    from efct_pack import material_asset, material_types
+    from particle_assets import draws_material, inventory
+
+    found = []
+    for name, places in sorted(asked.items()):
+        chain, seen, lost = [name], set(), set()
+        while chain:
+            if (part := chain.pop()) in seen:
+                continue
+            seen.add(part)
+            if part not in defined:
+                lost.add(('effect', part))
+                continue
+            effect = defined[part][1]
+            for element in effect['elements']:
+                if (material := element.get('material')) and draws_material(element):
+                    lost |= {('material', path) for kind in material_types(element)
+                             if key(tf2port.name_guid(path := material_asset(material, kind))) not in provided}
+            for row in inventory({'schema': 'resource-efct-pack-v1', 'effects': [effect]})['dependencies']:
+                if row['kind'] == 'effect':
+                    chain.append(row['name'])
+                elif row['kind'] == 'model' and key(tf2port.name_guid(path := f'mdl/{row["name"]}.rmdl')) not in provided:
+                    lost.add(('model', path))
+        if not lost:
+            continue
+        if name not in defined:
+            cause = 'effect is in no pak'
+        elif defined[name][0]:
+            cause = 'converted effect without all that it draws'
+        else:
+            cause = "the game's own effect of that name has lost what it draws; the port must start the converted one"
+        found.append(Finding('effects', cause, name, ', '.join(path for _, path in sorted(lost)), places=sorted(places)))
+    return found
+
+
+def effects(tools, installed, folder):
+    """Every effect that the sequences and scripts of the enabled mods start, with all that it draws."""
+    from efct_pack import effects_of
+    import sound_names
+
+    defined = {}
+    for rows, ported in ((installed.stock, False), (installed.assets, True)):  # the game registers its own first
+        for package in dict.fromkeys(row['package'] for row in rows if row['type'] == 'efct'):
+            try:
+                for effect in effects_of(package):
+                    defined.setdefault(effect['name'].casefold(), (ported, effect))
+            except ValueError as error:
+                installed.unread.append(str(error))
+    asked, wanted = defaultdict(set), defaultdict(set)
+    for mod in installed.mods:
+        for path in sound_names.text_files([mod['path']]):
+            stock = installed.game / 'platform/scripts' / sound_names.script_path(path)
+            own = set(sound_names.quoted(stock, sound_names._text(stock))) if stock.is_file() else set()
+            for text in set(sound_names.quoted(path, sound_names._text(path))) - own:
+                if (name := plain(text)) in defined:  # a quoted text that no effect has may be anything
+                    asked[name].add(f'{mod["id"]}: {path.relative_to(mod["path"]).as_posix()}')
+    for row in installed.assets:
+        if row['type'] == 'aseq':
+            wanted[row['package']].add(key(row['guid']))
+    folders, failed = exported(tools, wanted, folder)
+    installed.unread += failed
+    files = [((package, row['name']), path) for package, at in folders for row, paths in rows_of(at) for path in paths if path.suffix == '.rseq']
+    pool, _ = process_pool(None)
+    for (package, name), started in pool.map(_started, files, chunksize=64):
+        for effect in started:
+            asked[effect].add(f'{installed.paks[package]}: {name}')
+    return undrawn(asked, defined, installed.known), {'asked': len(asked), 'sequences': len(files)}
+
+
+CHECKS = {'sounds': sounds, 'effects': effects}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('game', type=Path, help='the game folder; it is only read')
+    parser.add_argument('--check', choices=sorted(CHECKS), action='append', help='all checks without this')
+    parser.add_argument('--out', type=Path, help='a JSON file for the findings')
+    args = parser.parse_args()
+    tools = tf2port.Tools()
+    installed, found, counts = Installed(tools, args.game), [], {}
+    for name in args.check or CHECKS:
+        with tempfile.TemporaryDirectory(prefix='rut-port-check-') as folder:
+            rows, counts[name] = CHECKS[name](tools, installed, Path(folder))
+        found += rows
+    if args.out:
+        args.out.write_text(json.dumps({'findings': found, 'counts': counts, 'unread': installed.unread}, indent=1), encoding='utf-8', newline='\n')
+    for row in found:
+        print(f'{row["check"]}: {row["asset"]}: {row["cause"]} ({row["detail"]})')
+    print(json.dumps(counts))
+    for text in installed.unread:
+        print('Not read:', text, file=sys.stderr)
+    return bool(found or installed.unread)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

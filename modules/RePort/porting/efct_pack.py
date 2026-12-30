@@ -50,7 +50,10 @@ def material_types(element):
 def material_asset(name, particle_type):
     """The asset that holds a particle's material in this form."""
     name = name.replace('\\', '/')
-    return 'material/' + (name[:-4] if name.casefold().endswith('.vmt') else name) + f'_{particle_type}.rpak'
+    for ending in ('.vmt', '.rson'):  # Season 3's own effects name most materials with one of these; the asset has neither
+        if name.casefold().endswith(ending):
+            name = name[:-len(ending)]
+    return f'material/{name}_{particle_type}.rpak'
 
 
 def missing_materials(effects, provided):

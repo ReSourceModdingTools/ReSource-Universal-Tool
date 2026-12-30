@@ -7,11 +7,14 @@ import sys
 
 import rut_paths
 
-for _folder in ('modules/RePort/porting', 'modules/ReBuild/ai_authoring'):
+for _folder in ('modules/RePort/porting', 'modules/ReBuild/ai_authoring', 'modules/ReInterface/rui'):
     if str(rut_paths.ROOT / _folder) not in sys.path:
         sys.path.insert(0, str(rut_paths.ROOT / _folder))
 
 import npc_mods  # noqa: E402
+import port_materials  # noqa: E402
+import port_vtf_atlas  # noqa: E402
+import rui_universal_port  # noqa: E402
 import titan_classes  # noqa: E402
 import titan_mods  # noqa: E402
 import titan_npcs  # noqa: E402
@@ -44,6 +47,11 @@ LEAVE_OUT = {
 DASH, DASH_TYPE = '_dash_core', 'npc_titan_stryder_rocketeer_dash_core'  # how a Titan dodges with this core
 # Every Titan of Titanfall 1 lands with a dome. It takes the place that the kit for a Titanfall has among the passives of Titanfall 2.
 PASSIVES = ['', '', 'pas_bubbleshield']
+# The icons of a Titan by the setting that names them, and what the HUD script of Titanfall 1 calls them.
+HUD_SCRIPT = 'scripts/vscripts/client/cl_replacement_titan_hud.nut'
+ICONS = {'core_building_icon': 'HUD_{}_CORE_BUILDING_ICON_MATERIAL', 'core_ready_icon': 'HUD_{}_CORE_ICON_MATERIAL',
+         'hud_follow_icon': 'HUD_DPAD_TITAN_FOLLOW_MATERIAL', 'hud_guard_icon': 'HUD_DPAD_TITAN_GUARD_MATERIAL'}
+ICON_PACK = 'resource_tf1_titan_icons'
 CONSTANT = r'(?m)^\s*const\s+{}\s*=\s*([\d.]+)'
 
 
@@ -61,6 +69,31 @@ def values_of(text):
 def constants(root, names):
     text = '\n'.join(decode((root / 'scripts/vscripts' / f).read_bytes()) for f in ('_consts.nut', '_settings.nut'))
     return {name: re.search(CONSTANT.format(name), text)[1] for name in names}
+
+
+def icons_of(chassis, script):
+    """{setting: material} of the icons that Titanfall 1 shows for a chassis."""
+    return {key: re.search(rf'(?m)^\s*const\s+{name.format(chassis.upper())}\s*=\s*"([^"]+)"', script)[1] for key, name in ICONS.items()}
+
+
+def icon_name(material):
+    return f'{ICON_PACK}/{material.casefold()}'
+
+
+def picture(root, material):
+    """(width, height, RGBA pixels) of a HUD material. One that adds its light to the view is as solid as it is bright."""
+    values = port_materials.parse_vmt(decode((root / f'materials/vgui/{material}.vmt').read_bytes()))['values']
+    texture = root / 'materials' / (re.sub(r'[\\/]+', '/', values['$basetexture']) + '.vtf')
+    info = port_vtf_atlas.inspect_vtf_frames(texture)
+    with texture.open('rb') as stream:
+        stream.seek(info['mip_offsets'][0])
+        pixels = port_vtf_atlas.decode_frame(stream.read(info['frame_bytes'][0]), info['width'], info['height'], info['format'])
+    if values.get('$additive', '0') != '0':
+        for at in range(0, len(pixels), 4):
+            if solid := max(pixels[at : at + 3]):
+                pixels[at : at + 3] = bytes(value * 255 // solid for value in pixels[at : at + 3])
+            pixels[at + 3] = solid
+    return info['width'], info['height'], bytes(pixels)
 
 
 def titan_class(chassis, read_old, read, known):
@@ -135,6 +168,12 @@ def build(job):
     routes = json.loads((job.game / 'mods' / BODIES / 'models.json').read_text(encoding='utf-8'))
     known = constants(old_root, ('TITAN_SHIELD_HEALTH', 'TITAN_DOOMED_HEALTH', 'TITAN_CORE_CHARGE_TIME', 'TITAN_CORE_ACTIVE_TIME', 'TITAN_CORE_BUILD_TIME'))
     rows = [titan_class(chassis, old, files.text, known) for chassis in PRIMARY]
+    script = old(HUD_SCRIPT)
+    icons = {row['id']: icons_of(row['chassis'], script) for row in rows}
+    for row in rows:
+        row['settings']['global'].update({key: icon_name(material) for key, material in icons[row['id']].items()})
+    materials = sorted({material for named in icons.values() for material in named.values()})
+    pictures = rui_universal_port.pack_pictures({icon_name(m): picture(old_root, m) for m in materials}, job.work / 'icons', ICON_PACK)
     models = sorted({routes[m] for row in rows for m in drawn(row, routes, job.report)})
     label = titan_mods.labels(job, files)
     for row in rows:
@@ -168,4 +207,5 @@ def build(job):
 
     write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, loadouts, models))
     job.report(f'Making {len(rows)} Titan classes of Titanfall 1')
-    titan_mods.add_classes(job, folder, rows, routes, root=root, tools=tools, profile=profile, mods=(BODIES, WEAPONS, GAMEPLAY), name=PACK)
+    titan_mods.add_classes(job, folder, rows, routes, root=root, tools=tools, profile=profile, mods=(BODIES, WEAPONS, GAMEPLAY),
+                           drawn=pictures, name=PACK)

@@ -1944,11 +1944,16 @@ def _relink_bundle(task, links_by_frame, allow_external):
     source, files, assets, manifest, widened = task
     results = []
     for file, frame in files:
-        if runtime_skins.add(source, file, lambda name, kind: port_models.links_material(links_by_frame[frame], name, kind)):
+        def made(name, kind, links=links_by_frame[frame]):
+            return port_models.linked_material(links, name, kind)
+        decals = runtime_skins.decals(source, file, made)
+        if runtime_skins.add(source, file, made):
             record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='runtime-skins')
         linked = port_models.relink_materials(
             file, links_by_frame[frame], required_rigid_shader='rgdc' if widened else None
         )
+        if decals:
+            linked['decals'] = decals
         native_receipt = assets / 'conversion.json'
         if native_receipt.is_file():
             record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='material-relink', details=linked)
@@ -2583,7 +2588,9 @@ def run_port(rows, options, emit=None, cancel=None):
         manifest, data = merge_projects(
             projects, run, name, deduplicate=options.get('deduplicate', True) and not options.get('merged_later'), link=True, emit=emit)
         import model_states
+        import runtime_skins
 
+        runtime_skins.link_decals(data, [row for linked in report.get('material_links', ()) for row in linked.get('decals', ())])
         report['weak_spot_models'] = model_states.add(run, manifest, data)
         report['camos'] = port_camos.convert_graph(
             manifest,

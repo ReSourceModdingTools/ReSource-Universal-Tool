@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 import re
-import struct
 import sys
 
 import rut_paths
@@ -24,7 +23,6 @@ STOCK_TOKEN = 'DEFAULT_HACK_HOLD_PROMPT'
 TOKEN = 'RESOURCE_SPECTRE_HACK_PROMPT'
 ICON = 'rui/hud/resource_dataknife_interact'
 TEXTS = 'resource/localization'
-SIDE, EDGE = 512, 4  # atlas size and the empty border around the picture
 
 
 def prompts(game, folder):
@@ -45,22 +43,8 @@ def prompts(game, folder):
 
 
 def icon(work, folder):
-    width, height, pixels = texture_comparison._rgba(HERE / 'icon.png')
-    sheet = bytearray(SIDE * SIDE * 4)
-    for row in range(height):
-        at = ((row + EDGE) * SIDE + EDGE) * 4
-        sheet[at : at + width * 4] = pixels[row * width * 4 : (row + 1) * width * 4]
-    header = struct.pack('<4s7I44x2I4s20x5I', b'DDS ', 124, 0x100F, SIDE, SIDE, SIDE * 4, 0, 1, 32, 4, b'DX10', 0x1000, 0, 0, 0, 0)
-    header += struct.pack('<5I', 29, 3, 0, 1, 0)  # RGBA8 sRGB, 2D
-    atlas = Path(f'texture/atlases/{PACK}')
-    (work / atlas).parent.mkdir(parents=True, exist_ok=True)
-    (work / atlas.with_suffix('.dds')).write_bytes(header + sheet)
-    image = dict(path=ICON, posX=EDGE, posY=EDGE, width=width, height=height)
-    entry = dict(_type='uimg', _path=f'ui_image/atlases/{PACK}.rpak', atlas=f'{atlas.as_posix()}.rpak', unkCount=0, images=[image])
-    recipe = work / 'icon.json'
-    recipe.write_text(json.dumps(dict(name=PACK, version=8, keepDevOnly=True, assetsDir=str(work), files=[entry])), encoding='utf-8')
-    names = rui_universal_port.pack_atlases([recipe], work, PACK)
-    tf2port.stage_paks([next(work.rglob(name)) for name in names], folder, 'Win64')
+    pictures = {ICON: texture_comparison._rgba(HERE / 'icon.png')}
+    tf2port.stage_paks(rui_universal_port.pack_pictures(pictures, work, PACK), folder, 'Win64')
 
 
 def build(job):

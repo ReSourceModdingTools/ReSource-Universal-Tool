@@ -38,6 +38,7 @@ ROOT_FIELDS = {
     'view model effect': (4, 'B', 0xFE, False),
     'cull_radius': (3, 'f', 0x78, 0.0),
     'maximum time step': (3, 'f', 0xD4, 0.1),
+    'minimum simulation time step': (3, 'f', 0x110, 0.0),
     'minimum CPU level': (2, 'i', 0x114, 0),
     'minimum GPU level': (2, 'i', 0x118, 0),
     'batch particle systems': (4, 'B', 0xFD, False),

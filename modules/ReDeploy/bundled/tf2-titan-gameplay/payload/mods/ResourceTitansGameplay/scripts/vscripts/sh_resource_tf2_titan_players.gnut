@@ -54,8 +54,8 @@ const float STAGGER_DAMAGE = 1000.0
 const int HATCH_BOLTS = 6
 const float SPOT_HINT_TIME = 5.0
 const string SPOT_HINT = "%moveleft% or %moveright% to climb to another spot"
-const asset HATCH_BOLT_FX = $"xo_spark_bolt"
-const asset SEGMENT_LOST_FX = $"P_titan_state_change"
+const asset HATCH_BOLT_FX = $"resource/tf2/titan_gameplay/xo_spark_bolt"
+const asset SEGMENT_LOST_FX = $"resource/tf2/titan_gameplay/P_titan_state_change"
 const vector SEGMENT_LOST_COLOR = < 1, 0.06, 0 >
 
 // The attacks that can make a Titan stumble. Names, because a list of the game has them only while the Titan weapons are on.

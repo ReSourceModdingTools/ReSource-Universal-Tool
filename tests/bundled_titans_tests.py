@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import json
 import re
+import runpy
 import struct
 import sys
 import tempfile
@@ -358,12 +359,44 @@ class OlderGame(unittest.TestCase):
             self.assertIn(line, text)
         self.assertIn('row.title = "#old_one"', text)
 
+    def test_the_data_script_knows_how_many_nose_arts_a_model_has(self):
+        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], [('mdl/a.rmdl', 30)])
+        self.assertIn('int function ResourceTF2TitanData_NoseArts( asset model )\n{\n\tif ( model == $"mdl/a.rmdl" )\n\t\treturn 30\n\treturn 0\n}', text)
+
     def test_the_titans_of_titanfall_1_are_for_players_and_land_with_a_dome(self):
         folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
         recipe = (folder / 'recipe.py').read_text(encoding='utf-8')
         self.assertIn("'mp_npcUseAllowed': 'true'", recipe)
         # The kit for a Titanfall is the third passive of a loadout.
         self.assertIn("PASSIVES = ['', '', 'pas_bubbleshield']", recipe)
+
+    def test_the_icons_of_titanfall_1_come_from_its_hud_script(self):
+        recipe = runpy.run_path(str(ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay/recipe.py'))
+        script = ('const HUD_DPAD_TITAN_FOLLOW_MATERIAL = "HUD/follow"\nconst HUD_DPAD_TITAN_GUARD_MATERIAL = "HUD/guard"\n'
+                  'const HUD_OGRE_CORE_BUILDING_ICON_MATERIAL = "HUD/a"\nconst HUD_OGRE_CORE_ICON_MATERIAL = "HUD/b"\n')
+        self.assertEqual(recipe['icons_of']('ogre', script), {
+            'core_building_icon': 'HUD/a', 'core_ready_icon': 'HUD/b', 'hud_follow_icon': 'HUD/follow', 'hud_guard_icon': 'HUD/guard'})
+        header = bytearray(80)
+        struct.pack_into('<4s3I2HI2H', header, 0, b'VTF\0', 7, 2, 80, 2, 1, 0, 1, 0)
+        struct.pack_into('<IBI2BH', header, 52, 0, 1, 0xFFFFFFFF, 0, 0, 1)
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / 'materials/vgui/hud').mkdir(parents=True)
+            (folder / 'materials/vgui/hud/a.vtf').write_bytes(bytes(header) + bytes([0, 0, 0, 255, 50, 100, 0, 255]))
+            for extra, pixels in (('', [0, 0, 0, 255, 50, 100, 0, 255]), ('"$additive" "1"', [0, 0, 0, 0, 127, 255, 0, 100])):
+                (folder / 'materials/vgui/hud/a.vmt').write_text('"Basic" { "$basetexture" "vgui\\HUD\\a" ' + extra + ' }')
+                self.assertEqual(recipe['picture'](folder, 'hud/a'), (2, 1, bytes(pixels)))
+
+    def test_the_effects_the_scripts_name_are_the_ones_that_get_converted(self):
+        folder = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay'
+        recipe = runpy.run_path(str(folder / 'recipe.py'))
+        found = recipe['script_effects'](folder / 'payload/mods/ResourceTitansGameplay')
+        self.assertIn('P_titan_state_change', found)
+        self.assertNotIn(recipe['DOME_EFFECT'], found)
+        for path in (folder / 'payload').rglob('*.gnut'):  # Season 3's copy of the same name has no materials
+            text = path.read_text(encoding='utf-8')
+            for name in found:
+                self.assertNotIn(f'$"{name}"', text, path.name)
 
     def test_every_script_reads_the_titans_of_all_mods(self):
         scripts = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts'

@@ -17,7 +17,6 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
-import rut_scratch  # noqa: E402
 import rut_job_log  # noqa: E402
 
 for _folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInterface/rui', 'modules/ReDeploy/scripts', 'modules/ReAudition/audio_authoring',
@@ -26,7 +25,7 @@ for _folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInte
         sys.path.append(str(rut_paths.ROOT / _folder))
 
 import ai_settings  # noqa: E402
-from effect_event_links import relink_project, started_effects  # noqa: E402
+from effect_event_links import started_effects  # noqa: E402
 import mod_banks  # noqa: E402
 from pilot_menu.catalog import TargetWeapons, weapon_classes  # noqa: E402
 from pilot_menu.game import Game as Tables  # noqa: E402
@@ -42,7 +41,7 @@ import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from weapon_config import scalar_settings  # noqa: E402
-from weapons import assets, attachments, configs, damage_numbers, keep, lacking, material_twins, screens, springs, status_effects  # noqa: E402
+from weapons import assets, attachments, configs, damage_numbers, keep, lacking, material_twins, screens, sequence_effects, springs, status_effects  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 CLIENT = assets.CLIENT
@@ -214,30 +213,6 @@ class Games:
         return texts.decode(path.read_bytes())
 
 
-def changed_copy(manifest, suffix):
-    """A copy of a converted project to change. The files are links: an edit replaces its file and leaves the first one alone."""
-    build = json.loads(manifest.read_text(encoding='utf-8-sig'))
-    folder = manifest.parent.with_name(manifest.parent.name + suffix)
-    before, after = Path(build['assetsDir']), folder / 'assets'
-    copies = [(p, after / p.relative_to(before)) for p in before.rglob('*') if p.is_file()]
-    for parent in {target.parent for _, target in copies}:
-        parent.mkdir(parents=True, exist_ok=True)
-    rut_scratch.by_folder(lambda pair: link(*pair), copies, lambda pair: pair[1])
-    build['assetsDir'] = str(after)
-    receipts = manifest.parent / 'provenance'  # a project merged from several models keeps their receipts here
-    if receipts.is_dir():
-        shutil.copytree(receipts, folder / receipts.name)
-    assets.write_json(folder / manifest.name, build)
-    return folder / manifest.name
-
-
-def link(source, target):
-    try:
-        os.link(source, target)
-    except OSError:  # a drive without hard links
-        shutil.copyfile(source, target)
-
-
 class Mod:
     """1 mod folder. spec holds its operations, edits(name) the edit file of a script."""
 
@@ -351,17 +326,8 @@ class Mod:
     def link_events(self, manifests):
         """Sequences start the effects of the source game, as the settings and scripts do."""
         self.named.result()
-        games, ours = self.games, self.names.effects
-        aliases = {n: f'{self.names.namespace}/{n}' for n in games.effects}
-        changed = []
-        for manifest in map(Path, manifests):
-            manifest = changed_copy(manifest, '_events')
-            changed.append(manifest)
-            found = relink_project(manifest, aliases)
-            for row in (c for edit in found['edits'] for c in edit['changes']):
-                if row['source'].casefold() not in ours:
-                    raise ValueError(f'The effect {row["source"]} of a sequence was not in the source models')
-            self.unresolved_effects |= {n for n in found['unresolved'] if n.casefold() not in games.stock_effects}
+        changed, unresolved = sequence_effects.linked(manifests, self.games.effects, self.names.effects, self.names.namespace)
+        self.unresolved_effects |= {n for n in unresolved if n.casefold() not in self.games.stock_effects}
         return changed
 
     def lost_screens(self, model, package, route):

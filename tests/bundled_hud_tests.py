@@ -220,6 +220,24 @@ void function AmmoStatusHint_OnCommsMenu( bool open )
     'client/cl_titan_cockpit.nut': """global function ClTitanCockpit_Init
 void function ShowRUIHUD( entity cockpit )
 {
+\tint cameraAttachId = cockpit.LookupAttachment( "CAMERA" )
+\tvector cameraOrigin = cockpit.GetAttachmentOrigin( cameraAttachId )
+\tint lowerScreenAttachId = cockpit.LookupAttachment( "COCKPIT_HUD_BOTTOM" )
+\tvector lowerScreenOrigin = cockpit.GetAttachmentOrigin( lowerScreenAttachId )
+\tint instrument1AttachId = cockpit.LookupAttachment( "COCKPIT_OBJ_1" )
+\tvector instrument1Origin = cockpit.GetAttachmentOrigin( instrument1AttachId )
+\tvector instrument1Angles = cockpit.GetAttachmentAngles( instrument1AttachId )
+\tRuiTopology_UpdatePos( clGlobal.topoTitanCockpitLowerHud, lowerScreenOrigin, a, b )
+\tRuiTopology_UpdatePos( clGlobal.topoTitanCockpitInstrument1, instrument1Origin, a, b )
+\tfile.cockpitLowerRui = CreateTitanCockpitLowerRui( $"ui/ajax_cockpit_lower.rpak" )
+\tRuiTrackFloat( file.cockpitLowerRui, "dashFrac", player, RUI_TRACK_PLAYER_SUIT_POWER )
+\tRuiTrackFloat3( file.cockpitLowerRui, "playerEyeAngles", player, RUI_TRACK_EYEANGLES_FOLLOW )
+
+\tvar instrument1Rui = CreateTitanCockpitInstrument1Rui( $"ui/ajax_cockpit_insturment1.rpak" )
+\tRuiTrackFloat3( instrument1Rui, "playerEyeAngles", player, RUI_TRACK_EYEANGLES_FOLLOW )
+
+\tRuiSetInt( file.cockpitRui, "numDashSegments", numDashPips )
+\tRuiSetInt( file.cockpitLowerRui, "numDashSegments", numDashPips )
 \tstring titanName = "vanguard"//GetTitanCharacterName( player )
 \t//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_NONE )
 \t//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_COCKPIT )
@@ -485,6 +503,43 @@ class HudTests(unittest.TestCase):
         self.assertRegex(warnings, r'\telse\n\t\{\n\t\tResourceTitanHUD_ShowOtherWarnings\( player, borderColor \)\n\t\}\n\}')
         for part in ('\telse if ( StatusEffect_Get( player, eStatusEffect.lockon_detected_titan ) )\n\t{\n', '"#THERMITE_WARNING"', '\telse if ( weapon'):
             self.assertIn(part, warnings)
+
+    def test_a_cockpit_without_an_attachment_misses_only_that_screen(self):
+        cockpit = (self.build() / 'overrides/scripts/vscripts/client/cl_titan_cockpit.nut').read_text()
+        show = cockpit[cockpit.index('void function ShowRUIHUD'):].split('\n}\n')[0]
+
+        def left(*missing):
+            """The lines that run on a model without these attachments."""
+            lines, skip, depth = [], False, 0
+            for line in show.splitlines():
+                text = line.strip()
+                if depth:
+                    depth += {'{': 1, '}': -1}.get(text, 0)
+                elif skip:
+                    skip, depth = False, int(text == '{')
+                elif (found := re.fullmatch(r'if \( (\w+) > 0 \)', text)) and found[1] in missing:
+                    skip = True
+                else:
+                    lines.append(text)
+            return '\n'.join(lines)
+
+        lower, instrument = 'lowerScreenAttachId', 'instrument1AttachId'
+        screens = {lower: ('topoTitanCockpitLowerHud', 'file.cockpitLowerRui'), instrument: ('topoTitanCockpitInstrument1', 'instrument1Rui')}
+        for missing in ((), (lower,), (instrument,), (lower, instrument)):
+            for ident, names in screens.items():
+                for name in names:
+                    (self.assertNotIn if ident in missing else self.assertIn)(name, left(*missing))
+            self.assertIn('RuiSetInt( file.cockpitRui, "numDashSegments", numDashPips )', left(*missing))
+        # An attachment that is not there is not read either, and the model decides, not the name of the Titan.
+        for ident in screens:
+            for line in re.findall(rf'.*GetAttachment(?:Origin|Angles)\( {ident} \).*', show):
+                self.assertRegex(line, rf'= {ident} > 0 \? .* : <0, 0, 0>$')
+
+    def test_a_titan_of_another_mod_brings_its_icons_in_its_settings(self):
+        scripts = BUNDLED / 'payload/mods/ResourceTitanfallHUD/scripts/vscripts'
+        text = (scripts / 'cl_resource_titan_hud.gnut').read_text(encoding='utf-8')
+        for field in self.recipe.TITAN_ICONS.values():
+            self.assertIn(f'"{field}"', text)
 
     def test_a_changed_game_file_names_the_operation(self):
         edit = self.recipe.hud_overrides.Edit('a.gnut', 'nothing here')

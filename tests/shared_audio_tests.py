@@ -3,6 +3,7 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -11,8 +12,10 @@ for folder in ('modules/ReDeploy/scripts', 'modules/RePort/porting', 'modules/Re
     sys.path.insert(0, str(ROOT / folder))
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
+import universal_shared_audio as shared_audio  # noqa: E402
 import bank_states  # noqa: E402
 import mod_banks  # noqa: E402
+import port_sounds  # noqa: E402
 import shared_bank  # noqa: E402
 from miles_records import u32  # noqa: E402
 from miles_v40_pack import bank_file, bank_tables, stream_header  # noqa: E402
@@ -129,9 +132,12 @@ class SharedAudio(unittest.TestCase):
         (self.game / 'mods').mkdir()
         (self.game / 'mods/mods.vdf').write_text('"ModList"\n{\n\t"Test.One"\t\t"1"\n\t"Test.Two"\t\t"1"\n\t"Test.Own"\t\t"1"\n}\n')
         (self.game / mod_banks.PROJECT).write_bytes(project())
+        workspace = self.game.parent / 'workspace'
+        workspace.mkdir()
         self.voices = mock.Mock(return_value=[])
         for tool, target, value in ((redeploy, '_home', Path), (redeploy, '_game_closed', lambda game: None),
-                                    (replug, 'refresh_voices', self.voices)):
+                                    (replug, 'refresh_voices', self.voices),
+                                    (shared_audio.rut_paths, 'WORKSPACE', workspace)):
             patch = mock.patch.object(tool, target, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -207,6 +213,18 @@ class SharedAudio(unittest.TestCase):
         redeploy.merge(self.game)
         self.assertFalse((self.ship / 'resource_shared_audio.mbnk').exists())
 
+    def test_what_a_mod_asks_for_is_read_once_until_it_changes(self):
+        script = self.game / 'mods/Own/scripts/vscripts/own.gnut'
+        script.parent.mkdir(parents=True)
+        script.write_text('EmitSoundOnEntity( player, "Only.One" )\n')
+        ask = lambda: shared_audio.asked(self.game, ['mods/Own'], {self.ship / 'one_bank.mbnk'}, set())  # noqa: E731
+        with mock.patch.object(port_sounds, 'names_said', wraps=port_sounds.names_said) as reader:
+            self.assertEqual(ask(), {'one_bank': {'mods/Own': ['only_one']}})
+            self.assertEqual(ask(), {'one_bank': {'mods/Own': ['only_one']}})
+            self.assertEqual(reader.call_count, 1)
+            script.write_text('EmitSoundOnEntity( player, "quiet" ) \n\n')
+            self.assertEqual(ask(), {'one_bank': {'mods/Own': ['quiet']}})
+
     def test_a_changed_member_is_merged_again(self):
         redeploy.merge(self.game)
         write_bank(self.ship, 'two_bank', 2, 1, {'tone': b'new tones'}, {'shot': [('play', 'tone')]})
@@ -228,6 +246,16 @@ class SharedAudio(unittest.TestCase):
         write_bank(self.ship, 'one_bank', 1, 1, {'tone': b'one tone'}, {'shot': [('play', 'tone')]})
         redeploy.set_enabled(self.game, 'Test.Two', False)
         self.assertEqual(self.lists(), {'Two', 'Own', 'ReSourceSharedAudio'})  # Two is off, so its list stays
+
+
+class EndedTexts(unittest.TestCase):
+    def test_only_texts_with_an_end_count(self):
+        self.assertEqual(port_sounds.ended_texts(b'\1name_a\0abc\0no end\1x\0 name.b\0last', 4), {'name_a', ' name.b'})
+
+    def test_a_long_run_without_an_end_is_read_once(self):
+        started = time.monotonic()
+        self.assertEqual(port_sounds.ended_texts(b'w' * 4_000_000 + b'\1name\0', 4), {'name'})
+        self.assertLess(time.monotonic() - started, 5)
 
 
 class StateNumbers(unittest.TestCase):

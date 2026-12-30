@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_job_log  # noqa: E402
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import csv
@@ -149,6 +150,26 @@ def package_content(packages, work):
     return sequences, models, settings
 
 
+def _different(packages):
+    """The packages without the copies: a mod can hold 1 package for each folder the game reads."""
+    packages = list(packages)
+    sizes = Counter(p.stat().st_size for p in packages)
+    keep = {}
+    for package in packages:
+        size, digest = package.stat().st_size, package
+        if sizes[size] > 1:
+            with package.open('rb') as file:
+                digest = file_digest(file, 'sha256').digest()
+        keep.setdefault(digest, package)
+    return list(keep.values())
+
+
+def ended_texts(data, letters):
+    """The texts of this many or more letters that end with a zero byte. Every run is read once: a search that tries again
+    from each letter of a long run without an end, such as the pixels of a texture, takes the square of its length."""
+    return {text.decode('ascii') for text, end in re.findall(rb'([ -~]{%d,}+)(\0?)' % letters, data) if end}
+
+
 def names_said(folders, packages, wanted):
     """The event keys of wanted that texts or packages say: scripts, settings, and the events of sequences."""
     found = set()
@@ -161,12 +182,11 @@ def names_said(folders, packages, wanted):
     packages = [Path(p) for p in packages] if wanted - found else []
     if packages:
         holders = {row['file_name'] for row in _inventory(packages) if row['type'] in ('aseq', 'stgs')}
-        packages = [p for p in packages if p.name in holders]
+        packages = _different(p for p in packages if p.name in holders)
         with tempfile.TemporaryDirectory(prefix='names-said-', dir=rut_paths.WORKSPACE) as work:
             unpack(packages, work)
             for package in packages:
-                texts = re.findall(rb'[ -~]{4,}(?=\0)', unpacked(package, work))
-                found |= wanted.intersection(event_key(text.decode('ascii')) for text in set(texts))
+                found |= wanted.intersection(map(event_key, ended_texts(unpacked(package, work), min(map(len, wanted)))))
     return found
 
 

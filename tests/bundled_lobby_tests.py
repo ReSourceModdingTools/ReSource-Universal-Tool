@@ -150,7 +150,7 @@ class Boosts(unittest.TestCase):
 
 class Motes(unittest.TestCase):
     def test_the_effect_names_the_converted_material(self):
-        element = {'material': 'particle\\x.vmt', **{k: [] for k in ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints')}}
+        element = {'name': 'ns/P_menu_motes', 'children': [], 'material': 'particle\\x.vmt', **{k: [] for k in ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints')}}
         source = 'materials/particle/x.vmt'
 
         def convert(path, out, group, stem, target):
@@ -161,13 +161,18 @@ class Motes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(scene, 'import_material', convert), \
                 mock.patch.object(scene, 'pack'), mock.patch.object(scene.effects, 'write') as write, \
                 mock.patch.object(scene.effects, 'needs', return_value=({source: ['ptcu']}, [])), \
-                mock.patch.object(scene.effects, 'compiled', return_value={'effects': [{'elements': [element]}]}):
+                mock.patch.object(scene.effects, 'compiled', return_value={'effects': [{'name': 'ns/P_menu_motes', 'elements': [element]}]}):
             game = mock.Mock()
-            game.files.materials.return_value = {source: Path('x.vmt')}
-            scene.motes(game, Path(folder) / 'motes', 'motes')
+            game.files.source.id, game.files.names = 'tf2', {source}
+            game.files.source.model_files.return_value = []
+            game.files.digests.return_value = {source: '1' * 64}
+            game.files.materials.return_value = {source: Path(folder) / 'motes/source/materials/resource/tf2/particle/x_11111111.vmt'}
+            _, names = scene.motes(game, Path(folder) / 'motes', 'motes')
         written = write.call_args.args[0]['effects'][0]
-        self.assertEqual(written['elements'][0]['material'], f'particle/{scene.NAMESPACE}/x.vmt')
+        self.assertEqual(written['elements'][0]['material'], 'resource/tf2/particle/x_11111111.vmt')
         self.assertEqual(len(written['dependencies']), 1)
+        self.assertRegex(written['name'], r'^resource/tf2/P_menu_motes_[0-9a-f]{8}$')
+        self.assertEqual(names['ns/p_menu_motes'], written['name'])
 
 
 class Bloom(unittest.TestCase):

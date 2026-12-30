@@ -122,7 +122,7 @@ class PortSteps(Folder):
     def test_the_sequences_start_converted_effects_and_only_a_client_loads_them(self):
         made, calls, own, _ = self.ported({'particles/a.pcf': 0})
         ((models, options),) = made
-        self.assertEqual((models, options['source'], options['namespace']), (['models/a.mdl'], own, 'resource/pack'))
+        self.assertEqual((models, options['source'], options['name']), (['models/a.mdl'], own, 'pack'))
         self.assertEqual(calls['change'](['m']), ['m+first+effects'])
         self.assertEqual(calls['drawn']({}), ['effects.rpak'])
 

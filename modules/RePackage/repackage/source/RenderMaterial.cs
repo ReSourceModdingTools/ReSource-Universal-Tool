@@ -44,7 +44,9 @@ internal static partial class RenderAssets
             return family;
         string route = PartialName(input.Path, "material/");
         int marker = route.LastIndexOf('_');
-        return marker < 0 ? "" : route[(marker + 1)..].ToLowerInvariant();
+        string suffix = marker < 0 ? "" : route[(marker + 1)..].ToLowerInvariant();
+        // A material of TF|2 stores no family, and the game's own ones (code_private/ui) have none.
+        return input.Version != 7 || LegacyMaterialFamilies.Contains(suffix) ? suffix : "";
     }
 
     internal static bool IsParticleMaterial(AssetInput input) =>
@@ -57,10 +59,10 @@ internal static partial class RenderAssets
         string name = StringValue(Option(input, meta, "name"), "name");
         string family = MaterialFamily(input, meta);
         int familyIndex = Array.IndexOf(legacy ? LegacyMaterialFamilies : MaterialFamilies, family);
-        if (familyIndex < 0)
+        if (familyIndex < 0 && !(legacy && family.Length == 0))
             throw new InvalidDataException($"Unsupported material shader family '{family}' for RPak v{input.Version}.");
         if (name.Length == 0)
-            name = PartialName(input.Path, "material/", "_" + family);
+            name = PartialName(input.Path, "material/", family.Length == 0 ? "" : "_" + family);
         byte[] nameBytes = NameBytes(name);
         byte[] surface1 = NameBytes(StringValue(Option(input, meta, "surfaceProp"), "surfaceProp", "default"));
         string surface2Name = StringValue(Option(input, meta, "surfaceProp2"), "surfaceProp2");
@@ -139,7 +141,7 @@ internal static partial class RenderAssets
         for (int i = 0; i < references.Length; i++)
         {
             JsonElement value = Option(input, meta, MaterialReferences[i]);
-            references[i] = value.ValueKind == JsonValueKind.Undefined && i < 4 && (!legacy || i != 3)
+            references[i] = value.ValueKind == JsonValueKind.Undefined && family.Length != 0 && i < 4 && (!legacy || i != 3)
                 ? DefaultDepthMaterial(i, family, culling)
                 : OptionalReference(input, value);
         }

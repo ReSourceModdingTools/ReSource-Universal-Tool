@@ -599,6 +599,21 @@ def material_slots(exe, root):
     assert image.target(header + 104) - image.target(header + 96) == pixel_textures * 8
 
 
+def material_without_family(exe, root):
+    """The game's own TF|2 materials (code_private/ui) have no shader suffix. They keep their whole name."""
+    manifest, document = fixture(root)
+    (root / "assets/material/code_private").mkdir(parents=True)
+    for name in ("ui", "ui_mrt"):
+        (root / f"assets/material/code_private/{name}.uber").write_bytes(bytes(16))
+        (root / f"assets/material/code_private/{name}.json").write_text(json.dumps(
+            {"shaderType": "", "shaderSet": "0xABC0000000000001", "width": 1, "height": 1, "textures": {}}
+        ), encoding="utf-8")
+        document.update(name=name, version=7, files=[{"_type": "matl", "_path": f"material/code_private/{name}.rpak"}])
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        invoke(exe, manifest)
+        assert f"\0code_private/{name}\0".encode() in b"\0" + bytes(Image(root / f"built/{name}.rpak").data), name
+
+
 def empty_image(exe, root):
     """An image without an area has infinite anchors and ratios in the game's own atlases. They are packed as they are."""
     manifest, document = fixture(root)
@@ -749,6 +764,8 @@ def main():
         material_slots(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         empty_image(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        material_without_family(args.executable, Path(directory))
     print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 

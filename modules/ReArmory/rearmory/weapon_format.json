@@ -27,6 +27,8 @@
     "config_folder": "config",
     "scripts_folder": "scripts",
     "export_request_file": "export-request.json",
+    "original_file": "original-weapon",
+    "originals_folder": "rearmory_originals",
     "weapon_name_pattern": "[A-Za-z_][A-Za-z0-9_]*",
     "default_source_profile": "tf2",
     "new_source_profile": "new",

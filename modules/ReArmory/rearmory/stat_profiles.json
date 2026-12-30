@@ -1,27 +1,36 @@
 {
   "schema": "resource-rearmory-stats-v1",
-  "note": "Derived-stat definitions are data, not code. Expressions use weapon setting keys with + - * / min max. Keys observed in shipped TF|2 and Season 3 weapon configurations. defaults apply only when a weapon does not author the key. Stats: decimals and unit_position (before or after) format the value. sections: rows of label + keys (+ tags shown in each field); a section with references true shows reference rows. mod_labels: display names for mod keys (fnmatch patterns).",
+  "note": "Derived-stat definitions are data, not code. Expressions use weapon setting keys with + - * / min max. Keys observed in shipped TF|2 and Season 3 weapon configurations. defaults apply only when a weapon does not author the key. Stats: decimals and unit_position (before or after) format the value. peer_keys: a stat range comes from the weapons that share the value of the first of these keys that the weapon sets, else from all weapons; range_quantiles cut the ends of that range so 1 odd weapon does not flatten every bar. edit: the fields of the Edit weapon panel; scale is shown value per stored value; choices set 1 or more keys, and values other weapons use are added to them. sections: rows of label + keys (+ tags shown in each field); a section with references true shows reference rows. mod_labels: display names for mod keys (fnmatch patterns); other mods show their own name with spaces.",
   "defaults": {
-    "projectiles_per_shot": 1
+    "projectiles_per_shot": 1,
+    "fire_mode": "automatic",
+    "is_semi_auto": "0"
   },
+  "peer_keys": [
+    "weapon_type_flags"
+  ],
+  "range_quantiles": [
+    0,
+    0.95
+  ],
   "stats": [
     {
       "id": "damage_near",
-      "label": "Damage near",
+      "label": "Damage (near)",
       "expr": "damage_near_value",
       "unit": "",
       "decimals": 0
     },
     {
       "id": "damage_far",
-      "label": "Damage far",
+      "label": "Damage (far)",
       "expr": "damage_far_value",
       "unit": "",
       "decimals": 0
     },
     {
       "id": "headshot",
-      "label": "Headshot",
+      "label": "Headshot multiplier",
       "expr": "damage_headshot_scale",
       "unit": "x",
       "decimals": 1,
@@ -30,13 +39,13 @@
     {
       "id": "fire_rate",
       "label": "Fire rate",
-      "expr": "fire_rate",
-      "unit": "/s",
-      "decimals": 1
+      "expr": "fire_rate * 60",
+      "unit": "rpm",
+      "decimals": 0
     },
     {
       "id": "magazine",
-      "label": "Magazine",
+      "label": "Magazine size",
       "expr": "ammo_clip_size",
       "unit": "",
       "decimals": 0
@@ -57,7 +66,7 @@
     },
     {
       "id": "dps",
-      "label": "Damage per sec",
+      "label": "DPS",
       "expr": "damage_near_value * projectiles_per_shot * fire_rate",
       "unit": "",
       "decimals": 0
@@ -82,6 +91,97 @@
           "damage_very_far_value"
         ]
       ]
+    }
+  ],
+  "edit": [
+    {
+      "key": "printname",
+      "label": "Name",
+      "control": "text"
+    },
+    {
+      "key": "fire_mode",
+      "label": "Fire mode",
+      "control": "choice",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "fire_mode": "automatic",
+            "is_semi_auto": "0"
+          }
+        },
+        {
+          "label": "Semi-auto",
+          "set": {
+            "fire_mode": "automatic",
+            "is_semi_auto": "1"
+          }
+        },
+        {
+          "label": "Offhand",
+          "set": {
+            "fire_mode": "offhand"
+          }
+        },
+        {
+          "label": "Offhand, instant",
+          "set": {
+            "fire_mode": "offhandInstant"
+          }
+        },
+        {
+          "label": "Offhand, hybrid",
+          "set": {
+            "fire_mode": "offhandHybrid"
+          }
+        },
+        {
+          "label": "Offhand, melee",
+          "set": {
+            "fire_mode": "offhandMelee"
+          }
+        },
+        {
+          "label": "Offhand, melee hybrid",
+          "set": {
+            "fire_mode": "offhandMeleeHybrid"
+          }
+        }
+      ]
+    },
+    {
+      "key": "damage_near_value",
+      "label": "Damage (near)",
+      "control": "slider",
+      "decimals": 0
+    },
+    {
+      "key": "damage_far_value",
+      "label": "Damage (far)",
+      "control": "slider",
+      "decimals": 0
+    },
+    {
+      "key": "ammo_clip_size",
+      "label": "Magazine size",
+      "control": "slider",
+      "decimals": 0
+    },
+    {
+      "key": "reload_time",
+      "label": "Reload",
+      "control": "slider",
+      "decimals": 2,
+      "unit": "s"
+    },
+    {
+      "key": "fire_rate",
+      "label": "Fire rate",
+      "control": "slider",
+      "decimals": 0,
+      "unit": "rpm",
+      "scale": 60
     }
   ],
   "sections": [
@@ -124,7 +224,7 @@
       "label": "Damage",
       "rows": [
         {
-          "label": "Near and far",
+          "label": "Damage (near), (far)",
           "keys": [
             "damage_near_value",
             "damage_far_value"
@@ -135,7 +235,7 @@
           ]
         },
         {
-          "label": "Very far",
+          "label": "Damage (very far)",
           "keys": [
             "damage_very_far_value"
           ]
@@ -158,7 +258,7 @@
           ]
         },
         {
-          "label": "Headshot",
+          "label": "Headshot multiplier",
           "keys": [
             "damage_headshot_scale"
           ]
@@ -169,7 +269,7 @@
       "label": "Ammo and handling",
       "rows": [
         {
-          "label": "Magazine",
+          "label": "Magazine size",
           "keys": [
             "ammo_clip_size"
           ]
@@ -193,8 +293,8 @@
             "reload_time_late1"
           ],
           "tags": [
-            "reload_time",
-            "late1"
+            "full",
+            "late 1"
           ]
         },
         {
@@ -203,7 +303,7 @@
             "reload_time_late2"
           ],
           "tags": [
-            "late2"
+            "late 2"
           ]
         },
         {
@@ -218,14 +318,14 @@
           ]
         },
         {
-          "label": "ADS zoom",
+          "label": "ADS zoom and time",
           "keys": [
             "zoom_fov",
             "zoom_time_in"
           ],
           "tags": [
-            "zoom_fov",
-            "time_in"
+            "FOV",
+            "time"
           ]
         },
         {
@@ -234,7 +334,7 @@
             "zoom_time_out"
           ],
           "tags": [
-            "time_out"
+            "time"
           ]
         }
       ]
@@ -244,7 +344,7 @@
       "references": true,
       "rows": [
         {
-          "label": "First person model",
+          "label": "View model",
           "keys": [
             "viewmodel"
           ]
@@ -289,6 +389,53 @@
     "redline_sight": "HCOG Ranger",
     "threat_scope": "Threat scope",
     "pro_screen": "Gun ready",
-    "burn_mod_*": "Amped weapon"
+    "burn_mod_*": "Amped weapon",
+    "bullets_mag_l1*": "Light magazine, level 1",
+    "bullets_mag_l2*": "Light magazine, level 2",
+    "bullets_mag_l3*": "Light magazine, level 3",
+    "bullets_mag_l4*": "Light magazine, level 4",
+    "highcal_mag_l1*": "Heavy magazine, level 1",
+    "highcal_mag_l2*": "Heavy magazine, level 2",
+    "highcal_mag_l3*": "Heavy magazine, level 3",
+    "highcal_mag_l4*": "Heavy magazine, level 4",
+    "energy_mag_l1*": "Energy magazine, level 1",
+    "energy_mag_l2*": "Energy magazine, level 2",
+    "energy_mag_l3*": "Energy magazine, level 3",
+    "energy_mag_l4*": "Energy magazine, level 4",
+    "sniper_mag_l1*": "Sniper magazine, level 1",
+    "sniper_mag_l2*": "Sniper magazine, level 2",
+    "sniper_mag_l3*": "Sniper magazine, level 3",
+    "sniper_mag_l4*": "Sniper magazine, level 4",
+    "shotgun_bolt_l1*": "Shotgun bolt, level 1",
+    "shotgun_bolt_l2*": "Shotgun bolt, level 2",
+    "shotgun_bolt_l3*": "Shotgun bolt, level 3",
+    "shotgun_bolt_l4*": "Shotgun bolt, level 4",
+    "barrel_stabilizer_l1*": "Barrel stabilizer, level 1",
+    "barrel_stabilizer_l2*": "Barrel stabilizer, level 2",
+    "barrel_stabilizer_l3*": "Barrel stabilizer, level 3",
+    "barrel_stabilizer_l4*": "Barrel stabilizer, level 4",
+    "stock_sniper_l1*": "Sniper stock, level 1",
+    "stock_sniper_l2*": "Sniper stock, level 2",
+    "stock_sniper_l3*": "Sniper stock, level 3",
+    "stock_sniper_l4*": "Sniper stock, level 4",
+    "stock_tactical_l1*": "Standard stock, level 1",
+    "stock_tactical_l2*": "Standard stock, level 2",
+    "stock_tactical_l3*": "Standard stock, level 3",
+    "stock_tactical_l4*": "Standard stock, level 4",
+    "laser_sight_l1*": "Laser sight, level 1",
+    "laser_sight_l2*": "Laser sight, level 2",
+    "laser_sight_l3*": "Laser sight, level 3",
+    "laser_sight_l4*": "Laser sight, level 4",
+    "optic_cq_hcog_classic": "1x HCOG Classic",
+    "optic_cq_hcog_bruiser": "2x HCOG Bruiser",
+    "optic_cq_holosight": "1x HOLO",
+    "optic_cq_holosight_variable": "1x-2x Variable Holo",
+    "optic_ranged_hcog": "3x HCOG Ranger",
+    "optic_ranged_aog_variable": "2x-4x Variable AOG",
+    "optic_cq_threat": "1x Digital Threat",
+    "optic_sniper": "6x Sniper",
+    "optic_sniper_variable": "4x-8x Variable Sniper",
+    "optic_sniper_threat": "4x-10x Digital Sniper Threat",
+    "survival_finite_ammo": "Limited ammo"
   }
 }

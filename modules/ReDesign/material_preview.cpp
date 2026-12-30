@@ -2208,36 +2208,33 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, ui
 
 namespace
 {
-// Thumbnails above the U-THUMB sides: one texture per request and side on the service's (ImGui) device, kept
-// while drawn and released the frame after their last use (render thread only).
+// Thumbnails for a displayed size: one texture per request and side on the service's (ImGui) device, kept while drawn
+// and released the frame after their last use (render thread only). The interface draws them 1:1, so a small picture
+// is never a larger one squeezed through a bilinear sample.
 struct SizedThumb
 {
-    ComPtr<ID3D11ShaderResourceView> srv;
-    int used = 0;
+    ComPtr<ID3D11ShaderResourceView> srv; // null while the render is pending
+    ui::ThumbKey subject = 0;             // the request without its side
+    int first = 0, used = 0;
 };
 std::unordered_map<ui::ThumbKey, SizedThumb> g_sized_thumbs;
+std::unordered_map<ui::ThumbKey, ui::ThumbKey> g_sized_latest; // subject to its last finished thumbnail
 ID3D11Device *g_sized_device = nullptr;
 int g_sized_sweep = -1;
 }
 
 unsigned material_preview_thumb_side(unsigned pixels)
 {
-    // U-THUMB sides first; above them the side rounds up to a 64 px step so a resizing grid re-renders in steps.
+    // The displayed size itself; above the U-THUMB sides it rounds up to a 64 px step so a resizing grid re-renders in
+    // steps.
     constexpr unsigned kMaxSide = unsigned(D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION / kSupersample);
-    if (pixels <= ui::thumb_side(ui::ThumbSize::Small))
-        return ui::thumb_side(ui::ThumbSize::Small);
     if (pixels <= ui::thumb_side(ui::ThumbSize::Large))
-        return ui::thumb_side(ui::ThumbSize::Large);
+        return std::max(pixels, 1u);
     return std::min((pixels + 63u) / 64u * 64u, kMaxSide);
 }
 
 ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, unsigned pixels)
 {
-    const unsigned side = material_preview_thumb_side(pixels);
-    if (side <= ui::thumb_side(ui::ThumbSize::Small))
-        return material_preview_thumb(request, ui::ThumbSize::Small);
-    if (side <= ui::thumb_side(ui::ThumbSize::Large))
-        return material_preview_thumb(request, ui::ThumbSize::Large);
     auto &s = service();
     material_preview_tick();
     const int frame = ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : 0;
@@ -2249,24 +2246,45 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
     if (device != g_sized_device)
     {
         g_sized_thumbs.clear();
+        g_sized_latest.clear();
         g_sized_device = device;
     }
     if (frame != g_sized_sweep)
     {
         g_sized_sweep = frame;
         std::erase_if(g_sized_thumbs, [frame](const auto &e) { return frame - e.second.used > 1; });
+        std::erase_if(g_sized_latest, [](const auto &e) { return !g_sized_thumbs.contains(e.second); });
     }
     auto r = request;
-    r.side = side;
+    r.side = material_preview_thumb_side(pixels);
     const auto key = material_preview_key(r);
     ui::ThumbResult out;
-    if (const auto found = g_sized_thumbs.find(key); found != g_sized_thumbs.end())
+    auto &entry = g_sized_thumbs[key];
+    entry.used = frame;
+    if (entry.srv)
     {
-        found->second.used = frame;
-        out.texture = ImTextureRef(reinterpret_cast<ImTextureID>(found->second.srv.Get()));
+        out.texture = ImTextureRef(reinterpret_cast<ImTextureID>(entry.srv.Get()));
         out.ready = true;
         return out;
     }
+    if (!entry.subject)
+    {
+        auto subject = request;
+        subject.side = 0;
+        entry.subject = material_preview_key(subject);
+        entry.first = frame;
+    }
+    // Until this size is rendered the subject's last picture stands in, and a size that is still changing (a dragged
+    // slider or divider) is not rendered.
+    if (const auto latest = g_sized_latest.find(entry.subject); latest != g_sized_latest.end())
+        if (const auto found = g_sized_thumbs.find(latest->second); found != g_sized_thumbs.end() && found->second.srv)
+        {
+            found->second.used = frame;
+            out.texture = ImTextureRef(reinterpret_cast<ImTextureID>(found->second.srv.Get()));
+            out.ready = out.pending = true;
+            if (frame - entry.first < 2)
+                return out;
+        }
     const auto image = material_preview_poll(r);
     if (!image || image->cancelled)
     {
@@ -2278,6 +2296,7 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
     {
         out.failed = !image->error.empty();
         out.pending = !out.failed;
+        out.ready = false;
         return out;
     }
     D3D11_TEXTURE2D_DESC d{};
@@ -2290,29 +2309,35 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
     d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     D3D11_SUBRESOURCE_DATA init{image->image.rgba.data(), d.Width * 4, 0};
     ComPtr<ID3D11Texture2D> texture;
-    SizedThumb entry;
+    ComPtr<ID3D11ShaderResourceView> view;
     if (FAILED(device->CreateTexture2D(&d, &init, &texture)) ||
-        FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, &entry.srv)))
+        FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, &view)))
     {
         out.failed = true;
+        out.ready = out.pending = false;
         return out;
     }
-    entry.used = frame;
+    entry.srv = std::move(view);
+    g_sized_latest[entry.subject] = key;
     out.texture = ImTextureRef(reinterpret_cast<ImTextureID>(entry.srv.Get()));
     out.ready = true;
-    g_sized_thumbs.emplace(key, std::move(entry));
+    out.pending = false;
     return out;
 }
 
-std::string material_preview_failure(const MaterialPreviewRequest &request, ui::ThumbSize size)
+std::string material_preview_failure(const MaterialPreviewRequest &request, unsigned pixels)
 {
     auto r = request;
-    r.side = ui::thumb_side(size);
+    r.side = material_preview_thumb_side(pixels);
     const auto key = material_preview_key(r);
     auto &s = service();
     std::lock_guard lock(s.mu);
     const auto image = find_image(s, key);
     return image ? image->error : std::string();
+}
+std::string material_preview_failure(const MaterialPreviewRequest &request, ui::ThumbSize size)
+{
+    return material_preview_failure(request, ui::thumb_side(size));
 }
 
 ui::ThumbSource material_preview_source(const MaterialPreviewRequest &request)

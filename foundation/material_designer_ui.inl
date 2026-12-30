@@ -107,10 +107,11 @@ bool redesign_row(ui::ThumbRow row, const char *path, const ShaderLibraryItem *i
         MaterialPreviewRequest req;
         if (shader_native_request(*item, MaterialPreviewShape::Sphere, req))
         {
-            const auto res = material_preview_thumb(req, ui::ThumbSize::Small);
+            const auto pixels = unsigned(std::ceil(m.thumb * ImGui::GetIO().DisplayFramebufferScale.x));
+            const auto res = material_preview_thumb(req, pixels);
             ui::apply_thumb(row, res);
             if (res.failed)
-                failure = material_preview_failure(req, ui::ThumbSize::Small);
+                failure = material_preview_failure(req, pixels);
         }
         if (!failure.empty())
         {

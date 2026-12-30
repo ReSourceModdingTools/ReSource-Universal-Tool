@@ -1234,7 +1234,7 @@ CompileResult compile_scene(const Document &input, CompileOptions options)
                     {
                         const auto &v = terrain.vertices[indexed.indices[j]];
                         triangle.vertices[j] = {point(v.position), normalized(point(v.normal)), v.uv, v.color,
-                                                v.material_weights, v.tangent};
+                                                {1, 0, 0, 0}, v.tangent};
                     }
                     triangle.material = triangle_material(indexed, triangle);
                     if (unpainted && triangle.material < r.materials.size())
@@ -1268,7 +1268,7 @@ CompileResult compile_scene(const Document &input, CompileOptions options)
                 {
                     auto &v = terrain.vertices[indexed.indices[j]];
                     triangle.vertices[j] = {point(v.position), normalized(point(v.normal)), v.uv, v.color,
-                                            v.material_weights, v.tangent};
+                                            {1, 0, 0, 0}, v.tangent};
                     extend(batch.bounds, triangle.vertices[j].position);
                 }
                 triangle.material = triangle_material(indexed, triangle);

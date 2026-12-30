@@ -299,10 +299,8 @@ TerrainVertex blend_vertex(const TerrainVertex &a, const TerrainVertex &b, doubl
         throw std::runtime_error("Terrain resampling produced an ambiguous interpolated normal");
     vertex.normal = {normal.x / size, normal.y / size, normal.z / size};
     for (unsigned c = 0; c < 4; ++c)
-    {
         vertex.color[c] = std::uint8_t(std::clamp(std::lround(blend(a.color[c], b.color[c])), 0l, 255l));
-        vertex.material_weights[c] = float(blend(a.material_weights[c], b.material_weights[c]));
-    }
+    vertex.material_weights = TerrainLayerWeights::blended(a.material_weights, b.material_weights, t);
     if (!std::isfinite(float(vertex.uv[0])) || !std::isfinite(float(vertex.uv[1])))
         throw std::runtime_error("Terrain resampling UVs exceed engine float precision");
     return vertex;

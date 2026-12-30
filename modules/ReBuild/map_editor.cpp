@@ -1283,7 +1283,7 @@ std::string map_editor_capture_probe()
         {
             kind = t.kind == TerrainMeshKind::Surface ? "terrain_surface" : "terrain_other";
             if (hit.mesh_face() && hit.face_index < t.triangles.size())
-                material = terrain_draw_material(t, t.triangles[hit.face_index].material);
+                material = terrain_triangle_material(t, t.triangles[hit.face_index]);
             if (t.material_layers.size() > 1)
             {
                 w.Key("material_layers");

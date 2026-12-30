@@ -608,22 +608,8 @@ template <class Terrains> bool overlap_pass(Terrains &terrains, TerrainOverlapRe
             touch(bottom.id);
             if constexpr (!std::is_const_v<Terrains>)
             {
-            constexpr std::size_t max_layers = std::tuple_size_v<decltype(TerrainVertex::material_weights)>;
-            // Lower blend layers: explicit layers, or its single material as the base layer.
-            std::vector<std::string> layers = bottom.material_layers;
-            if (layers.empty())
-            {
-                if (bottom.materials.size() != 1)
-                {
-                    report.kept_triangles += covered.size();
-                    report.problems.push_back("Terrain " + std::to_string(bottom.id) + " uses " +
-                                              std::to_string(bottom.materials.size()) +
-                                              " per-triangle materials, so terrain " + std::to_string(top.id) +
-                                              " cannot become its blend layer; overlap kept");
-                    continue;
-                }
-                layers.push_back(bottom.materials.front());
-            }
+            // Lower blend layers: explicit layers, or the materials of its triangles.
+            std::vector<std::string> layers = terrain_surface_layers(bottom);
             std::vector<std::uint32_t> movable;
             const auto kept_before = report.kept_triangles;
             for (std::size_t i = 0; i < covered.size(); ++i)
@@ -635,26 +621,18 @@ template <class Terrains> bool overlap_pass(Terrains &terrains, TerrainOverlapRe
                     continue;
                 }
                 auto names = triangle_materials(top, triangle);
-                auto next = layers;
                 for (const auto &[name, w] : names)
-                    if (std::find(next.begin(), next.end(), name) == next.end())
-                        next.push_back(name);
-                if (next.size() > max_layers)
-                {
-                    ++report.kept_triangles;
-                    continue;
-                }
-                layers = std::move(next);
+                    if (std::find(layers.begin(), layers.end(), name) == layers.end())
+                        layers.push_back(name);
                 movable.push_back(covered[i]);
             }
             if (report.kept_triangles != kept_before)
                 report.problems.push_back("Terrain " + std::to_string(top.id) + " over terrain " +
                                           std::to_string(bottom.id) +
-                                          ": triangles with other gameplay contents or more than " +
-                                          std::to_string(max_layers) + " blend materials were kept");
+                                          ": triangles with other gameplay contents were kept");
             if (movable.empty())
                 continue;
-            // Without layers every weight is already {1,0,0,0}: the single material is layer 0.
+            make_terrain_layers(bottom);
             bottom.material_layers = layers;
             // Lower vertices inside the moved area take the upper surface's material
             // weights there; the blend fades across the lower surface's next edge.
@@ -666,7 +644,7 @@ template <class Terrains> bool overlap_pass(Terrains &terrains, TerrainOverlapRe
                     std::array<double, 3> w{};
                     if (!locate(above, vertex.position, t, w))
                         continue;
-                    std::array<float, 4> weights{};
+                    std::vector<float> weights(layers.size());
                     for (const auto &[name, corner] : triangle_materials(top, top.triangles[t]))
                     {
                         const auto slot = std::size_t(std::find(layers.begin(), layers.end(), name) - layers.begin());
@@ -679,7 +657,7 @@ template <class Terrains> bool overlap_pass(Terrains &terrains, TerrainOverlapRe
                     {
                         for (auto &value : weights)
                             value /= sum;
-                        vertex.material_weights = weights;
+                        vertex.material_weights = TerrainLayerWeights::of(weights);
                     }
                 }
             // Remove the moved triangles and their now-unused vertices from the upper mesh.

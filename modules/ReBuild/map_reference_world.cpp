@@ -118,8 +118,7 @@ const Profile &profile()
         p.gloss = data_profile::strings(m, "gloss");
         p.walls = data_profile::strings(m, "walls");
         p.grounds = data_profile::strings(m, "grounds");
-        p.layer_count = std::clamp<std::size_t>(std::size_t(number(m, "layer_count")), 2,
-                                                std::tuple_size_v<decltype(TerrainVertex::material_weights)>);
+        p.layer_count = std::max<std::size_t>(std::size_t(number(m, "layer_count")), 2);
         p.contrast = number(m, "contrast");
         if (!(p.contrast > 0))
             p.error = "foundation/profiles/rebuild/reference-world.json: materials needs a contrast above 0";

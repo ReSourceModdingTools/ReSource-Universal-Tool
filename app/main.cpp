@@ -733,6 +733,7 @@ static int run_command(int argc, wchar_t **argv)
         {
             rsr::map::test_map_terrain_brush();
             rsr::map::test_map_terrain_refine();
+            rsr::map::test_map_terrain_layers();
             std::cout << "{\"passed\":true,\"suite\":\"terrain-brush\"}\n";
             return 0;
         }

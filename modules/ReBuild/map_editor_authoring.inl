@@ -53,7 +53,7 @@ bool refresh_material_weights(State &s, ObjectId id)
     auto &g = s.geometry();
     const auto layers = mesh->material_layers.size();
     // Every triangle must still draw with the layer pair of its run; a new pair is a new material run (rebuild).
-    std::vector<std::pair<std::size_t, TerrainLayerWeights>> edits;
+    std::vector<std::pair<std::size_t, TerrainDrawWeights>> edits;
     bool updated = false;
     for (const auto &range : g.terrain_ranges)
         if (range.id == id)
@@ -81,7 +81,7 @@ bool refresh_material_weights(State &s, ObjectId id)
                 if (run == g.material_ranges.end() || run->first > at)
                     return false;
                 const auto pair = terrain_draw_layers(*mesh, corners);
-                if (const auto key = terrain_run_key(pair); key != known_key || &*run != known_run)
+                if (const auto key = terrain_run_key(pair, layers); key != known_key || &*run != known_run)
                 {
                     const bool one = pair.top == kNoTerrainLayer;
                     if (run->material.name != mesh->material_layers[one ? pair.strongest : pair.top] ||

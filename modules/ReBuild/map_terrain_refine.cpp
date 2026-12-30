@@ -126,10 +126,8 @@ bool refine_terrain(const TerrainMesh &input, TerrainMesh &output, std::string &
             vertex.uv = {std::midpoint(a.uv[0], b.uv[0]), std::midpoint(a.uv[1], b.uv[1])};
             vertex.tangent = blended_tangent(a.tangent, b.tangent, .5);
             for (unsigned c = 0; c < 4; ++c)
-            {
                 vertex.color[c] = std::uint8_t((unsigned(a.color[c]) + unsigned(b.color[c]) + 1) / 2);
-                vertex.material_weights[c] = std::midpoint(a.material_weights[c], b.material_weights[c]);
-            }
+            vertex.material_weights = TerrainLayerWeights::blended(a.material_weights, b.material_weights, .5);
             staged.vertices.push_back(vertex);
         }
         auto midpoint_index = [&](std::uint32_t a, std::uint32_t b) {

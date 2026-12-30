@@ -17,6 +17,7 @@ HOOKS = {
     'opacityMultiplyTexture': 'RESOURCE_OPACITY_UV',
     'emissiveTexture': 'RESOURCE_EMISSIVE_UV',
     'emissiveMultiplyTexture': 'RESOURCE_EMISSIVE_MULTIPLY_UV',
+    'detailTexture': 'RESOURCE_DETAIL_COLOR_UV',
 }
 WARPS = {'uvDistortionTexture', 'uvDistortion2Texture'}
 OPERAND = re.compile(r'(-?)(\|?)([a-z]+)(\d*)(?:\[(\d+)\])?(?:\.([xyzw]+))?(?:\(([^)]*)\))?\|?')
@@ -153,6 +154,69 @@ def moved(path, slot):
     """True if the first transform of the source moves this texture, False if it does not, None if that cannot be told."""
     place = next((p for text in _programs(str(path)) if (p := translate(text, {slot}))), None)
     return None if place is None else any(f'sourceUvFields[{row}]' in axis for axis in place[slot] for row in (0, 1))
+
+
+def _tint_register(text):
+    """The place of the color of an entity: (constant buffer, register), or None if the program does not have it."""
+    buffer = None
+    for line in text.splitlines():
+        if found := re.match(r'// cbuffer (\w+)', line):
+            buffer = found[1]
+        elif found := re.match(r'//\s+float4 diffuseModulation; +// Offset: +(\d+)', line):
+            bound = re.search(rf'^// {buffer} +cbuffer +\w+ +\w+ +cb(\d+) ', text, re.M)
+            return (bound[1], int(found[1]) // 16) if bound else None
+    return None
+
+
+def entity_tints(text):
+    """The slots of the textures whose color the program multiplies by the color of the entity."""
+    place = _tint_register(text)
+    if place is None:
+        return set()
+    registers, tinted = {}, set()
+
+    def sources(operand, component):
+        """What a component is made of: texture slots, and None for the color of the entity."""
+        match = OPERAND.fullmatch(operand)
+        if not match:
+            return frozenset()
+        _, _, kind, number, index, swizzle, _ = match.groups()
+        swizzle = swizzle or 'xyzw'
+        at = 'xyzw'.index(swizzle[component if len(swizzle) > 1 else 0])
+        if kind == 'r':
+            return registers.get((int(number), at), frozenset())
+        return frozenset([None]) if kind == 'cb' and at < 3 and (number, int(index)) == place else frozenset()
+
+    for line in text.splitlines():
+        code, _, rest = line.strip().partition(' ')
+        name, operands = code.partition('(')[0].removesuffix('_sat'), _split(rest)
+        target = re.fullmatch(r'r(\d+)\.([xyzw]+)', operands[0])
+        if not target:
+            continue
+        made = {}
+        for c in map('xyzw'.index, target[2]):
+            if name.startswith('sample'):
+                resource = re.fullmatch(r't(\d+)\.([xyzw]+)', operands[2])
+                # The alpha of a texture is no color: what is multiplied by it does not get a color from it.
+                made[c] = frozenset([resource[1]] if resource and resource[2][c] != 'w' else [])
+                continue
+            values = [sources(o, c) for o in operands[1:]]
+            if name in ('mul', 'mad'):
+                product = values[0] | values[1]
+                if None in product:
+                    tinted |= product - {None}
+                made[c] = product if name == 'mul' else (product | values[2]) - {None}
+            elif name == 'mov':
+                made[c] = values[0]
+            else:  # a sum of a color with the tint and 1 without it does not have the tint as a whole
+                made[c] = frozenset().union(*values) - {None}
+        registers.update({(int(target[1]), c): out for c, out in made.items()})
+    return tinted
+
+
+def tinted(path):
+    """The slots of the textures that take the color of the entity in a source shader."""
+    return set().union(*(entity_tints(text) for text in _programs(str(path))))
 
 
 def flags(path, roles, registers):

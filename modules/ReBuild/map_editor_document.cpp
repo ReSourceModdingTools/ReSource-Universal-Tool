@@ -490,16 +490,15 @@ std::array<std::array<double, 2>, 3> terrain_triangle_uvs(const TerrainMesh &ter
     return uvs;
 }
 // Layered terrain draws one run per layer pair (terrain_triangle_layers), as the map build does: the run key is
-// first layer in draw order * places + second one, both the same for a triangle with one layer.
-constexpr std::size_t terrain_layer_places = std::tuple_size_v<TerrainLayerWeights>;
-std::size_t terrain_run_key(const TerrainTriangleLayers &pair)
+// first layer in draw order * layers + second one, both the same for a triangle with one layer.
+std::size_t terrain_run_key(const TerrainTriangleLayers &pair, std::size_t layers)
 {
-    return pair.top == kNoTerrainLayer ? pair.strongest * (terrain_layer_places + 1)
-                                       : pair.top * terrain_layer_places + pair.base;
+    return pair.top == kNoTerrainLayer ? pair.strongest * (layers + 1) : pair.top * layers + pair.base;
 }
 std::size_t terrain_run_keys(const TerrainMesh &terrain)
 {
-    return terrain.material_layers.empty() ? terrain.materials.size() + 1 : terrain_layer_places * terrain_layer_places;
+    const auto layers = terrain.material_layers.size();
+    return layers ? layers * layers : terrain.materials.size() + 1;
 }
 TerrainTriangleLayers terrain_draw_layers(const TerrainMesh &terrain, const std::array<TerrainLayerWeights, 3> &corners)
 {
@@ -531,7 +530,7 @@ std::vector<TerrainDrawTriangle> terrain_draw_order(const TerrainMesh &terrain, 
         for (std::size_t c = 0; c < corners.size(); ++c)
             corners[c] = terrain.vertices[triangle.indices[c]].material_weights;
         const auto layers = terrain_draw_layers(terrain, corners);
-        out.push_back({&triangle, terrain_run_key(layers), layers});
+        out.push_back({&triangle, terrain_run_key(layers, terrain.material_layers.size()), layers});
     }
     std::stable_sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.key < b.key; });
     return out;
@@ -546,7 +545,7 @@ MaterialKey terrain_run_material(const TerrainMesh &terrain, std::size_t run)
         key.name = terrain_draw_material(terrain, run);
         return key;
     }
-    const auto top = run / terrain_layer_places, base = run % terrain_layer_places;
+    const auto top = run / terrain.material_layers.size(), base = run % terrain.material_layers.size();
     key.name = terrain.material_layers.at(top);
     if (top == base)
         return key;
@@ -3215,7 +3214,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                         const auto &v = terrain.vertices[index];
                         auto out = vertex({v.position.x, v.position.y, v.position.z}, base, active ? 1.f : 0.f,
                                           {v.normal.x, v.normal.y, v.normal.z}, uvs[corner++]);
-                        out.weights = v.material_weights;
+                        out.weights = {1, 0, 0, 0};
                         if (apex_vertex_tint)
                         {
                             out.r = 2 + v.color[0] / 255.f;
@@ -3469,7 +3468,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                         const auto &v = terrain.vertices[index];
                         auto out = vertex({v.position.x, v.position.y, v.position.z}, base, active ? 1.f : 0.f,
                                           {v.normal.x, v.normal.y, v.normal.z}, uvs[corner++]);
-                        out.weights = v.material_weights;
+                        out.weights = {1, 0, 0, 0};
                         if (apex_vertex_tint)
                         {
                             out.r = 2 + v.color[0] / 255.f;

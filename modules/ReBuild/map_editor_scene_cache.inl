@@ -16,9 +16,9 @@ struct WorldCache
     static_assert(sizeof(JobDisk) == 72 && sizeof(Run) == 16);
     static_assert(sizeof(Triangle) == 96 && offsetof(Triangle, trigger_volume) == 88);
     static_assert(sizeof(PickNode) == 64 && sizeof(MoveSnapBounds) == 56);
-    // Hashed as raw bytes below, so the records must have no padding: 96 bytes of position, UV, normal, colour,
+    // Hashed as raw bytes below, so the records must have no padding: 112 bytes of position, UV, normal, colour,
     // weights, lightmap UV and water depth, then the 16-byte tangent.
-    static_assert(sizeof(TerrainVertex) == 112 && sizeof(TerrainTriangle) == 20);
+    static_assert(sizeof(TerrainVertex) == 128 && sizeof(TerrainTriangle) == 20);
     static_assert(sizeof(Vertex) == 64 && sizeof(NativeTangent) == 8);
     static bool available()
     {
@@ -166,7 +166,7 @@ struct WorldCache
                 for (size_t k = 0; k < m.runs; ++k, ++ri)
                 {
                     auto run = runs[ri];
-                    require(run.key <= (layered ? 0 : t.materials.size()) &&
+                    require(run.key < terrain_run_keys(t) &&
                             (k ? run.first > runs[ri - 1].first : run.first == j.solid_first) &&
                             run.first < j.solid_first + count && (run.first - j.solid_first) % 3 == 0);
                 }

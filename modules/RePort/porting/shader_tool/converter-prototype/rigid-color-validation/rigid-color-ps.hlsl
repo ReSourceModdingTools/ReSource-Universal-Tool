@@ -670,6 +670,9 @@ Output main(Input input) {
 #ifdef RESOURCE_SCROLL_DETAIL
     detailColorUV = float2(dot(input.uv, secondaryUvX), dot(input.uv, secondaryUvY)) + secondaryTranslate * time;
 #endif
+#ifdef RESOURCE_DETAIL_COLOR_UV
+    detailColorUV = RESOURCE_DETAIL_COLOR_UV;
+#endif
     float3 detailMultiplier = 2 * saturate(detailColorMap.Sample(materialSampler, detailColorUV).rgb - (1.0 / 510.0));
 #ifdef RESOURCE_DETAIL_MASK
     detailMultiplier = lerp(1,detailMultiplier,detailMaskMap.Sample(materialSampler,input.uv).r);

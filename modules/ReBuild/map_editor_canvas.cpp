@@ -97,6 +97,13 @@ const std::string &terrain_draw_material(const TerrainMesh &terrain, std::size_t
         return terrain.material_layers.front();
     return material_slot < terrain.materials.size() ? terrain.materials[material_slot] : none;
 }
+// The material that shows most on a terrain triangle.
+const std::string &terrain_triangle_material(const TerrainMesh &terrain, const TerrainTriangle &triangle)
+{
+    if (!terrain.material_layers.empty())
+        return terrain.material_layers[terrain_triangle_layers(terrain, triangle).strongest];
+    return terrain_draw_material(terrain, triangle.material);
+}
 // Object-to-world rows that mirror (negative determinant) reverse the screen winding of every triangle, so those
 // instances draw in their own group with the front-face convention flipped (cull and pack scatter, draw_props, sun
 // casters).

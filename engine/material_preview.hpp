@@ -147,12 +147,14 @@ void material_preview_set_hibernate_predicate(bool (*predicate)());
 void material_preview_hibernate();
 // Thumbnail for a request through U-THUMB (rendered on the render thread, uploaded as RGBA).
 ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &, ui::ThumbSize size = ui::ThumbSize::Large);
-// Thumbnail rendered for a displayed size in device pixels (picker tiles, hover previews): the U-THUMB sides up to
-// 256, larger sides rendered at that size (64 px steps) into a texture kept while drawn. Render thread only.
+// Thumbnail rendered for a displayed size in device pixels (rows, picker tiles, hover previews), so it is drawn 1:1:
+// exactly that size up to the largest U-THUMB side, 64 px steps above it, in a texture kept while drawn. While another
+// size renders, the last picture stands in (ready and pending both set). Render thread only.
 ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &, unsigned pixels);
 unsigned material_preview_thumb_side(unsigned pixels);
 // Reason a material_preview_thumb of this request and size failed (empty while pending, ready or unknown).
 std::string material_preview_failure(const MaterialPreviewRequest &, ui::ThumbSize size = ui::ThumbSize::Large);
+std::string material_preview_failure(const MaterialPreviewRequest &, unsigned pixels);
 ui::ThumbKey material_preview_key(const MaterialPreviewRequest &);
 // Compile, include or texture error of request.program (render-thread state; empty while pending, after
 // success, without a program, or while hibernated).

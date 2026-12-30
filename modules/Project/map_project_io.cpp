@@ -304,10 +304,13 @@ bool serialize_project(const Document &input, std::string &output, std::string &
                 w.EndArray();
                 key("material_weights");
                 w.StartArray();
+                // 1 weight per layer; at least 4, the fixed count older versions read.
+                std::vector<float> row(std::max<std::size_t>(4, mesh.material_layers.size()));
                 for (const auto &vertex : mesh.vertices)
                 {
+                    vertex.material_weights.spread(row);
                     w.StartArray();
-                    for (auto value : vertex.material_weights)
+                    for (auto value : row)
                         w.Double(double(value));
                     w.EndArray();
                 }
@@ -552,17 +555,20 @@ bool parse_project(std::string_view input, Document &output, std::string &error)
             {
                 const auto &layers = item["material_layers"];
                 const auto &weights = item["material_weights"];
-                require(layers.IsArray() && layers.Size() > 0 && layers.Size() <= 4 && weights.IsArray() &&
+                require(layers.IsArray() && layers.Size() > 0 && weights.IsArray() &&
                             weights.Size() == mesh.vertices.size(),
                         "Invalid terrain blend tables");
                 for (const auto &name : layers.GetArray())
                     mesh.material_layers.push_back(text(name));
+                std::vector<float> shares;
                 for (rapidjson::SizeType i = 0; i < weights.Size(); ++i)
                 {
                     const auto &row = weights[i];
-                    require(row.IsArray() && row.Size() == 4, "Terrain material weights need four components");
-                    for (unsigned c = 0; c < 4; ++c)
-                        mesh.vertices[i].material_weights[c] = float(number(row[c]));
+                    require(row.IsArray() && row.Size() >= layers.Size(), "Terrain material weights need 1 per layer");
+                    shares.clear();
+                    for (const auto &weight : row.GetArray())
+                        shares.push_back(float(number(weight)));
+                    mesh.vertices[i].material_weights = TerrainLayerWeights::of(shares);
                 }
             }
             if (item.HasMember("tangents"))

@@ -73,9 +73,10 @@ void package_overview(App &a)
     ImGui::EndChild();
 }
 /* S4 thumbnails: texture assets decode off thread through the shared cache (visible rows only). */
-bool asset_thumbnail(App &a, Ref ref, ImTextureRef &texture, ui::ThumbSize size,
+bool asset_thumbnail(App &a, Ref ref, ImTextureRef &texture, float side,
                      std::array<unsigned, 2> *source)
 {
+    const auto pixels = unsigned(std::ceil(std::max(1.f, side * ImGui::GetIO().DisplayFramebufferScale.x)));
     const auto &p = a.data->packages[ref.package];
     const auto &x = p.assets[ref.asset];
     // Materials and models: rendered on the GPU with the game's own shaders (material preview service).
@@ -90,7 +91,7 @@ bool asset_thumbnail(App &a, Ref ref, ImTextureRef &texture, ui::ThumbSize size,
             r.model_package = &p;
             r.model_asset = &x;
         }
-        const auto result = material_preview_thumb(r, size);
+        const auto result = material_preview_thumb(r, pixels);
         if (!result.ready)
             return false;
         texture = result.texture;
@@ -132,7 +133,7 @@ bool asset_thumbnail(App &a, Ref ref, ImTextureRef &texture, ui::ThumbSize size,
             };
             return s;
         },
-        size);
+        pixels > ui::thumb_side(ui::ThumbSize::Small) ? ui::ThumbSize::Large : ui::ThumbSize::Small);
     if (!result.ready)
         return false;
     texture = result.texture;
@@ -140,9 +141,9 @@ bool asset_thumbnail(App &a, Ref ref, ImTextureRef &texture, ui::ThumbSize size,
         *source = {result.width, result.height};
     return true;
 }
-bool research_thumbnail(App &a, std::size_t row, ImTextureRef &texture, ui::ThumbSize size)
+bool research_thumbnail(App &a, std::size_t row, ImTextureRef &texture, float side)
 {
-    return row < a.data->rows.size() && asset_thumbnail(a, a.data->rows[row], texture, size);
+    return row < a.data->rows.size() && asset_thumbnail(a, a.data->rows[row], texture, side);
 }
 ui::Icon asset_icon(std::string_view type)
 {
@@ -476,11 +477,8 @@ void research_rows(App &a)
         }
     }
     ImGui::BeginDisabled(a.busy);
-    // Row thumbnails at the saved size (Preferences::asset_thumbnail); rendered at the smallest thumbnail size that
-    // covers it.
+    // Row thumbnails at the saved size (Preferences::asset_thumbnail).
     const float side = float(a.preferences.asset_thumbnail) * m.scale, rowh = side + 2 * m.space_s;
-    const auto thumb_size =
-        side > float(ui::thumb_side(ui::ThumbSize::Small)) ? ui::ThumbSize::Large : ui::ThumbSize::Small;
     std::optional<std::size_t> contextRequest;
     ImVec2 contextPosition;
     ImGui::BeginChild("retriever-rows", {0, -(ImGui::GetFrameHeight() + m.space_xs)}, ImGuiChildFlags_None);
@@ -523,7 +521,7 @@ void research_rows(App &a)
             }
             r.side = side;
             ImTextureRef thumb;
-            if (research_thumbnail(a, index, thumb, thumb_size))
+            if (research_thumbnail(a, index, thumb, side))
             {
                 r.texture = thumb;
                 r.has_texture = true;

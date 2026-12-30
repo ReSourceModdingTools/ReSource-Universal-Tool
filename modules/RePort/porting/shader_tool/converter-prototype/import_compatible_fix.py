@@ -31,6 +31,7 @@ from sknp_instancing import compile_variant
 from source_lighting_features import source_environment_reflection, source_pixel_lighting
 
 HERE = Path(__file__).resolve().parent
+BLEND_ONE = 1  # as a material stores it: the number of Direct3D 11 minus 1
 ROUTE = ('FIX', 'RGDC', 'Declared target-compatible rigid surface shading')
 BASE = {'0': 'albedoTexture', '1': 'normalTexture', '2': 'glossTexture', '3': 'specTexture'}
 PROFILES = {
@@ -168,7 +169,7 @@ def import_reflected_fix(
         translucent_constants,
     )
     from source_lighting_features import source_lighting_flags
-    from source_uvs import FIELD_BYTES, TARGET_REGISTER, flags as uv_flags
+    from source_uvs import FIELD_BYTES, TARGET_REGISTER, flags as uv_flags, tinted
 
     # v12 headers have no separate uber-buffer flags field. Native JSON
     # retains an explicit null so the distinction survives a round trip.
@@ -292,6 +293,9 @@ def import_reflected_fix(
             source_uvs = uv_flags(shader, roles, SLOTS)
             if source_uvs is None and '17' in slots:
                 lighting += b'#define RESOURCE_EMISSIVE_MULTIPLY_UV surfaceUV\n'
+        tints = tinted(shader)
+        lighting += b'#define RESOURCE_TF_ENTITY_DIFFUSE 1\n' if '0' in tints else b''
+        lighting += b'#define RESOURCE_TF_ENTITY_EMISSIVE 1\n' if '4' in tints else b''
         carried = {k for k, (at, size, *_) in fields.items() if at + size <= FIELD_BYTES} if source_uvs else set()
         lighting += source_uvs or b''
         transform = 'uv1rotscalex' in fields and not source_uvs
@@ -328,7 +332,8 @@ def import_reflected_fix(
             mapping,
             frozenset(),
             max(map(int, mapping.values())) + 1,
-            additive=bool(glue & 1),
+            # Bit 0 of the glue flags is no blend mode: Titanfall 2 has it on premultiplied decals and not on its shields.
+            additive=(number(data['blendStates'][0]) >> 7 & 31) == BLEND_ONE,
             vertex_alpha=bool(mask & 8),
             vertex_tint=bool(mask & 7),
         )

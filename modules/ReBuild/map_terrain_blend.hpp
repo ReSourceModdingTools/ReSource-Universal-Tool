@@ -26,18 +26,20 @@ struct TerrainTriangleLayers
     std::array<float, 3> top_weight{};
     float dropped{};
 };
-using TerrainLayerWeights = decltype(TerrainVertex{}.material_weights);
+// The weights 1 vertex draws with: its places in terrain_layer_order.
+using TerrainDrawWeights = std::array<float, 4>;
 TerrainTriangleLayers terrain_triangle_layers(const TerrainMesh &, const TerrainTriangle &);
 TerrainTriangleLayers terrain_triangle_layers(const std::array<TerrainLayerWeights, 3> &corners, std::size_t layers);
 // The draw order of a triangle's layers in its vertex weights: the top layer first, because the first weight is the
-// vertex COLOR.a the game's blend shader reads, then the base layer, then the layers outside the pair in layer order.
-// kNoTerrainLayer fills unused places. A triangle with one layer has only that layer.
-std::array<std::size_t, std::tuple_size_v<TerrainLayerWeights>> terrain_layer_order(const TerrainTriangleLayers &,
-                                                                                    std::size_t layers);
+// vertex COLOR.a the game's blend shader reads, then the base layer, then the layers outside the pair in layer order;
+// the last place stands for every layer that is left. kNoTerrainLayer fills unused places. A triangle with one layer
+// has only that layer.
+std::array<std::size_t, std::tuple_size_v<TerrainDrawWeights>> terrain_layer_order(const TerrainTriangleLayers &,
+                                                                                   std::size_t layers);
 // One corner's weights in terrain_layer_order, scaled so that the pair sums to 1: the first is the corner's blend
 // amount, and every ratio between the painted layers stays as painted.
-TerrainLayerWeights terrain_layer_vertex_weights(const TerrainTriangleLayers &, const TerrainLayerWeights &painted,
-                                                 std::size_t corner, std::size_t layers);
+TerrainDrawWeights terrain_layer_vertex_weights(const TerrainTriangleLayers &, const TerrainLayerWeights &painted,
+                                                std::size_t corner, std::size_t layers);
 
 // A generated blend material: base layer = the shader's first layer, top = its second layer.
 struct TerrainBlendMaterial

@@ -727,9 +727,8 @@ std::string face_material(const State &s, const PickResult &hit)
             return b->faces[hit.face_index].material;
     }
     else if (hit.mesh_face())
-        if (const auto *m = find_mesh(s, hit.id);
-            m && hit.face_index < m->triangles.size() && m->triangles[hit.face_index].material < m->materials.size())
-            return m->materials[m->triangles[hit.face_index].material];
+        if (const auto *m = find_mesh(s, hit.id); m && hit.face_index < m->triangles.size())
+            return terrain_triangle_material(*m, m->triangles[hit.face_index]);
     return {};
 }
 void select_face(State &s, const PickResult &target, bool additive);

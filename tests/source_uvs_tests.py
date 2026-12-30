@@ -49,6 +49,20 @@ sample_indexable(texture2d)(float,float,float,float) r1.xyz, r2.xyxx, t4.xyzw, s
         self.assertIsNone(source_uvs.translate(HEAD + 'mov r2.xy, v0.xyxx\nif_nz r0.x\n' + sample, {'4'}))
         self.assertIsNone(source_uvs.translate(HEAD + 'mov r2.xy, v0.xyxx\n' + sample, {'0', '4'}))
 
+    def test_a_detail_texture_keeps_its_own_transform(self):
+        text = HEAD + '''dp2 r1.x, v0.xyxx, cb0[3].xyxx
+mad r1.x, cb0[4].x, cb2[18].w, r1.x
+dp2 r1.y, v0.xyxx, cb0[3].zwzz
+mad r1.y, cb0[4].y, cb2[18].w, r1.y
+sample_indexable(texture2d)(float,float,float,float) r2.xyzw, v0.xyxx, t0.xyzw, s2
+sample_indexable(texture2d)(float,float,float,float) r3.xyz, r1.xyxx, t14.xyzw, s2
+'''
+        with mock.patch.object(source_uvs, '_programs', lambda path: (text,)):
+            lines = source_uvs.flags('detail', {'0': 'albedoTexture', '14': 'detailTexture'}, {'0': '0', '14': '14'}).decode()
+        self.assertIn('#define RESOURCE_DETAIL_COLOR_UV sourceUv14', lines)
+        self.assertIn('float2 sourceUv0 = float2(input.uv.x, input.uv.y);', lines)
+        self.assertIn('sourceUvFields[4].y*time', lines)
+
     def test_a_transform_of_one_texture_does_not_move_the_others(self):
         text = HEAD + '''dp2 r1.x, v0.xyxx, cb0[0].xyxx
 dp2 r1.y, v0.xyxx, cb0[0].zwzz
@@ -57,6 +71,30 @@ sample_indexable(texture2d)(float,float,float,float) r3.xyz, r1.xyxx, t17.xyzw, 
 '''
         with mock.patch.object(source_uvs, '_programs', lambda path: (text,)):
             self.assertEqual([False, True, None], [source_uvs.moved('x', slot) for slot in ('0', '17', '4')])
+
+
+class EntityTintTests(unittest.TestCase):
+    HEAD = '''// cbuffer CBufModelInstance
+//       float4 diffuseModulation;      // Offset:   96
+// CBufModelInstance                 cbuffer      NA          NA            cb3      1
+ps_5_0
+sample_indexable(texture2d)(float,float,float,float) r0.xyz, v0.xyxx, t4.xyzw, s2
+sample_indexable(texture2d)(float,float,float,float) r1.xyzw, v0.xyxx, t0.xyzw, s2
+'''
+
+    def test_the_textures_that_take_the_color_of_the_entity_are_found(self):
+        both = 'mul r0.xyz, r0.xyzx, cb0[10].xyzx\nmul r0.xyz, r0.xyzx, cb3[6].xyzx\nmul r1.xyz, r1.xyzx, cb3[6].xyzx\n'
+        self.assertEqual({'0', '4'}, source_uvs.entity_tints(self.HEAD + both))
+
+    def test_the_opacity_of_the_entity_and_a_later_factor_are_no_tint(self):
+        text = self.HEAD + '''mul r1.w, r1.w, cb3[6].w
+mul r0.xyz, r0.xyzx, cb3[6].xyzx
+mul r0.xyz, r0.xyzx, r1.wwww
+mad r0.xyz, r1.xyzx, r2.xxxx, r0.xyzx
+mul r0.xyz, r0.xyzx, r3.xxxx
+'''
+        self.assertEqual({'4'}, source_uvs.entity_tints(text))
+        self.assertEqual(set(), source_uvs.entity_tints('ps_5_0\nmul r0.xyz, r0.xyzx, cb3[6].xyzx\n'))
 
 
 class EmissiveRimTests(unittest.TestCase):

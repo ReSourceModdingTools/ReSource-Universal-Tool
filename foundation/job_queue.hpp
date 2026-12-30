@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace rsr::job_queue
 {
@@ -58,6 +59,24 @@ template <class S, class Job> void settle(S &s, const Job &job, int code)
         if (open(row.state) &&
             std::find(job.preparedRows.begin(), job.preparedRows.end(), row.id) != job.preparedRows.end())
             row.state = row_state(code);
+}
+// The output a command asks for; the options are the ones conversion batches know.
+inline std::string output_argument(const std::vector<std::string> &args)
+{
+    for (std::size_t i = 0; i + 1 < args.size(); ++i)
+        if (args[i] == "--output" || args[i] == "--out" || args[i] == "-o")
+            return args[i + 1];
+    return {};
+}
+// A job of 1 row that succeeded: the row gets the output the worker declared, else the one the command asked for.
+template <class S, class Job> void deliver(S &s, const Job &job, const std::string &declared)
+{
+    const auto &output = declared.empty() ? job.output : declared;
+    if (job.preparedRows.size() != 1 || output.empty())
+        return;
+    for (auto &row : s.prepared[job.preparedPage])
+        if (row.id == job.preparedRows.front())
+            row.output = output;
 }
 // Cancels the running job and the waiting jobs of 1 page. Waiting ones keep their place until their turn, because
 // other pages count the jobs in front of theirs. stop() ends the running worker.

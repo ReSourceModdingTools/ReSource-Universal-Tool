@@ -41,40 +41,104 @@ bool action_has_field(const V &action, const char *field)
             return true;
     return false;
 }
-void apply_prepared_asset(State &s, const std::string &path)
+// The operation of the current page that takes a staged path: the chosen one when it can, else the first that does.
+int prepared_action(State &s, const std::string &path)
 {
-    const int page = s.page;
-    const int tool = page_tool_index(s, page);
-    if (!manifest_page(page) || tool < 0)
-        return;
-    auto &actions = s.catalog["tools"][tool]["actions"];
+    const int tool = page_tool_index(s, s.page);
+    if (!manifest_page(s.page) || tool < 0)
+        return -1;
+    const auto &actions = s.catalog["tools"][tool]["actions"];
     if (!actions.IsArray() || actions.Empty())
-        return;
-    if (s.tool != tool || s.action < 0 || s.action >= int(actions.Size()))
-        s.action = 0;
-    s.tool = tool;
-    const char *field = prepared_primary_field(page);
-    if (page == NativeRuiPage)
-    {
-        const auto ext = lower(path_text(path_utf8(path).extension()));
-        const char *operation = ext == ".rpak" ? "decompile" : "recompile";
+        return -1;
+    int action = s.tool != tool || s.action < 0 || s.action >= int(actions.Size()) ? 0 : s.action;
+    if (s.page == NativeRuiPage)
         for (unsigned i = 0; i < actions.Size(); ++i)
-            if (str(actions[i], "id") == operation)
-                s.action = i;
-        s.values["rui/native/@prepared-operation"] = operation;
-    }
-    // The staged path needs an operation that takes it: keep the chosen one, else the first that does.
-    if (!action_has_field(actions[s.action], field))
+            if (str(actions[i], "id") ==
+                (lower(path_text(path_utf8(path).extension())) == ".rpak" ? "decompile" : "recompile"))
+                action = int(i);
+    const char *field = prepared_primary_field(s.page);
+    if (!action_has_field(actions[action], field))
         for (unsigned i = 0; i < actions.Size(); ++i)
             if (action_has_field(actions[i], field))
-            {
-                s.action = int(i);
-                break;
-            }
-    auto &action = actions[s.action];
+                return int(i);
+    return action;
+}
+void apply_prepared_asset(State &s, const std::string &path)
+{
+    const int chosen = prepared_action(s, path);
+    if (chosen < 0)
+        return;
+    s.tool = page_tool_index(s, s.page);
+    s.action = chosen;
+    auto &action = s.catalog["tools"][s.tool]["actions"][s.action];
+    if (s.page == NativeRuiPage)
+        s.values["rui/native/@prepared-operation"] = str(action, "id");
     for (auto &f : action["fields"].GetArray())
-        if (str(f, "key") == field)
+        if (str(f, "key") == prepared_primary_field(s.page))
             value(s, f) = path;
+}
+// The options a staged path converts with now, as text to compare. Where it writes and how many cores it uses change
+// nothing in the result. files: files the options name.
+std::string prepared_options(State &s, const std::string &path, std::vector<fs::path> *files = nullptr)
+{
+    const int chosen = prepared_action(s, path);
+    if (chosen < 0)
+        return {};
+    const int tool = s.tool, previous = s.action;
+    s.tool = page_tool_index(s, s.page);
+    s.action = chosen;
+    auto &action = s.catalog["tools"][s.tool]["actions"][s.action];
+    std::string text = str(action, "id") + "\n";
+    for (auto &f : action["fields"].GetArray())
+    {
+        const auto name = str(f, "key");
+        if (name == prepared_primary_field(s.page) || name == "output" || name == "out" || name == "workers" ||
+            name == "jobs" || name == "executor")
+            continue;
+        const auto &entry = value(s, f);
+        if (entry.empty())
+            continue;
+        text += name + "=" + entry + "\n";
+        std::error_code ec;
+        if (files && fs::is_regular_file(path_utf8(entry), ec))
+            files->push_back(path_utf8(entry));
+    }
+    s.tool = tool;
+    s.action = previous;
+    return text;
+}
+prepared_record::Record prepared_record_of(State &s, const std::string &path)
+{
+    std::vector<fs::path> files;
+    auto options = prepared_options(s, path, &files);
+    return prepared_record::make(path_utf8(path), std::move(options), files);
+}
+void prepared_check(State &s, State::PreparedAsset &row)
+{
+    if (row.state != job_queue::Converted)
+    {
+        row.stale = false;
+        return;
+    }
+    const auto options = prepared_options(s, row.path);
+    // A tool that did not say where it wrote leaves only the source and the options to compare.
+    row.stale = row.output.empty() ? !prepared_record::unchanged(row.made, options)
+                                   : !prepared_record::holds(row.made, options, path_utf8(row.output));
+}
+// What a row counts as: a finished one whose output, source or options changed is ready to convert again.
+int prepared_state(const State::PreparedAsset &row)
+{
+    return row.stale ? int(job_queue::Ready) : row.state;
+}
+// Keeps the finished rows of the shown list true: 1 row each frame, so a long list costs a frame nothing.
+void prepared_watch(State &s)
+{
+    static size_t next = 0;
+    auto &rows = s.prepared[s.page];
+    if (rows.empty())
+        return;
+    next = (next + 1) % rows.size();
+    prepared_check(s, rows[next]);
 }
 void clear_prepared_input(State &s)
 {
@@ -122,6 +186,7 @@ void process_conversion_drops(State &s)
     std::vector<std::string> roots;
     roots.swap(pending);
     std::vector<std::string> files;
+    std::map<std::string, State::PreparedAsset> finished; // converted rows of a saved list, by source
     for (auto &text : roots)
     {
         auto path = path_utf8(text);
@@ -155,8 +220,17 @@ void process_conversion_drops(State &s)
             for (auto &item : saved["assets"].GetArray())
             {
                 auto source = str(item, "source");
-                if (!source.empty())
-                    files.push_back(source);
+                if (source.empty())
+                    continue;
+                files.push_back(source);
+                if (flag(item, "converted") && !str(item, "output").empty())
+                {
+                    State::PreparedAsset row;
+                    row.output = str(item, "output");
+                    row.made = prepared_record::load(item, path_utf8);
+                    finished.emplace(lower(path_text(fs::absolute(path_utf8(source)).lexically_normal(), false)),
+                                     std::move(row));
+                }
             }
         }
     }
@@ -236,6 +310,14 @@ void process_conversion_drops(State &s)
         }
         for (size_t i = 0; i < files.size(); ++i)
             stage_asset(s, files[i], i == chosen);
+        for (auto &row : s.prepared[s.page])
+            if (auto it = finished.find(lower(row.path)); it != finished.end() && row.state == job_queue::Ready)
+            {
+                row.state = job_queue::Converted;
+                row.output = it->second.output;
+                row.made = it->second.made;
+                prepared_check(s, row);
+            }
     }
 }
 void run_prepared_batch(State &s)
@@ -247,8 +329,11 @@ void run_prepared_batch(State &s)
         auto &rows = s.prepared[s.page];
         if (rows.empty())
             throw Error("Add assets first");
-        const auto pendingCount =
-            std::count_if(rows.begin(), rows.end(), [](const auto &row) { return row.state != 3; });
+        for (auto &row : rows)
+            prepared_check(s, row);
+        const auto pendingCount = std::count_if(rows.begin(), rows.end(), [](const auto &row) {
+            return prepared_state(row) != job_queue::Converted;
+        });
         auto base = s.values["manifest/output/" + std::to_string(s.page)];
         if (base.empty())
             base = path_text(rsr::workspace_root() / "projects" / "converted", false);
@@ -263,12 +348,13 @@ void run_prepared_batch(State &s)
         V jobs(rapidjson::kArrayType);
         for (auto &row : rows)
         {
-            if (row.state == 3)
+            if (prepared_state(row) == job_queue::Converted)
                 continue;
             s.values = savedValues;
             s.action = savedAction;
             s.tool = savedTool;
             apply_prepared_asset(s, row.path);
+            row.made = prepared_record_of(s, row.path);
             auto destination = outputRoot / ("asset-" + std::to_string(row.id));
             auto &action = s.catalog["tools"][s.tool]["actions"][s.action];
             const bool fileOutput =
@@ -340,8 +426,11 @@ void run_prepared_batch(State &s)
         auto &job = s.queue.back(); // the batch owns every row it converts
         job.preparedPage = s.page;
         for (auto &row : rows)
-            if (row.state != job_queue::Converted)
+            if (prepared_state(row) != job_queue::Converted)
+            {
                 job.preparedRows.push_back(row.id);
+                row.stale = false;
+            }
         job_queue::mark(s, job, job_queue::Queued);
     }
     catch (...)
@@ -389,7 +478,7 @@ void prepared_again(State &s)
     auto &rows = s.prepared[s.page];
     auto selected = s.preparedSelection[s.page];
     if (selected >= 0 && selected < int(rows.size()))
-        rows[selected].state = 0;
+        rows[selected].state = job_queue::Ready, rows[selected].stale = false;
 }
 void prepared_save(State &s)
 {
@@ -407,8 +496,10 @@ void prepared_save(State &s)
     {
         V item(rapidjson::kObjectType);
         item.AddMember("source", V(row.path.c_str(), a), a);
-        item.AddMember("converted", row.state == 3, a);
+        item.AddMember("converted", row.state == job_queue::Converted, a);
         item.AddMember("output", V(row.output.c_str(), a), a);
+        if (row.state == job_queue::Converted)
+            prepared_record::save(row.made, item, a, [](const fs::path &path) { return path_text(path, false); });
         items.PushBack(item, a);
     }
     doc.AddMember("assets", items, a);
@@ -580,6 +671,7 @@ void conversion_manifest(State &s)
             prepared_convert(s); // Reports errors in s.error instead of throwing out of the frame.
         }
     }
+    prepared_watch(s);
     prepared_register_palette();
     ui::palette::set_context("prepared");
     const auto &t = ui::tok();
@@ -591,7 +683,7 @@ void conversion_manifest(State &s)
     for (const auto &row : rows)
     {
         idSum += row.id;
-        stateSum = stateSum * 31 + unsigned(row.state);
+        stateSum = stateSum * 31 + unsigned(prepared_state(row));
     }
     if (view.page != s.page || view.size != rows.size() || view.idSum != idSum)
     {
@@ -631,7 +723,7 @@ void conversion_manifest(State &s)
     }
     int pending = 0;
     for (const auto &row : rows)
-        pending += row.state != 3;
+        pending += prepared_state(row) != job_queue::Converted;
     std::snprintf(view.convertLabel, sizeof view.convertLabel, pending == 1 ? "Convert 1 asset" : "Convert %d assets",
                   pending);
     /* Title row: name, count, add files, add folder, batch menu. */
@@ -724,18 +816,18 @@ void conversion_manifest(State &s)
                         view.thumbs[i] = ui::thumb_key_file(path_utf8(row.path));
                 }
                 char subtitle[96];
-                if (row.state == 0)
+                if (prepared_state(row) == job_queue::Ready)
                     std::snprintf(subtitle, sizeof subtitle, "%s", view.exts[i].c_str());
                 else
                     std::snprintf(subtitle, sizeof subtitle, "%s   %s", view.exts[i].c_str(),
-                                  prepared_state_label(row.state));
+                                  prepared_state_label(prepared_state(row)));
                 ui::ThumbRow r;
                 r.title = view.names[i].c_str();
                 r.subtitle = subtitle;
                 r.icon = queue_icon("", view.exts[i]);
                 r.selected = s.preparedSelection[s.page] == i;
-                r.status = prepared_state_label(row.state);
-                r.status_tone = prepared_state_tone(row.state);
+                r.status = prepared_state_label(prepared_state(row));
+                r.status_tone = prepared_state_tone(prepared_state(row));
                 r.status_dot_only = true;
                 if (view.thumbs[i])
                     ui::apply_thumb(r, ui::thumbnail(view.thumbs[i], [&] {

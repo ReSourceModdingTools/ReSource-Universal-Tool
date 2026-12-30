@@ -544,6 +544,8 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
                         event["page"].IsInt() && event.HasMember("code") && event["code"].IsInt())
                         owner->preparedCompletions.push_back(
                             {event["page"].GetInt(), event["id"].GetUint64(), event["code"].GetInt()});
+                    if (!event.HasParseError() && str(event, "schema") == "resource-conversion-output-v1")
+                        owner->declaredOutput = str(event, "output");
                     if (!event.HasParseError() && str(event, "kind") == "asset-converted" &&
                         !str(event, "path").empty())
                         owner->portConvertedPaths.insert(str(event, "path"));
@@ -759,6 +761,11 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
                 row.state = 1;
                 job.preparedPage = s.page;
                 job.preparedRows = {row.id};
+                // Only the worker knows what a relative path means to it; it declares its output then.
+                if (auto output = job_queue::output_argument(job.args); path_utf8(output).is_absolute())
+                    job.output = std::move(output);
+                row.output.clear();
+                row.made = prepared_record_of(s, row.path);
                 break;
             }
     }
@@ -783,6 +790,10 @@ void tick(State &s)
             return;
         s.worker.join();
         job_queue::settle(s, s.current, s.result);
+        std::scoped_lock lock(s.mutex);
+        if (s.result == 0)
+            job_queue::deliver(s, s.current, s.declaredOutput);
+        s.declaredOutput.clear();
     }
     if (s.activeSystem)
     {

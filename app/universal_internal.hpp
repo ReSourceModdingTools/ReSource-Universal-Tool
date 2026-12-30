@@ -10,6 +10,7 @@
 #include "formats/parallel_open.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/job_queue.hpp"
+#include "foundation/prepared_record.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/settings.hpp"
 #include <cstdio>
@@ -207,6 +208,8 @@ struct State
         unsigned long long id = 0;
         int state = 0;
         std::string output;
+        prepared_record::Record made; // what the last conversion of this row was made from
+        bool stale = false;           // converted, but its output, source or options changed since
     };
     unsigned long long nextPreparedId = 1;
     struct PreparedCompletion
@@ -216,6 +219,7 @@ struct State
         int code;
     };
     std::vector<PreparedCompletion> preparedCompletions;
+    std::string declaredOutput; // folder or file the running worker says it made
     std::vector<std::string> studioArtifactEvents;
     std::map<int, std::vector<PreparedAsset>> prepared;
     std::map<int, std::vector<std::string>> dropped;
@@ -256,6 +260,7 @@ struct State
         int page;
         int preparedPage = -1;
         std::vector<unsigned long long> preparedRows; // rows of the prepared list this job works on
+        std::string output; // where a job of 1 row was asked to write
         bool cancelled = false;
         bool looks = false; // reads or checks its input and makes nothing
         std::string projectFile;
@@ -422,6 +427,9 @@ void prepared_remove_selected(State &s);
 void prepared_again(State &s);
 void prepared_convert(State &s);
 void prepared_cancel(State &s);
+prepared_record::Record prepared_record_of(State &s, const std::string &path);
+int prepared_state(const State::PreparedAsset &row);
+void prepared_watch(State &s);
 bool prepared_busy(const State &s);
 void prepared_menu_items(State &s);
 void prepared_register_palette();

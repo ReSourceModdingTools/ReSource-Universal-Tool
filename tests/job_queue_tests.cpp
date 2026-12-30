@@ -16,11 +16,13 @@ struct Host
     {
         unsigned long long id;
         int state = job_queue::Ready;
+        std::string output;
     };
     struct Job
     {
         int page = -1, preparedPage = -1;
         std::vector<unsigned long long> preparedRows;
+        std::string output;
         bool cancelled = false;
         std::optional<int> system;
     };
@@ -85,6 +87,23 @@ void test_job_queue()
     jq::settle(s, s.current, 2);
     check(s.prepared[models][1].state == jq::Failed && s.prepared[models][2].state == jq::Failed &&
           s.prepared[models][0].state == jq::Converted);
+
+    // A single conversion: what the worker declares wins over what was asked for; a batch sets its rows itself.
+    check(jq::output_argument({"model", "a.mdl", "--output", "D:/out"}) == "D:/out" &&
+          jq::output_argument({"rui", "-o", "b", "c"}) == "b" && jq::output_argument({"x", "--output"}).empty());
+    {
+        Host h;
+        h.prepared[models] = {{1}, {2}};
+        Host::Job one;
+        one.preparedPage = models, one.preparedRows = {2}, one.output = "D:/out";
+        jq::deliver(h, one, "");
+        check(h.prepared[models][1].output == "D:/out" && h.prepared[models][0].output.empty());
+        jq::deliver(h, one, "D:/out/a-2");
+        check(h.prepared[models][1].output == "D:/out/a-2");
+        one.preparedRows = {1, 2};
+        jq::deliver(h, one, "D:/other");
+        check(h.prepared[models][0].output.empty() && h.prepared[models][1].output == "D:/out/a-2");
+    }
 
     check(jq::outcome({"porting", 0}) == "Completed" && jq::outcome({"porting", jq::kCancelled}) == "Cancelled" &&
           jq::outcome({"porting", 2}) == "Failed" && jq::outcome({"porting", 0, false, "Missing output"}) == "Missing output");

@@ -968,8 +968,12 @@ def main(argv=None):
     project_path = None
     # These globals must precede the module. Backend --project options (for
     # example model dependency-first conversion) retain their own semantics.
-    while args and (args[0] in ('--host', '--project') or args[0].startswith('--project=')):
+    queued = False
+    while args and (args[0] in ('--host', '--project', '--queued') or args[0].startswith('--project=')):
         option = args.pop(0)
+        if option == '--queued':  # A run the user started in the window. The window's own requests come without it.
+            queued = True
+            continue
         if option.startswith('--project='):
             project_path = Path(option.split('=', 1)[1]).expanduser().resolve()
             continue
@@ -993,7 +997,7 @@ def main(argv=None):
         return 0
     tool, args = args[0], args[1:]
     tool = {'research': 'retriever', 'reconnect': 'interact'}.get(tool, tool)  # renamed modules, stable ids
-    with rut_job_log.job(tool, args) as job:
+    with rut_job_log.job(tool, args, listed=queued) as job:
         job['code'] = _run(tool, args, project_path)
     return job['code']
 

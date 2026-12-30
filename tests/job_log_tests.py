@@ -3,6 +3,7 @@ Usage: python tests/job_log_tests.py"""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -208,6 +209,15 @@ log.info('password=hunter2 https://me:pw@host/x')
         job = self.begin("print('{}')")
         job.communicate()
         self.assertFalse((self.space / 'logs').exists())
+
+    def test_quick_run_of_the_queue_is_listed(self):
+        for code in 0, 3:
+            with self.subTest(code=code):
+                _, rows, status, _ = self.run_job(f"job['code'] = {code}", "('decompile',), listed=True")
+                self.assertEqual(status['state'], 'failed' if code else 'done')
+                self.assertIn('porting decompile', self.marks(rows, 'job'))
+                for folder in (self.space / 'logs').iterdir():
+                    shutil.rmtree(folder)
 
     def test_events_of_a_port(self):
         _, rows, status, _ = self.run_job('''

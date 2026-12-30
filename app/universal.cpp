@@ -448,6 +448,9 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
         argv.push_back(L"--project");
         argv.push_back(wide(projectFile));
     }
+    // A run of the queue is in the job list however short it is, unless it only looks or keeps the project's records.
+    if (owner && owner->current.run && !owner->current.looks && !args.empty() && args.front() != "project")
+        argv.push_back(L"--queued");
     for (auto &a : args)
         argv.push_back(wide(a));
     std::wstring cmd;

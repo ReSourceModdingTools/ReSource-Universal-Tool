@@ -586,6 +586,15 @@ def discover(state, *, map_io=map, view=None):
         path = f'{root}/0x{guid:016x}{RPAK["package_extension"]}'
         return path if paths.is_file(source_for(state, path, t, paths)) else None
 
+    def located(e, lp, t, find):
+        """What find says about a reference. A reference that names no file of the asset folder is the asset's own fault."""
+        try:
+            return find()
+        except ValueError as ex:
+            e['warnings'].append(str(ex))
+            e['links'].append({'type': t, 'path': str(lp), 'state': 'missing', 'source': ''})
+            return None
+
     def inspect_entry(e):
         discovery_dirs = set()
         f = Path(e['source'])
@@ -626,8 +635,8 @@ def discover(state, *, map_io=map, view=None):
                 if seqs:
                     e['fields']['$sequences'] = [logical(x, state['assetsDir'], 'aseq') for x in seqs]
         for k, t in [('$animrigs', 'arig'), ('$sequences', 'aseq')]:
-            for x in e['fields'].get(k, []):
-                refs.append((x, t))
+            listed = e['fields'].get(k, [])
+            refs.extend((x, t) for x in (listed if isinstance(listed, list) else []))  # problems() refuses another kind.
         if e['_type'] == 'matl':
             try:
                 j = paths.read_json(f)
@@ -675,11 +684,13 @@ def discover(state, *, map_io=map, view=None):
                 guid = int(lp, 16)
                 if not guid:
                     continue  # An empty slot.
-                lp = local_path(guid, t) or lp
+                lp = located(e, lp, t, lambda: local_path(guid, t)) or lp
             if not isinstance(lp, str) or lp.lower().startswith('0x'):
                 checked.append((lp, t, None, False))
             else:
-                p = source_for(state, lp, t, paths)
+                p = located(e, lp, t, lambda: source_for(state, lp, t, paths))
+                if p is None:
+                    continue
                 if p not in present:
                     present[p] = paths.is_file(p), str(p.parent)
                 exists, folder = present[p]
@@ -719,7 +730,11 @@ def discover(state, *, map_io=map, view=None):
                 key = os.path.normcase(str(path))
                 if key not in known:
                     old = len(state['entries'])
-                    add(state, [str(path)], _known_sources=known)
+                    try:
+                        add(state, [str(path)], _known_sources=known)
+                    except (KeyError, OSError, ValueError) as ex:
+                        e['warnings'].append(f'{path.name} was not added: {ex}')
+                        continue
                     if len(state['entries']) > old:
                         child = state['entries'][-1]
                         child['_type'] = t
@@ -767,6 +782,11 @@ def problems(state, *, map_io=map, view=None):
         errors = []
         key = None
         tag = Path(e['source']).name + ': '
+        lp = e['_path']
+        norm = lp.replace('\\', '/')
+        if not lp or ':' in norm or norm.startswith('/') or '..' in Path(norm).parts:
+            errors.append(tag + 'The asset path must be a path inside the asset folder')
+            return key, errors
         try:
             e['inspection'] = asset_inspection.inspect(
                 e['source'], state.get('version', RPAK['default_version']), read=paths.read_json
@@ -804,11 +824,6 @@ def problems(state, *, map_io=map, view=None):
             return key, errors
         if e['_type'] not in TYPES:
             errors.append(tag + 'RePackage cannot pack this type')
-            return key, errors
-        lp = e['_path']
-        norm = lp.replace('\\', '/')
-        if not lp or ':' in norm or norm.startswith('/') or '..' in Path(norm).parts:
-            errors.append(tag + 'The asset path must be a path inside the asset folder')
             return key, errors
         key = norm.lower()
         if not isinstance(e.get('fields', {}), dict):
@@ -931,7 +946,10 @@ def open_manifest(state, path, *, map_io=map, view=None):
             raise ValueError('An asset in this list has no type or path')
         t = e['_type']
         lp = e['_path']
-        f = source_for(fresh, lp, t, paths)
+        try:
+            f = source_for(fresh, lp, t, paths)
+        except ValueError:
+            f = Path(fresh['assetsDir']) / lp  # problems() says what is wrong with the path; the other assets open.
         return {
             'source': str(f),
             '_type': t,

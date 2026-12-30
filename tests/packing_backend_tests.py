@@ -98,6 +98,27 @@ try:
     same = [[(e['_type'], e['_path'], e['fields']) for e in s['entries']] for s in (state, again)]
     check(sorted(map(str, same[0])) == sorted(map(str, same[1])), 'a saved manifest opens with the same assets')
 
+    # 1 reference that cannot be used belongs to its asset; the rest of the list goes on.
+    root = WORK / 'references'
+    material = json.loads((EXAMPLES / 'links/material/tutorial/crate.json').read_text(encoding='utf-8'))
+    material['$textures'] = {'0': '../outside.rpak', '1': 'texture/good.rpak'}
+    source = put(root, 'material/crate.json', material)
+    put(root, 'material/crate.uber', (EXAMPLES / 'links/material/tutorial/crate.uber').read_bytes())
+    put(root, 'texture/good.dds', DDS)
+    state = added(root, [source, put(root, 'texture/other.dds', DDS)])
+    check(len(state['entries']) == 3, 'the assets around a broken reference are found')
+    links = {x['path']: x['state'] for x in state['entries'][0]['links']}
+    check(links.get('../outside.rpak') == 'missing', 'a broken reference is listed with its asset')
+    check(any('outside.rpak' in w for w in state['entries'][0]['warnings']), 'and named in its warnings')
+    state['entries'][1]['fields']['$sequences'] = None
+    state = packing.run(state, {'action': 'discover'})
+    check(any('$sequences must be a list' in e for e in state['errors']), 'a wrong list of links is a problem to fix')
+    lost = {'name': 'lost', 'version': 8, 'assetsDir': str(root), 'outputDir': 'out'}
+    lost['files'] = [{'_type': 'txtr', '_path': '../outside.rpak'}, {'_type': 'txtr', '_path': 'texture/good.rpak'}]
+    state = packing.run({}, {'action': 'open', 'path': put(WORK, 'lost.json', lost)})
+    check(len(state['entries']) == 2, 'a list with 1 wrong path opens')
+    check([x['row'] for x in state['issues'] if x['row'] is not None] == [0], 'and says which asset is wrong')
+
     packer = ROOT / 'modules/RePackage/repackage/bin/RePackage.exe'
     packer = Path(os.environ.get('RUT_TEST_PACKER') or packer)
     if packer.is_file():

@@ -8,15 +8,16 @@ The bank of a mod that is off is a member too when an enabled mod asks for an ev
 plays the sounds and the mod that holds them are 2 switches, and with only the first one on the game plays nothing.
 """
 
-from functools import lru_cache
 from pathlib import Path
+import hashlib
 import json
+import os
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
-from universal_transactions import sha256  # noqa: E402
+from universal_transactions import sha256, write_atomic  # noqa: E402
 
 for _folder in ('modules/RePort/porting', 'modules/ReAudition/audio_authoring'):
     if str(rut_paths.ROOT / _folder) not in sys.path:
@@ -34,21 +35,39 @@ def _hashes(ship, name):
 
 
 def _stamp(path):
-    found = path.stat()
+    found = os.stat(path)
     return str(path), found.st_size, found.st_mtime_ns
 
 
-@lru_cache(maxsize=None)
-def _said(texts, packages, wanted):
+def _said(root, wanted):
+    """The wanted event keys that a mod says. Kept between runs, 1 file for each mod, until the mod, wanted or the reader changes."""
     import port_sounds
+    import sound_names
 
-    return frozenset(port_sounds.names_said([Path(t[0]) for t in texts], [p[0] for p in packages], set(wanted)))
+    texts, packages = sorted(sound_names.text_files([root])), sorted(root.rglob('*.rpak'))
+    state = lambda: [_stamp(p) for p in (port_sounds.__file__, sound_names.__file__, *texts, *packages)]  # noqa: E731
+    before = state()
+    identity = hashlib.sha256(json.dumps([before, sorted(wanted)]).encode()).hexdigest()
+    kept = rut_paths.WORKSPACE / 'cache/asked-sounds' / (hashlib.sha256(os.path.normcase(root).encode()).hexdigest()[:32] + '.json')
+    try:
+        found = json.loads(kept.read_bytes())
+        if found['identity'] == identity:
+            return set(found['events'])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # not read yet
+    said = port_sounds.names_said(texts, packages, set(wanted))
+    if state() == before:
+        try:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            write_atomic(kept, json.dumps({'identity': identity, 'events': sorted(said)}).encode())
+        except OSError:
+            pass  # only saves time: a full or read-only drive must not stop the merge
+    return said
 
 
 def asked(game, askers, sleeping, awake):
     """{bank: {root of a mod: the events it asks for}} for the sleeping banks, without the events that awake banks have."""
     import port_sounds
-    import sound_names
     from bank_states import event_names
 
     keys = lambda name: {port_sounds.event_key(e) for e in event_names(name)}  # noqa: E731
@@ -58,8 +77,7 @@ def asked(game, askers, sleeping, awake):
         only = {name: rest for name, events in only.items() if (rest := events - known)}
     wanted, found = frozenset().union(*only.values()), {}
     for root in askers if wanted else ():
-        texts = tuple(map(_stamp, sound_names.text_files([game / root])))
-        said = _said(texts, tuple(map(_stamp, sorted((game / root).rglob('*.rpak')))), wanted)
+        said = _said(game / root, wanted)
         for name, events in only.items():
             if events & said:
                 found.setdefault(name, {})[root] = sorted(events & said)

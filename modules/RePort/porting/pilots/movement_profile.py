@@ -21,7 +21,9 @@ FAMILIES = re.compile(
     r'localgravity|mantle|mountzipline|physics|player_slide|pushback|slide|slip|speedscale|sprint|stepheight|'
     r'superjump|usezipline|verticalgain|wallrun|zipline|impactspeed|damageimpulse|viewkickfall|cockpitsway|'
     r'viewmodelduckoffset|fov$|viewmodelfov$|chasecam|fx_jetwash_|fx_hover_)', re.I)
-SOUNDS = re.compile(r'^sound_(?:superjump$|jumpjet_|jetwash_|hover_)', re.I)
+SOUNDS = re.compile(r'^sound_(?:superjump$|jumpjet_|jetwash_|hover_|wallrun(?:impact|slip))', re.I)
+# Season 3 plays these from the view of the pilot and from outside; Titanfall 2 has 1 name.
+SPLIT_SOUNDS = {'sound_crouchtostand': 'sound_crouchtostand_{}', 'sound_standtocrouch': 'sound_standtocrouch_{}', 'sound_wallrunimpact': 'sound_wallrunimpact_{}'}
 
 # Server console variables in Titanfall 2, class fields in Season 3.
 FORMER_CONVARS = {
@@ -167,11 +169,17 @@ def convertible(value, kind, name):
     return bool(NUMBER.fullmatch(value) or value.lower() in ('true', 'false') or value.lower() in WORDS.get(name.lower(), {}))
 
 
+def split_sounds(source, own):
+    """The fields of a class with the sounds that Season 3 has 2 fields for under both of them."""
+    return {**source, **{new.format(view): source[old] for old, new in SPLIT_SOUNDS.items() for view in ('1p', '3p')
+                         if old in source and new.format(view) in own}}
+
+
 def profile(fields, chain, native):
     """({field: value}, {field: value} for each pose, names without a Season 3 field) for 1 class."""
     defaults, pose_defaults = native
-    source = {**defaults, **merged(chain, 'global')}
     own = {f['name'].lower(): f for f in fields}
+    source = split_sounds({**defaults, **merged(chain, 'global')}, own)
     values, missing = {}, sorted(k for k in source if FAMILIES.match(k) and k not in own)
     for key, field in own.items():
         if key in source and (FAMILIES.match(key) or SOUNDS.match(key)) and convertible(source[key], field['type'], key):

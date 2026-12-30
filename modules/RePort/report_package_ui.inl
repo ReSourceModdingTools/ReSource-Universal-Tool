@@ -446,7 +446,7 @@ void porting_ui(State &s)
         return values.try_emplace(std::string("porting/native/") + name, initial).first->second;
     };
     auto &selectionText =
-        pref("selection", R"({"schema":"resource-port-selection-v1","files":[],"packages":[],"assets":[]})");
+        pref("selection", port_selection::kEmpty);
     auto &output = pref("output");
     auto &name = pref("name", "ported_assets");
     auto &target = pref("target", "apex-s3");
@@ -461,21 +461,10 @@ void porting_ui(State &s)
         return true;
     };
     auto parseSelection = [&]() {
-        J d;
-        d.Parse(selectionText.c_str());
-        if (d.HasParseError() || !d.IsObject() || str(d, "schema") != "resource-port-selection-v1")
-            throw Error("Invalid asset selection descriptor");
-        for (auto field : {"files", "packages", "assets"})
-            if (!d.HasMember(field))
-                d.AddMember(V(field, d.GetAllocator()), V(rapidjson::kArrayType), d.GetAllocator());
-        for (auto field : {"files", "packages", "assets"})
-            if (!d[field].IsArray())
-                throw Error(std::string("Selection field must be an array: ") + field);
+        auto d = port_selection::parse(selectionText, "The list of assets to port is damaged");
         if (d.HasMember("asset") && d["assets"].Empty())
         {
-            V asset;
-            asset.CopyFrom(d["asset"], d.GetAllocator());
-            d["assets"].PushBack(asset, d.GetAllocator());
+            port_selection::add(d, "assets", d["asset"]);
             d.RemoveMember("asset");
         }
         return d;
@@ -484,47 +473,10 @@ void porting_ui(State &s)
         auto d = parseSelection();
         return !d["files"].Empty() || !d["assets"].Empty();
     };
-    auto mergeRequest = [&](const J &request) {
+    auto mergeRequest = [&](const std::string &file) {
+        const auto request = port_selection::parse(read(path_utf8(file)), "The file holds no list of assets");
         auto d = parseSelection();
-        auto &allocator = d.GetAllocator();
-        for (auto field : {"files", "packages", "assets"})
-        {
-            if (!request.HasMember(field))
-                continue;
-            if (!request[field].IsArray())
-                throw Error(std::string("Selection field must be an array: ") + field);
-            for (auto &item : request[field].GetArray())
-            {
-                bool exists = false;
-                for (auto &old : d[field].GetArray())
-                {
-                    if (item.IsString() && old.IsString() && !_stricmp(item.GetString(), old.GetString()))
-                        exists = true;
-                    if (item.IsObject() && old.IsObject() && !str(item, "guid").empty() &&
-                        str(item, "guid") == str(old, "guid"))
-                        exists = true;
-                }
-                if (!exists)
-                {
-                    V copy;
-                    copy.CopyFrom(item, allocator);
-                    d[field].PushBack(copy, allocator);
-                }
-            }
-        }
-        if (request.HasMember("asset") && request["asset"].IsObject())
-        {
-            bool exists = false;
-            for (auto &old : d["assets"].GetArray())
-                if (str(old, "guid") == str(request["asset"], "guid"))
-                    exists = true;
-            if (!exists)
-            {
-                V copy;
-                copy.CopyFrom(request["asset"], allocator);
-                d["assets"].PushBack(copy, allocator);
-            }
-        }
+        port_selection::merge(d, request);
         selectionText = json(d);
     };
     auto requestPath = rsr::workspace_root() / "projects" / "porting-native-selection.json";
@@ -708,16 +660,20 @@ void porting_ui(State &s)
         view.inspecting = false;
     }
     // The host transfers RSX requests through the existing action fields.
-    auto incoming = values.find("porting/inspect/request");
-    if (!busy && incoming != values.end() && !incoming->second.empty() && incoming->second != pref("last-request"))
+    if (auto incoming = values.find("porting/inspect/request");
+        !busy && incoming != values.end() && !incoming->second.empty())
     {
-        J d;
-        d.Parse(read(path_utf8(incoming->second)).c_str());
-        if (d.HasParseError() || str(d, "schema") != "resource-port-selection-v1")
-            throw Error("Invalid ReSearch selection request");
-        mergeRequest(d);
-        pref("last-request") = incoming->second;
-        rescan();
+        const auto request = port_selection::take(incoming->second);
+        try
+        {
+            mergeRequest(request);
+            rescan();
+        }
+        catch (const std::exception &e)
+        {
+            // The lane stays usable with what it had.
+            s.error = "The assets sent from ReSource ReSearch could not be added: " + std::string(e.what());
+        }
     }
     auto addPaths = [&](bool folder) {
         std::vector<std::string> paths;
@@ -785,7 +741,7 @@ void porting_ui(State &s)
         rescan();
     };
     auto clearQueue = [&]() {
-        selectionText = R"({"schema":"resource-port-selection-v1","files":[],"packages":[],"assets":[]})";
+        selectionText = port_selection::kEmpty;
         view.rows.SetArray();
         view.dependencies.SetArray();
         view.selected.clear();
@@ -798,11 +754,7 @@ void porting_ui(State &s)
         auto path = pick();
         if (!path.empty())
         {
-            J d;
-            d.Parse(read(path_utf8(path)).c_str());
-            if (d.HasParseError() || str(d, "schema") != "resource-port-selection-v1")
-                throw Error("Invalid ReSearch selection request");
-            mergeRequest(d);
+            mergeRequest(path);
             rescan();
         }
     };

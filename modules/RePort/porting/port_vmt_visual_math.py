@@ -9,7 +9,6 @@ import math
 import re
 
 VARIABLE = re.compile(r"(\$[a-z_][a-z0-9_]*)(?:\[([0-3])\])?\Z")
-MAX_INSTRUCTIONS = 256
 
 # Source keys in evaluation order. None marks a required input.
 OPERATORS = {
@@ -155,8 +154,6 @@ class VisualMath:
             raise ValueError(f"{operation} supports scalar outputs only")
         if any(len(v) not in {1, len(indices)} for v in vectors):
             raise ValueError(f"Incompatible vector widths for {operation}")
-        if len(self.instructions) + len(indices) > MAX_INSTRUCTIONS:
-            raise ValueError("Visual proxy program is too large")
         updated = previous[:]
         emitted = {}
         for i, index in enumerate(indices):
@@ -210,7 +207,7 @@ def shader_defines(program):
     """Emit only compiler-owned syntax, bounded numeric constants and generated identifiers."""
     instructions = program["instructions"]
     outputs = program["outputs"]
-    if len(instructions) > MAX_INSTRUCTIONS or not outputs or not outputs.keys() <= ALL_SINKS:
+    if not outputs or not outputs.keys() <= ALL_SINKS:
         raise ValueError("Invalid visual proxy program")
 
     def operand(value, limit):

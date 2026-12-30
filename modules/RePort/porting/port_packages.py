@@ -322,11 +322,8 @@ def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv
                     log.write(line)
                     log.flush()
                     text = line.decode('utf-8', errors='replace').rstrip()
-                    # Logs are complete on disk; keep only bounded diagnostic tail.
                     output.append(text)
                     printed += 1
-                    if len(output) > 4000:
-                        del output[:1000]
                     if not answer:
                         # A line longer than 1 read, or JSON, is an answer for a program: its size is enough.
                         whole = line.endswith(b'\n')
@@ -638,8 +635,8 @@ def validate_material_texture_slots(manifest, *, view=None):
                 raise ValueError(str(source) + ': invalid texture bind point.')
             slots.append(int(key, 16 if key.lower().startswith('0x') else 10))
         reservation = metadata.get('textureSlotCount', 0)
-        if type(reservation) is not int or not 0 <= reservation <= 65535:
-            raise ValueError(str(source) + ': textureSlotCount must be a bounded nonnegative integer.')
+        if type(reservation) is not int or not 0 <= reservation <= 0xFFFF:  # u16 handle count of the material asset
+            raise ValueError(str(source) + ': textureSlotCount must be a whole number from 0 to 65535.')
         allocated = max(reservation, max(slots, default=0) + 1)
         required = cache[shader]
         if allocated < required:

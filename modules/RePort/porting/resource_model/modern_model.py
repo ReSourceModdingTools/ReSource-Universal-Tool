@@ -10,7 +10,7 @@ import math
 import struct
 
 from .binary import Reader, Builder, FormatError
-from .concurrency import memory_byte_budget, INT32_FORMAT_MAX
+from .format_profiles import limit
 from .model import Model, BodyPart, SubModel, ModelMesh, append_model_sections, append_reference_sequence
 from .modern_rigs import parse_modern_rig
 from .modern_geometry import convert_vg12_1, validate_shared_vg1
@@ -23,25 +23,13 @@ from .physics import parse_s3_physics, bind_s3_physics
 from .bvh4_relocation import relocate_bvh4_121
 
 PROFILE = 'apex-v12.1-rmdl'
-MAX_BYTES = memory_byte_budget(INT32_FORMAT_MAX)
+MAX_BYTES = limit('file_bytes')
 
 
-class _ModelReader(Reader):
-    def __init__(self, data):
-        super().__init__(data)
-        self.string_bytes = 0
-
-    def cstring(self, *args, **kwargs):
-        value = super().cstring(*args, **kwargs)
-        self.string_bytes += len(value.encode('utf8')) + 1
-        if self.string_bytes > 64 * 1024**2:
-            raise FormatError('Modern model string expansion exceeds resource budget')
-        return value
-
-
-def _count(value, maximum=65536):
-    if type(value) is not int or not 0 <= value <= maximum:
-        raise FormatError('Modern model count exceeds bounded profile')
+def _count(value, maximum=None):
+    """maximum: what the format holds, for a count that no read of its records bounds."""
+    if type(value) is not int or value < 0 or maximum is not None and value > maximum:
+        raise FormatError('Modern model count is negative or more than the format holds')
     return value
 
 
@@ -52,27 +40,22 @@ def preflight_model12_1_resources(data, *, vg_bytes=0):
     if reader.slice(0, 8) != b'IDST\x36\0\0\0':
         raise FormatError('Expected explicit RMDL12.1 header')
     refs, families = reader.unpack('2i', 224)
-    _count(refs, 65535)
-    _count(families, 65535)
+    _count(refs, limit('skin_entries'))
+    _count(families, limit('skin_entries'))
     cells = refs * families
     skin_bytes = cells * 40 + families * 64
-    if cells > 8 * 1024**2 or skin_bytes > MAX_BYTES:
-        raise FormatError('Modern skin expansion exceeds resource budget before array decoding')
-    bodies, table = _pair(reader, 236, 16, 4096)
+    reader.range(reader.i32(232), cells * 2)
+    bodies, table = _pair(reader, 236, 16)
     models = 0
     for index in range(bodies):
         at = table + 16 * index
-        count = _count(reader.i32(at + 4), 4096)
+        count = _count(reader.i32(at + 4))
         models += count
-        if models > 65536:
-            raise FormatError('Modern submodel expansion exceeds resource budget')
         reader.range(at + reader.i32(at + 12), count * 112)
-    bones = _count(reader.i32(160), 256)
+    bones = _count(reader.i32(160), limit('bones'))
     sequences = _count(reader.i32(192))
-    physics_size = _count(reader.i32(468), MAX_BYTES)
-    if physics_size * 40 > MAX_BYTES:
-        raise FormatError('Native physics decode expansion exceeds resource budget')
-    if type(vg_bytes) is not int or not 0 <= vg_bytes <= MAX_BYTES:
+    physics_size = _count(reader.i32(468))
+    if type(vg_bytes) is not int or vg_bytes < 0:
         raise FormatError('Invalid VG resource extent')
     expanded = skin_bytes + models * 512 + bodies * 128 + bones * 512 + sequences * 4096 + physics_size * 40
     return {
@@ -93,9 +76,9 @@ def _relative_text(reader, base, field):
     return reader.cstring(base + delta) if delta else ''
 
 
-def _pair(reader, field, width, maximum=65536):
+def _pair(reader, field, width):
     count, offset = reader.unpack('2i', field)
-    _count(count, maximum)
+    _count(count)
     if count and (offset < 520 or not offset):
         raise FormatError('Modern model table is missing/outside header', offset=field)
     reader.range(offset, count * width)
@@ -103,7 +86,7 @@ def _pair(reader, field, width, maximum=65536):
 
 
 def _read_native_panels(reader, bones):
-    count, table = _pair(reader, 280, 8, 4096)
+    count, table = _pair(reader, 280, 8)
     panels = []
     for index in range(count):
         head = table + 8 * index
@@ -221,7 +204,7 @@ def read_model12_1(
     if source_profile != PROFILE:
         raise FormatError('Select explicit apex-v12.1-rmdl; IDST54 alone is ambiguous')
     preflight_model12_1_resources(data)
-    r = _ModelReader(data)
+    r = Reader(data)
     r.range(0, 520)
     if r.slice(0, 8) != b'IDST\x36\0\0\0' or r.i32(80) != r.size:
         raise FormatError('Explicit RMDL12.1 requires IDST54 and exact declared extent')
@@ -250,7 +233,7 @@ def read_model12_1(
         raise FormatError('BVH selectors or surface mapping supplied without collision data')
     r.finite(396, 1)
     phy_offset, phy_size = r.i32(452), r.i32(468)
-    _count(phy_size, MAX_BYTES)
+    _count(phy_size)
     physical = None
     physical_source_offset = None
     if phy_offset > 0:
@@ -261,8 +244,6 @@ def read_model12_1(
     elif phy_offset not in (0, -123456):
         raise FormatError('Unverified source external PHY marker', offset=452)
     if native_physics is not None:
-        if len(native_physics) * 40 > MAX_BYTES:
-            raise FormatError('Native physics decode expansion exceeds resource budget')
         provided = bytes(native_physics)
         if physical is not None and provided != physical:
             raise FormatError('Explicit PHY differs from the declared embedded source payload')
@@ -274,7 +255,7 @@ def read_model12_1(
     if physical is not None:
         # Only the already-verified exact native profile is admitted here.
         parse_s3_physics(physical, expected_checksum=r.u32(8))
-    if not 0 <= r.i32(360) <= MAX_BYTES or r.u16(364) or r.u16(366) > 8 or not 0 <= r.i32(368) <= 255:
+    if r.i32(360) < 0 or r.u16(364) or r.u16(366) > 8 or not 0 <= r.i32(368) <= 255:
         raise FormatError('Unverified hardware size/LOD metadata', offset=360)
     marker = r.i32(324)
     if marker < -1:
@@ -291,7 +272,7 @@ def read_model12_1(
             raise FormatError('External MODEL contract does not match source identity/major12')
     elif external_model_contract is not None:
         raise FormatError('External packed MODEL contract supplied to an inline model')
-    textures, texture_at = _pair(r, 208, 12, 65535)
+    textures, texture_at = _pair(r, 208, 12)
     materials = []
     guids = []
     for i in range(textures):
@@ -307,10 +288,8 @@ def read_model12_1(
     ndirs, dirs_at = _pair(r, 216, 4)
     directories = [r.cstring(r.i32(dirs_at + 4 * i)) for i in range(ndirs)]
     refs, families, skin_at = r.unpack('3i', 224)
-    _count(refs, 65535)
-    _count(families, 65535)
-    if refs * families > 8 * 1024**2:
-        raise FormatError('Modern skin matrix exceeds resource budget')
+    _count(refs, limit('skin_entries'))
+    _count(families, limit('skin_entries'))
     values = r.unpack(str(refs * families) + 'H', skin_at)
     if any(value >= textures for value in values):
         raise FormatError('Modern skin references absent material')
@@ -318,21 +297,16 @@ def read_model12_1(
     skin_names = [
         r.cstring(r.i32(skin_at + ((refs * families * 2 + 3) & ~3) + 4 * i)) for i in range(max(0, families - 1))
     ]
-    nbody, body_at = _pair(r, 236, 16, 4096)
+    nbody, body_at = _pair(r, 236, 16)
     bodies = []
     total_meshes = 0
-    total_models = 0
     for bi in range(nbody):
         b = body_at + 16 * bi
         nmodels, base, delta = r.unpack('3i', b + 4)
-        _count(nmodels, 4096)
-        total_models += nmodels
-        if total_models > 65536:
-            raise FormatError('Modern submodel expansion exceeds resource budget')
         if base < 0:
             raise FormatError('Negative bodygroup base', offset=b + 8)
         models = []
-        for mi in r.array(b + delta, nmodels, 112, maximum=4096):
+        for mi in r.array(b + delta, nmodels, 112):
             if r.i32(mi + 64):
                 raise FormatError('Unverified submodel extra string', offset=mi + 64)
             typ, radius, nmesh, mesh_delta, nverts, vertex, tangent, attachments, attachment_at, color, uv = r.unpack(
@@ -344,7 +318,7 @@ def read_model12_1(
                 raise FormatError('Invalid modern submodel bounds/vertex declarations', offset=mi)
             name = r.slice(mi, 64).split(b'\0', 1)[0].decode('utf8')
             meshes = []
-            for me in r.array(mi + mesh_delta, _count(nmesh, 65535), 76, maximum=65535):
+            for me in r.array(mi + mesh_delta, nmesh, 76):
                 material, owner, count, offset, identifier = r.unpack('5i', me)
                 if owner != mi - me:
                     raise FormatError('Modern mesh owner reference disagrees', offset=me + 4)
@@ -368,7 +342,7 @@ def read_model12_1(
     if total_meshes != r.i32(340):
         raise FormatError('Model body meshes disagree with hardware mesh metadata count')
     bones, bone_at = r.unpack('2i', 160)
-    _count(bones, 256)
+    _count(bones, limit('bones'))
     r.range(bone_at, bones * 180)
     panels = _read_native_panels(r, bones)
     hardware = _read_hardware_tables(r)
@@ -434,16 +408,14 @@ def read_model12_1(
         proc_tables = table, inverse
     elif any(flags & 4 for _, flags, _ in procedures):
         raise FormatError('Enabled jiggle bones have no lookup table')
-    seq_count, seq_at = _pair(r, 192, 208, 65536)
+    seq_count, seq_at = _pair(r, 192, 208)
     sequences = []
-    sequence_bytes = 0
     for index in range(seq_count):
         parsed = parse_rseq(data, bones, input_season=7, base=seq_at + index * 208, external=external)
-        encoded = write_rseq(parsed, maximum_bytes=MAX_BYTES - sequence_bytes)
-        sequence_bytes += len(encoded)
+        encoded = write_rseq(parsed)
         sequences.append(encoded)
     kv_at, kv_size = r.unpack('2i', 300)
-    _count(kv_size, 16 * 1024**2)
+    _count(kv_size)
     keyvalues = r.slice(kv_at, kv_size) if kv_size else b''
     model = Model(
         54,
@@ -508,7 +480,7 @@ def embed_sequences(output, sequences, bones):
     struct.pack_into('<2i', output, 192, len(sequences), table)
     for i, seq in enumerate(sequences):
         if len(seq) - 208 > MAX_BYTES - len(output):
-            raise FormatError('Embedded modern sequence output exceeds resource budget')
+            raise FormatError('The model with its sequences is larger than its signed int32 offsets reach')
         blob = seq
         base = table + 208 * i
         payload = len(output)
@@ -570,31 +542,6 @@ def convert_model12_1(
     ):
         raise FormatError('Native model extra-weight flag and explicit VG weight profile disagree')
     parsed = parse_modern_rig(source.source_view, input_season=7, sequence_order=list(range(len(source.sequences))))
-    record_bytes = sum(
-        16 + sum(136 + 92 * len(model.meshes) + 64 for model in body.models) + len(body.name.encode()) + 4
-        for body in source.model.bodyparts
-    )
-    strings = sum(
-        len(value.encode()) + 1 for value in (*source.model.materials, *source.model.material_dirs, *source.skin_names)
-    )
-    estimate = (
-        len(parsed.normalized_s3)
-        + record_bytes
-        + strings
-        + len(source.source_filename)
-        + len(source.followers)
-        + sum(len(value) for value in (source.linear or []))
-        + len(source.procedures) * 128
-        + len(source.model.materials) * 16
-        + sum(len(row) * 2 for row in source.model.skins)
-        + len(source.skin_names) * 4
-        + len(source.model.keyvalues)
-        + sum(map(len, source.sequences))
-        + sum(64 + len(name.encode()) + sum(map(len, blocks)) for _, name, _, blocks in source.panels)
-        + 65536
-    )
-    if estimate > MAX_BYTES:
-        raise FormatError('Modern model metadata expansion exceeds output budget')
     out = bytearray(parsed.normalized_s3)
     struct.pack_into('<I', out, 8, source.model.checksum)
     for bone, flags, payload in source.procedures:
@@ -711,8 +658,8 @@ def convert_model12_1(
         bone_at = Reader(out).i32(164)
         for index, group in enumerate(bone_groups):
             struct.pack_into('<i', out, bone_at + index * 184 + 180, group)
-    if len(out) > MAX_BYTES or len(out) + len(converted) + len(source.physics or b'') > MAX_BYTES:
-        raise FormatError('Modern model aggregate output budget exceeded')
+    if len(out) > MAX_BYTES:
+        raise FormatError('The model is larger than its signed int32 offsets reach')
     struct.pack_into('<i', out, 80, len(out))
     # Parse independently allocated native descriptors against the whole output.
     for index in range(struct.unpack_from('<i', out, 192)[0]):

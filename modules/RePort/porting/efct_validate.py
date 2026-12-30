@@ -195,8 +195,6 @@ def validate_batch(packages, host, *, expected_manifest=None, cache=None, renew_
     inputs = sorted({Path(p).resolve(strict=True) for p in packages})
     if not inputs:
         raise ValueError('EFCT validation requires packages')
-    if expected_manifest and not fits_in_memory(Path(expected_manifest).stat().st_size):
-        raise ValueError('Expected manifest does not fit in available memory')
     expected = json.loads(Path(expected_manifest).read_text(encoding='utf-8-sig')) if expected_manifest else None
     target = canonical(expected) if expected is not None else None
     target_digest = hashlib.sha256(encoded(target)).hexdigest()
@@ -218,8 +216,6 @@ def validate_batch(packages, host, *, expected_manifest=None, cache=None, renew_
                 raise ValueError('Stale cache entry')
             if len(receipt['objectSha256']) != 64 or any(c not in '0123456789abcdef' for c in receipt['objectSha256']):
                 raise ValueError('Invalid cache object identity')
-            if not fits_in_memory(object_path.stat().st_size):
-                raise ValueError('Cache object does not fit in available memory')
             payload = object_path.read_bytes()
             if hashlib.sha256(payload).hexdigest() != receipt['objectSha256']:
                 raise ValueError('Cache object integrity failure')

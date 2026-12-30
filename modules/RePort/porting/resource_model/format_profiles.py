@@ -40,6 +40,11 @@ def rpak_header(field, version):
     return _lookup(_profile('rpak-container.json')['header'][field], version, 'rpak header ' + field)
 
 
+def limit(name):
+    """Largest value the file format or the engine takes; the data says where each one comes from."""
+    return _profile('studio-mdl.json')['limits'][name]['value']
+
+
 def field_max(fmt):
     """Largest value an unsigned integer struct field of this format can store
     (signed formats: largest positive value)."""

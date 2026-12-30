@@ -454,12 +454,8 @@ def main(argv=None):
             for filename in sources:
                 data = read_input(filename)
                 total += len(data)
-                if total > 256 * 1024**2:
-                    raise ValueError('Convex precision batch source bytes exceed256MiB')
                 decoded = parse_source53_collision(data)
                 hulls += len(decoded.sections)
-                if hulls > 65535:
-                    raise ValueError('Convex precision batch hull count exceeds 65535')
                 rows.append(
                     {
                         'source': str(Path(filename).resolve()),
@@ -602,7 +598,7 @@ def main(argv=None):
             controls = {}
             if args.native_sequence_map:
                 control = Path(args.native_sequence_map).resolve()
-                raw = read_input(control, 16 * 1024**2)
+                raw = read_input(control)
                 selected = decode_control(raw)
                 controls[control] = raw
             else:
@@ -681,7 +677,7 @@ def main(argv=None):
 
                 def control_value(file):
                     path = Path(file).resolve()
-                    raw = read_input(path, 16 * 1024**2)
+                    raw = read_input(path)
                     controls[path] = raw
                     return decode_control(raw)
 

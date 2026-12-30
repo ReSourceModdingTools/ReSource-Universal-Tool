@@ -458,18 +458,20 @@ def _metadata(sk, w):
     version = 49 if sk.version in (48, 52) else sk.version
     d = studio_shift_from(54, version)
 
+    def room(at, count, stride, what):
+        if count < 0 or count and (at < 0 or at + count * stride > len(data)):
+            raise RigError(f'{what}: the file has no room for {count} records')
+
     def pair(target, source, stride):
         n, at = _get(data, 'ii', source)
-        if n < 0 or n > 100000:
-            raise RigError(f'Invalid metadata count at 0x{source:x}')
+        room(at, n, stride, f'Metadata at 0x{source:x}')
         raw = _raw(data, at, n * stride) if n else b''
         dest = w.add(raw)
         w.patch(target, 'ii', n, dest if n else 0)
         return n, at, dest
 
     n, src = _get(data, 'ii', 176 - d)
-    if n < 0 or n > 100000:
-        raise RigError('Invalid hitbox set count')
+    room(src, n, 12, 'Hitbox sets')
     dst = w.add(b'\0' * (12 * n))
     w.patch(176, 'ii', n, dst if n else 0)
     critical = set()
@@ -480,8 +482,7 @@ def _metadata(sk, w):
         a = src + i * 12
         b = dst + i * 12
         _, count, relative = _get(data, 'iii', a)
-        if count < 0 or count > 100000:
-            raise RigError(f'Hitbox set {i}: invalid count')
+        room(a + relative, count, studio('hitbox_stride', version), f'Hitbox set {i}')
         boxes = w.add(b'\0' * (44 * count))
         w.patch(b + 4, 'ii', count, boxes - b if count else 0)
         w.string(b, 0, _relative_text(data, a, 0))
@@ -516,8 +517,7 @@ def _metadata(sk, w):
     locksrc = studio('ikautoplaylock_pair', version)
     # Source49/53 attachments have 32 reserved bytes beyond the 60-byte v8 record.
     n, src = _get(data, 'ii', 244 - d)
-    if n < 0 or n > 100000:
-        raise RigError('Invalid attachment count')
+    room(src, n, studio('ikchain_stride', version), 'Attachments')
     dst = w.add(b'\0' * (60 * n))
     w.patch(244, 'ii', n, dst if n else 0)
     for i in range(n):
@@ -537,8 +537,7 @@ def _metadata(sk, w):
     # IK chain arrays must advance by each chain's own link count.
     chainstride = {49: 16, 53: 32, 54: 20}[version]
     n, src = _get(data, 'ii', iksrc)
-    if n < 0 or n > 100000:
-        raise RigError('Invalid IK chain count')
+    room(src, n, chainstride, 'IK chains')
     dst = w.add(b'\0' * (20 * n))
     w.patch(292, 'ii', n, dst if n else 0)
     for i in range(n):
@@ -560,9 +559,8 @@ def _metadata(sk, w):
         w.patch(b + 12, 'i', linkat - b if count else 0)
         w.string(b, 0, _relative_text(data, a, 0))
     lock_count, lock_start = _get(data, 'ii', locksrc)
-    if not 0 <= lock_count <= 100000:
-        raise RigError('Invalid global autoplay IK lock count')
     lock_stride = studio('seqdesc_iklock_stride', version)
+    room(lock_start, lock_count, lock_stride, 'IK locks')
     locks = []
     for i in range(lock_count):
         at = lock_start + i * lock_stride
@@ -595,8 +593,7 @@ def _metadata(sk, w):
         secondary = _get(data, 'i', 400)[0]
         if secondary:
             n, src = _get(data, 'ii', secondary)
-            if n < 0 or n > 100000:
-                raise RigError('Invalid secondary source-bone transform count')
+            room(src, n, 100, 'Source bone transforms')
             payload = _raw(data, src, n * 100) if n else b''
             dst = w.add(payload)
             w.patch(392, 'ii', n, dst if n else 0)

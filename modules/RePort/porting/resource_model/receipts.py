@@ -19,8 +19,6 @@ def record_native_edits(directory, names, *, stage, details=None):
     key = hashlib.sha256(str(root).encode()).hexdigest()
     with producer_lock(root, key):
         path = root / 'conversion.json'
-        if path.stat().st_size > 16 * 1024**2:
-            raise FormatError('Conversion receipt exceeds the control-file limit')
         receipt = json.loads(path.read_text(encoding='utf-8'))
         if not names <= set(receipt['outputs']):
             raise FormatError('Edited assets are absent from the native receipt')

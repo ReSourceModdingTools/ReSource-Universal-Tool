@@ -9,8 +9,7 @@ import uuid
 import copy
 
 from .input_files import read_input, decode_control
-from .concurrency import memory_byte_budget
-from .surface_catalog import load_surface_catalog, _explicit_id, MAX_BYTES, MAX_TOKENS, MAX_DEPTH, MAX_TOKEN_CHARS
+from .surface_catalog import load_surface_catalog, _explicit_id, MAX_DEPTH
 
 
 class SurfaceCacheError(ValueError):
@@ -18,7 +17,6 @@ class SurfaceCacheError(ValueError):
 
 
 ENGINES = ('apex-s3', 'titanfall2')
-MAX_CACHE_BYTES = memory_byte_budget()
 TF2_REGISTERED_PROFILE = 'titanfall2-native-registration-surface-ids'
 TF2_REGISTRATION_PROOF = {
     'binary_sha256': '2452d36b0f4bc1fc091837db5dc6648aec2d785416f832a00c12217c316f25ba',
@@ -48,7 +46,6 @@ def _text(value, *, controls=False):
     if (
         not isinstance(value, str)
         or not value
-        or len(value) > MAX_TOKEN_CHARS
         or '\0' in value
         or (not controls and any(ord(c) < 32 for c in value))
     ):
@@ -129,7 +126,7 @@ def _validate_payload(payload):
     if (
         not isinstance(surfaces, dict)
         or not isinstance(definitions, dict)
-        or not 1 <= len(definitions) <= 4096
+        or not definitions
         or ((explicit or registered) and (not 1 <= len(surfaces) <= 256 or set(definitions) != set(surfaces)))
         or (not explicit and not registered and surfaces)
     ):
@@ -148,10 +145,9 @@ def _validate_payload(payload):
     _text(provenance['manifest'])
     _text(provenance['target_root'])
     rows = provenance['source_inputs']
-    if not isinstance(rows, list) or not 2 <= len(rows) <= 65:
-        raise SurfaceCacheError('Surface cache requires bounded original input provenance')
+    if not isinstance(rows, list) or len(rows) < 2:
+        raise SurfaceCacheError('Surface cache requires its original input provenance')
     paths = set()
-    total = 0
     for row in rows:
         if not isinstance(row, dict) or set(row) != {'path', 'sha256', 'size'}:
             raise SurfaceCacheError('Invalid source provenance receipt')
@@ -159,26 +155,21 @@ def _validate_payload(payload):
         if (
             row['path'].casefold() in paths
             or type(row['size']) is not int
-            or not 0 <= row['size'] <= MAX_BYTES
+            or row['size'] < 0
             or not isinstance(row['sha256'], str)
             or not re.fullmatch('[0-9a-f]{64}', row['sha256'])
         ):
             raise SurfaceCacheError('Invalid/duplicate original source provenance')
         paths.add(row['path'].casefold())
-        total += row['size']
-    if total > MAX_BYTES or rows[0]['path'] != provenance['manifest']:
-        raise SurfaceCacheError('Original surface input provenance exceeds budget or has no manifest receipt')
-    if not isinstance(history, list) or not 1 <= len(history) <= 64 * 256:
-        raise SurfaceCacheError('Surface definition history count exceeds its profile')
-    budget = [MAX_TOKENS]
+    if rows[0]['path'] != provenance['manifest']:
+        raise SurfaceCacheError('Original surface input provenance has no manifest receipt')
+    if not isinstance(history, list) or not history:
+        raise SurfaceCacheError('Surface definition history is empty')
 
     def properties(value, depth=0):
         if depth > MAX_DEPTH or not isinstance(value, list):
             raise SurfaceCacheError('Invalid/deep parsed surface object')
         for pair in value:
-            budget[0] -= 1
-            if budget[0] < 0:
-                raise SurfaceCacheError('Parsed surface cache token budget exceeded')
             if not isinstance(pair, dict) or set(pair) != {'key', 'value'}:
                 raise SurfaceCacheError('Invalid parsed surface property')
             _text(pair['key'])
@@ -193,7 +184,6 @@ def _validate_payload(payload):
                 if (
                     set(node) != {'type', 'text'}
                     or not isinstance(node['text'], str)
-                    or len(node['text']) > MAX_TOKEN_CHARS
                     or '\0' in node['text']
                 ):
                     raise SurfaceCacheError('Invalid parsed surface scalar')
@@ -257,7 +247,7 @@ def _validate_payload(payload):
         _text(receipt['path'])
         if (
             type(receipt['size']) is not int
-            or not 1 <= receipt['size'] <= MAX_CACHE_BYTES
+            or receipt['size'] < 1
             or any(
                 not isinstance(value, str) or not re.fullmatch('[0-9a-f]{64}', value)
                 for value in (receipt['sha256'], upgrade['payload_sha256'])
@@ -271,7 +261,7 @@ def load_surface_cache(path, *, expected_engine=None):
     if expected_engine is not None and expected_engine not in ENGINES:
         raise SurfaceCacheError('Select expected surface engine apex-s3 or titanfall2')
     path = Path(path).resolve()
-    raw = read_input(path, maximum=MAX_CACHE_BYTES)
+    raw = read_input(path)
     envelope = decode_control(raw)
     if (
         set(envelope) != {'schema', 'kind', 'payload', 'sha256'}
@@ -358,8 +348,6 @@ def _write_cache(manifest, destination, engine_profile, replace):
         )
         + '\n'
     ).encode()
-    if len(encoded) > MAX_CACHE_BYTES:
-        raise SurfaceCacheError('Parsed surface cache does not fit in available memory')
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(destination.name + '.' + uuid.uuid4().hex + '.tmp')
     try:
@@ -393,7 +381,7 @@ def resolve_titanfall2_surface_cache(path, *, destination=None):
     catalog = load_surface_cache(source, expected_engine='titanfall2')
     if catalog['profile'] != 'titanfall2-keyvalues-surface-definitions-unresolved-ids':
         raise SurfaceCacheError('TF2 registration upgrade requires an unresolved source cache')
-    raw = read_input(source, maximum=MAX_CACHE_BYTES)
+    raw = read_input(source)
     if _sha(raw) != catalog['cache']['sha256']:
         raise SurfaceCacheError('TF2 source cache changed during registration upgrade')
     payload = copy.deepcopy(decode_control(raw)['payload'])
@@ -417,8 +405,6 @@ def resolve_titanfall2_surface_cache(path, *, destination=None):
         )
         + b'\n'
     )
-    if len(encoded) > MAX_CACHE_BYTES:
-        raise SurfaceCacheError('Upgraded surface cache exceeds 16MiB')
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + '.' + uuid.uuid4().hex + '.tmp')
     try:
@@ -427,7 +413,7 @@ def resolve_titanfall2_surface_cache(path, *, destination=None):
             stream.flush()
             os.fsync(stream.fileno())
         if target == source:
-            if _sha(read_input(source, maximum=MAX_CACHE_BYTES)) != catalog['cache']['sha256']:
+            if _sha(read_input(source)) != catalog['cache']['sha256']:
                 raise SurfaceCacheError('TF2 source cache changed before registration publication')
             os.replace(temporary, target)
         else:

@@ -42,7 +42,7 @@ def model_camo_family(raw, metadata):
         return None
     ntex, at = struct.unpack_from('<2i', raw, 208)
     refs, count, skin = struct.unpack_from('<3i', raw, 224)
-    if not (0 < refs <= ntex < 4096 and 0 < count < 65536):
+    if not (0 < refs <= ntex and count > 0):
         return None
     if at < 0 or at + ntex * 12 > len(raw) or skin < 0 or skin + refs * count * 2 > len(raw):
         raise ValueError('Invalid model camo tables')
@@ -112,10 +112,6 @@ def menu_patterns(table):
 
 def _patterns(path, textures, roots):
     """The source camos in their order, as (name in the list, texture file). textures: {GUID: (route, file)}."""
-    from porting_core import fits_in_memory
-
-    if not fits_in_memory(path.stat().st_size):
-        raise ValueError('Camo registry does not fit in available memory')
     if path.suffix.lower() == '.set':
         from camo_sources import registry_names
 

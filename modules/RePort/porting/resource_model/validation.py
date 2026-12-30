@@ -28,8 +28,8 @@ def _native_rig_ownership(contract, outputs, *, verify_sources):
     ):
         raise FormatError('Native rig owner identity or profile differs from its external contract')
     references = proof.get('sequences')
-    if not isinstance(references, list) or len(references) > 65536:
-        raise FormatError('Native rig sequence reference count exceeds its supported contract')
+    if not isinstance(references, list):
+        raise FormatError('Native rig sequence references are not a list')
     for index, row in enumerate(references):
         if (
             not isinstance(row, dict)
@@ -43,8 +43,8 @@ def _native_rig_ownership(contract, outputs, *, verify_sources):
     if linked != [row['path'] for row in references]:
         raise FormatError('Native rig reference order differs from its authoritative contract')
     rows = contract.get('sequences')
-    if not isinstance(rows, list) or len(rows) > 65536:
-        raise FormatError('Native rig payload count exceeds its supported contract')
+    if not isinstance(rows, list):
+        raise FormatError('Native rig payloads are not a list')
     paths = {}
     guids = {}
     for row in rows:
@@ -68,7 +68,6 @@ def _native_rig_ownership(contract, outputs, *, verify_sources):
     pending = list({row['guid'] for row in references})
     queued = set(pending)
     visited = set()
-    edge_count = 0
     while pending:
         guid = pending.pop()
         if guid in visited:
@@ -77,11 +76,8 @@ def _native_rig_ownership(contract, outputs, *, verify_sources):
         if guid not in guids:
             raise FormatError('Native sequence payload closure is incomplete')
         layers = guids[guid].get('layer_guids')
-        if not isinstance(layers, list) or len(layers) > 65536 or any(not isinstance(v, str) for v in layers):
+        if not isinstance(layers, list) or any(not isinstance(v, str) for v in layers):
             raise FormatError('Invalid native sequence layer identity list')
-        edge_count += len(layers)
-        if edge_count > 1000000:
-            raise FormatError('Native sequence dependency edges exceed the validation budget')
         for child in layers:
             if child not in queued:
                 pending.append(child)
@@ -126,7 +122,6 @@ def _modern_external_ownership(contract, outputs, *, verify_sources):
     order = report.get('sequence_order')
     if (
         not isinstance(rows, list)
-        or len(rows) > 65536
         or not isinstance(order, list)
         or any(type(index) is not int for index in order)
         or sorted(order) != list(range(len(rows)))
@@ -156,8 +151,8 @@ def _modern_external_ownership(contract, outputs, *, verify_sources):
         ):
             raise FormatError('Modern rig project is missing explicit codec/closure readiness')
         unique = contract.get('sequences')
-        if not isinstance(unique, list) or len(unique) > 65536:
-            raise FormatError('Modern rig project payload count exceeds its bounded profile')
+        if not isinstance(unique, list):
+            raise FormatError('Modern rig project payloads are not a list')
         by_guid = {}
         for row in unique:
             if not isinstance(row, dict) or not isinstance(row.get('path'), str):
@@ -171,7 +166,6 @@ def _modern_external_ownership(contract, outputs, *, verify_sources):
         queue = list({row['guid'] for row in rows})
         queued = set(queue)
         seen = set()
-        edges = 0
         while queue:
             guid = queue.pop()
             seen.add(guid)
@@ -180,9 +174,6 @@ def _modern_external_ownership(contract, outputs, *, verify_sources):
             layers = by_guid[guid].get('layer_guids')
             if not isinstance(layers, list) or any(not isinstance(v, str) for v in layers):
                 raise FormatError('Invalid modern rig project layer identity list')
-            edges += len(layers)
-            if edges > 1000000:
-                raise FormatError('Modern rig project layer edges exceed their validation budget')
             for child in layers:
                 if child not in queued:
                     queue.append(child)
@@ -233,8 +224,8 @@ def _modern_model_ownership(contract, outputs, *, verify_sources):
     linked = contract.get('packaging_contract', {}).get('model', {})
     for key, field, suffix in (('rigs', '$animrigs', '.rrig'), ('sequences', '$sequences', '.rseq')):
         rows = proof.get(key)
-        if not isinstance(rows, list) or len(rows) > 65536:
-            raise FormatError('Invalid external MODEL dependency count')
+        if not isinstance(rows, list):
+            raise FormatError('External MODEL dependencies are not a list')
         for index, row in enumerate(rows):
             if (
                 not isinstance(row, dict)
@@ -275,18 +266,14 @@ def validate_bundle(directory, *, verify_sources=False, receipt=None):
         raise FormatError('Unsupported conversion receipt')
     outputs = {}
     guids = {}
-    total_bytes = 0
     for name, expected in receipt['outputs'].items():
         asset_path(name)
         path = root.joinpath(*name.split('/')).resolve()
         if root not in path.parents:
             raise FormatError('Output reference escapes bundle root')
         size = expected.get('size')
-        if type(size) is not int or size < 0 or size > 2 * 1024**3:
-            raise FormatError('Invalid or excessive output size in receipt')
-        total_bytes += size
-        if total_bytes > 2 * 1024**3:
-            raise FormatError('Receipt outputs exceed the 2 GiB validation budget')
+        if type(size) is not int or size < 0:
+            raise FormatError('Invalid output size in receipt')
         raw = read_input(path, maximum=size)
         if len(raw) != expected['size'] or hashlib.sha256(raw).hexdigest() != expected['sha256']:
             raise FormatError('Output hash/size mismatch: ' + name)
@@ -343,7 +330,7 @@ def validate_bundle(directory, *, verify_sources=False, receipt=None):
             orphaned = bank.get('preserved_unreferenced_animation_indices')
             if (
                 type(total) is not int
-                or not 0 <= total <= 65536
+                or total < 0
                 or not isinstance(referenced, list)
                 or not isinstance(orphaned, list)
                 or any(type(i) is not int for i in referenced + orphaned)

@@ -9,13 +9,11 @@ from pathlib import Path
 from .animations import parse_rseq
 from .binary import FormatError, Reader
 from .bundle import asset_path
+from .format_profiles import limit
 from .input_files import read_input
 from .rig_contracts import load_external_rig_contract, verify_external_rig_contract
 from .rigs import parse_skeleton
 from .identity import asset_guid
-from .concurrency import available_memory, memory_byte_budget, resolve_execution
-
-MAX_TOTAL = memory_byte_budget()
 
 
 def validate_native_sequence_indices(data, sequence_count):
@@ -32,7 +30,7 @@ def validate_native_sequence_indices(data, sequence_count):
         at = r.i32(table + i * 4)
         n = r.i32(at)
         if not 0 <= n <= count * count:
-            raise FormatError('Native rig transition count exceeds its bounded profile')
+            raise FormatError('Native rig transition count exceeds its node pairs')
         r.range(at + 4, n * 4)
         for j in range(n):
             target, sequence = r.unpack('<HH', at + 4 + j * 4)
@@ -59,15 +57,12 @@ def preflight_native_sequence_resources(data, bones):
         seen.add(at)
         r.range(at, 52)
         frames, rules = r.i32(at + 16), r.i32(at + 36)
-        # Expansion is bounded by the caller's measured-memory check on the returned estimate.
         if frames < 1 or rules < 0:
             raise FormatError('Native sequence duration/IK count is invalid')
         frames_total += frames
         rules_total += rules
         auxiliary += frames * (rules * 6 + (4 if r.i32(at + 28) else 0))
     estimate = frames_total * bones * 192 + auxiliary * 32 + rules_total * 2048
-    if estimate > memory_byte_budget():
-        raise FormatError('Native sequence duration/IK expansion exceeds the measured memory allowance')
     return {
         'unique_animations': len(seen),
         'total_animation_frames': frames_total,
@@ -81,8 +76,8 @@ def _file_size(path):
     if not path.is_file():
         raise FormatError('Native rig input is not a regular file: ' + str(path))
     size = path.stat().st_size
-    if size > 512 * 1024**2:
-        raise FormatError('Native rig input exceeds its 512MiB byte limit')
+    if size > limit('file_bytes'):
+        raise FormatError('Native rig input is larger than its int32 offsets reach: ' + str(path))
     return size
 
 
@@ -101,16 +96,7 @@ def convert_native_rig_bundle(
     contract = load_external_rig_contract(dependency_rson, asset_manifest=asset_manifest, owner_name=name)
     path = Path(source).resolve()
     source_size = _file_size(path)
-    retained_budget = available_memory()
-    if retained_budget is None:
-        raise FormatError('Cannot measure available memory for the native rig budget')
 
-    def admit(size, expanded=0):
-        return resolve_execution(1, 'serial', 1, size, expanded_work_bytes=expanded)
-
-    admit(source_size)
-    if source_size > retained_budget:
-        raise FormatError('Native rig retained output exceeds available-memory budget')
     raw = read_input(path, source_size)
     if len(raw) < 548 or struct.unpack_from('<i', raw, 80)[0] != len(raw):
         raise FormatError('Native rig declared length must match the complete input buffer')
@@ -126,19 +112,14 @@ def convert_native_rig_bundle(
         raise FormatError('ARIG4 ownership requires external sequences, not an embedded model animation bank')
     inputs = {row['path']: row['sha256'] for row in contract['inputs']}
     input_rows = {row['path']: dict(row) for row in contract['inputs']}
-    total = sum(row['size'] for row in input_rows.values())
 
     def retain(file, data):
-        nonlocal total
         resolved = str(Path(file).resolve())
         proof = {'path': resolved, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
         if resolved in input_rows:
             if input_rows[resolved] != proof:
                 raise FormatError('Native rig input changed while being assembled')
         else:
-            total += len(data)
-            if total > MAX_TOTAL:
-                raise FormatError('Native rig input closure does not fit in available memory')
             input_rows[resolved] = proof
             inputs[resolved] = proof['sha256']
 
@@ -201,9 +182,6 @@ def convert_native_rig_bundle(
             continue
         size = _file_size(selection['path'])
         external_size = _file_size(selection['external']) if 'external' in selection else 0
-        if retained_bytes + size > retained_budget:
-            raise FormatError('Native rig retained output exceeds available-memory budget')
-        admit(size + external_size, retained_bytes + 64 * (size + external_size))
         data = read_input(selection['path'], size)
         retain(selection['path'], data)
         external = None
@@ -211,10 +189,6 @@ def convert_native_rig_bundle(
             external = read_input(selection['external'], external_size)
             retain(selection['external'], external)
         forecast = preflight_native_sequence_resources(data, bones)
-        admit(
-            size + external_size,
-            forecast['estimated_expanded_work_bytes'] + retained_bytes + 64 * (size + external_size),
-        )
         seq = parse_rseq(data, bones, external=external, input_season=3)
         layers = []
         for layer in seq.layers:
@@ -249,8 +223,7 @@ def convert_native_rig_bundle(
     if missing:
         raise FormatError(
             'Native rig sequence payload closure is incomplete: '
-            + ', '.join(missing[:8])
-            + (' ...' if len(missing) > 8 else '')
+            + ', '.join(missing)
             + '; inspect identities with load_external_rig_contract'
         )
     # Keep the original ARIG array order, including repeated references.
@@ -282,7 +255,6 @@ def convert_native_rig_bundle(
         'runtime_validation': 'not performed',
         'warnings': warnings,
         'retained_output_bytes': retained_bytes,
-        'retained_output_budget_bytes': retained_budget,
         'provenance_scope': 'Caller-selected coherent export batch; input hashes and embedded asset names are checked, not cryptographic exporter attestation.',
     }
     receipt = {

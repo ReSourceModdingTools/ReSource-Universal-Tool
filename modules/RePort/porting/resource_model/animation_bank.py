@@ -1,7 +1,6 @@
 """Preserve authored global animations that have no source sequence wrapper."""
 
 from .animations import (
-    OUTPUT_BUDGET_MAX,
     inspect_source_animation_references,
     convert_unreferenced_model_animations,
     preflight_model_animation_resources,
@@ -19,7 +18,7 @@ def complete_source_bank(
     prefix,
     *,
     external_ani=None,
-    output_budget_bytes=OUTPUT_BUDGET_MAX,
+    output_budget_bytes=None,
     hierarchy_mode='reject',
     hierarchy_position_tolerance=0.01,
     hierarchy_angular_tolerance=0.001,
@@ -27,11 +26,11 @@ def complete_source_bank(
     datapoint_basis='preserve',
     compression_error=None
 ):
-    if type(output_budget_bytes) is not int or not 0 < output_budget_bytes <= OUTPUT_BUDGET_MAX:
-        raise FormatError('Invalid complete animation bank output budget')
+    # output_budget_bytes: room in the 1 file that takes the whole bank; separate files have only their own limit.
     retained = sum(len(raw) for raw in sequences.values())
-    if retained > output_budget_bytes:
-        raise FormatError('Authored animation outputs exceed the complete bank output budget')
+    remaining = None if output_budget_bytes is None else output_budget_bytes - retained
+    if remaining is not None and remaining < 0:
+        raise FormatError('The animations are larger than the file that takes them')
     audit = inspect_source_animation_references(data)
     admission = None
     if audit['unreferenced_animation_indices']:
@@ -44,14 +43,11 @@ def complete_source_bank(
             expanded_work_bytes=estimate['estimated_peak_decode_bytes'],
         )
     codec_report = {}
-    remaining = output_budget_bytes - retained
-    if audit['unreferenced_animation_indices'] and not remaining:
-        raise FormatError('No output budget remains for unreferenced global animations')
     rows = convert_unreferenced_model_animations(
         data,
         bones,
         external_ani=external_ani,
-        output_budget_bytes=max(1, remaining),
+        output_budget_bytes=remaining,
         hierarchy_mode=hierarchy_mode,
         hierarchy_position_tolerance=hierarchy_position_tolerance,
         hierarchy_angular_tolerance=hierarchy_angular_tolerance,
@@ -70,8 +66,6 @@ def complete_source_bank(
         labels.append(label)
         sequences[label + '.rseq'] = row['rseq']
         retained += len(row['rseq'])
-        if retained > output_budget_bytes:
-            raise FormatError('Complete animation bank output budget exceeded')
         provenance[label] = {
             'kind': 'unreferenced-global-animation',
             'source_animation_index': row['source_animation_index'],
@@ -90,7 +84,6 @@ def complete_source_bank(
         'preserved_unreferenced_animations': len(rows),
         'unreferenced_codec_report': codec_report,
         'complete_bank_output_bytes': retained,
-        'complete_bank_output_budget_bytes': output_budget_bytes,
         'unreferenced_resource_admission': admission,
     }
     return labels, sequences, sequence_paths(labels, prefix), provenance, report

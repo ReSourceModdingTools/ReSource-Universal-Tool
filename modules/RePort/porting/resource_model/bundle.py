@@ -16,6 +16,7 @@ from .companions import GEOMETRY
 from .model import convert_model, parse_model, embedded_companions
 from .rigs import seed_model54, attach_sequences, engine_sequence_order, parse_skeleton
 from .input_files import read_input
+from .format_profiles import limit
 
 
 def asset_path(value):
@@ -43,8 +44,12 @@ def sequence_paths(labels, prefix):
     prefix = asset_path(prefix)
     result = []
     used = set()
+
+    def named(slug, end):
+        return f"{prefix}/{slug[: limit('file_name') - len(end)]}{end}"
+
     for index, label in enumerate(labels):
-        slug = re.sub(r'[^a-zA-Z0-9_-]+', '_', label).strip('_')[:80] or 'sequence'
+        slug = re.sub(r'[^a-zA-Z0-9_-]+', '_', label).strip('_') or 'sequence'
         if slug.upper() in {
             'CON',
             'PRN',
@@ -54,11 +59,11 @@ def sequence_paths(labels, prefix):
             *[f'LPT{i}' for i in range(1, 10)],
         }:
             slug = 'sequence_' + slug
-        path = f'{prefix}/{slug}.rseq'
+        path = named(slug, '.rseq')
         attempt = 0
         while path.casefold() in used:
             attempt += 1
-            path = f'{prefix}/{slug}_{index}_{attempt}.rseq'
+            path = named(slug, f'_{index}_{attempt}.rseq')
         used.add(path.casefold())
         result.append(path)
     return result

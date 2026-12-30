@@ -15,7 +15,7 @@ bool menu_begin(const char *id, const std::string &label, ImVec2 p, const Look &
     const auto popup = std::string(id) + "-menu";
     if (button(id, label, p, look))
         ImGui::OpenPopup(popup.c_str());
-    RSR_TUT_TARGET_N("redeploy.menu.", id + 2); // without the ##
+    RSR_TUT_CONTROL_N("redeploy.menu.", id + 2); // without the ##
     ImGui::SetNextWindowPos({p.x, p.y + 40 * s});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * s, 10 * s});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {12 * s, 8 * s});
@@ -56,6 +56,7 @@ void header(Ui &u, State &s_)
             browse_game(u, s_);
         if (ImGui::MenuItem(txt("rescan").c_str(), "F5", false, !u.scanJob.valid() && !busy(u)))
             start_scan(u, s_);
+        RSR_TUT_CONTROL("redeploy.rescan");
         menu_end();
     }
     x += button_width(txt("menuFile"), false) + 4 * s;
@@ -497,7 +498,7 @@ void plugin_ticket(Ui &u, State &s_, const replug::Plugin &x, Pen &pen)
         pen.line(body, 25 * s, ui::tok().text, x.about);
     pen.p.y += 4 * s;
     pen.p.y += wide_field(pen.p, pen.w, txt("pluginFile"), x.name, ui::tok().text, true);
-    pen.p.y += wide_field(pen.p, pen.w, txt("pluginOwner"), replug::owner_text(x.owner, true), ui::tok().text, false);
+    pen.p.y += wide_field(pen.p, pen.w, txt("pluginOwner"), replug::owner_text(x.owner), ui::tok().text, false);
     pen.p.y += 10 * s;
     if (const auto *with = bundled_with(p, x.name); lacks_voices(with))
     {
@@ -525,6 +526,8 @@ void plugin_ticket(Ui &u, State &s_, const replug::Plugin &x, Pen &pen)
     pen.p.y += 44 * s;
     if (!x.problem.empty())
         pen.line(fine, 21 * s, col("small"), x.problem);
+    else if (x.removable && x.replaced)
+        pen.line(fine, 21 * s, col("small"), txt("pluginRestores"));
     RSR_TUT_TARGET_RECT("replug.ticket", start, ImVec2(b.x, pen.p.y));
     RSR_TUT_TARGET_RECT("replug.removal", at, ImVec2(b.x, pen.p.y));
     advance(start, 1, pen.p.y - start.y);

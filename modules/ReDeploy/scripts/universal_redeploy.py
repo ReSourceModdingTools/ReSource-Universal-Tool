@@ -529,7 +529,7 @@ def missing_plugins(game, root):
         if layout.loads(file):
             continue
         problem = 'is installed but switched off' if layout.target(file).is_file() else 'is not installed'
-        where = 'Install it in RePlug' if file.casefold() in labels else 'It does not come with RUT'
+        where = 'Install it in ReDeploy' if file.casefold() in labels else 'It does not come with RUT'
         out.append(f'Needs the plugin {labels.get(file.casefold(), file)}, which {problem}. {where}.')
     return out
 

@@ -377,9 +377,9 @@ Paint paint_of(const std::string &owner)
         return {0x3f6487, 0x33526f, 0x4a759d, kWhite};
     return {0x6c7073, 0x585b5e, 0x7c8184, kWhite};
 }
-std::string owner_text(const std::string &owner, bool full = false)
+std::string owner_text(const std::string &owner)
 {
-    return owner == "rut" ? (full ? "Installed by RUT" : "RUT") : owner == "installer" ? "Plugin installer" : "Other";
+    return owner == "rut" ? "RUT" : owner == "installer" ? "Plugin installer" : "Other";
 }
 
 // ---------------------------------------------------------------- plugin projects

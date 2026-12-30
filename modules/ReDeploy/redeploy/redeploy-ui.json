@@ -639,6 +639,7 @@
     "ticketPlugin": "Selected plugin",
     "pluginFile": "File",
     "pluginOwner": "Installed by",
+    "pluginRestores": "Remove puts the older file back that this plugin replaced.",
     "pluginMany": "{n} plugins",
     "pluginNotBuilt": "Not built yet",
     "openFolder": "Open folder",

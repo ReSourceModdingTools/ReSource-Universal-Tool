@@ -315,7 +315,11 @@ void filter_box(Ui &u, ImVec2 a, float w, const char *id, char *query, size_t ro
     ImGui::SetNextItemWidth(w - 50 * s);
     ImGui::InputTextWithHint(id, hint.c_str(), query, room);
     if (query == u.query)
+    {
+        if (ImGui::IsItemDeactivated() && !u.query[0])
+            u.findOpen = false;
         RSR_TUT_TEXT("redeploy.query", u.query, sizeof u.query);
+    }
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
     ImGui::PopStyleColor(5);
@@ -347,7 +351,7 @@ void beam(Ui &u, float W)
         }
         x += button_width(txt("filterOff"), false) + 14 * s;
     }
-    if (u.longList || u.query[0] || u.focusFilter)
+    if (u.longList || u.query[0] || u.findOpen)
     {
         const float field = std::clamp(end - x, 120 * s, 320 * s);
         filter_box(u, {x, o.y + 6 * s}, field, "##redeploy-filter", u.query, sizeof u.query, txt("filterHint"));

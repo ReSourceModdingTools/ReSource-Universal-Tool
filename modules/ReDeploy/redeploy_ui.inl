@@ -136,6 +136,7 @@ struct Ui
     bool cost = false;       // the memory table is open
     bool sheet = false;      // the file sheet covers the plugins
     bool plugin = false;     // the selection is a plugin
+    bool findOpen = false;   // Ctrl F shows the filter box while it is in use
     bool longList = false;   // the mods do not fit their part of the page
     int addKind = 0;         // Add list: all, mods, plugins
     char find[128]{};        // Add list filter
@@ -1013,7 +1014,7 @@ void keys(Ui &u, State &s)
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))
     {
         rsr::keys::claim_chord(ImGuiMod_Ctrl | ImGuiKey_F);
-        u.focusFilter = true;
+        u.focusFilter = u.findOpen = true;
     }
 }
 
@@ -1106,9 +1107,10 @@ void tutorial_hooks(Ui &u, State &s)
         u.notice.clear();
         start_scan(u, s);
     }
-    if (const char *wanted = RSR_TUT_REQUEST("redeploy.show")) // "tab=0;side=history;filter=0;query=text;mod=folder"
+    if (const char *wanted = RSR_TUT_REQUEST("redeploy.show")) // "tab=0;side=history;filter=0;query=text;mod=folder;add=1;find=1"
     {
         tutorial_keep(u);
+        u.bundled = replug::scaffold().open = false;
         std::istringstream in(wanted);
         for (std::string part; std::getline(in, part, ';');)
         {
@@ -1124,6 +1126,10 @@ void tutorial_hooks(Ui &u, State &s)
                 u.goTo = value;
                 u.cost = u.cost || value == "cost";
             }
+            else if (name == "add")
+                u.bundled = value == "1";
+            else if (name == "find")
+                u.findOpen = value == "1";
             else if (name == "filter")
                 u.filter = std::atoi(value.c_str());
             else if (name == "query")

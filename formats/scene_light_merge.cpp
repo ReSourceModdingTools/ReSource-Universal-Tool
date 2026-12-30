@@ -1,4 +1,5 @@
 #include "formats/scene_light_merge.hpp"
+#include "formats/map_realtime_lightmap.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -39,6 +40,9 @@ enum Lump : unsigned
     triangles = 0x4f,
     meshes = 0x50,
     materialSorts = 0x52,
+    lightmapHeaders = 0x53,
+    bakedLight = 0x62,
+    realtimeLight = 0x69,
     lightPages = 0x7a,
     levelInfo = 0x7b,
     shadowVertices = 0x7c,
@@ -795,17 +799,35 @@ void mergeCubemap(const Scene &scene, const Map &map, Merged &out)
 }
 // The engine loads some lumps as a group, asks only 1 of them whether it is a file, and then keeps or frees the memory
 // of all. A map that is 1 file therefore has to give every lump as a file as soon as it gives 1.
+// A lump keeps its bytes when it leaves the BSP, with 2 exceptions: the table of the game lump, and the realtime
+// lights of the lightmap pages. The engine reads those in the form that the baked light picks (file or inside the BSP,
+// formats/map_realtime_lightmap.hpp), so they change form when the baked light becomes a file here.
 void takeOut(const Map &map, Merged &out)
 {
     const auto last = (std::min)(get<std::uint32_t>(map.header, 12), std::uint32_t(lumpCount - 1));
-    for (unsigned id = 0; id <= last; ++id)
-    {
+    const auto leaves = [&](unsigned id) {
         const auto place = get<std::uint32_t>(map.header, 16 + id * 16);
         const auto name = lumpName(map.name, id);
-        if (!map.length(id) || place < headerSize || out.files.contains(name) || map.bsp(place, 1).empty() ||
-            map.read(name))
+        return id <= last && map.length(id) && place >= headerSize && !out.files.contains(name) &&
+               !map.bsp(place, 1).empty() && !map.read(name);
+    };
+    const bool fileForm = map.version >= 47 && leaves(bakedLight);
+    const auto asFile = [&](const Bytes &whole) {
+        return rsr::map::convert_realtime_lightmap(map.lump(lightmapHeaders, 8), whole, false);
+    };
+    // The realtime lights can be a file already while the baked light is still inside the BSP.
+    if (const auto name = lumpName(map.name, realtimeLight);
+        fileForm && realtimeLight <= last && map.length(realtimeLight) && !out.files.contains(name) && map.read(name))
+        out.files[name] = asFile(map.lump(realtimeLight, 1));
+    for (unsigned id = 0; id <= last; ++id)
+    {
+        if (!leaves(id))
             continue;
+        const auto place = get<std::uint32_t>(map.header, 16 + id * 16);
+        const auto name = lumpName(map.name, id);
         auto data = map.bsp(place, map.length(id));
+        if (id == realtimeLight && fileForm)
+            data = asFile(data); // the size in the header stays that of the whole form, as in the game's own maps
         if (id == gameLump && data.size() >= 4)
             // Its table names places in the file it is read from. That was the BSP and is now this lump.
             for (std::size_t row = 0, count = get<std::uint32_t>(data, 0); row < count; ++row)

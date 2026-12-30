@@ -83,6 +83,41 @@ void validate(const scene_light::Scene &scene, const std::string &name, const sc
              "the header has another lump size");
         return made->second;
     };
+    // The realtime lights of the lightmap pages (lump 0x69). For every page the engine takes W x H light ids and a
+    // W x 2H BC5 image, and steps over a third plane only while the baked light (lump 0x62) is inside the BSP. A lump
+    // that moves out of the BSP must leave the engine with the same pages.
+    if (get<std::uint32_t>(old, 4) >= 47 && get<std::uint32_t>(old, 20 + 0x69 * 16))
+    {
+        const auto file = [&](unsigned id, bool now) {
+            char text[24];
+            std::snprintf(text, sizeof(text), ".%04x.bsp_lump", id);
+            return (now && merged.files.contains(name + text)) || read(name + text).has_value();
+        };
+        const auto pages = before(0x53);
+        const auto taken = [&](const Bytes &data, bool bakedIsFile) {
+            Bytes out;
+            std::size_t at = 0;
+            for (std::size_t row = 0; row + 8 <= pages.size(); row += 8)
+            {
+                if (pages[row] != 1)
+                    continue;
+                const std::size_t w = get<std::uint16_t>(pages, row + 4), h = get<std::uint16_t>(pages, row + 6),
+                                  size = 4 * w * h + 16 * ((w + 3) / 4) * ((2 * h + 3) / 4);
+                need(at + size <= data.size(), "the realtime lights of a lightmap page end outside their lump");
+                out.insert(out.end(), data.begin() + std::ptrdiff_t(at), data.begin() + std::ptrdiff_t(at + size));
+                at += size + (bakedIsFile ? 0 : w * h / 2);
+            }
+            return out;
+        };
+        const auto made = merged.files.find(name + ".0069.bsp_lump");
+        need(get<std::uint32_t>(merged.header, 20 + 0x69 * 16) == get<std::uint32_t>(old, 20 + 0x69 * 16),
+             "the header has another size for the realtime lights of the lightmap pages");
+        need(made == merged.files.end() || get<std::uint32_t>(merged.header, 16 + 0x69 * 16) == 0,
+             "the realtime lights of the lightmap pages are a file and inside the map");
+        need(taken(before(0x69), file(0x62, false)) ==
+                 taken(made == merged.files.end() ? before(0x69) : made->second, file(0x62, true)),
+             "the engine reads other realtime lights for the lightmap pages");
+    }
     const auto lights = before(0x36), lit = after(0x36);
     const auto sky = [](const Bytes &rows) {
         std::size_t n = 0;

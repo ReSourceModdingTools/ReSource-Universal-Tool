@@ -418,7 +418,7 @@ StructuredPreview preview_structured(std::span<const Package> loaded, const Pack
     Reader r(p);
     r.v.require(a.header.offset, a.header.size);
     auto h = a.header.offset;
-    r.result.name = a.name.empty() ? a.type + "/" + hex64(a.guid) : a.name;
+    r.result.name = a.name.empty() ? a.type + "/0x" + hex64(a.guid) : a.name;
     std::string payload;
     if (a.type == "wepn" || a.type == "impa")
     {

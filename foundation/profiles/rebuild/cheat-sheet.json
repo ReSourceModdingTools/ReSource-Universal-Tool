@@ -2240,9 +2240,9 @@
          "id": "light.keys.cone",
          "row": [
           "_cone",
-          "Outer half angle, up to 90"
+          "Outer half angle, above 0 to 90. The game cuts it to light_maxcone, 85"
          ],
-         "source": "book lighting-D7.4"
+         "source": "book lighting-D7.4, lighting-8.3"
         },
         {
          "id": "light.keys.inner_cone",
@@ -2909,6 +2909,14 @@
          "source": "book engine-limits-11.2"
         },
         {
+         "id": "limits.map.different_static_prop_models",
+         "row": [
+          "Different models of static props",
+          "65,536, not checked by the game"
+         ],
+         "source": "book engine-limits-11.2"
+        },
+        {
          "id": "limits.map.see_through_props_drawn",
          "row": [
           "See-through props drawn",
@@ -2976,9 +2984,9 @@
          "id": "limits.map.visibility_areas",
          "row": [
           "Visibility areas",
-          "1,023"
+          "1,022"
          ],
-         "source": "book engine-limits-11.2"
+         "source": "book X01-6.5, bsp-rut-conversion-U12"
         },
         {
          "id": "limits.map.floors_of_1_sound_area",
@@ -3504,7 +3512,7 @@
           "Functions the server calls on clients",
           "256"
          ],
-         "source": "book engine-limits-11.5"
+         "source": "book engine-limits-11.5, F05-function-table RemoteFunctions_AddRegistration"
         },
         {
          "id": "limits.net.values_in_1_such_call",
@@ -3664,9 +3672,9 @@
          "id": "console.commands.reload",
          "row": [
           "reload",
-          "Loads the game again"
+          "Loads the current map again"
          ],
-         "source": "book data/console/concommands.csv"
+         "source": "book data/console/concommands.csv, data/functions/functions.csv CC_Reload"
         },
         {
          "id": "console.commands.disconnect",
@@ -3914,9 +3922,9 @@
          "id": "console.settings.cl_showfps",
          "row": [
           "cl_showfps",
-          "1 frames, 2 smooth, 3 server, 4 also to a log"
+          "Shows the frames per second. 0 is off"
          ],
-         "source": "book data/console/convars.csv"
+         "source": "book O18-function-table CFPSPanel::OnTick"
         },
         {
          "id": "console.settings.cl_drawhud_0",
@@ -3946,9 +3954,9 @@
          "id": "console.settings.ai_ainrebuildonmapstart_1",
          "row": [
           "ai_ainRebuildOnMapStart 1",
-          "Builds the .ain file when the map loads"
+          "Builds the .ain file, loads the map once more, then is 0. 2 builds at every load"
          ],
-         "source": "book data/console/convars.csv"
+         "source": "book data/functions/functions.csv CC_BuildAINFile"
         },
         {
          "id": "console.settings.mat_fullbright_1",
@@ -3962,7 +3970,7 @@
          "id": "console.settings.r_drawworld",
          "row": [
           "r_drawworld",
-          "0 nothing, 1 solid, 2 see-through, 3 both"
+          "Which parts of the world are drawn, normally 3"
          ],
          "source": "book data/console/convars.csv"
         },
@@ -4742,12 +4750,12 @@
          "source": "book entities-3b.2"
         },
         {
-         "id": "trig.keys.trigger_location",
+         "id": "trig.keys.trigger_pve_zone",
          "row": [
-          "trigger_location",
-          "location, precise"
+          "trigger_multiple, editorclass trigger_pve_zone",
+          "zone_name"
          ],
-         "source": "book entities-3b.2"
+         "source": "book X07-places-20261230"
         }
        ]
       },
@@ -7295,7 +7303,7 @@
         {
          "id": "f.falloff.damage_falloff_type_0",
          "row": [
-          "damage_falloff_type 0",
+          "damage_falloff_type linear",
           "n + ( f - n ) × ( d - a ) / ( b - a )",
           "n near damage from a, f far damage from b, d distance"
          ],
@@ -7304,7 +7312,7 @@
         {
          "id": "f.falloff.damage_falloff_type_1",
          "row": [
-          "damage_falloff_type 1",
+          "damage_falloff_type inverse",
           "f + ( n - f ) × k / ( d - a + k )",
           "k damage_inverse_distance, must be set"
          ],

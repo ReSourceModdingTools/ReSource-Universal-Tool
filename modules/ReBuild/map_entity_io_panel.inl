@@ -95,8 +95,21 @@ bool draw_entity_io(State &s, const Entity &e)
         ImGui::InputTextWithHint("##typed", hint, &value);
         ImGui::PopID();
     };
-    if (factory && ImGui::Button("What this entity can send and receive", {-1, 0}))
-        open_cheat_sheet(s, false, std::string(factory->classname));
+    if (factory && ImGui::TreeNode("What this entity can send and receive"))
+    {
+        for (const bool sends : {true, false})
+        {
+            std::set<std::string_view> names;
+            for (const auto &port : factory->fields)
+                if (sends ? port.is_output() : port.is_input())
+                    names.insert(port.name);
+            std::string list;
+            for (const auto name : names)
+                (list += list.empty() ? "" : ", ") += name;
+            ImGui::TextWrapped("%s: %s", sends ? "Sends" : "Receives", list.empty() ? "nothing" : list.c_str());
+        }
+        ImGui::TreePop();
+    }
     bool edited = io_partition_choice(s, e);
     if (!edited && ImGui::TreeNode("Add property"))
     {

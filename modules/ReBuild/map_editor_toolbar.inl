@@ -358,26 +358,6 @@ void toolbar(State &s)
         draw_map_blender_bridge();
         ImGui::EndPopup();
     }
-    if (s.show_help)
-    {
-        ImGui::OpenPopup("Map editor controls");
-        s.show_help = false;
-    }
-    if (ImGui::BeginPopup("Map editor controls"))
-    {
-        ImGui::TextUnformatted("Navigation");
-        ImGui::TextUnformatted("RMB + WASD  fly");
-        ImGui::TextUnformatted("Q / E  up, down");
-        ImGui::TextUnformatted("Shift  faster");
-        ImGui::TextUnformatted("F  focus");
-        ImGui::TextUnformatted("Ctrl-click  add to selection");
-        ImGui::Separator();
-        ImGui::TextUnformatted("Editing");
-        ImGui::TextUnformatted("Ctrl+Z / Ctrl+Y  undo, redo");
-        ImGui::TextUnformatted("Delete  remove");
-        ImGui::TextUnformatted("Esc  back to select");
-        ImGui::EndPopup();
-    }
 }    // map_editor_right.inl
 void draw_viewport_header(State &s, ID3D11Device *device)
 {

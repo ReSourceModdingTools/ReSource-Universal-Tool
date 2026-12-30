@@ -1,5 +1,8 @@
 #include "map_editor_internal.hpp"
+#include "map_cheat_sheet.hpp"
 #include "map_script_outliner.hpp"
+#include <future>
+#include <set>
 
 namespace rsr
 {

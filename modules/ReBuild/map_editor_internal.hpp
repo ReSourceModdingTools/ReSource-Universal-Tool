@@ -2680,8 +2680,8 @@ struct State
         asset_preview_revision{~std::uint64_t{}}, auto_sky_prop_serial{~std::uint64_t{0}};
     bool asset_marker_rebuild{}, asset_append_more{};
     bool demo_capture{}, live_reflections{}, show_shortcuts{};
-    bool show_cheat_sheet{}, cheat_bindings{}, cheat_turn{}; // the Cheat Sheet, its page, and a page asked for
-    std::string cheat_filter;
+    bool show_cheat_sheet{}, cheat_turn{}; // the Cheat Sheet, and a page of it asked for
+    std::string cheat_page, cheat_find;
     float live_reflection_hz = 1;
     unsigned live_reflection_resolution = 128;
     double last_reflection_time = -100;
@@ -2786,7 +2786,7 @@ struct State
     float scene_fraction = .48f, ortho_scale = .5f;
     ImVec2 ortho_center{};
     int ortho_axis = 0, scene_open = 0, right_tab = -1, active_right_tab = 0;
-    bool show_terrain_tools = true, show_unsaved_popup = false, show_bridge_popup = false, show_help = false,
+    bool show_terrain_tools = true, show_unsaved_popup = false, show_bridge_popup = false,
          auto_focus = false;
     int inspector_tab = 0;
     std::uint64_t material_revision = ~std::uint64_t{};
@@ -3577,7 +3577,7 @@ bool details(State &s, const Entity &e);
 
 void place_script_entity(State &s);
 void place_map_scripts(State &s); // the map's own scripts in the Scripts category
-void open_cheat_sheet(State &s, bool bindings, std::string filter = {});
+void open_cheat_sheet(State &s, std::string page = {}); // at a page id of cheat-sheet.json
 void draw_cheat_sheet(State &s);
 bool draw_entity_io(State &s, const Entity &e);
 // Surface materials of the selection, read from the brush faces in the document

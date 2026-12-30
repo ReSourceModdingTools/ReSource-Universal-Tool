@@ -3,7 +3,8 @@ ReSource Asset Porting Tool — local experimental authored integration.
 Incorporated authored sources:
 - ReSource Shader and Material Tool: Python converter/UI and authored HLSL
   source from the existing local source archive; source notices remain intact.
-- ReSource Asset Packing Tool: authored manifest_core.py and asset_inspection.py.
+- ReSource Asset Packing Tool: authored manifest_core.py and asset_inspection.py,
+  shared from modules/RePackage/packing.
   Their format/schema attribution and notices remain intact.
 - Authored generic integration/correction work from the prior local
   Flatline/Devotion port workflows, generalized without weapon-specific paths.

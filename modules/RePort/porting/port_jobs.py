@@ -24,13 +24,14 @@ def fingerprint(files, root):
 def converter_version():
     root = Path(__file__).resolve().parent
     files = list(root.glob('port*.py'))
-    for folder in ('resource_model', 'shader_tool', 'packing_tool'):
+    for folder in ('resource_model', 'shader_tool'):
         files.extend(
             p
             for p in (root / folder).rglob('*')
             if p.suffix.lower() in {'.py', '.hlsl', '.hlsli', '.msw', '.uber', '.json'}
         )
-    version = fingerprint(files, root)
+    packing = root.parents[1] / 'RePackage/packing'
+    version = {**fingerprint(files, root), **fingerprint(packing.glob('*.py'), root.parents[1])}
     if os.name == 'nt':
         compiler = Path(os.environ['SystemRoot']) / 'System32/d3dcompiler_47.dll'
         if compiler.is_file():

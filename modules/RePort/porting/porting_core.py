@@ -68,7 +68,7 @@ BASIC_MODEL_PROFILES = {'basic-opaque-model-defaults', 'basic-translucent-model-
 
 COMPANIONS = {'.vg', '.phy', '.rson', '.uber', '.vvd', '.vvc', '.vtx', '.ani', '.dxbc', '.hlsl', '.skins'}
 
-sys.path.insert(0, str(HERE / 'packing_tool'))
+sys.path.insert(0, str(rut_paths.ROOT / 'modules/RePackage/packing'))
 # RUT root holds the shared helpers (universal_resources) used by every
 # bounded-I/O and memory query here, whatever the importer's cwd/sys.path.
 if str(Path(__file__).resolve().parents[3]) not in sys.path:

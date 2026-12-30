@@ -15,7 +15,7 @@ sys.path[:0] = [
         'foundation/scripts',
         'app/scripts',
         'modules/RePort/porting',
-        'modules/RePort/porting/packing_tool',
+        'modules/RePackage/packing',
         'modules/RePort/porting/shader_tool',
         'modules/RePort/porting/shader_tool/converter-prototype',
     )

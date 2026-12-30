@@ -2314,7 +2314,7 @@ void register_shell_commands()
 {
     namespace pal = rsr::ui::palette;
     auto add = [](const char *id, const char *label, const char *group, ui::Icon icon, std::function<void()> run,
-                  const char *context = "", const char *keywords = "") {
+                  const char *context = "", const char *keywords = "", std::function<bool()> enabled = {}) {
         pal::Entry e;
         e.id = id;
         e.label = label;
@@ -2345,6 +2345,7 @@ void register_shell_commands()
             s.workspace = true;
             s.page = HomePage;
             s.focus = true;
+        e.enabled = std::move(enabled);
         },
         "", "start launcher recent");
     add(
@@ -2411,10 +2412,10 @@ void register_shell_commands()
         "catalog", "convert run queue");
     add(
         "catalog.add_files", "Add input files", "Catalog", ui::Icon::File, [] { catalog_add_input(false); }, "catalog",
-        "inputs models");
+        "inputs models", takes_inputs);
     add(
         "catalog.add_folder", "Add input folder", "Catalog", ui::Icon::Folder, [] { catalog_add_input(true); },
-        "catalog", "inputs models");
+        "catalog", "inputs models", takes_inputs);
     add(
         "catalog.command_line", "Show command line", "Catalog", ui::Icon::Code,
         [] {
@@ -2434,6 +2435,8 @@ void register_shell_commands()
             auto &s = state();
             if (s.page == GameSystemsPage)
                 s.systemsTab = 1;
+    // Only for a page that reads what is added to it, like the files dropped on it.
+    const auto takes_inputs = [] { return page_drops(state().page) != Drops::None; };
             else
                 catalogTab = 1;
         },

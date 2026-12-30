@@ -459,6 +459,9 @@ void ensure_builtins()
     add("rui.paste", "Paste", U, "rui", {"Ctrl+V"});
     add("rui.play_pause", "Play or pause animation", U, "rui", {"Space"}, BlockWhileTyping);
     add("rui.deselect", "Clear selection", U, "rui", {"Escape"}, Reserved);
+    add("prompts.save", "Save prompts", U, "prompts", {"Ctrl+S"});
+    add("prompts.use", "Try the use key", U, "prompts", {"E"}, BlockWhileTyping);
+    add("prompts.use_alt", "Try the alternate use key", U, "prompts", {"X"}, BlockWhileTyping);
     add("atlas.play_pause", "Atlas: play or pause", U, "atlas", {"Shift+Space"}, BlockWhileTyping);
     add("atlas.maximize", "Maximize atlas canvas", U, "atlas", {"Ctrl+Space"}, BlockWhileTyping);
     add("reshader.maximize", "Maximize shader preview", "ReShader", "reshader", {"Ctrl+Space"}, BlockWhileTyping);

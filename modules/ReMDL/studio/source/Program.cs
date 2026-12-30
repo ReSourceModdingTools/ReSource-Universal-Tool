@@ -27,9 +27,11 @@ static partial class StudioCompiler
             Console.WriteLine("""
                 remdl gui
                 remdl append --target tf2|apex-s3|both --out DIR [--jobs N]
+                    [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
                     [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc -- SOURCES...
                 remdl compile --target tf2|apex-s3|both --out DIR [--jobs N]
+                    [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
                     [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc
                 remdl decompile --out DIR [--jobs N] [--vg FILE] [--phy FILE] [--modelname PATH] [--definebone]
@@ -54,8 +56,13 @@ static partial class StudioCompiler
                 remdl texturegroup-create --out DIR --name NAME skins.json
                 remdl materials-create --out DIR --name NAME materials.json
                 remdl sequence-metadata [--rig input.rrig] input.mdl|input.rmdl|input.rseq
-                remdl sequence-create --out DIR [--name NAME] [--fps N] [--loop] [--weightlist NAME] [--activity NAME]
-                    [--activity-weight N] input.smd|input.dmx [-- QC_SEQUENCE_OPTIONS]
+                remdl sequence-create --out DIR [--name NAME] [--fps N] [--loop] [--weightlist NAME]
+                    [--activity NAME] [--activity-weight N] [--activity-id N] [--modifiers FILE.json]
+                    [--delta | --predelta] [--subtract FILE.smd [--subtract-frame N]]
+                    [--fadein SECONDS] [--fadeout SECONDS] [--frames-start N] [--frames-end N] [--reverse]
+                    [--snap] [--autoplay] [--hidden] [--realtime] [--cycle-pose NAME]
+                    [--events FILE.json] [--blend FILE.json] [--pose-parameters FILE.json] [--layers FILE.json]
+                    [--native FILE.json] input.smd|input.dmx [-- QC_SEQUENCE_OPTIONS]
                 remdl weightlist-create --out DIR --name NAME
                     input.qc|input.smd|input.dmx|input.mdl|input.rmdl|input.rrig [-- BONE WEIGHT ...]
                 remdl -definebones input.qc|input.smd|input.dmx|input.mdl|input.rmdl|input.rrig

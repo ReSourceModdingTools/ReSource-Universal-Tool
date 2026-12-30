@@ -11,6 +11,7 @@ REMDL_VERSIONS = (53, 54)
 GAMES = {48: 'Source', 49: 'Source', 52: 'Titanfall 1'}
 HEADER_BYTES = 524  # the longest header of the Apex layouts RePort reads
 EXTRA_WEIGHTS = 0x4000
+SURFACE_LIST = 'scripts/surfaceproperties_manifest.txt'  # in the folder of a game
 
 
 def _reader():
@@ -74,6 +75,70 @@ def _later_apex(source, vg):
     return outputs, {}, notes
 
 
+def _surface_names(source):
+    """Surface names of the game the model is of, in the order that numbers them; None without the game's list."""
+    from resource_model.surface_catalog import load_surface_catalog
+
+    for folder in source.resolve().parents:
+        listed = folder / SURFACE_LIST
+        if listed.is_file():
+            return load_surface_catalog(listed, engine_profile='titanfall2')['surface_order']
+    return None
+
+
+def _collision_mapping(source):
+    """(how RePort converts the collision inside a Titanfall model, notes), or (None, []) for a model without one.
+
+    A triangle names its surface by number, or by 0 for the surface of the model. A number is the place of the surface
+    in the list of the game."""
+    from resource_model.collision_bvh2 import decode_source_bvh2, parse_source_bvh2
+    from resource_model.input_files import read_input
+
+    data = read_input(source)
+    if struct.unpack_from('<i', data, 4)[0] != 52:
+        return None, []  # Source has all collision in the .phy.
+    tree = decode_source_bvh2(parse_source_bvh2(data))
+    if not tree.present:
+        return None, []
+    listed = _surface_names(source)
+    numbers = {name.lower(): number for number, name in enumerate(listed or ())}
+    names, surfaces, unnamed = {}, {}, []
+    for number in sorted({triangle.surface_result for triangle in tree.triangles}):
+        if number == 0:
+            name = tree.default_surface.decode('utf-8')
+            # The game takes its first surface for a name that is not in its list.
+            identity = numbers.get(name.lower(), 0)
+            if name.lower() not in numbers and name.lower() != 'default':
+                unnamed.append(name)
+        elif listed and number < len(listed):
+            name, identity = listed[number], number
+        else:
+            name = identity = number
+            unnamed.append(str(number))
+        names[str(number)] = str(name)
+        surfaces[str(name)] = {'flags': 0, 'surface_id': identity}
+    if listed is None and unnamed:
+        notes = [f'Surfaces of its collision that need the list of the game ({SURFACE_LIST}), which is not in a folder '
+                 f'above the model: {", ".join(unnamed)}. A number stays as it is, a name gets number 0.']
+    elif unnamed:
+        notes = [f'Surfaces of its collision that are not in the list of the game: {", ".join(unnamed)}. '
+                 'A number stays as it is, a name gets number 0.']
+    else:
+        notes = []
+    if any(row['surface_id'] for row in surfaces.values()):
+        rows = ', '.join(f'{name} {row["surface_id"]}' for name, row in surfaces.items())
+        notes.append(f'The surfaces of its collision have the numbers of Titanfall 1: {rows}. Season 3 goes by the '
+                     'number, and some of its surfaces have another one.')
+    return {
+        'profile': 'source53-collision-to-s3',
+        'semantics': 'target-native-query',
+        'group_flags': 0,
+        'position_tolerance': 0,
+        'surfaces': surfaces,
+        'pertri_surface_names': names,
+    }, notes
+
+
 def _source_model(source, physics):
     from resource_model.bundle import convert_bundle
     from resource_model.input_files import read_input
@@ -82,10 +147,12 @@ def _source_model(source, physics):
     from resource_model.rig_bundle import convert_rig_bundle
 
     animations_only = not any(source.with_suffix(suffix).is_file() for suffix in ('.vvd', '.vtx', '.dx11.vtx'))
+    notes = []
     if animations_only:
         outputs, manifest = convert_rig_bundle(source)
     else:
-        outputs, manifest = convert_bundle(source, omit_physics=True)
+        mapping, notes = _collision_mapping(source)
+        outputs, manifest = convert_bundle(source, omit_physics=True, collision_mapping=mapping)
     rig = next(data for path, data in outputs.items() if path.endswith('.rrig'))
     rows = sorted(manifest['sequences'], key=lambda row: row['sequence_identity'])
     model = bytearray(rig if animations_only else outputs[manifest['model']])
@@ -94,7 +161,6 @@ def _source_model(source, physics):
         raise ValueError(f'{source.name} has no bones, meshes or animations of its own. It only names other models.')
     if rows:
         embed_sequences(model, [outputs[row['path']] for row in rows], bones)
-    notes = []
     files = {'.vg': data for path, data in outputs.items() if path.endswith('.vg')}
     physics = physics or source.with_suffix('.phy')
     if not animations_only and physics.is_file():
@@ -107,8 +173,6 @@ def _source_model(source, physics):
             )
         except PhysicsError as error:
             notes.append(f'Its physics ({physics.name}) is left out: {error}')
-    if manifest['report'].get('embedded_collision_omitted'):
-        notes.append('Its collision is left out. RePort converts it when it gets the surfaces of Season 3.')
     files['.rmdl'] = bytes(model)
     return files, {row['guid']: row['label'] for row in rows}, notes
 

@@ -102,6 +102,53 @@ class Programs(unittest.TestCase):
                 self.assertFalse(pool.fits())
             start.set()
 
+    def test_jobs_given_all_at_once_start_only_when_they_fit(self):
+        lock, now, most, order = threading.Lock(), [], [], []
+
+        def job(index):
+            with lock:
+                now.append(index)
+                order.append(index)
+                most.append(len(now))
+            time.sleep(0.02)
+            with lock:
+                now.remove(index)
+            if index == 1:
+                raise RuntimeError('a job that fails gives its place back')
+            return index
+
+        # Each program uses 100. With 250 in total 2 fit, with 50 only the 1 that always runs.
+        for total, fit in ((250, 2), (50, 1), (10**6, 4)):
+            for seen in (now, most, order):
+                seen.clear()
+            with (
+                mock.patch.object(concurrency, 'program_memory', lambda pid: [100] * len(now)),
+                mock.patch.object(concurrency, '_available_memory', lambda: total - 100 * len(now)),
+                concurrency.ProgramPool(4) as pool,
+            ):
+                jobs = [pool.submit(job, index) for index in range(12)]
+                self.assertIsInstance(jobs[1].exception(), RuntimeError)
+                self.assertEqual([0, *range(2, 12)], [j.result() for j in jobs if j is not jobs[1]])
+            self.assertEqual([1, fit], [most[0], max(most)], total)
+            self.assertEqual((0, 0), (pool._running, pool._started))
+
+    def test_a_program_that_waits_for_memory_starts_when_others_give_it_back(self):
+        free, start = [0], threading.Event()
+        with (
+            mock.patch.object(concurrency, 'program_memory', lambda pid: [100]),
+            mock.patch.object(concurrency, '_available_memory', lambda: free[0]),
+            concurrency.ProgramPool(2) as pool,
+        ):
+            self.addCleanup(start.set)
+            pool.submit(int).result()
+            first, second = pool.submit(start.wait), pool.submit(int)
+            time.sleep(0.1)
+            self.assertFalse(second.done())
+            free[0] = 1000
+            self.assertEqual(0, second.result(timeout=10))
+            self.assertFalse(first.done())
+            start.set()
+
     def test_the_helpers_of_a_program_count_as_part_of_it(self):
         code = 'import subprocess, sys; subprocess.run([sys.executable, "-c", "print(1, flush=True); input()"])'
         with subprocess.Popen([sys.executable, '-c', code], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as program:

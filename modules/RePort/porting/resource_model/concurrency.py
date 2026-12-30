@@ -153,52 +153,89 @@ def room_for_another(running, used, most, free):
 class ProgramPool(ThreadPoolExecutor):
     """Jobs that each wait for a program they start. The rule of MeasuredPool, for programs instead of workers.
 
+    Give it every job at once: a job starts only when its program fits, and until then it waits in the pool.
     What such a program needs is known when the first one has ended, so that one runs alone. Its helpers count as part of it.
     """
 
     def __init__(self, workers=None):
         super().__init__(max_workers=workers or available_workers(), thread_name_prefix='program')
-        self._running, self._most, self._measured = 0, 0, False
-        self._change, self._ended = threading.Condition(), threading.Event()
+        # _running: jobs given and not ended. _started: those of them whose program may run.
+        self._running, self._started, self._most, self._measured = 0, 0, 0, False
+        self._change, self._ended, self._turn = threading.Condition(), threading.Event(), threading.Lock()
 
     def fits(self):
-        """Whether 1 more job may start now."""
+        """Whether 1 more job would start at once. For callers that choose the next job only when it can start."""
         with self._change:
-            if not self._running:
-                return True
-            if self._running >= self._max_workers or not self._measured:
-                return False
             running = self._running
-        used = program_memory(os.getpid())
-        self._most = max([self._most, *used])
-        return room_for_another(running, used, self._most, _available_memory())
+            if not running:
+                return True
+            if running >= self._max_workers or not self._measured:
+                return False
+        return self._room(running)
 
     def submit(self, function, /, *args, **kwargs):
         with self._change:
             self._running += 1
-            if self._running == 1 and not self._measured:
-                threading.Thread(target=self._measure, name='measure-programs', daemon=True).start()
         try:
-            future = super().submit(function, *args, **kwargs)
+            future = super().submit(self._run, function, *args, **kwargs)
         except BaseException:
-            self._one_ended()
+            self._one_done()
             raise
-        future.add_done_callback(self._one_ended)
+        future.add_done_callback(self._one_done)
         return future
+
+    def _room(self, running):
+        used = program_memory(os.getpid())
+        with self._change:
+            most = self._most = max([self._most, *used])
+        return room_for_another(running, used, most, _available_memory())
+
+    def _run(self, function, /, *args, **kwargs):
+        self._wait_for_room()
+        try:
+            return function(*args, **kwargs)
+        finally:
+            self._ended.set()
+            with self._change:
+                self._started -= 1
+                self._measured = True
+                self._change.notify_all()
+
+    def _wait_for_room(self):
+        """Hold this job until its program fits. 1 job at a time looks, so 2 never take the same free memory."""
+        with self._turn:
+            while True:
+                with self._change:
+                    while self._started and not self._measured:
+                        self._change.wait()
+                    running = self._started
+                    if not running:
+                        self._started = 1
+                        if not self._measured:
+                            threading.Thread(target=self._measure, name='measure-programs', daemon=True).start()
+                        return
+                fits = self._room(running)
+                with self._change:
+                    if fits:
+                        self._started += 1
+                        return
+                    # Memory also gets free without a job of this pool ending, so look again now and then.
+                    if self._started == running:
+                        self._change.wait(1)
 
     def _measure(self):
         """See the largest use of the first program. Looking takes at most a tenth of the time."""
         pause = 0.0
         while not self._ended.wait(pause):
             start = time.monotonic()
-            self._most = max([self._most, *program_memory(os.getpid())])
+            used = program_memory(os.getpid())
+            with self._change:
+                self._most = max([self._most, *used])
             pause = max(0.05, 9 * (time.monotonic() - start))
 
-    def _one_ended(self, _=None):
-        self._ended.set()
+    def _one_done(self, _=None):
         with self._change:
             self._running -= 1
-            self._measured = True
 
 
 class MeasuredPool(ProcessPoolExecutor):

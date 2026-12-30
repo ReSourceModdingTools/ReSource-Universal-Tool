@@ -77,6 +77,7 @@ constexpr Factory kFactories[] = {
     {"debugger", debugger_module},
     {"clip_names", clip_names_module},
     {"jolt", jolt_module},
+    {"ragdoll_log", ragdoll_log_module},
 };
 
 struct Entry

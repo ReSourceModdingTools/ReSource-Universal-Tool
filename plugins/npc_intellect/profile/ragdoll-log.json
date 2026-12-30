@@ -1,0 +1,7 @@
+{
+ "format": "npc-intellect-ragdoll-log-v1",
+ "about": "A record of every body that falls on this machine, to find joints that do not hold. Written only when the game was started with -dev. folder: below the game's folder, 1 file for each start of the game. samples_per_second: how often a body is written down until it lies still.",
+ "enabled": true,
+ "folder": "platform/logs/ragdolls",
+ "samples_per_second": 4
+}

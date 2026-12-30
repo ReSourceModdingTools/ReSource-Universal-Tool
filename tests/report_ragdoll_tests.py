@@ -3,6 +3,7 @@
 Needs a built remdl.exe, which makes the source models.
 """
 
+import re
 import struct
 import sys
 import tempfile
@@ -30,6 +31,19 @@ def limb():
                     x, y, z = CORNERS[corner]
                     lines.append(' '.join(map(str, (bone, x, y, z + 20 * bone, *normal, *uv))))
     return '\n'.join(lines + ['end', ''])
+
+
+def bones(studio, *, stride, to_bone, physics):
+    """[(name, parent, position, rotation, pose to bone, solid)] of a model."""
+    count, start = struct.unpack_from('<2i', studio, 160)
+    found = []
+    for at in range(start, start + count * stride, stride):
+        name = at + struct.unpack_from('<i', studio, at)[0]
+        found.append((studio[name:studio.index(0, name)], struct.unpack_from('<i', studio, at + 4)[0],
+                      struct.unpack_from('<3f', studio, at + 32), struct.unpack_from('<4f', studio, at + 44),
+                      struct.unpack_from('<12f', studio, at + to_bone),
+                      struct.unpack_from('<i', studio, at + physics)[0]))
+    return found
 
 
 @unittest.skipUnless(REMDL.is_file(), 'remdl.exe is not built')
@@ -64,6 +78,24 @@ class Ragdolls(unittest.TestCase):
         self.assertTrue(report['ragdoll_kept'])
         self.assertNotEqual(struct.unpack_from('<i', studio, 460)[0], 0)
         self.assertEqual(struct.unpack_from('<i', studio, 476)[0], len(physics))
+
+    def test_every_solid_finds_its_bone_as_in_the_source(self):
+        """The game looks the bone of a solid up by name, in the sorted name table of the converted model."""
+        model, physics = self.source(
+            '$collisionjoints "limb.smd" {\n$mass 80\n$rootbone "root"\n$jointconstrain "limb" x limit -30 30 0\n}\n')
+        _, studio, _ = self.port(model)
+        names = re.findall(rb'solid\s*\{[^}]*?"name"\s+"([^"]+)"', physics)
+        self.assertEqual(len(names), struct.unpack_from('<i', physics, 8)[0])
+        original = bones(model.read_bytes(), stride=244, to_bone=120, physics=196)
+        ported = bones(studio, stride=184, to_bone=84, physics=160)
+        start = struct.unpack_from('<i', studio, 0x164)[0]
+        table = list(studio[start:start + len(ported)])
+        self.assertEqual(table, sorted(range(len(ported)), key=lambda index: ported[index][0].lower()))
+        for solid, name in enumerate(names):
+            before, after = (next(bone for bone in side if bone[0].lower() == name.lower())
+                             for side in (original, ported))
+            self.assertEqual(after, before)
+            self.assertEqual(after[-1], solid)
 
     def test_rigid_body_is_left_out(self):
         model, physics = self.source('$collisionjoints "limb.smd" {\n$mass 10\n}\n', mesh=box())

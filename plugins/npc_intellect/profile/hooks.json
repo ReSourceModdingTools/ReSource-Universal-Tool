@@ -293,6 +293,16 @@
     "set_ideal_activity",
     "client_set_sequence"
    ]
+  },
+  {
+   "name": "ragdoll_log",
+   "enabled": true,
+   "launch_argument": "-dev",
+   "hooks": [
+    "ragdoll_start",
+    "ragdoll_update",
+    "ragdoll_remove"
+   ]
   }
  ]
 }

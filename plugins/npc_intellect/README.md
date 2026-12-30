@@ -128,6 +128,9 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
 - `ropes.json`: who may use ropes and ziplines, when it is worth it, and how they are made.
 - `jolt.json`: the first sign of a hit on the screen of the player who hosts, before the server's clip arrives.
 - `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.
+- `ragdoll-log.json`: only when the game was started with `-dev`: a file in `platform/logs/ragdolls` with every body that
+  falls. 1 JSON object per line: `start` (bones, limits in degrees), `sample` (angles, degrees over a limit, `apart` in
+  game units, speeds) and 1 `summary` per body (worst joint at rest, `fall_*` for the whole fall, seconds until rest).
 - `script-bridge.json`: which VM may do what, tasks handed to script, map keys.
 
 Unknown keys are reported in the log with file and key. A file with a mistake is not used and the log names the

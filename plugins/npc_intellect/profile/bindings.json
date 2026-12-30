@@ -11,6 +11,9 @@
     "names": "conditions and schedules are the game's own registration order."
    },
    "sizes": {
+    "ragdoll_part": "0x28",
+    "physics_axis": "0x10",
+    "physics_stop": "0x2c",
     "clip_event": "0x110",
     "clip_modifier": "0x8",
     "model_bone": "0xb8",
@@ -37,6 +40,18 @@
     "weapon_info_row": "0x18"
    },
    "sites": {
+    "ragdoll_start": {
+     "rva": "0x7432b0",
+     "bytes": "48 89 5c 24 18 48 89 74 24 20 48 89 54 24 10 55 57 41 55 41 56 41"
+    },
+    "ragdoll_update": {
+     "rva": "0x743c10",
+     "bytes": "40 53 41 54 48 81 ec a8 00 00 00 48 8b 05 26 b8 fd 00 4c 8b e2 f3"
+    },
+    "ragdoll_remove": {
+     "rva": "0x743920",
+     "bytes": "48 89 5c 24 18 56 57 41 56 48 83 ec 20 8b 01 45 33 f6 48 8b f1 41"
+    },
     "gather_conditions": {
      "rva": "0xef3130",
      "bytes": "40 57 48 83 ec 20 48 8b f9 48 8b 89 08 5a 00 00"
@@ -633,6 +648,156 @@
     "weapon_info_table": "0x2391238"
    },
    "fields": {
+    "ragdoll": {
+     "count": [
+      "0x0",
+      4
+     ],
+     "part_object": [
+      "0x18",
+      8
+     ],
+     "part_joint": [
+      "0x20",
+      8
+     ],
+     "part_parent": [
+      "0x28",
+      4
+     ],
+     "part_bone": [
+      "0x508",
+      4
+     ],
+     "updated": [
+      "0xbd4",
+      4
+     ]
+    },
+    "physics_object": {
+     "body": [
+      "0x8",
+      8
+     ]
+    },
+    "physics_body": {
+     "flags": [
+      "0x40",
+      4
+     ],
+     "joints": [
+      "0x48",
+      8
+     ],
+     "position": [
+      "0x90",
+      12
+     ],
+     "mass": [
+      "0x100",
+      4
+     ],
+     "turn": [
+      "0x180",
+      16
+     ],
+     "velocity": [
+      "0x1b0",
+      12
+     ],
+     "spin": [
+      "0x1c0",
+      12
+     ]
+    },
+    "physics_joint": {
+     "kind": [
+      "0x28",
+      8
+     ],
+     "reference": [
+      "0x40",
+      8
+     ],
+     "moved": [
+      "0x58",
+      8
+     ],
+     "reference_anchor": [
+      "0xa0",
+      12
+     ],
+     "moved_anchor": [
+      "0xb0",
+      12
+     ]
+    },
+    "physics_joint_kind": {
+     "type": [
+      "0x20",
+      4
+     ]
+    },
+    "physics_joint_node": {
+     "joint": [
+      "0x0",
+      8
+     ],
+     "next": [
+      "0x10",
+      8
+     ]
+    },
+    "physics_motor": {
+     "count": [
+      "0x98",
+      4
+     ],
+     "axes": [
+      "0xb0",
+      12
+     ],
+     "stops": [
+      "0xe0",
+      4
+     ],
+     "rest": [
+      "0x190",
+      16
+     ]
+    },
+    "physics_hinge": {
+     "axis": [
+      "0xc0",
+      12
+     ],
+     "rest": [
+      "0xe0",
+      16
+     ],
+     "stop": [
+      "0xf0",
+      4
+     ]
+    },
+    "physics_stop": {
+     "force": [
+      "0x4",
+      4
+     ],
+     "low": [
+      "0x8",
+      4
+     ],
+     "high": [
+      "0xc",
+      4
+     ],
+     "state": [
+      "0x24",
+      4
+     ]
+    },
     "clip_record": {
      "name": [
       "0x4",
@@ -736,6 +901,10 @@
      ]
     },
     "model_bones": {
+     "model": [
+      "0x10",
+      64
+     ],
      "count": [
       "0xa0",
       4
@@ -2385,6 +2554,14 @@
     }
    },
    "values": {
+    "physics_joint_type": {
+     "ball": 1,
+     "hinge": 3,
+     "motor": 9
+    },
+    "physics_body_flag": {
+     "asleep": 4
+    },
     "damage_type": {
      "DMG_CRUSH": 1,
      "DMG_BULLET": 2,

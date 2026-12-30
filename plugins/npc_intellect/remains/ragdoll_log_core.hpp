@@ -1,0 +1,145 @@
+// The record of falling bodies: how far each joint of a ragdoll turns past its limits and is pulled apart, and when
+// the body comes to rest. Engine-free: the module reads the game, this works the numbers out and writes the rows.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "../data/settings_json.hpp"
+#include "../kernel/types.hpp"
+
+namespace npci
+{
+struct RagdollLogSettings
+{
+    bool enabled = true;
+    std::string folder; // below the game's folder
+    double samples_per_second = 0;
+};
+bool read_ragdoll_log_settings(std::string_view text, RagdollLogSettings& out, Problems& problems);
+
+// A turn the way the physics keeps it, w first.
+struct Turn
+{
+    float w = 1, x = 0, y = 0, z = 0;
+};
+Turn operator*(const Turn& a, const Turn& b);
+Turn inverse(const Turn& turn);
+Vec3 turned(const Turn& turn, const Vec3& point);
+
+enum class JointKind
+{
+    none, // the first body, or a joint of another kind
+    ball, // 3 axes, each with its own limits
+    hinge // 1 axis
+};
+
+struct JointAxis
+{
+    Vec3 axis;
+    float low = 0, high = 0; // radians
+    float force = 0;         // what brakes the turn, the friction of the model
+};
+
+struct RagdollJoint
+{
+    JointKind kind = JointKind::none;
+    Turn rest; // of the 2 bodies to each other in the pose the model was made in
+    std::vector<JointAxis> axes;
+};
+
+struct RagdollPart
+{
+    std::string bone;
+    int parent = -1;
+    float mass = 0;
+    RagdollJoint joint;
+};
+
+struct RagdollBody
+{
+    Turn turn;
+    Vec3 at, velocity, spin; // spin in radians per second
+};
+
+// The 2 bodies of a joint as the joint names them, with the place it holds on each.
+struct JointEnds
+{
+    RagdollBody reference, moved;
+    Vec3 reference_anchor, moved_anchor;
+};
+
+// The angles the game compares with the limits, in radians, 1 for each axis. The same formulas as the game's own.
+std::vector<double> joint_angles(const RagdollJoint& joint, const Turn& reference, const Turn& moved);
+// How far an angle is outside its limits, the shorter way round. 0 inside them and when the limits are off.
+double past_limit(double angle, double low, double high);
+// The distance between the 2 places that the joint should keep together, in game units.
+double joint_gap(const JointEnds& ends);
+
+// 1 part of a ragdoll at a moment.
+struct RagdollMoment
+{
+    RagdollBody body;
+    JointEnds ends;
+    std::vector<int> pushed; // for each axis what the game's own check said in the last step: 0 inside, 1 below, 2 above
+};
+
+// Every ragdoll from its start until it rests or is removed. Nothing is kept of it afterwards.
+class RagdollLog
+{
+  public:
+    using Key = const void*;
+
+    void configure(const RagdollLogSettings& settings)
+    {
+        settings_ = settings;
+    }
+    void begin(Key ragdoll, std::string model, std::vector<RagdollPart> parts);
+    bool known(Key ragdoll) const
+    {
+        return live_.count(ragdoll) != 0;
+    }
+    // Whether the next sample is wanted at this game time.
+    bool due(Key ragdoll, double now) const;
+    void sample(Key ragdoll, double now, const std::vector<RagdollMoment>& moments);
+    // The last row of a ragdoll: it lies still, or the game removes it before that.
+    void end(Key ragdoll, double now, const std::vector<RagdollMoment>& moments, bool rested);
+    // Rows ready for the file, 1 JSON object each.
+    std::string take_rows();
+    const std::vector<RagdollPart>* parts(Key ragdoll) const;
+    std::vector<Key> live() const;
+
+  private:
+    struct Worst
+    {
+        int part = -1, axis = 0;
+        double amount = 0;
+    };
+    struct Row
+    {
+        std::uint64_t id = 0;
+        std::string model;
+        std::vector<RagdollPart> parts;
+        double started = 0, next = 0;
+        unsigned samples = 0;
+        bool sound = true; // false once a number of the physics was not a number
+        Worst fall_turn, fall_gap;
+    };
+    struct Reading
+    {
+        std::vector<double> angles, past;
+        double gap = 0;
+    };
+    std::vector<Reading> measure(Row& row, const std::vector<RagdollMoment>& moments, Worst& turn, Worst& gap) const;
+    void write_start(const Row& row);
+
+    RagdollLogSettings settings_;
+    std::map<Key, Row> live_;
+    std::uint64_t last_id_ = 0;
+    std::string rows_;
+};
+} // namespace npci

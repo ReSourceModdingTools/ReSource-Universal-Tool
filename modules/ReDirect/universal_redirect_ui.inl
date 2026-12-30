@@ -5115,6 +5115,23 @@ struct Handle
     const struct Marked *marker = nullptr; /* its ReBuild marker (no model of its own) */
 };
 #include "universal_redirect_markers.inl"
+/* The head of a pane that is not the selection's: its name, and the way back. */
+void pane_head(Ui &u, const char *label, ui::Icon icon, const std::string &note)
+{
+    const float s = bench::sc();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float full = ImGui::GetContentRegionAvail().x;
+    bench::title(label, icon, note);
+    const ImVec2 after = ImGui::GetCursorScreenPos(), a{p.x + full - 30 * s, p.y}, b{p.x + full, p.y + 30 * s};
+    if (bench::hit("##pane-back", a, b))
+        u.tab = PaneProperties;
+    RSR_TUT_CONTROL("redirect.pane.back");
+    tips::show(tips::Id::PanelBack);
+    if (ImGui::IsItemHovered())
+        bench::fill(a, b, ui::tok().hover, 4 * s);
+    ui::draw_icon(ImGui::GetWindowDrawList(), ui::Icon::Close, {(a.x + b.x) * .5f, (a.y + b.y) * .5f}, 16 * s, ui::tok().dim);
+    ImGui::SetCursorScreenPos(after);
+}
 #include "universal_redirect_add.inl"
 #include "universal_redirect_gizmo.inl"
 #include "universal_redirect_tutorial.inl"
@@ -6044,7 +6061,7 @@ void viewport(Ui &u, State &s)
     // Overlay: what the data lacks, then the events active at the playhead.
     d->PushClipRect(mn, mx, true);
     const float px = bench::sc();
-    float oy = mn.y + (u.playing ? 40 : 84) * px; /* below the tools. Notes wrap inside the viewport so long paths stay readable. */
+    float oy = mn.y + (u.playing ? 40 : 64) * px; /* below the buttons. Notes wrap inside the viewport so long paths stay readable. */
     auto overlay = [&](const std::string &text, ImU32 col) {
         const float wrap = std::max(1.f, size.x - 2 * m.space_m);
         d->AddText(font, m.type_small, {mn.x + m.space_m, oy}, col, text.c_str(), nullptr, wrap);
@@ -6091,7 +6108,7 @@ void viewport(Ui &u, State &s)
         }
     }
     /* The clips running now, stacked in the bottom left corner. */
-    std::vector<std::pair<std::string, ImU32>> running;
+    std::vector<std::string> running;
     if (u.hasPreview)
         if (auto *ev = member(u.preview, "events"); is_array(ev))
             for (auto &e : ev->GetArray())
@@ -6104,8 +6121,7 @@ void viewport(Ui &u, State &s)
                     const ClipType *type = clip_type(u, kind);
                     const std::string name = type ? type->label : field_label(kind);
                     auto actor = text_of(member(e, "actor"));
-                    running.push_back({actor.empty() ? name : name + " on " + id_name(u, actor),
-                                       bench::group_color(u, type ? type->group : std::string())});
+                    running.push_back(actor.empty() ? name : name + " on " + id_name(u, actor));
                     // In the view: at the event's own origin (effects), else at its actor.
                     double w[3]{}, ang[3]{};
                     const V *prm = member(e, "params");
@@ -6123,10 +6139,10 @@ void viewport(Ui &u, State &s)
                 }
             }
     {
-        const float left = mn.x + (u.playing ? 64 : 16) * px, step = 38 * px;
-        float y = mx.y - (u.playing ? 52 : 16) * px - 32 * px;
+        const float left = mn.x + (u.playing ? 64 : 16) * px, step = 36 * px;
+        float y = mx.y - (u.playing ? 52 : 16) * px - 30 * px;
         for (auto it = running.rbegin(); it != running.rend(); ++it, y -= step)
-            bench::chip({left, y}, it->second, it->first);
+            bench::view_label({left, y}, *it);
     }
     playback_overlay(u, d, mn, mx, overlay); /* effects and subtitles of the active clips */
     // Placed things drawn the way ReBuild draws entities: a marker's outline in a shade of its class colour (a zone's
@@ -6151,7 +6167,30 @@ void viewport(Ui &u, State &s)
             const bool chosen = is_selected(u, Sel{h.kind, h.row, -1});
             const float alpha = h.visible ? 1.f : .5f;
             const auto *mk = h.marker ? &h.marker->marker : nullptr;
-            if (h.box && (mk || chosen))
+            /* The selected actor stands in a ring on the ground. */
+            const bool ring = chosen && h.kind == Kind::Actor && h.box && !mk;
+            if (ring)
+            {
+                const double cx = (h.lo[0] + h.hi[0]) * .5, cy = (h.lo[1] + h.hi[1]) * .5,
+                             r = std::max(h.hi[0] - h.lo[0], h.hi[1] - h.lo[1]) * .5;
+                constexpr int kSteps = 48;
+                ImVec2 last;
+                bool had = false;
+                for (int n = 0; n <= kSteps; ++n)
+                {
+                    const double turn = 2 * IM_PI * n / kSteps;
+                    const double l[3]{cx + std::cos(turn) * r, cy + std::sin(turn) * r, h.lo[2]};
+                    double w[3];
+                    ImVec2 at;
+                    place(h.world, l, w);
+                    const bool has = project(w, at);
+                    if (had && has)
+                        d->AddLine(last, at, ui::with_alpha(t.accent, alpha), 2 * px);
+                    last = at;
+                    had = has;
+                }
+            }
+            if (h.box && !ring && (mk || chosen))
             {
                 ImVec2 q[8];
                 bool all = true;
@@ -6185,11 +6224,7 @@ void viewport(Ui &u, State &s)
             /* The name above it (ReBuild labels its markers above the box); a playing scene shows none. */
             if (u.playing)
                 continue;
-            const ImVec2 ts = font->CalcTextSizeA(m.type_small, FLT_MAX, 0, h.name.c_str());
-            const ImVec2 at{h.top.x - ts.x * .5f, h.top.y - ts.y - m.space_s};
-            bench::fill({at.x - 8 * px, at.y - 3 * px}, {at.x + ts.x + 8 * px, at.y + ts.y + 3 * px},
-                        chosen ? bench::kViolet : IM_COL32(27, 28, 32, 217));
-            d->AddText(font, m.type_small, at, ui::with_alpha(bench::kWhite, alpha), h.name.c_str());
+            bench::view_label({h.top.x - bench::view_label_width(h.name) * .5f, h.top.y - (30 + 8) * px}, h.name, chosen, alpha);
         }
         /* The armed Add pick where it would land: its ReBuild marker in the accent, its name above. */
         if (auto &adding = add_state(); adding.over && !adding.armed.label.empty())
@@ -6210,17 +6245,15 @@ void viewport(Ui &u, State &s)
                     for (int bit = 1; bit < 8; bit <<= 1)
                         if (!(n & bit))
                             d->AddLine(q[n], q[n | bit], t.accent, line * 2);
-                const ImVec2 ts = font->CalcTextSizeA(m.type_small, FLT_MAX, 0, adding.armed.label.c_str());
                 const ImVec2 top{(q[4].x + q[7].x) * .5f, std::min({q[4].y, q[5].y, q[6].y, q[7].y})};
-                d->AddText(font, m.type_small, {top.x - ts.x * .5f, top.y - ts.y - m.space_s}, t.accent,
-                           adding.armed.label.c_str());
+                bench::view_label({top.x - bench::view_label_width(adding.armed.label) * .5f, top.y - (30 + 8) * px},
+                                  adding.armed.label, true);
             }
         }
         if (vp.scene)
             sequence_gizmo_draw(u, sequence_gizmo_state(), marks, vp.scene, mn, mx,
                                 ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(mn, mx), d);
     }
-    const float strip = (6 + 8 + 3 * 44 + 2 * 4 + 8 + 44 + 6) * px + bench::key_width(ui::Icon::Plus, "Add");
     if (u.playing)
     {
         /* viewfinder corners */
@@ -6235,7 +6268,7 @@ void viewport(Ui &u, State &s)
     }
     if (const auto &armed = add_state().armed.label; u.tab == PaneAdd && !armed.empty())
     {
-        /* What a click does now, on a plate over the view; under the tools when there is no room beside them. */
+        /* What a click does now, on a plate over the view, under the buttons. */
         const auto face = bench::type(bench::Face::Semi, 18);
         const float line = 26 * px;
         const auto lines = bench::wrap(face, "Click in the view to place " + armed + ". Shift keeps placing, Esc stops.",
@@ -6245,40 +6278,35 @@ void viewport(Ui &u, State &s)
             w = std::max(w, bench::width(face, l));
         w += 40 * px;
         const float h = line * float(lines.size()) + 18 * px, x = mn.x + (size.x - w) * .5f;
-        const ImVec2 a{x, mn.y + (!u.playing && x < mn.x + 24 * px + strip ? 84 : 16) * px}, e{a.x + w, a.y + h};
-        bench::bone(bench::plate_shape(a, e, 12 * px), a, e);
+        const ImVec2 a{x, mn.y + (u.playing ? 16 : 64) * px}, e{a.x + w, a.y + h};
+        bench::fill(a, e, bench::plate_paint(), 4 * px);
         for (std::size_t n = 0; n < lines.size(); ++n)
-            bench::text(face, {a.x + 20 * px, a.y + 9 * px + line * float(n)}, line, bench::kInk, lines[n]);
+            bench::text(face, {a.x + 20 * px, a.y + 9 * px + line * float(n)}, line, bench::strong(), lines[n]);
     }
     d->PopClipRect();
     if (u.playing)
         return;
-    /* The tools lie on the view. What goes into the scene is picked in the Add tab, then placed here. */
-    ImGui::SetCursorScreenPos({mn.x + 16 * px, mn.y + 16 * px});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(27, 28, 32, 235));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6 * px);
-    const bool tools = ImGui::BeginChild("view-tools", {strip, 56 * px}, ImGuiChildFlags_None,
-                                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-    if (tools)
-    {
-        const ImVec2 o = ImGui::GetWindowPos();
-        float x = o.x + 6 * px;
-        const float y = o.y + 6 * px;
-        if (bench::key("Add", ui::Icon::Plus, "Add", {x, y}))
-            u.tab = PaneAdd;
-        tips::show(tips::Id::AddActor);
-        x += bench::key_width(ui::Icon::Plus, "Add") + 8 * px;
-        ImGui::SetCursorScreenPos({x, y});
-        sequence_gizmo_tools(sequence_gizmo_state());
-        x += (3 * 44 + 2 * 4 + 8) * px;
-        if (bench::key("##frame", ui::Icon::Maximize, "", {x, y}))
+    /* The buttons lie on the view, in a child of their own so the view does not take their clicks. */
+    const float side = 16 * px, wide = bench::button_width("Full view", ui::Icon::Maximize);
+    auto over = [&](const char *id, ImVec2 at, float w, auto &&draw) {
+        ImGui::SetCursorScreenPos(at);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, 0);
+        const bool shown = ImGui::BeginChild(id, {w, bench::kButtonH * px}, ImGuiChildFlags_None,
+                                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleColor();
+        if (shown)
+            draw(ImGui::GetWindowPos());
+        ImGui::EndChild();
+    };
+    const auto face = bench::type(bench::Face::Body, 18);
+    over("view-tools", {mn.x + side, mn.y + side}, bench::width(face, "Move") + bench::width(face, "Rotate") + 56 * px,
+         [&](ImVec2 p) { sequence_gizmo_tools(sequence_gizmo_state(), p); });
+    over("view-frame", {mx.x - side - wide, mn.y + side}, wide, [&](ImVec2 p) {
+        if (bench::button("##frame", ui::Icon::Maximize, "Full view", p))
             vp.frameRequest = true;
-        tips::show(tips::Id::VpFrameAll);
         RSR_TUT_CONTROL("redirect.view.frame");
-    }
-    ImGui::EndChild();
+        tips::show(tips::Id::VpFrameAll);
+    });
 }
 
 // ---------------------------------------------------------------- problems, assets and export
@@ -6294,23 +6322,6 @@ void set_mode(Ui &u, const std::string &mode)
 std::string count_text(int n, const char *one, const char *many)
 {
     return std::to_string(n) + " " + (n == 1 ? one : many);
-}
-/* The head of a pane that is not the selection's: its name, and the way back. */
-void pane_head(Ui &u, const char *label, ui::Icon icon, const std::string &note)
-{
-    const float s = bench::sc();
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float full = ImGui::GetContentRegionAvail().x;
-    bench::title(label, icon, note);
-    const ImVec2 after = ImGui::GetCursorScreenPos(), a{p.x + full - 30 * s, p.y}, b{p.x + full, p.y + 30 * s};
-    if (bench::hit("##pane-back", a, b))
-        u.tab = PaneProperties;
-    RSR_TUT_CONTROL("redirect.pane.back");
-    tips::show(tips::Id::PanelBack);
-    if (ImGui::IsItemHovered())
-        bench::fill(a, b, ui::tok().hover, 4 * s);
-    ui::draw_icon(ImGui::GetWindowDrawList(), ui::Icon::Close, {(a.x + b.x) * .5f, (a.y + b.y) * .5f}, 16 * s, ui::tok().dim);
-    ImGui::SetCursorScreenPos(after);
 }
 /* A flat list row whose icon carries its tone, or plain text for a neutral one. Rows that name a part of the
    sequence select it. */

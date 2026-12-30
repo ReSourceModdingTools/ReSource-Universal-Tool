@@ -712,29 +712,33 @@
       "label": "Movement",
       "color": "33658c",
       "icon": "Push",
-      "help": "Move, turn or place a character or object."
+      "help": "Move, turn or place an actor."
     },
     "audio": {
       "label": "Sound",
       "color": "f0bd4a",
+      "card": {"order": 3, "label": "Sound", "note": "Game or custom"},
       "icon": "Wave",
       "help": "Play sounds and spoken lines."
     },
     "fx": {
       "label": "Effects",
       "color": "ff7a1a",
+      "card": {"order": 4, "label": "Effect", "note": "Particle system"},
       "icon": "Sun",
-      "help": "Show particle effects in the map or on a character."
+      "help": "Show particle effects in the map or on an actor."
     },
     "camera": {
       "label": "Camera",
       "color": "26282c",
+      "card": {"order": 2, "label": "Camera shot", "note": "Cut, move, return"},
       "icon": "Camera",
       "help": "Camera shots for the scene."
     },
     "script": {
       "label": "Mod script",
       "color": "2e7d58",
+      "card": {"order": 7, "label": "Script event", "note": "Calls a function"},
       "icon": "Code",
       "help": "Run code from your mod's own script."
     },
@@ -754,7 +758,7 @@
       "label": "Changes",
       "color": "94552f",
       "icon": "Sliders",
-      "help": "Change how a character or object looks or behaves."
+      "help": "Change how an actor looks or behaves."
     }
   },
   "receivers": {
@@ -2573,7 +2577,7 @@
       "params": {
         "enemy": {
           "label": "Target",
-          "help": "The character to attack.",
+          "help": "The actor to attack.",
           "type": "actor_ref",
           "required": true
         }
@@ -2937,7 +2941,7 @@
     "fields": {
       "loop": {
         "label": "Repeat",
-        "help": "Plays the scene again and again. Characters that died come back, and effects are cleared each time."
+        "help": "Plays the scene again and again. Actors that died come back, and effects are cleared each time."
       },
       "gap": {
         "label": "Pause between (seconds)",
@@ -2973,7 +2977,7 @@
       },
       "event_actor": {
         "label": "Whose animation",
-        "help": "The character whose animation fires the event; empty uses the one on this track."
+        "help": "The actor whose animation fires the event; empty uses the one on this track."
       }
     }
   }

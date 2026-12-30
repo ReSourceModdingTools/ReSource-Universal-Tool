@@ -873,16 +873,16 @@ inline void holes(ImVec2 a, float right, float y)
     for (float x = a.x + 12 * sc(); x < right; x += 48 * sc())
         fill({x, a.y + y * sc()}, {std::min(right, x + 24 * sc()), a.y + (y + 18) * sc()}, rgb(0x3a4044));
 }
-/* A chip in the 3D view: a colour bar and a line of text. */
-inline float chip_width(const std::string &label)
+/* A name on the 3D view: a dark plate, accent when chosen. */
+inline float view_label_width(const std::string &label)
 {
-    return width(type(Face::Semi, 17), label) + 32 * sc();
+    return width(type(Face::Body, 17), label) + 20 * sc();
 }
-inline void chip(ImVec2 p, ImU32 c, const std::string &label)
+inline void view_label(ImVec2 p, const std::string &label, bool chosen = false, float alpha = 1)
 {
-    const ImVec2 b{p.x + chip_width(label), p.y + 32 * sc()};
-    fill(p, b, IM_COL32(27, 28, 32, 235));
-    fill(p, {p.x + 8 * sc(), b.y}, c);
-    text(type(Face::Semi, 17), {p.x + 20 * sc(), p.y}, 32 * sc(), kWhite, label);
+    const auto &t = ui::tok();
+    const float h = 30 * sc();
+    fill(p, {p.x + view_label_width(label), p.y + h}, chosen ? ui::with_alpha(t.accent, alpha) : plate_paint(), 4 * sc());
+    text(type(Face::Body, 17), {p.x + 10 * sc(), p.y}, h, ui::with_alpha(chosen ? t.on_accent : t.text, alpha), label);
 }
 } // namespace bench

@@ -1745,6 +1745,20 @@ std::string row_name(Ui &u, Kind kind, int index)
         }
     return same > 1 ? base + " " + std::to_string(nth) : base;
 }
+/* The clip group every clip of the track belongs to; empty when they differ or there are none. */
+std::string track_group(Ui &u, int index)
+{
+    std::string group;
+    if (auto *c = clips(u, index))
+        for (auto &clip : c->GetArray())
+        {
+            const ClipType *t = clip_type(u, text_of(member(clip, "type")));
+            if (!t || (!group.empty() && group != t->group))
+                return {};
+            group = t->group;
+        }
+    return group;
+}
 std::string track_title(Ui &u, int index)
 {
     auto *tr = rows(u, "tracks");
@@ -1758,6 +1772,9 @@ std::string track_title(Ui &u, int index)
         const int i = find_row(u, "actors", a);
         return i >= 0 ? row_name(u, Kind::Actor, i) : display_name(u, a);
     }
+    /* a track of the scene whose clips are all of 1 group, such as the camera, goes by that group */
+    if (const auto group = track_group(u, index); !group.empty())
+        return registry_label(u, "groups", group);
     return registry_label(u, "receivers", "world");
 }
 std::string clip_title(Ui &u, const V &clip)
@@ -3569,118 +3586,78 @@ void toggle_play(Ui &u)
     u.playing = !u.playing;
 }
 #include "universal_redirect_edit.inl"
+/* The timeline's commands besides the buttons over it, for the File menu and a right click on the ruler. */
+void timeline_commands(Ui &u)
+{
+    namespace kb = rsr::keys;
+    if (ImGui::MenuItem("Go to start", kb::label("redirect.to_start").c_str()))
+    {
+        u.time = 0;
+        u.playing = false;
+    }
+    RSR_TUT_CONTROL("redirect.timeline.start");
+    tips::show(tips::Id::TlStart);
+    if (ImGui::MenuItem("Fit whole scene"))
+    {
+        u.pxPerSec = 0;
+        u.scroll = 0;
+    }
+    RSR_TUT_CONTROL("redirect.timeline.fit");
+    tips::show(tips::Id::TlFit);
+    const bool snapped = ImGui::MenuItem("Snap", kb::label("redirect.snap").c_str(), &u.snap);
+    if (ui::tutorial::g_live)
+        ui::tutorial::detail::mark_group(RSR_TUT_FAMILY_("kit.icon_toggle.", Bool), "##snap", ImGui::GetItemRectMin(),
+                                         ImGui::GetItemRectMax(), snapped);
+    (void)RSR_TUT_BOOL_N("kit.icon_toggle.", "##snap", &u.snap);
+    tips::show(tips::Id::TlSnap);
+    ImGui::Separator();
+    const bool trackMenu = ImGui::BeginMenu("Add track");
+    RSR_TUT_CONTROL("redirect.timeline.add_track");
+    tips::show(tips::Id::TlAddTrack);
+    if (trackMenu)
+    {
+        if (ImGui::MenuItem(registry_label(u, "receivers", "world").c_str()))
+            add_track(u, "");
+        RSR_TUT_TARGET("redirect.timeline.add_track.scene");
+        tips::show(tips::Id::AddSceneTrack);
+        if (auto *a = rows(u, "actors"); a && !a->Empty())
+        {
+            ImGui::SeparatorText(registry_label(u, "receivers", "actor").c_str());
+            for (auto &row : a->GetArray())
+            {
+                auto id = text_of(member(row, "id"));
+                if (ImGui::MenuItem((id_name(u, id) + "##" + id).c_str()))
+                {
+                    add_track(u, id);
+                    break; /* the rows moved */
+                }
+                tips::show(tips::Id::TlAddActorTrack);
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Add marker"))
+        add_marker(u);
+    RSR_TUT_CONTROL("redirect.timeline.add_marker");
+    tips::show(tips::Id::AddMarker);
+}
+/* Sizes of the timeline at UI scale 1: the row of buttons, the ruler and 1 track. */
+constexpr float kControlRow = 60, kRuler = 26, kTrackRow = 56, kTrackHead = 172;
 void timeline(Ui &u, const std::vector<Problem> &list)
 {
     const auto &m = ui::met();
+    const auto &t = ui::tok();
     auto *d = ImGui::GetWindowDrawList();
     auto &io = ImGui::GetIO();
     const float s = bench::sc();
-    const auto smallType = bench::type(bench::Face::Saira, 16), strong = bench::type(bench::Face::Semi, 17);
+    const auto smallType = bench::type(bench::Face::Body, 15);
     const ImVec2 page = ImGui::GetWindowPos(), pageEnd{page.x + ImGui::GetWindowWidth(), page.y + ImGui::GetWindowHeight()};
-    bench::steel(page, pageEnd);
-    bench::fill(page, {pageEnd.x, page.y + 4 * s}, bench::rgb(0x24272b));
-    // Transport row.
-    {
-        const float y = page.y + 14 * s, h = 44 * s, gap = 8 * s;
-        float x = page.x + 16 * s;
-        if (bench::key("##start", ui::Icon::ChevronLeft, "", {x, y}))
-        {
-            u.time = 0;
-            u.playing = false;
-        }
-        tips::show(tips::Id::TlStart);
-        RSR_TUT_CONTROL("redirect.timeline.start");
-        x += h + gap;
-        const bool wasPlaying = u.playing;
-        const ImVec2 play{x, y}, playEnd{x + 72 * s, y + h};
-        if (bench::hit("##play", play, playEnd))
-            toggle_play(u);
-        bench::fill(bench::plate_shape(play, playEnd, 12 * s, 12 * s),
-                    ImGui::IsItemHovered() ? bench::rgb(0x7d6be6) : bench::kViolet);
-        ui::draw_icon(d, u.playing ? ui::Icon::Pause : ui::Icon::Play, {(play.x + playEnd.x) * .5f, y + h * .5f}, 26 * s,
-                      bench::kWhite);
-        tips::show(wasPlaying ? tips::Id::TlPause : tips::Id::TlPlay);
-        RSR_TUT_CONTROL("redirect.timeline.play");
-        x = playEnd.x + 16 * s;
-        /* The time, as wide as the longest one so nothing moves while it runs. */
-        const auto clock = bench::type(bench::Face::Stencil, 38), unit = bench::type(bench::Face::Body, 18);
-        char now[32], total[48];
-        std::snprintf(now, sizeof now, "%.2f", u.time);
-        std::snprintf(total, sizeof total, "s of %.2f s", duration(u));
-        char last[32];
-        std::snprintf(last, sizeof last, "%.2f", duration(u));
-        std::string widest = std::strlen(last) > std::strlen(now) ? last : now;
-        for (char &c : widest)
-            if (c >= '0' && c <= '9')
-                c = '0';
-        const float nowW = std::max(bench::width(clock, widest), bench::width(clock, std::string(now)));
-        const float timeW = nowW + gap + bench::width(unit, std::string(total));
-        ImGui::SetCursorScreenPos({x, y});
-        ImGui::Dummy({timeW, h});
-        tips::show(tips::named(tips::Id::TlTime, "Frame " + std::to_string(int(std::lround(u.time * fps(u))))));
-        bench::text(clock, {x, y}, h, bench::kWhite, now);
-        bench::text(unit, {x + nowW + gap, y + 4 * s}, h, bench::rgb(0xeef0f1), total);
-        x += timeW + 20 * s;
-        {
-            const ImVec2 at{x, y};
-            bool changed = false;
-            if (bench::key("##snap", ui::Icon::Magnet, "", at, u.snap))
-            {
-                u.snap = !u.snap;
-                changed = true;
-            }
-            tips::show(tips::Id::TlSnap);
-            if (ui::tutorial::g_live)
-                ui::tutorial::detail::mark_group(RSR_TUT_FAMILY_("kit.icon_toggle.", Bool), "##snap", at, {x + h, y + h},
-                                                 changed);
-            (void)RSR_TUT_BOOL_N("kit.icon_toggle.", "##snap", &u.snap);
-        }
-        x += h + gap;
-        if (bench::key("##fit", ui::Icon::Maximize, "", {x, y}))
-        {
-            u.pxPerSec = 0;
-            u.scroll = 0;
-        }
-        tips::show(tips::Id::TlFit);
-        RSR_TUT_CONTROL("redirect.timeline.fit");
-        x += h + 20 * s;
-        /* Their words go when the row has no room for them; the icons and tooltips stay. */
-        std::string track = "Add track", marker = "Add marker";
-        if (x + bench::key_width(ui::Icon::Plus, track) + gap + bench::key_width(ui::Icon::Flag, marker) >
-            pageEnd.x - 24 * s)
-            track = marker = "";
-        if (bench::key("##add-track", ui::Icon::Plus, track, {x, y}))
-            ImGui::OpenPopup("add-track");
-        tips::show(tips::Id::TlAddTrack);
-        RSR_TUT_CONTROL("redirect.timeline.add_track");
-        x += bench::key_width(ui::Icon::Plus, track) + gap;
-        if (ImGui::BeginPopup("add-track"))
-        {
-            if (ImGui::MenuItem(registry_label(u, "receivers", "world").c_str()))
-                add_track(u, "");
-            RSR_TUT_TARGET("redirect.timeline.add_track.scene");
-            tips::show(tips::Id::AddSceneTrack);
-            if (auto *a = rows(u, "actors"); a && !a->Empty())
-            {
-                ImGui::SeparatorText(registry_label(u, "receivers", "actor").c_str());
-                for (auto &row : a->GetArray())
-                {
-                    auto id = text_of(member(row, "id"));
-                    if (ImGui::MenuItem((id_name(u, id) + "##" + id).c_str()))
-                        add_track(u, id);
-                    tips::show(tips::Id::TlAddActorTrack);
-                }
-            }
-            ImGui::EndPopup();
-        }
-        if (bench::key("##add-marker", ui::Icon::Flag, marker, {x, y}))
-            add_marker(u);
-        tips::show(tips::Id::AddMarker);
-    }
+    bench::fill(page, pageEnd, t.panel);
+    bench::fill(page, {pageEnd.x, page.y + std::max(1.f, s)}, bench::aside());
 
-    const float headW = 200 * s, rulerH = 36 * s, cardW = 192 * s, cardH = 64 * s, laneH = 70 * s;
-    const ImVec2 origin{page.x + 16 * s, page.y + 68 * s};
-    const float width = std::max(1.f, pageEnd.x - 24 * s - origin.x), height = std::max(1.f, pageEnd.y - 8 * s - origin.y);
+    const float headW = kTrackHead * s, rulerH = kRuler * s, laneH = kTrackRow * s;
+    const ImVec2 origin{page.x + 16 * s, page.y + kControlRow * s};
+    const float width = std::max(1.f, pageEnd.x - 16 * s - origin.x), height = std::max(1.f, pageEnd.y - 8 * s - origin.y);
     const float laneX = origin.x + headW, laneW = std::max(1.f, width - headW);
     RSR_TUT_TARGET_RECT("redirect.timeline", origin, ImVec2(origin.x + width, origin.y + height));
     const double dur = std::max(duration(u), 1 / fps(u)), fit = std::max(1., double(laneW - m.space_xl)) / dur;
@@ -3712,29 +3689,72 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         u.scroll = std::max(0., u.scroll - w * m.label_w / u.pxPerSec);
     }
 
+    /* Zooms round the playhead when it is in sight, else round the middle. */
+    auto zoom = [&](double factor) {
+        double at = xOf(u.time) >= laneX && xOf(u.time) <= laneX + laneW ? u.time : timeOf(laneX + laneW * .5f);
+        const float x = xOf(at);
+        u.pxPerSec = std::clamp(u.pxPerSec * factor, minPx, maxPx);
+        u.scroll = std::max(0., at - (x - laneX) / u.pxPerSec);
+    };
+    // Play and the time at the left; undo and zoom at the right.
+    {
+        const float h = bench::kButtonH * s, y = page.y + 13 * s, gap = 12 * s;
+        float x = page.x + 16 * s;
+        const bool wasPlaying = u.playing;
+        if (bench::primary("##play", u.playing ? ui::Icon::Pause : ui::Icon::Play, "", {x, y}, {48 * s, h}))
+            toggle_play(u);
+        tips::show(wasPlaying ? tips::Id::TlPause : tips::Id::TlPlay);
+        RSR_TUT_CONTROL("redirect.timeline.play");
+        x += 48 * s + gap;
+        const auto clock = bench::type(bench::Face::Saira, 24), unit = bench::type(bench::Face::Body, 16);
+        char now[32], total[48];
+        std::snprintf(now, sizeof now, "%.2f", u.time);
+        std::snprintf(total, sizeof total, "/ %.2f s", duration(u));
+        const float nowW = bench::width(clock, std::string(now)), timeW = nowW + 6 * s + bench::width(unit, std::string(total));
+        ImGui::SetCursorScreenPos({x, y});
+        ImGui::Dummy({timeW, h});
+        tips::show(tips::named(tips::Id::TlTime, "Frame " + std::to_string(int(std::lround(u.time * fps(u))))));
+        bench::text(clock, {x, y}, h, bench::strong(), now);
+        bench::text(unit, {x + nowW + 6 * s, y + 2 * s}, h, t.dim, total);
+        const float used = x + timeW + gap;
+        const double wheel = rsr::runtime_setting("sequenceTimelineWheelZoom", 1.15), press = wheel * wheel * wheel;
+        x = pageEnd.x - 16 * s - bench::button_width("Zoom in");
+        const bool room = x - 2 * gap - bench::button_width("Zoom out") - bench::button_width("Undo") > used;
+        /* too narrow for the words: signs, with the words on hover */
+        const std::string in = room ? "Zoom in" : "+", out = room ? "Zoom out" : "-";
+        x = pageEnd.x - 16 * s - bench::button_width(in);
+        if (bench::button("##zoom-in", ui::Icon::None, in, {x, y}, u.pxPerSec < maxPx))
+            zoom(press);
+        RSR_TUT_CONTROL("redirect.timeline.zoom_in");
+        tips::show(tips::Id::TlZoomIn);
+        x -= gap + bench::button_width(out);
+        if (bench::button("##zoom-out", ui::Icon::None, out, {x, y}, u.pxPerSec > minPx))
+            zoom(1 / press);
+        RSR_TUT_CONTROL("redirect.timeline.zoom_out");
+        tips::show(tips::Id::TlZoomOut);
+        x -= gap + bench::button_width("Undo");
+        if (bench::button("##undo", ui::Icon::None, "Undo", {x, y}, !u.undo.empty()))
+            history_step(u, true);
+        RSR_TUT_CONTROL("redirect.timeline.undo");
+        tips::show(tips::Id::EditUndo);
+    }
+
     // Ruler.
     const float rulerEnd = origin.y + rulerH;
-    bench::gradient({{laneX, origin.y}, {laneX + laneW, origin.y}, {laneX + laneW, rulerEnd}, {laneX, rulerEnd}},
-                    {laneX, origin.y}, {laneX + laneW, rulerEnd}, 180, {{0, 0xdfe2e2}, {1, 0xa9afb2}});
+    const float hair = std::max(1.f, std::round(s));
     d->PushClipRect({laneX, origin.y}, {laneX + laneW, rulerEnd}, true);
-    const double step = nice_step(m.label_w * .66 / u.pxPerSec), minor = step / 5;
-    for (double s0 = std::floor(u.scroll / minor) * minor; s0 <= timeOf(laneX + laneW); s0 += minor)
+    const double step = nice_step(m.label_w * .66 / u.pxPerSec);
+    for (double tick = std::floor(u.scroll / step) * step; tick <= timeOf(laneX + laneW); tick += step)
     {
-        const float x = std::round(xOf(s0));
-        const bool major = std::abs(std::remainder(s0, step)) < minor * .01;
-        bench::fill({x, rulerEnd - (major ? 20 : 8) * s}, {x + (major ? 2 : 1) * s, rulerEnd}, bench::kTick);
-        if (major)
-        {
-            char l[32];
-            std::snprintf(l, sizeof l, "%g", std::round(s0 * 1000) / 1000);
-            bench::text(smallType, {x + 6 * s, origin.y + 2 * s}, 20 * s, bench::kTick, l);
-        }
+        const float x = std::round(xOf(tick));
+        char l[32];
+        std::snprintf(l, sizeof l, "%g s", std::round(tick * 1000) / 1000);
+        bench::fill({x, origin.y}, {x + hair, rulerEnd}, t.line);
+        bench::text(smallType, {x + 7 * s, origin.y - 2 * s}, rulerH, t.dim, l);
     }
-    if (xOf(dur) < laneX + laneW)
-        bench::fill({std::max(laneX, xOf(dur)), origin.y}, {laneX + laneW, rulerEnd}, IM_COL32(36, 39, 43, 110));
     if (auto *mk = rows(u, "markers"))
         for (unsigned i = 0; i < mk->Size(); ++i)
-            bench::flag({std::round(xOf(num(member((*mk)[i], "time")))), rulerEnd - 24 * s}, row_name(u, Kind::Marker, int(i)),
+            bench::flag({std::round(xOf(num(member((*mk)[i], "time")))), rulerEnd - 23 * s}, row_name(u, Kind::Marker, int(i)),
                         is_selected(u, Sel{Kind::Marker, int(i), -1}));
     /* The marker under the mouse: its flag, or its pole anywhere on the ruler; the one drawn last wins. */
     auto marker_at = [&](ImVec2 p) {
@@ -3744,7 +3764,7 @@ void timeline(Ui &u, const std::vector<Problem> &list)
             {
                 const float x = xOf(num(member((*mk)[i], "time")));
                 if (std::abs(x - p.x) < m.space_s ||
-                    (p.y >= rulerEnd - 24 * s && p.x >= x && p.x <= x + bench::flag_width(row_name(u, Kind::Marker, int(i)))))
+                    (p.y >= rulerEnd - 23 * s && p.x >= x && p.x <= x + bench::flag_width(row_name(u, Kind::Marker, int(i)))))
                     found = int(i);
             }
         return found;
@@ -3781,7 +3801,7 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         for (auto &g : tags)
         {
             const float x = xOf(g.time);
-            const ImU32 c = is_selected(u, Sel{g.kind, g.row, -1}) ? bench::kViolet : bench::kTick;
+            const ImU32 c = is_selected(u, Sel{g.kind, g.row, -1}) ? t.accent : t.dim;
             if (g.kind == Kind::Node)
                 d->AddQuadFilled({x, y - r}, {x + r, y}, {x, y + r}, {x - r, y}, c);
             else
@@ -3795,6 +3815,11 @@ void timeline(Ui &u, const std::vector<Problem> &list)
     ImGui::InvisibleButton("##ruler", {laneW, rulerH});
     RSR_TUT_TARGET("redirect.timeline.ruler");
     tips::show(marker_at(io.MousePos) >= 0 ? tips::Id::TlMarker : tips::Id::TlRuler);
+    if (ImGui::BeginPopupContextItem("ruler-menu"))
+    {
+        timeline_commands(u);
+        ImGui::EndPopup();
+    }
     if (ImGui::IsItemActivated())
     {
         u.dragMarker = marker_at(io.MousePos);
@@ -3845,7 +3870,8 @@ void timeline(Ui &u, const std::vector<Problem> &list)
     auto *ld = ImGui::GetWindowDrawList();
     auto *tr = rows(u, "tracks");
     const int count = tr ? int(tr->Size()) : 0;
-    const ImVec2 top{origin.x, ImGui::GetCursorScreenPos().y + 6 * s};
+    const ImVec2 top{origin.x, ImGui::GetCursorScreenPos().y};
+    const float clipTop = 8 * s, clipH = 42 * s;
     const float edge = m.space_s;
     int hoverLane = -1;
     for (int ti = 0; ti < count; ++ti)
@@ -3859,25 +3885,29 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         const bool trackSel = is_selected(u, Sel{Kind::Track, ti, -1});
         const bool muted = track.HasMember("muted") && track["muted"].IsBool() && track["muted"].GetBool();
         const auto actor = text_of(member(track, "actor"));
-        const bool inView = ImGui::IsRectVisible({origin.x, y}, {origin.x + width, y + cardH});
-        const ImVec2 card{origin.x, y}, cardEnd{origin.x + cardW, y + cardH};
-        const bool chosen = bench::hit("##head", card, {cardEnd.x - 44 * s, cardEnd.y});
+        const bool inView = ImGui::IsRectVisible({origin.x, y}, {origin.x + width, y + laneH});
+        const ImVec2 card{origin.x, y}, cardEnd{laneX, y + laneH};
+        /* who the track belongs to; the eye shows while the mouse is on the track, and stays when it is off */
+        const bool eyeShown = muted || (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+                                        ImGui::IsMouseHoveringRect(card, cardEnd));
+        const ImVec2 eye{cardEnd.x - 38 * s, y + 13 * s}, eyeEnd{cardEnd.x - 8 * s, y + 43 * s};
+        const bool chosen = bench::hit("##head", card, {eye.x, cardEnd.y});
         if (inView)
         {
-            /* The cast card: who the track belongs to. */
-            const auto shape = bench::plate_shape(card, cardEnd, 12 * s);
-            bench::bone(shape, card, cardEnd);
-            bench::portrait(u, actor, actor.empty() ? ui::Icon::Sequence : kind_icon(Kind::Actor), card,
-                            {card.x + 60 * s, cardEnd.y}, trackSel ? bench::kViolet : bench::kSlab);
-            const float left = card.x + 66 * s, right = cardEnd.x - 42 * s;
-            const auto *own = member(track, "clips");
-            const unsigned clipCount = is_array(own) ? own->Size() : 0;
-            bench::text_within(bench::type(bench::Face::Semi, 18), {left, y + 9 * s}, 24 * s, right, bench::kInk,
-                               track_title(u, ti));
-            bench::text_within(bench::type(bench::Face::Body, 16), {left, y + 33 * s}, 21 * s, right, bench::kInkDim,
-                               std::to_string(clipCount) + (clipCount == 1 ? " clip" : " clips"));
-            if (trackSel)
-                bench::fill({card.x, cardEnd.y - 4 * s}, cardEnd, bench::kViolet);
+            if (trackSel || ImGui::IsItemHovered())
+                bench::fill({card.x, y + 4 * s}, {laneX - 6 * s, cardEnd.y - 4 * s}, trackSel ? t.accent_soft : t.raised,
+                            5 * s);
+            bench::fill({origin.x, y}, {origin.x + width, y + hair}, bench::dark() ? bench::rgb(0x2b2e34) : t.line);
+            const auto group = actor.empty() ? track_group(u, ti) : std::string();
+            const auto sign = group.empty() ? ui::Icon::None : bench::group_icon(u, group);
+            bench::thumb(u, actor,
+                         !actor.empty()                ? kind_icon(Kind::Actor)
+                         : sign != ui::Icon::None ? sign
+                                                       : ui::Icon::Sequence,
+                         {card.x, y + 8 * s}, 40 * s);
+            bench::text_within(bench::type(bench::Face::Body, 18), {card.x + 50 * s, y}, laneH,
+                               eyeShown ? eye.x : cardEnd.x - 10 * s,
+                               ui::with_alpha(trackSel ? bench::strong() : t.text, muted ? .5f : 1.f), track_title(u, ti));
         }
         /* The mouse picks on press; the release that ends the same click must not toggle it again. */
         if (ImGui::IsItemClicked() || (chosen && !ImGui::IsMouseReleased(ImGuiMouseButton_Left)))
@@ -3886,6 +3916,13 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         bool deleted = false;
         if (ImGui::BeginPopupContextItem("head-menu"))
         {
+            if (ImGui::MenuItem(muted ? "Turn on" : "Turn off"))
+            {
+                before(u);
+                set_member(track, "muted", V(!muted), u.doc.GetAllocator());
+                touched(u);
+            }
+            tips::show(muted ? tips::Id::TlUnmute : tips::Id::TlMute);
             const bool addOpen = ImGui::BeginMenu("Add a clip at the playhead");
             tips::show(tips::Id::AddClip);
             if (addOpen)
@@ -3907,14 +3944,13 @@ void timeline(Ui &u, const std::vector<Problem> &list)
             ImGui::PopID();
             break;
         }
-        const ImVec2 eye{cardEnd.x - 40 * s, y + 14 * s}, eyeEnd{cardEnd.x - 4 * s, y + 50 * s};
         const bool toggled = bench::hit("##mute", eye, eyeEnd);
-        if (inView)
+        if (inView && (eyeShown || ImGui::IsItemFocused()))
         {
             if (ImGui::IsItemHovered())
-                bench::fill(eye, eyeEnd, IM_COL32(0, 0, 0, 34), 4 * s);
+                bench::fill(eye, eyeEnd, t.hover, 4 * s);
             ui::draw_icon(ld, muted ? ui::Icon::EyeOff : ui::Icon::Eye, {(eye.x + eyeEnd.x) * .5f, (eye.y + eyeEnd.y) * .5f},
-                          20 * s, muted ? bench::kRed : bench::rgb(0x55585a));
+                          18 * s, muted ? t.warn : t.dim);
         }
         if (toggled)
         {
@@ -3925,7 +3961,7 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         tips::show(muted ? tips::Id::TlUnmute : tips::Id::TlMute);
         // Lane.
         ImGui::SetCursorScreenPos({laneX, y});
-        ImGui::InvisibleButton("##lane", {laneW, cardH},
+        ImGui::InvisibleButton("##lane", {laneW, laneH},
                                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
         animpicker_lane_drop(u, ti, timeOf(io.MousePos.x));
         if (ImGui::IsItemHovered())
@@ -4025,13 +4061,12 @@ void timeline(Ui &u, const std::vector<Problem> &list)
             tips::show(tips::Id::EditDelete);
             ImGui::EndPopup();
         }
-        // The film strip and its clips.
+        // The clips of the track.
         c = clips(u, ti);
         if (inView)
         {
-            ld->PushClipRect({laneX, y}, {laneX + laneW, y + cardH}, true);
-            bench::film({laneX, y}, {laneX + laneW, y + cardH}, float(u.scroll * u.pxPerSec));
-            /* 2 passes: the selected clips lie on top, with their shadow. */
+            ld->PushClipRect({laneX, y}, {laneX + laneW, y + laneH}, true);
+            /* 2 passes: the selected clips lie on top. */
             for (int pass = 0; c && pass < 2; ++pass)
                 for (unsigned j = 0; j < c->Size(); ++j)
                 {
@@ -4040,38 +4075,37 @@ void timeline(Ui &u, const std::vector<Problem> &list)
                         continue;
                     auto &clip = (*c)[j];
                     const double s0 = num(member(clip, "start")), len = num(member(clip, "length"));
-                    const float x0 = xOf(s0), x1 = std::max(x0 + 2.f, xOf(s0 + len));
+                    const float x0 = std::round(xOf(s0)), x1 = std::max(x0 + 2.f, std::round(xOf(s0 + len)) - hair);
                     if (x1 < laneX || x0 > laneX + laneW)
                         continue;
                     const ClipType *type = clip_type(u, text_of(member(clip, "type")));
-                    const ImVec2 a{x0, y + (sel ? 8 : 14) * s}, b{x1, y + (sel ? 56 : 50) * s};
-                    const ImU32 paint = bench::group_color(u, type ? type->group : std::string()),
-                                ink = bench::text_on(paint);
+                    const ImVec2 a{x0, y + clipTop}, b{x1, y + clipTop + clipH};
                     /* what keeps it from working: its type, or a problem found in it */
                     const Tone found = worst(list, "/tracks/" + std::to_string(ti) + "/clips/" + std::to_string(j));
                     const bool bad = !type || type->status == "unsupported" || found == Tone::Err || found == Tone::Accent;
                     const bool doubtful = !bad && (type->status == "partial" || found == Tone::Warn);
-                    if (sel)
-                        bench::shadow(a, b, 0);
-                    bench::fill(a, b, paint);
-                    if (bad || doubtful)
-                        bench::stripes({a.x, b.y - 7 * s}, b, 7, 14, bad ? bench::kRed : bench::kGold, true);
-                    bench::fill(a, {std::min(b.x, a.x + 6 * s), b.y}, IM_COL32(0, 0, 0, 77));
+                    const bool over = hoverLane == ti && !u.drag && io.MousePos.x >= a.x && io.MousePos.x <= b.x;
+                    const ImU32 ink = ui::with_alpha(sel ? t.on_accent : t.text, muted ? .45f : 1.f),
+                                sign = sel ? ink : ui::with_alpha(t.dim, muted ? .45f : 1.f);
+                    bench::fill(a, b, ui::with_alpha(sel ? t.accent : over ? t.hover : t.raised, muted ? .5f : 1.f), 4 * s);
                     const std::string name = clip_caption(u, ti, clip, type);
-                    float left = a.x + 14 * s;
-                    const auto icon = type ? bench::group_icon(u, type->group) : ui::Icon::None;
-                    if (icon != ui::Icon::None && b.x - left > bench::width(strong, name) + 34 * s)
+                    const auto face = bench::type(sel ? bench::Face::Semi : bench::Face::Body, 18);
+                    /* a clip scrolled out at the left keeps its name in sight */
+                    float left = std::max(a.x, laneX) + 12 * s, right = b.x - 8 * s;
+                    if ((bad || doubtful) && right - left > 22 * s)
                     {
-                        ui::draw_icon(ld, icon, {left + 9 * s, (a.y + b.y) * .5f}, 18 * s, ink);
-                        left += 26 * s;
+                        ui::draw_icon(ld, ui::Icon::Warning, {right - 9 * s, (a.y + b.y) * .5f}, 18 * s,
+                                      sel ? ink : bad ? t.err : t.warn);
+                        right -= 24 * s;
                     }
-                    if (b.x - left > 8 * s)
-                        bench::text_within(strong, {left, a.y}, b.y - a.y, b.x - 6 * s, ink, name);
-                    if (muted)
-                        bench::fill(a, b, IM_COL32(201, 196, 181, 150));
-                    if (sel || bad)
-                        ld->AddRect({a.x - 1.5f * s, a.y - 1.5f * s}, {b.x + 1.5f * s, b.y + 1.5f * s},
-                                    sel ? bench::kWhite : bench::kRed, 0, 0, 3 * s);
+                    const auto icon = type ? bench::group_icon(u, type->group) : ui::Icon::None;
+                    if (icon != ui::Icon::None && right - left > 18 * s)
+                    {
+                        ui::draw_icon(ld, icon, {left + 9 * s, (a.y + b.y) * .5f}, 18 * s, sign);
+                        left += 27 * s;
+                    }
+                    if (right - left > 8 * s)
+                        bench::text_within(face, {left, a.y}, clipH, right, ink, name);
                 }
             ld->PopClipRect();
         }
@@ -4122,7 +4156,7 @@ void timeline(Ui &u, const std::vector<Problem> &list)
             if (u.drag == 1 && hoverLane >= 0 && hoverLane != u.dragTrack)
             {
                 const float y = top.y + hoverLane * laneH;
-                ld->AddRect({xOf(s0), y + 8 * s}, {xOf(s0 + len), y + 56 * s}, bench::kWhite, 0, 0, 3 * s);
+                ld->AddRect({xOf(s0), y + clipTop}, {xOf(s0 + len), y + clipTop + clipH}, t.accent, 4 * s, 0, 2 * s);
             }
         }
         else
@@ -4156,41 +4190,35 @@ void timeline(Ui &u, const std::vector<Problem> &list)
     if (count == 0)
     {
         ImGui::SetCursorScreenPos({laneX, top.y + m.space_s});
-        ImGui::PushStyleColor(ImGuiCol_Text, bench::kWhite);
-        ImGui::TextWrapped("No tracks yet. Add a character or object, then use Add track to give it a track; clips on it make it "
-                           "move, animate, talk or play effects. The Scene track holds camera, effects and script clips.");
+        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
+        ImGui::TextWrapped("No tracks yet. Use Add to place an actor. It comes with its own track, and clips on that track make "
+                           "it move, animate, talk or play effects.");
         ImGui::PopStyleColor();
     }
     ImGui::Dummy({1, m.space_s});
-    /* Over the strips: past the end, the marker poles and the playhead. */
+    /* Over the tracks: past the end, the marker lines and the playhead. */
     const float childTop = ImGui::GetWindowPos().y, childEnd = childTop + ImGui::GetWindowHeight();
-    const float strips = std::min(childEnd, top.y + count * laneH - (laneH - cardH));
+    const float tracksEnd = std::min(childEnd, top.y + count * laneH);
     ld->PushClipRect({laneX, childTop}, {laneX + laneW, childEnd}, true);
     if (count && xOf(dur) < laneX + laneW)
-        bench::fill({std::max(laneX, xOf(dur)), childTop}, {laneX + laneW, strips}, IM_COL32(36, 39, 43, 110));
+        bench::fill({std::max(laneX, xOf(dur)), childTop}, {laneX + laneW, tracksEnd}, ui::with_alpha(t.bg, .55f));
     if (auto *mk = rows(u, "markers"))
         for (unsigned i = 0; i < mk->Size(); ++i)
         {
             const float x = std::round(xOf(num(member((*mk)[i], "time"))));
-            bench::fill({x, childTop}, {x + 2 * s, childEnd},
-                        is_selected(u, Sel{Kind::Marker, int(i), -1}) ? bench::kWhite : bench::kGold);
+            bench::fill({x, childTop}, {x + hair, childEnd},
+                        is_selected(u, Sel{Kind::Marker, int(i), -1}) ? t.accent : t.dim);
         }
-    const float px = xOf(u.time);
-    const bool headShown = px >= laneX && px <= laneX + laneW;
-    if (headShown)
-        bench::fill({px - 2 * s, childTop}, {px + 2 * s, childEnd}, bench::kWhite);
+    const float px = std::round(xOf(u.time));
+    const bool headShown = px >= laneX - 1 && px <= laneX + laneW;
     ld->PopClipRect();
+    if (headShown)
+        bench::fill({px, childTop}, {px + 2 * s, childEnd}, bench::strong());
     ImGui::EndChild();
     if (headShown)
     {
-        /* its flag carries the time */
-        char at[32];
-        std::snprintf(at, sizeof at, "%.2f", u.time);
-        const auto numerals = bench::type(bench::Face::Saira, 18);
-        const float w = bench::width(numerals, std::string(at)), half = std::max(32 * s, w * .5f + 8 * s);
-        bench::fill({{px - half, origin.y}, {px + half, origin.y}, {px + half, origin.y + 26 * s},
-                     {px, rulerEnd}, {px - half, origin.y + 26 * s}}, bench::kViolet);
-        bench::text(numerals, {px - w * .5f, origin.y}, 27 * s, bench::kWhite, at);
+        bench::fill({px, origin.y}, {px + 2 * s, rulerEnd}, bench::strong());
+        bench::fill({px - 6 * s, origin.y}, {px + 8 * s, origin.y + 10 * s}, bench::strong(), 2 * s);
     }
 }
 

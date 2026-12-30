@@ -241,29 +241,17 @@ inline bool key(const char *id, ui::Icon icon, const std::string &label, ImVec2 
     }
     return pressed;
 }
-inline void film(ImVec2 a, ImVec2 b, float slide)
-{
-    const float s = sc();
-    gradient({a, {b.x, a.y}, b, {a.x, b.y}}, a, b, 180, {{0, 0xf1ede1}, {.5f, 0xddd8c9}, {1, 0xc9c4b5}});
-    auto from = [&](float pitch) { return a.x - std::fmod(std::max(0.f, slide), pitch); };
-    for (float x = from(50 * s); x < b.x; x += 50 * s)
-        fill({x, a.y}, {x + s, b.y}, IM_COL32(0, 0, 0, 28));
-    for (float x = from(20 * s) + 6 * s; x < b.x; x += 20 * s)
-        for (float y : {4.f, 53.f})
-            fill({x, a.y + y * s}, {x + 9 * s, a.y + (y + 7) * s}, rgb(0x3a4044), 2 * s);
-}
-/* A swallow-tailed marker flag flying right from its pole. */
+/* A marker's name beside its line on the ruler. */
 inline float flag_width(const std::string &label)
 {
-    return width(type(Face::Semi, 16), label) + 24 * sc();
+    return width(type(Face::Body, 15), label) + 14 * sc();
 }
 inline void flag(ImVec2 p, const std::string &label, bool chosen)
 {
-    const float s = sc(), w = flag_width(label), h = 24 * s;
-    const ImU32 c = chosen ? kWhite : kGold;
-    fill({p, {p.x + w, p.y}, {p.x + w - 10 * s, p.y + h * .5f}, {p.x, p.y + h * .5f}}, c);
-    fill({{p.x, p.y + h * .5f}, {p.x + w - 10 * s, p.y + h * .5f}, {p.x + w, p.y + h}, {p.x, p.y + h}}, c);
-    text(type(Face::Semi, 16), {p.x + 7 * s, p.y}, h, kFlagText, label);
+    const auto &t = ui::tok();
+    const ImVec2 b{p.x + flag_width(label), p.y + 22 * sc()};
+    fill(p, b, chosen ? t.accent : t.raised, 3 * sc());
+    text(type(Face::Body, 15), {p.x + 7 * sc(), p.y}, 22 * sc(), chosen ? t.on_accent : t.text, label);
 }
 /* Heading of a part of the side panel. */
 inline void section(const char *label)
@@ -322,6 +310,200 @@ inline bool tabs(const char *id, int *value, const char *const *labels, int coun
     ImGui::SetCursorScreenPos({o.x, o.y + h});
     ImGui::Dummy({0, 0});
     return changed;
+}
+
+// ---------------------------------------------------------------- flat parts of the track timeline page
+/* The page's colours: neutral surfaces and 1 accent for the selection and the main action. A light theme keeps its own
+   surfaces. Used with ui::TokensScope, so shared controls and painted parts read the same values from ui::tok(). */
+inline void page_tokens(ui::Tokens &t, bool light)
+{
+    if (light)
+    {
+        t.accent = ui::module_color(ui::Module::ReDirect);
+        t.on_accent = kWhite;
+        return;
+    }
+    t.bg = rgb(0x16181c);
+    t.panel = rgb(0x1e2025);
+    t.raised = rgb(0x30343b);
+    t.hover = rgb(0x3a3f47);
+    t.line = rgb(0x3a3d45);
+    t.text = rgb(0xe2e4e8);
+    t.dim = rgb(0xa1a8b4);
+    t.accent = rgb(0x8579d9);
+    t.accent_soft = rgb(0x3b3658);
+    t.on_accent = kWhite;
+}
+/* The header lies 1 step below the raised controls on it. */
+inline void header_tokens(ui::Tokens &t, bool light)
+{
+    page_tokens(t, light);
+    if (light)
+        return;
+    t.raised = rgb(0x24272d);
+    t.hover = rgb(0x30343b);
+}
+inline bool dark()
+{
+    return text_on(ui::tok().panel) == kWhite;
+}
+/* The side panel, 1 step above the timeline's panel. */
+inline ImU32 aside()
+{
+    return dark() ? rgb(0x24272d) : ui::tok().panel;
+}
+/* Titles and the selected row. */
+inline ImU32 strong()
+{
+    return dark() ? kWhite : ui::tok().text;
+}
+/* A plate on the 3D view. */
+inline ImU32 plate_paint()
+{
+    return ui::with_alpha(ui::tok().panel, .85f);
+}
+/* Selectables, frames and check marks in the page's colours. */
+struct PageStyle
+{
+    ui::TokensScope tokens{page_tokens};
+    int colors = 0, vars = 0;
+    PageStyle()
+    {
+        const auto &t = ui::tok();
+        const std::pair<ImGuiCol, ImU32> paint[]{{ImGuiCol_FrameBg, t.panel},
+                                                 {ImGuiCol_FrameBgHovered, t.raised},
+                                                 {ImGuiCol_FrameBgActive, t.raised},
+                                                 {ImGuiCol_Border, t.line},
+                                                 {ImGuiCol_CheckMark, t.accent},
+                                                 {ImGuiCol_Button, t.raised},
+                                                 {ImGuiCol_ButtonHovered, t.hover},
+                                                 {ImGuiCol_ButtonActive, t.line},
+                                                 {ImGuiCol_Header, t.accent_soft},
+                                                 {ImGuiCol_HeaderHovered, t.hover},
+                                                 {ImGuiCol_HeaderActive, t.accent_soft},
+                                                 {ImGuiCol_TextDisabled, t.dim}};
+        for (const auto &[slot, c] : paint)
+            ImGui::PushStyleColor(slot, c);
+        colors = int(std::size(paint));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4 * sc());
+        vars = 2;
+    }
+    ~PageStyle()
+    {
+        ImGui::PopStyleVar(vars);
+        ImGui::PopStyleColor(colors);
+    }
+    PageStyle(const PageStyle &) = delete;
+    PageStyle &operator=(const PageStyle &) = delete;
+};
+constexpr float kButtonH = 36;
+inline float button_width(const std::string &label, ui::Icon icon = ui::Icon::None)
+{
+    return width(type(Face::Body, 18), label) + (icon == ui::Icon::None ? 28 : 28 + 26) * sc();
+}
+/* A flat button 36 high; w 0 takes the width of its words. */
+inline bool button(const char *id, ui::Icon icon, const std::string &label, ImVec2 p, bool enabled = true, float w = 0)
+{
+    const auto &t = ui::tok();
+    const float own = button_width(label, icon);
+    const ImVec2 b{p.x + (w > 0 ? w : own), p.y + kButtonH * sc()};
+    ImGui::BeginDisabled(!enabled);
+    const bool pressed = hit(id, p, b);
+    ImGui::EndDisabled();
+    fill(p, b, enabled && ImGui::IsItemHovered() ? t.hover : t.raised, 4 * sc());
+    const ImU32 c = ui::with_alpha(t.text, enabled ? 1.f : .4f);
+    float x = p.x + (b.x - p.x - own) * .5f + 14 * sc();
+    if (icon != ui::Icon::None)
+    {
+        ui::draw_icon(dl(), icon, {x + 9 * sc(), (p.y + b.y) * .5f}, 18 * sc(), c);
+        x += 26 * sc();
+    }
+    text_within(type(Face::Body, 18), {x, p.y}, b.y - p.y, b.x - 6 * sc(), c, label);
+    return pressed;
+}
+/* The main action: accent paint, an icon and words, or the icon alone. */
+inline bool primary(const char *id, ui::Icon icon, const std::string &label, ImVec2 p, ImVec2 size, bool enabled = true)
+{
+    const auto &t = ui::tok();
+    const ImVec2 b{p.x + size.x, p.y + size.y};
+    ImGui::BeginDisabled(!enabled);
+    const bool pressed = hit(id, p, b);
+    ImGui::EndDisabled();
+    const float alpha = !enabled ? .4f : ImGui::IsItemHovered() ? .88f : 1.f;
+    fill(p, b, ui::with_alpha(t.accent, alpha), 4 * sc());
+    const auto face = type(Face::Semi, 18);
+    const float iconW = icon == ui::Icon::None ? 0 : 18 * sc(), gap = iconW > 0 && !label.empty() ? 8 * sc() : 0;
+    const float room = std::max(0.f, size.x - 16 * sc()), words = std::min(width(face, label), room - iconW - gap);
+    float x = p.x + (size.x - iconW - gap - words) * .5f;
+    if (icon != ui::Icon::None)
+        ui::draw_icon(dl(), icon, {x + iconW * .5f, (p.y + b.y) * .5f}, iconW, t.on_accent);
+    x += iconW + gap;
+    if (!label.empty())
+        text_within(face, {x, p.y}, size.y, b.x - 6 * sc(), t.on_accent, label);
+    return pressed;
+}
+/* A heading of the side panel, with a count or note at the right. */
+inline void heading(const std::string &label, const std::string &note = {})
+{
+    const auto t = type(Face::Saira, 20);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float h = 34 * sc(), full = ImGui::GetContentRegionAvail().x;
+    text(t, p, h, strong(), label);
+    if (!note.empty())
+    {
+        const auto n = type(Face::Body, 16);
+        text(n, {p.x + full - width(n, note), p.y}, h, ui::tok().dim, note);
+    }
+    ImGui::Dummy({full, h});
+}
+/* What the side panel shows: a name, and under it an icon with what it is. */
+inline void title(const std::string &label, ui::Icon icon, const std::string &note)
+{
+    const float s = sc(), full = ImGui::GetContentRegionAvail().x;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    text_within(type(Face::Saira, 25), p, 30 * s, p.x + full, strong(), label);
+    float x = p.x;
+    if (icon != ui::Icon::None)
+    {
+        ui::draw_icon(dl(), icon, {x + 9 * s, p.y + 46 * s}, 18 * s, ui::tok().dim);
+        x += 28 * s;
+    }
+    text_within(type(Face::Body, 17), {x, p.y + 34 * s}, 24 * s, p.x + full, ui::tok().dim, note);
+    ImGui::Dummy({full, 66 * s});
+}
+/* A flat list row 42 high (46 with its gap): a name, a value at the right, accent when chosen. Not drawn when hidden. */
+constexpr float kRowH = 42, kRowPitch = 46;
+inline void row_paint(ImVec2 p, float w, const std::string &label, const std::string &right, bool on, bool over,
+                      bool quiet = false, ui::Icon icon = ui::Icon::None)
+{
+    const auto &t = ui::tok();
+    const float s = sc(), h = kRowH * s;
+    fill(p, {p.x + w, p.y + h}, on ? t.accent : over ? t.raised : t.panel, 4 * s);
+    const auto note = type(Face::Body, 16);
+    const float rw = right.empty() ? 0 : width(note, right) + 12 * s;
+    if (!right.empty())
+        text(note, {p.x + w - rw, p.y}, h, on ? t.on_accent : t.dim, right);
+    float x = p.x + 12 * s;
+    const ImU32 ink = on ? t.on_accent : quiet ? t.dim : t.text;
+    if (icon != ui::Icon::None)
+    {
+        ui::draw_icon(dl(), icon, {x + 9 * s, p.y + h * .5f}, 18 * s, ink);
+        x += 28 * s;
+    }
+    text_within(type(on ? Face::Semi : Face::Body, 18), {x, p.y}, h, p.x + w - rw - 8 * s, ink, label);
+}
+/* An object's model in a note rounded square, else an icon. */
+inline void thumb(Ui &u, const std::string &actor, ui::Icon icon, ImVec2 p, float side)
+{
+    const auto &t = ui::tok();
+    const ImVec2 b{p.x + side, p.y + side};
+    fill(p, b, t.raised, 5 * sc());
+    const auto model = actor.empty() ? std::string() : portrait_model(u, actor);
+    if (ImTextureRef texture{}; !model.empty() && cutout(u, model, side, texture))
+        dl()->AddImageRounded(texture, p, b, {0, 0}, {1, 1}, kWhite, 5 * sc());
+    else
+        ui::draw_icon(dl(), icon, {(p.x + b.x) * .5f, (p.y + b.y) * .5f}, side * .5f, t.dim);
 }
 
 // ---------------------------------------------------------------- the board

@@ -864,10 +864,6 @@ def _dispatch(tool, args, project_path=None):
     if tool == 'material-buffer':
         return material_buffer(args)
     if tool == 'studio':
-        if args and args[0] == 'normalize-animation':
-            import universal_studio_native
-
-            return universal_studio_native.main(args[1:])
         exe = remdl_executable()
         working = None
         for option in ('--universal-cli', '--universal-working'):
@@ -883,6 +879,11 @@ def _dispatch(tool, args, project_path=None):
                         raise ValueError('ReMDL working folder does not exist: ' + str(path))
                     working = path
                 del args[index : index + 2]
+        if args and args[0] == 'normalize-animation':
+            import universal_studio_native
+
+            with contextlib.chdir(working or '.'):
+                return universal_studio_native.main(args[1:])
         index = studio_input(args) if args else None
         if index is not None and working is None:
             source = Path(args[index]).expanduser()

@@ -3352,9 +3352,7 @@ void draw(ID3D11Device *device)
                                   std::clamp(avail.x * .205f, 310 * m.scale, 382 * m.scale), kit::pane_props_least()};
     const float centreLeast = kit::pane_form_least();
     const bool fullHeader = kit::pane_fit(avail, framesPane, propsPane, centreLeast).rest < 620 * m.scale;
-    const float sideTop =
-        !fullHeader ? 0
-                    : header_height(avail.x);
+    const float sideTop = fullHeader ? header_height(avail.x) : 0;
     const auto panes = kit::pane_sides({origin.x, origin.y + sideTop}, {avail.x, std::max(1.f, bodyH - sideTop)},
                                        framesPane, propsPane, centreLeast);
     const float leftW = panes.first, rightW = panes.second, centreW = panes.rest;

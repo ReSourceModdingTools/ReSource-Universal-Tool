@@ -2737,6 +2737,7 @@ bool universal_command(const std::vector<std::string> &args)
                       "runtime-diagnostics",
                       "source-bloom",
                       "source-customization",
+                      "camos",
                       "redeploy",
                       "tf2port",
                       "plugins",

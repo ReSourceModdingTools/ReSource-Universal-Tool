@@ -1233,7 +1233,7 @@ int run(Options o)
                "Module groups: [--project FILE] GROUP [ARGUMENTS] (GROUP --help for usage)\n  project pipeline maps "
                    "audio research porting models studio shaders materials material-buffer shader-native\n  "
                    "shader-design atlas particles packing rui rui-project conversion-batch catalog native-analysis "
-                   "\n  menu-lighting runtime-diagnostics source-bloom source-customization\n"
+                   "\n  menu-lighting runtime-diagnostics source-bloom source-customization camos\n"
                    "  redeploy plugins relocalize rearmory cleanup sequence interact efct-edit source-exposure\n"
                "Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is forensic data, not "
                "conversion-ready.\n";

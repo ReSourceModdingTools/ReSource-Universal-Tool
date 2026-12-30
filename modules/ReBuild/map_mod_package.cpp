@@ -3321,15 +3321,22 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
             }
         if (!files_in_rpak)
             generated_text("vpk/enable.txt", "1\n");
+        std::set<std::string> server_paks; // written for the dedicated server as well
         if (!places.own_table && !places.places.empty())
         {
             FILETIME now{};
             GetSystemTimeAsFileTime(&now);
             const auto name = o.map_name + "_places.rpak";
-            generated(map_layout_folder("pakFolder") + name,
-                      write_place_table_pak(o.map_name, places,
-                                            (std::uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime));
+            const auto table = write_place_table_pak(
+                o.map_name, places, (std::uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime);
+            const auto folder = map_layout_folder("pakFolder");
+            generated(folder + name, table);
+            // The server script registers the table too, and a dedicated server reads only its own platform folder.
+            generated(path_text((path_utf8(folder).parent_path().parent_path() / PakLists::server_platform / name)
+                                    .generic_wstring()),
+                      table);
             rpaks.push_back(name);
+            server_paks.insert(name);
         }
         // S3 always opens the map-named level package ("Loading pak file: '<map>.rpak'"). When no authored level
         // package was supplied, publish a valid empty RPak v8 (128-byte header, no assets) so that load succeeds.
@@ -3390,7 +3397,7 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
         for (const auto &name : rpaks)
             if (lower(name) != lower(o.map_name + ".rpak") &&
                 std::ranges::find(every_map_paks, name) == every_map_paks.end())
-                map_paks.push_back({name, PakContext::client});
+                map_paks.push_back({name, server_paks.contains(name) ? PakContext::both : PakContext::client});
         // The place only the mod's own look-up finds; map_pak_lists.hpp has the reason.
         if (!map_paks.empty())
             generated_text(own_level_list(o.mod_folder, o.map_name), level_list_with({}, map_paks));

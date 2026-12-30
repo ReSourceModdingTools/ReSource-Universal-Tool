@@ -140,7 +140,9 @@ static partial class StudioCompiler
         if (hasMesh)
             AppendEditableBodies(qc, files, stem, bones, groups, jobs);
         AppendPoseParameterQc(qc, ReadPoseParameters(model, version));
-        AppendNativeRigQc(qc, files, stem, bones, ReadNativeAttachments(model, version, bones));
+        var attachments = ReadNativeAttachments(model, version, bones);
+        AppendNativeRigQc(qc, files, stem, bones, attachments);
+        AppendModelMetadataQc(qc, ReadModelMetadata(model, version, bones, attachments));
         AppendMaterialQc(qc, version == 53 ? DecodeTfSkinGroup(model) : DecodeApexSkinGroup(model),
             version == 53 ? DecodeTfMaterialPaths(model) : DecodeApexMaterialPaths(model),
             version == 54 ? DecodeApexMaterialInfo(model) : null);
@@ -593,9 +595,12 @@ static partial class StudioCompiler
             {
                 var (position, normal, uv, _, weights) = corners[j];
                 if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(position.Z)
-                    || !float.IsFinite(normal.LengthSquared()) || normal.LengthSquared() < 1e-12f
+                    || !float.IsFinite(normal.LengthSquared())
                     || !float.IsFinite(uv.X) || !float.IsFinite(uv.Y))
                     throw new FormatException("Model contains an invalid vertex.");
+                // Some stock vertices have no normal. They get the one of their triangle, as a source file without normals does.
+                if (normal.LengthSquared() < 1e-12f)
+                    normal = FaceNormal(corners[i].Position, corners[i + 1].Position, corners[i + 2].Position);
                 int parentBone = weights is { Length: > 0 } ? weights[0].Bone : 0;
                 smd.Append(CultureInfo.InvariantCulture,
                     $"{parentBone} {position.Y:R} {-position.X:R} {position.Z:R} ");

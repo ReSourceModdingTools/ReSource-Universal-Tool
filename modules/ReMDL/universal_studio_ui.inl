@@ -1358,7 +1358,8 @@ void studio_bind_scene(State &s, StudioPageUi &v)
     set_scene_model_bones(v.scene, v.bones);
     try
     {
-        set_scene_model_lod(v.scene, v.lod);
+        if (!v.lods.empty()) // a rig or an animation has no mesh to choose
+            set_scene_model_lod(v.scene, v.lod);
         set_scene_model_skin(v.scene, std::uint32_t(v.skin));
     }
     catch (const std::exception &e)

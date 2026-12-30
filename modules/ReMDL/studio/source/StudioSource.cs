@@ -455,7 +455,7 @@ static partial class StudioCompiler
                 family.Select(material => materialRenames.GetValueOrDefault(material) ?? material).ToArray())
                 .ToArray() };
         skinGroup = NormalizeSkinGroup(skinGroup, allCorners, skinNames);
-        ResolveMetadata(metadata, mergedBones, attachments);
+        ResolveMetadata(metadata, mergedBones);
         var resolvedWeights = weightLists.ToDictionary(item => item.Key,
             item => ResolveBoneWeights(item.Value, mergedBones), StringComparer.OrdinalIgnoreCase);
         float[]? defaultBoneWeights = defaultWeights is null ? null
@@ -631,6 +631,7 @@ static partial class StudioCompiler
                 new NativeRigFeatures(jiggles.Select(f => ParseJiggle(f, asset.Bones)).ToArray()));
         if (nativeRigFile is not null)
             asset = ApplyNativeRig(asset, ReadAnimationOptions<NativeRigFeatures>(nativeRigFile));
+        asset = ResolveIllumination(metadata, asset);
         foreach (var input in appends)
             asset = AppendToAsset(asset, input, jobs, appendStack, false);
         if (asset.Bones.Length > MaxBones)

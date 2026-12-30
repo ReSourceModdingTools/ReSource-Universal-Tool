@@ -102,7 +102,9 @@ editparams {
         Vector3 span = max - min;
         if (span.X <= 1e-6f || span.Y <= 1e-6f || span.Z <= 1e-6f)
             throw new FormatException("TF|2 convex collision requires positive volume.");
-        float planeTolerance = MathF.Max(1e-6f, span.Length() * 1e-6f);
+        // The points were rounded in model space, so a small part far from the origin is less exact than its size says.
+        float reach = hull.Vertices.Max(point => TfIvpPoint(point).Length());
+        float planeTolerance = MathF.Max(1e-6f, (span.Length() + reach) * 1e-6f);
         int[] triangles = (int[])hull.Indices.Clone();
         var normals = new Vector3[triangles.Length / 3];
         var edgeSlots = new Dictionary<(int Start, int End), int>();

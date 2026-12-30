@@ -2,7 +2,7 @@
 // materials through the shared model-material shader (model_material_shader(),
 // the ReMDL viewer program and bindings). Hardware rendering only, no windows.
 // Model images stand on the approved preview stage (preview_studio.hpp, the look of material_preview's model mode):
-// studio backdrop, floor with the model's sun shadow, editor default sun and sky, bloom and tonemap.
+// studio backdrop, floor with the model's sun shadow, the studio's light rig (preview_studio_cube.hpp), bloom, tonemap.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include "formats/map_model_thumbnails.hpp"
@@ -18,7 +18,7 @@
 #include "engine/scene_view.hpp"
 #include "engine/shader_compile_cache.hpp"
 #include "engine/map_viewport_shadow.hpp"
-#include "engine/preview_studio.hpp"
+#include "engine/preview_studio_cube.hpp"
 #include "engine/native_draw.hpp"
 #include "foundation/core.hpp"
 #include <d3d11.h>
@@ -59,7 +59,7 @@ constexpr unsigned supersample = preview_studio::supersample;
 // texture at its full-resolution top mip (older images could hold streamed lower mips).
 // 13: model images on the preview stage (preview_studio.hpp) instead of studio lights and a reflection cubemap.
 // 14: bind (A) pose with only the root carried upright (reference_root); 12-13 skinned the limbs into a sequence pose.
-constexpr unsigned renderer_version = 23; // 15: real game shaders (native_draw), reverse-Z
+constexpr unsigned renderer_version = 24; // 15: real game shaders (native_draw), reverse-Z
 // 16: frame 0 of the model's idle-activity sequence fully skinned (reference_sample); 14-15 drew the bind pose with the
 // root of an arbitrary sequence (lying titans, characters facing away, helper-bone pieces at their bind offsets).
 // 17-18: bind (A) pose placed rigidly by the root of the model's idle-activity sequence; 16 skinned the limbs into
@@ -73,6 +73,8 @@ constexpr unsigned renderer_version = 23; // 15: real game shaders (native_draw)
 // Camera rig: the shared three-quarter view from diagonally above, chosen per model (thumbnail_view.hpp).
 // 23: the rig is placed by the sequence the game plays on it (its turn is carried by the root); older images followed the
 // heaviest bone and any first sequence (loot bins on their side).
+// 24: models reflect the studio's prefiltered cube and take its directional ambient (preview_studio_cube.hpp); older
+// images reflected a smooth sky under an even ambient, so metal and gloss looked like plastic.
 constexpr double field_of_view_degrees = 30, frame_margin = .06;
 // Scene thumbnails (map_scene_thumbnail): eye inside the scene, 90 degree field, horizon on the lower third (a shifted
 // frustum keeps verticals upright). Version of everything that changes their pixels.
@@ -1521,6 +1523,9 @@ struct Thumbnails
     ComPtr<ID3D11SamplerState> linear_clamp;
     ComPtr<ID3D11Buffer> stage_constants;
     std::unique_ptr<MapViewportShadow> shadow;
+    // The studio's reflection cube in the world frame (game shaders) and in view space (shared model shader).
+    preview_studio::StudioCube studio_cube, studio_view_cube;
+    std::optional<preview_studio::Orientation> fallback_studio; // view space to studio; none: a scene's own light
     std::uint64_t shadow_serial = 0;
     // Multisampled raster targets by raster edge (images are drawn at their displayed edge x supersample). All are
     // released after a UI frame that rendered nothing (begin_frame), so idle thumbnails hold no raster memory.
@@ -1958,6 +1963,13 @@ struct Thumbnails
             clear_model_material(context.Get());
             context->OMSetBlendState(opaque.Get(), nullptr, UINT_MAX);
         }
+        if (fallback_studio)
+        {
+            auto *cube = studio_view_cube.get(device.Get(), context.Get(), *fallback_studio);
+            auto *cube_sampler = studio_view_cube.sampler_state();
+            context->PSSetShaderResources(4, 1, &cube);
+            context->PSSetSamplers(1, 1, &cube_sampler);
+        }
         const auto cull = usable ? binding->cull : D3D11_CULL_NONE;
         context->RSSetState(cull == D3D11_CULL_NONE ? raster.Get() : cull_state(front_ccw != range.mirrored, cull));
         context->OMSetDepthStencilState(translucent ? depth_read.Get() : depth_write.Get(), 0);
@@ -1966,8 +1978,8 @@ struct Thumbnails
     }
     // A model image on the preview stage (preview_studio.hpp), in the order material_preview's model mode draws it:
     // backdrop, opaque ranges, the floor with the model's sun shadow, translucent ranges, then bloom and the tonemap,
-    // box-filtered from the raster into the displayed mip. Lit by the editor default sun (turned with the view as the
-    // stage turns it) and sky, without the reflection environment.
+    // box-filtered from the raster into the displayed mip. Lit by the studio's key light, reflection cube and ambient,
+    // all turned with the view.
     // Draws the image's ranges with their own game shaders (native_draw) in the prepared world frame: Z up, the
     // centred model space (models) or eye-relative scene space (scenes), world = rows^T * view. Ranges with no
     // drawable game PS use the shared model shader (draw_fallback); their materials are logged once.
@@ -2170,16 +2182,32 @@ struct Thumbnails
             std::string shadow_error;
             shadow_ok = shadow->update(std::span<const MapViewportShadowPage>(&page, 1), casters, sr, shadow_error);
         }
-        // Fallback model shader (ranges without a game PS): sun (toward the sun, view space) and sky; with no
-        // environment cube bound it reflects that same sky and sun radiance (environment.w).
+        // The studio around the model, turned with the view; scenes keep their own sun and sky.
+        const auto to_studio = preview_studio::orientation(p.azimuth);
+        const auto &ambient = preview_studio::studio_ambient();
+        auto *cube = p.scene ? nullptr : studio_cube.get(device.Get(), context.Get(), to_studio);
+        if (!p.scene && !cube && error_logged.insert(studio_cube.last_error()).second)
+            std::fprintf(stderr, "[thumbnail] studio reflections: %s\n", studio_cube.last_error().c_str());
+        fallback_studio.reset();
+        if (cube)
+        {
+            auto &turn = fallback_studio.emplace();
+            for (unsigned r = 0; r < 3; ++r)
+                for (unsigned c = 0; c < 3; ++c)
+                    turn[r][c] = dot3(to_studio[r], rows[c]);
+        }
+        // Fallback model shader (ranges without a game PS): sun (toward the sun, view space) and sky. It reflects the
+        // studio cube, or with none that same sky and sun radiance (environment.w).
         LightConstants lc{};
-        lc.environment[3] = 1;
+        lc.environment[0] = 1;
+        lc.environment[1] = float(preview_studio::cube_mips - 1);
+        lc.environment[3] = cube ? 0.f : 1.f;
         for (unsigned c = 0; c < 3; ++c)
         {
             lc.eye[c] = p.eye[c];
             lc.direction[c] = float(sun_view[c]);
-            lc.key[c] = preview_studio::sun_color;
-            lc.ambient[c] = preview_studio::sky_color;
+            lc.key[c] = preview_studio::key_color;
+            lc.ambient[c] = ambient.mean[c];
         }
         context->UpdateSubresource(light_constants.Get(), 0, nullptr, &lc, 0, 0);
         StageConstants sc{};
@@ -2190,8 +2218,8 @@ struct Thumbnails
                 sc.to_view[row * 4 + c] = float(rows[row][c]);
             sc.to_view[row * 4 + 3] = float(dot3(rows[row], origin));
             sc.sun[row] = float(sun[row]);
-            sc.sun_color[row] = preview_studio::sun_color;
-            sc.sky[row] = preview_studio::sky_color;
+            sc.sun_color[row] = preview_studio::key_color;
+            sc.sky[row] = preview_studio::room_ceiling[row];
             sc.floor[row] = preview_studio::floor_albedo[row];
             sc.up[row] = float(rows[row][2]);
         }
@@ -2251,13 +2279,16 @@ struct Thumbnails
         for (unsigned c = 0; c < 3; ++c)
         {
             frame.sun_direction[c] = float(to_sun_world[c]);
-            frame.sun_color[c] = !p.scene ? preview_studio::sun_color
+            frame.sun_color[c] = !p.scene ? preview_studio::key_color
                                  : view.radiance ? view.sun_radiance[c]
                                                  : map::kNativeDefaultSun * (p.scene_sun ? view.sun_hue[c] : 1.f);
-            frame.sky_color[c] = !p.scene ? preview_studio::sky_color
+            frame.sky_color[c] = !p.scene ? ambient.mean[c]
                                  : view.radiance ? view.ambient_radiance[c]
                                                  : map::kNativeDefaultSky * (p.scene_ambient ? view.ambient_hue[c] : 1.f);
         }
+        frame.environment_cube = cube;
+        if (cube)
+            preview_studio::ambient_gradient(to_studio, frame.sky_color, frame.ambient_gradient);
         if (p.scene) // the fallback shader lights scenes with the same sun and sky (view space)
         {
             for (unsigned c = 0; c < 3; ++c)

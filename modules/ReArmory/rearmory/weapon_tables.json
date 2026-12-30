@@ -2,6 +2,7 @@
   "schema": "resource-rearmory-weapon-tables-v1",
   "about": "Weapon side tables the engine reads beside the weapon files. weapon_tables.py reads, edits and checks them from this file alone; add a table or correct a limit here. Limits are the engine's own (r5apex Season 3); source names where each was read. Paths are game file paths, searched below the roots in order.",
   "roots": ["platform", "."],
+  "weapon_reload": "weapon_files",
   "weapon_folder": "scripts/weapons",
   "script_folder": "scripts/vscripts",
   "surface_file": "scripts/surfaceproperties.rson",

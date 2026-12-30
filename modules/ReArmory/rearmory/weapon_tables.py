@@ -828,15 +828,24 @@ def _live():
     return live_send
 
 
+def _reload_result(kind):
+    row = _live().reload_row(kind)
+    paste = json.loads(Path(_live().TABLE).read_text(encoding="utf-8"))["paste"]
+    return dict(paste=paste, schema="resource-rearmory-reload-v1", status="complete", kind=kind, server=row["server"], client=row["client"], restart=row["restart"], note=row["note"], sent=[])
+
+
+def weapon_reload():
+    """What makes a running game read the weapon files again."""
+    return _reload_result(DATA["weapon_reload"])
+
+
 def live_reload(table_id, details=None):
     """What makes a running game read a table again. With connection details the server commands are sent.
 
     The connection carries server commands only; client commands are returned to paste in the game console.
     """
     kind = _table(table_id)["reload"]
-    row = _live().reload_row(kind)
-    paste = json.loads(Path(_live().TABLE).read_text(encoding="utf-8"))["paste"]
-    result = dict(paste=paste, schema="resource-rearmory-reload-v1", status="complete", kind=kind, server=row["server"], client=row["client"], restart=row["restart"], note=row["note"], sent=[])
+    result = _reload_result(kind)
     if details is not None:
         result["sent"] = _live().send(kind, details)["sent"]
     return result

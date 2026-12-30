@@ -24,6 +24,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import bisect
 import csv
 import fnmatch
+import hashlib
 import io
 import json
 import os
@@ -78,6 +79,42 @@ def read_config(path):
 def write_config(path, text, bom):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_bytes((_BOM if bom else b"") + text.encode(CONFIG["encoding"], "surrogateescape"))
+
+
+def _original_file(config, project):
+    """Where the weapon file as it was before the first edit is kept: in the project, else in the cache."""
+    if project is not None:
+        return Path(project) / PROJECT["original_file"]
+    name = hashlib.sha1(str(Path(config).resolve()).casefold().encode("utf-8")).hexdigest()
+    return TOOL / Path(DISCOVERY["cache_folder"]).parent / PROJECT["originals_folder"] / name
+
+
+def _write_edit(source_config, project, target, text, bom):
+    """Write an edited weapon file. The bytes from before the first edit in place stay available to revert."""
+    if Path(target).resolve() == Path(source_config).resolve():
+        original = _original_file(source_config, project)
+        if not original.is_file():
+            original.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source_config, original)
+    write_config(target, text, bom)
+
+
+def is_changed(source):
+    config, _, _, project = resolve_source(source)
+    original = _original_file(config, project)
+    return original.is_file() and original.read_bytes() != config.read_bytes()
+
+
+def revert(source):
+    """Put the weapon file back, byte for byte, as it was before the first edit."""
+    config, _, _, project = resolve_source(source)
+    original = _original_file(config, project)
+    if not original.is_file():
+        raise ValueError("This weapon has no changes to revert.")
+    assert_safe_target(config)
+    before, _ = read_config(config)
+    shutil.copyfile(original, config)
+    return dict(schema="resource-rearmory-edit-v1", status="complete", config=str(config), output=str(config), changes=diff_texts(before, read_config(config)[0])["changes"])
 
 
 def assert_safe_target(path):
@@ -840,7 +877,7 @@ def edit(source, ops, output=None, in_place=False):
     for op in ops:
         text = apply_operation(text, op)
     parse_weapon_config(text)
-    write_config(target, text, bom)
+    _write_edit(config, project, target, text, bom)
     return dict(
         schema="resource-rearmory-edit-v1",
         status="complete",
@@ -1050,6 +1087,65 @@ def _corpus_values(corpus):
             yield {k: v["value"] for k, v in _tree(weapon.children, str(file)).items() if "value" in v}
 
 
+def _range(values, quantiles):
+    values = sorted(values)
+    return tuple(values[round(q * (len(values) - 1))] for q in quantiles)
+
+
+def _peers(samples, values, keys):
+    """The weapons of the same kind: those sharing the value of the first of keys that this weapon sets."""
+    key = next((k.casefold() for k in keys if values.get(k.casefold())), None)
+    return [s for s in samples if s.get(key) == values[key]] if key else samples
+
+
+def _observed(read, peers, samples):
+    """What the weapons of the same kind have, else what all weapons have."""
+    for group in (peers, samples):
+        found = [v for v in map(read, group) if v is not None]
+        if len(set(found)) > 1:
+            return found
+    return found
+
+
+def _edit_rows(profile, base, modded, peers, samples, field):
+    """The fields of the Edit weapon panel with their value, range and choices read from the weapons."""
+    defaults = profile.get("defaults", {})
+    quantiles = profile.get("range_quantiles", [0, 1])
+    rows = []
+    for item in profile.get("edit", []):
+        folded = item["key"].casefold()
+        row = dict({k: v for k, v in item.items() if k != "choices"}, **field(item["key"]))
+        if item["control"] == "slider":
+            seen = _observed(lambda s: evaluate(item["key"], s, defaults)[0], peers, samples)
+            if seen:
+                low, high = _range(seen, quantiles)
+                row["range"] = dict(min=low, max=high, samples=len(seen))
+        elif item["control"] == "choice":
+            choices = [dict(c) for c in item.get("choices", [])]
+            known = {str(c["set"].get(item["key"])) for c in choices}
+            used = {s[folded] for s in [*samples, base] if s.get(folded)}
+            choices += [dict(label=v, set={item["key"]: v}) for v in sorted(used - known)]
+            for choice in choices:
+                wanted = {k: str(v) for k, v in choice["set"].items()}
+                has = {k: str(base.get(k.casefold(), defaults.get(k, ""))) for k in wanted}
+                choice["set"] = {k: v for k, v in wanted.items() if has[k] != v}
+                choice["selected"] = not choice["set"]
+            row["choices"] = choices
+        rows.append(row)
+    return rows
+
+
+def _mod_effect(tree, name, profile, base):
+    """What 1 mod alone changes: the first stat of the profile it changes, else how many settings it sets."""
+    values = {k: v["value"] for k, v in apply_mods(tree, [name])[0].items()}
+    defaults = profile.get("defaults", {})
+    for stat in profile.get("stats", []):
+        value = evaluate(stat["expr"], values, defaults)[0]
+        if value is not None and value != evaluate(stat["expr"], base, defaults)[0]:
+            return dict(stat=stat["id"], value=value)
+    return dict(settings=sum(1 for k in values.keys() | base.keys() if values.get(k) != base.get(k)))
+
+
 def stats(source, folders=None, apply=None, profile=None, corpus=None, localization=None, sections=None, language=None):
     config, folders, _, _ = resolve_source(source, folders)
     tree = overlay_sections(effective_tree(config, folders), sections)
@@ -1058,6 +1154,8 @@ def stats(source, folders=None, apply=None, profile=None, corpus=None, localizat
     base = {k: v["value"] for k, v in tree.items() if "value" in v}
     modded = {k: v["value"] for k, v in apply_mods(tree, apply)[0].items()}
     samples = list(_corpus_values(corpus))
+    peers = _peers(samples, modded, profile.get("peer_keys", []))
+    quantiles = profile.get("range_quantiles", [0, 1])
     tokens = load_localization(localization)
     rows = []
     for stat in profile.get("stats", []):
@@ -1066,9 +1164,9 @@ def stats(source, folders=None, apply=None, profile=None, corpus=None, localizat
         row = dict(stat, value=value, base_value=base_value, missing=missing)
         if value is not None and base_value is not None:
             row["delta"] = value - base_value
-        observed = [v for v in (evaluate(stat["expr"], s, defaults)[0] for s in samples) if v is not None]
+        observed = _observed(lambda s: evaluate(stat["expr"], s, defaults)[0], peers, samples)
         if observed:
-            low, high = min(observed), max(observed)
+            low, high = _range(observed, quantiles)
             row["range"] = dict(min=low, max=high, samples=len(observed))
             if value is not None and high > low:
                 row["fraction"] = max(0.0, min(1.0, (value - low) / (high - low)))
@@ -1112,8 +1210,13 @@ def stats(source, folders=None, apply=None, profile=None, corpus=None, localizat
         sections.append(dict(label=section["label"], references=bool(section.get("references")), rows=items, lines=out_lines))
     mod_names = [mod["key"] for mod in ((tree.get(_MODS) or {}).get("children") or {}).values() if "children" in mod]
     labels = profile.get("mod_labels", {})
-    mods = [dict(name=name, label=next((label for pattern, label in labels.items() if fnmatch.fnmatchcase(name.casefold(), pattern.casefold())), None)) for name in mod_names]
-    return dict(schema="resource-rearmory-stats-result-v1", status="complete", config=str(config), applied_mods=list(apply or []), stats=rows, curves=curves, sections=sections, mods=mods)
+    mods = []
+    for name in mod_names:
+        label = next((label for pattern, label in labels.items() if fnmatch.fnmatchcase(name.casefold(), pattern.casefold())), None)
+        spaced = name.replace("_", " ").strip()
+        mods.append(dict(name=name, label=label or spaced[:1].upper() + spaced[1:], effect=_mod_effect(tree, name, profile, base)))
+    edit_rows = _edit_rows(profile, base, modded, peers, samples, field)
+    return dict(schema="resource-rearmory-stats-result-v1", status="complete", config=str(config), applied_mods=list(apply or []), stats=rows, curves=curves, sections=sections, mods=mods, edit=edit_rows, changed=is_changed(source), reload=_tables().weapon_reload())
 
 
 # ---------------------------------------------------------------- raw text, new, duplicate, workspace
@@ -1126,7 +1229,7 @@ def write_text(source, text, output=None, in_place=False):
     assert_safe_target(target)
     parse_weapon_config(text)
     before, bom = read_config(config)
-    write_config(target, text, bom)
+    _write_edit(config, project, target, text, bom)
     return dict(schema="resource-rearmory-edit-v1", status="complete", config=str(config), output=str(target), changes=diff_texts(before, text)["changes"])
 
 
@@ -1176,7 +1279,7 @@ def duplicate_project(project, to, weapon, namespace=None):
     target = _fresh_project(to)
     if target.exists():
         target.rmdir()
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns(PROJECT["export_request_file"]))
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns(PROJECT["export_request_file"], PROJECT["original_file"]))
     old = target / manifest["config"]
     new = target / _config_route(weapon)
     old.rename(new)

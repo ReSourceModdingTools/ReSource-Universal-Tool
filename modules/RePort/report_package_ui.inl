@@ -800,6 +800,7 @@ void porting_ui(State &s)
         if (auto job = s.job.load())
             TerminateJobObject(job, 130);
         view.awaiting = 0;
+        view.inspecting = false;
         view.valid = false;
         port_run_end(view.run);
         view.summary = "Cancelled. Reinspect before starting again.";

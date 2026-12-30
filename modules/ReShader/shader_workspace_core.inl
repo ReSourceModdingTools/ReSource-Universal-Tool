@@ -97,7 +97,7 @@ ShaderSurface shader_surface(const V &data, const std::string &base)
 struct ShaderJobView
 {
     ShaderSurface sourceSurface, outputSurface;
-    std::string id, profile, source, status, reason, fix, package, work, stages;
+    std::string id, profile, source, status, reason, fix, package, work, stages, manifest;
     ui::Tone tone = ui::Tone::Dim;
     int state = 0, fixKind = 0;
     bool verified = false;
@@ -105,7 +105,7 @@ struct ShaderJobView
 struct ShaderResult
 {
     ShaderSurface surface;
-    std::string status, reason, package, work, stages;
+    std::string status, reason, package, work, stages, manifest;
     int percent = -1;
     bool verified = false;
 };
@@ -215,6 +215,8 @@ struct ShaderWorkspace
     /* ReShader page: the start page, the Convert tab, and the Parameters tab with its search and its rarely used rows. */
     bool start = true, convert = false, rare = false, openParameters = false;
     char paramFilter[64]{};
+    bool convertOptions = false; // More options of the Convert tab, and its page
+    int convertTab = 0;
     std::string fieldsShader, fieldsBuffer; // the files the last read of the parameters was for
     void framePreview()
     {

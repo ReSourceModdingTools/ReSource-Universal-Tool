@@ -1,7 +1,7 @@
 {
   "schema": "resource-shader-feature-v1",
   "id": "emissive",
-  "label": "Emission",
+  "label": "Emissive",
   "category": "Lighting",
   "description": "Light emitted by the surface.",
   "params": [

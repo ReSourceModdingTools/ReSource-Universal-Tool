@@ -702,6 +702,44 @@ std::vector<stage::PlanRow> reshader_plan(State &s, ShaderWorkspace &w, const Sh
         plan.push_back({"Check", "ReSearch", "", "RPAK", v.verified ? "Verified" : "Opened again after packing"});
     return plan;
 }
+/* The selected job before and after the conversion. The O, L and Home keys act on the lane's own camera. */
+struct ReShaderCrossing
+{
+    bool source, target; // which sides have a picture
+};
+ReShaderCrossing reshader_crossing(ShaderWorkspace &w, const ShaderJobView *v, bool before, bool after, ImVec2 a, ImVec2 b)
+{
+    constexpr double step = std::numbers::pi / 6;
+    if (w.cameraFrame != w.frameId)
+    {
+        w.camera.view = {};
+        w.cameraOrbit = 0;
+        w.cameraFrame = w.frameId;
+    }
+    w.camera.view.yaw += (w.orbit - w.cameraOrbit) * step;
+    w.cameraOrbit = w.orbit;
+    w.camera.view.light = w.light * step;
+    stage::SurfaceCrossing crossing;
+    crossing.pair = true;
+    crossing.position = report_view::number("stage", "surface_position");
+    crossing.wide = report_view::number("stage", "surface_width");
+    const bool source = v && v->sourceSurface.available && before;
+    const bool target = v && v->outputSurface.available && after;
+    if (source)
+        crossing.source = shader_gpu_request(reshader_picture(w, *v, false), 0);
+    if (target)
+        crossing.target = shader_gpu_request(reshader_picture(w, *v, true), 0);
+    crossing.blocked = v && v->state == 3;
+    crossing.empty = !v              ? "Drop materials or shadersets to create jobs"
+                     : v->state == 3 ? "Conversion failed"
+                     : v->state == 1 ? "Converting"
+                     : v->state == 2 ? "The converter reported no textures to preview"
+                     : !after        ? "The job names no textures to preview"
+                                     : "Not converted yet";
+    const auto shown = stage::crossing("shader", crossing, w.camera, a, b);
+    reportSettling |= shown.pending;
+    return {source, target};
+}
 void reshader_lane_centre(State &s, ShaderWorkspace &w, const stage::LaneSize &size)
 {
     const auto &m = ui::met();
@@ -714,36 +752,8 @@ void reshader_lane_centre(State &s, ShaderWorkspace &w, const stage::LaneSize &s
     {
         const ImVec2 a = ImGui::GetWindowPos(), all = ImGui::GetWindowSize(), b{a.x + all.x, a.y + all.y};
         const float edge = 16 * m.scale, tall = 40 * m.scale;
-        /* The O, L and Home keys act on the lane's own camera. */
-        constexpr double step = std::numbers::pi / 6;
-        if (w.cameraFrame != w.frameId)
-        {
-            w.camera.view = {};
-            w.cameraOrbit = 0;
-            w.cameraFrame = w.frameId;
-        }
-        w.camera.view.yaw += (w.orbit - w.cameraOrbit) * step;
-        w.cameraOrbit = w.orbit;
-        w.camera.view.light = w.light * step;
-        stage::SurfaceCrossing crossing;
-        crossing.pair = true;
-        crossing.position = report_view::number("stage", "surface_position");
-        crossing.wide = report_view::number("stage", "surface_width");
-        const bool source = v && v->sourceSurface.available && w.previewMode != 2;
-        const bool target = v && v->outputSurface.available && w.previewMode != 0;
-        if (source)
-            crossing.source = shader_gpu_request(reshader_picture(w, *v, false), 0);
-        if (target)
-            crossing.target = shader_gpu_request(reshader_picture(w, *v, true), 0);
-        crossing.blocked = v && v->state == 3;
-        crossing.empty = !v                 ? "Drop materials or shadersets to create jobs"
-                         : v->state == 3    ? "Conversion failed"
-                         : v->state == 1    ? "Converting"
-                         : v->state == 2    ? "The converter reported no textures to preview"
-                         : w.previewMode == 0 ? "The job names no textures to preview"
-                                            : "Not converted yet";
-        const auto shown = stage::crossing("shader", crossing, w.camera, a, b);
-        reportSettling |= shown.pending;
+        const auto shown = reshader_crossing(w, v, w.previewMode != 2, w.previewMode != 0, a, b);
+        const bool source = shown.source, target = shown.target;
         if (!v)
         {
             /* The same 2 ways in as the job list, where the eye already is. */

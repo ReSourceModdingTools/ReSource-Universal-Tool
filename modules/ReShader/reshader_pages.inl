@@ -35,6 +35,12 @@ void reshader_file_menu(ShaderDesigner &d, ShaderWorkspace &w, ReShaderTab tab)
     if (ImGui::MenuItem("New"))
         material(ShaderDesignCmd::New);
     RSR_TUT_TARGET("reshader.menu.new");
+    const bool empty = d.designPath.empty() && d.layers.empty() && d.referenceJson.empty();
+    if (ImGui::MenuItem("Start page", nullptr, false, empty && (w.convert || !w.start)))
+    {
+        reshader_show_tab(w, ReShaderTab::Material);
+        w.start = true;
+    }
     if (ImGui::MenuItem("Open...", "Ctrl O"))
         material(ShaderDesignCmd::Open);
     RSR_TUT_TARGET("reshader.menu.open");

@@ -10,4 +10,6 @@
 #include "foundation/report_materials_ui.inl"
 #include "shader_designer_ui.inl"
 #include "reshader_pages.inl"
+#include "reshader_material.inl"
+#include "reshader_convert.inl"
 #include "shader_workspace_tests.inl"

@@ -776,6 +776,18 @@ def check_images(game, added, without=()):
             + ' and '.join(rows[0]['paks']) + '. Update or turn off the other mod, or convert the images again.')
 
 
+def check_effect_names(game, added, without=()):
+    """Refuse mods that together start more particle effects than the game can name: it would stop while it loads a map."""
+    import effect_names
+
+    added = {folder: Path(path) for folder, path in dict(added).items()}
+    gone = {folder.casefold() for folder in (*added, *without)}
+    mods = {mod['folder']: (game / MODS_DIR / mod['folder'], _loaded_paks(game / MODS_DIR / mod['folder'], mod['paks']))
+            for mod in scan(game)['mods'] if mod['load_state'] == 'enabled' and mod['folder'].casefold() not in gone}
+    mods.update({folder: (root, _loaded_paks(root, _paks(game, root, ())[0])) for folder, root in added.items()})
+    effect_names.check(game, mods)
+
+
 def _resolve_streams(mods):
     """Resolve each starpak reference like the GAME search path: game root, then mods in load order."""
     provided = {}
@@ -1150,6 +1162,8 @@ def set_enabled(game, ident, enabled, force=False):
     if broken and not enabled and not force and (_rule('engine_slot') or {}).get('on_disable') == 'refuse':
         raise ValueError('Disabling ' + mod['folder'] + ' leaves slots empty that loaded mods read: ' + '; '.join(broken)
                          + '. Disable those mods first or pass --force')
+    if enabled and not force:
+        check_effect_names(game, {folder: game / MODS_DIR / folder for folder in same})
     _game_closed(game)
     rel = f'{MODS_DIR}/{STATUS_LIST}'
     path = game / rel
@@ -1437,7 +1451,9 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         plan['errors'] = [{'message': c['message'] + ': ' + c['path']} for c in plan['collisions'] if c['blocking']]
         return plan
     if turned_on:
-        check_images(game, {mod['folder']: mod['source'] for mod in turned_on}, without)
+        added = {mod['folder']: mod['source'] for mod in turned_on}
+        check_images(game, added, without)
+        check_effect_names(game, added, without)
     if dry_run:
         return plan
     _game_closed(game)

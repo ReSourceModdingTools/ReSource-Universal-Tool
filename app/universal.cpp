@@ -3422,7 +3422,7 @@ void map_module_tick(State &s)
 }
 }
 /* ReDirect: unsaved scene on app close. Save / Don't save / Cancel, like File > New and Open. */
-bool sequence_confirm_close(HWND owner)
+bool universal_internal::sequence_confirm_close(HWND owner)
 {
     auto &u = skit::view();
     if (!u.open || !u.dirty)
@@ -3452,7 +3452,7 @@ bool universal_request_editor_close(HWND owner)
                rsr::dialogs::messages) &&
            request_embedded_editor_close(owner);
 }
-void universal_closing_declined()
+void universal_internal::universal_closing_declined()
 {
     closeQuestions.end();
 }

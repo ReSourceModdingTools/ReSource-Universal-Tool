@@ -4699,11 +4699,13 @@ auto Canvas::render(unsigned w, unsigned h, const Camera &cam, const Geometry &g
         }
         sync_prop_lighting(geo, effects);
         prop_lighting_draws = 0;
-        if (count)
+        // Models and volume faces draw from their own buffers: a map without 1 brush or line still shows them.
+        const bool own_buffers = !geo.props.empty() || !geo.volume_fills.empty();
+        if (count || own_buffers)
         {
             update_viewport_buffer_bytes(device.Get());
             upload = upload || !world.valid || world.page_corners != world_page_corners() ||
-                     world.solid != geo.solid.size() || world.line_count != geo.lines.size() || chunk_tables.empty();
+                     world.solid != geo.solid.size() || world.line_count != geo.lines.size() || (count && chunk_tables.empty());
             if (geo.solid.size() % 3 || geo.lines.size() % 2)
                 throw std::runtime_error("Map GPU primitive stream is misaligned");
             // Selection-only change or per-object splice: rewrite just the dirty vertex ranges and the affected chunk
@@ -4878,7 +4880,7 @@ auto Canvas::render(unsigned w, unsigned h, const Camera &cam, const Geometry &g
             // Bind the packed world after the background grid has used its own stream.
             update_bindings();
             prof("chunk-cull");
-            if (!chunks.empty())
+            if (!chunks.empty() || own_buffers)
             {
                 const std::array<float, 4> qualityKey{effects.model_lod ? effects.lod_pixels : -effects.lod_pixels,
                                                       effects.lod_bias, effects.mip_bias, float(w + h)};
@@ -5763,7 +5765,7 @@ auto Canvas::render(unsigned w, unsigned h, const Camera &cam, const Geometry &g
                     cull_counters_dirty = false;
             }
         }
-        if (!count && world.valid)
+        if (!count && !own_buffers && world.valid)
             world = {};
         if (!count || chunks.empty())
         {

@@ -186,15 +186,15 @@ RSR_TUTORIAL("rebuild.create.faces", "rebuild", "Faces and materials", "Choose h
 RSR_TUTORIAL("rebuild.create.presets", "rebuild", "Shapes, buildings and presets", "Reuse groups of objects and generate new ones.")
 {
     begin(t);
-    map_step(t, "Open Presets", "A preset is a saved group of brushes, models or both that you can place as often as "
-                                "you like.")
+    map_step(t, "Open Presets", "A preset, or template, is a saved group of brushes, models or both that you can place "
+                                "as often as you like.")
         .open("rebuild.create.show_category", "Geometry").target("rebuild.create.card.Presets").action("Click Presets.").missing(in_place)
         .on_state("rebuild.create.presets_open").press("rebuild.create.card.Presets");
     map_step(t, "Find a preset",
-             "All, Brushes, Models and Mixed choose what is listed. Search presets finds a preset by name. The Shapes "
+             "All, Brushes, Models and Mixed choose what is listed. Search templates finds one by name. The Shapes "
              "category holds rooms, stairs and other shapes that ReBuild generates for you.")
         .open("rebuild.create.show_presets").target("rebuild.editor.panel.place").missing(in_place);
-    map_step(t, "Open a shape", "Click a shape to show its settings below the list.")
+    map_step(t, "Open a shape", "Click a shape to show its settings in Properties. Without Properties they are below the list.")
         .open("rebuild.create.show_presets").target("rebuild.editor.panel.place").action("Click a shape in the Shapes category.").missing(in_place)
         .on_state("rebuild.create.shape_open").request("rebuild.create.show_presets", "shape");
     map_step(t, "Set it up",
@@ -205,7 +205,7 @@ RSR_TUTORIAL("rebuild.create.presets", "rebuild", "Shapes, buildings and presets
              "Place brushes attaches the shape to your cursor so you can click a spot. Create at base centre adds it "
              "at the position typed under Base centre.")
         .open("rebuild.create.show_presets", "shape").target("rebuild.create.presets.place").focus("rebuild.editor.viewport")
-        .action("Click Place brushes, then click in the view.").missing("Place brushes is below the shape settings. Scroll down in Place.")
+        .action("Click Place brushes, then click in the view.").missing("Place brushes is below the settings of the shape, in Properties. Scroll down there.")
         .on_state("rebuild.create.brush_added").request("rebuild.create.add", "box");
     map_step(t, "Buildings",
              "A building preset stacks floors, called tiers, from bottom to top. Add tier adds another. Floors and "
@@ -213,10 +213,10 @@ RSR_TUTORIAL("rebuild.create.presets", "rebuild", "Shapes, buildings and presets
              "facades need assets from a game package.")
         .open("rebuild.create.show_presets").target("rebuild.editor.panel.place").missing(in_place);
     map_step(t, "Keep your own",
-             "To make your own preset, select objects and click Save selection. Type a name and a category, then click "
+             "To make your own template, select objects and click Save selection as template. Type a name and a category, then click "
              "Save to write it to your preset files. Only do this for things you want to keep.")
         .open("rebuild.create.show_presets").target("rebuild.create.presets.save")
-        .missing("Save selection is under the preset list. Scroll down in Place.");
+        .missing("Save selection as template is under the list. Scroll down in Place.");
 }
 
 RSR_TUTORIAL("rebuild.create.props", "rebuild", "Props and the asset browser", "Find models and place them in the map.")
@@ -272,7 +272,9 @@ RSR_TUTORIAL("rebuild.create.entities", "rebuild", "Entities and the player star
         .open("rebuild.create.show_category", "Entities").target("rebuild.create.place.search")
         .action("Type info_player_start.").missing(in_place).on_state("rebuild.create.searching_start")
         .type("rebuild.create.place.search", "info_player_start");
-    map_step(t, "Pick it", "Click it under All entities, and its marker follows your cursor.")
+    map_step(t, "Pick it", "Common shows the entities you need most, All lists every class and Recent shows what you "
+                        "placed before. Click the player start under All entities, and its marker follows your "
+                        "cursor. Properties shows its settings before you place it.")
         .target("rebuild.create.entity.info_player_start").focus("rebuild.editor.viewport").action("Click the player start in the list.")
         .missing("Type info_player_start in the Place search box, then open the group in the list.").on_state("rebuild.create.placing")
         .press("rebuild.create.entity.info_player_start");
@@ -307,20 +309,23 @@ RSR_TUTORIAL("rebuild.create.lights", "rebuild", "Lights and spawn points", "Lig
     category(t, "Open Lighting", "A map with baked light is dark wherever no light reaches. The Lighting category "
                                  "holds the lights.", "Lighting",
              "rebuild.create.category.Lighting", "rebuild.create.category_lighting", "Click Lighting.");
-    map_step(t, "Add a light", "A point light shines in all directions. A spot light shines in a cone, like a torch.")
+    map_step(t, "Add a light", "A point light shines in all directions. A spot light shines in a cone, like a torch. "
+                              "While it is on your cursor, Properties sets its color, intensity and radius.")
         .open("rebuild.create.show_category", "Lighting").target("rebuild.editor.panel.place").focus("rebuild.editor.viewport")
         .action("Click a light, then click in the view.").missing(in_place)
         .on_state("rebuild.create.entity_added").request("rebuild.create.add", "light");
     map_step(t, "Light settings",
              "Selected lights changes the lights you picked. Colour tints the light, and Temperature (K) goes from "
-             "warm to cold. Brightness is its strength and Range is how far it reaches.")
+             "warm to cold. Brightness is its strength and Range is how far it reaches. "
+             "With Show radius in viewport on, you can also drag the white handle in the view.")
         .open("rebuild.create.show_properties", "Lighting").target("rebuild.editor.panel.properties").focus("rebuild.editor.viewport").missing(in_props);
     map_step(t, "Find any light",
              "Scene lights lists every light in the map. Solo shows only that light, so you can judge it on its own.")
         .open("rebuild.create.show_properties", "Lighting").target("rebuild.editor.panel.properties").missing(in_props);
     category(t, "Open Spawns", "The Spawns category holds markers for where players and others appear.", "Spawns",
              "rebuild.create.category.Spawns", "rebuild.create.category_spawns", "Click Spawns.");
-    map_step(t, "Add a spawn", "Leave room around the marker, so nobody appears inside a wall.")
+    map_step(t, "Add a spawn", "Leave room around the marker, so nobody appears inside a wall. Yaw in Properties "
+                              "turns it before you place it.")
         .open("rebuild.create.show_category", "Spawns").target("rebuild.editor.panel.place").focus("rebuild.editor.viewport")
         .action("Click a marker, then click on a floor.").missing(in_place)
         .on_state("rebuild.create.entity_added").request("rebuild.create.add", "info_player_start");

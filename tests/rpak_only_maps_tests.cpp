@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include "foundation/engine_files.hpp"
 #include "foundation/plugin_mods.hpp"
 #include "plugins/rpak_only_maps/rpak_only_maps_core.hpp"
 
@@ -50,7 +51,8 @@ int main(int argc, char **argv)
     {
         // rpak_only_maps_tests <game executable>: every instruction pattern must occur exactly 1 time in it.
         const modfiles::Code code{fs::path(argv[1])};
-        for (const auto &pattern : patterns)
+        for (const auto *list : {&engine_files::patterns, &patterns})
+        for (const auto &pattern : *list)
         {
             const auto found = code.find(pattern.bytes);
             std::cout << (found ? "PASS " : "FAIL ") << pattern.name << " at image+0x" << std::hex

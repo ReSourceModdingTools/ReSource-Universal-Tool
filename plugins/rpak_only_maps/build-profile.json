@@ -5,7 +5,8 @@
  "sources": [
   "rpak_only_maps.cpp",
   "rpak_only_maps_core.cpp",
-  "../../formats/scene_light_merge.cpp",
+  "../../foundation/engine_files.cpp",
+  "../../foundation/mod_packages.cpp",
   "../../foundation/plugin_mods.cpp",
   "../../formats/guid.cpp"
  ],
@@ -30,19 +31,7 @@
    "sources": [
     "../../tests/rpak_only_maps_tests.cpp",
     "rpak_only_maps_core.cpp",
-    "../../foundation/plugin_mods.cpp",
-    "../../formats/guid.cpp"
-   ],
-   "libraries": [
-    "advapi32.lib"
-   ]
-  },
-  {
-   "name": "scene_light_merge_tests",
-   "sources": [
-    "../../tests/scene_light_merge_tests.cpp",
-    "../../formats/scene_light_merge.cpp",
-    "rpak_only_maps_core.cpp",
+    "../../foundation/mod_packages.cpp",
     "../../foundation/plugin_mods.cpp",
     "../../formats/guid.cpp"
    ],

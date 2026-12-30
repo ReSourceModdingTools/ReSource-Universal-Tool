@@ -64,5 +64,8 @@ struct Merged
 };
 // `map` is the game name of the BSP, "maps/name.bsp". Throws with the reason when the map cannot take the scene.
 Merged merge(const Scene &scene, const std::string &map, const ReadBsp &bsp, const ReadFile &read);
+// Throws with the reason when the engine would read something else for the map alone than before the merge, or the scene
+// is damaged. `bsp` and `read` give the map before the merge (formats/scene_light_check.cpp).
+void check(const Scene &scene, const std::string &map, const Merged &merged, const ReadBsp &bsp, const ReadFile &read);
 std::string cubemapName(const std::string &map);
 }

@@ -97,7 +97,8 @@ try {
                 Invoke-Compiler $given[0] ($shared + '/LD' + @(& $under $folder $test.fixture))
             }
             $program = Join-Path $work "$($test.name).exe"
-            Invoke-Compiler $program ($shared + @(& $under $folder $test.sources)) $test.libraries
+            $includes = @(& $under $folder $test.includes | ForEach-Object { "/I$_" })
+            Invoke-Compiler $program ($shared + $includes + @(& $under $folder $test.sources)) $test.libraries
             & $program @given @TestArguments | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "$($test.name) failed with code $LASTEXITCODE." }
         }

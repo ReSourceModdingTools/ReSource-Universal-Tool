@@ -1,6 +1,6 @@
 """Prepare the light of the Titanfall 2 lobby menu scene for the maps of Season 3.
 
-It is 1 small package. ResourceRpakOnlyMaps.dll adds its content to a map while the game opens it, so the menu has the
+It is 1 small package. ResourceMenuLight.dll adds its content to a map while the game opens it, so the menu has the
 same light on every map, also on maps that are made later (formats/scene_light_merge.cpp).
 """
 
@@ -56,6 +56,16 @@ def light_script(scene):
     )
 
 
+def write_requirements(folder):
+    """Name the plugin that adds the light, and the package with it, in the mod `folder`."""
+    data = {
+        'format': 'resource-mod-requirements-v1',
+        'plugins': [{'file': 'ResourceMenuLight.dll', 'contract': 1}],
+        'sceneLights': [{'pak': f'{PAK}.rpak', 'folder': FOLDER}],
+    }
+    (folder / 'resource_requirements.json').write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
+
+
 def write_lighting(scene, work, folder):
     """Pack the light of the source scene in the folder `scene` and name it in the mod `folder`."""
     files = build_pack(scene, rut_paths.ROOT)
@@ -70,9 +80,4 @@ def write_lighting(scene, work, folder):
     done = subprocess.run([PACKER, work / 'build.json'], capture_output=True, text=True, errors='replace')
     if done.returncode or not (paks / f'{PAK}.rpak').is_file():
         raise ValueError('Could not pack the menu light: ' + (done.stdout + done.stderr)[-2000:])
-    data = {
-        'format': 'resource-mod-requirements-v1',
-        'plugins': [{'file': 'ResourceRpakOnlyMaps.dll', 'contract': 2}],
-        'sceneLights': [{'pak': f'{PAK}.rpak', 'folder': FOLDER}],
-    }
-    (folder / 'resource_requirements.json').write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
+    write_requirements(folder)

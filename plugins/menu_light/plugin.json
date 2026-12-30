@@ -1,0 +1,9 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Menu Light",
+  "about": "Lights the menu scene of a mod, such as the Titanfall 2 loadout menu, on every map. The light is added while the game opens a map. The files of your maps are never changed, and a map that cannot take the light is opened as it is. Writes what it did to platform/ResourceMenuLight.log.",
+  "files": [
+    "ResourceMenuLight.dll"
+  ],
+  "binaries": "plugins/menu_light"
+}

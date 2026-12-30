@@ -5,6 +5,7 @@
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/publish_rename.hpp"
+#include "foundation/replace_file.hpp"
 #include "foundation/spawn.hpp"
 #include "formats/settings.hpp"
 #include <cstdio>
@@ -159,10 +160,7 @@ std::string read(const fs::path &p)
 }
 void write(const fs::path &p, const std::string &s)
 {
-    fs::create_directories(p.parent_path());
-    std::ofstream f(p, std::ios::binary);
-    if (!f.write(s.data(), s.size()))
-        throw Error("Cannot write " + path_text(p));
+    replace_file(p, {reinterpret_cast<const std::uint8_t *>(s.data()), s.size()});
 }
 std::string json(const V &v)
 {

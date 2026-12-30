@@ -47,5 +47,9 @@ DataTable read_datatable(const Package &package, const Asset &asset);
 // vector columns; their Alpha CSV spelling is not established by saved data.
 std::string datatable_blocker(const Package &package, const Asset &asset);
 ExportResult export_datatable(const Package &package, const Asset &asset);
+// RPak v8 with 1 DTBL1 asset. path is what a script passes to GetDataTable ("datatable/....rpak"); every cell is a text.
+// created is the FILETIME of the header.
+Bytes write_text_datatable_pak(std::string_view path, const std::vector<std::string> &columns,
+                               const std::vector<std::vector<std::string>> &rows, std::uint64_t created);
 void test_datatable();
 }

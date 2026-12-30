@@ -13,7 +13,7 @@
   "kind_defaults": {"Identifier": "example_target", "Real": "0", "Integer": "0", "Boolean": "0", "Vector": "0 0 0", "Text": "", "Choice": "", "FlagList": ""},
   "ranges": {"Integer": [-2147483648, 2147483647], "other": [-1000000, 1000000]},
   "descriptions": {"native": "Native key. Suggested values and numeric limits are editor settings.", "schema": "S3 descriptor or custom handler. Suggested values are editor settings.", "client": "Client field support is unverified.", "script_argument": "Server script argument. Omitted from native entity data."},
-  "choice_sets": {"players": ["all", "none", "pilot", "titan"], "npcs": ["all", "none", "soldier", "titan", "etc"], "phases": ["any", "nonphaseshift", "phaseshift"], "ownership": ["any", "owned", "notowned"], "life": ["any", "alive", "dead"]},
+  "choice_sets": {"place_tiers": ["loot", "rare", "epic"], "players": ["all", "none", "pilot", "titan"], "npcs": ["all", "none", "soldier", "titan", "etc"], "phases": ["any", "nonphaseshift", "phaseshift"], "ownership": ["any", "owned", "notowned"], "life": ["any", "alive", "dead"]},
   "native_rules": [
     {
       "when": {"any": ["@client"]},
@@ -116,7 +116,7 @@
     },
     {
       "when": {"any": ["trigger_location", "trigger_location_sp"]},
-      "add": [["location", "Text", "example_location"], ["precise", "Boolean"]]
+      "add": [["location", "Text", "example_location"], ["place_tier", "Choice", "rare", "place_tiers"]]
     },
     {"schema_fields": true}
   ],
@@ -127,7 +127,7 @@
     "editorclass": {"key": "editorclass", "handlers": ["trigger_spawn", "trigger_flag_set", "trigger_flag_clear", "trigger_flag_touching", "trigger_force_slide", "trigger_teleporter", "trigger_death_fall", "trigger_pve_zone", "trigger_skydive", "info_hover_tank_nav_volume", "trigger_deadly_fog", "trigger_warp_gate"], "general_count": 7, "all_handlers_classes": ["trigger_multiple"]},
     "script_fields": [["script_delay", "Real"], ["damagePilots", "Boolean"], ["damageTitans", "Boolean"], ["useAngles", "Boolean"]],
     "script_class_fields": {
-      "trigger_multiple": [["electricEffect", "Boolean"], ["zone_name", "Text"], ["use_fixed_travel_time", "Boolean"], ["instant_travel", "Boolean"], ["start_active", "Boolean"], ["fixed_travel_time", "Real"], ["active_time", "Real"], ["warp_travel_speed", "Real"], ["activate_flag", "Text"]]
+      "trigger_multiple": [["electricEffect", "Boolean"], ["zone_name", "Text"], ["location", "Text"], ["place_tier", "Choice", "loot", "place_tiers"], ["use_fixed_travel_time", "Boolean"], ["instant_travel", "Boolean"], ["start_active", "Boolean"], ["fixed_travel_time", "Real"], ["active_time", "Real"], ["warp_travel_speed", "Real"], ["activate_flag", "Text"]]
     },
     "script_class_fields_evidence": "zone_name: sh_map_zones.nut InitZoneTrigger; warp keys: sh_warp_gates.gnut InitWarpGateData.",
     "client_fields": [
@@ -189,6 +189,8 @@
     "trigger_gravity": {"description": "Sets the gravity of whatever is inside: 1 is normal, 0.5 is half. Leaving sets it back to 1."},
     "trigger_proximity": {"description": "Fires NearestEntityDistance with how near the closest visitor is to the entity named by measuretarget: 0 at it, 1 at radius."},
     "trigger_impact": {"description": "Off until it gets the input Impact, then throws everything inside once and fires ImpactForce."},
+    "trigger_location": {"description": "A named place. Type its name in location: players who walk in see the name at the top left, as in Battle Royale. place_tier rare or epic adds the sound and the color; loot leaves it to the loot zones inside, and without them there is no sound.", "evidence": "The game's class does nothing with its keys, so the build writes the zone trigger and the zone list of sh_map_zones.nut."},
+    "trigger_location_sp": {"description": "Works like trigger_location."},
     "trigger_wind": {"description": "Blows physics objects that are inside. Players feel nothing."},
     "trigger_remove": {"description": "Deletes whatever passes its filter. New ones let only NPCs in. Never let players in."},
     "trigger_slip": {"description": "Players slide on the surfaces inside."},
@@ -279,6 +281,11 @@
         "evidence": "Source authoring defaults"
       },
       {
+        "when": {"any": ["trigger_location", "trigger_location_sp"]},
+        "properties": {"place_tier": "rare"},
+        "evidence": "SCB_OnPlayerEntersMapZone in sh_map_zones.nut plays the sound from tier 2 up, so a new place has it."
+      },
+      {
         "when": {"any": ["trigger_gravity"]},
         "properties": {"gravity": "1"},
         "evidence": "Source authoring default"
@@ -312,10 +319,29 @@
       "evidence": "r5apex.exe 0x140e273c0"
     },
     "needs": [
+      {"when": {"any": ["trigger_multiple"]}, "editorclass": ["trigger_spawn", "trigger_teleporter", "trigger_warp_gate"], "key": "link_to_guid_*"},
       {"when": {"any": ["trigger_look", "trigger_teleport"]}, "key": "target"},
       {"when": {"any": ["trigger_proximity"]}, "key": "measuretarget"}
     ],
     "needs_evidence": "Each class finds the entity of that name when the map starts or on touch, and does nothing without it.",
+    "places": {
+      "classes": ["trigger_location", "trigger_location_sp"],
+      "writes": {"classname": "trigger_multiple", "editorclass": "trigger_pve_zone"},
+      "keys": {"name": "location", "zone": "zone_name", "tier": "place_tier", "unused": ["precise"]},
+      "tiers": [
+        {"choice": "loot", "tier": 0},
+        {"choice": "rare", "tier": 2, "zone_class": "zone_medium"},
+        {"choice": "epic", "tier": 3, "zone_class": "zone_high"}
+      ],
+      "sound_from_tier": 2,
+      "sound": "music_skyway_17_slonedies",
+      "tier_zone": {"classname": "script_ref", "editorclass": "info_survival_loot_zone", "script_radius": "1", "script_height": "1", "limit_height": "0", "zone_priority": "0", "percentage": "100", "scale": "1", "angles": "0 0 0", "spawnflags": "0"},
+      "register": "MapZones_RegisterDataTable",
+      "table": "datatable/map_zones/zones_",
+      "columns": {"trigger": "triggerName", "name": "zoneName", "other": ["miniMapName"]},
+      "networked_places": 128,
+      "evidence": "trigger_location: the datamap of CTriggerLocation (built at r5apex.exe 0x140195be0) holds m_location (0xd10) and m_precise (0xd18). No code reads them, in Season 3 or Titanfall 2, and no script of either game names the class. sh_map_zones.nut shows the name of a trigger_multiple with editorclass trigger_pve_zone whose zone_name is in the table given to MapZones_RegisterDataTable. Its GenerateZoneTiers takes the highest info_survival_loot_zone inside: zone_medium is 2, zone_high is 3. The sound is the stinger of ClientMusicFrameThread. networked_places: SCB_OnPlayerEntersMapZone is registered with an int from 0 to 128 that is sent in 7 bits."
+    },
     "compile_as": {
       "trigger_auto_crouch": {"classname": "trigger_playermovement", "spawnflags": 2048}
     },

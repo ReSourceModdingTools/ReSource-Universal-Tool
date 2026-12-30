@@ -32,6 +32,7 @@
 #include "modules/ReBuild/map_decal_compile.hpp"
 #include "formats/map_lighting_volumes.hpp"
 #include "formats/map_trigger_compile.hpp"
+#include "formats/map_places.hpp"
 #include "modules/ReBuild/map_brush_models.hpp"
 #include "modules/ReBuild/map_zipline.hpp"
 #include "modules/ReBuild/map_geometry_transform.hpp"
@@ -1285,6 +1286,10 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             std::erase_if(without_compile_volumes.entities, compile_only_volume);
             authored_runtime = &without_compile_volumes;
         }
+        // Location triggers become the zone triggers the game knows. The scripts stage reported what is wrong with them.
+        Document with_places;
+        if (apply_places(*authored_runtime, plan_places(document, document.scripts), with_places))
+            authored_runtime = &with_places;
         TriggerCompileInput triggers;
         const Document *runtime_document = authored_runtime;
         if (std::any_of(authored_runtime->entities.begin(), authored_runtime->entities.end(), [](const auto &entity) {

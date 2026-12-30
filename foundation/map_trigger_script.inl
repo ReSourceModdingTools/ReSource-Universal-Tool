@@ -48,8 +48,59 @@ void function ResourceMap_LogTriggerCallbacks( entity trigger, string name )
     } )
 }
 )SQ";
+// Named places (map_places.hpp). Where the mode runs the map zones of sh_map_zones.nut, that script shows the name and
+// this one only adds the sound the mode gives no tier for. In every other mode this script tells the player's client
+// itself, under the client's own rules: nothing while the HUD is hidden, and not again for the last 2 names.
+constexpr std::string_view place_runtime = R"SQ(
+table<entity, array<string> > s_resourceMapPlacesShown
+
+void function ResourceMap_PlaceEntered( entity player, int zoneId, string name, int tier, bool zoneIsLive )
+{
+    if ( !IsValid( player ) || !player.IsPlayer() )
+        return
+    if ( !zoneIsLive )
+        Remote_CallFunction_Replay( player, "SCB_OnPlayerEntersMapZone", zoneId, tier )
+    if ( player.GetCinematicEventFlags() & (CE_FLAG_HIDE_MAIN_HUD | CE_FLAG_INTRO) )
+        return
+    if ( !( player in s_resourceMapPlacesShown ) )
+        s_resourceMapPlacesShown[player] <- []
+    array<string> shown = s_resourceMapPlacesShown[player]
+    if ( shown.contains( name ) )
+        return
+    shown.append( name )
+    if ( shown.len() > 2 )
+        shown.remove( 0 )
+    if ( tier < RESOURCE_MAP_PLACE_SOUND_TIER )
+        return
+    if ( zoneIsLive && MapZones_GetTierForZone( zoneId ) >= RESOURCE_MAP_PLACE_SOUND_TIER )
+        return // the client plays it
+    EmitSoundOnEntityOnlyToPlayer( player, player, RESOURCE_MAP_PLACE_SOUND )
+}
+
+void function ResourceMap_Place( string zone, string name, int tier )
+{
+    if ( MapZones_GetCount() == 0 )
+        return // the mode has no map zones
+    int zoneId = MapZones_GetZoneIdForTriggerName( zone )
+    if ( zoneId < 0 )
+        return
+    bool zoneIsLive = MapZones_GetTierForZone( zoneId ) >= 0
+    foreach ( entity trigger in GetEntArrayByClass_Expensive( "trigger_multiple" ) )
+    {
+        if ( GetEditorClass( trigger ) != "trigger_pve_zone" || !trigger.HasKey( "zone_name" ) )
+            continue
+        if ( trigger.GetValueForKey( "zone_name" ) != zone )
+            continue
+        trigger.ConnectOutput( "OnStartTouch", void function( entity self, entity activator, entity caller, var value ) : ( zoneId, name, tier, zoneIsLive )
+        {
+            ResourceMap_PlaceEntered( activator, zoneId, name, tier, zoneIsLive )
+        } )
+    }
+}
+)SQ";
 void trigger_script_output(const Document &document, std::map<std::string, std::string> &shipped_code,
-                           std::map<std::string, std::string> &shipped_start)
+                           std::map<std::string, std::string> &shipped_start, std::string_view map,
+                           std::vector<std::pair<ObjectId, std::string>> *warnings)
 {
     const auto &profile = rb_triggers::trigger_profile();
     bool log = false;
@@ -65,6 +116,9 @@ void trigger_script_output(const Document &document, std::map<std::string, std::
     }
     if (triggers.entities.empty())
         return;
+    const auto places = plan_places(document, document.scripts, warnings);
+    if (Document with_places; apply_places(triggers, places, with_places))
+        triggers = std::move(with_places);
     // The build reports the findings of the same call for the entity files.
     bsp::TriggerCompileInput compiled;
     std::vector<std::pair<ObjectId, std::string>> reported;
@@ -106,6 +160,23 @@ void trigger_script_output(const Document &document, std::map<std::string, std::
                     log_call(volume) + "}\n";
         }
         start(body);
+    }
+    if (!places.places.empty())
+    {
+        shipped_code["SERVER"] += "\nconst int RESOURCE_MAP_PLACE_SOUND_TIER = " +
+                                  std::to_string(profile.places.sound_from_tier) +
+                                  "\nconst string RESOURCE_MAP_PLACE_SOUND = " +
+                                  squirrel_string(std::string(profile.places.sound)) + "\n" + std::string(place_runtime);
+        std::string calls;
+        for (const auto &place : places.places)
+            calls += "    ResourceMap_Place( " + squirrel_string(place.zone) + ", " + squirrel_string(place.name) + ", " +
+                     std::to_string(place.tier) + " )\n";
+        start("{\n" + calls + "}\n");
+        if (!places.own_table)
+            for (const auto realm : {"SERVER", "CLIENT"}) // both read their own copy of the table
+                shipped_start[realm] += "    if ( MapZones_GetCount() == 0 )\n        " +
+                                        std::string(profile.places.register_function) + "( $" +
+                                        squirrel_string(place_table_name(std::string(map))) + " )\n";
     }
     if (log)
         for (const auto &volume : compiled.volumes)

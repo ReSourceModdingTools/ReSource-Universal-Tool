@@ -29,6 +29,7 @@
 #include "formats/sequence.hpp"
 #include "formats/map_static_props.hpp"
 #include "modules/ReBuild/map_static_prop_rui.hpp"
+#include "formats/map_places.hpp"
 #include "formats/map_trigger_compile.hpp"
 #include "modules/ReBuild/map_zipline.hpp"
 #include "modules/ReBuild/map_skybox_compile.hpp"
@@ -2544,6 +2545,7 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
                 admitted_mod_artifacts.insert("mod/" + path);
             }
         }
+        PlacePlan places; // the map's scripts tell the game about them; their table goes in <map>_places.rpak
         if (mod_artifacts.contains("mod/scripts/levels/" + o.map_name + ".rson"))
         {
             // Map scripts: every file must equal what the authored snapshot compiles to (map_scripts.hpp).
@@ -2552,6 +2554,7 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
             Document authored;
             std::string why;
             need(parse_project({reinterpret_cast<const char *>(snapshot.data()), snapshot.size()}, authored, why), why);
+            places = plan_places(authored, authored.scripts);
             for (const auto &file : map_scripts::compile(authored, o.map_name))
             {
                 const auto bytes = read(candidate_input(file.path).handle.get(), whole_file);
@@ -3318,6 +3321,16 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
             }
         if (!files_in_rpak)
             generated_text("vpk/enable.txt", "1\n");
+        if (!places.own_table && !places.places.empty())
+        {
+            FILETIME now{};
+            GetSystemTimeAsFileTime(&now);
+            const auto name = o.map_name + "_places.rpak";
+            generated(map_layout_folder("pakFolder") + name,
+                      write_place_table_pak(o.map_name, places,
+                                            (std::uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime));
+            rpaks.push_back(name);
+        }
         // S3 always opens the map-named level package ("Loading pak file: '<map>.rpak'"). When no authored level
         // package was supplied, publish a valid empty RPak v8 (128-byte header, no assets) so that load succeeds.
         // It is loaded by the engine itself and therefore stays out of preload.rson.

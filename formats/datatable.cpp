@@ -1,8 +1,10 @@
 #include "formats/datatable.hpp"
+#include "foundation/guid.hpp"
 #include <bit>
 #include <charconv>
 #include <cmath>
 #include <sstream>
+#include <limits>
 #include <locale>
 
 // Original reader from original S3 v1 DTBL package bytes, independently
@@ -241,5 +243,84 @@ ExportResult export_datatable(const Package &p, const Asset &a)
     ExportResult result;
     result.files.push_back({std::move(path), Bytes(output.begin(), output.end())});
     return result;
+}
+Bytes write_text_datatable_pak(std::string_view path, const std::vector<std::string> &columns,
+                               const std::vector<std::vector<std::string>> &rows, std::uint64_t created)
+{
+    constexpr std::uint32_t data_page = 0, head_page = 1, head_size = 40, column_size = 16, cell_size = 8;
+    if (columns.empty())
+        throw Error("A data table needs at least 1 column");
+    const auto put = [](Bytes &b, std::size_t at, U value, unsigned width) {
+        for (unsigned i = 0; i < width; ++i)
+            b.at(at + i) = std::uint8_t(value >> (8 * i));
+    };
+    const U stride = U(columns.size()) * cell_size, rows_at = U(columns.size()) * column_size;
+    Bytes data(static_cast<std::size_t>(rows_at + stride * rows.size()));
+    std::vector<std::uint32_t> pointers; // fields of the data page that point into it
+    const auto text = [&](std::size_t field, const std::string &value) {
+        if (value.find('\0') != std::string::npos)
+            throw Error("A data table text holds a zero byte");
+        put(data, field, data_page, 4), put(data, field + 4, data.size(), 4);
+        pointers.push_back(std::uint32_t(field));
+        data.insert(data.end(), value.begin(), value.end());
+        data.push_back(0);
+        if (data.size() > (std::numeric_limits<std::uint32_t>::max)())
+            throw Error("The data table exceeds the size of an RPak page");
+    };
+    for (std::size_t c = 0; c < columns.size(); ++c)
+    {
+        text(c * column_size, columns[c]);
+        put(data, c * column_size + 8, static_cast<unsigned>(DataColumnType::string), 4);
+        put(data, c * column_size + 12, c * cell_size, 4);
+    }
+    for (std::size_t r = 0; r < rows.size(); ++r)
+    {
+        if (rows[r].size() != columns.size())
+            throw Error("A data table row does not have 1 value for each column");
+        for (std::size_t c = 0; c < columns.size(); ++c)
+            text(static_cast<std::size_t>(rows_at + stride * r + c * cell_size), rows[r][c]);
+    }
+    // The server and the client compare this number to see that they hold the same table; 0 means no number.
+    U sum = 0xcbf29ce484222325;
+    for (const auto byte : data)
+        sum = (sum ^ byte) * 0x100000001b3;
+    Bytes head(head_size);
+    put(head, 0, columns.size(), 4), put(head, 4, rows.size(), 4);
+    put(head, 8, data_page, 4), put(head, 12, 0, 4);
+    put(head, 16, data_page, 4), put(head, 20, rows_at, 4);
+    put(head, 24, sum ? sum : 1, 8), put(head, 32, stride, 4);
+
+    Bytes out(128);
+    const auto add = [&](U value, unsigned width) {
+        const auto at = out.size();
+        out.resize(at + width);
+        put(out, at, value, width);
+    };
+    // Segments (flags, alignment, size), then pages (segment, alignment, size).
+    add(0, 4), add(16, 4), add(head.size(), 8);
+    add(1, 4), add(16, 4), add(data.size(), 8);
+    add(1, 4), add(8, 4), add(data.size(), 4);
+    add(0, 4), add(16, 4), add(head.size(), 4);
+    for (const auto at : pointers)
+        add(data_page, 4), add(at, 4);
+    add(head_page, 4), add(8, 4);
+    add(head_page, 4), add(16, 4);
+    Bytes asset(80);
+    put(asset, 0, string_to_guid(path), 8);
+    put(asset, 16, head_page, 4);
+    put(asset, 24, 0xffffffffu, 4);
+    put(asset, 32, ~U(0), 8), put(asset, 40, ~U(0), 8);
+    put(asset, 48, head_page + 1, 2), put(asset, 50, 1, 2);
+    put(asset, 68, head_size, 4), put(asset, 72, 1, 4);
+    constexpr std::string_view type = "dtbl";
+    std::copy(type.begin(), type.end(), asset.begin() + 76);
+    out.insert(out.end(), asset.begin(), asset.end());
+    out.insert(out.end(), data.begin(), data.end());
+    out.insert(out.end(), head.begin(), head.end());
+    put(out, 0, 0x6b615052, 4), put(out, 4, 8, 2), put(out, 8, created, 8);
+    put(out, 24, out.size(), 8), put(out, 48, out.size(), 8);
+    put(out, 76, 2, 2), put(out, 78, 2, 2);
+    put(out, 84, pointers.size() + 2, 4), put(out, 88, 1, 4);
+    return out;
 }
 }

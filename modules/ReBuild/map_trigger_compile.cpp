@@ -593,10 +593,10 @@ bool collect_trigger_volumes(const Document &source, TriggerCompileInput &output
                         properties.set_property(key, value);
                     }
                     for (const auto &needed : profile.needed_keys)
-                        if (const auto found = draft.properties.find(std::string(needed.key));
-                            profile.match(needed.when, kind) &&
-                            (found == draft.properties.end() || found->second.empty()))
-                            issue("This " + kind + " has no " + std::string(needed.key),
+                        if (profile.match(needed.when, kind) && needed.missing(draft.properties))
+                            issue("This " +
+                                      (needed.editorclass.empty() ? kind : draft.properties.at("editorclass")) +
+                                      " has no " + std::string(needed.key),
                                   "it does nothing in game until that key names an entity");
                 }
                 // The model origin is stored as float32: use the nearest float32 point to the box center (any

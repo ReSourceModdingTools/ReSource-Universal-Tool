@@ -8,6 +8,8 @@
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/rb_profile.hpp"
 #include "formats/map_trigger_compile.hpp"
+#include "formats/map_places.hpp"
+#include "formats/rb_triggers_profile.hpp"
 #include "formats/rb_triggers_catalog.hpp"
 #include "formats/asset_locator.hpp"
 #include "formats/ui_preview.hpp"
@@ -1437,7 +1439,7 @@ std::vector<File> compile(const Document &document, std::string_view map, const 
         }
     }
     volume_script_output(document, shipped_code, shipped_start);
-    trigger_script_output(document, shipped_code, shipped_start);
+    trigger_script_output(document, shipped_code, shipped_start, map, warnings);
     npc_missing_output(document, shipped_code, shipped_start);
     npc_script_output(document, shipped_code, shipped_start);
     bin_script_output(document, shipped_code, shipped_start);

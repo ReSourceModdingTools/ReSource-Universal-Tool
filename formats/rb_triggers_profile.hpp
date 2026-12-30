@@ -323,8 +323,42 @@ struct TriggerProfile
     struct NeededKey
     {
         ProfileCondition when;
-        Name key;
+        Name key;                      // ends in * for any key that starts with it
+        std::vector<Name> editorclass; // empty: any
+        bool missing(const std::map<std::string, std::string> &properties) const
+        {
+            if (!editorclass.empty())
+            {
+                const auto found = properties.find("editorclass");
+                if (found == properties.end() ||
+                    std::find(editorclass.begin(), editorclass.end(), found->second) == editorclass.end())
+                    return false;
+            }
+            const bool prefix = key.ends_with('*');
+            const auto name = prefix ? key.substr(0, key.size() - 1) : key;
+            return std::none_of(properties.begin(), properties.end(), [&](const auto &row) {
+                return !row.second.empty() && (prefix ? row.first.starts_with(name) : row.first == name);
+            });
+        }
     };
+    // Named places (map_places.hpp): what a Location trigger becomes and how the game is told its name.
+    struct Places
+    {
+        struct Tier
+        {
+            Name choice, zone_class;
+            int tier{};
+        };
+        std::vector<Name> classes, unused_keys, other_columns;
+        Name classname, editorclass, name_key, zone_key, tier_key, sound, register_function, table, trigger_column,
+            name_column;
+        std::vector<Tier> tiers;
+        std::vector<std::pair<Name, Name>> tier_zone;
+        int sound_from_tier{};
+        std::size_t networked{};
+        bool authored(Name kind) const { return std::find(classes.begin(), classes.end(), kind) != classes.end(); }
+    };
+    Places places;
     std::vector<ClassDefaults> class_defaults;
     std::map<std::string, CompileAs, std::less<>> compile_as;
     std::vector<NeededKey> needed_keys;
@@ -400,7 +434,38 @@ struct TriggerProfile
         }
         if (const auto *rows = member(d, "needs"); rows && rows->IsArray())
             for (const auto &r : rows->GetArray())
-                needed_keys.push_back({condition(member(&r, "when")), keep(rb_profile::text(r, "key"))});
+                needed_keys.push_back({condition(member(&r, "when")), keep(rb_profile::text(r, "key")),
+                                       names(member(&r, "editorclass"))});
+        if (const auto *p = member(d, "places"))
+        {
+            places.classes = names(member(p, "classes"));
+            if (const auto *w = member(p, "writes"))
+                places.classname = keep(rb_profile::text(*w, "classname")),
+                places.editorclass = keep(rb_profile::text(*w, "editorclass"));
+            if (const auto *k = member(p, "keys"))
+            {
+                places.name_key = keep(rb_profile::text(*k, "name"));
+                places.zone_key = keep(rb_profile::text(*k, "zone"));
+                places.tier_key = keep(rb_profile::text(*k, "tier"));
+                places.unused_keys = names(member(k, "unused"));
+            }
+            if (const auto *rows = member(p, "tiers"); rows && rows->IsArray())
+                for (const auto &r : rows->GetArray())
+                    places.tiers.push_back({keep(rb_profile::text(r, "choice")), keep(rb_profile::text(r, "zone_class")),
+                                            static_cast<int>(rb_profile::real(r, "tier", 0))});
+            places.tier_zone = pairs(member(p, "tier_zone"));
+            places.sound = keep(rb_profile::text(*p, "sound"));
+            places.sound_from_tier = static_cast<int>(rb_profile::real(*p, "sound_from_tier", 0));
+            places.register_function = keep(rb_profile::text(*p, "register"));
+            places.table = keep(rb_profile::text(*p, "table"));
+            if (const auto *c = member(p, "columns"))
+            {
+                places.trigger_column = keep(rb_profile::text(*c, "trigger"));
+                places.name_column = keep(rb_profile::text(*c, "name"));
+                places.other_columns = names(member(c, "other"));
+            }
+            places.networked = static_cast<std::size_t>(rb_profile::real(*p, "networked_places", 0));
+        }
         each_member<void>(member(d, "compile_as"), [&](std::string k, const rapidjson::Value &v) {
             compile_as[k] = {keep(rb_profile::text(v, "classname")),
                              static_cast<unsigned>(rb_profile::real(v, "spawnflags", 0))};

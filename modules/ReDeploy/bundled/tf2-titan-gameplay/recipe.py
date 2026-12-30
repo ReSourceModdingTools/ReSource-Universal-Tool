@@ -2,6 +2,7 @@
 
 import csv
 from pathlib import Path, PurePosixPath
+import re
 import sys
 
 import rut_paths
@@ -44,10 +45,16 @@ def write(path, text):
     path.write_text(text, encoding='utf-8', newline='\n')
 
 
+def script_effects(folder):
+    """The converted effects that the scripts of the mod start."""
+    texts = (path.read_text(encoding='utf-8') for path in sorted((folder / 'scripts').rglob('*.gnut')))
+    return sorted({name for text in texts for name in re.findall(rf'\$"{NAMESPACE}/([^"/]+)"', text)} - {DOME_EFFECT})
+
+
 def converted_effects(job, tools, profile, source, files, names):
     """The paks with these effects of the source game under names of this mod, and with what draws them, in load order."""
     name, work = 'resource_titan_gameplay', job.work / 'effects'
-    document = effects.compiled(files, names, NAMESPACE)
+    document = assets.compiled(files, names, NAMESPACE, {n.casefold() for n in assets.effect_names(files)})
     materials, models = effects.needs(document)
     bound, paks = assets.effect_materials(materials, files, work / 'materials', namespace=NAMESPACE, name=name, tools=tools, source=source,
                                           profile=profile, game=job.game)
@@ -134,6 +141,6 @@ def build(job):
     write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome,
                                           f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits, nose_arts(source.runtime_skins(), routes)))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
-    drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT])
+    drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT, *script_effects(folder)])
     # The 2 mods this one is made for count even while the user has them switched off.
     titan_mods.add_classes(job, folder, rows, routes, root=root, tools=tools, profile=profile, mods=(BODIES, WEAPONS), drawn=drawn)

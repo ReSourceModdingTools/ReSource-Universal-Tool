@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import json
 import re
+import runpy
 import struct
 import sys
 import tempfile
@@ -367,6 +368,17 @@ class OlderGame(unittest.TestCase):
         self.assertIn("'mp_npcUseAllowed': 'true'", recipe)
         # The kit for a Titanfall is the third passive of a loadout.
         self.assertIn("PASSIVES = ['', '', 'pas_bubbleshield']", recipe)
+
+    def test_the_effects_the_scripts_name_are_the_ones_that_get_converted(self):
+        folder = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay'
+        recipe = runpy.run_path(str(folder / 'recipe.py'))
+        found = recipe['script_effects'](folder / 'payload/mods/ResourceTitansGameplay')
+        self.assertIn('P_titan_state_change', found)
+        self.assertNotIn(recipe['DOME_EFFECT'], found)
+        for path in (folder / 'payload').rglob('*.gnut'):  # Season 3's copy of the same name has no materials
+            text = path.read_text(encoding='utf-8')
+            for name in found:
+                self.assertNotIn(f'$"{name}"', text, path.name)
 
     def test_every_script_reads_the_titans_of_all_mods(self):
         scripts = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts'

@@ -1,11 +1,12 @@
-/* The look the 3 tabs of ReDesign share: steel columns and bench, bone rows, painted tickets and headings. Included
+/* The look the 3 tabs of ReDesign share: steel columns and bench, flat dark rows and cards, painted tickets and headings. Included
    inside rsr::universal_internal by the translation unit of each tab, after foundation/plate_ui.inl. Sizes are pixels at
    UI scale 1. */
 namespace look
 {
 using namespace plate;
 constexpr ImU32 kInkOnAccent = rgb(0x2a0c1a), kDimOnAccent = rgb(0x4a1c30), kAside = rgb(0x2a2d33),
-                kDark = rgb(0x2c3035), kPicture = rgb(0x3b4045), kEdge = rgb(0x24272b), kSteelDim = rgb(0xe3e6e8);
+                kDark = rgb(0x2c3035), kEdge = rgb(0x24272b), kSteelDim = rgb(0xe3e6e8),
+                kPanel = rgb(0x1d2024), kPanelText = rgb(0xe2e4e8), kPanelDim = rgb(0xa1a8b4);
 inline ImU32 accent()
 {
     return ui::module_info(ui::Module::ReDesign).color;
@@ -74,7 +75,7 @@ inline void ticket(const std::string &head, const std::string &fact, const std::
 {
     ticket(head, fact, name, 0, [](ImVec2, ImVec2) {});
 }
-/* A bone row with a picture and 1 or 2 lines of text; the accent when it is the selected one. It is 1 item, so the
+/* A flat dark row with a picture and 1 or 2 lines of light text; the accent when it is the selected one. It is 1 item, so the
    caller can ask ImGui about it and hang drag and drop on it. */
 template <class Picture>
 inline bool row(const char *id, const std::string &name, const std::string &note, bool selected, float height,
@@ -84,18 +85,39 @@ inline bool row(const char *id, const std::string &name, const std::string &note
     const ImVec2 a = ImGui::GetCursorScreenPos(), b{a.x + ImGui::GetContentRegionAvail().x, a.y + h};
     const bool hit = area(id, a, b);
     const bool hovered = ImGui::IsItemHovered();
-    if (selected)
-        fill(a, b, accent());
-    else
-        bone(plate_shape(a, b, 0), a, b);
-    fill(a, {a.x + h, b.y}, kPicture);
+    fill(a, b, selected ? accent() : kPanel);
+    fill(a, {a.x + h, b.y}, kDark);
     picture(a, ImVec2{a.x + h, b.y});
     const auto body = type(Face::Body, 18), under = type(Face::Body, 16);
     const float x = a.x + h + 12 * s, lines = note.empty() ? 22 * s : 44 * s, top = a.y + (h - lines) * .5f;
-    text_within(body, {x, top}, 22 * s, b.x - 8 * s, selected ? kInkOnAccent : kInk, name);
+    text_within(body, {x, top}, 22 * s, b.x - 8 * s, selected ? kInkOnAccent : kPanelText, name);
     if (!note.empty())
-        text_within(under, {x, top + 22 * s}, 22 * s, b.x - 8 * s, selected ? kDimOnAccent : kInkDim, note);
+        text_within(under, {x, top + 22 * s}, 22 * s, b.x - 8 * s, selected ? kDimOnAccent : kPanelDim, note);
     if (hovered)
+        dl()->AddRect(a, b, rgb(0xffffff, 150), 0, 0, 2 * s);
+    return hit;
+}
+/* A picture above a flat dark strip with its name and a short fact at the right; the strip takes the accent and the card
+   a white outline when it is the selected one. It is 1 item, like row(). */
+template <class Picture>
+inline bool card(const char *id, const std::string &name, const std::string &fact, bool selected, ImVec2 size,
+                 Picture &&picture)
+{
+    const float s = sc();
+    const ImVec2 a = ImGui::GetCursorScreenPos(), b{a.x + size.x, a.y + size.y}, m{a.x, b.y - 36 * s};
+    const bool hit = area(id, a, b);
+    const bool hovered = ImGui::IsItemHovered();
+    fill(a, {b.x, m.y}, kDark);
+    picture(a, ImVec2{b.x, m.y});
+    fill(m, b, selected ? accent() : kPanel);
+    const auto title = type(Face::Saira, 17), note = type(Face::Body, 16);
+    const float factW = fact.empty() ? 0 : width(note, fact) + 8 * s;
+    text_within(title, {a.x + 10 * s, m.y}, 36 * s, b.x - 8 * s - factW, selected ? kInkOnAccent : kPanelText, name);
+    if (factW > 0)
+        text(note, {b.x - factW, m.y}, 36 * s, selected ? kDimOnAccent : kPanelDim, fact);
+    if (selected)
+        dl()->AddRect(a, b, kWhite, 0, 0, 3 * s);
+    else if (hovered)
         dl()->AddRect(a, b, rgb(0xffffff, 150), 0, 0, 2 * s);
     return hit;
 }

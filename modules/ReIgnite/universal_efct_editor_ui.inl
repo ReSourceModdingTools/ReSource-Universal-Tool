@@ -178,6 +178,13 @@ struct Docs
     std::map<std::string, OpDoc> ops;
     std::map<std::uint32_t, FieldDoc> header;
 };
+// Plain help shown beside the controls (operator_help.json). The notes above are only listed under Advanced.
+struct PlainHelp
+{
+    std::map<std::string, std::string> operators;
+    std::map<std::uint32_t, FieldDoc> settings; // by place in the element header
+    std::string error;
+};
 std::string doc_text(const V &v)
 {
     if (v.IsNull())
@@ -293,6 +300,39 @@ const Docs &docs()
     }
     return d;
 }
+const PlainHelp &plain_help()
+{
+    static const PlainHelp help = [] {
+        PlainHelp h;
+        try
+        {
+            J j;
+            const auto text = read(root() / "modules/ReIgnite/operator_help.json");
+            j.Parse(text.c_str());
+            if (j.HasParseError() || !j.IsObject() || !j.HasMember("operators") || !j["operators"].IsObject() ||
+                !j.HasMember("settings") || !j["settings"].IsObject())
+                throw std::runtime_error("The help file is damaged.");
+            const auto &ops = j["operators"];
+            for (auto it = ops.MemberBegin(); it != ops.MemberEnd(); ++it)
+                h.operators[it->name.GetString()] = doc_text(it->value);
+            const auto &settings = j["settings"];
+            for (auto it = settings.MemberBegin(); it != settings.MemberEnd(); ++it)
+                h.settings[std::uint32_t(std::stoul(it->name.GetString(), nullptr, 16))].meaning = doc_text(it->value);
+        }
+        catch (const std::exception &e)
+        {
+            h.error = e.what();
+        }
+        return h;
+    }();
+    return help;
+}
+const std::string *op_help(const std::string &name)
+{
+    const auto &ops = plain_help().operators;
+    const auto it = ops.find(name);
+    return it == ops.end() ? nullptr : &it->second;
+}
 const OpDoc *op_doc(const std::string &name)
 {
     auto &d = docs();
@@ -304,22 +344,7 @@ const FieldDoc *find_field_doc(const std::map<std::uint32_t, FieldDoc> &m, std::
     auto it = m.find(offset);
     return it == m.end() ? nullptr : &it->second;
 }
-void op_doc_tooltip_body(const OpDoc &o)
-{
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34);
-    if (!o.semantics.empty())
-        ImGui::TextUnformatted(o.semantics.c_str());
-    if (!o.reads.empty())
-        ImGui::TextDisabled("Reads: %s", o.reads.c_str());
-    if (!o.writes.empty())
-        ImGui::TextDisabled("Writes: %s", o.writes.c_str());
-    if (!o.control_points.empty() && o.control_points != "none")
-        ImGui::TextDisabled("Control points: %s", o.control_points.c_str());
-    for (auto &u : o.unresolved)
-        ImGui::TextColored({1, .8f, .35f, 1}, "Unresolved: %s", u.c_str());
-    ImGui::PopTextWrapPos();
-}
-
+inline std::string counted(std::size_t n, const char *one, const char *many);
 bool busy()
 {
     auto &s = ui();
@@ -784,41 +809,6 @@ const EfctElement *default_element()
     }
     return &*s.defaultElement;
 }
-ImVec4 confidence_color(const std::string &c)
-{
-    return c == "high"     ? ImVec4(.40f, .85f, .50f, 1)
-           : c == "medium" ? ImVec4(1, .80f, .35f, 1)
-                           : ImVec4(1, .45f, .40f, 1);
-}
-const char *kind_name(ee::FieldKind k)
-{
-    switch (k)
-    {
-    case ee::FieldKind::Float:
-        return "float";
-    case ee::FieldKind::Int:
-        return "int32";
-    case ee::FieldKind::UInt:
-        return "uint32";
-    case ee::FieldKind::Bool:
-        return "bool";
-    case ee::FieldKind::Vec3:
-        return "vec3";
-    case ee::FieldKind::Vec4:
-        return "vec4";
-    case ee::FieldKind::Rgba8:
-        return "rgba8";
-    case ee::FieldKind::String:
-        return "string";
-    case ee::FieldKind::Pad:
-        return "pad";
-    case ee::FieldKind::Guid:
-        return "guid";
-    case ee::FieldKind::Pointer:
-        return "pointer";
-    }
-    return "?";
-}
 bool same_value(const ee::Value &a, const ee::Value &b)
 {
     return a.s == b.s && a.f[0] == b.f[0] && a.f[1] == b.f[1] && a.f[2] == b.f[2] && a.f[3] == b.f[3];
@@ -840,22 +830,14 @@ void field_tooltip(const ee::FieldSchema &f, const FieldDoc *doc = nullptr)
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         return;
     ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
     ImGui::TextUnformatted(f.name.c_str());
-    ImGui::TextDisabled("%s  offset 0x%X  size %u  kind %d%s", kind_name(f.kind), f.offset, f.size, f.profile_kind,
-                        f.editable ? "" : "  (writer-owned)");
-    if (!f.default_text.empty())
-        ImGui::TextDisabled("default: %s", f.default_text.c_str());
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32);
-    if (doc && !doc->name.empty() && doc->name != f.name)
-        ImGui::TextDisabled("(%s)", doc->name.c_str());
     if (doc && !doc->meaning.empty())
         ImGui::TextUnformatted(doc->meaning.c_str());
-    else if (!f.meaning.empty())
-        ImGui::TextUnformatted(f.meaning.c_str());
-    if (doc && !doc->observed.empty())
-        ImGui::TextDisabled("Observed: %s", doc->observed.c_str());
-    if (doc && !doc->fallback.empty() && f.default_text.empty())
-        ImGui::TextDisabled("Default: %s", doc->fallback.c_str());
+    if (!f.default_text.empty())
+        ImGui::TextDisabled("Default: %s", f.default_text.c_str());
+    if (!f.editable)
+        ImGui::TextDisabled("RUT fills this in when you save.");
     ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
 }
@@ -872,7 +854,8 @@ void hex_view(const char *id, const Bytes &bytes, const std::vector<ee::FieldSch
     std::size_t loose = 0;
     for (bool c : covered)
         loose += !c;
-    ImGui::TextDisabled("%zu bytes, %zu unmapped (highlighted)", bytes.size(), fields ? loose : bytes.size());
+    if (fields && loose)
+        ImGui::TextDisabled("RUT does not know what the highlighted parts do.");
     const float h = std::min(ImGui::GetTextLineHeightWithSpacing() * (float(bytes.size() + 15) / 16 + 1),
                              ImGui::GetTextLineHeightWithSpacing() * 14);
     ImGui::BeginChild(id, {0, h}, ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
@@ -926,7 +909,7 @@ void start_load(std::vector<fs::path> paths, PackageSet base)
                                            return fs::equivalent(x, p.path, ec);
                                        }),
                         paths.end());
-    s.status = "Loading " + std::to_string(paths.size()) + " package(s)...";
+    s.status = "Loading " + counted(paths.size(), "package", "packages") + "...";
     s.loader = std::async(std::launch::async, [paths = std::move(paths), base] {
         LoadOut out;
         if (base)
@@ -992,7 +975,7 @@ void open_asset(const PackageSet &set, std::size_t p, std::size_t a, bool append
     }
     catch (const std::exception &e)
     {
-        s.error = std::string("Cannot inspect EFCT: ") + e.what();
+        s.error = std::string("The effect could not be opened. ") + e.what();
     }
 }
 void resolve_handoff(const State &st)
@@ -1005,7 +988,7 @@ void resolve_handoff(const State &st)
     auto set = st.ruiPackages;
     if (!set || set->empty())
     {
-        s.error = "ReSearch has no loaded packages to resolve the EFCT asset.";
+        s.error = "ReSearch has no packages open, so the effect could not be found.";
         return;
     }
     std::uint64_t guid = 0;
@@ -1018,7 +1001,7 @@ void resolve_handoff(const State &st)
     }
     catch (...)
     {
-        s.error = "Invalid EFCT GUID " + request.guid;
+        s.error = "The effect could not be found. Open it again from ReSearch.";
         return;
     }
     for (std::size_t p = 0; p < set->size(); ++p)
@@ -1041,7 +1024,7 @@ void resolve_handoff(const State &st)
                 guard_discard([set, p, a] { open_asset(set, p, a, false); });
                 return;
             }
-    s.error = "EFCT " + request.guid + " was not found in ReSearch's loaded packages.";
+    s.error = "The effect is not in the packages open in ReSearch.";
 }
 
 // ---- background work ---------------------------------------------------------------------------
@@ -1096,8 +1079,8 @@ void auto_packages(const State &st)
         {
             s.autoTriedFor = key;
             if (common.empty())
-                s.status = "No packages loaded: set Settings > Game folder to auto-load common.rpak "
-                           "(materials preview as placeholders).";
+                s.status = "Choose the game folder in Settings to see the game's materials. Until then the preview uses "
+                           "placeholders.";
             else
             {
                 s.autoLoad = true;
@@ -1131,7 +1114,7 @@ void collect(const State &st)
         {
             auto out = s.loader.get();
             auto loaded = std::make_shared<const std::vector<Package>>(std::move(out.packages));
-            s.status = "Loaded " + std::to_string(loaded->size()) + " package(s)";
+            s.status = "Loaded " + counted(loaded->size(), "package", "packages");
             if (!out.errors.empty())
             {
                 s.error.clear();
@@ -1318,7 +1301,7 @@ void save_json(bool ask)
     if (path.empty())
     {
         auto picked =
-            file_dialog(true, L"Save EFCT pack JSON", L"EFCT pack JSON (*.json)\0*.json\0All files\0*.*\0\0", L"json");
+            file_dialog(true, L"Save effect as JSON", L"Effect JSON (*.json)\0*.json\0All files\0*.*\0\0", L"json");
         if (picked.empty())
             return;
         path = picked[0];
@@ -1347,7 +1330,7 @@ void save_rpak(bool ask)
     if (path.empty())
     {
         auto picked =
-            file_dialog(true, L"Save standalone EFCT RPak", L"RPak (*.rpak)\0*.rpak\0All files\0*.*\0\0", L"rpak");
+            file_dialog(true, L"Save as a new RPak", L"RPak (*.rpak)\0*.rpak\0All files\0*.*\0\0", L"rpak");
         if (picked.empty())
             return;
         path = picked[0];
@@ -1411,7 +1394,7 @@ fs::path default_patch_source(const State &st)
 void open_json()
 {
     auto picked =
-        file_dialog(false, L"Open EFCT pack JSON", L"EFCT pack JSON (*.json)\0*.json\0All files\0*.*\0\0", L"json");
+        file_dialog(false, L"Open effect JSON", L"Effect JSON (*.json)\0*.json\0All files\0*.*\0\0", L"json");
     if (picked.empty())
         return;
     guard_discard([path = picked[0]] {
@@ -1755,12 +1738,10 @@ const std::vector<Command> &commands()
                          open_json();
                      }});
         c.push_back({"File", "Save", "efct.save", [](const State &) { save_current(); }, has_doc});
-        c.push_back({"File", "Save JSON", nullptr, [](const State &) { save_json(false); }, has_doc});
         c.push_back({"File", "Save JSON as", nullptr, [](const State &) { save_json(true); }, has_doc});
         c.push_back({"File", "Save RPak", nullptr, [](const State &) { save_rpak(true); }, has_doc});
         c.push_back({"File", "Save into RPak", nullptr, [](const State &st) { save_into_rpak(st); }, can_save_into});
-        c.push_back({"File", "Add RPak packages", nullptr, [](const State &) { open_rpak_dialog(); }, not_loading});
-        c.push_back({"File", "Auto-load common.rpak", nullptr, [](const State &) {
+        c.push_back({"File", "Load the game's shared materials", nullptr, [](const State &) {
                          ui().loadCommon = !ui().loadCommon;
                      }});
         c.push_back({"File", "Clear packages", nullptr,
@@ -1917,7 +1898,7 @@ bool command_checked(const Command &c)
         return s.maximized;
     if (l == "Loop")
         return s.loop;
-    if (l == "Auto-load common.rpak")
+    if (l == "Load the game's shared materials")
         return s.loadCommon;
     if (l == "Layout Edit")
         return current_preset() == 0;
@@ -1992,7 +1973,7 @@ void collect_dock_requests()
             {
                 s.templates = ee::templates(root());
                 if (s.templates.empty())
-                    s.templateError = "Supply local templates in modules/RePort/porting/efct_templates.";
+                    s.templateError = "The starting effects are missing. Install RUT again.";
             }
             catch (const std::exception &e)
             {

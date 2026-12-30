@@ -910,45 +910,45 @@ std::vector<Issue> validate(const EfctDefinition &d)
     }
     catch (const std::exception &e)
     {
-        out.push_back({2, -1, -1, -1, std::string("Schema unavailable: ") + e.what()});
+        out.push_back({2, -1, -1, -1, std::string("The operator settings are missing. Install RUT again. ") + e.what()});
     }
     if (d.name.empty())
-        out.push_back({2, -1, -1, -1, "Effect name is empty"});
+        out.push_back({2, -1, -1, -1, "The effect has no name"});
     if (d.elements.empty())
-        out.push_back({2, -1, -1, -1, "Effect has no elements"});
+        out.push_back({2, -1, -1, -1, "The effect has no elements"});
     if (!d.guid)
-        out.push_back({2, -1, -1, -1, "Effect GUID is zero"});
+        out.push_back({2, -1, -1, -1, "The effect has no asset ID. Set one on the Effect tab under Advanced"});
     std::set<std::string> names;
     for (std::size_t i = 0; i < d.elements.size(); ++i)
     {
         const auto &e = d.elements[i];
         const int ei = int(i);
         if (e.name.empty())
-            out.push_back({2, ei, -1, -1, "Element name is empty"});
+            out.push_back({2, ei, -1, -1, "The element has no name"});
         else if (!names.insert(lower(e.name)).second)
-            out.push_back({1, ei, -1, -1, "Duplicate element name '" + e.name + "' (definitions register by name)"});
+            out.push_back({1, ei, -1, -1, "2 elements are named '" + e.name + "'. Give each its own name"});
         if (e.header.size() != 0x140)
-            out.push_back({2, ei, -1, -1, "Element header is not 0x140 bytes"});
+            out.push_back({2, ei, -1, -1, "The element is damaged and cannot be saved"});
         const auto maximum = e.maximum_particles & 0xffffffffu, initial = e.maximum_particles >> 32;
         if (!maximum)
-            out.push_back({2, ei, -1, -1, "Max particles is 0 (packer requires nonzero capacity)"});
+            out.push_back({2, ei, -1, -1, "Max particles is 0. Set it to 1 or more"});
         if (maximum > 5000 && maximum <= 0x7fffffffu)
-            out.push_back({1, ei, -1, -1, "Max particles above 5000 are clamped at load"});
+            out.push_back({1, ei, -1, -1, "The game uses at most 5000 particles for each element"});
         if (initial)
             out.push_back({2, ei, -1, -1,
-                           "Initial particles is nonzero: the S3 packer stores max particles as a u64 and rejects it"});
+                           "A package cannot store initial_particles. Set it to 0"});
         for (std::size_t c = 0; c < e.children.size(); ++c)
         {
             const auto &child = e.children[c];
             if (child.index >= d.elements.size())
                 out.push_back(
                     {2, ei, -1, int(c),
-                     "Child link " + std::to_string(c) + " index " + std::to_string(child.index) + " is out of range"});
+                     "Child link " + std::to_string(c + 1) + " points at an element that does not exist"});
             else if (child.index == i)
                 out.push_back(
-                    {2, ei, -1, int(c), "Child link " + std::to_string(c) + " references its own element (cycle)"});
+                    {2, ei, -1, int(c), "Child link " + std::to_string(c + 1) + " points at its own element"});
             if (!std::isfinite(child.time) || child.time < 0)
-                out.push_back({2, ei, -1, int(c), "Child delay must be finite and not negative"});
+                out.push_back({2, ei, -1, int(c), "A child link cannot start before 0 seconds"});
         }
         bool renderer = false;
         for (int g = 0; g < 6; ++g)
@@ -960,38 +960,35 @@ std::vector<Issue> validate(const EfctDefinition &d)
                     renderer = true;
                 if (schema && !schema->loads_in_engine(op.name, g))
                     out.push_back(
-                        {1, ei, g, oi, op.name + " has no native class in " + kGroupNames[g] + ": dropped at load"});
+                        {1, ei, g, oi, op.name + " is not in the game as one of the " + kGroupNames[g] + ", so the game skips it"});
                 if (op.prefix.size() != prefix_size(g))
                     out.push_back({2, ei, g, oi,
-                                   op.name + ": record prefix is " + std::to_string(op.prefix.size()) +
-                                       " bytes, expected " + std::to_string(prefix_size(g))});
+                                   op.name + ": the operator is damaged and cannot be saved"});
                 else if (get_n(op.prefix, 2, 2) != op.payload.size() || get_n(op.prefix, 8, 2) != op.prefix.size() ||
                          get_n(op.prefix, 10, 2) != aligned_total(op.prefix.size(), op.payload.size()))
                     out.push_back({2, ei, g, oi,
-                                   op.name + ": record descriptor disagrees with record bytes (call sync_operator)"});
+                                   op.name + ": the operator is damaged and cannot be saved"});
                 if (schema)
                 {
                     if (const auto *s = schema->find(op.name, g))
                     {
                         if (s->default_payload.size() != op.payload.size())
                             out.push_back({2, ei, g, oi,
-                                           op.name + ": payload is " + std::to_string(op.payload.size()) +
-                                               " bytes, schema expects " + std::to_string(s->default_payload.size())});
+                                           op.name + ": the operator is damaged and cannot be saved"});
                     }
                     else
-                        out.push_back({0, ei, g, oi, op.name + ": no operator schema in the profile (raw bytes only)"});
+                        out.push_back({0, ei, g, oi, op.name + ": RUT does not know its settings and keeps it as it is"});
                 }
                 if (schema)
                     for (const auto &[offset, text] : op.payload_strings)
                         if (!relocated_string_field(schema->find(op.name, g), offset, op.payload.size()))
                             out.push_back({2, ei, g, oi,
-                                           op.name + ": relocated payload string at +" + std::to_string(offset) +
-                                               " has no relocated-string field in the operator profile"});
+                                           op.name + ": the operator is damaged and cannot be saved"});
                 if (g == 2 && lower(op.name).find("sprite") != std::string::npos && e.material.empty())
-                    out.push_back({1, ei, g, oi, op.name + ": sprite renderer without a material"});
+                    out.push_back({1, ei, g, oi, op.name + ": the element has no material, so nothing is drawn"});
             }
         if (!renderer)
-            out.push_back({0, ei, -1, -1, "Element has no renderer (only useful as a parent/emitter of children)"});
+            out.push_back({0, ei, -1, -1, "The element has no renderer, so it draws nothing itself"});
     }
     try
     {
@@ -1000,7 +997,7 @@ std::vector<Issue> validate(const EfctDefinition &d)
     catch (const std::exception &e)
     {
         if (std::string_view(e.what()).find("Cyclic") != std::string_view::npos)
-            out.push_back({2, -1, -1, -1, "Child links form a cycle"});
+            out.push_back({2, -1, -1, -1, "The child links form a loop"});
     }
     return out;
 }

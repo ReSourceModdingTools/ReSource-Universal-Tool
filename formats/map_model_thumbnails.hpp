@@ -22,6 +22,9 @@ struct ModelThumbnailResult
     // Texture quality actually bound for the drawn image (LOD 0 geometry, each material texture's bound top-mip size
     // against its full resolution), or what is still being waited for. Never empty once an image is returned.
     std::string quality;
+    // Model space (Source units, the drawn pose) to the image: clip = (x, y, z, 1) * camera (row vectors), image x and
+    // y in -1..1 with +y up. Set only for ModelThumbnailPose::alone, so callers can draw the model's own bounds on it.
+    std::optional<std::array<float, 16>> camera;
 };
 // reference: the bind (A) pose stood upright by the root from its own sequence data before framing
 // (model_reference_pose); the stored bind pose when it has none.
@@ -33,8 +36,11 @@ struct ModelThumbnailResult
 enum class ModelThumbnailPose
 {
     reference,
-    as_given
+    as_given,
+    alone // the reference pose with nothing behind or under the model: transparent ground, and camera is set
 };
+// Whether the renderer draws ModelThumbnailPose::alone. Callers ask for reference while it does not.
+inline constexpr bool model_thumbnail_alone = false;
 // UI-thread only, same hardware device. Geometry preparation (posing, framing,
 // content hash, disk-cache lookup) runs on background workers; at most one GPU
 // render or upload per UI frame. Default-body LOD0 is drawn with the model's

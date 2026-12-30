@@ -24,6 +24,7 @@ import titan_npcs  # noqa: E402
 import titan_voices  # noqa: E402
 import titans  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
+import effect_identity  # noqa: E402
 from pilots import effects  # noqa: E402
 from weapons import assets, lacking  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
@@ -37,7 +38,7 @@ TEXTS = ('#NPC_AUTO_TITAN', '#NPC_AUTO_TITAN_ENHANCED', '#HOLD_TO_EMBARK', '#PRE
 DOME = 'models/fx/xo_shield.mdl'  # the shield over a Titan that landed
 DOME_EFFECT = 'P_shield_hld_01_CP'  # what is seen of it. Season 3 has the effect, but not the models that draw it
 KIT = 'TITAN_TITANFALL_PASSIVE'  # the passives that say how a Titan arrives
-NAMESPACE = 'resource/tf2/titan_gameplay'
+NAMESPACE = 'resource/tf2/titan_gameplay'  # of the converted effects in the texts, until they get their final names
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 VOICE = 'scripts/vscripts/sh_resource_tf2_titan_voice_data.gnut'
 DAMAGE = 'scripts/vscripts/cl_resource_tf2_titan_damage.gnut'
@@ -55,12 +56,13 @@ def script_effects(folder):
 
 
 def converted_effects(job, tools, profile, source, files, names):
-    """The paks with these effects of the source game under names of this mod, and with what draws them, in load order."""
+    """The paks with these effects of the source game and with what draws them, in load order. The texts of the mod get their final names."""
     name, work = 'resource_titan_gameplay', job.work / 'effects'
     document = assets.compiled(files, names, NAMESPACE, {n.casefold() for n in assets.effect_names(files)})
     materials, models = effects.needs(document)
-    bound, paks = assets.effect_materials(materials, files, work / 'materials', namespace=NAMESPACE, name=name, tools=tools, source=source,
-                                          profile=profile, game=job.game)
+    document, final = effect_identity.of_mod(document, files, materials, models)
+    effect_identity.rename_folder(job.output / FOLDER, final)
+    bound, paks = assets.effect_materials(materials, files, work / 'materials', name=name, tools=tools, source=source, profile=profile, game=job.game)
     routes = tf2port.port_models(sorted(models), work / 'models', name + '_models', game=job.game, source_root=source.root,
                                  work=work / 'model-work', tools=tools, source=source, report=job.report) if models else {}
     if models:

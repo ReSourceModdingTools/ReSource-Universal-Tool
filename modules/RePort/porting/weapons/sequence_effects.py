@@ -1,4 +1,4 @@
-"""The effects that the sequences of ported models start, under names of the mod.
+"""The effects that the sequences of ported models start, as converted ones of their own game.
 
 Season 3 has many effects of Titanfall 2 under the same names but without their materials and models, or changed. A ported sequence
 that starts one of those shows the error material, so it has to name the converted effect of its own game.
@@ -11,6 +11,7 @@ import shutil
 
 import rut_scratch
 
+import effect_identity
 from effect_event_links import relink_project, started_effects
 from pilots import effects
 import universal_tf2port as tf2port
@@ -41,11 +42,13 @@ def changed_copy(manifest, suffix):
     return folder / manifest.name
 
 
-def linked(manifests, known, ours, namespace):
-    """(copies of the projects whose sequences start the effects of this namespace, the names that the source game lacks).
+def linked(manifests, known, final, begin):
+    """(copies of the projects whose sequences start the converted effects, the names that the source game lacks).
 
-    known: every effect of the source game. ours: those that are converted, in lower case."""
-    aliases, changed, unresolved = {n: f'{namespace}/{n}' for n in known}, [], set()
+    known: every effect of the source game. final, begin: the names and the prefix of effect_identity."""
+    written = {n: f'{begin}/{n}'.casefold() for n in known}
+    aliases, changed, unresolved = {n: final.get(name, name) for n, name in written.items()}, [], set()
+    ours = {n.casefold() for n, name in written.items() if name in final}
     for manifest in map(Path, manifests):
         manifest = changed_copy(manifest, '_events')
         changed.append(manifest)
@@ -61,13 +64,15 @@ class SequenceEffects:
     """What the sequences of these source models start. link is the change step of the port of the models, paks() what it then needs.
 
     files, source: the game that has the effects. animated: the Source with the models, when that is another one. names: more
-    effects that the mod starts, from its scripts."""
+    effects that the mod starts, from its scripts. final: the names of effect_identity, with which rename_folder finishes the texts of
+    the mod. Until then the texts have <namespace>/<name>; without a namespace of the mod they have the prefix of the source game."""
 
-    def __init__(self, models, files, *, names=(), namespace, name, work, tools, source, profile, game, animated=None, report=lambda text: None):
-        self.files, self.namespace, self.name, self.work, self.report = files, namespace, name, Path(work), report
+    def __init__(self, models, files, *, names=(), namespace=None, name, work, tools, source, profile, game, animated=None, report=lambda text: None):
+        self.files, self.name, self.work, self.report = files, name, Path(work), report
+        namespace = namespace or effect_identity.prefix(source)
         self.port = dict(tools=tools, source=source, profile=profile, game=game)
         self.known = {n.casefold(): n for n in assets.effect_names(files)}
-        self.names, self.document, self.materials, self.models = {n.casefold(): n for n in names}, None, {}, []
+        self.names, self.document, self.final, self.materials, self.models = {n.casefold(): n for n in names}, None, {}, {}, []
         self._add(models, animated or source)
         before = None
         while before != (before := len(self.names)) and self.names:
@@ -75,6 +80,8 @@ class SequenceEffects:
             self.document = assets.compiled(files, self.names.values(), namespace, self.known)
             self.materials, self.models = effects.needs(self.document)
             self._add(self.models, source)
+        if self.names:
+            self.document, self.final = effect_identity.of_mod(self.document, files, self.materials, self.models)
 
     def _add(self, models, source):
         for file in source.model_files(models):
@@ -82,7 +89,7 @@ class SequenceEffects:
             self.names.update({n: self.known[n] for n in started & self.known.keys()})
 
     def link(self, manifests):
-        changed, unresolved = linked(manifests, self.known.values(), self.names, self.namespace)
+        changed, unresolved = linked(manifests, self.known.values(), self.final, effect_identity.prefix(self.files.source))
         if unresolved:
             self.report(f'{self.port["source"].data["label"]} itself does not have the effects ' + ', '.join(sorted(unresolved)))
         return changed
@@ -92,8 +99,7 @@ class SequenceEffects:
         if not self.names:
             return []
         self.report(f'Converting {len(self.names)} effects')
-        bound, paks = assets.effect_materials(self.materials, self.files, self.work / 'materials', namespace=self.namespace,
-                                              name=self.name, **self.port)
+        bound, paks = assets.effect_materials(self.materials, self.files, self.work / 'materials', name=self.name, **self.port)
         routes = {name.casefold(): route for name, route in routes.items()}
         if absent := sorted(m for m in self.models if m.casefold() not in routes):
             pack, source = self.name + '_effect_models', self.port['source']

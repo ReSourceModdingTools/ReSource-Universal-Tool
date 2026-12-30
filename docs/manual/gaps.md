@@ -17,7 +17,6 @@ This page lists what this manual leaves open. Nothing here was guessed on the ot
 - Areas of a map that hide each other: whether 1022 or 1023 fit. Stay at 1022.
 - `_pve`: whether the game looks for it in the name of the map or of the playlist.
 - `dropped_weapon_limit` 8: whether it counts for each player or for the whole match.
-- Functions the server can call on a player's computer: the scripts use 256. The limit of the engine is not known.
 - `cl_showfps` and `r_drawworld`: what each number does comes only from the help text of the game. That text is wrong for `fps_max`.
 - `env_soundscape`: the class exists in the game. Whether it plays anything is not known.
 - Squads: what NPCs with the same `squadname` share without the NPC Intellect plugin.

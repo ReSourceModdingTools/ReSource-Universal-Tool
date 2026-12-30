@@ -80,7 +80,7 @@ Too many atlases give no message. Memory is overwritten, and the game can crash 
 | Script files | 1024 |
 | Blocks inside blocks | 32 |
 | Names of signals | 65,536 |
-| Functions the server can call on a player's computer | 256 in the game's scripts. The limit of the engine is not known |
+| Functions the server can call on a player's computer | 256, and the types of all their values together at most 2048 bytes. When either is full, the next function is not added |
 | Values in 1 such call | 241 bytes |
 | Text of 1 console command | 1024 characters |
 | Console command that a script sends | 64 characters |

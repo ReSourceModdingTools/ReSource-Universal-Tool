@@ -1,0 +1,247 @@
+// The spots of a rodeo. Titanfall 2 was built for 3 Pilots on a Titan: its files still have the idles, the ways up and the
+// moves between the spots, and its scripts the order of the spots, but the finished game lets 1 Pilot ride, back right.
+// Settings of the playlist:
+//   titan_rodeo_mode   "battery" (Titanfall 2: pull out the battery) or "classic" (Titanfall 1: shoot into the core)
+//   titan_rodeo_spots  how many Pilots can ride on 1 Titan, 1 to 3; 1 is Titanfall 2 as it was released
+global function ResourceTF2RodeoSpots_Init
+global function ResourceTF2RodeoSpots_IsClassic
+global function ResourceTF2RodeoSpots_SetForTest
+global function ResourceTF2RodeoSpots_HasRoom
+global function ResourceTF2RodeoSpots_IsFree
+global function ResourceTF2RodeoSpots_Pick
+global function ResourceTF2RodeoSpots_Take
+global function ResourceTF2RodeoSpots_Leave
+global function ResourceTF2RodeoSpots_SpotOf
+global function ResourceTF2RodeoSpots_Riders
+global function ResourceTF2RodeoSpots_Enemies
+global function ResourceTF2RodeoSpots_Steer
+global function ResourceTF2RodeoSpots_Push
+global function ResourceTF2RodeoSpots_HasPose
+global function ResourceTF2RodeoSpots_Pose
+
+global enum eResourceTF2RodeoSpot
+{
+	NONE = -1,
+	BACK_RIGHT,
+	BACK_LEFT,
+	FRONT,
+	_count,
+}
+
+const float STEER_STICK = 0.5 // the prototype of Titanfall 1 for climbing around
+const string COMMON = "of the Atlas"
+
+struct Seat
+{
+	entity soul
+	int spot
+	int push = 0 // -1 left, 1 right: a command instead of the stick
+}
+
+struct
+{
+	table< entity, Seat > seats // by Pilot
+	string testMode
+	int testSpots
+	table< string, string > poses // by name, or by skeleton and name
+} file
+
+// ---- settings ----
+
+bool function ResourceTF2RodeoSpots_IsClassic()
+{
+	string mode = file.testMode != "" ? file.testMode : GetCurrentPlaylistVarString( "titan_rodeo_mode", "battery" )
+	return mode == "classic"
+}
+
+int function SpotCount()
+{
+	int all = eResourceTF2RodeoSpot._count
+	int count = file.testSpots > 0 ? file.testSpots : GetCurrentPlaylistVarInt( "titan_rodeo_spots", all )
+	return maxint( 1, minint( count, all ) )
+}
+
+// "" and 0 give the settings of the playlist back.
+void function ResourceTF2RodeoSpots_SetForTest( string mode, int spots )
+{
+	file.testMode = mode
+	file.testSpots = spots
+}
+
+// ---- who sits where ----
+
+array<entity> function ResourceTF2RodeoSpots_Riders( entity soul )
+{
+	array<entity> riders
+	foreach ( entity pilot, Seat seat in file.seats )
+	{
+		if ( seat.soul == soul && IsAlive( pilot ) )
+			riders.append( pilot )
+	}
+	return riders
+}
+
+array<entity> function ResourceTF2RodeoSpots_Enemies( entity soul )
+{
+	array<entity> enemies
+	foreach ( entity rider in ResourceTF2RodeoSpots_Riders( soul ) )
+	{
+		if ( rider.GetTeam() != soul.GetTeam() )
+			enemies.append( rider )
+	}
+	return enemies
+}
+
+bool function ResourceTF2RodeoSpots_IsFree( entity soul, int spot )
+{
+	if ( spot < 0 || spot >= SpotCount() )
+		return false
+	foreach ( entity pilot, Seat seat in file.seats )
+	{
+		if ( seat.soul == soul && seat.spot == spot )
+			return false
+	}
+	return true
+}
+
+bool function ResourceTF2RodeoSpots_HasRoom( entity soul )
+{
+	return ResourceTF2RodeoSpots_Pick( soul, "" ) != eResourceTF2RodeoSpot.NONE
+}
+
+// The first Pilot goes where the battery and the core are. The next ones take the spot on their way, or any that is free.
+int function ResourceTF2RodeoSpots_Pick( entity soul, string way )
+{
+	array<int> order = [ eResourceTF2RodeoSpot.BACK_RIGHT, eResourceTF2RodeoSpot.BACK_LEFT, eResourceTF2RodeoSpot.FRONT ]
+	if ( way == "front" || way == "front_lower" )
+		order = [ eResourceTF2RodeoSpot.BACK_RIGHT, eResourceTF2RodeoSpot.FRONT, eResourceTF2RodeoSpot.BACK_LEFT ]
+	foreach ( int spot in order )
+	{
+		if ( ResourceTF2RodeoSpots_IsFree( soul, spot ) )
+			return spot
+	}
+	return eResourceTF2RodeoSpot.NONE
+}
+
+void function ResourceTF2RodeoSpots_Take( entity pilot, entity soul, int spot )
+{
+	Seat seat
+	seat.soul = soul
+	seat.spot = spot
+	file.seats[ pilot ] <- seat
+}
+
+void function ResourceTF2RodeoSpots_Leave( entity pilot )
+{
+	if ( pilot in file.seats )
+		delete file.seats[ pilot ]
+}
+
+int function ResourceTF2RodeoSpots_SpotOf( entity pilot )
+{
+	return pilot in file.seats ? file.seats[ pilot ].spot : eResourceTF2RodeoSpot.NONE
+}
+
+// ---- climbing around ----
+
+// The spot the Pilot steers to, or NONE. Around the Titan as in the scripts of Titanfall 2.
+int function ResourceTF2RodeoSpots_Steer( entity pilot )
+{
+	Seat seat = file.seats[ pilot ]
+	int direction = seat.push
+	seat.push = 0
+	float right = pilot.GetInputAxisRight()
+	if ( direction == 0 && fabs( right ) > STEER_STICK && fabs( right ) >= fabs( pilot.GetInputAxisForward() ) )
+		direction = right > 0 ? 1 : -1
+	if ( direction == 0 )
+		return eResourceTF2RodeoSpot.NONE
+
+	int next = NextSpot( seat.spot, direction )
+	return ResourceTF2RodeoSpots_IsFree( seat.soul, next ) ? next : eResourceTF2RodeoSpot.NONE
+}
+
+void function ResourceTF2RodeoSpots_Push( entity pilot, int direction )
+{
+	if ( pilot in file.seats )
+		file.seats[ pilot ].push = direction
+}
+
+int function NextSpot( int spot, int direction )
+{
+	switch ( spot )
+	{
+		case eResourceTF2RodeoSpot.BACK_RIGHT:
+			return direction < 0 ? eResourceTF2RodeoSpot.BACK_LEFT : eResourceTF2RodeoSpot.FRONT
+		case eResourceTF2RodeoSpot.BACK_LEFT:
+			return direction < 0 ? eResourceTF2RodeoSpot.FRONT : eResourceTF2RodeoSpot.BACK_RIGHT
+		case eResourceTF2RodeoSpot.FRONT:
+			return direction < 0 ? eResourceTF2RodeoSpot.BACK_RIGHT : eResourceTF2RodeoSpot.BACK_LEFT
+	}
+	return eResourceTF2RodeoSpot.NONE
+}
+
+// ---- animations ----
+
+// The moves that the scripts of Titanfall 2 have no alias for. The Ogre has none of its own for the left and the front spot,
+// so it takes those of the Atlas, as every body does for the first person moves between the spots.
+void function ResourceTF2RodeoSpots_Init()
+{
+	AddPose( "pt_rodeo_core_opening", "pt_rodeo_panel_opening", "pt_rodeo_ogre_panel_opening", "pt_rodeo_stryder_panel_opening" )
+	AddPose( "ptpov_rodeo_core_opening", "ptpov_rodeo_panel_opening", "ptpov_rodeo_ogre_panel_opening", "ptpov_rodeo_stryder_panel_opening" )
+	AddPose( "pt_rodeo_core_idle", "pt_rodeo_panel_aim_idle_move", "pt_rodeo_ogre_panel_aim_idle_move", "pt_rodeo_stryder_panel_aim_idle_move" )
+	AddPose( "ptpov_rodeo_core_idle", "ptpov_rodeo_panel_aim_idle", "ptpov_ogre_rodeo_panel_aim_idle", "ptpov_stryder_rodeo_panel_aim_idle" )
+	AddPose( "hatch_rodeo_core_opening", "hatch_rodeo_panel_opening" )
+	AddPose( "hatch_rodeo_core_open", "hatch_rodeo_panel_open_idle" )
+	AddPose( "hatch_rodeo_core_closed", "hatch_rodeo_panel_close_idle" )
+	AddPose( "hatch_rodeo_core_damage_0", "hatch_rodeo_panel_damage_state_0_idle" )
+	AddPose( "hatch_rodeo_core_damage_1", "hatch_rodeo_panel_damage_state_1_idle" )
+	AddPose( "hatch_rodeo_core_damage_2", "hatch_rodeo_panel_damage_state_2_idle" )
+	AddPose( "hatch_rodeo_core_damage_3", "hatch_rodeo_panel_damage_state_3_idle" )
+	AddPose( "hatch_rodeo_core_damage_4", "hatch_rodeo_panel_damage_state_final_idle" )
+	AddPose( "pt_rodeo_back_left_entrance", "pt_rodeo_entrance_l_left" )
+	AddPose( "ptpov_rodeo_back_left_entrance", "ptpov_rodeo_entrance_l_left" )
+	AddPose( "pt_rodeo_front_entrance", "pt_rodeo_entrance_f_front" )
+	AddPose( "ptpov_rodeo_front_entrance", "ptpov_rodeo_entrance_f_front" )
+	AddPose( "pt_rodeo_back_left_idle", "pt_rodeo_ride_l_idle", COMMON, "pt_rodeo_stryder_ride_l_idle" )
+	AddPose( "ptpov_rodeo_back_left_idle", "ptpov_rodeo_ride_l_idle" )
+	AddPose( "pt_rodeo_front_idle", "pt_rodeo_ride_f_idle", COMMON, "pt_rodeo_stryder_ride_f_idle" )
+	AddPose( "ptpov_rodeo_front_idle", "ptpov_rodeo_ride_f_idle" )
+	// No battery return for the Ogre here: its Pilot has to go to the right side for it.
+	AddPose( "pt_rodeo_back_left_apply_battery", "pt_rodeo_ride_l_return_battery", "", "pt_rodeo_stryder_ride_l_return_battery" )
+	AddPose( "ptpov_rodeo_back_left_apply_battery", "ptpov_rodeo_ride_l_return_battery" )
+	AddPose( "pt_rodeo_back_right_to_back_left", "pt_rodeo_trans_r2l", COMMON, "pt_rodeo_stryder_trans_r2l" )
+	AddPose( "pt_rodeo_back_right_to_front", "pt_rodeo_trans_r2f", COMMON, "pt_rodeo_stryder_trans_r2f" )
+	AddPose( "pt_rodeo_back_left_to_back_right", "pt_rodeo_trans_l2r", COMMON, "pt_rodeo_stryder_trans_l2r" )
+	AddPose( "pt_rodeo_back_left_to_front", "pt_rodeo_trans_l2f", COMMON, "pt_rodeo_stryder_trans_l2f" )
+	AddPose( "pt_rodeo_front_to_back_right", "pt_rodeo_trans_f2r", COMMON, "pt_rodeo_stryder_trans_f2r" )
+	AddPose( "pt_rodeo_front_to_back_left", "pt_rodeo_trans_f2l", COMMON, "pt_rodeo_stryder_trans_f2l" )
+	AddPose( "ptpov_rodeo_back_right_to_back_left", "ptpov_rodeo_trans_r2l" )
+	AddPose( "ptpov_rodeo_back_right_to_front", "ptpov_rodeo_trans_r2f" )
+	AddPose( "ptpov_rodeo_back_left_to_back_right", "ptpov_rodeo_trans_l2r" )
+	AddPose( "ptpov_rodeo_back_left_to_front", "ptpov_rodeo_trans_l2f" )
+	AddPose( "ptpov_rodeo_front_to_back_right", "ptpov_rodeo_trans_f2r" )
+	AddPose( "ptpov_rodeo_front_to_back_left", "ptpov_rodeo_trans_f2l" )
+}
+
+void function AddPose( string name, string atlas, string ogre = COMMON, string stryder = COMMON )
+{
+	file.poses[ name ] <- atlas
+	if ( ogre != COMMON )
+		file.poses[ "ogre " + name ] <- ogre
+	if ( stryder != COMMON )
+		file.poses[ "stryder " + name ] <- stryder
+}
+
+bool function ResourceTF2RodeoSpots_HasPose( string kind, string name )
+{
+	return ResourceTF2RodeoSpots_Pose( kind, name ) != ""
+}
+
+// "" for a name that is an alias of the game, or for a move that this body does not have.
+string function ResourceTF2RodeoSpots_Pose( string kind, string name )
+{
+	string own = kind + " " + name
+	if ( own in file.poses )
+		return file.poses[ own ]
+	return name in file.poses ? file.poses[ name ] : ""
+}

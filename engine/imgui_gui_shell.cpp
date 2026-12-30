@@ -1642,11 +1642,11 @@ void status_bar(App &a)
                 gap();
                 ui::status_hint("Ctrl+B", "Build RPAK");
                 gap();
-                ui::status_hint("Ctrl+S", "Save manifest");
+                ui::status_hint("Ctrl+S", "Save list");
                 gap();
                 ui::status_hint("Del", "Remove");
                 gap();
-                ui::status_hint("Tab", "Switch Properties and JSON");
+                ui::status_hint("Tab", "Switch Properties and Advanced");
             }
             else if (universal_tools_active())
             {

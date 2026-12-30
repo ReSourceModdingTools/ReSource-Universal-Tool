@@ -681,7 +681,7 @@ const std::vector<ShaderDesignReference> &shader_design_references(const std::st
 }
 
 /* ---------------------------------------------------------------- handoffs, drops, capture */
-/* Opens a design in ReShader: an empty string starts a new design, JSON text loads in place, anything else is the
+/* Opens a design in ReShader: an empty string is File, New, JSON text loads in place, anything else is the
    path of a design file. */
 void shader_designer_open(State &s, const std::string &designJson)
 {
@@ -825,13 +825,14 @@ bool shader_designer_capture_loading()
 }
 
 /* ---------------------------------------------------------------- commands and palette */
-void shader_design_save(State &s, ShaderDesigner &d, bool as)
+/* False when nothing was saved: no file chosen, or the file could not be written. */
+bool shader_design_save(State &s, ShaderDesigner &d, bool as)
 {
     std::string path = d.designPath;
     if (as || path.empty())
         path = pick(false, true);
     if (path.empty())
-        return;
+        return false;
     if (lower(path_text(path_utf8(path).extension())) != ".json")
         path += ".json";
     try
@@ -839,11 +840,35 @@ void shader_design_save(State &s, ShaderDesigner &d, bool as)
         write(path_utf8(path), shader_design_json(d));
         d.designPath = path;
         RSR_TUT_EVENT("reshader.saved");
+        return true;
     }
     catch (const std::exception &e)
     {
         s.error = e.what();
     }
+    return false;
+}
+bool shader_design_unsaved(const ShaderDesigner &d);
+/* Asked before the open shader is cleared. False keeps it open. */
+bool shader_design_confirm_clear(State &s, ShaderDesigner &d)
+{
+    if (!shader_design_unsaved(d))
+        return true;
+    const int answer = MessageBoxW(GetActiveWindow(), L"The shader has unsaved changes. Save them first?", L"ReShader",
+                                   MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDYES)
+        return shader_design_save(s, d, false);
+    return answer == IDNO;
+}
+/* Back to no shader and no game material. */
+void shader_design_clear(ShaderDesigner &d)
+{
+    ShaderDesigner next;
+    next.rev = d.rev + 1;
+    next.autoOutput = d.autoOutput; // still deleted once the next compile replaces it
+    if (d.pending.valid())
+        d.pending.wait();
+    d = std::move(next);
 }
 void shader_design_run(State &s, ShaderDesigner &d, ShaderWorkspace &w)
 {
@@ -851,20 +876,13 @@ void shader_design_run(State &s, ShaderDesigner &d, ShaderWorkspace &w)
     d.cmd = ShaderDesignCmd::None;
     switch (cmd)
     {
-    case ShaderDesignCmd::New: {
-        ShaderDesigner next;
-        next.family = d.family;
-        next.referenceJson = d.referenceJson;
-        next.referenceLabel = d.referenceLabel;
-        next.abiJson = d.abiJson;
-        next.reflectFor = d.reflectFor;
-        next.rev = d.rev + 1;
-        next.autoOutput = d.autoOutput;
-        if (d.pending.valid())
-            d.pending.wait();
-        d = std::move(next);
+    case ShaderDesignCmd::New:
+        if (shader_design_confirm_clear(s, d))
+        {
+            shader_design_clear(d);
+            w.start = true;
+        }
         break;
-    }
     case ShaderDesignCmd::Open: {
         const auto p = pick();
         if (!p.empty())

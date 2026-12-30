@@ -143,7 +143,7 @@ RSR_TUTORIAL("reshader.basics", "reshader", "Start here", "What a shader is, and
         .focus("reshader.start.empty")
         .focus("reshader.start.convert")
         .focus("reshader.start.open")
-        .missing("The start page shows while no shader is open.");
+        .missing("The start page shows while no shader is open. New in the File menu opens it.");
     t.step("Open a finished shader",
            "It is easier to look around with something on screen. This practice shader is an orange surface with a "
            "blue glow. What you had open comes back when the tutorial ends.")
@@ -1016,8 +1016,8 @@ RSR_TUTORIAL("reshader.files", "reshader", "Save, open and drop files", "Keep yo
         .focus("reshader.menu.save_as")
         .missing("Save as... is in the File menu.");
     layers_step(t, "New",
-                "This starts an empty shader and keeps only the family and the game material. It does not ask whether you "
-                "want to save, so save your own work first. There is no need to click it now.")
+                "This closes the shader and its game material and opens the start page. When there are unsaved changes, "
+                "it first asks whether to save them. There is no need to click it now.")
         .target("kit.header_menu.File")
         .focus("reshader.menu.new")
         .missing("New is in the File menu.");

@@ -487,7 +487,7 @@ void reshader_start(ShaderDesigner &d, ShaderWorkspace &w, ImVec2 size)
         {"empty", "Start empty", "Add your own textures and effects", ui::Icon::Plus,
          [](ShaderDesigner &design, ShaderWorkspace &space) {
              reshader_show_tab(space, ReShaderTab::Material);
-             design.cmd = ShaderDesignCmd::New;
+             shader_design_clear(design);
          }},
         {"convert", "Convert TF|2 shaders", "Make them work in Apex Season 3", ui::Icon::RePort,
          [](ShaderDesigner &, ShaderWorkspace &space) { reshader_show_tab(space, ReShaderTab::Convert); }},

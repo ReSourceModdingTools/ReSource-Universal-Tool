@@ -70,6 +70,7 @@ class Model:
     keyvalues: bytes
     local_animations: int
     local_sequences: int
+    left_out: tuple = ()
 
 
 def parse_model(data, *, source_profile=None):
@@ -103,22 +104,18 @@ def parse_model(data, *, source_profile=None):
         body_count,
         body_offset,
     ) = unpack(data, '9i', 204 + shift)
-    # Source flex/mouth features have no faithful S3 counterpart. A flex descriptor is only a name: the meshes
-    # that use one are refused below.
-    unsupported = (
+    # S3 has no counterpart of the Source face tables, so a face keeps its neutral shape: the vertices are stored that way.
+    face = (
         ()
         if native8
         else ((268, 'flex controllers'), (276, 'flex rules'))
         + (((292, 'mouths'),) if version in (48, 49, 52) else ())
     )
-    for offset, label in unsupported:
+    left_out = []
+    for offset, label in face:
         count = unpack(data, 'i', offset + shift)[0]
         if count:
-            raise GeometryError(
-                f'Model contains {count} unsupported {label} at 0x{offset+shift:x}; '
-                'S3 has no corresponding Source facial-controller tables. '
-                'Bake authored deformation into supported skeletal animation/materials and recompile the source model'
-            )
+            left_out.append(label)
     materials = []
     for p in span(data, texture_offset, texture_count, 12 if native8 else studio('texture_stride', version)):
         relative = unpack(data, 'i', p)[0]
@@ -135,27 +132,17 @@ def parse_model(data, *, source_profile=None):
         for mp in span(data, bp + mo, nm, 136 if native8 else 148):
             name = bytes(data[mp : mp + 64]).split(b'\0', 1)[0].decode('utf-8', 'surrogateescape')
             typ, radius, nmesh, moff, nv, vi, ti, na, ao, ne, eo = unpack(data, 'if9i', mp + (68 if native8 else 64))
-            if na and not native8:
-                raise GeometryError(
-                    f'Submodel {name!r} has {na} local attachments at 0x{mp+92:x}; '
-                    'this local table layout/address base is unverified. '
-                    'Move named attachment points to the model-wide attachment table and recompile'
-                )
+            # No engine reads the attachment count of a submodel (attachments belong to the whole model), and old compilers
+            # let a long file name run over it.
             if ne and not native8:
-                raise GeometryError(
-                    f'Submodel {name!r} has {ne} eyeballs at 0x{mp+100:x}; '
-                    'S3 strips Source eyeball/controller records. '
-                    'Bake eye orientation into supported bones/materials and recompile'
-                )
+                left_out.append('moving eyes')
             meshes = []
             for me in span(data, mp + moff, nmesh, 92 if native8 else 116):
                 mat, _, count, offset, nflex, flex, mattyp, matparam, mid = unpack(data, '9i', me)
                 if nflex:
-                    raise GeometryError(
-                        f'Mesh at 0x{me:x} contains {nflex} vertex flex records; '
-                        'S3 strips Source vertex-flex tables. Bake deformation into skeletal animation before conversion'
-                    )
-                if mattyp or matparam:
+                    left_out.append('face shapes')
+                # Type 1 is the mesh of an eyeball, with the index of the eyeball.
+                if mattyp not in (0, 1) or (matparam and not mattyp):
                     raise GeometryError(
                         f'Mesh at 0x{me:x} uses Source material operations {mattyp}/{matparam}; '
                         'reauthor the material effect for a supported S3 shader before conversion'
@@ -180,7 +167,12 @@ def parse_model(data, *, source_profile=None):
         name = string(data, no) if no else bytes(data[16:80]).split(b'\0', 1)[0].decode('utf-8', 'surrogateescape')
     else:
         name = bytes(data[12:76]).split(b'\0', 1)[0].decode('utf-8', 'surrogateescape')
-    return Model(version, checksum, name, flags, bones, bodyparts, materials, dirs, skins, kv, n_anim, n_seq)
+    notes = ()
+    if left_out:
+        notes = (
+            f"Left out {', '.join(dict.fromkeys(left_out))}: Apex Season 3 has no counterpart. The face keeps its neutral shape.",
+        )
+    return Model(version, checksum, name, flags, bones, bodyparts, materials, dirs, skins, kv, n_anim, n_seq, notes)
 
 
 def embedded_companions(data):
@@ -529,9 +521,8 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
         out.extend(bytes(136 * len(body.models)))
         for mi, sub in enumerate(body.models):
             mp = model_records + 136 * mi
-            encoded = sub.name.encode('utf-8', 'surrogateescape')
-            if len(encoded) > 63:
-                raise GeometryError('Submodel name exceeds native 63-byte limit')
+            # The field holds 63 bytes and an end mark. Nothing looks a submodel up by this name.
+            encoded = sub.name.encode('utf-8', 'surrogateescape')[:63]
             out[mp : mp + len(encoded)] = encoded
             struct.pack_into('<if', out, mp + 68, sub.type, sub.radius)
             patch(mp + 76, len(sub.meshes), len(out) - mp, sub.vertex_count, sub.vertex_index, sub.tangent_index)
@@ -822,9 +813,7 @@ def convert_model(
         'source_sequence_descriptors_omitted': model.local_sequences,
         'static_resident_padding': bool(model.flags & 0x10),
         'texture_streaming_metadata': density_report,
-        'warnings': [
-            'Texture-streaming density uses an original conservative UV0 area-gradient estimate across LODs; native compiler bit identity and runtime mip residency are not verified.'
-        ],
+        'warnings': [],
     }
     report['ui_panels'] = len(panels)
     report['resolved_lod_material_replacements'] = len(added_materials)
@@ -965,8 +954,6 @@ def convert_rmdl8(data, *, vtx, vvd, vvc=None, vvw=None):
             'static_resident_padding': bool(model.flags & 0x10),
             'preserved_ui_panels': unpack(data, 'i', 300)[0],
             'texture_streaming_metadata': density_report,
-            'warnings': [
-                'Texture-streaming density uses an original conservative UV0 area-gradient estimate across LODs; native compiler bit identity and runtime mip residency are not verified.'
-            ],
+            'warnings': [],
         },
     )

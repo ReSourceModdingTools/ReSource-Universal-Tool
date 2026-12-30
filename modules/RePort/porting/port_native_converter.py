@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 import struct
-from resource_model.project import plan_project, verify_plan
+from resource_model.project import _identity as library_identity, plan_project, verify_plan
 from resource_model.project_execution import execute_project, writer_fingerprint, library_profile, library_job
 from resource_model.bundle import publish_bundle, asset_path
 from resource_model.rigs import parse_skeleton
@@ -330,6 +330,7 @@ def convert(
     surface_cache=None,
     source_surface_manifest=None,
     source_surface_cache=None,
+    notes=(),
 ):
     import port_models as existing
 
@@ -344,7 +345,8 @@ def convert(
     original = source.read_bytes()
     digest = hashlib.sha256(original).hexdigest()
     stem, _, route = _port_name(source, original)
-    bindings = resolve_libraries(source)
+    absent = []
+    bindings = resolve_libraries(source, absent=absent)
     adapt_slide = declares_viewmodel(original)
     profile = {
         'target': 'apex-s3',
@@ -353,8 +355,10 @@ def convert(
         'omit_physics': physics_mode == 'omit',
         'adapt_slide': adapt_slide,
         'preserve_compatible_physics': physics_mode == 'preserve',
-        'normal_tangent_profile': existing.required_model_frame_profile(original),
+        'normal_tangent_profile': existing.required_model_frame_profile(original, source),
     }
+    if absent:
+        profile['absent_libraries'] = sorted({library_identity(name) for name in absent})
     if surface_manifest is not None or surface_cache is not None:
         if collision_mapping is not None:
             raise ValueError('Choose target surface catalog or explicit collision mapping, not both')
@@ -416,51 +420,24 @@ def convert(
     for name, raw in outputs.items():
         if name.endswith(('.rmdl', '.rrig')):
             parse_skeleton(raw, 54)
-    warnings = ['Structural native validation passed; engine playback and composed-rig behavior remain unverified.']
+    warnings = list(notes)
     for converted in receipt['jobs'].values():
         report = converted.get('report', {})
         diagnostic = report.get('collision_conversion', {})
-        notes = report.get('warnings', [])
-        if not isinstance(notes, list) or any(not isinstance(note, str) for note in notes):
+        converter_notes = report.get('warnings', [])
+        if not isinstance(converter_notes, list) or any(not isinstance(note, str) for note in converter_notes):
             raise ValueError('Native conversion warnings must be a list of text diagnostics')
         collision_notes = diagnostic.get('warnings', [])
         if not isinstance(collision_notes, list) or any(not isinstance(note, str) for note in collision_notes):
             raise ValueError('Native collision warnings must be a list of text diagnostics')
-        notes = notes + collision_notes
-        for note in notes:
+        for note in converter_notes + collision_notes:
             if note not in warnings:
                 warnings.append(note)
     catalog = plan.profile.get('surface_catalog')
-    if catalog is not None:
-        for role, record in (('target', catalog), ('source', catalog.get('source_catalog'))):
-            if record is None:
-                continue
-            cached = record.get('cache')
-            if cached:
-                warnings.append(
-                    f"Collision {role} catalog provenance: parsed {record.get('engine_profile')} cache "
-                    f"{cached['path']} (SHA-256 {cached['sha256']}); original game paths are provenance only."
-                )
-            else:
-                warnings.append(
-                    f"Collision {role} catalog provenance: selected manifest {record.get('manifest')}; "
-                    'operational input hashes are retained in surface_catalog.'
-                )
-            if role == 'source' and record.get('id_policy') == 'unresolved':
-                warnings.append(
-                    'Source surface definitions are retained, but numeric IDs remain unresolved; no ordering-based ID '
-                    'remap was performed.'
-                )
-    if materials:
-        warnings.append(
-            f'{len(materials)} material references retained as external dependencies; matching converted '
-            'materials must be supplied. No material substitutions were made.'
-        )
     physics = _physics_report(source, original, model, outputs, physics_mode)
     if physics['source_bytes'] and not physics['collision_preserved']:
         warnings.append(
-            f"Omitted {physics['source_bytes']} bytes of unconverted source physics; "
-            'visual-only output retains model hitboxes.'
+            'The collision of the source model was left out. Bullets still hit the model through its hitboxes.'
         )
     if root_job['report'].get('ragdoll_problem'):
         warnings.append(root_job['report']['ragdoll_problem'])
@@ -475,18 +452,13 @@ def convert(
     for piece in pieces:
         if piece['file'] is None:
             warnings.append(
-                f"Break piece has no source model here: {piece['source']}. The game looks for {piece['model']}."
+                f"The break piece {piece['source']} is not in your source files. The game looks for {piece['model']}."
             )
     included = _included_reports(plan, receipt, plan.requested[0])
     adaptations = _adaptation_reports(receipt, outputs)
-    if included:
-        warnings.append(
-            'Included animation libraries retain independent skeletons and ordered rig references; offline checks do '
-            'not prove runtime composition.'
-        )
     if adaptations:
         warnings.append(
-            'Added S3 two-handed slide-entry selectors while preserving original motion and sequence identities.'
+            'Added the animation that starts a slide with both hands on the weapon, made from the sprint animation of the model.'
         )
     rigid = bool(struct.unpack_from('<I', model, 156)[0] & 0x10)
     static_report = (
@@ -543,12 +515,4 @@ def convert(
         raise InterruptedError('Cancelled before publication')
     verify_plan(plan)
     publish_bundle(payloads, destination)
-    if emit:
-        emit(
-            {
-                'kind': 'log',
-                'message': 'Converted with original in-process native writers; no converter executable launched',
-                'verbose': False,
-            }
-        )
     return result

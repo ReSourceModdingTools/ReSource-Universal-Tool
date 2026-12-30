@@ -188,7 +188,7 @@ void models_page(State &s)
     {
         int result = 0;
         if (report_header(s, {}, {}, &result))
-            ImGui::TextWrapped("Backend unavailable: %s", str(group, "error").c_str());
+            ImGui::TextWrapped("Model conversion could not start: %s", str(group, "error").c_str());
         return;
     }
     if (s.action >= int(actions.Size()))
@@ -449,9 +449,7 @@ void models_page(State &s)
             ImGui::SetNextItemWidth(120 * m.scale);
             ImGui::InputText("##workers", &workers);
             RSR_TUT_TARGET("converter.prepared.workers");
-            tip("auto or 1 to 64. Bounded by CPU cores and available RAM. "
-                "Shader and material GPU stages use at most two simultaneous jobs. "
-                "Every asset gets a separate output path and process boundary.");
+            tip("How many models convert at the same time. auto picks what this PC can handle.");
             ImGui::EndPopup();
         }
         RSR_TUT_STATE("converter.prepared.menu_shown", ImGui::IsPopupOpen("prepared-menu"));
@@ -799,7 +797,7 @@ void report_models_lane(State &s)
     const int tool = catalog_tool_index(s, "models");
     if (tool < 0)
     {
-        ImGui::TextWrapped("The command catalog is missing.");
+        ImGui::TextWrapped("Model conversion could not start: part of RUT is missing. Install RUT again.");
         return;
     }
     s.tool = tool;

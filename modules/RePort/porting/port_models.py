@@ -775,26 +775,35 @@ _FRAME_PROFILES = OrderedDict()
 _FRAME_LOCK = threading.Lock()
 
 
-def required_model_frame_profile(data):
+def required_model_frame_profile(data, source=None):
     """Use native float TBN when Source53 physically contains zero normals.
 
     This is data-preserving layout selection, not normal repair. The matching
     material context must explicitly select an admitted float-input shader.
+    Positions outside the packed range need it too. source is the model file, for versions with their vertices beside it.
     """
     from resource_model.model import parse_model, embedded_companions
     from resource_model.geometry import vvd_summary
 
-    if data[:4] != b'IDST' or _hdr(data, 'version') != 53:
+    if data[:4] != b'IDST' or _hdr(data, 'version') not in (48, 49, 52, 53):
         return 'packed'
-    key = hashlib.sha256(data).digest()
+    embedded = embedded_companions(data)
+    stored = bool(embedded.get('vvd'))
+    if not stored and source is not None:
+        for kind in ('vvd', 'vvc'):
+            if (file := Path(source).with_suffix('.' + kind)).is_file():
+                embedded[kind] = file.read_bytes()
+    if not embedded.get('vvd'):
+        return 'packed'
+    digest = hashlib.sha256(data)
+    if not stored:
+        digest.update(hashlib.sha256(embedded['vvd']).digest())
+    key = digest.digest()
     with _FRAME_LOCK:
         if key in _FRAME_PROFILES:
             _FRAME_PROFILES.move_to_end(key)
             return _FRAME_PROFILES[key]
     model = parse_model(data)
-    embedded = embedded_companions(data)
-    if not embedded.get('vvd'):
-        return 'packed'
     from resource_model.concurrency import resolve_execution
 
     resolve_execution(
@@ -809,9 +818,9 @@ def required_model_frame_profile(data):
     )
     profile = (
         'float32'
-        if zero_normal
+        if (zero_normal and stored)
         or (
-            model.bone_count > 1
+            not model.flags & 0x10
             and any(
                 not 0 <= round((axis + bias) * 1024) < limit
                 for corner in (low, high)
@@ -1096,7 +1105,7 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         from resource_model.companions import companion_files
         from resource_model.source_project import resolve_libraries
 
-        libraries = [Path(path) for path in resolve_libraries(source, root=root).values()]
+        libraries = [Path(path) for path in resolve_libraries(source, root=root, absent=[]).values()]
         found.update(libraries)
         found.update(file for model in (source, *libraries) for file in companion_files(model))
         if (skins := source.with_suffix(runtime_skins.SUFFIX)).is_file():
@@ -1111,7 +1120,7 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         "draw_family": draw_family,
         "packed_vertex_color": packed_vertex_color,
         "mesh_vertex_color": mesh_vertex_color,
-        "normal_tangent_profile": required_model_frame_profile(data),
+        "normal_tangent_profile": required_model_frame_profile(data, source),
     }
 
 
@@ -1807,7 +1816,7 @@ def convert_model(
             backend=backend,
             converted_before=converted_before,
         )
-        result['warnings'].append(f'Visual-only model {source}. Collision omitted because {problem}')
+        result['warnings'].append(f'{Path(source).name} was ported without its collision: {problem}')
         return result
     # Use the same explicit hull budget in preflight and in the native writer.
     # Otherwise map mode drops reconcilable hulls before planning ever runs.
@@ -1819,6 +1828,7 @@ def convert_model(
     info = inspect_model(source, physics_mode=physics_mode, collision_tolerance=budget)
     if not info['supported']:
         raise ValueError(info['note'])
+    notes = [row['message'] for row in info['diagnostics'] if row['code'] == 'left_out']
     if info.get('role') == 'animation-library':
         # Surface lists describe the two games. Only a mapping speaks about this file.
         if collision_mapping is not None:
@@ -1839,6 +1849,7 @@ def convert_model(
             cancel=cancel,
             workers=workers,
             backend=backend,
+            notes=notes,
         )
     from port_native_converter import convert
 
@@ -1859,4 +1870,5 @@ def convert_model(
         source_surface_manifest=source_surface_manifest,
         source_surface_cache=source_surface_cache,
         converted_before=converted_before,
+        notes=notes,
     )

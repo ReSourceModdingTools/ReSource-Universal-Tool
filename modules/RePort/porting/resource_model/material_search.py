@@ -5,10 +5,6 @@ from pathlib import Path
 LEGACY_VERSIONS = (48, 49, 52)
 
 
-class MaterialSearchError(ValueError):
-    pass
-
-
 def _route(folder, name):
     parts = (folder + '/' + name).replace('\\', '/').split('/')
     return '/'.join(part for part in parts if part)
@@ -22,34 +18,26 @@ def asset_root(source, root=None):
     return models.parent if models else None
 
 
-def model_material_names(model, source, *, root=None):
+def model_material_names(model, source, *, root=None, absent=None):
     """Full names of a model's materials, from the material files beside it.
 
     1 search folder needs no file. With several, the first one that has the file wins, as in the engine.
-    A name that no folder has is refused when more than 1 real folder is left to choose from.
+    A name that no folder has belongs to the first real folder. When there was more than 1 to choose from, absent gets it.
     """
     if model.version not in LEGACY_VERSIONS:
         return list(model.materials)
     folders = list(dict.fromkeys(_route(folder, '') for folder in model.material_dirs)) or ['']
     real = [folder for folder in folders if folder] or ['']
     base = asset_root(source, root)
-    result, absent = [], []
+    result = []
     for name in model.materials:
         routes = [_route(folder, name) for folder in folders]
         found = None
         if len(routes) > 1 and base is not None:
             found = next((r for r in routes if (base / 'materials' / (r + '.vmt')).is_file()), None)
         if found is None:
-            if len(real) > 1:
+            if len(real) > 1 and absent is not None:
                 absent.append(name)
-                continue
             found = _route(real[0], name)
         result.append(found)
-    if absent:
-        raise MaterialSearchError(
-            'No material file in any of the model\'s search folders: '
-            + ', '.join(absent)
-            + '; folders: '
-            + ', '.join(folder or '(root)' for folder in folders)
-        )
     return result

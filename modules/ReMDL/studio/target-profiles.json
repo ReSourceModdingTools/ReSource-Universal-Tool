@@ -9,7 +9,7 @@
   ],
   "outputs": [
     {"id": "rmdl", "label": "RMDL", "default": true},
-    {"id": "rrig", "label": "RRIG", "default": false},
-    {"id": "rseq", "label": "RSEQ", "default": false}
+    {"id": "rrig", "label": "RRIG", "default": true},
+    {"id": "rseq", "label": "RSEQ", "default": true}
   ]
 }

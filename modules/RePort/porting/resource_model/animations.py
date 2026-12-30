@@ -307,15 +307,15 @@ def _compressed_ik_sample_count(frames, first, start, end):
         or not 0 <= first < frames
         or not all(math.isfinite(value) for value in (start, end))
         or not 0 <= start <= 1
-        or not start <= end <= 2
+        or not start <= end
     ):
         raise AnimationError('unverified wrapping or out-of-range IK error sample span')
     # Mirror only the format's f32 arithmetic boundaries, not its evaluator.
     difference = struct.unpack('<f', struct.pack('<f', end - start))[0]
     # The native S3 consumer clamps against end-start without a one-cycle
-    # restriction. Keep the bounded stored end <= 2 above.
+    # restriction. An end past 2 cycles only stores samples that no cycle reaches.
     span = struct.unpack('<f', struct.pack('<f', (frames - 1) * difference))[0]
-    return math.ceil(span) + 1
+    return _count(math.ceil(span) + 1, 16000000)  # The sample budget of 1 animation, see build_sequences.
 
 
 def _source_ik_grid_count(frames, first, start, end):
@@ -579,7 +579,7 @@ def _metadata(r, base, bones, version):
         except ValueError as error:
             raise AnimationError(str(error)) from error
     reserved = (
-        range(192, 212, 4)
+        range(200, 212, 4)  # 192 and 196 are the animation tags, see source_features_left_out.
         if version == 49
         else range(200, 212, 4) if version == 52 else range(200, 232, 4) if version == 53 else ()
     )
@@ -623,6 +623,16 @@ def model_sequence_names(data):
         raise AnimationError(f"unsupported animation model version {version}")
     n, table = r.unpack("<ii", studio('localseq_pair', version))
     return [_name(r, table + i * studio('seqdesc_stride', version), 4) for i in range(_count(n, r))]
+
+
+def source_features_left_out(data):
+    """Plain notes on the animation features of a source model that Season 3 has no counterpart for."""
+    r = Reader(data)
+    if r.i32(4) != 49:
+        return ()
+    n, table = r.unpack("<ii", studio('localseq_pair', 49))
+    tagged = sum(r.i32(table + i * studio('seqdesc_stride', 49) + 196) > 0 for i in range(_count(n, r)))
+    return (f'Left out the animation tags of {tagged} sequences: Apex Season 3 has no counterpart.',) if tagged else ()
 
 
 def model_sequence_events(data):
@@ -3239,8 +3249,6 @@ def convert_model_sequences(
     for index in selected:
         base = seq_table + index * studio('seqdesc_stride', version)
         seq = _metadata(r, base, bones, version)
-        if not seq.name or any(ch in seq.name for ch in ("/", "\\", ":")) or seq.name in (".", ".."):
-            raise AnimationError("sequence label is not a safe filename")
         if seq.scalars.get(12, 0) & 32:
             raise AnimationError("unresolved override sequence")
         for layer in seq.layers:
@@ -3272,7 +3280,7 @@ def convert_model_sequences(
                 reject = (44, 48, *range(60, 92, 4))
                 data_offset, section_offset, interval = r.i32(p + 32), r.i32(p + 52), r.i32(p + 56)
             else:
-                reject = (28, *range(studio('animdesc_unused_start', version), 52, 4), 68, 72, 76, 88, 92, 96)
+                reject = (28, *range(studio('animdesc_unused_start', version), 52, 4), 72, 76)
                 data_offset, section_offset, interval = r.i32(p + 56), r.i32(p + 80), r.i32(p + 84)
             hierarchy_count_field = studio('animdesc_hierarchy_count', version)
             hierarchy_count = _count(r.i32(p + hierarchy_count_field), r)
@@ -3318,8 +3326,13 @@ def convert_model_sequences(
                 anim.movement = (scales, axes)
             if version in (49, 52, 53):
                 ik_count_offset, ik_table_offset, ik_stride = (36, 40, 140) if version == 53 else (60, 64, 152)
-                for i in range(_count(r.i32(p + ik_count_offset), r)):
-                    q = p + r.i32(p + ik_table_offset) + i * ik_stride
+                ik_table, model_reader, rule_data = p + r.i32(p + ik_table_offset), r, data
+                if version == 49 and r.i32(p + ik_count_offset) and not r.i32(p + 64) and r.i32(p + 52):
+                    # The rules lie in the .ani file with the frames, and all their offsets are relative to themselves.
+                    rule_data = ani_block(r.i32(p + 52))
+                    ik_table, r = r.i32(p + 68), Reader(rule_data)
+                for i in range(_count(model_reader.i32(p + ik_count_offset), model_reader)):
+                    q = ik_table + i * ik_stride
                     r.slice(q, ik_stride)
                     start_frame_offset, error_offset = (64, 68) if version == 53 else (68, 72)
                     cycle_offset, attachment_offset = (72, 100) if version == 53 else (76, 120)
@@ -3362,7 +3375,7 @@ def convert_model_sequences(
                             f32 = lambda x: struct.unpack('<f', struct.pack('<f', x))[0]
                             coordinate = f32(f32(f32(end_cycle - start_cycle) * (frames - 1)) + begin)
                             axes = _source_ik_signed_sections(
-                                data, h, offsets, first_section, coordinate - int(coordinate)
+                                rule_data, h, offsets, first_section, coordinate - int(coordinate)
                             )
                             if conversion_report is not None:
                                 conversion_report.setdefault('source_ik_signed_tables', []).append(
@@ -3385,7 +3398,7 @@ def convert_model_sequences(
                         axes = []
                         for delta in offsets:
                             samples = (
-                                source_rle_values(data, h + delta, stored_count)
+                                source_rle_values(rule_data, h + delta, stored_count)
                                 if delta and stored_count
                                 else [0] * stored_count
                             )
@@ -3405,6 +3418,7 @@ def convert_model_sequences(
                         compressed = (scales, axes)
                         error_data = MixedIKErrors(error_data, compressed) if error_data is not None else compressed
                     anim.ik_rules.append((metadata, attachment, error_data))
+                r = model_reader
             section_count = (frames - 1) // interval + 2 if interval else 1
             remaining = frames - 1
             hierarchy_base_samples = None

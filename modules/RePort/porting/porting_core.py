@@ -1790,9 +1790,9 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
         if path.suffix.lower() != '.mdl':
             continue
         with path.open('rb') as stream:
-            if stream.read(8) not in (struct.pack('<4sI', b'IDST', v) for v in (52, 53)):
+            if stream.read(8) not in (struct.pack('<4sI', b'IDST', v) for v in (48, 49, 52, 53)):
                 continue
-        libraries = resolve_libraries(path)
+        libraries = resolve_libraries(path, absent=[])
         key = keys.key(row, index, libraries=libraries)
         if libraries:
             animated.append((index, row, key, sorted(set(libraries.values()))))
@@ -1956,11 +1956,6 @@ def _relink_bundle(task, links_by_frame, allow_external):
         if conversion_receipt.is_file():
             receipt = json.loads(conversion_receipt.read_bytes())
             receipt['material_relink'] = linked
-            receipt['warnings'] = [
-                w
-                for w in receipt.get('warnings', [])
-                if 'material references retained as external dependencies' not in w
-            ]
             conversion_receipt.write_text(json.dumps(receipt, indent=2), encoding='utf-8')
         if linked.get('unresolved') and not allow_external:
             raise ValueError(
@@ -2542,11 +2537,7 @@ def run_port(rows, options, emit=None, cancel=None):
                     projects.append(Path(converted['manifest']))
                 else:
                     native.extend(scan([converted.get('asset_root', job)], target, dependencies, emit, cancel))
-                report['warnings'].extend(
-                    w
-                    for w in converted.get('warnings', [])
-                    if 'material references retained as external dependencies' not in w
-                )
+                report['warnings'].extend(converted.get('warnings', []))
                 converted_models.append((str(source), converted))
             else:
                 raise ValueError('No conversion adapter for ' + row['action'])

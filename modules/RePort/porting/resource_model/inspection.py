@@ -6,8 +6,8 @@ import struct
 
 from .companions import SOURCE_COMPANIONS
 from .model import parse_model, embedded_companions
-from .rigs import parse_skeleton
-from .animations import model_sequence_names
+from .rigs import parse_skeleton, reshaped_hitboxes
+from .animations import model_sequence_names, source_features_left_out
 from .source_project import resolve_libraries
 from .physics import inspect_physics
 from .concurrency import memory_byte_budget, INT32_FORMAT_MAX
@@ -177,16 +177,28 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
         result['bone_controllers'] = controllers
         if controllers:
             diagnostic(
-                'unverified_bone_controller_layout',
-                f'Source declares {controllers} bone controllers; faithful target controller relocation is not yet verified',
+                'left_out',
+                f'Left out {controllers} bone controllers: game code turns these bones in Source games. They keep their rest pose.',
+                'warning',
             )
-        from .material_search import MaterialSearchError, model_material_names
+        from .material_search import model_material_names
 
-        try:
-            result['materials'] = model_material_names(model, source, root=root)
-        except MaterialSearchError as error:
-            diagnostic('ambiguous_material_directories', error)
-            result['materials'] = []
+        absent = []
+        result['materials'] = model_material_names(model, source, root=root, absent=absent)
+        if absent:
+            diagnostic(
+                'left_out',
+                f"No material file was found for {', '.join(dict.fromkeys(absent))}. Add the materials folder of the model, or port the materials separately.",
+                'warning',
+            )
+        for note in (*model.left_out, *skeleton.left_out, *source_features_left_out(data)):
+            diagnostic('left_out', note, 'warning')
+        if turned := reshaped_hitboxes(data):
+            diagnostic(
+                'left_out',
+                f'{turned} hitboxes are turned boxes or capsules. Apex Season 3 has only straight boxes, so each became the box around it.',
+                'warning',
+            )
         embedded = embedded_companions(data)
         offsets = struct.unpack_from('<4i', data, 0x1AC) if version == 53 else (0, 0, 0, 0)
         physics = []
@@ -228,7 +240,7 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
                 if kind not in result['companion_details'] and kind not in result['embedded_geometry']:
                     diagnostic(
                         'missing_geometry_companion',
-                        f'Model geometry requires {kind.upper()} data, embedded or as a matching external companion',
+                        f'The .{kind} file of the model is missing. Put it in the same folder as the .mdl file.',
                     )
         selected = {}
         for kind in ('vtx', 'vvd', 'vvc'):
@@ -350,7 +362,14 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
                 'warning',
             )
         try:
-            libraries = resolve_libraries(source, root=root)
+            absent_libraries = []
+            libraries = resolve_libraries(source, root=root, absent=absent_libraries)
+            for name in absent_libraries:
+                diagnostic(
+                    'left_out',
+                    f'The animations of {name} are left out: the file is not in the folder of the model. Add it and port again to have them.',
+                    'warning',
+                )
             for identity, file in libraries.items():
                 item = summary(read(file))
                 result['included_models'].append({'identity': identity, **item})
@@ -365,10 +384,8 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
         result['companions'] = list(dict.fromkeys(physical))
         diagnostic('conversion_not_executed', result['validation_scope'], 'info')
         result['supported'] = not any(row['severity'] == 'error' for row in result['diagnostics'])
-        result['note'] = (
-            f"{result['profile']} {result['role']}: {result['bones']} bones, {result['sequences']} sequences; "
-            'original in-process native writers require no model/animation converter executables'
-        )
+        kind = 'Animation file' if result['role'] == 'animation-library' else 'Model'
+        result['note'] = f"{kind} with {result['bones']} bones and {result['sequences']} animations."
     except (OSError, ValueError, UnicodeError, struct.error) as error:
         diagnostic('invalid_or_unsupported_source', error)
     if not result['supported']:

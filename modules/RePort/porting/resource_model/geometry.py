@@ -222,6 +222,46 @@ class VtxData:
     material_replacements: list
 
 
+def _vtx_record_sizes(data, source_version):
+    """(strip group, strip) record sizes of a VTX file.
+
+    Newer compilers put 8 more bytes in both, and a model of version 49 can come from either kind. The file does not say
+    which, but with the wrong size its tables run out of the file or into each other.
+    """
+    known = [
+        (studio('vtx_stripgroup_size', version), studio('vtx_strip_size', version)) for version in (source_version, 48, 49)
+    ]
+    for group_size, strip_size in dict.fromkeys(known):
+        tables = []
+
+        def table(at, count, size):
+            found = span(data, at, count, size)
+            if count:
+                tables.append((at, at + count * size))
+            return found
+
+        try:
+            lod_count, body_count, body_at = unpack(data, 'i', 20)[0], *unpack(data, '2i', 28)
+            for bp in span(data, body_at, body_count, 8):
+                models, at = unpack(data, '2i', bp)
+                for mp in span(data, bp + at, models, 8):
+                    for lp in span(data, mp + unpack(data, 'i', mp + 4)[0], lod_count, 12):
+                        meshes, at = unpack(data, '2i', lp)
+                        for me in span(data, lp + at, meshes, 9):
+                            groups, at = unpack(data, '2i', me)
+                            for gp in table(me + at, groups, group_size):
+                                vertices, vertex_at, indices, index_at, strips, strip_at = unpack(data, '6i', gp)
+                                table(gp + vertex_at, vertices, 9)
+                                table(gp + index_at, indices, 2)
+                                table(gp + strip_at, strips, strip_size)
+        except GeometryError:
+            continue
+        tables = sorted(set(tables))
+        if all(first[1] <= second[0] for first, second in zip(tables, tables[1:])):
+            return group_size, strip_size
+    return known[0]
+
+
 def parse_vtx(data, checksum=None, source_version=49):
     version = unpack(data, 'i', 0)[0]
     if version != 7:
@@ -247,8 +287,8 @@ def parse_vtx(data, checksum=None, source_version=49):
                 entries.append((material, data[start:end].decode('utf-8', 'surrogateescape')))
             replacements.append(entries)
     bodyparts = []
-    sgsize = studio('vtx_stripgroup_size', source_version)
-    stripsize = studio('vtx_strip_size', source_version)
+    sgsize, stripsize = _vtx_record_sizes(data, source_version)
+    topology = sgsize == studio('vtx_stripgroup_size', 49)
     for bp in span(data, boff, nb, 8):
         nm, moff = unpack(data, '2i', bp)
         models = []
@@ -262,16 +302,14 @@ def parse_vtx(data, checksum=None, source_version=49):
                 meshes = []
                 for me in span(data, lp + meshoff, nmesh, 9):
                     nsg, sgoff, flags = unpack(data, '2iB', me)
-                    if flags:
+                    # Bits 1 and 2 only say that the mesh is teeth or eyes. Compilers leave the byte of an empty mesh unset.
+                    if nsg and flags & ~3:
                         raise GeometryError(f'Unsupported VTX mesh feature flags 0x{flags:x}')
                     groups = []
                     for gp in span(data, me + sgoff, nsg, sgsize):
                         nv, vo, ni, io, ns, so, gf = unpack(data, '6iB', gp)
-                        if gf & 4:
-                            raise GeometryError(
-                                'VTX delta-flex strip groups require Source vertex-flex data stripped in S3; bake deformation into skeletal animation and recompile'
-                            )
-                        if source_version >= 49 and unpack(data, 'i', gp + 25)[0]:
+                        # Bit 4 marks vertices that a face shape can move. They are stored in the neutral shape.
+                        if topology and unpack(data, 'i', gp + 25)[0]:
                             raise GeometryError(
                                 'VTX subdivision topology has no verified native triangle-list mapping; bake tessellation into explicit triangles and recompile'
                             )
@@ -286,7 +324,7 @@ def parse_vtx(data, checksum=None, source_version=49):
                                 raise GeometryError('Invalid VTX strip range')
                             if sf != 1 or sn % 3:
                                 raise GeometryError(f'Only triangle-list strips are supported (flags 0x{sf:x})')
-                            if source_version >= 49 and unpack(data, 'i', sp + 27)[0]:
+                            if topology and unpack(data, 'i', sp + 27)[0]:
                                 raise GeometryError(
                                     'VTX strip topology has no verified native triangle-list mapping; bake tessellation into explicit triangles and recompile'
                                 )

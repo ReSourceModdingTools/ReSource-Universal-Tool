@@ -93,7 +93,7 @@ def reuse_animation_library(source, destination, projects, emit=None):
 
 
 def convert_animation_library(
-    source, destination, dependencies, namespace, emit=None, cancel=None, *, workers=1, backend=None
+    source, destination, dependencies, namespace, emit=None, cancel=None, *, workers=1, backend=None, notes=()
 ):
     """Convert a standalone local animation library with original native writers."""
     from resource_model.bundle import asset_path, publish_bundle
@@ -110,9 +110,9 @@ def convert_animation_library(
         raise ValueError('Choose a new animation library destination')
     if cancel is not None and cancel.is_set():
         raise InterruptedError('Cancelled before library conversion')
-    if resolve_libraries(source):
+    if resolve_libraries(source, absent=[]):
         raise ValueError(
-            'Standalone library includes require a consuming model project with ordered native rig bindings'
+            'This file has only animations and uses other animation files. Port the model that uses it instead.'
         )
     original = source.read_bytes()
     digest = hashlib.sha256(original).hexdigest()
@@ -135,9 +135,7 @@ def convert_animation_library(
             (bone.name.decode('utf8', 'surrogateescape'), struct.unpack_from('<i', bone.target_record, 4)[0])
             for bone in skeleton.bones
         ],
-        'warnings': [
-            'Original native library conversion passed offline validation; runtime playback is not established.'
-        ],
+        'warnings': list(notes),
         'material_references': [],
         'static_geometry': None,
         'viewmodel_illumination_center': None,

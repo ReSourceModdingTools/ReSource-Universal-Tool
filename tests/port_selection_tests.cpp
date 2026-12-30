@@ -66,6 +66,13 @@ void test_port_selection()
     {
     }
     check(handled == 2 && slot.empty());
+
+    // A file of another kind between good ones stops none of them.
+    ps::Document list;
+    auto left = ps::add_packages(list, {"C:/a.rpak", "C:/note.txt", "C:/b.VPK", "c:/A.RPAK"}, true);
+    check(list.Size() == 2 && left == std::vector<std::string>{"C:/note.txt"});
+    left = ps::add_packages(list, {"C:/c.vpk", "C:/d.rpak"}, false);
+    check(list.Size() == 3 && left == std::vector<std::string>{"C:/c.vpk"});
 }
 }
 #ifdef RSR_PORT_SELECTION_TEST_MAIN

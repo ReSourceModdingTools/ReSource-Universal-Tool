@@ -3,6 +3,7 @@
 #include "foundation/core.hpp"
 #include "rapidjson/document.h"
 #include <string>
+#include <vector>
 
 namespace rsr::port_selection
 {
@@ -58,6 +59,29 @@ inline void merge(Document &d, const Document &request)
             add(d, field, item);
     if (request.HasMember("asset") && request["asset"].IsObject())
         add(d, "assets", request["asset"]);
+}
+// Adds packages to a list of paths, each 1 time. Those the list does not take come back; they stop none of the others.
+inline std::vector<std::string> add_packages(Document &list, const std::vector<std::string> &paths, bool source)
+{
+    if (!list.IsArray())
+        list.SetArray();
+    std::vector<std::string> refused;
+    for (const auto &path : paths)
+    {
+        const auto ext = path_utf8(path).extension().wstring();
+        if (_wcsicmp(ext.c_str(), L".rpak") && (!source || _wcsicmp(ext.c_str(), L".vpk")))
+        {
+            refused.push_back(path);
+            continue;
+        }
+        const Value item(path.c_str(), list.GetAllocator());
+        bool held = false;
+        for (const auto &old : list.GetArray())
+            held |= same(item, old);
+        if (!held)
+            list.PushBack(Value(item, list.GetAllocator()), list.GetAllocator());
+    }
+    return refused;
 }
 // Takes the request out of its hand-over slot, so 1 request is handled once: a bad one is reported and gone, and
 // the same file sent again later is a new request.

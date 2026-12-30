@@ -911,23 +911,17 @@ void porting_ui(State &s)
         auto &text = pref((std::string(kind) + "-packages").c_str(), "[]");
         J doc;
         doc.Parse(text.c_str());
-        if (!doc.IsArray())
-            doc.SetArray();
-        for (auto &path : paths)
-        {
-            auto ext = path_utf8(path).extension().wstring();
-            if (_wcsicmp(ext.c_str(), L".rpak") && (!source || _wcsicmp(ext.c_str(), L".vpk")))
-                throw Error("Choose an existing " + std::string(kind) + " RPAK" + (source ? " or VPK" : ""));
-            bool exists = false;
-            for (auto &item : doc.GetArray())
-                if (item.IsString() && !_stricmp(item.GetString(), path.c_str()))
-                    exists = true;
-            if (!exists)
-                doc.PushBack(V(path.c_str(), doc.GetAllocator()), doc.GetAllocator());
-        }
+        const auto refused = port_selection::add_packages(doc, paths, source);
         text = json(doc);
-        if (!paths.empty())
+        if (refused.size() < paths.size())
             rescan();
+        if (!refused.empty())
+        {
+            std::string names;
+            for (const auto &path : refused)
+                names += (names.empty() ? "" : ", ") + path_text(path_utf8(path).filename());
+            throw Error("Not added, only RPAK" + std::string(source ? " and VPK" : "") + " packages fit here: " + names);
+        }
     };
     auto removePackage = [&](const char *kind) {
         auto &selected = pref((std::string(kind) + "-selected").c_str());

@@ -924,6 +924,10 @@ def import_weapon(config, project, folders=None, scripts=None, namespace=None, w
         globals_ += [g for g in re.findall(SCRIPTS["global_function_pattern"], text) if g not in callbacks]
     manifest = _manifest(weapon, namespace, source_profile, str(config))
     manifest["request"]["source_scripts"] = copied
+    if springs := next((path for folder in folders if (path := Path(folder) / PROJECT["springs"]).is_file()), None):
+        # The weapon names its view kick spring; the port compares it with the one of the target game.
+        shutil.copy2(springs, project / PROJECT["source_springs"])
+        manifest["request"]["source_springs"] = PROJECT["source_springs"]
     (project / PROJECT_FILE).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return dict(
         schema="resource-rearmory-import-v1",

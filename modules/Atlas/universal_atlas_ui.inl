@@ -127,8 +127,18 @@ enum class SheetRole
     Tutorial,
     Return
 };
+/* What an export writes: a sheet with images is unsaved while it differs from its last export. */
+struct Arrangement
+{
+    std::vector<fs::path> sources;
+    std::vector<std::string> names;
+    AtlasOptions options;
+    std::string name;
+    bool operator==(const Arrangement &) const = default;
+};
 struct Sheet
 {
+    Arrangement exported;
     int lastJob = 0;
     std::string lastJobText, lastExport, status, error;
     std::vector<fs::path> sources;
@@ -184,6 +194,7 @@ struct Ui
     double clock = 0;
     unsigned frame = 0;
     std::string name = "my_atlas", output, error, status;
+    Arrangement exported, exporting; /* the sheet as last exported, and as the running export writes it */
     /* M6 organisation and view state */
     std::vector<FrameMeta> meta;
     std::vector<char> picked;
@@ -464,6 +475,7 @@ void start_export()
         throw Error("Choose a new output folder");
     auto result = *s.result;
     auto name = s.name;
+    s.exporting = {s.sources, s.names, s.options, s.name};
     s.exportInputs.clear();
     s.exportOutputs.clear();
     s.exportStamps = s.sourceStamps;
@@ -509,6 +521,7 @@ void finish_export(bool passed)
     {
         s.status = "Export complete: " + s.output;
         s.lastExport = s.output;
+        s.exported = std::move(s.exporting);
         kit::notify(kit::NotifyKind::Ok, "Atlas exported", s.name.c_str());
     }
     universal_record_outputs("atlas", "export", s.exportInputs, passed ? s.exportOutputs : std::vector<std::string>{},
@@ -1018,6 +1031,7 @@ void swap_sheet(Ui &s, Sheet &o)
     std::swap(s.lastJob, o.lastJob);
     std::swap(s.lastJobText, o.lastJobText);
     std::swap(s.lastExport, o.lastExport);
+    std::swap(s.exported, o.exported);
     std::swap(s.status, o.status);
     std::swap(s.error, o.error);
     std::swap(s.sources, o.sources);
@@ -1067,6 +1081,38 @@ void switch_sheet(Ui &s, int k)
 const std::string &sheet_name(Ui &s, int k)
 {
     return k == s.sheet ? s.name : s.sheets[k].name;
+}
+/* Closing RUT with a sheet that was not exported as it is now. Exporting needs a built sheet and an output folder, so
+   Yes shows the first such sheet instead. */
+bool confirm_close(HWND owner)
+{
+    auto &s = ui();
+    ensure_sheets(s);
+    const auto unsaved = [](const auto &sheet) {
+        return sheet.role != SheetRole::Tutorial && !sheet.sources.empty() &&
+               sheet.exported != Arrangement{sheet.sources, sheet.names, sheet.options, sheet.name};
+    };
+    int found = unsaved(s) ? s.sheet : -1;
+    for (int i = 0; i < int(s.sheets.size()) && found < 0; ++i)
+        if (i != s.sheet && unsaved(s.sheets[i]))
+            found = i;
+    if (found < 0)
+        return true;
+    const int answer = MessageBoxW(owner,
+                                   (L"The sheet " + wide(sheet_name(s, found)) +
+                                    L" is not exported as it is now. Go back and export it?")
+                                       .c_str(),
+                                   L"Atlas", MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDNO)
+        return true;
+    if (answer == IDYES)
+    {
+        state().page = AtlasPage;
+        state().workspace = true;
+        switch_sheet(s, found);
+        s.propTab = 2;
+    }
+    return false;
 }
 void new_sheet(Ui &s)
 {

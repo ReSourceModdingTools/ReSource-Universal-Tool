@@ -19,6 +19,7 @@ struct AtlasOptions
     float duration = 1;
     bool srgb = true, loop = true, expanded_ui_registry = false;
     unsigned existing_ui_entries = 0;
+    bool operator==(const AtlasOptions &) const = default;
 };
 struct AtlasImage
 {

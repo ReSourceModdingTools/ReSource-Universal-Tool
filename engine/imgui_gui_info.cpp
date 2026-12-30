@@ -185,12 +185,10 @@ void asset_fields(const Package &p, const Asset &asset)
     if (ImGui::BeginTable("asset-fields", 2, ImGuiTableFlags_SizingStretchProp))
     {
         ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthFixed,
-                                ImGui::CalcTextSize("Version").x + ui::met().space_m);
+                                ImGui::CalcTextSize("Package").x + ui::met().space_m);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
         asset_field("Type", research_type_name(asset.type));
-        asset_field("GUID", hex64(asset.guid));
         asset_field("Package", path_text(p.path.filename()));
-        asset_field("Version", "v" + std::to_string(asset.version));
         if (!asset.name.empty())
             asset_field("Path", asset.name);
         ImGui::EndTable();
@@ -272,8 +270,7 @@ void lod_table(App &a, const std::vector<LodRow> &rows, unsigned shown)
         if (ImGui::Selectable(std::to_string(row.lod).c_str(), row.lod == shown, ImGuiSelectableFlags_SpanAllColumns))
             set_scene_model_lod(a.scene, row.lod);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-            ImGui::SetTooltip("Click to show this LOD. Triangles count the bodygroup choices shown now. The game switches "
-                              "at this distance from the camera at its normal LOD scale and field of view.");
+            ImGui::SetTooltip("Click to show this LOD. The game switches to it at this distance from the camera.");
         ImGui::TableSetColumnIndex(1);
         ImGui::TextUnformatted(grouped(row.triangles).c_str());
         ImGui::TableSetColumnIndex(2);
@@ -322,7 +319,7 @@ void model_bodygroups(App &a)
     const auto &model = *a.view->model;
     if (model.bodyparts.empty())
     {
-        ImGui::TextDisabled("No declared bodygroups");
+        ImGui::TextDisabled("No bodygroups");
         return;
     }
     ImGui::BeginDisabled(!a.scene_ready || a.collision_view);
@@ -348,8 +345,7 @@ void model_bodygroups(App &a)
             labels.push_back(n.c_str());
         // Built only while the name is hovered, not every frame.
         auto tip = [&] {
-            std::string text = "Bodygroup " + std::to_string(part) + ", base " + std::to_string(group.base) +
-                               ". Preview selection only.";
+            std::string text = "Only changes this preview.";
             for (std::size_t i = 0; i < group.models.size(); ++i)
                 text += "\n" + numbers[i] + "   " + (group.models[i].empty() ? std::string("Blank") : group.models[i]);
             return text;
@@ -558,9 +554,9 @@ void material_textures(App &a, std::uint64_t guid, const std::string &fallback_n
         row.icon = ui::Icon::Material;
         row.title = leaf_name(fallback_name.empty() ? "0x" + hex64(guid) : fallback_name);
         row.line = fallback_name;
-        row.detail = "0x" + hex64(guid) + "   not in the loaded packages";
+        row.detail = "Not in the open packages";
         info_row(a, "material", row);
-        dim_text("Load the package with this material to list its textures.");
+        dim_text("Open the package with this material to see its textures.");
         return;
     }
     const auto &p = a.data->packages[ref->package];
@@ -571,7 +567,7 @@ void material_textures(App &a, std::uint64_t guid, const std::string &fallback_n
     head.side = 2 * m.thumb;
     head.title = leaf_name(x.name.empty() ? fallback_name : x.name);
     head.line = x.name.empty() ? fallback_name : x.name;
-    head.detail = "0x" + hex64(x.guid) + "   " + path_text(p.path.filename());
+    head.detail = path_text(p.path.filename());
     if (info_row(a, "material", head) && !a.busy)
     {
         navigate_asset(a, *ref);
@@ -582,9 +578,9 @@ void material_textures(App &a, std::uint64_t guid, const std::string &fallback_n
     const auto &s = material_slots(a, *ref);
     ui::section_title("TEXTURES", int(s.slots.size()));
     if (!s.note.empty())
-        dim_text(("Slot names unavailable: " + s.note).c_str());
+        dim_text("It is not known what each texture is used for.");
     if (s.slots.empty())
-        ImGui::TextDisabled("This material binds no textures.");
+        ImGui::TextDisabled("This material has no textures.");
     for (std::size_t i = 0; i < s.slots.size(); ++i)
     {
         const auto &slot = s.slots[i];
@@ -595,13 +591,12 @@ void material_textures(App &a, std::uint64_t guid, const std::string &fallback_n
         row.ref = tex;
         row.icon = ui::Icon::Texture;
         row.side = 1.6f * m.thumb;
-        const std::string where = s.linked ? "Linked texture" : "Slot " + std::to_string(slot.slot);
+        const std::string where = s.linked ? "Texture" : "Texture " + std::to_string(slot.slot);
         row.title = slot.name.empty() ? where : slot.name;
         const std::string texName = tex ? a.data->packages[tex->package].assets[tex->asset].name : std::string();
         row.line = texName.empty() ? "0x" + hex64(slot.guid) : leaf_name(texName);
-        row.detail = (slot.name.empty() ? std::string() : where + "   ") + "0x" + hex64(slot.guid);
         if (!tex)
-            row.detail += "   not loaded";
+            row.detail = "Not in the open packages";
         ImGui::PushID(int(i));
         std::array<unsigned, 2> dims{};
         const bool clicked = info_row(a, "texture", row, &dims);
@@ -862,7 +857,7 @@ void asset_materials_tab(App &a, const Asset &asset)
             row.icon = pass ? ui::Icon::Texture : ui::Icon::Material;
             row.title = leaf_name(x.name.empty() ? "0x" + hex64(x.guid) : x.name);
             row.line = x.name;
-            row.detail = "0x" + hex64(x.guid) + "   " + path_text(a.data->packages[ref.package].path.filename());
+            row.detail = path_text(a.data->packages[ref.package].path.filename());
             ImGui::PushID(pass);
             ImGui::PushID(int(i));
             const bool clicked = info_row(a, "link", row);
@@ -876,7 +871,7 @@ void asset_materials_tab(App &a, const Asset &asset)
         }
     }
     if (materials.empty() && textures.empty())
-        ImGui::TextDisabled("No materials or textures linked in the loaded packages.");
+        ImGui::TextDisabled("No materials or textures in the open packages.");
 }
 /* Sequence types: header-only descriptions (flags, blend grid, layers, events, timing) of every listed sequence,
    read on a worker so long lists never stall the UI; loose and embedded entries reuse their parsed info. */
@@ -1231,13 +1226,6 @@ void details_tab(App &a, Ref ref)
 {
     const auto &p = a.data->packages[ref.package];
     const auto &asset = p.assets[ref.asset];
-    if (ImGui::BeginTable("asset-source", 2))
-    {
-        asset_field("Name", asset.name);
-        asset_field("Type", asset.type);
-        asset_field("Encoding", p.storage_encoding);
-        ImGui::EndTable();
-    }
     std::vector<Ref> dependentRefs;
     if (auto it = a.data->dependents.find(asset.guid); it != a.data->dependents.end())
         dependentRefs = it->second;
@@ -1255,7 +1243,7 @@ void details_tab(App &a, Ref ref)
     }
     if (ui::section_header("Used by", int(dependentRefs.size()), true))
     {
-        hint("Reverse references from currently loaded packages; unloaded packages are not searched.");
+        hint("Only looks in the open packages.");
         ImGui::PushID("dependants");
         relationship_table(a, asset, nullptr, &dependentRefs);
         ImGui::PopID();

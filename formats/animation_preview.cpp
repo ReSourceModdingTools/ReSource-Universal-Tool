@@ -2191,6 +2191,16 @@ std::shared_ptr<const AnimationClip> load_animation(std::span<const Package> loa
                         preferred.insert(preferred.end(), refs.begin(), refs.end());
                     }
                 }
+    // A sequence decodes only with the bones of the rig that owns it. A model that declares no rig can list sequences
+    // of one with other bones (the C.A.R. does): there the loaded owner of the sequence reads it.
+    if (preferred.empty())
+        if (const auto layout = sequence_weight_span_bones(sequence_package, sequence);
+            layout && layout != model.bones.size())
+            for (const auto &p : loaded)
+                for (const auto &candidate : p.assets)
+                    if (rig_references(p, candidate, sequence.guid) &&
+                        std::find(preferred.begin(), preferred.end(), candidate.guid) == preferred.end())
+                        preferred.push_back(candidate.guid);
     for (const auto rig_guid : preferred)
         for (const auto &p : loaded)
             for (const auto &candidate : p.assets)

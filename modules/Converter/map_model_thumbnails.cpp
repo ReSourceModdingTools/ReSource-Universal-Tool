@@ -1,8 +1,8 @@
 // Model thumbnails: reference-posed default-body LOD0 drawn with the model's own
 // materials through the shared model-material shader (model_material_shader(),
 // the ReMDL viewer program and bindings). Hardware rendering only, no windows.
-// Model images stand on the approved preview stage (preview_studio.hpp, the look of material_preview's model mode):
-// studio backdrop, floor with the model's sun shadow, the studio's light rig (preview_studio_cube.hpp), bloom, tonemap.
+// Model images show the model alone: the studio's light rig (preview_studio_cube.hpp), bloom and tonemap on a
+// transparent background, so the panel, card or list that shows an image gives it its ground.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include "formats/map_model_thumbnails.hpp"
@@ -17,7 +17,6 @@
 #include "engine/texture_streaming.hpp"
 #include "engine/scene_view.hpp"
 #include "engine/shader_compile_cache.hpp"
-#include "engine/map_viewport_shadow.hpp"
 #include "engine/preview_studio_cube.hpp"
 #include "engine/native_draw.hpp"
 #include "foundation/core.hpp"
@@ -59,7 +58,7 @@ constexpr unsigned supersample = preview_studio::supersample;
 // texture at its full-resolution top mip (older images could hold streamed lower mips).
 // 13: model images on the preview stage (preview_studio.hpp) instead of studio lights and a reflection cubemap.
 // 14: bind (A) pose with only the root carried upright (reference_root); 12-13 skinned the limbs into a sequence pose.
-constexpr unsigned renderer_version = 24; // 15: real game shaders (native_draw), reverse-Z
+constexpr unsigned renderer_version = 25; // 15: real game shaders (native_draw), reverse-Z
 // 16: frame 0 of the model's idle-activity sequence fully skinned (reference_sample); 14-15 drew the bind pose with the
 // root of an arbitrary sequence (lying titans, characters facing away, helper-bone pieces at their bind offsets).
 // 17-18: bind (A) pose placed rigidly by the root of the model's idle-activity sequence; 16 skinned the limbs into
@@ -70,12 +69,13 @@ constexpr unsigned renderer_version = 24; // 15: real game shaders (native_draw)
 // rest pose on the bone carrying most of the mesh.
 // 22: placement from the idle pose of the bone carrying most of the mesh (root-only placement left bodies whose
 // upright frame sits below the root lying on their backs).
-// Camera rig: the shared three-quarter view from diagonally above, chosen per model (thumbnail_view.hpp).
 // 23: the rig is placed by the sequence the game plays on it (its turn is carried by the root); older images followed the
 // heaviest bone and any first sequence (loot bins on their side).
 // 24: models reflect the studio's prefiltered cube and take its directional ambient (preview_studio_cube.hpp); older
 // images reflected a smooth sky under an even ambient, so metal and gloss looked like plastic.
-constexpr double field_of_view_degrees = 30, frame_margin = .06;
+// 25: transparent background without floor or shadow, a brighter studio, and the view that shows the most of the model
+// (thumbnail_view::showing) instead of a fixed three-quarter view from above.
+constexpr double field_of_view_degrees = 30, frame_margin = .03;
 // Scene thumbnails (map_scene_thumbnail): eye inside the scene, 90 degree field, horizon on the lower third (a shifted
 // frustum keeps verticals upright). Version of everything that changes their pixels.
 constexpr double scene_field_of_view_degrees = scene_thumbnail_field_of_view, scene_horizon_from_bottom = 1. / 3;
@@ -100,45 +100,31 @@ struct LightConstants
 {
     float eye[4], direction[4], key[4], ambient[4], environment[4];
 };
-// Preview stage passes (preview_studio.hpp) in the image's view space: the model projection, the stage frame (floor
-// z 0, +Z up) to view space, toward-sun direction (stage frame), sun and sky colours, occluder (stage frame), floor
-// albedo, view (raster edge, raster edge, supersample, exposure), post (bloom strength, threshold, blur step) and the
-// floor normal in view space.
+// Post passes (preview_studio.hpp): view (supersample, exposure), post (bloom strength, threshold, blur step).
 struct StageConstants
 {
-    float projection[16];
-    float to_view[12];
-    float sun[4], sun_color[4], sky[4], occluder[4], floor[4], view[4], post[4], up[4];
+    float view[4], post[4];
 };
-// Shadow caster stream in the map viewport layout MapViewportShadow reads: position 0, selection 24, UV 40.
-struct StageVertex
-{
-    float position[3], unused0[3], selected, unused1[3], uv[2];
-};
-static_assert(sizeof(StageVertex) == 48);
-// Appended to MapViewportShadow::receiver_hlsl() and preview_studio::hlsl. b4: StageConstants.
+// Appended to preview_studio::hlsl. b4: StageConstants. hdrSource holds the image drawn over black and whiteSource the
+// same image drawn over white: what still shows of the white is what the model lets through, for every kind of material
+// (cut-out, blended, additive). Light without coverage (glow, bloom) covers by its own brightness. The result is
+// straight alpha, display encoded. Scenes bind no white image and stay opaque.
 constexpr char stage_source[] = R"HLSL(
-cbuffer Stage:register(b4){row_major float4x4 stageProjection;float4 toView0;float4 toView1;float4 toView2;
- float4 sunDir;float4 sunColor;float4 skyColor;float4 occluder;float4 floorAlbedo;float4 viewSize;float4 postOptions;
- float4 upView;};
-float3 stageToView(float3 s){return float3(dot(toView0.xyz,s)+toView0.w,dot(toView1.xyz,s)+toView1.w,
- dot(toView2.xyz,s)+toView2.w);}
-struct GOut{float4 position:SV_POSITION;float3 stage:TEXCOORD0;float3 view:TEXCOORD1;};
-GOut groundvs(uint id:SV_VertexID){
- const float2 q[6]={float2(-1,-1),float2(1,-1),float2(1,1),float2(-1,-1),float2(1,1),float2(-1,1)};
- GOut o;o.stage=float3(q[id]*studioFloorExtent(occluder.w),0);o.view=stageToView(o.stage);
- o.position=mul(float4(o.view,1),stageProjection);return o;}
-float4 groundps(GOut v):SV_Target{const float shadow=viewport_shadow(v.view,upView.xyz);
- return float4(studioFloor(v.stage,shadow,v.position.xy/viewSize.xy,sunDir.xyz,sunColor.rgb,skyColor.rgb,occluder,
-  floorAlbedo.rgb),1);}
+cbuffer Stage:register(b4){float4 viewSize;float4 postOptions;};
+Texture2D<float4> whiteSource:register(t2);
 struct FOut{float4 position:SV_POSITION;float2 uv:TEXCOORD0;};
 FOut fullvs(uint id:SV_VertexID){FOut o;o.uv=float2((id<<1)&2,id&2);
  o.position=float4(o.uv*float2(2,-2)+float2(-1,1),0,1);return o;}
-float4 backdropps(FOut v):SV_Target{return float4(studioBackdrop(v.uv),1);}
 float4 bright(FOut v):SV_Target{return studioBright(v.uv,postOptions.y);}
 float4 blur(FOut v):SV_Target{return studioBlur(v.uv,postOptions.zw);}
-float4 compositeps(FOut v):SV_Target{
- return float4(studioComposite(int2(v.position.xy),v.uv,int(viewSize.z),viewSize.w,postOptions.x),1);}
+float4 compositeps(FOut v):SV_Target{const int s=int(viewSize.x);const int2 base=int2(v.position.xy)*s;
+ const float3 bloom=finite3(bloomSource.Sample(linearClamp,v.uv).rgb)*postOptions.x;float3 color=0;float alpha=0;
+ [loop]for(int y=0;y<s;++y)[loop]for(int x=0;x<s;++x){
+  const float3 black=finite3(hdrSource.Load(int3(base+int2(x,y),0)).rgb);
+  const float3 white=finite3(whiteSource.Load(int3(base+int2(x,y),0)).rgb);
+  const float3 lit=tonemap(black*viewSize.y+bloom);
+  color+=lit;alpha+=saturate(max(1-dot(white-black,1.0/3),max(lit.r,max(lit.g,lit.b))));}
+ return float4(pow(saturate(color/max(alpha,1e-5)),1.0/2.2),alpha/float(s*s));}
 )HLSL";
 struct DrawRange
 {
@@ -804,11 +790,6 @@ struct ViewBasis
     std::array<double, 3> r, u, f;
     double azimuth = 0; // eye azimuth (thumbnail_view::Basis::eye_azimuth)
 };
-ViewBasis view_basis(const thumbnail_view::Footprint &footprint)
-{
-    const auto b = thumbnail_view::basis(footprint);
-    return {b.right, b.up, b.forward, b.eye_azimuth};
-}
 double dot3(const std::array<double, 3> &a, const auto &b)
 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -853,13 +834,11 @@ template <class Each> void fit_projection(Prepared &out, double radius, Each eac
     out.near_plane = n;
     out.far_plane = zfar;
 }
-// The camera of a prepared model: the shared three-quarter view from its footprint, or with out.elevation the front
+// The camera of a prepared model: the view that shows the most of its box (extents), or with out.elevation the front
 // elevation (eye on the model's +X, +Z up).
-ViewBasis frame_basis(const Prepared &out, const thumbnail_view::Footprint &footprint)
+ViewBasis frame_basis(const Prepared &out, const std::array<double, 3> &extents)
 {
-    if (out.elevation <= 0)
-        return view_basis(footprint);
-    const auto b = thumbnail_view::basis(0, 0);
+    const auto b = out.elevation > 0 ? thumbnail_view::basis(0, 0) : thumbnail_view::showing(extents);
     return {b.right, b.up, b.forward, b.eye_azimuth};
 }
 // Frames the view-space points each(visit) passes (centred on the bounds, radius bounds them): fit_projection, or
@@ -888,7 +867,7 @@ Prepared prepare(std::shared_ptr<const ModelPreview> model, std::shared_ptr<cons
         Hash name;
         name.text(model->name);
         if (elevation > 0)
-            name.pod(elevation); // its own render, never the three-quarter one
+            name.pod(elevation); // its own render, never the default view
         if (pixels != side)
             name.pod(pixels); // each displayed edge is its own render
         out.cache = cache_directory() / (hex64(name.value) + "_" + hex64(content_hash(*model)) + "_v" +
@@ -1017,13 +996,7 @@ Prepared prepare(std::shared_ptr<const ModelPreview> model, std::shared_ptr<cons
     radius = std::sqrt(radius);
     if (!std::isfinite(radius) || radius < 1e-8)
         throw Error("Thumbnail model has degenerate bounds");
-    thumbnail_view::Footprint footprint;
-    for (auto index : used)
-    {
-        const auto &p = source.vertices[index].position;
-        footprint.add(p[0] - center[0], p[1] - center[1]);
-    }
-    const auto basis = frame_basis(out, footprint);
+    const auto basis = frame_basis(out, {high[0] - low[0], high[1] - low[1], high[2] - low[2]});
     const auto &r = basis.r;
     const auto &u = basis.u;
     const auto &f = basis.f;
@@ -1167,10 +1140,7 @@ std::vector<PreviewMatrix> frame_skinned(Prepared &p, const std::vector<PreviewM
     radius = std::sqrt(radius);
     if (!std::isfinite(radius) || radius < 1e-8)
         throw Error("Thumbnail model has degenerate bounds");
-    thumbnail_view::Footprint footprint;
-    for (const auto &w : corners)
-        footprint.add(w[0] - center[0], w[1] - center[1]); // the posed bone boxes
-    const auto basis = frame_basis(p, footprint);
+    const auto basis = frame_basis(p, {high[0] - low[0], high[1] - low[1], high[2] - low[2]}); // the posed bone boxes
     const auto &r = basis.r;
     const auto &u = basis.u;
     const auto &f = basis.f;
@@ -1478,9 +1448,6 @@ struct Image
     bool linked = false;   // also stored under the caller's source identity
     ComPtr<ID3D11Buffer> influences, palette;
     ComPtr<ID3D11ShaderResourceView> influence_view, palette_view;
-    // Preview stage: the drawn positions (view space, posed) as shadow casters; refilled per pose when skinned.
-    ComPtr<ID3D11Buffer> stage_vertices;
-    bool stage_filled = false;
     native_draw::Mesh native_mesh; // world-space (Z up) editor vertex records for the game shaders
     bool native_filled = false;
 };
@@ -1512,21 +1479,15 @@ struct Thumbnails
     ComPtr<ID3D11BlendState> opaque, blended, additive;
     ComPtr<ID3D11Buffer> model_constants, light_constants;
     std::unique_ptr<native_draw::Renderer> native; // real game shaders (native_draw.hpp)
-    // Preview stage (preview_studio.hpp): backdrop, floor, bloom and composite programs; the floor's raster state
-    // (no depth clip: the floor runs past the model's depth range and its clamped depth keeps it in order: nearer
-    // than the near plane is nearer than the model, beyond the far plane is behind it); the stage constants and the
-    // sun shadow, released with the raster targets while idle.
-    ComPtr<ID3D11VertexShader> full_vs, ground_vs;
-    ComPtr<ID3D11PixelShader> backdrop_ps, ground_ps, bright_ps, blur_ps, composite_ps;
-    ComPtr<ID3D11RasterizerState> floor_raster;
+    // Post passes: bloom and composite programs and their constants.
+    ComPtr<ID3D11VertexShader> full_vs;
+    ComPtr<ID3D11PixelShader> bright_ps, blur_ps, composite_ps;
     ComPtr<ID3D11DepthStencilState> depth_off;
     ComPtr<ID3D11SamplerState> linear_clamp;
     ComPtr<ID3D11Buffer> stage_constants;
-    std::unique_ptr<MapViewportShadow> shadow;
     // The studio's reflection cube in the world frame (game shaders) and in view space (shared model shader).
     preview_studio::StudioCube studio_cube, studio_view_cube;
     std::optional<preview_studio::Orientation> fallback_studio; // view space to studio; none: a scene's own light
-    std::uint64_t shadow_serial = 0;
     // Multisampled raster targets by raster edge (images are drawn at their displayed edge x supersample). All are
     // released after a UI frame that rendered nothing (begin_frame), so idle thumbnails hold no raster memory.
     UINT target_samples = 1;
@@ -1536,11 +1497,11 @@ struct Thumbnails
         ComPtr<ID3D11RenderTargetView> color_view;
         ComPtr<ID3D11DepthStencilView> depth_view;
         ComPtr<ID3D11ShaderResourceView> depth_source;
-        // Preview stage: multisampled HDR raster (shares the depth), its resolve, and the bloom pair at
-        // 1 / preview_studio::bloom_divisor of the raster edge.
-        ComPtr<ID3D11Texture2D> hdr_msaa, hdr, bloom_a, bloom_b;
+        // Preview stage: multisampled HDR raster (shares the depth), its resolves drawn over black (hdr) and
+        // over white, and the bloom pair at 1 / preview_studio::bloom_divisor of the raster edge.
+        ComPtr<ID3D11Texture2D> hdr_msaa, hdr, white, bloom_a, bloom_b;
         ComPtr<ID3D11RenderTargetView> hdr_msaa_view, bloom_a_view, bloom_b_view;
-        ComPtr<ID3D11ShaderResourceView> hdr_source, bloom_a_source, bloom_b_source;
+        ComPtr<ID3D11ShaderResourceView> hdr_source, white_source, bloom_a_source, bloom_b_source;
     };
     std::map<unsigned, Target> targets;
     // The parts of a raster target a pass uses, each made on first use: depth always, the RGBA8 colour (scenes) or the
@@ -1600,6 +1561,7 @@ struct Thumbnails
             };
             const unsigned bloom = std::max(1u, size / preview_studio::bloom_divisor);
             single(size, t.hdr, nullptr, t.hdr_source);
+            single(size, t.white, nullptr, t.white_source);
             single(bloom, t.bloom_a, &t.bloom_a_view, t.bloom_a_source);
             single(bloom, t.bloom_b, &t.bloom_b_view, t.bloom_b_source);
         }
@@ -1666,7 +1628,7 @@ struct Thumbnails
         require(device->CreateDepthStencilState(&ds, &depth_write), "Thumbnail depth state failed");
         ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
         require(device->CreateDepthStencilState(&ds, &depth_read), "Thumbnail depth state failed");
-        // Colour only: thumbnails stay opaque against the cleared studio backdrop.
+        // Colour only: the composite finds the coverage by comparing the draws over black and white.
         auto blend = [&](bool enable, D3D11_BLEND source, D3D11_BLEND target, ComPtr<ID3D11BlendState> &out) {
             D3D11_BLEND_DESC bd{};
             auto &t = bd.RenderTarget[0];
@@ -1694,13 +1656,12 @@ struct Thumbnails
         constants(sizeof(ModelConstants), model_constants);
         constants(sizeof(LightConstants), light_constants);
         target_samples = samples;
-        make_stage(rs);
+        make_stage();
     }
-    // Preview stage programs and states (preview_studio.hpp after the shadow receiver, stage_source).
-    void make_stage(const D3D11_RASTERIZER_DESC &base)
+    // Post programs and states (preview_studio.hpp, stage_source).
+    void make_stage()
     {
-        const std::string source =
-            std::string(MapViewportShadow::receiver_hlsl()) + preview_studio::hlsl + stage_source;
+        const std::string source = std::string(preview_studio::hlsl) + stage_source;
         auto program = [&](const char *entry, const char *profile) {
             ComPtr<ID3DBlob> blob, error;
             require(rsr::compile_shader_cached(source.data(), source.size(), "ReSource model thumbnail stage", nullptr,
@@ -1720,15 +1681,9 @@ struct Thumbnails
                     "Thumbnail stage pixel shader creation failed");
         };
         vertex("fullvs", full_vs);
-        vertex("groundvs", ground_vs);
-        pixel("backdropps", backdrop_ps);
-        pixel("groundps", ground_ps);
         pixel("bright", bright_ps);
         pixel("blur", blur_ps);
         pixel("compositeps", composite_ps);
-        D3D11_RASTERIZER_DESC rs = base;
-        rs.DepthClipEnable = FALSE;
-        require(device->CreateRasterizerState(&rs, &floor_raster), "Thumbnail floor raster state failed");
         D3D11_DEPTH_STENCIL_DESC ds{};
         ds.DepthEnable = FALSE;
         require(device->CreateDepthStencilState(&ds, &depth_off), "Thumbnail depth state failed");
@@ -1901,7 +1856,7 @@ struct Thumbnails
         const float base[4]{.56f, .58f, .61f, 1};
         std::copy(base, base + 4, mc.color);
         mc.options[1] = p.skinned ? 1.f : 0.f;
-        { // reverse-Z (native_draw): game shaders, the fallback model shader and the stage floor share one depth
+        { // reverse-Z (native_draw): game shaders, and the fallback model shader share one depth
             std::array<float, 16> standard{};
             std::copy_n(mc.view_projection, 16, standard.begin());
             const auto reversed = native_draw::reverse_depth(standard);
@@ -1976,16 +1931,13 @@ struct Thumbnails
         context->DrawIndexed(range.count, range.first, 0);
         unbind_model();
     }
-    // A model image on the preview stage (preview_studio.hpp), in the order material_preview's model mode draws it:
-    // backdrop, opaque ranges, the floor with the model's sun shadow, translucent ranges, then bloom and the tonemap,
-    // box-filtered from the raster into the displayed mip. Lit by the studio's key light, reflection cube and ambient,
-    // all turned with the view.
     // Draws the image's ranges with their own game shaders (native_draw) in the prepared world frame: Z up, the
     // centred model space (models) or eye-relative scene space (scenes), world = rows^T * view. Ranges with no
-    // drawable game PS use the shared model shader (draw_fallback); their materials are logged once.
+    // drawable game PS use the shared model shader (draw_fallback); their materials are logged once. again: another
+    // pass of the same image, whose geometry is already in place.
     void draw_native(Image &image, const Prepared &p, const ModelConstants &mc, const std::vector<PreviewMatrix> &palette,
                      std::vector<native_draw::Range> &ranges, map::NativeFrame frame, const native_draw::Pass &pass,
-                     std::function<void()> after_opaque)
+                     bool again)
     {
         const auto &R = p.rows;
         auto to_world = [&](const double v[3]) {
@@ -1994,7 +1946,7 @@ struct Thumbnails
                 w[a] = float(R[0][a] * v[0] + R[1][a] * v[1] + R[2][a] * v[2]);
             return w;
         };
-        if (!image.native_filled || p.skinned)
+        if (!image.native_filled || (p.skinned && !again))
         {
             std::vector<native_draw::Vertex> records(p.vertices.size());
             for (std::size_t i = 0; i < p.vertices.size(); ++i)
@@ -2063,7 +2015,6 @@ struct Thumbnails
             range.distance = n ? sum[2] / n - p.eye[2] : 0;
         }
         native_draw::Hooks hooks;
-        hooks.after_opaque = std::move(after_opaque);
         hooks.fallback = [&](const native_draw::Range &range, bool translucent) {
             draw_fallback(image, range, translucent, ccw);
         };
@@ -2076,112 +2027,15 @@ struct Thumbnails
             std::fprintf(stderr, "[thumbnail] game shaders: %s\n", native->last_error().c_str());
     }
     std::set<std::string> fallback_logged, error_logged;
+    // Lit by the studio's key light, reflection cube and ambient, all turned with the view (scenes: their own light),
+    // then bloom and the tonemap, box-filtered from the raster into the displayed mip.
     void render_stage(Image &image, const Prepared &p, const ModelConstants &mc,
                       const std::vector<PreviewMatrix> &palette, unsigned raster_edge,
                       std::vector<native_draw::Range> &ranges)
     {
-        // Positions as drawn, in view space: as stored, or posed exactly as the vertex shader skins them.
-        std::vector<StageVertex> drawn(p.vertices.size());
-        for (std::size_t i = 0; i < p.vertices.size(); ++i)
-        {
-            const auto &v = p.vertices[i];
-            auto &out = drawn[i];
-            std::copy_n(v.position, 3, out.position);
-            std::copy_n(v.uv, 2, out.uv);
-            if (!p.skinned || !v.influence[1])
-                continue;
-            double sum = 0, at[3]{};
-            for (std::uint32_t k = v.influence[0]; k < v.influence[0] + v.influence[1] && k < p.influences.size(); ++k)
-            {
-                const auto &w = p.influences[k];
-                if (w.bone >= palette.size())
-                    continue;
-                const auto &m = palette[w.bone];
-                for (unsigned row = 0; row < 3; ++row)
-                    at[row] += (double(m[row * 4]) * v.position[0] + double(m[row * 4 + 1]) * v.position[1] +
-                                double(m[row * 4 + 2]) * v.position[2] + m[row * 4 + 3]) *
-                               w.weight;
-                sum += w.weight;
-            }
-            for (unsigned row = 0; row < 3; ++row)
-                out.position[row] = float(at[row] / std::max(sum, 1e-8));
-        }
-        // The stage frame from the drawn box (Source model axes): footprint centred on the floor, floor at its
-        // lowest point, +Z up. view = rows * (stage + origin).
         const auto &rows = p.rows;
-        double low[3]{INFINITY, INFINITY, INFINITY}, high[3]{-INFINITY, -INFINITY, -INFINITY};
-        for (const auto &v : drawn)
-            for (unsigned a = 0; a < 3; ++a)
-            {
-                const double w = rows[0][a] * v.position[0] + rows[1][a] * v.position[1] + rows[2][a] * v.position[2];
-                low[a] = std::min(low[a], w);
-                high[a] = std::max(high[a], w);
-            }
-        if (!(low[0] <= high[0] && low[1] <= high[1] && low[2] <= high[2]))
-            throw Error("Thumbnail has no drawn geometry");
-        const auto stage = preview_studio::model_stage(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
-        const std::array<double, 3> origin{(low[0] + high[0]) * .5, (low[1] + high[1]) * .5, low[2]},
-            centre{origin[0], origin[1], (low[2] + high[2]) * .5};
-        auto to_view = [&](const std::array<double, 3> &w) {
-            return std::array<double, 3>{dot3(rows[0], w), dot3(rows[1], w), dot3(rows[2], w)};
-        };
         const auto sun = preview_studio::to_sun(p.azimuth);
-        const auto sun_view = to_view(sun), centre_view = to_view(centre);
-        // The floor is seen from above only (an elevation looks along it).
-        const double eye_height =
-            p.eye[0] * rows[0][2] + p.eye[1] * rows[1][2] + p.eye[2] * rows[2][2] - origin[2];
-        const bool floor_visible = !p.scene && eye_height > 0 && rows[2][2] < 0; // scenes stand on their own ground
-        // Sun shadow of the drawn model on the floor (the map viewport shadow system; casters use each material's
-        // alpha), in view space.
-        bool shadow_ok = false;
-        if (floor_visible)
-        {
-            constexpr std::uint64_t resource_limit =
-                std::uint64_t(D3D11_REQ_RESOURCE_SIZE_IN_MEGABYTES_EXPRESSION_A_TERM) * 1024 * 1024;
-            if (drawn.size() * sizeof(StageVertex) > resource_limit)
-                throw Error("Thumbnail shadow geometry exceeds the D3D11 resource size limit");
-            if (!image.stage_vertices)
-            {
-                D3D11_BUFFER_DESC bd{};
-                bd.ByteWidth = UINT(drawn.size() * sizeof(StageVertex));
-                bd.Usage = D3D11_USAGE_DEFAULT;
-                bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-                require(device->CreateBuffer(&bd, nullptr, &image.stage_vertices), "Thumbnail shadow geometry failed");
-                image.stage_filled = false;
-            }
-            if (p.skinned || !image.stage_filled)
-                context->UpdateSubresource(image.stage_vertices.Get(), 0, nullptr, drawn.data(), 0, 0);
-            image.stage_filled = true;
-            if (!shadow)
-                shadow = std::make_unique<MapViewportShadow>(device.Get());
-            std::vector<MapViewportShadowRange> casters;
-            std::uint64_t material_stamp = 0;
-            for (const auto &range : p.ranges)
-            {
-                const auto *binding = thumbnail_material(range, range.package.empty() ? image.package : range.package);
-                MapViewportShadowRange c{};
-                c.first = range.first;
-                c.count = range.count;
-                c.material = binding && *binding ? binding : nullptr;
-                casters.push_back(c);
-                material_stamp = material_stamp * 1099511628211ull ^ range.guid;
-            }
-            MapViewportShadowRequest sr{};
-            sr.center = {centre_view[0], centre_view[1], centre_view[2]};
-            sr.half_extent = stage.shadow_half_extent;
-            sr.light = {sun_view[0], sun_view[1], sun_view[2]};
-            sr.geometry_stamp = ++shadow_serial;
-            sr.material_stamp = material_stamp;
-            sr.frame_serial = shadow_serial;
-            sr.resolution = preview_studio::shadow_resolution;
-            sr.pcf_radius = preview_studio::shadow_pcf_radius;
-            sr.vertex_stride = sizeof(StageVertex);
-            sr.force_update = true;
-            const MapViewportShadowPage page{image.stage_vertices.Get(), image.indices.Get(),
-                                             std::uint32_t(p.indices.size())};
-            std::string shadow_error;
-            shadow_ok = shadow->update(std::span<const MapViewportShadowPage>(&page, 1), casters, sr, shadow_error);
-        }
+        const std::array<double, 3> sun_view{dot3(rows[0], sun), dot3(rows[1], sun), dot3(rows[2], sun)};
         // The studio around the model, turned with the view; scenes keep their own sun and sky.
         const auto to_studio = preview_studio::orientation(p.azimuth);
         const auto &ambient = preview_studio::studio_ambient();
@@ -2211,35 +2065,15 @@ struct Thumbnails
         }
         context->UpdateSubresource(light_constants.Get(), 0, nullptr, &lc, 0, 0);
         StageConstants sc{};
-        std::copy_n(mc.view_projection, 16, sc.projection);
-        for (unsigned row = 0; row < 3; ++row)
-        {
-            for (unsigned c = 0; c < 3; ++c)
-                sc.to_view[row * 4 + c] = float(rows[row][c]);
-            sc.to_view[row * 4 + 3] = float(dot3(rows[row], origin));
-            sc.sun[row] = float(sun[row]);
-            sc.sun_color[row] = preview_studio::key_color;
-            sc.sky[row] = preview_studio::room_ceiling[row];
-            sc.floor[row] = preview_studio::floor_albedo[row];
-            sc.up[row] = float(rows[row][2]);
-        }
-        sc.occluder[2] = float(stage.occluder_z);
-        sc.occluder[3] = float(stage.occluder_r);
-        sc.view[0] = sc.view[1] = float(raster_edge);
-        sc.view[2] = float(supersample);
-        sc.view[3] = preview_studio::exposure;
+        sc.view[0] = float(supersample);
+        sc.view[1] = preview_studio::exposure;
         sc.post[0] = preview_studio::bloom_strength;
         sc.post[1] = preview_studio::bloom_threshold;
         context->UpdateSubresource(stage_constants.Get(), 0, nullptr, &sc, 0, 0);
         auto *sb = stage_constants.Get();
         auto &t = target_for(raster_edge, true);
-        const float clear[4]{0, 0, 0, 1};
         auto *rt = t.hdr_msaa_view.Get();
-        context->OMSetRenderTargets(1, &rt, t.depth_view.Get());
-        context->ClearRenderTargetView(rt, clear);
-        context->ClearDepthStencilView(t.depth_view.Get(), D3D11_CLEAR_DEPTH, 0, 0);
         D3D11_VIEWPORT viewport{0, 0, float(raster_edge), float(raster_edge), 0, 1};
-        context->RSSetViewports(1, &viewport);
         auto fullscreen = [&](ID3D11PixelShader *program) {
             context->OMSetBlendState(nullptr, nullptr, UINT_MAX);
             context->OMSetDepthStencilState(depth_off.Get(), 0);
@@ -2254,15 +2088,6 @@ struct Thumbnails
             context->PSSetConstantBuffers(4, 1, &sb);
             context->Draw(3, 0);
         };
-        if (p.scene)
-        { // scenes: the display background behind their own geometry
-            const auto &display = model_thumbnail_background;
-            const float background[4]{std::pow(display[0], 2.2f), std::pow(display[1], 2.2f),
-                                      std::pow(display[2], 2.2f), 1};
-            context->ClearRenderTargetView(rt, background);
-        }
-        else
-            fullscreen(backdrop_ps.Get());
         // Game shader light: the scene's sun and sky (light_environment radiance when known, else the viewport
         // default tinted by the scene hues) or the studio key; world = the prepared frame (rows^T * view).
         map::NativeFrame frame{};
@@ -2313,34 +2138,40 @@ struct Thumbnails
         native_pass.depth = t.depth_view.Get();
         native_pass.depth_view = t.depth_source.Get();
         native_pass.width = native_pass.height = raster_edge;
-        draw_native(image, p, mc, palette, ranges, frame, native_pass, [&] {
-            if (!floor_visible)
-                return;
-            context->OMSetBlendState(nullptr, nullptr, UINT_MAX);
-            context->OMSetDepthStencilState(depth_write.Get(), 0);
-            context->RSSetState(floor_raster.Get());
-            context->IASetInputLayout(nullptr);
-            context->VSSetShader(ground_vs.Get(), nullptr, 0);
-            context->VSSetConstantBuffers(4, 1, &sb);
-            context->PSSetShader(ground_ps.Get(), nullptr, 0);
-            context->PSSetConstantBuffers(4, 1, &sb);
-            shadow->bind_receiver(shadow_ok);
-            context->Draw(6, 0);
-        });
-        context->OMSetRenderTargets(0, nullptr, nullptr);
-        context->ResolveSubresource(t.hdr.Get(), 0, t.hdr_msaa.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        auto draw = [&](const std::array<float, 3> &ground, ID3D11Texture2D *resolved, bool again) {
+            const float clear[4]{ground[0], ground[1], ground[2], 1};
+            context->OMSetRenderTargets(1, &rt, t.depth_view.Get());
+            context->ClearRenderTargetView(rt, clear);
+            context->ClearDepthStencilView(t.depth_view.Get(), D3D11_CLEAR_DEPTH, 0, 0);
+            context->RSSetViewports(1, &viewport);
+            draw_native(image, p, mc, palette, ranges, frame, native_pass, again);
+            context->OMSetRenderTargets(0, nullptr, nullptr);
+            context->ResolveSubresource(resolved, 0, t.hdr_msaa.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        };
+        if (p.scene)
+        { // scenes: the display background behind their own geometry
+            std::array<float, 3> ground{};
+            for (unsigned c = 0; c < 3; ++c)
+                ground[c] = std::pow(model_thumbnail_background[c], 2.2f);
+            draw(ground, t.hdr.Get(), false);
+        }
+        else
+        {
+            draw({1, 1, 1}, t.white.Get(), false);
+            draw({0, 0, 0}, t.hdr.Get(), true);
+        }
         // Bloom (bright pass, then a separable blur) at a fraction of the raster.
         const unsigned bloom_edge = std::max(1u, raster_edge / preview_studio::bloom_divisor);
         auto *sampler = linear_clamp.Get();
         context->PSSetSamplers(0, 1, &sampler);
-        ID3D11ShaderResourceView *none[2]{};
+        ID3D11ShaderResourceView *none[3]{};
         D3D11_VIEWPORT bloom_viewport{0, 0, float(bloom_edge), float(bloom_edge), 0, 1};
         auto pass = [&](ID3D11RenderTargetView *target, ID3D11PixelShader *program, ID3D11ShaderResourceView *source,
                         float dx, float dy) {
             sc.post[2] = dx;
             sc.post[3] = dy;
             context->UpdateSubresource(stage_constants.Get(), 0, nullptr, &sc, 0, 0);
-            context->PSSetShaderResources(0, 2, none);
+            context->PSSetShaderResources(0, 3, none);
             context->OMSetRenderTargets(1, &target, nullptr);
             context->RSSetViewports(1, &bloom_viewport);
             context->PSSetShaderResources(0, 1, &source);
@@ -2352,7 +2183,7 @@ struct Thumbnails
         // Tonemap and box filter into the displayed mip (display encoded, as the UI and the disk cache read it).
         sc.post[2] = sc.post[3] = 0;
         context->UpdateSubresource(stage_constants.Get(), 0, nullptr, &sc, 0, 0);
-        context->PSSetShaderResources(0, 2, none);
+        context->PSSetShaderResources(0, 3, none);
         if (!image.output.shown)
         {
             D3D11_RENDER_TARGET_VIEW_DESC rv{};
@@ -2366,11 +2197,11 @@ struct Thumbnails
         context->OMSetRenderTargets(1, &shown, nullptr);
         D3D11_VIEWPORT shown_viewport{0, 0, float(image.size), float(image.size), 0, 1};
         context->RSSetViewports(1, &shown_viewport);
-        ID3D11ShaderResourceView *sources[2]{t.hdr_source.Get(), t.bloom_a_source.Get()};
-        context->PSSetShaderResources(0, 2, sources);
+        ID3D11ShaderResourceView *sources[3]{t.hdr_source.Get(), t.bloom_a_source.Get(),
+                                             p.scene ? nullptr : t.white_source.Get()};
+        context->PSSetShaderResources(0, 3, sources);
         fullscreen(composite_ps.Get());
-        context->PSSetShaderResources(0, 2, none);
-        context->PSSetShaderResources(5, 1, none); // the shadow receiver's map
+        context->PSSetShaderResources(0, 3, none);
         context->OMSetRenderTargets(0, nullptr, nullptr);
     }
     // Texture roles a binding samples in the thumbnail shader (ModelMaterialBinding::bind: albedo, normal, emissive,
@@ -2529,10 +2360,7 @@ struct Thumbnails
             return;
         retired.clear();
         if (rendered_frame != ui_frame)
-        {
             targets.clear(); // the previous frame rendered nothing: no raster memory while idle
-            shadow.reset();  // nor the stage's shadow map
-        }
         ui_frame = frame;
         touched_last_frame = touched_this_frame;
         touched_this_frame = 0;
@@ -3022,17 +2850,17 @@ void test_map_model_thumbnails(ID3D11Device *device)
     D3D11_MAPPED_SUBRESOURCE mapped{};
     require(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Thumbnail readback failed");
     const auto *bytes = static_cast<const std::uint8_t *>(mapped.pData);
-    const std::array<std::uint8_t, 3> bg{bytes[0], bytes[1], bytes[2]};
-    std::size_t changed = 0;
+    std::size_t covered = 0;
     for (unsigned y = 0; y < side; ++y)
         for (unsigned x = 0; x < side; ++x)
         {
             const auto *p = bytes + y * mapped.RowPitch + x * 4;
-            changed += p[0] != bg[0] || p[1] != bg[1] || p[2] != bg[2];
-            need(p[3] == 255, "Thumbnail alpha is not opaque");
+            covered += p[3] == 255;
         }
+    const bool clear_corner = bytes[3] == 0;
     context->Unmap(staging.Get(), 0);
-    need(changed > side * side / 8 && changed < side * side,
+    need(clear_corner, "Thumbnail background is not transparent");
+    need(covered > side * side / 8 && covered < side * side,
          "Thumbnail failed real GPU silhouette coverage or tight framing");
     need(map_model_thumbnail(device, model, 1, frame).image == result.image,
          "Thumbnail cached image changed within frame");

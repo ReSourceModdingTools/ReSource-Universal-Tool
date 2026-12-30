@@ -41,10 +41,9 @@ enum class ModelThumbnailPose
 // own materials through the shared model-material shader (model_material.hpp),
 // requested from the map asset worker like viewport props. Nothing is shown until every material is settled
 // with every texture at its full-resolution top mip (no partial or lower-mip image is ever drawn or cached).
-// Camera: the shared three-quarter view from diagonally above, chosen from the
-// model's own footprint (thumbnail_view.hpp), framed tightly on the projected geometry. Key, fill and rim lights plus a
-// studio
-// environment. Fully textured renders are cached on disk
+// Camera: the view that shows the most of the model's own box (thumbnail_view::showing), framed tightly on the
+// projected geometry, in the light of the preview studio. The background is transparent (straight alpha): the caller
+// draws the panel, card or tile behind it. Fully textured renders are cached on disk
 // (<RUT root>/cache/thumbnails) by model path, content hash and renderer version.
 // elevation_extent > 0 replaces that camera with a true-scale front elevation: orthographic, the model seen from its
 // own forward (+X) with +Z up, the square raster covering elevation_extent model units each way, the drawn geometry's
@@ -66,8 +65,8 @@ ModelThumbnailResult map_model_thumbnail(ID3D11Device *, const std::shared_ptr<c
                                          unsigned pixels = 0);
 // Edge in device pixels of thumbnails whose caller passes no display size, and of scene thumbnails.
 inline constexpr unsigned model_thumbnail_pixels = 256;
-// The display (sRGB, 0-1) colour every model and scene thumbnail is rendered on, for callers that frame a thumbnail
-// or stand in for a missing one on the same ground.
+// The display (sRGB, 0-1) colour scene thumbnails are rendered on, for callers that frame a thumbnail or stand in for a
+// missing one on the same ground.
 inline constexpr std::array<float, 3> model_thumbnail_background{.055f, .071f, .086f};
 // The finished render saved under a source identity (map_model_thumbnail's identity argument), available without
 // decoding the model. An identity that names a file on disk is keyed on that file's size and last write too, so an

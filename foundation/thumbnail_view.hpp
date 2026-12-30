@@ -1,9 +1,9 @@
 #pragma once
-// Shared model thumbnail camera: a three-quarter view from diagonally above, chosen from the model's own
-// geometry, and a framing fit that makes the projected model fill the frame. Used by every model
-// thumbnail renderer (material preview service, map editor thumbnails) so they agree.
+// Shared model cameras, chosen from the model's own geometry, and a framing fit that makes the projected model
+// fill the frame. showing(): the view asset thumbnails take. basis(Footprint): the three-quarter view from
+// diagonally above that the 3D views open with.
 //
-// View choice: the principal axis of the model's horizontal footprint (Source model space, +Z up) is its
+// The three-quarter view: the principal axis of the model's horizontal footprint (Source model space, +Z up) is its
 // long side. The camera faces that side and turns toward one end by the three-quarter angle, so a long
 // weapon shows its side and length, never its muzzle or stock. How strongly the footprint picks the side
 // follows its anisotropy: a round or square footprint has no long side and falls back to the format's
@@ -90,6 +90,23 @@ inline Basis basis(double azimuth, double elevation = kElevationDegrees * std::n
 inline Basis basis(const Footprint &f)
 {
     return basis(eye_azimuth(f));
+}
+
+// The view that shows the most of a model whose box spans `extents` (x, y, z): looking along the box's largest
+// projected silhouette, which is the direction (1/x, 1/y, 1/z). A long model is seen from its side and fills the
+// frame's width, a thin one shows its face, an upright one stands near eye level. The eye stands on the model's +X -Y
+// side, so its front (+X, the format's forward) points right and toward the viewer. The elevation ends at a cube's
+// (looking along its diagonal): a flat model lies on its ground and is never seen as a plan from straight above.
+inline Basis showing(const Vec &extents)
+{
+    const double largest = std::max({extents[0], extents[1], extents[2]});
+    if (!std::isfinite(largest) || !(largest > 0))
+        return basis(0, 0);
+    Vec eye;
+    for (int k = 0; k < 3; ++k)
+        eye[k] = largest / std::max(extents[k], largest * 1e-6);
+    const double level = std::hypot(eye[0], eye[1]);
+    return basis(std::atan2(-eye[1], eye[0]), std::min(std::atan2(eye[2], level), std::atan(1 / std::numbers::sqrt2)));
 }
 
 inline double dot(const Vec &a, const Vec &b)

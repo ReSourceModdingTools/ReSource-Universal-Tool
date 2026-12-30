@@ -1423,18 +1423,21 @@ def install_plan(game, source, *, folder=None, replace=False):
 def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=()):
     """Copy a mod or overlay folder into the game as one transaction, then enable its mods.
 
+    enable: True, False, or 'keep': a mod that is installed and turned off stays off, every other one is enabled.
     without: folders of installed mods that the caller replaces next.
     """
     game = _home(game)
+    off = {m['id'].casefold() for m in scan(game)['mods'] if m['valid'] and m['load_state'] == 'disabled'} if enable == 'keep' else set()
     plan = install_plan(game, source, folder=folder, replace=replace)
     writes = plan.pop('_writes')
     enable = INSTALL['enable'] if enable is None else enable
-    plan.update(dry_run=dry_run, enable=enable, transaction=None)
+    turned_on = [m for m in plan['mods'] if enable and m['id'].casefold() not in off]
+    plan.update(dry_run=dry_run, enable=bool(enable), transaction=None)
     if not plan['ok']:
         plan['errors'] = [{'message': c['message'] + ': ' + c['path']} for c in plan['collisions'] if c['blocking']]
         return plan
-    if enable:
-        check_images(game, {mod['folder']: mod['source'] for mod in plan['mods']}, without)
+    if turned_on:
+        check_images(game, {mod['folder']: mod['source'] for mod in turned_on}, without)
     if dry_run:
         return plan
     _game_closed(game)
@@ -1447,7 +1450,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         path = game / MODS_DIR / STATUS_LIST
         raw = path.read_bytes() if path.is_file() else None
         text = _text(path) if raw is not None else None
-        for mod in plan['mods'] if enable else ():
+        for mod in turned_on:
             text = status_text(text, mod['id'], True)
         if text is not None:
             plan['merged'], needed = _finish(game, txn, raw, text)

@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "../actuation/actuation_api.hpp"
 #include "../core/module.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
@@ -67,6 +68,7 @@ class RemainsModule final : public Module, public RemainsHands
     {
         core_->clear();
         squads_of_.clear();
+        wrecks_.clear();
         told_.clear();
         prepared_ = false;
     }
@@ -78,6 +80,13 @@ class RemainsModule final : public Module, public RemainsHands
         if (!npc || !squads)
             return;
         const Handle who = read<Handle>(npc, handle_);
+        if (const auto* const bodies = service_of<Actuation>(host, "actuation"))
+        {
+            if (bodies->lacks(who).has(Mechanic::corpse))
+                wrecks_.insert(who);
+            else
+                wrecks_.erase(who);
+        }
         if (const SquadId squad = squads->squad_of(who); squad != kNoSquad)
             squads_of_[who] = squad;
     }
@@ -87,6 +96,12 @@ class RemainsModule final : public Module, public RemainsHands
         const RemainsSettings& settings = core_->settings();
         if (said.kind == "soldier.died")
         {
+            // Of a machine nothing is left that somebody would find, check or search.
+            if (wrecks_.erase(said.source) != 0)
+            {
+                squads_of_.erase(said.source);
+                return;
+            }
             const auto known = squads_of_.find(said.source);
             const SquadId squad = known == squads_of_.end() ? said.squad : known->second;
             core_->died(said.source, said.position, squad, static_cast<int>(said.number("team")));
@@ -184,6 +199,7 @@ class RemainsModule final : public Module, public RemainsHands
     std::int64_t highlights_ = 0;
     std::unique_ptr<RemainsCore> core_;
     std::map<Handle, SquadId> squads_of_;
+    std::set<Handle> wrecks_; // machines
     std::set<std::string> told_;
     bool prepared_ = false;
 };

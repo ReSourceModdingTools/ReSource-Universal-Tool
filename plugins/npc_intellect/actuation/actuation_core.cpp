@@ -651,6 +651,11 @@ bool ActuationCore::stand_down(Handle npc, bool on, std::string& error)
     }
     if (row->stood_down == on)
         return true;
+    if (on && lacks(npc).has(Mechanic::surrender))
+    {
+        error = "a machine does not give itself up";
+        return false;
+    }
     if (!hands_.script_job(settings_.jobs.stand_down, npc, kNoHandle, nullptr, on ? 1 : 0))
     {
         error = "the loaded scripts cannot take or give back his weapon";
@@ -1297,6 +1302,16 @@ bool ActuationCore::own_behavior(Handle npc) const
     return !classes.empty() && std::find(classes.begin(), classes.end(), hands_.native_class(npc)) != classes.end();
 }
 
+bool ActuationCore::mechanical(Handle npc) const
+{
+    return hands_.mechanical(npc);
+}
+
+Mechanics ActuationCore::lacks(Handle npc) const
+{
+    return hands_.mechanical(npc) ? settings_.mechanical_lacks : Mechanics();
+}
+
 bool ActuationCore::unarmed(Handle npc) const
 {
     const SoldierHands* const row = find(npc);
@@ -1492,7 +1507,7 @@ void ActuationCore::set_finds_lane(Handle npc, bool on)
 void ActuationCore::set_stress(Handle npc, double stress)
 {
     if (SoldierHands* const row = find(npc))
-        row->stress = std::clamp(stress, 0.0, 1.0);
+        row->stress = lacks(npc).has(Mechanic::stress) ? 0 : std::clamp(stress, 0.0, 1.0);
 }
 
 bool ActuationCore::crosses_fire(Handle mover, const Vec3& from, const Vec3& to, Handle* shooter) const

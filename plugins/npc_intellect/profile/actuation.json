@@ -4,6 +4,13 @@
  // C++ classes of the game that fight by the behavior file of their type alone, as in Titanfall 2. The plugin does not
  // take them over: no squad, plan, clip, hand signal or watchdog.
  "own_behavior": ["CNPC_Titan"],
+ // What only a living body does. Whoever the game's own AI settings call mechanical has none of it: Spectres, Stalkers,
+ // Reapers, Marvins, drones, Ticks and turrets take hits, burn and die the way the game shows it for them.
+ // surrender, drop_weapon (hit in the arm), down (wounded on the ground, legs), dying_clip, stumble (and limp), flinch
+ // (the plugin's clips, the game's own stay), cower, daze, stress (worse aim under fire), face, pastime, corpse (found,
+ // checked, searched). "hit_rules" say it for themselves with living, comms.json with mechanical_speaks.
+ "mechanical_lacks": ["surrender", "drop_weapon", "down", "dying_clip", "stumble", "flinch", "cower", "daze", "stress",
+                      "face", "pastime", "corpse"],
  "leg_retry_s": 1.5,
  "leg_give_up_s": 4.0,
  "arrive_height": 72,
@@ -104,18 +111,19 @@
  //           effect of his AI settings, DF_DISSOLVE with DF_GIB makes a red mist of him.
  // effect, attach, sound   played on him as well. The effect must be in NPC_INTELLECT_EFFECTS of
  //           sh_npc_intellect_weapons.gnut or loaded by the game itself.
+ // living    not for a machine: that one bursts, breaks and burns as the game has it
  // seconds   he burns this long after the fire hurt him last.
  "hit_rules": [
-  {"does": "burn", "weapons": ["thermite", "meteor", "flame_wall", "flamethrower", "firestar", "incendiary"],
+  {"does": "burn", "living": true, "weapons": ["thermite", "meteor", "flame_wall", "flamethrower", "firestar", "incendiary"],
    "effect": "P_burn_player", "seconds": 0.8},
-  {"does": "gib", "weapons": ["titan_step", "titan_fall"], "adds": ["DF_DISSOLVE", "DF_GIB"]},
-  {"does": "gib", "flags": ["DF_MELEE"], "titan": true, "adds": ["DF_DISSOLVE", "DF_GIB"]},
-  {"does": "gib", "flags": ["DF_EXPLOSION"], "share": 0.15, "adds": ["DF_DISSOLVE", "DF_GIB"],
+  {"does": "gib", "living": true, "weapons": ["titan_step", "titan_fall"], "adds": ["DF_DISSOLVE", "DF_GIB"]},
+  {"does": "gib", "living": true, "flags": ["DF_MELEE"], "titan": true, "adds": ["DF_DISSOLVE", "DF_GIB"]},
+  {"does": "gib", "living": true, "flags": ["DF_EXPLOSION"], "share": 0.15, "adds": ["DF_DISSOLVE", "DF_GIB"],
    "except": ["thermite", "meteor", "flame", "firestar", "incendiary", "emp", "arc_", "electric", "smoke", "gas",
               "gravity", "dirty_bomb", "cryonade", "flashbang", "decoy"]},
-  {"does": "head", "head": true, "adds": ["DF_HEADSHOT", "DF_RAGDOLL"],
+  {"does": "head", "living": true, "head": true, "adds": ["DF_HEADSHOT", "DF_RAGDOLL"],
    "weapons": ["weapon_sniper", "tf2_sniper", "weapon_sentinel", "weapon_dmr", "tf2_dmr", "wingman", "defender"]},
-  {"does": "head", "head": true, "within": 400, "adds": ["DF_HEADSHOT", "DF_RAGDOLL"],
+  {"does": "head", "living": true, "head": true, "within": 400, "adds": ["DF_HEADSHOT", "DF_RAGDOLL"],
    "weapons": ["mastiff", "weapon_shotgun", "tf2_shotgun"], "share": 0.25}
  ],
  "deadly_events": ["kill", "gib", "AE_RAGDOLL"],

@@ -11,6 +11,7 @@
 #include "../../../foundation/ai_spatial/trajectory.hpp"
 #include "../kernel/types.hpp"
 #include "../repertoire/clip_facts.hpp"
+#include "mechanics.hpp"
 
 namespace npci
 {
@@ -210,6 +211,16 @@ class Actuation
     virtual bool own_behavior(Handle) const
     {
         return false;
+    }
+    // The game's AI settings call his type a machine.
+    virtual bool mechanical(Handle) const
+    {
+        return false;
+    }
+    // What of a living body he does not have: all of "mechanical_lacks" for a machine, nothing for anybody else.
+    virtual Mechanics lacks(Handle) const
+    {
+        return {};
     }
     // A soldier like the others, but nobody gave him a weapon. Not one who dropped his or gave himself up.
     virtual bool unarmed(Handle) const

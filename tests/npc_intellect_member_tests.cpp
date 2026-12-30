@@ -1819,6 +1819,9 @@ void disarm_tests()
     };
     {
         Scene scene;
+        Scene robot;
+        robot.facts.lacks.add(Mechanic::drop_weapon);
+        check(!shot(robot), "a machine keeps its weapon after a hit in the arm");
         check(shot(scene), "a hit in the arm makes him drop his weapon");
         bool taken = false;
         for (int i = 0; i < 40 && !taken; ++i)
@@ -1953,6 +1956,13 @@ void surrender_tests()
         scene.run(1);
         scene.planner.give(order_of(rule.order.c_str(), scene.now), scene.now, scene.settings);
     };
+    Scene robot;
+    robot.facts.lacks.add(Mechanic::surrender);
+    prepare(robot, "drop");
+    bool gave_up = false;
+    for (int i = 0; i < 40; ++i)
+        gave_up = robot.step().stand_down || gave_up;
+    check(!gave_up && !robot.world.did("drop"), "a machine told to surrender does not");
     Scene scene;
     prepare(scene, "drop");
     double played = -1, dropped = -1;

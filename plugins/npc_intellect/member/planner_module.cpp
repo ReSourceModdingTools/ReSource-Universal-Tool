@@ -342,7 +342,7 @@ class Planner final : public Module, public PlannerWorld
         sweep(who, row, host.time());
         // The clip of a burning man shows his hits.
         if (jolts_)
-            jolts_->ready(who, !facts.burning);
+            jolts_->ready(who, !facts.burning && !facts.lacks.has(Mechanic::flinch));
     }
 
     // Who was hit after his decision of this tick: the same decision again, so the hit goes through the same order of
@@ -653,7 +653,7 @@ class Planner final : public Module, public PlannerWorld
         if (!configured_ || !hands_ || !world_ || !world_->ready() || book_->game().flinch_selectors.empty())
             return false;
         const Handle who = read<Handle>(npc, handle_at_);
-        if (!rows_.count(who) || !hands_->manages(who))
+        if (!rows_.count(who) || !hands_->manages(who) || hands_->lacks(who).has(Mechanic::flinch))
             return false;
         const std::vector<FlinchRow>& rows = book_->settings().moves.flinches;
         return std::any_of(rows.begin(), rows.end(), [&](const FlinchRow& row) {
@@ -962,6 +962,12 @@ void Planner::add_body(Handle who, Row& row, const Snapshot& snapshot, const std
         trait("panic_resistance",
               in_squad ? view.traits.panic_resistance : common("panic_resistance", out.panic_resistance));
     out.yields = trait("surrender", in_squad ? view.traits.surrender : common("surrender", out.yields));
+    out.lacks = hands_->lacks(who);
+    out.can_cower = out.can_cower && !out.lacks.has(Mechanic::cower);
+    if (out.lacks.has(Mechanic::daze))
+        out.daze = out.daze_until = 0;
+    if (out.lacks.has(Mechanic::surrender))
+        out.yields = 0;
     out.wounds = std::exchange(row.wounds, {});
     out.burning = out.now < row.burns_until;
     out.stood_down = hands_->stood_down(who);

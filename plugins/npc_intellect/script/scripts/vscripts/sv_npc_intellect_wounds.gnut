@@ -11,6 +11,7 @@ struct HitRule
     int flags              // he needs 1 of these damage flags, 0: any
     bool head              // only a hit on the head
     bool titan             // only from a Titan
+    bool living            // never on a machine
     float share            // least damage against his full health. A deadly hit is always enough
     float within           // greatest distance to the attacker, 0: any
     float chance = 1.0
@@ -62,6 +63,9 @@ bool function NpcIntellect_HitRule( string row, int index )
                 break
             case "titan":
                 rule.titan = words[ 0 ].tofloat() > 0
+                break
+            case "living":
+                rule.living = words[ 0 ].tofloat() > 0
                 break
             case "share":
                 rule.share = words[ 0 ].tofloat()
@@ -148,6 +152,8 @@ string function HitName( var damageInfo )
 
 bool function RuleTakes( HitRule rule, entity npc, var damageInfo, string name )
 {
+    if ( rule.living && npc.IsMechanical() )
+        return false
     if ( rule.weapons.len() > 0 && !HasPart( name, rule.weapons ) )
         return false
     if ( HasPart( name, rule.except ) )

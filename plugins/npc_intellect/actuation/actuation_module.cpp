@@ -109,6 +109,7 @@ class ActuationModule final : public Module, public EngineHands
     void unload() override;
     void configure(Host& host) override;
     void level_start(Host& host) override;
+    bool leaves_alone(void* npc) override;
     void decision(Host& host, void* npc, const Snapshot& snapshot) override;
     void removed(void* npc) override;
     void tick(Host& host, double now) override;
@@ -117,6 +118,7 @@ class ActuationModule final : public Module, public EngineHands
 
     bool manages(Handle npc) const override;
     bool bears_arms(Handle npc) const override;
+    bool mechanical(Handle npc) const override;
     std::string native_class(Handle npc) const override;
     bool body(Handle who, BodyFacts& out) const override;
     bool weapon(Handle npc, WeaponFacts& out) const override;
@@ -240,7 +242,7 @@ class ActuationModule final : public Module, public EngineHands
         std::uint32_t asset_base = 0, plain_min = 0, plain_max = 0, low_min = 0, low_max = 0, high_min = 0,
                       high_max = 0;
         std::uint32_t list_items = 0, list_count = 0, max_clients = 0, allow_signals = 0, slot_entity = 0,
-                      default_weapon = 0; // 0: this build does not tell
+                      default_weapon = 0, mechanical = 0; // 0: this build does not tell
     };
 
     bool read_offsets(const Build& build);
@@ -652,6 +654,10 @@ bool ActuationModule::read_offsets(const Build& build)
     }
     if (const Field* const own = build.field("ai_settings.default_weapon"))
         o.default_weapon = own->at;
+    if (const Field* const machine = build.field("ai_settings.mechanical"); machine && machine->size == 1)
+        o.mechanical = machine->at;
+    else
+        plugin::warn("actuation: the bindings lack ai_settings.mechanical, so machines are treated like men");
     for (const auto& [name, out] : std::initializer_list<std::pair<const char*, std::uint32_t*>>{
              {"globals_pointer", &globals_pointer_},
              {"entity_list", &entity_list_},
@@ -1271,6 +1277,23 @@ bool ActuationModule::bears_arms(Handle who) const
     // The weapon his type spawns with. The machines and animals have none there.
     return rows && row >= 0 &&
            read<char>(rows, static_cast<std::size_t>(row) * ai_settings_stride_ + at_.default_weapon) != 0;
+}
+
+bool ActuationModule::mechanical(Handle who) const
+{
+    const void* const npc = at_.mechanical == 0 || who == kNoHandle ? nullptr : npc_of(who);
+    if (!npc)
+        return false;
+    const auto* const rows =
+        read<const unsigned char*>(reinterpret_cast<const void*>(host_->image().base + ai_settings_), 0);
+    const int row = read<int>(npc, at_.settings_index);
+    return rows && row >= 0 &&
+           read<unsigned char>(rows, static_cast<std::size_t>(row) * ai_settings_stride_ + at_.mechanical) != 0;
+}
+
+bool ActuationModule::leaves_alone(void* npc)
+{
+    return core_ && core_->own_behavior(handle_of(npc));
 }
 
 bool ActuationModule::body(Handle who, BodyFacts& out) const

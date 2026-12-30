@@ -14,6 +14,7 @@
 #include "../data/settings_json.hpp"
 #include "../kernel/kernel.hpp"
 #include "../kernel/types.hpp"
+#include "mechanics.hpp"
 
 namespace npci
 {
@@ -293,6 +294,7 @@ struct ActuationSettings
 {
     std::vector<ActionRow> priorities; // the most important first
     std::vector<std::string> own_behavior; // C++ classes that fight by their behavior file alone
+    Mechanics mechanical_lacks;            // what a machine does not have of a living body
     SaluteSettings salute;
     FightingLegSettings fighting;
     ScriptJobs jobs;

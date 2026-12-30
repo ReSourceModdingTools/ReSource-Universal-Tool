@@ -247,6 +247,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
                 man.ordered = squads_->order_for(who, order) &&
                               std::find(routines.begin(), routines.end(), order.plan) == routines.end();
                 man.armed = !hands_->unarmed(who);
+                man.pastimes = !hands_->lacks(who).has(Mechanic::pastime);
                 man.wanted = duties_ && duties_->holds(who);
                 men.push_back(man);
             }

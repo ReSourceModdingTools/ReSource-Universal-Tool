@@ -76,13 +76,39 @@ class ModelSettings(unittest.TestCase):
                 self.tool('decompile', '--out', twice, next((again / 'second').rglob('*' + suffix)))
                 self.assertEqual(found, lines(next(twice.rglob('*.qc'))))
 
+    def test_lower_lods_come_back(self):
+        """A level with its own mesh, one that shows it again further away, and one without a mesh."""
+        arm = (self.folder / 'arm.smd').read_text()
+        head, triangles = arm.split('triangles\n')
+        rows = triangles.split('end')[0].splitlines()
+        (self.folder / 'low.smd').write_text(head + 'triangles\n' + '\n'.join(rows[:len(rows) // 8 * 4]) + '\nend\n')
+        (self.folder / 'cap.smd').write_text(head + 'triangles\n' + '\n'.join(rows[-4:]) + '\nend\n')
+        source = self.folder / 'model.qc'
+        source.write_text(
+            '$modelname "props/model.mdl"\n$body "arm" "arm.smd"\n$body "cap" "cap.smd"\n$cdmaterials ""\n'
+            '$lod 10 {\n replacemodel "arm.smd" "low.smd"\n}\n'
+            '$lod 25.5 {\n replacemodel "arm.smd" "low.smd"\n removemodel "cap.smd"\n}\n')
+        self.tool('compile', '--target', 'both', '--out', self.folder / 'first', source)
+        for suffix in ('.mdl', '.rmdl'):
+            with self.subTest(suffix=suffix):
+                again = self.folder / ('again' + suffix)
+                self.tool('decompile', '--out', again, next((self.folder / 'first').rglob('*' + suffix)))
+                found = lines(next(again.rglob('*.qc')))
+                start = next(i for i, line in enumerate(found) if line.startswith('$lod'))
+                self.assertEqual(found[start:start + 7], [
+                    '$lod 10 {', 'replacemodel "model.smd" "model.lod1.smd"', '}',
+                    '$lod 25.5 {', 'replacemodel "model.smd" "model.lod1.smd"',
+                    'removemodel "model.body-001-000.smd"', '}'])
+                low = next(again.rglob('model.lod1.smd')).read_text().split('triangles\n')[1]
+                self.assertEqual(len(low.split('end')[0].splitlines()), len(rows) // 8 * 4)
+
     def test_nothing_is_invented(self):
         source = self.folder / 'plain.qc'
         source.write_text('$modelname "props/plain.mdl"\n$body "arm" "arm.smd"\n$cdmaterials ""\n')
         self.tool('compile', '--target', 'tf2', '--out', self.folder / 'plain', source)
         self.tool('decompile', '--out', self.folder / 'back', next((self.folder / 'plain').rglob('*.mdl')))
         text = '\n'.join(lines(next((self.folder / 'back').rglob('*.qc'))))
-        for command in ('$surfaceprop', '$contents', '$opaque', '$includemodel', '$bonemerge', '$hbox'):
+        for command in ('$surfaceprop', '$contents', '$opaque', '$includemodel', '$bonemerge', '$hbox', '$lod'):
             self.assertNotIn(command, text)
 
 

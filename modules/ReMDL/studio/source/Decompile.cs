@@ -116,11 +116,12 @@ static partial class StudioCompiler
         var (model, version, bones, staticProp) = ReadModel(input);
         if (version == 53 && vgPath is not null)
             throw new FormatException("--vg is valid only for Apex Season 3 RMDL.");
-        StudioBodyGroup[] groups = version == 53
-            ? DecodeTfBodyGroups(model, bones)
-            : model.I32(0xec) == 0 ? []
-            : DecodeApexBodyGroups(model,
-                ModelInput.Open(LocalPath(vgPath ?? Path.ChangeExtension(input, ".vg"))), bones);
+        var vg = version == 53 || model.I32(0xec) == 0 ? null
+            : ModelInput.Open(LocalPath(vgPath ?? Path.ChangeExtension(input, ".vg")));
+        StudioBodyGroup[] Level(int lod) => version == 53 ? DecodeTfBodyGroups(model, bones, lod)
+            : vg is null ? [] : DecodeApexBodyGroups(model, vg, bones, lod);
+        StudioBodyGroup[] groups = Level(0);
+        float[] distances = version == 53 ? TfLodDistances(model) : vg is null ? [] : ApexLodDistances(vg);
         bool hasMesh = groups.SelectMany(group => group.Options).Any(option => option.Corners.Length != 0);
         string stem = Path.GetFileNameWithoutExtension(input);
         ValidateModelName(stem + ".mdl");
@@ -138,7 +139,8 @@ static partial class StudioCompiler
         var qc = new StringBuilder(CreateQc(modelName ?? stem + ".mdl", stem + ".smd", bones, staticProp, defineBone,
             includeBody: false));
         if (hasMesh)
-            AppendEditableBodies(qc, files, stem, bones, groups, jobs);
+            AppendEditableBodies(qc, files, stem, bones, groups,
+                distances.Skip(1).Select((distance, i) => new StudioLod(distance, Level(i + 1))), jobs);
         AppendPoseParameterQc(qc, ReadPoseParameters(model, version));
         var attachments = ReadNativeAttachments(model, version, bones);
         AppendNativeRigQc(qc, files, stem, bones, attachments);
@@ -250,9 +252,10 @@ static partial class StudioCompiler
     }
 
     private static void AppendEditableBodies(StringBuilder qc, Dictionary<string, byte[]> files,
-        string stem, StudioBone[] bones, StudioBodyGroup[] groups, int jobs)
+        string stem, StudioBone[] bones, StudioBodyGroup[] groups, IEnumerable<StudioLod> lods, int jobs)
     {
         bool first = true;
+        var written = new Dictionary<(int Group, int Option), List<(string Suffix, Corner[] Corners)>>();
         for (int group = 0; group < groups.Length; group++)
         {
             var body = groups[group];
@@ -280,11 +283,60 @@ static partial class StudioCompiler
                 string suffix = first ? ".smd" : $".body-{group:D3}-{option:D3}.smd";
                 first = false;
                 files.Add(suffix, Encoding.UTF8.GetBytes(WriteEditableMesh(bones, entry.Corners, jobs)));
+                written.Add((group, option), [(suffix, entry.Corners)]);
                 qc.Append($"  studiomodel \"{name}\" \"{stem}{suffix}\"\n");
             }
             qc.Append("}\n");
         }
+
+        int number = 0;
+        float last = -1;
+        foreach (var lod in lods)
+        {
+            number++;
+            if (lod.Distance <= last || lod.Distance < 0)
+            {
+                Note(FormattableString.Invariant(
+                    $"LOD {number} is left out: its distance {lod.Distance} is not above the one before it."));
+                continue;
+            }
+            last = lod.Distance;
+            qc.Append(CultureInfo.InvariantCulture, $"$lod {lod.Distance:R} {{\n");
+            for (int group = 0; group < groups.Length; group++)
+                for (int option = 0; option < groups[group].Options.Length; option++)
+                {
+                    var corners = lod.Bodies[group].Options[option].Corners;
+                    if (!written.TryGetValue((group, option), out var meshes))
+                    {
+                        if (corners.Length != 0)
+                            Note($"LOD {number} has a mesh for a body that is blank up close. It is left out.");
+                        continue;
+                    }
+                    string model = meshes[0].Suffix;
+                    if (corners.Length == 0)
+                    {
+                        qc.Append($"  removemodel \"{stem}{model}\"\n");
+                        continue;
+                    }
+                    // A level can show the mesh of another one again.
+                    string? suffix = meshes.Find(mesh => SameCorners(mesh.Corners, corners)).Suffix;
+                    if (suffix is null)
+                    {
+                        suffix = $"{Path.ChangeExtension(model, null)}.lod{number}.smd";
+                        files.Add(suffix, Encoding.UTF8.GetBytes(WriteEditableMesh(bones, corners, jobs)));
+                        meshes.Add((suffix, corners));
+                    }
+                    if (suffix != model)
+                        qc.Append($"  replacemodel \"{stem}{model}\" \"{stem}{suffix}\"\n");
+                }
+            qc.Append("}\n");
+        }
     }
+
+    private static bool SameCorners(Corner[] first, Corner[] second) => first.Length == second.Length
+        && first.AsSpan().SequenceEqual(second, EqualityComparer<Corner>.Create((a, b) =>
+            a! with { Weights = null } == b! with { Weights = null }
+            && (a.Weights ?? []).AsSpan().SequenceEqual(b.Weights ?? [])));
 
     private static string WriteEditableMesh(StudioBone[] bones, Corner[] corners, int jobs)
     {

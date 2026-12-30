@@ -6,7 +6,7 @@ static partial class StudioCompiler
     private static Corner[] DecodeTf(ModelInput mdl, StudioBone[] bones) =>
         DecodeTfBodyGroups(mdl, bones).SelectMany(group => group.Options[0].Corners).ToArray();
 
-    private static StudioBodyGroup[] DecodeTfBodyGroups(ModelInput mdl, StudioBone[] bones)
+    private static StudioBodyGroup[] DecodeTfBodyGroups(ModelInput mdl, StudioBone[] bones, int lod = 0)
     {
         if (mdl.I32(0x50) != mdl.Length)
             throw new FormatException("The TF|2 MDL header length does not match the file.");
@@ -61,7 +61,7 @@ static partial class StudioCompiler
                 int option = model + 148 * i;
                 string name = mdl.FixedName(option, 64);
                 var triangles = new List<Corner>();
-                TfReadBodyModel(mdl, vtx, vvd, bones.Length, option, vtxModel + 8 * i, lodCount,
+                TfReadBodyModel(mdl, vtx, vvd, bones.Length, option, vtxModel + 8 * i, lodCount, lod,
                     vertexData, vertexCount, remap, materials, triangles, ref remainingRecords, ref remainingCorners);
                 options[i] = new StudioBodyOption(name, triangles.ToArray());
             }
@@ -70,13 +70,28 @@ static partial class StudioCompiler
         return groups;
     }
 
+    /// <summary>The distance of every LOD. All body models of a file share them.</summary>
+    private static float[] TfLodDistances(ModelInput mdl)
+    {
+        if (mdl.I32(0xec) == 0)
+            return [];
+        ModelInput vtx = mdl.Slice(mdl.I32(0x1ac), mdl.I32(0x1bc));
+        int body = vtx.I32(32);
+        int model = TfRelative(vtx, body, 4);
+        int lod = TfRelative(vtx, model, 4);
+        TfTable(vtx, lod, vtx.I32(model), 12);
+        return Enumerable.Range(0, vtx.I32(model)).Select(i => vtx.F32(lod + 12 * i + 8)).ToArray();
+    }
+
     private static void TfReadBodyModel(ModelInput mdl, ModelInput vtx, ModelInput vvd, int boneCount,
-        int model, int vtxModel, int lodCount, int vertexData, int vertexCount, int[]? remap,
+        int model, int vtxModel, int lodCount, int level, int vertexData, int vertexCount, int[]? remap,
         string[] materials, List<Corner> triangles, ref int remainingRecords, ref int remainingCorners)
     {
         if (lodCount != vtx.I32(vtxModel))
             throw new FormatException("The TF|2 body model has an inconsistent LOD count.");
         int lod = TfRelative(vtx, vtxModel, 4);
+        TfTable(vtx, lod, lodCount, 12);
+        lod += 12 * level;
         int meshCount = mdl.I32(checked(model + 0x48));
         if (meshCount != vtx.I32(lod))
             throw new FormatException("The TF|2 MDL and VTX mesh counts differ.");

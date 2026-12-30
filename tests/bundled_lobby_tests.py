@@ -166,10 +166,10 @@ class Motes(unittest.TestCase):
             game.files.source.id, game.files.names = 'tf2', {source}
             game.files.source.model_files.return_value = []
             game.files.digests.return_value = {source: '1' * 64}
-            game.files.materials.return_value = {source: Path(folder) / 'motes/source/materials/resource/tf2/11111111/particle/x.vmt'}
+            game.files.materials.return_value = {source: Path(folder) / 'motes/source/materials/resource/tf2/particle/x_11111111.vmt'}
             _, names = scene.motes(game, Path(folder) / 'motes', 'motes')
         written = write.call_args.args[0]['effects'][0]
-        self.assertEqual(written['elements'][0]['material'], 'resource/tf2/11111111/particle/x.vmt')
+        self.assertEqual(written['elements'][0]['material'], 'resource/tf2/particle/x_11111111.vmt')
         self.assertEqual(len(written['dependencies']), 1)
         self.assertRegex(written['name'], r'^resource/tf2/P_menu_motes_[0-9a-f]{8}$')
         self.assertEqual(names['ns/p_menu_motes'], written['name'])

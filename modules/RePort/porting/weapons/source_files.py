@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import threading
 
 from effect_identity import DIGITS, prefix
@@ -47,7 +48,18 @@ class SourceFiles:
             for route in wanted:
                 archive, name = self.names[route]
                 batches[archive] += ['--name-exact', name]
-            export = lambda batch: self.tools._json(['export', batch[0], *batch[1], '--no-auto-dependencies', '--out', self.work])  # noqa: E731
+
+            def export(batch):
+                # Every export writes a list of what it made: 2 of them at once in 1 folder keep each other from it.
+                folder = Path(tempfile.mkdtemp(prefix='export-', dir=self.work))
+                self.tools._json(['export', batch[0], *batch[1], '--no-auto-dependencies', '--out', folder / 'files'])
+                for path in [p for p in (folder / 'files').rglob('*') if p.is_file() and p.parent != folder / 'files']:
+                    target = self.work / path.relative_to(folder / 'files')
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    path.replace(target)
+                shutil.rmtree(folder)
+
+            self.work.mkdir(parents=True, exist_ok=True)
             list(side_by_side(export, batches.items()))
         if missing := [r for r in routes if not (self.work / r).is_file()]:
             raise ValueError('Could not unpack ' + ', '.join(missing))
@@ -95,7 +107,7 @@ class SourceFiles:
         bring the same one bring it under the same name. Returns {route: path}.
         """
         tree, begin = self.material_tree(routes), prefix(self.source)
-        placed = {route: f'{begin}/{digest[:DIGITS]}/{route.removeprefix("materials/")}' for route, digest in self.digests(tree).items()}
+        placed = {route: f'{begin}/{route.removeprefix("materials/").removesuffix(".vmt")}_{digest[:DIGITS]}.vmt' for route, digest in self.digests(tree).items()}
         placed |= {r: f'{begin}/{r.removeprefix("materials/")}' for named in tree.values() for r in named.values() if r not in placed}
         paths = {route: Path(folder) / 'materials' / place for route, place in placed.items()}
         for route, source in self.unpack(paths).items():

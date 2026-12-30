@@ -2,12 +2,14 @@
 // standalone RPak8 write -> open_rpak -> inspect_efct equality, compile_efct).
 #include "formats/efct_edit.hpp"
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
+#include "foundation/guid.hpp"
 #include "foundation/package_time.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <optional>
 
@@ -234,6 +236,45 @@ void test_child_target()
     link(0, 2);
     check(child_target(d, 0) == 1u, "a 2nd link to the same element when all have 1");
 }
+void test_duplicate()
+{
+    std::vector<EfctDefinition> open{make_definition("rut_selftest/spark")};
+    open[0].elements.push_back(make_element("rut_selftest/spark/glow"));
+    open[0].elements.push_back(make_element("shared/smoke"));
+    for (int i = 0; i < 2; ++i)
+        open.push_back(duplicate_effect(open[0], open));
+    std::set<std::string> names, elements;
+    std::set<std::uint64_t> guids, ids;
+    for (const auto &d : open)
+    {
+        names.insert(d.name);
+        guids.insert(d.guid);
+        check(d.guid == string_to_guid("effect/" + d.name + ".rpak"), "the asset ID of " + d.name + " comes from its name");
+        for (const auto &e : d.elements)
+        {
+            elements.insert(e.name);
+            std::uint64_t id = 0;
+            std::memcpy(&id, e.header.data() + 8, 8);
+            ids.insert(id);
+            check(id == string_to_guid("efct-element/" + e.name), "the ID of element " + e.name + " comes from its name");
+        }
+    }
+    check(names.size() == 3 && guids.size() == 3 && !guids.contains(0), "every copy has a name and an asset ID of its own");
+    check(elements.size() == 9 && ids.size() == 9, "and so have its elements");
+    check(open[1].name == "rut_selftest/spark_copy" && open[1].elements[1].name == "rut_selftest/spark_copy/glow" &&
+              open[2].name == "rut_selftest/spark_copy2",
+          "names of the copies");
+    check(!write_rpak(open).empty(), "an effect and its copies pack together");
+    auto &e = open[0].elements;
+    e.push_back(duplicate_element(e[1], open));
+    e.push_back(duplicate_element(e[1], open));
+    check(e[3].name == "rut_selftest/spark/glow_copy" && e[4].name == "rut_selftest/spark/glow_copy2", "element copies");
+    e.erase(e.begin() + 1);
+    e.push_back(new_element(open[0], open));
+    e.erase(e.begin() + 1);
+    e.push_back(new_element(open[0], open));
+    check(e[3].name != e[4].name && e.back().name.starts_with("rut_selftest/spark/element_"), "a new element has a name of its own");
+}
 void test_efct_edit()
 {
     const auto &schema = Schema::get();
@@ -300,6 +341,7 @@ void test_efct_edit()
         check(issue.severity < 2, "validate: " + issue.text);
     test_history(d);
     test_child_target();
+    test_duplicate();
     registration_order(d);
     round_trip(d);
     if (auto corpus = corpus_effect())

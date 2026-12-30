@@ -726,16 +726,7 @@ void duplicate_element(EfctDefinition &def, int index)
     for (int i = 0; i < n; ++i)
         map[i] = i <= index ? i : i + 1;
     remap_children(def, map);
-    auto copy = def.elements[index];
-    copy.name += "_copy";
-    copy.source = {};
-    try
-    {
-        ee::sync_header(copy);
-    }
-    catch (...)
-    {
-    }
+    auto copy = ee::duplicate_element(def.elements[index], all_definitions());
     def.elements.insert(def.elements.begin() + index + 1, std::move(copy));
 }
 template <class T> void move_in(std::vector<T> &v, int from, int to)
@@ -1667,7 +1658,7 @@ void add_element()
     auto *d = current();
     if (!d)
         return;
-    d->def.elements.push_back(ee::make_element("element_" + std::to_string(d->def.elements.size())));
+    d->def.elements.push_back(ee::new_element(d->def, all_definitions()));
     s.sel = {s.sel.doc, int(d->def.elements.size()) - 1};
     commit("Add element");
 }
@@ -2231,16 +2222,15 @@ void apply_row_edit(const RowEdit &m)
         break;
     }
     case 8: {
-        def.elements.push_back(ee::make_element("element_" + std::to_string(def.elements.size())));
+        def.elements.push_back(ee::new_element(def, all_definitions()));
         s.sel = {d, int(def.elements.size()) - 1};
         commit(d, "Add element");
         break;
     }
     case 9: {
         Doc copy;
-        copy.def = def;
-        copy.def.name += "_copy";
-        copy.def.guid = 0;
+        copy.source = s.docs[std::size_t(d)].source;
+        copy.def = ee::duplicate_effect(def, all_definitions());
         s.history.add(std::span(&copy, 1), "Duplicate effect");
         s.docs.push_back(std::move(copy));
         ++s.revision;

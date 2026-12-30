@@ -100,6 +100,15 @@ EfctDefinition make_definition(std::string name);   // one element, no operators
 // Element that a new child link of `element` can point at without a loop: the next one it has no link to, else the next
 // one at all. Empty when every other element leads back to it.
 std::optional<std::uint32_t> child_target(const EfctDefinition &, std::size_t element);
+// `name`, or `name` with the first number that is not taken.
+std::string free_name(const std::string &name, const std::set<std::string> &taken);
+// Gives an element another name, with the IDs that belong to it.
+void rename_element(EfctElement &, std::string name);
+// Copies an effect or an element under names and IDs that nothing in `open` has: the game keeps only the 1st asset of an
+// ID and the 1st element of a name.
+EfctDefinition duplicate_effect(const EfctDefinition &, std::span<const EfctDefinition> open);
+EfctElement duplicate_element(const EfctElement &, std::span<const EfctDefinition> open);
+EfctElement new_element(const EfctDefinition &, std::span<const EfctDefinition> open); // for this effect
 void sync_header(EfctElement &);                    // name/material/max particles/counts -> header bytes
 void sync_operator(EfctOperator &);                 // prefix descriptor (+2 bytes,+8 offset,+10 total) from sizes
 // What the encoder writes: element order kept as given (shipped effects.rpak stores parents

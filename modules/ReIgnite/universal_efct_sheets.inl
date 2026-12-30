@@ -857,7 +857,7 @@ void effect_sheet(Column &c, int d)
     plus.icon = kit::Icon::Plus;
     if (push("add-element", "Add element", c.p, {c.w, 36 * sc()}, plus))
     {
-        def.elements.push_back(ee::make_element("element_" + std::to_string(def.elements.size())));
+        def.elements.push_back(ee::new_element(def, all_definitions()));
         s.sel = {d, int(def.elements.size()) - 1, -1, -1, -1};
         commit(d, "Add element");
         return;

@@ -737,6 +737,85 @@ EfctOperator make_operator(const OperatorSchema &s)
     sync_operator(op);
     return op;
 }
+namespace
+{
+std::uint64_t effect_guid(const std::string &name)
+{
+    return string_to_guid("effect/" + name + ".rpak");
+}
+void put_element_ids(EfctElement &e)
+{
+    put_n(e.header, 8, 8, string_to_guid("efct-element/" + e.name));
+    put_n(e.header, 16, 8, string_to_guid("efct-element-id/" + e.name));
+}
+// `n` moved from the effect `old` to `name`: the prefix changes; a name outside it becomes <name>/<leaf>.
+std::string name_under(const std::string &n, const std::string &old, const std::string &name)
+{
+    if (n == old)
+        return name;
+    if (!old.empty() && n.starts_with(old + "/"))
+        return name + n.substr(old.size());
+    return name + "/" + n.substr(n.find_last_of('/') + 1);
+}
+std::set<std::string> element_names(std::span<const EfctDefinition> open)
+{
+    std::set<std::string> out;
+    for (const auto &d : open)
+        for (const auto &e : d.elements)
+            out.insert(e.name);
+    return out;
+}
+}
+std::string free_name(const std::string &name, const std::set<std::string> &taken)
+{
+    auto out = name;
+    for (std::size_t n = 2; taken.contains(out); ++n)
+        out = name + std::to_string(n);
+    return out;
+}
+void rename_element(EfctElement &e, std::string name)
+{
+    e.name = std::move(name);
+    if (e.header.size() != 0x140)
+        e.header.resize(0x140);
+    put_element_ids(e);
+    for (auto &g : e.groups)
+        for (auto &op : g)
+            if (op.prefix.size() >= 32)
+            {
+                static std::mt19937_64 random{std::random_device{}()};
+                put_n(op.prefix, 16, 8, random());
+                put_n(op.prefix, 24, 8, random());
+            }
+    sync_header(e);
+}
+EfctDefinition duplicate_effect(const EfctDefinition &d, std::span<const EfctDefinition> open)
+{
+    std::set<std::string> effects;
+    for (const auto &o : open)
+        effects.insert(o.name);
+    auto elements = element_names(open);
+    auto copy = d;
+    copy.name = free_name(d.name + "_copy", effects);
+    copy.guid = effect_guid(copy.name);
+    std::map<std::string, std::string> renamed; // elements that shared a name still do
+    for (auto &e : copy.elements)
+    {
+        auto &name = renamed[e.name];
+        if (name.empty())
+            elements.insert(name = free_name(name_under(e.name, d.name, copy.name), elements));
+        rename_element(e, name);
+        e.source = {};
+    }
+    return copy;
+}
+EfctElement duplicate_element(const EfctElement &e, std::span<const EfctDefinition> open)
+{
+    auto copy = e;
+    rename_element(copy, free_name(e.name + "_copy", element_names(open)));
+    copy.source = {};
+    return copy;
+}
 EfctElement make_element(std::string name)
 {
     const auto &schema = Schema::get();
@@ -749,16 +828,24 @@ EfctElement make_element(std::string name)
     read_particle_counts(e);
     if (!e.maximum_particles)
         e.maximum_particles = 1;
-    put_n(e.header, 8, 8, string_to_guid("efct-element/" + e.name));
-    put_n(e.header, 16, 8, string_to_guid("efct-element-id/" + e.name));
+    put_element_ids(e);
     sync_header(e);
     return e;
+}
+EfctElement new_element(const EfctDefinition &d, std::span<const EfctDefinition> open)
+{
+    const auto taken = element_names(open);
+    auto n = d.elements.size();
+    const auto name = [&] { return d.name + "/element_" + std::to_string(n); };
+    while (taken.contains(name()))
+        ++n;
+    return make_element(name());
 }
 EfctDefinition make_definition(std::string name)
 {
     EfctDefinition d;
     d.name = name;
-    d.guid = string_to_guid("effect/" + name + ".rpak");
+    d.guid = effect_guid(name);
     d.elements.push_back(make_element(std::move(name)));
     return d;
 }
@@ -1750,36 +1837,12 @@ std::vector<EfctDefinition> instantiate_all(const Template &t, std::string name)
     if (defs.empty())
         throw Error("Template " + t.id + " holds no effects");
     const std::string old = defs.front().name;
-    // Old root prefix -> new name; names outside the prefix become <name>/<leaf>.
-    auto rename = [&](const std::string &n) -> std::string {
-        if (n == old)
-            return name;
-        if (!old.empty() && n.starts_with(old + "/"))
-            return name + n.substr(old.size());
-        const auto slash = n.find_last_of('/');
-        return name + "/" + (slash == std::string::npos ? n : n.substr(slash + 1));
-    };
     for (auto &d : defs)
     {
-        d.name = rename(d.name);
-        d.guid = string_to_guid("effect/" + d.name + ".rpak");
+        d.name = name_under(d.name, old, name);
+        d.guid = effect_guid(d.name);
         for (auto &e : d.elements)
-        {
-            e.name = rename(e.name);
-            if (e.header.size() != 0x140)
-                e.header.resize(0x140);
-            put_n(e.header, 8, 8, string_to_guid("efct-element/" + e.name));
-            put_n(e.header, 16, 8, string_to_guid("efct-element-id/" + e.name));
-            for (auto &g : e.groups)
-                for (auto &op : g)
-                    if (op.prefix.size() >= 32)
-                    {
-                        static std::mt19937_64 random{std::random_device{}()};
-                        put_n(op.prefix, 16, 8, random());
-                        put_n(op.prefix, 24, 8, random());
-                    }
-            sync_header(e);
-        }
+            rename_element(e, name_under(e.name, old, name));
     }
     return defs;
 }

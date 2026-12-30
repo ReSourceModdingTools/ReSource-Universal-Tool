@@ -11,7 +11,7 @@
     {"answer": {"path": "${model}"}},
     {"wait": {"text": "tris"}, "picture": "model"},
     {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/decompiled"}},
-    {"click": {"id": "kit.button.Decompile model    Ctrl Enter"}},
+    {"click": {"id": "kit.button.Decompile model"}},
     {"wait": {"file": "${out}/decompiled/**/${model.stem}.qc", "contains": "$modelname"}, "timeout": 60},
     {"wait": {"file": "${out}/decompiled/**/*.smd", "contains": "triangles"}, "picture": "done"},
     {"close": true}

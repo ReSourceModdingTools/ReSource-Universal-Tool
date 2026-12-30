@@ -13,7 +13,7 @@
     {"answer": {"path": "${examples}/remdl/arm.qc", "title": "Open"}},
     {"wait": {"text": "tris"}, "picture": "arm"},
     {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/compiled"}},
-    {"click": {"id": "kit.button.Compile    Ctrl Enter"}},
+    {"click": {"id": "kit.button.Compile model"}},
     {"wait": {"file": "${out}/compiled/**/*.rmdl", "at_least_bytes": 100}, "timeout": 120},
     {"module": "RePackage"},
     {"click": {"tip": "Skip tutorial"}},

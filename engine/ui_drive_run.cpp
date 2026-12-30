@@ -431,7 +431,20 @@ class Run
         {
             if (!process || !alive())
                 throw Fail("RUT is not running");
-            talk(text_at(step, "in") == "editor", step, result, timeout);
+            try
+            {
+                talk(text_at(step, "in") == "editor", step, result, timeout);
+            }
+            catch (const Fail &)
+            {
+                // "Save before closing?" Yes: RUT ends before it can tell that the answer arrived.
+                DWORD code = 1;
+                if (action != "answer" || WaitForSingleObject(process.h, 0) != WAIT_OBJECT_0 ||
+                    !GetExitCodeProcess(process.h, &code) || code)
+                    throw;
+                gone();
+                return;
+            }
             if (const auto error = text_at(result, "error"); !error.empty())
                 throw Fail(error);
         }

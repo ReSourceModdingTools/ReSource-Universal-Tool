@@ -115,6 +115,7 @@ internal sealed class BuildManifest
     private readonly List<AssetInput> planned = [];
     private readonly HashSet<ulong> visited = [];
     private readonly HashSet<ulong> visiting = [];
+    private readonly HashSet<ulong> particleTextures = [];
 
     internal string AssetRoot { get; }
     internal string OutputPath { get; }
@@ -363,6 +364,7 @@ internal sealed class BuildManifest
                 Visit(Link(input.Entry.GetProperty("atlas"), "txtr", ".dds", true)!);
                 break;
             case "matl":
+                bool particle = RenderAssets.IsParticleMaterial(input);
                 foreach (var dependency in RenderAssets.MaterialDependencies(input))
                 {
                     var reference = dependency.Reference;
@@ -370,8 +372,11 @@ internal sealed class BuildManifest
                         (reference.ValueKind == JsonValueKind.String && string.IsNullOrEmpty(reference.GetString())))
                         continue;
                     AssetInput? asset = Link(reference, dependency.Type, dependency.Extension);
-                    if (asset is not null)
-                        Visit(asset);
+                    if (asset is null)
+                        continue;
+                    if (particle && asset.Type == "txtr")
+                        particleTextures.Add(asset.Guid);
+                    Visit(asset);
                 }
                 break;
         }
@@ -392,6 +397,9 @@ internal sealed class BuildManifest
 
     internal bool IsUiAtlasTexture(ulong guid) => declared.Any(input =>
         input.Type == "uimg" && Reference(input.Entry.GetProperty("atlas")) == guid);
+
+    // A streamed mip can arrive after its short particle is gone, so these stay whole like nearly all of stock Season 3.
+    internal bool IsParticleTexture(ulong guid) => particleTextures.Contains(guid);
 
     internal AssetInput AtlasTexture(JsonElement reference) => Link(reference, "txtr", ".dds", true)!;
 }

@@ -37,18 +37,25 @@ internal static partial class RenderAssets
             yield return (Option(input, meta, "textureAnimation"), "txan", ".txan");
     }
 
+    private static string MaterialFamily(AssetInput input, JsonElement meta)
+    {
+        string family = StringValue(Option(input, meta, "shaderType"), "shaderType").ToLowerInvariant();
+        if (family.Length != 0)
+            return family;
+        string route = PartialName(input.Path, "material/");
+        int marker = route.LastIndexOf('_');
+        return marker < 0 ? "" : route[(marker + 1)..].ToLowerInvariant();
+    }
+
+    internal static bool IsParticleMaterial(AssetInput input) =>
+        MaterialFamily(input, ReadSidecar(input, true)) is "ptcu" or "ptcs";
+
     private static void EncodeMaterial(AssetInput input, PakBuilder builder)
     {
         JsonElement meta = ReadSidecar(input, true);
         bool legacy = input.Version == 7;
         string name = StringValue(Option(input, meta, "name"), "name");
-        string family = StringValue(Option(input, meta, "shaderType"), "shaderType").ToLowerInvariant();
-        if (family.Length == 0)
-        {
-            string route = PartialName(input.Path, "material/");
-            int marker = route.LastIndexOf('_');
-            family = marker < 0 ? "" : route[(marker + 1)..].ToLowerInvariant();
-        }
+        string family = MaterialFamily(input, meta);
         int familyIndex = Array.IndexOf(legacy ? LegacyMaterialFamilies : MaterialFamilies, family);
         if (familyIndex < 0)
             throw new InvalidDataException($"Unsupported material shader family '{family}' for RPak v{input.Version}.");

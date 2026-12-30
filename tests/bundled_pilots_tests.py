@@ -393,6 +393,28 @@ class Bundles(unittest.TestCase):
         self.assertEqual(made.count(f'"{module.NAMESPACE}/P_Flash"'), 2)
         self.assertIn('"P_flash_big"', made)
 
+    def test_a_script_starts_the_converted_effects(self):
+        # Season 3 can have another effect under the same name, or none.
+        module = recipe('tf2-pilots')
+        text = 'Start( $"p_flash" ); Start( $"P_other" ); Say( "P_Flash" )'
+        module.edits = lambda name: {'weapons.json': {}, 'scripts.json': {
+            'scripts/vscripts/mine.nut': {'source': 'a.nut', 'sha256': script_edits.digest(text), 'edits': []}}}[name]
+        with tempfile.TemporaryDirectory() as folder:
+            made = module.ability_texts(types.SimpleNamespace(output=Path(folder)), types.SimpleNamespace(text=lambda name: text), ['P_Flash'])
+        self.assertEqual(made['scripts/vscripts/mine.nut'][0], f'Start( $"{module.NAMESPACE}/P_Flash" ); Start( $"P_other" ); Say( "P_Flash" )')
+
+    def test_a_scan_starts_its_own_pulse(self):
+        """The pulse and the mark of Season 3 have the same names and another look."""
+        titan = BUNDLED / 'tf2-titan-weapons/edits'
+        changes = [json.loads((titan / name).read_text(encoding='utf-8')) for name in (
+            'mp_titanability_sonar_pulse.json', 'sh_resource_tf2_titan_sonar.json', 'sh_resource_tf2_titan_sonar_pulse.json')]
+        scripts = recipe('tf2-pilots').edits('scripts.json')
+        changes += [scripts[f'scripts/vscripts/weapons/{name}'] for name in ('resource_tf2_mp_weapon_grenade_sonar.nut', 'resource_tf2_sh_sonar.gnut')]
+        written = '\n'.join(edit[2] for change in changes for edit in change['edits'])
+        self.assertNotIn('"ServerCallback_SonarPulseFromPosition"', written)
+        for name in ('Titan', 'Ability'):
+            self.assertIn(f'ServerCallback_ResourceTF2{name}_SonarPulseFromPosition', written)
+
     def test_the_sentry_placement_asks_for_the_class_name_season_3_has(self):
         words = recipe('tf2-pilots').edits('scripts.json')['scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut']['words']
         self.assertEqual(words['GetSignifierName'], 'GetNetworkedClassName')

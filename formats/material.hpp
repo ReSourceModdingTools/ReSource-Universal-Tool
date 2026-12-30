@@ -37,6 +37,13 @@ inline constexpr bool material_is_decal(std::uint32_t glue_flags)
 {
     return (glue_flags & (1u << 0)) != 0;
 }
+// The game puts the camo that SetCamo picked in this pixel texture slot of a material with the camo flag; without a camo
+// the slot keeps the material's own texture (scripts: port_camos.py FLAG and SLOT).
+inline constexpr unsigned kMaterialCamoSlot = 8;
+inline constexpr bool material_takes_camo(std::uint32_t glue_flags)
+{
+    return (glue_flags & (1u << 18)) != 0;
+}
 struct MaterialRenderState
 {
     std::array<std::uint32_t, 8> blend_states{};

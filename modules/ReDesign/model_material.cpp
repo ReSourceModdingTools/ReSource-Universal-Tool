@@ -1135,6 +1135,24 @@ struct ModelMaterialBinding::Impl
     std::array<ComPtr<ID3D11ShaderResourceView>, 3>
         native_vs_textures; // displacement, distortion, distortion2 (VS t32..t34)
 };
+ModelMaterialBinding ModelMaterialBinding::with_camo(ID3D11ShaderResourceView *pattern) const
+{
+    if (!pattern || !takes_camo || !implementation)
+        return *this;
+    auto out = *this;
+    auto drawn = std::make_shared<Impl>(*implementation);
+    GpuTexture camo;
+    camo.view = pattern;
+    for (auto &[slot, texture] : drawn->native_textures)
+        if (slot == kMaterialCamoSlot)
+            texture = camo;
+    if (auto &detail = drawn->textures[6]; detail.has_view()) // the editor shaders read the same texture by its role
+        detail = camo;
+    out.implementation = std::move(drawn);
+    if (prepass)
+        out.prepass = std::make_shared<const ModelMaterialBinding>(prepass->with_camo(pattern));
+    return out;
+}
 void ModelMaterialBinding::bind_blend(ID3D11DeviceContext *context) const
 {
     if (context && implementation)
@@ -2125,6 +2143,7 @@ ModelMaterialBinding ModelMaterialLibrary::resolve_locked(std::uint64_t guid)
         const auto material = material_preview_info(impl_->packages, p, a);
         out.name = material.name;
         out.shader_family = material.shader_family;
+        out.takes_camo = material_takes_camo(material.glue_flags);
         out.warnings = material.warnings;
         out.mapping_size = {material.width, material.height};
         // Every shader family resolves (particle and other non-model families included): the native PS runs when its

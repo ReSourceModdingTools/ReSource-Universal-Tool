@@ -77,6 +77,12 @@ struct MaterialPreviewRequest
     const Package *model_package = nullptr;
     const Asset *model_asset = nullptr;
     std::shared_ptr<const ModelPreview> model;
+    // The skin (row of the model's skin table) its materials come from; a row the model doesn't have shows skin 0.
+    unsigned skin = 0;
+    // A camo pattern as SetCamo puts it on: every material that takes a camo shows it in the game's camo slot.
+    // The image wins over the file; without either such a material keeps its own texture.
+    std::shared_ptr<const ui::RgbaImage> camo;
+    std::filesystem::path camo_file;
     MaterialPreviewShape shape = MaterialPreviewShape::Sphere;
     std::shared_ptr<const ui::RgbaImage> layer;
     std::shared_ptr<const MaterialPreviewSurface> surface; // authored textures instead of guid/layer

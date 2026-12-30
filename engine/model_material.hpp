@@ -68,6 +68,8 @@ struct ModelMaterialBinding
     std::array<std::uint64_t, 4> texture_guids{}; // albedo, normal, emissive, gloss
     bool textured = false, normal_mapped = false, emissive = false, transparent = false, decal = false,
          additive = false;
+    // The game shows the pattern SetCamo picks on it, in place of its texture in kMaterialCamoSlot.
+    bool takes_camo = false;
     // Shader set has no pixel shader (retail draws it only in depth/shadow passes). shadow_only: a shadow-map caster
     // (depth_shadow) that retail never submits to the camera view, so it must not write main-view colour or depth.
     bool depth_only = false, shadow_only = false;
@@ -80,6 +82,9 @@ struct ModelMaterialBinding
     // Face culling from the material data (MATL rasterizer state / VMT $nocull); back faces when the data sets none.
     D3D11_CULL_MODE cull = D3D11_CULL_BACK;
     explicit operator bool() const { return implementation && blocker.empty(); }
+    // The same material with this pattern in the camo slot, as the game draws it.
+    // A material that takes no camo comes back unchanged.
+    ModelMaterialBinding with_camo(ID3D11ShaderResourceView *pattern) const;
     // Binds t0..t3, s0 and b1 to the original model preview shader below.
     // The caller retains its view/bone b0 and owns depth/culling configuration.
     void bind(ID3D11DeviceContext *) const;

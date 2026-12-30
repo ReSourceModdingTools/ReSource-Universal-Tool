@@ -166,6 +166,7 @@ struct ModelRange
     std::uint64_t guid = 0;
     UINT first = 0, count = 0;
     std::string material; // Source models name their materials instead of using a GUID
+    std::uint32_t slot = 0; // the model's material slot, which a skin row maps to a material
 };
 struct ModelMesh
 {
@@ -410,7 +411,11 @@ std::string request_identity(const MaterialPreviewRequest &r)
     if (r.surface)
         return surface_identity(*r.surface);
     auto m = model_key(r);
-    return m.empty() ? binding_key(r, r.guid, {r.material_name}) : m;
+    auto k = m.empty() ? binding_key(r, r.guid, {r.material_name}) : m + ":skin" + std::to_string(r.skin);
+    if (r.camo || !r.camo_file.empty())
+        k += ":camo:" + (r.camo ? "img" + std::to_string(image_serial(r.camo))
+                                : r.camo_file.generic_string() + '@' + std::to_string(file_stamp(r.camo_file)));
+    return k;
 }
 
 // ---- geometry (editor vertex records, 16 floats) -------------------------------------------------
@@ -1091,6 +1096,7 @@ std::shared_ptr<ModelMesh> model_mesh(Gpu &g, const std::shared_ptr<const ModelP
             continue;
         ModelRange r;
         r.first = UINT(verts.size());
+        r.slot = sm.material_slot;
         if (sm.material_slot < m.materials.size())
         {
             r.guid = m.materials[sm.material_slot].guid;
@@ -1192,6 +1198,14 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         model_shape = mm;
         mesh = &mm->mesh;
         ranges = mm->ranges;
+        if (const auto &skins = me->model->skin_families; job.req.skin && job.req.skin < skins.size())
+            for (auto &r : ranges)
+                if (const auto &row = skins[job.req.skin];
+                    r.slot < row.size() && row[r.slot] < me->model->materials.size())
+                {
+                    r.guid = me->model->materials[row[r.slot]].guid;
+                    r.material = me->model->materials[row[r.slot]].name;
+                }
         height = mm->radius;
         target_z = mm->height * .5;
         occ_z = std::min(mm->radius, mm->height * .5);
@@ -1281,6 +1295,22 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
                 entries[i].reset();
             }
         }
+    if (job.req.camo || !job.req.camo_file.empty())
+    {
+        ComPtr<ID3D11ShaderResourceView> pattern;
+        const auto state = texture_view(s, g, job.req.camo_file, job.req.camo, true, pattern, &error);
+        if (state == Step::Failed)
+            return Step::Failed;
+        waiting |= state == Step::Retry;
+        std::lock_guard lock(s.mu);
+        for (auto &e : entries)
+            if (pattern && e && e->state == BindingEntry::State::Ready && e->binding.takes_camo)
+            {
+                auto worn = std::make_shared<BindingEntry>(*e);
+                worn->binding = e->binding.with_camo(pattern.Get());
+                e = std::move(worn);
+            }
+    }
     if (job.studio || job.req.studio)
         return studio_job(s, g, job, *mesh, ranges, entries, model_shape, waiting, blocking, first_error, surface, error);
     if (waiting)

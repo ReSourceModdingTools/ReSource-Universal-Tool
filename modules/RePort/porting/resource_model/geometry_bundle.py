@@ -7,6 +7,7 @@ from pathlib import Path
 from .binary import FormatError
 from .bundle import asset_path
 from .concurrency import resolve_execution
+from .format_profiles import limit
 from .input_files import read_input
 from .modern_geometry import convert_vg12_1, validate_shared_vg1
 
@@ -34,8 +35,10 @@ def convert_geometry_bundle(
         for p in ((source, metadata_source) if automatic else (source, metadata_source, bone_remap, mesh_metadata))
     ]
     sizes = [p.stat().st_size for p in sources]
-    if any(size > 512 * 1024**2 for size in sizes) or (not automatic and (sizes[2] > 256 or sizes[3] > 65535 * 48)):
-        raise FormatError('Geometry or pairing metadata exceeds its bounded input profile')
+    if any(size > limit('file_bytes') for size in sizes[:2]):
+        raise FormatError('Geometry or model is larger than its int32 offsets reach')
+    if not automatic and (sizes[2] > limit('bones') or sizes[3] > limit('mesh_metadata_bytes')):
+        raise FormatError('Pairing metadata is larger than a skeleton palette or a mesh table can be')
     admission = resolve_execution(1, 'serial', 1, expanded_work_bytes=8 * sum(sizes))
     buffers = [read_input(path, maximum=size) for path, size in zip(sources, sizes)]
     hashes = [hashlib.sha256(raw).hexdigest() for raw in buffers]

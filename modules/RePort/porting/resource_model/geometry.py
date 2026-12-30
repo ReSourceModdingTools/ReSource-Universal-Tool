@@ -24,7 +24,7 @@ def unpack(data, fmt, offset):
 
 
 def span(data, offset, count, stride):
-    if count < 0 or count > 100_000_000 or offset < 0 or offset + count * stride > len(data):
+    if count < 0 or offset < 0 or offset + count * stride > len(data):
         raise GeometryError(f'Invalid array at 0x{offset:x}: count={count}, stride={stride}')
     return range(offset, offset + count * stride, stride)
 

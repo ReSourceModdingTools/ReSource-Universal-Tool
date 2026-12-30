@@ -5,13 +5,11 @@ import re
 from pathlib import Path
 
 from .binary import FormatError
-from .concurrency import memory_byte_budget
 from .bundle import asset_path
 from .identity import asset_guid
 from .input_files import read_input, decode_control
 from .format_profiles import rpak_field_max
 
-MAX_METADATA = memory_byte_budget()
 # One asset references at most what the RPak asset-entry dependenciesCount field can hold.
 MAX_REFERENCES = rpak_field_max('asset', 'dependencies_count')
 
@@ -36,8 +34,8 @@ def _guid(value):
 
 def read_dependency_arrays(data, *, allowed_keys=('seqs',)):
     """Read bounded key:[path ...] export metadata; never evaluate RSON."""
-    if not isinstance(data, bytes) or len(data) > MAX_METADATA:
-        raise FormatError('Dependency RSON exceeds its byte limit')
+    if not isinstance(data, bytes):
+        raise FormatError('Dependency RSON is not bytes')
     try:
         text = data.decode('utf-8-sig')
     except UnicodeError as error:
@@ -78,8 +76,6 @@ def read_dependency_arrays(data, *, allowed_keys=('seqs',)):
             while i < len(text) and not text[i].isspace() and text[i] not in ':[],"':
                 i += 1
             tokens.append(text[start:i])
-        if len(tokens) > 2 * MAX_REFERENCES + 32:
-            raise FormatError('Dependency token budget exceeded')
     result = {}
     i = 0
     count = 0
@@ -179,7 +175,7 @@ def load_external_rig_contract(dependency_metadata, *, asset_manifest, owner_nam
     paths = [Path(dependency_metadata).resolve(), Path(asset_manifest).resolve()]
     if paths[0] == paths[1]:
         raise FormatError('Dependency metadata and export report must be separate inputs')
-    buffers = [read_input(path, MAX_METADATA) for path in paths]
+    buffers = [read_input(path) for path in paths]
     owner, sequences, catalog = _contract_arrays(*buffers, owner_name, asset_versions)
     return {
         'schema': 1,

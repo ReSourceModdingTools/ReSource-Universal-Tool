@@ -10,7 +10,7 @@ LEGACY_ROOT = 'legacy-root-z-minus90'
 
 
 def _triples(values, label):
-    if not isinstance(values, (list, tuple)) or not 1 <= len(values) <= 16000000:
+    if not isinstance(values, (list, tuple)) or not values:
         raise FormatError('Invalid datapoint basis ' + label + ' sample count')
     for value in values:
         if (
@@ -36,7 +36,7 @@ def apply_datapoint_basis(samples, *, profile=PRESERVE, additive=False, position
         raise FormatError('Datapoint additive policy must be boolean')
     if positions not in ('absolute', 'target-relative'):
         raise FormatError('Unknown datapoint position space')
-    if not isinstance(samples, dict) or len(samples) > 65536:
+    if not isinstance(samples, dict):
         raise FormatError('Invalid datapoint basis bone samples')
     report = {
         'profile': profile,

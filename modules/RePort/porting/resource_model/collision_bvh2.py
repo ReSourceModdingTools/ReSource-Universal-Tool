@@ -329,8 +329,8 @@ def parse_source_bvh2(data, *, source52_pointer_base='secondary-relative'):
         if profile not in ('unresolved', 'file-relative', 'secondary-relative'):
             raise BVH2Error('Unrecognized explicit Source52 BVH2 pointer profile')
         base = secondary if profile == 'secondary-relative' else 0
-    if any(not 0 <= count <= 1_000_000 for count in (nodes, leaves, vertices)):
-        raise BVH2Error('BVH2 counts exceed bounded reader profile')
+    if min(nodes, leaves, vertices) < 0:
+        raise BVH2Error('BVH2 counts are negative')
     if not any((nodes, leaves, vertices)):
         return SourceBVH2(
             version,

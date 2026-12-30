@@ -10,11 +10,8 @@ from .rigs import parse_skeleton, reshaped_hitboxes
 from .animations import model_sequence_names, source_features_left_out
 from .source_project import resolve_libraries
 from .physics import inspect_physics
-from .concurrency import memory_byte_budget, INT32_FORMAT_MAX
 from .format_profiles import studio, studio_shift_from
 
-MAX_FILE_BYTES = memory_byte_budget(INT32_FORMAT_MAX)
-MAX_INPUT_BYTES = memory_byte_budget()
 _PROFILES = {48: 'source48', 49: 'source49', 52: 'source52', 53: 'source53'}
 
 
@@ -52,22 +49,18 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
         'target_version': 'RMDL v54 / S3 subversion 10',
         'validation_scope': 'source metadata and dependency inspection only; no conversion or runtime validation',
     }
-    total = 0
     cache = {}
 
     def diagnostic(code, message, severity='error'):
         result['diagnostics'].append({'code': code, 'severity': severity, 'message': str(message)})
 
     def read(file, *, keep_raw=False):
-        nonlocal total
         file = Path(file).resolve(strict=True)
         key = str(file)
         if key not in cache:
             if not file.is_file():
                 raise ValueError(f'Expected regular source file: {file}')
             size = file.stat().st_size
-            if size > MAX_FILE_BYTES or total + size > MAX_INPUT_BYTES:
-                raise ValueError('Source inspection exceeds the 512 MiB/file or 1 GiB aggregate input budget')
             digest = hashlib.sha256()
             seen = 0
             chunks = []
@@ -84,7 +77,6 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
                         chunks.append(chunk)
             if seen != size:
                 raise ValueError(f'Source changed while being inspected: {file}')
-            total += size
             cache[key] = {'path': key, 'bytes': size, 'sha256': digest.hexdigest(), 'header': header}
             if keep_raw:
                 cache[key]['raw'] = b''.join(chunks)
@@ -416,8 +408,8 @@ def inspect_native_s3_geometry(filename, *, vg_path=None, compare_source=None):
     r = Reader(data)
     _, _, _, length, *pairs = r.unpack('4s3I18Q', 0)
     mesh_at, mesh_count = pairs[2:4]
-    if not mesh_count or mesh_count > 65535:
-        raise FormatError('Native VG has no bounded mesh table')
+    if not mesh_count:
+        raise FormatError('Native VG has no meshes')
     flags = r.unpack('Q', mesh_at)[0]
     packed_positions = (flags & 3) == 2
     frame = 'float32' if flags & 0xF00 == 0x900 else 'packed'
@@ -597,8 +589,6 @@ def inspect_source_geometry(filename):
     # reviewable without assuming that emitted vertex order is physical order.
     from bisect import bisect_right
 
-    if len(vertices.fixups) > 1000000:
-        raise GeometryError('Fixup audit exceeds one million source ranges')
     vert_at = struct.unpack_from('<i', embedded['vvd'], 56)[0]
     lod_mesh_bases = {}
     for level in range(topology.lod_count):
@@ -670,38 +660,33 @@ def inspect_source_geometry(filename):
     raw_zero = [i for i, v in enumerate(vertices.vertices) if all(x == 0 for x in v.normal)]
     rows = []
     total_vertices = total_triangles = bad_count = 0
-    retained = 0
     for level, lod in enumerate(lods):
         for mesh_index, mesh in enumerate(lod.meshes):
             total_vertices += len(mesh.vertices)
             total_triangles += len(mesh.indices) // 3
-            if total_vertices > 2000000 or total_triangles > 4000000:
-                raise GeometryError('Geometry diagnostics exceed bounded vertex/triangle work')
             bad = {}
             for i, vertex in enumerate(mesh.vertices):
                 magnitude = math.hypot(*vertex.normal)
                 if magnitude < 1e-12 or abs(magnitude - 1) > 0.01:
                     bad_count += 1
-                    if retained < 64:
-                        bad[i] = {
-                            'output_vertex': i,
-                            'source_vvd_vertex': vertex.source_vertex_index,
-                            'source_normal_vvd_offset': vertex.source_normal_offset,
-                            'source_normal_file_offset': (
-                                None if vertex.source_normal_offset is None else vvd_base + vertex.source_normal_offset
-                            ),
-                            'normal': list(vertex.normal),
-                            'length': magnitude,
-                            'position': list(vertex.position),
-                            'tangent': list(vertex.tangent),
-                            'uv': list(vertex.uv),
-                            'index_references': 0,
-                            'nondegenerate_triangles': 0,
-                            'degenerate_triangles': 0,
-                            'triangle_samples': [],
-                            'source_index_audit': audit_vertex(level, mesh.source_path, i, vertex),
-                        }
-                        retained += 1
+                    bad[i] = {
+                        'output_vertex': i,
+                        'source_vvd_vertex': vertex.source_vertex_index,
+                        'source_normal_vvd_offset': vertex.source_normal_offset,
+                        'source_normal_file_offset': (
+                            None if vertex.source_normal_offset is None else vvd_base + vertex.source_normal_offset
+                        ),
+                        'normal': list(vertex.normal),
+                        'length': magnitude,
+                        'position': list(vertex.position),
+                        'tangent': list(vertex.tangent),
+                        'uv': list(vertex.uv),
+                        'index_references': 0,
+                        'nondegenerate_triangles': 0,
+                        'degenerate_triangles': 0,
+                        'triangles': [],
+                        'source_index_audit': audit_vertex(level, mesh.source_path, i, vertex),
+                    }
             bad_indices = set(bad)
             for at in range(0, len(mesh.indices), 3):
                 tri = mesh.indices[at : at + 3]
@@ -719,15 +704,14 @@ def inspect_source_geometry(filename):
                     row = bad[i]
                     row['index_references'] += tri.count(i)
                     row['nondegenerate_triangles' if area > 0 else 'degenerate_triangles'] += 1
-                    if len(row['triangle_samples']) < 8:
-                        row['triangle_samples'].append(
-                            {
-                                'triangle': at // 3,
-                                'indices': list(tri),
-                                'positions': [list(p) for p in positions],
-                                'twice_area': area,
-                            }
-                        )
+                    row['triangles'].append(
+                        {
+                            'triangle': at // 3,
+                            'indices': list(tri),
+                            'positions': [list(p) for p in positions],
+                            'twice_area': area,
+                        }
+                    )
             if bad:
                 rows.append(
                     {
@@ -744,15 +728,13 @@ def inspect_source_geometry(filename):
         'source_version': 53,
         'vvd_lod_counts': list(vertices.lod_counts),
         'vvd_fixup_count': len(vertices.fixups),
-        'vvd_fixup_rows': [[*x] for x in vertices.fixups[:4096]],
-        'vvd_fixup_rows_truncated': len(vertices.fixups) > 4096,
+        'vvd_fixup_rows': [[*x] for x in vertices.fixups],
         'vvd_vertex_data_offset': vert_at,
         'raw_zero_normal_physical_count': len(raw_zero),
-        'raw_zero_normal_physical_indices': raw_zero[:64],
+        'raw_zero_normal_physical_indices': raw_zero,
         'vertices': total_vertices,
         'triangles': total_triangles,
         'bad_normal_vertices': bad_count,
-        'retained_bad_normal_vertices': retained,
         'rows': rows,
         'source_modified': False,
         'target_emitted': False,

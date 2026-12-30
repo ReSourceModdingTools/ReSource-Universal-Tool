@@ -13,7 +13,7 @@ from .geometry import (
     GeometryMesh,
     GeometryLod,
 )
-from .format_profiles import studio, studio_shift_from
+from .format_profiles import limit, studio, studio_shift_from
 from .source_skins import split_names
 
 
@@ -498,8 +498,8 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
         skin_names = [named.get(i, f'skin{i}') for i in range(1, len(model.skins))]
     if not isinstance(skin_names, (list, tuple)) or len(skin_names) != named_families:
         raise GeometryError('Skin names require exactly skin-family-count minus1 labels; family0 is implicit')
-    if any(not isinstance(label, str) or not label.isascii() or '\0' in label or len(label) > 4096 for label in skin_names):
-        raise GeometryError('Explicit skin-family names require bounded ASCII NUL-free strings')
+    if any(not isinstance(label, str) or not label.isascii() or '\0' in label for label in skin_names):
+        raise GeometryError('Explicit skin-family names require ASCII NUL-free strings')
 
     def patch(offset, *values):
         struct.pack_into('<' + 'i' * len(values), out, offset, *values)
@@ -521,8 +521,8 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
         out.extend(bytes(136 * len(body.models)))
         for mi, sub in enumerate(body.models):
             mp = model_records + 136 * mi
-            # The field holds 63 bytes and an end mark. Nothing looks a submodel up by this name.
-            encoded = sub.name.encode('utf-8', 'surrogateescape')[:63]
+            # Nothing looks a submodel up by this name.
+            encoded = sub.name.encode('utf-8', 'surrogateescape')[: limit('submodel_name')]
             out[mp : mp + len(encoded)] = encoded
             struct.pack_into('<if', out, mp + 68, sub.type, sub.radius)
             patch(mp + 76, len(sub.meshes), len(out) - mp, sub.vertex_count, sub.vertex_index, sub.tangent_index)

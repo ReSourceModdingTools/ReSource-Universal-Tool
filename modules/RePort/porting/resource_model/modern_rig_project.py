@@ -10,7 +10,7 @@ from pathlib import Path
 from .animations import parse_rseq, write_rseq, required_animation_data_guids, apply_event_policy, event_policy_name
 from .binary import Reader, FormatError
 from .bundle import asset_path
-from .concurrency import available_memory, discard_pool, process_pool, resolve_execution
+from .concurrency import discard_pool, process_pool, resolve_execution
 from .identity import asset_guid
 from .input_files import read_input, decode_control
 from .modern_rig_bundle import convert_modern_rig_bundle
@@ -32,8 +32,6 @@ def preflight_modern_sequence(data, bones, season):
     r.range(0, 116 if latest else 112 if compact else 208)
     count = r.u16(40) if compact else r.i32(56)
     table = _offset(r.u16(42)) if compact else r.i32(60)
-    if not 0 <= count <= 65536:
-        raise FormatError('Modern sequence blend count exceeds its resource limit')
     r.range(table, count * (2 if compact else 4))
     seen = set()
     frames_total = auxiliary = rules_total = 0
@@ -46,17 +44,13 @@ def preflight_modern_sequence(data, bones, season):
         frames = r.i32(at + 8 if compact else at + 16)
         rules = r.u16(at + (16 if latest else 20)) if compact else r.i32(at + 36)
         movement = r.u16(at + 14) if compact else r.i32(at + 28)
-        if not 1 <= frames <= 1000000 or not 0 <= rules <= 65536:
-            raise FormatError('Modern sequence frame/IK count exceeds its resource limit')
+        if frames < 1 or rules < 0:
+            raise FormatError('Modern sequence frame/IK count is invalid')
         frames_total += frames
         rules_total += rules
         auxiliary += frames * (rules * 6 + (4 if movement else 0))
-    if rules_total > 65536 or auxiliary > 16000000:
-        raise FormatError('Modern sequence auxiliary expansion exceeds its resource limit')
     layers = r.u16(78) if compact else r.i32(148)
     layer_table = _offset(r.u16(80)) if compact else r.i32(152)
-    if not 0 <= layers <= 65536:
-        raise FormatError('Modern sequence layer count exceeds its resource limit')
     r.range(layer_table, layers * 32)
     guids = []
     for i in range(layers):
@@ -89,7 +83,7 @@ def _convert_sequence_worker(payload):
         **options
     )
     apply_event_policy(seq, event_policy=event_policy, conversion_report=report)
-    converted = write_rseq(seq, output_season=payload['output_season'], maximum_bytes=payload['output_budget'])
+    converted = write_rseq(seq, output_season=payload['output_season'])
     checked = parse_rseq(converted, payload['bones'], input_season=payload['output_season'])
     if [layer.guid for layer in checked.layers] != [layer.guid for layer in seq.layers]:
         raise FormatError('Modern sequence conversion changed authoritative layer GUIDs')
@@ -161,9 +155,6 @@ def convert_modern_rig_project(
     inputs = {}
     buffers = {}
     source_bytes = 0
-    memory = available_memory()
-    source_budget = memory if memory is not None else 128 * 1024**2
-    retained_budget = source_budget
 
     def load(path):
         nonlocal source_bytes
@@ -174,11 +165,6 @@ def convert_modern_rig_project(
         if not path.is_file():
             raise FormatError('Modern project input is not a regular file: ' + key)
         size = path.stat().st_size
-        admission = resolve_execution(1, 'serial', 1, size)
-        if memory is None and admission['estimated_worker_bytes'] > 512 * 1024**2:
-            raise FormatError('Modern input exceeds unknown-memory fallback allowance')
-        if size > 512 * 1024**2 or source_bytes + size > source_budget or len(inputs) >= 8192:
-            raise FormatError('Modern project source retention exceeds its file/byte/memory budget')
         raw = read_input(path, size)
         source_bytes += len(raw)
         buffers[key] = raw
@@ -221,7 +207,7 @@ def convert_modern_rig_project(
         root = Path(sequence_files).resolve()
         if not root.is_dir():
             raise FormatError('Modern sequence root is not a directory')
-    elif isinstance(sequence_files, dict) and len(sequence_files) <= 65536:
+    elif isinstance(sequence_files, dict):
         for key, value in sequence_files.items():
             key = asset_path(key).casefold()
             if key not in catalog_names or key in selections:
@@ -249,8 +235,6 @@ def convert_modern_rig_project(
         guid = queue.popleft()
         if guid in jobs:
             continue
-        if len(jobs) >= 65536:
-            raise FormatError('Modern sequence closure exceeds its count limit')
         record = catalog.get(guid)
         if record is None:
             raise FormatError('Modern sequence GUID lacks native export identity: ' + guid)
@@ -267,8 +251,6 @@ def convert_modern_rig_project(
         external = load(selection['external']) if 'external' in selection else None
         estimate = preflight_modern_sequence(data, bones, input_season)
         metadata_estimate += estimate['layers'] * 128 + estimate['animations'] * 1024
-        if metadata_estimate + source_bytes > source_budget:
-            raise FormatError('Modern source ownership metadata exceeds its retained-memory budget')
         dependencies = list(dict.fromkeys(estimate['layer_guids']))
         for child in dependencies:
             if child not in catalog:
@@ -289,8 +271,8 @@ def convert_modern_rig_project(
         }
         job_order.append(guid)
     provided = {}
-    if animation_data is not None and (not isinstance(animation_data, dict) or len(animation_data) > 65536):
-        raise FormatError('ASQD mapping must be a bounded explicit GUID-to-file map')
+    if animation_data is not None and not isinstance(animation_data, dict):
+        raise FormatError('ASQD mapping must be an explicit GUID-to-file map')
     for key, file in (animation_data or {}).items():
         try:
             guid = int(key, 16) if isinstance(key, str) else key
@@ -353,8 +335,6 @@ def convert_modern_rig_project(
     settings['workers'] = min(settings['workers'], max(1, ready_width))
     if settings['workers'] == 1:
         settings['backend'] = 'serial'
-    if memory is None and settings['estimated_worker_bytes'] > 512 * 1024**2:
-        raise FormatError('Modern sequence job exceeds unknown-memory fallback allowance')
     target_rig = (
         write_modern_rig(
             native, output_season=21, position_tolerance=position_tolerance, angular_tolerance=angular_tolerance
@@ -371,10 +351,6 @@ def convert_modern_rig_project(
     retained = len(target_rig)
     peak = 0
     completed = 0
-    event_bytes = 0
-    event_rows = 0
-    if retained > retained_budget:
-        raise FormatError('Modern rig output exceeds retained-memory allowance')
 
     def payload(guid):
         job = jobs[guid]
@@ -387,28 +363,19 @@ def convert_modern_rig_project(
             'animation_data': {g: assets[g] for g in job['asqd']},
             'rest_pose': rest,
             'codec_options': codec,
-            'output_budget': min(512 * 1024**2, retained_budget),
         }
 
     def accept(guid, result):
-        nonlocal retained, completed, event_bytes, event_rows
+        nonlocal retained, completed
         data, report = result
         if report['layer_guids'] != jobs[guid]['forecast']['layer_guids']:
             raise FormatError('Converted sequence changed preflight layer ownership')
-        details = report.get('codec_report', {})
-        event_bytes += details.get('event_policy_receipt_bytes', 0)
-        event_rows += len(details.get('removed_events', []))
-        if event_bytes > 64 * 1024**2 or event_rows > 65536:
-            raise FormatError('Modern project event receipt resource budget exceeded')
-        charge = (
+        retained += (
             len(json.dumps(report).encode('utf8'))
             + len(data)
             + jobs[guid]['forecast']['layers'] * 128
             + jobs[guid]['forecast']['animations'] * 1024
         )
-        if retained + charge > retained_budget:
-            raise FormatError('Modern converted output exceeds retained-memory allowance')
-        retained += charge
         completed += 1
         results[guid] = (data, report)
         for parent in dependents[guid]:
@@ -478,7 +445,6 @@ def convert_modern_rig_project(
             'completed_jobs': completed,
             'maximum_in_flight': peak,
             'retained_output_bytes': retained,
-            'retained_output_budget_bytes': retained_budget,
             'source_retained_bytes': source_bytes,
             'assembly_order': 'authoritative owner order, then discovered layer dependencies',
         }

@@ -51,8 +51,6 @@ def read_bvh4(data, *, offset, profile):
         extent = max(extent, at + size)
         if geometry_phase and size:
             geometry_spans.append((at, at + size))
-        if extent > 128 * 1024**2:
-            raise FormatError('BVH4 reachable block exceeds its 128MiB budget')
 
     groups = []
     starts = {masks, props, names}
@@ -122,7 +120,7 @@ def read_bvh4(data, *, offset, profile):
         at = names + delta
         if at < header:
             raise FormatError('BVH4 surface name is outside the owned collision block')
-        name = r.cstring(offset + at, maximum=4096, encoding='ascii').encode('ascii')
+        name = r.cstring(offset + at, encoding='ascii').encode('ascii')
         span(at, len(name) + 1)
         surfaces.append(
             {'flags': flags, 'surface_id': identity, 'contents_index': cm, 'name': name, 'record_offset': props + i * 8}
@@ -160,17 +158,13 @@ def read_bvh4(data, *, offset, profile):
                     vertices = max(vertices, largest + 1)
             return at + 4 + n * 4
 
-        def primitive(kind, index, depth=0):
+        def primitive(kind, index):
             nonlocal visited_leaves
-            if depth > 32:
-                raise FormatError('BVH4 leaf array nesting exceeds its limit')
             key = (kind, index)
             if key in leaves:
                 return leaves[key]
             leaves[key] = None
             visited_leaves += 1
-            if visited_leaves > 1000000:
-                raise FormatError('BVH4 reachable leaf count exceeds its limit')
             at = group['leaf'] + index * 4
             if kind in (4, 5, 6, 7):
                 styles.add(12 if kind in (4, 6) else 6)
@@ -204,8 +198,8 @@ def read_bvh4(data, *, offset, profile):
             if kind == 3:
                 span(at, 4)
                 n = r.i32(offset + at)
-                if not 1 <= n <= 4096:
-                    raise FormatError('BVH4 leaf array count exceeds its limit')
+                if n < 1:
+                    raise FormatError('BVH4 leaf array is empty')
                 span(at + 4, n * 4)
                 cursor = index + n + 1
                 for j in range(n):
@@ -214,7 +208,7 @@ def read_bvh4(data, *, offset, profile):
                         raise FormatError('BVH4 leaf array descriptor requires an unsupported query schema')
                     used_masks.add(cm)
                     span(group['leaf'] + cursor * 4, length * 4)
-                    end = primitive(typ, cursor, depth + 1)
+                    end = primitive(typ, cursor)
                     if end is not None and end > group['leaf'] + (cursor + length) * 4:
                         raise FormatError('BVH4 subleaf exceeds its declared DWORD extent')
                     cursor += length
@@ -235,8 +229,6 @@ def read_bvh4(data, *, offset, profile):
                 continue
             nodes[index] = 1
             visited_nodes += 1
-            if visited_nodes > 1000000:
-                raise FormatError('BVH4 reachable node count exceeds its limit')
             at = group['node'] + index * 64
             span(at, 64)
             w0, w1, w2, w3 = r.unpack('<4I', offset + at + 48)

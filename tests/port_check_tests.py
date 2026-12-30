@@ -1,7 +1,9 @@
 """What the port check says about the effects that installed mods start."""
 
 from pathlib import Path
+import struct
 import sys
+import tempfile
 import types
 import unittest
 
@@ -66,6 +68,36 @@ class Materials(unittest.TestCase):
         found = port_check.originals(['material/ports/models/a/gun_sknp.rpak', 'material/other_sknp.rpak'], ['_fix'], known)
         self.assertEqual({name: row[0] for name, row in found.items()}, {'material/ports/models/a/gun_sknp.rpak': 'models/a/gun_fix'})
         self.assertEqual(port_check.few_packages({1: ['a', 'b'], 2: ['b'], 3: ['c']}, {1, 2, 3, 4}), {'b': {1, 2}, 'c': {3}})
+
+
+class EffectTextures(unittest.TestCase):
+    def test_streamed_mips_are_named_only_where_an_effect_draws_them(self):
+        def package(folder, textures):
+            header = bytearray(128)
+            header[:6] = b'RPak\x08\x00'
+            struct.pack_into('<5H', header, 72, 0, 0, 1, 1, 0)
+            struct.pack_into('<6I', header, 84, 0, len(textures), 0, 0, 0, 0)
+            assets, page = b'', b''
+            for guid, resident, streamed in textures:
+                assets += struct.pack('<QQII52x4s', guid, 0, 0, len(page), b'txtr')
+                texture = bytearray(56)
+                struct.pack_into('<2H', texture, 0x10, 256, 512)
+                struct.pack_into('<2B', texture, 0x21, resident, streamed)
+                page += texture
+            data = header + bytes(16) + struct.pack('<3I', 0, 16, len(page)) + assets + page
+            for at in (24, 48):
+                struct.pack_into('<Q', data, at, len(data))
+            (folder / 'a.rpak').write_bytes(data)
+            return str(folder / 'a.rpak')
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = package(Path(temp), [(1, 7, 2), (2, 9, 0), (3, 7, 2)])
+            rows = [{'type': 'txtr', 'guid': str(n), 'name': '', 'package': path, 'dependencies': []} for n in (1, 2, 3)]
+            rows.append({'type': 'matl', 'guid': '9', 'name': 'material/fx/arc_ptcs.rpak', 'package': path, 'dependencies': ['1', '2']})
+            rows.append({'type': 'matl', 'guid': '8', 'name': 'material/wall_wldc.rpak', 'package': path, 'dependencies': ['3']})
+            found, counts = port_check.effect_textures(None, types.SimpleNamespace(assets=rows), Path(temp))
+        self.assertEqual(counts, {'textures': 2, 'streamed': 1})
+        self.assertIn('256x512, 2 of 9 mips are streamed, used by material/fx/arc_ptcs.rpak', found[0]['detail'])
 
 
 class References(unittest.TestCase):

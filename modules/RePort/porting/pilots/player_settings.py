@@ -108,10 +108,10 @@ def field_types(layout, base=0):
     return out
 
 
-class RawSettings:
-    """The modifier records and unique ids of a package; the structured export only counts the records."""
+class RawPackage:
+    """Where the header of every asset of 1 type is in a package; a compressed one is unpacked in the work folder."""
 
-    def __init__(self, package, work):
+    def __init__(self, package, work, kind):
         package = Path(package)
         with package.open('rb') as file:
             head = file.read(128)
@@ -139,9 +139,8 @@ class RawSettings:
         self.headers = {}
         for i in range(assets):
             entry = asset_table + i * 80
-            if self._at('<4s', entry + 76)[0] == b'stgs':
+            if self._at('<4s', entry + 76)[0].rstrip(b'\0') == kind:
                 self.headers[self._at('<Q', entry)[0]] = self._pointer(entry + 16)
-        self.unique_ids = {self._at('<I', h + 32)[0] for h in self.headers.values()}
 
     def __enter__(self):
         return self
@@ -159,6 +158,14 @@ class RawSettings:
 
     def _string(self, offset):
         return self.data[offset : self.data.find(b'\0', offset)].decode('utf-8')
+
+
+class RawSettings(RawPackage):
+    """The modifier records and unique ids of a package; the structured export only counts the records."""
+
+    def __init__(self, package, work):
+        super().__init__(package, work, b'stgs')
+        self.unique_ids = {self._at('<I', h + 32)[0] for h in self.headers.values()}
 
     def modifiers(self, document):
         header = self.headers[int(document['guid'], 16)]

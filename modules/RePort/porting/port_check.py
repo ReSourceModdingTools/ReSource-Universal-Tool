@@ -21,6 +21,7 @@ sys.path.append(str(Path(__file__).with_name('shader_tool') / 'converter-prototy
 from material_creator import resource_definition  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from resource_model.concurrency import ProgramPool, model_batch, process_pool  # noqa: E402
+from pilots.player_settings import RawPackage  # noqa: E402
 import runtime_skins  # noqa: E402
 
 PLATFORM = 'Win64'
@@ -379,6 +380,45 @@ def materials(tools, installed, folder):
     return found, {'materials': len(ported), 'compared': sum(rows[g]['name'] in pairs for g in drawn), 'without an original': sum(rows[g]['name'] not in pairs for g in drawn)}
 
 
+# ---------------------------------------------------------------- textures of effects
+
+PARTICLE_FAMILIES = ('_ptcu', '_ptcs')
+
+
+def streamed_mips(package, wanted, work):
+    """{texture key: (width, height, mips in the pak, mips in a stream file)} of the wanted textures of a package."""
+    with RawPackage(package, work, b'txtr') as raw:
+        out = {}
+        for guid in wanted & set(raw.headers):
+            at = raw.headers[guid]
+            optional, = raw._at('<B', at + 0x1D)
+            resident, mandatory = raw._at('<2B', at + 0x21)
+            out[guid] = *raw._at('<2H', at + 0x10), resident, mandatory + optional
+        return out
+
+
+def effect_textures(tools, installed, folder):
+    """No effect draws a texture that streams its large mips: they can arrive after the particle is gone."""
+    users = defaultdict(set)
+    for row in installed.assets:
+        if row['type'] == 'matl' and Path(row['name']).stem.endswith(PARTICLE_FAMILIES):
+            for guid in row['dependencies']:
+                users[key(guid)].add(row['name'])
+    holders = defaultdict(set)  # every pak: the game takes the newest of a texture that is in more than 1
+    for row in installed.assets:
+        if row['type'] == 'txtr' and key(row['guid']) in users:
+            holders[row['package']].add(key(row['guid']))
+    found, count = [], 0
+    for package, wanted in sorted(holders.items()):
+        with tempfile.TemporaryDirectory(dir=folder) as work:
+            for guid, (width, height, resident, streamed) in sorted(streamed_mips(package, wanted, work).items()):
+                count += 1
+                if streamed:
+                    found.append(Finding('effect textures', 'the large mips of an effect are not in memory', f'{Path(package).name}: {guid:016x}',
+                                         f'{width}x{height}, {streamed} of {resident + streamed} mips are streamed, used by ' + ', '.join(sorted(users[guid]))))
+    return found, {'textures': count, 'streamed': len(found)}
+
+
 # ---------------------------------------------------------------- check 8: what models and other assets ask for
 
 
@@ -538,7 +578,7 @@ def effects(tools, installed, folder):
     return undrawn(asked, defined, installed.known), {'asked': len(asked), 'sequences': len(files)}
 
 
-CHECKS = {'sounds': sounds, 'effects': effects, 'materials': materials, 'references': references, 'images': images}
+CHECKS = {'sounds': sounds, 'effects': effects, 'materials': materials, 'effect textures': effect_textures, 'references': references, 'images': images}
 
 
 def main():

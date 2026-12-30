@@ -43,6 +43,9 @@ class Host
     // The NPC of a handle: null when it is gone or is no NPC.
     // Use this, not entity(), before reading NPC fields of a handle that came from outside (script, an event).
     virtual void* npc(std::uint32_t handle) const = 0;
+    // True once a module said that this NPC is not the plugin's (Module::leaves_alone). For a module's own detours,
+    // which the game also calls for him; from any thread, without the plugin's lock.
+    virtual bool leaves_alone(void* npc) const = 0;
     // Every NPC on the game's own list, also those that never make a decision, a Tick for one.
     virtual std::vector<std::uint32_t> npcs() const = 0;
     // What the core reads of an NPC at a decision, read now. False when decision events are off.

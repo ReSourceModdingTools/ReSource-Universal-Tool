@@ -425,6 +425,10 @@ class Looks(unittest.TestCase):
             self.assertTrue(routes)
             for stem in {Path(route).stem for route in routes} & looks.keys():
                 self.assertEqual(names, looks[stem], stem)
+        for body in json.loads(text)['bodies']:  # a skin that says who its man is
+            named = [names for stem, names in looks.items() if any(part in stem for part in body['models'])]
+            for skin in body.get('skins', []):
+                self.assertTrue(any(skin in names for names in named), skin)
 
 
 def project(banks, body=b'body'):

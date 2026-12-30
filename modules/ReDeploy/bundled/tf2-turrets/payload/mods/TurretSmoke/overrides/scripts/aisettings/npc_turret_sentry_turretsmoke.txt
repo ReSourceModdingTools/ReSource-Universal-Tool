@@ -10,6 +10,8 @@ npc_turret_sentry_turretsmoke
     SmartAmmoLockType               any
     eSmartAmmoLockType              any
     mechanical                      1
+    // TurretSmoke_Laser draws his laser, so the pilot abilities leave theirs out.
+    aim_laser_disabled              1
     collideWithPlayer               0
     Health                          300
     maxEnemyDist                    2000

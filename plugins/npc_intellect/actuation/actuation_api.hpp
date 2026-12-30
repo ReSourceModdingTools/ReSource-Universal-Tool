@@ -222,6 +222,12 @@ class Actuation
     {
         return {};
     }
+    // Whether the plugin may pick him clips that were animated for soldiers. If not, `what` is left out and told in the
+    // log once for his model: whoever has no clip of his own for it does without.
+    virtual bool soldiers_clips(Handle, std::string_view) const
+    {
+        return true;
+    }
     // A soldier like the others, but nobody gave him a weapon. Not one who dropped his or gave himself up.
     virtual bool unarmed(Handle) const
     {
@@ -338,6 +344,11 @@ class Actuation
     }
     // The name of his model, and another one for anybody, also for who is not managed. The same limits as above.
     virtual std::string model_of(Handle) const
+    {
+        return {};
+    }
+    // The model of a type of NPC, by the name of its AI settings. Empty: the game has no such type.
+    virtual std::string model_of_type(const std::string&) const
     {
         return {};
     }

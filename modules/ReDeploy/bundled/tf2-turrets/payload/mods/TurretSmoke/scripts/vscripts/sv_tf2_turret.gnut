@@ -4,7 +4,8 @@ global function TurretSmoke_FireDeployer
 global function TurretSmoke_FireSentrySpitfire
 global function OnWeaponNpcPrimaryAttack_TurretSmokeSpitfire
 
-const asset TURRET_SMOKE_AIM_LASER = $"P_wpn_lasercannon_aim_short_blue"
+const asset TURRET_SMOKE_ENEMY_LASER = $"P_wpn_lasercannon_aim_short"
+const asset TURRET_SMOKE_FRIENDLY_LASER = $"P_wpn_lasercannon_aim_short_blue"
 const asset TURRET_SMOKE_MUZZLE_FLASH = $"wpn_muzzleflash_lmg"
 const string TURRET_SMOKE_WEAPON = "mp_weapon_turretsmoke_spitfire"
 const string TURRET_SMOKE_AI = "npc_turret_sentry_turretsmoke"
@@ -29,7 +30,8 @@ void function CodeCallback_TurretSmoke_ModInit()
     PrecacheModel( TURRET_SMOKE_MODEL )
     foreach ( asset model in TURRET_MODELS )
         PrecacheModel( model )
-    PrecacheParticleSystem( TURRET_SMOKE_AIM_LASER )
+    PrecacheParticleSystem( TURRET_SMOKE_ENEMY_LASER )
+    PrecacheParticleSystem( TURRET_SMOKE_FRIENDLY_LASER )
     PrecacheParticleSystem( TURRET_SMOKE_MUZZLE_FLASH )
     PrecacheWeapon( TURRET_SMOKE_WEAPON )
     PrecacheWeapon( TURRET_SMOKE_DEPLOYER )
@@ -176,12 +178,15 @@ void function TurretSmoke_Laser( entity turret )
     if ( ( state != TURRET_SEARCHING && state != TURRET_ACTIVE ) || turret.LookupAttachment( "camera_glow" ) <= 0 )
         return
 
-    entity laser = PlayLoopFXOnEntity( TURRET_SMOKE_AIM_LASER, turret, "camera_glow" )
+    entity enemyLaser = PlayLoopFXOnEntity( TURRET_SMOKE_ENEMY_LASER, turret, "camera_glow", null, null, ENTITY_VISIBLE_TO_ENEMY )
+    entity friendlyLaser = PlayLoopFXOnEntity( TURRET_SMOKE_FRIENDLY_LASER, turret, "camera_glow", null, null, ENTITY_VISIBLE_TO_FRIENDLY )
     OnThreadEnd(
-        function() : ( laser )
+        function() : ( enemyLaser, friendlyLaser )
         {
-            if ( IsValid( laser ) )
-                EffectStop( laser )
+            if ( IsValid( enemyLaser ) )
+                EffectStop( enemyLaser )
+            if ( IsValid( friendlyLaser ) )
+                EffectStop( friendlyLaser )
         }
     )
     WaitForever()

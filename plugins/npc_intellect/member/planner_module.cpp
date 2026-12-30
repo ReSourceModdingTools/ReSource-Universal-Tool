@@ -1333,7 +1333,7 @@ double Planner::play(Handle npc, const MoveClip& clip, const double* yaw, double
         seconds = pick.seconds;
     }
     else if (clip.kind == ClipKind::sequence)
-        seconds = hands_->sequence_seconds(npc, clip.name);
+        seconds = hands_->soldiers_clips(npc, clip.name) ? hands_->sequence_seconds(npc, clip.name) : 0;
     else if (hands_->has_activity(npc, clip.name))
         seconds = 1; // the game tells its length when it begins
     if (seconds <= 0)

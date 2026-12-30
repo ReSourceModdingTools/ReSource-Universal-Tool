@@ -1875,6 +1875,10 @@
       "0xa09",
       1
      ],
+     "default_model": [
+      "0x52",
+      80
+     ],
      "default_weapon": [
       "0x710",
       80

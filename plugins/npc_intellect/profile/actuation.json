@@ -8,9 +8,11 @@
  // Reapers, Marvins, drones, Ticks and turrets take hits, burn and die the way the game shows it for them.
  // surrender, drop_weapon (hit in the arm), down (wounded on the ground, legs), dying_clip, stumble (and limp), flinch
  // (the plugin's clips, the game's own stay), cower, daze, stress (worse aim under fire), face, pastime, corpse (found,
- // checked, searched). "hit_rules" say it for themselves with living, comms.json with mechanical_speaks.
+ // checked, searched), chosen_clip (a dodge, roll, turn, salute, search or scene the plugin picks him: those clips are
+ // animated for a soldier, also where the game gives a Spectre's model the soldiers' libraries. It is left out and told
+ // in the log, never replaced. Acts of medic.json that name a Spectre's own clips stay). "hit_rules" say it for themselves with living, comms.json with mechanical_speaks.
  "mechanical_lacks": ["surrender", "drop_weapon", "down", "dying_clip", "stumble", "flinch", "cower", "daze", "stress",
-                      "face", "pastime", "corpse"],
+                      "face", "pastime", "corpse", "chosen_clip"],
  "leg_retry_s": 1.5,
  "leg_give_up_s": 4.0,
  "arrive_height": 72,

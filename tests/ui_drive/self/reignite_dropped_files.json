@@ -1,0 +1,10 @@
+{
+  "about": "ReIgnite: files it cannot open say why in words on the screen, not only in a tooltip",
+  "steps": [
+    {"module": "ReIgnite"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"drop": {"files": ["${script}/stage.json", "${script}/settings.json"]}},
+    {"wait": {"text": "Error: ReIgnite opens RPaks, or 1 effect JSON at a time. Nothing was opened."}, "timeout": 5},
+    {"close": true}
+  ]
+}

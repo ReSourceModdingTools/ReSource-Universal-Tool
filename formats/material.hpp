@@ -151,5 +151,7 @@ struct MaterialSurfaceProps
 };
 MaterialSurfaceProps material_surface_props(const Package &, const Asset &);
 MaterialPreviewInfo material_preview_info(const Package &, const Asset &);
+// Only the glue flags of the header, for a pass over every material of the game.
+std::uint32_t material_glue_flags(const Package &, const Asset &);
 MaterialPreviewInfo material_preview_info(std::span<const Package> loaded, const Package &, const Asset &);
 }

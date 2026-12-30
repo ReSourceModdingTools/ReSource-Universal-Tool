@@ -88,6 +88,8 @@ struct StaticModelMaterials
     bool rui_meshes = false;
 };
 StaticModelMaterials static_model_materials(std::span<const std::uint8_t> studio);
+// The skin columns that a mesh of the model draws with, in order. A skin can hold more columns than that.
+std::vector<unsigned> static_model_drawn_columns(std::span<const std::uint8_t> studio);
 // Model space point the game reads a model's light at: the illumination attachment in the bind
 // pose when the model names one, else illumposition.
 PreviewVec3 model_lighting_origin(std::span<const std::uint8_t> studio);

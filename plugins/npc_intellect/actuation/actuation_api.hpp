@@ -347,6 +347,11 @@ class Actuation
     {
         return {};
     }
+    // The model of a type of NPC, by the name of its AI settings. Empty: the game has no such type.
+    virtual std::string model_of_type(const std::string&) const
+    {
+        return {};
+    }
     virtual bool give_model(Handle, const std::string&)
     {
         return false;

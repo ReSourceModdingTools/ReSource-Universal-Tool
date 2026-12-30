@@ -200,6 +200,7 @@ class ActuationModule final : public Module, public EngineHands
     bool set_model(Handle npc, const std::string& name, std::string& error) override;
     bool set_ai_settings(Handle npc, const std::string& name, std::string& error) override;
     bool has_ai_settings(const std::string& name) const override;
+    std::string ai_settings_model(const std::string& name) const override;
     bool look(Handle npc, const Vec3& at, double seconds) override;
     bool turn_to(Handle npc, const Vec3& at) override;
     bool visible_part(const Vec3& eye, Handle target, Vec3& out, double& share) const override;
@@ -428,6 +429,7 @@ class ActuationModule final : public Module, public EngineHands
     std::int64_t armor_slot_ = 0; // of the game's own question for the armor of anybody
     std::int64_t heavy_ = 0;
     const Field* model_index_ = nullptr;
+    const Field* type_model_ = nullptr;
     const Field* idle_sequence_ = nullptr;
     const Field* move_sequence_ = nullptr;
     const Field* path_ = nullptr;
@@ -779,6 +781,7 @@ bool ActuationModule::load(Host& host)
         slot_kind_ = nullptr;
     take(host, "set_model", set_model_);
     model_index_ = host.build().field("entity.model_index");
+    type_model_ = host.build().field("ai_settings.default_model");
     idle_sequence_ = host.build().field("npc.idle_sequence");
     move_sequence_ = host.build().field("path.move_sequence");
     path_ = host.build().field("navigator.path");
@@ -2526,6 +2529,19 @@ bool ActuationModule::set_model(Handle who, const std::string& name, std::string
 bool ActuationModule::has_ai_settings(const std::string& name) const
 {
     return find_ai_settings_ && find_ai_settings_(name.c_str()) >= 0;
+}
+
+std::string ActuationModule::ai_settings_model(const std::string& name) const
+{
+    const int row = find_ai_settings_ && type_model_ ? find_ai_settings_(name.c_str()) : -1;
+    const auto* const rows =
+        read<const unsigned char*>(reinterpret_cast<const void*>(host_->image().base + ai_settings_), 0);
+    if (!rows || row < 0)
+        return {};
+    // Letters of a fixed number in the record itself.
+    const auto* const words = reinterpret_cast<const char*>(
+        rows + static_cast<std::size_t>(row) * ai_settings_stride_ + type_model_->at);
+    return std::string(words, std::find(words, words + type_model_->size, '\0'));
 }
 
 bool ActuationModule::set_ai_settings(Handle who, const std::string& name, std::string& error)

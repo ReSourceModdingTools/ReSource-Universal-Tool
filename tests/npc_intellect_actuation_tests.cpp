@@ -522,6 +522,10 @@ struct FakeHands final : EngineHands
     {
         return name == "npc_known" || name == "npc_too";
     }
+    std::string ai_settings_model(const std::string& name) const override
+    {
+        return has_ai_settings(name) ? name + ".rmdl" : std::string();
+    }
     bool look(Handle, const Vec3& at, double) override
     {
         looks_at = at;

@@ -354,20 +354,39 @@
  ],
  // Bodies that say what their man is. Whoever has 1 of these models, and 1 of the skins where a row names some, gets the
  // role whatever his squad lacks, and keeps his body: "looks" changes only the bodies of the others. abilities: his
- // besides those of the role.
+ // besides those of the role. joins: men of the role get the body too as they are drawn, with 1 of the skins by chance.
+ // type: the AI settings whose model it is. beside: a part of the name of the model they have now, so that the side stays
+ // recognizable. share: how many get it next to 1 who keeps the look of his role. When the level has not loaded the model
+ // or it lacks the skins, the others share its men.
  "bodies": [
-  { "id": "tf1_imc_rifleman", "models": ["imc_grunt_battle_rifle"], "role": "rifleman" },
-  { "id": "tf1_imc_captain", "models": ["imc_grunt_captain"], "role": "comms" },
-  { "id": "tf1_imc_anti_titan", "models": ["imc_grunt_anti_titan"], "role": "demolitionist" },
+  { "id": "tf1_imc_rifleman", "models": ["imc_grunt_battle_rifle"], "role": "rifleman",
+    "joins": { "type": "npc_soldier_tf1_imc_grunt", "beside": ["imc_grunt_"], "share": 1 } },
+  { "id": "tf1_imc_captain", "models": ["imc_grunt_captain"], "role": "comms",
+    "joins": { "type": "npc_soldier_tf1_imc_grunt_captain", "beside": ["imc_grunt_"], "share": 1 } },
+  { "id": "tf1_imc_anti_titan", "models": ["imc_grunt_anti_titan"], "role": "demolitionist",
+    "joins": { "type": "npc_soldier_tf1_imc_grunt_anti_titan", "beside": ["imc_grunt_"], "share": 1 } },
   { "id": "tf1_gray_militia_rifleman", "models": ["mcor_grunt_battle_rifle"],
-    "skins": ["imc_urban", "imc_dark", "imc_field"], "role": "shotgunner" },
+    "skins": ["imc_urban", "imc_dark", "imc_field"], "role": "shotgunner",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt", "beside": ["imc_grunt_"], "share": 1 } },
   { "id": "tf1_gray_militia_captain", "models": ["mcor_grunt_captain"],
-    "skins": ["imc_urban", "imc_dark", "imc_field"], "role": "medic" },
-  { "id": "tf1_imc_marksman", "models": ["imc_pilot_male_dm"], "role": "sniper", "abilities": { "cloak": 1 } }
+    "skins": ["imc_urban", "imc_dark", "imc_field"], "role": "medic",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt_captain", "beside": ["imc_grunt_"], "share": 1 } },
+  { "id": "tf1_gray_militia_anti_titan", "models": ["mcor_grunt_anti_titan"],
+    "skins": ["imc_urban", "imc_dark", "imc_field"], "role": "demolitionist",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt_anti_titan", "beside": ["imc_grunt_"], "share": 1 } },
+  // The Militia in its own colors: the classes of their counterparts.
+  { "id": "tf1_militia_rifleman", "models": ["mcor_grunt_battle_rifle"], "role": "rifleman",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt", "beside": ["mlt_grunt_"], "share": 1 } },
+  { "id": "tf1_militia_captain", "models": ["mcor_grunt_captain"], "role": "comms",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt_captain", "beside": ["mlt_grunt_"], "share": 1 } },
+  { "id": "tf1_militia_anti_titan", "models": ["mcor_grunt_anti_titan"], "role": "demolitionist",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt_anti_titan", "beside": ["mlt_grunt_"], "share": 1 } },
+  { "id": "tf1_imc_marksman", "models": ["imc_pilot_male_dm"], "role": "sniper", "abilities": { "cloak": 1 },
+    "joins": { "type": "npc_soldier_tf1_imc_pilot_marksman", "beside": ["imc_grunt_"], "share": 1 } }
  ],
  // Whoever has the ability cloaks on his way somewhere for seconds, then not again for a pause. It ends sooner when he
- // stands for that long, and when he shoots. His type needs "canCloak" and "decloakOnShoot" in its AI settings, as the
- // sniper of Titanfall 2 that cloaks (npc_pilot_elite_assassin_sniper) has them. seconds: as long as a Pilot's.
+ // stands for that long, and when he shoots, as the sniper of Titanfall 2 that cloaks
+ // (npc_pilot_elite_assassin_sniper). seconds: as long as a Pilot's.
  "cloak": { "ability": "cloak", "seconds": 7, "pause": { "middle": 25, "margin": 10 }, "stands": 1.5 },
  // What a man with the ability does to the one near him who needs it most: whose health is below the share. Then he
  // cannot do it for pause seconds, and nobody does it to the same man for patient_pause.

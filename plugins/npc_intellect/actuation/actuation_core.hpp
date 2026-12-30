@@ -282,6 +282,8 @@ class EngineHands
     // The game's record of what this kind of NPC can do. It is taken before health, shield and weapon.
     virtual bool set_ai_settings(Handle npc, const std::string& name, std::string& error) = 0;
     virtual bool has_ai_settings(const std::string& name) const = 0;
+    // Empty: there is no such record, or this build does not tell.
+    virtual std::string ai_settings_model(const std::string& name) const = 0;
 
     virtual bool look(Handle npc, const Vec3& at, double seconds) = 0;
     // The direction the game turns his body to.
@@ -634,6 +636,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool play_scene(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, std::string& error) override;
     // The service "clips".
     std::string model_of(Handle who) const override;
+    std::string model_of_type(const std::string& type) const override;
     bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
     std::string current_clip(Handle who) const override;
     std::vector<std::string> modifiers(Handle npc) const override;

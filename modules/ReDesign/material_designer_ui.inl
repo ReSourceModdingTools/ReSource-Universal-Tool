@@ -824,7 +824,7 @@ void redesign_material_tab(State &s, ShaderWorkspace &w)
         shader_uber_fields(w, true);
         RSR_TUT_TARGET_RECT("redesign.uber", mark.min, mark.max());
         ImGui::Dummy({0, m.space_xs});
-        if (ui::secondary_button("Edit in Uber buffer", ui::Icon::Buffers, {-FLT_MIN, 0}))
+        if (ui::secondary_button("Edit parameters", ui::Icon::Buffers, {-FLT_MIN, 0}))
             w.cmd = ShaderCmd::EditUber;
     }
 }
@@ -1131,7 +1131,7 @@ int redesign_header(ShaderWorkspace &w)
     {
         if (ImGui::MenuItem("Load uber fields", nullptr, false, tab == 0 || tab == 2))
             w.cmd = ShaderCmd::LoadUber;
-        if (ImGui::MenuItem("Edit in Uber buffer", nullptr, false, tab == 0 || tab == 2))
+        if (ImGui::MenuItem("Edit parameters", nullptr, false, tab == 0 || tab == 2))
             w.cmd = ShaderCmd::EditUber;
         ui::header_menu_end();
     }

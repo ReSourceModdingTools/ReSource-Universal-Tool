@@ -162,6 +162,8 @@ file per subject, `tests/npc_intellect_<subject>_tests.cpp`. `-Jobs` sets how ma
 plugin: put it in a mod of your own, list it in its `scripts.rson` for the SERVER, and type
 `script DEV_NpcHelp()` in the console. `dev/dev_menu.gnut` (UI) puts it on the developer menu: the page Spawn
 NPC spawns any NPC of the level where you look, NPC Tests has the tests. It reads its lists from the plugin.
+`dev/dev_weapons.gnut` (SERVER and CLIENT) tells the menu which weapons, doors and Spectre racks the level has. Install the
+3 files together.
 
 ## Adding a module
 

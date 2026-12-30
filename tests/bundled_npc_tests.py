@@ -633,5 +633,42 @@ class SharedLibraries(Folder):
             project_execution._admit_reuse(name, entry, wanted, routes, wanted.profile | {'adapt_slide': True})
 
 
+class HookListTests(unittest.TestCase):
+    """NPC Intellect refuses a detour that hooks.json does not list for the module, or that 2 modules ask for."""
+
+    PLUGIN = ROOT / 'plugins/npc_intellect'
+    COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*')
+    CALL = re.compile(r'\bsubscribe\(\s*(?:"(\w+)"|(\w+))')
+    # A module may wrap subscribe: a function whose site parameter goes on to it.
+    WRAPPER = re.compile(r'\bvoid (\w+)\([^)]*\bconst char\* site\b[^)]*\)\s*\{[^}]*\bsubscribe\(site\b')
+
+    def asked(self, path):
+        text = self.COMMENT.sub(lambda found: found[1] or '', path.read_text(encoding='utf-8'))
+        constants = dict(re.findall(r'\bchar (\w+)\[\]\s*=\s*"(\w+)"', text))
+        sites = set()
+        for literal, name in self.CALL.findall(text):
+            if literal or name != 'site':
+                sites.add(literal or constants[name])
+        for wrapper in self.WRAPPER.findall(text):
+            sites.update(re.findall(rf'\b{wrapper}\((?:\w+,\s*)?"(\w+)"', text))
+        return sites
+
+    def test_every_detour_is_listed_for_its_module(self):
+        listed = {row['name']: row.get('hooks', []) for row in json.loads(self.COMMENT.sub(
+            lambda found: found[1] or '', (self.PLUGIN / 'profile/hooks.json').read_text(encoding='utf-8')))['modules']}
+        owners = {}
+        for path in sorted(self.PLUGIN.rglob('*.cpp')):
+            if path.parent.name == 'core':
+                continue
+            module = path.stem.removesuffix('_module')
+            if module not in listed:
+                module = path.parent.name
+            for site in self.asked(path):
+                with self.subTest(module=module, site=site):
+                    self.assertIn(site, listed.get(module, []))
+                    self.assertEqual(owners.setdefault(site, module), module)
+        self.assertGreater(len(owners), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

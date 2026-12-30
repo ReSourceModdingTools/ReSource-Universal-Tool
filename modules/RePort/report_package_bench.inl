@@ -160,7 +160,7 @@
                 ui::ThumbCard c;
                 c.icon = other.icon;
                 c.caption = other.title.c_str();
-                ui::apply_thumb(c, port_thumb(other));
+                ui::apply_thumb(c, port_thumb(other, card));
                 ImGui::PushID(j);
                 if (shown++)
                     ImGui::SameLine(0, m.space_s);
@@ -231,7 +231,7 @@
                 plate::bone(stage::box(at, q), at, q);
                 plate::fill(at, {at.x + 5 * m.scale, q.y}, item.attention() && !item.converted ? stage::kRed : stage::kTeal);
                 plate::fill({at.x + 5 * m.scale, at.y}, pic, stage::kInkPlate);
-                if (const auto image = port_thumb(item); image.ready)
+                if (const auto image = port_thumb(item, {pic.x - at.x - 5 * m.scale, nodeH}); image.ready)
                     stage::cover(image, {at.x + 5 * m.scale, at.y}, pic);
                 else
                     ui::draw_icon(ImGui::GetWindowDrawList(), item.icon, {at.x + 31 * m.scale, at.y + nodeH * .5f},

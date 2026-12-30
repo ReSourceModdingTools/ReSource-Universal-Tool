@@ -374,7 +374,7 @@ void models_page(State &s)
             r.enabled = !s.running;
             r.icon = queue_icon("", e.ext);
             if (const auto source = models_source(e, row.path); !source.empty())
-                r.image = stage::model_thumb(source);
+                r.image = stage::model_thumb(source, stage::queue_row_picture());
             else if (e.thumb)
                 r.image = ui::thumbnail(e.thumb, [&] {
                     ui::ThumbSource source;

@@ -469,10 +469,15 @@ inline float queue_row_height()
 {
     return 48 * sc();
 }
+/* The picture at the left of a queue row. */
+inline ImVec2 queue_row_picture()
+{
+    return {68 * sc(), queue_row_height()};
+}
 inline void queue_row(ImVec2 a, ImVec2 b, const std::string &name, const std::string &detail, RowState state, bool selected,
                       bool hovered, const ui::ThumbResult &image, ui::Icon icon, float progress = 0)
 {
-    const float edge = 6 * sc(), cell = 32 * sc(), picture = 68 * sc();
+    const float edge = 6 * sc(), cell = 32 * sc(), picture = queue_row_picture().x;
     const ImVec2 body{a.x + edge + picture, a.y}, tail{b.x - cell, a.y};
     fill(a, {a.x + edge, b.y}, state == RowState::Blocked ? kRed : kOrange);
     fill({a.x + edge, a.y}, {body.x, b.y}, rgb(0x2b3034));
@@ -582,8 +587,9 @@ ModelView model_view(const char *id, const ModelSource &, const studio_render::V
 /* Model joints and bones over a picture that fills a..b. */
 void draw_bones(const ModelPreview &, const studio_render::Projection &, ImVec2 a, ImVec2 b);
 std::vector<Figure> figures_of(const ModelFacts &);
-/* Small textured studio picture of a model; the model itself is let go once the picture is made. */
-ui::ThumbResult model_thumb(const ModelSource &);
+/* Textured studio picture of a model, rendered for the box of this size it covers; a model no picture asked for since
+   the last frame lets go of its data. */
+ui::ThumbResult model_thumb(const ModelSource &, ImVec2 size);
 /* Container and version of a loose model file, read from its header; empty when it is not a model. */
 std::string model_format(const std::string &path);
 

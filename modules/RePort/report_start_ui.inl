@@ -194,7 +194,7 @@
                         root = p.x + w * .36f;
             const ImVec2 ra{p.x + 10 * u, mid.y - 28 * u}, rb{root, mid.y + 28 * u};
             plate::bone(stage::box(ra, rb), ra, rb);
-            if (const auto image = hero.empty() ? ui::ThumbResult{} : stage::model_thumb(hero); image.ready)
+            if (const auto image = hero.empty() ? ui::ThumbResult{} : stage::model_thumb(hero, {rb.x - ra.x, rb.y - ra.y}); image.ready)
                 stage::cover(image, ra, rb);
             else
                 ui::draw_icon(ImGui::GetWindowDrawList(), ui::Icon::Cube, {(ra.x + rb.x) * .5f, mid.y}, 32 * u, stage::kInk);

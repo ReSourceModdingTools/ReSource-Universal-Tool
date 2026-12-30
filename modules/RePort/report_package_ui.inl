@@ -119,10 +119,10 @@ stage::ModelSource port_model_source(const PortItem &item)
     }
     return source;
 }
-ui::ThumbResult port_thumb(const PortItem &item)
+ui::ThumbResult port_thumb(const PortItem &item, ImVec2 size)
 {
     if (const auto model = port_model_source(item); !model.empty())
-        return stage::model_thumb(model);
+        return stage::model_thumb(model, size);
     const auto &file = item.thumb ? item.path : item.texture;
     if (const auto key = item.thumb ? item.thumb : item.textureThumb)
         return ui::thumbnail(key, [&] {

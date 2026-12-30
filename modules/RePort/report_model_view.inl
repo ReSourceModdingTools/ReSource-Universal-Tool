@@ -607,7 +607,7 @@ std::shared_future<Loaded> begin_load(const ModelSource &source)
 struct SmallPicture
 {
     std::shared_future<Loaded> job;
-    ui::ThumbKey key = 0;
+    int used = 0;
 };
 } // namespace
 std::string model_format(const std::string &path)
@@ -623,18 +623,22 @@ std::string model_format(const std::string &path)
     return (ext == ".mdl" ? "MDL v" : "RMDL v") +
            std::to_string(header_version({reinterpret_cast<const std::uint8_t *>(head.data()), head.size()}));
 }
-ui::ThumbResult model_thumb(const ModelSource &source)
+ui::ThumbResult model_thumb(const ModelSource &source, ImVec2 size)
 {
     static std::map<std::string, SmallPicture> pictures;
     const auto name = source.path + '\n' + std::to_string(source.guid) + '\n' + source.name;
-    auto &p = pictures[name];
-    ui::ThumbResult out;
-    if (p.key)
+    static int swept = -1;
+    const int now = ImGui::GetFrameCount();
+    if (now != swept)
     {
-        out = ui::thumbnail_cached(p.key, ui::ThumbSize::Small);
-        if (out.ready || out.failed)
-            return out;
+        swept = now;
+        std::erase_if(pictures, [now](const auto &e) {
+            return now - e.second.used > 1 && (!e.second.job.valid() || skit::ready(e.second.job));
+        });
     }
+    auto &p = pictures[name];
+    p.used = now;
+    ui::ThumbResult out;
     if (!p.job.valid())
         p.job = begin_load(source);
     if (!skit::ready(p.job))
@@ -652,12 +656,9 @@ ui::ThumbResult model_thumb(const ModelSource &source)
     request.model = loaded.model;
     request.package_set = loaded.packages ? loaded.packages : std::make_shared<const std::vector<Package>>();
     request.studio = studio_render::Textured;
-    request.side = ui::thumb_side(ui::ThumbSize::Small);
-    p.key = material_preview_key(request);
-    out = material_preview_thumb(request, ui::ThumbSize::Small);
-    if (out.ready)
-        p.job = {};
-    return out;
+    /* The picture is square and covers the box, so its side is the longer one of the box. */
+    const float scale = std::max(1.f, ImGui::GetIO().DisplayFramebufferScale.x);
+    return material_preview_thumb(request, unsigned(std::ceil(std::max({1.f, size.x, size.y}) * scale)));
 }
 ModelView model_view(const char *id, const ModelSource &source, const studio_render::View &view, ImVec2 size,
                      unsigned styles)

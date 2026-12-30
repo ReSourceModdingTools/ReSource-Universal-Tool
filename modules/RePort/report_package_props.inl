@@ -373,7 +373,7 @@
                     ui::ThumbCard c;
                     c.icon = other.icon;
                     c.caption = other.title.c_str();
-                    ui::apply_thumb(c, port_thumb(other));
+                    ui::apply_thumb(c, port_thumb(other, {card, card}));
                     ImGui::PushID(j);
                     place();
                     if (ui::thumb_card("##use", c, {card, card}))

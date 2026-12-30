@@ -122,7 +122,7 @@
                     detail += ", " + port_count(item.missing.size(), "file") + " missing";
                 else if (!item.statusLabel.empty())
                     detail += ", " + lower(item.statusLabel);
-                const auto image = port_thumb(item);
+                const auto image = port_thumb(item, stage::queue_row_picture());
                 view.settling |= image.pending;
                 stage::queue_row(a, b, item.title, detail,
                                  item.converted      ? stage::RowState::Done

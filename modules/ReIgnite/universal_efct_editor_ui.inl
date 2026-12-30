@@ -1114,6 +1114,27 @@ void auto_packages(const State &st)
         schedule_compile();
 }
 #include "universal_efct_pictures.inl"
+// Takes the result of a finished package save.
+void collect_save()
+{
+    auto &s = ui();
+    if (!s.saver.valid() || s.saver.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    try
+    {
+        s.patchResult = s.saver.get();
+        s.patchError.clear();
+        s.history.mark_saved(s.saving);
+        s.status = "Saved into " + path_text(s.patchResult->written);
+        RSR_TUT_EVENT("reignite.package_saved");
+    }
+    catch (const std::exception &e)
+    {
+        s.patchResult.reset();
+        s.patchError = e.what();
+    }
+    s.openPatchResult = true;
+}
 void collect(const State &st)
 {
     auto &s = ui();
@@ -1173,23 +1194,7 @@ void collect(const State &st)
         }
     }
     auto_packages(st);
-    if (s.saver.valid() && s.saver.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-    {
-        try
-        {
-            s.patchResult = s.saver.get();
-            s.patchError.clear();
-            s.history.mark_saved(s.saving);
-            s.status = "Saved into " + path_text(s.patchResult->written);
-            RSR_TUT_EVENT("reignite.package_saved");
-        }
-        catch (const std::exception &e)
-        {
-            s.patchResult.reset();
-            s.patchError = e.what();
-        }
-        s.openPatchResult = true;
-    }
+    collect_save();
     if (s.compiler.valid() && s.compiler.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
         CompileOut out;
@@ -1610,6 +1615,28 @@ void save_into_rpak(const State &st)
         return;
     s.patchSource = path_text(default_patch_source(st));
     s.openPatchPopup = true;
+}
+// Asked on window close, as the other modules do. A save that needs another answer (which package, overwrite it)
+// keeps RUT open on that question.
+bool confirm_close(HWND owner)
+{
+    auto &s = ui();
+    finish_saves();
+    collect_save();
+    if (!unsaved() || rsr::ui::tutorial::in_workspace(s.documentPath))
+        return true;
+    const int answer = MessageBoxW(owner, L"The effects have unsaved changes. Save them before closing?", L"ReIgnite",
+                                   MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDCANCEL)
+        return false;
+    if (answer == IDNO)
+        return true;
+    save_current(state());
+    if (!unsaved())
+        return true;
+    state().page = EfctEditorPage;
+    state().workspace = true;
+    return false;
 }
 void add_element()
 {

@@ -3307,10 +3307,12 @@ bool sequence_confirm_close(HWND owner)
         return true;
     return skit::save(u, false) && !u.dirty;
 }
+/* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
+   and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
 {
     return studio_confirm_close_qcs(owner) && sqre_ui::confirm_close(owner) && sequence_confirm_close(owner) &&
-           request_embedded_editor_close(owner);
+           EfctEditorWorkspace::confirm_close(owner) && request_embedded_editor_close(owner);
 }
 void universal_persist_for_exit()
 {

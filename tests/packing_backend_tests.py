@@ -119,6 +119,15 @@ try:
     check(len(state['entries']) == 2, 'a list with 1 wrong path opens')
     check([x['row'] for x in state['issues'] if x['row'] is not None] == [0], 'and says which asset is wrong')
 
+    # Problems stop a build, never a save.
+    unfinished = added(WORK / 'references', [str(WORK / 'references/texture/good.dds')])
+    unfinished.update(name='not ready', outputDir='')
+    saved = WORK / 'unfinished.json'
+    state = packing.run(unfinished, {'action': 'save', 'path': str(saved)})
+    check(state['status'].startswith('Saved ') and state['errors'], 'a list with problems is saved and keeps them')
+    again = packing.run({}, {'action': 'open', 'path': str(saved)})
+    check(again['name'] == 'not ready' and len(again['entries']) == 1, 'and opens as it was')
+
     packer = ROOT / 'modules/RePackage/repackage/bin/RePackage.exe'
     packer = Path(os.environ.get('RUT_TEST_PACKER') or packer)
     if packer.is_file():

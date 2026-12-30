@@ -56,6 +56,17 @@ def companions(t):
     return list(TYPE_RULES.get(t, {}).get('companions', []))
 
 
+def _replace_json(path, value):
+    """Readers see the old file or the complete new one, also when the write fails halfway."""
+    path = Path(path)
+    temp = path.with_name(path.name + '.tmp')
+    try:
+        temp.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def read_json(path):
     return json.loads(Path(path).read_text(encoding='utf-8-sig'))
 
@@ -999,13 +1010,14 @@ def run(state, request, *, map_io=map):
         discover(state, map_io=map_io)
     elif action == 'save':
         output = Path(request['path'])
-        data = manifest(state, map_io=map_io)
-        errors = []
-        # Atomic replacement, with overwrite confirmation handled by native Save dialog.
-        temp = output.with_suffix(output.suffix + '.tmp')
-        temp.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
-        temp.replace(output)
+        _replace_json(output, _manifest_data(state))  # Problems only stop a build; unfinished work is saved too.
         state['status'] = 'Saved ' + str(output)
+        # A list names its files by their path in the asset folder, so these would be gone when it is opened again.
+        state['messages'] += [
+            f'{e["source"]} is outside the asset folder. The saved list cannot find it again'
+            for e in state['entries']
+            if not e['_path']
+        ]
     elif action == 'build':
         data = manifest(state, map_io=map_io)
         errors = []

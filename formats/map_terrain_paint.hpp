@@ -14,6 +14,8 @@ struct TerrainPaintOptions
     // The first stroke point was already blended by the previous call of the same live stroke:
     // it only connects the new segment and is not blended twice.
     bool continues_stroke{};
+    // The stroke only paints the surfaces it runs over and adds no new ground beside them.
+    bool surfaces_only{};
     // World material the stroke paints with; the caller supplies it (material browser / picker).
     std::string material;
     // Defaults are the u32 index bounds and unbounded work; memory_budget 0 = available RAM.

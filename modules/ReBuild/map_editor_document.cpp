@@ -6479,7 +6479,7 @@ void activate_authoring(State &s, AuthoringMode mode)
         focus_prop_tab(s, PropTab::Authoring);
     s.status = mode == AuthoringMode::None
                    ? "Select mode"
-                   : "Authoring tool active. Adjust settings in Tools and click or drag in the viewport.";
+                   : "Click or drag in the view to use the tool";
 }
 const char *authoring_name(AuthoringMode mode)
 {

@@ -12,6 +12,7 @@ struct ScriptUi
     int kind = 0;
     std::string game_name, game_text; // a game script shown to read, when open is -1
     bool scroll = false;              // bring the text into view once
+    int placed_frame = -2;            // last frame the Scripts category showed the map's scripts
 };
 inline ScriptUi &ui_of(const State &s)
 {
@@ -167,36 +168,12 @@ inline bool entity_section(State &s, const Entity &e)
     if (!edited)
         if (auto catalog = ms::shipped_catalog())
         {
-            for (const auto *b : catalog->for_entity(e))
-                ImGui::TextDisabled("Game script %s (%s)", b->file.c_str(), b->function.c_str());
-            if (ImGui::TreeNode("Game script bindings"))
-            {
-                ImGui::SetNextItemWidth(-1);
-                ImGui::InputTextWithHint("##filter", "Filter", &u.filter);
-                if (ImGui::BeginChild("bindings", ImVec2(-1, ImGui::GetFontSize() * 12), ImGuiChildFlags_Borders))
-                    for (const auto &b : catalog->bindings)
-                    {
-                        if (b.kind == "classname" || (!b.classname.empty() && b.classname != classname))
-                            continue;
-                        const auto label = b.kind + " " + (b.kind == "editorclass" ? b.editorclass : b.value);
-                        if (!u.filter.empty() && !ImStristr(label.c_str(), nullptr, u.filter.c_str(), nullptr) &&
-                            !ImStristr(b.file.c_str(), nullptr, u.filter.c_str(), nullptr))
-                            continue;
-                        ImGui::PushID(&b);
-                        if (ImGui::Selectable(label.c_str()))
-                        {
-                            report(s, ms::apply_binding(s.editor, id, b, error), error, "Binding applied");
-                            edited = true;
-                        }
-                        if (ImGui::IsItemHovered())
-                            ImGui::SetTooltip("%s\n%s, %s", b.file.c_str(), b.function.c_str(), b.realm.c_str());
-                        ImGui::PopID();
-                        if (edited)
-                            break;
-                    }
-                ImGui::EndChild();
-                ImGui::TreePop();
-            }
+            const auto used = catalog->for_entity(e);
+            if (!used.empty() && ImGui::Button("Show the game script that uses this", {-1, 0}))
+                open_cheat_sheet(s, true, used.front()->value.empty() ? used.front()->editorclass : used.front()->value);
+            if (ImGui::Button("Use a game script...", {-1, 0}))
+                open_cheat_sheet(s, true);
+            ImGui::SetItemTooltip("Pick what a game script should do with this entity from the Cheat Sheet");
         }
     if (!edited)
         editor_body(s, u);
@@ -252,3 +229,8 @@ inline void map_section(State &s)
     ImGui::PopID();
 }
 } // namespace entity_scripts_ui
+void place_map_scripts(State &s)
+{
+    entity_scripts_ui::ui_of(s).placed_frame = ImGui::GetFrameCount();
+    entity_scripts_ui::map_section(s);
+}

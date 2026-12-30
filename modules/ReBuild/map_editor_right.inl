@@ -403,7 +403,7 @@ void terrain_panel(State &s)
         ImGui::BeginDisabled(s.live_paint_transaction);
         tk::material_picker("terrain-paint-material", "Choose material", p.material, tk::MaterialRole::World);
         ImGui::EndDisabled();
-        tk::tip("New ground uses this material. On existing terrain the stroke blends it in as a layer instead of "
+        tk::tip("Start on a brush to turn that face into terrain, or anywhere else for new ground. On existing terrain the stroke blends it in as a layer instead of "
                 "stacking new ground");
         tk::value("Brush radius (u)", "##paint-radius", p.radius, step * .25, 1, p.cell_size * 32, "%.0f");
         tk::value("Blend strength", "##paint-blend-strength", s.material_brush.strength, .5, 0, 1e4, "%.1f",
@@ -2141,21 +2141,28 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
         // A picked point class places through the shared hologram (R turns, Shift keeps placing); volume classes
         // keep their drag-a-box tool in audio_viewport, since the drag defines their size.
         auto &a = s.audio_panel;
-        if (const auto *spec = find_audio_entity(a.draft.classname); a.placing && spec && !spec->volume)
+        // While its hologram is up, a changed setting goes into it.
+        static std::uint64_t armed = 0;
+        static std::vector<std::pair<std::string, std::string>> armed_keys;
+        const bool live = armed && placing(s) && s.place.armed_serial == armed && !a.inspected;
+        if (const auto *spec = find_audio_entity(a.draft.classname);
+            spec && !spec->volume && (a.placing || (live && armed_keys != a.draft.properties)))
         {
-            a.placing = false;
+            const bool fresh = std::exchange(a.placing, false);
+            armed_keys = a.draft.properties;
             auto draft = a.draft; // built around the world origin; the hologram carries it to the cursor
             draft.origin = {};
             for (auto &[k, v] : draft.properties)
                 if (k == "link_guid")
                     v.clear();
-            begin_staged_placement(
-                s,
-                [&draft](Editor &scratch, std::string &error) {
-                    ObjectId id{};
-                    return place_audio_entity(scratch, draft, id, error);
-                },
-                a.status, {});
+            const auto place = [&draft](Editor &scratch, std::string &error) {
+                ObjectId id{};
+                return place_audio_entity(scratch, draft, id, error);
+            };
+            if (!fresh)
+                refresh_staged_placement(s, place, a.status);
+            else if (begin_staged_placement(s, place, a.status, {}))
+                armed = s.place.armed_serial;
         }
         if (action != MapAudioAction::None)
         {
@@ -2259,7 +2266,6 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
         auto &v = s.vegetation;
         tk::presets("vegetation");
         tool_guide(s);
-        tk::model_palette("vegetation-models", v.model_paths, v.model_weights, s.model_catalog, device);
         tk::value("Brush radius (u)", "##vegetation-radius", v.radius, std::max(.5, double(s.grid) * .25), 1,
                   extent * .5, "%.0f", "Drag in the viewport to paint. [ and ] resize the brush.");
         tk::value("Spacing (u)", "##vegetation-spacing", v.min_spacing, .5, .1, extent * .5, "%.0f",
@@ -2311,18 +2317,21 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
             }
         }
         vegetation_fill_section(s);
+        ImGui::Separator();
+        tk::model_palette("vegetation-models", v.model_paths, v.model_weights, s.model_catalog, device);
     }
     else if (s.authoring == AuthoringMode::Particles)
     {
         namespace tk = tool_kit;
         tk::presets("particles");
         tool_guide(s);
-        tk::effect_browser("particle-effects", s.particle.effect_name, effect_sources(s), device);
-        tk::tip("Pick an effect, then click to place it.");
         tk::value("Scale", "##particle-scale", s.particle.scale, .01, .001, 1024, "%.2fx");
         tk::toggle("Start active", s.particle.start_active, "Plays as soon as the map starts");
         if (tk::advanced("particles", "Preview"))
             draw_map_particle_preview(device, s.particle.effect_name);
+        ImGui::Separator();
+        tk::hint("Pick an effect, then click in the view to place it");
+        tk::effect_browser("particle-effects", s.particle.effect_name, effect_sources(s), device);
     }
     else if (s.authoring == AuthoringMode::Water)
     {
@@ -2878,8 +2887,11 @@ void place_models(State &s, std::vector<Entity> entities)
 }
 bool place_model_batch(State &s, std::string_view model, std::span<const Vec3> positions)
 {
-    if (positions.empty() || positions.size() > 128)
+    if (positions.empty())
+    {
+        s.status = "No place was given for the model.";
         return false;
+    }
     if (model.empty() || model.size() > 4095 || model.find(char(0)) != std::string_view::npos ||
         std::any_of(model.begin(), model.end(), [](unsigned char c) { return c < 32; }))
     {
@@ -2967,8 +2979,7 @@ void model_browser_settings(State &s, ID3D11Device *device)
         }
     }
     ImGui::EndDisabled();
-    if (!pool)
-        model_place_settings(s, device);
+    model_place_settings(s, device);
 }
 void model_browser_list(State &s, ID3D11Device *device)
 {
@@ -2979,7 +2990,7 @@ void model_browser_list(State &s, ID3D11Device *device)
         preset_pool::panel(s, device, can_edit, true);
         return;
     }
-    if (auto name = draw_map_model_browser(device))
+    if (auto name = draw_map_model_browser(device, &s.status))
         place_models(s, {model_entity(s, *name, {}, false)});
 }
 void model_browser(State &s, ID3D11Device *device)
@@ -3724,8 +3735,10 @@ void studio_details(State &s, ID3D11Device *device)
         return;
     if (s.editor.selection().size() != 1)
     {
-        if (s.editor.selection().empty())
-            entity_scripts_ui::map_section(s); // the map's own level scripts
+        // The map's own level scripts, unless the Scripts category shows them: 1 text editor at a time.
+        if (s.editor.selection().empty() &&
+            ImGui::GetFrameCount() - entity_scripts_ui::ui_of(s).placed_frame > 1)
+            entity_scripts_ui::map_section(s);
         inspector(s);
         return;
     }
@@ -3862,7 +3875,7 @@ void tools_panel(State &s, ID3D11Device *device)
 {
     if (layout_rt.tool_tab != PropTab::Authoring || !(s.material_paint_mode || s.authoring_page == blend_page))
         rsr::ui::section_title(current_tool_category(s, layout_rt.tool_tab).label);
-    if (ImGui::BeginChild("tool-body"))
+    if (ImGui::BeginChild("tool-body", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar))
         tool_body(s, device);
     ImGui::EndChild();
 } // map_editor_annotations.inl
@@ -3921,7 +3934,7 @@ void properties_panel(State &s, ID3D11Device *device)
     if (index != previous)
         rt.prop_tab = shown;
     ImGui::PushID(int(shown));
-    if (ImGui::BeginChild("rb-properties-scroll", {0, 0}, false))
+    if (ImGui::BeginChild("rb-properties-scroll", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar))
         switch (shown)
         {
         case PropTab::Material:

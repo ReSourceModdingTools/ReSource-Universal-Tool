@@ -33,6 +33,7 @@ void pane_header(const char *label)
 #include "map_editor_inspector_notes.inl"
 
 #include "rb_entity_editor_s3.inl"
+#include "map_editor_cheat_sheet.inl"
 
 #include "map_entity_io_panel.inl"
 
@@ -210,10 +211,9 @@ bool update_live_terrain_paint(State &s, bool force)
                 s.stroke_revision = s.editor.revision();
                 if (edited)
                     changed(s);
-                s.status = "Painting terrain live - " + std::to_string(s.live_paint_stats.added_cells) +
-                           " new cells. Release to finish one undo step.";
+                s.status = "Painting terrain";
                 if (!refused.empty())
-                    s.status += " Not painted: " + refused;
+                    s.status += ". Not painted: " + refused;
                 return true;
             }
         }
@@ -229,6 +229,28 @@ bool update_live_terrain_paint(State &s, bool force)
     s.status = "Terrain painting stopped: " + error;
     return false;
 }
+bool lay_terrain_on_face(State &s, FaceRef face, double cell_size, std::string &error)
+{
+    FaceSurfaceOptions options;
+    options.cell_size = cell_size;
+    for (const auto &entity : s.editor.document().entities)
+        for (const auto &brush : entity.brushes)
+            if (brush.id == face.brush_id && face.face_index < brush.faces.size())
+            {
+                if (const auto type = entity.property("classname"); type != "worldspawn" && type != "func_group")
+                {
+                    error = "the brush belongs to a " + type + ", and terrain can't move or switch with it";
+                    return false;
+                }
+                const auto d = material_dimensions(brush.faces[face.face_index].material);
+                options.material_width = unsigned(d[0]);
+                options.material_height = unsigned(d[1]);
+            }
+    FaceSurfaceGeometry geometry;
+    // add_terrain, not apply_face_surface: it stays inside the open stroke, so 1 undo takes both back.
+    return make_face_surface(s.editor.document(), face, options, geometry, error) &&
+           s.editor.add_terrain(std::move(geometry.mesh), error);
+}
 void finish_authoring_stroke(State &s)
 {
     if (!s.authoring_drag)
@@ -241,7 +263,7 @@ void finish_authoring_stroke(State &s)
             s.live_paint_transaction = false;
             s.authoring_drag = false;
             s.authoring_stroke.clear();
-            s.status = "Live terrain stroke ended because the map changed.";
+            s.status = "Painting stopped because the map changed";
             return;
         }
         if (!update_live_terrain_paint(s, true))
@@ -249,12 +271,11 @@ void finish_authoring_stroke(State &s)
         s.editor.end_transaction();
         s.live_paint_transaction = false;
         s.authoring_drag = false;
-        redo_box::paint_stroke_end(s, s.authoring_stroke, s.live_paint_options);
+        redo_box::paint_stroke_end(s, s.authoring_stroke, s.live_paint_options, s.live_paint_faces);
+        if (s.authoring_stroke.empty())
+            return; // nothing took paint: the status says why
         s.authoring_stroke.clear();
-        s.status = (s.paint_layer ? "Terrain layer #" + std::to_string(s.paint_layer) + ": " : std::string{}) +
-                   std::to_string(s.live_paint_stats.added_cells) + " new cells; " +
-                   std::to_string(s.live_paint_stats.blocked_cells) +
-                   " cells on existing terrain got the material instead. One undo restores the stroke.";
+        s.status = "Terrain painted. Undo takes back the whole stroke.";
         return;
     }
     s.authoring_drag = false;
@@ -284,8 +305,7 @@ void finish_authoring_stroke(State &s)
             {
                 redo_box::paint_stroke_end(s, s.authoring_stroke, s.terrain_paint);
                 s.paint_layer = id;
-                s.status = "Terrain stroke added " + std::to_string(stats.added_cells) + " cells to layer #" +
-                           std::to_string(id) + ". One undo restores the previous layer.";
+                s.status = "Terrain painted. Undo takes back the whole stroke.";
             }
         }
         else if (s.authoring == AuthoringMode::Decal)
@@ -301,7 +321,7 @@ void finish_authoring_stroke(State &s)
             if (committed)
             {
                 s.status = "Vegetation stroke placed " + std::to_string(result.placements.size()) +
-                           " RMDL prop entities. One undo removes the batch.";
+                           " models. 1 undo removes them all.";
                 if (!result.warnings.empty())
                     s.status += " " + result.warnings.front();
             }
@@ -387,18 +407,22 @@ void authoring_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVe
     }
     const auto &paint = s.live_paint_transaction ? s.live_paint_options : s.terrain_paint;
     PickResult hit;
-    bool available = false;
+    bool available = false, on_surface = false;
+    std::optional<FaceRef> brush_face; // under the terrain brush: painting turns it into terrain first
     if (s.authoring == AuthoringMode::TerrainPaint)
     {
-        // Over existing terrain the stroke follows that surface, so the blend reaches it at any height
+        // Over existing terrain and brushes the stroke follows that surface, so the blend reaches it at any height
         // (sculpted, raised or refined). Elsewhere it lies on the new-ground plane at the paint height.
         auto surface = pick_surface(s.geometry(), s.camera.eye, ray, s.camera.forward());
         const auto &terrains = s.editor.document().terrains;
-        if (surface.id && std::any_of(terrains.begin(), terrains.end(), [&](const auto &t) {
+        if (surface.brush_face())
+            brush_face = FaceRef{surface.id, surface.face_index};
+        if (brush_face || (surface.id && std::any_of(terrains.begin(), terrains.end(), [&](const auto &t) {
                 return t.id == surface.id && t.kind == TerrainMeshKind::Surface;
-            }))
+            })))
         {
             hit = surface;
+            on_surface = true;
             if (dot(hit.normal, ray) > 0)
                 hit.normal = hit.normal * -1;
             available = true;
@@ -491,6 +515,13 @@ void authoring_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVe
                 s.editor.begin_transaction();
                 s.live_paint_transaction = true;
                 s.live_paint_options = s.terrain_paint;
+                // A stroke that starts on a brush, or out of reach of the new-ground height, paints what it runs over.
+                s.live_paint_options.surfaces_only =
+                    brush_face || (on_surface && std::abs(hit.position.z - s.terrain_paint.height) >=
+                                                     s.terrain_paint.radius);
+                s.live_paint_faces.clear();
+                if (s.rendered_revision == s.editor.revision())
+                    s.fresh_terrain_faces.clear();
                 s.live_paint_stats = {};
                 s.live_paint_processed = 0;
                 s.live_paint_time = -1e30;
@@ -519,14 +550,32 @@ void authoring_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVe
                     // 1/30 s), like the sculpt and material brushes; a click alone is one dab.
                     add = add || (s.live_paint_transaction && ImGui::GetTime() - s.live_paint_time >= 1. / 30);
                 }
-                if (add)
+                // The picture under the cursor may still show the brush right after its face became terrain.
+                if (add && brush_face && s.live_paint_transaction &&
+                    std::none_of(s.fresh_terrain_faces.begin(), s.fresh_terrain_faces.end(), [&](const FaceRef &face) {
+                        return face.brush_id == brush_face->brush_id && face.face_index == brush_face->face_index;
+                    }))
                 {
-                    s.authoring_stroke.push_back(point);
+                    std::string error;
+                    if (lay_terrain_on_face(s, *brush_face, paint.cell_size, error))
+                    {
+                        s.live_paint_faces.push_back(*brush_face);
+                        s.fresh_terrain_faces.push_back(*brush_face);
+                        s.stroke_revision = s.editor.revision();
+                        changed(s);
+                    }
+                    else
+                    {
+                        s.status = "This face can't become terrain: " + error;
+                        add = false;
+                    }
                 }
+                if (add)
+                    s.authoring_stroke.push_back(point);
             }
         }
     }
-    if (s.live_paint_transaction && s.authoring_drag)
+    if (s.live_paint_transaction && s.authoring_drag && !s.authoring_stroke.empty())
         update_live_terrain_paint(s, ImGui::IsMouseReleased(ImGuiMouseButton_Left));
     if (s.authoring_drag && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
         finish_authoring_stroke(s);

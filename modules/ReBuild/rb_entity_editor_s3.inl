@@ -75,12 +75,20 @@ void place(State &s, std::string name, bool bind)
 
 bool palette(State &s, int category, const char *filter)
 {
-    if (category != 1) // Entities are added from the Entities category only.
+    // Which classes a Place category lists; the others list none.
+    const auto listed_here = [category](std::string_view name) {
+        return category == 1                       ? true
+               : category == scripts_category      ? entity_io::script_class(name)
+               : category == script_props_category ? rb_class_is_s3("script_prop", name)
+                                                   : rb_class_is_s3("mover", name);
+    };
+    if (category != 1 && category != scripts_category && category != script_props_category &&
+        category != movers_category)
         return false;
     static bool bind = false;
     // Built again only when another game is chosen.
     static const S3EntityClass *listed = nullptr;
-    static std::vector<EntityClassGroup> groups;
+    static std::map<int, std::vector<EntityClassGroup>> lists;
     const auto classes = rb_entity_schema_s3();
     if (classes.empty())
     {
@@ -91,12 +99,17 @@ bool palette(State &s, int category, const char *filter)
         return true;
     }
     if (listed != classes.data())
+        lists.clear();
+    listed = classes.data();
+    const auto [list, fresh] = lists.try_emplace(category);
+    auto &groups = list->second;
+    if (fresh)
     {
         std::vector<std::string_view> names;
         for (const auto &cls : classes)
-            names.push_back(cls.classname);
+            if (listed_here(cls.classname))
+                names.push_back(cls.classname);
         groups = group_entity_classes(names);
-        listed = classes.data();
     }
     auto visible = [&](const EntityClassRow &row) {
         return !*filter || matches(entity_class_words(row.classname), filter) || matches(row.classname, filter) ||
@@ -109,7 +122,8 @@ bool palette(State &s, int category, const char *filter)
         return false;
     ImGui::PushID("s3-palette");
     ImGui::BeginDisabled(busy(s));
-    ImGui::SeparatorText("All entities");
+    if (category == 1)
+        ImGui::SeparatorText("All entities");
     if (!s.editor.selection().empty())
         ImGui::Checkbox("Use selected brushes", &bind),
             ImGui::SetItemTooltip("Turn the selected brushes into the entity you pick instead of placing a point");
@@ -491,7 +505,7 @@ bool connection(State &s, Draft &draft)
             ImGui::PopID();
         }
         if (!found)
-            ImGui::TextWrapped("No matching named entity with a registered class. Enter the input manually.");
+            ImGui::TextWrapped("No entity in this map has that name. Type the input yourself.");
         ImGui::EndCombo();
     }
     text_box("Parameter", p[2]);
@@ -583,7 +597,7 @@ bool details(State &s, const Entity &e)
     const auto *cls = rb_find_entity_s3(e.property("classname"));
     if (!cls)
         return false;
-    const bool shown = ImGui::CollapsingHeader("Season 3 schema");
+    const bool shown = ImGui::CollapsingHeader("All settings");
     RSR_TUT_CONTROL("rebuild.create.schema");
     if (!shown)
         return false;
@@ -593,14 +607,11 @@ bool details(State &s, const Entity &e)
     ImGui::PushID("s3-details");
     ImGui::BeginDisabled(busy(s));
     ImGui::TextUnformatted(cls->classname.data(), cls->classname.data() + cls->classname.size());
-    inspector_tip(std::string(cls->native_class).c_str());
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##find", "Filter", &filter);
-    inspector_tip("Filters by key, member or class");
     ImGui::SetNextItemWidth(-1);
-    ImGui::Combo("##role", &section, "Keys\0Inputs\0Outputs\0");
-    inspector_tip(section == 0 ? "Unset keys stay omitted. Constructor values can change before spawn. Missing "
-                                 "defaults are unknown."
+    ImGui::Combo("##role", &section, "Settings (keys)\0Receives (inputs)\0Sends (outputs)\0");
+    inspector_tip(section == 0 ? "Click a setting to change it. The game decides the ones that are not set."
                   : section == 1 ? "Inputs receive connections. Select a name to copy it."
                                  : "Select an output to add a connection, or a connection to edit it.");
     bool open = false, any = false;
@@ -681,21 +692,11 @@ bool details(State &s, const Entity &e)
         // The key parser may convert the text (profile type_overrides).
         const auto t = rb_field_type_s3(field);
         {
-            char buffer[512];
-            std::snprintf(buffer, sizeof(buffer), "%s\n%.*s::%.*s\nType %u   Flags 0x%X\nDescriptor 0x%llX", label(t),
-                          int(field.declared_by.size()), field.declared_by.data(), int(field.member.size()),
-                          field.member.data(), unsigned(field.type), unsigned(field.flags),
-                          static_cast<unsigned long long>(field.descriptor_va));
-            tip = buffer;
+            tip = label(t);
             if (field.default_value && section == 0)
-            {
-                std::snprintf(buffer, sizeof(buffer), "\nConstructor default %.*s  FUN_%llx",
-                              int(field.default_value->size()), field.default_value->data(),
-                              static_cast<unsigned long long>(field.constructor_va));
-                tip += buffer;
-            }
+                tip += "\nStarts as " + std::string(*field.default_value);
             if (section == 1 && rb_map_output_blocked_s3(field.name))
-                tip += "\nUnavailable in map outputs";
+                tip += "\nA map can't send this; only scripts can";
         }
         if (section == 1)
         {
@@ -741,7 +742,7 @@ bool details(State &s, const Entity &e)
                 continue;
             any = true;
             ImGui::PushID(key.data());
-            tip = "Special key";
+            tip = label(special.type);
             const Type t = special.type;
             row(key, t, false);
             ImGui::PopID();

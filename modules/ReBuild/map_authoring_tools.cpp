@@ -1,10 +1,13 @@
 // Original authoring actions. Every successful document action is one undo.
 #include "formats/map_authoring_tools.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
+#include "modules/ReBuild/map_face_surface.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <locale>
+#include <map>
+#include <numbers>
 #include <sstream>
 #include <stdexcept>
 
@@ -130,7 +133,7 @@ bool commit_terrain_paint(Editor &editor, std::span<const TerrainPoint> stroke, 
         need(!input.material.empty(), "Choose a material to paint terrain with");
         auto options = input;
         const TerrainMesh *base = nullptr;
-        if (merge_layer)
+        if (merge_layer && !options.surfaces_only)
         {
             for (const auto &layer : editor.document().terrains)
                 if (layer.id == merge_layer)
@@ -151,7 +154,7 @@ bool commit_terrain_paint(Editor &editor, std::span<const TerrainPoint> stroke, 
                 reached.push_back(layer->id);
         TerrainMesh mesh;
         TerrainPaintStats staged_stats;
-        if (!generate_terrain_paint(stroke, options, mesh, error, base, &staged_stats))
+        if (!options.surfaces_only && !generate_terrain_paint(stroke, options, mesh, error, base, &staged_stats))
         {
             // The layer can no longer be extended (sculpted, other material or spacing):
             // it becomes an occupied surface and the stroke starts a new layer.
@@ -278,7 +281,7 @@ bool commit_terrain_paint(Editor &editor, std::span<const TerrainPoint> stroke, 
             *notice = refused;
         if (id && edited)
             editor.select(id);
-        result_layer = id;
+        result_layer = options.surfaces_only ? merge_layer : id;
         stats = staged_stats;
         if (!edited && !refused.empty())
             error = "Terrain paint left existing surfaces unchanged: " + refused;
@@ -460,6 +463,76 @@ void test_map_authoring_tools()
              editor.document().terrains.size() == terrain_count,
          "Terrain paint failed to merge its canonical layer");
     need(editor.undo() && editor.document().terrains.size() == terrain_count, "Merged terrain paint lost single undo");
+    {
+        // A stroke that only paints surfaces adds no ground, on the terrain it runs over or beside it.
+        auto surfaces = paint;
+        surfaces.surfaces_only = true;
+        surfaces.material = "authored/other";
+        stroke[0].x = 0;
+        ObjectId same = layer;
+        need(commit_terrain_paint(editor, stroke, surfaces, layer, same, stats, error) && same == layer &&
+                 editor.document().terrains.size() == terrain_count &&
+                 editor.document().terrains.back().material_layers.size() == 2,
+             "Surface paint did not blend into the terrain below it");
+        while (editor.document().terrains.back().material_layers.size())
+            need(editor.undo(), "Surface paint could not be undone");
+        stroke[0].x = 4096;
+        need(!commit_terrain_paint(editor, stroke, surfaces, layer, same, stats, error) && error.empty() &&
+                 editor.document().terrains.size() == terrain_count,
+             "Surface paint added ground beside the terrain");
+    }
+    for (const int sides : {3, 4, 5, 8})
+    {
+        // Any convex face becomes 1 closed sheet with the area and outline of the face.
+        Document doc;
+        doc.entities.resize(1);
+        doc.entities.front().id = 1;
+        doc.entities.front().set_property("classname", "worldspawn");
+        Brush prism;
+        prism.id = 2;
+        const double radius = 100, height = 32;
+        const auto rim = [&](int i, double z) {
+            const double a = 2 * std::numbers::pi * i / sides;
+            return Vec3{radius * std::cos(a), radius * std::sin(a), z};
+        };
+        const auto side = [&](Vec3 a, Vec3 b, Vec3 c) {
+            Face face;
+            face.points = {a, b, c};
+            face.material = "authored/face";
+            prism.faces.push_back(std::move(face));
+        };
+        side({0, 0, height}, {0, 1, height}, {1, 0, height});
+        side({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        for (int i = 0; i < sides; ++i)
+            side(rim(i, 0), rim(i, height), rim(i + 1, 0));
+        doc.entities.front().brushes.push_back(std::move(prism));
+        doc.next_id = 3;
+        FaceSurfaceOptions options;
+        options.cell_size = 16;
+        FaceSurfaceGeometry made;
+        need(make_face_surface(doc, {2, 0}, options, made, error), ("Face surface failed: " + error).c_str());
+        double area = 0;
+        std::map<std::pair<std::uint32_t, std::uint32_t>, int> edges;
+        for (const auto &t : made.mesh.triangles)
+        {
+            const auto &a = made.mesh.vertices[t.indices[0]].position, &b = made.mesh.vertices[t.indices[1]].position,
+                       &c = made.mesh.vertices[t.indices[2]].position;
+            area += std::abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2;
+            for (int i = 0; i < 3; ++i)
+                ++edges[std::minmax(t.indices[i], t.indices[(i + 1) % 3])];
+        }
+        const double expected = sides * radius * radius * std::sin(2 * std::numbers::pi / sides) / 2;
+        need(std::abs(area - expected) < 1e-6 * expected, "Face surface does not cover its face");
+        for (const auto &[edge, uses] : edges)
+        {
+            need(uses <= 2, "Face surface has overlapping triangles");
+            if (uses == 2)
+                continue;
+            const auto &a = made.mesh.vertices[edge.first].position, &b = made.mesh.vertices[edge.second].position;
+            const double apothem = radius * std::cos(std::numbers::pi / sides);
+            need(std::hypot((a.x + b.x) / 2, (a.y + b.y) / 2) > apothem - 1e-6, "Face surface has a hole");
+        }
+    }
     DecalOptions decal;
     decal.material = "authored/decal";
     need(commit_decal(editor, {0, 0, 1}, {0, 0, 1}, decal, id, error) &&

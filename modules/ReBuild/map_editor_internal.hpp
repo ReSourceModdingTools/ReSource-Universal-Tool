@@ -68,6 +68,7 @@
 #include "modules/ReBuild/map_ai_graph_inspect_ui.hpp"
 
 #include "formats/rb_ai_navigation.hpp"
+#include "formats/rb_triggers_script.hpp"
 
 #include "modules/ReBuild/map_ai_graph_entities.hpp"
 
@@ -2679,6 +2680,8 @@ struct State
         asset_preview_revision{~std::uint64_t{}}, auto_sky_prop_serial{~std::uint64_t{0}};
     bool asset_marker_rebuild{}, asset_append_more{};
     bool demo_capture{}, live_reflections{}, show_shortcuts{};
+    bool show_cheat_sheet{}, cheat_bindings{}, cheat_turn{}; // the Cheat Sheet, its page, and a page asked for
+    std::string cheat_filter;
     float live_reflection_hz = 1;
     unsigned live_reflection_resolution = 128;
     double last_reflection_time = -100;
@@ -2708,6 +2711,8 @@ struct State
     bool live_paint_transaction{};
     TerrainPaintOptions live_paint_options;
     TerrainPaintStats live_paint_stats;
+    std::vector<FaceRef> live_paint_faces; // brush faces this stroke turned into terrain
+    std::vector<FaceRef> fresh_terrain_faces; // the same, across strokes, until the view shows them as terrain
     std::size_t live_paint_processed{};
     double live_paint_time = -1e30;
     std::string effect_filter, model_filter, manual_model;
@@ -2827,6 +2832,8 @@ struct State
         std::vector<Entity> shown_entities;
         std::vector<TerrainMesh> shown_terrains;
         std::uint64_t shown_serial{}; // new value whenever shown* change (place_refresh)
+        bool entity_keys{};           // 1 entity picked by its class: the Place pane edits its keys before the click
+        std::uint64_t armed_serial{}; // new value for each begin_placement, so a pane knows its own hologram
         std::vector<std::array<Vec3, 2>> edges; // turned and rested on z=0
         Vec3 rest{};                            // lift that rests the turned payload on z=0
         bool keeps_height{};                    // built on z=0: parts above it stay above the surface
@@ -3569,6 +3576,9 @@ bool details(State &s, const Entity &e);
 } // namespace s3_editor
 
 void place_script_entity(State &s);
+void place_map_scripts(State &s); // the map's own scripts in the Scripts category
+void open_cheat_sheet(State &s, bool bindings, std::string filter = {});
+void draw_cheat_sheet(State &s);
 bool draw_entity_io(State &s, const Entity &e);
 // Surface materials of the selection, read from the brush faces in the document
 // (the material lives on Face::material, never in entity properties). Selection
@@ -4226,7 +4236,8 @@ void stroke_begin(State &s);
 bool sculpt_dab(State &s, ObjectId target, const TerrainBrushOptions &options, std::string &error);
 bool material_dab(State &s, ObjectId target, const TerrainMaterialPaintOptions &options, std::string &error);
 void stroke_end(State &s);
-void paint_stroke_end(State &s, std::span<const TerrainPoint> stroke, const TerrainPaintOptions &options);
+void paint_stroke_end(State &s, std::span<const TerrainPoint> stroke, const TerrainPaintOptions &options,
+                      std::vector<FaceRef> faces = {});
 // --ui-capture ReBuild with RUT_CAPTURE_ACTION: runs, adjusts and undoes an action and reports what happened.
 bool capture_action(State &s, const std::string &action, std::string &report);
 } // namespace redo_box
@@ -4337,6 +4348,8 @@ void merge_overlapping_terrain(State &s);
 void place_player_start(State &s);
 void place_point_light(State &s);
 void displacement_from_face(State &s);
+// Lays terrain with the face's own material over a brush face, so the terrain brushes work on it.
+bool lay_terrain_on_face(State &s, FaceRef face, double cell_size, std::string &error);
 // map_editor_place.inl
 void place_box(State &s);
 void place_shape(State &s, BrushPrimitiveKind kind);
@@ -4353,8 +4366,14 @@ void update_placement(State &s, std::vector<Brush> brushes, std::vector<Entity> 
 double turn_keys(int *axis, std::string &typed, bool hovered);
 void turn_hint(ImDrawList *draw, ImVec2 origin, ImVec2 size, const int *axis, const std::string &typed);
 void arm_entity_placement(State &s, Entity e);
+// The keys of an entity that is still on the cursor, on top of the Place pane. Draws nothing for other holograms.
+void placement_entity_keys(State &s, ID3D11Device *device);
+// Name, rotation (when turns) and class keys of an entity that is not in the map yet. True when one changed.
+bool next_entity_rows(State &s, Entity &entity, ID3D11Device *device, bool turns);
 bool begin_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place, std::string &message,
                             std::vector<std::string> point_keys);
+bool refresh_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place,
+                              std::string &message);
 // Drag and drop from any list into the viewport. The drag arms the entry the same way a click does (its hologram or
 // surface tool follows the cursor); the drop places it under the cursor. A drop outside the viewport, or Esc, cancels
 // and gives back the tool that was active before the drag.
@@ -4898,8 +4917,8 @@ inline bool effect_tile(ID3D11Device *device, const std::string &name, float wid
     tip(tile.blocker.empty() ? name.c_str() : (name + "\n" + tile.blocker).c_str());
     return clicked;
 }
-// Search (also accepts a pasted exact name with Enter), the chosen effect as a big live tile,
-// and a grid of live tiles. sources is the union the caller wants to offer.
+// Search, the chosen effect as a big live tile, and a grid of live tiles. Only a listed effect is ever chosen while
+// typing: Enter takes the exact name or the only match. A name no loaded package has needs its own button. sources is the union the caller wants to offer.
 inline bool effect_browser(const char *id, std::string &effect, std::span<const std::string> sources,
                            ID3D11Device *device)
 {
@@ -4908,25 +4927,50 @@ inline bool effect_browser(const char *id, std::string &effect, std::span<const 
     bool changed = false;
     static std::string filter;
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputTextWithHint("##search", "Search or paste an effect name", &filter,
-                                 ImGuiInputTextFlags_EnterReturnsTrue) &&
-        !filter.empty())
+    const bool enter = ImGui::InputTextWithHint("##search", "Search effects", &filter,
+                                                ImGuiInputTextFlags_EnterReturnsTrue);
+    tip("Type any part of a name. Enter takes the effect when the name is exact or only 1 matches.");
+    std::vector<std::size_t> shown;
+    std::size_t exact = sources.size();
+    for (std::size_t index = 0; index < sources.size(); ++index)
+        if (contains_ci(sources[index], filter))
+        {
+            shown.push_back(index);
+            if (sources[index].size() == filter.size())
+                exact = index; // same length and contained: the same name
+        }
+    if (enter && !filter.empty())
+        if (const auto take = exact < sources.size() ? exact : shown.size() == 1 ? shown[0] : sources.size();
+            take < sources.size() && effect != sources[take])
+        {
+            effect = sources[take];
+            changed = true;
+        }
+    if (!filter.empty() && !sources.empty())
     {
-        effect = filter;
-        changed = true;
+        if (shown.empty())
+        {
+            hint("No loaded effect has this in its name.");
+            if (kit::secondary_button("Use this name anyway", kit::Icon::Check, {-FLT_MIN, 0}))
+            {
+                effect = filter;
+                changed = true;
+            }
+            tip("For an effect whose package is not loaded here. The game needs that package to play it.");
+        }
+        else
+            hint((std::to_string(shown.size()) + (shown.size() == 1 ? " effect" : " effects")).c_str());
     }
-    tip("Type to filter. Press Enter to use the typed name as is.");
     const float width = ImGui::GetContentRegionAvail().x;
     if (!effect.empty())
     {
-        effect_tile(device, effect, width, width * .5625f, true, true);
+        if (std::find(sources.begin(), sources.end(), effect) != sources.end())
+            effect_tile(device, effect, width, width * .5625f, true, true);
+        else
+            hint("Not in the loaded packages, so there is no preview.");
         ImGui::TextUnformatted(leaf(effect).c_str());
         tip(effect.c_str());
     }
-    std::vector<std::size_t> shown;
-    for (std::size_t index = 0; index < sources.size(); ++index)
-        if (contains_ci(sources[index], filter))
-            shown.push_back(index);
     if (sources.empty())
     {
         if (!preset_pool::loading_status("effects"))
@@ -5616,8 +5660,8 @@ void tool_body(State &s, ID3D11Device *device);
 const char *tool_title(const State &s);
 void model_browser_settings(State &s, ID3D11Device *device); // map_editor_right.inl
 void model_browser_list(State &s, ID3D11Device *device);
-// Place category that hosts material painting and blending.
-constexpr int paint_category = 13;
+// Place categories other code names (indexes into draw_place_panel's list); paint hosts painting and blending.
+constexpr int scripts_category = 13, script_props_category = 14, movers_category = 15, paint_category = 16;
 void draw_place_panel(State &s, ID3D11Device *device);
 namespace skybox_wf
 {
@@ -5932,6 +5976,7 @@ struct Tools
     std::size_t pick_output{};
     bool pick_new{};
     double trigger_height = 128;
+    Entity trigger_settings, npc_settings; // keys the user set for the next trigger and the next NPC or point
     tk::BoxDraw drawing;
     ObjectId drawing_selects{}; // a click (no drag) that started on this entity selects it
     tk::BoxDrag handles;
@@ -6524,8 +6569,16 @@ inline bool viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 
             TriggerDraft d;
             std::string error;
             set_trigger_draft_class(d, t.trigger_armed, error);
+            if (t.trigger_settings.property("classname") == t.trigger_armed)
+            {
+                d.properties.clear(); // the settings began as the start values, so a key taken out stays out
+                for (const auto &[key, value] : t.trigger_settings.properties)
+                    if (key != "classname")
+                        d.properties[key] = value;
+            }
             d.minimum = t.drawing.bounds.minimum;
             d.maximum = t.drawing.bounds.maximum;
+            rb_triggers::fit_shape(d.classname, d.minimum, d.maximum);
             ObjectId id{};
             if (error.empty() && place_trigger_draft(s.editor, d, id, error))
             {
@@ -6635,6 +6688,9 @@ inline bool viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 
             e.set_property("classname", classname);
             e.set_property("origin", number_text(at.x) + " " + number_text(at.y) + " " + number_text(at.z));
             e.set_property("angles", "0 " + number_text(std::round(yaw)) + " 0");
+            if (t.npc_settings.property("classname") == classname)
+                for (const auto &[key, value] : t.npc_settings.properties)
+                    e.set_property(key, value);
             d.entities.push_back(std::move(e));
             return true;
         }))

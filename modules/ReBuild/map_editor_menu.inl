@@ -495,6 +495,21 @@ void draw_map_editor_menu()
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.window");
+    if (editor_menu("Cheat Sheet"))
+    {
+        if (ImGui::MenuItem("Entities"))
+            open_cheat_sheet(s, false);
+        ImGui::SetItemTooltip("Every entity: what it is, its settings, and what it can send and receive");
+        if (ImGui::MenuItem("Game scripts"))
+            open_cheat_sheet(s, true);
+        ImGui::SetItemTooltip("Names the game's scripts look for, and the script that handles each");
+        ImGui::Separator();
+        if (ImGui::MenuItem("Keyboard shortcuts"))
+            s.show_shortcuts = true;
+        if (ImGui::MenuItem("Editor controls"))
+            s.show_help = true;
+        ImGui::EndMenu();
+    }
     if (editor_menu("Help"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.help.list");

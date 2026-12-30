@@ -356,6 +356,12 @@ bool dependencies_ready(const MapAssetEntry &entry)
     return entry.blocker.empty() && entry.dependency_blocker.empty() && !entry.missing_dependencies &&
            !entry.ambiguous_dependencies;
 }
+// What keeps an asset from being used. A model whose own data is fine can always be placed: a texture or other file it
+// refers to that is not loaded shows its placeholder and is found again when its package loads.
+bool can_use(const MapAssetEntry &entry)
+{
+    return entry.kind == MapAssetKind::Model ? entry.blocker.empty() : dependencies_ready(entry);
+}
 bool current_selection(const MapAssetSelection &selection, std::string &error)
 {
     if (selection.catalog_revision != map_assets_catalog_revision())
@@ -397,7 +403,7 @@ bool current_selection(const MapAssetSelection &selection, std::string &error)
         }
     if (!entry || !selection.guid)
     {
-        error = "Exact asset path, GUID and owning package are no longer loaded.";
+        error = "This asset is no longer loaded. Load its package again.";
         return false;
     }
     if (selection.kind == MapBrowserAssetKind::Material && !world_material_supported(*entry))
@@ -411,12 +417,12 @@ bool current_selection(const MapAssetSelection &selection, std::string &error)
         error = "Asset authoring path does not match its exact source identity.";
         return false;
     }
-    if (!dependencies_ready(*entry))
+    if (!can_use(*entry))
     {
         error = !entry->blocker.empty() ? entry->blocker
                 : !entry->dependency_blocker.empty()
                     ? entry->dependency_blocker
-                    : "Required direct GUID providers are missing or ambiguous; resolve them in ReSearch.";
+                    : "Some files it needs are missing or in more than 1 loaded package. Look it up in ReSearch.";
         return false;
     }
     return true;
@@ -521,7 +527,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
     refresh(used);
     const auto &catalog = map_assets_catalog();
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputTextWithHint("##search", "Search names, package or GUID...", &state.search))
+    if (ImGui::InputTextWithHint("##search", "Search names or packages...", &state.search))
         state.unified_dirty = true;
     if (state.search.size() > 256)
         state.search.resize(256);
@@ -573,7 +579,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                 const auto *entry = row.tool ? nullptr : &catalog[row.index];
                 const auto *tile = row.tool ? &state.tiles[row.index] : nullptr;
                 const auto selection = row.tool ? tool_selection(*tile) : selection_for(*entry, state.type_filter == 3);
-                const bool usable = row.tool || (dependencies_ready(*entry) && identifier(selection.path) &&
+                const bool usable = row.tool || (can_use(*entry) && identifier(selection.path) &&
                                                  identifier(selection.authoring_path));
                 ImGui::PushID(visible);
                 const auto origin = ImGui::GetCursorScreenPos();
@@ -667,9 +673,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24);
                     ImGui::TextUnformatted(full.c_str());
                     ImGui::TextWrapped("Type: %s", type_name(selection.kind));
-                    ImGui::TextWrapped("Owning package: %s", owner.c_str());
-                    if (selection.guid)
-                        ImGui::Text("GUID: %s", hex64(selection.guid).c_str());
+                    ImGui::TextWrapped("Package: %s", owner.c_str());
                     if (entry && !entry->blocker.empty())
                         ImGui::TextWrapped("%s", entry->blocker.c_str());
                     if (entry)
@@ -679,7 +683,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                             entry->kind == MapAssetKind::Material ? map_assets_get_material_guid(entry->guid) != nullptr
                             : entry->kind == MapAssetKind::Model  ? bool(map_assets_get_model(entry->name))
                                                                   : false;
-                        ImGui::TextWrapped("Preview: %s", ready             ? "Decoded preview available"
+                        ImGui::TextWrapped("Preview: %s", ready             ? "Ready"
                                                           : preview.pending ? "Loading..."
                                                                             : preview.blocker.c_str());
                     }
@@ -704,7 +708,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
             const auto *entry = row.tool ? nullptr : &catalog[row.index];
             auto selection =
                 row.tool ? tool_selection(state.tiles[row.index]) : selection_for(*entry, state.type_filter == 3);
-            const bool usable = row.tool || (dependencies_ready(*entry) && identifier(selection.path) &&
+            const bool usable = row.tool || (can_use(*entry) && identifier(selection.path) &&
                                              identifier(selection.authoring_path));
             ImGui::TextWrapped("%s", selection.authoring_path.c_str());
             const bool world_blocked = entry && entry->kind == MapAssetKind::Material &&
@@ -750,31 +754,21 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
             if (world_blocked)
                 ImGui::TextWrapped("Preview only: world surfaces use another material family.");
             ImGui::Separator();
-            ImGui::TextWrapped("Source: %s", selection.path.c_str());
-            ImGui::TextWrapped("Owning package: %s", selection.package.c_str());
-            if (selection.guid)
-                ImGui::TextWrapped("GUID: %s", hex64(selection.guid).c_str());
+            ImGui::TextWrapped("Package: %s", selection.package.c_str());
             if (row.tool)
                 ImGui::TextDisabled("Editor only, invisible in game");
             else
             {
-                ImGui::TextWrapped("Dependencies loaded: %zu of %zu", entry->resolved_dependencies,
-                                   entry->dependency_count);
                 if (entry->missing_dependencies)
-                    ImGui::TextWrapped("Missing providers: %zu", entry->missing_dependencies);
+                    ImGui::TextWrapped("%zu of the %zu files it needs are not in the loaded packages",
+                                       entry->missing_dependencies, entry->dependency_count);
                 if (entry->ambiguous_dependencies)
-                    ImGui::TextWrapped("Ambiguous providers: %zu", entry->ambiguous_dependencies);
+                    ImGui::TextWrapped("%zu files it needs are in more than 1 loaded package",
+                                       entry->ambiguous_dependencies);
                 if (!entry->blocker.empty())
                     ImGui::TextWrapped("%s", entry->blocker.c_str());
                 if (!entry->dependency_blocker.empty())
                     ImGui::TextWrapped("%s", entry->dependency_blocker.c_str());
-                for (auto guid : entry->missing_dependency_guids)
-                    ImGui::TextWrapped("Missing GUID: %s", hex64(guid).c_str());
-                for (auto guid : entry->ambiguous_dependency_guids)
-                    ImGui::TextWrapped("Ambiguous GUID: %s", hex64(guid).c_str());
-                ImGui::TextWrapped(
-                    "Direct GUID availability only. Transitive closure, streaming files and runtime residency are not "
-                    "verified here.");
                 if (entry->kind == MapAssetKind::Model)
                 {
                     map_assets_request_model(entry->name);
@@ -789,16 +783,12 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                         }
                         if (!thumbnail.blocker.empty())
                             ImGui::TextWrapped("%s", thumbnail.blocker.c_str());
-                        ImGui::TextWrapped(
-                            "Bind-pose geometry preview; neutral studio lighting. %zu vertices, %zu triangles across "
-                            "all LODs.",
-                            model->vertices.size(), model->indices.size() / 3);
                     }
                     else
                     {
                         auto preview = map_assets_status(entry->name, entry->kind);
                         ImGui::TextWrapped("Preview: %s",
-                                           preview.pending ? "Loading bind-pose model..." : preview.blocker.c_str());
+                                           preview.pending ? "Loading model..." : preview.blocker.c_str());
                     }
                 }
                 else if (entry->kind == MapAssetKind::Material)
@@ -1104,7 +1094,7 @@ void draw_map_material_browser(std::string &selected, std::span<const std::strin
                                       [&](const auto &tile) { return tile.name == selected_name; });
     if (!(selected_tile != state.tiles.end() && selected_tile->tool) && !map_assets_get_material(selected))
         ImGui::TextWrapped("%s",
-                           selected_status.pending ? "Loading native texture..." : selected_status.blocker.c_str());
+                           selected_status.pending ? "Loading texture..." : selected_status.blocker.c_str());
     ImGui::TextDisabled("%zu materials", state.filtered.size());
     ImGui::Separator();
     if (ImGui::BeginChild("tiles", {0, 0}, false, ImGuiWindowFlags_AlwaysVerticalScrollbar))
@@ -1207,8 +1197,6 @@ void draw_map_material_browser(std::string &selected, std::span<const std::strin
                         }
                         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24);
                         ImGui::TextUnformatted(tile.name.c_str());
-                        if (tile.guid)
-                            ImGui::Text("GUID: %s", hex64(tile.guid).c_str());
                         if (!tile.package.empty())
                             ImGui::TextWrapped("Package: %s", tile.package.c_str());
                         if (!tile.blocker.empty())
@@ -1217,10 +1205,6 @@ void draw_map_material_browser(std::string &selected, std::span<const std::strin
                             ImGui::TextWrapped("%s", status.blocker.c_str());
                         if (tile.tool)
                         {
-                            if (tile.name == "common/caulk")
-                                ImGui::TextUnformatted("Generated CAULK editor guide");
-                            else
-                                ImGui::TextWrapped("Editor image: %s", tool_image_name(tile.name).c_str());
                             ImGui::TextDisabled("Editor only, invisible in game");
                             if (tool && !tool->error.empty())
                                 ImGui::TextWrapped("%s", tool->error.c_str());
@@ -1235,11 +1219,11 @@ void draw_map_material_browser(std::string &selected, std::span<const std::strin
     ImGui::EndChild();
     ImGui::PopID();
 }
-std::optional<std::string> draw_map_model_browser(ID3D11Device *device)
+std::optional<std::string> draw_map_model_browser(ID3D11Device *device, std::string *notice)
 {
     ImGui::PushID("map-asset-model-browser");
     ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##search", "Search native model paths...", &state.search);
+    ImGui::InputTextWithHint("##search", "Search models...", &state.search);
     refresh(state.used);
     const auto &catalog = map_assets_catalog();
     if (state.old_model_search != state.search)
@@ -1272,13 +1256,26 @@ std::optional<std::string> draw_map_model_browser(ID3D11Device *device)
                 auto status = map_assets_status(state.selected_model, MapAssetKind::Model);
                 ImGui::TextWrapped("%s", status.pending ? "Loading model..." : status.blocker.c_str());
                 if (!status.pending)
+                {
+                    if (state.arm_selected && notice)
+                        *notice = state.selected_model + " cannot be placed: " +
+                                  (status.blocker.empty() ? "it could not be loaded" : status.blocker);
                     state.arm_selected = false;
+                }
             }
-            else if (state.arm_selected && dependencies_ready(*selected))
+            else if (state.arm_selected)
             {
-                placement = state.selected_model;
                 state.arm_selected = false;
+                if (can_use(*selected))
+                    placement = state.selected_model;
+                else if (notice)
+                    *notice = state.selected_model + " cannot be placed: " + selected->blocker;
             }
+            if (model && !dependencies_ready(*selected))
+                ImGui::TextWrapped("%s", !selected->dependency_blocker.empty()
+                                             ? selected->dependency_blocker.c_str()
+                                             : "Some files this model uses are not in the loaded packages. It shows "
+                                               "placeholders until they are.");
         }
     }
     ImGui::TextDisabled("%zu models", state.model_filtered.size());
@@ -1313,7 +1310,7 @@ std::optional<std::string> draw_map_model_browser(ID3D11Device *device)
                         state.arm_selected = true;
                         map_assets_request_model(entry.name);
                     }
-                    drag_source(selection_for(entry), dependencies_ready(entry) && identifier(entry.name));
+                    drag_source(selection_for(entry), can_use(entry) && identifier(entry.name));
                     auto preview = model_thumbnail(device, entry.name, thumb);
                     auto *draw = ImGui::GetWindowDrawList();
                     draw->AddRectFilled(origin, {origin.x + width, origin.y + row_height - 4},

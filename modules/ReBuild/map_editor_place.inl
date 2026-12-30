@@ -167,7 +167,9 @@ void draw_place_panel(State &s, ID3D11Device *device)
                                                  {I::Sun, "Lighting"},  {I::Flag, "Spawns"},     {I::Cube, "Triggers"},
                                                  {I::Rope, "Ziplines"}, {I::Water, "Water"},     {I::Person, "NPCs"},
                                                  {I::Graph, "NavMesh"}, {I::Camera, "Sky"},      {I::Image, "Decals"},
-                                                 {I::Graph, "Terrain"}, {I::Brush, "Paint"}};
+                                                 {I::Graph, "Terrain"}, {I::File, "Scripts"},
+                                                 {I::Layers, "Script props"}, {I::Rope, "Physics and movers"},
+                                                 {I::Brush, "Paint"}};
     // primary: the tool its category switches to the moment the category is opened.
     struct Action
     {
@@ -271,6 +273,11 @@ void draw_place_panel(State &s, ID3D11Device *device)
         {8, "NPCs", "NPCs, spawn points, AI points and cover\nNPCs move on the NavMesh, so build with NavMesh on", [](State &st) { place_page(st, 3); }, SI::None, true},
         {9, "Generation", "Builds the NavMesh that NPCs walk on", [](State &st) { focus_prop_tab(st, PropTab::NavMesh); }, SI::None, true},
         {10, "Skybox", "Sets the sky around the map", [](State &st) { place_page(st, 2); }, SI::None, true},
+        {movers_category, "Paths", "Routes that movers and NPCs follow",
+         [](State &st) {
+             place_page(st, path_tools::page);
+         },
+         SI::Path},
         {paint_category, "Paint materials", "Paints and blends materials on the selected terrain where you drag",
          [](State &st) {
              activate_authoring(st, AuthoringMode::None);
@@ -299,7 +306,8 @@ void draw_place_panel(State &s, ID3D11Device *device)
         tutorial_shows_category(categories[rt.place_category].tooltip);
     }
     static constexpr SI glyphs[] = {SI::Geometry, SI::Entity, SI::Prop, SI::Light, SI::None,  SI::Box,   SI::Zipline,
-                                    SI::None,     SI::None,   SI::Nav,  SI::Sky,   SI::Decal, SI::Sculpt, SI::Paint};
+                                    SI::None,     SI::None,   SI::Nav,  SI::Sky,   SI::Decal, SI::Sculpt, SI::Comment, SI::Objects,
+                                    SI::Move, SI::Paint};
     static_assert(std::size(glyphs) == std::size(categories));
     static_assert(paint_category + 1 == int(std::size(categories)));
     static constexpr const char *hints[] = {"Solid blocks and shapes that make up the world",
@@ -315,6 +323,9 @@ void draw_place_panel(State &s, ID3D11Device *device)
                                             "The sky around the map",
                                             "Images stuck onto surfaces",
                                             "Sculpted ground",
+                                            "The map's own scripts, and entities that scripts use",
+                                            "Models that scripts and players can move, open or use",
+                                            "Things that move, turn or fall",
                                             "Paint and blend materials on terrain"};
     static_assert(std::size(hints) == std::size(categories));
     if (!tool_rail_shown())
@@ -391,6 +402,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
         prior.held = false;
         const bool armed = s.authoring != AuthoringMode::None || s.sculpt_mode || s.material_paint_mode ||
                            rt.tool_tab == PropTab::Triggers || rt.tool_tab == PropTab::NavMesh ||
+                           (rt.tool_tab == PropTab::Tool && s.show_displacements && !s.show_primitives) ||
                            (rt.tool_tab == PropTab::Authoring && s.authoring_page);
         rt.place_open = armed ? -2 : -1;
     }
@@ -486,6 +498,9 @@ void draw_place_panel(State &s, ID3D11Device *device)
             return;
         }
         head();
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+        placement_entity_keys(s, device);
+        ImGui::PopStyleVar();
         if (rt.place_open == -2)
         {
             bool close = false;
@@ -515,6 +530,12 @@ void draw_place_panel(State &s, ID3D11Device *device)
             // The Models pane's source, type, size and model settings; its grid is the pick list below.
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
             model_browser_settings(s, device);
+            ImGui::PopStyleVar();
+        }
+        if (rt.place_category == scripts_category)
+        {
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+            place_map_scripts(s);
             ImGui::PopStyleVar();
         }
     };
@@ -584,7 +605,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
         const bool quick =
             tools && quick_presets_ui::draw(s, std::string_view(categories[rt.place_category].tooltip),
                                             rt.place_filter, device);
-        if (rt.place_category == 1 && !*rt.place_filter)
+        if ((rt.place_category == 1 || rt.place_category == scripts_category) && !*rt.place_filter)
             place_script_entity(s);
         const bool palette = s3_editor::palette(s, rt.place_category, rt.place_filter);
         if (rt.place_category == props_category)

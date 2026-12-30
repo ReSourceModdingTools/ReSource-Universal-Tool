@@ -24,14 +24,14 @@ inline void spawn_bits(MapTriggerDesignerState &state)
         for (unsigned bit = 0; bit < 31; ++bit)
         {
             const auto meaning = spawn_meaning(state.draft.classname, bit);
-            const auto label = std::to_string(bit) + "  (" + std::to_string(1u << bit) + ")";
+            const auto label = "Flag " + std::to_string(bit + 1);
             if (ImGui::CheckboxFlags(label.c_str(), &mask, 1u << bit))
             {
                 text = std::to_string(mask);
                 state.dirty = true;
             }
             ImGui::SameLine();
-            const auto shown = meaning.empty() ? Name{"Unknown"} : meaning; // string_view: not NUL-terminated
+            const auto shown = meaning.empty() ? Name{"Meaning not known"} : meaning; // string_view: not NUL-terminated
             ImGui::TextWrapped("%.*s", int(shown.size()), shown.data());
         }
     }
@@ -43,12 +43,12 @@ inline void connections(MapTriggerDesignerState &state)
 {
     auto &draft = state.draft;
     const auto &c = draft.classname;
-    if (!client_class(c) && ImGui::TreeNode("GUID links"))
+    if (!client_class(c) && ImGui::TreeNode("Links to other entities"))
     {
-        ImGui::InputText("Link suffix", &state.trigger_link_suffix);
+        ImGui::InputText("Link name", &state.trigger_link_suffix);
         const auto key = std::string(rb_entity_semantics_s3().link.prefix) + state.trigger_link_suffix;
         ImGui::BeginDisabled(!link_key(c, key) || draft.properties.contains(key));
-        if (ImGui::Button("Add GUID link"))
+        if (ImGui::Button("Add link"))
         {
             draft.properties.emplace(key, "");
             state.trigger_link_suffix.clear();
@@ -64,7 +64,7 @@ inline void connections(MapTriggerDesignerState &state)
             }
             ImGui::PushID(it->first.c_str());
             ImGui::TextUnformatted(it->first.c_str());
-            if (ImGui::InputText("Hex GUID", &it->second))
+            if (ImGui::InputText("Link number of the other entity", &it->second))
                 state.dirty = true;
             if (ImGui::SmallButton("Remove link"))
             {
@@ -79,14 +79,13 @@ inline void connections(MapTriggerDesignerState &state)
     }
     if (draft_only(c))
     {
-        ImGui::TextWrapped("Server script export uses the center of the bounds. Cylinder origin Z can override its "
-                           "height reference. Supply gameplay callbacks and heavy trigger behavior in your script.");
+        ImGui::TextWrapped("The map's script creates this trigger when the level starts.");
         std::string script;
         if (server_script(draft, script))
         {
-            if (ImGui::Button("Copy server script"))
+            if (ImGui::Button("Copy script"))
                 ImGui::SetClipboardText(script.c_str());
-            if (ImGui::TreeNode("Preview server script"))
+            if (ImGui::TreeNode("Show the script"))
             {
                 ImGui::TextUnformatted(script.c_str());
                 ImGui::TreePop();

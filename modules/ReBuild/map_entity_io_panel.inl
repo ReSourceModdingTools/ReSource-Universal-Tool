@@ -71,10 +71,7 @@ bool draw_entity_io(State &s, const Entity &e)
 {
     const bool io_open = ImGui::CollapsingHeader("Connections", ImGuiTreeNodeFlags_DefaultOpen);
     const auto *factory = rb_find_entity_s3(e.property("classname"));
-    if (factory)
-        inspector_tip(("S3 factory " + std::string(factory->native_class)).c_str());
-    else
-        inspector_tip(io_extra_evidence(e.property("classname")));
+    inspector_tip("What happens to other entities when something happens to this one, and the other way round");
     if (!io_open)
         return false;
     auto &p = s.io_panel;
@@ -98,22 +95,8 @@ bool draw_entity_io(State &s, const Entity &e)
         ImGui::InputTextWithHint("##typed", hint, &value);
         ImGui::PopID();
     };
-    if (ImGui::TreeNode("S3 reference"))
-    {
-        for (const auto &cls : rb_entity_schema_s3())
-        {
-            if (!ImGui::TreeNode(cls.classname.data()))
-                continue;
-            for (const auto &port : cls.fields)
-            {
-                if (port.is_input() || port.is_output())
-                    ImGui::TextWrapped("%s   %s (%s)", port.is_input() ? "Input" : "Output", port.name.data(),
-                                       port.declared_by.data());
-            }
-            ImGui::TreePop();
-        }
-        ImGui::TreePop();
-    }
+    if (factory && ImGui::Button("What this entity can send and receive", {-1, 0}))
+        open_cheat_sheet(s, false, std::string(factory->classname));
     bool edited = io_partition_choice(s, e);
     if (!edited && ImGui::TreeNode("Add property"))
     {

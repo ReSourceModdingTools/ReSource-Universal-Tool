@@ -2566,6 +2566,54 @@ struct RuiStage
 
 constexpr const char *kRuiBegin = "Add a layer to begin"; // the status until something happens
 
+namespace interact
+{
+bool is_document(const J &doc);              // a use prompt document (*.rutinteract.json)
+void open_document(State &s, fs::path file); // shows it on the Prompts tab
+} // namespace interact
+
+/* The tabs of ReInterface. Widget and Game RUI are modes of the page below, Prompts is a page of its own
+   (prompts/prompts_ui.inl), so the pages hand the choice over here. */
+struct RuiTab
+{
+    const char *label;
+    int mode; // View::mode, or kRuiPrompts
+    const char *help;
+};
+constexpr int kRuiPrompts = -2;
+constexpr RuiTab kRuiTabs[] = {{"Widget", 0, "Build a standalone widget: layers, arguments and animation."},
+                               {"Game RUI", 2, "Edit a RUI of a game and add images to it."},
+                               {"Prompts", kRuiPrompts, "Make objects that players can use: press, hold or alternate."}};
+int ruiTabRequest = -1; // the mode another page asked for
+
+float rui_tabs_width()
+{
+    float width = 4 * rui_look::sc();
+    for (const auto &tab : kRuiTabs)
+        width += rui_look::icon_text_width(rsr::ui::Icon::None, tab.label, true);
+    return width;
+}
+/* Draws the tabs and returns the mode that was clicked, or -1. `right` gets the right edge. */
+int rui_tabs(ImVec2 at, int current, float &right)
+{
+    const float s1 = rui_look::sc();
+    int clicked = -1;
+    rui_look::fill(at, {at.x + rui_tabs_width(), at.y + 36 * s1}, rui_look::kTrack, 6 * s1);
+    float x = at.x + 2 * s1;
+    for (const auto &tab : kRuiTabs)
+    {
+        const float w = rui_look::icon_text_width(rsr::ui::Icon::None, tab.label, true);
+        if (rui_look::tool(tab.label, rsr::ui::Icon::None, tab.label, {x, at.y + 2 * s1},
+                           current == tab.mode ? rui_look::kOn : rui_look::kFlat, w, 32))
+            clicked = tab.mode;
+        RSR_TUT_CONTROL_N("reinterface.mode.", tab.label);
+        tip(tab.help);
+        x += w;
+    }
+    right = x;
+    return clicked;
+}
+
 void rui_tool_layout(State &s, ID3D11Device *device)
 {
     struct View
@@ -3123,6 +3171,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         v.selectTab = s.page == NativeRuiPage ? 2 : 0;
         v.dragLayer = -1;
     }
+    if (ruiTabRequest >= 0)
+        v.selectTab = std::exchange(ruiTabRequest, -1);
     ImGuiID propertiesPopup = 0;
     bool openNativeOperation = false, openDiscardDialog = false, openNativeImage = false;
     auto loadFields = [&](const char *mode, const V &object) {
@@ -3201,6 +3251,11 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             const auto file = path_utf8(path);
             J candidate;
             candidate.Parse(read(file).c_str());
+            if (!candidate.HasParseError() && interact::is_document(candidate))
+            {
+                interact::open_document(s, file);
+                return;
+            }
             if (!candidate.HasParseError() && is_native_rui_project(candidate))
             {
                 openNative(path_text(fs::absolute(file).lexically_normal(), false), candidate);
@@ -3208,7 +3263,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 return;
             }
             if (candidate.HasParseError() || str(candidate, "format") != "s3-rui-preview")
-                throw Error("Choose a widget or RUI project file.");
+                throw Error("Choose a widget, RUI project or prompts file.");
             if (v.dirty && !discardConfirmed)
             {
                 v.pendingPath = path;
@@ -5054,6 +5109,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             v.openFor = -1;
             if (ImGui::MenuItem("New widget"))
                 newWidget();
+            if (ImGui::MenuItem("Use prompts"))
+                switch_module(s, rsr::ui::Module::ReConnect);
+            RSR_TUT_TARGET("reinterface.file.prompts");
             if (ImGui::MenuItem("Open..."))
             {
                 auto path = pick();
@@ -5165,13 +5223,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                                   : (v.nativePath.empty() ? std::string("No game RUI open")
                                                                           : path_text(path_utf8(v.nativePath).filename()));
             const std::string unsaved = v.mode == 0 && v.dirty ? "unsaved" : "";
-            const char *modes[] = {"Widget", "Game RUI"};
-            const int modeIds[] = {0, 2};
-            const char *modeHelp[] = {"Build a standalone widget: layers, arguments and animation.",
-                                      "Edit a RUI of a game and add pictures to it."};
-            float modesWidth = 4 * s1;
-            for (auto label : modes)
-                modesWidth += rui_look::icon_text_width(rsr::ui::Icon::None, label, true);
+            const float modesWidth = rui_tabs_width();
             const auto mono = rui_look::type(rui_look::Face::Mono, 17), fine = rui_look::type(rui_look::Face::Body, 16);
             const float titleX = ruleX + 13 * s1, titleWidth = rui_look::width(mono, title),
                         unsavedWidth = unsaved.empty() ? 0.f : 10 * s1 + rui_look::width(fine, unsaved);
@@ -5183,18 +5235,12 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 rui_look::text(fine, {titleX + titleWidth + 10 * s1, bar.y}, barHeight, rui_look::kGold, unsaved);
             const ImVec2 switchAt =
                 inBar(std::max(titleX + titleWidth + unsavedWidth + 12 * s1, bar.x + (lineWidth - modesWidth) * .5f), 36 * s1);
-            rui_look::fill(switchAt, {switchAt.x + modesWidth, switchAt.y + 36 * s1}, rui_look::kTrack, 6 * s1);
-            float modeX = switchAt.x + 2 * s1;
-            for (int i = 0; i < 2; ++i)
-            {
-                const float w = rui_look::icon_text_width(rsr::ui::Icon::None, modes[i], true);
-                if (rui_look::tool(modes[i], rsr::ui::Icon::None, modes[i], {modeX, switchAt.y + 2 * s1},
-                                   v.mode == modeIds[i] ? rui_look::kOn : rui_look::kFlat, w, 32))
-                    v.mode = modeIds[i];
-                RSR_TUT_CONTROL_N("reinterface.mode.", modes[i]);
-                tip(modeHelp[i]);
-                modeX += w;
-            }
+            float modeX = 0;
+            const int tab = rui_tabs(switchAt, v.mode, modeX);
+            if (tab == kRuiPrompts)
+                switch_module(s, rsr::ui::Module::ReConnect);
+            else if (tab >= 0)
+                v.mode = tab;
             leftEnd = modeX;
             if (!is_native_rui_project(v.nativeProject) && v.stage.items.empty())
                 v.nativeView = 0;

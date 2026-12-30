@@ -15,6 +15,7 @@ namespace universal_internal
 #include "universal_rui_look.inl"
 #include "universal_rui_ui.inl"
 #include "prompts/prompts_ui.inl"
+#include "prompts/prompts_screen.inl"
 } // namespace universal_internal
 
 void list_rui_images(const std::filesystem::path &folder, std::ostream &out)

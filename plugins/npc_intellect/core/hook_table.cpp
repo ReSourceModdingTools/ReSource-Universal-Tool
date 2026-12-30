@@ -18,7 +18,9 @@
 #include <initializer_list>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
@@ -162,6 +164,7 @@ bool g_ticks = false; // the server tick is hooked
 SettingsStore g_settings;
 std::set<void*> g_npcs; // every NPC that made a decision and was not destroyed since
 std::map<void*, bool> g_left_alone; // whether a module said that he is not the plugin's
+std::shared_mutex g_left_alone_lock; // the game's sensing jobs ask too; held for the map alone, never around a module
 std::map<std::string, void*, std::less<>> g_services;
 std::vector<std::pair<std::string, std::string>> g_offered; // module, service
 const double* g_think_limit = nullptr;
@@ -178,6 +181,19 @@ const unsigned char* at_rva(std::uint64_t rva)
     return reinterpret_cast<const unsigned char*>(g_image.base + rva);
 }
 
+std::optional<bool> left_alone_before(void* npc)
+{
+    const std::shared_lock<std::shared_mutex> lock(g_left_alone_lock);
+    const auto known = g_left_alone.find(npc);
+    return known != g_left_alone.end() ? std::optional<bool>(known->second) : std::nullopt;
+}
+
+void ask_all_again()
+{
+    const std::unique_lock<std::shared_mutex> lock(g_left_alone_lock);
+    g_left_alone.clear();
+}
+
 class Core final : public Host
 {
   public:
@@ -192,6 +208,11 @@ class Core final : public Host
     std::filesystem::path game_folder() const override
     {
         return g_game_folder;
+    }
+
+    bool leaves_alone(void* npc) const override
+    {
+        return left_alone_before(npc).value_or(false);
     }
 
     bool data(const std::string& file, std::string& text, bool& changed) override
@@ -604,7 +625,7 @@ bool Core::set_setting(const std::string& file, std::string_view pointer, const 
 // What the soldiers know and do goes on: a changed setting is no new level.
 void read_settings_again()
 {
-    g_left_alone.clear();
+    ask_all_again();
     load_kernel_settings();
     for (const Entry& entry : g_entries)
         at_work(entry, [&](Module& module) { module.configure(g_core); });
@@ -612,7 +633,7 @@ void read_settings_again()
 
 void begin_level()
 {
-    g_left_alone.clear();
+    ask_all_again();
     g_reload_wanted = false; // read below
     load_kernel_settings();
     for (const Entry& entry : g_entries)
@@ -625,11 +646,12 @@ void begin_level()
 // What an NPC is does not change while he lives, so the modules are asked once.
 bool left_alone(void* npc)
 {
-    if (const auto known = g_left_alone.find(npc); known != g_left_alone.end())
-        return known->second;
+    if (const std::optional<bool> known = left_alone_before(npc))
+        return *known;
     bool alone = false;
     for (const Entry& entry : g_entries)
         alone = alone || at_work(entry, [&](Module& module) { return module.leaves_alone(npc); });
+    const std::unique_lock<std::shared_mutex> lock(g_left_alone_lock);
     g_left_alone.emplace(npc, alone);
     return alone;
 }
@@ -666,7 +688,10 @@ std::uintptr_t hook_destructor(void* npc, std::uintptr_t b, std::uintptr_t c, st
     if (g_running.load(std::memory_order_acquire))
     {
         const Dispatch lock;
-        g_left_alone.erase(npc);
+        {
+            const std::unique_lock<std::shared_mutex> known(g_left_alone_lock);
+            g_left_alone.erase(npc);
+        }
         for (const Entry& entry : g_entries)
             at_work(entry, [&](Module& module) { module.removed(npc); });
         if (g_npcs.erase(npc) && g_fields_ok)

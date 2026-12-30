@@ -15,6 +15,7 @@
 #include "formats/animation_preview.hpp"
 #include "engine/model_material.hpp"
 #include "engine/map_native_shader.hpp"
+#include "engine/preview_studio_cube.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "engine/texture_gpu.hpp"
 #include "formats/wrap.hpp"
@@ -1079,6 +1080,7 @@ struct State
     // game PS.
     std::unique_ptr<map::NativeVertexStages> nativeStages;
     std::unique_ptr<map::NativeEngineState> nativeEngine;
+    preview_studio::StudioCube studioCube; // reflections while no loaded package holds a cubemap
     ComPtr<ID3D11InputLayout> nativeLayout;
     ComPtr<ID3D11Buffer> nativeSelected;
     std::string nativeError;

@@ -260,7 +260,7 @@ void fill(std::vector<unsigned char> &bytes, const std::vector<Field> &fields, c
         // loops before loading any lights (734-737,948-950).
         case Role::ambient_sh:
             for (unsigned i = 0; i < std::min(3u, v.elements); ++i)
-                put(0, 0, 0, f.sky_color[i], i);
+                put(f.ambient_gradient[i][0], f.ambient_gradient[i][1], f.ambient_gradient[i][2], f.sky_color[i], i);
             break;
         case Role::packed_sun_data:
             put(1);

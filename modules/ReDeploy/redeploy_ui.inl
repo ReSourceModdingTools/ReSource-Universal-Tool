@@ -103,6 +103,13 @@ struct Offer
     fs::path work;
     std::unique_ptr<Task> task;
 };
+/* A conflict only the user can settle: which of these mods wins, or which copy of 1 mod stays. */
+struct Choice
+{
+    std::string how, winner, key; // how: "decide" of the worker's conflict; key: what is kept once the user agrees
+    std::vector<std::string> others;
+    std::set<std::string> files;
+};
 struct Ui
 {
     J prof;
@@ -125,7 +132,17 @@ struct Ui
     int filter = 0, tab = 0;
     ui::ListView list;
     char query[256]{};
-    int side = 0;            // right column tab
+    std::string goTo;        // part of the right column to scroll to: a key of sideTabs, or "plugins" for the plugin list
+    bool cost = false;       // the memory table is open
+    bool sheet = false;      // the file sheet covers the plugins
+    bool plugin = false;     // the selection is a plugin
+    bool longList = false;   // the mods do not fit their part of the page
+    int addKind = 0;         // Add list: all, mods, plugins
+    char find[128]{};        // Add list filter
+    std::vector<Choice> choices;
+    unsigned long long choicesRev = ~0ull;
+    std::string choicesFor;
+    std::string lost;        // for the log: a worker that ended without an answer
     bool noFolder = false;   // the last scan failed because the folder is not a game folder
     Install install;
     bool installing = false; // cmdJob is the install of install.source
@@ -135,7 +152,7 @@ struct Ui
     bool bayWas = false, revealBay = false;
     float bayScroll = 0;       // deck scroll before the bay opened
     std::string shownSelected; // selection the deck last scrolled to
-    bool bundled = false;      // the deck shows the mods that come with RUT
+    bool bundled = false;      // the Add list is open
     J bundles;                 // answer of `bundled list`
     bool hasBundles = false;
     std::string bundlesError, bundling; // bundling: name of the bundled mod cmdJob installs or removes
@@ -334,13 +351,6 @@ std::string collapse_vars(const std::string &path)
         }
     return path;
 }
-/* The same short form for the other pages that show a game folder. */
-std::string folder_text(const std::string &path)
-{
-    if (!view().prof.IsObject())
-        load_profile(view());
-    return collapse_vars(path);
-}
 std::string join(const V *a, const std::string &sep = ", ")
 {
     std::string out;
@@ -379,7 +389,10 @@ std::string result(const Run &r, J &d, const char *what)
     if (!r.error.empty())
         return r.error;
     if (!parse_object(d, r.out))
-        return std::string("redeploy ") + what + " returned no JSON (exit " + std::to_string(r.code) + ")";
+    {
+        view().lost += std::string("ReDeploy ") + what + ": no answer, exit code " + std::to_string(r.code) + "\n";
+        return txt("noAnswer");
+    }
     if (const V *ok = member(d, "ok"); ok && ok->IsBool() && !ok->GetBool())
     {
         const V *e = member(d, "errors");
@@ -387,11 +400,18 @@ std::string result(const Run &r, J &d, const char *what)
     }
     return {};
 }
-void start_scan(Ui &u, State &s)
+/* Reads the mods and the plugins again. verify: also compares every file with what was installed. */
+void start_scan(Ui &u, State &s, bool verify = false)
 {
     if (u.scanJob.valid())
         return;
+    u.verify = verify;
     load_profile(u);
+    auto &p = replug::view();
+    if (const auto game = game_arg(u, s); p.folder != game)
+        replug::open_folder(p, s, game);
+    else
+        replug::read_plugins(p, s);
     std::vector<std::string> a{"redeploy", "scan", "--files"};
     if (u.verify)
         a.push_back("--verify");
@@ -403,12 +423,12 @@ void start_scan(Ui &u, State &s)
 }
 bool busy(const Ui &u)
 {
-    return u.cmdJob.valid();
+    return u.cmdJob.valid() || replug::busy(replug::view());
 }
 /* Nothing can be changed now: a change is being written or the game runs. */
 bool locked(const Ui &u)
 {
-    return busy(u) || u.running == Running::Yes;
+    return busy(u) || u.running == Running::Yes || replug::view().running == replug::Running::Yes;
 }
 /* A folder that cannot be a game folder: unset, missing, or with neither a mods folder nor a program in it. */
 bool no_game_folder(const std::string &path)
@@ -552,6 +572,9 @@ void poll_running(Ui &u)
 }
 void poll(Ui &u, State &s)
 {
+    s.log += std::exchange(u.lost, {});
+    replug::poll(replug::view(), s);
+    replug::scaffold_poll(replug::scaffold());
     poll_plan(u, s);
     poll_running(u);
     if (ready(u.scanJob))
@@ -572,6 +595,7 @@ void poll(Ui &u, State &s)
         else
         {
             u.hasScan = false;
+            ++u.scanRev;
             u.noFolder = no_game_folder(game_arg(u, s));
         }
     }
@@ -759,14 +783,37 @@ void browse_game(Ui &u, State &s)
     if (auto g = pick(true); !g.empty())
         set_game(u, s, g);
 }
-/* Folders dropped on the page are planned one after another; a dropped file is not a mod folder. */
+void install_plugins(State &s, std::vector<std::string> files)
+{
+    const auto label = fmt(txt("bundledInstalling"), {{"mod", files.size() == 1 ? path_text(fs::u8path(files[0]).filename(), false)
+                                                                           : fmt(txt("pluginMany"), {{"n", std::to_string(files.size())}})}});
+    files.insert(files.begin(), "install");
+    replug::change(replug::view(), s, std::move(files), label);
+}
+/* The plugin files directly in a folder that holds no mod. */
+std::vector<std::string> plugin_files(const fs::path &folder)
+{
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+    {
+        const auto name = lower(path_text(it->path().filename(), false));
+        if (name == "mod.vdf")
+            return {};
+        if (it.depth() == 0 && lower(path_text(it->path().extension(), false)) == ".dll")
+            out.push_back(path_text(it->path(), false));
+    }
+    return out;
+}
+/* Folders dropped on the page are planned one after another; plugin files go in as 1 change. */
 void take_drops(Ui &u, State &s)
 {
     auto &dropped = s.dropped[ReDeployPage];
-    if (dropped.empty() || u.scanJob.valid())
+    if (dropped.empty() || u.scanJob.valid() || replug::view().listJob.valid())
         return;
     const auto paths = std::exchange(dropped, {});
-    if (!u.hasScan)
+    std::vector<std::string> files;
+    if (!u.hasScan && !replug::view().hasList)
     {
         u.notice = txt("dropNoGame");
         return;
@@ -775,10 +822,25 @@ void take_drops(Ui &u, State &s)
     {
         std::error_code ec;
         if (fs::is_directory(fs::u8path(p), ec))
-            queue_install(u, s, p);
+        {
+            if (auto found = plugin_files(fs::u8path(p)); !found.empty())
+                files.insert(files.end(), found.begin(), found.end());
+            else if (u.hasScan)
+                queue_install(u, s, p);
+            else
+                u.notice = txt("dropNoGame");
+        }
+        else if (lower(path_text(fs::u8path(p).extension(), false)) == ".dll")
+            files.push_back(p);
         else
             u.notice = fmt(txt("dropNotFolder"), {{"path", path_text(fs::u8path(p).filename(), false)}});
     }
+    if (files.empty())
+        return;
+    if (locked(u))
+        u.notice = txt("dropLocked");
+    else
+        install_plugins(s, std::move(files));
 }
 bool visible(const Ui &u, const V &mod)
 {
@@ -942,18 +1004,6 @@ std::string contexts_of(const V *rows)
         out += (out.empty() ? "" : ", ") + label_of("contexts", c);
     return out;
 }
-std::string history_when(const V &tx, bool rolledBack)
-{
-    const auto created = text_of(member(tx, "created")); // ISO yyyy-mm-ddThh:mm:ss
-    const auto tpos = created.find('T');
-    const auto date = created.substr(0, tpos);
-    const auto time = tpos == std::string::npos ? std::string() : created.substr(tpos + 1, 5);
-    std::string files;
-    if (const V *f = member(tx, "files"); f && f->IsArray())
-        for (const auto &x : f->GetArray())
-            files += (files.empty() ? "" : ", ") + shown_path(text_of(&x));
-    return fmt(txt(rolledBack ? "historyLineRolledBack" : "historyLine"), {{"date", date}, {"time", time}, {"files", files}});
-}
 void keys(Ui &u, State &s)
 {
     if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
@@ -968,6 +1018,7 @@ void keys(Ui &u, State &s)
 }
 
 #include "redeploy_yard.inl"
+#include "redeploy_page.inl"
 
 /* Tutorials (app/tutorials/tut_redeploy.cpp): what they wait on and what they may ask for. The practice game folder is
    used without being stored as the user's choice; the folder in use before comes back when the tutorial ends. Mods are
@@ -986,22 +1037,25 @@ void tutorial_keep(Ui &u)
 {
     struct Kept
     {
-        std::string game, selected, query;
-        int filter, tab, side;
-        bool verify;
+        std::string game, selected, query, plugin;
+        int filter, tab;
+        bool cost, sheet, bundled, picked;
     };
-    Kept k{u.game, u.selected, u.query, u.filter, u.tab, u.side, u.verify};
+    Kept k{u.game, u.selected, u.query, replug::view().selected, u.filter, u.tab, u.cost, u.sheet, u.bundled, u.plugin};
     ui::tutorial::on_exit([&u, k = std::move(k)] {
         u.filter = k.filter;
         u.tab = k.tab;
-        u.side = k.side;
+        u.cost = k.cost;
+        u.sheet = k.sheet;
+        u.bundled = k.bundled;
         u.query[k.query.copy(u.query, sizeof u.query - 1)] = 0;
         u.list.held.clear();
         auto &f = tutorial_folder();
         if (!f.pending && !ui::tutorial::in_workspace(fs::u8path(u.game)))
             return; // the user chose a folder of their own meanwhile
-        u.verify = k.verify;
         u.selected = k.selected;
+        u.plugin = k.picked;
+        replug::view().selected = k.plugin;
         f = {true, k.game};
     });
 }
@@ -1009,6 +1063,12 @@ const V *tutorial_scan_mod(const Ui &u, const char *folder)
 {
     return u.hasScan && ui::tutorial::in_workspace(fs::u8path(text_of(member(u.scan, "game")))) ? find_mod(u, folder)
                                                                                                  : nullptr;
+}
+bool tutorial_plugins(const Ui &u)
+{
+    const auto &p = replug::view();
+    return !tutorial_folder().pending && p.hasList && !p.again && !u.scanJob.valid() &&
+           ui::tutorial::in_workspace(fs::u8path(p.game.root));
 }
 bool tutorial_can_roll_back(const Ui &u)
 {
@@ -1021,16 +1081,21 @@ bool tutorial_can_roll_back(const Ui &u)
 void tutorial_hooks(Ui &u, State &s)
 {
     auto &f = tutorial_folder();
-    if (const char *example = RSR_TUT_REQUEST("redeploy.load_example"))
+    auto &p = replug::view();
+    const char *example = RSR_TUT_REQUEST("redeploy.load_example");
+    if (const char *plugins = RSR_TUT_REQUEST("replug.load_example"))
+        example = plugins;
+    if (example)
     {
         tutorial_keep(u);
         f = {true, path_text(ui::tutorial::example(example), false)};
-        u.filter = u.tab = u.side = 0;
+        u.filter = u.tab = 0;
+        u.cost = u.sheet = u.bundled = u.plugin = replug::scaffold().open = false;
         u.query[0] = 0;
         u.list.held.clear();
         u.selected.clear();
     }
-    if (f.pending && !u.scanJob.valid() && !u.histJob.valid() && !busy(u))
+    if (f.pending && !u.scanJob.valid() && !u.histJob.valid() && !p.listJob.valid() && !p.historyJob.valid() && !busy(u))
     {
         f.pending = false;
         u.game = f.game;
@@ -1050,23 +1115,41 @@ void tutorial_hooks(Ui &u, State &s)
             const auto at = part.find('=');
             const auto name = part.substr(0, at), value = at == std::string::npos ? std::string() : part.substr(at + 1);
             if (name == "tab")
+            {
                 u.tab = std::atoi(value.c_str());
+                u.sheet = true;
+            }
             else if (name == "side")
             {
-                if (const V *tabs = pm("sideTabs"); tabs && tabs->IsArray())
-                    for (int i = 0; i < int(tabs->Size()); ++i)
-                        if (text_of(member((*tabs)[i], "key")) == value)
-                            u.side = i;
+                u.goTo = value;
+                u.cost = u.cost || value == "cost";
             }
             else if (name == "filter")
                 u.filter = std::atoi(value.c_str());
             else if (name == "query")
                 u.query[value.copy(u.query, sizeof u.query - 1)] = 0;
             else if (name == "mod")
+            {
                 u.selected = value;
+                u.plugin = false;
+            }
             u.list.held.clear();
         }
     }
+    if (const char *name = RSR_TUT_REQUEST("replug.select"))
+    {
+        p.selected = name;
+        p.reveal = u.plugin = true;
+        u.bundled = u.sheet = false;
+    }
+    const bool plugins = tutorial_plugins(u);
+    RSR_TUT_STATE("replug.example_open", plugins);
+    RSR_TUT_STATE("replug.idle", !f.pending && !p.listJob.valid() && !p.historyJob.valid() && !busy(u));
+    RSR_TUT_STATE("replug.compass_out",
+                  plugins && std::none_of(p.game.plugins.begin(), p.game.plugins.end(),
+                                          [](const replug::Plugin &x) { return x.name == "Practice_Compass.dll"; }));
+    RSR_TUT_STATE("replug.can_roll_back", plugins && std::any_of(p.changes.begin(), p.changes.end(),
+                                                                 [](const replug::Change &c) { return c.canRollBack; }));
     RSR_TUT_STATE("redeploy.example_open", !f.pending && tutorial_scan_mod(u, "Practice.BigCrates"));
     RSR_TUT_STATE("redeploy.idle", !f.pending && !u.scanJob.valid() && !u.histJob.valid() && !busy(u));
     RSR_TUT_STATE("redeploy.quiet_on", [&] {
@@ -1085,6 +1168,8 @@ void draw(State &s)
         u.restored = true;
         if (auto it = s.values.find("redeploy/game"); it != s.values.end())
             u.game = it->second;
+        else if (auto old = s.values.find("replug/game"); old != s.values.end())
+            u.game = old->second;
         if (auto it = s.values.find("redeploy/tf2"); it != s.values.end())
             u.tf2Root = it->second;
     }
@@ -1106,15 +1191,23 @@ void draw(State &s)
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
     yard::page(u, s);
     ImGui::EndChild();
-    yard::status_bar(u);
+    yard::status_bar(u, s);
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
+}
+/* RePlug's old page opens this one at its plugins. */
+void show_plugins()
+{
+    auto &u = view();
+    u.goTo = "plugins";
+    u.plugin = true;
+    u.sheet = u.bundled = false;
 }
 bool loading()
 {
     auto &u = view();
     return u.scanJob.valid() || u.bundlesJob.valid() || u.histJob.valid() || u.cmdJob.valid() || u.install.job.valid() ||
-           u.offer.task || !u.leaving.empty() || !u.sweeps.empty() || u.scanAgain;
+           u.offer.task || !u.leaving.empty() || !u.sweeps.empty() || u.scanAgain || replug::loading();
 }
 /* --ui-capture only: scans the game folder named by RUT_REDEPLOY_CAPTURE_GAME (else the configured one) through
    the real worker and marks the status bar as sample data. RUT_REDEPLOY_CAPTURE_VERIFY=1 hashes.
@@ -1128,10 +1221,12 @@ void capture_sample(State &s)
     if (const auto n = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_GAME", input.data(), DWORD(input.size()));
         n && n < input.size())
         u.game = path_text(fs::path(input.data()), false);
-    u.verify = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_VERIFY", input.data(), DWORD(input.size())) > 0;
-    start_scan(u, s);
+    start_scan(u, s, GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_VERIFY", input.data(), DWORD(input.size())) > 0);
     u.scanJob.wait();
     u.histJob.wait();
+    for (auto *job : {&replug::view().listJob, &replug::view().historyJob})
+        if (job->valid())
+            job->wait();
     u.bundled = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_BUNDLED", input.data(), DWORD(input.size())) > 0;
     poll(u, s);
     if (u.bundlesJob.valid())

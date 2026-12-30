@@ -1,12 +1,9 @@
 {
   "schema": "rut-redeploy-ui-v1",
-  "about": "ReDeploy module UI (modules/ReDeploy/redeploy_ui.inl, modules/ReDeploy/redeploy_yard.inl and modules/ReDeploy/redeploy_tf2_yard.inl, layout brand/module_layouts/redeploy_replug_style). Every label, column, filter, group, tone, colour, size and default pane size the app shows. Sizes are pixels at UI scale 1. Colours are #rrggbb or a theme token name (bg, panel, raised, hover, line, text, dim, faint, accent, on_accent, ok, warn, err). Keys on the left of each table are the values universal_redeploy.py reports; a value missing here is shown as reported. Reloaded on Rescan.",
+  "about": "ReDeploy module UI (modules/ReDeploy/redeploy_ui.inl, modules/ReDeploy/redeploy_page.inl, modules/ReDeploy/redeploy_yard.inl and modules/ReDeploy/redeploy_tf2_yard.inl, layout brand/module_layouts/redeploy_replug_style). Every label, column, filter, group, tone, colour, size and default pane size the app shows. Sizes are pixels at UI scale 1. Colours are #rrggbb or a theme token name (bg, panel, raised, hover, line, text, dim, faint, accent, on_accent, ok, warn, err). Keys on the left of each table are the values universal_redeploy.py reports; a value missing here is shown as reported. Reloaded on Rescan.",
   "layout": {
-    "bundledWidth": 380,
-    "bundledHeight": 168,
-    "bundledHead": 46,
     "headerHeight": 56,
-    "gameFieldWidth": 600,
+    "gameFieldWidth": 420,
     "deckHeight": 430,
     "deckLeast": 290,
     "lowerLeast": 240,
@@ -20,9 +17,6 @@
     "bayColumns": 4,
     "offerColumns": 5,
     "offerSideLeast": 350,
-    "offerStepsWidth": 330,
-    "ticketWidth": 400,
-    "ticketLeast": 300,
     "sideWidth": 400,
     "sideLeast": 300,
     "waybillLeast": 460,
@@ -33,7 +27,10 @@
     "groupRowHeight": 28,
     "noteRowHeight": 33,
     "allRowHeight": 58,
-    "statusHeight": 32
+    "statusHeight": 32,
+    "pluginWidth": 190,
+    "pluginHeight": 200,
+    "loaderHeight": 84
   },
   "sizes": {
     "base": 1024,
@@ -157,7 +154,7 @@
       "label": "Duplicate id"
     },
     "shadowed_file": {
-      "label": "Shared file"
+      "label": "File conflict"
     },
     "override_file": {
       "label": "Override file"
@@ -204,29 +201,29 @@
   ],
   "hashStates": {
     "verified": {
-      "label": "Verified",
+      "label": "Fine",
       "tone": "ok"
     },
     "modified": {
-      "label": "Modified",
+      "label": "Changed",
       "tone": "warn",
       "highlight": true
     },
     "size_mismatch": {
-      "label": "Size differs",
+      "label": "Changed",
       "tone": "warn",
       "highlight": true
     },
     "declared": {
-      "label": "Not verified",
+      "label": "Not checked",
       "tone": "dim"
     },
     "undeclared": {
-      "label": "Undeclared",
+      "label": "Not known",
       "tone": "dim"
     },
     "": {
-      "label": "Not hashed",
+      "label": "Not checked",
       "tone": "dim"
     }
   },
@@ -245,7 +242,7 @@
       "tone": "warn"
     },
     "declared_missing": {
-      "label": "Declared, not installed",
+      "label": "File is missing",
       "tone": "warn"
     },
     "unknown_pak_cost": {
@@ -291,10 +288,6 @@
   },
   "detailFields": [
     {
-      "label": "Folder",
-      "value": "folder"
-    },
-    {
       "label": "Version",
       "value": "version"
     },
@@ -311,20 +304,12 @@
       "value": "convars"
     },
     {
-      "label": "Localization",
-      "value": "localization"
-    },
-    {
       "label": "Files",
-      "value": "files"
+      "value": "hashes"
     },
     {
       "label": "Size",
       "value": "size"
-    },
-    {
-      "label": "Hashes",
-      "value": "hashes"
     }
   ],
   "detailTabs": [
@@ -364,12 +349,12 @@
     },
     {
       "key": "owner",
-      "label": "Owner",
+      "label": "Used from",
       "weight": 121
     },
     {
       "key": "hash",
-      "label": "Hash",
+      "label": "State",
       "weight": 144
     }
   ],
@@ -410,7 +395,7 @@
   "residency": [
     {
       "key": "always_bytes",
-      "label": "Preload, always resident",
+      "label": "Always loaded",
       "color": "#a8d13a"
     },
     {
@@ -435,7 +420,10 @@
     "install": "Install",
     "enable": "Enable",
     "disable": "Disable",
-    "rollback": "Roll back"
+    "rollback": "Roll back",
+    "uninstall": "Remove",
+    "prefer": "Resolve conflict",
+    "merge": "Install"
   },
   "historyStates": {
     "committed": {
@@ -447,18 +435,28 @@
       "tone": "neutral"
     },
     "aborted": {
-      "label": "Aborted",
+      "label": "Not applied",
       "tone": "err"
     },
     "pending": {
-      "label": "Pending",
+      "label": "Not finished",
+      "tone": "warn"
+    },
+    "Rolled back": {
+      "label": "Rolled back",
+      "tone": "neutral"
+    },
+    "Not applied": {
+      "label": "Not applied",
+      "tone": "err"
+    },
+    "Not finished": {
+      "label": "Not finished",
       "tone": "warn"
     }
   },
   "text": {
     "bundledFilter": "Filter by name",
-    "bundledTab": "Comes with RUT",
-    "bundledOpen": "Mods that come with RUT",
     "bundledInstall": "Install",
     "bundledRemove": "Remove",
     "bundledInstalled": "Installed",
@@ -477,20 +475,18 @@
     "bundledLeft": "about {m} min left",
     "bundledLastMinute": "less than 1 min left",
     "title": "ReDeploy",
-    "gameFolder": "Game folder",
     "gameFolderUnset": "From Settings",
     "browse": "Browse",
     "browseTip": "Pick the game folder that holds the mods folder",
-    "summary": "{mods} mods, {enabled} enabled, {disabled} disabled, {skipped} skipped, {conflicts} conflicts",
-    "verify": "Verify hashes",
-    "verifyTip": "Hash every file a producer manifest declares",
+    "verify": "Validate",
+    "verifyTip": "Compares every installed file with what was installed",
     "rescan": "Rescan",
     "filterHint": "Filter by id or folder",
     "clean": "Clean",
     "conflictOne": "1 conflict",
     "conflictMany": "{n} conflicts",
     "skippedReason": "Skipped, {reason}",
-    "listFoot": "Listed in load order. The earliest mod wins a shared path.",
+    "listFoot": "The first one wins when 2 change the same file",
     "unreadable": "Folder {path} could not be read.",
     "looseFiles": "{n} files in the mods folder belong to no mod.",
     "folderValue": "{mods}{sep}{folder}",
@@ -498,57 +494,50 @@
     "fileOne": "1 file",
     "fileMany": "{n} files",
     "missingSuffix": ", {n} missing",
-    "hashesVerified": "{n} verified",
-    "hashesModified": "{n} modified",
-    "hashesDeclared": "{n} declared",
-    "hashesNone": "No manifest",
-    "ownerHint": "Owner is the mod that wins the path",
+    "hashesVerified": "All fine",
+    "hashesModified": "{n} files changed",
+    "hashesDeclared": "Not checked yet",
+    "hashesNone": "Not known",
+    "ownerHint": "The mod whose file the game uses",
     "ownerSelf": "This mod",
     "ownerNotLoaded": "Not loaded",
-    "ownerUnverified": "Unverified",
+    "ownerUnverified": "Not known",
     "noFiles": "No files",
     "noConflicts": "No conflicts",
     "noIssues": "No issues",
-    "loadCostHint": "From pak headers and lists",
-    "residentAll": "always resident, all enabled mods, {platform}",
-    "residentPlatform": "always resident, {platform}",
+    "residentAll": "always loaded, all enabled mods",
     "thisModPlatform": "This mod, {platform}",
     "installedModPlatform": "Installed mod, {platform}",
     "conflictWinner": "{mod} wins",
-    "conflictNoWinner": "Winner unverified",
+    "conflictNoWinner": "Not known which one the game uses",
     "sampleData": "Sample data",
-    "diskLine": "Disk {disk}, decompressed {decompressed}",
-    "unknownPaks": "{n} paks with unknown cost",
+    "diskLine": "{disk} on disk",
+    "unknownPaks": "{n} paks not counted",
     "noPaks": "This mod loads no paks",
     "historyTitle": "{action} {target}",
-    "historyLine": "{date} {time}, {files}",
-    "historyLineRolledBack": "{date} {time}, rolled back",
     "rollBack": "Roll back",
     "noHistory": "No changes yet",
     "conflictsHint": "Between installed mods",
     "emptyTitle": "No mods installed",
     "emptyNoMods": "No mods in {folder}",
     "scanning": "Scanning",
-    "ready": "Ready",
     "failed": "Failed",
     "running": "{action} {target}",
     "noChange": "{target} was already {state}",
-    "footer": "Enable, disable, install and roll back need the game closed. Each change is backed up first.",
     "dismiss": "Dismiss",
     "profileMissing": "modules/ReDeploy/redeploy/redeploy-ui.json could not be read: {error}",
     "meterRemainderTip": "{label}: {size}",
     "yes": "Yes",
     "no": "No",
-    "emptyHint": "Install a mod folder here, or drop one on this page. ReDeploy then shows which mod owns each file, the conflicts between mods and their load cost.",
+    "emptyHint": "Press Add, or drop a mod folder here.",
     "notFoundTitle": "Game folder not found",
     "notFoundHint": "Choose the folder that holds the game program and its mods folder.",
     "failedTitle": "The mods could not be read",
-    "install": "Install mod folder",
-    "installTip": "Shows what the install would change, then asks. A folder can also be dropped on this page.",
-    "installHint": "A mod folder, or an export folder that holds a mods folder",
-    "dropHere": "Drop a mod folder here",
-    "dropNoGame": "Choose the game folder first, then drop the mod folder again.",
-    "dropNotFolder": "{path} is not a folder. Drop a mod folder.",
+    "installTip": "Shows what the install would change, then asks",
+    "installHint": "You can also drop a mod folder or a plugin on this page.",
+    "dropHere": "Drop a mod or a plugin here",
+    "dropNoGame": "Choose the game folder first, then drop it again.",
+    "dropNotFolder": "{path} is not a mod folder or a plugin (.dll).",
     "planReady": "Ready to install",
     "planChecking": "Checking the folder",
     "planStopped": "Cannot be installed",
@@ -574,15 +563,13 @@
     "planSize": "Size",
     "planReplace": "Replace the installed mod folder",
     "planEnable": "Enable after install",
-    "filesStay": "The files stay in place",
     "planTab": "What will change",
     "planTabHint": "Checked against the installed files",
     "planOverwrite": "Overwrite",
     "planRemove": "Remove",
     "planLeftOut": "Left out",
     "runningTitle": "Game running",
-    "runningBody": "The deck is locked. Close the game to install, enable, disable or roll back mods.",
-    "backups": "Backups",
+    "runningBody": "Close the game to install, enable, disable or roll back.",
     "contentTitle": "{source} content",
     "contentHint": "Check or port what this mod needs",
     "localOnly": "This PC only",
@@ -591,7 +578,7 @@
     "offerChoose": "Choose {source} folder",
     "offerRetry": "Try again",
     "offerClose": "Close",
-    "offerNoAnswer": "The port tool ended without an answer (code {code}).",
+    "offerNoAnswer": "The port stopped before it was done. Nothing was installed. Try again.",
     "sourceTicket": "{source} install",
     "sourceFound": "Found",
     "sourceInUse": "In use",
@@ -618,7 +605,82 @@
     "stepFinished": "Finished",
     "stepRunning": "Running",
     "stepWaiting": "Waiting",
-    "stepCount": "{done} of {total} source files"
+    "stepCount": "{done} of {total} source files",
+    "add": "Add",
+    "addClose": "Close list",
+    "addIncluded": "Included with RUT",
+    "addOther": "From somewhere else",
+    "addFolder": "Mod folder",
+    "addPlugin": "Plugin file",
+    "addSource": "Mods made from {source} use the files of your own {source}.",
+    "kindAll": "All",
+    "kindMods": "Mods",
+    "kindPlugins": "Plugins",
+    "kindMod": "Mod",
+    "kindPlugin": "Plugin",
+    "menuFile": "File",
+    "menuMore": "More",
+    "menuGame": "Choose game folder",
+    "menuFilter": "Show {filter} mods",
+    "menuPlugin": "New plugin",
+    "menuModBackups": "Open mod backups",
+    "menuPluginBackups": "Open plugin backups",
+    "modsTitle": "Mods",
+    "filterOff": "Show all",
+    "pluginsTitle": "Plugins",
+    "pluginsNote": "Extra features for the game itself",
+    "pluginsOff": "Off until Plugin Loader is installed",
+    "pluginsNone": "No plugins installed",
+    "loaderName": "Plugin Loader",
+    "loaderMissing": "Plugin Loader is missing",
+    "loaderAbout": "Installed. It starts the plugins below",
+    "loaderNeeded": "Plugins only work with it",
+    "loaderWorking": "Working",
+    "ticketPlugin": "Selected plugin",
+    "pluginFile": "File",
+    "pluginOwner": "Installed by",
+    "pluginMany": "{n} plugins",
+    "pluginNotBuilt": "Not built yet",
+    "openFolder": "Open folder",
+    "voicesMissing": "No voices yet",
+    "voicesAbout": "This plugin can speak with the voices of your own Titanfall 2.",
+    "voicesAdd": "Add voices",
+    "voicesAdding": "Adding voices for {plugin}",
+    "updateFrom": "Update from a folder",
+    "showFiles": "Show files",
+    "hideFiles": "Hide files",
+    "decideOne": "1 thing to decide",
+    "decideMany": "{n} things to decide",
+    "decideBoth": "{a} and {b} both change {what}. Only 1 can win.",
+    "decideAll": "{a} and {b} all change {what}. Only 1 can win.",
+    "decideCopies": "{a} and {b} are the same mod. Keep 1.",
+    "decideRemove": "Remove {mod}",
+    "decideNow": "{mod}, as now",
+    "decideShow": "Show all conflicts",
+    "decideFileNote": "If you pick another mod, RUT takes the same files out of the mods before it. Roll back puts them back.",
+    "fixOne": "1 thing to fix",
+    "fixLoader": "Plugin Loader is needed. You have {n} plugins, but the game cannot start them yet.",
+    "fixLoaderOne": "Plugin Loader is needed. You have 1 plugin, but the game cannot start it yet.",
+    "fixLoaderInstall": "Install Plugin Loader",
+    "fixLoaderNote": "RUT keeps a copy of every file it replaces, so you can roll this back.",
+    "validateFine": "All files are fine",
+    "validateNot": "Files not checked yet",
+    "validateChanged": "{n} files changed",
+    "validateChangedOne": "1 file changed",
+    "validateTogether": "Works with your other mods",
+    "validateDecide": "Some mods change the same files",
+    "memoryShow": "Memory {size}",
+    "memoryHide": "Hide memory",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "statusClose": "Close the game first",
+    "statusFine": "Everything works",
+    "statusClosed": "The game is closed",
+    "statusPlugins": "The plugins could not be read",
+    "statusTroubleOne": "1 item needs attention",
+    "statusTrouble": "{n} items need attention",
+    "noAnswer": "RUT could not finish this. Press Rescan in File, then try again.",
+    "dropLocked": "Close the game first, then drop it again."
   },
   "colors": {
     "primaryFill": "#a8d13a",
@@ -739,13 +801,11 @@
   "sideTabs": [
     {
       "key": "cost",
-      "label": "Load cost",
-      "width": 330
+      "label": "Memory"
     },
     {
       "key": "history",
-      "label": "History",
-      "width": 370
+      "label": "History"
     }
   ],
   "planCards": [
@@ -811,7 +871,7 @@
       "label": "Folder already installed"
     },
     "file": {
-      "label": "Shared file"
+      "label": "File conflict"
     }
   },
   "looks": {
@@ -1081,5 +1141,13 @@
       "label": "Note",
       "weight": 320
     }
-  ]
+  ],
+  "pluginStates": {
+    "changed": {
+      "label": "Changed since it was installed"
+    },
+    "missing": {
+      "label": "The file is missing"
+    }
+  }
 }

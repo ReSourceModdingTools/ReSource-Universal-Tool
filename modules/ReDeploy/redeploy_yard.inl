@@ -290,65 +290,8 @@ void draw_crate(ImVec2 a, float w, const Crate &c, bool locked)
 }
 
 // ---------------------------------------------------------------- header
-void header(Ui &u, State &s_)
-{
-    const float s = sc(), h = px("headerHeight"), gap = 12 * s, W = ImGui::GetContentRegionAvail().x;
-    const auto &t = ui::tok();
-    const Look plain{t.hover, ui::with_alpha(t.text, .22f), t.text, false};
-    const ImVec2 o = ImGui::GetCursorScreenPos();
-    const auto body = type(Face::Body, 19), semi = type(Face::Semi, 19), fine = type(Face::Body, 16), mono = type(Face::Mono, 16);
-    fill(o, {o.x + W, o.y + h}, t.raised);
-    fill({o.x, o.y + h - hair()}, {o.x + W, o.y + h}, t.line);
-    const float by = o.y + (h - 36 * s) * .5f;
-
-    const auto install = txt("install"), rescan = txt("rescan"), verify = txt("verify"), browse = txt("browse");
-    float right = o.x + W - 20 * s - button_width(install, true);
-    if (button("##install-mod", install, {right, by}, primary(), u.hasScan && !u.installing))
-        if (auto folder = pick(true); !folder.empty())
-            queue_install(u, s_, folder);
-    RSR_TUT_TARGET("redeploy.install");
-    tip(txt("installTip").c_str());
-    right -= gap + button_width(rescan, false);
-    if (button("##rescan", rescan, {right, by}, plain, !u.scanJob.valid() && !busy(u)))
-        start_scan(u, s_);
-    RSR_TUT_CONTROL("redeploy.rescan");
-    right -= gap + 28 * s + width(body, verify);
-    bool changed = check("##verify", verify, u.verify, {right, o.y}, h);
-    tip(txt("verifyTip").c_str());
-    changed |= RSR_TUT_BOOL("redeploy.verify", &u.verify);
-    if (changed)
-        start_scan(u, s_);
-    right -= gap;
-
-    float x = o.x + 20 * s;
-    text(semi, {x, o.y}, h, t.text, txt("title"));
-    x += width(semi, txt("title")) + gap;
-    fill({x, o.y + 16 * s}, {x + hair(), o.y + h - 16 * s}, t.line);
-    x += gap;
-    text(fine, {x, o.y}, h, t.dim, txt("gameFolder"));
-    x += width(fine, txt("gameFolder")) + gap;
-    /* Folder in use: the scan's game folder, else the override, else the Settings source. */
-    const std::string full = u.hasScan ? text_of(member(u.scan, "game")) : game_arg(u, s_);
-    const float browseW = button_width(browse, false);
-    const float field = std::max(76 * s, std::min(px("gameFieldWidth"), right - x - gap - browseW));
-    const ImVec2 a{x, o.y + (h - 38 * s) * .5f}, b{x + field, a.y + 38 * s};
-    area("##game", a, b);
-    RSR_TUT_TARGET("redeploy.game");
-    if (!full.empty())
-        tip(full.c_str());
-    fill(a, b, t.bg, 5 * s);
-    dl()->AddRect(a, b, t.line, 5 * s);
-    ui::draw_icon(dl(), ui::Icon::Folder, {a.x + 22 * s, o.y + h * .5f}, 20 * s, t.dim);
-    text_within(mono, {a.x + 42 * s, a.y}, 38 * s, b.x - 12 * s, t.dim, full.empty() ? txt("gameFolderUnset") : collapse_vars(full));
-    if (button("##browse", browse, {b.x + gap, by}, plain, !busy(u)))
-        browse_game(u, s_);
-    RSR_TUT_TARGET("redeploy.browse");
-    tip(txt("browseTip").c_str());
-    advance(o, W, h);
-}
-
 // ---------------------------------------------------------------- deck
-void filter_box(Ui &u, ImVec2 a, float w)
+void filter_box(Ui &u, ImVec2 a, float w, const char *id, char *query, size_t room, const std::string &hint)
 {
     const float s = sc(), h = 32 * s;
     const auto t = type(Face::Body, 18);
@@ -364,73 +307,55 @@ void filter_box(Ui &u, ImVec2 a, float w)
     ImGui::PushFont(t.font, t.size);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, (h - ImGui::GetTextLineHeight()) * .5f});
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
-    if (u.focusFilter)
+    if (u.focusFilter && query == u.query)
     {
         ImGui::SetKeyboardFocusHere();
         u.focusFilter = false;
     }
     ImGui::SetNextItemWidth(w - 50 * s);
-    ImGui::InputTextWithHint("##redeploy-filter", txt(u.bundled ? "bundledFilter" : "filterHint").c_str(), u.query, sizeof u.query);
-    RSR_TUT_TEXT("redeploy.query", u.query, sizeof u.query);
+    ImGui::InputTextWithHint(id, hint.c_str(), query, room);
+    if (query == u.query)
+        RSR_TUT_TEXT("redeploy.query", u.query, sizeof u.query);
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
     ImGui::PopStyleColor(5);
 }
+/* Name of the filter in use, empty for all mods. */
+std::string filter_name(const Ui &u)
+{
+    const V *f = pm("filters");
+    return u.filter > 0 && f && f->IsArray() && u.filter < int(f->Size()) ? text_of(member((*f)[u.filter], "label")) : std::string();
+}
 void beam(Ui &u, float W)
 {
-    const float s = sc(), h = px("beamHeight"), pad = px("deckPadX");
+    const float s = sc(), h = px("beamHeight"), pad = px("deckPadX"), line = h - 4 * s;
     const ImVec2 o = ImGui::GetCursorScreenPos();
     beam_fill(o, {o.x + W, o.y + h});
     float x = o.x + pad;
-    const auto on = type(Face::Semi, 19), off = type(Face::Body, 19);
-    if (const V *f = pm("filters"); f && f->IsArray())
-        for (int i = 0; i <= int(f->Size()); ++i) // the last tab holds the mods that come with RUT
-        {
-            const bool own = i == int(f->Size());
-            const V *states = own ? nullptr : member((*f)[i], "states");
-            int n = 0;
-            if (const V *all = mods(u))
-                for (const auto &mod : all->GetArray())
-                    n += !count(states) || contains(states, text_of(member(mod, "load_state")));
-            const bool picked = own ? u.bundled : !u.bundled && u.filter == i;
-            const auto label = own ? txt("bundledTab") : text_of(member((*f)[i], "label"));
-            const auto number = !own ? std::to_string(n) : u.hasBundles ? std::to_string(count(member(u.bundles, "mods"))) : std::string();
-            const float labelW = width(picked ? on : off, label), w = labelW + 6 * s + width(off, number) + 28 * s;
-            const float bottom = o.y + h - 4 * s;
-            const bool hit = area(("##filter" + std::to_string(i)).c_str(), {x, o.y + 4 * s}, {x + w, bottom});
-            const bool hover = ImGui::IsItemHovered();
-            RSR_TUT_CONTROL_N("redeploy.filter.", label);
-            if (hit)
-            {
-                u.bundled = own;
-                if (!own)
-                    u.filter = i;
-                u.list.held.clear();
-            }
-            const float top = o.y + 4 * s, line = bottom - top;
-            if (picked)
-                fill(Points{{x + 12 * s, top}, {x + w, top}, {x + w, bottom}, {x, bottom}, {x, top + 12 * s}}, col("gold"));
-            text(picked ? on : off, {x + 14 * s, top}, line, picked ? col("goldInk") : hover ? plate::kWhite : col("beamText"), label);
-            text(off, {x + 20 * s + labelW, top}, line, picked ? col("goldCount") : col("beamCount"), number);
-            x += w + 4 * s;
-        }
-    x += 16 * s;
     const float end = o.x + W - pad;
-    const float field = std::clamp(end - x, 120 * s, 360 * s);
-    filter_box(u, {x, o.y + 6 * s}, field);
-    x += field + 24 * s;
-    if (const V *tot = u.hasScan ? member(u.scan, "totals") : nullptr; tot && tot->IsObject())
+    const auto saira = type(Face::Saira, 26), body = type(Face::Body, 19), fine = type(Face::Body, 16);
+    text(saira, {x, o.y}, line, plate::kWhite, txt("modsTitle"));
+    x += width(saira, txt("modsTitle")) + 14 * s;
+    if (const auto name = filter_name(u); !name.empty())
     {
-        auto n = [&](const char *k) { return number(num(member(*tot, k)), 0); };
-        const auto line = fmt(txt("summary"), {{"mods", n("mods")},
-                                               {"enabled", n("enabled")},
-                                               {"disabled", n("disabled")},
-                                               {"skipped", n("skipped")},
-                                               {"conflicts", n("conflicts")}});
-        const auto t = type(Face::Body, 16);
-        if (const float left = std::max(x, end - width(t, line)); left < end)
-            fit(t, {left, o.y}, h - 4 * s, end + 1, col("beamNote"), line);
+        text(body, {x, o.y}, line, col("beamText"), name);
+        x += width(body, name) + 14 * s;
+        if (button("##filter-off", txt("filterOff"), {x, o.y + 4 * s}, quiet()))
+        {
+            u.filter = 0;
+            u.list.held.clear();
+        }
+        x += button_width(txt("filterOff"), false) + 14 * s;
     }
+    if (u.longList || u.query[0] || u.focusFilter)
+    {
+        const float field = std::clamp(end - x, 120 * s, 320 * s);
+        filter_box(u, {x, o.y + 6 * s}, field, "##redeploy-filter", u.query, sizeof u.query, txt("filterHint"));
+        x += field + 24 * s;
+    }
+    const auto note = txt("listFoot");
+    if (const float left = std::max(x, end - width(fine, note)); left + 60 * s < end)
+        fit(fine, {left, o.y}, line, end + 1, col("beamNote"), note);
     advance(o, W, h);
 }
 
@@ -655,29 +580,28 @@ void bay(Ui &u, State &s_, ImVec2 a, ImVec2 b, float cw)
             buttons(left, b.y - 54 * s);
     }
 }
-/* The free bay: the install button and its hint, at the left when the bay is wide enough for the crane and the note. */
-void slot(Ui &u, State &s_, ImVec2 a, ImVec2 b, float cw, bool wide)
+/* The free bay: the Add button and its hint, at the left when the bay is wide enough for the crane and the note. */
+void slot(Ui &u, ImVec2 a, ImVec2 b, float cw, bool wide)
 {
     const float s = sc();
     brackets(a, b, col("gold"), wide ? 43.f : 28.f);
-    const auto label = txt("install");
+    const auto label = txt("add");
     const auto body = type(Face::Body, 16);
     const float w = yard_button_width(label, true, true), room = wide ? (b.x - a.x - cw) * .5f - 48 * s : b.x - a.x - 32 * s;
     const float x = a.x + (wide ? 28 * s : std::max(8 * s, (b.x - a.x - w) * .5f));
     if (yard_button("##slot-install", label, {x, a.y + 24 * s}, true, !u.installing, true))
-        if (auto folder = pick(true); !folder.empty())
-            queue_install(u, s_, folder);
-    flow(body, {x, a.y + 78 * s}, 22 * s, std::min(room, b.x - 16 * s - x), plate::kWhite, txt("installHint"), 3);
+        u.bundled = true;
+    flow(body, {x, a.y + 78 * s}, 22 * s, std::min(room, b.x - 16 * s - x), plate::kWhite, txt("dropHere"), 3);
 }
-/* Load order rule, unreadable folders and loose files. */
+/* Folders and files RUT could not place. */
 std::string deck_note(const Ui &u)
 {
-    std::string note = txt("listFoot");
+    std::string note;
     if (const V *un = member(u.scan, "unreadable"); un && un->IsArray())
         for (const auto &x : un->GetArray())
-            note += " " + fmt(txt("unreadable"), {{"path", path_text(fs::u8path(text_of(member(x, "path"))).filename(), false)}});
+            note += (note.empty() ? "" : " ") + fmt(txt("unreadable"), {{"path", path_text(fs::u8path(text_of(member(x, "path"))).filename(), false)}});
     if (const size_t n = count(member(u.scan, "loose_files")))
-        note += " " + fmt(txt("looseFiles"), {{"n", std::to_string(n)}});
+        note += (note.empty() ? "" : " ") + fmt(txt("looseFiles"), {{"n", std::to_string(n)}});
     return note;
 }
 void lanes(Ui &u, State &s_, ImVec2 size)
@@ -736,6 +660,7 @@ void lanes(Ui &u, State &s_, ImVec2 size)
         if (area("##crate", a, b))
         {
             u.selected = folder;
+            u.plugin = u.bundled = false;
             clicked = true;
         }
         RSR_TUT_CONTROL_N("redeploy.mod.", folder);
@@ -793,7 +718,7 @@ void lanes(Ui &u, State &s_, ImVec2 size)
         /* An even bay has its middle between 2 containers, so the crane's cables pass the lanes above. */
         if (wide && (bayRow == 0 || span % 2 == 0))
             crane(cx, view0.y, a.y + 56 * s, cw);
-        slot(u, s_, a, b, cw, wide);
+        slot(u, a, b, cw, wide);
         RSR_TUT_TARGET_RECT("redeploy.bay", a, b);
         /* The note stands beside the slot when the lane has room for it, else under the lanes. */
         const auto t = type(Face::Body, 16);
@@ -805,8 +730,8 @@ void lanes(Ui &u, State &s_, ImVec2 size)
         const float used = flow(t, p, 22 * s, w, wide ? plate::kWhite : col("floorInk"), note, most);
         if (!beside)
             bottom += 24 * s + used;
-        if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, {p.x + w, p.y + used}))
-            ImGui::SetTooltip("%s\n%s", note.c_str(), text_of(member(u.scan, "order_basis")).c_str());
+        if (!note.empty() && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, {p.x + w, p.y + used}))
+            ImGui::SetTooltip("%s", note.c_str());
     }
     /* Running game: the caution plate stands in the bay, or at the bottom edge while the bay is scrolled away; the
        lanes can then be scrolled clear of it. */
@@ -820,6 +745,7 @@ void lanes(Ui &u, State &s_, ImVec2 size)
         plateAt = {a.x, std::min(a.y + (h - std::min(h, plateH)) * .5f, view0.y + size.y - plateH - 10 * s)};
     }
     advance({view0.x, view0.y - ImGui::GetScrollY()}, 1, bottom);
+    u.longList = bottom > size.y;
 
     /* Opening the bay scrolls to it and closing it returns to the place before. */
     if (open && !u.bayWas)
@@ -858,6 +784,7 @@ void lanes(Ui &u, State &s_, ImVec2 size)
         if (next != now)
         {
             u.selected = text_of(member((*all)[shown[next]], "folder"));
+            u.plugin = false;
             now = next;
         }
         if (now >= 0 && ImGui::IsKeyPressed(ImGuiKey_Space, false))
@@ -942,6 +869,16 @@ float wide_field(ImVec2 p, float w, const std::string &label, const std::string 
     const float used = flow(t, {x, p.y + 4 * s}, 22 * s, std::max(40 * s, p.x + w - x), c, value, 0, true);
     return std::max(30 * s, used + 8 * s);
 }
+/* Button of a given width, its label centred. */
+bool wide_button(const char *id, const std::string &label, ImVec2 p, float w, const Look &look, bool enabled)
+{
+    const float s = sc(), h = 36 * s, alpha = enabled ? 1.f : .4f;
+    const bool hit = area(id, p, {p.x + w, p.y + h}, enabled);
+    const auto t = type(look.strong ? Face::Semi : Face::Body, 19);
+    fill(p, {p.x + w, p.y + h}, ui::with_alpha(enabled && ImGui::IsItemHovered() ? look.hover : look.fill, alpha), 5 * s);
+    fit(t, {p.x + std::max(10 * s, (w - width(t, label)) * .5f), p.y}, h, p.x + w - 6 * s, ui::with_alpha(look.text, alpha), label);
+    return hit;
+}
 void mod_ticket(Ui &u, State &s_, const V &mod, ImVec2 p, float w)
 {
     const float s = sc(), x0 = p.x;
@@ -949,6 +886,8 @@ void mod_ticket(Ui &u, State &s_, const V &mod, ImVec2 p, float w)
     float y = p.y + ticket(p, w, txt("ticketMod"), label_of("loadStates", c.state), c) + 12 * s;
     if (!c.reason.empty())
         y += flow(type(Face::Body, 18), {x0, y}, 24 * s, w, col("reason"), c.reason, 0, true) + 6 * s;
+    if (const auto about = text_of(member(mod, "description")); !about.empty())
+        y += flow(type(Face::Body, 18), {x0, y}, 24 * s, w, ui::tok().text, about) + 6 * s;
     /* Fields in 2 columns; one that does not fit half the width takes a line of its own. */
     const auto label16 = type(Face::Body, 16), body = type(Face::Body, 18);
     const float gap = 20 * s, half = (w - gap) * .5f, line = 31 * s;
@@ -979,16 +918,33 @@ void mod_ticket(Ui &u, State &s_, const V &mod, ImVec2 p, float w)
     if (second)
         y += line;
     y += 10 * s;
+    const float each = (w - 12 * s) * .5f;
+    int k = 0;
+    auto place = [&] { return ImVec2{x0 + float(k % 2) * (each + 12 * s), y + float(k++ / 2) * 44 * s}; };
     if (const auto action = action_of(c.state); !action.empty())
     {
-        const auto label = label_of("historyActions", action);
-        if (button("##toggle", label, {x0, y}, quiet(), !locked(u)))
+        if (wide_button("##toggle", label_of("historyActions", action), place(), each, quiet(), !locked(u)))
             toggle_mod(u, s_, mod);
         RSR_TUT_TARGET("redeploy.toggle");
-        const float x = x0 + button_width(label, false) + 12 * s;
-        fit(label16, {x, y}, 36 * s, x0 + w, col("small"), txt("filesStay"));
-        y += 36 * s;
     }
+    const auto folder = text_of(member(mod, "folder"));
+    if (wide_button("##remove", label_of("historyActions", "uninstall"), place(), each, quiet(), !locked(u)))
+        start_cmd(u, s_, {"redeploy", "remove", "--mod", folder},
+                  fmt(txt("running"), {{"action", label_of("historyActions", "uninstall")}, {"target", c.title}}));
+    if (wide_button("##update", txt("updateFrom"), place(), each, quiet(), !u.installing))
+        if (const auto from = pick(true); !from.empty())
+        {
+            queue_install(u, s_, from);
+            if (u.install.open && u.install.source == from)
+            {
+                u.install.replace = true;
+                start_plan(u, s_);
+            }
+        }
+    if (wide_button("##files", txt(u.sheet ? "hideFiles" : "showFiles"), place(), each, quiet(), true))
+        u.sheet = !u.sheet;
+    RSR_TUT_TARGET("redeploy.files");
+    y += float((k + 1) / 2) * 44 * s;
     if (u.needing.contains(text_of(member(mod, "folder"))))
     {
         y += 10 * s;
@@ -1032,22 +988,6 @@ void plan_ticket(Ui &u, State &s_, ImVec2 p, float w)
         start_plan(u, s_);
     advance(p, w, y - p.y + 16 * s);
 }
-void ticket_pane(Ui &u, State &s_, ImVec2 size)
-{
-    ImGui::BeginChild("##redeploy-ticket", size, 0, ImGuiWindowFlags_NoBackground);
-    RSR_TUT_TARGET_WINDOW("redeploy.about");
-    const float s = sc();
-    const ImVec2 p{ImGui::GetWindowPos().x + 20 * s, ImGui::GetCursorScreenPos().y + 16 * s};
-    const float w = std::max(120 * s, size.x - 40 * s);
-    if (offering(u))
-        offer_ticket(u, s_, p, w);
-    else if (u.install.open)
-        plan_ticket(u, s_, p, w);
-    else if (const V *mod = find_mod(u, u.selected))
-        mod_ticket(u, s_, *mod, p, w);
-    ImGui::EndChild();
-}
-
 // ---------------------------------------------------------------- waybill tables
 struct Col
 {
@@ -1266,9 +1206,9 @@ void conflicts_table(Ui &u, const char *id, const std::vector<const V *> &list)
                                       {0, rh}))
                 {
                     if (const V *w = member(c, "winner"); w && w->IsString())
-                        u.selected = text_of(w);
+                        u.selected = text_of(w), u.plugin = false;
                     else if (const V *ms = member(c, "mods"); count(ms))
-                        u.selected = text_of(&(*ms)[0]);
+                        u.selected = text_of(&(*ms)[0]), u.plugin = false;
                 }
                 RSR_TUT_TARGET_N("redeploy.conflict.", text_of(member(c, "kind")));
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -1478,7 +1418,6 @@ void waybill(Ui &u, ImVec2 size)
 {
     ImGui::BeginChild("##redeploy-waybill", size, 0,
                       ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    notices(u);
     const float s = sc(), strip = 32 * s;
     const ImVec2 win = ImGui::GetWindowPos();
     const ImVec2 a{win.x, ImGui::GetCursorScreenPos().y + 12 * s}, b{win.x + size.x, win.y + size.y};
@@ -1533,7 +1472,16 @@ void waybill(Ui &u, ImVec2 size)
     const auto fine = type(Face::Body, 16);
     const bool offerList = offer && (u.offer.tab == 0 || !u.install.open);
     const auto hint = offerList ? offer_text(u, "tabHint") : u.install.open ? txt("planTabHint") : key == "files" ? txt("ownerHint") : key == "all" ? txt("conflictsHint") : std::string();
-    if (const float hx = b.x - 16 * s - width(fine, hint); hx > x + 8 * s)
+    float edge = b.x - 16 * s;
+    if (!offer && !u.install.open)
+    {
+        edge -= width(type(Face::Body, 18), txt("hideFiles")) + 28 * s;
+        float cx = edge;
+        if (sheet_tab("##tab-close", cx, a.y, txt("hideFiles"), -1, false))
+            u.sheet = false;
+        edge -= 12 * s;
+    }
+    if (const float hx = edge - width(fine, hint); hx > x + 8 * s)
         text(fine, {hx, a.y}, 41 * s, col("paperHead"), hint);
 
     ImGui::SetCursorScreenPos({a.x + strip + 8 * s, bar});
@@ -1581,7 +1529,7 @@ struct Pen // draws down a column
         p.y += hair() + after * sc();
     }
 };
-void load_cost(Ui &u, Pen pen)
+void load_cost(Ui &u, Pen &pen)
 {
     const float s = sc();
     const ImVec2 start = pen.p;
@@ -1593,16 +1541,14 @@ void load_cost(Ui &u, Pen pen)
         float valueW = 0;
         for (const auto &x : res->GetObj())
             valueW = std::max(valueW, width(saira, total_text(num(&x.value))));
-        bool first = true;
         for (const auto &x : res->GetObj())
         {
             text(saira, pen.p, 40 * s, ink, total_text(num(&x.value)));
-            const auto caption = fmt(txt(first ? "residentAll" : "residentPlatform"), {{"platform", x.name.GetString()}});
+            const auto caption = txt("residentAll") + (res->MemberCount() > 1 ? ", " + std::string(x.name.GetString()) : "");
             const float left = valueW + 12 * s, room = std::max(60 * s, pen.w - left);
             const float h = 20 * s * float(wrap(fine, caption, room).size());
             flow(fine, {pen.p.x + left, pen.p.y + std::max(0.f, (40 * s - h) * .5f)}, 20 * s, room, dim, caption);
             pen.p.y += std::max(40 * s, h) + 8 * s;
-            first = false;
         }
         pen.rule(4, 12);
     }
@@ -1685,102 +1631,121 @@ void load_cost(Ui &u, Pen pen)
                 text(mono, {pen.p.x + pen.w - valueW, pen.p.y}, used, ink, value);
                 pen.p.y += used + 2 * s;
             }
-            double decompressed = 0;
-            if (const V *r = member(pl.value, "rpaks"); r && r->IsArray())
-                for (const auto &one : r->GetArray())
-                    decompressed += num(member(one, "decompressed_bytes"));
-            auto line = fmt(txt("diskLine"),
-                            {{"disk", size_text(num(member(*res, "disk_bytes")))}, {"decompressed", size_text(decompressed)}});
+            auto line = fmt(txt("diskLine"), {{"disk", size_text(num(member(*res, "disk_bytes")))}});
             if (const size_t n = count(member(*res, "unknown_paks")))
                 line += ". " + fmt(txt("unknownPaks"), {{"n", std::to_string(n)}});
             pen.p.y += 4 * s;
             pen.line(fine, 22 * s, dim, line);
             pen.p.y += 16 * s;
         }
-    pen.line(fine, 22 * s, dim, txt("loadCostHint"));
-    advance(start, 1, pen.p.y - start.y + 16 * s);
+    advance(start, 1, pen.p.y - start.y);
 }
 void heading(Pen &pen, const std::string &t);
-/* With a title the backups folder stands beside it, else on a line of its own. */
-void history(Ui &u, State &s_, Pen pen, const std::string &headline = {})
+/* 1 list for the changes to mods and to plugins, which each keep their own journal. */
+struct Event
+{
+    std::string id, title, created, state, error; // state: a key of historyStates
+    bool plugin = false, canRoll = false;
+};
+std::vector<Event> events(const Ui &u)
+{
+    std::vector<Event> out;
+    if (const V *list = u.hasHist ? member(u.hist, "transactions") : nullptr; list && list->IsArray())
+        for (const auto &tx : list->GetArray())
+        {
+            const V *back = member(tx, "rolled_back_by"), *can = member(tx, "can_rollback");
+            out.push_back({text_of(member(tx, "id")),
+                           fmt(txt("historyTitle"), {{"action", label_of("historyActions", text_of(member(tx, "action")))},
+                                                     {"target", text_of(member(tx, "target"))}}),
+                           text_of(member(tx, "created")),
+                           back && back->IsString() ? "rolledBack" : text_of(member(tx, "state")), text_of(member(tx, "error")),
+                           false, can && can->IsBool() && can->GetBool()});
+        }
+    for (const auto &c : replug::view().changes)
+        out.push_back({c.id, c.title, c.created, c.status, {}, true, c.canRollBack});
+    std::stable_sort(out.begin(), out.end(), [](const Event &a, const Event &b) { return a.created > b.created; });
+    return out;
+}
+/* Today, Yesterday, else the date itself. */
+std::string day_name(const std::string &date)
+{
+    auto day = [](int back) {
+        const std::time_t now = std::time(nullptr);
+        std::tm t{};
+        localtime_s(&t, &now);
+        t.tm_mday -= back;
+        t.tm_hour = 12; // clear of the clock change
+        std::mktime(&t);
+        char out[16];
+        std::strftime(out, sizeof out, "%Y-%m-%d", &t);
+        return std::string(out);
+    };
+    return date == day(0) ? txt("today") : date == day(1) ? txt("yesterday") : date;
+}
+void history(Ui &u, State &s_, Pen &pen)
 {
     const float s = sc();
     const ImVec2 start = pen.p;
-    const auto body = type(Face::Body, 18), mono = type(Face::Mono, 16), fine = type(Face::Body, 16);
-    const V *list = u.hasHist ? member(u.hist, "transactions") : nullptr;
-    const ImVec2 head = pen.p;
-    if (!headline.empty())
-        heading(pen, headline);
-    if (u.hasHist && u.hasScan)
-    {
-        /* Backups folder relative to the game folder. */
-        const auto backups = fs::u8path(text_of(member(u.hist, "backups")));
-        const auto rel = backups.lexically_relative(fs::u8path(text_of(member(u.scan, "game"))));
-        const auto label = txt("backups"), folder = path_text(rel.empty() || *rel.begin() == ".." ? backups : rel, false);
-        if (headline.empty())
-        {
-            text(fine, pen.p, 24 * s, col("small"), label);
-            fit(mono, {pen.p.x + width(fine, label) + 10 * s, pen.p.y}, 24 * s, pen.p.x + pen.w, col("small"), folder);
-            pen.p.y += 24 * s;
-            pen.rule(4, 0);
-        }
-        else
-        {
-            const float end = head.x + pen.w, left = head.x + 36 * s + width(type(Face::Saira, 19), headline);
-            fit(mono, {std::max(left, end - width(mono, folder)), head.y}, 28 * s, end + 1, col("small"), folder);
-        }
-    }
-    if (!u.histError.empty())
-        pen.line(body, 24 * s, col("reason"), u.histError);
-    else if (!count(list))
+    const auto body = type(Face::Body, 18), fine = type(Face::Body, 16);
+    const auto list = events(u);
+    for (const auto *error : {&u.histError, &replug::view().historyError})
+        if (!error->empty())
+            pen.line(body, 24 * s, col("reason"), *error);
+    if (list.empty())
         pen.line(body, 40 * s, col("small"), txt("noHistory"));
-    else
-        for (int i = 0; i < int(list->Size()); ++i)
+    std::string shown;
+    for (int i = 0; i < int(list.size()); ++i)
+    {
+        const auto &e = list[i];
+        const auto cut = e.created.find('T'); // ISO yyyy-mm-ddThh:mm:ss
+        if (const auto date = e.created.substr(0, cut); date != shown)
         {
-            const V &tx = (*list)[i];
-            const V *rb = member(tx, "rolled_back_by"), *can = member(tx, "can_rollback");
-            const bool rolledBack = rb && rb->IsString(), canRoll = can && can->IsBool() && can->GetBool();
-            const auto state = rolledBack ? std::string("rolledBack") : text_of(member(tx, "state"));
-            const auto title = fmt(txt("historyTitle"), {{"action", label_of("historyActions", text_of(member(tx, "action")))},
-                                                         {"target", text_of(member(tx, "target"))}});
-            const auto roll = txt("rollBack"), tag = canRoll ? std::string() : label_of("historyStates", state);
-            const float rightW = canRoll ? button_width(roll, false) : tag.empty() ? 0 : width(fine, tag);
-            const float room = std::max(60 * s, pen.w - rightW - (rightW > 0 ? 14 * s : 0));
-            const int lines = std::clamp(int(wrap(body, title, room, true).size()), 1, 2);
-            const float textH = 23 * s * float(lines) + 20 * s, h = std::max(textH + 20 * s, 56 * s);
-            const ImVec2 p = pen.p;
-            if (ImGui::IsRectVisible(p, {p.x + pen.w, p.y + h}))
-            {
-                ImGui::PushID(i);
-                const float y = p.y + (h - textH) * .5f;
-                const bool faded = !canRoll;
-                flow(body, {p.x, y}, 23 * s, room, faded ? col("small") : ui::tok().text, title, 2, true);
-                text_within(mono, {p.x, y + 23 * s * float(lines)}, 20 * s, p.x + room, col("small"), history_when(tx, rolledBack));
-                if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, {p.x + room, p.y + h}))
-                {
-                    auto more = title + "\n" + history_when(tx, rolledBack);
-                    if (auto err = text_of(member(tx, "error")); !err.empty())
-                        more += "\n" + err;
-                    ImGui::SetTooltip("%s", more.c_str());
-                }
-                if (canRoll)
-                {
-                    if (button("##rollback", roll, {p.x + pen.w - rightW, p.y + (h - 36 * s) * .5f}, quiet(), !locked(u)))
-                        start_cmd(u, s_, {"redeploy", "rollback", "--transaction", text_of(member(tx, "id"))},
-                                  fmt(txt("running"), {{"action", roll}, {"target", title}}));
-                    RSR_TUT_TARGET("redeploy.rollback");
-                }
-                else if (!tag.empty())
-                {
-                    const auto tone = tone_of("historyStates", state);
-                    text(fine, {p.x + pen.w - rightW, p.y}, h, tone == "neutral" ? col("small") : tone_part(tone, "text"), tag);
-                }
-                if (i + 1 < int(list->Size()))
-                    fill({p.x, p.y + h - hair()}, {p.x + pen.w, p.y + h}, col("rule"));
-                ImGui::PopID();
-            }
-            pen.p.y += h;
+            shown = date;
+            text(fine, {pen.p.x, pen.p.y + 6 * s}, 24 * s, col("small"), day_name(date));
+            pen.p.y += 32 * s;
         }
+        const auto time = cut == std::string::npos ? std::string() : e.created.substr(cut + 1, 5);
+        const auto roll = txt("rollBack"), tag = e.canRoll ? std::string() : label_of("historyStates", e.state);
+        const float rightW = e.canRoll ? button_width(roll, false) : tag.empty() ? 0 : width(fine, tag);
+        const float room = std::max(60 * s, pen.w - rightW - (rightW > 0 ? 14 * s : 0));
+        const int lines = std::clamp(int(wrap(body, e.title, room, true).size()), 1, 2);
+        const float textH = 23 * s * float(lines) + 20 * s, h = std::max(textH + 14 * s, 50 * s);
+        const ImVec2 p = pen.p;
+        if (ImGui::IsRectVisible(p, {p.x + pen.w, p.y + h}))
+        {
+            ImGui::PushID(e.id.c_str());
+            const float y = p.y + (h - textH) * .5f;
+            flow(body, {p.x, y}, 23 * s, room, e.canRoll ? ui::tok().text : col("small"), e.title, 2, true);
+            text_within(fine, {p.x, y + 23 * s * float(lines)}, 20 * s, p.x + room, col("small"), time);
+            if (!e.error.empty() && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, {p.x + room, p.y + h}))
+                ImGui::SetTooltip("%s", e.error.c_str());
+            if (e.canRoll)
+            {
+                if (button("##rollback", roll, {p.x + pen.w - rightW, p.y + (h - 36 * s) * .5f}, quiet(), !locked(u)))
+                {
+                    const auto label = fmt(txt("running"), {{"action", roll}, {"target", e.title}});
+                    if (e.plugin)
+                        replug::change(replug::view(), s_, {"rollback", "--transaction", e.id}, label);
+                    else
+                        start_cmd(u, s_, {"redeploy", "rollback", "--transaction", e.id}, label);
+                }
+                if (e.plugin)
+                    RSR_TUT_TARGET("replug.rollback");
+                else
+                    RSR_TUT_TARGET("redeploy.rollback");
+            }
+            else if (!tag.empty())
+            {
+                const auto tone = tone_of("historyStates", e.state);
+                text(fine, {p.x + pen.w - rightW, p.y}, h, tone == "neutral" ? col("small") : tone_part(tone, "text"), tag);
+            }
+            fill({p.x, p.y + h - hair()}, {p.x + pen.w, p.y + h}, col("rule"));
+            ImGui::PopID();
+        }
+        pen.p.y += h;
+    }
+    RSR_TUT_TARGET_RECT("redeploy.history", start, ImVec2(start.x + pen.w, pen.p.y));
+    RSR_TUT_TARGET_RECT("replug.history", start, ImVec2(start.x + pen.w, pen.p.y));
     advance(start, 1, pen.p.y - start.y + 16 * s);
 }
 std::string label_of_tab(const char *list, const std::string &key)
@@ -1793,85 +1758,6 @@ std::string label_of_tab(const char *list, const std::string &key)
 }
 #include "redeploy_tf2_yard.inl"
 
-/* Load cost or history (a key of sideTabs); the title is empty below the tabs. */
-void side_column(Ui &u, State &s_, const std::string &key, const std::string &title, ImVec2 size)
-{
-    const float s = sc(), pad = 20 * s;
-    ImGui::BeginChild(("##side-" + key).c_str(), size, 0, ImGuiWindowFlags_NoBackground);
-    if (key == "history")
-        RSR_TUT_TARGET_WINDOW("redeploy.history");
-    else
-        RSR_TUT_TARGET_WINDOW("redeploy.cost");
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    Pen pen{{p.x + pad, p.y + (title.empty() ? 14 : 18) * s}, std::max(80 * s, size.x - pad * 2)};
-    if (key == "history")
-        history(u, s_, pen, title);
-    else if (key == "cost")
-    {
-        if (!title.empty())
-            heading(pen, title);
-        load_cost(u, pen);
-    }
-    ImGui::EndChild();
-}
-/* Width of the side pane with every tab as a column of its own (data file sideTabs.width). */
-float side_columns_width()
-{
-    double sum = 0;
-    if (const V *tabs = pm("sideTabs"); tabs && tabs->IsArray())
-        for (const auto &x : tabs->GetArray())
-            sum += num(member(x, "width"));
-    return std::round(float(sum) * sc());
-}
-/* The parts stand side by side while each keeps the pane's least width, else they are tabs. */
-void side_pane(Ui &u, State &s_, ImVec2 size)
-{
-    ImGui::BeginChild("##redeploy-side", size, 0,
-                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const float s = sc(), h = 52 * s, pad = 20 * s;
-    const ImVec2 o = ImGui::GetWindowPos();
-    fill(o, {o.x + hair(), o.y + size.y}, col("rule"));
-    if (const V *tabs = pm("sideTabs"); count(tabs) > 1 && size.x >= px("sideLeast") * float(count(tabs)) && side_columns_width() > 0)
-    {
-        float left = o.x;
-        for (const auto &one : tabs->GetArray())
-        {
-            const float w = size.x * float(num(member(one, "width"))) * s / side_columns_width();
-            if (left > o.x)
-                fill({left, o.y}, {left + hair(), o.y + size.y}, col("rule"));
-            ImGui::SetCursorScreenPos({left, o.y});
-            side_column(u, s_, text_of(member(one, "key")), text_of(member(one, "label")), {std::max(1.f, w), size.y});
-            left += w;
-        }
-        ImGui::EndChild();
-        return;
-    }
-    const auto t = type(Face::Saira, 19);
-    float x = o.x + pad;
-    std::string key;
-    if (const V *tabs = pm("sideTabs"); tabs && tabs->IsArray())
-        for (int i = 0; i < int(tabs->Size()); ++i)
-        {
-            const auto k = text_of(member((*tabs)[i], "key")), label = text_of(member((*tabs)[i], "label"));
-            const float w = width(t, label);
-            if (area(("##side" + std::to_string(i)).c_str(), {x, o.y}, {x + w, o.y + h}))
-                u.side = i;
-            const bool hover = ImGui::IsItemHovered(), on = u.side == i;
-            RSR_TUT_CONTROL_N("redeploy.side.", k);
-            text(t, {x, o.y + 2 * s}, h - 2 * s, on || hover ? plate::kWhite : col("small"), label);
-            if (on)
-            {
-                fill({x, o.y + h - 5 * s}, {x + w, o.y + h - 1 * s}, col("primaryFill"));
-                key = k;
-            }
-            x += w + 28 * s;
-        }
-    fill({o.x + pad, o.y + h - hair()}, {o.x + size.x - pad, o.y + h}, col("rule"));
-    ImGui::SetCursorScreenPos({o.x, o.y + h});
-    side_column(u, s_, key, {}, {size.x, std::max(1.f, size.y - h)});
-    ImGui::EndChild();
-}
-
 // ---------------------------------------------------------------- page
 /* The bar. A block that runs along it stands for a build that was never measured. */
 void bundled_bar(const BundledProgress &p, ImVec2 a, ImVec2 b, ImU32 track, ImU32 full)
@@ -1880,48 +1766,6 @@ void bundled_bar(const BundledProgress &p, ImVec2 a, ImVec2 b, ImU32 track, ImU3
     const float w = b.x - a.x, block = w * .25f;
     const float x = p.part >= 0 ? a.x : a.x + (w - block) * (.5f - .5f * std::cos(float(ImGui::GetTime()) * 1.5f));
     fill({x, a.y}, {x + (p.part >= 0 ? w * p.part : block), b.y}, full);
-}
-void status_bar(Ui &u)
-{
-    const float s = sc(), h = px("statusHeight"), W = ImGui::GetContentRegionAvail().x;
-    ImGui::BeginChild("##redeploy-status", {0, h}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
-    RSR_TUT_TARGET_WINDOW("redeploy.status");
-    const auto &t = ui::tok();
-    const ImVec2 o = ImGui::GetWindowPos();
-    const auto fine = type(Face::Body, 16);
-    fill(o, {o.x + W, o.y + h}, t.raised);
-    fill(o, {o.x + W, o.y + hair()}, t.line);
-    if (!u.bundling.empty() && busy(u))
-        bundled_bar(bundled_progress(u), o, {o.x + W, o.y + 3 * s}, t.line, t.accent);
-    const bool working = u.scanJob.valid() || busy(u) || u.install.job.valid() || u.offer.task, failed = !u.scanError.empty();
-    const bool game = u.running == Running::Yes;
-    const auto progress = bundled_progress(u);
-    const auto label = busy(u) ? u.cmdText + (u.bundling.empty() ? "" : ": " + bundled_time(progress) + (progress.line.empty() ? "" : ". " + progress.line))
-                       : u.scanJob.valid() ? txt("scanning")
-                       : u.install.job.valid() ? txt("planChecking")
-                       : u.offer.task ? offer_text(u, "head")
-                       : failed ? txt("failed")
-                       : game   ? txt("runningTitle")
-                                : txt("ready");
-    dl()->AddCircleFilled({o.x + 23 * s, o.y + h * .5f}, 5 * s,
-                          working ? t.accent : failed ? t.err : game ? col("gold") : col("okDot"));
-    float right = o.x + W - 18 * s;
-    if (u.capture)
-    {
-        const auto sample = txt("sampleData");
-        right -= width(fine, sample);
-        text(fine, {right, o.y}, h, t.dim, sample);
-        right -= 18 * s;
-    }
-    float x = o.x + 38 * s;
-    fit(fine, {x, o.y}, h, right, u.bundling.empty() ? t.dim : t.text, label);
-    x += width(fine, label) + 12 * s;
-    if (x + 40 * s < right)
-    {
-        fill({x, o.y + 8 * s}, {x + hair(), o.y + h - 8 * s}, t.line);
-        fit(fine, {x + 12 * s, o.y}, h, right, t.dim, txt("footer"));
-    }
-    ImGui::EndChild();
 }
 /* The yard without containers: no mods, a folder that is not a game, a failed or a first scan. */
 void empty_yard(Ui &u, State &s_)
@@ -1933,8 +1777,6 @@ void empty_yard(Ui &u, State &s_)
     drop_shadow(o.x, end.x, o.y + beamH);
     for (float y = o.y + beamH + px("deckPadTop") + px("containerHeight"); y < end.y; y += pitch)
         lane_line(o.x, end.x, y);
-    ImGui::SetCursorScreenPos({o.x, o.y + beamH});
-    notices(u);
 
     const bool scanning = u.scanJob.valid(), none = u.hasScan;
     const std::string title = txt(scanning ? "scanning" : none ? "emptyTitle" : u.noFolder ? "notFoundTitle" : "failedTitle");
@@ -1971,17 +1813,12 @@ void empty_yard(Ui &u, State &s_)
     {
         line += 20 * s;
         float bx = x + 40 * s;
-        const auto install = txt("install"), browse = txt("browse"), rescan = txt("rescan");
+        const auto install = txt("add"), browse = txt("browse"), rescan = txt("rescan");
         if (none)
         {
-            if (yard_button("##empty-install", install, {bx, line}, true, !u.installing, true))
-                if (auto folder = pick(true); !folder.empty())
-                    queue_install(u, s_, folder);
-            bx += yard_button_width(install, true, true) + 12 * s;
-            const auto own = txt("bundledOpen");
-            if (yard_button("##empty-bundled", own, {bx, line}, true, true))
+            if (yard_button("##empty-add", install, {bx, line}, true, !u.installing, true))
                 u.bundled = true;
-            bx += yard_button_width(own, true) + 12 * s;
+            bx += yard_button_width(install, true, true) + 12 * s;
         }
         if (yard_button("##empty-browse", browse, {bx, line}, !none, !busy(u)))
             browse_game(u, s_);
@@ -1994,48 +1831,4 @@ void empty_yard(Ui &u, State &s_)
     advance(o, 1, b.y + cautionH + 20 * s - o.y);
 }
 #include "redeploy_bundled_yard.inl"
-void page(Ui &u, State &s_)
-{
-    if (px("containerWidth") < 1 || px("containerHeight") < 1)
-        return notices(u); // the data file could not be read; the notice says why
-    const ImVec2 size = ImGui::GetContentRegionAvail();
-    const V *all = mods(u);
-    if (all && u.bundled && !u.install.open && !offering(u) && !ui::drag_active())
-        return bundled_page(u, s_, size);
-    if (!all || (all->Empty() && !u.install.open && !offering(u) && !ui::drag_active()))
-        return empty_yard(u, s_);
-    const float edge = 4 * sc();
-    const auto rows = ui::pane_sides(ImGui::GetCursorScreenPos(), size, {"redeploy.deck", px("deckHeight"), px("deckLeast")}, {},
-                                     px("lowerLeast"), edge, true);
-    const ImVec2 o = ImGui::GetCursorScreenPos();
-    deck(u, s_, {size.x, rows.first});
-    const float top = o.y + rows.first;
-    fill({o.x, top}, {o.x + size.x, top + edge}, col("deckEdge"));
-    fill({o.x, top + edge}, {o.x + size.x, o.y + size.y}, col("lower"));
-    ImGui::SetCursorScreenPos({o.x, top + edge});
-    const ImVec2 low{size.x, std::max(1.f, size.y - rows.first - edge)};
-    /* Load cost and history get a column each when the sheet keeps its least width beside them. */
-    const float both = side_columns_width();
-    const bool spread = !offering(u) && both > 0 && low.x - px("ticketWidth") - both >= px("waybillLeast");
-    const ui::PaneSpec sideSpec{spread ? "redeploy.side.columns" : "redeploy.side", spread ? both : px("sideWidth"), px("sideLeast")};
-    const auto columns = ui::pane_sides(ImGui::GetCursorScreenPos(), low, {"redeploy.ticket", px("ticketWidth"), px("ticketLeast")},
-                                        sideSpec, px("waybillLeast"), 0);
-    ticket_pane(u, s_, {columns.first, low.y});
-    ImGui::SetCursorScreenPos({o.x + columns.first, top + edge});
-    /* The offer's steps stand between the list and the history when the list keeps its least width, else above the history. */
-    const bool offer = offering(u);
-    const float stepsW = offer && columns.rest - px("offerStepsWidth") >= px("waybillLeast") ? px("offerStepsWidth") : 0;
-    waybill(u, {columns.rest - stepsW, low.y});
-    if (stepsW > 0)
-    {
-        ImGui::SetCursorScreenPos({o.x + columns.first + columns.rest - stepsW, top + edge});
-        offer_steps_pane(u, {stepsW, low.y});
-    }
-    ImGui::SetCursorScreenPos({o.x + columns.first + columns.rest, top + edge});
-    const ImVec2 side{std::max(1.f, size.x - columns.first - columns.rest), low.y};
-    if (offer)
-        offer_side(u, s_, side, stepsW <= 0);
-    else
-        side_pane(u, s_, side);
-}
 } // namespace yard

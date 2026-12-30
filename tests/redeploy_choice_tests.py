@@ -64,9 +64,10 @@ class Choices(unittest.TestCase):
         self.mod('A', {'overrides/materials/x.vmt': b'\x00a'})
         self.mod('B', {'overrides/materials/x.vmt': b'\x00b'})
         before = self.files()
-        self.assertEqual(self.choices(), {'materials/x.vmt': ('priority', 'B')})
+        settled = lambda: [c['settled'] for c in redeploy.scan(self.game)['conflicts'] if c['decide']]
+        self.assertEqual((self.choices(), settled()), ({'materials/x.vmt': ('priority', 'B')}, [False]))
         out = redeploy.prefer(self.game, 'A', ['B'])
-        self.assertEqual(self.choices(), {'materials/x.vmt': ('priority', 'A')})
+        self.assertEqual((self.choices(), settled()), ({'materials/x.vmt': ('priority', 'A')}, [True]))
         redeploy.prefer(self.game, 'B', ['A'])
         self.assertEqual(self.choices(), {'materials/x.vmt': ('priority', 'B')})
         self.assertEqual((self.game / 'mods/B/mod.vdf').read_text().count('overridePriority'), 1)

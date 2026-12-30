@@ -933,14 +933,15 @@ def conflicts(mods, needs=None):
 
 
 def _choices(game, mods, found):
-    """Mark the conflicts the user can settle: "decide" says how. A shared file counts only when the game reads the one copy
-    that wins and the copies differ: a file below a folder the game itself has, not a list read from each mod in turn."""
+    """Mark the conflicts the user can settle: "decide" says how. "settled": the winner stands above the others by its
+    own priority, so somebody chose it. A shared file counts only when the game reads the one copy that wins and the
+    copies differ: a file below a folder the game itself has, not a list read from each mod in turn."""
     rows = {m['folder']: m for m in mods}
     roots = {p.name.casefold() for base in (game, *(game / r for r in OVERRIDES['merge']['base_roots'])) if base.is_dir()
              for p in base.iterdir() if p.is_dir()}
     lists = {x.casefold() for x in (*PROFILE['mod_system']['mod_lists'], SOUNDS['mod_list'], SHARED_AUDIO['list'], SHARED_AUDIO['marker'])}
     for row in found:
-        row['decide'] = None
+        row['decide'], row['settled'] = None, False
         if row['kind'] == 'duplicate_id':
             row['decide'] = 'remove'
             continue
@@ -956,6 +957,8 @@ def _choices(game, mods, found):
         paths = [Path(rows[m]['path']) / copy for m in group]
         if len({p.stat().st_size for p in paths}) > 1 or len({_sha256(p) for p in paths}) > 1:
             row['decide'] = 'file' if row['kind'] == 'shadowed_file' else 'priority'
+            row['settled'] = row['decide'] == 'priority' and all(
+                rows[row['winner']]['override_priority'] > rows[m]['override_priority'] for m in group if m != row['winner'])
 
 
 def inspect(game, ident, *, verify=False):

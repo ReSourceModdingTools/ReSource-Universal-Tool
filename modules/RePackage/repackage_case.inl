@@ -175,13 +175,13 @@ void pk_tree()
     {
         const float bw = plate::button_width("Add files", false);
         plate::text_within(pc_type(plate::Face::Saira, 20), {x, y}, 44 * s, x + w - bw - 8 * s, plate::kWhite,
-                           "Asset root");
+                           "Asset folder");
         if (plate::button("add-files", "Add files", {x + w - bw, y + 4 * s}, kPcGhost, idle))
             pk_add();
         RSR_TUT_TARGET_N("kit.button.", "Add files");
         RSR_TUT_CONTROL_N("kit.section.", "ASSET ROOT");
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("Add asset files or a RePak manifest. Nothing is copied.");
+            ImGui::SetTooltip("Add asset files or a saved list. Nothing is copied.");
         y += 48 * s;
     }
     /* the asset root itself */
@@ -201,10 +201,10 @@ void pk_tree()
         plate::fill(a, b, ImGui::IsItemHovered() ? plate::rgb(0x3a4046) : kPcWell, 4 * s);
         pui::draw_icon(plate::dl(), pui::Icon::Folder, {x + 18 * s, y + 18 * s}, 17 * s, kPcAccent);
         pc_path(pc_type(plate::Face::Mono, 16), {x + 36 * s, y}, 36 * s, b.x - 8 * s,
-                *path ? plate::kSideText : plate::kSideDim, *path ? path : "Choose the asset root");
+                *path ? plate::kSideText : plate::kSideDim, *path ? path : "Choose the asset folder");
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("%s\nClick to choose another asset root. Nothing is moved or copied.",
-                              *path ? path : "No asset root");
+            ImGui::SetTooltip("%s\nClick to choose another folder. Nothing is moved or copied.",
+                              *path ? path : "No asset folder");
         y += 42 * s;
     }
     ImGui::SetCursorScreenPos({x, y});
@@ -248,7 +248,7 @@ void pk_tree()
         if (ImGui::IsItemHovered())
             plate::fill(p, {p.x + lw, p.y + 36 * s}, IM_COL32(255, 255, 255, 24), 4 * s);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("Asset files under the asset root that are not in this manifest.");
+            ImGui::SetTooltip("Files in the asset folder that are not in this package.");
         {
             const auto heading = pc_type(plate::Face::Saira, 18);
             const std::string n = std::to_string(u.missing.size());
@@ -256,7 +256,7 @@ void pk_tree()
             pui::draw_icon(plate::dl(), u.missingOpen ? pui::Icon::ChevronDown : pui::Icon::ChevronRight,
                            {p.x + 7 * s, p.y + 18 * s}, 13 * s, plate::kWhite);
             plate::text_within(heading, {p.x + 20 * s, p.y}, 36 * s, nx - 8 * s, plate::kWhite,
-                               scanning ? "Scanning asset root" : "On disk, not in manifest");
+                               scanning ? "Looking for files" : "In the folder, not added");
             plate::text(heading, {nx, p.y}, 36 * s, plate::kWhite, n);
         }
         p.y += 40 * s;
@@ -270,7 +270,7 @@ void pk_tree()
                     run("add", std::vector<std::string>(u.missing));
                 bx += plate::button_width(all, false) + 8 * s;
             }
-            if (plate::button("rescan", "Rescan", {bx, p.y}, kPcGhost, !scanning))
+            if (plate::button("rescan", "Look again", {bx, p.y}, kPcGhost, !scanning))
                 pk_rescan();
             p.y += 42 * s;
             const auto name = pc_type(plate::Face::Body, 17);
@@ -291,7 +291,7 @@ void pk_tree()
                         add = i;
                     RSR_TUT_CONTROL_N("repackage.disk.add.", pk_leaf(u.missingLabel[i].c_str()));
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-                        ImGui::SetTooltip("Add to manifest");
+                        ImGui::SetTooltip("Add to the package");
                     plate::fill(ka, kb, ImGui::IsItemHovered() ? kPcAccent : plate::rgb(0x474d52), 4 * s);
                     pui::draw_icon(plate::dl(), pui::Icon::Plus, {ka.x + 16 * s, ka.y + 16 * s}, 16 * s,
                                    ImGui::IsItemHovered() ? plate::rgb(0x241a05) : plate::kWhite);
@@ -330,7 +330,7 @@ void pk_tree()
         plate::text_within(label, {std::max(a.x + 6 * s, (a.x + b.x - plate::width(label, words)) * .5f), a.y + 62 * s},
                            24 * s, b.x - 6 * s, c, words);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && !pui::drag_active())
-            ImGui::SetTooltip("Drop files, folders or a RePak manifest anywhere on RePackage. Nothing is copied.\n"
+            ImGui::SetTooltip("Drop files, folders or a saved list anywhere on RePackage. Nothing is copied.\n"
                               "Click to choose files.");
     }
 }
@@ -349,12 +349,12 @@ void pk_card_menu(const PkRow &r)
             RSR_TUT_EVENT("repackage.asset_menu_opened");
         if (!selectedRows.contains(rowId(r.index)))
             selectRow(r.index, false, false);
-        if (ImGui::MenuItem("Reveal source file", nullptr, false, !r.source.empty()))
+        if (ImGui::MenuItem("Show file", nullptr, false, !r.source.empty()))
             pk_reveal(r.source);
         if (ImGui::MenuItem("Copy asset path", nullptr, false, !r.path.empty()))
             ImGui::SetClipboardText(r.path.c_str());
         ImGui::Separator();
-        if (ImGui::MenuItem("Remove from manifest", "Del", false, !worker))
+        if (ImGui::MenuItem("Remove from package", "Del", false, !worker))
             pk().removeAfterList = true;
         RSR_TUT_TARGET_WINDOW("repackage.asset_menu");
         ImGui::EndPopup();
@@ -577,8 +577,8 @@ void pk_case_cells(PkCase &c)
                         std::to_string(g.users.size()) + (g.users.size() == 1 ? " link" : " links"));
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
                 ImGui::SetTooltip("%s\n%s", g.path.c_str(),
-                                  g.onDisk ? "Linked and on disk, but not in this package. Find companions adds it."
-                                           : "Linked, but not found under the asset root.");
+                                  g.onDisk ? "Linked and on disk, but not in this package. Find linked files adds it."
+                                           : "Linked, but not in the asset folder.");
             ImGui::PopID();
             continue;
         }
@@ -642,14 +642,14 @@ void pk_drop_cells(float w, float h)
     const unsigned count = pui::os_drag_count();
     const std::string destination = u.folder >= 0            ? u.folderPath
                                     : *pk_str(state, "name") ? get(state, "name")
-                                                             : std::string("the manifest");
+                                                             : std::string("the package");
     const std::string words =
         (count ? "Release to add " + std::to_string(count) + (count == 1 ? " file to " : " files to ")
                : std::string("Release to add files to ")) +
         destination;
     pc_path(pc_type(plate::Face::Saira, 34), o, 48 * s, o.x + w, plate::kInk, words.c_str());
     plate::text_within(pc_type(plate::Face::Body, 18), {o.x, o.y + 48 * s}, 28 * s, o.x + w, plate::kInkDim,
-                       "Everything they link to in the asset root is added with them.");
+                       "Everything they link to in the asset folder is added with them.");
     const int columns = std::max(1, int((w + gap) / (136 * s + gap)));
     const float cell = std::floor((w - gap * float(columns - 1)) / float(columns)), top = 92 * s;
     for (unsigned i = 0; i < std::max(1u, count); ++i)
@@ -693,7 +693,7 @@ void pk_table(float width, float height)
     const float line = ImGui::GetTextLineHeight();
     const float rowPad = std::max(2 * s, (36 * s - line) * .5f);
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {8 * s, rowPad});
-    if (ImGui::BeginTable("assets-case", Columns,
+    if (ImGui::BeginTable("assets-list", Columns,
                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
                               ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable | ImGuiTableFlags_ScrollY,
                           ImVec2(width, height)))
@@ -706,9 +706,12 @@ void pk_table(float width, float height)
                                     ImGuiTableColumnFlags_NoReorder | ImGuiTableColumnFlags_NoHide,
                                 12 * s);
         ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, fit("Anim recording", "Type"));
-        ImGui::TableSetupColumn("File format", ImGuiTableColumnFlags_WidthFixed, fit("Material JSON", "File format"));
-        ImGui::TableSetupColumn("File version", ImGuiTableColumnFlags_WidthFixed, fit("", "File version"));
-        ImGui::TableSetupColumn("Output version", ImGuiTableColumnFlags_WidthFixed, fit("", "Output version"));
+        ImGui::TableSetupColumn("File format", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultHide,
+                                fit("Material JSON", "File format"));
+        ImGui::TableSetupColumn("File version", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultHide,
+                                fit("", "File version"));
+        ImGui::TableSetupColumn("Output version", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultHide,
+                                fit("", "Output version"));
         ImGui::TableSetupColumn("Asset path", ImGuiTableColumnFlags_WidthStretch, 3);
         ImGui::TableSetupColumn("Source file", ImGuiTableColumnFlags_WidthStretch, 2);
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -784,8 +787,7 @@ void pk_table(float width, float height)
                                            : col == OutputVersion && inspected
                                                ? pk_str(e["inspection"], "version_note")
                                            : col == Format
-                                               ? "Standalone format outside the RPAK, identified from supported file "
-                                                 "structure."
+                                               ? "The kind of file you added."
                                                : "";
                         if (shown != cells[col] || col >= AssetPath)
                             note = cells[col];
@@ -901,13 +903,12 @@ void pk_last_build(ImVec2 a, ImVec2 b)
         float y = la.y + (lidH - 12 * s - 176 * s) * .5f;
         plate::text_within(pc_type(plate::Face::Stencil, 64), {x, y}, 76 * s, end, plate::rgb(0xf1ede1), build.name);
         y += 80 * s;
-        const std::string what = std::to_string(build.assets) + (build.assets == 1 ? " asset, RPAK v" : " assets, RPAK v") +
-                                 std::to_string(build.version) + " for " + pk_target_name(build.version);
+        const std::string what = std::to_string(build.assets) + (build.assets == 1 ? " asset for " : " assets for ") +
+                                 pk_target_name(build.version);
         plate::text_within(pc_type(plate::Face::Saira, 24), {x, y}, 34 * s, end, plate::kWhite, what);
         y += 34 * s;
         const std::string wrote = std::to_string(build.files.size()) +
-                                  (build.files.size() == 1 ? " file written, exit code " : " files written, exit code ") +
-                                  std::to_string(build.exitCode);
+                                  (build.files.size() == 1 ? " file written" : " files written");
         plate::text_within(pc_type(plate::Face::Body, 19), {x, y}, 28 * s, end, plate::rgb(0xc9ced4), wrote);
         y += 30 * s;
         pc_path(pc_type(plate::Face::Mono, 16), {x, y}, 26 * s, end, plate::rgb(0xc9ced4), build.folder.c_str());
@@ -949,24 +950,14 @@ void pk_last_build(ImVec2 a, ImVec2 b)
         pc_path(pc_type(plate::Face::Mono, 16), {x, p.y + 156 * s}, 24 * s, end, plate::kInk, f.name.c_str());
         ImGui::PopID();
     }
-    /* the packer's own output */
-    float y = tb.y + 16 * s;
-    const auto log = pk_str(state, "buildLog");
-    plate::text(pc_type(plate::Face::Saira, 22), {o.x, y}, 36 * s, plate::kWhite, "Build log");
-    if (plate::button("copy-log", "Copy", {o.x + w - plate::button_width("Copy", false), y}, kPcInk, *log != 0))
-        ImGui::SetClipboardText(log);
-    y += 44 * s;
-    const float logH = std::max(180 * s, o.y + h - y);
-    ImGui::SetCursorScreenPos({o.x, y});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, plate::rgb(0x17191d));
-    ImGui::BeginChild("built-log", {w, logH}, ImGuiChildFlags_AlwaysUseWindowPadding,
-                      ImGuiWindowFlags_HorizontalScrollbar);
-    pui::push_font_mono();
-    ImGui::TextUnformatted(*log ? log : "The packer wrote no output.");
-    ImGui::Text("Exit code %d", build.exitCode);
-    pui::pop_font();
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
+    const float y = tb.y + 16 * s;
+    if (plate::button("show-log", "Show build log", {o.x, y}, kPcInk))
+    {
+        u.rightTab = 1;
+        u.logOpen = true;
+    }
+    ImGui::SetCursorScreenPos({o.x, y + 44 * s});
+    ImGui::Dummy({w, 1});
     ImGui::EndChild();
 }
 
@@ -1014,11 +1005,10 @@ void pk_centre()
         {
             if (texture && action("back", "Back to the case", kPcGhost, true))
                 pk_clear();
-            if (action("companions", "Find companions", kPcGhost, worker == nullptr))
+            if (action("companions", "Find linked files", kPcGhost, worker == nullptr))
                 pk_discover();
             RSR_TUT_CONTROL("repackage.find_companions");
-            tip("Look for neighboring VG/PHY/uber files and RSON sidecars. Read model/rig relationships and explicit "
-                "material references under the asset root. Missing references stay visible.");
+            tip("Look in the asset folder for files your assets need and add them.");
             if (!u.build.files.empty() && action("last-build", "Last build", kPcGhost, true))
             {
                 u.lastBuildOpen = true;
@@ -1028,7 +1018,7 @@ void pk_centre()
         if (action("output", "Open output", kPcGhost, true))
             pk_open_output();
         RSR_TUT_TARGET("repackage.open_output");
-        tip("Open the destination folder (selects the built RPAK when there is one).");
+        tip("Open the output folder and show the built package.");
         if (!built)
         {
             static const char *const views[] = {"Case", "Table"};
@@ -1036,7 +1026,7 @@ void pk_centre()
             ImGui::SetCursorScreenPos({x, o.y + (barH - pui::met().control_h) * .5f});
             pui::segmented("pk-view", &u.view, views, 2, viewIcons);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-                ImGui::SetTooltip("Pictures in the case, or a table with file format, versions and paths");
+                ImGui::SetTooltip("Pictures in the case, or a table with names and files");
             x = ImGui::GetItemRectMax().x;
         }
         else

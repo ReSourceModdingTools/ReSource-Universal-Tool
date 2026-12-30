@@ -1,0 +1,117 @@
+"""The 1 packing backend of the RePackage page, the command line and ReBuild.
+
+Files a ReSearch export writes must become the assets they came from: same type, same GUID, 1 atlas, no information
+files. The last check builds a package when the bundled packer is present.
+"""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = Path(tempfile.mkdtemp(prefix='rut-packing-'))
+os.environ['RUT_WORKSPACE'] = str(WORK / 'workspace')  # Build logs belong to the test.
+sys.path.insert(0, str(ROOT / 'modules/RePackage/packing'))
+import manifest_core as packing  # noqa: E402
+
+EXAMPLES = ROOT / 'app/tutorials/examples/repackage'
+DDS = (EXAMPLES / 'links/texture/tutorial/crate_col.dds').read_bytes()
+
+
+def check(value, message):
+    if not value:
+        raise SystemExit('FAIL ' + message)
+    print('PASS', message)
+
+
+def put(root, path, content):
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content if isinstance(content, bytes) else json.dumps(content).encode())
+    return str(target)
+
+
+def fresh(root):
+    return {**packing.initial('test_pack'), 'assetsDir': str(root), 'outputDir': str(WORK / 'out')}
+
+
+def added(root, files):
+    return packing.run(fresh(root), {'action': 'add', 'paths': files})
+
+
+try:
+    root = WORK / 'named'
+    material = json.loads((EXAMPLES / 'links/material/tutorial/crate.json').read_text(encoding='utf-8'))
+    material['$textures'] = {'0': '0x00000000000000ab', '1': '0x0', '2': '0x00000000000000cd'}
+    put(root, 'texture/0x00000000000000ab.dds', DDS)
+    source = put(root, 'material/crate.json', material)
+    put(root, 'material/crate.uber', (EXAMPLES / 'links/material/tutorial/crate.uber').read_bytes())
+    state = added(root, [source])
+    texture = [e for e in state['entries'] if e['_type'] == 'txtr']
+    check(len(texture) == 1, 'a material finds the texture exported under the GUID it uses')
+    check(texture[0]['fields']['$guid'] == '0x00000000000000ab', 'a file named by its GUID keeps that GUID')
+    links = [x['state'] for x in state['entries'][0]['links'] if x['type'] == 'txtr']
+    check(links == ['present', 'external'], 'an empty slot is no link, an absent texture is outside the package')
+
+    root = WORK / 'atlas'
+    row = ['a8caddac', '', '4', '4', '0', '0', '1', '1', '0', '0', '1', '1', '0', '0', '1', '1', '0']
+    names = 'hash name width height u v size_u size_v crop_left crop_top anchor_end_x anchor_end_y'
+    names += ' anchor_start_x anchor_start_y ratio_x ratio_y flags'
+    table = {'type': 'uimg', 'guid': '0x00000000000000ef', 'name': '0x00000000000000ef', 'columns': names.split()}
+    table.update(rows=[row], dependencies=['0x00000000000000ab'])
+    files = [
+        put(root, 'uimg/0x00000000000000ef.json', table),
+        put(root, 'uimg/0x00000000000000ef.atlas.dds', DDS),
+        put(root, 'texture/0x00000000000000ab.dds', DDS),
+        put(root, 'ui/preview.json', {'schema': 'resource-ui-preview-v1', 'type': 'uimg'}),
+    ]
+    for order in (files, files[::-1]):
+        state = added(root, order)
+        check(sorted(e['_type'] for e in state['entries']) == ['txtr', 'uimg'], 'an exported atlas is packed once')
+        check(not state['errors'], 'an export folder is ready to pack as it is: ' + ' '.join(state['errors'])[:200])
+    check(any('only holds information' in m for m in state['messages']), 'an information file is named, not packed')
+
+    root = WORK / 'raw'
+    note = put(root, 'scripts/note.txt', b'text')
+    state = packing.run(fresh(root), {'action': 'add', 'paths': [note], 'type': 'wrap'})
+    check(not state['errors'] and state['entries'][0]['_type'] == 'wrap', 'any file can be added as a raw file')
+    for name in ('my package', 'caf\u00e9', 'CON', 'a' * 121):  # What the packer refuses is refused before a build.
+        bad = packing.run({**state, 'name': name}, {'action': 'validate'})
+        check(len(bad['errors']) == 1 and 'letters' in bad['errors'][0], 'a bad package name is explained: ' + name[:12])
+    two = added(root, [note, put(root, 'texture/first.dds', DDS), put(root, 'texture/last.dds', DDS)])
+    kinds = [e['_type'] for e in two['entries']]
+    raw = packing.run(two, {'action': 'retype', 'row': 0, 'type': 'wrap'})
+    check(raw['entries'][0]['_type'] == 'wrap' and not raw['errors'], 'an asset can be packed unchanged instead')
+    back = packing.run(raw, {'action': 'retype', 'row': 0, 'type': ''})
+    check([e['_type'] for e in back['entries']] == kinds, 'and goes back to the type of its file, in the same place')
+    broken = put(root, 'uimg/lost.json', {**table, 'name': 'lost'})
+    state = added(root, [broken, put(root, 'texture/ok.dds', DDS)])
+    check(len(state['entries']) == 1 and 'lost.json' in state['messages'][0], '1 broken file does not lose the others')
+
+    state = added(EXAMPLES / 'links', [str(p) for p in (EXAMPLES / 'links').rglob('*') if p.is_file()])
+    saved = WORK / 'manifest.json'
+    packing.run(state, {'action': 'save', 'path': str(saved)})
+    again = packing.run({}, {'action': 'open', 'path': str(saved)})
+    same = [[(e['_type'], e['_path'], e['fields']) for e in s['entries']] for s in (state, again)]
+    check(sorted(map(str, same[0])) == sorted(map(str, same[1])), 'a saved manifest opens with the same assets')
+
+    packer = ROOT / 'modules/RePackage/repackage/bin/RePackage.exe'
+    packer = Path(os.environ.get('RUT_TEST_PACKER') or packer)
+    if packer.is_file():
+        cut = put(WORK / 'cut', 'texture/cut.dds', DDS[:-1])
+        try:
+            packing.run(added(WORK / 'cut', [cut]), {'action': 'build', 'packer': str(packer)})
+            check(False, 'a damaged texture stops the build')
+        except ValueError as error:
+            check(str(error).startswith(('The package could not', 'cut.dds')), 'a failed build says why: ' + str(error))
+        ready = added(EXAMPLES / 'assets', [str(p) for p in (EXAMPLES / 'assets').rglob('*') if p.is_file()])
+        built = packing.run(ready, {'action': 'build', 'packer': str(packer)})
+        check(Path(built['builtRpak']).stat().st_size and built['buildExitCode'] == 0, 'the package builds')
+        check(Path(built['buildLogPath']).is_relative_to(WORK), 'build logs go to the workspace, not the tool folder')
+    else:
+        print('SKIP the package build: no packer in this checkout')
+finally:
+    shutil.rmtree(WORK, ignore_errors=True)

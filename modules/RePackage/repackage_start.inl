@@ -364,7 +364,7 @@ void pk_start_sum(ImVec2 p, float maxX, ImU32 bar, const std::string &before, co
 }
 void pk_start_ways(ImVec2 a, ImVec2 b)
 {
-    static const char *const labels[] = {"Add files", "Open manifest", "New manifest"};
+    static const char *const labels[] = {"Add files", "Open list", "New list"};
     static constexpr pui::Icon icons[] = {pui::Icon::Plus, pui::Icon::Folder, pui::Icon::File};
     static constexpr float parts[] = {1.25f, 1, 1};
     const float s = plate::sc(), gap = 8 * s, unit = (b.y - a.y - 20 * s - 2 * gap) / 3.25f;
@@ -548,13 +548,13 @@ void pk_start(ImVec2 a, ImVec2 b)
         std::string words;
     };
     const Card cards[] = {
-        {"Drop in your files", "Files, folders or a whole manifest. It knows " + std::to_string(std::size(pk_types)) +
+        {"Drop in your files", "Files, folders or a saved list. It knows " + std::to_string(std::size(pk_types)) +
                                    " asset types by their contents."},
         {"Follows every link", "Models bring rigs and sequences. Materials bring textures and shaders."},
-        {"See every channel", "Check size, format, channels and mips before you pack, then export PNG."},
+        {"See every channel", "Look at each colour channel and size before you pack, then export PNG."},
         {"Catches gaps early", "Missing files and wrong versions show up while you work, not after a build."},
-        {"Edit the manifest live", "Open any RePak manifest, change it as JSON, and keep every extra field."},
-        {"Builds the full set", "RPAK, STARPAKs and STARMAP in 1 build. Earlier outputs are backed up."}};
+        {"Save it for later", "Keep your list, open it again and build the same package any time."},
+        {"Builds the full set", "The package and its texture files in 1 build. A failed build keeps your earlier files."}};
     const int count = int(std::size(cards));
     const float gap = 12 * s, inner = w - 24 * s, picture = 144 * s;
     const auto title = pc_type(plate::Face::Saira, 21), text = pc_type(plate::Face::Body, 17);

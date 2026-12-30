@@ -198,7 +198,7 @@ void pk_draw_card(PkCard &c, float w, float h, int id)
     const PkRow *row = c.row >= 0 && c.row < int(u.rows.size()) ? &u.rows[c.row] : nullptr;
     if (c.kind == PkCard::Link)
     {
-        if (action("Find companions", idle))
+        if (action("Find linked files", idle))
             pk_discover();
         if (action("Add files", idle))
             pk_add();
@@ -207,9 +207,9 @@ void pk_draw_card(PkCard &c, float w, float h, int id)
     {
         if (selected != row->index && action("Show asset", true))
             selectRow(row->index, false, false);
-        if (row->exists && action("Reveal source file", true))
+        if (row->exists && action("Show file", true))
             pk_reveal(row->source);
-        if (action(row->exists ? "Validate" : "Rescan", idle))
+        if (action(row->exists ? "Check again" : "Look again", idle))
         {
             pk_rescan();
             pk_validate();
@@ -220,7 +220,7 @@ void pk_draw_card(PkCard &c, float w, float h, int id)
             u.removeAfterList = true;
         }
     }
-    else if (action("Validate", idle))
+    else if (action("Check again", idle))
         pk_validate();
     ImGui::SetCursorScreenPos(a);
     ImGui::Dummy({w, h});
@@ -286,11 +286,11 @@ void pk_problems()
     const int checks = int(std::count_if(u.cards.begin(), u.cards.end(), [&](const PkCard &c) {
         return c.kind != PkCard::Blocks && relevant(c);
     }));
-    if (checks && pk_cards_heading("checks", "Check", checks, kPcAccent, &u.checksOpen))
+    if (checks && pk_cards_heading("checks", "Worth a look", checks, kPcAccent, &u.checksOpen))
         draw(false);
     if (!active && !u.outside.empty() &&
-        pk_cards_heading("outside", "Links outside this package", int(u.outside.size()), plate::kSideDim,
-                         &u.outsideOpen, "Not blocking"))
+        pk_cards_heading("outside", "Needed from other packages", int(u.outside.size()), plate::kSideDim,
+                         &u.outsideOpen, ""))
     {
         const float pitch = 36 * s;
         const auto mono = pc_type(plate::Face::Mono, 16), fine = pc_type(plate::Face::Body, 16);
@@ -307,11 +307,14 @@ void pk_problems()
                 plate::fill(a, {a.x + 6 * s, b.y}, g.color);
                 const std::string n = std::to_string(g.users.size()) + (g.users.size() == 1 ? " asset" : " assets");
                 const float nx = b.x - 10 * s - plate::width(fine, n);
-                pc_path(mono, {a.x + 16 * s, a.y}, 32 * s, nx - 10 * s, plate::kSideText, g.path.c_str());
+                /* a link by number has no name to show; say what needs it */
+                const bool named = !lower(g.path).starts_with("0x");
+                const std::string what = named ? g.path : std::string(g.type->label) + " used by " + pk_users(g.users);
+                pc_path(named ? mono : fine, {a.x + 16 * s, a.y}, 32 * s, nx - 10 * s, plate::kSideText, what.c_str());
                 plate::text(fine, {nx, a.y}, 32 * s, plate::kSideDim, n);
                 if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, b))
-                    ImGui::SetTooltip("%s\nThe game must have it loaded from another package.\nLinked by %s",
-                                      g.path.c_str(), pk_users(g.users).c_str());
+                    ImGui::SetTooltip("%s\nThe game must have it loaded from another package.\nUsed by %s",
+                                      named ? g.path.c_str() : g.type->label, pk_users(g.users).c_str());
                 ImGui::SetCursorScreenPos(a);
                 ImGui::Dummy({w, pitch});
             }
@@ -331,7 +334,7 @@ void pk_package_plate()
     std::string stateText = worker ? "Working" : u.errors ? std::to_string(u.errors) + " to resolve" : "Ready";
     std::vector<PcFact> facts{{"Assets", std::to_string(u.rows.size()), {}},
                               {"Source size", u.size, "Size of the source files, not of the RPAK."},
-                              {"Target", pk_target_name(pk_version()) + ", v" + std::to_string(pk_version()), {}},
+                              {"Target", pk_target_name(pk_version()), {}},
                               {"Status", stateText, {}, worker ? plate::kInk : u.errors ? plate::rgb(0xa8321f) : plate::rgb(0x1f7a49)},
                               {"Will build", file, get(state, "outputDir"), plate::kInk, true, true}};
     const float h = (72 + 8 + 3 * kPcFact + 12) * s;
@@ -383,12 +386,7 @@ void pk_asset_plate(const PkRow &r, Value &e)
     auto &u = pk();
     const float s = plate::sc(), w = ImGui::GetContentRegionAvail().x, tall = kPcFact * s;
     const ImVec2 o = ImGui::GetCursorScreenPos();
-    const bool inspected = e.HasMember("inspection") && e["inspection"].IsObject();
-    const auto &info = inspected ? e["inspection"] : e;
-    const auto known = [&](const char *key, const char *none) -> std::string {
-        return !inspected ? "Checking" : *pk_str(info, key) ? pk_str(info, key) : none;
-    };
-    const float h = (72 + 8 + 4 * kPcFact + 16) * s, x = o.x + 16 * s, inner = w - 32 * s, gap = 14 * s,
+    const float h = (72 + 8 + 3 * kPcFact + 16) * s, x = o.x + 16 * s, inner = w - 32 * s, gap = 14 * s,
                 half = (inner - gap) * .5f;
     const ImVec2 b{o.x + w, o.y + h};
     plate::bone(pc_cut(o, b, 0, 0, 16 * s, 0), o, b);
@@ -404,8 +402,8 @@ void pk_asset_plate(const PkRow &r, Value &e)
     if (ImGui::IsItemHovered())
         plate::fill(ka, kb, IM_COL32(0, 0, 0, 40), 4 * s);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-        ImGui::SetTooltip(selectedRows.size() > 1 ? "Remove the %zu selected assets from the manifest (Del)"
-                                                  : "Remove from the manifest (Del)",
+        ImGui::SetTooltip(selectedRows.size() > 1 ? "Remove the %zu selected assets from the package (Del)"
+                                                  : "Remove from the package (Del)",
                           selectedRows.size());
     pui::draw_icon(plate::dl(), pui::Icon::Trash, {(ka.x + kb.x) * .5f, (ka.y + kb.y) * .5f}, 22 * s,
                    plate::rgb(0x241a05));
@@ -436,7 +434,7 @@ void pk_asset_plate(const PkRow &r, Value &e)
             char shortened[512];
             const char *shown = pk_mid(path, inner - 4 * s, shortened, sizeof shortened);
             ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0, .5f});
-            if (ImGui::Button((std::string(*path ? shown : "Outside the asset root") + "###asset-path-short").c_str(),
+            if (ImGui::Button((std::string(*path ? shown : "Outside the asset folder") + "###asset-path-short").c_str(),
                               {inner + 4 * s, 26 * s}))
             {
                 editing = selected;
@@ -446,8 +444,7 @@ void pk_asset_plate(const PkRow &r, Value &e)
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
             {
                 ImGui::PushStyleColor(ImGuiCol_Text, pui::tok().text);
-                ImGui::SetTooltip("%s\nLogical path relative to Asset root. Source files retain their original "
-                                  "extension. Click to edit.",
+                ImGui::SetTooltip("%s\nThe name the game uses for this asset. Click to edit.",
                                   path);
                 ImGui::PopStyleColor();
             }
@@ -463,7 +460,7 @@ void pk_asset_plate(const PkRow &r, Value &e)
     {
         ImGui::SetCursorScreenPos({x + inner - 32 * s, y + (tall - pui::met().icon_button) * .5f + 2 * s});
         PcInkField ink;
-        if (pui::icon_button("reveal", pui::Icon::Locate, "Reveal in Explorer") && !r.source.empty())
+        if (pui::icon_button("reveal", pui::Icon::Locate, "Show in Explorer") && !r.source.empty())
             pk_reveal(r.source);
     }
     y += tall;
@@ -471,7 +468,6 @@ void pk_asset_plate(const PkRow &r, Value &e)
     /* type */
     {
         pc_fact({"Type", ""}, {x, y}, {x + half, y + tall});
-        char lab[128];
         ImGui::PushFont(semi.font, semi.size);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                             {4 * s, std::max(0.f, (26 * s - ImGui::GetTextLineHeight()) * .5f)});
@@ -486,36 +482,22 @@ void pk_asset_plate(const PkRow &r, Value &e)
         {
             if (ImGui::IsWindowAppearing())
                 RSR_TUT_EVENT("repackage.type_list_opened");
-            for (const auto &option : pk_types)
-            {
-                std::snprintf(lab, sizeof lab, "%s %s", option.code, option.label);
-                if (ImGui::Selectable(lab, r.type == &option) && r.type != &option)
-                {
-                    set(e, "_type", option.code);
-                    e.RemoveMember("inspection");
-                    ++structRev;
-                }
-            }
+            /* The type comes from the file; the only other way to pack it is unchanged. */
+            const bool raw = !std::strcmp(r.type->code, pk_raw_type());
+            const auto option = [&](const char *words, bool chosen, const char *type) {
+                if (ImGui::Selectable(words, chosen) && !chosen)
+                    run("retype", {}, "", false, type, r.index);
+            };
+            option(raw ? "Detect it from the file" : r.type->label, !raw, "");
+            if (raw || pk_raw_fits())
+                option("Pack the file unchanged", raw, pk_raw_type());
             ImGui::EndCombo();
         }
         RSR_TUT_CONTROL("repackage.asset_type");
         ImGui::PopStyleVar();
         ImGui::PopFont();
     }
-    /* the type may have changed above; read the inspection again */
-    const bool still = e.HasMember("inspection") && e["inspection"].IsObject();
-    const auto note = [&](const char *key) -> std::string { return still ? pk_str(e["inspection"], key) : ""; };
-    const auto value = [&](const char *key, const char *none) -> std::string {
-        return still ? known(key, none) : "Checking";
-    };
-    pc_fact({"Output version", value("version_label", "Not stored"), note("version_note")}, {x + half + gap, y},
-            {x + inner, y + tall});
-    y += tall;
-    pc_fact({"File format", value("file_format", "Unverified"),
-             "Standalone format outside the RPAK, identified from supported file structure."},
-            {x, y}, {x + half, y + tall});
-    pc_fact({"File version", value("file_version_label", "Not stored"), note("file_version_note")},
-            {x + half + gap, y}, {x + inner, y + tall});
+    pc_fact({"Size", *r.sizeText ? r.sizeText : "Unknown"}, {x + half + gap, y}, {x + inner, y + tall});
     RSR_TUT_TARGET_RECT("repackage.asset_versions", versions, ImVec2(x + inner, y + tall));
     ImGui::SetCursorScreenPos(o);
     ImGui::Dummy({w, h + 6 * s});
@@ -593,12 +575,12 @@ void pk_properties()
             if (info.HasMember("verified") && info["verified"].IsBool() && !info["verified"].GetBool())
             {
                 char text[512];
-                std::snprintf(text, sizeof text, "Unverified: %s", pk_str(info, "error"));
+                std::snprintf(text, sizeof text, "Not recognised: %s", pk_str(info, "error"));
                 pui::hint_box(text, pui::Tone::Warn, pui::Icon::Warning);
             }
             const auto ext = lower(path_utf8(pk_str(e, "source")).extension().string());
             if (ext == ".rpak" || ext == ".starpak")
-                pui::hint_box("Packed RPAK: export its assets in ReSearch first", pui::Tone::Neutral,
+                pui::hint_box("This is a finished package. Export its assets in ReSearch first.", pui::Tone::Neutral,
                               pui::Icon::Info);
         }
         RSR_TUT_TARGET_RECT("repackage.asset_details", assetAt,
@@ -608,45 +590,43 @@ void pk_properties()
             pk_link_rows("Used by", r->usedBy);
             pk_link_rows("Uses", r->uses);
         }
-        int refs = 0;
-        for (auto k : {"companions", "warnings"})
-            if (e.HasMember(k) && e[k].IsArray())
-                refs += int(e[k].Size());
+        /* links have their own rows and cards above */
+        std::vector<std::pair<std::string, bool>> notes;
+        if (e.HasMember("companions") && e["companions"].IsArray())
+            for (const auto &v : e["companions"].GetArray())
+                if (v.IsString())
+                    notes.push_back({path_text(path_utf8(v.GetString()).filename(), false), false});
+        if (e.HasMember("warnings") && e["warnings"].IsArray())
+            for (const auto &v : e["warnings"].GetArray())
+                if (v.IsString() && !pk_link_warning(e, v.GetString()))
+                    notes.push_back({v.GetString(), true});
         ImGui::Dummy({0, m.space_xs});
-        pk_tutorial_section("Companions and references");
-        if (pui::section_header("Companions and references", refs, refs > 0))
+        pk_tutorial_section("Files packed with it");
+        if (pui::section_header("Files packed with it", int(notes.size()), !notes.empty()))
         {
-            pui::push_font_mono();
-            for (auto k : {"companions", "warnings"})
-                if (e.HasMember(k) && e[k].IsArray())
-                    for (auto &v : e[k].GetArray())
-                        if (v.IsString())
-                        {
-                            if (!std::strcmp(k, "warnings"))
-                                ImGui::PushStyleColor(ImGuiCol_Text, t.warn);
-                            ImGui::TextWrapped("%s", v.GetString());
-                            if (!std::strcmp(k, "warnings"))
-                                ImGui::PopStyleColor();
-                        }
-            if (!refs)
-                rsr::ui::hint("None found");
-            pui::pop_font();
+            for (const auto &[words, warning] : notes)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, warning ? t.warn : t.text);
+                ImGui::TextWrapped("%s", words.c_str());
+                ImGui::PopStyleColor();
+            }
+            if (notes.empty())
+                rsr::ui::hint("None");
         }
-        pk_tutorial_section("Links and extra fields");
-        if (pui::section_header("Links and extra fields", -1, false))
+        pk_tutorial_section("Extra settings");
+        if (pui::section_header("Extra settings", -1, false))
         {
-            pk_tutorial_section_open("Links and extra fields");
+            pk_tutorial_section_open("Extra settings");
             ImGui::InputTextMultiline("##fields", &editFields, ImVec2(-1, 110 * m.scale),
                                       ImGuiInputTextFlags_AllowTabInput);
-            tip("Edit RePackage fields such as $animrigs, $sequences or $materials. RSON discovery fills supported "
-                "relationship fields automatically.");
+            tip("Filled in for you. Only needed for settings RePackage cannot find by itself.");
             ImGui::BeginDisabled(worker != nullptr);
-            if (pui::secondary_button("Apply fields", pui::Icon::Check))
+            if (pui::secondary_button("Apply settings", pui::Icon::Check))
             {
                 Document d;
                 d.Parse(editFields.c_str());
                 if (d.HasParseError() || !d.IsObject())
-                    status = "Extra fields must be a valid JSON object.";
+                    status = "The extra settings are not valid: check the brackets, quotes and commas.";
                 else
                 {
                     if (!e.HasMember("fields"))
@@ -690,14 +670,13 @@ void pk_properties()
         set(state, "streamFileMandatory", named.first);
         set(state, "streamFileOptional", named.second);
     }
-    tip("Filename without extension. RePackage creates NAME.rpak and matching STARPAKs.");
+    tip("The file name of the package, without .rpak. Letters, digits, _ and - only.");
     pk_path_row(
-        "Asset root", "root", u.fRoot, "assetsDir",
-        "The common folder containing assets. Manifest paths are relative to this folder, usually the "
-        "exported_files folder from ReSource ReSearch.",
+        "Asset folder", "root", u.fRoot, "assetsDir",
+        "The folder that holds all your assets, for example the one ReSearch exports to.",
         true);
     pk_path_row("Output", "out", u.fOut, "outputDir",
-                "RePackage writes the RPAK, STARPAK and optional STARPAK together in this folder.", true);
+                "The finished package goes in this folder.", true);
     if (*pk_str(state, "name"))
     {
         pui::prop_label("");
@@ -713,50 +692,26 @@ void pk_properties()
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
             ImGui::SetTooltip("%s", line);
     }
-    pui::prop_label("RePackage");
-    if (pui::chip(u.packerFound ? "Ready" : "Missing", u.packerFound ? pui::Tone::Ok : pui::Tone::Err, true,
-                  u.packerFound ? "RePackage is ready" : "Missing: choose RePackage.exe (Fix)") &&
-        !u.packerFound)
-    {
-        auto p = pick(false, false, false, L"*.exe");
-        if (!p.empty())
-        {
-            set(state, "repakExe", p[0]);
-            ++structRev;
-        }
-    }
-    RSR_TUT_TARGET("repackage.package.packer");
-    if (!u.packerFound)
-    {
-        ImGui::SameLine(0, m.space_s);
-        if (pui::link_button("Fix", pui::Icon::Locate))
-        {
-            auto p = pick(false, false, false, L"*.exe");
-            if (!p.empty())
-            {
-                set(state, "repakExe", p[0]);
-                ++structRev;
-            }
-        }
-    }
-    pk_path_row("Packer override", "exe", u.fExe, pk_exe_key(),
-                "Use the bundled RePackage by default. Choose another RePackage executable to override it.", false,
-                "Default RePackage");
+    /* Found by itself; only shown when it is missing or this list names its own copy. */
+    if (!u.packerFound || *pk_str(state, pk_exe_key()))
+        pk_path_row(u.packerFound ? "RePackage.exe" : "RePackage.exe is missing", "exe", u.fExe, pk_exe_key(),
+                    "The program that builds the package. Leave this empty to use the one that comes with ReSource.",
+                    false, "Choose it here");
     ImGui::Dummy({0, m.space_xs});
     RSR_TUT_TARGET_RECT("repackage.package", packageAt,
                         ImVec2(packageAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
     pk_tutorial_section("Streams");
-    if (pui::section_header("Streams", -1, true))
+    if (pui::section_header("Streams", -1, false))
     {
         pk_tutorial_section_open("Streams");
-        pui::prop_label("Mandatory");
+        pui::prop_label("Main");
         pk_text("##mand", u.fMand, state, "streamFileMandatory");
         RSR_TUT_TARGET("repackage.streams.mandatory");
-        tip("In-package STARPAK reference. RePackage writes the filename beside the RPAK in Destination.");
-        pui::prop_label("Optional");
+        tip("The STARPAK file for large textures. Named after the package by itself.");
+        pui::prop_label("High resolution");
         pk_text("##opt", u.fOpt, state, "streamFileOptional");
         RSR_TUT_TARGET("repackage.streams.optional");
-        tip("Optional high-resolution texture mip stream. Keep it beside the RPAK too.");
+        tip("The STARPAK file for the largest texture sizes. Named after the package by itself.");
         const auto named = pk_stream_names(get(state, "name"));
         const bool own = get(state, "streamFileMandatory") != named.first || get(state, "streamFileOptional") != named.second;
         if (own && *pk_str(state, "name"))
@@ -901,12 +856,12 @@ void pk_json_edit(float height)
     RSR_TUT_TARGET("repackage.json.editor");
     pui::pop_font();
     ImGui::BeginDisabled(worker != nullptr);
-    if (pui::primary_button("Apply JSON", pui::Icon::Check))
+    if (pui::primary_button("Apply", pui::Icon::Check))
     {
         Document d;
         d.Parse(u.editText.c_str());
         if (d.HasParseError() || !d.IsObject() || !d.HasMember("files") || !d["files"].IsArray())
-            u.jsonError = "Not a RePak manifest: it needs a JSON object with a files array.";
+            u.jsonError = "This is not a package list. Check the brackets, quotes and commas.";
         else
         {
             u.jsonError.clear();
@@ -1000,7 +955,7 @@ void pk_log(float height)
 void pk_tabs()
 {
     auto &u = pk();
-    static const char *const labels[] = {"Properties", "Manifest JSON"};
+    static const char *const labels[] = {"Properties", "Advanced"};
     const float s = plate::sc(), w = ImGui::GetContentRegionAvail().x, half = w * .5f;
     const ImVec2 o = ImGui::GetCursorScreenPos();
     bool changed = false;
@@ -1050,7 +1005,7 @@ void pk_right()
         ImGui::SameLine(0, m.space_s);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - m.icon_button));
         ImGui::BeginDisabled(worker != nullptr);
-        if (pui::icon_button("save-as", pui::Icon::Download, "Save manifest as..."))
+        if (pui::icon_button("save-as", pui::Icon::Download, "Save list as..."))
             pk_save();
         ImGui::EndDisabled();
     }

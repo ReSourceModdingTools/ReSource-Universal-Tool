@@ -507,9 +507,14 @@ std::wstring pythonCommand()
 {
     return L"\"" + wide(::rsr::python_in_use()) + L"\"";
 }
+/* The packing code, which the command line uses too. */
+fs::path packingScript()
+{
+    return ::rsr::root() / "modules" / "RePackage" / "packing" / "manifest_core.py";
+}
 bool pk_tutorial_keep(const char *action, const std::vector<std::string> &paths, const std::string &path);
 bool run(const char *action, const std::vector<std::string> &paths = {}, const std::string &path = "",
-         bool edit = false)
+         bool edit = false, const char *type = nullptr, int row = -1)
 {
     if (pk_tutorial_keep(action, paths, path))
         return false;
@@ -521,6 +526,11 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
     }
     if (!std::strcmp(action, "add") && paths.size() == 1 && path.empty() && pk_is_manifest(paths[0]))
         return run("open", {}, paths[0]);
+    if (!std::strcmp(action, "build") && (get(state, "outputDir").empty() || get(state, "name").empty()))
+    {
+        status = "Enter the package name and output folder in Properties.";
+        return false;
+    }
     ++projectRevision;
     validationDue = -1;
     Document request(kObjectType);
@@ -551,11 +561,6 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
                         if (companion.IsString())
                             workerGraphInputs.push_back(companion.GetString());
             }
-        if (get(state, "outputDir").empty() || get(state, "name").empty())
-        {
-            status = "Enter the package name and output folder in Properties.";
-            return false;
-        }
         const auto folder = fs::absolute(path_utf8(get(state, "outputDir")));
         const auto name = get(state, "name");
         for (const auto &extension : {".rpak", ".starmap"})
@@ -586,15 +591,20 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
     }
     if (!path.empty())
         request.AddMember("path", Value(path.c_str(), a), a);
+    if (type)
+        request.AddMember("type", Value(type, a), a);
+    if (row >= 0)
+        request.AddMember("row", row, a);
     write(stateFile, json(state));
     write(requestFile, json(request));
-    std::wstring cmd = pythonCommand() + L" \"" + (app / L"manifest_core.py").wstring() + L"\" \"" +
+    std::wstring cmd = pythonCommand() + L" \"" + packingScript().wstring() + L"\" \"" +
                        stateFile.wstring() + L"\" \"" + requestFile.wstring() + L"\"";
     STARTUPINFOW si{sizeof(si)};
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, app.c_str(), &si, &pi))
     {
-        status = "Could not start the manifest engine. See README for Python configuration.";
+        status = "Could not start. Check Python in Settings, then try again.";
+        workerAction.clear();
         return false;
     }
     worker = pi.hProcess;
@@ -618,7 +628,7 @@ void poll()
         load();
         ensureRowIds();
         /* before the session follows it: a failed action must not count as a new manifest */
-        status = code ? "Manifest engine failed; previous session retained." : get(state, "status");
+        status = code ? "Could not finish. Your list is unchanged." : get(state, "status");
         pk_sync_session();
         ++projectRevision;
         ++structRev;
@@ -714,7 +724,7 @@ void pollValidation()
     validationDue = -1;
     write(validationState, json(state));
     write(validationRequest, "{\"action\":\"validate\"}");
-    std::wstring cmd = pythonCommand() + L" \"" + (app / L"manifest_core.py").wstring() + L"\" \"" +
+    std::wstring cmd = pythonCommand() + L" \"" + packingScript().wstring() + L"\" \"" +
                        validationState.wstring() + L"\" \"" + validationRequest.wstring() + L"\"";
     STARTUPINFOW si{sizeof(si)};
     PROCESS_INFORMATION pi{};
@@ -1194,19 +1204,21 @@ void pk_set_version(int v)
     edited();
     ++structRev;
 }
-/* The backend reads repakExe; older sessions stored the override under repackageExe. */
+/* Older sessions stored the override under repakExe. */
 const char *pk_exe_key()
 {
-    return *pk_str(state, "repakExe") || !*pk_str(state, "repackageExe") ? "repakExe" : "repackageExe";
+    return *pk_str(state, "repackageExe") || !*pk_str(state, "repakExe") ? "repackageExe" : "repakExe";
 }
 
-/* ---- disk scan for "On disk, not in manifest" (worker thread) */
+/* ---- disk scan for "In the folder, not added" (worker thread) */
 // Extensions and sidecar rules come from the shared RePackage profile (formats/profiles/formats/rpak-repackage.json),
 // the same file modules/RePackage/packing/manifest_core.py reads.
 struct PkScanRules
 {
     std::set<std::wstring> exts, companions;
     std::map<std::wstring, std::vector<std::wstring>> sidecarOf;
+    std::string rawType; /* takes any file without reading it */
+    std::set<int> rawVersions;
 };
 PkScanRules pk_scan_rules()
 {
@@ -1228,6 +1240,14 @@ PkScanRules pk_scan_rules()
         {
             if (!t.IsObject())
                 continue;
+            if (t.HasMember("raw_file") && t["raw_file"].IsBool() && t["raw_file"].GetBool() && !*pk_str(t, "ext"))
+            {
+                r.rawType = pk_str(t, "type");
+                if (t.HasMember("versions") && t["versions"].IsArray())
+                    for (auto &v : t["versions"].GetArray())
+                        if (v.IsInt())
+                            r.rawVersions.insert(v.GetInt());
+            }
             if (t.HasMember("ext") && t["ext"].IsString() && t["ext"].GetStringLength())
                 r.exts.insert(low(t["ext"].GetString()));
             if (t.HasMember("companions") && t["companions"].IsArray())
@@ -1243,6 +1263,20 @@ PkScanRules pk_scan_rules()
                     if (x.IsString())
                         r.sidecarOf[low(it->name.GetString())].push_back(low(x.GetString()));
     return r;
+}
+/* The type that packs any file unchanged, read once from the shared profile. */
+const PkScanRules &pk_raw_rules()
+{
+    static const PkScanRules rules = pk_scan_rules();
+    return rules;
+}
+const char *pk_raw_type()
+{
+    return pk_raw_rules().rawType.c_str();
+}
+bool pk_raw_fits()
+{
+    return pk_raw_rules().rawVersions.contains(pk_version());
 }
 void pk_scan_run(PkScan &job)
 {
@@ -1434,6 +1468,18 @@ void pk_build_links()
         }
     }
 }
+/* A warning that the link rows and cards already say. */
+bool pk_link_warning(const Value &e, const std::string &warning)
+{
+    if (e.HasMember("links") && e["links"].IsArray())
+        for (const auto &link : e["links"].GetArray())
+        {
+            const std::string path = pk_str(link, "path");
+            if (warning == "External GUID reference: " + path || warning == "Unresolved " + get(link, "type") + ": " + path)
+                return true;
+        }
+    return false;
+}
 /* Cards for what blocks a build and what deserves a look, all from the validation and discovery results. */
 void pk_build_cards()
 {
@@ -1446,12 +1492,12 @@ void pk_build_cards()
         c.row = row;
         c.body = message;
         c.title = row >= 0 ? u.rows[row].name : build ? "Build" : failed ? "Last action" : "Package";
-        c.hint = row < 0 ? (build    ? "The build log is in Manifest JSON."
+        c.hint = row < 0 ? (build    ? "Correct it, then build again. The full log is under Advanced."
                             : failed ? "Correct it, then try again."
                                      : "Check the package settings below.")
                  : !u.rows[row].exists
-                     ? "The file is no longer on disk. Put it back or remove the asset, then validate."
-                     : "Correct it in the source file or in the asset's properties, then validate.";
+                     ? "The file is no longer on disk. Put it back or remove the asset."
+                     : "Correct the source file or the asset's properties. It is checked again by itself.";
         if (row >= 0)
             u.rows[row].tone = pui::Tone::Err;
         u.cards.push_back(std::move(c));
@@ -1470,30 +1516,21 @@ void pk_build_cards()
     {
         PkCard c;
         c.kind = PkCard::Link;
-        c.title = g.onDisk ? "Linked, not added" : "Unresolved link";
+        c.title = g.onDisk ? "Linked, not added" : "Linked file not found";
         c.body = g.path;
         c.hint = "Linked by " + pk_users(g.users) + ". " +
-                 (g.onDisk ? "It is on disk: find companions adds it."
-                           : "It is not under the asset root. Put it there, then find companions.");
+                 (g.onDisk ? "It is in the asset folder: Find linked files adds it."
+                           : "It is not in the asset folder. Put it there, then click Find linked files.");
         c.users = g.users;
         u.cards.push_back(std::move(c));
     }
     for (int i = 0; i < int(u.rows.size()); ++i)
     {
         const auto &e = state["entries"][i];
-        /* the links above already say these */
-        std::unordered_set<std::string> said;
-        if (e.HasMember("links") && e["links"].IsArray())
-            for (const auto &link : e["links"].GetArray())
-            {
-                const std::string path = pk_str(link, "path");
-                said.insert("External GUID reference: " + path);
-                said.insert("Unresolved " + get(link, "type") + ": " + path);
-            }
         std::string notes;
         if (e.HasMember("warnings") && e["warnings"].IsArray())
             for (const auto &w : e["warnings"].GetArray())
-                if (w.IsString() && !said.contains(w.GetString()))
+                if (w.IsString() && !pk_link_warning(e, w.GetString()))
                     notes += (notes.empty() ? "" : "\n") + std::string(w.GetString());
         if (e.HasMember("inspection") && e["inspection"].IsObject() && *pk_str(e["inspection"], "error"))
             notes += (notes.empty() ? "" : "\n") + get(e["inspection"], "error");
@@ -1553,12 +1590,12 @@ void pk_load_build()
     add("RPAK", "The assets", path_utf8(package));
     const auto mandatory = stream("streamFileMandatory"), optional = stream("streamFileOptional");
     if (!mandatory.empty())
-        add("STARPAK", "Required streamed data", folder / mandatory);
+        add("STARPAK", "Large textures, keep it with the RPAK", folder / mandatory);
     if (!optional.empty())
-        add("Optional STARPAK", "High resolution texture mips", folder / optional);
-    add("STARMAP", "Index of the streamed data", fs::path(path_utf8(package)).replace_extension(".starmap"));
+        add("Optional STARPAK", "Largest textures, keep it with the RPAK", folder / optional);
+    add("STARMAP", "Index of the large textures", fs::path(path_utf8(package)).replace_extension(".starmap"));
     if (!mandatory.empty())
-        add("STARMAP", "Index of the streamed data", (folder / mandatory).replace_extension(".starmap"));
+        add("STARMAP", "Index of the large textures", (folder / mandatory).replace_extension(".starmap"));
 }
 void pk_highlight()
 {
@@ -1634,13 +1671,13 @@ void pk_rebuild()
             if (auto dot = r.name.find_last_of('.'); dot != std::string::npos && dot > 0)
                 r.name.resize(dot);
             if (r.path.empty())
-                r.folder = "Outside asset root";
+                r.folder = "Outside the asset folder";
             else
             {
                 auto p = r.path;
                 std::replace(p.begin(), p.end(), '\\', '/');
                 const auto s = p.find_last_of('/');
-                r.folder = s == std::string::npos ? "Asset root" : p.substr(0, s);
+                r.folder = s == std::string::npos ? "Asset folder" : p.substr(0, s);
             }
             std::error_code ec;
             const auto src = path_utf8(r.source);
@@ -1667,12 +1704,11 @@ void pk_rebuild()
                         r.facts.push_back(std::string(words) + value);
                 };
                 fact("", pk_str(e["inspection"], "file_format"));
-                fact("File version ", pk_str(e["inspection"], "file_version_label"));
-                fact("Output version ", pk_str(e["inspection"], "version_label"));
+                fact("", r.sizeText);
             }
             if (e.HasMember("companions") && e["companions"].IsArray() && !e["companions"].Empty())
                 r.facts.push_back(std::to_string(e["companions"].Size()) +
-                                  (e["companions"].Size() == 1 ? " companion" : " companions"));
+                                  (e["companions"].Size() == 1 ? " file with it" : " files with it"));
             {
                 const char *ff = e.HasMember("inspection") && e["inspection"].IsObject()
                                      ? pk_str(e["inspection"], "file_format")
@@ -1865,7 +1901,7 @@ void pk_build()
     if (!pk().packerFound)
     {
         pk().rightTab = 0;
-        status = "Choose RePackage.exe in Properties.";
+        status = "RePackage.exe is missing. Choose it in Properties.";
         return;
     }
     run("build");
@@ -1877,6 +1913,15 @@ void pk_add()
     auto p = pick(false, false, true);
     if (!p.empty())
         run("add", p);
+}
+/* Any file, packed unchanged under its own name. */
+void pk_add_unchanged()
+{
+    if (worker)
+        return;
+    auto p = pick(false, false, true);
+    if (!p.empty())
+        run("add", p, "", false, pk_raw_type());
 }
 void pk_discover()
 {
@@ -1913,7 +1958,7 @@ void pk_sync_session()
     auto &u = pk();
     if (workerAction != "build")
         u.lastBuildOpen = false;
-    if (status.starts_with("Error") || status.starts_with("Manifest engine failed"))
+    if (status.starts_with("Error") || status.starts_with("Could not"))
     {
         if (workerAction == "open" && u.jsonMode == 1)
             u.jsonError = status;
@@ -1961,13 +2006,13 @@ void pk_on_worker_done(bool build, bool passed)
     }
     else
     {
-        pui::notify(pui::NotifyKind::Err, "RPAK build failed", "Read the build log in Manifest JSON", "Details",
+        pui::notify(pui::NotifyKind::Err, "RPAK build failed", "Properties says why", "Details",
                     [](void *) {
-                        pk().rightTab = 1;
-                        pk().logOpen = true;
+                        pk().rightTab = 0;
+                        pk_clear();
                     });
-        u.rightTab = 1;
-        u.logOpen = true;
+        u.rightTab = 0;
+        clearSelection();
     }
 }
 void pk_register_palette()
@@ -1997,22 +2042,23 @@ void pk_register_palette()
         pal::add(std::move(e));
     };
     add("build", "Build RPAK", "pack repak compile output starpak", pui::Icon::Play, &pk_build, true);
-    add("validate", "Validate manifest", "check errors", pui::Icon::Check, &pk_validate, true);
+    add("validate", "Check the package", "validate errors problems", pui::Icon::Check, &pk_validate, true);
     add("add", "Add files", "assets import browse", pui::Icon::Plus, &pk_add, true);
-    add("companions", "Find companions", "vg phy uber rson sidecar discover", pui::Icon::Link, &pk_discover, true);
+    add("add-unchanged", "Add files unchanged", "raw wrap any file", pui::Icon::Plus, &pk_add_unchanged, true);
+    add("companions", "Find linked files", "companions textures shaders physics", pui::Icon::Link, &pk_discover, true);
     add("open-output", "Open output folder", "export show explorer rpak", pui::Icon::Folder, &pk_open_output, false);
-    add("new", "New manifest", "empty reset", pui::Icon::File, &pk_new, true);
-    add("open", "Open manifest", "load json build", pui::Icon::Folder, &pk_open, true);
-    add("save", "Save manifest", "json write export", pui::Icon::Download, &pk_save, true);
+    add("new", "New list", "empty reset", pui::Icon::File, &pk_new, true);
+    add("open", "Open list", "load json build", pui::Icon::Folder, &pk_open, true);
+    add("save", "Save list", "json write export", pui::Icon::Download, &pk_save, true);
     add("select-all", "Select all assets", "selection", pui::Icon::Check, &pk_select_all, true);
     add("clear", "Clear selection", "deselect", pui::Icon::Close, &pk_clear, false);
     add("remove", "Remove selected assets", "delete entries", pui::Icon::Trash, &pk_remove, true);
-    add("rescan", "Rescan asset root", "on disk not in manifest refresh", pui::Icon::Refresh, &pk_rescan, false);
+    add("rescan", "Look for new files", "asset root rescan refresh disk", pui::Icon::Refresh, &pk_rescan, false);
     add(
         "properties", "Show Properties", "panel package asset", pui::Icon::Sliders, [] { pk().rightTab = 0; }, false,
         nullptr, pal::Kind::Panel);
     add(
-        "json", "Show Manifest JSON", "panel preview code", pui::Icon::Code, [] { pk().rightTab = 1; }, false, nullptr,
+        "json", "Show Advanced", "manifest json panel preview code text", pui::Icon::Code, [] { pk().rightTab = 1; }, false, nullptr,
         pal::Kind::Panel);
     add(
         "log", "Show build log", "output errors", pui::Icon::Log,
@@ -2028,10 +2074,10 @@ void pk_register_palette()
         "table", "Table view", "columns list", pui::Icon::List, [] { pk().view = 1; }, false, nullptr,
         pal::Kind::Panel);
     add(
-        "target-r5", "Target Apex Season 3, v8", "version game apex legends r5", pui::Icon::Target, [] { pk_set_version(8); },
+        "target-r5", "Target Apex Season 3", "version v8 game apex legends r5", pui::Icon::Target, [] { pk_set_version(8); },
         true);
     add(
-        "target-r2", "Target TF|2, v7", "version game titanfall r2", pui::Icon::Target, [] { pk_set_version(7); },
+        "target-r2", "Target TF|2", "version v7 game titanfall r2", pui::Icon::Target, [] { pk_set_version(7); },
         true);
     add(
         "last-build", "Show the last build", "output files rpak starpak log", pui::Icon::RePackage,
@@ -2282,7 +2328,7 @@ void pk_tutorial_open_kept(void *data)
     const std::string path = *static_cast<const std::string *>(data);
     switch_module(::rsr::state(), pui::Module::RePackage);
     if (worker)
-        pui::notify(pui::NotifyKind::Info, "RePackage is busy", "Open the manifest again when it has finished", "Open",
+        pui::notify(pui::NotifyKind::Info, "RePackage is busy", "Open the list again when it has finished", "Open",
                     &pk_tutorial_open_kept, data);
     else if (run("open", {}, path))
         clearSelection();
@@ -2299,7 +2345,7 @@ bool pk_tutorial_keep(const char *action, const std::vector<std::string> &paths,
     static std::set<std::string> manifests; /* stable addresses: the message keeps a pointer to the path */
     const auto keep_manifest = [&](const std::string &file) {
         auto &kept = const_cast<std::string &>(*manifests.insert(file).first);
-        pui::notify(pui::NotifyKind::Info, "Your manifest is kept", "Click Open when the tutorial has ended", "Open",
+        pui::notify(pui::NotifyKind::Info, "Your list is kept", "Click Open when the tutorial has ended", "Open",
                     &pk_tutorial_open_kept, &kept);
     };
     if (open)
@@ -2608,7 +2654,7 @@ void pk_tutorial_frame()
     RSR_TUT_STATE("repackage.watched_gone", ready && !t.watch.empty() && !watched);
     RSR_TUT_STATE("repackage.version_7", ready && pk_version() == 7);
     RSR_TUT_STATE("repackage.version_8", ready && pk_version() == 8);
-    RSR_TUT_STATE("repackage.links_open", ready && pk_tutorial_is_open("Links and extra fields"));
+    RSR_TUT_STATE("repackage.links_open", ready && pk_tutorial_is_open("Extra settings"));
     RSR_TUT_STATE("repackage.streams_open", ready && pk_tutorial_is_open("Streams"));
     RSR_TUT_STATE("repackage.appearance_open", ready && pk_tutorial_is_open("pk-appearance"));
 }
@@ -2622,7 +2668,7 @@ void pk_status_label()
     if (worker)
     {
         std::snprintf(u.logLabel, sizeof u.logLabel, "%s",
-                      workerAction == "build" ? "Building RPAK" : "Updating manifest");
+                      workerAction == "build" ? "Building RPAK" : "Updating");
         u.logTone = pui::Tone::Accent;
         return;
     }
@@ -2650,7 +2696,7 @@ void pk_status_label()
         return;
     }
     const bool bad =
-        status.starts_with("Error") || status.starts_with("Manifest engine failed") || status.starts_with("Could not");
+        status.starts_with("Error") || status.starts_with("Could not");
     if (status.size() > 56)
     {
         std::snprintf(u.logLabel, sizeof u.logLabel, "%.53s...", status.c_str());
@@ -2666,16 +2712,16 @@ void pk_header()
     pui::Module next = pui::Module::RePackage;
     pui::area_header_begin("repackage-header", pui::Module::RePackage, &next);
     const bool idle = worker == nullptr;
-    if (pui::header_menu_begin("Manifest"))
+    if (pui::header_menu_begin("Package"))
     {
         if (ImGui::IsWindowAppearing())
             RSR_TUT_EVENT("repackage.manifest_menu_opened");
-        if (ImGui::MenuItem("New manifest", "Ctrl+N", false, idle))
+        if (ImGui::MenuItem("New list", "Ctrl+N", false, idle))
             pk_new();
         RSR_TUT_TARGET("repackage.menu.new");
-        if (ImGui::MenuItem("Open manifest...", "Ctrl+O", false, idle))
+        if (ImGui::MenuItem("Open list...", "Ctrl+O", false, idle))
             pk_open();
-        if (ImGui::MenuItem("Save manifest...", "Ctrl+S", false, idle))
+        if (ImGui::MenuItem("Save list...", "Ctrl+S", false, idle))
             pk_save();
         RSR_TUT_TARGET("repackage.menu.save");
         ImGui::Separator();
@@ -2719,11 +2765,14 @@ void pk_header()
             RSR_TUT_EVENT("repackage.assets_menu_opened");
         if (ImGui::MenuItem("Add files...", nullptr, false, idle))
             pk_add();
-        if (ImGui::MenuItem("Find companions", nullptr, false, idle))
+        if (ImGui::MenuItem("Add files unchanged...", nullptr, false, idle && pk_raw_fits()))
+            pk_add_unchanged();
+        tip("For a file RePackage does not know. The game gets it exactly as it is.");
+        if (ImGui::MenuItem("Find linked files", nullptr, false, idle))
             pk_discover();
-        if (ImGui::MenuItem("Validate", nullptr, false, idle))
+        if (ImGui::MenuItem("Check", nullptr, false, idle))
             pk_validate();
-        if (ImGui::MenuItem("Rescan asset root"))
+        if (ImGui::MenuItem("Look for new files"))
             pk_rescan();
         RSR_TUT_CONTROL("repackage.menu.rescan");
         ImGui::Separator();
@@ -2774,7 +2823,7 @@ void pk_header()
         pui::header_gap();
     }
     {
-        static const std::string names[] = {pk_target_name(8) + ", v8", pk_target_name(7) + ", v7"};
+        static const std::string names[] = {pk_target_name(8), pk_target_name(7)};
         static const char *const targets[] = {names[0].c_str(), names[1].c_str()};
         int target = pk_version() == 7 ? 1 : 0;
         ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - u.targetW) * .5f));
@@ -2787,16 +2836,14 @@ void pk_header()
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
             ImGui::SetTooltip(
-                "RPAK version. Only supported asset types can be built for each version. "
-                "Conversion is not performed.");
+                "The game this package is for. Files made for the other game are not converted here, RePort does that.");
     }
     pui::header_gap();
     ImGui::BeginDisabled(!idle);
-    if (pui::secondary_button("Validate", pui::Icon::Check))
+    if (pui::secondary_button("Check", pui::Icon::Check))
         pk_validate();
     ImGui::EndDisabled();
-    tip("Check paths, entry types and required companion files. RePackage's actual build performs final format "
-        "validation.");
+    tip("Look for problems without building. This also runs by itself after each change.");
     pui::HeaderTail tail;
     pk_status_label();
     char shortLog[160];
@@ -2812,9 +2859,8 @@ void pk_header()
         blocked && !u.rows.empty() ? "Resolve what Properties lists first."
         : u.rows.empty()           ? "Add assets first."
         : u.packerFound
-            ? "Run RePackage (Ctrl+B). Creates RPAK and STARPAKs in the output folder. Prior output files are "
-              "backed up in this tool's runs folder."
-            : "Locate RePackage.exe in Properties before building.";
+            ? "Build the package into the output folder (Ctrl+B)."
+            : "RePackage.exe is missing. Choose it in Properties.";
     const int r = pui::area_header_end(tail);
     if (r & pui::HeaderLogClicked)
     {
@@ -2847,10 +2893,10 @@ void pk_dialogs()
             RSR_TUT_EVENT("repackage.guide_opened");
         pui::section_title("REPACKAGE GUIDE");
         ImGui::TextWrapped(
-            "1. Choose the asset root and output folder in Properties.\n"
+            "1. Choose the asset folder and output folder in Properties.\n"
             "2. Add files or drop them anywhere on RePackage.\n"
-            "3. Review detected asset types, output versions, links and warnings.\n"
-            "4. Save a manifest, or click Build RPAK to run RePackage.");
+            "3. Fix what Properties lists, if anything.\n"
+            "4. Click Build RPAK. Save the list if you want to build it again later.");
         RSR_TUT_TARGET_WINDOW("repackage.guide");
         ImGui::EndPopup();
     }
@@ -3016,11 +3062,11 @@ void draw_embedded(const fs::path &base)
 {
     if (!initialized)
     {
-        app = base / "modules/RePort/porting/packing_tool";
         auto session = rsr::workspace_root() / "projects/packing-native";
         if (captureRequested)
             session = fs::temp_directory_path() / ("rut-capture-repackage-" + std::to_string(GetCurrentProcessId()));
         fs::create_directories(session);
+        app = session;
         stateFile = session / "session.json";
         requestFile = session / "request.json";
         validationState = session / "validation-state.json";
@@ -3180,7 +3226,7 @@ void pk_test_fixture(int variant)
     state.AddMember("keepDevOnly", true, a);
     state.AddMember("streamFileMandatory", "paks/Win64/r97_custom.starpak", a);
     state.AddMember("streamFileOptional", "paks/Win64/r97_custom.opt.starpak", a);
-    state.AddMember("repakExe", "", a);
+    state.AddMember("repackageExe", "", a);
     state.AddMember("extra", Value(kObjectType), a);
     state.AddMember("messages", Value(kArrayType), a);
     state.AddMember("errors", Value(kArrayType), a);
@@ -3278,12 +3324,12 @@ void pk_test_fixture(int variant)
         manifest.Accept(w);
         state.AddMember(
             "preview",
-            Value(variant == 2 ? "Resolve validation errors before saving a RePak manifest." : b.GetString(), a), a);
+            Value(variant == 2 ? "Fix the problems in Properties first." : b.GetString(), a), a);
     }
     if (variant == 2)
     {
         state["errors"].PushBack(Value("Add at least one asset", a), a);
-        status = "Choose an asset root, then add assets.";
+        status = "Choose an asset folder, then add assets.";
     }
     else
     {
@@ -3302,10 +3348,10 @@ void pk_test_fixture(int variant)
             state["entries"][1]["source"].SetString("missing/r97_col.json", a);
             Value issue(kObjectType);
             issue.AddMember("row", 1, a);
-            issue.AddMember("message", "missing source missing/r97_col.json", a);
+            issue.AddMember("message", "The file was not found: missing/r97_col.json", a);
             state.AddMember("issues", Value(kArrayType), a);
             state["issues"].PushBack(issue, a);
-            state["errors"].PushBack("Row 2: missing source missing/r97_col.json", a);
+            state["errors"].PushBack("r97_col.json: The file was not found: missing/r97_col.json", a);
             status.clear();
         }
         if (variant == 8)
@@ -3329,8 +3375,8 @@ void packing_test_page(int variant, int frame)
     if (frame == 0)
     {
         initialized = true;
-        app = root() / "modules/RePort/porting/packing_tool";
         const auto dir = executable().parent_path() / "rut-repackage-fixture";
+        app = dir;
         stateFile = dir / "session.json";
         requestFile = dir / "request.json";
         validationState = dir / "validation-state.json";
@@ -3339,8 +3385,6 @@ void packing_test_page(int variant, int frame)
         {
             // Exercise the existing selection and background validation suites in isolation.
             fs::create_directories(dir);
-            fs::copy_file(app / "manifest_core.py", dir / "manifest_core.py", fs::copy_options::overwrite_existing);
-            app = dir;
             if (selectionSelfTest())
                 throw Error("RePackage selection checks failed");
             pk_test_fixture(0);

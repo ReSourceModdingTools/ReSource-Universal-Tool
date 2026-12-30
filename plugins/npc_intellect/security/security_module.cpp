@@ -308,6 +308,8 @@ class SecurityModule final : public Module,
         BodyFacts body;
         if (!hands_ || !hands_->body(who, body))
             return false;
+        if (!hands_->soldiers_clips(who, clip))
+            return false;
         const double yaw = std::atan2(static_cast<double>(facing.y - body.origin.y),
                                       static_cast<double>(facing.x - body.origin.x)) *
                            180 / std::numbers::pi;

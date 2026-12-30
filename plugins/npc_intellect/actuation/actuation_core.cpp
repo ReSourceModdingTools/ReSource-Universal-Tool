@@ -259,6 +259,7 @@ void ActuationCore::clear()
     models_.clear();
     facts_.clear();
     guests_.clear();
+    withheld_.clear();
     ticked_ = -1;
     tick_ = 0;
     salutes_.clear();
@@ -267,6 +268,9 @@ void ActuationCore::clear()
 
 const ModelClips* ActuationCore::table(Handle npc) const
 {
+    // The measured clips are the soldiers'. The model of a Spectre carries them as well.
+    if (lacks(npc).has(Mechanic::chosen_clip))
+        return nullptr;
     const std::string model = hands_.model(npc);
     if (model.empty())
         return nullptr;
@@ -566,7 +570,7 @@ bool ActuationCore::give_model(Handle npc, const std::string& model)
 bool ActuationCore::has_activity(Handle npc, std::string_view activity) const
 {
     ModelSequence found;
-    return hands_.signal_clip(npc, activity, found);
+    return hands_.signal_clip(npc, activity, found) && soldiers_clips(npc, activity);
 }
 
 double ActuationCore::sequence_seconds(Handle npc, std::string_view sequence) const
@@ -588,6 +592,8 @@ bool ActuationCore::play_activity(Handle npc, std::string_view activity, double&
 {
     if (!find(npc))
         return refuse("he is not managed");
+    if (!soldiers_clips(npc, activity))
+        return refuse("a machine gets no clip of the soldiers");
     ModelSequence found;
     if (!hands_.signal_clip(npc, activity, found))
         return refuse("his model has no clip for the activity");
@@ -1312,6 +1318,26 @@ Mechanics ActuationCore::lacks(Handle npc) const
     return hands_.mechanical(npc) ? settings_.mechanical_lacks : Mechanics();
 }
 
+bool ActuationCore::soldiers_clips(Handle npc, std::string_view what) const
+{
+    if (!lacks(npc).has(Mechanic::chosen_clip))
+        return true;
+    const std::string model = hands_.model(npc);
+    if (withheld_.insert(model + "\n" + std::string(what)).second)
+    {
+        hands_.report("a machine has no clip of its own for " + std::string(what) +
+                      ", the soldiers' clip is not played: " + model);
+        Event event;
+        event.kind = "actuation.clip_withheld";
+        event.time = now_;
+        event.source = npc;
+        event.set("model", model);
+        event.set("clip", std::string(what));
+        kernel_.publish(std::move(event));
+    }
+    return false;
+}
+
 bool ActuationCore::unarmed(Handle npc) const
 {
     const SoldierHands* const row = find(npc);
@@ -1552,6 +1578,8 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
     wish.use = clip_use_name(use);
     wish.crouched = facts.stance == Stance::crouched;
     wish.speed = facts.moving ? length(facts.velocity) : 0;
+    if (!soldiers_clips(npc, wish.use))
+        return refuse("a machine gets no clip of the soldiers");
     const ModelClips* const known = table(npc);
     const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr;
     if (!clip)
@@ -1573,6 +1601,8 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
 bool ActuationCore::find_signal(Handle npc, std::string_view activity, bool crouched, double speed, ModelClip& out,
                                 double& seconds) const
 {
+    if (!soldiers_clips(npc, activity))
+        return false;
     const std::string_view wanted = activity;
     const bool moves = speed > 0;
     const auto keeps_up = [&](double forward, double left, double lasts) {

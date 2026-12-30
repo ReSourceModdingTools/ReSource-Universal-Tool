@@ -222,6 +222,12 @@ class Actuation
     {
         return {};
     }
+    // Whether the plugin may pick him clips that were animated for soldiers. If not, `what` is left out and told in the
+    // log once for his model: whoever has no clip of his own for it does without.
+    virtual bool soldiers_clips(Handle, std::string_view) const
+    {
+        return true;
+    }
     // A soldier like the others, but nobody gave him a weapon. Not one who dropped his or gave himself up.
     virtual bool unarmed(Handle) const
     {

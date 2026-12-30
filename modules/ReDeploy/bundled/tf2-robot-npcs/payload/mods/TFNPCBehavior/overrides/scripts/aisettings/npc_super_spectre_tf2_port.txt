@@ -2,6 +2,7 @@
 
 npc_super_spectre_tf2_port
 {
+    TraverseAnimType "super_spectre"
     DefaultModelName "@models/robots/super_spectre/super_spectre_v1.mdl@"
     DefaultModelName_IMC "@models/robots/super_spectre/super_spectre_v1.mdl@"
     DefaultModelName_MIL "@models/robots/super_spectre/super_spectre_v1.mdl@"

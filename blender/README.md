@@ -6,7 +6,7 @@ Blender add-on for animating with Titanfall 2 and Apex Season 3 rigs, from setti
 
 | | Without RUT | With RUT |
 |---|---|---|
-| Character, Weapon, Parent Switch, FK/IK Snapping | Yes | Yes |
+| Control Rig Setup, Weapon, Parent Switch, FK/IK Snapping | Yes | Yes |
 | Bone Orientation | No | Yes |
 | Export models, animations and rigs (RMDL, RSEQ, RRIG) | No | Yes |
 | Pack them into a mod, install it and start the game | No | Yes |
@@ -24,7 +24,7 @@ No game files come with the add-on. It reads what it needs from your installed g
 1. Copy the `resource_weapon_rig_tools` folder into Blender's `scripts/addons` folder. Keep its name, RUT looks for it.
 2. Turn on ReSource Animation Tools in Edit > Preferences > Add-ons.
 3. In the 3D View, press N and open the ReSource tab.
-4. Open the Export section and choose `resource_universal.exe`. It only asks once.
+4. If the Export section asks for it, choose `resource_universal.exe`. It only asks once.
 
 The add-on is plain Python: the folder you install is also the source code.
 
@@ -33,7 +33,7 @@ The add-on is plain Python: the folder you install is also the source code.
 1. Save your .blend file. The mod and the animation are named after it unless you choose other names.
 2. Set the scene's start frame, end frame and frame rate. The whole range is exported.
 3. Close the game. A mod cannot be replaced while the game has its files open.
-4. Select the armature that deforms the mesh, not the control rig that moves it.
+4. Select the armature, its control rig or 1 of its meshes. The Export section says which armature is exported and why.
 5. In Export, tick Model, Animation or both, then press Export and Launch Game.
 
 You don't have to bake. The final pose of every bone is written on every frame, so constraints, IK, drivers and parent switches are all included. Your scene is not changed.
@@ -44,14 +44,17 @@ The mod adds the files to the game, but does not make the game use them: a scrip
 
 | Setting | What it does |
 |---|---|
-| Model | Exports the visible meshes of the armature |
+| Selected or List | Exports what is selected in the 3D View, or every ticked asset of a list |
+| Model | Exports the visible, ticked meshes of the armature |
 | Collision | Players and bullets hit the model, see Collision below |
-| Animation | Exports the scene's frame range |
-| Remove bone from animation | Takes a bone out of the animation, see below |
+| Animation | Exports the motion of the armature |
+| Camera perspective | First person or Third person, see below |
+| Animations | Scene makes 1 animation of the scene's frame range. Actions makes 1 of every ticked action of the armature |
+| Leave out bones | Takes bones out of the animation, see below |
 | Props | Exports held objects on their own, see Props below |
 | Name | Name of the animation in the game. Empty uses the name of the .blend file |
-| View | First person, third person or automatic |
-| Loop | The animation repeats in the game |
+| Loop | The animation starts again when it ends, for idle and walk. Leave it off for animations that play once or that a script plays in a sequence. With Actions, every animation has its own switch |
+| Format | Game files, or QC and SMD: the text files that ReMDL and StudioMDL build game files from |
 | Export to | Where the files go, see below |
 
 **Export to**
@@ -67,6 +70,10 @@ The mod adds the files to the game, but does not make the game use them: a scrip
 - Save Rig Only: saves the selected armature as an `.rrig` file.
 
 Select a mesh without an armature to export it as a model that doesn't move.
+
+### Several assets at once
+
+Choose List, select objects in the 3D View and press +. Tick what you want to export. Give assets the same group to tick them together and to save them in 1 folder of that name. Every asset keeps its own meshes, animations and camera perspective.
 
 ### Collision
 
@@ -86,7 +93,7 @@ Type the name of a bone, or click it with the eyedropper. Separate several names
 
 The exported rig and model lose the bone too, because an animation needs exactly the bones of its rig. Parts of the mesh that followed it follow the closest remaining bone above it. An animation without one of Respawn's bones only plays on the exported rig, not on Respawn's models. Props keep the bones you chose for them.
 
-For animation SMDs you already have, use Fix SMD.
+For animation SMDs you already have, use Fix SMD files.
 
 ### Props
 
@@ -115,15 +122,21 @@ knife.SetParent( player.GetFirstPersonProxy(), "KNIFE", false, 0.0 )
 knife.Anim_Play( "animseq/blender/my_scene/knife/my_animation.rseq" )
 ```
 
-### First person
+### Camera perspective
 
-Automatic view picks first person when the scene camera is attached to a bone of the rig, and third person otherwise. If you choose First person yourself without such a camera, the rig needs a bone called `jx_c_camera`.
+First person is the default: the animation is placed around the camera, like the game's own first person animations. The rig needs a bone called `jx_c_camera`, or the scene camera attached to one of its bones. Choose Third person for everything that is seen from outside.
+
+### Arms cut open near the camera
+
+The game does not draw what is closer to the camera than near Z, normally 7 units, so hands and weapons close to the camera are cut open. A script can change it with `player.SetAnimNearZ( value )`, from above 0 up to 16. Lower shows more, and Respawn uses 1 for close work. `player.ClearAnimNearZ()` goes back to normal.
+
+It only counts while the player itself plays an animation, so give the sequence a third person animation as well as the first person one. The button in this part of the Export section copies a script that does all of it.
 
 ### Rigs
 
 The model and its animations use 1 rig, which is exported with them. If the skeleton is built on one of Respawn's, their bones keep the game's own rest pose and hierarchy, also when you stood the rig up, put it in a T-pose or removed parents in Blender. Your own skeletons keep the rest pose and hierarchy they have in Blender.
 
-An animation without a model can also be made for a rig that is already in the game. Untick Model and tick **Only Respawn's bones**. The animation then has exactly the bones of that rig, in the same order and with the same parents: your extra bones are left out, and missing ones are added in the rig's rest pose. The pose stays the same, because every line is calculated from the final position of the bone. This matters because an animation with 1 bone more or less than its rig crashes the game. The closest rig is used unless you choose one, and rigs from your installed mods are included.
+An animation without a model can also be made for a rig that is already in the game. Untick Model, open Leave out bones and tick **Only Respawn's bones**. The animation then has exactly the bones of that rig, in the same order and with the same parents: your extra bones are left out, and missing ones are added in the rig's rest pose. The pose stays the same, because every line is calculated from the final position of the bone. This matters because an animation with 1 bone more or less than its rig crashes the game. The closest rig is used unless you choose one, and rigs from your installed mods are included.
 
 If you change the rig later, older animations in the same mod no longer fit. They are taken out, and the result box lists which ones to export again.
 
@@ -132,9 +145,9 @@ If you change the rig later, older animations in the same mod no longer fit. The
 - Bone scale is not exported.
 - Vertices without weights follow the first bone.
 
-### Fix SMD
+### Fix SMD files
 
-For animation SMDs you exported earlier, also from other add-ons. Press Fix SMD, select 1 or more files and choose the rig on the right, or leave it empty for the closest one. The fixed file is saved beside the original with `_respawn` at the end of its name and has exactly the bones and hierarchy of the rig. The original file is not changed.
+For animation SMDs you already have, also from other add-ons. An animation only plays on a rig with exactly the same bones, so this gives the file the bones and hierarchy of a rig in the game. Open Fix SMD files, choose the rig or leave the field empty for the closest one, then choose 1 or more files. The result says which rig was used. The fixed file is saved beside the original with `_respawn` at the end of its name. The original file is not changed.
 
 Remove bone from animation is there too. To only remove bones and leave the rest of the file as it is, turn off Match a rig in the game. That file is saved with `_removed` at the end of its name.
 
@@ -149,16 +162,16 @@ Remove bone from animation is there too. To only remove bones and leave the rest
 
 The result box says which materials are new, which images are missing on disk, and which materials only show in certain levels or need another mod to stay on.
 
-## Character
+## Control Rig Setup
 
-Select an imported skeleton, then choose 1 of 2 ways.
+An imported character only has the bones of the game. A control rig gives it handles that are easy to animate. Select the character's armature, then choose 1 of 2 ways.
 
-**Use my rig**, for a scene that has your own control rig, named `ArmatureCustom`:
+**I need a control rig**: choose Auto Detect, Pilot or Northstar, then press Generate Control Rig. The imported skeleton is kept. The switches between FK and IK are in the FK/IK Snapping section.
+
+**I have my own control rig**, in the same scene, in a T-pose and called `ArmatureCustom`:
 
 1. Convert A-Pose to T-Pose. This changes the skeleton's rest pose together with its meshes and removes the bone parents.
 2. Connect to ArmatureCustom. The skeleton now follows your control rig.
-
-**Make a new rig**: choose Auto Detect, Pilot or Northstar, then press Generate Control Rig. The imported skeleton is kept. Switch between IK and FK on the bone called `SettingsBone`.
 
 ## Weapon
 
@@ -180,21 +193,26 @@ Changes what a bone or object follows without moving it, for example a magazine 
 1. Select the bone in Pose Mode and go to the frame of the switch.
 2. Click the new parent in the list, or World (no parent).
 
-| Setting | What it does |
-|---|---|
-| Until Next Switch | The switch lasts until the next one |
-| Frame Range | The switch lasts from Start to End. Restore After Range then returns to the old parent |
-| Existing Keys | Corrects only the frames that have keys, so the curves stay easy to edit |
-| Every Frame | Keys every frame. Use it when the motion between keys must match exactly |
-| Hold Frame Before | Keys the old parent 1 frame before the switch, so earlier motion doesn't drift |
-| Auto Keep World Transform | Keeps the bone in place when you edit a Child Of constraint by hand |
-| Key Compensation | Also keys that correction when the bone is animated or Auto Keying is on |
+The motion stays the same and the keys are set for you.
 
-World Motion: Capture remembers how the selection moves from Start to End. Change the parents or constraints, then press Restore to get the same motion back.
+| Options | What it does |
+|---|---|
+| Lasts: Until Next Switch | The switch lasts until the next one |
+| Lasts: Frame Range | The switch lasts from Start to End. Restore After Range then returns to the old parent |
+| Correct: Existing Keys | Corrects only the frames that have keys, so the curves stay easy to edit |
+| Correct: Every Frame | Keys every frame. Use it when the motion between keys must match exactly |
+| Hold Frame Before | Keys the old parent 1 frame before the switch, so earlier motion doesn't drift |
+| Stay in Place When I Edit a Parent | The bone doesn't move when you change a Child Of constraint by hand. Poses you have not keyed yet are kept |
+| Key It Too | Also keys that correction when the bone is animated or Auto Keying is on |
+
+Remember Motion: Remember stores how the selection moves from Start to End. Change the parents or constraints, then press Bring Back to get the same motion back.
 
 ## FK/IK Snapping
 
-Matches 1 set of controls to the other, so an arm or leg doesn't jump when you switch between FK and IK. In Pose Mode, press FK → IK to move the FK controls to the IK pose, or IK → FK for the other way round.
+FK: you turn each bone of the limb. Good for swinging. IK: you move the hand or foot and the limb follows. Good for holding and standing. The pictures in the panel show both.
+
+- On a rig made with Generate Control Rig, click the switch of a limb. The pose stays the same.
+- On your own rig, press Move FK controls to IK pose or Move IK controls to FK pose before you switch, so the limb doesn't jump. Key the controls afterwards.
 
 For your own rig, enter the bone names of each arm and leg under Bone Settings: 3 FK bones, 3 deformation bones, the IK target and the IK pole.
 
@@ -223,6 +241,7 @@ Checks that every bone of a deformation armature is turned like the real one in 
 | A file of ... is in use | Close the game, then export again |
 | The game already has a mod called ... | That mod was not made by this add-on. Choose another name |
 | First person needs a bone called jx_c_camera | Add the bone, attach the scene camera to the rig, or choose Third person |
+| No animation of ... is ticked | Tick 1 in the list of animations, or choose Scene |
 | Images missing on disk | File > External Data > Find Missing Files, then export again |
 | No rig in the game matches ... | Choose the rig yourself. The skeleton may have been changed too much to recognize |
 | No rig in the game has bones with these names | A skeleton of your own has nothing to match. Otherwise give the bones the names of the game |

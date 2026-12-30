@@ -19,6 +19,9 @@ from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty, 
 from bpy_extras import anim_utils
 from mathutils import Euler, Matrix
 
+from .unkeyed import Edits
+from .weapon import wrapped_label
+
 ALL_ROT = ("rotation_quaternion", "rotation_axis_angle", "rotation_euler")
 _esc = bpy.utils.escape_identifier
 
@@ -92,13 +95,24 @@ class Owner:
                 for kp in fc.keyframe_points}
 
     def transform_key_frames(self):
-        return self._frames({self.prefix + p for p in ("location", "scale") + ALL_ROT})
+        return self._frames(self.transform_paths())
 
     def infl_path(self, c):
         return self.prefix + f'constraints["{_esc(c.name)}"].influence'
 
+    def driven(self, c):
+        """A driver sets this influence, so it can't be keyed here."""
+        ad = self.ob.animation_data
+        return bool(ad) and any(d.data_path == self.infl_path(c) for d in ad.drivers)
+
+    def transform_paths(self):
+        return {self.prefix + p for p in ("location", "scale") + ALL_ROT}
+
+    def influence_paths(self):
+        return {self.infl_path(c) for c in self.childofs()}
+
     def switch_key_frames(self):
-        return self._frames({self.infl_path(c) for c in self.childofs()})
+        return self._frames(self.influence_paths())
 
     def has_anim(self):
         return bool(self.transform_key_frames() or self.switch_key_frames())
@@ -266,19 +280,21 @@ def solve(pairs, vl, rounds=32):
     return False
 
 
-def pin_world(scene, vl, per_frame, keying=True):
-    """per_frame: {frame: [(owner, world_matrix)]}. Solves (and keys) frame by frame.
+def pin_world(vl, per_frame, edits):
+    """per_frame: {frame: [(owner, world_matrix)]}. Solves and keys frame by frame.
     Frames that already match get shape-preserving keys, so untouched motion stays identical."""
     ok = True
     for f in sorted(per_frame):
-        if keying:
-            scene.frame_set(f)
+        edits.go(f, vl)
         pairs = per_frame[f]
-        matched = {o.key for o, d in pairs if _close(o.world(), d)}
+        # A pose that is not keyed yet is not on the curve, so its key takes the pose itself.
+        matched = {o.key for o, d in pairs if _close(o.world(), d)
+                   and not (f == edits.frame and edits.has(o.ob, o.transform_paths()))}
         ok &= solve(pairs, vl)
-        if keying:
-            for o, _ in pairs:
-                o.key_transforms(f, preserve=o.key in matched)
+        for o, _ in pairs:
+            o.key_transforms(f, preserve=o.key in matched)
+            if f == edits.frame:
+                edits.drop(o.ob, o.transform_paths())
     return ok
 
 
@@ -340,6 +356,7 @@ def run_switch(scene, vl, plans, bake='KEYS', hold=True, restore=False):
     global _suspend
     _suspend += 1
     f0 = scene.frame_current
+    edits = Edits(scene)
     try:
         for p in plans:
             o, s, e = p.owner, p.start, p.end
@@ -355,10 +372,11 @@ def run_switch(scene, vl, plans, bake='KEYS', hold=True, restore=False):
             p.frames = fr - p.bounds
             if p.revert:
                 set_state(o, p.revert, f0)
+                edits.drop(o.ob, o.influence_paths())
 
         snap = {}
         for f in sorted(set().union(*(p.frames | p.bounds for p in plans))):
-            scene.frame_set(f)
+            edits.go(f, vl)
             for p in plans:
                 if f in p.frames or f in p.bounds:
                     o = p.owner
@@ -366,7 +384,7 @@ def run_switch(scene, vl, plans, bake='KEYS', hold=True, restore=False):
 
         # boundary frames first: shape-preserving keys, before anything inside the span moves
         for f in sorted(set().union(*(p.bounds for p in plans))):
-            scene.frame_set(f)
+            edits.go(f, vl)
             for p in plans:
                 if f in p.bounds:
                     p.owner.key_transforms(f, preserve=True)
@@ -376,6 +394,8 @@ def run_switch(scene, vl, plans, bake='KEYS', hold=True, restore=False):
             if p.apply:
                 set_state(o, p.apply, influence=False)
             for c in o.childofs():
+                if o.driven(c):
+                    continue
                 if p.new is None:
                     if p.apply and c.name in p.apply and o.fcurve(o.infl_path(c)) is None:
                         c.influence = p.apply[c.name][0]
@@ -387,14 +407,16 @@ def run_switch(scene, vl, plans, bake='KEYS', hold=True, restore=False):
                                     preserve=True, stepped=False)
                 o.delete_influence_keys(c, p.switch, p.infl_end)
                 o.key_influence(c, p.switch, p.new.get(c.name, snap[p.switch, o.key][1][c.name]))
+            if p.new is not None:
+                edits.drop(o.ob, o.influence_paths())
 
         per_frame = {}
         for p in plans:
             for f in p.frames:
                 per_frame.setdefault(f, []).append((p.owner, snap[f, p.owner.key][0]))
-        return pin_world(scene, vl, per_frame, keying=True)
+        return pin_world(vl, per_frame, edits)
     finally:
-        scene.frame_set(f0)
+        edits.go(f0, vl)
         _suspend -= 1
         refresh_cache(scene, vl)
 
@@ -443,6 +465,8 @@ def _user_changed(o, frame, scene):
     """True if an influence change came from the user rather than from F-curve evaluation."""
     autokey = scene.tool_settings.use_keyframe_insert_auto
     for c in o.childofs():
+        if o.driven(c):
+            continue
         fc = o.fcurve(o.infl_path(c))
         if fc is None:
             return True
@@ -479,6 +503,19 @@ def _on_depsgraph(scene, depsgraph):
         if bpy.app.timers.is_registered(_flush):
             bpy.app.timers.unregister(_flush)
         bpy.app.timers.register(_flush, first_interval=0.25)  # debounce slider drags
+
+
+def _playing():
+    wm = bpy.context.window_manager
+    return any(win.screen.is_animation_playing for win in (wm.windows if wm else ()))
+
+
+@persistent
+def _on_frame(scene, depsgraph=None):
+    """The first edit on a new frame is compared with how that frame was before it."""
+    if _suspend or not scene.psw.auto_compensate or _playing():
+        return
+    refresh_cache(scene, depsgraph.view_layer if depsgraph else bpy.context.view_layer)
 
 
 def compensate(scene, vl, o, old):
@@ -553,21 +590,22 @@ def _on_reset(*_):
 
 class PSW_Settings(bpy.types.PropertyGroup):
     span: EnumProperty(name="Span", default='SEGMENT', items=[
-        ('SEGMENT', "Until Next Switch", "From the current frame up to the next switch key"),
-        ('RANGE', "Frame Range", "Only inside Start-End, the old parent is restored after End")])
+        ('SEGMENT', "Until Next Switch", "From the current frame until the next switch"),
+        ('RANGE', "Frame Range", "Only from Start to End")])
     frame_start: IntProperty(name="Start", default=1)
     frame_end: IntProperty(name="End", default=250)
     bake: EnumProperty(name="Keys", default='KEYS', items=[
-        ('KEYS', "Existing Keys", "Re-solve only frames that already have keys (keeps curves editable)"),
-        ('EVERY', "Every Frame", "Bake every frame (exact world motion everywhere)")])
+        ('KEYS', "Existing Keys", "Only change frames that already have keys. The curves stay easy to edit"),
+        ('EVERY', "Every Frame", "Set a key on every frame. Use it when the motion between keys must match exactly")])
     hold_before: BoolProperty(name="Hold Frame Before", default=True,
-                              description="Key the old state one frame before the switch so earlier animation can't drift")
+                              description="Set a key for the old parent 1 frame before the switch, so earlier motion stays the same")
     restore_after: BoolProperty(name="Restore After Range", default=True,
-                                description="Key the original parent again one frame after End")
-    auto_compensate: BoolProperty(name="Auto Keep World Transform", default=True,
-                                  description="Any Child Of edit (influence, target, inverse, new constraint) keeps the world transform")
-    auto_key: BoolProperty(name="Key Compensation", default=True,
-                           description="When the owner is animated or Auto Keying is on, key the compensation as a proper switch")
+                                description="Go back to the old parent 1 frame after End")
+    auto_compensate: BoolProperty(name="Stay in Place When I Edit a Parent", default=True,
+                                  description="When you change a Child Of constraint yourself, for example its influence or target, "
+                                              "the bone or object does not move")
+    auto_key: BoolProperty(name="Key It Too", default=True,
+                           description="Set keys for that correction when it is animated or Auto Keying is on")
     snapshot: StringProperty(options={'HIDDEN'})
 
 
@@ -614,6 +652,9 @@ class PSW_OT_switch(bpy.types.Operator):
             cs = o.childofs()
             if not cs:
                 continue
+            if any(o.driven(c) for c in cs):
+                skipped.append(f"{o.label} (a driver sets its parent)")
+                continue
             pick = None
             if ref:
                 m = ([c for c in cs if c.target == ref[0] and c.subtarget == ref[1]]
@@ -626,12 +667,12 @@ class PSW_OT_switch(bpy.types.Operator):
             s, e = (f, segment_end(o, f, scene)) if st.span == 'SEGMENT' else (st.frame_start, st.frame_end)
             plans.append(Plan(o, s, max(s, e), new))  # switch = start, influence span = [start, end]
         if not plans:
-            self.report({'WARNING'}, "No selected item has a matching Child Of constraint")
+            self.report({'WARNING'}, "Nothing to switch: " + (", ".join(skipped) or "no selected item has a Child Of constraint"))
             return {'CANCELLED'}
         ok = run_switch(scene, context.view_layer, plans, st.bake, st.hold_before,
                         st.span == 'RANGE' and st.restore_after)
         if skipped:
-            self.report({'WARNING'}, "Skipped (no matching parent): " + ", ".join(skipped))
+            self.report({'WARNING'}, "Skipped, no matching parent: " + ", ".join(skipped))
         if not ok:
             self.report({'WARNING'}, "Some frames could not be matched exactly (locked/limited channels?)")
         return {'FINISHED'}
@@ -662,13 +703,13 @@ class PSW_OT_capture(bpy.types.Operator):
         if not owners:
             return {'CANCELLED'}
         frames = {o.key: _range_frames(o, st.frame_start, st.frame_end, st.bake) for o in owners}
-        data, f0 = {}, scene.frame_current
+        data, edits = {}, Edits(scene)
         for f in sorted(set().union(*frames.values())):
-            scene.frame_set(f)
+            edits.go(f, context.view_layer)
             for o in owners:
                 if f in frames[o.key]:
                     data.setdefault("\t".join(o.key), {})[str(f)] = [x for row in o.world() for x in row]
-        scene.frame_set(f0)
+        edits.go(edits.frame, context.view_layer)
         st.snapshot = json.dumps(data)
         self.report({'INFO'}, f"Captured {len(owners)} item(s)")
         return {'FINISHED'}
@@ -694,12 +735,12 @@ class PSW_OT_restore(bpy.types.Operator):
                 continue
             for f, flat in frames.items():
                 per_frame.setdefault(int(f), []).append((o, Matrix([flat[i:i + 4] for i in range(0, 16, 4)])))
-        f0 = scene.frame_current
+        edits = Edits(scene)
         _suspend += 1
         try:
-            ok = pin_world(scene, context.view_layer, per_frame)
+            ok = pin_world(context.view_layer, per_frame, edits)
         finally:
-            scene.frame_set(f0)
+            edits.go(edits.frame, context.view_layer)
             _suspend -= 1
             refresh_cache(scene, context.view_layer)
         if not ok:
@@ -725,45 +766,58 @@ class PSW_PT_panel(bpy.types.Panel):
     def draw(self, context):
         lay, st = self.layout, context.scene.psw
         o = active_owner(context)
-        box = lay.box()
-        cs = o.childofs() if o else []
+        if o is None:
+            lay.label(text="Select a bone or an object", icon='INFO')
+            return
+        cs = o.childofs()
+        lay.label(text=o.label, icon='BONE_DATA' if o.pb is not None else 'OBJECT_DATA')
         if not cs:
-            box.label(text="Active item has no Child Of", icon='INFO')
-        else:
-            box.label(text=o.label, icon='BONE_DATA' if o.pb is not None else 'OBJECT_DATA')
-            col = box.column(align=True)
-            for c in cs:
-                row = col.row(align=True)
-                on = c.influence > 0.5 and not c.mute
-                row.operator("psw.switch", text=_clabel(c), icon='CHECKBOX_HLT' if on else 'CHECKBOX_DEHLT',
-                             depress=on).constraint = c.name
-                row.prop(c, "influence", text="")
-            col.operator("psw.switch", text="World (no parent)", icon='WORLD').constraint = ""
-        col = lay.column()
-        col.prop(st, "span", text="")
-        if st.span == 'RANGE':
-            row = col.row(align=True)
-            row.prop(st, "frame_start")
-            row.prop(st, "frame_end")
-            row.operator("psw.scene_range", text="", icon='PREVIEW_RANGE')
-            col.prop(st, "restore_after")
-        col.prop(st, "bake", text="")
-        col.prop(st, "hold_before")
-        box = lay.box()
-        box.label(text="World Motion (uses Start-End)")
-        if st.span != 'RANGE':
-            row = box.row(align=True)
-            row.prop(st, "frame_start")
-            row.prop(st, "frame_end")
-            row.operator("psw.scene_range", text="", icon='PREVIEW_RANGE')
-        row = box.row(align=True)
-        row.operator("psw.capture", text="Capture", icon='REC')
-        row.operator("psw.restore", text="Restore", icon='LOOP_BACK')
-        box = lay.box()
-        box.prop(st, "auto_compensate")
-        sub = box.row()
-        sub.active = st.auto_compensate
-        sub.prop(st, "auto_key")
+            wrapped_label(lay.column(align=True), context, "It has no parents to switch between. Add a Child Of constraint "
+                          "for each parent, for example 1 for the hand and 1 for the weapon.")
+            return
+        lay.label(text=f"Follows from frame {context.scene.frame_current}:")
+        col = lay.column(align=True)
+        col.scale_y = 1.2
+        for c in cs:
+            on = c.influence > 0.5 and not c.mute
+            col.operator("psw.switch", text=_clabel(c), icon='RADIOBUT_ON' if on else 'RADIOBUT_OFF', depress=on).constraint = c.name
+        free = not any(c.influence > 0.5 and not c.mute for c in cs)
+        col.operator("psw.switch", text="World (no parent)", icon='RADIOBUT_ON' if free else 'RADIOBUT_OFF', depress=free).constraint = ""
+        part = lay.column(align=True)
+        part.active = False
+        ends = f"from frame {st.frame_start} to {st.frame_end}" if st.span == 'RANGE' else "until the next switch"
+        wrapped_label(part, context, f"Click a parent to switch, {ends}. The motion stays the same and the keys are set for you.")
+        head, body = lay.panel("PSW_options", default_closed=True)
+        head.label(text="Options")
+        if body:
+            col = body.column()
+            col.prop(st, "span", text="Lasts")
+            if st.span == 'RANGE':
+                self.frames(col, st)
+                col.prop(st, "restore_after")
+            col.prop(st, "bake", text="Correct")
+            col.prop(st, "hold_before")
+            col.separator()
+            col.prop(st, "auto_compensate")
+            sub = col.row()
+            sub.active = st.auto_compensate
+            sub.prop(st, "auto_key")
+        head, body = lay.panel("PSW_motion", default_closed=True)
+        head.label(text="Remember Motion")
+        if body:
+            wrapped_label(body.column(align=True), context, "Remember how the selection moves, change parents or constraints, "
+                          "then bring the same motion back.")
+            self.frames(body, st)
+            row = body.row(align=True)
+            row.operator("psw.capture", text="Remember", icon='REC')
+            row.operator("psw.restore", text="Bring Back", icon='LOOP_BACK')
+
+    @staticmethod
+    def frames(layout, st):
+        row = layout.row(align=True)
+        row.prop(st, "frame_start")
+        row.prop(st, "frame_end")
+        row.operator("psw.scene_range", text="", icon='PREVIEW_RANGE')
 
 
 class PSW_PT_bone_constraints(bpy.types.Panel):
@@ -773,6 +827,7 @@ class PSW_PT_bone_constraints(bpy.types.Panel):
     bl_context = "bone_constraint"
     bl_order = 0
     draw = PSW_PT_panel.draw
+    frames = staticmethod(PSW_PT_panel.frames)
 
 
 class PSW_PT_object_constraints(bpy.types.Panel):
@@ -782,11 +837,14 @@ class PSW_PT_object_constraints(bpy.types.Panel):
     bl_context = "constraint"
     bl_order = 0
     draw = PSW_PT_panel.draw
+    frames = staticmethod(PSW_PT_panel.frames)
 
 
 classes = (PSW_Settings, PSW_OT_switch, PSW_OT_scene_range, PSW_OT_capture, PSW_OT_restore, PSW_PT_panel,
            PSW_PT_bone_constraints, PSW_PT_object_constraints)
 _HANDLERS = ((bpy.app.handlers.depsgraph_update_post, _on_depsgraph),
+             (bpy.app.handlers.frame_change_post, _on_frame),
+             (bpy.app.handlers.animation_playback_post, _on_frame),
              (bpy.app.handlers.undo_post, _on_reset),
              (bpy.app.handlers.redo_post, _on_reset),
              (bpy.app.handlers.load_post, _on_reset))

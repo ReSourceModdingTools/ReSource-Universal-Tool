@@ -4,22 +4,27 @@
 A model and its animations share 1 rig that is exported with them, so a mod needs nothing else. Everything
 exported to a mod is kept in the user's local ReSource folder; the next export to that mod adds to it.
 """
+import contextlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+from collections import namedtuple
 
 import bpy
 import numpy as np
 from bpy.props import BoolProperty, EnumProperty, PointerProperty, StringProperty
 from mathutils import Matrix
 
-from . import bone_removal, game_materials, game_rigs, props
-from .rig_export import (SOURCE_AXES, ExportError, Prepared, RigBone, controls, compile_rig, moved_by, prepare, read_rig,
-                         rest_heads, rigs_for, saved_tool, signature, some, summary, verify)
-from .props import armature_of, clean
+from . import bone_removal, export_assets, game_materials, game_rigs, props, smd_fix
+from .export_assets import Options, focus, group_path, is_ticked, parts, playing, subject, ticked_clips
+from .rig_export import (SOURCE_AXES, ExportError, Prepared, RigBone, controls, compile_rig, prepare, read_rig,
+                         rest_heads, saved_tool, signature, some, summary, verify,
+                         write_source)
+from .props import clean
+from .unkeyed import Edits
 from .weapon import wrapped_label
 
 EXPORTS = os.path.join(os.path.dirname(game_rigs.STORE), 'blender-exports')
@@ -28,23 +33,6 @@ CAMERA = 'jx_c_camera'
 GAME = 'r5apex.exe'
 DIGITS = ('Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine')
 SKINNED_TYPE = 4
-
-
-# What to export
-
-def subject(context):
-    """(armature or None, its meshes) for the active object. A control rig stands for the armature it moves."""
-    active = context.view_layer.objects.active
-    if active is None:
-        return None, []
-    arm = active if active.type == 'ARMATURE' else armature_of(active) if active.type == 'MESH' else None
-    shown = [ob for ob in context.view_layer.objects if ob.type == 'MESH' and ob.visible_get()]
-    if arm is None:
-        return None, [ob for ob in shown if (ob.select_get() or ob == active) and armature_of(ob) is None]
-    driven = moved_by(arm)
-    if len(driven) == 1:
-        arm = driven[0]
-    return arm, [ob for ob in shown if armature_of(ob) == arm]
 
 
 # Model
@@ -177,6 +165,7 @@ def export_model(context, tool, arm, meshes, frames, folder, stem, cd, choose, c
     for ob in meshes:
         if ob.mode == 'EDIT':
             ob.update_from_editmode()
+    os.makedirs(os.path.join(folder, 'meshes'), exist_ok=True)
     lines, materials, loose = [], {}, 0
     pose = arm.data.pose_position if arm else None
     if arm:
@@ -192,10 +181,11 @@ def export_model(context, tool, arm, meshes, frames, folder, stem, cd, choose, c
                 names.append(chosen[0] if chosen else None)
                 if chosen:
                     materials[chosen[0]] = chosen[1]
-            path = os.path.join(folder, f'mesh{number}.smd')
+            label = f'{clean(ob.name, "mesh")[:48]}_{number}'
+            path = os.path.join(folder, 'meshes', label + '.smd')
             loose += write_mesh(path, ob, arm, frames, names, graph)
             if os.path.isfile(path):
-                lines.append(f'$body "{clean(ob.name, "mesh")[:48]}_{number}" "mesh{number}.smd"')
+                lines.append(f'$body "{label}" "meshes/{label}.smd"')
     finally:
         if arm:
             arm.data.pose_position = pose
@@ -219,64 +209,72 @@ def is_first_person(scene, arm):
                 and (camera.parent == arm or any(camera.parent == rig for rig, _ in controls(arm).values())))
 
 
-def sample(scene, arm, frames, first_person):
-    """Every frame of the scene as the bones' final pose, whatever moves them. Also the bones that are scaled."""
+def has_camera(scene, arm):
+    return bool(arm.data.bones.get(CAMERA)) or is_first_person(scene, arm)
+
+
+def sample(scene, arm, frames, first_person, span):
+    """Every frame of the span as the bones' final pose, whatever moves them. Also the bones that are scaled."""
     prepared, scaled = frames.prepared, set()
     names = [(at, arm.data.bones.get(bone.name) or next(
         (own for own in arm.data.bones if own.name.lower() == bone.name.lower()), None)) for at, bone in enumerate(prepared.bones)]
-    before = scene.frame_current, scene.frame_subframe
     result, start = [], None
-    try:
-        for frame in range(scene.frame_start, scene.frame_end + 1):
-            scene.frame_set(frame)
-            shown = arm.evaluated_get(bpy.context.evaluated_depsgraph_get())
-            world = shown.matrix_world
-            turned = world.to_3x3().to_4x4() if not prepared.built_on_game else world.to_quaternion().to_matrix().to_4x4()
-            size = 1 if not prepared.built_on_game else sum(abs(value) for value in world.to_scale()) / 3
-            if start is None:
-                start = world.translation.copy()
-                if first_person:
-                    camera = arm.data.bones.get(CAMERA) or arm.data.bones[scene.camera.parent_bone]
-                    start += turned.to_3x3() @ camera.head_local * size
-            place = Matrix.Translation((world.translation - start) / size) @ turned
-            posed = []
-            for at, own in names:
-                bone = prepared.bones[at]
-                if own:
-                    matrix = place @ shown.pose.bones[own.name].matrix
-                    if any(abs(value - 1) > 0.01 for value in shown.pose.bones[own.name].matrix.to_scale()):
-                        scaled.add(own.name)
-                    matrix = Matrix.LocRotScale(matrix.translation, matrix.to_quaternion(), None)
-                    posed.append(FACING @ matrix @ prepared.turn)
-                elif bone.parent >= 0:
-                    posed.append(posed[bone.parent] @ bone.local)
-                else:
-                    posed.append(FACING @ place @ frames.bind[at] @ frames.rest[at])
-            result.append([RigBone(bone.name, bone.parent,
-                                   posed[bone.parent].inverted() @ posed[at] if bone.parent >= 0 else posed[at])
-                           for at, bone in enumerate(prepared.bones)])
-    finally:
-        scene.frame_set(before[0], subframe=before[1])
+    for frame in range(span[0], span[1] + 1):
+        scene.frame_set(frame)
+        shown = arm.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        world = shown.matrix_world
+        turned = world.to_3x3().to_4x4() if not prepared.built_on_game else world.to_quaternion().to_matrix().to_4x4()
+        size = 1 if not prepared.built_on_game else sum(abs(value) for value in world.to_scale()) / 3
+        if start is None:
+            start = world.translation.copy()
+            if first_person:
+                camera = arm.data.bones.get(CAMERA) or arm.data.bones[scene.camera.parent_bone]
+                start += turned.to_3x3() @ camera.head_local * size
+        place = Matrix.Translation((world.translation - start) / size) @ turned
+        posed = []
+        for at, own in names:
+            bone = prepared.bones[at]
+            if own:
+                matrix = place @ shown.pose.bones[own.name].matrix
+                if any(abs(value - 1) > 0.01 for value in shown.pose.bones[own.name].matrix.to_scale()):
+                    scaled.add(own.name)
+                matrix = Matrix.LocRotScale(matrix.translation, matrix.to_quaternion(), None)
+                posed.append(FACING @ matrix @ prepared.turn)
+            elif bone.parent >= 0:
+                posed.append(posed[bone.parent] @ bone.local)
+            else:
+                posed.append(FACING @ place @ frames.bind[at] @ frames.rest[at])
+        result.append([RigBone(bone.name, bone.parent,
+                               posed[bone.parent].inverted() @ posed[at] if bone.parent >= 0 else posed[at])
+                       for at, bone in enumerate(prepared.bones)])
     return result, sorted(scaled)
 
 
-def export_animation(tool, scene, prepared, poses, folder, stem, name, loop):
-    """Compiles the rig animrig/<stem> with 1 animation. Returns (rig file, animation file)."""
-    with open(os.path.join(folder, 'skeleton.smd'), 'w', encoding='ascii', newline='\n') as stream:
-        stream.write('\n'.join([*skeleton_lines(prepared.bones, [prepared.bones]), '']))
-    with open(os.path.join(folder, 'animation.smd'), 'w', encoding='ascii', newline='\n') as stream:
-        stream.write('\n'.join([*skeleton_lines(prepared.bones, poses), '']))
+Take = namedtuple('Take', 'name poses loop')
+
+
+def export_animations(tool, scene, prepared, takes, folder, stem):
+    """Compiles the rig animrig/<stem> with its animations. Returns (rig file, {name: animation file})."""
+    write_source(os.path.join(folder, 'skeleton.smd'), prepared.bones)
+    os.makedirs(os.path.join(folder, 'animations'), exist_ok=True)
+    lines = [f'$modelname "{stem}.mdl"', '$rig "skeleton.smd"']
     if prepared.original[0]:
         shutil.copyfile(prepared.original[0], os.path.join(folder, 'original.rrig'))
+        lines.append('$append "original.rrig"')
+    for take in takes:
+        with open(os.path.join(folder, 'animations', take.name + '.smd'), 'w', encoding='ascii', newline='\n') as stream:
+            stream.write('\n'.join([*skeleton_lines(prepared.bones, take.poses), '']))
+        lines.append(f'$sequence "{take.name}" "animations/{take.name}.smd" {{ fps {scene.render.fps / scene.render.fps_base:g}'
+                     + (' loop' if take.loop else '') + ' }')
     source = os.path.join(folder, 'animation.qc')
     with open(source, 'w', encoding='utf-8', newline='\n') as stream:
-        stream.write(f'$modelname "{stem}.mdl"\n$rig "skeleton.smd"\n'
-                     + ('$append "original.rrig"\n' if prepared.original[0] else '')
-                     + f'$sequence "{name}" "animation.smd" {{ fps {scene.render.fps / scene.render.fps_base:g}'
-                     + (' loop' if loop else '') + ' }\n')
+        stream.write('\n'.join([*lines, '']))
     files = compiled(tool, 'compile-animation', source, os.path.join(folder, 'animation'), 'animation')
-    return (next(path for path in files if path.endswith('.rrig')),
-            next(path for path in files if path.endswith('.rseq')))
+    # ReMDL numbers the files in the order of the QC.
+    made = {takes[int(found[1])].name: path for path in files if (found := re.search(r'\.sequence-(\d+)\.rseq$', path))}
+    if missing := [take.name for take in takes if take.name not in made]:
+        raise ExportError(f'ReSource could not build the animation: {some(missing)} is missing')
+    return next(path for path in files if path.endswith('.rrig')), made
 
 
 def compiled(tool, command, source, output, what, *options):
@@ -412,28 +410,79 @@ def blend_name():
     return os.path.splitext(os.path.basename(bpy.data.filepath))[0]
 
 
+def scene_animations(scene, arm):
+    """[(name or None for the animation as a whole, loop, first and last frame, what plays it)] of an armature."""
+    settings = scene.resource_game_export
+    if settings.clips == 'SCENE' or arm is None:
+        return [(None, settings.loop, (scene.frame_start, scene.frame_end), contextlib.nullcontext)]
+    found = []
+    for clip in ticked_clips(arm):
+        first, last = clip.action.frame_range
+        name = clean(clip.action.name, 'animation').lower()
+        if any(name == other for other, *_ in found):
+            raise ExportError(f'2 animations would be called {name}. Rename 1 of the actions')
+        found.append((name, clip.loop, (round(first), round(last)), lambda clip=clip: playing(arm, clip)))
+    return found
+
+
+Asset = namedtuple('Asset', 'arm meshes stem options')
+
+
 class Export:
-    """1 export of the active armature (or of selected meshes without one) into an assets folder."""
+    """1 export of the selection or of the ticked lines of the list into an assets folder."""
 
     def __init__(self, context, settings, tool, game, title, rigs):
         self.context, self.settings, self.tool, self.game = context, settings, tool, game
         self.rigs, self.lines = rigs, []
         self.space = f'blender/{clean(title, "Animation")}'.lower()
+        self.source = settings.format == 'SOURCE'
         self.made = {}
         self.new, self.dropped, self.simplified, self.elsewhere = [], [], [], []
         self.mods, self.lost = set(), []
         self.library, self.loose = None, 0
-        self.arm, self.meshes = subject(context)
         self.props = list(context.scene.resource_props.items) if settings.props else []
+        self.assets = self.chosen() if settings.model or settings.animation else []
+
+    def chosen(self):
+        if self.settings.scope == 'LIST':
+            items = [item for item in self.context.scene.resource_export_list.items if item.use]
+            if not items:
+                raise ExportError('Tick an asset in the list first')
+            if any(item.object is None or item.object.name not in self.context.view_layer.objects for item in items):
+                raise ExportError('An asset in the list is no longer in the scene. Remove its line')
+            found = [(*parts(self.context, item.object), item) for item in items]
+        else:
+            found = [(*subject(self.context), self.settings)]
         # A prop is a model of its own, so it is not in the model of the armature too.
         held = {entry.mesh for prop in self.props for entry in prop.meshes}
-        self.meshes = [ob for ob in self.meshes if ob not in held]
-        if not (settings.model or settings.animation):
+        assets = []
+        for arm, meshes, options in found:
+            if arm is None and not meshes:
+                raise ExportError('Select an armature or a mesh')
+            main = arm or meshes[0]
+            meshes = [ob for ob in meshes if ob not in held and is_ticked(ob)]
+            stem = f'{self.space}/{group_path(main)}{clean(main.name, "model")}'.lower()
+            if any(stem == asset.stem for asset in assets):
+                raise ExportError(f'2 assets would be called {main.name}. Give them different names or groups')
+            if arm is None and not meshes:
+                raise ExportError(f'{main.name}: no mesh is ticked')
+            assets.append(Asset(arm, meshes, stem, options))
+        return assets
+
+    def keep(self, source, assets, path):
+        """A finished game file, which an export of the sources only makes to prove that they work."""
+        if not self.source:
+            place(source, assets, path)
+
+    def keep_sources(self, folder, assets):
+        """The QC and SMD files that the game files were made from."""
+        if not self.source:
             return
-        if self.arm is None and not self.meshes:
-            raise ExportError('Select an armature or a mesh')
-        self.object = clean((self.arm or self.meshes[0]).name, 'model')
-        self.stem = f'{self.space}/{self.object}'.lower()
+        for part in ('', 'meshes', 'animations'):
+            home = os.path.join(folder, part)
+            for file in sorted(os.listdir(home)) if os.path.isdir(home) else ():
+                if file.endswith(('.qc', '.smd')) or file == 'original.rrig':
+                    place(os.path.join(home, file), assets, '/'.join(filter(None, (self.stem, part, file))))
 
     def material(self, library, assets, material, mesh):
         name = material.name if material else ''
@@ -467,9 +516,12 @@ class Export:
         return chosen
 
     def run(self, assets):
-        if self.settings.model or self.settings.animation:
-            self.main(assets)
+        for asset in self.assets:
+            self.stem = asset.stem
+            self.context.scene.frame_set(self.context.scene.frame_start)
+            self.main(asset, assets)
         if self.props:
+            self.context.scene.frame_set(self.context.scene.frame_start)
             self.export_props(assets)
         if self.library:
             self.notes()
@@ -480,13 +532,13 @@ class Export:
                                     lambda material, mesh: self.material(self.library, assets, material, mesh), collision)
         self.loose += loose
         for path in files:
-            place(path, assets, f'mdl/{self.stem}{os.path.splitext(path)[1]}')
+            self.keep(path, assets, f'mdl/{self.stem}{os.path.splitext(path)[1]}')
 
     def export_props(self, assets):
         """Every prop as a set that belongs together: its model, its rig and its animation."""
         scene, settings = self.context.scene, self.settings
-        name = self.animation_name()
-        taken = {self.stem} if settings.model or settings.animation else set()
+        taken = {asset.stem for asset in self.assets}
+        takes = {}      # {prop: [(take, shapes, first frame)]}
         with props.at_rest(self.context, self.props):
             plans = props.plans(self.props, self.tool)
             for plan in plans:
@@ -495,78 +547,106 @@ class Export:
                     raise ExportError(f'2 exports would be called {plan.name}. Give the prop another name')
                 taken.add(plan.stem)
                 plan.frames = Frames(plan.prepared, plan.links)
-        poses = props.sample(self.context, plans)
-        for plan, (frames, shapes) in zip(plans, poses):
+        for prop, plan in zip(self.props, plans):
+            takes[plan] = []
+            for name, loop, span, play in scene_animations(scene, props.mover(prop)):
+                with play():
+                    (poses, shapes), = props.sample(self.context, [plan], span)
+                takes[plan].append((Take(name or self.animation_name(), poses, loop), shapes, span[0]))
+        for plan, made in takes.items():
             self.stem = plan.stem
             with tempfile.TemporaryDirectory(prefix='resource_prop_') as folder:
-                rig, sequence = export_animation(self.tool, scene, plan.prepared, frames, folder, self.stem, name, settings.loop)
+                rig, files = export_animations(self.tool, scene, plan.prepared, [take for take, *_ in made], folder, self.stem)
                 verify(plan.prepared, rig)
                 with props.at_rest(self.context, self.props):
                     self.model(assets, folder, None, plan.meshes, plan.frames, False)
-                found = props.compare(self.tool, plan, rig, sequence, shapes, os.path.join(folder, 'check'), scene.frame_start)
-                path = f'animseq/{self.stem}/{name}.rseq'
-                place(sequence, assets, path)
-                self.animation = name, path
-                self.keep_rig(rig, assets, True)
-            self.lines += [f'Prop {plan.name}: mdl/{self.stem}.rmdl', f'Its animation: {path}, {len(frames)} frames',
-                           *plan.lines, found]
+                found = [props.compare(self.tool, plan, rig, files[take.name], shapes,
+                                       os.path.join(folder, 'check', take.name), first) for take, shapes, first in made]
+                self.keep_sequences(files, assets)
+                self.keep_rig(rig, assets)
+                self.keep_sources(folder, assets)
+            self.lines.append(f'Prop {plan.name}: {self.place_of_model()}')
+            for (take, *_), line in zip(made, found):
+                self.lines += [self.line_of(take), line]
+            self.lines += plan.lines
+
+    def place_of_model(self):
+        return f'{self.stem}/model.qc' if self.source else f'mdl/{self.stem}.rmdl'
+
+    def line_of(self, take):
+        path = f'{self.stem}/animations/{take.name}.smd' if self.source else f'animseq/{self.stem}/{take.name}.rseq'
+        return f"Animation: {path}, {len(take.poses)} frames{', loops' if take.loop else ''}"
+
+    def keep_sequences(self, files, assets):
+        self.sequences = {name: f'animseq/{self.stem}/{name}.rseq' for name in files}
+        for name, path in self.sequences.items():
+            self.keep(files[name], assets, path)
 
     def animation_name(self):
         return clean(self.settings.animation_name or blend_name(), 'animation').lower()
 
-    def main(self, assets):
-        settings, arm = self.settings, self.arm
-        model = settings.model and bool(self.meshes)
+    def main(self, asset, assets):
+        settings, arm, options, lines = self.settings, asset.arm, asset.options, []
+        model = settings.model and bool(asset.meshes)
         animation = settings.animation and arm is not None
         if arm is None:
             prepared = still_rig()
         else:
-            prepared = prepare(arm, self.tool, animation and not settings.model and settings.respawn_only,
-                               settings.respawn_rig)
-            prepared, removed = bone_removal.from_rig(prepared, settings.remove_bones)
-        if settings.model and not self.meshes and not animation:
-            raise ExportError(f'No visible mesh belongs to {arm.name}')
+            prepared = prepare(arm, self.tool, animation and not settings.model and options.respawn_only,
+                               options.respawn_rig if options.respawn_only else '')
+            prepared, removed = bone_removal.from_rig(prepared, options.remove_bones)
+        if settings.model and not model and not animation:
+            raise ExportError(f'No visible, ticked mesh belongs to {arm.name}')
         frames = Frames(prepared)
+        self.sequences = {}
         with tempfile.TemporaryDirectory(prefix='resource_export_') as folder:
             if animation:
-                rig = self.animate(prepared, frames, assets, folder)
+                rig, animated = self.animate(asset, prepared, frames, assets, folder)
             else:
-                rig = compile_rig(self.tool, prepared.original[0], prepared.bones, self.stem, folder)
+                rig, animated = compile_rig(self.tool, prepared.original[0], prepared.bones, self.stem, folder), []
                 verify(prepared, rig)
-            self.keep_rig(rig, assets, animation)
+            self.keep_rig(rig, assets)
             if model:
-                self.model(assets, folder, arm, self.meshes, frames, settings.collision)
-                self.lines.insert(0, f'Model: mdl/{self.stem}.rmdl')
-                if settings.collision:
-                    self.lines.append('Collision: moves with the bones. Spawn it with SOLID_VPHYSICS')
+                self.model(assets, folder, arm, asset.meshes, frames, options.collision)
+                lines.append(f'Model: {self.place_of_model()}')
+            lines += animated
+            if model and options.collision:
+                lines.append('Collision: moves with the bones. Spawn it with SOLID_VPHYSICS')
+            self.keep_sources(folder, assets)
         if settings.model and not model:
-            self.lines.append(f'No model: no visible mesh belongs to {arm.name}')
+            lines.append(f'No model: no visible, ticked mesh belongs to {arm.name}')
         if arm is not None:
-            self.lines += [f'Rig: {summary(prepared)}', *removed]
+            lines += [f'Rig: {summary(prepared)}', *removed]
+        if len(self.assets) > 1:
+            lines.insert(0, f'{(arm or asset.meshes[0]).name}:')
+        self.lines += lines
 
-    def animate(self, prepared, frames, assets, folder):
-        scene, settings = self.context.scene, self.settings
-        name = self.animation_name()
-        first_person = settings.view == 'FIRST' or settings.view == 'AUTO' and is_first_person(scene, self.arm)
-        if first_person and not (self.arm.data.bones.get(CAMERA) or is_first_person(scene, self.arm)):
-            raise ExportError(f'First person needs a bone called {CAMERA}')
-        poses, scaled = sample(scene, self.arm, frames, first_person)
-        rig, sequence = export_animation(self.tool, scene, prepared, poses, folder, self.stem, name, settings.loop)
+    def animate(self, asset, prepared, frames, assets, folder):
+        scene, arm, takes, stretched = self.context.scene, asset.arm, [], set()
+        first_person = asset.options.view != 'THIRD'
+        if first_person and not has_camera(scene, arm):
+            raise ExportError(f'{arm.name}: First person needs a bone called {CAMERA}. Choose Third person if it has none')
+        for name, loop, span, play in scene_animations(scene, arm):
+            with play():
+                poses, scaled = sample(scene, arm, frames, first_person, span)
+            takes.append(Take(name or self.animation_name(), poses, loop))
+            stretched.update(scaled)
+        rig, files = export_animations(self.tool, scene, prepared, takes, folder, self.stem)
         verify(prepared, rig)
-        path = f'animseq/{self.stem}/{name}.rseq'
-        place(sequence, assets, path)
-        self.animation = name, path
-        self.lines.append(f"Animation: {path}, {len(poses)} frames, {'first' if first_person else 'third'} person")
-        if scaled:
-            self.lines.append(f'Bone scale is not exported: {some(scaled)}')
-        return rig
+        self.keep_sequences(files, assets)
+        lines = [f"{self.line_of(take)}, {'first' if first_person else 'third'} person" for take in takes]
+        if stretched:
+            lines.append(f'Bone scale is not exported: {some(sorted(stretched))}')
+        return rig, lines
 
-    def keep_rig(self, rig, assets, animation):
+    def keep_rig(self, rig, assets):
         """The rig of this export. Animations made on an older version of it no longer fit and are taken out."""
+        if self.source:
+            return
         path = os.path.join(assets, 'animrig', *self.stem.split('/')) + '.rrig'
         known = self.rigs.setdefault(self.stem, {'animations': {}})
         if os.path.isfile(path) and signature(read_rig(path).bones) != signature(read_rig(rig).bones):
-            old = [name for name in known['animations'] if not (animation and name == self.animation[0])]
+            old = [name for name in known['animations'] if name not in self.sequences]
             if old:
                 for name in old:
                     file = os.path.join(assets, *known['animations'].pop(name).split('/'))
@@ -574,8 +654,7 @@ class Export:
                         os.remove(file)
                 self.lines.append(f'The rig changed, export these animations again: {some(old)}')
         place(rig, assets, f'animrig/{self.stem}.rrig')
-        if animation:
-            known['animations'][self.animation[0]] = self.animation[1]
+        known['animations'].update(self.sequences)
 
     def notes(self):
         found = len([value for value in self.made.values() if value]) - len(self.new)
@@ -612,18 +691,18 @@ def export(context, settings, start_game=False):
     if not (settings.model or settings.animation or settings.props):
         raise ExportError('Tick Model, Animation or Props')
     scene = context.scene
-    before = scene.frame_current, scene.frame_subframe
+    edits = Edits(scene)        # a pose that is not keyed yet is still there after the export
     try:
         # An animated armature object turns its rest pose too: always read it on the same frame, wherever the playhead is.
         scene.frame_set(scene.frame_start)
         game = game_rigs.game_folder(tool)
-        if settings.target == 'FOLDER' and not start_game:
+        if settings.format == 'SOURCE' or settings.target == 'FOLDER' and not start_game:
             return to_folder(context, settings, tool, game)
         return to_mod(context, settings, tool, game, start_game)
     except game_rigs.GameError as error:
         raise ExportError(str(error)) from error
     finally:
-        scene.frame_set(before[0], subframe=before[1])
+        edits.go(edits.frame, context.view_layer)
 
 
 def to_folder(context, settings, tool, game):
@@ -667,6 +746,45 @@ def to_mod(context, settings, tool, game, start_game):
     return [f'Installed as {mod.folder}' + (', the game is starting' if start_game else ''), *work.lines]
 
 
+# Near Z. The view setup of the game, 0x1405d4740, takes the player's value only while the player itself plays an animation.
+
+NEAR_Z = (
+    'The game does not draw what is closer to the camera than near Z. Normally that is 7 units, so hands and weapons '
+    'close to the camera are cut open.',
+    'player.SetAnimNearZ( value ) changes it, from above 0 up to 16. Lower shows more: Respawn uses 1 for close work, like the data knife.',
+    'It only counts while the player itself plays an animation. In your script, give the sequence a third person '
+    'animation as well as the first person one, or nothing changes.',
+    'player.ClearAnimNearZ() goes back to normal afterwards.')
+NEAR_Z_SCRIPT = '''// In a server script. player is the player, ref is an entity where the animation takes place.
+FirstPersonSequenceStruct sequence
+sequence.firstPersonAnim = "{path}"
+sequence.thirdPersonAnim = ""    // Needed: an animation for the player's body. Without it near Z stays 7.
+
+player.SetAnimNearZ( 1 )
+waitthread FirstPersonSequence( sequence, player, ref )
+if ( IsValid( player ) )
+	player.ClearAnimNearZ()
+'''
+
+
+class RESOURCE_OT_copy_near_z(bpy.types.Operator):
+    bl_idname = 'resource.copy_near_z'
+    bl_label = 'Copy Script Example'
+    bl_description = 'Copy the lines for your script that play this animation with a near Z of 1'
+
+    def execute(self, context):
+        settings, arm = context.scene.resource_game_export, focus(context)[0]
+        title = settings.mod_name if settings.target == 'NAMED' else blend_name()
+        name = clean(settings.animation_name or blend_name(), 'animation')
+        if settings.clips == 'ACTIONS' and arm and 0 <= arm.resource_export.selected < len(arm.resource_export.clips):
+            action = arm.resource_export.clips[arm.resource_export.selected].action
+            name = clean(action.name, 'animation') if action else name
+        home = f"{clean(title, 'Animation')}/{group_path(arm) if arm else ''}{clean(arm.name if arm else '', 'model')}"
+        context.window_manager.clipboard = NEAR_Z_SCRIPT.format(path=f'animseq/blender/{home}/{name}.rseq'.lower())
+        self.report({'INFO'}, 'Copied. Paste it into your script')
+        return {'FINISHED'}
+
+
 # Panel
 
 class RESOURCE_OT_pick_removed_bones(props.BonePicker, bpy.types.Operator):
@@ -677,49 +795,39 @@ class RESOURCE_OT_pick_removed_bones(props.BonePicker, bpy.types.Operator):
 
     @classmethod
     def ready(cls, context):
-        return subject(context)[0] is not None
+        return focus(context)[0] is not None
 
     def keep(self, context):
-        self.only = subject(context)[0]
-        return context.scene.resource_game_export.remove_bones
+        self.only, _, self.options = focus(context)
+        return self.options.remove_bones
 
     def restore(self, context, kept):
-        context.scene.resource_game_export.remove_bones = kept
+        self.options.remove_bones = kept
 
     def is_chosen(self, context, arm, name):
-        chosen = bone_removal.names(context.scene.resource_game_export.remove_bones)
+        chosen = bone_removal.names(self.options.remove_bones)
         return arm == self.only and name.lower() in {other.lower() for other in chosen}
 
     def click(self, context, arm, name):
-        settings = context.scene.resource_game_export
-        settings.remove_bones = bone_removal.toggled(settings.remove_bones, name)
+        self.options.remove_bones = bone_removal.toggled(self.options.remove_bones, name)
 
 
-def fitting_rigs(_settings, context, typed):
-    arm = subject(context)[0]
-    try:
-        return [title for title in rigs_for(arm, saved_tool()) if typed.lower() in title.lower()] if arm else []
-    except (ExportError, OSError, game_rigs.GameError):
-        return []
-
-
-class GameExportSettings(bpy.types.PropertyGroup):
+class GameExportSettings(Options, bpy.types.PropertyGroup):
     model: BoolProperty(name='Model', default=True, description='The visible meshes of the armature')
-    collision: BoolProperty(name='Collision', description='Players and bullets hit the model, and every part moves with its bone. '
-                                                          'For vehicles, doors and machines, not for characters or weapons')
-    animation: BoolProperty(name='Animation', default=True, description="The final pose on every frame of the scene's range")
+    animation: BoolProperty(name='Animation', default=True, description='The final pose of every bone on every frame')
     props: BoolProperty(name='Props', description='Weapons, knives and other held objects, each as a model, rig and animation of its own')
     animation_name: StringProperty(name='Name', description='Name of the animation in the game. Empty uses the name of the .blend file')
-    loop: BoolProperty(name='Loop', description='The animation repeats in the game')
-    respawn_only: BoolProperty(name="Only Respawn's bones", description='Your extra bones are left out and the animation is '
-                                                                        "built on the game's original rig. For animations without a model")
-    respawn_rig: StringProperty(name='Rig', search=fitting_rigs, search_options={'SUGGESTION'},
-                                description='The game rig that the animation is for. Empty uses the closest one')
-    remove_bones: StringProperty(name='Remove bone from animation', description=bone_removal.HELP)
-    view: EnumProperty(name='View', items=(
-        ('AUTO', 'Automatic view', 'First person when the scene camera is attached to a bone of the rig'),
-        ('FIRST', 'First person', "Placed around the player's camera, like the game's own first person animations"),
-        ('THIRD', 'Third person', 'Placed around the origin of the armature')))
+    loop: BoolProperty(name='Loop', description='In the game it starts again when it ends, until something else plays. For idle '
+                                                'and walk. Off for animations that play once or that a script plays in a sequence')
+    scope: EnumProperty(name='What to export', items=(
+        ('SELECTED', 'Selected', 'What is selected in the 3D view'),
+        ('LIST', 'List', 'Every ticked asset of a list, sorted in groups')))
+    clips: EnumProperty(name='Animations', items=(
+        ('SCENE', 'Scene', "1 animation: everything that moves in the scene's frame range"),
+        ('ACTIONS', 'Actions', 'The ticked actions of the armature, each as an animation of its own')))
+    format: EnumProperty(name='Format', items=(
+        ('GAME', 'Game files', 'RMDL, RSEQ and RRIG, ready for the game'),
+        ('SOURCE', 'QC and SMD', 'The text files that ReMDL and StudioMDL build game files from, to edit or build yourself')))
     target: EnumProperty(name='Export to', items=(
         ('AUTO', 'Automatic mod', 'A mod named after the .blend file, installed and switched on'),
         ('NAMED', 'Mod with a name', 'A mod with the name you choose, installed and switched on'),
@@ -733,7 +841,7 @@ class GameExportSettings(bpy.types.PropertyGroup):
 class RESOURCE_OT_export_game(bpy.types.Operator):
     bl_idname = 'resource.export_game'
     bl_label = 'Export'
-    bl_description = 'Build the ticked parts and put them where you chose'
+    bl_description = 'Build what is ticked and put it where you chose'
     bl_options = {'REGISTER'}
 
     launch: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
@@ -744,7 +852,8 @@ class RESOURCE_OT_export_game(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.view_layer.objects.active is not None or context.scene.resource_game_export.props
+        settings = context.scene.resource_game_export
+        return bool(context.view_layer.objects.active or settings.props or settings.scope == 'LIST')
 
     def execute(self, context):
         settings = context.scene.resource_game_export
@@ -778,12 +887,19 @@ class RESOURCE_PT_export(bpy.types.Panel):
             column = layout.column(align=True)
             column.label(text='ReSource Universal Tool')
             column.prop(context.window_manager, 'resource_universal_path', text='')
-        active = context.view_layer.objects.active
-        if not settings.props and (active is None or active.type not in ('ARMATURE', 'MESH')):
-            layout.label(text='Select an armature or a mesh', icon='INFO')
-        else:
-            self.scene_part(layout, context, settings, active)
-        layout.operator('resource.fix_smd', icon='FILE_REFRESH')
+        layout.row().prop(settings, 'scope', expand=True)
+        if settings.scope == 'LIST':
+            export_assets.draw_list(layout, context)
+        arm, meshes, options = focus(context)
+        if arm or meshes:
+            self.chosen_part(layout, context, settings, arm, meshes)
+        elif settings.scope != 'LIST':
+            layout.label(text='Select an armature or a mesh in the 3D view', icon='INFO')
+        if options and (arm or meshes or settings.props):
+            self.parts_part(layout, context, settings, arm, meshes, options)
+        if arm or meshes or settings.props:
+            self.target_part(layout, settings)
+        smd_fix.draw(layout, context)
         if settings.state != 'NONE':
             box = layout.box().column(align=True)
             box.alert = settings.state == 'ERROR'
@@ -791,50 +907,108 @@ class RESOURCE_PT_export(bpy.types.Panel):
             for line in settings.message.splitlines():
                 wrapped_label(box, context, line, inset=16)
 
-    def scene_part(self, layout, context, settings, active):
-        if active:
-            layout.label(text=active.name, icon='ARMATURE_DATA' if active.type == 'ARMATURE' else 'MESH_DATA')
-        row = layout.row()
+    def chosen_part(self, layout, context, settings, arm, meshes):
+        box = layout.box().column(align=True)
+        active = context.view_layer.objects.active
+        if arm is None:
+            box.label(text=meshes[0].name if len(meshes) == 1 else f'{len(meshes)} meshes', icon='MESH_DATA')
+            wrapped_label(box, context, 'A model without an armature. It does not move.', inset=16)
+            return
+        box.label(text=f'Armature: {arm.name}', icon='ARMATURE_DATA')
+        if settings.scope == 'LIST':
+            text = 'This is the chosen line of the list.'
+        elif active == arm:
+            text = 'This is the armature selected in the 3D view.'
+        elif active.type == 'ARMATURE':
+            text = f'It is moved by {active.name}, the control rig selected in the 3D view.'
+        else:
+            text = f'It moves {active.name}, the mesh selected in the 3D view.'
+        wrapped_label(box, context, text, inset=16)
+
+    def parts_part(self, layout, context, settings, arm, meshes, options):
+        row = layout.grid_flow(row_major=True, columns=2, align=True)
         row.prop(settings, 'model')
         row.prop(settings, 'animation')
-        if settings.model:
-            layout.prop(settings, 'collision')
-        if (settings.model or settings.animation) and subject(context)[0]:
-            column = layout.column(align=True)
-            column.label(text='Remove bone from animation')
-            row = column.row(align=True)
-            row.prop(settings, 'remove_bones', text='', placeholder='Bone name', icon='BONE_DATA')
-            row.operator('resource.pick_removed_bones', text='', icon='EYEDROPPER')
-        layout.prop(settings, 'props')
+        row.prop(settings, 'props')
+        if settings.model and meshes:
+            export_assets.draw_meshes(layout, meshes)
+            layout.prop(options, 'collision')
+        if settings.animation and arm:
+            self.camera_part(layout, context, arm, options)
+        if settings.animation and arm or settings.props:
+            self.clip_part(layout, context, settings, arm)
+        if arm and (settings.model or settings.animation):
+            self.bone_part(layout, settings, options)
         if settings.props:
             props.draw(layout, context)
-        if settings.animation or settings.props:
-            column = layout.column()
-            column.prop(settings, 'animation_name', text='', placeholder=clean(blend_name(), 'animation').lower())
-            row = column.row()
-            if settings.animation:
-                row.prop(settings, 'view', text='')
-            row.prop(settings, 'loop')
-            if settings.animation and not settings.model:
-                column.prop(settings, 'respawn_only')
-                if settings.respawn_only:
-                    column.prop(settings, 'respawn_rig', text='', placeholder='Closest rig', icon='ARMATURE_DATA')
+
+    def bone_part(self, layout, settings, options):
+        header, body = layout.panel('RESOURCE_export_bones', default_closed=True)
+        header.label(text='Leave out bones')
+        if not body:
+            return
+        if settings.animation and not settings.model:
+            column = body.column()
+            column.prop(options, 'respawn_only')
+            if options.respawn_only:
+                column.prop(options, 'respawn_rig', text='', placeholder='Closest rig', icon='ARMATURE_DATA')
+        column = body.column(align=True)
+        column.label(text='Remove bone from animation')
+        row = column.row(align=True)
+        row.prop(options, 'remove_bones', text='', placeholder='Bone name', icon='BONE_DATA')
+        row.operator('resource.pick_removed_bones', text='', icon='EYEDROPPER')
+
+    def camera_part(self, layout, context, arm, options):
         column = layout.column()
+        column.label(text='Camera perspective')
+        column.row().prop(options, 'view', expand=True)
+        if options.view == 'THIRD':
+            return
+        if not has_camera(context.scene, arm):
+            wrapped_label(column, context, f'This armature has no {CAMERA} bone. Choose Third person or add the bone.')
+        header, body = layout.panel('RESOURCE_export_near_z', default_closed=True)
+        header.label(text='Arms cut open near the camera')
+        if body:
+            for line in NEAR_Z:
+                wrapped_label(body.column(align=True), context, line)
+            body.operator('resource.copy_near_z', icon='COPYDOWN')
+
+    def clip_part(self, layout, context, settings, arm):
+        column = layout.column()
+        column.label(text='Animations')
+        column.row().prop(settings, 'clips', expand=True)
+        if settings.clips == 'SCENE':
+            column.prop(settings, 'animation_name', text='Name', placeholder=clean(blend_name(), 'animation').lower())
+            column.prop(settings, 'loop')
+        elif arm:
+            export_assets.draw_clips(layout, arm)
+        column = layout.column(align=True)
+        column.active = False
+        wrapped_label(column, context, 'Loop: starts again when it ends, for idle and walk. Leave it off for animations '
+                                       'that play once or that a script plays in a sequence.')
+
+    def target_part(self, layout, settings):
+        column = layout.column()
+        column.label(text='Format')
+        column.row().prop(settings, 'format', expand=True)
         column.label(text='Export to')
-        column.prop(settings, 'target', text='')
-        if settings.target == 'NAMED':
-            column.prop(settings, 'mod_name', text='', placeholder='Mod name')
-        elif settings.target == 'FOLDER':
+        if settings.format == 'SOURCE':
             column.prop(settings, 'folder', text='')
+        else:
+            column.prop(settings, 'target', text='')
+            if settings.target == 'NAMED':
+                column.prop(settings, 'mod_name', text='', placeholder='Mod name')
+            elif settings.target == 'FOLDER':
+                column.prop(settings, 'folder', text='')
         column = layout.column()
         column.operator('resource.export_game', icon='EXPORT')
-        if settings.target != 'FOLDER':
+        if settings.format == 'GAME' and settings.target != 'FOLDER':
             column.operator('resource.export_game', text='Export and Launch Game', icon='PLAY').launch = True
         layout.separator()
         layout.operator('resource.export_rig', text='Save Rig Only', icon='ARMATURE_DATA')
 
 
-CLASSES = (GameExportSettings, RESOURCE_OT_pick_removed_bones, RESOURCE_OT_export_game, RESOURCE_PT_export)
+CLASSES = (GameExportSettings, RESOURCE_OT_pick_removed_bones, RESOURCE_OT_export_game, RESOURCE_OT_copy_near_z, RESOURCE_PT_export)
 
 
 def register():

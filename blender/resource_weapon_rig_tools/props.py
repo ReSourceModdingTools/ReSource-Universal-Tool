@@ -400,28 +400,29 @@ def hold(result, prop, tool, rigs):
 
 # Every frame
 
-def sample(context, made):
-    """Per plan (poses, [{mesh: its vertices in the space of the attachment}]) of every frame of the scene."""
-    scene = context.scene
-    before = scene.frame_current, scene.frame_subframe
-    result = [([], []) for _ in made]
-    try:
-        for frame in range(scene.frame_start, scene.frame_end + 1):
-            scene.frame_set(frame)
-            graph = context.evaluated_depsgraph_get()
-            for plan, (poses, shapes) in zip(made, result):
-                shrink = Matrix.Scale(1 / plan.size, 4)
+def mover(prop):
+    """The armature whose animations a prop is in: its holder, or else the first one it has bones of."""
+    return prop.holder or next((arm for arm in [*(bone.armature for bone in prop.bones),
+                                                *(entry.mesh and deformer(entry.mesh) for entry in prop.meshes)] if arm), None)
 
-                def seen(source):
-                    matrix = stands(source, graph)
-                    matrix.translation /= plan.size
-                    return matrix
-                hand = seen(plan.grip[0]) @ plan.grip[1] if plan.grip else SOURCE_AXES
-                back = hand.inverted()
-                poses.append(pose(plan.prepared, [source and back @ seen(source) @ plan.prepared.turn for source in plan.sources]))
-                shapes.append({ob: vertices(ob, graph, back @ shrink) for ob in plan.meshes})
-    finally:
-        scene.frame_set(before[0], subframe=before[1])
+
+def sample(context, made, span):
+    """Per plan (poses, [{mesh: its vertices in the space of the attachment}]) of every frame of the span."""
+    result = [([], []) for _ in made]
+    for frame in range(span[0], span[1] + 1):
+        context.scene.frame_set(frame)
+        graph = context.evaluated_depsgraph_get()
+        for plan, (poses, shapes) in zip(made, result):
+            shrink = Matrix.Scale(1 / plan.size, 4)
+
+            def seen(source):
+                matrix = stands(source, graph)
+                matrix.translation /= plan.size
+                return matrix
+            hand = seen(plan.grip[0]) @ plan.grip[1] if plan.grip else SOURCE_AXES
+            back = hand.inverted()
+            poses.append(pose(plan.prepared, [source and back @ seen(source) @ plan.prepared.turn for source in plan.sources]))
+            shapes.append({ob: vertices(ob, graph, back @ shrink) for ob in plan.meshes})
     return result
 
 

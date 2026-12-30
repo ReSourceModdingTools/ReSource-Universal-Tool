@@ -199,7 +199,7 @@ class InAndOut(unittest.TestCase):
         for name in ('ResourceTF2Titan_StorePilotLook', 'ResourceTF2Titan_ReturnPilotBody'):
             self.assertIn('RemoveStandIns( player )', self.function(script, name))
         for name in ('TitanEmbark_PlayerEmbarks', 'PlayerDisembarksTitanWithSequenceFuncs'):
-            self.assertTrue(any(re.search(r'TakePilotBody\( player, \w+\.thirdPersonAnim, \w+\.firstPersonAnim != "" \)', t)
+            self.assertTrue(any(re.search(r'(\w+)\.firstPersonAnim = ResourceTF2Titan_TakePilotBody\( player, \1\.thirdPersonAnim, ', t)
                                 for t in self.edits(name)), name)
 
     def test_a_respawn_after_a_death_in_a_titan_gives_the_weapons_back(self):

@@ -19,6 +19,7 @@ global function ResourceTF2Titan_StoreWeaponLooks
 global function ResourceTF2Titan_RestoreWeaponLooks
 global function ResourceTF2Titan_RestorePilot
 global function ResourceTF2Titan_TakePilotBody
+global function ResourceTF2Titan_EmbarkMove
 global function ResourceTF2Titan_ReturnPilotBody
 global function ResourceTF2Titan_ReadPilots
 global function ResourceTF2Titan_ReadKits
@@ -104,6 +105,7 @@ struct
 	table< entity, table< int, WeaponLook > > weaponLooks
 	table< entity, PilotBody > ownLooks
 	table< entity, array<entity> > standIns
+	array<entity> thirdPersonEmbarks
 	array<PilotBody> pilotBodies
 	array<string> kits
 	// Asked once, because each question to a mod that is not there writes an error into the log.
@@ -130,6 +132,8 @@ void function ResourceTF2TitanPlayers_Init()
 	AddClientCommandCallback( "TitanEject", ClientCommand_TitanEject )
 	// Titanfall 2 registers it with its amped weapons, which Season 3 does not have.
 	RegisterSignal( "StopAmpedWeapons" )
+	RegisterSignal( "ResourceTF2StandInsDone" )
+	AddClientCommandCallback( "resource_titan_embark_view", ClientCommand_EmbarkView )
 #else
 	// The cockpit scripts set up only the models they know as Titan cockpits.
 	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
@@ -143,12 +147,12 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterConCommandTriggeredCallback( "-offhand4", TitanUtilityReleased )
 	AddCreateCallback( "titan_cockpit", TitanCockpitCreated )
 	AddCallback_OnSelectedWeaponChanged( TitanWeaponSelected )
+	AddCallback_LocalClientPlayerSpawned( SendEmbarkView )
 	RegisterSignal( "TitanDash" )
 	RegisterSignal( "TitanBindingsThink" )
 	RegisterSignal( "PetTitanModeChanged" )
 	RegisterSignal( "UpdateRodeoAlert" )
 	RegisterSignal( "ResourceTF2RodeoSpotChanged" )
-	RegisterSignal( "ResourceTF2StandInsDone" )
 	RegisterNetworkedVariableChangeCallback_int( "resourceTf2RodeoSpot", RodeoSpotChanged )
 	RegisterSignal( "OnSyncedMelee" ) // Season 3 registers it on the server only
 	PrecacheParticleSystem( HATCH_BOLT_FX )
@@ -174,6 +178,14 @@ void function ResourceTF2TitanPlayers_RegisterNetworking()
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_PaintArms" )
 	ResourceTF2TitanAnimProbe_Init()
 }
+
+#if CLIENT
+// The game keeps the choice with the other settings of the player. The server forgets it with every map.
+void function SendEmbarkView( entity player )
+{
+	player.ClientCommand( "resource_titan_embark_view " + GetConVarInt( "resource_titan_embark_third_person" ) )
+}
+#endif
 
 // The path of player settings as text, for functions that take the name of a settings file.
 string function ResourceTF2Titan_Route( asset settings )
@@ -768,10 +780,11 @@ void function RestorePilotLook( entity player )
 // Only the Pilots of Titanfall 2 have the moves on a Titan, and a move plays only on the bones it was made for. Another
 // character takes the body of a Pilot for the length of the move. Nobody sees that body: the character's own model, with
 // its skin, camo and parts, follows its bones, which have the same names in both games.
-void function ResourceTF2Titan_TakePilotBody( entity player, string move, bool firstPerson )
+// Returns the first person move, or nothing if Titanfall 2 has none for this Titan and direction.
+string function ResourceTF2Titan_TakePilotBody( entity player, string move, string firstPersonMove )
 {
 	if ( move == "" || player in file.ownLooks || player.Anim_HasSequence( move ) )
-		return
+		return FirstPersonMove( player, firstPersonMove )
 	if ( file.pilotBodies.len() == 0 && !file.noLoadouts )
 		file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ "TF2PilotLoadouts_GetCatalog()" ] )
 	PilotBody own = LookOf( player )
@@ -793,6 +806,8 @@ void function ResourceTF2Titan_TakePilotBody( entity player, string move, bool f
 		if ( !player.Anim_HasSequence( move ) )
 			continue
 		player.SetArmsModelOverride( body.arms )
+		firstPersonMove = FirstPersonMove( player, firstPersonMove )
+		bool firstPerson = firstPersonMove != ""
 
 		array<entity> standIns = []
 		entity ownBody = StandIn( player, player, own.body, skin, camo )
@@ -811,10 +826,35 @@ void function ResourceTF2Titan_TakePilotBody( entity player, string move, bool f
 		}
 		file.standIns[ player ] <- standIns
 		thread KeepStandIns( player, standIns )
-		return
+		return firstPersonMove
 	}
 	printt( "No Pilot body in the game has the move", move, file.pilotBodies.len() )
 	ResourceTF2Titan_ReturnPilotBody( player )
+	return ""
+}
+
+string function FirstPersonMove( entity player, string move )
+{
+	entity arms = player.GetFirstPersonProxy()
+	return move != "" && IsValid( arms ) && arms.Anim_HasSequence( move ) ? move : ""
+}
+
+// Every player chooses how to see the own embark. Others see the same either way.
+string function ResourceTF2Titan_EmbarkMove( entity player, string firstPersonMove )
+{
+	return file.thirdPersonEmbarks.contains( player ) ? "" : firstPersonMove
+}
+
+// "resource_titan_embark_view 1" for third person, 0 for first person.
+bool function ClientCommand_EmbarkView( entity player, array<string> args )
+{
+	if ( args.len() == 0 )
+		return true
+	ArrayRemoveInvalid( file.thirdPersonEmbarks )
+	file.thirdPersonEmbarks.fastremovebyvalue( player )
+	if ( args[0] == "1" )
+		file.thirdPersonEmbarks.append( player )
+	return true
 }
 
 entity function StandIn( entity player, entity bones, asset model, int skin, int camo )

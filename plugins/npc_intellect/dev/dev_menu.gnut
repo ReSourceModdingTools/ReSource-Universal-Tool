@@ -350,7 +350,7 @@ void function DevMenu_SpawnNow( var unused )
 	array<string> who = [ file.npcType, file.npcRole, file.npcWeapon, file.npcSide ]
 	foreach ( string text in who )
 		call += "\"" + text + "\", "
-	call += file.npcCount
+	call += string( file.npcCount )
 	array<string> how = [ fits ? file.npcLook : "", fits ? file.npcSkin : "", file.npcState ]
 	foreach ( string text in how )
 		call += ", \"" + text + "\""

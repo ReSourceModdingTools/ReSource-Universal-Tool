@@ -75,13 +75,16 @@ Example: a player sprints 1300 units at 260 u/s: 1300 / 260 = 5 s.
 ### Jump height and speed
 
 ```
-upward speed = square root of (2 x gravity x height)
-time in the air = 2 x upward speed / gravity
+upward speed = square root of (2 x sv_gravity x jump height)
+time in the air = 2 x upward speed / (sv_gravity x gravity scale)
+highest point = jump height / gravity scale
 ```
 
-Gravity here is `sv_gravity` x the gravity scale of the player.
+The gravity scale of the player does not change the upward speed. It changes how long the player stays in the air and how high the jump goes.
 
 Example for Season 3: 2 x 750 x 56 = 84,000, and its square root is 289.8 u/s. Time in the air: 2 x 289.8 / 750 = 0.77 s. At sprint speed this covers 0.77 x 260 = 201 units on flat ground.
+
+Example for a TF|2 pilot, with a jump height of 60 and a gravity scale of 0.80: the speed is the square root of (2 x 750 x 60) = 300 u/s. Time in the air: 2 x 300 / (750 x 0.80) = 1.0 s. Highest point: 60 / 0.80 = 75 units.
 
 This is the plain physics. Air control and slopes change the distance a real player gets, so leave a margin and test the gap in the game.
 

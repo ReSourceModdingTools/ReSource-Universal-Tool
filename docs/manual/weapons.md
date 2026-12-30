@@ -116,7 +116,7 @@ A mod changes settings while it is on the weapon: an optic, a stock, a hop-up.
 - The order is always: set, add, multiply, add at the end.
 - Whole numbers are rounded at the end, and .5 goes up.
 - If 2 mods that are on the weapon both set the same value to something different, no mod is applied and the weapon works as if it had none.
-- 1 weapon file can have 32 mods, and 512 changes in total.
+- 1 weapon file can have 31 mods, and 512 changes in total.
 
 Example with 2 mods, `++5` and `*1.5`, on 20: 20 + 5 = 25, x 1.5 = 37.5, rounded to 38.
 

@@ -59,7 +59,7 @@ Example: `script printt( GetPlayerArray()[0].GetOrigin() )` writes the place of 
 | `cl_showpos 1` | Shows your place |
 | `cl_showfps` | 1 frames per second, 2 smooth, 3 server, 4 shows it and writes it to a log |
 | `cl_drawhud 0` | Hides the HUD |
-| `fps_max` | Most frames per second. -1 is that of your screen, 0 is no limit |
+| `fps_max` | Most frames per second. -1 is that of your screen. 0 gives 300, although the help text of the game says it is no limit |
 | `thirdperson_override` | -1 off, 0 first person, 1 third person |
 | `ai_ainRebuildOnMapStart 1` | Builds the AI graph again when the map starts |
 

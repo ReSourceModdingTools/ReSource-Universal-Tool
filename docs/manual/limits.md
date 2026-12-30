@@ -52,7 +52,7 @@ Too many atlases give no message. Memory is overwritten, and the game can crash 
 |---|---|
 | Weapon types in the game | 255 |
 | Different names of weapon mods | 448, with plugin 32,767 |
-| Mods in 1 weapon file | 32 |
+| Mods in 1 weapon file | 31. More is an error |
 | Changes by mods in 1 weapon file | 512 |
 | Pellets per shot | 12. More stops the game |
 | Recoil patterns | 32, with 64 bullets each |

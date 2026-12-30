@@ -1165,6 +1165,9 @@ def _run(tool, args, project_path):
 
 
 if __name__ == '__main__':
+    # The window reads UTF-8. A Python older than 3.15 writes a pipe in the Windows code page and stops at other letters.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding='utf-8', errors='replace')
     try:
         raise SystemExit(main())
     except (OSError, ValueError, RuntimeError) as error:

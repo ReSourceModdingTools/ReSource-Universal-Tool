@@ -16,6 +16,11 @@ static partial class StudioCompiler
 
     public static int Main(string[] arguments)
     {
+        // The programs that start ReMDL read its output as UTF-8. The console's own code page drops letters of paths.
+        if (Console.IsOutputRedirected)
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+        if (Console.IsErrorRedirected)
+            Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
         if (arguments.Length == 0 || arguments is ["--help"] or ["-h"]
             || arguments.Length == 2 && arguments[1] is "--help" or "-h")
         {

@@ -17,6 +17,7 @@
 #include <windows.h>
 #undef GetObject
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <iomanip>
@@ -1000,55 +1001,127 @@ std::vector<Issue> validate(const EfctDefinition &d)
 }
 
 // ---- undo ---------------------------------------------------------------------------------
-void History::reset(const EfctDefinition &d)
+namespace
 {
-    states_.clear();
-    states_.emplace_back("Open", d);
-    at_ = 0;
+std::uint64_t next_number()
+{
+    static std::atomic<std::uint64_t> last{0};
+    return ++last;
 }
-void History::commit(const EfctDefinition &d, std::string label)
+std::shared_ptr<const History::Entry> entry(const OpenEffect &e, std::uint64_t id = next_number())
 {
-    if (states_.empty())
-    {
-        reset(d);
-        return;
-    }
-    states_.erase(states_.begin() + std::ptrdiff_t(at_ + 1), states_.end());
-    states_.emplace_back(std::move(label), d);
+    return std::make_shared<const History::Entry>(History::Entry{id, e});
+}
+}
+const std::vector<std::shared_ptr<const History::Entry>> &History::now() const
+{
+    return steps_[at_].effects;
+}
+void History::reset(std::span<const OpenEffect> open, bool saved)
+{
+    Step first{"Open", {}, 0};
+    for (const auto &e : open)
+        first.effects.push_back(entry(e));
+    steps_.assign(1, std::move(first));
+    at_ = changed_ = 0;
+    document_ = next_number();
+    saved_.clear();
+    if (saved)
+        mark_saved(snapshot());
+}
+void History::push(std::vector<std::shared_ptr<const Entry>> effects, std::string label, std::size_t changed)
+{
+    steps_.erase(steps_.begin() + std::ptrdiff_t(at_ + 1), steps_.end());
+    steps_.push_back({std::move(label), std::move(effects), changed});
     const auto cap = std::size_t((std::max)(1.0, rsr::runtime_setting("efctUndoDepth", 200))); // setting efctUndoDepth
-    if (states_.size() > cap)
-        states_.erase(states_.begin(), states_.begin() + std::ptrdiff_t(states_.size() - cap));
-    at_ = states_.size() - 1;
+    if (steps_.size() > cap)
+        steps_.erase(steps_.begin(), steps_.begin() + std::ptrdiff_t(steps_.size() - cap));
+    at_ = steps_.size() - 1;
+    changed_ = changed;
+}
+void History::edit(std::size_t index, const OpenEffect &e, std::string label)
+{
+    auto effects = now();
+    auto &slot = effects.at(index);
+    slot = entry(e, slot->id);
+    push(std::move(effects), std::move(label), index);
+}
+void History::add(std::span<const OpenEffect> open, std::string label)
+{
+    auto effects = now();
+    const auto first = effects.size();
+    for (const auto &e : open)
+        effects.push_back(entry(e));
+    push(std::move(effects), std::move(label), first);
+}
+void History::remove(std::size_t index, std::string label)
+{
+    auto effects = now();
+    if (index >= effects.size())
+        throw Error("No such effect");
+    effects.erase(effects.begin() + std::ptrdiff_t(index));
+    push(std::move(effects), std::move(label), index);
 }
 bool History::can_undo() const
 {
-    return at_ > 0 && at_ < states_.size();
+    return at_ > 0;
 }
 bool History::can_redo() const
 {
-    return at_ + 1 < states_.size();
+    return at_ + 1 < steps_.size();
 }
-const EfctDefinition *History::undo()
+bool History::undo()
 {
     if (!can_undo())
-        return nullptr;
-    --at_;
-    return &states_[at_].second;
+        return false;
+    changed_ = steps_[at_--].changed;
+    return true;
 }
-const EfctDefinition *History::redo()
+bool History::redo()
 {
     if (!can_redo())
-        return nullptr;
-    ++at_;
-    return &states_[at_].second;
+        return false;
+    changed_ = steps_[++at_].changed;
+    return true;
 }
 std::string History::undo_label() const
 {
-    return can_undo() ? states_[at_].first : std::string();
+    return can_undo() ? steps_[at_].label : std::string();
 }
 std::string History::redo_label() const
 {
-    return can_redo() ? states_[at_ + 1].first : std::string();
+    return can_redo() ? steps_[at_ + 1].label : std::string();
+}
+std::vector<OpenEffect> History::effects() const
+{
+    std::vector<OpenEffect> out;
+    for (const auto &e : now())
+        out.push_back(e->effect);
+    return out;
+}
+std::size_t History::changed() const
+{
+    return changed_;
+}
+History::Snapshot History::snapshot() const
+{
+    return {document_, now(), true};
+}
+void History::mark_saved(const Snapshot &written)
+{
+    if (written.document != document_)
+        return;
+    if (written.whole)
+        saved_.clear();
+    for (const auto &e : written.effects)
+        saved_[e->id] = e;
+}
+bool History::unsaved() const
+{
+    return now().size() != saved_.size() || std::ranges::any_of(now(), [&](const auto &e) {
+               const auto found = saved_.find(e->id);
+               return found == saved_.end() || found->second != e;
+           });
 }
 
 // ---- interchange ----------------------------------------------------------------------------

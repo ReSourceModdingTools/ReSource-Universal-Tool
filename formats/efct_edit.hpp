@@ -5,9 +5,14 @@
 // The in-memory document is rsr::EfctDefinition (rsr/efct.hpp); this layer adds typed access,
 // structural edits, undo, interchange JSON round-trip, templates and a standalone RPak writer.
 #include "formats/efct.hpp"
+#include <cstdint>
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <set>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace rsr::efct_edit
 {
@@ -116,20 +121,57 @@ struct Issue
 std::vector<Issue> validate(const EfctDefinition &);
 
 // ---- undo ---------------------------------------------------------------------------------
+// An effect that is open in the editor.
+struct OpenEffect
+{
+    EfctDefinition def;
+    std::filesystem::path source; // package it was opened from; empty for a new effect and for one from JSON
+};
+// 1 timeline over all open effects, so adding and removing an effect are steps like any edit. Steps share the effects
+// they did not change.
 class History
 {
   public:
-    void reset(const EfctDefinition &);
-    void commit(const EfctDefinition &, std::string label); // call after each edit
+    struct Entry
+    {
+        std::uint64_t id = 0; // the same effect keeps its ID through every edit
+        OpenEffect effect;
+    };
+    // The open effects as they are at 1 moment: taken when a save starts, handed to mark_saved when it is done.
+    struct Snapshot
+    {
+        std::uint64_t document = 0;
+        std::vector<std::shared_ptr<const Entry>> effects;
+        bool whole = true; // false once effects were taken out because the save leaves them unwritten
+    };
+    void reset(std::span<const OpenEffect>, bool saved); // another document: nothing to undo
+    void edit(std::size_t index, const OpenEffect &, std::string label); // call after each edit
+    void add(std::span<const OpenEffect>, std::string label);            // behind the last effect
+    void remove(std::size_t index, std::string label);
     bool can_undo() const;
     bool can_redo() const;
-    const EfctDefinition *undo();
-    const EfctDefinition *redo();
+    bool undo(); // false when there is nothing to undo; effects() and changed() then describe the new state
+    bool redo();
     std::string undo_label() const, redo_label() const;
+    std::vector<OpenEffect> effects() const;
+    std::size_t changed() const; // effect the last step, undo or redo touched
+    Snapshot snapshot() const;
+    void mark_saved(const Snapshot &); // ignored when another document was opened since
+    bool unsaved() const;              // the open effects differ from what was last written or opened
 
   private:
-    std::vector<std::pair<std::string, EfctDefinition>> states_;
-    std::size_t at_ = 0;
+    struct Step
+    {
+        std::string label;
+        std::vector<std::shared_ptr<const Entry>> effects;
+        std::size_t changed = 0;
+    };
+    const std::vector<std::shared_ptr<const Entry>> &now() const;
+    void push(std::vector<std::shared_ptr<const Entry>>, std::string label, std::size_t changed);
+    std::vector<Step> steps_{Step{}};
+    std::map<std::uint64_t, std::shared_ptr<const Entry>> saved_;
+    std::size_t at_ = 0, changed_ = 0;
+    std::uint64_t document_ = 0;
 };
 
 // ---- interchange / packaging --------------------------------------------------------------

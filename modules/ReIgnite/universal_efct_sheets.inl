@@ -1124,9 +1124,7 @@ void new_sheet()
                 defs.push_back(index >= 0 && index < int(s.templates.size())
                                    ? ee::instantiate(s.templates[std::size_t(index)], name)
                                    : ee::make_definition(name));
-                adopt_document(std::move(defs), append);
-                if (!append)
-                    s.dirty = true;
+                adopt_document(std::move(defs), append, {}, 0, false);
                 s.status = "Created " + name;
             }
             catch (const std::exception &x)
@@ -1269,8 +1267,7 @@ void discard_sheet()
     {
         auto run = std::move(s.pendingDiscard);
         s.pendingDiscard = nullptr;
-        s.dirty = false;
-        s.dock.clear();
+        s.dock.clear(); // what opens next replaces the document; if it cannot be opened, the changes are still here
         if (run)
             run();
     }

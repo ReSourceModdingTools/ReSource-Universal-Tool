@@ -11,11 +11,7 @@ using PackageSet = std::shared_ptr<const std::vector<Package>>;
 constexpr int kGroups = int(std::tuple_size_v<decltype(EfctElement::groups)>);
 static_assert(std::size(ee::kGroupNames) == std::size_t(kGroups), "EFCT group names and groups disagree");
 
-struct Doc
-{
-    EfctDefinition def;
-    ee::History history;
-};
+using Doc = ee::OpenEffect;
 // When an effect is at its fullest, sampled with the preview's own simulation.
 struct Peak
 {
@@ -56,8 +52,8 @@ struct Handoff
 struct Ui
 {
     std::vector<Doc> docs;
+    ee::History history;
     Selection sel;
-    bool dirty = false;
     fs::path documentPath;
     int documentFormat = 0; // 1 json, 2 rpak
     const ee::Schema *schema = nullptr;
@@ -122,6 +118,7 @@ struct Ui
     std::vector<ee::Issue> issues;
     bool issuesDirty = true;
     bool uncommitted = false;
+    int uncommittedDoc = 0;
     std::string uncommittedLabel;
     std::string status, error;
     std::optional<Handoff> handoff;
@@ -132,6 +129,7 @@ struct Ui
     bool patchBackup = true, patchAddMissing = true, openPatchPopup = false, openPatchConfirm = false,
          openPatchResult = false;
     std::future<ee::RpakSaveResult> saver;
+    ee::History::Snapshot saving; // what the running save writes
     double saverStarted = 0;
     std::optional<ee::RpakSaveResult> patchResult;
     std::vector<std::uint64_t> writtenGuids; // effects Save RPak last wrote to documentPath
@@ -550,13 +548,12 @@ void commit(int doc, std::string label)
         tutorial_edit_event(label);
     try
     {
-        s.docs[doc].history.commit(s.docs[doc].def, std::move(label));
+        s.history.edit(std::size_t(doc), s.docs[doc], std::move(label));
     }
     catch (const std::exception &e)
     {
         s.error = e.what();
     }
-    s.dirty = true;
     s.issuesDirty = true;
     s.uncommitted = false;
     ++s.revision;
@@ -571,35 +568,39 @@ void live_change(std::string label)
 {
     auto &s = ui();
     s.uncommitted = true;
+    s.uncommittedDoc = s.sel.doc;
     s.uncommittedLabel = std::move(label);
 }
-void adopt_document(std::vector<EfctDefinition> defs, bool append, const fs::path &path = {}, int format = 0)
+// An edit still in progress becomes a step, so a save or undo that follows covers it.
+void settle_edit()
+{
+    if (ui().uncommitted)
+        commit(ui().uncommittedDoc, ui().uncommittedLabel);
+}
+bool unsaved()
+{
+    return ui().uncommitted || ui().history.unsaved();
+}
+// saved: the effects are what the file at `path` holds; a new effect is not saved anywhere yet.
+void adopt_document(std::vector<EfctDefinition> defs, bool append, const fs::path &path = {}, int format = 0, bool saved = true)
 {
     auto &s = ui();
+    if (append)
+        settle_edit();
+    s.uncommitted = false;
     if (!append)
     {
         s.docs.clear();
         s.documentPath = path;
         s.documentFormat = format;
-        s.dirty = false;
     }
-    else
-        s.dirty = true;
     const int first = int(s.docs.size());
     for (auto &d : defs)
-    {
-        Doc doc;
-        doc.def = std::move(d);
-        try
-        {
-            doc.history.reset(doc.def);
-        }
-        catch (const std::exception &e)
-        {
-            s.error = e.what();
-        }
-        s.docs.push_back(std::move(doc));
-    }
+        s.docs.push_back({std::move(d), {}});
+    if (append)
+        s.history.add(std::span(s.docs).subspan(std::size_t(first)), "Add effect");
+    else
+        s.history.reset(s.docs, saved);
     s.sel = {};
     if (first < int(s.docs.size()))
     {
@@ -615,7 +616,7 @@ void adopt_document(std::vector<EfctDefinition> defs, bool append, const fs::pat
 void guard_discard(std::function<void()> action)
 {
     auto &s = ui();
-    if (s.dirty)
+    if (unsaved())
     {
         s.pendingDiscard = std::move(action);
         s.openDiscardPopup = true;
@@ -630,32 +631,37 @@ std::vector<EfctDefinition> all_definitions()
         out.push_back(d.def);
     return out;
 }
-void apply_history(const EfctDefinition *state)
+// The state undo or redo went to. It shows the effect that step changed.
+void show_history()
 {
     auto &s = ui();
-    if (!state)
-        return;
-    current()->def = *state;
-    s.dirty = true;
+    const auto count = s.docs.size();
+    s.docs = s.history.effects();
+    if (const int doc = int(s.history.changed()); doc != s.sel.doc || count != s.docs.size())
+    {
+        s.sel = {doc, 0};
+        s.sceneGuid = 0;
+    }
     ++s.revision;
     s.issuesDirty = true;
-    s.uncommitted = false;
     clamp_selection();
     schedule_compile();
 }
 void undo()
 {
-    if (auto *d = current(); d && d->history.can_undo())
+    settle_edit();
+    if (ui().history.undo())
     {
-        apply_history(d->history.undo());
+        show_history();
         RSR_TUT_EVENT("reignite.undone");
     }
 }
 void redo()
 {
-    if (auto *d = current(); d && d->history.can_redo())
+    settle_edit();
+    if (ui().history.redo())
     {
-        apply_history(d->history.redo());
+        show_history();
         RSR_TUT_EVENT("reignite.redone");
     }
 }
@@ -1173,7 +1179,7 @@ void collect(const State &st)
         {
             s.patchResult = s.saver.get();
             s.patchError.clear();
-            s.dirty = false;
+            s.history.mark_saved(s.saving);
             s.status = "Saved into " + path_text(s.patchResult->written);
             RSR_TUT_EVENT("reignite.package_saved");
         }
@@ -1311,11 +1317,12 @@ void save_json(bool ask)
     }
     try
     {
+        settle_edit();
         auto defs = all_definitions();
         write(path, ee::to_pack_json(defs));
         s.documentPath = path;
         s.documentFormat = 1;
-        s.dirty = false;
+        s.history.mark_saved(s.history.snapshot());
         s.status = "Saved " + path_text(path);
         RSR_TUT_EVENT("reignite.json_saved");
     }
@@ -1340,6 +1347,7 @@ void save_rpak(bool ask)
     }
     try
     {
+        settle_edit();
         auto defs = all_definitions();
         std::vector<std::uint64_t> guids;
         for (const auto &d : defs)
@@ -1365,7 +1373,7 @@ void save_rpak(bool ask)
         s.writtenGuids = std::move(guids);
         s.documentPath = path;
         s.documentFormat = 2;
-        s.dirty = false;
+        s.history.mark_saved(s.history.snapshot());
         s.status = "Wrote " + path_text(path);
     }
     catch (const std::exception &e)
@@ -1378,6 +1386,8 @@ void start_patch(fs::path source, fs::path out, bool overwrite)
     auto &s = ui();
     if (s.saver.valid() || s.docs.empty())
         return;
+    settle_edit();
+    s.saving = s.history.snapshot();
     ee::RpakSaveOptions options;
     options.overwrite_original = overwrite;
     options.keep_backup = s.patchBackup;
@@ -1746,13 +1756,11 @@ bool not_loading()
 }
 bool can_undo()
 {
-    auto *d = current();
-    return d && d->history.can_undo();
+    return ui().uncommitted || ui().history.can_undo();
 }
 bool can_redo()
 {
-    auto *d = current();
-    return d && d->history.can_redo();
+    return ui().history.can_redo();
 }
 bool can_save_into()
 {
@@ -2092,6 +2100,7 @@ void apply_row_edit(const RowEdit &m)
     auto &s = ui();
     if (!m.kind || m.d < 0 || m.d >= int(s.docs.size()))
         return;
+    settle_edit();
     auto &def = s.docs[m.d].def;
     const int d = m.d;
     switch (m.kind)
@@ -2168,21 +2177,14 @@ void apply_row_edit(const RowEdit &m)
         copy.def = def;
         copy.def.name += "_copy";
         copy.def.guid = 0;
-        try
-        {
-            copy.history.reset(copy.def);
-        }
-        catch (...)
-        {
-        }
+        s.history.add(std::span(&copy, 1), "Duplicate effect");
         s.docs.push_back(std::move(copy));
-        s.dirty = true;
         ++s.revision;
         break;
     }
     case 10: {
         s.docs.erase(s.docs.begin() + d);
-        s.dirty = true;
+        s.history.remove(std::size_t(d), "Remove effect");
         s.sel = {std::min(d, int(s.docs.size()) - 1)};
         clamp_selection();
         s.issuesDirty = true;
@@ -2455,6 +2457,7 @@ struct TutorialKeep
 {
     bool held = false, moved = false, created = false, awaitNew = false;
     std::vector<Doc> docs;
+    ee::History history;
     Selection sel;
     fs::path path, source;
     int format = 0;
@@ -2486,7 +2489,7 @@ bool tutorial_practice()
 }
 bool tutorial_unsaved()
 {
-    return ui().dirty && !tutorial_document();
+    return unsaved() && !tutorial_document();
 }
 void tutorial_restore()
 {
@@ -2494,14 +2497,15 @@ void tutorial_restore()
     auto k = std::move(tutorial_keep());
     tutorial_keep() = {};
     const bool practice = s.docs.empty() || rsr::ui::tutorial::in_workspace(s.documentPath);
-    if (k.moved && !k.docs.empty() && practice && !(s.dirty && k.created))
+    if (k.moved && !k.docs.empty() && practice && !(unsaved() && k.created))
     {
         s.docs = std::move(k.docs);
+        s.history = std::move(k.history);
+        s.uncommitted = false;
         s.documentPath = std::move(k.path);
         s.documentFormat = k.format;
         s.sourcePackage = std::move(k.source);
         s.sel = k.sel;
-        s.dirty = false;
         s.issuesDirty = true;
         s.sceneGuid = 0;
         ++s.revision;
@@ -2560,6 +2564,7 @@ bool tutorial_take_document()
     if (!s.docs.empty() && !rsr::ui::tutorial::in_workspace(s.documentPath))
     {
         k.docs = std::move(s.docs);
+        k.history = std::exchange(s.history, {});
         k.path = s.documentPath;
         k.source = s.sourcePackage;
         k.format = s.documentFormat;
@@ -2846,8 +2851,7 @@ void tutorial_requests()
     {
         std::vector<EfctDefinition> defs;
         defs.push_back(ee::make_definition(arg));
-        adopt_document(std::move(defs), false);
-        s.dirty = true;
+        adopt_document(std::move(defs), false, {}, 0, false);
         s.status = std::string("Created ") + arg;
         tutorial_name_practice();
     }
@@ -3124,8 +3128,8 @@ void draw(const State &st, ID3D11Device *device)
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(5);
     // Fallback commit for edits whose widget never reported deactivation (colour pickers etc.).
-    if (s.uncommitted && !ImGui::IsAnyItemActive())
-        commit(s.uncommittedLabel);
+    if (!ImGui::IsAnyItemActive())
+        settle_edit();
 }
 // ---- headless page render: efct-ui-self-test <out.png> --------------------------------
 // Optional: RSR_SCENE_UI_RPAK=<effects.rpak> and RSR_SCENE_UI_EFCT=<name part>, RSR_SCENE_UI_PRESET=0..2,

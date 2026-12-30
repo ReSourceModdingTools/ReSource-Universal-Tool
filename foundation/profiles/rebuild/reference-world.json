@@ -7,7 +7,7 @@
   "grounds": ["world/stone/rock_white_chalk_tile_01", "world/sand/sand_desert_02_wld", "world/mud/canyonlands_mud_01_ws", "world/grass/grass_03", "world/thunderdome/sedimentary_red_rock_wall_01", "world/snow/desertlands_snow_02_wld_to_desertlands_snow_04_wld_bm", "world/stone/desertlands_sulfur_02_wld", "world/lava_land/obsidian_01", "world/thunderdome/thunderdome_gravel_ash_02", "world/dirt/icelandic_dirt_02_wld_icelandic_dirt_01_wld_bm", "world/moss/icelandic_moss_01_wld_icelandic_dirt_01_wld_bm", "world/dirt/mud_01_to_mud_02_bm"],
   "structure": ["concrete", "concrete_block", "plaster", "tile", "metal"],
   "layers": ["grass", "dirt", "rock", "sand", "gravel", "mud", "snow", "asphalt", "concrete"],
-  "layer_count": 4,
+  "layer_count": 6,
   "contrast": 25,
   "gloss": ["metal", "metalpanel", "tile", "glass", "plastic", "plaster", "concrete", "asphalt", "wood"]
  },

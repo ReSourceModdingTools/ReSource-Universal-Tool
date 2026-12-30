@@ -279,14 +279,15 @@ void pk_start_picture(int card, ImVec2 a, ImVec2 b)
     const auto label = pc_type(plate::Face::Saira, 20);
     if (card == 0)
     {
-        /* every asset type this version knows, in its own colour */
-        const int n = int(std::size(pk_types)), columns = 7, lines = (n + columns - 1) / columns;
+        /* every asset type RePackage packs, in its own colour */
+        const auto &types = pk_rules().types;
+        const int n = int(types.size()), columns = 7, lines = (n + columns - 1) / columns;
         const float pitch = std::min((b.x - a.x - 16 * s) / float(columns), (b.y - a.y - 16 * s) / float(lines));
         for (int i = 0; i < n; ++i)
-            pui::draw_icon(d, pk_types[i].icon,
+            pui::draw_icon(d, pk_type(types[i].c_str()).icon,
                            {mid.x + (float(i % columns) - (columns - 1) * .5f) * pitch,
                             mid.y + (float(i / columns) - float(lines - 1) * .5f) * pitch},
-                           pitch * .62f, packingAssetColor(pk_types[i].code));
+                           pitch * .62f, packingAssetColor(types[i].c_str()));
     }
     else if (card == 1 && sample)
     {
@@ -548,7 +549,7 @@ void pk_start(ImVec2 a, ImVec2 b)
         std::string words;
     };
     const Card cards[] = {
-        {"Drop in your files", "Files, folders or a saved list. It knows " + std::to_string(std::size(pk_types)) +
+        {"Drop in your files", "Files, folders or a saved list. It knows " + std::to_string(pk_rules().types.size()) +
                                    " asset types by their contents."},
         {"Follows every link", "Models bring rigs and sequences. Materials bring textures and shaders."},
         {"See every channel", "Look at each colour channel and size before you pack, then export PNG."},

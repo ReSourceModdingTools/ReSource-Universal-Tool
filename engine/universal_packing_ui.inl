@@ -1231,6 +1231,7 @@ struct PkScanRules
     std::map<std::wstring, std::vector<std::wstring>> sidecarOf;
     std::string rawType; /* takes any file without reading it */
     std::set<int> rawVersions;
+    std::vector<std::string> types; /* everything RePackage packs, in the order of the shelves */
 };
 PkScanRules pk_scan_rules()
 {
@@ -1252,6 +1253,7 @@ PkScanRules pk_scan_rules()
         {
             if (!t.IsObject())
                 continue;
+            r.types.push_back(pk_str(t, "type"));
             if (t.HasMember("raw_file") && t["raw_file"].IsBool() && t["raw_file"].GetBool() && !*pk_str(t, "ext"))
             {
                 r.rawType = pk_str(t, "type");
@@ -1267,6 +1269,9 @@ PkScanRules pk_scan_rules()
                     if (c.IsString())
                         r.companions.insert(low(c.GetString()));
         }
+    std::stable_sort(r.types.begin(), r.types.end(), [](const std::string &a, const std::string &b) {
+        return pk_order(&pk_type(a.c_str())) < pk_order(&pk_type(b.c_str()));
+    });
     if (d.HasMember("scan") && d["scan"].IsObject() && d["scan"].HasMember("sidecar_of") &&
         d["scan"]["sidecar_of"].IsObject())
         for (auto it = d["scan"]["sidecar_of"].MemberBegin(); it != d["scan"]["sidecar_of"].MemberEnd(); ++it)
@@ -1276,19 +1281,19 @@ PkScanRules pk_scan_rules()
                         r.sidecarOf[low(it->name.GetString())].push_back(low(x.GetString()));
     return r;
 }
-/* The type that packs any file unchanged, read once from the shared profile. */
-const PkScanRules &pk_raw_rules()
+/* The shared profile, read once. */
+const PkScanRules &pk_rules()
 {
     static const PkScanRules rules = pk_scan_rules();
     return rules;
 }
 const char *pk_raw_type()
 {
-    return pk_raw_rules().rawType.c_str();
+    return pk_rules().rawType.c_str();
 }
 bool pk_raw_fits()
 {
-    return pk_raw_rules().rawVersions.contains(pk_version());
+    return pk_rules().rawVersions.contains(pk_version());
 }
 void pk_scan_run(PkScan &job)
 {

@@ -13,7 +13,17 @@ struct Profile
 {
     std::map<std::string, ToolContents, std::less<>> surfaces;
     StairRules stairs;
+    WorldShell shell;
 };
+bool hexadecimal(const rapidjson::Value &row, const char *key, std::uint32_t &out)
+{
+    if (!row.HasMember(key) || !row[key].IsString())
+        return false;
+    const std::string_view text(row[key].GetString(), row[key].GetStringLength());
+    const auto digits = text.starts_with("0x") ? text.substr(2) : text;
+    const auto r = std::from_chars(digits.data(), digits.data() + digits.size(), out, 16);
+    return r.ec == std::errc{} && r.ptr == digits.data() + digits.size() && out;
+}
 const Profile &profile()
 {
     static const Profile loaded = [] {
@@ -23,23 +33,15 @@ const Profile &profile()
         if (!data_profile::load(file, "resource-tool-surface-contents-v1", doc) || !doc.HasMember("surfaces") ||
             !doc["surfaces"].IsArray())
         {
-            load_trace(std::string("clip surfaces collide as solids and stairs get no ramp: ") + file +
+            load_trace(std::string("clip surfaces collide as solids, stairs get no ramp and worlds stay open: ") + file +
                        " is missing or unreadable");
             return p;
         }
         for (const auto &row : doc["surfaces"].GetArray())
         {
             ToolContents tool;
-            bool ok = row.IsObject() && row.HasMember("material") && row["material"].IsString() &&
-                      row.HasMember("contents") && row["contents"].IsString();
-            if (ok)
-            {
-                const std::string_view text(row["contents"].GetString(), row["contents"].GetStringLength());
-                const auto digits = text.starts_with("0x") ? text.substr(2) : text;
-                const auto r = std::from_chars(digits.data(), digits.data() + digits.size(), tool.contents, 16);
-                ok = r.ec == std::errc{} && r.ptr == digits.data() + digits.size() && tool.contents;
-            }
-            if (!ok)
+            if (!row.IsObject() || !row.HasMember("material") || !row["material"].IsString() ||
+                !hexadecimal(row, "contents", tool.contents))
             {
                 load_trace(std::string(file) + ": a surface without a material or a hexadecimal contents mask was "
                                                "skipped");
@@ -58,6 +60,25 @@ const Profile &profile()
             if (s.HasMember("step_height") && s["step_height"].IsNumber())
                 p.stairs.step_height = s["step_height"].GetDouble();
         }
+        if (doc.HasMember("world_shell") && doc["world_shell"].IsObject())
+        {
+            const auto &s = doc["world_shell"];
+            WorldShell shell;
+            std::uint32_t flags = 0;
+            if (s.HasMember("material") && s["material"].IsString() && hexadecimal(s, "contents", shell.contents) &&
+                hexadecimal(s, "surface_flags", flags) && flags <= 0xffff && s.HasMember("surface_id") &&
+                s["surface_id"].IsUint() && s["surface_id"].GetUint() <= 0xff && s.HasMember("coordinate_limit") &&
+                s["coordinate_limit"].IsNumber() && s["coordinate_limit"].GetDouble() > 0)
+            {
+                shell.material = s["material"].GetString();
+                shell.surface_flags = static_cast<std::uint16_t>(flags);
+                shell.surface_id = static_cast<std::uint8_t>(s["surface_id"].GetUint());
+                shell.coordinate_limit = s["coordinate_limit"].GetDouble();
+                p.shell = std::move(shell);
+            }
+        }
+        if (p.shell.material.empty())
+            load_trace(std::string("worlds stay open: ") + file + " has no complete world_shell");
         if (p.stairs.ramp_material.empty())
             load_trace(std::string("stairs get no ramp: ") + file + " names no clip surface for it");
         return p;
@@ -77,5 +98,9 @@ const ToolContents *tool_contents(std::string_view material)
 const StairRules &stair_rules()
 {
     return profile().stairs;
+}
+const WorldShell &world_shell()
+{
+    return profile().shell;
 }
 } // namespace rsr::map

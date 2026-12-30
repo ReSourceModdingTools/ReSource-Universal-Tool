@@ -254,7 +254,9 @@ void test_map_skybox_compile()
     check(scene.success, "Sky comparison world failed to compile");
     bsp::Container base;
     bsp::GeometryInfo info;
-    check(bsp::emit_geometry(scene, base, info, error), error.c_str());
+    bsp::GeometryOptions base_options;
+    base_options.close_world = true; // as every compile job does
+    check(bsp::emit_geometry(scene, base, info, error, base_options), error.c_str());
     for (unsigned n : {3u, 0x12u, 0x13u, 0x14u, 0x15u, 0x30u, 0x50u, 0x51u, 0x52u})
         check(image.lumps[n].bytes == base.lumps[n].bytes, "Sky job changed world geometry/collision streams");
     MapModPackageOptions packaging;

@@ -4,11 +4,13 @@
     "contents: collision contents masks measured in the game's own Season 3 maps for the TOOLSCLIP and TOOLSPLAYERCLIP surface properties. A tool surface that is not listed here keeps solid collision.",
     "TOOLSCLIP is PLAYERCLIP, MONSTERCLIP, TITANCLIP and OPERATORCLIP. TOOLSPLAYERCLIP has NOCLIMB and no MONSTERCLIP. Bullet (0x46404033) and grenade (0x4640400B) traces test none of those bits, player (0x0201400B) and NPC (0x0202400B) movement does.",
     "surface_from_below: footsteps use the surface type of what a player stands on, so a clip laid over drawn geometry takes the type of that geometry.",
-    "step_height: the height in units a player or NPC walks up without jumping."
+    "step_height: the height in units a player or NPC walks up without jumping.",
+    "world_shell: the game fires a bullet 227023.36 units far (the diagonal of its coordinate range) and stops with 'Geo bug: bullet trace ended at' when a trace ends beyond coordinate_limit on any axis (r5apex 0x140b575fb). Its own maps rely on closed geometry with TOOLSSKYBOX around it; surface_flags, surface_id and contents are the stored values of that surface in the game's Season 3 maps."
   ],
   "surfaces": [
     {"material": "tools/toolsclip", "contents": "0x00A30000", "surface_from_below": true},
     {"material": "tools/toolsplayerclip", "contents": "0x00B10000", "surface_from_below": true}
   ],
-  "stairs": {"ramp_material": "tools/toolsclip", "step_height": 18}
+  "stairs": {"ramp_material": "tools/toolsclip", "step_height": 18},
+  "world_shell": {"material": "tools/toolsskybox", "contents": "0x00FB1280", "surface_flags": "0x0404", "surface_id": 87, "coordinate_limit": 65536}
 }

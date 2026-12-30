@@ -20,6 +20,7 @@
 // runtime acceptance remains explicitly unverified.
 #include "formats/map_bsp.hpp"
 #include "modules/ReBuild/map_flat_collision.hpp"
+#include "modules/ReBuild/map_tool_contents.hpp"
 #include "modules/ReBuild/map_water_candidate_validate.hpp"
 #include "foundation/map_bsp_vertex_profile.hpp"
 #include "formats/rb_ai_navigation.hpp"
@@ -118,6 +119,14 @@ void extend(CompileBounds &b, Vec3 v)
 Vec3 float_position(Vec3 v)
 {
     return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
+}
+// Smallest power of 2 with which the signed 16-bit node bounds reach radius.
+float collision_step(double radius)
+{
+    float step = 1;
+    while (double(step) * 32000 < radius)
+        step *= 2;
+    return step;
 }
 std::string surface_name(std::string name)
 {
@@ -594,6 +603,69 @@ bool emit_geometry(const CompileResult &scene, Container &image, GeometryInfo &i
         std::uint32_t collision_start = 0;
         Vec3 bvh_origin{};
         float bvh_quantum = 1;
+        // 6 inward faces, collision only. They stay one collision step inside the limit: the end point of a long trace is
+        // rounded, and it must not pass the limit.
+        const auto close_world = [&](std::vector<Leaf> &tree, Writer &words) {
+            const auto &shell = world_shell();
+            if (shell.material.empty())
+                throw std::runtime_error("RUT's tool surface profile has no world_shell, so the map cannot be closed "
+                                         "against shots that leave it. Fix: reinstall RUT.");
+            const double limit = shell.coordinate_limit, reach = limit - collision_step(limit);
+            const auto &inside = result.world_bounds;
+            for (double n : {inside.minimum.x, inside.minimum.y, inside.minimum.z, inside.maximum.x, inside.maximum.y,
+                             inside.maximum.z})
+                if (std::abs(n) >= reach)
+                {
+                    result.warnings.push_back(
+                        "The map reaches beyond " + std::to_string(int(limit)) +
+                        " units from its center. The game stops when a shot ends out there. Fix: move everything "
+                        "closer to the center.");
+                    break;
+                }
+            const auto row = staged.lumps[0x11].bytes.size() / 8;
+            if (row >= CollisionFieldWidths::surface_properties)
+                throw std::runtime_error("Collision surface property index exceeds native12-bit header");
+            auto name = surface_name(shell.material);
+            for (char &c : name)
+                if (c >= 'a' && c <= 'z')
+                    c = static_cast<char>(c - 'a' + 'A');
+            properties.u16(shell.surface_flags);
+            properties.u8(shell.surface_id);
+            properties.u8(content_index(shell.contents));
+            properties.u32(intern_name(name));
+            for (unsigned axis = 0; axis < 3; ++axis)
+                for (const double side : {-reach, reach})
+                {
+                    const auto corner = [&](double u, double v) {
+                        std::array<double, 3> p{};
+                        p[axis] = side;
+                        p[(axis + 1) % 3] = side < 0 ? u : v;
+                        p[(axis + 2) % 3] = side < 0 ? v : u;
+                        return Vec3{p[0], p[1], p[2]};
+                    };
+                    const std::array<Vec3, 6> corners{corner(-reach, -reach), corner(reach, -reach),
+                                                      corner(reach, reach),   corner(-reach, -reach),
+                                                      corner(reach, reach),   corner(-reach, reach)};
+                    const auto offset = static_cast<std::uint32_t>(staged.lumps[0x13].bytes.size() / 4);
+                    const auto first = static_cast<std::uint32_t>(result.collision_vertices - 1), block = first >> 10;
+                    if (offset > ApexCollision::MaxChildIndex || block > CollisionFieldWidths::float_vertex_base)
+                        throw std::runtime_error("Collision is too large to close the world");
+                    words.u32(static_cast<std::uint32_t>(row) | (1u << 12) | (block << 16));
+                    // Vertex deltas count from the block, then from the triangle before; every edge can be touched.
+                    for (const std::uint32_t delta : {first - (block << 10), 3u})
+                        words.u32(delta | (1u << 20) | (7u << 29));
+                    CompileBounds bounds = empty_bounds();
+                    for (const auto &p : corners)
+                    {
+                        positions.vec(p);
+                        extend(bounds, p);
+                        ++result.collision_vertices;
+                    }
+                    tree.push_back({bounds, offset, shell.contents});
+                    extend(result.world_bounds, bounds.minimum);
+                    extend(result.world_bounds, bounds.maximum);
+                }
+        };
         if (options.emit_collision)
         {
             // Retain original authored edge validation before selecting an
@@ -709,6 +781,8 @@ bool emit_geometry(const CompileResult &scene, Container &image, GeometryInfo &i
                     std::to_string(options.instance_collision.size()) +
                     " solid static props use native kind9 world-instance collision resolved from each model's own "
                     "collision data; in-game contact remains unverified");
+            if (options.close_world)
+                close_world(leaves, leaf_data);
             bvh_origin = float_position((result.world_bounds.minimum + result.world_bounds.maximum) * .5);
             double radius = 1;
             for (auto &leaf : leaves)
@@ -717,8 +791,7 @@ bool emit_geometry(const CompileResult &scene, Container &image, GeometryInfo &i
             if (!scene.water_volumes.empty())
                 for (auto p : {result.world_bounds.minimum - bvh_origin, result.world_bounds.maximum - bvh_origin})
                     radius = std::max({radius, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
-            while (double(bvh_quantum) * 32000 < radius)
-                bvh_quantum *= 2;
+            bvh_quantum = collision_step(radius);
             std::vector<ApexCollision::HullBounds> tree_bounds;
             tree_bounds.reserve(leaves.size());
             for (auto &leaf : leaves)

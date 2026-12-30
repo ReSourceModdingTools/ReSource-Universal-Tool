@@ -3,10 +3,14 @@
 import json
 from pathlib import Path
 from .binary import FormatError
+from .concurrency import INT32_FORMAT_MAX, memory_byte_budget
 
 
-def read_input(path, maximum=512 * 1024**2):
+def read_input(path, maximum=None):
+    """The whole file. Without a limit of the caller: what the formats can address and what memory has room for."""
     path = Path(path)
+    if maximum is None:
+        maximum = memory_byte_budget(INT32_FORMAT_MAX)
     size = path.stat().st_size if path.is_file() else maximum + 1
     if size > maximum:
         raise FormatError('Input is missing, not a regular file, or exceeds its byte limit: ' + str(path))

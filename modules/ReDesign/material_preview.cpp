@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <bit>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -417,6 +418,20 @@ std::string request_identity(const MaterialPreviewRequest &r)
     if (r.camo || !r.camo_file.empty())
         for (const auto guid : r.camo_materials)
             k += ":on" + std::to_string(guid);
+    for (const auto &o : r.overrides)
+    {
+        k += ":as" + std::to_string(o.material) + ",cull" + std::to_string(o.cull);
+        for (const auto &t : o.textures)
+            k += '|' + std::to_string(t.slot) + '=' +
+                 (t.image ? "img" + std::to_string(image_serial(t.image)) + (t.srgb ? ":srgb" : "")
+                          : t.file.generic_string() + '@' + std::to_string(file_stamp(t.file)));
+        for (const auto &p : o.parameters)
+        {
+            k += '|' + p.name + '=';
+            for (const double value : p.values)
+                k += std::to_string(std::bit_cast<std::uint64_t>(value)) + ',';
+        }
+    }
     return k;
 }
 
@@ -1315,6 +1330,36 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
             e = std::move(worn);
         }
     }
+    for (const auto &look : job.req.overrides)
+    {
+        std::vector<ComPtr<ID3D11ShaderResourceView>> held(look.textures.size());
+        std::vector<std::pair<unsigned, ID3D11ShaderResourceView *>> views;
+        bool read = true;
+        for (std::size_t i = 0; i < held.size(); ++i)
+        {
+            const auto &t = look.textures[i];
+            const auto state = texture_view(s, g, t.file, t.image, t.image ? t.srgb : true, held[i], &error);
+            if (state == Step::Failed)
+                return Step::Failed;
+            read &= state == Step::Done;
+            views.emplace_back(t.slot, held[i].Get());
+        }
+        waiting |= !read;
+        if (!read)
+            continue;
+        std::lock_guard lock(s.mu);
+        for (std::size_t i = 0; i < entries.size(); ++i)
+        {
+            auto &e = entries[i];
+            if (!e || ranges[i].guid != look.material || e->state != BindingEntry::State::Ready)
+                continue;
+            auto worn = std::make_shared<BindingEntry>(*e);
+            worn->binding = e->binding.with_override(
+                g.device.Get(), views, look.parameters,
+                look.cull ? std::optional(D3D11_CULL_MODE(look.cull)) : std::nullopt);
+            e = std::move(worn);
+        }
+    }
     if (job.studio || job.req.studio)
         return studio_job(s, g, job, *mesh, ranges, entries, model_shape, waiting, blocking, first_error, surface, error);
     if (waiting)
@@ -1505,15 +1550,15 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     nf.render_target_size[1] = float(h);
     nf.z_near = float(n);
     nf.z_far = float(f);
-    // Game shaders stand in the studio's light rig, as the model thumbnails do: key light, reflection cube and
-    // directional ambient, all turned to the sun. The studio's own surface shaders have an environment made from their
-    // sun and sky, so they keep those.
+    // Game shaders and the user's own textures stand in the studio's light rig, as the model thumbnails do: key light,
+    // reflection cube and directional ambient, all turned to the sun. Designed surface code and palette layers have an
+    // environment made from their sun and sky, so they keep those.
     const float sun_scale = job.req.lighting == 1 ? 1.6f : job.req.lighting == 2 ? .65f : 1.f,
                 sky_scale = job.req.lighting == 1 ? 1.45f : job.req.lighting == 2 ? .4f : 1.f;
     const auto to_studio = preview_studio::orientation_for_key(sun.x, sun.y);
-    const bool game_light = !program && !job.req.surface && !layer;
-    nf.environment_cube = game_light ? g.studio_cube.get(g.device.Get(), &ctx, to_studio) : nullptr;
-    if (game_light && !nf.environment_cube)
+    const bool studio_light = !program && !layer;
+    nf.environment_cube = studio_light ? g.studio_cube.get(g.device.Get(), &ctx, to_studio) : nullptr;
+    if (studio_light && !nf.environment_cube)
     {
         static std::string logged;
         if (std::exchange(logged, g.studio_cube.last_error()) != g.studio_cube.last_error())
@@ -1651,7 +1696,8 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         ctx.OMSetBlendState(nullptr, nullptr, 0xffffffff);
         ctx.RSSetState(g.raster.Get());
         g.shadow->bind_receiver(shadow_ok);
-        draw_surface(g, ctx, *mesh, cbs, surface, *job.req.surface, !transparent);
+        draw_surface(g, ctx, *mesh, nf.environment_cube ? stage : cbs, surface, *job.req.surface, !transparent, 0, ~0u,
+                     nullptr, nf.environment_cube ? &nf : nullptr);
     }
     else if (layer)
         draw_layer(g, ctx, *mesh, cbs, layer.Get());

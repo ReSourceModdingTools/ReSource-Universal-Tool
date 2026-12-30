@@ -2,6 +2,9 @@
 #include "foundation/core.hpp"
 #include "foundation/material_path.hpp"
 #include <array>
+#include <optional>
+#include <span>
+#include <utility>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -56,6 +59,12 @@ struct NativeShaderInfo
     // Reflection: the program reads engine time (c_gameTime*) or displaces vertices with it.
     bool time_driven = false;
 };
+// Values for a material parameter, by the name its shader gives it. Each is stored as the type the shader declares.
+struct MaterialParameterValue
+{
+    std::string name;
+    std::vector<double> values;
+};
 // Texture and parameter roles come from the loaded shader's reflection, never
 // from a model path or a guessed material texture slot.
 struct ModelMaterialBinding
@@ -86,6 +95,13 @@ struct ModelMaterialBinding
     // A material that takes no camo comes back unchanged; with by_name it shows the pattern where its shader reads its
     // detail texture, as the copy that a camo mask makes of it does.
     ModelMaterialBinding with_camo(ID3D11ShaderResourceView *pattern, bool by_name = false) const;
+    // The same material with other textures (by material texture slot), parameters and culling, as it would draw once
+    // it is packed that way. Its depth prepass is a material of its own and stays. Names and slots that the shader
+    // doesn't read change nothing.
+    ModelMaterialBinding with_override(ID3D11Device *device,
+                                       std::span<const std::pair<unsigned, ID3D11ShaderResourceView *>> textures,
+                                       std::span<const MaterialParameterValue> parameters,
+                                       std::optional<D3D11_CULL_MODE> culling) const;
     // Binds t0..t3, s0 and b1 to the original model preview shader below.
     // The caller retains its view/bone b0 and owns depth/culling configuration.
     void bind(ID3D11DeviceContext *) const;

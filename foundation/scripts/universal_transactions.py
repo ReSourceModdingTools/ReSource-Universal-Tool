@@ -48,8 +48,27 @@ def write_atomic(path, data):
     _replace(path, lambda temp: temp.write_bytes(data))
 
 
+def _hold(stream):
+    """Lock an open file until it is closed. The system also closes it when the program is stopped. False: another program holds it."""
+    stream.seek(0)
+    try:
+        if os.name == 'nt':
+            import msvcrt
+
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
 class Transaction:
-    """Journaled change of game files with byte-exact backups in a store's folder."""
+    """Journaled change of game files with byte-exact backups in a store's folder.
+
+    The journal names each change before it is made, so a change that is stopped at any point can still be undone."""
 
     def __init__(self, store, game, action, target, rollback_of=None):
         self.store, self.game = store, Path(game)
@@ -66,6 +85,8 @@ class Transaction:
 
     def __enter__(self):
         (self.folder / self.store.before).mkdir(parents=True)
+        self.held = (self.folder / self.store.lock).open('w+b')
+        _hold(self.held)
         self._save()
         return self
 
@@ -78,35 +99,39 @@ class Transaction:
         again = row is not None  # the backup of the first change is the file as it was before the transaction
         if not again:
             row = {'path': route, 'existed': path.is_file(), 'sha256_before': None, 'sha256_after': None, 'dirs_created': []}
-        if row['existed'] and not again:
-            backup = self.folder / self.store.before / route
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            row['sha256_before'] = sha256(path)
-            if data is None and source is None:
-                shutil.move(path, backup)  # deletion: the backup is the file itself
-            else:
-                shutil.copyfile(path, backup)
+        gone, backup = data is None and source is None, self.folder / self.store.before / route
         if not again:
+            row['sha256_before'] = sha256(path) if row['existed'] else None
             self.journal['files'].append(row)
-        self._save()
-        if data is None and source is None:
-            path.unlink(missing_ok=True)
-            row['sha256_after'] = None
-            return
+        row['sha256_from'] = row['sha256_after'] if again else row['sha256_before']
+        row['sha256_after'] = None if gone else sha256(source) if source is not None else hashlib.sha256(data).hexdigest()
         folder = path.parent
-        while not folder.exists():
+        while not gone and not folder.exists():
             row['dirs_created'].append(rel(folder, self.game))
             folder = folder.parent
-        path.parent.mkdir(parents=True, exist_ok=True)
         self._save()
+        if row['existed'] and not again:
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            if gone:
+                shutil.move(path, backup)  # deletion: the backup is the file itself
+            else:
+                _replace(backup, lambda temp: shutil.copyfile(path, temp))
+        if gone:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
         if source is not None:
             _replace(path, lambda temp: shutil.copyfile(source, temp))
-            row['sha256_after'] = sha256(path)
         else:
             write_atomic(path, data)
-            row['sha256_after'] = hashlib.sha256(data).hexdigest()
 
     def __exit__(self, kind, exc, tb):
+        try:
+            return self._end(exc)
+        finally:
+            self.held.close()
+
+    def _end(self, exc):
         if exc is None:
             self.journal['state'] = 'committed'
         else:
@@ -126,6 +151,13 @@ class Transaction:
             return False
         self._save()
         return False
+
+
+def _remove_staged(path):
+    """Remove the half written copies of a file that a stopped program left beside it."""
+    for other in path.parent.iterdir() if path.parent.is_dir() else ():
+        if re.fullmatch(re.escape(path.name) + r'\.rut-staged-[0-9a-f]{32}', other.name):
+            other.unlink()
 
 
 def _remove_dirs(game, rows):
@@ -158,9 +190,29 @@ class Store:
     schema: str
     journal: str = 'journal.json'
     before: str = 'before'
+    lock: str = 'running'
 
     def begin(self, game, action, target):
         return Transaction(self, game, action, target)
+
+    def _open(self, folder, journal):
+        """Whether changes of a transaction are in the game: it was finished, was stopped halfway, or could not undo all."""
+        if journal.get('rolled_back_by'):
+            return False
+        if journal['state'] == 'pending':
+            return not self._running(folder)
+        return journal['state'] == 'committed' or bool(journal.get('not_restored'))
+
+    @staticmethod
+    def _kept(backup, row):
+        return backup.is_file() and sha256(backup) == row['sha256_before']
+
+    def _running(self, folder):
+        try:
+            with (folder / self.lock).open('r+b') as stream:
+                return not _hold(stream)
+        except FileNotFoundError:
+            return False  # made before transactions were held
 
     def history(self, game):
         """Transactions of this store, newest first."""
@@ -173,35 +225,48 @@ class Store:
                 continue
             if journal.get('schema') != self.schema:
                 continue
-            journal['can_rollback'] = journal['state'] == 'committed' and not journal.get('rolled_back_by')
+            journal['can_rollback'] = self._open(path.parent, journal)
             journal['files'] = [r['path'] for r in journal['files']]
             out.append(journal)
         out.reverse()
         return out
 
     def rollback(self, game, transaction, game_closed):
-        """Undo a committed transaction unless its files changed since; game_closed(game) raises while it runs."""
+        """Undo a transaction, also one that was stopped halfway, unless its files changed since; game_closed(game) raises while it runs."""
         if not re.fullmatch(re.escape(self.prefix) + r'[0-9A-Za-z-]+', transaction or ''):
             raise ValueError('Not a transaction id of this list: ' + str(transaction))
         folder = game / self.folder / transaction
         journal = json.loads((folder / self.journal).read_text(encoding='utf-8'))
-        if journal.get('schema') != self.schema or journal.get('state') != 'committed':
-            raise ValueError(f'Transaction {transaction} is not committed; nothing to roll back')
+        if journal.get('schema') != self.schema:
+            raise ValueError(f'Transaction {transaction} is not from this list')
         if journal.get('rolled_back_by'):
             raise ValueError(f'Transaction {transaction} was already rolled back by {journal["rolled_back_by"]}')
-        drift = []
+        if journal['state'] == 'pending' and self._running(folder):
+            raise ValueError(f'Transaction {transaction} is still running')
+        if not self._open(folder, journal):
+            raise ValueError(f'Transaction {transaction} changed nothing; nothing to roll back')
+        drift, undo = [], []
         for row in journal['files']:
             path = game / row['path']
             if not PurePosixPath(row['path']).parts or '..' in PurePosixPath(row['path']).parts or not inside(path, game):
                 raise ValueError('Unsafe path in journal: ' + row['path'])
             current = sha256(path) if path.is_file() else None
-            if current != row['sha256_after']:
+            if current == row['sha256_before']:
+                continue  # as it was: not reached, or already put back
+            if current != row['sha256_after'] and (journal['state'] == 'committed' or current != row.get('sha256_from')):
                 drift.append(row['path'])
+            elif row['existed'] and not self._kept(folder / self.before / row['path'], row):
+                raise ValueError('The copy of the old file is damaged: ' + row['path'])
+            else:
+                undo.append(row)
         if drift:
             raise ValueError('Files changed after the transaction; rollback would discard those changes: ' + ', '.join(drift))
         game_closed(game)
+        if journal['state'] == 'pending':
+            for row in journal['files']:
+                _remove_staged(game / row['path'])
         with Transaction(self, game, 'rollback', journal['target'], rollback_of=transaction) as txn:
-            for row in reversed(journal['files']):
+            for row in reversed(undo):
                 txn.change(row['path'], source=folder / self.before / row['path'] if row['existed'] else None)
             _remove_dirs(game, journal['files'])
         journal['rolled_back_by'] = txn.id

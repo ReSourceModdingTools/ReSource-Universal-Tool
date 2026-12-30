@@ -149,6 +149,27 @@ def package_content(packages, work):
     return sequences, models, settings
 
 
+def names_said(folders, packages, wanted):
+    """The event keys of wanted that texts or packages say: scripts, settings, and the events of sequences."""
+    found = set()
+    for path in sound_names.text_files(folders):
+        text = sound_names._text(path)
+        script = path.suffix.lower() in sound_names.SCRIPTS
+        names = (m[1] for m in sound_names.SCRIPT.finditer(text) if m[1]) if script else sound_names.quoted(path, text)
+        found |= wanted.intersection(map(event_key, names))
+    found |= sound_names.joined_names(folders, wanted - found)[0]
+    packages = [Path(p) for p in packages] if wanted - found else []
+    if packages:
+        holders = {row['file_name'] for row in _inventory(packages) if row['type'] in ('aseq', 'stgs')}
+        packages = [p for p in packages if p.name in holders]
+        with tempfile.TemporaryDirectory(prefix='names-said-', dir=rut_paths.WORKSPACE) as work:
+            unpack(packages, work)
+            for package in packages:
+                texts = re.findall(rb'[ -~]{4,}(?=\0)', unpacked(package, work))
+                found |= wanted.intersection(event_key(text.decode('ascii')) for text in set(texts))
+    return found
+
+
 def _exported_sequences(package, folder):
     """The sequences of a patch: it is complete only together with the package it changes."""
     guids = {row['asset_name'].casefold(): row['guid'] for row in _inventory([package], '--type', 'aseq')}

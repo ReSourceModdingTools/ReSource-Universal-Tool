@@ -3,8 +3,12 @@
 A mod shares its bank when it holds the marker, a 2nd copy of its bank list (mod_banks.write_lists). The bank files of the
 mods stay in audio/ship, because the shared bank is made from them; the game opens only banks that a list names. So the
 members of the shared bank lose their list, and every other mod with a marker gets its list back.
+
+The bank of a mod that is off is a member too when an enabled mod asks for an event that only this bank has: the mod that
+plays the sounds and the mod that holds them are 2 switches, and with only the first one on the game plays nothing.
 """
 
+from functools import lru_cache
 from pathlib import Path
 import json
 import sys
@@ -29,11 +33,44 @@ def _hashes(ship, name):
     return {p.name: sha256(p) for p in sorted(ship.glob(name + '*')) if p.stem == name or p.stem.startswith(name + '_')}
 
 
-def plan(game, mods, rules):
+def _stamp(path):
+    found = path.stat()
+    return str(path), found.st_size, found.st_mtime_ns
+
+
+@lru_cache(maxsize=None)
+def _said(texts, packages, wanted):
+    import port_sounds
+
+    return frozenset(port_sounds.names_said([Path(t[0]) for t in texts], [p[0] for p in packages], set(wanted)))
+
+
+def asked(game, askers, sleeping, awake):
+    """{bank: {root of a mod: the events it asks for}} for the sleeping banks, without the events that awake banks have."""
+    import port_sounds
+    import sound_names
+    from bank_states import event_names
+
+    keys = lambda name: {port_sounds.event_key(e) for e in event_names(name)}  # noqa: E731
+    only = {path.stem: keys(path) for path in sleeping}
+    if only:
+        known = set().union(*map(keys, awake))
+        only = {name: rest for name, events in only.items() if (rest := events - known)}
+    wanted, found = frozenset().union(*only.values()), {}
+    for root in askers if wanted else ():
+        texts = tuple(map(_stamp, sound_names.text_files([game / root])))
+        said = _said(texts, tuple(map(_stamp, sorted((game / root).rglob('*.rpak')))), wanted)
+        for name, events in only.items():
+            if events & said:
+                found.setdefault(name, {})[root] = sorted(events & said)
+    return found
+
+
+def plan(game, mods, rules, askers=()):
     """What has to change for these mods.
 
-    mods: [{root, enabled}] in load order, each with a marker. rules: profile "shared_audio".
-    Returns {banks: the names in the shared bank, build: whether it has to be made, writes: {route: bytes | None}, receipt, rules}.
+    mods: [{root, enabled}] in load order, each with a marker. rules: profile "shared_audio". askers: the roots of all enabled mods.
+    Returns {banks: the names in the shared bank, needed: what asked() found in the banks of mods that are off, build: whether it has to be made, writes: {route: bytes | None}, receipt, rules}.
     """
     import bank_states
     import mod_banks
@@ -42,16 +79,28 @@ def plan(game, mods, rules):
     game = Path(game)
     ship, project, name = game / mod_banks.SHIP, game / mod_banks.PROJECT, rules['bank']
     root = f"{rules['mods_dir']}/{rules['folder']}"
-    members, banks = [], []
+    members, banks, off = [], [], []
     for mod in mods if project.is_file() else ():
         names = _banks(game / mod['root'] / rules['marker'])
         files = [ship / (n + '.mbnk') for n in names]
-        if mod['enabled'] and names and all(p.is_file() and shared_bank.is_authored(p, project) for p in files):
+        if not names or not all(p.is_file() and shared_bank.is_authored(p, project) for p in files):
+            continue
+        if mod['enabled']:
             members.append(mod['root'])
+            banks += [n for n in names if n not in banks]
+        else:
+            off.append((mod['root'], names))
+    lists = [game / root / rules['list'] for root in ('platform', *askers)] if off else []
+    loaded = {*banks, *(n for path in lists if path.is_file() for n in _banks(path))} - {name}
+    awake = {p for n in loaded if (p := ship / (n + '.mbnk')).is_file()}
+    needed = asked(game, askers, {ship / (n + '.mbnk') for _, names in off for n in names} - awake, awake)
+    for owner, names in off:
+        if needed.keys() & set(names):
+            members.append(owner)
             banks += [n for n in names if n not in banks]
     numbers = bank_states.ranges(ship) if banks else {}
     meet = {name for pair in bank_states.shared(numbers) for name in pair}
-    if len(banks) < 2 and not meet.intersection(banks):
+    if len(banks) < 2 and not needed and not meet.intersection(banks):
         members, banks = [], []
     wanted = {f"{mod['root']}/{rules['list']}": None if mod['root'] in members else (game / mod['root'] / rules['marker']).read_bytes()
               for mod in mods}
@@ -70,7 +119,7 @@ def plan(game, mods, rules):
         wanted.update({p.relative_to(game).as_posix(): None for p in (game / root).rglob('*') if p.is_file()})
         wanted.update({f'{mod_banks.SHIP}/{n}': None for n in _hashes(ship, name)} if receipt.is_file() else {})
     writes = {r: d for r, d in wanted.items() if (d is None) == (game / r).is_file() or d is not None and (game / r).read_bytes() != d}
-    return {'banks': banks, 'build': build, 'writes': writes, 'row': row, 'receipt': f"{root}/{rules['receipt']}", 'name': name}
+    return {'banks': banks, 'needed': needed, 'build': build, 'writes': writes, 'row': row, 'receipt': f"{root}/{rules['receipt']}", 'name': name}
 
 
 def write(game, txn, value):

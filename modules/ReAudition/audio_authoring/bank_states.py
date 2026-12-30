@@ -8,6 +8,7 @@ other bank in the game has.
 """
 
 from pathlib import Path
+import mmap
 import struct
 import zlib
 
@@ -118,6 +119,14 @@ def event_records(data):
         size, packed = struct.unpack_from('<HH', data, at)
         raw = data[at + 4 : at + 4 + packed]
         yield ref, raw if size == packed else expand_event(raw, size)
+
+
+def event_names(path):
+    """The names of the events of a Season 3 bank, from its directory alone."""
+    with Path(path).open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        strings, rows = u32(data, 0x80), u32(data, 0x68)
+        starts = (strings + u32(data, rows + 8 * i) for i in range(u32(data, 0xB0)))
+        return {data[at : data.find(b'\0', at)].decode('latin-1') for at in starts}
 
 
 def used(data):

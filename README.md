@@ -268,7 +268,7 @@ Analysis of game binaries. It catalogs an install, scans executables and DLLs (f
 
 ![Systems](docs/screenshots/systems.png)
 
-NPC Intellect is a built-in plugin that RePlug installs: Soldiers fight as coordinated squads led by a Shield Captain. Their voice lines are copied from your own Titanfall 2 installation when the plugin is installed. Without Titanfall 2 the plugin works and the Soldiers stay silent; install Titanfall 2 later and press Add voices. Scripts can read and change everything it does, see [NPC Intellect in scripts](docs/npc_intellect_scripting.md).
+NPC Intellect is a built-in plugin that RePlug installs: Soldiers fight as a squad under a Shield Captain, on any map. They pin you down and flank, ambush, breach doors, clear rooms and call for backup. They have to see or hear you first, tell each other what they know and search for you, and they can panic or surrender. You can distract them, stop their alarms, listen to their radio or execute them from behind. Medics, snipers and other specialists bring their own weapons and gadgets. Their voice lines are copied from your own Titanfall 2 installation when the plugin is installed. Without Titanfall 2 the plugin works and the Soldiers stay silent; install Titanfall 2 later and press Add voices. Scripts can read and change everything it does, see [NPC Intellect in scripts](docs/npc_intellect_scripting.md).
 
 RePaintCompanion is a built-in plugin that RePlug installs: it adds the camos of installed mods to the game's camo list. Camos made with RePaint or ported with RePort need it, on the server and on every client. ReDeploy says so when a mod needs a plugin that is missing or switched off.
 

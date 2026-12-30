@@ -363,6 +363,72 @@ void reel_picture(int card, ImVec2 a, ImVec2 b)
             dl()->VtxBuffer[i].pos.y += (dl()->VtxBuffer[i].pos.x - at.x) * (24.f / 52);
     }
 }
+// Shows the subject of a start page card on the open effect.
+void show_card(const State &st, int card)
+{
+    auto &s = ui();
+    const auto *d = current();
+    if (!d)
+        return;
+    set_preset(card == 2 ? 2 : 0);
+    if (card == 1)
+        open_add_operator(s.sel.doc, d->def.elements.empty() ? -1 : 0, -1);
+    else if (card == 2)
+        s.playing = s.loop = true;
+    else if (card == 3)
+    {
+        const auto &elements = d->def.elements;
+        const auto parent = std::find_if(elements.begin(), elements.end(), [](const EfctElement &el) { return !el.children.empty(); });
+        if (parent != elements.end())
+            s.sel = {s.sel.doc, int(parent - elements.begin()), -1, -1, 0};
+        s.lastSel = s.sel;
+        s.propTab = PropElement;
+    }
+    else if (card == 4)
+        s.dock = "Lighting";
+    else if (card == 5)
+        save_into_rpak(st);
+}
+// A card opens what it names: card 0 the effects of its package, the others their subject on the effect that burns on
+// this page. With no package to take one from, the subject opens on the new effect.
+void open_card(const State &st, int card)
+{
+    auto &s = ui();
+    auto &q = studio();
+    if (s.loader.valid())
+    {
+        kit::notify(kit::NotifyKind::Info, "Packages are still loading", "Try again in a moment.");
+        return;
+    }
+    const auto set = active_packages(st);
+    rebuild_assets(set);
+    const Shown *hero = q.showcase && !q.showcase->shown.empty() ? &q.showcase->shown.front() : nullptr;
+    const bool loaded = !s.efctAssets.empty();
+    if (card == 0)
+    {
+        if (loaded || !q.showcase || q.showcase->file.empty())
+            open_loaded(st);
+        else
+            start_load({q.showcase->file}, s.packages); // the list opens when it is read
+        return;
+    }
+    if (!hero)
+    {
+        s.startCard = card;
+        s.openNewPopup = true;
+        return;
+    }
+    const auto package = hero->package;
+    s.sourcePackage = package;
+    adopt_document({hero->def}, false, package, 0);
+    s.status = "Opened " + hero->def.name;
+    if (!loaded)
+    {
+        s.loadBehind = true;
+        start_load({package}, s.packages);
+    }
+    show_card(st, card);
+}
 void start_page(const State &st, ID3D11Device *device)
 {
     const float u = sc();
@@ -440,13 +506,8 @@ void start_page(const State &st, ID3D11Device *device)
             text(body(18), {a.x + 16 * u, y}, 24 * u, rgb(0x34363a), textLine);
             y += 24 * u;
         }
-        if (hit) // a card opens the way in that leads to what it shows
-        {
-            if (i == 0)
-                open_loaded(st);
-            else
-                ui().openNewPopup = true;
-        }
+        if (hit)
+            open_card(st, i);
     }
     cord({o.x, line - 6 * u}, {o.x + w, line + 6 * u});
     if (!narrow)

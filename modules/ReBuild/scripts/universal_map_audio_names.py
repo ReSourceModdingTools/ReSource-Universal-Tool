@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_pack_time
 
 
 import rut_paths
@@ -369,6 +370,7 @@ def repair_mod(mod, native, banks, install_root, *, apply=False, backup=None):
             raise ValueError('Canonical spelling changes the size of ' + member + '; rebuild the map package')
         blob = bytearray(writes.get(pak) or pak.read_bytes())
         blob[offset : offset + size] = new
+        rut_pack_time.renew(blob)
         writes[pak] = bytes(blob)
         report['files'].append(dict(file=member, changes=changes))
     report['changed_files'] = sorted(str(p.relative_to(mod)) for p in writes)

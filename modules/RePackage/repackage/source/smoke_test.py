@@ -4,9 +4,19 @@ import json
 import struct
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from verify_package import inspect
+
+
+BUILT = "2020-01-01T00:00:00Z"  # a fixed time: equal inputs give equal files
+TIME = slice(8, 16)  # the created time in the header
+
+
+def undated(package):
+    data = package if isinstance(package, bytes) else package.read_bytes()
+    return data[: TIME.start] + data[TIME.stop :]
 
 
 def invoke(exe, manifest, *args, success=True):
@@ -28,6 +38,7 @@ def fixture(root):
     document = {
         "name": "atlas_test",
         "version": 8,
+        "createdTime": BUILT,
         "assetsDir": "assets",
         "outputDir": "built",
         "keepDevOnly": True,
@@ -162,6 +173,8 @@ def engine_types(exe, root):
     head = image.assets["wrap"][0]
     assert image.u32(head) == 5 and image.data[image.target(head + 8) :][:6] == b"hello\0"
     default = image.created
+    now = time.time_ns() // 100 + 116444736000000000
+    assert 0 <= now - default < 60 * 10**7  # Without a time of its own a package has the time it was built at.
     (assets / "cfg/empty.txt").write_bytes(b"")
     assert "empty" in build({"_type": "wrap", "_path": "cfg/empty.txt"}, success=False)
 
@@ -226,12 +239,16 @@ def engine_types(exe, root):
     assert image.data[image.target(head) - 8 :][:16] == b"\x2a" * 16
 
     package = root / "built/engine.rpak"
-    first = build(wrap).data
-    assert build(wrap).data == first
+    older, newer = build(wrap), build(wrap)
+    assert newer.created > older.created and undated(newer.data) == undated(older.data)
+    first = build(wrap, createdTime=default).data
+    assert build(wrap, createdTime=default).data == first
     assert build(wrap, createdTime=default + 5).created == default + 5
     newer = build(wrap, createdTime={"newerThan": ["built/engine.rpak"]})
-    assert newer.created == default + 6
-    assert newer.data[:8] + newer.data[16:] == first[:8] + first[16:]
+    assert newer.created > default + 5 and undated(newer.data) == undated(first)
+    ahead = default + 10**12  # a package from a clock that was ahead
+    build(wrap, createdTime=ahead)
+    assert build(wrap, createdTime={"newerThan": ["built/engine.rpak"]}).created == ahead + 1
     assert build(wrap, createdTime="2020-01-01T00:00:00Z").created == 132223104000000000
     assert "creation time" in build(wrap, success=False, createdTime="soon")
     subprocess.run([str(exe), "-created", str(package), str(default)], check=True, capture_output=True)
@@ -256,7 +273,7 @@ def sequence_order(exe, root):
         if clip.endswith(".rseq"):
             (root / "assets" / clip).write_bytes(rseq)
     document = {
-        "name": "order_test", "version": 8, "assetsDir": "assets", "outputDir": "built", "keepDevOnly": True,
+        "name": "order_test", "version": 8, "createdTime": BUILT, "assetsDir": "assets", "outputDir": "built", "keepDevOnly": True,
         "files": [{"_type": "arig", "_path": "test.rrig", "$sequences": clips}],
     }
     manifest = root / "build.json"
@@ -300,7 +317,8 @@ def sort_clips(exe, root, manifest, document, clips, guid):
     raw = broken.read_bytes()
     assert "1 out of order" in run(broken, success=False).stdout
     run(broken, "--output", root / "fixed.rpak")
-    assert (root / "fixed.rpak").read_bytes() == data and broken.read_bytes() == raw
+    assert undated(root / "fixed.rpak") == undated(data) and broken.read_bytes() == raw
+    assert Image(root / "fixed.rpak").created > Image(broken).created  # The changed copy is the newer one.
     run(broken, "--output", root / "fixed.rpak", success=False)
 
     # A compressed package stays compressed.
@@ -308,7 +326,7 @@ def sort_clips(exe, root, manifest, document, clips, guid):
     run(broken, "--output", root / "packed.rpak")
     assert (root / "packed.rpak").read_bytes()[7] & 0x80
     invoke(exe, "-decompress", root / "packed.rpak")
-    assert (root / "packed.rpak").read_bytes() == data
+    assert undated(root / "packed.rpak") == undated(data)
 
     # The clips of another package are named by it.
     rig_file = files.pop(0)
@@ -401,7 +419,7 @@ def bind_physics(exe, root):
     invoke(exe, "-bind-physics", package, *files.values(), "--output", root / "packed.rpak")
     assert (root / "packed.rpak").read_bytes()[7] & 0x80
     invoke(exe, "-decompress", root / "packed.rpak")
-    assert (root / "packed.rpak").read_bytes() == bound.read_bytes()
+    assert undated(root / "packed.rpak") == undated(bound)
 
 
 def skin_names(exe, root):
@@ -505,7 +523,7 @@ def skin_names(exe, root):
     invoke(exe, "-name-skins", broken, "--output", root / "packed.rpak")
     assert (root / "packed.rpak").read_bytes()[7] & 0x80
     invoke(exe, "-decompress", root / "packed.rpak")
-    assert (root / "packed.rpak").read_bytes() == fixed.read_bytes()
+    assert undated(root / "packed.rpak") == undated(fixed)
 
 
 def main():

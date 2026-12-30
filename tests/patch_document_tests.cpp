@@ -1,5 +1,6 @@
 #include "formats/patch_document.hpp"
 #include "foundation/guid.hpp"
+#include "foundation/package_time.hpp"
 #include <array>
 #include <bit>
 #include <chrono>
@@ -316,6 +317,13 @@ void test_patch_document()
               d.stage(string, "hi"),
           "typed edits rejected");
     copy = d.save_copy(temp.path / "fixed");
+    // A changed copy is newer than its source, or the game could keep using the source. The rest is compared exactly.
+    const auto dated = [&](Bytes golden) {
+        const auto edited = read_file(copy);
+        check(package_time(edited) > package_time(golden), "edited package is not newer than its source");
+        std::copy_n(edited.begin() + package_time_offset, 8, golden.begin() + package_time_offset);
+        return golden;
+    };
     auto expected = original;
     const auto page = expected.size() - 2048;
     put(expected, page + 192, 0);
@@ -323,7 +331,7 @@ void test_patch_document()
     real(expected, page + 208, -2.5f);
     std::fill(expected.begin() + page + 600, expected.begin() + page + 606, std::uint8_t(0));
     text(expected, page + 600, "hi");
-    check(read_file(copy) == expected && read_file(source) == original,
+    check(read_file(copy) == dated(expected) && read_file(source) == original,
           "fixed golden changed bytes outside selected fields");
     PatchDocument reopened;
     reopened.open(copy);
@@ -426,7 +434,7 @@ void test_patch_document()
     copy = d.save_copy(temp.path / "encoded-edit");
     expected = original;
     put(expected, expected.size() - 2048 + 196, 4);
-    check(read_file(copy) == expected && read_file(encoded_path) == encoded,
+    check(read_file(copy) == dated(expected) && read_file(encoded_path) == encoded,
           "changed encoded output did not normalize to exact raw golden");
     Fixture wrap;
     wrap.assets.push_back(descriptor(0x333, 0x70617277, 7, 0, 40));
@@ -457,7 +465,7 @@ void test_patch_document()
     check(d.stage(0, "x"), "fixed streamed script draft");
     rejects([&] { d.overwrite_original(); }, "shared stream source overwrite permitted");
     copy = d.save_copy(temp.path / "stream-fixed");
-    check(read_file(copy) == wrap_image, "fixed stream edit changed RPak image");
+    check(read_file(copy) == dated(wrap_image), "fixed stream edit changed RPak image");
     auto expected_stream = stream;
     expected_stream[4098] = 'x';
     std::fill(expected_stream.begin() + 4099, expected_stream.begin() + 4102, std::uint8_t(' '));

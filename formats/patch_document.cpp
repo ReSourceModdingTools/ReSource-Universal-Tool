@@ -4,6 +4,7 @@
 #include "formats/rpak_legacy.hpp"
 #include "formats/scratch.hpp"
 #include "foundation/guid.hpp"
+#include "foundation/package_time.hpp"
 #include <algorithm>
 #include <format>
 #include <cstddef>
@@ -1513,7 +1514,12 @@ class Document
         for (const auto &plan : streamPlans)
             imageChanged |= !plan.additions.empty();
         if (!imageChanged)
-            return chain ? Bytes(image.begin(), image.end()) : original;
+        {
+            Bytes output = chain ? Bytes(image.begin(), image.end()) : original;
+            if (ChangeCount() > 0) // Only the text in a STARPAK changed.
+                rsr::renew_package_time(output);
+            return output;
+        }
         Bytes output(image.begin(), image.end());
         Bytes appended;
         std::set<size_t> affected;
@@ -1648,6 +1654,7 @@ class Document
         resultHeader.flags &= ~PAK_HEADER_FLAGS_COMPRESSED;
         resultHeader.cmpSize = resultHeader.dcmpSize = output.size();
         Put(output, 0, resultHeader);
+        rsr::renew_package_time(output);
         return output;
     }
 

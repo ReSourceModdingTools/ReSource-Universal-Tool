@@ -77,7 +77,7 @@ RSR_TUTORIAL("reignite.basics", "reignite", "Meet ReIgnite",
            "smoke. An effect draws many of them together to make fire, dust, water or magic.");
 
     t.step("How effects are stored",
-           "The game keeps an effect as an EFCT asset. An asset is 1 item the game can load. Assets are bundled in "
+           "The game keeps an effect as an asset, 1 item the game can load. Assets are bundled in "
            "a package, a file that ends in .rpak. ReIgnite can also save an effect as JSON, a text file that is easy "
            "to keep and share.");
 
@@ -131,8 +131,8 @@ RSR_TUTORIAL("reignite.basics", "reignite", "Meet ReIgnite",
         .missing("Choose the Edit layout at the top to show Properties on the right.");
 
     practice_step(t, "The Effect tab",
-                  "This tab describes the whole effect. Name is what the effect is called. GUID is the number the "
-                  "game uses to find it. To replace an effect of the game, keep its original GUID.")
+                  "This tab describes the whole effect. Name is what the effect is called. Advanced holds the "
+                  "asset ID, the number the game uses to find it. To replace an effect of the game, keep that number.")
         .open("reignite.show", "element")
         .target("reignite.properties")
         .action("Click the Effect tab at the top of Properties.")
@@ -515,9 +515,8 @@ RSR_TUTORIAL("reignite.elements", "reignite", "Elements and child links",
         .on_state("reignite.child_time_edited")
         .request("reignite.set_child", "time=0.3");
 
-    practice_step(t, "Flags, order and removal",
-                  "Flags is a raw number from the file. Leave it as it is unless you know what it means. The "
-                  "arrows change the order of the links, and the last button removes one.")
+    practice_step(t, "Order and removal",
+                  "The arrows change the order of the links, and the last button removes one.")
         .target("reignite.child_links")
         .missing("Child links is on the Element tab of Properties.");
 
@@ -527,7 +526,7 @@ RSR_TUTORIAL("reignite.elements", "reignite", "Elements and child links",
 
 // ================================================================================================== 4. operators
 RSR_TUTORIAL("reignite.operators", "reignite", "Operators in detail",
-             "The 6 groups of rules, how to edit their fields, and what dropped at load means.")
+             "The 6 groups of rules, how to edit their fields, and what not in game means.")
 {
     t.examples("reignite");
     t.unsaved("reignite.unsaved");
@@ -569,8 +568,8 @@ RSR_TUTORIAL("reignite.operators", "reignite", "Operators in detail",
         .request("reignite.set_field", "emit_continuously/emission_rate=120");
 
     field_step(t, "What does a field do?",
-               "Hover over a field name to read what is known about it, its default and its place in the file. Fields "
-               "that cannot be edited safely are grey.",
+               "Hover over a field name to see its full name and its default."
+               " Timing and strength, below the fields, sets when the operator works.",
                "emit_continuously", "reignite.field.emission_duration");
 
     practice_step(t, "Reset a field",
@@ -591,16 +590,15 @@ RSR_TUTORIAL("reignite.operators", "reignite", "Operators in detail",
         .missing("The Operator tab is in Properties on the right.");
 
     practice_step(t, "About this operator",
-                  "At the bottom, About this operator explains what the rule does and which values it reads and "
-                  "writes. Notes in yellow mark parts that are not understood yet.")
+                  "At the bottom, About this operator explains what the rule does. The same text shows when you "
+                  "hover over an operator in the Stack.")
         .open("reignite.select_operator", "Movement Basic")
         .target("reignite.properties")
         .missing("The Operator tab is in Properties on the right.");
 
-    practice_step(t, "Schema confidence and raw data",
-                  "The schema is ReIgnite's description of the fields. Schema confidence tells you how certain it is. "
-                  "Raw data shows the bytes for experts and is read only. An operator without a schema shows only raw "
-                  "data.")
+    practice_step(t, "Advanced",
+                  "Advanced, at the very bottom, holds detailed notes for experts. You do not need it to make effects. "
+                  "An operator marked unknown has settings RUT cannot show. RUT keeps it as it is when you save.")
         .open("reignite.select_operator", "render_animated_sprites")
         .target("reignite.properties")
         .missing("The Operator tab is in Properties on the right.");
@@ -634,15 +632,15 @@ RSR_TUTORIAL("reignite.operators", "reignite", "Operators in detail",
         .request("reignite.edit", "delete_selection");
 
     practice_step(t, "Reading the list of operators",
-                  "The grey words behind each name are the schema confidence. The red words dropped at load mean "
-                  "the game has no code for that operator in that group and skips it. You can still add it, but it "
+                  "Hover over a name to read what the operator does. The red words not in game mean "
+                  "the game does not have that operator and skips it. You can still add it, but it "
                   "does nothing in the game.")
         .open("reignite.dock", "Add operator")
         .target("reignite.palette_list")
         .focus("reignite.palette_filter")
         .missing("Click Add operator above the Stack to open the list on the right.");
 
-    practice_step(t, "Dropped operators in an effect",
+    practice_step(t, "Operators the game does not have",
                   "An effect from another game can hold operators that this game does not know. They are red in "
                   "the Stack, and Properties shows a warning. The saving tutorial shows how to find and remove "
                   "them.")
@@ -704,7 +702,7 @@ RSR_TUTORIAL("reignite.materials", "reignite", "Materials and packages",
         .target("reignite.button.Add RPak")
         .missing("Add RPak is at the bottom of the Packages panel.");
 
-    t.step("Auto-load common.rpak",
+    t.step("Load the game's shared materials",
            "Many effects use materials from common.rpak, a package that comes with the game. With this on, ReIgnite "
            "loads it for you when it can find the game folder. Without the game there is nothing to load.")
         .open("reignite.dock", "Packages")
@@ -934,7 +932,7 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
 
     practice_step(t, "2 ways to a package",
                   "Save RPak in the File menu writes a new package with only your effects. Save into RPak takes an "
-                  "existing package and replaces only the effects with the same GUID, so everything else stays.")
+                  "existing package and replaces only the same effects, so everything else stays.")
         .target("reignite.button.save-rpak")
         .missing("Save into RPak is at the top right of ReIgnite.");
 
@@ -962,7 +960,7 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
         .missing("Click Save into RPak at the top right to open the panel.");
 
     practice_step(t, "Effects that are new",
-                  "With this on, an effect whose GUID is not in the package is added. With it off, only effects that "
+                  "With this on, an effect the package does not have is added. With it off, only effects that "
                   "are already there are replaced.")
         .open("reignite.open_patch", FOUNTAIN_RPAK)
         .target("reignite.patch.add_missing")

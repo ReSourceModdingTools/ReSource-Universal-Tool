@@ -328,6 +328,7 @@ internal sealed class FinishedPackage : IDisposable
             using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             {
                 write(target);
+                PackageTime.Renew(target);
                 target.Flush(true);
             }
             if (expanded is not null)

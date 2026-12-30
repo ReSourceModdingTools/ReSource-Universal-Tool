@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_pack_time  # noqa: E402
 
 
 from pathlib import Path
@@ -227,6 +228,7 @@ def privatize(
     written = []
     for path, view, addresses in zip(paths, views, descriptors):
         out = bytearray(view.data)
+        rut_pack_time.renew(out)
         changed_refs = 0
         for guid, asset in view.assets.items():
             struct.pack_into('<Q', out, asset['entry'], int(mapping[guid]['privateGuid'], 0))

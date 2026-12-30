@@ -192,7 +192,7 @@ class PackageReferences(unittest.TestCase):
             self.assertIn('Break pieces', source_pieces(source)[1])
 
     def test_port_packer_adds_pieces(self):
-        sys.path.insert(0, str(ROOT / 'modules/RePort/porting/packing_tool'))
+        sys.path.insert(0, str(ROOT / 'modules/RePackage/packing'))
         import manifest_core
 
         text = block('break', ('model', 'mdl/p/a.rmdl')) + block('break', ('model', 'mdl/p/none.rmdl'))

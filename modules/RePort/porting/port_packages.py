@@ -28,12 +28,17 @@ import tempfile
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_paths  # noqa: E402
 import rut_job_log  # noqa: E402
+
+if (_packing := str(rut_paths.ROOT / 'modules/RePackage/packing')) not in sys.path:
+    sys.path.insert(0, _packing)
 from resource_model.format_profiles import rpak_header
 import time
 import zlib
 
-from packing_tool import asset_inspection, manifest_core
+import asset_inspection
+import manifest_core
 import rut_scratch
 import rut_streams
 

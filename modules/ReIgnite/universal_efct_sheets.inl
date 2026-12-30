@@ -288,7 +288,7 @@ Cell field_cell(const ee::FieldSchema &f, std::function<ee::Value()> read, std::
             break;
         default: {
             auto hex = raw ? hex_bytes(*raw, f.offset, std::min<std::uint32_t>(f.size, 32)) : std::string();
-            cell_text(at, w, hex.empty() ? kind_name(f.kind) : hex, Face::Mono, kInkDim);
+            cell_text(at, w, hex.empty() ? "Not readable" : hex, Face::Mono, kInkDim);
             ImGui::SetCursorScreenPos(at);
             ImGui::Dummy({std::max(1.f, w), 25 * u});
         }
@@ -324,6 +324,16 @@ template <class Body> void raw_block(Column &c, Body &&content)
     ImGui::PopTextWrapPos();
     ImGui::EndGroup();
     c.p.y = ImGui::GetItemRectMax().y + 8 * u;
+}
+// True when part of the data has no field that shows it.
+bool has_unknown_bytes(const Bytes &bytes, const std::vector<ee::FieldSchema> *fields)
+{
+    std::vector<bool> known(bytes.size(), false);
+    if (fields)
+        for (const auto &f : *fields)
+            for (std::size_t i = f.offset; i < std::size_t(f.offset) + f.size && i < bytes.size(); ++i)
+                known[i] = true;
+    return std::find(known.begin(), known.end(), false) != known.end();
 }
 // Row that opens and closes the rows below it.
 bool fold(Column &c, const char *id, const std::string &label, const std::string &right, bool open = false, ImU32 strip = kAccent)
@@ -381,7 +391,7 @@ std::vector<Cell> element_cells(int d, int e, bool name)
                          auto &el = field();
                          if (drag_text("##max", grouped(std::size_t(el.maximum_particles)), at, w, 25 * sc(), saira(21), kInk,
                                        [&](const char *id) {
-                                           return ImGui::DragScalar(id, ImGuiDataType_U64, &el.maximum_particles, 1.f);
+                                           return ImGui::DragScalar(id, ImGuiDataType_U32, &el.maximum_particles, 1.f);
                                        }))
                              live_change("Edit Max particles");
                          done("Max particles");
@@ -394,7 +404,7 @@ std::vector<Cell> element_cells(int d, int e, bool name)
                 ++flags;
                 on += ee::read_header(f, field()).f[0] != 0;
             }
-    cells.push_back({"Flags", false, false, 54, [flags, on](ImVec2 at, float w) {
+    cells.push_back({"Switches", false, false, 54, [flags, on](ImVec2 at, float w) {
                          if (area("flags", at, {at.x + w, at.y + 25 * sc()}))
                          {
                              ui().propTab = PropElement;
@@ -487,14 +497,6 @@ void child_links(Column &c, int d, int e)
         }
         if (ImGui::IsItemDeactivatedAfterEdit())
             commit(d, "Edit child time");
-        text(body(15), {x + 198 * u, a.y + 42 * u}, 32 * u, kDim, "Flags");
-        ImGui::SetCursorScreenPos({x + 240 * u, a.y + 42 * u});
-        ImGui::SetNextItemWidth(std::max(60 * u, w - 240 * u));
-        if (ImGui::InputScalar("##flags", ImGuiDataType_U32, &child.flags, nullptr, nullptr, "%08X",
-                               ImGuiInputTextFlags_CharsHexadecimal))
-            live_change("Edit child flags");
-        if (ImGui::IsItemDeactivatedAfterEdit())
-            commit(d, "Edit child flags");
         c.p.y = b.y + 4 * u;
         ImGui::PopID();
     }
@@ -553,12 +555,12 @@ void element_sheet(Column &c, const PackageSet &set, int d, int e)
     {
         const auto *fallback = default_element();
         static const char *order[] = {"Identity", "Particles", "Bounds & culling", "Rendering", "Simulation", "Flags", "Other"};
-        c.heading("Header", counted(sc_->header_fields().size(), "field", "fields"));
+        c.heading("Settings");
         for (const char *section : order)
         {
             std::vector<const ee::FieldSchema *> fields;
             for (const auto &f : sc_->header_fields())
-                if (f.kind != ee::FieldKind::Pointer && f.kind != ee::FieldKind::Pad &&
+                if (f.editable && f.kind != ee::FieldKind::Pointer && f.kind != ee::FieldKind::Pad &&
                     std::size_t(f.offset) + f.size <= el.header.size() && !std::strcmp(header_section(f), section))
                     fields.push_back(&f);
             if (fields.empty())
@@ -571,7 +573,7 @@ void element_sheet(Column &c, const PackageSet &set, int d, int e)
                 ImGui::SetScrollHereY(.1f);
                 s.expandFlags = false;
             }
-            if (!fold(c, section, section, grouped(fields.size())))
+            if (!fold(c, section, std::strcmp(section, "Flags") ? section : "Switches", grouped(fields.size())))
                 continue;
             ImGui::PushID(section);
             std::vector<Cell> cells;
@@ -590,7 +592,7 @@ void element_sheet(Column &c, const PackageSet &set, int d, int e)
                 cells.push_back(field_cell(
                     *f, [f, &el] { return ee::read_header(*f, el); },
                     [f, &el](const ee::Value &v) { ee::write_header(*f, el, v); }, def, &el.header, "Element: ",
-                    find_field_doc(docs().header, f->offset), c.w));
+                    find_field_doc(plain_help().settings, f->offset), c.w));
             }
             plate_cells(c, cells);
             c.space(8);
@@ -598,8 +600,44 @@ void element_sheet(Column &c, const PackageSet &set, int d, int e)
         }
     }
     s.expandFlags = false;
-    if (fold(c, "raw", "Raw data", "Read only", false, kDim))
-        raw_block(c, [&] { hex_view("header-hex", el.header, sc_ ? &sc_->header_fields() : nullptr); });
+    if (fold(c, "raw", "Advanced", "", false, kDim))
+    {
+        if (!el.children.empty())
+        {
+            c.heading("Child link options");
+            c.lines("Leave these as they are unless you know what they do.");
+            for (std::size_t i = 0; i < el.children.size(); ++i)
+            {
+                auto &child = el.children[i];
+                const auto &elements = s.docs[std::size_t(d)].def.elements;
+                ImGui::PushID(int(i));
+                text_within(body(16), c.p, 32 * u, c.p.x + c.w - 124 * u, kText,
+                            child.index < elements.size() ? elements[child.index].name : "(missing element)");
+                FieldStyle style(32, 16);
+                ImGui::SetCursorScreenPos({c.p.x + c.w - 120 * u, c.p.y});
+                ImGui::SetNextItemWidth(120 * u);
+                if (ImGui::InputScalar("##flags", ImGuiDataType_U32, &child.flags, nullptr, nullptr, "%08X",
+                                       ImGuiInputTextFlags_CharsHexadecimal))
+                    live_change("Edit child options");
+                if (ImGui::IsItemDeactivatedAfterEdit())
+                    commit(d, "Edit child options");
+                c.p.y += 36 * u;
+                ImGui::PopID();
+            }
+        }
+        if (sc_)
+        {
+            c.heading("Notes on the settings");
+            for (const auto &f : sc_->header_fields())
+                if (const auto *note = find_field_doc(docs().header, f.offset); note && !note->meaning.empty())
+                    c.lines(f.name + ": " + note->meaning);
+        }
+        if (has_unknown_bytes(el.header, sc_ ? &sc_->header_fields() : nullptr))
+        {
+            c.heading("Unknown data", "Read only");
+            raw_block(c, [&] { hex_view("header-hex", el.header, sc_ ? &sc_->header_fields() : nullptr); });
+        }
+    }
 }
 void operator_sheet(Column &c, const PackageSet &set, int d, int e, int g, int o)
 {
@@ -609,19 +647,24 @@ void operator_sheet(Column &c, const PackageSet &set, int d, int e, int g, int o
     const auto *os = op_schema(op, g);
     const auto *sc_ = schema();
     const EfctOperator *fallback = os ? default_operator(*os) : nullptr;
-    const OpDoc *help = op_doc(op.name);
+    const std::string *help = op_help(op.name);
+    const OpDoc *notes = op_doc(op.name);
     const auto &looks = element_looks();
     const ImU32 tint = std::size_t(e) < looks.size() ? looks[std::size_t(e)].tint : kBone;
     if (!engine_loads(op.name, g))
-        c.note("The engine skips this operator", "No native class with this name is registered for this group.", kErr);
+        c.note("Not in the game", "The game does not have this operator and skips it.", kErr);
     if (!os)
-        c.note("No schema", "Only the raw payload can be shown.");
+        c.note("Unknown operator", "RUT does not know its settings. It is kept as it is when you save.");
     plate_band(c, op.name, group_singular(g) + " on " + el.name,
                [&](ImVec2 a, ImVec2 b) { element_picture(set, el, tint, a, b); });
-    auto cells_of = [&](std::span<const ee::FieldSchema> fields, const Bytes *raw, bool payload) {
+    // editable: the settings a person can change; the rest is filled in by RUT and listed under Advanced.
+    auto cells_of = [&](std::span<const ee::FieldSchema> fields, const Bytes *raw, bool editable) {
         std::vector<Cell> cells;
         for (const auto &f : fields)
         {
+            if (f.editable != editable || (f.group >= 0 && f.group != g) || f.kind == ee::FieldKind::Pad ||
+                std::size_t(f.offset) + f.size > raw->size())
+                continue;
             std::optional<ee::Value> def;
             if (fallback)
                 try
@@ -634,7 +677,7 @@ void operator_sheet(Column &c, const PackageSet &set, int d, int e, int g, int o
                 }
             cells.push_back(field_cell(
                 f, [&f, &op] { return ee::read_field(f, op); }, [&f, &op](const ee::Value &v) { ee::write_field(f, op, v); },
-                def, raw, op.name + ": ", payload && help ? find_field_doc(help->fields, f.offset) : nullptr, c.w));
+                def, raw, op.name + ": ", nullptr, c.w));
         }
         return cells;
     };
@@ -642,51 +685,63 @@ void operator_sheet(Column &c, const PackageSet &set, int d, int e, int g, int o
     std::vector<Cell> cells;
     if (os)
         cells = cells_of(os->fields, &op.payload, true);
-    if (cells.empty())
-        cells.push_back({"Fields", true, false, 54, [](ImVec2 at, float w) { cell_text(at, w, "This operator has none"); }});
+    if (cells.empty() && os)
+        cells.push_back({"Settings", true, false, 54, [](ImVec2 at, float w) { cell_text(at, w, "This operator has none"); }});
     plate_cells(c, cells);
     ImGui::PopID();
     for (const auto &[offset, value] : op.payload_strings)
+        if (!os || std::none_of(os->fields.begin(), os->fields.end(), [&](const ee::FieldSchema &f) { return f.offset == offset; }))
+        {
+            c.space(4);
+            c.lines(value, kText, 16);
+        }
+    if (sc_)
     {
-        c.space(4);
-        c.lines(format("0x%X: ", offset) + value, kText, 16);
+        ImGui::PushID("timing");
+        auto timing = cells_of(sc_->prefix_fields(), &op.prefix, true);
+        if (!timing.empty() && fold(c, "timing", "Timing and strength", grouped(timing.size())))
+            plate_cells(c, timing);
+        ImGui::PopID();
     }
     c.heading("Element");
     element_plate(c, set, d, e, false);
     c.space(10);
-    if (fold(c, "about", "About this operator", os ? "Schema confidence " + os->confidence : std::string("No schema")))
+    if (fold(c, "about", "About this operator", ""))
+        c.lines(help ? *help : std::string("No help is written for this operator."), kText);
+    if (fold(c, "raw", "Advanced", "", false, kDim))
     {
-        if (help)
+        if (notes)
         {
-            if (!help->semantics.empty())
-                c.lines(help->semantics, kText);
-            if (!help->reads.empty())
-                c.lines("Reads: " + help->reads);
-            if (!help->writes.empty())
-                c.lines("Writes: " + help->writes);
-            if (!help->control_points.empty() && help->control_points != "none")
-                c.lines("Control points: " + help->control_points);
-            for (const auto &line : help->unresolved)
-                c.lines("Unresolved: " + line, kWarn);
+            c.heading("Notes");
+            if (!notes->semantics.empty())
+                c.lines(notes->semantics, kText);
+            if (!notes->reads.empty())
+                c.lines("Reads: " + notes->reads);
+            if (!notes->writes.empty())
+                c.lines("Writes: " + notes->writes);
+            if (!notes->control_points.empty() && notes->control_points != "none")
+                c.lines("Control points: " + notes->control_points);
+            for (const auto &line : notes->unresolved)
+                c.lines("Not certain: " + line, kWarn);
+            for (const auto &[offset, field] : notes->fields)
+                if (!field.meaning.empty())
+                    c.lines(field.name + ": " + field.meaning);
         }
-        else
-            c.lines("No help is written for this operator.");
-    }
-    if (fold(c, "raw", "Raw data", "Read only", !os, kDim))
-    {
-        c.lines(format("Dictionary %u, payload %u bytes", op.dictionary_index, unsigned(op.payload.size())));
-        if (sc_ && !sc_->prefix_fields().empty())
+        std::vector<Cell> fixed;
+        if (os)
+            fixed = cells_of(os->fields, &op.payload, false);
+        if (!fixed.empty())
         {
-            c.heading("Common record prefix");
-            ImGui::PushID("prefix");
-            auto prefix = cells_of(sc_->prefix_fields(), &op.prefix, false);
-            plate_cells(c, prefix);
+            c.heading("Filled in by RUT");
+            ImGui::PushID("fixed");
+            plate_cells(c, fixed);
             ImGui::PopID();
         }
-        c.heading("Payload bytes");
-        raw_block(c, [&] { hex_view("payload-hex", op.payload, os ? &os->fields : nullptr); });
-        c.heading("Prefix bytes");
-        raw_block(c, [&] { hex_view("prefix-hex", op.prefix, sc_ ? &sc_->prefix_fields() : nullptr); });
+        if (has_unknown_bytes(op.payload, os ? &os->fields : nullptr))
+        {
+            c.heading("Unknown data", "Read only");
+            raw_block(c, [&] { hex_view("payload-hex", op.payload, os ? &os->fields : nullptr); });
+        }
     }
 }
 // The same links as 1 line each: the Effect tab shows every parent of the effect this way.
@@ -697,7 +752,7 @@ void child_rows(Column &c, int d, int e, bool named)
     auto &el = def.elements[std::size_t(e)];
     auto &children = el.children;
     const float u = sc();
-    c.heading("Child links", named ? "of " + el.name : "Start time and flags");
+    c.heading("Child links", named ? "of " + el.name : "Start time");
     int moveA = -1, moveB = -1, erase = -1;
     for (int i = 0; i < int(children.size()); ++i)
     {
@@ -706,7 +761,7 @@ void child_rows(Column &c, int d, int e, bool named)
         const ImVec2 a = c.p, b{a.x + c.w, a.y + 36 * u};
         const bool known = child.index < def.elements.size(), self = int(child.index) == e;
         const bool selected = s.sel.doc == d && s.sel.element == e && s.sel.child == i;
-        const float tools = b.x - 82 * u, flags = tools - 38 * u, time = flags - 66 * u;
+        const float tools = b.x - 82 * u, time = tools - 66 * u;
         const bool hit = area("link", a, {time - 4 * u, b.y});
         fill(a, b, selected ? rgb(0x3d424b) : hovered() ? rgb(0x383c44) : kField);
         fill(a, {a.x + 6 * u, b.y}, known && !self ? kAccent : kErr);
@@ -720,19 +775,11 @@ void child_rows(Column &c, int d, int e, bool named)
         }
         FieldStyle style(28, 15);
         ImGui::SetCursorScreenPos({time, a.y + 4 * u});
-        ImGui::SetNextItemWidth(flags - time - 4 * u);
+        ImGui::SetNextItemWidth(tools - time - 4 * u);
         if (ImGui::DragFloat("##time", &child.time, .01f, 0, 0, "%.3f s"))
             live_change("Edit child time");
         if (ImGui::IsItemDeactivatedAfterEdit())
             commit(d, "Edit child time");
-        ImGui::SetCursorScreenPos({flags, a.y + 4 * u});
-        ImGui::SetNextItemWidth(tools - flags - 4 * u);
-        if (ImGui::InputScalar("##flags", ImGuiDataType_U32, &child.flags, nullptr, nullptr, "%X",
-                               ImGuiInputTextFlags_CharsHexadecimal))
-            live_change("Edit child flags");
-        if (ImGui::IsItemDeactivatedAfterEdit())
-            commit(d, "Edit child flags");
-        tip(format("Flags %08X", child.flags).c_str());
         const kit::Icon icons[] = {kit::Icon::ChevronUp, kit::Icon::ChevronDown, kit::Icon::Close};
         const char *hints[] = {"Move up", "Move down", "Delete"};
         for (int k = 0; k < 3; ++k)
@@ -800,19 +847,9 @@ void effect_sheet(Column &c, int d)
     std::vector<Cell> cells;
     cells.push_back({"Name", true, false, 54, [&def, d](ImVec2 at, float w) {
                          if (cell_input(at, w, [&] { return ImGui::InputText("##name", &def.name); }))
-                             live_change("Rename definition");
+                             live_change("Rename effect");
                          if (ImGui::IsItemDeactivatedAfterEdit())
-                             commit(d, "Rename definition");
-                     }});
-    cells.push_back({"GUID", true, false, 54, [&def, d](ImVec2 at, float w) {
-                         if (cell_input(at, w, [&] {
-                                 return ImGui::InputScalar("##guid", ImGuiDataType_U64, &def.guid, nullptr, nullptr, "%016llX",
-                                                           ImGuiInputTextFlags_CharsHexadecimal);
-                             }))
-                             live_change("Edit GUID");
-                         if (ImGui::IsItemDeactivatedAfterEdit())
-                             commit(d, "Edit GUID");
-                         tip("Asset GUID written to the RPak. Keep the original GUID to override a game effect.");
+                             commit(d, "Rename effect");
                      }});
     cells.push_back({"Elements", false, false, 54, [n = def.elements.size()](ImVec2 at, float w) { cell_text(at, w, grouped(n)); }});
     cells.push_back({"Operators", false, false, 54, [ops](ImVec2 at, float w) { cell_text(at, w, grouped(ops)); }});
@@ -822,7 +859,7 @@ void effect_sheet(Column &c, int d)
     if (dropped)
     {
         c.space(10);
-        c.note("", counted(dropped, "operator is", "operators are") + " dropped by the engine loader.", kErr);
+        c.note("", counted(dropped, "operator is", "operators are") + " not in the game and will be skipped.", kErr);
     }
     c.space(8);
     ButtonLook plus = kPlainButton;
@@ -847,6 +884,23 @@ void effect_sheet(Column &c, int d)
         child_rows(c, d, e, parents.size() > 1);
         ImGui::PopID();
     }
+    if (fold(c, "effect-advanced", "Advanced", "", false, kDim))
+    {
+        std::vector<Cell> id;
+        id.push_back({"Asset ID", true, false, 54, [&def, d](ImVec2 at, float w) {
+                             if (cell_input(at, w, [&] {
+                                     return ImGui::InputScalar("##guid", ImGuiDataType_U64, &def.guid, nullptr, nullptr, "%016llX",
+                                                               ImGuiInputTextFlags_CharsHexadecimal);
+                                 }))
+                                 live_change("Edit asset ID");
+                             if (ImGui::IsItemDeactivatedAfterEdit())
+                                 commit(d, "Edit asset ID");
+                             tip("The game finds the effect by this number. Keep it to replace a game effect.");
+                         }});
+        ImGui::PushID("effect-id");
+        plate_cells(c, id);
+        ImGui::PopID();
+    }
 }
 void issues_sheet(Column &c)
 {
@@ -857,7 +911,7 @@ void issues_sheet(Column &c)
     else
         c.note(s.partial ? "Partial preview" : s.program ? "Preview note" : "Preview blocked", s.blocker, s.sceneReady ? kGold : kErr);
     if (!s.schemaError.empty())
-        c.note("Schema unavailable", s.schemaError, kErr);
+        c.note("Operator settings are missing", "Install RUT again. " + s.schemaError, kErr);
     std::size_t dropped = 0;
     if (const auto *d = current())
         for (const auto &el : d->def.elements)
@@ -872,7 +926,7 @@ void issues_sheet(Column &c)
     };
     count("Errors", s.issueCounts[2], kErr);
     count("Warnings", s.issueCounts[1], kWarn);
-    count("Operators dropped by the engine", dropped, kErr);
+    count("Operators not in the game", dropped, kErr);
     if (!s.issues.empty())
     {
         c.heading("Found", grouped(s.issues.size()));
@@ -1316,7 +1370,6 @@ void save_sheet(const State &st)
                                  }
                                  ImGui::EndDisabled();
                              }});
-            cells.push_back({"GUID", true, false, 54, [guid = d->def.guid](ImVec2 at, float w) { cell_text(at, w, hex64(guid), Face::Mono); }});
             ImGui::PushID("save-cells");
             plate_cells(*c, cells);
             ImGui::PopID();
@@ -1352,8 +1405,8 @@ void save_sheet(const State &st)
             c->space(50);
             c->check("Keep a backup", &s.patchBackup, overwrite);
             RSR_TUT_TARGET("reignite.patch.backup");
-            tip("Keeps <source>.rut-backup, made by the first overwrite only.");
-            c->check("Add effects whose GUID is not in the package", &s.patchAddMissing);
+            tip("Keeps the original package beside the new one. Made only the first time.");
+            c->check("Also add effects the package does not have", &s.patchAddMissing);
             RSR_TUT_TARGET("reignite.patch.add_missing");
         }
         result_rows(*c, st);
@@ -1439,7 +1492,7 @@ void add_operator_sheet()
         Sheet c;
         RSR_TUT_TARGET_WINDOW("reignite.palette_list");
         if (!sc_)
-            c->note("Operator schema is unavailable", s.schemaError, kErr);
+            c->note("Operator settings are missing", "Install RUT again. " + s.schemaError, kErr);
         for (int g : displayGroups)
         {
             if (!sc_ || (s.paletteGroup >= 0 && s.paletteGroup != g))
@@ -1456,7 +1509,7 @@ void add_operator_sheet()
                 }
                 ImGui::PushID(g);
                 const bool loads = engine_loads(o->name, g);
-                Row r{o->name, loads ? (o->confidence.empty() ? "unknown" : o->confidence) + " confidence" : "dropped at load",
+                Row r{o->name, loads ? std::string() : "not in game",
                       kGroupColors[g]};
                 r.rightColor = loads ? kDim : kErr;
                 r.selected = s.palettePickGroup == g && s.palettePick == o->name;
@@ -1478,9 +1531,9 @@ void add_operator_sheet()
                     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
                     ImGui::TextUnformatted(o->name.c_str());
                     if (!loads)
-                        ImGui::TextUnformatted("No native class with this name is registered for this group; the engine skips it at load.");
-                    if (const auto *doc = op_doc(o->name))
-                        op_doc_tooltip_body(*doc);
+                        ImGui::TextUnformatted("The game does not have this operator and skips it.");
+                    if (const auto *help = op_help(o->name))
+                        ImGui::TextUnformatted(help->c_str());
                     ImGui::PopTextWrapPos();
                     ImGui::EndTooltip();
                 }
@@ -1524,9 +1577,9 @@ void packages_sheet(const State &st)
             ImGui::PopID();
         }
         c->space(8);
-        c->check("Auto-load common.rpak", &s.loadCommon);
+        c->check("Load the game's shared materials", &s.loadCommon);
         RSR_TUT_TARGET("reignite.packages.common");
-        tip("Loads common.rpak beside opened packages, or from the game folder for package-less effects.");
+        tip("Many effects use materials from this game package. RUT finds it by itself.");
     }
     const int hit = action_bar({{"Add RPak", !s.loader.valid(), true}, {"Clear", has_own_packages()}, {"Close"}});
     if (hit == 0)
@@ -1636,16 +1689,17 @@ void scene_sheet()
             changed |= c->slider("Fill light", &now.fill_intensity, 0, 2, "%.2f");
             jump_to(*c, "Environment");
             const auto env = scene_environments(s.scene);
-            c->heading("Environment", env.from_game ? "Loaded HDR cubemap" : "Generated studio cubemap");
+            c->heading("Environment", env.from_game ? "From the game" : "Studio");
             changed |= c->check("Reflections", &now.reflections);
-            changed |= c->check("Use a cubemap from the loaded packages", &now.use_game_environment, now.reflections);
+            changed |= c->check("Use reflections from the loaded packages", &now.use_game_environment, now.reflections);
             {
                 const float u = sc();
                 auto name = [&](std::uint64_t guid) {
+                    std::map<std::string, std::size_t> seen;
                     for (const auto &item : env.cubemaps)
-                        if (item.guid == guid)
-                            return hex64(guid) + "  " + item.package;
-                    return std::string("Auto, studio fallback");
+                        if (const auto n = ++seen[item.package]; item.guid == guid)
+                            return item.package + ", " + std::to_string(n);
+                    return std::string("Automatic");
                 };
                 ImGui::BeginDisabled(!now.reflections || !now.use_game_environment);
                 FieldStyle style(36, 17);
@@ -1653,13 +1707,13 @@ void scene_sheet()
                 ImGui::SetNextItemWidth(c->w);
                 if (ImGui::BeginCombo("##environment", name(now.environment_guid).c_str()))
                 {
-                    if (ImGui::Selectable("Auto, studio fallback", !now.environment_guid))
+                    if (ImGui::Selectable("Automatic", !now.environment_guid))
                     {
                         now.environment_guid = 0;
                         changed = true;
                     }
                     for (const auto &item : env.cubemaps)
-                        if (ImGui::Selectable((hex64(item.guid) + "  " + item.package).c_str(), item.guid == now.environment_guid))
+                        if (ImGui::Selectable(name(item.guid).c_str(), item.guid == now.environment_guid))
                         {
                             now.environment_guid = item.guid;
                             changed = true;
@@ -1671,8 +1725,8 @@ void scene_sheet()
             }
             if (!env.error.empty())
             {
-                c->note("Cubemap unavailable", env.error, kErr);
-                if (push("retry", "Retry cubemap", c->p, {c->w, 36 * sc()}, kPlainButton))
+                c->note("The reflections could not be loaded", env.error, kErr);
+                if (push("retry", "Try again", c->p, {c->w, 36 * sc()}, kPlainButton))
                     scene_environments(s.scene, true);
                 c->space(40);
             }

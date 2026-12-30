@@ -7,8 +7,11 @@ internal static class PackageTime
 {
     private const int TimeOffset = 8;
 
+    // 1 time for everything this run writes.
+    internal static DateTime Now { get; } = DateTime.UtcNow;
+
     // "now", an ISO 8601 time, a Windows file time number, or {"newerThan": [packages]}. Without a value the
-    // package keeps the fixed default time, so equal inputs give equal files.
+    // package gets the time it is built at, so a newer build always wins. A fixed time gives equal files for equal inputs.
     internal static DateTime? Parse(JsonElement document, string basePath)
     {
         if (!document.TryGetProperty("createdTime", out JsonElement value))
@@ -21,8 +24,8 @@ internal static class PackageTime
                 return FromFileTime(ticks);
             case JsonValueKind.Object when value.TryGetProperty("newerThan", out JsonElement packages) &&
                 packages.ValueKind == JsonValueKind.Array && packages.GetArrayLength() > 0:
-                return packages.EnumerateArray().Max(package => Read(Path.GetFullPath(package.GetString() ??
-                    throw new InvalidDataException("'newerThan' entries must be package paths."), basePath))).AddTicks(1);
+                return After(packages.EnumerateArray().Max(package => Read(Path.GetFullPath(package.GetString() ??
+                    throw new InvalidDataException("'newerThan' entries must be package paths."), basePath))));
             default:
                 throw new InvalidDataException(
                     "'createdTime' requires \"now\", an ISO 8601 time, a Windows file time or {\"newerThan\": [packages]}.");
@@ -32,13 +35,28 @@ internal static class PackageTime
     internal static DateTime Parse(string text)
     {
         if (text.Equals("now", StringComparison.OrdinalIgnoreCase))
-            return DateTime.UtcNow;
+            return Now;
         if (long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out long ticks))
             return FromFileTime(ticks);
         if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset time))
             throw new InvalidDataException($"'{text}' is not a creation time.");
         _ = time.UtcDateTime.ToFileTimeUtc();
         return time.UtcDateTime;
+    }
+
+    // The time of a build that replaces an older one. A clock that was ahead cannot make the older one win.
+    private static DateTime After(DateTime older) => Now > older ? Now : older.AddTicks(1);
+
+    // For a changed copy: its header still has the time of the package it was made from.
+    internal static void Renew(FileStream package)
+    {
+        var time = new byte[8];
+        package.Position = TimeOffset;
+        package.ReadExactly(time);
+        BinaryPrimitives.WriteInt64LittleEndian(time,
+            After(FromFileTime(BinaryPrimitives.ReadInt64LittleEndian(time))).ToFileTimeUtc());
+        package.Position = TimeOffset;
+        package.Write(time);
     }
 
     internal static DateTime Read(string package)

@@ -21,6 +21,7 @@
 #include <charconv>
 #include <cmath>
 #include "foundation/guid.hpp"
+#include "foundation/package_time.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
 #include "formats/material.hpp"
 #include "formats/model_metadata.hpp"
@@ -200,6 +201,7 @@ bool isolate_document_assets(const Document &source, std::string_view map_name, 
         PhaseClock clock{phases};
         MapAssetIsolationOptions options;
         options.map_name = map_name;
+        options.created = package_time_now();
         options.cubemap_projections = std::move(cubemap_projections);
         options.cancel = cancel;
         need(map_name_valid(map_name), map_name_problem(map_name));

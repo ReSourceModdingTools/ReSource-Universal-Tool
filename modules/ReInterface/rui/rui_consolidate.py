@@ -3,8 +3,13 @@
 from hashlib import sha256
 from pathlib import Path
 import struct
+import sys
 
-from rui_unpack import RpakView
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_pack_time  # noqa: E402
+
+from rui_unpack import RpakView  # noqa: E402
 
 
 def consolidate_packages(inputs, output, *, with_module=True):
@@ -62,6 +67,7 @@ def consolidate_packages(inputs, output, *, with_module=True):
     )
     header = bytearray(128)
     struct.pack_into('<4sHH', header, 0, b'RPak', 8, int(with_module))
+    rut_pack_time.renew(header)
     struct.pack_into('<Q', header, 16, int.from_bytes(sha256(body).digest()[:8], 'little'))
     for at in (24, 48):
         struct.pack_into('<Q', header, at, 128 + len(body))

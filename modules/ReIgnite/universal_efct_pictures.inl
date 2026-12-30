@@ -287,6 +287,7 @@ Peak effect_peak(const EfctProgram &program)
 struct Shown
 {
     EfctDefinition def;
+    fs::path package;
     std::shared_ptr<const EfctProgram> program;
     EfctProgramInfo info;
     Peak peak;
@@ -309,6 +310,7 @@ struct Showcase
 {
     PackageSet packages;
     std::string package;     // the file most of the effects are in
+    fs::path file;           // the installed package read for this page, empty for the loaded ones
     std::size_t effects = 0; // in that file
     std::vector<Shown> shown; // the first is the hero
     std::string error;
@@ -530,6 +532,7 @@ fs::path richest_effect_package(const AssetLocator &index)
 Showcase make_showcase(PackageSet set, const fs::path &file, const fs::path &common, std::stop_token stop)
 {
     Showcase out;
+    out.file = file;
     if (!file.empty())
     {
         auto own = std::make_shared<std::vector<Package>>();
@@ -605,6 +608,7 @@ Showcase make_showcase(PackageSet set, const fs::path &file, const fs::path &com
             Shown item;
             const auto &asset = (*set)[c.package].assets[c.asset];
             item.def = inspect_efct((*set)[c.package], asset);
+            item.package = (*set)[c.package].path;
             if (!item.def.guid)
                 item.def.guid = asset.guid;
             for (const auto &el : item.def.elements)

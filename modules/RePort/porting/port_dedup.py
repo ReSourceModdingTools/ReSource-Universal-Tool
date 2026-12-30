@@ -17,8 +17,7 @@ from pathlib import Path, PurePosixPath
 import re
 import tempfile
 
-from packing_tool import manifest_core
-from port_packages import _entry_guid, _map_io, asset_path_guid
+from port_packages import _entry_guid, _map_io, asset_path_guid, manifest_core
 from porting_core import fits_in_memory
 
 from resource_model.format_profiles import _profile as _format_profile

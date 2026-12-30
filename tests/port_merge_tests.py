@@ -13,7 +13,7 @@ sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/RePort/por
 import rut_paths  # noqa: E402,F401
 import port_packages  # noqa: E402,F401
 import port_dedup  # noqa: E402
-from packing_tool import manifest_core  # noqa: E402
+from port_packages import manifest_core  # noqa: E402
 
 
 class Merge(unittest.TestCase):

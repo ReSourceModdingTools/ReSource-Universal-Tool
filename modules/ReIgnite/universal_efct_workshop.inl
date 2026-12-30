@@ -85,7 +85,7 @@ void header_bar(const State &st)
     right -= pakW;
     if (push("save-rpak", "Save into RPak", {right, y}, {pakW, box}, pak, can_save_into()))
         save_into_rpak(st);
-    tip("Replace matching GUIDs or add effects to an existing package.");
+    tip("Replaces the same effects in a package you choose, or adds them.");
     right -= jsonW + 8 * u;
     if (push("save-json", "Save JSON", {right, y}, {jsonW, box}, json, has_doc()))
         save_json(false);
@@ -149,7 +149,7 @@ void header_bar(const State &st)
                                       ? path_text(s.sourcePackage.filename())
                                       : counted(set->size(), "package", "packages");
         if (place(label, s.loader.valid() ? kHot : kDim, Face::Body, 16,
-                  "Loaded packages, auto-load of common.rpak, add and clear", "packages"))
+                  "See, add and clear the packages in use", "packages"))
             open_dock("Packages");
         RSR_TUT_TARGET("reignite.packages");
     }
@@ -217,9 +217,9 @@ void op_row(int d, int e, int g, int o, ImVec2 a, float w, float h, OpLook look,
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
         ImGui::TextUnformatted(op.name.c_str());
         if (!loads)
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kErr), "Dropped: the engine skips it at load.");
-        if (const auto *doc = op_doc(op.name))
-            op_doc_tooltip_body(*doc);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kErr), "The game does not have this operator and skips it.");
+        if (const auto *help = op_help(op.name))
+            ImGui::TextUnformatted(help->c_str());
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
     }
@@ -268,7 +268,7 @@ void op_row(int d, int e, int g, int o, ImVec2 a, float w, float h, OpLook look,
     float right = b.x - 6 * u;
     if (!loads || !known)
     {
-        const char *mark = !loads ? "dropped" : "no schema";
+        const char *mark = !loads ? "not in game" : "unknown";
         const auto note = body(14);
         right -= width(note, mark);
         text(note, {right, a.y}, h, !loads ? (selected || board ? kRed : kErr) : (selected || board ? kInkDim : kWarn), mark);
@@ -304,9 +304,9 @@ void document_menu(int d, RowEdit &edit)
         return;
     if (ImGui::MenuItem("Add element"))
         edit = {8, d};
-    if (ImGui::MenuItem("Duplicate definition"))
+    if (ImGui::MenuItem("Duplicate effect"))
         edit = {9, d};
-    if (ImGui::MenuItem("Remove definition", nullptr, false, ui().docs.size() > 1))
+    if (ImGui::MenuItem("Remove effect", nullptr, false, ui().docs.size() > 1))
         edit = {10, d};
     ImGui::EndPopup();
 }
@@ -629,8 +629,8 @@ void stage_overlays(const ImRect &canvas, const SceneStatus &status)
         std::snprintf(s.hudParticles, sizeof(s.hudParticles), "%s", counted(status.live_particles, "particle", "particles").c_str());
     }
     if (s.program && s.sceneReady)
-        tag("particles", s.hudParticles, kText, kOk, "Alive now. Simulation: " + s.runtime);
-    const char *state = s.compiler.valid() || s.compilePending ? "Compiling"
+        tag("particles", s.hudParticles, kText, kOk, "Particles alive now");
+    const char *state = s.compiler.valid() || s.compilePending ? "Preparing preview"
                         : !s.program                           ? "Preview blocked"
                         : s.blocker.empty()                    ? nullptr
                         : s.partial                            ? "Partial preview"
@@ -1230,7 +1230,7 @@ void footer(const State &st)
         if (own)
             packages = counted(own, "package", "packages") + (research ? " from ReSearch" : "");
         if (withCommon)
-            packages += (own ? ", " : "") + std::string("common.rpak auto-loaded");
+            packages += (own ? ", " : "") + std::string("shared materials loaded");
         if (packages.empty())
             packages = "No packages loaded";
     }
@@ -1250,13 +1250,13 @@ void footer(const State &st)
         return hit;
     };
     if (s.compiler.valid() || s.compilePending)
-        item("state", "Compiling", kHot, kHot, "");
+        item("state", "Preparing preview", kHot, kHot, "");
     else if (!s.compiled)
         item("state", "Ready", kDim, kDim, "");
     else if (s.program)
-        item("state", format("Compiled in %.0f ms", s.compileMs), kOk, kOk, "");
+        item("state", "Preview ready", kOk, kOk, "");
     else
-        item("state", "Compile failed", kErr, kErr, s.blocker);
+        item("state", "Preview failed", kErr, kErr, s.blocker);
     if (has_doc())
     {
         if (item("errors", counted(s.issueCounts[2], "error", "errors"), s.issueCounts[2] ? kErr : kDim, 0, "Open Issues", true))
@@ -1269,11 +1269,10 @@ void footer(const State &st)
     }
     if (!s.error.empty() && item("error", "Error", kErr, kErr, s.error + "\nClick to clear", true))
         s.error.clear();
-    if (docs().ops.empty())
-        item("help", "Operator help unavailable", kErr, 0,
-             "Supply local S3 operator documentation in modules/RePort/porting/efct_docs.");
+    if (!plain_help().error.empty())
+        item("help", "Help is missing", kErr, 0, "Install RUT again. " + plain_help().error);
     if (!s.schemaError.empty())
-        item("schema", "Schema unavailable", kErr, 0, s.schemaError);
+        item("schema", "Operator settings are missing", kErr, 0, "Install RUT again. " + s.schemaError);
     if (!s.log.empty() && item("log", s.logLabel, s.logTone == kit::Tone::Err ? kErr : kDim, 0, "Open the log", true))
     {
         s.showStack = true;

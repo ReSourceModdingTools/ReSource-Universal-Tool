@@ -17,6 +17,7 @@
 #include "formats/rpak.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/rpak_codec.hpp"
+#include "foundation/package_time.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -415,6 +416,7 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
     put<std::uint32_t>(out, 88, static_cast<std::uint32_t>(l.asset_count + added));
     put<U>(out, 24, out.size());
     put<U>(out, 48, out.size());
+    renew_package_time(out);
     return out;
 }
 

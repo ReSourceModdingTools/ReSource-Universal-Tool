@@ -2,6 +2,7 @@
 #include "formats/native_blocks.hpp"
 #include "formats/ui_image_profiles.hpp"
 #include "formats/ui_preview.hpp"
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <sstream>
@@ -19,7 +20,10 @@ struct Reader
     // bounded by the physical memory available when the reader starts.
     U text_bytes = 0, text_budget = available_physical_memory();
     mutable std::vector<Range> extents;
-    explicit Reader(const Package &package) : p(package), v(p.view()) {}
+    std::shared_ptr<const std::vector<U>> pointers;
+    explicit Reader(const Package &package) : p(package), v(p.view()), pointers(relocation_table(package)) {}
+    // Whether the game sets this pointer. The bytes of an empty one read as page 0 offset 0.
+    bool has(U at) const { return v.u32(at) != UINT32_MAX && std::ranges::binary_search(*pointers, at); }
     Range extent(U at, U count) const
     {
         for (auto &s : p.segments)
@@ -32,6 +36,12 @@ struct Reader
     }
     Range ptr(U at, U count) const
     {
+        if (!has(at))
+        {
+            if (count)
+                throw Error("Auxiliary table has entries but no pointer");
+            return {};
+        }
         auto page = v.u32(at), off = v.u32(at + 4);
         if (page >= p.segments.size())
             throw Error("Auxiliary PagePtr index out of range");
@@ -45,6 +55,8 @@ struct Reader
     }
     Range tail(U record) const
     {
+        if (!has(record))
+            return {};
         auto start = ptr(record, 0);
         auto page = v.u32(record);
         return {start.offset, p.segments[page].size - v.u32(record + 4)};
@@ -69,7 +81,7 @@ struct Reader
         charge(value.size());
         return value;
     }
-    std::string str(U at) { return cstr_at(ptr(at, 1).offset); }
+    std::string str(U at) { return has(at) ? cstr_at(ptr(at, 1).offset) : std::string{}; }
     std::string real_metadata(U at)
     {
         auto bits = v.u32(at);
@@ -248,7 +260,8 @@ AuxiliaryDocument inspect_auxiliary(const Package &p, const Asset &a)
     {
         if (a.header.size != 56)
             throw Error("LOCL requires header56");
-        d.name = r.str(h);
+        if (auto name = r.str(h); !name.empty())
+            d.name = std::move(name);
         U units = v.u32(h + 8), count = v.u64(h + 16);
         if (count > v.size() / 16)
             throw Error("LOCL entry count exceeds the file");
@@ -295,7 +308,8 @@ AuxiliaryDocument inspect_auxiliary(const Package &p, const Asset &a)
     {
         if (a.version != 2 || (a.header.size != 32 && a.header.size != 40 && a.header.size != 48))
             throw Error("RTK requires v2 header32/40/48");
-        d.name = r.str(h);
+        if (auto name = r.str(h); !name.empty())
+            d.name = std::move(name);
         auto full = r.str(h + 8);
         U size_offset = a.header.size == 32 ? 16 : 24, pointer_offset = a.header.size - 8;
         U count = v.u32(h + size_offset);
@@ -326,15 +340,14 @@ AuxiliaryDocument inspect_auxiliary(const Package &p, const Asset &a)
                 d.atlas_slices.push_back(std::move(record));
             }
         }
-        bool have_offsets = v.u64(h + 16) != 0 && v.u32(h + 16) != UINT32_MAX,
-             have_dimensions = v.u64(h + 24) != 0 && v.u32(h + 24) != UINT32_MAX;
+        const bool have_offsets = r.has(h + 16), have_dimensions = r.has(h + 24);
         Range offsets{}, dimensions{};
         if (have_offsets)
             offsets = r.ptr(h + 16, count * 32);
         if (have_dimensions)
             dimensions = r.ptr(h + 24, count * 4);
         auto hashes = r.ptr(h + 40, count * (a.version == 10 ? 8 : 12));
-        bool named = v.u64(h + 48) != 0 && v.u32(h + 48) != UINT32_MAX;
+        bool named = r.has(h + 48);
         Range names{};
         if (named)
             names = r.tail(h + 48);
@@ -458,8 +471,8 @@ AuxiliaryDocument inspect_auxiliary(const Package &p, const Asset &a)
             for (U i = 0; i < fonts; ++i)
                 read_font(descriptors.offset + i * 96, unsigned(i));
         }
-        else
-            d.name = read_font(h, 0);
+        else if (auto name = read_font(h, 0); !name.empty())
+            d.name = std::move(name);
     }
     else
         throw Error("Auxiliary asset family/profile is not implemented");

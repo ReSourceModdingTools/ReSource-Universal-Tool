@@ -237,7 +237,7 @@ Only lines marked "In game" were seen in the game.
 - **Shared use of ground.** Soldiers reserve places, ways and doorways, so they do not crowd the same spot. Danger, losses and fire mark the ground for a while. Settings: `world.json`.
 - **Script access.** Map scripts can read, set, call, publish and listen to nearly everything with 11 functions. Settings: `NpcIntellect_Get`, `_Set`, `_Call`, `_Listen`, `_Publish`; command `core.write_reference` lists it all.
 - **Live settings.** A script can change nearly every value while the game runs. The files on disk stay as they are. Settings: `NpcIntellect_SetSetting`.
-- **Debug view (off as shipped).** Lines, texts, counters, a recorder and run checks show what soldiers think. Settings: `debug.json` `/enabled`.
+- **Debug view (off as shipped).** Lines, texts, counters, a recorder and run checks show what soldiers think. Settings: `debug.json` `/enabled`. Start the game with `-npcdebug` to record everything soldiers decide and play to `platform/npc_intellect/debugger`.
 - **Limited cost per frame.** Thinking has a time budget, uses other processor threads and serves soldiers near players first. Settings: `kernel.json`.
 - **Patrol route.** An NPC walks a closed loop of linked move targets. Settings: key `rb_npc_loop` (first move target).
 - **NPC area.** A box an NPC stays in; it is put back when it is pushed out. Settings: `rb_npc_area` box, and key `rb_npc_area` on the NPC.

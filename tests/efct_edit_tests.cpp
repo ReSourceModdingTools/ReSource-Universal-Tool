@@ -2,6 +2,7 @@
 // standalone RPak8 write -> open_rpak -> inspect_efct equality, compile_efct).
 #include "formats/efct_edit.hpp"
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
+#include "foundation/package_time.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -42,7 +43,8 @@ void same(const EfctDefinition &a, const EfctDefinition &b, bool exact_header, c
     {
         const auto &x = a.elements[i];
         const auto &y = b.elements[i];
-        check(x.name == y.name && x.material == y.material && x.maximum_particles == y.maximum_particles,
+        check(x.name == y.name && x.material == y.material && x.maximum_particles == y.maximum_particles &&
+                  x.initial_particles == y.initial_particles,
               stage + ": element " + x.name);
         check(exact_header ? x.header == y.header : canonical_header(x.header) == canonical_header(y.header),
               stage + ": header bytes of " + x.name);
@@ -86,7 +88,11 @@ void round_trip(const EfctDefinition &source)
     const auto back = from_pack_json(to_pack_json(std::span(&source, 1)));
     check(back.size() == 1, "pack JSON effect count");
     same(source, back[0], true, "pack JSON");
+    const auto before = package_time_now();
     const auto bytes = write_rpak(std::span(&source, 1));
+    check(package_time(bytes) >= before, "written RPak has no build time");
+    check(package_time(patch_rpak_image(bytes, std::span(&source, 1))) > package_time(bytes),
+          "patched RPak is not newer than its source");
     const auto file = std::filesystem::temp_directory_path() /
                       ("rut_efct_edit_selftest_" + std::to_string(GetCurrentProcessId()) + ".rpak");
     {
@@ -185,6 +191,7 @@ void test_efct_edit()
     auto child = make_element("rut_selftest/efct_edit/child");
     child.material = "effects/white";
     child.maximum_particles = 8;
+    child.initial_particles = 3;
     add(child, "emit_instantaneously", 3);
     add(child, "Lifetime Random", 0);
     add(child, "Lifespan Decay", 1);
@@ -218,6 +225,8 @@ void test_efct_edit()
     check(tr.f[1] == 128 && tr.f[3] == 200, "header field write/read");
     check(read_header(field(schema.header_fields(), "max_particles"), d.elements[0]).f[0] == 16,
           "max particles header view");
+    check(read_header(field(schema.header_fields(), "initial_particles"), d.elements[1]).f[0] == 3,
+          "initial particles header view");
     for (const auto &issue : validate(d))
         check(issue.severity < 2, "validate: " + issue.text);
     History h;

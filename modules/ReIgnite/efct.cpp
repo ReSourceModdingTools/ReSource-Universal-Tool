@@ -1,4 +1,5 @@
 #include "formats/efct.hpp"
+#include "formats/native_blocks.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -76,51 +77,6 @@ EfctBounds bounds(const EfctSortedAlpha::Bounds &b)
 {
     return {b.minimum, b.maximum, b.valid};
 }
-// Sorted file offsets of every RPak pointer relocation in the package.
-std::vector<U> relocation_table(const Package &p)
-{
-    const auto v = p.view();
-    v.require(0, 128);
-    const U table = 128 + U(v.u16(72)) + v.u16(74) + U(v.u16(76)) * 16 + U(v.u16(78)) * 12, count = v.u32(84);
-    v.require(table, count * 8);
-    std::vector<U> refs;
-    refs.reserve(static_cast<std::size_t>(count));
-    for (U i = 0; i < count; ++i)
-    {
-        const auto page = v.u32(table + i * 8), offset = v.u32(table + i * 8 + 4);
-        if (page >= p.segments.size() || offset > p.segments[page].size || 8 > p.segments[page].size - offset)
-            throw Error("EFCT relocation location outside its page");
-        refs.push_back(p.segments[page].file_offset + offset);
-    }
-    std::sort(refs.begin(), refs.end());
-    return refs;
-}
-// The table of an open package, sorted once for all effects read from it. Entries go when their storage is released.
-std::shared_ptr<const std::vector<U>> shared_relocation_table(const Package &p)
-{
-    struct Entry
-    {
-        std::once_flag once;
-        std::shared_ptr<const std::vector<U>> refs;
-    };
-    using Key = std::weak_ptr<std::remove_reference_t<decltype(*p.storage)>>;
-    static std::mutex mutex;
-    static std::map<Key, std::shared_ptr<Entry>, std::owner_less<>> tables;
-    std::shared_ptr<Entry> entry;
-    {
-        std::lock_guard lock(mutex);
-        auto it = tables.find(p.storage);
-        if (it == tables.end())
-        {
-            std::erase_if(tables, [](const auto &row) { return row.first.expired(); });
-            it = tables.emplace(Key(p.storage), std::make_shared<Entry>()).first;
-        }
-        entry = it->second;
-    }
-    std::call_once(entry->once,
-                   [&] { entry->refs = std::make_shared<const std::vector<U>>(relocation_table(p)); });
-    return entry->refs;
-}
 // Payload-relative offset of a relocation that the operator profile declares as a relocated payload string
 // (relocatedStrings, e.g. Emit Decal materials), or nullopt for any other relocation.
 std::optional<U> relocated_string_field(const efct_edit::OperatorSchema *profile, const EfctOperator &op, U relative)
@@ -190,7 +146,8 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
         element.material = r.string(e + 64);
         if (r.view.u64(e + 128))
             element.fallback = r.string(e + 128);
-        element.maximum_particles = r.view.u64(e + 56);
+        element.maximum_particles = r.view.u32(e + 56);
+        element.initial_particles = r.view.u32(e + 60);
         element.header = r.bytes(e, 0x140);
         const auto children = r.view.u64(e + 0x28);
         if (children > r.view.size() / 12)
@@ -255,7 +212,7 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
                                              [](const auto &f) { return f.relocated; }))
                     continue;
                 if (!refs)
-                    refs = shared_relocation_table(p);
+                    refs = relocation_table(p);
                 resolve_payload_strings(r, *refs, profile, op);
             }
     return result;
@@ -288,7 +245,7 @@ std::string efct_interchange_json(std::span<const Package> packages,
             throw Error("EFCT selection index outside package");
         if (relocations.contains(pi))
             continue;
-        relocations[pi] = shared_relocation_table(packages[pi]);
+        relocations[pi] = relocation_table(packages[pi]);
     }
     std::ostringstream out;
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
@@ -318,7 +275,8 @@ std::string efct_interchange_json(std::span<const Package> packages,
                 out << ',';
             out << "{\"name\":" << json_string(e.name) << ",\"id\":" << json_string(identity(e.header))
                 << ",\"material\":" << json_string(e.material) << ",\"fallback\":" << json_string(e.fallback)
-                << ",\"maximumParticles\":" << e.maximum_particles << ",\"headerHex\":" << json_string(hex(e.header))
+                << ",\"maximumParticles\":" << e.maximum_particles
+                << ",\"initialParticles\":" << e.initial_particles << ",\"headerHex\":" << json_string(hex(e.header))
                 << ",\"children\":[";
             for (std::size_t j = 0; j < e.children.size(); ++j)
             {

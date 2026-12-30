@@ -1,7 +1,7 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "NPC Intellect",
-  "about": "Smarter Soldiers in 1 plugin. Squads with ranks under a Shield Captain take cover, advance, flank, throw grenades, lose morale and panic, and call out what they see. Scripts can read and set their state. It also gets NPCs out of stuck states and keeps them on patrol routes. Their voice lines are copied from your own Titanfall 2 install; without Titanfall 2 everything works but Soldiers stay silent. Use it on a listen server. Its settings are the JSON files in platform/npc_intellect. Start the game with -npcdebug to record everything Soldiers decide and play to platform/npc_intellect/debugger.",
+  "about": "Soldiers who fight as a squad on any map. Under a Shield Captain they pin you down and flank, set ambushes, breach doors, clear rooms and call for backup. They have to see or hear you first, tell each other what they know, search where they lost you and learn how you move. Hard pressed, they can panic or surrender. You can distract them, stop their alarms, listen to their radio or execute them from behind. Medics, snipers and other specialists bring their own weapons and gadgets. Voices are copied from your own Titanfall 2; without it Soldiers stay silent. For games you host yourself.",
   "binaries": "plugins/npc_intellect/bin",
   "voices": "plugins/npc_intellect/profile/voice-rules.json",
   "files": [

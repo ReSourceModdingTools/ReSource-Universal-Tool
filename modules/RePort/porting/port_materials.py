@@ -888,7 +888,7 @@ def _normalize_texture_guids(native, row):
 
 
 def _write_build(destination, package_name, entries):
-    from packing_tool import manifest_core
+    import manifest_core
 
     build = {
         'name': package_name,

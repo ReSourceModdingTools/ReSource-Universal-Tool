@@ -2017,8 +2017,9 @@ void tutorial_frame(Ui &u)
     {
         tut_remember(u);
         u.view = 1;
-        u.stepSlot = std::string_view(arg) == "hold" ? 1 : 0;
-        u.stepAction = -1;
+        const bool hold = std::string_view(arg) == "hold";
+        u.stepSlot = hold ? 1 : 0;
+        u.stepAction = hold ? -1 : std::numeric_limits<int>::max(); // the hold itself, or the last action of Press
     }
     static std::string testedPath; // the workspace test reads the disk, so once per path
     static bool testedInside = false;

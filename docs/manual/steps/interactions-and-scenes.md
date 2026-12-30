@@ -1,19 +1,19 @@
 # Interactions and scenes
 
-ReConnect makes things players can use. ReDirect makes scripted scenes.
+The Prompts tab of ReInterface makes things players can use (it was the module ReConnect). ReDirect makes scripted scenes.
 
 Labels of buttons and panels are the ones RUT shows. For the numbers and names behind these jobs, see the [contents](../README.md).
 
 ## Jobs on this page
 
-- [ReConnect: make your first interactable](#reconnect-make-your-first-interactable)
-- [ReConnect: prompts, hold and actions](#reconnect-prompts-hold-and-actions)
-- [ReConnect: try it in the preview](#reconnect-try-it-in-the-preview)
-- [ReConnect: who can use it, and how often](#reconnect-who-can-use-it-and-how-often)
-- [ReConnect: objects, copies and map import](#reconnect-objects-copies-and-map-import)
-- [ReConnect: find and fix problems](#reconnect-find-and-fix-problems)
-- [ReConnect: save, export and install](#reconnect-save-export-and-install)
-- [ReConnect: the Flow view](#reconnect-the-flow-view)
+- [Prompts: make your first prompt](#prompts-make-your-first-prompt)
+- [Prompts: prompts, hold and actions](#prompts-prompts-hold-and-actions)
+- [Prompts: try it in the preview](#prompts-try-it-in-the-preview)
+- [Prompts: who can use it, and how often](#prompts-who-can-use-it-and-how-often)
+- [Prompts: objects, copies and maps](#prompts-objects-copies-and-maps)
+- [Prompts: find and fix problems](#prompts-find-and-fix-problems)
+- [Prompts: save, make the mod and install](#prompts-save-make-the-mod-and-install)
+- [Prompts: the Flow view](#prompts-the-flow-view)
 - [ReDirect: place things in the scene](#redirect-place-things-in-the-scene)
 - [ReDirect: tracks and clips](#redirect-tracks-and-clips)
 - [ReDirect: timing and markers](#redirect-timing-and-markers)
@@ -22,140 +22,140 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReDirect: camera, sound and effects](#redirect-camera-sound-and-effects)
 - [ReDirect: check, save and install](#redirect-check-save-and-install)
 
-## ReConnect: make your first interactable
+## Prompts: make your first prompt
 
 Start with an empty document and build a working switch.
 
-1. **New starts an empty document.** For your own mods, click New. It replaces the open document without asking, so save first.
-2. **Open the empty document.** It has a mod name but no interactables yet.
-3. **Add an interactable.** Click New above the list. The New button above the list adds 1 interactable. If one is already selected, the new one starts as a copy of it. The list is empty now, so you get a blank one.
-4. **Turn on Press.** Tick the box beside Press. There are 3 ways to use an object. Press is a quick tap of the use key, E on a keyboard. Hold means keeping that key down for a while. Alternate is a second key, X on a keyboard. In a blank interactable, all 3 are off.
-5. **Write the prompt.** Type: Press %use% to test the switch This is the text the player reads. Write %use% where the key should appear, and the game shows the player's own key there. The grey Sample Text is only a hint. An empty prompt is an error.
+1. **New prompts starts an empty document.** For your own mods, open the File menu and choose New prompts. If the open document has changes that are not saved, you are asked about them first.
+2. **Open the empty document.** It has a mod name but no prompts yet.
+3. **Add a prompt.** Click New above the list and choose Blank prompt. New above the list offers a blank prompt, a copy of the selected one and 3 finished samples to learn from.
+4. **Turn on Press.** Tick the box beside Press. There are 3 ways to use an object. Press is a quick tap of the use key, E on a keyboard. Hold means keeping that key down for a while. Alternate is a second key, X on a keyboard. In a blank prompt, all 3 are off.
+5. **Write the prompt.** Type `Press %use% to test the switch`. This is the text the player reads. Write %use% where the key should appear, and the game shows the player's own key there. The grey Sample Text is only a hint. An empty prompt is an error.
 6. **Add an action.** Click Add action. An action is 1 thing that happens when the key is used. You can add several, and they run from top to bottom. Without an action, the prompt appears but using the object does nothing.
-7. **Choose what it does.** Choose Show message. A new action starts as Play sound. Open the list to see all 9 kinds. Show message displays a text on the player's screen and is the easiest kind to test.
-8. **Write the message.** Type: The switch works The field beside the kind holds its value. What to enter depends on the kind, and the grey hint in an empty field shows the format.
-9. **Say which object it is.** Click Placement. The interactable must know which object it belongs to. Every object placed in a map is called an entity here. An entity can have a script name, a label that scripts use to find it. You set that name in the map editor.
-10. **Enter the script name.** Type: `example_switch` The mod sets up every entity in the map that has exactly this script name. Spaces and quotes are not allowed.
-11. **Give it a clear name.** Type: My switch Name is only for you. It is the title in the list and on the script tab. Script id, below it, names the generated file. It must start with a lowercase letter, use only a-z, 0-9 and _, and be different for every interactable.
-12. **Try it.** Click the E button under the preview. This button acts like the use key. After a click, the Event log shows a Press line with your message. If your game files are available, the preview also shows the message itself.
-13. **Read the checks.** Red lines are errors, which must be fixed before the mod can be made. Orange lines are warnings. When no red line is left, the scripts beside the log are ready.
-14. **You made an interactable.** It has an object, a prompt and an action, which is all an interactable needs.
+7. **Choose what it does.** Choose Show message. A new action starts as Play sound. Click its name to see all 9 kinds. Show message displays a text on the player's screen and is the easiest kind to test.
+8. **Write the message.** Type `The switch works`. The line under the name holds its value. What to enter depends on the kind, and the grey hint in an empty field shows the format.
+9. **Say which object it is.** Click Placement. The prompt must know which object it belongs to. Every object placed in a map is called an entity here. An entity can have a script name, a label that scripts use to find it. You set that name in the map editor.
+10. **Enter the script name.** Type `example_switch`. The mod sets up every entity in the map that has exactly this script name. Spaces and quotes are not allowed.
+11. **Give it a clear name.** Type `My switch`. Name is only for you. It is the title in the list and on the script tab. Script id, under More, names the generated file. It must start with a lowercase letter, use only a-z, 0-9 and _, and be different for every prompt.
+12. **Try it.** Click the E button under the picture. This button acts like the use key. After a click, the Event log shows a Press line with your message. If your game files are available, the picture also shows the message itself.
+13. **Read the checks.** A red dot means an error, which must be fixed before the mod can be made. An orange dot means a warning. When the dot is green, the scripts are ready.
+14. **You made a prompt.** It has an object, a text and an action, which is all it needs.
 
-## ReConnect: prompts, hold and actions
+## Prompts: prompts, hold and actions
 
 Every field of Press, Hold and Alternate, and all 9 kinds of action.
 
 1. **Turn on Hold.** Tick the box beside Hold. With Hold, the player keeps the key down while a bar fills. Use it for things that should take effort or should not happen by accident. Press and Hold can both be on and share the same key.
-2. **Write the hold prompt.** Type: Hold %use_long% to reset In a hold prompt, write %use_long% where the key should appear.
-3. **While holding.** Type: Resetting This text replaces the prompt while the bar fills.
-4. **Seconds.** Enter 2. This sets how long the key must be held. In a blank interactable it starts at 0, so always enter a time.
-5. **Tap window.** Press and Hold share a key, so the game must tell them apart. Releasing the key within this many seconds counts as a Press. Releasing it later cancels the hold. The value must be shorter than Seconds, and 0.3 is normal.
+2. **Write the hold prompt.** Type `Hold %use_long% to reset`. In a hold prompt, write %use_long% where the key should appear.
+3. **While holding.** Type `Resetting`. Text under While holding replaces the prompt while the bar fills.
+4. **Hold for.** Enter 2. This sets how many seconds the key must be held. In a blank prompt it starts at 0, so always enter a time.
+5. **Tap window.** Press and Hold share a key, so the game must tell them apart. Releasing the key within this many seconds counts as a Press. Releasing it later cancels the hold. The value must be shorter than the hold, and 0.3 is normal. It is under More.
 6. **Lock movement.** Tick Lock movement. This stops the player from walking during the hold. Use it when waiting should put the player at risk.
 7. **Holster weapon.** This puts the player's weapon away during the hold.
-8. **One player only.** This makes the hold exclusive. While 1 player holds, others cannot use the object.
+8. **1 player only.** This makes the hold exclusive. While 1 player holds, others cannot use the object.
 9. **Hold sounds.** Loop sound plays during the hold, and Finish sound plays when it completes. Both take a sound alias, the name the game uses for a sound. Leave them empty for silence. The preview does not play sounds.
-10. **Give the hold an action.** Click Add action in the Hold card. These actions run only when the hold completes.
+10. **Give the hold an action.** Click Add action under Hold. These actions run only when the hold completes.
 11. **Choose Move object.** Choose Move object. Open the list and look through the kinds. The next 4 steps explain what each one does and what to write in the field beside it.
-12. **Doors and messages.** Open or close door takes toggle, open, close, lock or unlock. Toggle opens a closed door and closes an open one. To control another door, add a colon and its script name, for example open:`example_door`. Show message takes the text to show.
+12. **Doors and messages.** Open or close door takes toggle, open, close, lock or unlock. Toggle opens a closed door and closes an open one. To control another door, add a colon and its script name, for example open:example_door. Show message takes the text to show.
 13. **Sound, effect and animation.** Play sound takes a sound alias. Play effect takes a particle asset, the name of a visual effect such as smoke or sparks. Play animation takes a sequence, the name of an animation made for the object's model. None of these names may contain spaces.
 14. **Move object and Deploy zipline.** Move object takes a distance as x,y,z in map units, then a semicolon and the time in seconds. For example, 0,0,64; 2 raises the object by 64 in 2 seconds, and each use adds the distance again. Deploy zipline takes a start point and an end point, separated by a semicolon. Add seconds to build it slowly.
 15. **Spawn loot and Run function.** Spawn loot takes a loot ref, the game's name for an item players can pick up. The item appears on top of the object unless you add a semicolon and an x,y,z offset. Run function takes the name of a script function, a named set of instructions. The function receives the object and the player.
-16. **Fill in the value.** Type: 0,0,64; 2 Now give your action a value. The small button with the cross beside an action removes it.
+16. **Fill in the value.** Type `0,0,64; 2`. Now give your action a value. The cross at the right of an action removes it.
 17. **Turn on Alternate.** Tick the box beside Alternate. Alternate uses a second key, X on a keyboard. Use it to offer an extra choice on the same object. It has its own prompt and actions, just like Press.
-18. **Write the alternate prompt.** Type: Press %use_alt% to inspect In this prompt, write %use_alt% where the key should appear. When several key presses are on, the player sees their prompts one below the other.
-19. **Texts that start with #.** A prompt that starts with # is a localization token, the name of a text the game already has. Your own texts do not need the #. ReConnect puts them in an English text file inside the mod.
+18. **Write the alternate prompt.** Type `Press %use_alt% to inspect`. In this prompt, write %use_alt% where the key should appear. When several key presses are on, the player sees their prompts one below the other.
+19. **Texts that start with #.** A prompt that starts with # is a localization token, the name of a text the game already has. Your own texts do not need the #. RUT puts them in an English text file inside the mod.
 
-## ReConnect: try it in the preview
+## Prompts: try it in the preview
 
 Press, hold, cancel and walk away without starting the game.
 
-1. **Select Example console.** Click an object. The preview always plays the selected interactable.
-2. **A quick press.** Click the E button and let go at once. A short click counts as a Press. You can also use the E key on your keyboard while ReConnect is active and you are not typing in a field.
-3. **A full hold.** Hold the E button down for 2 seconds. Keep the button down until the hold time has passed. The log then shows a Hold line with its actions. This interactable has a cooldown of 2 seconds and does not react right after a use, so wait a moment first.
+1. **Select Example console.** Click Example console. The picture always plays the selected prompt.
+2. **A quick press.** Click the E button and let go at once. A short click counts as a Press. You can also use the E key on your keyboard while the Prompts tab is active and you are not typing in a field.
+3. **A full hold.** Hold the E button down for 2 seconds. Keep the button down until the hold time has passed. The log then shows a Hold line with its actions. This prompt has a cooldown of 2 seconds and does not react right after a use, so wait a moment first.
 4. **Cancel a hold.** Hold the E button for about 1 second, then let go. Releasing the button too late for a Press but too early for a Hold cancels the hold. No action runs, and the log says cancelled. Moving far away during a hold also cancels it.
-5. **Walk away.** Drag Distance above the limit. Distance is how far the player stands from the object. Beyond the interactable's own limit, the prompt disappears and the key does nothing. For Example console, that limit is 96.
-6. **Come back.** Drag Distance back below the limit. Move close again so that the interactable can be used.
-7. **Gamepad.** Click Gamepad. This shows the buttons a gamepad player would see: X for use and Y for alternate. It changes only the preview, not your mod. The note that appears says that tap and hold on a gamepad also depend on a setting each player has.
+5. **Walk away.** Drag Distance above the limit. Distance is how far the player stands from the object. Beyond the prompt's own use range, the prompt disappears and the key does nothing. For Example console, that limit is 96.
+6. **Come back.** Drag Distance back below the limit. Move close again so that the object can be used.
+7. **Controller.** Click Controller. This shows the buttons a controller player would see: X for use and Y for alternate. It changes only the picture, not your mod. The line at the bottom reminds you that press and hold on a controller also depend on a setting each player has.
 8. **Keyboard.** Click Keyboard. Switch back to show the keyboard keys.
-9. **Reset.** Click Reset. In the preview, an interactable marked Single use works only once, and a cooldown blocks it for a while. Reset clears both and empties the Event log. Your document is not changed.
-10. **What the preview cannot tell you.** The preview shows prompts, timing and messages. Doors, sounds, effects, animations, moves, loot, ziplines and functions are only named in the log, so test those in the game.
+9. **Start over.** Click Start over. In the picture, a prompt marked Single use works only once, and a cooldown blocks it for a while. Start over clears both and empties the Event log. Your document is not changed.
+10. **What the picture cannot tell you.** The picture shows prompts, timing and messages. Doors, sounds, effects, animations, moves, loot, ziplines and functions are only named in the log, so test those in the game.
 
-## ReConnect: who can use it, and how often
+## Prompts: who can use it, and how often
 
-Limit an interactable by group, distance, angle and time.
+Limit a prompt by group, distance, angle and time.
 
-1. **Open Who can use.** Click Who can use. These rules decide when the game lets a player use the object.
-2. **Who.** This is the group of players allowed to use the object. The names are the game's own, and pilot is its word for a player character. Keep pilot unless you want to limit the object to its owner, to friendlies or to enemies. The preview does not test this.
-3. **Distance.** Enter 120. This is how close the player must be, in map units. 0 keeps the game's normal distance, for which the preview uses 80.
+1. **Open Who can use it.** Click Who can use it. These rules decide when the game lets a player use the object.
+2. **Who.** This is the group of players allowed to use the object. Pilot is the game's word for a player character. Keep Pilots unless you want to limit the object to its owner, to friendlies or to enemies. The preview does not test this.
+3. **Use range.** Enter 120. This is how close the player must be, in map units. 0 keeps the game's normal distance, which is shown under the field.
 4. **View angle.** Enter 45. This is how directly the player must look at the object, in degrees. 0 keeps the game's normal angle. The preview does not test this.
 5. **Priority.** This sets the game's use priority for the object: Low, Medium or High. It is meant for places where several usable objects are close together. Keep Low if you do not need it.
 6. **Cooldown.** Enter 3. This is how many seconds the object cannot be used after each use. It stops players from triggering it repeatedly. 0 means no wait.
 7. **Single use.** Tick Single use. The object stops working after its first use. When this is on, Cooldown has no effect.
 8. **Use it once.** Click the E button. Now test the rule.
-9. **Now it is used up.** Click the E button again to see, then click Reset. A second click does nothing, and the prompt is gone. Reset makes the object usable again in the preview.
+9. **Now it is used up.** Click the E button again to see, then click Start over. A second click does nothing, and the prompt is gone. Start over makes the object usable again in the preview.
 
-## ReConnect: objects, copies and map import
+## Prompts: objects, copies and maps
 
 Connect to map objects, spawn your own and manage the list.
 
-1. **Open Placement.** Click Placement. This tab sets which object the interactable belongs to.
-2. **Map entity: Script name and Class.** With Source set to Map entity, the interactable uses an object that is already placed in the map. Script name is the label of that entity. Class is its type, and `prop_dynamic` is a model placed in the map. Both must match the map.
-3. **Pick in ReBuild.** ReBuild is the map editor, and this button is meant to copy the entity selected there. When ReConnect cannot see a selected entity, it switches to ReBuild and leaves a notice here. You can always type the script name by hand.
+1. **Open Placement.** Click Placement. This tab sets which object the prompt belongs to.
+2. **Map entity: Script name and Class.** With Source set to Map entity, the prompt uses an object that is already placed in the map. Script name is the label of that entity. Class, under More, is its type, and `prop_dynamic` is a model placed in the map. Both must match the map.
+3. **Pick in ReBuild.** ReBuild is the map editor, and this button copies the entity selected there. When no entity is selected, it switches to ReBuild so that you can select one, then click the button again. You can always type the script name by hand.
 4. **Change to Spawn model.** Open Source and choose Spawn model. With Spawn model, the mod creates the object itself when the map loads. Use it to add something to a map you cannot edit.
-5. **Model.** Type the path of the model, for example mdl/example/lever.rmdl. The model is the object's 3D shape. Enter its path inside the game files, ending in .rmdl, the Season 3 model format. A real mod needs a model that exists in the game.
-6. **Position and Angles.** Position is where the object stands in the map, as x, y and z. Angles is how it is turned, in degrees: pitch, yaw and roll. Yaw, the middle one, turns it left and right.
-7. **Duplicate.** Right-click a row and choose Duplicate. A copy keeps every setting but gets a new name and script id. If it belongs to a map entity, give the copy another script name, because 2 interactables cannot set up the same object.
-8. **Delete.** This removes the selected interactable from the document at once, without asking and with no undo. The saved file changes only when you save. You can also right-click a row and choose Delete.
-9. **Import from map.** This reads a map file and adds an interactable for every entity that has both a script name and a model. It does not change the map. Fix red errors first, because nothing is added while the document has any.
-10. **Import the map.** Click Import from map and paste your path. You can import .bsp files, which are finished maps, and .ent files, which are plain text lists of entities. The file window does not list that type, so paste the full path.
-11. **What was added.** 2 became interactables, and the third was left out because it has no model. Each new one has Press turned on with a general game prompt but no action yet, so add an action to each.
+5. **Model.** Type `mdl/example/lever.rmdl`. The model is the object's 3D shape. Enter its path inside the game files, ending in .rmdl, the Season 3 model format. A real mod needs a model that exists in the game.
+6. **Position and Rotation.** Position is where the object stands in the map, as x, y and z. Rotation is how it is turned, in degrees: pitch, yaw and roll. Yaw, the middle one, turns it left and right.
+7. **Duplicate.** Right-click a row and choose Duplicate. A copy keeps every setting but gets a new name and script id. If it belongs to a map entity, give the copy another script name, because 2 prompts cannot set up the same object.
+8. **Delete.** Click Delete prompt. This removes the selected prompt from the document at once, without asking and with no undo. The saved file changes only when you save. You can also right-click a row and choose Delete.
+9. **From a map.** This reads a map file and adds a prompt for every entity that has both a script name and a model. It does not change the map. Fix red errors first, because nothing is added while the document has any.
+10. **Import the map.** Click From a map and paste its path. You can import .bsp files, which are finished maps, and .ent files, which are plain text lists of entities. The file window does not list that type, so paste the full path.
+11. **What was added.** Entities without a model are left out. Each new one has Press turned on with a general game prompt but no action yet, so add an action to each.
 
-## ReConnect: find and fix problems
+## Prompts: find and fix problems
 
-Read every kind of message and repair a broken interactable.
+Read every kind of message and repair a broken prompt.
 
-1. **Open the broken document.** It has 1 interactable with 4 deliberate mistakes.
-2. **Red and orange.** A red line is an error. Until it is fixed, no scripts are made and nothing can be exported. An orange line is a warning. The mod can still be made, but check the cause. These lines cover the selected interactable and the document as a whole.
-3. **Validate finds the problems.** Click Validate. Validate runs the same checks for every interactable at once and writes the results to the Event log. Lines about an interactable give its name and the field. Validate changes nothing in your document.
-4. **Read a line.** Each line starts with Error or Warning, then the interactable's name, then the field. Here, Broken console with tap.text means the Prompt field of Press. In field names, tap is Press, hold is Hold and alt is Alternate. target is Script name, fov is View angle, and actions[0] is the first action, because counting starts at 0.
-5. **Fix: Prompt text is empty.** Type: Press %use% to read the screen Every key press that is turned on needs a prompt. Write one, or turn that key press off.
-6. **Fix: expected a sound alias.** Type: `example_sound` A message with a kind of action and the word expected means that the action's value has the wrong format. Here the sound name contains a space, which is not allowed.
+1. **Open the broken document.** It has 1 prompt with 4 deliberate mistakes.
+2. **Red and orange.** A red line is an error. Until it is fixed, no scripts are made and no mod can be saved. An orange line is a warning. The mod can still be made, but check the cause. The bottom line shows how many there are and the first one, and the Event log shows them all. Each one also stands under the field it is about.
+3. **Validate finds the problems.** Open the File menu and choose Validate. Validate runs the same checks for every prompt at once and writes the results to the Event log. Lines about a prompt give its name and the field. Validate changes nothing in your document.
+4. **Read a line.** Each line starts with Error or Warning, then the prompt's name, then the field. Here, Broken console with tap.text means the text of Press. In field names, tap is Press, hold is Hold and alt is Alternate. target is Script name, fov is View angle, and actions[0] is the first action, because counting starts at 0.
+5. **Fix: Prompt text is empty.** Type `Press %use% to read the screen`. Every key press that is turned on needs a prompt. Write one, or turn that key press off.
+6. **Fix: expected a sound alias.** Type `example_sound`. A message with a kind of action and the word expected means that the action's value has the wrong format. Here the sound name contains a space, which is not allowed.
 7. **Fix: tapWindow must be shorter.** Set Tap window to 0.3. The tap window is longer than the hold itself, so the game could never tell a Press from a Hold.
-8. **Fix: Map items need the script name.** Type: `example_console` The interactable does not know which object it belongs to. Enter the entity's script name, or set Source to Spawn model.
+8. **Fix: Map items need the script name.** Type `example_console`. The prompt does not know which object it belongs to. Enter the entity's script name, or set Source to Spawn model.
 9. **No red lines left.** The checks run again shortly after each change. When the last error is fixed, the scripts come back. If a red line remains, read it and correct that field.
-10. **Other errors you may see.** "Turn on at least 1 of tap, hold or alt": tick a box on Prompts. "Duplicate id": change Script id. "already sets up script name": 2 interactables use the same object, so change or delete one. "Mod id": the mod name needs 4 or more characters, and only letters, dots and _ are allowed.
+10. **Other errors you may see.** "Turn on at least 1 of tap, hold or alt": tick a box on the Action tab. "Duplicate id": change Script id. "already sets up script name": 2 prompts use the same object, so change or delete one. "Mod id": the mod name needs 4 or more characters, and only letters, dots and _ are allowed.
 11. **Common warnings.** "Prompt does not show the" and a key name: add that key, such as %use%, to the text. "No actions": using the object will do nothing. "The document has no items": the list is empty.
-12. **Warnings about APIs.** An API is a function the game offers to scripts. With a game folder set in Settings, ReConnect checks that every function it uses exists in that game. Without one it cannot check everything, and an orange line says so. "pass --game" in that line also means: set the game folder.
+12. **Warnings about APIs.** An API is a function the game offers to scripts. With a game folder set in Settings, RUT checks that every function it uses exists in that game. Without one it cannot check everything, and an orange line says so. "pass --game" in that line also means: set the game folder.
 
-## ReConnect: save, export and install
+## Prompts: save, make the mod and install
 
 Name the mod, read its files, save your work and make the finished mod.
 
-1. **Mod name.** This is the mod's id and the name of its folder. Use at least 4 characters, and only letters, dots and _, with no numbers or spaces. Choose a name that no other mod uses.
-2. **Every map, or 1 map.** Leave this field empty to run the mod on every map, or enter a map's name to run it only there. If the field is empty when you import a .bsp, Import from map fills it in.
-3. **Look through the files.** Each tab is 1 file of the mod: a script for every interactable, a start script named Mod init, a list of scripts, the mod description and the texts. The path at the top of the text shows where the file goes.
+1. **Mod name.** Type `Practice.Interact`. This is the mod's id and the name of its folder. Use at least 4 characters, and only letters, dots and _, with no numbers or spaces. Choose a name that no other mod uses.
+2. **Every map, or 1 map.** Leave Attach to empty to run the mod on every map, or enter a map's name to run it only there. If the field is empty when you add prompts from a .bsp, From a map fills it in.
+3. **Look through the files.** Click another tab, for example mod.vdf. Each tab is 1 file of the mod: a script for every prompt, a start script named Mod init, a list of scripts, the mod description and the texts. Rest the pointer on a tab to see where its file goes.
 4. **Copy.** This copies the shown file to the clipboard, so you can paste it into a text editor or a message.
-5. **Save.** Click Save. The word Unsaved in the bar means that some changes are not in your file yet. For a new document, it first asks where to save. Ctrl+S does the same.
-6. **Save is not Export.** The saved document is your work file. Keep it, because you open it again to make changes, and the mod is made from it. Do not edit the mod's script files by hand, since the next export replaces them.
-7. **Export mod.** Click Export mod and choose the folder your file. This asks for a folder and writes the finished mod there, in a new folder with the mod's name. If ReConnect made a folder with that name there before, it is replaced. If something else made it, it is left alone and you get a message.
-8. **Read the result.** The Event log lists every file that was written, with its full path. If the export stopped, the log shows the reasons as errors.
+5. **Save.** Open the File menu and choose Save. The word unsaved in the bar means that some changes are not in your file yet. Save writes the document. For a new document, it first asks where to save. Ctrl+S does the same.
+6. **Save is not Save as mod.** The saved document is your work file. Keep it, because you open it again to make changes, and the mod is made from it. Do not edit the mod's script files by hand, since they are replaced the next time you make the mod.
+7. **Save as mod.** Click Save as mod and choose the folder. This asks for a folder and writes the finished mod there, in a new folder with the mod's name. If RUT made a folder with that name there before, it is replaced. If something else made it, it is left alone and you get a message.
+8. **Read the result.** The Event log lists every file that was written, with its full path. If something stopped it, the log shows the reasons as errors.
 9. **Install to game.** For your own mod, this puts it straight into the mods folder of your game. If a game folder is set in Settings, it installs there at once without asking. If not, it asks for the folder.
-10. **After installing.** Installing again replaces only a mod that ReConnect made. A mod name that another mod uses is refused. If the log says the mod is disabled, turn it on in the game's mod menu. Then start the map, walk to the object and use it.
-11. **The whole process.** Make the interactable, fix the red lines, save, export or install, then test in the game.
+10. **After installing.** Installing again replaces only a mod that the Prompts tab made. A mod name that another mod uses is refused. If the log says the mod is disabled, turn it on in the game's mod menu. Then start the map, walk to the object and use it.
+11. **The whole process.** Make the prompt, fix the red lines, save, install, then test in the game.
 
-## ReConnect: the Flow view
+## Prompts: the Flow view
 
-See and edit each key press as a row of boxes.
+See and edit each key press as a row of steps.
 
-1. **Switch to Flow.** Click Flow. Use Flow when an interactable has many actions and you want to see their order.
-2. **Behaviour.** Press, Hold and Alternate have 1 row each. Read a row from left to right: the key, the prompt, then each action in the order it runs. Rows that are turned off look faded.
+1. **Switch to Flow.** Click Flow. Use Flow when a prompt has many actions and you want to see their order.
+2. **The rows.** Press, Hold and Alternate have 1 row each. Read a row from left to right: the key, then each action in the order it runs. Rows that are turned off look faded.
 3. **Turn a row on.** Tick the box in the Hold row. The tick box at the start of a row turns that key press on or off.
-4. **The hold box.** The Hold row has an extra box. Its 2 numbers are the hold time and the tap window. Below them are the text shown while holding, Lock movement and Holster. One player only and the hold sounds are only in the Stage view.
-5. **Add an action.** Click Add in the Press row. Add puts a new action box at the end of the row.
-6. **Change the action.** Click the title of the last box and choose Show message. Click the title of a box to choose another kind of action. The field under it holds the value. The cross removes the box.
-7. **Fill in the value.** Type: Second message An empty message is an error, so enter a text.
-8. **The other settings.** Who can use and Placement are beside the preview, with the same fields as in Stage. The Event log is under the list, and the scripts fill the right side.
-9. **Checks in Flow.** Errors and warnings appear at the right of the Behaviour heading.
+4. **The hold step.** The Hold row starts with the hold itself. Click it, and the panel on the right shows its prompt, its time and everything under While holding. For Press and Alternate, click the name of the row to see the prompt.
+5. **Add an action.** Click Add in the Press row. Add puts a new action at the end of the row and selects it.
+6. **Change the action.** Choose Show message. The panel on the right always shows the selected step. Choose another kind of action there. Remove step, at the bottom, takes it out of the row.
+7. **Fill in the value.** Type `Second message`. An empty message is an error, so enter a text.
+8. **The other settings.** Who can use it is under the step, with the settings you need most. Placement and the rest are in the Stage view.
+9. **Checks in Flow.** A step with a problem has a red or orange edge. The bottom line shows the first problem.
 10. **Back to Stage.** Click Stage. You can switch views at any time without losing anything.
 
 ## ReDirect: place things in the scene

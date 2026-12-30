@@ -805,6 +805,16 @@
     ""
    ],
    [
+    942,
+    1,
+    "Anim_NonScriptedPlay"
+   ],
+   [
+    946,
+    0,
+    "\n\t\tturret.SetNextThinkNow()"
+   ],
+   [
     1012,
     0,
     "\n\treturn weapon.GetWeaponSettingInt( eWeaponVar.ammo_min_to_fire )"
@@ -862,6 +872,11 @@
    [
     1595,
     318,
+    ""
+   ],
+   [
+    2848,
+    8,
     ""
    ],
    [

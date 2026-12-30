@@ -26,6 +26,7 @@ Scripts:
     sh_resource_tf2_battery.gnut
     weapons/resource_tf2_npc_yh803.gnut
     weapons/resource_tf2_npc_turretplasma.gnut
+    weapons/resource_tf2_turret_sentry.gnut
     weapons/resource_tf2_dev_abi.gnut
     sh_resource_pilot_abilities.gnut
 ]

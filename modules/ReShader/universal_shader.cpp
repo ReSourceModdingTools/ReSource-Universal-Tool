@@ -3,6 +3,7 @@
 #include "app/universal_internal.hpp"
 #include "app/universal_redirect.hpp"
 #include "app/universal_efct_editor.hpp"
+#include "formats/material.hpp"
 namespace rsr
 {
 namespace universal_internal

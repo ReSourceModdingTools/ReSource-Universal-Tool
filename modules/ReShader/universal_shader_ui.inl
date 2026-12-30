@@ -5,6 +5,8 @@
 #include "modules/ReDesign/material_designer_ops.inl"
 #include "shader_workspace_commands.inl"
 #include "report_shaders_ui.inl"
+#include "foundation/plate_ui.inl"
+#include "modules/ReDesign/redesign_look.inl"
 #include "modules/ReDesign/redesign_tabs.inl"
 #include "modules/ReDesign/material_designer_ui.inl"
 #include "foundation/report_materials_ui.inl"

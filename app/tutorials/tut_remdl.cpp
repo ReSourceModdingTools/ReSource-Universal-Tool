@@ -9,7 +9,7 @@
 #include <mutex>
 
 // Panel layout most steps start from; a later entry in the same argument wins.
-#define PANELS "qc=0;log=0;props=1;maximized=0;command=0;more=0"
+#define PANELS "qc=0;log=0;props=1;maximized=0;command=0;more=0;view=0;commands=1"
 #define EMPTY "task=compile;input=;" PANELS
 #define CRATE "task=compile;input=remdl/crate.qc;" PANELS
 #define APEX CRATE ";field.target=apex-s3;outputs=rmdl"
@@ -17,8 +17,8 @@
 #define PARTS CRATE ";more=1"
 #define FULL "task=compile;input=remdl/crate_full.qc;" PANELS
 #define MESH "task=qc;input=remdl/crate.smd;" PANELS
-#define ARM "task=compile;input=remdl/arm.qc;" PANELS
-#define MOVE "task=compile-animation;input=remdl/arm.qc;" PANELS
+#define ARM "task=compile;input=remdl/arm.qc;" PANELS ";view=1"
+#define MOVE "task=compile-animation;input=remdl/arm.qc;" PANELS ";view=2"
 
 namespace
 {
@@ -147,17 +147,15 @@ RSR_TUTORIAL_LESSON("remdl.has_model", "Wait for the preview")
 RSR_TUTORIAL_LESSON("remdl.sequence_on", "Choose an animation")
 {
     t.step("Choose an animation",
-           "The animation controls only appear once an animation is chosen. The Sequence menu lists every animation in "
-           "the model.")
+           "The animation controls only appear once an animation is chosen. The list on the right holds every "
+           "animation in the model.")
         .open("remdl.prepare", MOVE)
-        .target("kit.header_menu.Sequence")
+        .target("remdl.sequence.0")
         .focus("remdl.viewport")
-        .action("Click Sequence, then idle.")
-        .missing("The menu is at the top left of the preview.")
+        .action("Click idle.")
+        .missing("The animations are at the top of the settings on the right, in the Animation view.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_state("remdl.sequence_on")
-        .press("kit.header_menu.Sequence")
-        .wait(0.6f)
         .press("remdl.sequence.0");
 }
 RSR_TUTORIAL_LESSON("remdl.qc_unsaved", "Make a small change")
@@ -239,44 +237,45 @@ RSR_TUTORIAL("remdl.basics", "remdl", "Start here", "Learn what each area of the
         .focus("remdl.viewport")
         .missing("The row is at the top of the preview.");
 
-    t.step("The task column",
-           "Everything ReMDL can do is listed as a task in this column. Pick a task, fill in its boxes, then press the "
-           "button below them.")
+    t.step("The commands",
+           "Everything ReMDL can do is in this list. Click a command, fill in its boxes on the right, then press the "
+           "button at the top right.")
         .open("remdl.prepare", CRATE)
-        .target("remdl.props")
-        .missing("The task column is on the right. Press N to show it.");
-
-    t.step("Task groups",
-           "These tabs sort the tasks. \"Models\" builds and unpacks models. \"QC\" writes parts of a recipe. "
-           "\"Physics\" makes collision, the simple shape a game uses to decide what the model bumps into. \"Inspect\" "
-           "only reads files. \"Advanced\" is for special collision data. \"Custom CLI\" is for typed commands.")
-        .open("remdl.prepare", CRATE)
-        .target("kit.proptab.props.Inspect")
+        .target("remdl.commands")
         .focus("remdl.props")
-        .action("Click the Inspect tab.")
-        .missing("The tabs are at the edge of the task column on the right. Press N to show the column.")
+        .missing("The commands are in the list on the left.");
+
+    t.step("More commands",
+           "\"Model\" builds and unpacks models. \"Physics\" makes collision, the simple shape a game uses to decide "
+           "what the model bumps into, and ragdolls. \"Validate\" only reads files. \"More commands\" shows the rest, "
+           "such as the tasks that write parts of a recipe and \"Custom CLI\" for typed commands.")
+        .open("remdl.prepare", CRATE)
+        .target("remdl.more_commands")
+        .focus("remdl.commands")
+        .action("Click More commands.")
+        .missing("The commands are in the list on the left.")
         .on_click()
-        .press("kit.proptab.props.Inspect");
+        .press("remdl.more_commands");
 
     t.step("Choose a task",
-           "Each card is 1 task. The chosen card shows a short description. Hold the mouse over another card to read "
-           "what it does. \"Compile model\" is the one you will use most.")
-        .open("remdl.prepare", CRATE ";tab=0")
+           "The chosen command is highlighted. Hold the mouse over another one to read what it does. \"Compile model\" "
+           "is the one you will use most.")
+        .open("remdl.prepare", CRATE)
         .target("remdl.card.compile")
-        .focus("remdl.props")
+        .focus("remdl.commands")
         .action("Click Compile model.")
-        .missing("The task cards are at the top of the task column on the right.")
+        .missing("The commands are in the list on the left.")
         .on_click()
         .press("remdl.card.compile");
 
     t.step("The QC source panel",
-           "You can read and edit the recipe here, without another program. Open the panel with \"QC source\" under "
-           "the run button, or press T.")
+           "You can read and edit the recipe here, without another program. Open the panel with \"Edit QC\" in the "
+           "settings on the right, or press T.")
         .open("remdl.prepare", CRATE)
         .target("remdl.qc_link")
         .focus("remdl.props")
-        .action("Click QC source, or press T.")
-        .missing("QC source is in the task column on the right, under the run button.")
+        .action("Click Edit QC, or press T.")
+        .missing("Edit QC is in the settings on the right.")
         .on_state("remdl.qc_open")
         .press("remdl.qc_link");
 
@@ -306,9 +305,8 @@ RSR_TUTORIAL("remdl.basics", "remdl", "Start here", "Learn what each area of the
         .press("remdl.show_log");
 
     t.step("The status bar",
-           "The bottom line shows whether ReMDL is \"Ready\" or \"Running\". It also shows \"ReMDL CLI ready\". CLI "
-           "means command line interface, here the small program that does the work behind these buttons. If it says "
-           "\"ReMDL CLI missing\", no task can run until that program is found.")
+           "The bottom line shows whether ReMDL is \"Ready\" or \"Running\", and how long the last run took. If it "
+           "says \"ReMDL program missing\", no task can run until that program is found.")
         .open("remdl.prepare", CRATE ";log=1;dock=0")
         .target("remdl.status")
         .missing("The status bar is the last line of the window.");
@@ -320,7 +318,7 @@ RSR_TUTORIAL("remdl.basics", "remdl", "Start here", "Learn what each area of the
         .focus("remdl.splitter.qc")
         .focus("remdl.splitter.log")
         .action("Drag a line if you want, then press Next.")
-        .missing("The line is between the preview and the task column on the right.")
+        .missing("The line is between the preview and the settings on the right.")
         .sharp();
 
     t.step("More room for the model",
@@ -352,16 +350,16 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .open("remdl.prepare", "task=compile;input=;" PANELS)
         .target("remdl.props")
         .focus("remdl.welcome")
-        .missing("The task column is on the right. Press N to show it.");
+        .missing("The settings are on the right. Press N to show them.");
 
     t.step("Pick Generate QC",
            "\"New QC\" in the \"File\" menu and on the welcome screen both lead to this task. It reads your shape and "
            "writes a matching recipe.")
-        .open("remdl.prepare", "task=compile;input=;" PANELS)
+        .open("remdl.prepare", "task=compile;input=;" PANELS ";commands=2")
         .target("remdl.card.qc")
         .focus("remdl.props")
         .action("Click Generate QC.")
-        .missing("The task cards are at the top of the task column on the right.")
+        .missing("The commands are in the list on the left.")
         .on_state("remdl.task_is.qc")
         .press("remdl.card.qc");
 
@@ -373,7 +371,7 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .focus("remdl.props")
         .focus("remdl.viewport")
         .action("Click the folder button and choose the file below, or drop the file on the box.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/crate.smd")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl/crate.smd");
@@ -393,18 +391,18 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .target("remdl.field.out")
         .focus("remdl.props")
         .action("Choose a folder, or let the tutorial fill the box.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_out")
         .request("remdl.prepare", "out=remdl/first-recipe");
 
     t.step("The model name",
-           "\"Modelname\" is under \"More options\". It is the path the game uses to find the model, for example "
+           "\"Modelname\" is under \"More settings\". It is the path the game uses to find the model, for example "
            "props/my_crate.mdl. If you leave it blank, the name comes from your file.")
         .open("remdl.prepare", MESH ";more=1;field.modelname=")
         .target("remdl.field.modelname")
         .focus("remdl.props")
         .action("Type a model name, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_modelname")
         .request("remdl.prepare", "type.modelname=props/my_crate.mdl");
 
@@ -416,7 +414,7 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .target("remdl.field.collision")
         .focus("remdl.field.mass")
         .focus("remdl.field.definebone")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("Write the recipe",
            "Press the button to run the task. It writes 1 small QC file to the output folder and leaves your mesh "
@@ -426,8 +424,7 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .focus("remdl.props")
         .focus("remdl.summary")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 
     t.step("Did it work?",
@@ -437,7 +434,7 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .target("remdl.last_output")
         .focus("remdl.props")
         .focus("remdl.summary")
-        .missing("Last output is at the bottom of the task column on the right. It appears after a task has made files.");
+        .missing("Last output is at the bottom of the settings on the right. It appears after a task has made files.");
 
     t.step("Send it to Compile",
            "\"Generated assets\" lists files that another task can use. \"Send to Compile\" opens your new recipe in "
@@ -446,8 +443,8 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .target("remdl.generated.send")
         .focus("remdl.generated")
         .action("Click Send to Compile.")
-        .missing("Generated assets is at the bottom of the task column on the right. It appears after a task has made "
-                 "a file.")
+        .missing("Generated assets is at the bottom of the settings on the right. It appears after a task has made a "
+                 "file.")
         .on_state("remdl.task_is.compile")
         .press("remdl.generated.send");
 
@@ -456,7 +453,7 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .open("remdl.prepare", "task=compile;input?=remdl/crate.qc;" PANELS)
         .target("remdl.field.input")
         .focus("remdl.props")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 }
 
 // ----------------------------------------------------------------------------------------------------- Compile a model
@@ -470,7 +467,7 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .open("remdl.prepare", CRATE)
         .target("remdl.title")
         .focus("remdl.props")
-        .missing("The task name is in the task column on the right, under the task cards.");
+        .missing("The task name is in the settings on the right.");
 
     t.step("The input",
            "\"QC / SMD\" takes the recipe. It also accepts an SMD or DMX on its own. A recipe is better, because it "
@@ -478,7 +475,7 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .open("remdl.prepare", CRATE)
         .target("remdl.field.input")
         .focus("remdl.props")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("Choose the game",
            "These buttons choose which game the result is for. TF|2 and Apex Legends Season 3 store models in "
@@ -486,7 +483,7 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .open("remdl.prepare", CRATE)
         .target("remdl.targets")
         .action("Choose the Apex button for this lesson, then press Next.")
-        .missing("The game buttons are in the task column on the right, under the task name.")
+        .missing("The game buttons are in the settings on the right, under the task name.")
         .press("remdl.target.tf2")
         .wait(0.8f)
         .press("remdl.target.apex-s3");
@@ -499,7 +496,8 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .target("remdl.output.rmdl")
         .focus("remdl.targets")
         .action("Try a button, then press Next.")
-        .missing("The file buttons are beside the game buttons in the task column. They appear when Apex is chosen.")
+        .missing("The file buttons are beside the game buttons, in the settings on the right. They appear when Apex is "
+                 "chosen.")
         .press("remdl.output.rrig")
         .wait(0.8f)
         .press("remdl.output.rrig");
@@ -510,7 +508,8 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .open("remdl.prepare", APEX)
         .target("remdl.output.rmdl")
         .focus("remdl.props")
-        .missing("The file buttons are beside the game buttons in the task column. They appear when Apex is chosen.");
+        .missing("The file buttons are beside the game buttons, in the settings on the right. They appear when Apex is "
+                 "chosen.");
 
     t.step("Output folder",
            "Type a folder name, or leave \"Output\" blank to use remdl-output beside your recipe. ReMDL never replaces "
@@ -519,7 +518,7 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .target("remdl.field.out")
         .focus("remdl.props")
         .action("Choose a folder, or let the tutorial fill the box.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_out")
         .request("remdl.prepare", "out=remdl/crate-build-1");
 
@@ -530,7 +529,7 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .open("remdl.prepare", APEX ";more=1")
         .target("remdl.field.jobs")
         .focus("remdl.local.working")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("See the real command",
            "Each task in ReMDL runs a command. \"Show command\" displays it and \"Copy command\" copies it, which is "
@@ -540,34 +539,33 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .target("remdl.show_command")
         .focus("remdl.command_box")
         .action("Click Show command.")
-        .missing("Show command is in the task column on the right, under the run button.")
+        .missing("Show command is in the settings on the right.")
         .on_state("remdl.command_shown")
         .press("remdl.show_command");
 
     t.step("Compile",
-           "Press \"Compile\", or Ctrl Enter. If you edited the recipe here, ReMDL saves it first, so the build always "
-           "uses the text you see.")
+           "Press \"Compile model\", or Ctrl Enter. If you edited the recipe here, ReMDL saves it first, so the build "
+           "always uses the text you see.")
         .open("remdl.prepare", APEX ";out?=remdl/crate-build-1")
         .target("remdl.run")
         .focus("remdl.props")
         .focus("remdl.summary")
         .focus("remdl.viewport")
-        .action("Press Compile.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .action("Press Compile model.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 
     t.step("While it runs",
-           "The button turns into \"Cancel\" and the summary bar counts the seconds. Press \"Cancel\" or Escape to "
-           "stop early. A stopped build is incomplete, so do not use its files.")
+           "A \"Cancel\" button appears at the top right and the summary bar counts the seconds. Press \"Cancel\" or "
+           "Escape to stop early. ReMDL removes the unfinished files of a stopped build.")
         .open("remdl.prepare", "props=1;maximized=0")
         .target("remdl.summary")
         .focus("remdl.props")
         .missing("The summary bar is the line under the preview.");
 
     t.step("Read the result",
-           "\"Compiled\" and a file name means success. \"failed with exit code\" means it stopped because of a "
-           "problem. The coloured counts are warnings and errors. Click a count to read its messages.")
+           "\"Compiled\" and a file name means success. \"failed\" means it stopped because of a problem, and the "
+           "reason follows it. The coloured counts are warnings and errors. Click a count to read its messages.")
         .open("remdl.prepare", "props=1;maximized=0")
         .target("remdl.summary")
         .missing("The summary bar is the line under the preview.");
@@ -593,8 +591,8 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .open("remdl.prepare", "props=1;maximized=0")
         .target("remdl.open_output")
         .focus("remdl.last_output")
-        .missing("Open output folder is at the bottom of the task column on the right. It appears after a task has "
-                 "made files.");
+        .missing("Open output folder is at the bottom of the settings on the right. It appears after a task has made "
+                 "files.");
 
     t.step("If it fails",
            "Start with the first error, not the last, because later errors are often caused by it. A common one is "
@@ -732,13 +730,13 @@ RSR_TUTORIAL("remdl.qc", "remdl", "Read and edit a QC", "Understand each line of
         .request("remdl.prepare", CRATE ";qc=1");
 
     t.step("Close the panel",
-           "Press T, or click \"QC source\" under the run button again, to hide the panel. Your edits are kept. If you "
-           "close RUT with unsaved edits, it asks you to save them.")
+           "Press T, or click \"Edit QC\" in the settings again, to hide the panel. Your edits are kept. If you close "
+           "RUT with unsaved edits, it asks you to save them.")
         .open("remdl.prepare", RECIPE)
         .target("remdl.qc_link")
         .focus("remdl.qc")
-        .action("Press T, or click QC source.")
-        .missing("QC source is in the task column on the right, under the run button.")
+        .action("Press T, or click Edit QC.")
+        .missing("Edit QC is in the settings on the right.")
         .on_state("remdl.qc_closed")
         .press("remdl.qc_link");
 }
@@ -805,7 +803,7 @@ RSR_TUTORIAL("remdl.preview", "remdl", "Look at your model", "Turn, measure and 
         .focus("remdl.pvhead")
         .focus("remdl.viewport")
         .action("Click the Grid button.")
-        .missing("The button is at the top right of the preview.")
+        .missing("The button is above the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_click()
         .press("remdl.tool.grid");
@@ -818,33 +816,33 @@ RSR_TUTORIAL("remdl.preview", "remdl", "Look at your model", "Turn, measure and 
         .focus("remdl.pvhead")
         .focus("remdl.viewport")
         .action("Click the Axes button.")
-        .missing("The button is at the top right of the preview.")
+        .missing("The button is above the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_click()
         .press("remdl.tool.axes");
 
     t.step("How it is drawn",
-           "\"Solid\" shows the plain shape. \"Wire\" shows the edges of all triangles, so you can spot holes and "
-           "crowded areas. \"Textured\" shows the model with its materials and textures.")
+           "\"Shaded\" shows the plain shape. \"Wireframe\" shows the edges of all triangles, so you can spot holes "
+           "and crowded areas. \"Textured\" shows the model with its materials and textures.")
         .open("remdl.prepare", FULL ";shading=1")
-        .target("remdl.shading.Wire")
+        .target("kit.segment.shading.Wireframe")
         .focus("remdl.pvhead")
         .focus("remdl.viewport")
-        .action("Click the Wire button.")
-        .missing("The button is at the top right of the preview.")
+        .action("Click Wireframe.")
+        .missing("The button is above the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_click()
-        .press("remdl.shading.Wire");
+        .press("kit.segment.shading.Wireframe");
 
     t.step("When textures stay plain",
            "\"Textured\" needs the materials of the model. A material tells the game which textures to use and how to "
            "draw them. ReMDL takes them from game packages that are loaded in ReSearch. The practice crate has none, "
            "so it stays plain. Its folder also holds crate.png, the kind of picture a material would use.")
         .open("remdl.prepare", FULL ";shading=1")
-        .target("remdl.shading.Textured")
+        .target("kit.segment.shading.Textured")
         .focus("remdl.pvhead")
         .focus("remdl.viewport")
-        .missing("The button is at the top right of the preview.")
+        .missing("The button is above the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .path("remdl/crate.png");
 
@@ -853,15 +851,12 @@ RSR_TUTORIAL("remdl.preview", "remdl", "Look at your model", "Turn, measure and 
            "to save drawing time. \"LOD 0\" is the full model. Choose another LOD to see the simpler crate.")
         .open("remdl.prepare", FULL)
         .target("remdl.lod")
-        .focus("remdl.pvhead")
-        .focus("remdl.viewport")
-        .action("Open the list and choose LOD 1.")
-        .missing("The LOD list is at the top of the preview, in the middle.")
+                .focus("remdl.viewport")
+        .action("Click LOD 1.")
+        .missing("The LOD buttons are under the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_state("remdl.lod_other")
-        .press("remdl.lod")
-        .wait(0.4f)
-        .press("remdl.lod.1");
+        .press("kit.segment.lod.LOD 1");
 
     t.step("LOD in the recipe",
            "$lod sets the distance, and replacemodel swaps an SMD for a simpler one. The distances must increase from "
@@ -873,14 +868,14 @@ RSR_TUTORIAL("remdl.preview", "remdl", "Look at your model", "Turn, measure and 
 
     t.step("Skins",
            "A skin is an alternative set of materials for the same shape, such as a red and a blue crate. This list "
-           "switches between them, and \"Skin default\" is the first set. The practice skins have no textures, so only "
+           "switches between them, and \"Default skin\" is the first set. The practice skins have no textures, so only "
            "the name changes here.")
         .open("remdl.prepare", FULL)
         .target("remdl.skin")
-        .focus("remdl.pvhead")
+        .focus("remdl.viewport")
         .focus("remdl.viewport")
         .action("Open the list and choose Blue.")
-        .missing("The skin list is at the top of the preview, beside the LOD list.")
+        .missing("The skin list is under the preview, beside the LOD buttons.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_state("remdl.skin_other")
         .press("remdl.skin")
@@ -888,40 +883,39 @@ RSR_TUTORIAL("remdl.preview", "remdl", "Look at your model", "Turn, measure and 
         .press("remdl.skin.1");
 
     t.step("Check collision",
-           "This button loads a PHY or BVH file and draws it over the model. PHY and BVH are 2 ways to store "
+           "\"Show collision\" loads a PHY or BVH file and draws it over the model. PHY and BVH are 2 ways to store "
            "collision. Use it to check that the collision shape fits your model.")
         .open("remdl.prepare", FULL)
         .target("remdl.tool.collision")
-        .focus("remdl.pvhead")
         .focus("remdl.viewport")
-        .missing("The button is at the top right of the preview.")
+        .focus("remdl.viewport")
+        .missing("Show collision is under the preview, in the Model view.")
         .need("remdl.has_model", "This step needs a model in the preview.");
 
-    t.step("The preview menus",
-           "\"Model\" holds the camera and display choices. \"Preview\" has \"Reload preview\", which reads the file "
-           "again after you change it in another program. \"View\" shows and hides the side areas.")
+    t.step("The Display menu",
+           "\"Display\" holds the camera and display choices. It also has \"Reload preview\", which reads the file "
+           "again after you change it in another program.")
         .open("remdl.prepare", FULL)
-        .target("kit.header_menu.Model")
+        .target("kit.header_menu.Display")
         .focus("remdl.pvhead")
-        .focus("kit.header_menu.Preview")
-        .action("Click Model.")
-        .missing("The menu is at the top left of the preview.")
+        .action("Click Display.")
+        .missing("The Display menu is above the preview.")
         .on_click()
-        .press("kit.header_menu.Model");
+        .press("kit.header_menu.Display");
 
     t.step("Camera choices in the menu",
            "\"Orbit camera\" and \"Fly camera\" do the same as the buttons on the left. A mark shows which one is on, "
            "and its key is written beside it. Use the menu if you forget what a button does.")
         .open("remdl.prepare", FULL ";orbit=1")
-        .target("kit.header_menu.Model")
+        .target("kit.header_menu.Display")
         .focus("remdl.pvhead")
         .focus("remdl.model.fly")
         .focus("remdl.viewport")
-        .action("Click Model, then Fly camera.")
-        .missing("The menu is at the top left of the preview.")
+        .action("Click Display, then Fly camera.")
+        .missing("The Display menu is above the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_state("remdl.flying")
-        .press("kit.header_menu.Model")
+        .press("kit.header_menu.Display")
         .wait(0.6f)
         .press("remdl.model.fly");
 }
@@ -939,20 +933,21 @@ RSR_TUTORIAL("remdl.bones", "remdl", "Bones", "See the skeleton inside a model a
         .missing("The preview is the large area in the middle of ReMDL.");
 
     t.step("Show the bones",
-           "This button draws the bones over the model. The practice arm has 3 bones, joined in a chain.")
+           "The \"Rig\" view is for the skeleton. \"Bones\" draws the bones over the model. The practice arm has 3 "
+           "bones, joined in a chain.")
         .open("remdl.prepare", ARM ";bones=0")
         .target("remdl.tool.bones")
         .focus("remdl.pvhead")
         .focus("remdl.viewport")
-        .action("Click the Bones button.")
-        .missing("The button is at the top right of the preview.")
+        .action("Click Bones.")
+        .missing("The button is above the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_state("remdl.bones_shown")
         .press("remdl.tool.bones");
 
     t.step("Pick a bone",
-           "Turn on \"Bone inspect\", or press B. Then click the middle joint in the preview. A joint is the point "
-           "where a bone begins.")
+           "In the \"Rig\" view, click the middle joint in the preview. A joint is the point where a bone begins. "
+           "\"Bone inspect\", or the B key, turns this on and off.")
         .open("remdl.prepare", ARM ";bones=1;inspect=0;bone=0")
         .target("remdl.tool.inspect")
         .focus("remdl.ribbon")
@@ -967,12 +962,12 @@ RSR_TUTORIAL("remdl.bones", "remdl", "Bones", "See the skeleton inside a model a
         .request("remdl.prepare", "bone=1");
 
     t.step("Read a bone",
-           "This row shows the chosen bone. \"Parent\" is the bone it is joined to. When the parent moves, this bone "
-           "moves with it. \"Position\" and \"Rotation\" say where the bone is and how it is turned.")
+           "These lines describe the chosen bone. \"Parent bone\" is the bone it is joined to. When the parent moves, "
+           "this bone moves with it. \"Position\" and \"Rotation\" say where the bone is and how it is turned.")
         .open("remdl.prepare", ARM ";bones=1;inspect=1")
         .target("remdl.bonerow")
         .focus("remdl.viewport")
-        .missing("The bone row is under the preview options while bone inspect is on.")
+        .missing("The details are in the settings on the right, under the list of bones.")
         .need("remdl.has_model", "This step needs a model in the preview.");
 
     t.step("The bone number",
@@ -981,7 +976,7 @@ RSR_TUTORIAL("remdl.bones", "remdl", "Bones", "See the skeleton inside a model a
         .open("remdl.prepare", ARM ";bones=1;inspect=1")
         .target("remdl.bonerow")
         .focus("remdl.viewport")
-        .missing("The bone row is under the preview options while bone inspect is on.")
+        .missing("The details are in the settings on the right, under the list of bones.")
         .need("remdl.has_model", "This step needs a model in the preview.");
 
     t.step("Choose from the list",
@@ -991,42 +986,40 @@ RSR_TUTORIAL("remdl.bones", "remdl", "Bones", "See the skeleton inside a model a
         .target("remdl.bone")
         .focus("remdl.bonerow")
         .focus("remdl.viewport")
-        .action("Open the list and choose tip.")
-        .missing("The bone list is under the preview options while bone inspect is on.")
+        .action("Click tip.")
+        .missing("The list of bones is in the settings on the right.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_click("remdl.bone.tip")
-        .press("remdl.bone")
-        .wait(0.4f)
         .press("remdl.bone.tip");
 
     t.step("Bones from the menu",
-           "\"Show bones\" in the \"Model\" menu does the same as the Bones button. It only changes the view, not the "
-           "model you build.")
+           "\"Show bones\" in the \"Display\" menu does the same as \"Bones\". It only changes the view, not the model "
+           "you build.")
         .open("remdl.prepare", ARM ";bones=0;inspect=0")
-        .target("kit.header_menu.Model")
+        .target("kit.header_menu.Display")
         .focus("remdl.pvhead")
         .focus("remdl.model.show_bones")
         .focus("remdl.viewport")
-        .action("Click Model, then Show bones.")
-        .missing("The menu is at the top left of the preview.")
+        .action("Click Display, then Show bones.")
+        .missing("The Display menu is above the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_state("remdl.bones_shown")
-        .press("kit.header_menu.Model")
+        .press("kit.header_menu.Display")
         .wait(0.6f)
         .press("remdl.model.show_bones");
 
     t.step("Names and directions",
-           "In the \"Model\" menu, \"All bone names\" writes each name in the preview and \"All bone axes\" shows how "
-           "each bone is turned. Bone names must match between files that belong together, so check them here.")
+           "In the \"Display\" menu, \"All bone names\" writes each name in the preview and \"All bone axes\" shows "
+           "how each bone is turned. Bone names must match between files that belong together, so check them here.")
         .open("remdl.prepare", ARM ";bones=1")
-        .target("kit.header_menu.Model")
+        .target("kit.header_menu.Display")
         .focus("remdl.pvhead")
         .focus("remdl.viewport")
-        .action("Click Model, then All bone names.")
-        .missing("The menu is at the top left of the preview.")
+        .action("Click Display, then All bone names.")
+        .missing("The Display menu is above the preview.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_click("remdl.model.bone_names")
-        .press("kit.header_menu.Model")
+        .press("kit.header_menu.Display")
         .wait(0.6f)
         .press("remdl.model.bone_names");
 }
@@ -1053,18 +1046,16 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .missing("The text is in the QC source panel on the left. Press T to show it.");
 
     t.step("Choose an animation to watch",
-           "\"Sequence\" lists the animations in the model. Choose idle. \"Bind pose\" is the resting pose, with no "
+           "\"Sequences\" lists the animations in the model. Choose idle. \"Bind pose\" is the resting pose, with no "
            "movement.")
         .open("remdl.prepare", MOVE)
-        .target("kit.header_menu.Sequence")
-        .focus("remdl.pvhead")
+        .target("remdl.sequence.0")
         .focus("remdl.viewport")
-        .action("Click Sequence, then idle.")
-        .missing("The menu is at the top left of the preview.")
+        .focus("remdl.viewport")
+        .action("Click idle.")
+        .missing("The animations are at the top of the settings on the right.")
         .need("remdl.has_model", "This step needs a model in the preview.")
         .on_state("remdl.sequence_on")
-        .press("kit.header_menu.Sequence")
-        .wait(0.6f)
         .press("remdl.sequence.0");
 
     t.step("Play and pause",
@@ -1074,7 +1065,7 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .focus("remdl.seqrow")
         .focus("remdl.viewport")
         .action("Click the Play or Pause button.")
-        .missing("The animation controls are in the second row at the top of the preview.")
+        .missing("The animation controls are under the preview.")
         .need("remdl.sequence_on", "This step needs an animation in the preview.")
         .on_click()
         .press("remdl.seq.play");
@@ -1087,19 +1078,20 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .focus("remdl.seqrow")
         .focus("remdl.viewport")
         .action("Drag Frame to another moment.")
-        .missing("The animation controls are in the second row at the top of the preview.")
+        .missing("The animation controls are under the preview.")
         .need("remdl.sequence_on", "This step needs an animation in the preview.")
         .on_edit()
         .set_int("remdl.seq.frame", 12);
 
     t.step("Speed",
-           "\"Speed\" makes playback slower or faster, from 0.1 to 5 times. It does not change the file.")
+           "\"Speed\" makes playback slower or faster, with the buttons or any value from 0.1 to 5. It does not change "
+           "the file.")
         .open("remdl.prepare", MOVE ";play=1")
         .target("remdl.seq.speed")
         .focus("remdl.seqrow")
         .focus("remdl.viewport")
         .action("Drag Speed to another value.")
-        .missing("The animation controls are in the second row at the top of the preview.")
+        .missing("The animation controls are under the preview.")
         .need("remdl.sequence_on", "This step needs an animation in the preview.")
         .on_edit()
         .set_float("remdl.seq.speed", 0.5f);
@@ -1112,28 +1104,28 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .focus("remdl.seqrow")
         .focus("remdl.viewport")
         .action("Click Root motion.")
-        .missing("The animation controls are in the second row at the top of the preview.")
+        .missing("The animation controls are under the preview.")
         .need("remdl.sequence_on", "This step needs an animation in the preview.")
         .on_edit()
         .set_bool("remdl.seq.motion", true);
 
     t.step("Try a loose animation",
-           "\"Open animation...\" in the \"Sequence\" menu plays an animation from another file on this model. It "
-           "takes RSEQ, SMD, DMX or QC. The bone names must match those in the model.")
+           "\"Open animation...\" under the list plays an animation from another file on this model. It takes RSEQ, "
+           "SMD, DMX or QC. The bone names must match those in the model.")
         .open("remdl.prepare", MOVE)
-        .target("kit.header_menu.Sequence")
-        .focus("remdl.pvhead")
-        .missing("The menu is at the top left of the preview.");
+        .target("remdl.sequence_open")
+        .focus("remdl.viewport")
+        .missing("The button is under the list of animations in the settings on the right.");
 
     t.step("Build only the animations",
            "\"Compile animations (RSEQ + RRIG)\" makes Apex animation files from your QC without building the model "
            "again. RSEQ is the movement and RRIG is the skeleton it belongs to. This saves time when the shape has not "
            "changed.")
-        .open("remdl.prepare", "task=compile;input=remdl/arm.qc;" PANELS)
+        .open("remdl.prepare", "task=compile;input=remdl/arm.qc;" PANELS ";commands=2")
         .target("remdl.card.compile-animation")
         .focus("remdl.props")
         .action("Click Compile animations (RSEQ + RRIG).")
-        .missing("The task cards are at the top of the task column on the right.")
+        .missing("The commands are in the list on the left.")
         .on_state("remdl.task_is.compile-animation")
         .press("remdl.card.compile-animation");
 
@@ -1145,8 +1137,7 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .focus("remdl.props")
         .focus("remdl.summary")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 
     t.step("Build only the skeleton",
@@ -1155,7 +1146,7 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .target("remdl.card.compile-rig")
         .focus("remdl.props")
         .action("Click Compile rig (RRIG).")
-        .missing("The task cards are at the top of the task column on the right.")
+        .missing("The commands are in the list on the left.")
         .on_state("remdl.task_is.compile-rig")
         .press("remdl.card.compile-rig");
 
@@ -1166,7 +1157,7 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .target("remdl.field.input")
         .focus("remdl.field.rig")
         .action("Choose an RSEQ file, then its RRIG file.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl-built/arm.rseq")
         .on_state("remdl.has_rig")
         .request("remdl.prepare", "input=remdl-built/arm.rseq;path.rig=remdl-built/arm.rrig");
@@ -1179,8 +1170,7 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .focus("remdl.props")
         .focus("remdl.summary")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 }
 
@@ -1191,21 +1181,20 @@ RSR_TUTORIAL("remdl.parts", "remdl", "Add parts to a model",
     t.examples("remdl").unsaved("remdl.unsaved");
 
     t.step("Add without editing",
-           "\"Appended sources\" adds more files to a build without changing your main QC. Use it to try an extra "
-           "part, or to join pieces that other tasks made.")
+           "Under \"Source files\" you can add more files to a build without changing your main QC. Use it to try an "
+           "extra part, or to join pieces that other tasks made.")
         .open("remdl.prepare", PARTS)
         .target("remdl.sources")
         .focus("remdl.props")
-        .missing("Appended sources is at the end of More options in the task column on the right.");
+        .missing("Source files is in the settings on the right.");
 
     t.step("Add a file",
-           "\"Add sources...\" takes QC, QCI, SMD, DMX, MDL, RMDL and RRIG files. \"Do it for me\" adds the practice "
-           "piece.")
+           "\"Add files\" takes QC, QCI, SMD, DMX, MDL, RMDL and RRIG files. \"Do it for me\" adds the practice piece.")
         .open("remdl.prepare", PARTS ";append=")
         .target("remdl.sources.add")
         .focus("remdl.sources")
-        .action("Click Add sources... and choose the file below.")
-        .missing("Appended sources is at the end of More options in the task column on the right.")
+        .action("Click Add files and choose the file below.")
+        .missing("Source files is in the settings on the right.")
         .path("remdl/extra.qci")
         .on_state("remdl.has_sources")
         .request("remdl.prepare", "append=remdl/extra.qci");
@@ -1217,8 +1206,8 @@ RSR_TUTORIAL("remdl.parts", "remdl", "Add parts to a model",
         .target("remdl.sources.dismiss")
         .focus("remdl.sources")
         .action("Click Dismiss source error.")
-        .missing("The message is under Appended sources, in the task column on the right. It only appears after a file "
-                 "was refused.")
+        .missing("The message is under Source files, in the settings on the right. It only appears after a file was "
+                 "refused.")
         .on_click()
         .press("remdl.sources.dismiss");
 
@@ -1228,7 +1217,7 @@ RSR_TUTORIAL("remdl.parts", "remdl", "Add parts to a model",
         .open("remdl.prepare", PARTS ";append=remdl/extra.qci")
         .target("remdl.sources")
         .focus("remdl.props")
-        .missing("Appended sources is at the end of More options in the task column on the right.");
+        .missing("Source files is in the settings on the right.");
 
     t.step("Bones must agree",
            "If 2 files use the same bone name, that bone must have the same parent and position in both. If not, ReMDL "
@@ -1236,17 +1225,17 @@ RSR_TUTORIAL("remdl.parts", "remdl", "Add parts to a model",
         .open("remdl.prepare", PARTS ";append=remdl/extra.qci")
         .target("remdl.sources")
         .focus("remdl.props")
-        .missing("Appended sources is at the end of More options in the task column on the right.");
+        .missing("Source files is in the settings on the right.");
 
     t.step("Collision from another file",
-           "If a collision file is joined to the build, its name appears after \"Collision source\". \"Detach "
-           "collision\" removes it from the build but does not delete the file.")
+           "If a collision file is joined to the build, its name appears under \"Source files\". \"Detach collision\" "
+           "removes it from the build but does not delete the file.")
         .open("remdl.prepare", PARTS ";append=remdl/extra.qci;path.collision-file=remdl/crate_hull.smd")
         .target("remdl.sources.detach")
         .focus("remdl.sources")
         .action("Click Detach collision.")
-        .missing("The button is under Appended sources in the task column on the right. It only appears while a "
-                 "collision file is joined.")
+        .missing("The button is under Source files, in the settings on the right. It only appears while a collision "
+                 "file is joined.")
         .on_click()
         .press("remdl.sources.detach");
 
@@ -1257,21 +1246,20 @@ RSR_TUTORIAL("remdl.parts", "remdl", "Add parts to a model",
         .open("remdl.prepare", CRATE ";made=fragment:remdl/extra.qci")
         .target("remdl.generated")
         .focus("remdl.props")
-        .missing("Generated assets is at the bottom of the task column on the right. It appears after a task has made "
-                 "a file.");
+        .missing("Generated assets is at the bottom of the settings on the right. It appears after a task has made a "
+                 "file.");
 
     t.step("Compile it all together",
-           "\"Compile\" now builds the main QC and every added file as 1 model. \"Clear sources\" empties the list "
-           "when you are done.")
+           "\"Compile model\" now builds the main QC and every added file as 1 model. \"Clear sources\" empties the "
+           "list when you are done.")
         .open("remdl.prepare", CRATE ";" "field.collision-file=;" "append=remdl/extra.qci;"
               "field.target=apex-s3;" "outputs=rmdl;"
               "out=remdl/crate-build-2")
         .target("remdl.run")
         .focus("remdl.props")
         .focus("remdl.summary")
-        .action("Press Compile.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .action("Press Compile model.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 }
 
@@ -1289,7 +1277,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .focus("remdl.card.bodygroup-create")
         .focus("remdl.card.texturegroup-create")
         .focus("remdl.card.materials-create")
-        .missing("The task cards are at the top of the task column on the right.");
+        .missing("The commands are in the list on the left.");
 
     t.step("Create sequence",
            "This writes a $sequence for 1 animation file. Choose the SMD that holds the movement. \"Name\" is what the "
@@ -1298,7 +1286,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .target("remdl.field.input")
         .focus("remdl.field.name")
         .action("Choose the file below.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/arm_idle.smd")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl/arm_idle.smd;field.name=idle");
@@ -1314,7 +1302,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .focus("remdl.field.fadein")
         .focus("remdl.field.fadeout")
         .action("Type 24 in Fps, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_fps")
         .request("remdl.prepare", "type.fps=24;field.loop=true");
 
@@ -1325,7 +1313,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .open("remdl.prepare", "task=sequence-create;input=remdl/arm_idle.smd;field.name=idle;" PANELS ";more=1")
         .target("remdl.field.activity")
         .focus("remdl.field.activity-weight")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("The advanced boxes",
            "\"Delta\" and \"Subtract\" are for movement added on top of another animation. \"Frames Start\" and "
@@ -1342,7 +1330,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .focus("remdl.field.blend")
         .focus("remdl.field.layers")
         .focus("remdl.field.pose-parameters")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("Create weight list",
            "A weight list says how strongly each bone follows an animation. 1 is fully, 0 is not at all. With it, an "
@@ -1352,7 +1340,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .focus("remdl.field.input")
         .focus("remdl.props")
         .action("Type a name, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_name")
         .request("remdl.prepare", "type.name=upper_body");
 
@@ -1363,7 +1351,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .target("remdl.local.tail")
         .focus("remdl.props")
         .action("Type bone names and weights, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_tail")
         .request("remdl.prepare", "type.tail=base 0 mid 1 tip 1");
 
@@ -1375,7 +1363,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .focus("remdl.field.input")
         .focus("remdl.props")
         .action("Type a name, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_name")
         .request("remdl.prepare", "type.name=lid");
 
@@ -1386,7 +1374,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .target("remdl.local.tail")
         .focus("remdl.props")
         .action("Type blank, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_tail")
         .request("remdl.prepare", "type.tail=blank");
 
@@ -1398,7 +1386,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .focus("remdl.field.input")
         .focus("remdl.props")
         .action("Type a name, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/skins.json")
         .on_state("remdl.has_name")
         .request("remdl.prepare", "type.name=skins");
@@ -1411,7 +1399,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .focus("remdl.field.input")
         .focus("remdl.props")
         .action("Type a name, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/materials.json")
         .on_state("remdl.has_name")
         .request("remdl.prepare", "type.name=materials");
@@ -1424,8 +1412,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .focus("remdl.props")
         .focus("remdl.summary")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 
     t.step("Put it in your model",
@@ -1435,8 +1422,8 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .target("remdl.generated.append")
         .focus("remdl.generated")
         .action("Click Append fragment.")
-        .missing("Generated assets is at the bottom of the task column on the right. It appears after a task has made "
-                 "a file.")
+        .missing("Generated assets is at the bottom of the settings on the right. It appears after a task has made a "
+                 "file.")
         .on_click()
         .press("remdl.generated.append");
 }
@@ -1453,7 +1440,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .open("remdl.prepare", "task=collision-simplify;input=;" PANELS)
         .target("remdl.card.collision-simplify")
         .focus("remdl.props")
-        .missing("The task cards are at the top of the task column on the right.");
+        .missing("The commands are in the list on the left.");
 
     t.step("Simplify collision mesh",
            "This task wraps a simple shape around your model. Choose the detailed mesh in \"Render model or mesh\". "
@@ -1462,7 +1449,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .target("remdl.field.input")
         .focus("remdl.props")
         .action("Choose the file below.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/crate.smd")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl/crate.smd");
@@ -1474,7 +1461,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .target("remdl.field.shape")
         .focus("remdl.field.padding")
         .action("Type box, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_shape")
         .request("remdl.prepare", "type.shape=box");
 
@@ -1486,32 +1473,31 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .focus("remdl.props")
         .focus("remdl.summary")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 
     t.step("Do it while compiling",
-           "\"Compile model\" can make the shape itself. \"Collision Proxy\" picks the kind of shape and \"Collision "
-           "Padding\" its extra size. \"Collision File\" uses your own SMD instead. Choose the proxy or the file, not "
-           "both. This is for a $staticprop with 1 bone and no collision of its own.")
+           "\"Compile model\" can make the shape itself. \"Player collision (hull)\" picks the kind of shape and "
+           "\"Collision Padding\" its extra size. \"Collision File\" uses your own SMD instead. Choose the hull or the "
+           "file, not both. This is for a $staticprop with 1 bone and no collision of its own.")
         .open("remdl.prepare", "task=compile;" "input=remdl/crate_plain.qc;" "field.collision-proxy=;"
               "field.collision-file=;" PANELS ";more=1")
         .target("remdl.field.collision-proxy")
         .focus("remdl.field.collision-padding")
         .focus("remdl.field.collision-file")
         .action("Type box, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_proxy")
         .request("remdl.prepare", "type.collision-proxy=box");
 
-    t.step("Bvh for Apex",
+    t.step("BVH for Apex",
            "A BVH sorts triangles into a tree, so that Apex can find exact hits quickly, such as those of bullets. In "
-           "\"Bvh\", render builds it from the visible mesh and collision from the simple shape. \"Bvh File\" uses one "
-           "you made before. Fill in only 1 of these 2 boxes.")
+           "\"Per-poly collision (BVH)\", render builds it from the visible mesh and collision from the simple shape. "
+           "\"Bvh File\" uses one you made before. Fill in only 1 of these 2 boxes.")
         .open("remdl.prepare", "task=compile;input=remdl/crate_plain.qc;" PANELS ";more=1")
         .target("remdl.field.bvh")
         .focus("remdl.field.bvh-file")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("What a ragdoll is",
            "A ragdoll is a model whose body falls and bends freely, like a rag doll. Each main bone gets its own "
@@ -1519,7 +1505,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .open("remdl.prepare", "task=ragdoll-create;input=;" PANELS)
         .target("remdl.card.ragdoll-create")
         .focus("remdl.props")
-        .missing("The task cards are at the top of the task column on the right.");
+        .missing("The commands are in the list on the left.");
 
     t.step("Create ragdoll",
            "The input is an SMD with 1 closed shape for each bone. Every point must follow only 1 bone. \"Name\" is "
@@ -1529,7 +1515,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .focus("remdl.field.name")
         .focus("remdl.field.rig")
         .action("Choose the file below, type a name, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/arm_ragdoll.smd")
         .on_state("remdl.has_name")
         .request("remdl.prepare", "input=remdl/arm_ragdoll.smd;type.name=arm_ragdoll");
@@ -1542,7 +1528,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .target("remdl.local.tail")
         .focus("remdl.props")
         .action("Type the rules, then press Enter.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_tail")
         .request("remdl.prepare", "type.tail=$mass 12 $rootbone base $jointconstrain mid x limit -25 35 0.6");
 
@@ -1555,18 +1541,17 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .focus("remdl.props")
         .focus("remdl.summary")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 
     t.step("Look at the result",
-           "Use the collision button above the preview to draw a PHY or BVH file over the model. Check that no part "
+           "Use \"Show collision\" under the preview to draw a PHY or BVH file over the model. Check that no part "
            "sticks out too far.")
         .open("remdl.prepare", CRATE)
         .target("remdl.tool.collision")
-        .focus("remdl.pvhead")
         .focus("remdl.viewport")
-        .missing("The button is at the top right of the preview.");
+        .focus("remdl.viewport")
+        .missing("Show collision is under the preview, in the Model view.");
 }
 
 // -------------------------------------------------------------------------------------------------- Take a model apart
@@ -1580,7 +1565,7 @@ RSR_TUTORIAL("remdl.decompile", "remdl", "Take a model apart", "Turn a finished 
         .open("remdl.prepare", "task=decompile;input=;" PANELS)
         .target("remdl.title")
         .focus("remdl.props")
-        .missing("The task name is in the task column on the right, under the task cards.");
+        .missing("The task name is in the settings on the right.");
 
     t.step("Choose the model",
            "\"Input file\" takes an MDL from TF|2 or an RMDL from Apex. The practice model was made by ReMDL itself.")
@@ -1588,7 +1573,7 @@ RSR_TUTORIAL("remdl.decompile", "remdl", "Take a model apart", "Turn a finished 
         .target("remdl.field.input")
         .focus("remdl.viewport")
         .action("Choose the file below.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl-built/crate.rmdl")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl-built/crate.rmdl");
@@ -1599,7 +1584,7 @@ RSR_TUTORIAL("remdl.decompile", "remdl", "Take a model apart", "Turn a finished 
         .open("remdl.prepare", "task=decompile;input=remdl-built/crate.rmdl;" PANELS ";more=1")
         .target("remdl.field.vg")
         .focus("remdl.props")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("What to leave out",
            "\"Mesh Only\" writes just the shapes. \"No Collision\" and \"No Bvh\" skip the collision data. \"Phy\" "
@@ -1612,7 +1597,7 @@ RSR_TUTORIAL("remdl.decompile", "remdl", "Take a model apart", "Turn a finished 
         .focus("remdl.field.phy")
         .focus("remdl.field.modelname")
         .focus("remdl.field.definebone")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("Decompile",
            "Choose a new folder in \"Output\", then press the button. The model you opened is only read, never "
@@ -1622,8 +1607,7 @@ RSR_TUTORIAL("remdl.decompile", "remdl", "Take a model apart", "Turn a finished 
         .focus("remdl.field.out")
         .focus("remdl.summary")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 
     t.step("Edit and compile again",
@@ -1633,8 +1617,8 @@ RSR_TUTORIAL("remdl.decompile", "remdl", "Take a model apart", "Turn a finished 
         .target("remdl.generated.send")
         .focus("remdl.generated")
         .action("Click Send to Compile.")
-        .missing("Generated assets is at the bottom of the task column on the right. It appears after a task has made "
-                 "a file.")
+        .missing("Generated assets is at the bottom of the settings on the right. It appears after a task has made a "
+                 "file.")
         .on_state("remdl.task_is.compile")
         .press("remdl.generated.send");
 }
@@ -1652,7 +1636,7 @@ RSR_TUTORIAL("remdl.inspect", "remdl", "Look inside a file", "Read the details o
         .focus("remdl.card.sequence-metadata")
         .focus("remdl.card.-definebones")
         .focus("remdl.props")
-        .missing("The task cards are at the top of the task column on the right.");
+        .missing("The 3 tasks are at the top of the settings on the right while Inspect is chosen.");
 
     t.step("Bone declarations",
            "This prints a $definebone line for each bone. In a recipe, these lines keep the bones in the same order "
@@ -1661,7 +1645,7 @@ RSR_TUTORIAL("remdl.inspect", "remdl", "Look inside a file", "Read the details o
         .target("remdl.field.input")
         .focus("remdl.props")
         .action("Choose the file below.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/arm.qc")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl/arm.qc");
@@ -1674,8 +1658,7 @@ RSR_TUTORIAL("remdl.inspect", "remdl", "Look inside a file", "Read the details o
         .focus("remdl.props")
         .focus("remdl.log")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 
     t.step("Model metadata",
@@ -1685,7 +1668,7 @@ RSR_TUTORIAL("remdl.inspect", "remdl", "Look inside a file", "Read the details o
         .target("remdl.field.input")
         .focus("remdl.props")
         .action("Choose the file below.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl-built/crate.rmdl")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl-built/crate.rmdl");
@@ -1698,7 +1681,7 @@ RSR_TUTORIAL("remdl.inspect", "remdl", "Look inside a file", "Read the details o
         .focus("remdl.field.rig")
         .focus("remdl.props")
         .action("Choose an RSEQ file, then its RRIG file.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl-built/arm.rseq")
         .on_state("remdl.has_rig")
         .request("remdl.prepare", "input=remdl-built/arm.rseq;path.rig=remdl-built/arm.rrig");
@@ -1710,14 +1693,15 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
     t.examples("remdl").examples("remdl-built").unsaved("remdl.unsaved");
 
     t.step("Who needs this",
-           "Most models never need this tab. Use it to read or fine tune the collision data inside a finished model.")
+           "Most models never need these commands. They are under \"More commands\". Use them to read or fine tune the "
+           "collision data inside a finished model.")
         .open("remdl.prepare", "task=collision-export;input=;" PANELS)
         .target("remdl.card.collision-export")
         .focus("remdl.card.bvh-mixed-create")
         .focus("remdl.card.bvh-export")
         .focus("remdl.card.bvh-inspect")
         .focus("remdl.props")
-        .missing("The task cards are at the top of the task column on the right.");
+        .missing("The commands are in the list on the left.");
 
     t.step("Export collision",
            "This takes the collision shapes out of a model and saves them as files you can edit. \"Phy\" lets you "
@@ -1726,7 +1710,7 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .target("remdl.field.input")
         .focus("remdl.props")
         .action("Choose the file below.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl-built/crate.rmdl")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl-built/crate.rmdl");
@@ -1737,7 +1721,7 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .target("remdl.field.input")
         .focus("remdl.props")
         .action("Choose the file below.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl-built/crate.rmdl")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl-built/crate.rmdl");
@@ -1749,7 +1733,7 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .target("remdl.field.input")
         .focus("remdl.props")
         .action("Choose the file below.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl-built/crate.rmdl")
         .on_state("remdl.has_input")
         .request("remdl.prepare", "input=remdl-built/crate.rmdl;field.json=true");
@@ -1764,7 +1748,7 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .focus("remdl.field.input")
         .focus("remdl.field.name")
         .action("Choose the file below in Packed.")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.")
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/crate_lid.smd")
         .on_state("remdl.has_packed")
         .request("remdl.prepare", "path.packed=remdl/crate_lid.smd");
@@ -1776,7 +1760,7 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
               "field.name=crate_mixed;" PANELS ";more=1")
         .target("remdl.field.max-error")
         .focus("remdl.field.bone")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("Run and use it",
            "Press the button to write the recipe. Then choose it in \"Bvh File\" under \"Compile model\".")
@@ -1786,8 +1770,7 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .focus("remdl.props")
         .focus("remdl.summary")
         .action("Press the run button.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 }
 
@@ -1826,8 +1809,8 @@ RSR_TUTORIAL("remdl.log", "remdl", "Log, help and typed commands",
         .missing("The control is in the log area under the preview.");
 
     t.step("Built in help",
-           "Switch to \"CLI help\". It lists every command and explains each option. \"CLI help\" under the run button "
-           "opens the same page for the task you are on.")
+           "Switch to \"CLI help\". It lists every command and explains each option. \"CLI help\" in the settings on "
+           "the right opens the same page for the task you are on.")
         .open("remdl.prepare", CRATE ";log=1;dock=0")
         .target("kit.segment.dock-tab.CLI help")
         .focus("remdl.log")
@@ -1863,18 +1846,18 @@ RSR_TUTORIAL("remdl.log", "remdl", "Log, help and typed commands",
         .open("remdl.prepare", CRATE ";more=1")
         .target("remdl.local.extra")
         .focus("remdl.props")
-        .missing("This box is in the task column on the right. Optional boxes are under More options.");
+        .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("Custom CLI",
-           "This tab runs any ReMDL command that you type. It starts with --help, which prints the list of commands "
-           "and changes nothing.")
-        .open("remdl.prepare", CRATE)
-        .target("kit.proptab.props.Custom CLI")
+           "This runs any ReMDL command that you type. It starts with --help, which prints the list of commands and "
+           "changes nothing.")
+        .open("remdl.prepare", CRATE ";commands=2")
+        .target("remdl.card.custom")
         .focus("remdl.props")
-        .action("Click the Custom CLI tab.")
-        .missing("The tabs are at the edge of the task column on the right. Press N to show the column.")
+        .action("Click Custom CLI.")
+        .missing("The commands are in the list on the left.")
         .on_state("remdl.task_is.custom")
-        .press("kit.proptab.props.Custom CLI");
+        .press("remdl.card.custom");
 
     t.step("Type the command",
            "\"Arguments\" holds what you would type after remdl. Put quotation marks around a path that contains "
@@ -1883,7 +1866,7 @@ RSR_TUTORIAL("remdl.log", "remdl", "Log, help and typed commands",
         .target("remdl.local.extra")
         .focus("remdl.props")
         .action("Type --help in Arguments, then press Enter.")
-        .missing("The Arguments box is in the task column on the right, on the Custom CLI tab.")
+        .missing("The Arguments box is in the settings on the right.")
         .on_state("remdl.has_extra")
         .request("remdl.prepare", "type.extra=--help");
 
@@ -1895,8 +1878,7 @@ RSR_TUTORIAL("remdl.log", "remdl", "Log, help and typed commands",
         .focus("remdl.props")
         .focus("remdl.log")
         .action("Press Run ReMDL.")
-        .missing("The run button is in the task column on the right, under the boxes. Scroll the column down if you do "
-                 "not see it.")
+        .missing("The button is at the top right of ReMDL.")
         .on_state("remdl.run_finished");
 }
 
@@ -1907,8 +1889,8 @@ RSR_TUTORIAL("remdl.menus", "remdl", "Menus, recent files and shortcuts",
     t.examples("remdl").unsaved("remdl.unsaved");
 
     t.step("The File menu",
-           "\"Open file...\" opens a model or source file. ReMDL picks a suitable task: \"Compile model\" for sources "
-           "and \"Decompile model\" for finished models. \"Recent\" reopens earlier files with the task you used.")
+           "\"Open file...\" opens a model or source file. ReMDL keeps the current task if it can read the file, else "
+           "it picks one that can. \"Recent\" reopens earlier files with the task you used.")
         .open("remdl.prepare", CRATE)
         .target("kit.header_menu.File")
         .focus("remdl.menubar")
@@ -1935,8 +1917,7 @@ RSR_TUTORIAL("remdl.menus", "remdl", "Menus, recent files and shortcuts",
         .missing("The menus are at the top left of ReMDL.");
 
     t.step("The Task menu",
-           "This menu lists every task, in the same groups as the column. You can also run or cancel the current task "
-           "here.")
+           "This menu lists every task, in groups. You can also run or cancel the current task here.")
         .open("remdl.prepare", CRATE)
         .target("kit.header_menu.Task")
         .focus("remdl.menubar")
@@ -1955,9 +1936,9 @@ RSR_TUTORIAL("remdl.menus", "remdl", "Menus, recent files and shortcuts",
         .on_click()
         .press("remdl.menu.view");
 
-    t.step("Hide the task column",
-           "\"Properties\" is the task column on the right. Turn it off when you want a wider preview, and choose it "
-           "again to bring the column back. The boxes keep what you filled in.")
+    t.step("Hide the settings",
+           "\"Properties\" is the settings area on the right. Turn it off when you want a wider preview, and choose it "
+           "again to bring it back. The boxes keep what you filled in.")
         .open("remdl.prepare", CRATE)
         .target("remdl.menu.view")
         .focus("remdl.menubar")
@@ -1971,8 +1952,8 @@ RSR_TUTORIAL("remdl.menus", "remdl", "Menus, recent files and shortcuts",
         .press("remdl.view.properties");
 
     t.step("Show the command",
-           "\"Command line\" shows the command behind the current task. It does the same as \"Show command\" under the "
-           "run button.")
+           "\"Command line\" shows the command behind the current task. It does the same as \"Show command\" in the "
+           "settings.")
         .open("remdl.prepare", CRATE)
         .target("remdl.menu.view")
         .focus("remdl.menubar")
@@ -2037,8 +2018,8 @@ RSR_TUTORIAL("remdl.menus", "remdl", "Menus, recent files and shortcuts",
         .missing("The module name is at the top left of ReMDL.");
 
     t.step("If ReMDL is missing",
-           "RUT comes with its own ReMDL program. If the status bar says \"ReMDL CLI missing\", click this button and "
-           "choose remdl.exe. \"Choose ReMDL executable...\" in the \"File\" menu does the same.")
+           "RUT comes with its own ReMDL program. If the status bar says \"ReMDL program missing\", click this button "
+           "and choose remdl.exe. \"Choose ReMDL executable...\" in the \"File\" menu does the same.")
         .open("remdl.prepare", CRATE)
         .target("remdl.status_browse")
         .focus("remdl.status")
@@ -2046,7 +2027,7 @@ RSR_TUTORIAL("remdl.menus", "remdl", "Menus, recent files and shortcuts",
         .missing("The button is at the right end of the status bar.");
 
     t.step("Keyboard shortcuts",
-           "Ctrl Enter runs the task and Escape stops it. T shows or hides the QC, and N the task column. Ctrl Space "
+           "Ctrl Enter runs the task and Escape stops it. T shows or hides the QC, and N the settings. Ctrl Space "
            "gives the preview all the room. O orbits, F flies, B inspects bones, and Home frames the model. These are "
            "the default keys.")
         .open("remdl.prepare", CRATE)

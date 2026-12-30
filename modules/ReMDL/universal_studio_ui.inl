@@ -2851,6 +2851,14 @@ void studio_tutorial_prepare(State &s, StudioPageUi &v, const std::string &reque
         }
         else if (name == "view")
             studio_set_mode(v, std::clamp(std::atoi(text.c_str()), 0, 2));
+        else if (name == "commands") // 0 hidden, 1 the common ones, 2 all
+        {
+            v.commands = text != "0";
+            v.moreCommands = text == "2" || v.custom;
+            for (size_t i = 0; i < v.profileAction.size() && !v.custom; ++i)
+                if (v.profileAction[i] == int(s.action))
+                    v.moreCommands |= studio_front_command(studioProfilesUi[i]) < 0;
+        }
         else if (name == "input")
             set("input", studio_tutorial_path(text));
         else if (name == "input?")

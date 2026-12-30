@@ -228,6 +228,12 @@ Packs images into texture sheets. Inputs are PNG, TGA, BMP, JPG, TIF, DDS and VT
 
 UI widget editor. You draw layers (shapes, text and images), set anchors and arguments, and add animation such as fades, slides and pulses. Visible image layers export as an Apex Season 3 UI atlas recipe with a HUD script that shows and hides them.
 
+### ReInterface: Prompts
+
+![ReConnect](docs/screenshots/reconnect.png)
+
+The Prompts tab of ReInterface, before a module named ReConnect. Interaction editor for Apex Season 3. You create interactable objects with prompts (press, hold or alternate) and actions such as doors, sounds, effects, animations, movement, spawns, ziplines and messages. It shows a live preview, generates the scripts, validates them, saves them as a mod and installs it. Objects can be imported from a map or picked in ReBuild.
+
 ### ReLocalize
 
 ![ReLocalize](docs/screenshots/relocalize.png)
@@ -273,12 +279,6 @@ NPC Intellect is a built-in plugin that ReDeploy installs: Soldiers fight as a s
 RePaintCompanion is a built-in plugin that ReDeploy installs: it adds the camos of installed mods to the game's camo list. Camos made with RePaint or ported with RePort need it, on the server and on every client. ReDeploy says so when a mod needs a plugin that is missing or switched off.
 
 Guided game system tools. Menu Lighting moves TF|2 menu map lighting into a Season 3 map. Runtime Diagnostics builds and installs graphics, CPU and asset capacity plugins and reads their captures. Source Bloom combines bloom shader variants.
-
-### ReConnect
-
-![ReConnect](docs/screenshots/reconnect.png)
-
-Interaction editor for Apex Season 3. You create interactable objects with prompts (press, hold or alternate) and actions such as doors, sounds, effects, animations, movement, spawns, ziplines and messages. It shows a live preview, generates the scripts, validates them, exports a mod and installs it. Objects can be imported from a map or picked in ReBuild.
 
 ### ReArmory
 

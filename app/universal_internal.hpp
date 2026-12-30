@@ -479,7 +479,7 @@ bool shader_designer_capture_loading();
 void shader_designer_ui(State &s);
 #endif
 #ifndef RUT_UNIVERSAL_TU_RUI
-// universal_rui.cpp: universal_rui_ui.inl, universal_reconnect_ui.inl.
+// universal_rui.cpp: universal_rui_ui.inl, prompts/prompts_ui.inl, prompts/prompts_screen.inl.
 bool is_rui_image_file(const std::string &extension);
 void rui_capture_sample(State &s);
 void rui_tool_layout(State &s, ID3D11Device *device);

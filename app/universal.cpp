@@ -1470,8 +1470,8 @@ int shell_module_by_brand(std::string_view brand)
         {/*kRenamed*/ "retriever", "research"}, {/*kRenamed*/ "reefct", "reignite"},
         {/*kRenamed*/ "rebuilder", "rebuild"},  {/*kRenamed*/ "reverberate", "reaudition"},
         {/*kRenamed*/ "sequence", "redirect"},  {/*kRenamed*/ "squirrel", "rewire"},
-        {/*kRenamed*/ "interact", "reconnect"}, {"nativerui", "reinterface"},
-        {/*kRenamed*/ "replug", "redeploy"}};
+        {/*kRenamed*/ "interact", "reinterface"}, {/*kRenamed*/ "reconnect", "reinterface"},
+        {"nativerui", "reinterface"},           {/*kRenamed*/ "replug", "redeploy"}};
     for (const auto &[legacy, current] : kRenamedBrands)
         if (brand == legacy)
             brand = current;
@@ -1520,10 +1520,10 @@ ui::Module page_module(int page)
             return e.module;
     return ui::Module::Settings;
 }
-/* Listed module whose workspace shows a page: a report lane shows in RePort, the Game RUI page in ReInterface. */
+/* Listed module whose workspace shows a page: a report lane shows in RePort, Game RUI and Prompts in ReInterface. */
 ui::Module page_host(int page)
 {
-    return page == NativeRuiPage ? ui::Module::ReInterface : page_module(page);
+    return page == NativeRuiPage || page == ReConnectPage ? ui::Module::ReInterface : page_module(page);
 }
 /* ui::Module::Count stands for the Home launcher, which is not a module. */
 ui::Module current_module(const State &s)
@@ -2910,6 +2910,19 @@ void universal_preview()
 [[maybe_unused]] const bool palette_module_opener =
     (rsr::ui::palette::set_module_opener([](rsr::ui::Module m) { switch_module(state(), m); }),
      rsr::ui::set_module_art(shell_module_art), true);
+/* The Prompts tab of ReInterface is a page of its own without a ribbon entry; F3 still finds it by its old names. */
+[[maybe_unused]] const bool palette_prompts = [] {
+    rsr::ui::palette::Entry entry;
+    entry.id = "module.prompts";
+    entry.label = "Prompts";
+    entry.group = "Editors";
+    entry.keywords = "ReInterface ReConnect Interact interactable use prompt open module";
+    entry.kind = rsr::ui::palette::Kind::Module;
+    entry.icon = rsr::ui::Icon::ReConnect;
+    entry.run = [] { switch_module(state(), rsr::ui::Module::ReConnect); };
+    rsr::ui::palette::add(std::move(entry));
+    return true;
+}();
 void universal_selection(const std::string &request)
 {
     auto &s = state();

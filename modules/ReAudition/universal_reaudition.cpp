@@ -85,6 +85,15 @@ void reaudition_draw(State &s)
     ReAudition::page().draw(s.dropped[AudioPage]);
 }
 
+bool reaudition_confirm_close(HWND owner)
+{
+    if (ReAudition::page().confirmReplace(owner))
+        return true;
+    state().page = AudioPage;
+    state().workspace = true;
+    return false;
+}
+
 void map_editor_draw(bool live)
 {
     map_editor().draw(live);

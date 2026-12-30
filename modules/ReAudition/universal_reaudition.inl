@@ -605,8 +605,11 @@ struct Page
         {
             if (dropped.size() == 1)
             {
-                path = std::move(dropped.front());
-                open();
+                if (confirmReplace(GetActiveWindow()))
+                {
+                    path = std::move(dropped.front());
+                    open();
+                }
             }
             else
                 notice = "Open one Miles project, bank or WAV at a time.";

@@ -7,6 +7,7 @@
 #include "foundation/map_naming.hpp"
 #include "formats/map_project_io.hpp"
 #include "foundation/map_parallel.hpp"
+#include "foundation/package_time.hpp"
 #include "formats/map_particle_precache.hpp"
 #include <algorithm>
 #include <chrono>
@@ -74,6 +75,7 @@ int run_map_asset_isolation(std::span<const std::string> args)
                 throw Error("Isolation package has no native assets");
             MapAssetIsolationOptions options;
             options.map_name = map;
+            options.created = package_time_now();
             for (const auto &asset : packages.front().assets)
                 options.roots.push_back({0, asset.guid});
             options.read_stream = [&packages](std::size_t i, const Asset &asset, std::uint64_t bytes, bool optional) {

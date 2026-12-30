@@ -11,6 +11,11 @@ import json
 import math
 from pathlib import Path
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_pack_time  # noqa: E402
 
 from rui_native_layout import (
     NUMBER_DEFAULTS,
@@ -262,6 +267,7 @@ def _build_package(pages, locations, asset_entry, *, with_module=False, package_
     body = b''.join((segment_headers, page_headers, relocations, asset_entry, *(page.data for page in pages)))
     header = bytearray(layout['size'])
     struct.pack_into('<4sHH', header, 0, b'RPak', package_version, int(with_module))
+    rut_pack_time.renew(header)
     size = len(header) + len(body)
     struct.pack_into('<Q', header, 16, int.from_bytes(sha256(body).digest()[:8], 'little'))
     struct.pack_into('<Q', header, 24, size)

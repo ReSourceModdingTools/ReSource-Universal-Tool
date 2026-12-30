@@ -77,6 +77,9 @@ struct MapAssetIsolationOptions
     // never been asked for. This receives each root left out with the reason; it stays empty when the isolation is
     // refused as a whole. When no root is left the isolation succeeds with an empty result.
     std::vector<MapAssetDropped> *dropped{};
+    // Created time of the package (foundation/package_time.hpp). Who publishes the package sets it; 0 keeps equal
+    // inputs equal, for packages that are only read again.
+    std::uint64_t created{};
 };
 struct MapAssetPrivateIdentity
 {

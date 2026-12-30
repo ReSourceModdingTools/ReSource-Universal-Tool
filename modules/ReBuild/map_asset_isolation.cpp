@@ -2752,6 +2752,7 @@ struct Builder
             out.reserve(std::size_t(total));
         put(out, 0, 0x6b615052);
         put(out, 4, 8, 2);
+        put(out, 8, o.created, 8);
         put(out, 72, mandatoryPaths.size(), 2);
         put(out, 74, optPaths.size(), 2);
         put(out, 76, segments.size(), 2);

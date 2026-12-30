@@ -6,6 +6,7 @@
 #include "formats/map_particle_precache.hpp"
 #include "formats/scratch.hpp"
 #include "foundation/guid.hpp"
+#include "foundation/package_time.hpp"
 #include <rapidjson/document.h>
 #include <algorithm>
 #include <charconv>
@@ -133,6 +134,7 @@ int run_native_package_revision_cli(std::span<const std::string> args)
         }
         MapAssetIsolationOptions options;
         options.map_name = text(doc, "map");
+        options.created = package_time_after(package_time(base.files.at(0).bytes));
         options.read_stream = [&](std::size_t i, const Asset &a, U count, bool optional) {
             need(i < packages.size(), "Revision stream owner is invalid");
             return read_asset_stream(packages[i], a, count, optional);

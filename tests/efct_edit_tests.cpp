@@ -2,6 +2,7 @@
 // standalone RPak8 write -> open_rpak -> inspect_efct equality, compile_efct).
 #include "formats/efct_edit.hpp"
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
+#include "foundation/package_time.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -87,7 +88,11 @@ void round_trip(const EfctDefinition &source)
     const auto back = from_pack_json(to_pack_json(std::span(&source, 1)));
     check(back.size() == 1, "pack JSON effect count");
     same(source, back[0], true, "pack JSON");
+    const auto before = package_time_now();
     const auto bytes = write_rpak(std::span(&source, 1));
+    check(package_time(bytes) >= before, "written RPak has no build time");
+    check(package_time(patch_rpak_image(bytes, std::span(&source, 1))) > package_time(bytes),
+          "patched RPak is not newer than its source");
     const auto file = std::filesystem::temp_directory_path() /
                       ("rut_efct_edit_selftest_" + std::to_string(GetCurrentProcessId()) + ".rpak");
     {

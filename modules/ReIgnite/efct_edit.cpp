@@ -7,6 +7,7 @@
 #include "formats/settings.hpp"
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
 #include "foundation/guid.hpp"
+#include "foundation/package_time.hpp"
 #include <foundation/core/render/preview/efct_native_class_registry.h>
 #include <rapidjson/document.h>
 #ifndef NOMINMAX
@@ -1592,6 +1593,7 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
     out.reserve(static_cast<std::size_t>(size));
     put_n(out, 0, 4, 0x6b615052);
     put_n(out, 4, 2, 8);
+    put_n(out, 8, 8, package_time_now());
     put_n(out, 24, 8, size);
     put_n(out, 48, 8, size);
     put_n(out, 76, 2, 2);

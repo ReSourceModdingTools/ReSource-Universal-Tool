@@ -57,8 +57,8 @@ public sealed class PakBuilder
     internal IReadOnlyCollection<string>? ExcludedCacheArchiveNames { get; set; }
 
     /// <summary>Creation time in the package header. The engine prefers the newer package when 2 hold the same asset.
-    /// Leave at the Unix epoch for reproducible builds.</summary>
-    public DateTime TimestampUtc { get; set; } = DateTime.UnixEpoch;
+    /// Set a time of your own to get equal files from equal inputs.</summary>
+    public DateTime TimestampUtc { get; set; } = PackageTime.Now;
 
     public bool HasAsset(ulong guid) => assetIndices.ContainsKey(guid);
 

@@ -54,6 +54,12 @@
         const std::string made = f.skins > 1 ? "RMDL with its " + std::to_string(f.skins) + " skins" : "RMDL";
         const auto size = stage::sign_size("Apex Season 3", made);
         stage::sign({heroEnd.x - size.x - 24 * u, heroEnd.y - size.y - 20 * u}, "Apex Season 3", made, stage::kMint);
+        const char *const turn = "Drag to turn", *const zoom = "Scroll to zoom";
+        const auto hint = stage::sign_size(turn, zoom);
+        const float hintX = o.x + std::max(640 * u, W * .373f);
+        // On a narrow window it stands above the Season 3 sign.
+        const bool beside = hintX + hint.x + 16 * u <= heroEnd.x - size.x - 24 * u;
+        stage::sign({hintX, heroEnd.y - hint.y - (beside ? 20 * u : size.y + 28 * u)}, turn, zoom, stage::kOrange);
     }
     float y = o.y + 32 * u;
     const float x = o.x + 40 * u, wayW = std::min(480 * u, W - 80 * u);

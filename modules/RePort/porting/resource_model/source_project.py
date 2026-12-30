@@ -44,7 +44,8 @@ def _declared_includes(data):
     return records
 
 
-def resolve_libraries(source, *, root=None):
+def resolve_libraries(source, *, root=None, absent=None):
+    """{identity: file}. A library that is not there is an error, or is added to absent when that list is given."""
     source = Path(source).resolve(strict=True)
     if root is None:
         models = next((p for p in source.parents if p.name.casefold() == 'models'), None)
@@ -83,9 +84,13 @@ def resolve_libraries(source, *, root=None):
         visited.add(path)
         active.add(path)
         for identity, name in records:
-            if root is None:
-                raise ProjectError('Included libraries require an explicit asset root or a models/ ancestor')
-            candidate = root.joinpath(*name.replace('\\', '/').split('/'))
+            candidate = root.joinpath(*name.replace('\\', '/').split('/')) if root is not None else None
+            if candidate is None or not candidate.is_file():
+                if absent is None:
+                    raise ProjectError(f'The animation file {name} that the model uses was not found')
+                if name not in absent:
+                    absent.append(name)
+                continue
             resolved = candidate.resolve(strict=True)
             if root not in resolved.parents or candidate.is_symlink():
                 raise ProjectError('Included library leaves the explicit source root')

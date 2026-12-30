@@ -104,7 +104,7 @@ def place(models, entries, present):
         studio = path.read_bytes()
         if studio[:8] != b'IDST\x35\0\0\0':
             continue
-        frames[path] = required_model_frame_profile(studio)
+        frames[path] = required_model_frame_profile(studio, path)
         owned[path] = {route(studio, name) for name in _source_metadata(studio)['materials']}
         if (entry := entries.get(path.name.casefold())) and (skins := source_skins(studio, entry)):
             found[path] = studio, *skins
@@ -120,8 +120,8 @@ def place(models, entries, present):
         return sorted(name for name, target in shown[path].items() if frames[path] not in made.get(target, {frames[path]}))
 
     # A model that changes its vertices changes which kind its own materials are made for, so look again after each one.
-    while changed := next((p for p in found if others(p) and frames[p] != required_model_frame_profile(found[p][0], normals_from_faces=True)), None):
-        frames[changed] = required_model_frame_profile(found[changed][0], normals_from_faces=True)
+    while changed := next((p for p in found if others(p) and frames[p] != required_model_frame_profile(found[p][0], p, normals_from_faces=True)), None):
+        frames[changed] = required_model_frame_profile(found[changed][0], changed, normals_from_faces=True)
     out = {}
     for path, (studio, own, rows) in found.items():
         rows = [[name if name in shown[path] else None for name in row] for row in rows]
@@ -160,7 +160,7 @@ def frame_profile(model, studio):
     from port_models import required_model_frame_profile
 
     data = _placed(model)
-    return data['frame'] if data else required_model_frame_profile(studio)
+    return data['frame'] if data else required_model_frame_profile(studio, model)
 
 
 def materials(model):

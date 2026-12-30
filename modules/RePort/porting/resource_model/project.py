@@ -219,6 +219,10 @@ def plan_project(sources, *, library_sources=None, profile=None):
         active.pop()
         ordered.append(identity)
 
+    # A library that the caller knows to be absent gives no animations; it is part of the profile, so of every key.
+    for identity in profile.get('absent_libraries', ()):
+        for entry in registry.values():
+            entry['includes'] = tuple(name for name in entry['includes'] if name != identity)
     for identity in sorted(requested):
         visit(identity)
     keys = {}

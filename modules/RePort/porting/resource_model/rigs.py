@@ -1,6 +1,7 @@
 """Original bounded studio skeleton conversion; see docs/rig-format-evidence.md."""
 
 from dataclasses import dataclass
+import itertools
 import math
 import re
 import struct
@@ -70,6 +71,7 @@ class Skeleton:
     version: int
     bones: list
     name: bytes
+    left_out: tuple = ()
 
 
 def _native_rule(data, bone, kind, relative, bones, attachments):
@@ -156,7 +158,8 @@ def parse_skeleton(data, source_version=None, *, animation_bank=False):
         raise RigError(f'{count} bones exceed the bone-index field width of the format profile')
     stride = studio('bone_stride', version)
     _raw(data, start, count * stride)
-    bones = []
+    bones, left_out = [], []
+    controllers = actual_version != 54 and _get(data, 'i', 168 - shift)[0]
     for index in range(count):
         at = start + index * stride
         record = bytearray(184)
@@ -209,6 +212,10 @@ def parse_skeleton(data, source_version=None, *, animation_bank=False):
                 procedure = _raw(data, at + proc, 124)
             else:
                 (pf,) = _get(data, 'I', at + proc)
+                if pf & 128:
+                    # Season 3 has no boing (squash and stretch). The other movements of the bone stay.
+                    pf &= ~128
+                    left_out.append(_relative_text(data, at, 0).decode('utf8', 'replace'))
                 if pf & ~127:
                     raise RigError(f'Bone {index}: unsupported Source jiggle flags 0x{pf:x}')
                 # S3 inserts a tip-friction scalar after length and tip mass.
@@ -221,6 +228,9 @@ def parse_skeleton(data, source_version=None, *, animation_bank=False):
             pf, goal, *settings = _get(procedure, 'BB2x30f', 0)
             if pf & ~127 or goal >= count or not all(math.isfinite(x) for x in settings):
                 raise RigError(f'Bone {index}: invalid S3 jiggle flags/goal/settings')
+        if controllers:
+            # Only the code of a Source game turns these bones, so their controls are left out.
+            record[8:32] = b'\xff' * 24
         surfacefield = {49: 176, 53: 200, 54: 164}[version]
         bones.append(
             Bone(
@@ -255,7 +265,10 @@ def parse_skeleton(data, source_version=None, *, animation_bank=False):
                 name = full_name
     else:
         name = _relative_text(data, 0, 12)
-    return Skeleton(data, actual_version, bones, name)
+    notes = ()
+    if left_out:
+        notes = (f"Left out the squash and stretch of {', '.join(left_out)}: Apex Season 3 has no counterpart. The bones still jiggle.",)
+    return Skeleton(data, actual_version, bones, name, notes)
 
 
 class _Append:
@@ -404,6 +417,42 @@ def critical_boxes(keyvalues):
     return {int(box) for block in CRITICAL_BOXES.findall(keyvalues) for box in CRITICAL_BOX.findall(block)}
 
 
+def _turned_box(raw):
+    """(low, high) of the box around a turned box or a capsule of a version 49 hitbox; None for a plain box.
+
+    Season 3 hitboxes are plain boxes along the axes of their bone. raw is the 68-byte source record.
+    """
+    low, high = _get(raw, '3f', 8), _get(raw, '3f', 20)
+    pitch, yaw, roll, radius = _get(raw, '4f', 36)
+    if not all(map(math.isfinite, (*low, *high, pitch, yaw, roll, radius))):
+        raise RigError('Hitbox with invalid numbers')
+    radius = max(radius, 0.0)
+    if not (pitch or yaw or roll or radius):
+        return None
+    # A capsule runs between its 2 points; a box has 8 corners.
+    points = [low, high] if radius else list(itertools.product(*zip(low, high)))
+    (sp, cp), (sy, cy), (sr, cr) = ((math.sin(math.radians(a)), math.cos(math.radians(a))) for a in (pitch, yaw, roll))
+    rows = (
+        (cp * cy, sr * sp * cy - cr * sy, cr * sp * cy + sr * sy),
+        (cp * sy, sr * sp * sy + cr * cy, cr * sp * sy - sr * cy),
+        (-sp, sr * cp, cr * cp),
+    )
+    axes = [[sum(k * v for k, v in zip(row, point)) for point in points] for row in rows]
+    return tuple(min(axis) - radius for axis in axes), tuple(max(axis) + radius for axis in axes)
+
+
+def reshaped_hitboxes(data):
+    """How many hitboxes of a source model are turned boxes or capsules."""
+    if _get(data, 'i', 4)[0] != 49:
+        return 0
+    count, sets = _get(data, 'ii', 172)
+    found = 0
+    for at in range(sets, sets + 12 * count, 12):
+        boxes, relative = _get(data, 'ii', at + 4)
+        found += sum(_turned_box(_raw(data, at + relative + 68 * i, 68)) is not None for i in range(boxes))
+    return found
+
+
 def _metadata(sk, w):
     data = sk.source
     version = 49 if sk.version in (48, 52) else sk.version
@@ -418,11 +467,6 @@ def _metadata(sk, w):
         w.patch(target, 'ii', n, dest if n else 0)
         return n, at, dest
 
-    controllers = _get(data, 'i', 168 - d)[0]
-    if controllers:
-        raise RigError(
-            'Authored bone controller table needs target layout verification; no controller data was discarded'
-        )
     n, src = _get(data, 'ii', 176 - d)
     if n < 0 or n > 100000:
         raise RigError('Invalid hitbox set count')
@@ -457,9 +501,13 @@ def _metadata(sk, w):
                 w.data[y + 36 : y + 40] = struct.pack('<i', 1)
             if version != 54:
                 reserved = studio('hitbox_reserved', version)
+                if version == 49:
+                    reserved = 52
+                    if turned := _turned_box(_raw(data, x, 68)):
+                        w.data[y + 8 : y + 32] = struct.pack('<6f', *turned[0], *turned[1])
                 if any(_raw(data, x + reserved, 68 - reserved)):
                     raise RigError(
-                        f'Hitbox {i}/{j}: unsupported nonzero source extension (capsule/orientation/reserved data)'
+                        f'Hitbox {i}/{j}: unknown data after the box'
                     )
             w.string(y, 32, _relative_text(data, x, 32))
     # Source auxiliary fields move by 4 beyond its stripped flex-descriptor slot.

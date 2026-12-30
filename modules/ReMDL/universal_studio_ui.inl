@@ -96,7 +96,8 @@ const StudioTargetUi *studio_target(const std::vector<StudioTargetUi> &targets, 
 }
 std::string studio_output_setting(const std::string &id)
 {
-    return "output-" + id;
+    // Not "output-": sessions saved under that name hold RRIG and RSEQ switched off, the old default nobody chose.
+    return "make-" + id;
 }
 std::string &studio_ui_local(State &s, const char *command, const char *field)
 {
@@ -282,6 +283,7 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
         if (chosen && !chosen->outputs.empty() && studio_ui_field(action, "outputs"))
         {
             std::string outputs, names;
+            bool all = true;
             for (const auto &id : chosen->outputs)
             {
                 if (!names.empty())
@@ -293,11 +295,17 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
                         outputs += ',';
                     outputs += id;
                 }
+                else
+                    all = false;
             }
             if (outputs.empty())
                 throw Error("Select at least one output: " + names + ".");
-            result.push_back("--outputs");
-            result.push_back(outputs);
+            // With nothing switched off, 1 compile makes the model, its rig and its animations as the source needs them.
+            if (!all)
+            {
+                result.push_back("--outputs");
+                result.push_back(outputs);
+            }
         }
     }
     auto options = split(extra);

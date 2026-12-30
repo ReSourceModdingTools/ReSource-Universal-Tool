@@ -84,7 +84,7 @@ class JobKeys:
             from resource_model.source_project import resolve_libraries
 
             if libraries is None:
-                libraries = resolve_libraries(source)
+                libraries = resolve_libraries(source, absent=[])
             data['libraries'] = {name: _sha(path) for name, path in libraries.items()}
             data['companions'] = fingerprint(
                 (file for path in (source, *libraries.values()) for file in companion_files(path)),

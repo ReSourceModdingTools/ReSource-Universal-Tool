@@ -650,7 +650,7 @@ void models_page(State &s)
             stage::Sheet sheet;
             sheet.name = entry->name;
             sheet.tip = asset->path;
-            static const char *const states[] = {"ready to convert", "queued", "converting", "converted", "failed"};
+            static const char *const states[] = {"ready to convert", "queued", "converting", "converted", "failed", "cancelled"};
             sheet.status = (entry->format.empty() ? entry->ext : std::string("Model")) + ", " +
                            states[std::clamp(asset->state, 0, int(std::size(states)) - 1)];
             sheet.blocked = asset->state == 4;

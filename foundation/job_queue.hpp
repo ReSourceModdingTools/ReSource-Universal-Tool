@@ -3,6 +3,7 @@
 // the jobs of its own page. Templates over the host's state, so they can be tested without the app.
 #include <algorithm>
 #include <cstddef>
+#include <string>
 
 namespace rsr::job_queue
 {
@@ -19,6 +20,18 @@ enum Row : int
 inline constexpr int kStarted = -1;   // completion code of a row whose work began
 inline constexpr int kCancelled = 130; // exit code of a worker the user stopped
 
+// 1 job that ended, for the lists of earlier runs.
+struct Finished
+{
+    std::string command;
+    int code = 0;
+    bool looked = false; // only read or checked its input: an inspection, a plan, a preview
+    std::string note;    // what went wrong after the worker itself had succeeded
+};
+inline std::string outcome(const Finished &run)
+{
+    return !run.note.empty() ? run.note : run.code == 0 ? "Completed" : run.code == kCancelled ? "Cancelled" : "Failed";
+}
 inline int row_state(int code)
 {
     return code == kStarted ? Converting : code == 0 ? Converted : code == kCancelled ? Cancelled : Failed;

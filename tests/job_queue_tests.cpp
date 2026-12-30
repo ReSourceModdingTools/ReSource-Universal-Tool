@@ -85,6 +85,9 @@ void test_job_queue()
     jq::settle(s, s.current, 2);
     check(s.prepared[models][1].state == jq::Failed && s.prepared[models][2].state == jq::Failed &&
           s.prepared[models][0].state == jq::Converted);
+
+    check(jq::outcome({"porting", 0}) == "Completed" && jq::outcome({"porting", jq::kCancelled}) == "Cancelled" &&
+          jq::outcome({"porting", 2}) == "Failed" && jq::outcome({"porting", 0, false, "Missing output"}) == "Missing output");
 }
 }
 #ifdef RSR_JOB_QUEUE_TEST_MAIN

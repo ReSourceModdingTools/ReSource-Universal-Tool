@@ -741,6 +741,7 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
             arg == "inspect" || arg == "jobs" || arg == "validate" || arg == "preview" || arg == "routes" ||
             arg == "describe" || arg == "reflect")
             converts = false;
+    job.looks = !converts;
     if (converts)
     {
         std::vector<std::string> inputs;
@@ -792,7 +793,7 @@ void tick(State &s)
         std::scoped_lock lock(s.mutex);
         s.reports[job.page].clear();
         s.reportCodes[job.page] = job_queue::kCancelled;
-        s.history.push_back(job.args.front() + ": cancelled");
+        s.history.push_back({job.args.front(), job_queue::kCancelled, job.looks});
         ++s.completed;
     });
     if (s.queue.empty() || (!map_editor_process && rsr::ui::hibernate::rebuild_active()))
@@ -804,6 +805,7 @@ void tick(State &s)
         systems::event(s, -1);
     auto args = std::move(item.args);
     const auto page = item.page;
+    const bool looks = item.looks;
     auto projectFile = std::move(item.projectFile);
     if (args.front() != "conversion-batch") // a batch reports the start of each row itself
         job_queue::mark(s, item, job_queue::Converting);
@@ -811,7 +813,7 @@ void tick(State &s)
     s.running = true;
     s.cancel = false;
     auto python = s.python;
-    s.worker = std::thread([&s, args = std::move(args), python, page,
+    s.worker = std::thread([&s, args = std::move(args), python, page, looks,
                             projectFile = std::move(projectFile)] {
         int code = 2;
         std::string report;
@@ -845,10 +847,7 @@ void tick(State &s)
         s.reports[page] = s.lastReport;
         s.reportCodes[page] = code;
         s.result = code;
-        s.history.push_back(args.front() + ": " +
-                            (code == 0                         ? "completed"
-                             : code == job_queue::kCancelled ? "cancelled"
-                                                             : "failed (" + std::to_string(code) + ")"));
+        s.history.push_back({args.front(), code, looks});
         s.log += "\nExit code: " + std::to_string(code) + "\n";
         ++s.completed;
         s.running = false;

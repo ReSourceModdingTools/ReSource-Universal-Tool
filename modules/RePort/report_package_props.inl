@@ -508,27 +508,22 @@
         ImGui::Dummy({0, m.space_s});
         {
             std::scoped_lock lock(s.mutex);
-            // Every porting run, newest first; the clipper draws only the visible rows.
-            std::vector<std::string_view> runs;
+            // Every port, newest first; an inspection makes nothing and is no run. The clipper draws the visible rows.
+            std::vector<const job_queue::Finished *> runs;
             for (auto it = s.history.rbegin(); it != s.history.rend(); ++it)
-            {
-                const std::string_view entry(*it);
-                if (entry.starts_with("porting") && entry.find(':') != std::string_view::npos)
-                    runs.push_back(entry);
-            }
+                if (it->command == "porting" && !it->looked)
+                    runs.push_back(&*it);
             stage::heading("Earlier runs", std::to_string(runs.size()));
             ImGuiListClipper clip;
             clip.Begin(int(runs.size()));
             while (clip.Step())
                 for (int n = clip.DisplayStart; n < clip.DisplayEnd; ++n)
                 {
-                    const auto entry = runs[n];
-                    const auto colon = entry.find(':');
-                    const bool ok = entry.find("completed", colon) != std::string_view::npos;
-                    const auto from = entry.find_first_not_of(' ', colon + 1);
-                    line(ok ? "Completed" : "Failed",
-                         ok || from == std::string_view::npos ? std::string() : std::string(entry.substr(from)),
-                         ok ? stage::RowState::Done : stage::RowState::Blocked);
+                    const auto &run = *runs[n];
+                    line(job_queue::outcome(run), "",
+                         run.code == job_queue::kCancelled ? stage::RowState::Waiting
+                         : run.code || !run.note.empty()   ? stage::RowState::Blocked
+                                                           : stage::RowState::Done);
                 }
             if (runs.empty())
                 ImGui::TextDisabled("No runs yet.");

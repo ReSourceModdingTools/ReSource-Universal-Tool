@@ -257,6 +257,7 @@ struct State
         int preparedPage = -1;
         std::vector<unsigned long long> preparedRows; // rows of the prepared list this job works on
         bool cancelled = false;
+        bool looks = false; // reads or checks its input and makes nothing
         std::string projectFile;
         std::optional<SystemsRun> system;
     };
@@ -264,7 +265,7 @@ struct State
     QueuedJob current; // the job that runs; the UI thread owns it
     std::map<int, std::string> reports;
     std::map<int, int> reportCodes;
-    std::vector<std::string> history;
+    std::vector<job_queue::Finished> history;
     std::thread worker;
     std::mutex mutex;
     std::atomic<bool> running = false, cancel = false;

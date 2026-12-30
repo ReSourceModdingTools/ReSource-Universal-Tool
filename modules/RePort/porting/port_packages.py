@@ -29,6 +29,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
+from rut_paths import extended_path  # noqa: E402
 import rut_job_log  # noqa: E402
 
 if (_packing := str(rut_paths.ROOT / 'modules/RePackage/packing')) not in sys.path:
@@ -907,17 +908,17 @@ def pack(
                         raise RuntimeError('Port cancelled.')
                     if source.is_symlink() or not source.resolve().is_relative_to(asset_root):
                         raise ValueError('Asset staging refuses symbolic links outside the asset root.')
-                    target = _extended_path(short_assets / source.relative_to(asset_root))
+                    target = extended_path(short_assets / source.relative_to(asset_root))
                     target.parent.mkdir(parents=True, exist_ok=True)
                     # RePak only reads staged inputs: hard-link them instead of duplicating every
                     # texture. Models and vertex groups are copied because alignment pads them in place.
                     if source.suffix.lower() in ('.rmdl', '.vg'):
-                        shutil.copyfile(_extended_path(source), target)
+                        shutil.copyfile(extended_path(source), target)
                     else:
                         try:
-                            os.link(_extended_path(source), target)
+                            os.link(extended_path(source), target)
                         except OSError:
-                            shutil.copyfile(_extended_path(source), target)
+                            shutil.copyfile(extended_path(source), target)
                     return target
 
                 with futures.ThreadPoolExecutor(max_workers=staging_workers) as executor:
@@ -936,7 +937,7 @@ def pack(
         if not _reads_only(exe) and any(
             len(str(short_assets / p.relative_to(asset_root))) >= 240 for p in selected_sources
         ):
-            short_assets = _extended_path(short_assets, force=True)
+            short_assets = extended_path(short_assets, force=True)
         staged.update(assetsDir=str(short_assets), outputDir=str(short_output))
         staged_path = temporary / 'build.json'
         staged_path.write_text(json.dumps(staged, indent=2) + '\n', encoding='utf-8')
@@ -1521,17 +1522,6 @@ def _write_source_evidence(output_dir, metadata_report):
         json.dumps({'schema': 'resource-port-source-evidence-v1', 'files': files}, indent=2) + '\n', encoding='utf-8'
     )
     return files
-
-
-def _extended_path(path, *, force=False):
-    if os.name != 'nt' or (not force and len(str(path)) < 240):
-        return path
-    name = os.path.abspath(path)
-    if name.startswith('\\\\?\\'):
-        return Path(name)
-    if name.startswith('\\\\'):
-        return Path('\\\\?\\UNC\\' + name[2:])
-    return Path('\\\\?\\' + name)
 
 
 def _short_providers(inputs, work):

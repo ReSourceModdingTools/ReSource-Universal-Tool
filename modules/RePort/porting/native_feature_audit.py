@@ -119,14 +119,16 @@ def load_capstone(wheel=None, directory=None):
     directory = Path(directory).resolve(strict=True)
     if not directory.is_dir() or any(directory.iterdir()):
         raise ValueError('Decoder directory must be new and empty')
+    # Windows loads a library from a path over 259 characters only in its extended form, whatever Python can open.
+    extended = rut_paths.extended_path(directory, force=True)
     with zipfile.ZipFile(wheel) as z:
         rows = [i for i in z.infolist() if i.filename.startswith('capstone/')]
         for i in rows:
             out = (directory / i.filename).resolve()
             if not out.is_relative_to(directory) or (i.external_attr >> 16) & 0o170000 == 0o120000:
                 raise ValueError('Unsafe package path')
-            z.extract(i, directory)
-    sys.path.insert(0, str(directory))
+            z.extract(i, extended)
+    sys.path.insert(0, str(extended))
     return importlib.import_module('capstone')
 
 

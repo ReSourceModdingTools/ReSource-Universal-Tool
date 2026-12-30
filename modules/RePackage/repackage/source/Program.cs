@@ -52,6 +52,8 @@ internal static class Program
                 BindPhysics(args);
             else if (args[0] == "-name-skins")
                 return NameSkins(args) ? 0 : 1;
+            else if (args[0] == "-recover")
+                Recover(args);
             else if (args[0] is "-compress" or "-decompress")
                 Compress(args);
             else
@@ -74,6 +76,7 @@ internal static class Program
         Console.WriteLine("RePackage.exe -compress PACKAGE [LEVEL [WORKERS]]");
         Console.WriteLine("RePackage.exe -decompress PACKAGE");
         Console.WriteLine("RePackage.exe -created PACKAGE [now | TIME]");
+        Console.WriteLine("RePackage.exe -recover DIRECTORY");
         Console.WriteLine("RePackage.exe -sort-clips PACKAGE [--output FILE] [--names PACKAGE]...");
         Console.WriteLine("RePackage.exe -bind-physics PACKAGE PHY... --output FILE");
         Console.WriteLine("RePackage.exe -name-skins PACKAGE [--output FILE]");
@@ -89,6 +92,15 @@ internal static class Program
             Console.WriteLine($"0x{guid:X}");
         else
             Console.WriteLine($"0x{(uint)(guid ^ (guid >> 32)):X}");
+    }
+
+    // For the caller that stopped a build. The next build in the folder does the same.
+    private static void Recover(string[] args)
+    {
+        if (args.Length != 2)
+            throw new ArgumentException("-recover requires the output directory of the build that was stopped.");
+        if (Directory.Exists(args[1]))
+            BatchOutput.Recover(Path.GetFullPath(args[1]));
     }
 
     private static void CreatedTime(string[] args)
@@ -237,9 +249,7 @@ internal static class Program
         var first = jobs[0];
         IReadOnlyList<string> outputs = [];
         JobLog.Item("write package", 0, 0, string.Join(", ", jobs.Select(job => Path.GetFileName(job.Manifest.OutputPath))), () =>
-            outputs = batch || first.Manifest.CompressLevel > 0
-                ? BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs)
-                : first.Builder.Write(first.Manifest.OutputPath, first.Manifest.MandatoryStream, first.Manifest.OptionalStream),
+            outputs = BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs),
             () => string.Join(", ", outputs.Select(file => $"{Path.GetFileName(file)} {new FileInfo(file).Length} bytes")));
         foreach (string file in outputs)
             Console.WriteLine(file);

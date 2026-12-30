@@ -8,6 +8,9 @@ internal static class BatchOutput
     private sealed record Pack(string Path, StarMap.WrittenArchive[] Streams, string? StarMapPath, StarMap? StreamCache,
         int Compression, int Workers);
     private const int Page = 4096;
+    private const string StagingName = ".repackage-batch-";
+    private const string InUse = ".repackage-lock";
+    private const string Journal = "publish.journal";
 
     internal static IReadOnlyList<string> Write(string directory,
         IReadOnlyList<(BuildManifest Manifest, PakBuilder Builder)> jobs)
@@ -18,7 +21,10 @@ internal static class BatchOutput
             job.Builder.ExcludedCacheArchiveNames = archiveNames;
 
         Directory.CreateDirectory(directory);
-        string staging = Path.Combine(directory, ".repackage-batch-" + Guid.NewGuid().ToString("N"));
+        Recover(directory);
+        string staging = Path.Combine(directory, StagingName + Guid.NewGuid().ToString("N"));
+        using var running = new FileStream(staging + InUse, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1,
+            FileOptions.DeleteOnClose);
         Directory.CreateDirectory(staging);
         bool cleanup = true;
         try
@@ -71,15 +77,18 @@ internal static class BatchOutput
                     PakCompression.Rewrite(pack.Path, true, pack.Compression, pack.Workers);
                 publish.Add((pack.Path, Path.Combine(directory, Path.GetFileName(pack.Path))));
             }
+            var (retired, notes) = RetiredStreams(directory, staging, jobs, publish);
             try
             {
-                Publish(staging, publish);
+                Publish(staging, publish, retired);
             }
             catch (AggregateException)
             {
                 cleanup = false;
                 throw;
             }
+            foreach (string note in notes)
+                Console.WriteLine("note: " + note);
             return publish.Select(item => item.Destination).ToArray();
         }
         finally
@@ -87,6 +96,129 @@ internal static class BatchOutput
             if (cleanup)
                 Directory.Delete(staging, recursive: true);
         }
+    }
+
+    // Puts back what a build replaced when it was stopped while it published, and removes the staging it left.
+    internal static void Recover(string directory)
+    {
+        foreach (string staging in Directory.GetDirectories(directory, StagingName + "*"))
+        {
+            if (File.Exists(staging + InUse))
+                continue; // That build is still running.
+            string journal = Path.Combine(staging, Journal);
+            if (File.Exists(journal))
+            {
+                var moves = File.ReadAllLines(journal).Select(line => line.Split('\t')).ToArray();
+                foreach (string[] move in moves.Where(move => move[0] == "new"))
+                {
+                    if (!File.Exists(Path.Combine(staging, move[1])))
+                        File.Delete(Path.Combine(directory, move[2]));
+                }
+                foreach (string[] move in moves.Where(move => move[0] == "old"))
+                {
+                    string backup = Path.Combine(staging, move[1]);
+                    if (File.Exists(backup))
+                        File.Move(backup, Path.Combine(directory, move[2]), overwrite: true);
+                }
+                File.Delete(journal);
+            }
+            Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    // The STARPAK files the replaced packages wrote under the names of these packages and nothing streams from any more.
+    private static (List<string> Files, List<string> Notes) RetiredStreams(string directory, string staging,
+        IReadOnlyList<(BuildManifest Manifest, PakBuilder Builder)> jobs, IReadOnlyList<(string Source, string Destination)> publish)
+    {
+        var files = new List<string>();
+        var notes = new List<string>();
+        var written = publish.ToDictionary(file => Path.GetFileName(file.Destination), file => file.Source,
+            StringComparer.OrdinalIgnoreCase);
+        var used = new Dictionary<string, string[]?>(StringComparer.OrdinalIgnoreCase);
+        string[]? Uses(string package) => used.TryGetValue(package, out string[]? names) ? names
+            : used[package] = StreamNames(package, staging);
+        bool Names(string package, string stream) => Uses(package)!.Contains(stream, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var job in jobs)
+        {
+            string replaced = job.Manifest.OutputPath;
+            string package = Path.GetFileName(replaced);
+            if (!File.Exists(replaced) || Uses(replaced) is not string[] before)
+                continue;
+            foreach (string stream in job.Builder.PotentialArchiveNames(job.Manifest.MandatoryStream, job.Manifest.OptionalStream)
+                .Where(name => !written.ContainsKey(name) && before.Contains(name, StringComparer.OrdinalIgnoreCase)))
+            {
+                string path = Path.Combine(directory, stream);
+                if (!File.Exists(path) || files.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    continue;
+                // The new packages, and those in the folder that stay as they are.
+                string? user = Directory.EnumerateFiles(directory, "*.rpak")
+                    .Where(file => !written.ContainsKey(Path.GetFileName(file)))
+                    .Concat(jobs.Select(other => written[Path.GetFileName(other.Manifest.OutputPath)]))
+                    .FirstOrDefault(file => Uses(file) is null || Names(file, stream));
+                if (user is null)
+                {
+                    files.Add(path);
+                    notes.Add($"Removed the old {stream}. {package} has no data for it any more.");
+                }
+                else
+                    notes.Add(Uses(user) is null
+                        ? $"The old {stream} stays. {package} no longer uses it, but {Path.GetFileName(user)} cannot be read and may use it."
+                        : $"The old {stream} stays, because {Path.GetFileName(user)} uses it.");
+            }
+        }
+        return (files, notes);
+    }
+
+    // The STARPAK files a package streams from, null when it cannot be read.
+    private static string[]? StreamNames(string package, string staging)
+    {
+        string? expanded = null;
+        try
+        {
+            byte[] header = Header(package);
+            if ((header[7] & 0x80) != 0)
+            {
+                expanded = Path.Combine(staging, "read-" + Guid.NewGuid().ToString("N") + ".rpak");
+                File.Copy(package, expanded);
+                PakCompression.Rewrite(expanded, false);
+            }
+            else if ((header[7] & 0x03) != 0)
+                return null;
+            bool legacy = header[4] == 7;
+            if (U16(header, legacy ? 62 : 80) != 0)
+                return null; // A patch package keeps other tables in front of its names.
+            using FileStream stream = File.OpenRead(expanded ?? package);
+            stream.Position = header.Length;
+            byte[] names = new byte[U16(header, legacy ? 56 : 72) + (legacy ? 0 : U16(header, 74))];
+            stream.ReadExactly(names);
+            return Encoding.UTF8.GetString(names).Split('\0', StringSplitOptions.RemoveEmptyEntries)
+                .Select(name => Path.GetFileName(name.Replace('\\', '/'))).ToArray();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+        finally
+        {
+            if (expanded is not null)
+                File.Delete(expanded);
+        }
+    }
+
+    private static byte[] Header(string package)
+    {
+        using FileStream stream = File.OpenRead(package);
+        byte[] header = new byte[88];
+        stream.ReadExactly(header);
+        if (!header.AsSpan(0, 4).SequenceEqual("RPak"u8) || U16(header, 4) is not (7 or 8))
+            throw new InvalidDataException($"{package} is not an RPak v7 or v8.");
+        if (header[4] == 8)
+        {
+            Array.Resize(ref header, 128);
+            stream.ReadExactly(header.AsSpan(88));
+        }
+        return header;
     }
 
     private static bool HasPayload(string path)
@@ -223,29 +355,36 @@ internal static class BatchOutput
             .Select(name => Path.GetFileName(name.Replace('\\', '/'))).ToArray();
     }
 
-    private static void Publish(string staging, IReadOnlyList<(string Source, string Destination)> files)
+    private static void Publish(string staging, IReadOnlyList<(string Source, string Destination)> files,
+        IReadOnlyList<string> retired)
     {
         var backups = new List<(string Backup, string Destination)>();
         var replaced = new List<string>();
         var locks = new List<FileStream>();
         try
         {
-            foreach (string path in files.Select(file => file.Destination).Order(StringComparer.OrdinalIgnoreCase))
+            foreach (string path in files.Select(file => file.Destination).Concat(retired).Order(StringComparer.OrdinalIgnoreCase))
                 locks.Add(new FileStream(path + ".repackage-lock", FileMode.CreateNew, FileAccess.Write,
                     FileShare.None, 1, FileOptions.DeleteOnClose));
-            foreach (var file in files)
+            var replacing = files.Select(file => file.Destination).Concat(retired).Where(File.Exists)
+                .Select((path, index) => (Backup: Path.Combine(staging, $"backup-{index}"), Destination: path)).ToArray();
+            // Recover reads this when the build is stopped before the last move.
+            string journal = Path.Combine(staging, Journal);
+            File.WriteAllLines(journal + ".new", files.Select(file =>
+                $"new\t{Path.GetRelativePath(staging, file.Source)}\t{Path.GetFileName(file.Destination)}")
+                .Concat(replacing.Select(file => $"old\t{Path.GetFileName(file.Backup)}\t{Path.GetFileName(file.Destination)}")));
+            File.Move(journal + ".new", journal);
+            foreach (var file in replacing)
             {
-                if (!File.Exists(file.Destination))
-                    continue;
-                string backup = Path.Combine(staging, $"backup-{backups.Count}");
-                File.Move(file.Destination, backup);
-                backups.Add((backup, file.Destination));
+                File.Move(file.Destination, file.Backup);
+                backups.Add(file);
             }
             foreach (var file in files)
             {
                 File.Move(file.Source, file.Destination);
                 replaced.Add(file.Destination);
             }
+            File.Delete(journal);
         }
         catch (Exception failure)
         {

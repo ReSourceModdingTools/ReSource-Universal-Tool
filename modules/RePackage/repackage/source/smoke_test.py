@@ -1,6 +1,8 @@
 import argparse
 import hashlib
 import json
+import random
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -526,6 +528,81 @@ def skin_names(exe, root):
     assert undated(root / "packed.rpak") == undated(fixed)
 
 
+def mipmapped(width):
+    """A DDS with every mip level and no equal parts, large enough to stream."""
+    levels = width.bit_length()
+    words = [124, 0x2100F, width, width, width * 4, 0, levels] + [0] * 11
+    words += [32, 0x41, 0, 32, 0xFF, 0xFF00, 0xFF0000, 0xFF000000]
+    words += [0x401008, 0, 0, 0, 0]
+    size = sum(max(1, width >> level) ** 2 * 4 for level in range(levels))
+    return b"DDS " + struct.pack("<31I", *words) + random.Random(width).randbytes(size)
+
+
+def outputs(folder):
+    """The files of an output folder without the content of a package's created time."""
+    return {file.name: undated(file) if file.suffix == ".rpak" else file.read_bytes() for file in folder.iterdir()}
+
+
+def stream_files(exe, root):
+    """The files beside a package are those it streams from, and a stopped build leaves the ones before it."""
+    (root / "texture").mkdir()
+    (root / "texture/big.dds").write_bytes(mipmapped(1024))
+    manifest, built = root / "build.json", root / "built"
+
+    def build(name, streaming, stream="first", **more):
+        entry = {"_type": "txtr", "_path": "texture/big.rpak", "$disableStreaming": not streaming}
+        names = {"streamFileMandatory": f"{stream}.starpak", "streamFileOptional": f"{stream}.opt.starpak"}
+        document = {"name": name, "version": 8, "createdTime": BUILT, "assetsDir": ".", "outputDir": "built"}
+        manifest.write_text(json.dumps({**document, **names, "files": [entry], **more}), encoding="utf-8")
+        return invoke(exe, manifest).stdout
+
+    build("first", True)
+    before = outputs(built)
+    assert {"first.starpak", "first.opt.starpak"} <= set(before)
+    said = build("first", False)
+    assert not list(built.glob("*.starpak")), "an old STARPAK stays beside a package that does not use it"
+    assert "note: Removed the old first.opt.starpak" in said
+
+    # A stopped build: 2 files are moved away, 1 new one is in place.
+    shutil.rmtree(built)
+    build("first", True)
+    staging = built / ".repackage-batch-0"
+    staging.mkdir()
+    (built / "first.rpak").rename(staging / "backup-0")
+    (built / "first.opt.starpak").rename(staging / "backup-1")
+    (built / "first.rpak").write_bytes(b"new")
+    (built / "extra.starpak").write_bytes(b"new")
+    (staging / "first.starpak").write_bytes(b"new")
+    lines = ["new\t0\\first.rpak\tfirst.rpak", "new\textra.starpak\textra.starpak"]
+    lines += ["new\tfirst.starpak\tfirst.starpak", "old\tbackup-0\tfirst.rpak", "old\tbackup-1\tfirst.opt.starpak"]
+    lines += ["old\tbackup-2\tfirst.starpak"]
+    (staging / "publish.journal").write_text("\n".join(lines) + "\n")
+    running = built / ".repackage-batch-0.repackage-lock"
+    running.write_bytes(b"")
+    invoke(exe, "-recover", built)
+    assert staging.is_dir(), "a build that is still running is left alone"
+    running.unlink()
+    invoke(exe, "-recover", built)
+    assert outputs(built) == before, "a stopped build leaves the outputs before it"
+
+    # A STARPAK that another package uses, or may use, stays.
+    build("second", True)
+    said = build("first", False)
+    assert (built / "first.opt.starpak").is_file() and "because second.rpak uses it" in said
+    build("first", True)
+    data = bytearray((built / "second.rpak").read_bytes())
+    data[7] |= 1
+    (built / "second.rpak").write_bytes(data)
+    said = build("first", False)
+    assert (built / "first.opt.starpak").is_file() and "second.rpak cannot be read" in said
+
+    for level in (1, 22):
+        build("packed", False, "packed", compressLevel=level)
+        assert (built / "packed.rpak").read_bytes()[7] & 0x80, f"compressLevel {level} compresses"
+    build("packed", False, "packed", compressLevel=0)
+    assert not (built / "packed.rpak").read_bytes()[7] & 0x80
+
+
 def main():
     parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
     parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
@@ -576,7 +653,9 @@ def main():
         bind_physics(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         skin_names(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, repeat build, Zstandard roundtrip, and negative cases passed.")
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        stream_files(args.executable, Path(directory))
+    print("v7/v8 atlas, engine types, creation time, native structure, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":

@@ -166,6 +166,8 @@ static partial class StudioCompiler
         if (textureCount == 0 && slots == 0 && families == 0)
             return [];
         // Counts are bounded by the file through TfTable; no extra caps.
+        if (textureCount == 0 && slots == 0)
+            return []; // a model of animations
         if (families < 1 || slots < 1 || textureCount < 1)
             throw new FormatException("Invalid TF|2 material catalog or texturegroup.");
         TfTable(mdl, textureStart, textureCount, 44);
@@ -361,29 +363,41 @@ static partial class StudioCompiler
             var otherFrames = new StudioPose[cellCount - 1][][];
             var cellAnimations = new NativeAnimationFeatures[cellCount];
             cellAnimations[0] = primary.Native!.Animations![0];
+            var motions = new Vector4[]?[cellCount];
+            motions[0] = primary.RootMotion;
             bool supported = true;
             for (int cell = 1; cell < cellCount; cell++)
             {
                 StudioClip? animation = Read(mdl.U16(grid + 2 * cell));
-                if (animation is null || animation.Frames.Length != primary.Frames.Length
-                    || animation.Fps != primary.Fps || animation.Additive != primary.Additive
-                    || animation.RootMotion is not null || primary.RootMotion is not null)
+                if (animation is null || animation.Additive != primary.Additive)
                 {
                     supported = false;
                     break;
                 }
+                motions[cell] = animation.RootMotion;
                 otherFrames[cell - 1] = animation.Frames;
                 cellAnimations[cell] = animation.Native!.Animations![0];
             }
             if (!supported)
             {
-                Console.Error.WriteLine($"ReMDL: skipped TF|2 sequence '{name}' with incompatible grid cells.");
+                Console.Error.WriteLine($"Warning: {name} blends an animation with a pose and is left out.");
                 continue;
             }
+            int length = otherFrames.Append(primary.Frames).Max(frames => frames.Length);
+            if (otherFrames.Append(primary.Frames).Any(frames => frames.Length != length))
+            {
+                Note($"$sequence {name} blends animations of different lengths. All get {length} frames.");
+                primary = primary with { Frames = ResampleFrames(primary.Frames, length) };
+                otherFrames = otherFrames.Select(frames => ResampleFrames(frames, length)).ToArray();
+            }
+            // An animation that stays in place takes part in a moving blend with no movement.
+            Vector4[][]? moving = motions.All(one => one is null) ? null
+                : motions.Select(one => one is null ? new Vector4[length] : ResampleMotion(one, length)).ToArray();
+            primary = primary with { RootMotion = moving?[0] };
             bool additive = (flags & 4) != 0;
             if (additive != primary.Additive)
             {
-                Console.Error.WriteLine($"ReMDL: skipped TF|2 sequence '{name}' with mismatched delta flags.");
+                Console.Error.WriteLine($"Warning: {name} does not agree with its animation on being added to a pose and is left out.");
                 continue;
             }
             exportedPoses = checked(exportedPoses + primary.Frames.Length * bones.Length * cellCount);
@@ -396,7 +410,7 @@ static partial class StudioCompiler
             StudioBlend? blend = cellCount == 1 ? null : new StudioBlend(width, height, otherFrames,
                 TfReadBlendAxis(mdl, sequence, 0, width, poseParameters, poseParameterCount, keys),
                 TfReadBlendAxis(mdl, sequence, 1, height, poseParameters, poseParameterCount,
-                    keys is { } keyStart ? keyStart + 4 * width : null));
+                    keys is { } keyStart ? keyStart + 4 * width : null), moving?[1..]);
             name = name.Length == 0 ? primary.Name : name;
             if (!names.Add(name))
                 name = TfUniqueAnimationName(name, names);

@@ -48,8 +48,8 @@ static partial class StudioCompiler
         if (options.TryGetValue("--blend", out var blendPath))
         {
             var blend = ReadAnimationOptions<SequenceBlendSource>(blendPath);
-            if (blend.Sources is null || blend.Sources.Length > 63)
-                throw new FormatException("Blend needs at most 63 additional sources.");
+            if (blend.Sources is null)
+                throw new FormatException("Blend needs its sources.");
             foreach (var source in blend.Sources)
             {
                 string path = Path.GetFullPath(source, Path.GetDirectoryName(LocalPath(blendPath))!);
@@ -74,7 +74,6 @@ static partial class StudioCompiler
         if (options.TryGetValue("--layers", out var layerFile))
         {
             var layers = ReadAnimationOptions<StudioAutoLayer[]>(layerFile);
-            if (layers.Length > 256) throw new FormatException("Too many animation layers.");
             foreach (var layer in layers)
                 tokens.AddRange(["autolayer", layer.Sequence, layer.Pose ?? "",
                     layer.Flags.ToString(CultureInfo.InvariantCulture),
@@ -127,17 +126,20 @@ static partial class StudioCompiler
     {
         ValidateBoneName(fields[1]);
         float start = Number(fields[2]), end = Number(fields[3]), loop = 0;
-        if (start > end) throw new FormatException("Pose parameter start is past its end.");
+        if (start > end) (start, end) = (end, start);
         for (int i = 4; i < fields.Length; i++)
         {
-            if (fields[i].Equals("wrap", StringComparison.OrdinalIgnoreCase) && loop == 0)
+            if (fields[i].Equals("wrap", StringComparison.OrdinalIgnoreCase))
                 loop = end - start;
-            else if (fields[i].Equals("loop", StringComparison.OrdinalIgnoreCase) && i + 1 < fields.Length && loop == 0)
+            else if (fields[i].Equals("loop", StringComparison.OrdinalIgnoreCase) && i + 1 < fields.Length)
             {
+                // A period of 0 is how a parameter without a loop is written.
                 loop = Number(fields[++i]);
-                if (loop <= 0) throw new FormatException("Pose loop period must be positive.");
+                if (loop < 0) throw new FormatException($"Pose parameter {fields[1]}: the loop period is below 0.");
             }
-            else throw new FormatException("Unsupported or repeated pose parameter option.");
+            else if (i == 4 && fields.Length == 5 && float.TryParse(fields[i], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out loop) && loop >= 0) { }
+            else throw new FormatException($"Pose parameter {fields[1]}: unknown option {fields[i]}.");
         }
         return new StudioPoseParameter(fields[1], start, end, loop);
     }
@@ -200,42 +202,5 @@ static partial class StudioCompiler
             if (parameter.Loop > 0) qc.Append(CultureInfo.InvariantCulture, $" loop {parameter.Loop:R}");
             qc.Append('\n');
         }
-    }
-
-    private static StudioPose[][] PrepareSequenceFrames(SequenceInput sequence, ParsedSmd animation,
-        StudioBone[] bones, Dictionary<string, AnimationAlias> aliases)
-    {
-        var frames = RemapFrames(animation, bones);
-        if (sequence.FirstFrame is { } first)
-        {
-            int last = sequence.LastFrame!.Value;
-            if (last >= frames.Length) throw new FormatException("Sequence frame range exceeds its source.");
-            frames = frames[first..(last + 1)];
-        }
-        if (sequence.Reverse) Array.Reverse(frames);
-        if (sequence.SubtractSource is { } path)
-        {
-            var reference = RemapFrames(ReadSmdSource(path, false, 1), bones);
-            if (sequence.SubtractFrame >= reference.Length)
-                throw new FormatException("Subtraction frame exceeds its source.");
-            var basis = reference[sequence.SubtractFrame];
-            foreach (var frame in frames)
-                for (int bone = 0; bone < bones.Length; bone++)
-                {
-                    var sample = frame[bone]; var rest = basis[bone];
-                    Quaternion inverse = Quaternion.Inverse(rest.Rotation);
-                    Quaternion delta = sequence.Post ? inverse * sample.Rotation : sample.Rotation * inverse;
-                    Vector3? scale = null;
-                    if (sample.Scale.HasValue || rest.Scale.HasValue)
-                    {
-                        Vector3 divisor = rest.Scale ?? Vector3.One;
-                        if (divisor.X == 0 || divisor.Y == 0 || divisor.Z == 0)
-                            throw new FormatException("Cannot subtract a pose with zero scale.");
-                        scale = (sample.Scale ?? Vector3.One) / divisor;
-                    }
-                    frame[bone] = new StudioPose(sample.Position - rest.Position, Quaternion.Normalize(delta), scale);
-                }
-        }
-        return frames;
     }
 }

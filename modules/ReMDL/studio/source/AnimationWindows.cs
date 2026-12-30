@@ -142,12 +142,18 @@ static partial class StudioCompiler
                 .Concat(Enumerable.Range(0, events.Length).Where(i => !string.IsNullOrEmpty(events[i].Name)
                     && WindowEventKind(events[i]) is not null))
                 .ToHashSet();
-            if (removed.Count == 0)
+            // Apex events can be longer than TF|2 stores. They mean nothing to TF|2 and must not stop the model.
+            int[] tooLong = Enumerable.Range(0, events.Length).Where(i => !removed.Contains(i)
+                && events[i].Options.Length >= SequenceEventOptionCapacity(53)).ToArray();
+            if (tooLong.Length != 0)
+                Note($"{clip.Name} loses {tooLong.Length} events with a text longer than TF|2 stores.");
+            if (removed.Count + tooLong.Length == 0)
                 return clip;
             foreach (int i in removed.Order())
                 Console.Error.WriteLine(FormattableString.Invariant(
                     $"Warning: {clip.Name}: animation window event omitted at cycle {events[i].Cycle:R}: ")
                     + $"\"{events[i].Options}\". The target has no script animation windows.");
+            removed.UnionWith(tooLong);
             return clip with { Events = events.Where((_, i) => !removed.Contains(i)).ToArray() };
         }).ToArray()
     };

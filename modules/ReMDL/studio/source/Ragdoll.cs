@@ -99,7 +99,8 @@ static partial class StudioCompiler
             solids[index] = new StudioRagdollSolid(bone, NumberOrNull(row, "mass"),
                 NumberOrNull(row, "inertia") ?? 1, NumberOrNull(row, "damping") ?? 0,
                 NumberOrNull(row, "rotdamping") ?? 0, Value(row, "surfaceprop") ?? "default",
-                Value(row, "parent") is { Length: > 0 } parent ? FindBone(parent) : null,
+                // A solid that names itself as its parent is a root.
+                Value(row, "parent") is { Length: > 0 } parent && FindBone(parent) != bone ? FindBone(parent) : null,
                 NumberOrNull(row, "massbias"));
         }
         int SolidBone(string? value)
@@ -239,8 +240,8 @@ static partial class StudioCompiler
 
     private static void ValidateRagdoll(StudioRagdoll ragdoll, StudioBone[] bones)
     {
-        if (ragdoll.Solids.Length is < 1 or > 32 || ragdoll.Solids[0].Bone != ragdoll.RootBone)
-            throw new FormatException("Ragdoll needs its root solid first and supports up to 32 solids.");
+        if (ragdoll.Solids.Length is < 1 or > 32)
+            throw new FormatException($"The ragdoll has {ragdoll.Solids.Length} solids. The format holds 1 to 32.");
         var byBone = new Dictionary<int, StudioRagdollSolid>();
         foreach (var solid in ragdoll.Solids)
         {
@@ -254,9 +255,8 @@ static partial class StudioCompiler
                 || !float.IsFinite(solid.Damping) || solid.Damping < 0
                 || !float.IsFinite(solid.RotDamping) || solid.RotDamping < 0)
                 throw new FormatException("Ragdoll inertia, mass or damping is invalid.");
-            if (solid.Bone == ragdoll.RootBone ? solid.Parent.HasValue
-                : solid.Parent is not int parent || parent == solid.Bone || !byBone.ContainsKey(parent))
-                throw new FormatException("Ragdoll parents must be earlier physical solids.");
+            if (solid.Parent is int parent && (parent == solid.Bone || solid.Bone == ragdoll.RootBone))
+                throw new FormatException($"The ragdoll part {bones[solid.Bone].Name} cannot hang on another part.");
         }
         var keys = new HashSet<(int Bone, int Axis)>();
         foreach (var rule in ragdoll.Constraints)

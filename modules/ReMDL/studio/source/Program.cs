@@ -295,7 +295,15 @@ static partial class StudioCompiler
             if (mode == "append" && tail.Length == 0)
                 throw new FormatException("append requires at least one source after --.");
             var (name, asset) = ReadQc(input, jobs, extraSources: tail.Select(LocalPath).ToArray(),
-                allowEmptyGeometry: !emitModel);
+                allowEmptyGeometry: selectedOutputs is null || !emitModel);
+            if (selectedOutputs is null && asset.Corners.Length == 0 && target != "tf2")
+            {
+                // The QC decides what is made: without a mesh there is a rig, and its animations when it has any.
+                if (target == "both")
+                    throw new FormatException("The model has no mesh. A model for both games needs at least one mesh.");
+                emitModel = false;
+                selectedOutputs = asset.Clips.Length == 0 ? ["rrig"] : ["rrig", "rseq"];
+            }
             if (emitModel)
             {
                 asset = AddCompileCollision(asset, options.GetValueOrDefault("--collision-proxy"),
@@ -483,8 +491,12 @@ static partial class StudioCompiler
             else
                 result.Add(match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value);
         }
-        if (!string.IsNullOrWhiteSpace(line[end..]))
-            throw new FormatException($"Invalid quoting in {line}");
+        // A quote without its pair opens a value that ends with the line. One at the very end closes nothing.
+        string rest = line[end..].Trim().TrimStart('"').Trim();
+        if (rest is "}" or "{")
+            result.Add(rest == "{" ? OpenBrace : CloseBrace);
+        else if (rest.Length != 0)
+            result.Add(rest);
         return result.ToArray();
     }
 
@@ -492,9 +504,14 @@ static partial class StudioCompiler
 
     private static float Number(string value)
     {
+        if (value.TrimStart('-', '+').StartsWith("nan", StringComparison.OrdinalIgnoreCase))
+        {
+            Note("a value is not a number (nan). 0 is used.");
+            return 0;
+        }
         if (!float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float result)
             || !float.IsFinite(result))
-            throw new FormatException($"Invalid finite SMD number: {value}");
+            throw new FormatException($"A number is expected instead of {value}.");
         return result;
     }
 }

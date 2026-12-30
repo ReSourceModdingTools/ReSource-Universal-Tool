@@ -49,8 +49,12 @@ static partial class StudioCompiler
         {
             var block = blocks[i];
             if (IsGeneratedCollisionBlock(block.Name))
-                throw new FormatException($"{source}: $collisiontext cannot contain {block.Name}. It is generated from "
-                    + "$collisionmodel or $collisionjoints and would be duplicated.");
+            {
+                if (!block.Name.Equals("animatedfriction", StringComparison.OrdinalIgnoreCase))
+                    Note($"{source}: the {block.Name} block of $collisiontext is left out. "
+                        + "$collisionmodel or $collisionjoints states it.");
+                continue;
+            }
             if (!block.Name.Equals("break", StringComparison.OrdinalIgnoreCase))
                 continue;
             string label = $"{source}: break block {i + 1}";

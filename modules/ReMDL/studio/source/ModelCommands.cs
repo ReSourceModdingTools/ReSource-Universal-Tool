@@ -94,7 +94,8 @@ static partial class StudioCompiler
             tokens.AddRange(row);
             tokens.Add(CloseBrace);
         }
-        var group = ParseTextureGroup(tokens.ToArray()) with { FamilyNames = skin.FamilyNames };
+        var group = (ParseTextureGroup(tokens.ToArray())
+            ?? throw new FormatException("A texture group needs at least 1 material.")) with { FamilyNames = skin.FamilyNames };
         if (group.FamilyNames is { } labels && (labels.Length != group.Families.Length || labels[0] is not null))
             throw new FormatException("familyNames must align with families, with null at index zero.");
         var text = new StringBuilder();

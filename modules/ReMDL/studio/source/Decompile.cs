@@ -82,9 +82,7 @@ static partial class StudioCompiler
             ? DecodeTfBodyGroups(model, bones)
             : DecodeApexBodyGroups(model,
                 ModelInput.Open(LocalPath(vgPath ?? Path.ChangeExtension(input, ".vg"))), bones);
-        if (groups.Length == 0 || !groups.SelectMany(group => group.Options).Any(option => option.Corners.Length != 0))
-            throw new FormatException("Model contains no supported LOD0 triangles.");
-
+        bool hasMesh = groups.SelectMany(group => group.Options).Any(option => option.Corners.Length != 0);
         string stem = Path.GetFileNameWithoutExtension(input);
         ValidateModelName(stem + ".mdl");
         var transitions = ReadTransitionTable(model, version);
@@ -93,12 +91,15 @@ static partial class StudioCompiler
             : DecodeApexClips(model, bones);
         if (!staticProp && !meshOnly && version == 54 && clips.Length == 0)
             Console.Error.WriteLine(
-                "No inline Apex clips recovered. Retail sequences may be stored separately as RSEQ.");
+                "The model holds no animations. An Apex model keeps them in separate files.");
+        if (!hasMesh && clips.Length == 0)
+            throw new FormatException("The model has no mesh and no animation, so there is nothing to export.");
 
         var files = new Dictionary<string, byte[]>();
         var qc = new StringBuilder(CreateQc(modelName ?? stem + ".mdl", stem + ".smd", bones, staticProp, defineBone,
             includeBody: false));
-        AppendEditableBodies(qc, files, stem, bones, groups, jobs);
+        if (hasMesh)
+            AppendEditableBodies(qc, files, stem, bones, groups, jobs);
         AppendPoseParameterQc(qc, ReadPoseParameters(model, version));
         AppendNativeRigQc(qc, files, stem, bones, ReadNativeAttachments(model, version, bones));
         AppendMaterialQc(qc, version == 53 ? DecodeTfSkinGroup(model) : DecodeApexSkinGroup(model),
@@ -149,9 +150,6 @@ static partial class StudioCompiler
             var collision = ReadModelCollision(model, version, bones, phyPath);
             if (collision is not null)
             {
-                if (!staticProp && collision.Ragdoll is null)
-                    throw new FormatException("This nonstatic model uses an unsupported rigid PHY binding. "
-                        + "Use --no-collision to omit physics.");
                 files.Add(".collision.smd", Encoding.ASCII.GetBytes(WriteCollisionSmd(bones, collision)));
                 qc.Append(collision.Ragdoll is null ? CollisionQc(stem + ".collision.smd", collision.Mass)
                     : ArticulatedQc(stem + ".collision.smd", collision, bones));
@@ -279,8 +277,6 @@ static partial class StudioCompiler
         var (model, version, bones, staticProp) = ReadModel(input);
         var collision = ReadModelCollision(model, version, bones, phyPath)
             ?? throw new FormatException("The model has no supported native PHY collision.");
-        if (!staticProp && collision.Ragdoll is null)
-            throw new FormatException("This nonstatic model uses an unsupported rigid PHY binding.");
         string stem = Path.GetFileNameWithoutExtension(input);
         ValidateModelName(stem + ".mdl");
         string name = stem + ".collision.smd";
@@ -418,18 +414,24 @@ static partial class StudioCompiler
             qc.Append(CultureInfo.InvariantCulture,
                 $"  autolayer \"{layer.Sequence}\" \"{layer.Pose ?? ""}\" {layer.Flags} "
                 + $"{layer.Start:R} {layer.Peak:R} {layer.Tail:R} {layer.End:R}\n");
-        if (clip.RootMotion is { } motion)
+        if (clip.RootMotion is { } primaryMotion)
         {
-            var text = new StringBuilder();
-            for (int i = 0; i < motion.Length; i++)
+            qc.Append("  rootmotion");
+            Vector4[][] cells = [primaryMotion, .. clip.Blend?.AdditionalMotion ?? []];
+            for (int cell = 0; cell < cells.Length; cell++)
             {
-                var sample = motion[i];
-                text.Append(CultureInfo.InvariantCulture,
-                    $"{i} {sample.Y:R} {-sample.X:R} {sample.Z:R} {sample.W:R}\n");
+                var text = new StringBuilder();
+                for (int i = 0; i < cells[cell].Length; i++)
+                {
+                    var sample = cells[cell][i];
+                    text.Append(CultureInfo.InvariantCulture,
+                        $"{i} {sample.Y:R} {-sample.X:R} {sample.Z:R} {sample.W:R}\n");
+                }
+                string suffix = clipSuffix + (cell == 0 ? "" : $"-blend-{cell:D2}") + ".motion";
+                files.Add(suffix, Encoding.ASCII.GetBytes(text.ToString()));
+                qc.Append($" \"{stem}{suffix}\"");
             }
-            string suffix = clipSuffix + ".motion";
-            files.Add(suffix, Encoding.ASCII.GetBytes(text.ToString()));
-            qc.Append($"  rootmotion \"{stem}{suffix}\"\n");
+            qc.Append('\n');
         }
         if (clip.IkLocks is { } locks)
         {

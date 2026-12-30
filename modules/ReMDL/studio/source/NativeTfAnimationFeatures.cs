@@ -87,7 +87,11 @@ static partial class StudioCompiler
     {
         var source = ModelInput.FromBytes(rule.SourceCompressed!); source.Check(0, 36);
         var shape = CompressedIkShape(frames, rule.FirstFrame, rule.Start, rule.Peak, rule.Tail, rule.End);
-        if (shape.First != 0) throw new FormatException("Source IK has no signed S3 auxiliary table representation.");
+        // A window that ends before it starts never gives the rule any weight, so its errors are never read. Season 3
+        // still finds the table through the window: every section it can name holds zeros.
+        if (shape.First != 0)
+            return new NativeCompressedIk(new float[6], ApexSectionFrames,
+                Enumerable.Range(0, 1 - shape.First).Select(_ => new byte[12]).ToArray(), shape.First);
         int count = SourceIkCount(frames, rule);
         var scales = Enumerable.Range(0, 6).Select(i => source.F32(i * 4)).ToArray(); NativeFinite(scales);
         var axes = new float[6][];

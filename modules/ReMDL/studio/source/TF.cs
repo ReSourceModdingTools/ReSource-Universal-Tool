@@ -8,15 +8,14 @@ static partial class StudioCompiler
     // remain at the beginning of each embedded file.
     static IReadOnlyDictionary<string, byte[]> EmitTf(string modelName, StudioAsset asset, bool parallel)
     {
-        if (asset.Lods is { Length: > 0 })
-            throw new FormatException("The TF|2 VTX writer cannot encode authored $lod replacements yet.");
         asset = OmitAnimationWindows(asset);
         ValidateAnimationLayers(asset);
         if (asset.Clips.Length > 0 && asset.Bones.Length > 255)
             throw new FormatException("TF|2 animation tracks support at most 255 bones.");
         StudioBodyGroup[] groups = asset.BodyGroups ??
             [new StudioBodyGroup("body", [new StudioBodyOption("reference.smd", asset.Corners)])];
-        var (geometry, materials, corners) = TfBuildGeometry(groups, asset.SkinGroup, asset.MaterialPaths);
+        var (geometry, materials, corners) = TfBuildGeometry(groups, asset.Lods ?? [],
+            asset.SkinGroup, asset.MaterialPaths);
         TfMesh[] meshes = geometry.SelectMany(group => group.Options)
             .SelectMany(option => option.Meshes).ToArray();
 
@@ -25,36 +24,52 @@ static partial class StudioCompiler
             internalName = internalName[7..];
         if (!internalName.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
             internalName += ".mdl";
+        float[] distances = [0, .. (asset.Lods ?? []).Select(level => level.Distance)];
+        if (corners.Length == 0)
+        {
+            // A model of animations has no bodies, materials or vertex data, the same as the game's own ones.
+            var posed = new Matrix4x4[asset.Bones.Length];
+            var resolved = new bool[asset.Bones.Length];
+            for (int i = 0; i < posed.Length; i++)
+                TfBindMatrix(i, asset.Bones, posed, resolved);
+            var joints = TfBounds(posed.Select(bone => new Corner(bone.Translation, Vector3.UnitZ, default, ""))
+                .ToArray());
+            return new Dictionary<string, byte[]>
+            {
+                [".mdl"] = TfMdl(internalName, asset, geometry, materials, joints.Low, joints.High, [], [])
+            };
+        }
         var bounds = TfBounds(corners);
         byte[] vtx;
         byte[] vvd;
         if (corners.Length >= 4096 && parallel)
         {
-            Task<byte[]> topology = Task.Run(() => TfVtx(geometry, asset.StaticProp));
-            Task<byte[]> vertices = Task.Run(() => TfVvd(meshes, corners.Length));
+            Task<byte[]> topology = Task.Run(() => TfVtx(geometry, distances, asset.StaticProp));
+            Task<byte[]> vertices = Task.Run(() => TfVvd(meshes, corners.Length, distances.Length));
             Task.WhenAll(topology, vertices).GetAwaiter().GetResult();
             vtx = topology.Result;
             vvd = vertices.Result;
         }
         else
         {
-            vtx = TfVtx(geometry, asset.StaticProp);
-            vvd = TfVvd(meshes, corners.Length);
+            vtx = TfVtx(geometry, distances, asset.StaticProp);
+            vvd = TfVvd(meshes, corners.Length, distances.Length);
         }
         byte[] mdl = TfMdl(internalName, asset, geometry, materials, bounds.Low, bounds.High, vtx, vvd);
         return new Dictionary<string, byte[]> { [".mdl"] = mdl };
     }
 
-    private sealed record TfMesh(int Slot, Corner[] Corners);
+    // The vertices of every detail level follow each other. A range per level says which ones it draws.
+    private sealed record TfMesh(int Slot, Corner[] Corners, (int Start, int Count)[] Levels);
     private sealed record TfOption(string Name, TfMesh[] Meshes, int VertexStart, int VertexCount);
     private sealed record TfGroup(string Name, TfOption[] Options, int SelectionBase);
     private sealed record TfMaterials(string[] Names, string[] Paths, ushort[][] Families);
 
     private static (TfGroup[] Groups, TfMaterials Materials, Corner[] Corners) TfBuildGeometry(
-        StudioBodyGroup[] bodies, StudioSkinGroup? skins, string[]? paths)
+        StudioBodyGroup[] bodies, StudioLod[] lods, StudioSkinGroup? skins, string[]? paths)
     {
-        if (bodies.Length is < 1 or > 1024)
-            throw new FormatException("TF|2 bodygroup count is outside the supported range.");
+        if (lods.Any(level => level.Bodies.Length != bodies.Length))
+            throw new FormatException("A detail level does not have the same body groups as the model.");
 
         static string MaterialName(string name)
         {
@@ -63,11 +78,9 @@ static partial class StudioCompiler
             return name.Replace('\\', '/');
         }
 
-        if (skins is { Families.Length: < 1 or > 1024 })
-            throw new FormatException("TF|2 skin family count is outside the supported range.");
         string[][] families = skins?.Families ?? [Array.Empty<string>()];
         int explicitSlots = families[0].Length;
-        if (explicitSlots > 4096 || families.Any(row => row.Length != explicitSlots))
+        if (families.Any(row => row.Length != explicitSlots))
             throw new FormatException("TF|2 skin rows must have matching slot counts.");
         var order = families[0].Select(MaterialName).ToList();
         var slots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -78,47 +91,55 @@ static partial class StudioCompiler
         var groups = new TfGroup[bodies.Length];
         var corners = new List<Corner>();
         int selection = 1;
-        int modelCount = 0;
-        int meshCount = 0;
         for (int b = 0; b < bodies.Length; b++)
         {
             StudioBodyGroup body = bodies[b];
-            if (body.Options.Length is < 1 or > 1024 || (modelCount += body.Options.Length) > 4096)
-                throw new FormatException("TF|2 model alternative count is outside the supported range.");
+            if (body.Options.Length == 0)
+                throw new FormatException($"Body group {body.Name} is empty.");
             var options = new TfOption[body.Options.Length];
             for (int m = 0; m < options.Length; m++)
             {
                 StudioBodyOption option = body.Options[m];
-                if (option.Corners.Length % 3 != 0 || option.Corners.Length > MaxDecodedCorners - corners.Count)
-                    throw new FormatException("TF|2 model alternatives exceed the triangle budget.");
-                var grouped = new Dictionary<int, List<Corner>>();
-                for (int i = 0; i < option.Corners.Length; i += 3)
-                {
-                    string material = MaterialName(option.Corners[i].Material);
-                    if (!slots.TryGetValue(material, out int slot))
+                Corner[][] levels = [option.Corners, .. lods.Select(level => level.Bodies[b].Options[m].Corners)];
+                if (levels.Any(level => level.Length % 3 != 0)
+                    || levels.Sum(level => (long)level.Length) > MaxDecodedCorners - corners.Count)
+                    throw new FormatException($"{option.Name} has more triangles than fit in memory.");
+                var grouped = new Dictionary<int, List<(List<Corner> Corners, (int Start, int Count)[] Levels)>>();
+                for (int level = 0; level < levels.Length; level++)
+                    for (int i = 0; i < levels[level].Length; i += 3)
                     {
-                        slot = order.Count;
-                        slots.Add(material, slot);
-                        order.Add(material);
+                        string material = MaterialName(levels[level][i].Material);
+                        if (!slots.TryGetValue(material, out int slot))
+                        {
+                            slot = order.Count;
+                            slots.Add(material, slot);
+                            order.Add(material);
+                        }
+                        if (!grouped.TryGetValue(slot, out var parts))
+                            grouped.Add(slot, parts = []);
+                        // Triangles state their vertices in 16 bits, so a larger mesh continues in another one.
+                        if (parts.Count == 0 || parts[^1].Corners.Count + 3 > ushort.MaxValue)
+                            parts.Add(([], new (int, int)[levels.Length]));
+                        var (list, ranges) = parts[^1];
+                        if (ranges[level].Count == 0)
+                            ranges[level].Start = list.Count;
+                        ranges[level].Count += 3;
+                        list.Add(levels[level][i]);
+                        list.Add(levels[level][i + 1]);
+                        list.Add(levels[level][i + 2]);
                     }
-                    if (!grouped.TryGetValue(slot, out var list))
-                        grouped.Add(slot, list = new List<Corner>());
-                    list.Add(option.Corners[i]);
-                    list.Add(option.Corners[i + 1]);
-                    list.Add(option.Corners[i + 2]);
-                }
-                TfMesh[] meshes = grouped.SelectMany(entry => entry.Value.Chunk(ushort.MaxValue)
-                    .Select(chunk => new TfMesh(entry.Key, chunk))).ToArray();
-                if ((meshCount += meshes.Length) > 4096)
-                    throw new FormatException("TF|2 material mesh section count exceeds 4,096.");
-                options[m] = new TfOption(option.Name, meshes, corners.Count, option.Corners.Length);
-                corners.AddRange(option.Corners);
+                TfMesh[] meshes = grouped.SelectMany(entry => entry.Value
+                    .Select(part => new TfMesh(entry.Key, part.Corners.ToArray(), part.Levels))).ToArray();
+                int first = corners.Count;
+                foreach (var mesh in meshes)
+                    corners.AddRange(mesh.Corners);
+                options[m] = new TfOption(option.Name, meshes, first, corners.Count - first);
             }
             groups[b] = new TfGroup(body.Name, options, selection);
             selection = checked(selection * options.Length);
         }
-        if (corners.Count == 0 || order.Count is < 1 or > 4096)
-            throw new FormatException("TF|2 models need geometry and between 1 and 4,096 material slots.");
+        if (corners.Count == 0)
+            groups = [];
 
         var names = new List<string>();
         var materialIds = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase);
@@ -131,8 +152,8 @@ static partial class StudioCompiler
                 string name = f == 0 || slot >= explicitSlots ? order[slot] : MaterialName(families[f][slot]);
                 if (!materialIds.TryGetValue(name, out ushort materialId))
                 {
-                    if (names.Count >= 4096)
-                        throw new FormatException("TF|2 material catalog count exceeds 4,096.");
+                    if (names.Count > ushort.MaxValue)
+                        throw new FormatException("A TF|2 model can name up to 65,536 materials.");
                     materialIds.Add(name, materialId = (ushort)names.Count);
                     names.Add(name);
                 }
@@ -141,8 +162,6 @@ static partial class StudioCompiler
         }
         string[] folders = (paths ?? []).Select(path => path.Replace('\\', '/'))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (folders.Length > 256)
-            throw new FormatException("TF|2 material search path count exceeds 256.");
         return (groups, new TfMaterials(names.ToArray(), folders.Length == 0 ? [string.Empty] : folders, refs),
             corners.ToArray());
     }
@@ -294,7 +313,7 @@ static partial class StudioCompiler
                     mdl.Int(mesh + 32, meshId++);
                     mdl.Vector(mesh + 36, meshBounds.Low * 0.5f + meshBounds.High * 0.5f);
                     for (int lod = 0; lod < 8; lod++)
-                        mdl.Int(mesh + 52 + lod * 4, vertices.Length);
+                        mdl.Int(mesh + 52 + lod * 4, vertices.Length); // every level keeps all vertices loaded
                     meshVertexBase += vertices.Length;
                 }
             }
@@ -356,10 +375,13 @@ static partial class StudioCompiler
 
         int vtxOffset = mdl.Append(vtx);
         int vvdOffset = mdl.Append(vvd);
-        mdl.Int(0x1ac, vtxOffset);
-        mdl.Int(0x1b0, vvdOffset);
-        mdl.Int(0x1bc, vtx.Length);
-        mdl.Int(0x1c0, vvd.Length);
+        if (vtx.Length != 0)
+        {
+            mdl.Int(0x1ac, vtxOffset);
+            mdl.Int(0x1b0, vvdOffset);
+            mdl.Int(0x1bc, vtx.Length);
+            mdl.Int(0x1c0, vvd.Length);
+        }
         mdl.Int(0x1cc, vtxOffset);
         if (asset.Metadata is not { Followers.Count: > 0 })
             mdl.Int(0x1d8, vtxOffset); // Empty bone follower list.
@@ -368,14 +390,17 @@ static partial class StudioCompiler
         byte[] output = mdl.ToArray();
         int checksum = BinaryPrimitives.ReadInt32LittleEndian(SHA256.HashData(output));
         BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(8), checksum);
-        BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(vtxOffset + 16), checksum);
-        BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(vvdOffset + 8), checksum);
+        if (vtx.Length != 0)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(vtxOffset + 16), checksum);
+            BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(vvdOffset + 8), checksum);
+        }
         if (physicsOffset != 0)
             BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(physicsOffset + 12), checksum);
         return output;
     }
 
-    static byte[] TfVtx(TfGroup[] geometry, bool staticProp)
+    static byte[] TfVtx(TfGroup[] geometry, float[] distances, bool staticProp)
     {
         using var vtx = new TfBuffer();
         vtx.Reserve(36);
@@ -385,7 +410,7 @@ static partial class StudioCompiler
         vtx.Short(8, 160);
         vtx.Short(10, 9);
         vtx.Int(12, 3);
-        vtx.Int(20, 1);
+        vtx.Int(20, distances.Length);
         vtx.Int(28, geometry.Length);
         vtx.Int(32, bodies);
         for (int group = 0; group < geometry.Length; group++)
@@ -398,17 +423,21 @@ static partial class StudioCompiler
             for (int i = 0; i < options.Length; i++)
             {
                 int model = models + i * 8;
-                int lod = vtx.Reserve(12);
-                vtx.Int(model, 1);
-                vtx.Int(model + 4, lod - model);
-                TfWriteVtxMeshes(vtx, lod, options[i].Meshes, staticProp);
+                int lods = vtx.Reserve(12 * distances.Length);
+                vtx.Int(model, distances.Length);
+                vtx.Int(model + 4, lods - model);
+                for (int level = 0; level < distances.Length; level++)
+                {
+                    vtx.Float(lods + 12 * level + 8, distances[level]);
+                    TfWriteVtxMeshes(vtx, lods + 12 * level, options[i].Meshes, level, staticProp);
+                }
             }
         }
-        vtx.Int(24, vtx.Reserve(8)); // one empty material-replacement list
+        vtx.Int(24, vtx.Reserve(8 * distances.Length)); // an empty material replacement list per level
         return vtx.ToArray();
     }
 
-    private static void TfWriteVtxMeshes(TfBuffer vtx, int lod, TfMesh[] meshes, bool staticProp)
+    private static void TfWriteVtxMeshes(TfBuffer vtx, int lod, TfMesh[] meshes, int level, bool staticProp)
     {
         const int meshBytes = 9;
         const int stripGroupBytes = 33;
@@ -421,7 +450,9 @@ static partial class StudioCompiler
         vtx.Int(lod + 4, meshTable - lod);
         for (int i = 0; i < meshes.Length; i++)
         {
-            int count = meshes[i].Corners.Length;
+            var (start, count) = meshes[i].Levels[level];
+            if (count == 0)
+                continue; // the level does not draw this mesh
             int mesh = meshTable + i * meshBytes;
             int group = groupTable + i * stripGroupBytes;
             int strip = stripTable + i * stripBytes;
@@ -444,8 +475,8 @@ static partial class StudioCompiler
             for (int vertexIndex = 0; vertexIndex < count; vertexIndex++)
             {
                 int vertex = vertices + vertexIndex * stripVertexBytes;
-                vtx.Short(vertex + 4, (ushort)vertexIndex);
-                BoneWeight[] weights = TfWeights(meshes[i].Corners[vertexIndex]);
+                vtx.Short(vertex + 4, (ushort)(start + vertexIndex));
+                BoneWeight[] weights = TfWeights(meshes[i].Corners[start + vertexIndex]);
                 vtx.Byte(vertex + 3, (byte)weights.Length);
                 for (int j = 0; j < weights.Length; j++)
                 {
@@ -463,7 +494,7 @@ static partial class StudioCompiler
         }
     }
 
-    static byte[] TfVvd(TfMesh[] meshes, int vertexCount)
+    static byte[] TfVvd(TfMesh[] meshes, int vertexCount, int levels)
     {
         using var vvd = new TfBuffer();
         const int vertexBytes = 48;
@@ -473,7 +504,7 @@ static partial class StudioCompiler
         int tangents = vvd.Reserve(checked(vertexCount * tangentBytes));
         vvd.Int(0, 0x56534449); // IDSV
         vvd.Int(4, 4);
-        vvd.Int(12, 1);
+        vvd.Int(12, levels);
         for (int lod = 0; lod < 8; lod++)
             vvd.Int(16 + lod * 4, vertexCount);
         vvd.Int(52, vertices);
@@ -540,9 +571,14 @@ static partial class StudioCompiler
     private static BoneWeight[] TfWeights(Corner corner)
     {
         BoneWeight[] weights = corner.Weights ?? TfRootWeight;
-        if (weights.Length is < 1 or > 3)
-            throw new FormatException("TF|2 VVD supports 1–3 influences per vertex.");
-        return weights;
+        if (weights.Length == 0)
+            throw new FormatException("A vertex follows no bone.");
+        if (weights.Length <= 3)
+            return weights;
+        // A TF|2 vertex stores 3 bones, so the strongest ones share the whole weight.
+        BoneWeight[] kept = weights.OrderByDescending(weight => weight.Weight).Take(3).ToArray();
+        float total = kept.Sum(weight => weight.Weight);
+        return kept.Select(weight => weight with { Weight = weight.Weight / total }).ToArray();
     }
 
     private static void TfBindMatrix(int index, StudioBone[] bones, Matrix4x4[] world, bool[] written)
@@ -587,10 +623,8 @@ static partial class StudioCompiler
             });
             if (clip.Blend is not { } blend)
                 continue;
-            if (clip.RootMotion is not null)
-                throw new FormatException("TF|2 root motion on blend grids requires per-cell movement data.");
             int cellCount = checked(blend.Width * blend.Height);
-            if (blend.Width < 1 || blend.Height < 1 || cellCount > 256
+            if (blend.Width < 1 || blend.Height < 1 || cellCount < 1
                 || blend.AdditionalFrames.Length != cellCount - 1)
                 throw new FormatException("Invalid TF|2 blend grid.");
             if (blend.AdditionalFrames.Any(cell => cell.Length != clip.Frames.Length))
@@ -600,14 +634,16 @@ static partial class StudioCompiler
                 {
                     Name = $"{clip.Name}_blend_{i + 1}",
                     Frames = blend.AdditionalFrames[i],
+                    RootMotion = blend.AdditionalMotion?[i] ?? clip.RootMotion,
                     Blend = null,
                     Native = clip.Native is { } native
                         ? native with { Animations = native.Animations is { } cellRows ? [cellRows[i + 1]] : null }
                         : null
                 });
         }
-        if (animations.Count > 1024)
-            throw new FormatException("TF|2 model exceeds the animation descriptor limit.");
+        // Sequences state their animations in 16 bits.
+        if (animations.Count > short.MaxValue)
+            throw new FormatException("A TF|2 model holds up to 32,767 animations.");
         return animations.ToArray();
     }
 
@@ -893,8 +929,8 @@ static partial class StudioCompiler
     private static void TfWriteRootMotion(TfBuffer mdl, int animation, StudioClip clip)
     {
         Vector4[] motion = clip.RootMotion!;
-        if (motion.Length != clip.Frames.Length || motion.Length > 4096)
-            throw new FormatException("TF|2 frame movement requires one sample per frame and at most 4,096 frames.");
+        if (motion.Length != clip.Frames.Length)
+            throw new FormatException($"The movement of {clip.Name} does not have 1 row per frame.");
         int track = mdl.Reserve(24);
         mdl.Int(animation + 28, track - animation);
         var values = new float[motion.Length + 1];

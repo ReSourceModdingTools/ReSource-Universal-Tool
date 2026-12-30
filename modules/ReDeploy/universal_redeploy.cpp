@@ -12,6 +12,7 @@ namespace rsr
 namespace universal_internal
 {
 #include "foundation/plate_ui.inl"
+#include "plugins/replug_ui.inl"
 #include "redeploy_ui.inl"
 } // namespace universal_internal
 } // namespace rsr

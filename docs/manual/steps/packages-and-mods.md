@@ -1,6 +1,6 @@
 # Packages, mods and plugins
 
-RePackage builds RPAK files, ReDeploy installs and checks mods, and RePlug installs game plugins.
+RePackage builds RPAK files, ReDeploy installs and checks mods and game plugins.
 
 Labels of buttons and panels are the ones RUT shows. For the numbers and names behind these jobs, see the [contents](../README.md).
 
@@ -20,7 +20,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReDeploy: looking inside a mod](#redeploy-looking-inside-a-mod)
 - [ReDeploy: conflicts between mods](#redeploy-conflicts-between-mods)
 - [ReDeploy: undo with history](#redeploy-undo-with-history)
-- [RePlug: install and undo](#replug-install-and-undo)
+- [ReDeploy: install and undo plugins](#redeploy-install-and-undo-plugins)
 
 ## RePackage: build your first package
 
@@ -178,45 +178,45 @@ What a build needs, how to read its log and what to do with the files.
 
 Details, files, checks and problems of a mod.
 
-1. **The details.** Playlists shows the game modes in which the mod's packages load. ConVars counts the game settings it adds. Localization counts its text files.
-2. **Files.** Click Files. Files lists everything in the mod folder, sorted into groups.
-3. **Read the file list.** Scope shows how the game uses a file. Mod files describe the mod or are packages. The game finds Search path files by their path. Override files replace a game file. Owner names the mod whose copy the game uses.
-4. **Check for changed files.** Tick Verify hashes. Some mods include a list with a hash for each file. A hash is a fingerprint of the file's contents. Verify hashes compares every file with that list to find damaged or edited files. This can take a while with big mods.
-5. **Read the result.** The Hash column says Verified for files that match and Modified for files changed after the mod was built. Undeclared means that the mod's own list does not mention the file.
+1. **The details.** Playlists shows the game modes in which the mod's packages load. ConVars counts the game settings it adds. Files counts its files, and says after Validate whether they are fine.
+2. **Files.** Click Show files, then Files. Files lists everything in the mod folder, sorted into groups.
+3. **Read the file list.** Scope shows how the game uses a file. Mod files describe the mod or are packages. The game finds Search path files by their path. Override files replace a game file. Used from names the mod whose copy the game uses.
+4. **Check for changed files.** Click Validate. Validate compares every file with the list that its mod was built with, to find damaged or edited files. This can take a while with big mods.
+5. **Read the result.** The State column says Fine for files that match and Changed for files changed after the mod was built. Not known means that the mod's own list does not mention the file.
 6. **Conflicts of this mod.** Click Conflicts. This tab shows only the conflicts that involve the selected mod.
 7. **Issues.** Click Issues. Issues lists problems inside the mod.
-8. **Load cost.** Load cost shows how much memory your mods' packages (.rpak files) take up all the time. With real mods you see a bar and sizes here.
+8. **Memory.** Memory shows how much memory your mods' packages (.rpak files) take up all the time. With real mods you see a bar and sizes here.
 
 ## ReDeploy: conflicts between mods
 
 Why mods conflict and how to solve it.
 
 1. **What a conflict is.** A conflict means that 2 mods contain a file with the same path. The game uses one and ignores the other. This can be harmless, or it can leave a mod only half working.
-2. **Shared file.** Click the Shared file row. The game finds a Shared file by its path. Winner names it, and Mods names every mod involved. Click the row to jump to the winner.
+2. **File conflict.** Click the File conflict row. The game finds this file by its path. The row names the winner, and Mods names every mod involved. Click the row to jump to the winner.
 3. **Override file.** Click the Override file row. An Override file replaces a file of the game. These follow a priority, not the load order.
 4. **Other kinds.** Duplicate id means that 2 mods use the same id. Same pak name means that 2 mods contain a package with the same name.
-5. **Solve it.** The simplest solution is to switch off the mod you need less. The Override file conflict then disappears.
-6. **Why the other row stays.** The Shared file row is still there, because the game can still find search path files of a mod that is switched off. To remove them completely, move the mod's folder out of the mods folder and click Rescan.
+5. **Solve it.** Resolve conflict asks which mod wins each file that 2 mods change. Pick a mod and apply it, or switch off the mod you need less. The Override file conflict then disappears.
+6. **Why the other row stays.** The File conflict row is still there, because the game can still find search path files of a mod that is switched off. To take them out completely, select the mod and click Remove. Roll back brings it back.
 7. **When you need both.** To use 2 conflicting mods together, their files have to be merged into 1 mod. The Mods column tells you which ones to look at.
 
 ## ReDeploy: undo with history
 
 How backups and Roll back work.
 
-1. **Every change is kept.** Before each change, ReDeploy copies the files it will touch into a backup folder. Its path is shown at the top of History.
+1. **Every change is kept.** Before each change, ReDeploy copies the files it will touch into a backup folder. Changes to mods and to plugins are in the same list. More has a line that opens each backup folder.
 2. **Roll it back.** Click Roll back. Roll back undoes 1 change. ReDeploy refuses if the files have changed again since then, so that newer work is not lost. In that case, undo the newer change first.
 3. **After the undo.** The change now says Rolled back. The undo is a change too, so it is also in the list.
-4. **If something goes wrong.** Messages appear above the file list, and Dismiss closes them. The usual cause is that the game is still running. Close it and try again.
-5. **Install a mod.** Install mod folder accepts a mod folder, or an export folder that contains a mods folder. You can also drop the folder on this page. ReDeploy first shows which files would change. Nothing is written until you press Install.
+4. **If something goes wrong.** Messages appear at the top of the right side, and Dismiss closes them. The usual cause is that the game is still running. Close it and try again.
+5. **Install a mod.** Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts a mod folder, or an export folder that contains a mods folder. You can also drop the folder on this page. ReDeploy first shows which files would change. Nothing is written until you press Install.
 
-## RePlug: install and undo
+## ReDeploy: install and undo plugins
 
 How plugins are installed, what is refused and how Roll back works.
 
-1. **Install a plugin.** Install plugin DLL asks for 1 or more DLL files and adds them to the end of the load order. If a plugin needs another one, install the needed one first.
-2. **The checks.** Before anything is written, RePlug checks that the file is a 64-bit Windows DLL and has the parts this game expects from a plugin. If not, the cartridge pops out, the reason is shown and nothing changes.
-3. **Updating a plugin.** Installing a DLL whose name is already in the rack replaces the old file. RePlug keeps the replaced file and puts it back if you remove the plugin later.
-4. **Make a change.** Click Remove plugin.
-5. **Roll it back.** Click Roll back. Roll back undoes 1 change. RePlug refuses if the files have changed again since then, so that newer work is not lost. In that case, undo the newer change first.
+1. **Install a plugin.** Press Add, then Plugin file at the end of the list. It asks for 1 or more DLL files and adds them to the end of the load order. You can also drop them on this page. If a plugin needs another one, install the needed one first.
+2. **The checks.** Before anything is written, ReDeploy checks that the file is a 64-bit Windows DLL and has the parts this game expects from a plugin. If not, the reason is shown and nothing changes.
+3. **Updating a plugin.** Installing a DLL whose name is already installed replaces the old file. ReDeploy keeps the replaced file and puts it back if you remove the plugin later.
+4. **Make a change.** Select a plugin and click Remove.
+5. **Roll it back.** Click Roll back. Roll back undoes 1 change. ReDeploy refuses if the files have changed again since then, so that newer work is not lost. In that case, undo the newer change first.
 6. **After the undo.** The change now says Rolled back. The undo is a change too, so it is also in the list.
-7. **If something goes wrong.** Messages appear at the top of the rack. Click one to close it. The usual cause is that the game is still running. Close it and try again.
+7. **If something goes wrong.** Messages appear at the top of the right side, and Dismiss closes them. The usual cause is that the game is still running. Close it and try again.

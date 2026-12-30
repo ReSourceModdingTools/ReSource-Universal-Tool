@@ -221,7 +221,7 @@ void test_convert()
     Fixture f("convert");
     f.install();
     fs::remove(f.plugin());
-    f.refuse("Install it in RePlug");
+    f.refuse("Install it in ReDeploy");
     fs::remove(f.base / "r5apex.exe");
     f.refuse("no game was found");
     write(f.base / "r5apex.exe", bytes("x"));

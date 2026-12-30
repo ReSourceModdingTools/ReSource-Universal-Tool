@@ -127,7 +127,7 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
         heading(state.editing_entity ? "3. Apply to the placed trigger" : "3. Add to your map");
         std::string validation;
         bool valid = validate_trigger_draft(state.draft, validation);
-        ImGui::BeginDisabled(!can_place || !valid || rb_triggers::draft_only(state.draft.classname));
+        ImGui::BeginDisabled(!can_place || !valid);
         ImGui::PushStyleColor(ImGuiCol_Button, {.08f, .38f, .46f, 1});
         if (ImGui::Button(state.editing_entity ? "Apply changes to placed trigger" : "Add trigger to map",
                           {-1, ImGui::GetFontSize() * 2.2f}))

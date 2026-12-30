@@ -404,6 +404,15 @@ inline void outputs_list(State &s, ObjectId id, bool can_edit)
 }
 
 // ------------------------------------------------------------------ panels
+// What a new trigger of the class starts with; empty for every other class.
+inline std::map<std::string, std::string> trigger_start_values(const std::string &classname)
+{
+    TriggerDraft draft;
+    std::string error;
+    set_trigger_draft_class(draft, classname, error);
+    return error.empty() && draft.classname == classname ? std::move(draft.properties)
+                                                         : std::map<std::string, std::string>{};
+}
 // Keys of the armed class before it is placed. Another class starts from its own defaults.
 inline void next_settings(State &s, const char *title, const std::string &armed, Entity &settings, bool turns,
                           bool can_edit)
@@ -414,6 +423,8 @@ inline void next_settings(State &s, const char *title, const std::string &armed,
     {
         settings = {};
         settings.set_property("classname", armed);
+        for (const auto &[key, value] : trigger_start_values(armed))
+            settings.set_property(key, value);
     }
     ImGui::PushID(title);
     if (panel_ui::group(title))
@@ -522,6 +533,9 @@ inline void trigger_panel(State &s, bool can_edit)
                 if (!x)
                     return false;
                 x->set_property("classname", to);
+                for (const auto &[key, value] : trigger_start_values(to))
+                    if (x->property(key).empty())
+                        x->set_property(key, value);
                 std::erase_if(x->properties, [&](const auto &p) {
                     return rb_is_output_s3(from, p.first) && !rb_is_output_s3(to, p.first);
                 });

@@ -79,8 +79,7 @@ inline void connections(MapTriggerDesignerState &state)
     }
     if (draft_only(c))
     {
-        ImGui::TextWrapped("Server script export uses the center of the bounds. Cylinder origin Z can override its "
-                           "height reference. Supply gameplay callbacks and heavy trigger behavior in your script.");
+        ImGui::TextWrapped("The map's script creates this trigger when the level starts.");
         std::string script;
         if (server_script(draft, script))
         {

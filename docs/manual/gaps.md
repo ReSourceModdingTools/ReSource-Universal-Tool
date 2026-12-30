@@ -17,7 +17,7 @@ This page lists what this manual leaves open. Nothing here was guessed on the ot
 - `sky_camera`: which key wins when `scale` and `skyscale` are both set.
 - Weapon files: which value wins when 2 `#base` files of the same file set the same name.
 - Trigger shapes: how many are possible above 64 groups with 128 planes.
-- Zipline: the exact meaning of `ZiplineAutoDetachDistance`.
+- Zipline: exactly how `ZiplineAutoDetachDistance` sets the point where the player lets go.
 - Native functions: 1180 in the [list](lists/native-functions.md) are marked "not checked" for the place where they run. 757 more are left out, because their form is not certain.
 
 ## Does not work

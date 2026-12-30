@@ -144,7 +144,7 @@ A zipline is a `zipline` and a `zipline_end` that are linked.
 | Key | What it does |
 |---|---|
 | `ZiplineSpeedScale` | Speed. 1 is normal |
-| `ZiplineAutoDetachDistance` | A distance in units for letting go of the zipline by itself. The exact meaning is [not confirmed](gaps.md#not-known) |
+| `ZiplineAutoDetachDistance` | A distance in units from the end where the player lets go. The game also refuses a grab too close to that end. How the 2 distances are worked out is [not confirmed](gaps.md#not-known) |
 | `ZiplineVertical` | 1 for a zipline that goes straight up |
 | `ZiplinePreserveVelocity` | 1 lets the player keep the speed after letting go |
 | `ZiplineBreakable` | 1 makes it breakable |

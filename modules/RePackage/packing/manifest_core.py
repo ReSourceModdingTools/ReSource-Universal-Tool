@@ -770,6 +770,21 @@ def discover(state, *, map_io=map, view=None):
     state['_discovery_dirs'] = sorted(discovery_dirs)
 
 
+def _packed_links(e):
+    """(path, type) of the files the packer puts into the package with this asset and refuses to go without. A GUID alone
+    may be in another package."""
+    fields = e['fields'] if isinstance(e.get('fields'), dict) else {}
+    sequences = fields.get('$sequences') if e['_type'] in ('mdl_', 'arig') else None
+    links = [(link, 'aseq') for link in (sequences if isinstance(sequences, list) else [])]
+    if e['_type'] in ('uimg', 'font'):
+        links.append((fields.get('atlas'), 'txtr'))
+    for link, t in links:
+        if isinstance(link, dict):
+            link = link.get('_path') or link.get('path') or link.get('$path')
+        if isinstance(link, str) and link and not re.fullmatch(r'0[xX].*|[0-9]+', link):
+            yield link, t
+
+
 def _identity_faults(state):
     """(row, message) of the entries the packer refuses for their type, path or GUID. The packer alone knows how a path and a
     $guid become an identity, so it is asked."""
@@ -830,6 +845,7 @@ def problems(state, *, map_io=map, view=None):
         errors.append('Enter the high resolution STARPAK name under Streams')
 
     paths = view or View()
+    listed = {e['_path'].replace('\\', '/').lower() for e in state['entries']}
 
     def check_row(item):
         i, e = item
@@ -937,6 +953,11 @@ def problems(state, *, map_io=map, view=None):
         for k in ['$animrigs', '$sequences']:
             if not isinstance(e.get('fields', {}).get(k, []), list):
                 errors.append(tag + k + ' must be a list')
+        absent = [lp for lp, t in _packed_links(e) if lp.replace('\\', '/').lower() not in listed
+                  and not paths.is_file(source_for(state, lp, t, paths))]
+        if absent:
+            more = f' and {len(absent) - 1} more' if len(absent) > 1 else ''
+            errors.append(tag + 'It cannot be packed without ' + absent[0] + more + '. Export it with its dependencies')
         return key, errors
 
     issues = [{'row': None, 'message': message} for message in errors]

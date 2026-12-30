@@ -46,6 +46,13 @@ bool function ClientCommand_TitanDev( entity player, array<string> args )
 			if ( IsAlive( titan ) )
 				titan.TakeDamage( titan.GetHealth(), null, null, { damageSourceId = eDamageSourceId.damagedef_suicide } )
 			break
+		case "anim":
+			// The Titan that you are in or that belongs to you, and on foot also your Pilot to compare with.
+			if ( IsAlive( titan ) )
+				ResourceTF2TitanAnimProbe_Start( player, titan )
+			if ( titan != player )
+				ResourceTF2TitanAnimProbe_Start( player, player )
+			break
 		case "eject":
 			if ( player.IsTitan() )
 				thread TitanEjectPlayer( player )

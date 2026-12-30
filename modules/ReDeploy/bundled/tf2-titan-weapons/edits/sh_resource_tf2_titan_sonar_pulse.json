@@ -1,0 +1,77 @@
+{
+	"source": "scripts/vscripts/weapons/sh_sonar.gnut",
+	"sha256": "2e49d600cea86c45f1c54d2d21c8e2ea841602b36258bca984ee76e71a7f2115",
+	"edits": [
+		[
+			0,
+			6,
+			""
+		],
+		[
+			12,
+			1,
+			"ResourceTF2Titan_SonarPulse"
+		],
+		[
+			16,
+			1,
+			"ServerCallback_ResourceTF2Titan_SonarPulseFromPosition"
+		],
+		[
+			20,
+			24,
+			""
+		],
+		[
+			55,
+			0,
+			"void"
+		],
+		[
+			56,
+			1,
+			"ServerCallback_ResourceTF2Titan_SonarPulseFromPosition"
+		],
+		[
+			58,
+			5,
+			"vector origin"
+		],
+		[
+			69,
+			2,
+			""
+		],
+		[
+			74,
+			2,
+			""
+		],
+		[
+			88,
+			1,
+			"ResourceTF2Titan_SonarPulse"
+		],
+		[
+			100,
+			7,
+			"origin"
+		],
+		[
+			115,
+			0,
+			"void"
+		],
+		[
+			116,
+			1,
+			"ResourceTF2Titan_SonarPulse"
+		],
+		[
+			150,
+			1,
+			"$\"P_ar_sonar_CP_AMP\""
+		]
+	],
+	"assets": true
+}

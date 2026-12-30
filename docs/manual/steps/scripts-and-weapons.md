@@ -88,98 +88,99 @@ What ReWire asks before text could be lost, and what each answer does.
 
 Find, create, copy and import weapons.
 
-1. **Your workspace.** Open chooses a workspace folder or a single weapon project. ReArmory remembers your workspace and opens it next time.
-2. **Other places weapons come from.** Click Sources. Sources lists extra folders to search. The game folder from Settings is included once you have set it. ReArmory finds the weapons in these folders and lists them with your own.
+1. **Your workspace.** Click File, then Open. It chooses a workspace folder or a single weapon project. ReArmory remembers your workspace and opens it next time.
+2. **Other places weapons come from.** Click File, then Sources. Sources lists extra folders to search. The game folder from Settings is included once you have set it. ReArmory finds the weapons in these folders and lists them with your own.
 3. **Add or remove a source.** Look at the list. Add folder adds a folder with weapon files. Remove takes a folder off the list, and Restore puts back a folder that was found automatically. None of these delete files.
 4. **Search.** Type part of a name. With a game folder set, the list can be long. Type part of a name to shorten it. Clear the text to see everything again.
-5. **Open another weapon.** The model, the values and the chart all switch to that weapon. The pistol names no model, so its view stays empty.
-6. **Start a new weapon.** Click New. New creates a weapon from scratch. The button is in the bar at the top and also above the weapon list. Both do the same thing.
+5. **Open another weapon.** The model, the values and the stat panel all switch to that weapon. A weapon that names no model has an empty view.
+6. **Start a new weapon.** Click New above the weapon list. New creates a weapon from scratch. New weapon in the File menu does the same thing.
 7. **Give it a name.** This is the file name of the weapon, not the name players see. Use only letters, digits and underscores, and do not start with a digit.
 8. **Create it.** Click Create. Cancel closes the field without creating anything.
-9. **Copy a weapon.** Click Duplicate. Duplicate copies the open weapon under a new name. This is the best way to start, because a working weapon already has the values the game needs.
+9. **Copy a weapon.** Click File, then Duplicate weapon. It copies the open weapon under a new name. This is the best way to start, because a working weapon already has the values the game needs.
 10. **Name the copy or cancel.** Click Cancel. Type a name and click Create to make the copy. You do not need one now, so click Cancel.
-11. **Import a TF|2 weapon.** Import TF|2 weapon copies a weapon file into your workspace as a project. The original is not changed. If the open weapon came from a source folder, the button copies that weapon and does not ask for a file.
+11. **Import a TF|2 weapon.** Import TF|2 weapon in the File menu copies a weapon file into your workspace as a project. The original is not changed. If the open weapon came from a source folder, it copies that weapon and does not ask for a file.
 
 ## ReArmory: weapon values
 
-Learn what each value does and how to read the chart.
+Learn what each value does and how to read the stat panel.
 
-1. **The Stats tab.** Stats shows the base values. A field saves when you press Enter or leave it. There is no undo button, so note the old number before you experiment.
+1. **Edit weapon.** The Weapon page has the values people change most, under Edit weapon. Drag a slider or type a number. Typing can go beyond the ends of the slider. A value saves when you press Enter, leave the field or let go of the slider. Revert all, at the bottom, undoes every change made to the weapon since it was made or imported.
 2. **Name.** Name is what players see. In a game weapon it is often a word that starts with #. That is a token, which the game replaces with text in the player's language. ReLocalize edits those texts.
-3. **Fire mode.** Fire mode sets what holding the trigger does. automatic keeps firing. semi-auto fires once per press. Class and Type above it set what kind of weapon the game treats this as.
-4. **Near damage.** Type 25 in the left field of Near and far and press Enter. This is the damage of 1 hit at close range. Change it to 25 and watch the chart under the model.
-5. **Distance.** Damage drops with range. Up to the near distance, a hit does near damage. At the far distance, it does far damage. In between, it changes gradually from near to far. The numbers are game units, and 1 unit is about 1 inch.
-6. **Headshots.** Headshot multiplies the damage of a hit to the head. 1.5 means 50 percent more damage. 1 means no bonus.
-7. **Fire rate.** Type a number in Fire rate and press Enter, for example 10. Fire rate is the number of shots per second. Raising it by 10 percent raises damage per second as much as raising damage by 10 percent. Try 10.
-8. **Reload.** Reload is the time in seconds for a full reload. The fields after it are for a reload that was interrupted and continues from a later point, so their times are shorter.
-9. **Aiming.** ADS means aim down sights. ADS zoom holds the field of view while aiming, where a smaller number zooms in more, and the seconds it takes to get there. ADS out is the time it takes to leave the sights.
-10. **The chart.** The rulers show the values that matter in a fight. Damage falloff is a curve: left is close, right is far, and the line drops as damage drops. When mods are ticked, the chart includes their changes.
+3. **Fire mode.** Fire mode sets what holding the trigger does. Automatic keeps firing. Semi-auto fires once per press.
+4. **Near damage.** Type 25 in Damage (near) and press Enter. This is the damage of 1 hit at close range. Watch the stat panel under the model.
+5. **Fire rate.** Type a number in Fire rate and press Enter, for example 600. Fire rate is the number of shots per minute. Raising it by 10 percent raises damage per second as much as raising damage by 10 percent.
+6. **Reload.** Reload is the time in seconds for a full reload.
+7. **The stat panel.** The bars under the model show the values that matter in a fight. A bar is long when the value is high for weapons of the same kind. When mods are ticked, the bars include their changes, and the number beside a value is what the mods add or take away.
+8. **Distance.** Open All settings, then the tab Common values. It has more values, in sections. Distance belongs to the damage. Up to the near distance, a hit does near damage. At the far distance, it does far damage. In between, it changes gradually from near to far. The numbers are game units, and 1 unit is about 1 inch.
+9. **Headshots.** Headshot multiplier is how much more a hit to the head does. 1.5 means 50 percent more damage. 1 means no bonus.
+10. **Aiming.** ADS means aim down sights. ADS zoom holds the field of view while aiming, where a smaller number zooms in more, and the seconds it takes to get there. ADS out is the time it takes to leave the sights.
 
 ## ReArmory: mods and attachments
 
 Preview, edit and add mods for a weapon.
 
 1. **What a mod is.** A mod is a named set of changes inside the weapon file. The game switches it on when a player adds the attachment. ReArmory shows friendly names where it knows them, such as Extended mag.
-2. **Tick to preview.** Tick Suppressor. Ticking a mod adds it to the preview and the chart. You can tick several to see them together. The file does not change.
-3. **Select to edit.** Click the name Extended mag. Click the name to select the mod without ticking it. The values it changes are then listed under the mods.
+2. **Tick to preview.** Tick Suppressor under Attachments and mods, at the right of the Weapon page. Ticking a mod adds it to the preview and the stat panel. You can tick several to see them together. The file does not change.
+3. **Open a mod to edit it.** Click the name Extended mag. This opens the mod without ticking it. The values it changes are then listed below the name.
 4. **What the mod changes.** Each row is a key and what happens to it. A key is the name of a value in the file. *1.15 multiplies the base value by 1.15. ++8 adds 8. --8 subtracts 8. A plain number replaces the base value.
 5. **Change an override.** Type ++12 beside `ammo_clip_size` and press Enter. Make the extended magazine bigger. Write ++12 to add 12 shots to the base magazine, whatever its size.
 6. **Add a key to the mod.** Click Add key. A mod can change any value of the weapon. Add key opens a small form where you name the value and its change.
 7. **Name the key.** Type `deploy_time` in Key. A bigger magazine is heavier, so the weapon should take longer to raise. The key for that time is `deploy_time`.
 8. **Set the change.** Type *1.2 in Value or operator. *1.2 makes it take 20 percent longer. The base value itself is not changed.
 9. **Add it.** Click Add. Add writes the key into the mod and saves the weapon file.
-10. **Make a new mod.** Click New mod. New mod asks for a name and adds an empty mod. Fill it with Add key. The game only uses the mod if a script or an attachment switches it on by that name.
+10. **Make a new mod.** Click New beside Attachments and mods. New asks for a name and adds an empty mod. Fill it with Add key. The game only uses the mod if a script or an attachment switches it on by that name.
 11. **Create or cancel.** Click Cancel. Type a name and click Create to add it, or Cancel to leave the weapon as it is.
 
 ## ReArmory: every key and the file
 
 See all values of a weapon and edit its text.
 
-1. **All keys.** The Stats tab shows the common values. All keys shows every value in the weapon file, including those that have no field.
+1. **All settings.** The Weapon page and the tab Common values show the values people change most. The tab Settings of All settings shows every value in the weapon file, including those that have no field.
 2. **Read a row.** Key is the name and Value is what the weapon uses. Changed by mods lists the mods that affect it. With a Season 3 game folder set, a last column says Known or Unknown, which tells you whether the game reads that key at all.
 3. **Filter.** Type part of a name. A game weapon can have hundreds of keys. Type part of a key to find it.
-4. **Edit in the list.** Type 16 beside `damage_far_value` and press Enter. Click a value and type a new one. It saves when you press Enter or leave the field, as in the Stats tab.
+4. **Edit in the list.** Type 16 beside `damage_far_value` and press Enter. Click a value and type a new one. It saves when you press Enter or leave the field.
 5. **Add a key.** Click Add key. Use this for a value that is not in the file yet.
 6. **The key.** Type `ammo_per_shot` in Key. Write the name exactly as the game knows it.
 7. **Its value.** Type a number in Value, for example 2. 2 means that every shot uses 2 rounds.
 8. **Add it.** Click Add. Add writes the key to the file. Cancel closes the form.
-9. **The file itself.** Click Weapon file. Weapon file shows the text that the game reads. It includes every field you changed.
-10. **Write in the file.** Type a line that starts with // at the top. Add a line at the top that starts with //. That is a comment, a note for people that the game skips. The tab shows a * while there is unsaved text.
+9. **The file itself.** Click Weapon script. It shows the text that the game reads. It includes every value you changed.
+10. **Write in the file.** Add a line at the top that starts with //. That is a comment, a note for people that the game skips. The page name shows a * while there is unsaved text.
 11. **Save the text.** Click Save. This text is the only thing here that you save by hand, with Save or Ctrl S. Save before you change a field, tick a mod or open another weapon, because those read the file again and discard unsaved text.
 
 ## ReArmory: the model view
 
 Look at the weapon and play its animations.
 
-1. **World model and First person.** Click World model. Most weapons have 2 models. World model is what other players see. First person is what you see in your own hands.
-2. **Move around the model.** Drag in the model view. In Orbit, drag to turn the model and use the wheel to zoom. Free roam lets you fly through the view with the camera keys while you hold the look button.
-3. **Frame.** Click Frame. If you lose sight of the model, Frame moves the camera so that the whole model fits.
-4. **Camera settings.** Click Camera. Camera holds the camera speed and the switches for the grid and the axes.
+1. **World model and View model.** Click World model. Most weapons have 2 models. World model is what other players see. View model is what you see in your own hands.
+2. **Move around the model.** Click View at the top right of the model view. In Orbit, drag to turn the model and use the wheel to zoom. Free roam lets you fly through the view with the camera keys while you hold the look button.
+3. **Frame.** Click Frame in the View menu. If you lose sight of the model, Frame moves the camera so that the whole model fits.
+4. **Camera settings.** The View menu also holds the camera speed and the switches for the grid and the axes.
 5. **Animations.** Idle, Fire, Reload and ADS play the matching animation. To use them, set a game folder in Settings and open a game weapon.
-6. **Game shaders.** Click Game shaders to see the difference, then click it again to go back. When this is on, the model is drawn with its materials. When it is off, the model is drawn as a plain solid shape, which makes its form easier to judge.
-7. **Bloom and Shadows.** Bloom adds a soft glow around bright parts. Shadows is dim because this preview does not draw them yet.
-8. **Take the model to ReMDL.** Open in ReMDL opens the model file in the model module, where you can change it. It works when the model is a loose file, as it is here. It is dim for models inside game packages.
+6. **Game shaders.** Click Game shaders in the View menu to see the difference, then click it again to go back. When this is on, the model is drawn with its materials. When it is off, the model is drawn as a plain solid shape, which makes its form easier to judge.
+7. **Bloom.** Bloom in the View menu adds a soft glow around bright parts.
+8. **Take the model to ReMDL.** Open in ReMDL in the View menu opens the model file in the model module, where you can change it. It works when the model is a loose file. It is dim for models inside game packages.
 
 ## ReArmory: models and sounds
 
 Choose which models and sounds a weapon uses.
 
-1. **References.** Click References. A weapon file does not contain models or sounds. It only refers to them by name. The References tab lists those names.
+1. **References.** Open All settings, then the tab References. A weapon file does not contain models or sounds. It only refers to them by name. The tab lists those names.
 2. **Models.** World model holds the path of the model. The path starts at the game folder or at the weapon's own folder.
-3. **Look at it.** Click Preview. Preview shows this model in the middle. Use it to check that a path is correct before you rely on it.
+3. **Look at it.** Click Preview. Preview shows this model on the Weapon page. Use it to check that a path is correct before you rely on it.
 4. **Sounds.** Fire sounds come in 2 versions: first person is what you hear, and third person is what others hear. Each is the name of a sound event.
 5. **Browse.** Browse lists the models or sounds that RUT found in your game, so you do not have to type names. Without a game folder in Settings there is nothing to list and the button is dim.
-6. **Back to the values.** Click Stats. The Stats tab shows the values again.
+6. **Back to the values.** Click Weapon. The Weapon page shows the model and the main values again.
 
 ## ReArmory: check, export and install
 
 Take a finished weapon into the game as a mod.
 
-1. **The target.** Target is the game that the weapon is for. It decides what Validate checks and what Export mod writes.
-2. **Validate.** Click Validate. Validate checks the models and sounds, the keys and the mods. Checks against the game need a game folder in Settings and are left out without one.
-3. **Findings.** Each row is Error, Warning or OK. A wrong name in your own weapon looks the same.
-4. **Export mod.** Click it to try. This writes a complete mod folder: the weapon file, a mod.vdf that describes the mod, and a report. It asks where to put it. Choose a new, empty folder, because it does not overwrite other files.
+1. **The target.** Click File. Target, at the end of the menu, is the game that the weapon is for. It decides what Validate checks and what Save as mod writes.
+2. **Validate.** Click File, then Validate. Validate checks the models and sounds, the keys and the mods. ReArmory also does it each time a weapon opens or changes. Checks against the game need a game folder in Settings and are left out without one.
+3. **Findings.** The tab Validation of All settings lists them. Each row is Error, Warning or OK.
+4. **Save as mod.** This writes a complete mod folder: the weapon file, a mod.vdf that describes the mod, and a report. It asks where to put it. Choose a new, empty folder, because it does not overwrite other files.
 5. **Install to game.** This goes further and puts the mod in your game folder. It needs a game folder in Settings.
 6. **What happens when you install.** ReArmory first does a trial run that changes nothing. A strip then says how many files it would copy. Only Install in that strip copies them. If the mod is already there, the button is Replace and install, and it asks again.
-7. **The status line.** The bottom line shows what ReArmory is doing. Messages about finished work and errors appear above the page. Dismiss closes them.
-8. **After installing.** ReDeploy lists the mods in your game. There you can switch a mod off, see conflicts and undo a change.
+7. **Reload in running game.** A running game can read an installed weapon again without a restart. Copy console commands puts the commands on the clipboard. Paste them in the game console.
+8. **The status line.** The bottom line shows what ReArmory is doing, and whether the open weapon has problems. Messages about finished work and errors appear above the page. Dismiss closes them.
+9. **After installing.** ReDeploy lists the mods in your game. There you can switch a mod off, see conflicts and undo a change.

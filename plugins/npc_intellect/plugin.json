@@ -145,6 +145,10 @@
       "to": "platform/npc_intellect/jolt.json"
     },
     {
+      "from": "plugins/npc_intellect/profile/ragdoll-log.json",
+      "to": "platform/npc_intellect/ragdoll-log.json"
+    },
+    {
       "from": "plugins/npc_intellect/script/mod.vdf",
       "to": "mods/ResourceNpcIntellect/mod.vdf"
     },

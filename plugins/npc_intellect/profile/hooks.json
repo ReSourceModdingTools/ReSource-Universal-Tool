@@ -93,7 +93,9 @@
     "npc_destructor",
     "selector_registrar",
     "get_new_schedule",
-    "think_pass"
+    "think_pass",
+    "stance_activity",
+    "try_start_move"
    ]
   },
   {
@@ -290,6 +292,16 @@
     "set_layer_sequence",
     "set_ideal_activity",
     "client_set_sequence"
+   ]
+  },
+  {
+   "name": "ragdoll_log",
+   "enabled": true,
+   "launch_argument": "-dev",
+   "hooks": [
+    "ragdoll_start",
+    "ragdoll_update",
+    "ragdoll_remove"
    ]
   }
  ]

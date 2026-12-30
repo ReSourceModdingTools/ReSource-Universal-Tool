@@ -66,6 +66,9 @@ struct NativeFrame
     ID3D11ShaderResourceView *environment_cube = nullptr;
     std::shared_ptr<const ApexLightProbeSet> lighting;
     NativeSunShadows sun_shadows; // real CSM, or none (see NativeSunShadows)
+    // Directional part of the props' ambient, per colour channel: ambient(normal) = sky_color + dot(normal, gradient).
+    // Zero is an even ambient. The preview studio sets it from its light rig (preview_studio_cube.hpp).
+    float ambient_gradient[3][3]{};
 };
 
 // ---- Half A (modules/ReBuild/map_native_vs.cpp): generated vertex/geometry stages -------------------------

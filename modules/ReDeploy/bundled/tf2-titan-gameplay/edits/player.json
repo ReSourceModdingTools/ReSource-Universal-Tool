@@ -170,10 +170,19 @@
 		},
 		{
 			"in": "TitanEmbark_PlayerEmbarks",
-			"at": "^thread FirstPersonSequence\\( sequence, player, titan \\)",
+			"at": "^if \\( sequence\\.firstPersonAnim == \"\" \\)$",
 			"do": "before",
 			"text": [
-				"\tResourceTF2Titan_TakePilotBody( player, sequence.thirdPersonAnim )"
+				"\tsequence.firstPersonAnim = ResourceTF2Titan_TakePilotBody( player, sequence.thirdPersonAnim, ResourceTF2Titan_EmbarkMove( player, sequence.firstPersonAnim ) )"
+			]
+		},
+		{
+			"in": "AddEmbarkAnims",
+			"at": "^if \\( thirdPersonOnly \\)$",
+			"to": "^firstPersonAnim = \"\"$",
+			"do": "replace",
+			"text": [
+				"\t\t\t// Every name is kept: whether the first person move exists is asked when a player gets in."
 			]
 		},
 		{
@@ -197,7 +206,7 @@
 			"at": "^thread FirstPersonSequence\\( titanSequence, titan \\)",
 			"do": "before",
 			"text": [
-				"\tResourceTF2Titan_TakePilotBody( player, playerSequence.thirdPersonAnim )"
+				"\tplayerSequence.firstPersonAnim = ResourceTF2Titan_TakePilotBody( player, playerSequence.thirdPersonAnim, playerSequence.firstPersonAnim )"
 			]
 		},
 		{
@@ -452,6 +461,57 @@
 			"do": "replace",
 			"text": [
 				"\tResourceTF2Rodeo_SetCooldown( player )"
+			]
+		},
+		{
+			"in": "StoreWeapons",
+			"at": "^sw\\.inventoryIndex = i$",
+			"do": "replace",
+			"text": [
+				"\t\tsw.inventoryIndex = weapon.GetInventoryIndex() // the slot: a pilot can have a free one in between"
+			]
+		},
+		{
+			"in": "GiveWeaponsFromStoredArray",
+			"at": "^int activeWeaponSlot = 0",
+			"do": "replace",
+			"text": [
+				"\tint activeWeaponSlot = -1"
+			]
+		},
+		{
+			"in": "GiveWeaponsFromStoredArray",
+			"at": "^if \\( storedWeapon\\.activeWeapon \\)",
+			"do": "replace",
+			"text": [
+				"\t\t\t\tif ( storedWeapon.activeWeapon || activeWeaponSlot == -1 )",
+				"\t\t\t\t\tactiveWeaponSlot = storedWeapon.inventoryIndex"
+			],
+			"to": "^activeWeaponSlot = i$"
+		},
+		{
+			"in": "GiveWeaponsFromStoredArray",
+			"at": "^player\\.SetActiveWeaponBySlot\\(",
+			"do": "replace",
+			"text": [
+				"\tif ( activeWeaponSlot != -1 )",
+				"\t\tplayer.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, activeWeaponSlot )"
+			]
+		},
+		{
+			"in": "StorePilotWeapons",
+			"at": "^player\\.p\\.storedWeapons = StoreWeapons",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_StoreWeaponLooks( player )"
+			]
+		},
+		{
+			"in": "RetrievePilotWeapons",
+			"at": "^GiveWeaponsFromStoredArray\\(",
+			"do": "after",
+			"text": [
+				"\tResourceTF2Titan_RestoreWeaponLooks( player )"
 			]
 		}
 	],

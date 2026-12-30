@@ -1385,14 +1385,14 @@ RSR_TUTORIAL("report.shader_convert", "report", "Shaders lane: preview, convert 
         .target("kit.button.Convert shader")
         .focus("kit.button.Inspect source contract")
         .missing("The button is on the right. Click File, then Convert one shader, to open it.");
-    t.step("Edit the uber buffer",
-           "An uber buffer is the block of values a material gives to its shader, such as colours and strengths. "
-           "\"Edit Uber\" under the preview opens the Buffers page, where you can change them. \"Edit in Uber buffer\" on the "
+    t.step("Edit the parameters",
+           "Parameters are the values a material gives to its shader, such as colours and strengths. \"Edit parameters\" "
+           "under the preview opens the Parameters tab of ReShader, where you can change them. The same button on the "
            "Job tab does the same for the selected job.")
         .open("report.show", "shaders/job")
         .target("report.shaders.edit_uber")
         .focus("report.shaders.props")
-        .missing("Edit Uber is under the preview, next to Inspect.");
+        .missing("Edit parameters is under the preview, next to Inspect.");
 }
 
 // ------------------------------------------------------------------------------------------------ map delivery

@@ -328,7 +328,8 @@ internal static class Program
                     Geometry.Encode(input, builder);
                     break;
                 case "txtr":
-                    RenderAssets.EncodeTexture(input, builder, manifest.IsUiAtlasTexture(input.Guid));
+                    RenderAssets.EncodeTexture(input, builder,
+                        manifest.IsUiAtlasTexture(input.Guid), manifest.IsParticleTexture(input.Guid));
                     break;
                 case "matl" or "shdr" or "shds":
                     RenderAssets.Encode(input, builder);

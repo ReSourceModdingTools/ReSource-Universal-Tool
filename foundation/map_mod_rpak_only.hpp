@@ -30,7 +30,7 @@ struct PluginState
     std::string problem; // why it does not load
 };
 // The game that holds `inside` (the game folder itself or any folder in it) and whether it loads the plugin. Same rules
-// as RePlug (modules/RePlug/scripts/universal_replug.py Layout), from the same game profiles.
+// as RePlug (modules/ReDeploy/scripts/universal_replug.py Layout), from the same game profiles.
 PluginState plugin_state(const std::filesystem::path &inside, std::string_view plugin_file);
 // Why `what` does not work with that game: 1 sentence with the way to fix it. Empty when the plugin loads.
 std::string plugin_problem(std::string_view what, std::string_view plugin_file, const PluginState &);

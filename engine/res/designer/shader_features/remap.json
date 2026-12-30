@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "remap",
   "label": "Remap",
-  "category": "Math",
+  "category": "Blending and masks",
   "description": "Maps a value from one range to another.",
   "params": [
     {

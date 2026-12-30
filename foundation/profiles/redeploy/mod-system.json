@@ -30,6 +30,8 @@
       "playlist_filter": "PakLoadOnPlaylists",
       "convars": "ConVars"
     },
+    "mod_lists": ["vpk/enable.txt"],
+    "_mod_lists_doc": "Lists the mod system reads from each mod in turn, so 2 mods can have one without a conflict.",
     "script_root": "scripts/vscripts",
     "script_list": "scripts/vscripts/scripts.rson",
     "script_list_key": "Scripts",

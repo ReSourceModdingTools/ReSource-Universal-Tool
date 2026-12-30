@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <cwctype>
 #include <deque>
 #include <format>
 #include <fstream>
@@ -582,9 +583,28 @@ struct ChainDecodeCache::Impl
     std::map<Key, std::shared_ptr<Entry>> entries;
     std::deque<Key> ready;
     std::uint64_t used = 0, limit = 0;
+    std::map<std::wstring, std::size_t> unread; // packages still to be read, by family
+    std::vector<std::size_t> order;
+    // A package and its numbered patches: name.rpak, name(01).rpak, ...
+    static std::wstring family(const fs::path &path)
+    {
+        auto name = path.stem().wstring();
+        if (const auto open = name.rfind(L'('); open != std::wstring::npos && name.ends_with(L')'))
+            name.resize(open);
+        name = (fs::weakly_canonical(path.parent_path()) / name).wstring();
+        std::ranges::transform(name, name.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+        return name;
+    }
     static Key key(const fs::path &path)
     {
         return {path, fs::file_size(path), fs::last_write_time(path)};
+    }
+    std::deque<Key>::iterator drop(std::deque<Key>::iterator at)
+    {
+        const auto entry = entries.find(*at);
+        used -= entry->second->file.image->size();
+        entries.erase(entry);
+        return ready.erase(at);
     }
     // The bytes, when given, were just read from this file.
     std::shared_ptr<const chain_detail::Input> load(const fs::path &path, Bytes bytes)
@@ -606,12 +626,7 @@ struct ChainDecodeCache::Impl
             ready.push_back(name);
             used += entry->file.image->size();
             while (used > limit)
-            {
-                const auto oldest = entries.find(ready.front());
-                used -= oldest->second->file.image->size();
-                entries.erase(oldest);
-                ready.pop_front();
-            }
+                drop(ready.begin());
         });
         return {entry, &entry->file};
     }
@@ -620,9 +635,88 @@ ChainDecodeCache::ChainDecodeCache(std::uint64_t budget) : impl(std::make_shared
 {
     impl->limit = budget;
 }
+ChainDecodeCache::ChainDecodeCache(std::uint64_t budget, std::span<const fs::path> packages) : ChainDecodeCache(budget)
+{
+    std::map<std::wstring, std::vector<std::size_t>> families;
+    std::vector<const std::vector<std::size_t> *> seen; // in the order of their first package
+    for (std::size_t i = 0; i < packages.size(); ++i)
+    {
+        const auto name = Impl::family(packages[i]);
+        auto &members = families[name];
+        if (members.empty())
+            seen.push_back(&members);
+        members.push_back(i);
+        ++impl->unread[name];
+    }
+    for (const auto *members : seen)
+        impl->order.insert(impl->order.end(), members->begin(), members->end());
+}
+const std::vector<std::size_t> &ChainDecodeCache::reading_order() const
+{
+    return impl->order;
+}
+void ChainDecodeCache::finished(const fs::path &package)
+{
+    const auto name = Impl::family(package);
+    std::lock_guard lock(impl->mutex);
+    const auto left = impl->unread.find(name);
+    if (left == impl->unread.end() || --left->second)
+        return;
+    impl->unread.erase(left);
+    for (auto at = impl->ready.begin(); at != impl->ready.end();)
+        at = Impl::family(std::get<0>(*at)) == name ? impl->drop(at) : std::next(at);
+}
+std::uint64_t ChainDecodeCache::held_bytes() const
+{
+    std::lock_guard lock(impl->mutex);
+    return impl->used;
+}
 ChainDecodeCache::Impl &ChainDecodeCache::state()
 {
     return *impl;
+}
+std::uint64_t package_memory_cost(const fs::path &path)
+{
+    struct Head
+    {
+        std::uint64_t unpacked = 0;
+        bool packed = false, patch = false;
+    };
+    const auto head = [](const fs::path &file) {
+        const auto bytes = read_range(file, 0, std::min<std::uint64_t>(128, fs::file_size(file)));
+        const View v{bytes};
+        const auto size = std::uint64_t(fs::file_size(file));
+        if (v.size() < 88 || v.u32(0) != 0x6b615052 || (v.u16(4) != 7 && (v.u16(4) != 8 || v.size() < 128)))
+            return Head{size};
+        const bool legacy = v.u16(4) == 7;
+        const bool packed = (v.u16(6) & 0x8300) != 0;
+        return Head{packed ? v.u64(legacy ? 40 : 48) : size, packed || legacy, v.u16(legacy ? 62 : 80) != 0};
+    };
+    try
+    {
+        const auto own = head(path);
+        if (!own.patch)
+            return own.packed ? own.unpacked * 2 : own.unpacked; // the unpacked file and its normalized image
+        auto stem = path.stem().native();
+        std::uint64_t files = own.unpacked;
+        if (const auto open = stem.rfind(L'('); open != stem.npos)
+        {
+            const auto number = std::wcstoul(stem.c_str() + open + 1, nullptr, 10);
+            stem.resize(open);
+            for (unsigned long i = 0; i < number; ++i)
+            {
+                const auto file = path.parent_path() / (stem + (i ? std::format(L"({:02})", i) : L"") + L".rpak");
+                std::error_code missing;
+                if (fs::is_regular_file(file, missing))
+                    files += head(file).unpacked;
+            }
+        }
+        return files * 3; // the files, the same joined, and the patched image
+    }
+    catch (const std::exception &)
+    {
+        return package_file_cost(path); // opening it reports what is wrong
+    }
 }
 std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &top)
 {

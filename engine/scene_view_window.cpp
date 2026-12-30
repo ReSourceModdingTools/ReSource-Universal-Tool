@@ -224,10 +224,21 @@ SceneReadback State::draw(bool capture)
             }
             lights.direction[3] = lighting.fillIntensity;
             lights.environment[0] = lighting.reflections ? lighting.reflectionStrength : 0;
-            lights.environment[1] = gameEnvironment.GetSRV() ? float(gameEnvironment.mips - 1) : 6.f;
+            /* A cubemap of a loaded package wins. Without one the model stands in the preview studio, its key side
+               turned to the scene's key light. Everything here is Source space, Z up. */
+            const auto toStudio =
+                preview_studio::orientation_for_key(lighting.keyDirection[0], lighting.keyDirection[1]);
+            auto *studio = gameEnvironment.GetSRV() ? nullptr : studioCube.get(device.Get(), context.Get(), toStudio);
+            if (!gameEnvironment.GetSRV() && !studio && environmentError.empty())
+                environmentError = studioCube.last_error();
+            lights.environment[1] = gameEnvironment.GetSRV() ? float(gameEnvironment.mips - 1)
+                                    : studio                 ? float(preview_studio::cube_mips - 1)
+                                                             : 6.f;
             context->UpdateSubresource(lightConstants.Get(), 0, nullptr, &lights, 0, 0);
             context->PSSetConstantBuffers(2, 1, lightConstants.GetAddressOf());
-            auto *environment = gameEnvironment.GetSRV() ? gameEnvironment.GetSRV() : post.Environment();
+            auto *environment = gameEnvironment.GetSRV() ? gameEnvironment.GetSRV()
+                                : studio                 ? studio
+                                                         : post.Environment();
             context->PSSetShaderResources(4, 1, &environment);
             auto *environmentSampler = post.EnvironmentSampler();
             context->PSSetSamplers(1, 1, &environmentSampler);
@@ -263,9 +274,13 @@ SceneReadback State::draw(bool capture)
                     nf.camera_origin[i] = lights.eye[i];
                     /* Game shaders take engine radiance, not the studio shader's light scale: the default scene
                        lights map onto the shared engine default (as the material previews and the map editor
-                       light them), and every change to key or ambient scales from there. */
-                    nf.sun_color[i] = lights.key[i] * (map::kNativeDefaultSun / SceneLighting{}.key_intensity);
-                    nf.sky_color[i] = lights.ambient[i] * (map::kNativeDefaultSky / SceneLighting{}.ambient);
+                       light them), or in the studio onto the studio's own, and every change to key or ambient scales
+                       from there. */
+                    const bool inStudio = lighting.reflections && studio;
+                    const float sun = inStudio ? preview_studio::key_color : map::kNativeDefaultSun;
+                    const float sky = inStudio ? preview_studio::studio_ambient().mean[i] : map::kNativeDefaultSky;
+                    nf.sun_color[i] = lights.key[i] * (sun / SceneLighting{}.key_intensity);
+                    nf.sky_color[i] = lights.ambient[i] * (sky / SceneLighting{}.ambient);
                 }
                 const XMVECTOR sun = XMVector3Normalize(
                     XMVectorSet(lighting.keyDirection[0], lighting.keyDirection[1], lighting.keyDirection[2], 0));
@@ -277,7 +292,12 @@ SceneReadback State::draw(bool capture)
                 nf.z_near = nearPlane;
                 nf.z_far = 0;
                 nf.time = float(materialFrame.time);
-                nf.environment_cube = lighting.reflections ? gameEnvironment.GetSRV() : nullptr;
+                if (lighting.reflections)
+                {
+                    nf.environment_cube = studio ? studio : gameEnvironment.GetSRV();
+                    if (studio)
+                        preview_studio::ambient_gradient(toStudio, nf.sky_color, nf.ambient_gradient);
+                }
                 nativeEngine->update(context.Get(), nf);
                 nativeStages->update(context.Get(), nf);
                 materialFrame.stages = nativeStages.get();

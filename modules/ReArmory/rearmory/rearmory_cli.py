@@ -77,6 +77,9 @@ def build_parser():
     p.add_argument("--text-file", required=True)
     target(p)
 
+    p = actions.add_parser("revert", description="Put the weapon file back, byte for byte, as it was before the first edit.")
+    p.add_argument("source", help="Weapon configuration file or ReArmory project folder")
+
     p = actions.add_parser("diff", description="Compare two weapon configurations.")
     p.add_argument("before")
     p.add_argument("after")
@@ -167,6 +170,8 @@ def run(args):
     if a == "write-text":
         text = Path(args.text_file).read_bytes().decode("utf-8-sig", "surrogateescape")
         return rearmory.write_text(args.source, text, args.output, args.in_place)
+    if a == "revert":
+        return rearmory.revert(args.source)
     if a == "diff":
         return rearmory.diff(args.before, args.after)
     if a == "validate":

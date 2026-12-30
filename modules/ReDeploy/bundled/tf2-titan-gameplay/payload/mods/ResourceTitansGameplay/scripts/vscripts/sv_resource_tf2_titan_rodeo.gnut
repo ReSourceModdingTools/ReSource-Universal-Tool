@@ -330,7 +330,7 @@ void function RideTitan( entity player, entity titan )
 	// The ways up from every side end on the first spot. The other spots have 1 way up each.
 	bool first = spot == eResourceTF2RodeoSpot.BACK_RIGHT
 	string climb = first ? "rodeo_move_" + way[0] + "_entrance" : SpotName( spot ) + "_entrance"
-	ResourceTF2Titan_TakePilotBody( player, Pose( ride, "pt_", climb ) )
+	ResourceTF2Titan_TakePilotBody( player, Pose( ride, "pt_", climb ), Pose( ride, "ptpov_", climb ) )
 	string sound = "Rodeo_" + ride.kind + "_Rodeo_" + way[1]
 	ride.climbSounds = [ sound + "_Interior", sound + "_Exterior" ]
 	EmitDifferentSoundsOnEntityForPlayerAndWorld( ride.climbSounds[0], ride.climbSounds[1], player, player )

@@ -133,33 +133,34 @@ void pivot_of(const std::vector<SequenceGizmo::Item> &items, double out[3])
 }
 }
 
-/* Select, Move and Turn buttons for the viewport's tool row, with ReBuild's tool icons. */
-void sequence_gizmo_tools(SequenceGizmo &g)
+/* Move and Rotate in 1 plate on the view, at p. A click on the active one goes back to only selecting. */
+void sequence_gizmo_tools(SequenceGizmo &g, ImVec2 p)
 {
-    const float s = bench::sc(), side = 44 * s;
+    const auto &t = ui::tok();
+    const float s = bench::sc(), h = bench::kButtonH * s;
     struct Tool
     {
         gz::MapGizmoMode mode;
-        const char *id;
+        const char *id, *label, *target;
+        tips::Id tip;
     };
-    const Tool tools[]{{gz::MapGizmoMode::Select, "##tool-select"},
-                       {gz::MapGizmoMode::Move, "##tool-move"},
-                       {gz::MapGizmoMode::Rotate, "##tool-turn"}};
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    for (int i = 0; i < 3; ++i, p.x += side + 4 * s)
+    const Tool tools[]{{gz::MapGizmoMode::Move, "##tool-move", "Move", "move", tips::Id::GzMove},
+                       {gz::MapGizmoMode::Rotate, "##tool-turn", "Rotate", "turn", tips::Id::GzTurn}};
+    const auto face = bench::type(bench::Face::Body, 18);
+    float x = p.x;
+    for (const auto &tool : tools)
     {
-        const ImVec2 e{p.x + side, p.y + side};
-        if (bench::hit(tools[i].id, p, e))
-            g.mode = tools[i].mode;
-        RSR_TUT_CONTROL_N("redirect.tool.", i == 0 ? "select" : i == 1 ? "move" : "turn");
-        const bool on = g.mode == tools[i].mode;
-        if (on || ImGui::IsItemHovered())
-            bench::fill(p, e, on ? bench::kViolet : bench::kSteelKeyHover, 4 * s);
-        tips::show(i == 0 ? tips::Id::GzSelect : i == 1 ? tips::Id::GzMove : tips::Id::GzTurn);
-        /* ReBuild's icons are drawn on a 24 px design. */
-        gz::draw_map_gizmo_icon(ImGui::GetWindowDrawList(), tools[i].mode, {p.x + side * .5f, p.y + side * .5f},
-                                bench::kWhite, side * .5f / 24);
+        const ImVec2 a{x, p.y}, b{x + bench::width(face, tool.label) + 28 * s, p.y + h};
+        if (bench::hit(tool.id, a, b))
+            g.mode = g.mode == tool.mode ? gz::MapGizmoMode::Select : tool.mode;
+        RSR_TUT_CONTROL_N("redirect.tool.", tool.target);
+        tips::show(tool.tip);
+        const bool on = g.mode == tool.mode;
+        bench::fill(a, b, on ? t.accent : ImGui::IsItemHovered() ? t.hover : t.panel, 4 * s);
+        bench::text(face, {a.x + 14 * s, a.y}, h, on ? t.on_accent : t.text, tool.label);
+        x = b.x;
     }
+    RSR_TUT_TARGET_RECT("redirect.tools", p, ImVec2(x, p.y + h));
 }
 
 /* Mouse and keys of the 3D view for placed things. Call in viewport() after `handles` is built and before the camera

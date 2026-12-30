@@ -171,7 +171,7 @@ const CatalogEntry *actor_picker(Ui &u)
     const float width = em * 34, height = em * 22;
 
     if (c.needsGame)
-        ui::hint_box("Set the game folder in Settings to list characters and weapons.", Tone::Warn, ui::Icon::Warning);
+        ui::hint_box("Set the game folder in Settings to list actors and weapons.", Tone::Warn, ui::Icon::Warning);
     if (ImGui::IsWindowAppearing())
     {
         c.query[0] = 0;

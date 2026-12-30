@@ -1093,6 +1093,87 @@
    ]
   ]
  },
+ "scripts/vscripts/weapons/resource_tf2_sh_sonar.gnut": {
+  "source": "scripts/vscripts/weapons/sh_sonar.gnut",
+  "sha256": "2e49d600cea86c45f1c54d2d21c8e2ea841602b36258bca984ee76e71a7f2115",
+  "edits": [
+   [
+    0,
+    6,
+    ""
+   ],
+   [
+    12,
+    1,
+    "ResourceTF2Ability_SonarPulse"
+   ],
+   [
+    16,
+    1,
+    "ServerCallback_ResourceTF2Ability_SonarPulseFromPosition"
+   ],
+   [
+    20,
+    24,
+    ""
+   ],
+   [
+    55,
+    0,
+    "void"
+   ],
+   [
+    56,
+    1,
+    "ServerCallback_ResourceTF2Ability_SonarPulseFromPosition"
+   ],
+   [
+    58,
+    5,
+    "vector origin"
+   ],
+   [
+    69,
+    2,
+    ""
+   ],
+   [
+    74,
+    2,
+    ""
+   ],
+   [
+    88,
+    1,
+    "ResourceTF2Ability_SonarPulse"
+   ],
+   [
+    100,
+    7,
+    "origin"
+   ],
+   [
+    115,
+    0,
+    "void"
+   ],
+   [
+    116,
+    1,
+    "ResourceTF2Ability_SonarPulse"
+   ],
+   [
+    150,
+    1,
+    "$\"resource/tf2/abilities/P_ar_sonar_CP_AMP\""
+   ],
+   [
+    201,
+    1,
+    "$\"resource/tf2/abilities/P_ar_sonar_CP\""
+   ]
+  ]
+ },
  "scripts/vscripts/weapons/resource_tf2_mp_weapon_grenade_sonar.nut": {
   "source": "scripts/vscripts/weapons/mp_weapon_grenade_sonar.nut",
   "sha256": "0b6dce50cfeedb86a5c8c08c4d42a81aaa80f4293c0f74e324be8abf3cac3573",
@@ -1145,6 +1226,11 @@
     "1250.0"
    ],
    [
+    726,
+    1,
+    "\"ServerCallback_ResourceTF2Ability_SonarPulseFromPosition\""
+   ],
+   [
     729,
     2,
     ""
@@ -1163,6 +1249,31 @@
     740,
     1,
     "false"
+   ],
+   [
+    1127,
+    12,
+    ""
+   ],
+   [
+    1168,
+    1,
+    "Highlight_SetSonarHighlightWithParam0"
+   ],
+   [
+    1174,
+    1,
+    "HIGHLIGHT_COLOR_ENEMY"
+   ],
+   [
+    1177,
+    5,
+    "if ( ent.IsPlayer() )"
+   ],
+   [
+    1192,
+    2,
+    ""
    ]
   ]
  },

@@ -483,8 +483,8 @@ void paste(Ui &u)
                             : " clips were not pasted: no free room on their track at the playhead.");
     say(noFit, noFit == 1 ? " clip was not pasted: it does not fit the selected track."
                           : " clips were not pasted: they do not fit the selected track.");
-    say(noActor, noActor == 1 ? " track was not pasted: the character or object it belongs to is not in this scene."
-                              : " tracks were not pasted: the characters or objects they belong to are not in this scene.");
+    say(noActor, noActor == 1 ? " track was not pasted: the actor it belongs to is not in this scene."
+                              : " tracks were not pasted: the actors they belong to are not in this scene.");
     if (!why.empty())
         u.notice = why;
 }

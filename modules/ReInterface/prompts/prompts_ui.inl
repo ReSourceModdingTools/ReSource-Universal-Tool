@@ -1,10 +1,9 @@
-/* ReConnect module: use prompts and interactable mods (research/interact_module.md).
-   Approved layouts: brand/module_layouts/interact A stage and B flow, switched by the Stage / Flow toggle on the
-   module bar; both views share one document and selection. The document (*.rutinteract.json) is owned by the
-   worker: `interact new`, `generate` (script tabs and checks), `validate`, `export`, `install` and `import-map`
-   all run off the UI thread. The live preview simulates the game's use flow (tap, hold, alternate) and draws
-   the prompt and hold ring from the extracted S3 hint_display and extended_use_hint RUI layout.
-   Selection, view, pane, preview and log are view state; only the document is saved. */
+/* Use prompts (research/interact_module.md): the document, the worker jobs, the live preview and the tutorial bindings of
+   the Prompts tab of ReInterface. The screen itself is in prompts_screen.inl.
+   The document (*.rutinteract.json) is owned by the worker: `interact new`, `generate` (scripts and checks), `validate`,
+   `export`, `install` and `import-map` all run off the UI thread. The live preview simulates the game's use flow (tap,
+   hold, alternate) and draws the prompt and hold ring from the extracted S3 hint_display and extended_use_hint RUI
+   layout. Selection, view, tab, preview and log are view state; only the document is saved. */
 namespace interact
 {
 using skit::dump;
@@ -77,6 +76,16 @@ struct Slot
     const char *binding;
 };
 constexpr Slot kSlots[] = {{"tap", "Press", "use"}, {"hold", "Hold", "use_long"}, {"alt", "Alternate", "use_alt"}};
+/* SetUsableByGroup values of the stock scripts, as people read them. */
+const char *group_label(std::string_view group)
+{
+    constexpr const char *labels[] = {"Pilots", "Owner only", "Friendly pilots", "Enemy pilots", "Enemies"};
+    static_assert(std::size(labels) == std::size(kGroups));
+    for (size_t i = 0; i < std::size(kGroups); ++i)
+        if (group == kGroups[i])
+            return labels[i];
+    return nullptr;
+}
 /* Default bindings of the three use inputs, keyboard and gamepad. */
 const char *binding_key(std::string_view binding, bool pad)
 {
@@ -85,6 +94,20 @@ const char *binding_key(std::string_view binding, bool pad)
     return pad ? "X" : "E";
 }
 
+/* What is open below the picture, and the groups of settings that open on request. */
+enum
+{
+    kLowerNone,
+    kLowerScripts,
+    kLowerLog
+};
+enum
+{
+    kMoreHolding,
+    kMoreHold,
+    kMorePlacement,
+    kMoreCount
+};
 struct Ui
 {
     J doc;
@@ -92,7 +115,13 @@ struct Ui
     std::string path;
     bool dirty = false;
     int cur = 0;
-    int view = 0, pane = 0, side = 0, file = 0;
+    int view = 0, pane = 0, file = 0; // view: 0 Stage, 1 Flow
+    int lower = kLowerNone;
+    int stepSlot = 0, stepAction = -1; // the step chosen in Flow; -1 is the key press itself
+    bool more[kMoreCount]{};           // which groups of extra settings are open
+    std::string done;                  // the last job that ended well, shown until the next change
+    unsigned long long doneRev = 0;
+    std::function<void()> pending; // waits for the answer about unsaved changes
     std::future<Run> newJob, genJob, cmdJob;
     std::string cmdName, cmdDir;
     J gen;
@@ -114,7 +143,6 @@ struct Ui
     std::string msg;
     double msgStart = 0;
     std::string exportDir;
-    float rightW = 0;
     double captureHold = -1; // --ui-capture only: hold progress kept on every frame
     bool capture = false;    // --ui-capture only: wait for the RUIs
     fs::path scratch;
@@ -217,17 +245,20 @@ const char *action_label(std::string_view t)
             return a.label;
     return nullptr;
 }
-std::string slots_summary(const V &it)
+/* The keys a prompt answers to: "E, hold E, X". */
+std::string keys_summary(const V &it, bool pad)
 {
     std::string o;
     for (auto &s : kSlots)
         if (auto *d = member(it, s.key); d && gb(*d, "on"))
         {
-            if (!o.empty())
+            if (std::string_view(s.key) == "hold")
+                o += o.empty() ? "Hold " : ", hold ";
+            else if (!o.empty())
                 o += ", ";
-            o += s.label;
+            o += binding_key(s.binding, pad);
         }
-    return o.empty() ? std::string("No prompt") : o;
+    return o.empty() ? std::string("Off") : o;
 }
 void log(Ui &u, const std::string &text)
 {
@@ -286,6 +317,7 @@ void reset_preview(Ui &u)
     u.coolUntil = 0;
     u.msg.clear();
 }
+void select_item(Ui &u, int i);
 void set_doc(Ui &u, J &&d, const std::string &path, bool dirty)
 {
     u.doc.Swap(d);
@@ -293,7 +325,7 @@ void set_doc(Ui &u, J &&d, const std::string &path, bool dirty)
     u.dirty = dirty;
     u.open = true;
     u.practice = false; // decided again at the next draw
-    u.cur = std::clamp(u.cur, 0, std::max(0, count(u) - 1));
+    select_item(u, u.cur);
     ++u.rev;
     u.editAt = -1;
     u.hasGen = false;
@@ -325,7 +357,7 @@ std::string file_dialog(bool save, const wchar_t *filter, const char *ext, const
     }
     return path;
 }
-constexpr const wchar_t *kDocFilter = L"ReConnect mod (*.rutinteract.json)\0*.rutinteract.json\0All files\0*.*\0\0";
+constexpr const wchar_t *kDocFilter = L"Prompts (*.rutinteract.json)\0*.rutinteract.json\0All files\0*.*\0\0";
 bool save(Ui &u, bool as)
 {
     if (!u.open)
@@ -367,7 +399,7 @@ void open_file(Ui &u, const std::string &path)
     }
     if (d.HasParseError() || !d.IsObject())
     {
-        u.notice = "Not a JSON object: " + path;
+        u.notice = "This is not a prompts file: " + path;
         return;
     }
     u.cur = 0;
@@ -386,7 +418,7 @@ std::string worker_line(const Run &r, J &d)
     const std::string tail = at == std::string::npos ? r.out : r.out.substr(at + 1);
     if (parse_object(d, tail) || parse_object(d, r.out))
         return {};
-    return "interact returned no JSON (exit " + std::to_string(r.code) + ")";
+    return "The job ended without a result (exit code " + std::to_string(r.code) + ")";
 }
 void read_rules(Ui &u, const V &d)
 {
@@ -441,6 +473,11 @@ void report_issues(Ui &u, const V &d, const char *list, const char *label)
             log(u, std::string(label) + (where.empty() ? "" : " in " + where) + ": " + text_of(member(x, "message")));
         }
 }
+void finished(Ui &u, std::string text)
+{
+    u.done = std::move(text);
+    u.doneRev = u.rev;
+}
 void finish_cmd(Ui &u, Run r)
 {
     J d;
@@ -461,7 +498,7 @@ void finish_cmd(Ui &u, Run r)
     if (!ok)
         if (auto *e = member(d, "errors"); e && e->IsArray() && !e->Empty())
             u.notice = name + ": " + text_of(member((*e)[0], "message"));
-    if (name == "Import from map" && ok)
+    if (name == "From a map" && ok)
     {
         J merged;
         try
@@ -476,12 +513,13 @@ void finish_cmd(Ui &u, Run r)
         }
         if (merged.HasParseError() || !merged.IsObject())
         {
-            u.notice = name + ": the merged document is not a JSON object";
+            u.notice = name + ": the result could not be read";
             log(u, u.notice);
             return;
         }
         set_doc(u, std::move(merged), u.path, true);
-        log(u, "Imported " + std::to_string(int64_t(num(member(d, "added"), 0))) + " interactables");
+        log(u, "Imported " + std::to_string(int64_t(num(member(d, "added"), 0))) + " prompts");
+        finished(u, "Added " + std::to_string(int64_t(num(member(d, "added"), 0))) + " prompts from the map");
         return;
     }
     if (auto *w = member(d, "written"); w && w->IsArray())
@@ -490,11 +528,15 @@ void finish_cmd(Ui &u, Run r)
             if (f.IsString())
                 log(u, std::string("Wrote ") + f.GetString());
         log(u, name + (ok ? " finished: " : " stopped: ") + std::to_string(w->Size()) + " files");
-        if (name == "Export mod" && ok)
+        if (ok)
+            finished(u, name + ": done, " + std::to_string(w->Size()) + " files written");
+        if (name == "Save as mod" && ok)
             RSR_TUT_EVENT("reconnect.exported");
         return;
     }
     log(u, name + (ok ? " passed" : " found problems"));
+    if (ok)
+        finished(u, name + ": no problems");
     if (name == "Validate")
         RSR_TUT_EVENT("reconnect.validated");
 }
@@ -569,8 +611,9 @@ void do_export(Ui &u, State &s)
     if (auto f = doc_file(u); !f.empty())
     {
         auto a = doc_args("export", f, s);
-        a.insert(a.end(), {"--out", u.exportDir});
-        start_cmd(u, s, "Export mod", std::move(a));
+        // The files belong in the chosen folder, so an earlier run with another folder never stands in for this one.
+        a.insert(a.end(), {"--out", u.exportDir, "--stage-cache", "off"});
+        start_cmd(u, s, "Save as mod", std::move(a));
     }
 }
 void do_install(Ui &u, State &s)
@@ -583,7 +626,7 @@ void do_install(Ui &u, State &s)
     if (game.empty())
         return;
     if (auto f = doc_file(u); !f.empty())
-        start_cmd(u, s, "Install to game", {"interact", "install", "--doc", f, "--game", game});
+        start_cmd(u, s, "Install to game", {"interact", "install", "--doc", f, "--game", game, "--stage-cache", "off"});
 }
 void do_import(Ui &u, State &s)
 {
@@ -604,7 +647,7 @@ void do_import(Ui &u, State &s)
         return;
     }
     u.cmdDir = f;
-    start_cmd(u, s, "Import from map", {"interact", "import-map", "--map", map, "--doc", f});
+    start_cmd(u, s, "From a map", {"interact", "import-map", "--map", map, "--doc", f});
 }
 void poll(Ui &u, State &s)
 {
@@ -630,10 +673,10 @@ void poll(Ui &u, State &s)
         {
             u.cur = 0;
             set_doc(u, std::move(doc), "", true);
-            log(u, "New interact mod");
+            log(u, "New prompts");
         }
         else
-            u.notice = "interact new failed: " + (error.empty() ? std::string("no document written") : error);
+            u.notice = "New prompts could not be made: " + (error.empty() ? std::string("no file was written") : error);
     }
     if (ready(u.cmdJob))
         finish_cmd(u, u.cmdJob.get());
@@ -648,6 +691,22 @@ bool loading()
 }
 
 // ---------------------------------------------------------------- items
+/* Flow starts on the first key press that is turned on. */
+void select_item(Ui &u, int i)
+{
+    u.cur = std::clamp(i, 0, std::max(0, count(u) - 1));
+    u.busy = false;
+    u.key = 0;
+    u.stepSlot = 0;
+    u.stepAction = -1;
+    if (auto *it = item(u))
+        for (int n = 0; n < int(std::size(kSlots)); ++n)
+            if (auto *d = member(*it, kSlots[n].key); d && gb(*d, "on"))
+            {
+                u.stepSlot = n;
+                break;
+            }
+}
 std::string unique_id(Ui &u, const std::string &base)
 {
     std::set<std::string> ids;
@@ -661,42 +720,41 @@ std::string unique_id(Ui &u, const std::string &base)
             return id;
     }
 }
-void add_item(Ui &u)
+/* Adds a prompt: a blank one, a copy of `from`, or `from` itself with its own name (a sample). */
+void add_item(Ui &u, const V *from = nullptr, bool sample = false)
 {
     auto &a = u.doc.GetAllocator();
     if (!u.doc.IsObject())
         u.doc.SetObject();
-    auto &list = arr(u, u.doc, "items");
     V copy(rapidjson::kObjectType);
-    if (auto *cur = item(u))
-        copy.CopyFrom(*cur, a);
+    if (from)
+        copy.CopyFrom(*from, a);
     else
     {
-        const char *slots[] = {"tap", "hold", "alt"};
-        for (auto *k : slots)
+        for (auto &s : kSlots)
         {
             V sl(rapidjson::kObjectType);
             sl.AddMember("on", false, a);
             sl.AddMember("text", "", a);
             sl.AddMember("actions", V(rapidjson::kArrayType), a);
-            copy.AddMember(V(k, a), std::move(sl), a);
+            copy.AddMember(V(s.key, a), std::move(sl), a);
         }
         copy.AddMember("place", "map", a);
         copy.AddMember("group", V(kGroups[0], a), a);
     }
-    const auto id = unique_id(u, "interact");
-    const auto n = id.substr(id.rfind('_') + 1);
+    const auto id = unique_id(u, sample ? gs(*from, "id") : "prompt");
+    const auto name = sample ? gs(*from, "name") : "Prompt " + id.substr(id.rfind('_') + 1);
     if (copy.HasMember("name"))
-        copy["name"].SetString(("Interact " + n).c_str(), a);
+        copy["name"].SetString(name.c_str(), a);
     else
-        copy.AddMember("name", V(("Interact " + n).c_str(), a), a);
+        copy.AddMember("name", V(name.c_str(), a), a);
     if (copy.HasMember("id"))
         copy["id"].SetString(id.c_str(), a);
     else
         copy.AddMember("id", V(id.c_str(), a), a);
+    auto &list = arr(u, u.doc, "items");
     list.PushBack(std::move(copy), a);
-    u.cur = int(list.Size()) - 1;
-    u.busy = false;
+    select_item(u, int(list.Size()) - 1);
     touched(u);
     RSR_TUT_EVENT("reconnect.item_added");
 }
@@ -706,8 +764,7 @@ void delete_item(Ui &u)
     if (!a || u.cur < 0 || u.cur >= int(a->Size()))
         return;
     a->Erase(a->Begin() + u.cur);
-    u.cur = std::clamp(u.cur, 0, std::max(0, int(a->Size()) - 1));
-    u.busy = false;
+    select_item(u, u.cur);
     touched(u);
     RSR_TUT_EVENT("reconnect.item_deleted");
 }
@@ -840,14 +897,14 @@ void key_down(Ui &u, int key)
     if (key == 2)
     {
         if (slot_on(u, "alt"))
-            fire(u, "alt", "Alt");
+            fire(u, "alt", "Alternate");
         return;
     }
     if (slot_on(u, "hold"))
     {
         u.busy = true;
         u.from = u.dist;
-        log(u, "flags 3 sent, hold started");
+        log(u, "Hold started");
     }
     else if (slot_on(u, "tap"))
         fire(u, "tap", "Press");
@@ -870,7 +927,7 @@ void key_up(Ui &u)
         else
         {
             char b[64];
-            std::snprintf(b, sizeof b, "cancelled: released after %.2f s", t);
+            std::snprintf(b, sizeof b, "Hold cancelled: released after %.2f s", t);
             log(u, b);
             RSR_TUT_EVENT("reconnect.hold_cancelled");
         }
@@ -894,7 +951,7 @@ void tick(Ui &u)
     {
         u.busy = false;
         char b[64];
-        std::snprintf(b, sizeof b, "cancelled: moved more than %g units", u.rules.cancelMove);
+        std::snprintf(b, sizeof b, "Hold cancelled: moved more than %g units", u.rules.cancelMove);
         log(u, b);
         RSR_TUT_EVENT("reconnect.hold_cancelled");
     }
@@ -1561,7 +1618,7 @@ void stage(Ui &u, ImVec2 size)
                 }
             if (progress.empty() && h.loaded >= 0 && now - h.loaded < 2)
                 progress = "Ready\n";
-            float y = o.y + 8;
+            float y = o.y + 68 * ui::met().scale; // below the plates on the picture
             if (!progress.empty())
             {
                 d->AddText(font, ImGui::GetFontSize(), {o.x + 8, y}, IM_COL32(255, 255, 255, 255), progress.c_str());
@@ -1580,77 +1637,6 @@ float sc()
 {
     return ui::met().scale;
 }
-void keycap(const char *key, float size = 0)
-{
-    const auto &m = ui::met();
-    auto *d = ImGui::GetWindowDrawList();
-    ui::push_font_semibold();
-    ImFont *f = ImGui::GetFont();
-    ui::pop_font();
-    const float fs = size > 0 ? size : m.type_small;
-    const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, key);
-    const float h = fs + 4 * m.scale, w = std::max(28 * m.scale, ts.x + 16 * m.scale);
-    const float lh = ImGui::GetFrameHeight();
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec2 q{p.x, p.y + (lh - h) * .5f};
-    ImGui::Dummy({w, lh});
-    d->AddRectFilled(q, {q.x + w, q.y + h}, IM_COL32(0xe6, 0xe4, 0xdf, 255), 3 * m.scale);
-    d->AddText(f, fs, {q.x + (w - ts.x) * .5f, q.y + (h - ts.y) * .5f}, IM_COL32(0x17, 0x18, 0x1b, 255), key);
-}
-bool tab(const char *label, bool on)
-{
-    const auto &t = ui::tok();
-    if (on)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Button, t.accent);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, t.accent);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, t.accent);
-        ImGui::PushStyleColor(ImGuiCol_Text, t.on_accent);
-    }
-    const bool r = ImGui::Button(label);
-    if (on)
-        ImGui::PopStyleColor(4);
-    return r;
-}
-/* A 36 px heading strip (mockup .head) spanning the current child. */
-void head_bg(float h)
-{
-    const auto &t = ui::tok();
-    auto *d = ImGui::GetWindowDrawList();
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float w = ImGui::GetContentRegionAvail().x;
-    d->AddRectFilled(p, {p.x + w, p.y + h}, t.panel);
-    d->AddLine({p.x, p.y + h - 1}, {p.x + w, p.y + h - 1}, t.line);
-}
-void head_title(const char *title)
-{
-    ui::push_font_title();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(title);
-    ui::pop_font();
-}
-float head_h()
-{
-    return std::round(40 * sc());
-}
-void head_begin(const char *id, float h = 0)
-{
-    if (h <= 0)
-        h = head_h();
-    head_bg(h);
-    ImGui::BeginChild(id, {0, h}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
-    ImGui::SetCursorPos({12 * sc(), (h - ImGui::GetFrameHeight()) * .5f});
-}
-void head_end()
-{
-    ImGui::EndChild();
-}
-void right_align(float width)
-{
-    const float x = ImGui::GetWindowContentRegionMax().x - width;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), x));
-}
-
 /* Tutorial bindings for document fields, called directly after the field. A write reaches the document only while a
    tutorial example is open, so neither a script line nor the write-back after a tutorial can touch the user's own. */
 template <typename Bind> void tut_text(Ui &u, V &o, const char *k, Bind bind)
@@ -1802,24 +1788,6 @@ void row_label(const char *label, float w)
     ImGui::PopStyleColor();
     ImGui::SameLine(w);
 }
-bool type_combo(Ui &u, V &a, const char *id, float width)
-{
-    const auto t = gs(a, "type");
-    const char *l = action_label(t);
-    ImGui::SetNextItemWidth(width);
-    bool changed = false;
-    if (ImGui::BeginCombo(id, l ? l : t.c_str()))
-    {
-        for (auto &x : kActions)
-            if (ImGui::Selectable(x.label, t == x.type))
-            {
-                ps(u, a, "type", x.type);
-                changed = true;
-            }
-        ImGui::EndCombo();
-    }
-    return changed;
-}
 V &new_action(Ui &u, V &list)
 {
     auto &a = u.doc.GetAllocator();
@@ -1829,277 +1797,6 @@ V &new_action(Ui &u, V &list)
     list.PushBack(std::move(act), a);
     touched(u);
     return list[list.Size() - 1];
-}
-
-// ---------------------------------------------------------------- panels
-void item_list(Ui &u)
-{
-    const auto &t = ui::tok();
-    const auto &m = ui::met();
-    const float h = std::round(8 * sc()) * 2 + ImGui::GetFontSize() + m.type_small + 2;
-    std::vector<std::string> ids;
-    for (int i = 0; i < count(u); ++i)
-        ids.push_back(gs(*item(u, i), "id"));
-    u.list.show(u.path);
-    u.list.anchor(std::move(ids), h + ImGui::GetStyle().ItemSpacing.y, ImGui::GetCursorPosY(), false);
-    for (int i = 0; i < count(u); ++i)
-    {
-        ImGui::PushID(i);
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float w = ImGui::GetContentRegionAvail().x;
-        if (ImGui::InvisibleButton("##item", {std::max(1.f, w), h}) && u.cur != i)
-        {
-            u.cur = i;
-            u.busy = false;
-            u.key = 0;
-        }
-        RSR_TUT_CONTROL_N("reconnect.item.", gs(*item(u, i), "id"));
-        if (ImGui::BeginPopupContextItem("##item-menu"))
-        {
-            if (ImGui::MenuItem("Duplicate"))
-            {
-                u.cur = i;
-                add_item(u);
-            }
-            if (ImGui::MenuItem("Delete"))
-            {
-                u.cur = i;
-                delete_item(u);
-            }
-            ImGui::EndPopup();
-        }
-        auto *d = ImGui::GetWindowDrawList();
-        const bool on = i == u.cur;
-        if (on)
-        {
-            d->AddRectFilled(p, {p.x + w, p.y + h}, t.accent_soft);
-            d->AddRectFilled(p, {p.x + 3 * sc(), p.y + h}, t.accent);
-        }
-        else if (ImGui::IsItemHovered())
-            d->AddRectFilled(p, {p.x + w, p.y + h}, t.hover);
-        d->AddLine({p.x, p.y + h - 1}, {p.x + w, p.y + h - 1}, t.line);
-        /* Looked up after the menu: Duplicate and Delete reallocate or shift the item array. */
-        if (auto *it = item(u, i))
-        {
-            ui::push_font_semibold();
-            d->AddText({p.x + 12 * sc(), p.y + 8 * sc()}, t.text, gs(*it, "name").c_str());
-            ui::pop_font();
-            d->AddText(ImGui::GetFont(), m.type_small, {p.x + 12 * sc(), p.y + 8 * sc() + ImGui::GetFontSize() + 2},
-                       t.dim, slots_summary(*it).c_str());
-        }
-        ImGui::PopID();
-    }
-    if (!count(u))
-    {
-        ImGui::Dummy({0, 8 * sc()});
-        ImGui::Indent(12 * sc());
-        ImGui::TextDisabled("No interactables");
-        ImGui::Unindent(12 * sc());
-    }
-}
-void notice(Ui &u)
-{
-    if (u.notice.empty())
-        return;
-    ui::hint_box(u.notice.c_str(), Tone::Warn, ui::Icon::Warning);
-    if (ui::link_button("Dismiss##interact-notice"))
-        u.notice.clear();
-}
-void list_column(Ui &u, float w, float h, bool withLog)
-{
-    ImGui::BeginChild("##list", {w, h}, 0, ImGuiWindowFlags_NoScrollbar);
-    head_begin("##list-head");
-    head_title("Interactables");
-    ImGui::SameLine();
-    const float bw = ImGui::CalcTextSize("New").x + ImGui::GetStyle().FramePadding.x * 2;
-    right_align(bw + 12 * sc());
-    if (ImGui::Button("New##item"))
-        add_item(u);
-    if (u.practice)
-        RSR_TUT_CONTROL("reconnect.new_item");
-    head_end();
-    item_list(u);
-    RSR_TUT_TARGET_RECT("reconnect.list", ImGui::GetWindowPos(),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x,
-                               withLog ? ImGui::GetCursorScreenPos().y
-                                       : ImGui::GetWindowPos().y + ImGui::GetWindowSize().y));
-    if (withLog)
-    {
-        head_begin("##log-head");
-        head_title("Event log");
-        head_end();
-        ImGui::BeginChild("##log", {0, 0});
-        ui::push_font_mono();
-        for (auto &l : u.log)
-        {
-            rsr::ui::log_entry_separator(&l == &u.log.front());
-            ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
-            ImGui::TextUnformatted(l.c_str());
-            ImGui::PopStyleColor();
-        }
-        ui::pop_font();
-        RSR_TUT_TARGET_WINDOW("reconnect.log");
-        ImGui::EndChild();
-    }
-    ImGui::EndChild();
-}
-void controls(Ui &u)
-{
-    const auto &m = ui::met();
-    auto hold_button = [&](const char *id, const char *key, const char *label, int which) {
-        ImGui::BeginGroup();
-        ImGui::PushID(id);
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float pad = 8 * sc();
-        ImGui::Dummy({pad, 0});
-        ImGui::SameLine(0, 0);
-        keycap(key);
-        ImGui::SameLine(0, 6 * sc());
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label);
-        ImGui::SameLine(0, 0);
-        ImGui::Dummy({pad, 0});
-        ImGui::PopID();
-        ImGui::EndGroup();
-        const ImVec2 q = ImGui::GetItemRectMax();
-        ImGui::SetCursorScreenPos(p);
-        ImGui::InvisibleButton(id, {q.x - p.x, q.y - p.y});
-        const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
-        ImGui::GetWindowDrawList()->AddRect(p, q,
-                                            act   ? ui::tok().accent
-                                            : hov ? ui::tok().dim
-                                                  : ui::tok().line,
-                                            m.radius_s);
-        if (ImGui::IsItemActivated())
-            key_down(u, which);
-        if (ImGui::IsItemDeactivated() && u.key == which)
-            key_up(u);
-    };
-    hold_button("##use", binding_key("use", u.pad), "tap or hold", 1);
-    RSR_TUT_TARGET("reconnect.preview.use");
-    ImGui::SameLine();
-    hold_button("##alt", binding_key("use_alt", u.pad), "alt", 2);
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Distance");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(150 * sc());
-    ImGui::SliderFloat("##dist", &u.dist, 0, float(u.rules.maxDistance), "%.0f");
-    RSR_TUT_FLOAT("reconnect.preview.distance", &u.dist);
-    ImGui::SameLine();
-    const auto &st = ImGui::GetStyle();
-    const float w = ImGui::CalcTextSize("Keyboard").x + ImGui::CalcTextSize("Gamepad").x +
-                    ImGui::CalcTextSize("Reset").x + st.FramePadding.x * 6 + st.ItemSpacing.x * 2;
-    right_align(w);
-    if (tab("Keyboard", !u.pad))
-        u.pad = false;
-    RSR_TUT_CONTROL("reconnect.preview.keyboard");
-    ImGui::SameLine();
-    if (tab("Gamepad", u.pad))
-        u.pad = true;
-    RSR_TUT_CONTROL("reconnect.preview.gamepad");
-    ImGui::SameLine();
-    if (ImGui::Button("Reset##preview"))
-    {
-        reset_preview(u);
-        u.log.clear();
-    }
-    RSR_TUT_CONTROL("reconnect.preview.reset");
-    if (u.pad)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().accent);
-        ImGui::TextWrapped("Gamepad tap or hold depends on each player's gamepad_use_type setting");
-        ImGui::PopStyleColor();
-    }
-}
-/* Height of the control row under the stage. */
-float controls_height(const Ui &u)
-{
-    return ImGui::GetFrameHeight() + 12 * sc() + (u.pad ? ImGui::GetTextLineHeightWithSpacing() : 0);
-}
-void preview_block(Ui &u, float w, float maxH)
-{
-    const float ctl = controls_height(u);
-    float h = std::min(w * 9 / 16, std::max(60 * sc(), maxH - ctl));
-    stage(u, {w, h});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::tok().panel);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * sc(), 6 * sc()});
-    ImGui::BeginChild("##controls", {w, 0}, ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
-                      ImGuiWindowFlags_NoScrollbar);
-    controls(u);
-    RSR_TUT_TARGET_WINDOW("reconnect.preview.controls");
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-}
-/* Checks for the current item from the worker's generate result (errors first, then warnings). */
-void checks(Ui &u, bool inline_)
-{
-    const auto &t = ui::tok();
-    int shown = 0;
-    auto list = [&](const char *k, ImU32 c) {
-        if (!u.hasGen)
-            return;
-        if (auto *e = member(u.gen, k); e && e->IsArray())
-            for (auto &x : e->GetArray())
-            {
-                const int i = int(num(member(x, "item"), -1));
-                if (i >= 0 && i != u.cur)
-                    continue;
-                std::string text = text_of(member(x, "message"));
-                if (inline_ && shown)
-                {
-                    ImGui::SameLine(0, 16 * sc());
-                }
-                ImGui::PushStyleColor(ImGuiCol_Text, c);
-                if (inline_)
-                    ImGui::TextUnformatted(text.c_str());
-                else
-                    ImGui::TextWrapped("%s", text.c_str());
-                ImGui::PopStyleColor();
-                ++shown;
-            }
-    };
-    if (!u.genError.empty())
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.err);
-        ImGui::TextWrapped("%s", u.genError.c_str());
-        ImGui::PopStyleColor();
-        return;
-    }
-    list("errors", t.err);
-    list("warnings", t.accent);
-    if (!shown && u.hasGen)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.ok);
-        ImGui::TextUnformatted("All checks pass");
-        ImGui::PopStyleColor();
-    }
-    else if (!u.hasGen && u.open)
-    {
-        ImGui::TextDisabled(u.genJob.valid() ? "Checking" : "Waiting for the worker");
-    }
-}
-float checks_width(Ui &u)
-{
-    float w = 0;
-    auto add = [&](const char *k) {
-        if (!u.hasGen)
-            return;
-        if (auto *e = member(u.gen, k); e && e->IsArray())
-            for (auto &x : e->GetArray())
-            {
-                const int i = int(num(member(x, "item"), -1));
-                if (i >= 0 && i != u.cur)
-                    continue;
-                w += ImGui::CalcTextSize(text_of(member(x, "message")).c_str()).x + 16 * sc();
-            }
-    };
-    add("errors");
-    add("warnings");
-    if (w == 0)
-        w = ImGui::CalcTextSize(u.hasGen ? "All checks pass" : "Waiting for the worker").x + 16 * sc();
-    return w;
 }
 
 // ---------------------------------------------------------------- script tabs
@@ -2222,760 +1919,6 @@ const V *gen_files(Ui &u)
     auto *f = u.hasGen ? member(u.gen, "files") : nullptr;
     return f && f->IsArray() ? f : nullptr;
 }
-void script_head(Ui &u)
-{
-    const auto *files = gen_files(u);
-    const int n = files ? int(files->Size()) : 0;
-    u.file = std::clamp(u.file, 0, std::max(0, n - 1));
-    const auto &style = ImGui::GetStyle();
-    const float bw = ImGui::CalcTextSize("Copy").x + style.FramePadding.x * 2, fh = ImGui::GetFrameHeight(),
-                step = fh + style.ItemSpacing.y;
-    const float room = std::max(1.f, ImGui::GetContentRegionAvail().x - bw - 36 * sc());
-    std::vector<std::string> labels;
-    std::vector<ImVec2> at;
-    float x = 0, y = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        labels.push_back(text_of(member((*files)[unsigned(i)], "label")));
-        const float w = ImGui::CalcTextSize(labels.back().c_str(), nullptr, true).x + style.FramePadding.x * 2;
-        if (x > 0 && x + w > room)
-        {
-            x = 0;
-            y += step;
-        }
-        at.push_back({x, y});
-        x += w + style.ItemSpacing.x;
-    }
-    head_begin("##files-head", head_h() + y);
-    const ImVec2 origin = ImGui::GetCursorPos();
-    for (int i = 0; i < n; ++i)
-    {
-        ImGui::SetCursorPos({origin.x + at[i].x, origin.y - y * .5f + at[i].y});
-        ImGui::PushID(i);
-        if (tab(labels[i].c_str(), i == u.file))
-            u.file = i;
-        RSR_TUT_CONTROL_N("reconnect.script.", labels[i]);
-        ImGui::PopID();
-    }
-    if (!n)
-        ImGui::TextDisabled(u.genJob.valid() ? "Generating" : "No scripts yet");
-    ImGui::SetCursorPos({ImGui::GetWindowContentRegionMax().x - bw - 12 * sc(), origin.y - y * .5f});
-    if (ImGui::Button("Copy##script") && n)
-        ImGui::SetClipboardText(text_of(member((*files)[unsigned(u.file)], "text")).c_str());
-    RSR_TUT_TARGET("reconnect.copy_script");
-    head_end();
-}
-void script_body(Ui &u)
-{
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::tok().bg);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * sc(), 10 * sc()});
-    ImGui::BeginChild("##code", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding);
-    if (const auto *files = gen_files(u); files && u.file < int(files->Size()))
-    {
-        const auto &f = (*files)[unsigned(u.file)];
-        if (auto p = text_of(member(f, "path")); !p.empty())
-        {
-            ImGui::TextDisabled("%s", p.c_str());
-        }
-        code_view(text_of(member(f, "text")));
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-}
-
-// ---------------------------------------------------------------- editors
-void actions_editor(Ui &u, V &slot, const char *key)
-{
-    auto &list = arr(u, slot, "actions");
-    const float comboW = 180 * sc(), x = std::round(8 * sc());
-    for (unsigned n = 0; n < list.Size(); ++n)
-    {
-        auto &a = list[n];
-        if (!a.IsObject())
-            continue;
-        ImGui::PushID(int(n));
-        type_combo(u, a, "##type", comboW);
-        const bool newest = n + 1 == list.Size();
-        if (newest)
-            tut_action_type(u, a, key);
-        const bool longValue = gs(a, "value").size() > 22;
-        const float del = ImGui::GetFrameHeight();
-        const char *hint = action_hint(gs(a, "type"));
-        if (longValue)
-        {
-            ImGui::SameLine(0, x);
-            if (ImGui::Button("×##del", {del, del}))
-            {
-                list.Erase(list.Begin() + n);
-                touched(u);
-                ImGui::PopID();
-                break;
-            }
-            text_field(u, a, "value", "##value", -FLT_MIN, hint);
-            if (newest)
-                tut_action_value(u, a, key);
-        }
-        else
-        {
-            ImGui::SameLine(0, x);
-            text_field(u, a, "value", "##value", ImGui::GetContentRegionAvail().x - del - x, hint);
-            if (newest)
-                tut_action_value(u, a, key);
-            ImGui::SameLine(0, x);
-            if (ImGui::Button("×##del", {del, del}))
-            {
-                list.Erase(list.Begin() + n);
-                touched(u);
-                ImGui::PopID();
-                break;
-            }
-        }
-        ImGui::PopID();
-    }
-    if (ImGui::Button((std::string("Add action##") + key).c_str()))
-        new_action(u, list);
-    tut_add_action(u, key);
-}
-void slot_card(Ui &u, V &it, const Slot &s)
-{
-    const auto &t = ui::tok();
-    V &sl = obj(u, it, s.key);
-    const bool on = gb(sl, "on");
-    ImGui::PushID(s.key);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, t.panel);
-    ImGui::PushStyleColor(ImGuiCol_Border, t.line);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * sc(), 8 * sc()});
-    ImGui::BeginChild("##slot", {0, 0},
-                      ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
-    check_field(u, sl, "on", "##on");
-    tut_slot_on(u, sl, s.key);
-    ImGui::SameLine();
-    ui::push_font_semibold();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(s.label);
-    ui::pop_font();
-    ImGui::SameLine();
-    keycap(binding_key(s.binding, u.pad));
-    if (on)
-    {
-        ImGui::Separator();
-        const float lw = 120 * sc();
-        row_label("Prompt", lw);
-        text_field(u, sl, "text", "##text", -FLT_MIN, kSampleText);
-        tut_slot_prompt(u, sl, s.key);
-        if (std::string_view(s.key) == "hold")
-        {
-            row_label("While holding", lw);
-            text_field(u, sl, "busy", "##busy", -FLT_MIN, kSampleText);
-            RC_TUT_TEXT("reconnect.hold.busy", u, sl, "busy");
-            row_label("Seconds", lw);
-            num_field(u, sl, "duration", "##duration");
-            RC_TUT_NUM("reconnect.hold.seconds", u, sl, "duration");
-            row_label("Tap window", lw);
-            tap_window_field(u, sl, "##tapwindow");
-            const float cw = 150 * sc();
-            row_label("Lock movement", cw);
-            check_field(u, sl, "lockMovement", "##lock");
-            RC_TUT_CHECK("reconnect.hold.lock_movement", u, sl, "lockMovement");
-            row_label("Holster weapon", cw);
-            check_field(u, sl, "holster", "##holster");
-            RSR_TUT_TARGET("reconnect.hold.holster");
-            row_label("One player only", cw);
-            check_field(u, sl, "exclusive", "##exclusive");
-            RSR_TUT_TARGET("reconnect.hold.exclusive");
-            row_label("Loop sound", lw);
-            text_field(u, sl, "loopSound", "##loop");
-            RSR_TUT_TARGET("reconnect.hold.loop_sound");
-            row_label("Finish sound", lw);
-            text_field(u, sl, "doneSound", "##done");
-            RSR_TUT_TARGET("reconnect.hold.finish_sound");
-        }
-        actions_editor(u, sl, s.key);
-    }
-    if (const std::string_view key = s.key; key == "tap")
-        RSR_TUT_TARGET_WINDOW("reconnect.press.card");
-    else if (key == "hold")
-        RSR_TUT_TARGET_WINDOW("reconnect.hold.card");
-    else
-        RSR_TUT_TARGET_WINDOW("reconnect.alt.card");
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(2);
-    ImGui::PopID();
-    ImGui::Dummy({0, 4 * sc()});
-}
-void who_pane(Ui &u, V &it)
-{
-    const float lw = 130 * sc();
-    row_label("Who", lw);
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    const auto g = gs(it, "group");
-    if (ImGui::BeginCombo("##group", g.empty() ? kGroups[0] : g.c_str()))
-    {
-        for (auto *x : kGroups)
-            if (ImGui::Selectable(x, g == x))
-                ps(u, it, "group", x);
-        ImGui::EndCombo();
-    }
-    RSR_TUT_TARGET("reconnect.who");
-    row_label("Distance", lw);
-    num_field(u, it, "dist", "##dist");
-    RC_TUT_NUM("reconnect.distance", u, it, "dist");
-    row_label("View angle", lw);
-    num_field(u, it, "fov", "##fov");
-    RC_TUT_NUM("reconnect.view_angle", u, it, "fov");
-    row_label("Priority", lw);
-    {
-        const int p = std::clamp(int(gn(it, "prio")), 0, int(std::size(kPriorities)) - 1);
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::BeginCombo("##prio", kPriorities[p]))
-        {
-            for (int i = 0; i < int(std::size(kPriorities)); ++i)
-                if (ImGui::Selectable(kPriorities[i], i == p))
-                    pn(u, it, "prio", i);
-            ImGui::EndCombo();
-        }
-        RSR_TUT_TARGET("reconnect.priority");
-    }
-    row_label("Cooldown", lw);
-    num_field(u, it, "cooldown", "##cool");
-    RC_TUT_NUM("reconnect.cooldown", u, it, "cooldown");
-    row_label("Single use", lw);
-    check_field(u, it, "single", "##single");
-    RC_TUT_CHECK("reconnect.single_use", u, it, "single");
-}
-void place_pane(Ui &u, State &s, V &it)
-{
-    const float lw = 130 * sc();
-    row_label("Name", lw);
-    text_field(u, it, "name", "##name");
-    RC_TUT_TEXT("reconnect.name", u, it, "name");
-    row_label("Script id", lw);
-    text_field(u, it, "id", "##id");
-    RSR_TUT_TARGET("reconnect.script_id");
-    const bool spawn = gs(it, "place") == "spawn";
-    row_label("Source", lw);
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::BeginCombo("##place", spawn ? "Spawn model" : "Map entity"))
-    {
-        if (ImGui::Selectable("Spawn model", spawn))
-            ps(u, it, "place", "spawn");
-        if (ImGui::Selectable("Map entity", !spawn))
-            ps(u, it, "place", "map");
-        ImGui::EndCombo();
-    }
-    if (int source = spawn ? 0 : 1; RSR_TUT_INT("reconnect.source", &source) && u.practice)
-        ps(u, it, "place", source ? "map" : "spawn");
-    if (spawn)
-    {
-        row_label("Model", lw);
-        text_field(u, it, "model", "##model");
-        RC_TUT_TEXT("reconnect.model", u, it, "model");
-        row_label("Position", lw);
-        vec_field(u, it, "pos", "##pos");
-        RSR_TUT_TARGET("reconnect.position");
-        row_label("Angles", lw);
-        vec_field(u, it, "ang", "##ang");
-        RSR_TUT_TARGET("reconnect.angles");
-    }
-    else
-    {
-        row_label("Script name", lw);
-        text_field(u, it, "target", "##target");
-        RC_TUT_TEXT("reconnect.script_name", u, it, "target");
-        row_label("Class", lw);
-        text_field(u, it, "classname", "##classname", -FLT_MIN, kDefaultClass);
-        RSR_TUT_TARGET("reconnect.class");
-    }
-    ImGui::Dummy({lw - ImGui::GetStyle().ItemSpacing.x, 0});
-    ImGui::SameLine();
-    if (ImGui::Button("Pick in ReBuild"))
-        pick_in_rebuild(u, s);
-    RSR_TUT_TARGET("reconnect.pick_in_rebuild");
-    ImGui::Dummy({0, 8 * sc()});
-    ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
-    if (ImGui::Button("Delete interactable"))
-        delete_item(u);
-    RSR_TUT_TARGET("reconnect.delete_item");
-    ImGui::PopStyleColor();
-}
-void pane_tabs(int *v, const char *const *labels, int n)
-{
-    for (int i = 0; i < n; ++i)
-    {
-        if (tab(labels[i], *v == i))
-            *v = i;
-        if (const std::string_view label = labels[i]; label == "Prompts")
-            RSR_TUT_CONTROL("reconnect.tab.prompts");
-        else if (label == "Who can use")
-            RSR_TUT_CONTROL("reconnect.tab.who");
-        else
-            RSR_TUT_CONTROL("reconnect.tab.placement");
-        if (i + 1 < n)
-            ImGui::SameLine();
-    }
-}
-
-// ---------------------------------------------------------------- flow lanes
-float lane_rows(const Slot &s)
-{
-    return std::string_view(s.key) == "hold" ? 3.f : 1.f;
-}
-bool node_begin(const char *id, float w, float h)
-{
-    const auto &t = ui::tok();
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, t.raised);
-    ImGui::PushStyleColor(ImGuiCol_Border, t.line);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * sc(), 6 * sc()});
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, ui::met().radius_s);
-    return ImGui::BeginChild(id, {w, h}, ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding,
-                             ImGuiWindowFlags_NoScrollbar);
-}
-void node_end()
-{
-    ImGui::EndChild();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(2);
-}
-void wire(float h)
-{
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float w = 28 * sc();
-    ImGui::Dummy({w, h});
-    ImGui::GetWindowDrawList()->AddLine({p.x, p.y + h * .5f}, {p.x + w, p.y + h * .5f}, ui::tok().accent, 2 * sc());
-}
-void node_title(const char *text)
-{
-    ui::push_font_semibold();
-    ImGui::TextUnformatted(text);
-    ui::pop_font();
-}
-void lane(Ui &u, V &it, const Slot &s)
-{
-    V &sl = obj(u, it, s.key);
-    const bool on = gb(sl, "on");
-    ImGui::PushID(s.key);
-    const float fh = ImGui::GetFrameHeight(), sp = ImGui::GetStyle().ItemSpacing.y,
-                title = ImGui::GetTextLineHeightWithSpacing();
-    const float h = 12 * sc() + title + lane_rows(s) * (fh + sp);
-    if (!on)
-        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * .45f);
-    if (node_begin("##key", 100 * sc(), h))
-    {
-        const float w = ImGui::GetContentRegionAvail().x;
-        ui::push_font_semibold();
-        const float tw = ImGui::CalcTextSize(s.label).x;
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (w - tw) * .5f);
-        ImGui::TextUnformatted(s.label);
-        ui::pop_font();
-        const float kw = 28 * sc() + ImGui::GetFrameHeight() + 8 * sc();
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (w - kw) * .5f));
-        keycap(binding_key(s.binding, u.pad), ui::met().type_body);
-        ImGui::SameLine();
-        check_field(u, sl, "on", "##on");
-        tut_slot_on(u, sl, s.key);
-    }
-    node_end();
-    const float wireW = 28 * sc(), right = ImGui::GetWindowContentRegionMax().x,
-                indent = ImGui::GetCursorPosX() + 100 * sc();
-    auto fits = [&](float need) {
-        return ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + need <= right;
-    };
-    auto link = [&](float next) {
-        if (fits(wireW + next))
-            ImGui::SameLine(0, 0);
-        else
-            ImGui::SetCursorPosX(indent);
-        wire(h);
-        ImGui::SameLine(0, 0);
-    };
-    link(304 * sc());
-    if (node_begin("##prompt", 304 * sc(), h))
-    {
-        node_title("Prompt");
-        text_field(u, sl, "text", "##text", -FLT_MIN, kSampleText);
-        tut_slot_prompt(u, sl, s.key);
-    }
-    node_end();
-    if (std::string_view(s.key) == "hold")
-    {
-        link(264 * sc());
-        char t[64];
-        std::snprintf(t, sizeof t, "Hold %g s", gn(sl, "duration"));
-        if (node_begin("##hold", 264 * sc(), h))
-        {
-            node_title(t);
-            const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f;
-            num_field(u, sl, "duration", "##duration", half);
-            RC_TUT_NUM("reconnect.hold.seconds", u, sl, "duration");
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Seconds");
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(half);
-            tap_window_field(u, sl, "##tapwindow");
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Tap window: a release inside it runs the press actions");
-            text_field(u, sl, "busy", "##busy", -FLT_MIN, kSampleText);
-            RC_TUT_TEXT("reconnect.hold.busy", u, sl, "busy");
-            check_field(u, sl, "lockMovement", "Lock movement");
-            RC_TUT_CHECK("reconnect.hold.lock_movement", u, sl, "lockMovement");
-            ImGui::SameLine();
-            check_field(u, sl, "holster", "Holster");
-            RSR_TUT_TARGET("reconnect.hold.holster");
-        }
-        node_end();
-    }
-    auto &list = arr(u, sl, "actions");
-    const float addW = ImGui::CalcTextSize("Add").x + ImGui::GetStyle().FramePadding.x * 2;
-    for (unsigned n = 0; n < list.Size(); ++n)
-    {
-        auto &a = list[n];
-        if (!a.IsObject())
-            continue;
-        ImGui::PushID(int(n));
-        const float w = (gs(a, "value").size() > 22 ? 280 : 180) * sc();
-        bool erased = false;
-        link(w);
-        if (node_begin("##act", w, h))
-        {
-            const auto ty = gs(a, "type");
-            const char *l = action_label(ty);
-            ui::push_font_semibold();
-            ImGui::AlignTextToFramePadding();
-            if (ImGui::Selectable(l ? l : ty.c_str(), false, ImGuiSelectableFlags_None,
-                                  {ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 8 * sc(), 0}))
-                ImGui::OpenPopup("##types");
-            if (n + 1 == list.Size())
-                tut_action_type(u, a, s.key);
-            ui::pop_font();
-            if (ImGui::BeginPopup("##types"))
-            {
-                for (auto &x : kActions)
-                    if (ImGui::Selectable(x.label, ty == x.type))
-                        ps(u, a, "type", x.type);
-                ImGui::EndPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::SmallButton("×"))
-            {
-                list.Erase(list.Begin() + n);
-                touched(u);
-                erased = true;
-            }
-            if (!erased)
-            {
-                text_field(u, a, "value", "##value", -FLT_MIN, action_hint(gs(a, "type")));
-                if (n + 1 == list.Size())
-                    tut_action_value(u, a, s.key);
-            }
-        }
-        node_end();
-        ImGui::PopID();
-        if (erased)
-            break;
-    }
-    bool inRow = true;
-    if (list.Empty())
-        link(addW);
-    else if ((inRow = fits(10 * sc() + addW)))
-        ImGui::SameLine(0, 10 * sc());
-    else
-        ImGui::SetCursorPosX(indent);
-    if (inRow)
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (h - ImGui::GetFrameHeight()) * .5f);
-    if (ImGui::Button("Add"))
-        new_action(u, list);
-    tut_add_action(u, s.key);
-    if (!on)
-        ImGui::PopStyleVar();
-    ImGui::Dummy({0, 4 * sc()});
-    ImGui::PopID();
-}
-
-// ---------------------------------------------------------------- views
-void stage_view(Ui &u, State &s, ImVec2 avail)
-{
-    const float form = ui::pane_form_least();
-    const auto columns =
-        ui::pane_sides(ImGui::GetCursorScreenPos(), avail, {"reconnect.stage.list", 240 * sc(), ui::pane_list_least()},
-                       {"reconnect.stage.slots", std::max(380 * sc(), avail.x * 480 / 1920), form}, form);
-    const float left = columns.first, mid = columns.rest;
-    list_column(u, left, avail.y, false);
-    ImGui::SetCursorPos({left, 0});
-    ImGui::BeginChild("##mid", {mid, avail.y}, 0, ImGuiWindowFlags_NoScrollbar);
-    const float noticeTop = ImGui::GetCursorPosY();
-    notice(u);
-    /* The stage keeps 16:9, so its pane ends where the picture fills the width. */
-    const float used = ImGui::GetCursorPosY() - noticeTop, ctl = controls_height(u), room = avail.y - used,
-                bar = ui::met().space_xs, rows = 3 * ui::met().row_h;
-    preview_block(u, mid,
-                  ui::pane_extent("reconnect.stage.preview", avail.y * .625f - used, rows + ctl,
-                                  std::min(mid * 9 / 16 + ctl, room - bar - rows)));
-    ui::pane_bar("reconnect.stage.preview", ui::PaneSide::Top, mid, bar);
-    const auto lower = ui::pane_sides(ImGui::GetCursorScreenPos(), {mid, ImGui::GetContentRegionAvail().y}, {},
-                                      {"reconnect.stage.log", std::min(380 * sc(), mid * .4f), ui::pane_list_least()},
-                                      ui::pane_list_least());
-    ImGui::BeginChild("##scripts", {lower.rest, 0}, 0, ImGuiWindowFlags_NoScrollbar);
-    script_head(u);
-    script_body(u);
-    RSR_TUT_TARGET_WINDOW("reconnect.scripts");
-    ImGui::EndChild();
-    ImGui::SameLine(0, 0);
-    ImGui::BeginChild("##events", {0, 0}, 0, ImGuiWindowFlags_NoScrollbar);
-    head_begin("##log-head");
-    head_title("Event log");
-    head_end();
-    const float checkH = std::round(56 * sc());
-    ImGui::BeginChild("##log", {0, std::max(1.f, ImGui::GetContentRegionAvail().y - checkH)});
-    ui::push_font_mono();
-    for (auto &l : u.log)
-    {
-        rsr::ui::log_entry_separator(&l == &u.log.front());
-        ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
-        ImGui::TextUnformatted(l.c_str());
-        ImGui::PopStyleColor();
-    }
-    ui::pop_font();
-    RSR_TUT_TARGET_WINDOW("reconnect.log");
-    ImGui::EndChild();
-    RSR_TUT_TARGET_RECT("reconnect.checks", ImGui::GetCursorScreenPos(),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x,
-                               ImGui::GetWindowPos().y + ImGui::GetWindowSize().y));
-    ImGui::Indent(12 * sc());
-    checks(u, false);
-    ImGui::Unindent(12 * sc());
-    ImGui::EndChild();
-    ImGui::EndChild();
-    ImGui::SetCursorPos({left + mid, 0});
-    ImGui::BeginChild("##right", {0, avail.y}, 0, ImGuiWindowFlags_NoScrollbar);
-    head_begin("##pane-head");
-    static const char *const panes[] = {"Prompts", "Who can use", "Placement"};
-    pane_tabs(&u.pane, panes, 3);
-    head_end();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * sc(), 10 * sc()});
-    ImGui::BeginChild("##pane", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding);
-    if (auto *it = item(u))
-    {
-        if (u.pane == 0)
-            for (auto &sl : kSlots)
-                slot_card(u, *it, sl);
-        else if (u.pane == 1)
-            who_pane(u, *it);
-        else
-            place_pane(u, s, *it);
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    RSR_TUT_TARGET_WINDOW("reconnect.settings");
-    ImGui::EndChild();
-}
-void flow_view(Ui &u, State &s, ImVec2 avail)
-{
-    const float form = ui::pane_form_least(), least = ui::pane_list_least(), listW = 240 * sc(),
-                bar = ui::met().space_xs, rows = 3 * ui::met().row_h;
-    const auto columns = ui::pane_sides(ImGui::GetCursorScreenPos(), avail, {},
-                                        {"reconnect.flow.code", std::max(420 * sc(), avail.x * 600 / 1920), form},
-                                        2 * form);
-    const float main = columns.rest;
-    const ui::PaneSpec list{"reconnect.flow.list", listW, least},
-        side{"reconnect.flow.side", main - listW - std::max(listW, (main - listW) * 704 / 1080), form};
-    const float ctl = controls_height(u);
-    const float topH = ui::pane_extent(
-        "reconnect.flow.top", std::min(avail.y * .55f, ui::pane_fit({main, avail.y}, list, side, form).rest * 9 / 16 + ctl),
-        rows + ctl, avail.y - bar - rows);
-    ImGui::BeginChild("##flow-main", {main, avail.y}, 0, ImGuiWindowFlags_NoScrollbar);
-    const auto top = ui::pane_sides(ImGui::GetCursorScreenPos(), {main, topH}, list, side, form);
-    const float stageW = top.rest;
-    ImGui::BeginChild("##flow-left", {top.first, topH}, 0, ImGuiWindowFlags_NoScrollbar);
-    list_column(u, top.first, topH, true);
-    ImGui::EndChild();
-    ImGui::SameLine(0, 0);
-    ImGui::BeginChild("##flow-stage", {stageW, topH}, 0, ImGuiWindowFlags_NoScrollbar);
-    preview_block(u, stageW, topH);
-    ImGui::EndChild();
-    ImGui::SameLine(0, 0);
-    ImGui::BeginChild("##flow-side", {0, topH}, 0, ImGuiWindowFlags_NoScrollbar);
-    head_begin("##side-head");
-    static const char *const sides[] = {"Who can use", "Placement"};
-    pane_tabs(&u.side, sides, 2);
-    head_end();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * sc(), 10 * sc()});
-    ImGui::BeginChild("##side", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding);
-    if (auto *it = item(u))
-    {
-        if (u.side == 0)
-            who_pane(u, *it);
-        else
-            place_pane(u, s, *it);
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    RSR_TUT_TARGET_WINDOW("reconnect.settings");
-    ImGui::EndChild();
-    ui::pane_bar("reconnect.flow.top", ui::PaneSide::Top, main, bar);
-    head_begin("##behaviour-head");
-    head_title("Behaviour");
-    ImGui::SameLine();
-    right_align(checks_width(u) + 12 * sc());
-    RSR_TUT_TARGET_RECT("reconnect.checks", ImGui::GetCursorScreenPos(),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x,
-                               ImGui::GetCursorScreenPos().y + ImGui::GetFrameHeight()));
-    checks(u, true);
-    head_end();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * sc(), 10 * sc()});
-    ImGui::BeginChild("##lanes", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_HorizontalScrollbar);
-    if (auto *it = item(u))
-        for (auto &sl : kSlots)
-            lane(u, *it, sl);
-    RSR_TUT_TARGET_WINDOW("reconnect.lanes");
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::EndChild();
-    ImGui::SameLine(0, 0);
-    ImGui::BeginChild("##flow-code", {0, avail.y}, 0, ImGuiWindowFlags_NoScrollbar);
-    notice(u);
-    script_head(u);
-    script_body(u);
-    RSR_TUT_TARGET_WINDOW("reconnect.scripts");
-    ImGui::EndChild();
-}
-void module_bar(Ui &u, State &s)
-{
-    const auto &t = ui::tok();
-    const float h = std::round(48 * sc());
-    head_bg(h);
-    ImGui::BeginChild("##interact-bar", {0, h}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
-    ImGui::SetCursorPos({12 * sc(), (h - ImGui::GetFrameHeight()) * .5f});
-    if (u.open)
-    {
-        std::string mod = gs(u.doc, "mod");
-        ui::push_font_semibold();
-        const float w =
-            std::max(80 * sc(), ImGui::CalcTextSize(mod.c_str()).x + ImGui::GetStyle().FramePadding.x * 2 + 4);
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, 0);
-        ImGui::SetNextItemWidth(w);
-        if (ImGui::InputText("##mod", &mod))
-            ps(u, u.doc, "mod", mod);
-        RC_TUT_TEXT("reconnect.mod_name", u, u.doc, "mod");
-        ImGui::PopStyleColor();
-        ui::pop_font();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Mod name");
-        ImGui::SameLine();
-        std::string mapName = gs(u.doc, "map");
-        ImGui::SetNextItemWidth(
-            std::max(140 * sc(), ImGui::CalcTextSize(mapName.c_str()).x + ImGui::GetStyle().FramePadding.x * 2 + 4));
-        if (ImGui::InputTextWithHint("##map", "Every map", &mapName))
-            ps(u, u.doc, "map", mapName);
-        RSR_TUT_TARGET("reconnect.map_name");
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Only run on this map");
-        ImGui::SameLine();
-    }
-    const bool idle = !busy(u);
-    if (!idle)
-        ImGui::BeginDisabled();
-    if (ImGui::Button("New"))
-        new_doc(u, s);
-    RSR_TUT_TARGET("reconnect.new");
-    ImGui::SameLine();
-    if (ImGui::Button("Open"))
-        if (auto p = file_dialog(false, kDocFilter, nullptr); !p.empty())
-            open_file(u, p);
-    RSR_TUT_TARGET("reconnect.open");
-    ImGui::SameLine();
-    if (!u.open)
-        ImGui::BeginDisabled();
-    if (ImGui::Button("Save"))
-        save(u, false);
-    RSR_TUT_TARGET("reconnect.save");
-    ImGui::SameLine();
-    if (ImGui::Button("Import from map"))
-        do_import(u, s);
-    RSR_TUT_TARGET("reconnect.import");
-    ImGui::SameLine(0, 24 * sc());
-    static const char *const views[] = {"Stage", "Flow"};
-    ImGui::SetNextItemWidth(170 * sc());
-    ui::segmented("##interact-view", &u.view, views, 2);
-    if (u.dirty)
-    {
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Unsaved");
-    }
-    if (!u.cmdName.empty())
-    {
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::PushStyleColor(ImGuiCol_Text, t.accent);
-        ImGui::TextUnformatted((u.cmdName + " running").c_str());
-        ImGui::PopStyleColor();
-    }
-    ImGui::SameLine();
-    right_align(u.rightW + 12 * sc());
-    const float x0 = ImGui::GetCursorPosX();
-    if (ImGui::Button("Validate"))
-        do_validate(u, s);
-    RSR_TUT_TARGET("reconnect.validate");
-    ImGui::SameLine();
-    if (ImGui::Button("Install to game"))
-        do_install(u, s);
-    RSR_TUT_TARGET("reconnect.install");
-    ImGui::SameLine();
-    if (ui::primary_button("Export mod"))
-        do_export(u, s);
-    u.rightW = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x - x0;
-    if (!u.open)
-        ImGui::EndDisabled();
-    if (!idle)
-        ImGui::EndDisabled();
-    RSR_TUT_TARGET_WINDOW("reconnect.bar");
-    ImGui::EndChild();
-}
-void status_bar(Ui &u)
-{
-    const float h = std::round(30 * sc());
-    head_bg(h);
-    ImGui::BeginChild("##interact-status", {0, h}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
-    ui::push_font_small();
-    ImGui::SetCursorPos({12 * sc(), (h - ImGui::GetFontSize()) * .5f});
-    ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
-    const std::string help = std::string(binding_key("use", u.pad)) + " press or hold, " +
-                             binding_key("use_alt", u.pad) + " alternate (the preview is live)";
-    ImGui::TextUnformatted(help.c_str());
-    ImGui::SameLine(0, 24 * sc());
-    ImGui::TextUnformatted("Season 3");
-    if (!u.path.empty())
-    {
-        ImGui::SameLine(0, 24 * sc());
-        ImGui::TextUnformatted(u.path.c_str());
-    }
-    ImGui::PopStyleColor();
-    ui::pop_font();
-    ImGui::EndChild();
-}
-/* E, X and the gamepad use buttons drive the preview while this page has focus and no text field is active.
-   Releases always count, so a key let go after focus moved does not stay held; Ctrl+S also saves from a field. */
-void keys(Ui &u)
-{
-    const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-    if (focused && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
-        save(u, false);
-    const bool press = focused && !ImGui::GetIO().WantTextInput;
-    constexpr ImGuiKey use[] = {ImGuiKey_E, ImGuiKey_GamepadFaceLeft}, alt[] = {ImGuiKey_X, ImGuiKey_GamepadFaceUp};
-    const auto drive = [&](const ImGuiKey (&list)[2], int which) {
-        for (auto k : list)
-        {
-            if (press && ImGui::IsKeyPressed(k, false))
-                key_down(u, which);
-            if (ImGui::IsKeyReleased(k) && u.key == which)
-                key_up(u);
-        }
-    };
-    drive(use, 1);
-    drive(alt, 2);
-}
 /* ---- tutorials (app/tutorials/tut_reconnect.cpp): requests and states, every frame while one runs */
 /* Called by every request that changes something: the document, view and preview settings from before the tutorial come
    back when it ends. A document of the user's own opened meanwhile stays; a running worker job is waited for. */
@@ -2988,12 +1931,14 @@ void tut_remember(Ui &u)
     auto doc = std::make_shared<J>();
     doc->CopyFrom(u.doc, doc->GetAllocator());
     ui::tutorial::on_exit([&u, doc, open = u.open, path = u.path, dirty = u.dirty, cur = u.cur, view = u.view,
-                           pane = u.pane, side = u.side, file = u.file, pad = u.pad, dist = u.dist] {
+                           pane = u.pane, file = u.file, pad = u.pad, dist = u.dist, lower = u.lower,
+                           more = std::to_array(u.more)] {
         kept = false;
-        u.tutorialBack = [&u, doc, open, path, dirty, cur, view, pane, side, file, pad, dist] {
+        u.tutorialBack = [&u, doc, open, path, dirty, cur, view, pane, file, pad, dist, lower, more] {
             u.view = view;
             u.pane = pane;
-            u.side = side;
+            u.lower = lower;
+            std::ranges::copy(more, u.more);
             u.pad = pad;
             u.dist = dist;
             if (!u.open || !ui::tutorial::in_workspace(path_utf8(u.path)))
@@ -3012,6 +1957,7 @@ void tut_open(Ui &u, const char *example)
         return; // never drop unsaved work
     tut_remember(u);
     u.file = 0;
+    std::ranges::fill(u.more, true); // every field a lesson points at is on screen
     u.pad = false;
     u.dist = 64;
     open_file(u, path_text(ui::tutorial::example(example), false));
@@ -3058,12 +2004,22 @@ void tutorial_frame(Ui &u)
     {
         const std::string pane = arg;
         tut_remember(u);
-        if (pane == "prompts")
-            u.view = u.pane = 0; // Flow has no Prompts tab
-        else if (u.view == 0)
-            u.pane = pane == "who" ? 1 : 2;
-        else
-            u.side = pane == "who" ? 0 : 1;
+        u.view = 0; // Flow shows the settings of 1 step instead
+        u.pane = pane == "prompts" ? 0 : pane == "who" ? 1 : 2;
+    }
+    if (const char *arg = RSR_TUT_REQUEST("reconnect.show_lower"))
+    {
+        const bool scripts = std::string_view(arg) == "scripts";
+        tut_remember(u);
+        u.lower = scripts ? kLowerScripts : kLowerLog;
+    }
+    if (const char *arg = RSR_TUT_REQUEST("reconnect.show_step"))
+    {
+        tut_remember(u);
+        u.view = 1;
+        const bool hold = std::string_view(arg) == "hold";
+        u.stepSlot = hold ? 1 : 0;
+        u.stepAction = hold ? -1 : std::numeric_limits<int>::max(); // the hold itself, or the last action of Press
     }
     static std::string testedPath; // the workspace test reads the disk, so once per path
     static bool testedInside = false;
@@ -3088,7 +2044,7 @@ void tutorial_frame(Ui &u)
     if (RSR_TUT_DO("reconnect.preview_release") && u.busy)
         key_up(u);
     if (u.practice && count(u) && RSR_TUT_DO("reconnect.duplicate_item"))
-        add_item(u);
+        add_item(u, item(u));
 
     /* States. */
     const auto *errors = u.hasGen && u.genRev == u.rev ? member(u.gen, "errors") : nullptr;
@@ -3097,7 +2053,6 @@ void tutorial_frame(Ui &u)
     const int taps = tut_actions(u, "tap", &tapType), holds = tut_actions(u, "hold", &holdType);
     const auto *it = item(u);
     const bool spawn = it && gs(*it, "place") == "spawn";
-    const int pane = u.view == 0 ? u.pane : u.side + 1;
     RSR_TUT_STATE("reconnect.unsaved", u.dirty && !u.practice);
     RSR_TUT_STATE("reconnect.practice_open", u.practice);
     RSR_TUT_STATE("reconnect.practice_empty", u.practice && !count(u));
@@ -3108,9 +2063,9 @@ void tutorial_frame(Ui &u)
     RSR_TUT_STATE("reconnect.other_script", u.practice && u.file > 0);
     RSR_TUT_STATE("reconnect.view_stage", u.view == 0);
     RSR_TUT_STATE("reconnect.view_flow", u.view == 1);
-    RSR_TUT_STATE("reconnect.pane_prompts", pane == 0);
-    RSR_TUT_STATE("reconnect.pane_who", pane == 1);
-    RSR_TUT_STATE("reconnect.pane_placement", pane == 2);
+    RSR_TUT_STATE("reconnect.pane_prompts", u.pane == 0);
+    RSR_TUT_STATE("reconnect.pane_who", u.pane == 1);
+    RSR_TUT_STATE("reconnect.pane_placement", u.pane == 2);
     RSR_TUT_STATE("reconnect.press_on", slot_on(u, "tap"));
     RSR_TUT_STATE("reconnect.hold_on", slot_on(u, "hold"));
     RSR_TUT_STATE("reconnect.alt_on", slot_on(u, "alt"));
@@ -3129,64 +2084,12 @@ void tutorial_frame(Ui &u)
     RSR_TUT_STATE("reconnect.keyboard", !u.pad);
     RSR_TUT_STATE("reconnect.gamepad", u.pad);
 }
-void draw(State &s)
+/* The 3 samples of the approved mockup: offered under New, and shown by --ui-capture. */
+const J &samples()
 {
-    auto &u = view();
-    poll(u, s);
-    tick(u);
-    tutorial_frame(u);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8 * sc(), 6 * sc()});
-    ImGui::BeginChild("interact-page", {0, 0}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    keys(u);
-    module_bar(u, s);
-    const float statusH = std::round(30 * sc());
-    ImGui::BeginChild("##interact-body", {0, std::max(1.f, ImGui::GetContentRegionAvail().y - statusH)}, 0,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    if (!u.open)
-    {
-        notice(u);
-        static const char *const buttons[] = {"New interact mod", "Open"};
-        const int b = ui::empty_state(
-            "interact-empty", ui::Icon::ReConnect, "ReConnect",
-            "Use prompts for Apex Season 3: press, hold and alternate actions on spawned models or map entities, "
-            "previewed live and exported as a mod.",
-            buttons, 2);
-        if (b == 0)
-            new_doc(u, s);
-        else if (b == 1)
-            if (auto p = file_dialog(false, kDocFilter, nullptr); !p.empty())
-                open_file(u, p);
-        if (u.newJob.valid())
-            ImGui::TextDisabled("Creating");
-    }
-    else if (u.view == 0)
-        stage_view(u, s, avail);
-    else
-        flow_view(u, s, avail);
-    ImGui::EndChild();
-    status_bar(u);
-    ImGui::EndChild();
-    ImGui::PopStyleVar(2);
-}
-
-/* --ui-capture only: the approved mockup's sample document (build.py), or the document named by
-   RUT_INTERACT_CAPTURE_INPUT; generate runs through the real worker when it is present.
-   RUT_INTERACT_CAPTURE_STATE=hold shows a hold in progress. */
-void capture_sample(State &s, bool flow)
-{
-    auto &u = view();
-    u.view = flow ? 1 : 0;
-    u.capture = true;
-    std::array<wchar_t, 32768> input{};
-    const auto named = GetEnvironmentVariableW(L"RUT_INTERACT_CAPTURE_INPUT", input.data(), DWORD(input.size()));
-    if (named && named < input.size())
-        open_file(u, path_text(fs::path(input.data()), false));
-    else
-    {
-        J d;
-        d.Parse(R"({"format":"rutinteract","version":1,"mod":"MyInteracts","items":[
+    static const J d = [] {
+        J parsed;
+        parsed.Parse(R"({"format":"rutinteract","version":1,"mod":"MyInteracts","items":[
  {"name":"Zipline panel","id":"zip_panel","place":"spawn",
   "model":"mdl/props/zipline_balloon/zipline_balloon_panel.rmdl","target":"","pos":[1024,-512,64],"ang":[0,90,0],
   "group":"pilot","dist":0,"fov":45,"prio":0,"cooldown":2,"single":false,
@@ -3209,6 +2112,27 @@ void capture_sample(State &s, bool flow)
    "lockMovement":true,"holster":true,"exclusive":true,"loopSound":"","doneSound":"",
    "actions":[{"type":"spawn","value":"evo_shield"},{"type":"message","value":"Download complete"}]},
   "alt":{"on":false,"text":"","actions":[]}}]})");
+        return parsed;
+    }();
+    return d;
+}
+
+/* --ui-capture only: the samples, or the document named by
+   RUT_INTERACT_CAPTURE_INPUT; generate runs through the real worker when it is present.
+   RUT_INTERACT_CAPTURE_STATE=hold shows a hold in progress. */
+void capture_sample(State &s, bool flow)
+{
+    auto &u = view();
+    u.view = flow ? 1 : 0;
+    u.capture = true;
+    std::array<wchar_t, 32768> input{};
+    const auto named = GetEnvironmentVariableW(L"RUT_INTERACT_CAPTURE_INPUT", input.data(), DWORD(input.size()));
+    if (named && named < input.size())
+        open_file(u, path_text(fs::path(input.data()), false));
+    else
+    {
+        J d;
+        d.CopyFrom(samples(), d.GetAllocator());
         u.cur = 0;
         set_doc(u, std::move(d), "", false);
     }
@@ -3233,7 +2157,7 @@ void capture_sample(State &s, bool flow)
         u.from = u.dist;
         u.captureHold = .62;
         u.start = ImGui::GetTime() - hold_seconds(u) * u.captureHold;
-        log(u, "flags 3 sent, hold started");
+        log(u, "Hold started");
     }
     if (n && n < state.size() && !wcscmp(state.data(), L"message"))
         if (auto *it = item(u))

@@ -479,7 +479,7 @@ bool shader_designer_capture_loading();
 void shader_designer_ui(State &s);
 #endif
 #ifndef RUT_UNIVERSAL_TU_RUI
-// universal_rui.cpp: universal_rui_ui.inl, universal_reconnect_ui.inl.
+// universal_rui.cpp: universal_rui_ui.inl, prompts/prompts_ui.inl, prompts/prompts_screen.inl.
 bool is_rui_image_file(const std::string &extension);
 void rui_capture_sample(State &s);
 void rui_tool_layout(State &s, ID3D11Device *device);
@@ -508,17 +508,8 @@ namespace redeploy
 void draw(State &s);
 bool loading();
 void capture_sample(State &s);
-std::string folder_text(const std::string &path);
+void show_plugins();
 } // namespace redeploy
-#endif
-#ifndef RUT_UNIVERSAL_TU_REPLUG
-// universal_replug.cpp: replug_ui.inl.
-namespace replug
-{
-void draw(State &s);
-bool loading();
-void capture_sample(State &s);
-} // namespace replug
 #endif
 #ifndef RUT_UNIVERSAL_TU_REARMORY
 // universal_rearmory.cpp: rearmory_ui.inl.

@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "normal_map",
   "label": "Normal map",
-  "category": "Texture",
+  "category": "Textures",
   "description": "Samples a two-channel tangent-space normal map and rebuilds Z.",
   "params": [
     {

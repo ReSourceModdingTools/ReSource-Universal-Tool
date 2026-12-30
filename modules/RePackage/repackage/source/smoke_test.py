@@ -526,6 +526,45 @@ def skin_names(exe, root):
     assert undated(root / "packed.rpak") == undated(fixed)
 
 
+def particle_textures(exe, root):
+    """The textures of particle materials stay in memory whole, and the others stream their large mips."""
+    manifest, document = fixture(root)
+    source = (root / "assets/texture/test.dds").read_bytes()
+    size = 256
+    header = bytearray(source[:128])
+    struct.pack_into("<2I", header, 12, size, size)
+    struct.pack_into("<I", header, 28, 9)
+    texels = b"".join(bytes([level]) * ((size >> level) ** 2 * 4) for level in range(9))
+    materials = root / "assets/material"
+    materials.mkdir()
+    (materials / "test.uber").write_bytes(bytes(16))
+    families = ("ptcu", "ptcs", "rgdp")
+    for family in families:
+        (root / f"assets/texture/{family}.dds").write_bytes(bytes(header) + texels)
+        (materials / f"test_{family}.json").write_text(json.dumps(
+            {"name": "test", "uber": "material/test", "shaderType": family, "shaderSet": "0xABC0000000000001",
+             "width": size, "height": size, "textures": {"0": f"texture/{family}.rpak"}}
+        ), encoding="utf-8")
+    document.update(
+        name="particles", keepClientOnly=True, streamFileMandatory="paks/Win64/particles.starpak",
+        files=[{"_type": "matl", "_path": f"material/test_{family}.rpak"} for family in families],
+    )
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest)
+    data = (root / "built/particles.rpak").read_bytes()
+    image = Image(root / "built/particles.rpak")
+    mandatory, optional, segments, pages = struct.unpack_from("<4H", data, 72)
+    pointers, count = struct.unpack_from("<2I", data, 84)
+    table = 128 + mandatory + optional + segments * 16 + pages * 12 + pointers * 8
+    placed = {}
+    for at in range(table, table + count * 80, 80):
+        if data[at + 76 : at + 80] == b"txtr":
+            texture = image.target(at + 16)
+            name = image.text(image.target(texture + 8))
+            placed[name.split("/")[-1].split(".")[0]] = data[texture + 0x21], data[texture + 0x22]
+    assert placed == {"ptcu": (9, 0), "ptcs": (9, 0), "rgdp": (7, 2)}, placed
+
+
 def main():
     parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
     parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
@@ -576,6 +615,8 @@ def main():
         bind_physics(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         skin_names(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        particle_textures(args.executable, Path(directory))
     print("v7/v8 atlas, engine types, creation time, native structure, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 

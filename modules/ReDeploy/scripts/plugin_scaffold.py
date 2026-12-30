@@ -4,7 +4,7 @@ plugin-scaffold features
 plugin-scaffold new   --name NAME --out DIR --features ID [ID ...] [--game DIR]
 plugin-scaffold build FOLDER [--sdk DIR] [--game DIR]
 
-A feature is a folder in modules/RePlug/scaffold/features with a feature.json; a part several features share is a
+A feature is a folder in modules/ReDeploy/plugins/scaffold/features with a feature.json; a part several features share is a
 folder in scaffold/parts with a part.json. New ones need no change here. Installing stays with universal_replug.py.
 """
 
@@ -23,7 +23,7 @@ import re
 import shutil
 import subprocess
 
-SCAFFOLD = Path(__file__).resolve().parents[1] / 'scaffold'
+SCAFFOLD = Path(__file__).resolve().parents[1] / 'plugins/scaffold'
 PROFILE = 'build-profile.json'
 FORMAT = 'resource-plugin-build-v1'
 SDK_MARKER = 'src/pluginsystem/ipluginsystem.h'

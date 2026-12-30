@@ -1419,9 +1419,9 @@ struct ShellModule
     const char *brand;
     Drops drops = Drops::None;
 };
-/* Same order as ui::Module, so kShellModules[int(m)].module==m. BuffersPage is ReShader's Uber tab.
-   ModelConverter stays for saved ids and project maps; it is unlisted (ui::module_listed) and opens the RePort
-   Models lane. */
+/* Same order as ui::Module, so kShellModules[int(m)].module==m. BuffersPage is ReShader's Parameters tab.
+   ModelConverter and Buffers stay for saved ids and project maps; they are unlisted (ui::module_listed) and open the
+   RePort Models lane and ReShader's Parameters tab. */
 constexpr ShellModule kShellModules[] = {
     {ui::Module::ReSearch, ReSearchPage, "ReSearch", "research"},
     {ui::Module::RePort, PortingPage, "RePort", "report", Drops::Own},
@@ -1476,7 +1476,8 @@ int shell_module_by_brand(std::string_view brand)
         {/*kRenamed*/ "retriever", "research"}, {/*kRenamed*/ "reefct", "reignite"},
         {/*kRenamed*/ "rebuilder", "rebuild"},  {/*kRenamed*/ "reverberate", "reaudition"},
         {/*kRenamed*/ "sequence", "redirect"},  {/*kRenamed*/ "squirrel", "rewire"},
-        {/*kRenamed*/ "interact", "reconnect"}, {"nativerui", "reinterface"}};
+        {/*kRenamed*/ "interact", "reinterface"}, {/*kRenamed*/ "reconnect", "reinterface"},
+        {"nativerui", "reinterface"},           {/*kRenamed*/ "replug", "redeploy"}};
     for (const auto &[legacy, current] : kRenamedBrands)
         if (brand == legacy)
             brand = current;
@@ -1531,17 +1532,20 @@ Drops page_drops(int page)
         return Drops::Routed;
     return page == HomePage ? Drops::None : kShellModules[int(page_module(page))].drops;
 }
-/* Listed module whose workspace shows a page: a report lane shows in RePort, the Game RUI page in ReInterface. */
+/* Listed module whose workspace shows a page: a report lane shows in RePort, Game RUI and Prompts in ReInterface,
+   the Parameters page in ReShader. */
 ui::Module page_host(int page)
 {
-    return page == NativeRuiPage ? ui::Module::ReInterface : page_module(page);
+    return page == NativeRuiPage || page == ReConnectPage ? ui::Module::ReInterface
+           : page == BuffersPage                          ? ui::Module::ReShader
+                                                          : page_module(page);
 }
 /* ui::Module::Count stands for the Home launcher, which is not a module. */
 ui::Module current_module(const State &s)
 {
     return !s.workspace ? ui::Module::ReSearch : s.page == HomePage ? ui::Module::Count : page_host(s.page);
 }
-/* ui2 S2 router: BuffersPage is shown as ReShader's Uber tab. ReShader's own tab strip can use these. */
+/* ui2 S2 router: BuffersPage is shown as ReShader's Parameters tab. ReShader's own tabs use these. */
 bool shader_uber_tab(const State &s)
 {
     return s.page == BuffersPage;
@@ -2927,6 +2931,19 @@ void universal_preview()
 [[maybe_unused]] const bool palette_module_opener =
     (rsr::ui::palette::set_module_opener([](rsr::ui::Module m) { switch_module(state(), m); }),
      rsr::ui::set_module_art(shell_module_art), true);
+/* The Prompts tab of ReInterface is a page of its own without a ribbon entry; F3 still finds it by its old names. */
+[[maybe_unused]] const bool palette_prompts = [] {
+    rsr::ui::palette::Entry entry;
+    entry.id = "module.prompts";
+    entry.label = "Prompts";
+    entry.group = "Editors";
+    entry.keywords = "ReInterface ReConnect Interact interactable use prompt open module";
+    entry.kind = rsr::ui::palette::Kind::Module;
+    entry.icon = rsr::ui::Icon::ReConnect;
+    entry.run = [] { switch_module(state(), rsr::ui::Module::ReConnect); };
+    rsr::ui::palette::add(std::move(entry));
+    return true;
+}();
 void universal_selection(const std::string &request)
 {
     auto &s = state();
@@ -3383,7 +3400,6 @@ bool universal_capture_loading()
            (state().page == ReConnectPage && interact::loading()) ||
            (state().page == ReWirePage && sqre_ui::loading()) ||
            (state().page == ReDeployPage && redeploy::loading()) ||
-           (state().page == RePlugPage && replug::loading()) ||
            (state().page == ReLocalizePage && reloc_ui::loading()) ||
            (state().page == ReArmoryPage && rearmory::loading()) ||
            (state().page == EfctEditorPage && EfctEditorWorkspace::loading()) ||
@@ -3407,7 +3423,6 @@ bool universal_capture_ready()
             (!PackingOriginal::worker && PackingOriginal::state.HasMember("entries"))) &&
            (s.page != ReDirectPage || !skit::loading()) && (s.page != ReConnectPage || !interact::loading()) &&
            (s.page != ReWirePage || !sqre_ui::loading()) && (s.page != ReDeployPage || !redeploy::loading()) &&
-           (s.page != RePlugPage || !replug::loading()) &&
            (s.page != ReLocalizePage || !reloc_ui::loading()) && (s.page != ReArmoryPage || !rearmory::loading()) &&
            (s.page != AudioPage || !reaudition_capture_loading()) &&
            (s.page != MapEditorPage || !map_editor_capture_loading()) &&
@@ -3779,10 +3794,8 @@ bool universal_capture_page(const std::string &name)
             interact::capture_sample(s, interactFlow);
         if (entry.page == ReWirePage)
             sqre_ui::capture_sample(s);
-        if (entry.page == ReDeployPage)
+        if (entry.page == ReDeployPage || entry.page == RePlugPage)
             redeploy::capture_sample(s);
-        if (entry.page == RePlugPage)
-            replug::capture_sample(s);
         if (entry.page == ReLocalizePage)
             reloc_ui::capture_sample(s);
         if (entry.page == ReArmoryPage)
@@ -4187,11 +4200,12 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         case ReWirePage:
             sqre_ui::draw(s);
             break;
+        case RePlugPage: // part of ReDeploy
+            redeploy::show_plugins();
+            s.page = ReDeployPage;
+            [[fallthrough]];
         case ReDeployPage:
             redeploy::draw(s);
-            break;
-        case RePlugPage:
-            replug::draw(s);
             break;
         case ReLocalizePage:
             reloc_ui::draw(s);

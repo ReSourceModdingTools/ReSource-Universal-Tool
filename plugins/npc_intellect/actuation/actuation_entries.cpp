@@ -669,6 +669,32 @@ void questions(Entries& on, ActuationCore& core)
                  out = Value::str(it->known_ai_settings(args.text_or("names", "")));
                  return true;
              });
+    on.query("model_loaded", "whether this level has a model", {Param{"model", Kind::text, false, "its .rmdl name"}},
+             Kind::boolean, [it](const Value& args, Value& out, std::string&) {
+                 out = Value::flag(it->model_loaded(std::string(args.text_or("model", ""))));
+                 return true;
+             });
+    on.query("ai_types", "every kind of NPC the game has AI settings of, sorted by name", {}, Kind::list,
+             [it](const Value&, Value& out, std::string& error) {
+                 std::vector<AiType> types;
+                 if (!it->ai_types(types))
+                 {
+                     error = it->why();
+                     return false;
+                 }
+                 out = Value::array();
+                 for (const AiType& type : types)
+                     out.add(Value::object()
+                                 .set("name", Value::str(type.name))
+                                 .set("base", Value::str(type.base))
+                                 .set("title", Value::str(type.title))
+                                 .set("model", Value::str(type.model))
+                                 .set("weapon", Value::str(type.weapon))
+                                 .set("loaded", Value::flag(type.loaded))
+                                 .set("mechanical", Value::flag(type.mechanical))
+                                 .set("non_combat", Value::flag(type.non_combat)));
+                 return true;
+             });
     on.query("best_range", "the distances where his weapon does best",
              {who, Param{"enemy", Kind::entity, true, "whose weapon, as his squad saw it last, to compare with"}},
              Kind::table,

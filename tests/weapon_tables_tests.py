@@ -147,6 +147,81 @@ class Tables(unittest.TestCase):
             wt.live_reload("status", {})  # nothing to send: the game needs a restart
 
 
+class WeaponFile(unittest.TestCase):
+    """The weapon file itself: no change means the same bytes, and Revert all brings the first bytes back."""
+
+    # CRLF, a byte order mark, a comment and a byte that is not UTF-8.
+    RAW = b"\xef\xbb\xbf" + (
+        'WeaponData\r\n{\r\n\t"printname"\t"Gun"\r\n\t"weapon_type_flags" "A"\r\n\t"damage_near_value"\t"20" // near\r\n\t"fire_rate" "5.5"\r\n\t"ammo_clip_size" "10"\r\n'
+        '\t"is_semi_auto" "1"\r\n\tMods\r\n\t{\r\n\t\tbig_mag\r\n\t\t{\r\n\t\t\t"ammo_clip_size" "++8"\r\n\t\t}\r\n\t\tpainted_red\r\n\t\t{\r\n\t\t\t"skin" "2"\r\n\t\t}\r\n\t}\r\n}\r\n// caf'
+    ).encode() + b"\xe9\r\n"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.corpus = self.folder / "corpus"
+        self.corpus.mkdir()
+        source = self.corpus / "mp_weapon_a.txt"
+        source.write_bytes(self.RAW)
+        for name, kind, damage in (("b", "A", 40), ("c", "B", 900)):
+            (self.corpus / f"mp_weapon_{name}.txt").write_text(f'WeaponData\n{{\n"weapon_type_flags" "{kind}"\n"damage_near_value" "{damage}"\n"fire_mode" "mode_{name}"\n}}\n')
+        self.project = self.folder / "project"
+        rearmory.import_weapon(source, self.project, namespace="ns")
+        self.file = self.project / rearmory.project_info(self.project)["manifest"]["config"]
+
+    def stats(self, *mods):
+        return rearmory.stats(self.project, apply=list(mods), corpus=[self.corpus])
+
+    def row(self, result, part, key):
+        return next(r for r in result[part] if r.get("id", r["key"] if "key" in r else None) == key)
+
+    def test_unchanged_text_keeps_every_byte(self):
+        self.assertEqual(self.file.read_bytes(), self.RAW)
+        rearmory.write_text(self.project, rearmory.load_document(self.project)["text"])
+        self.assertEqual(self.file.read_bytes(), self.RAW)
+        self.assertFalse(self.stats()["changed"])
+
+    def test_revert_brings_the_first_bytes_back(self):
+        for value in ("21", "22"):
+            rearmory.edit(self.project, [dict(op="set", path=["WeaponData", "damage_near_value"], value=value)])
+        self.assertIn(b"// near", self.file.read_bytes())
+        self.assertTrue(self.stats()["changed"])
+        rearmory.revert(self.project)
+        self.assertEqual(self.file.read_bytes(), self.RAW)
+        self.assertFalse(self.stats()["changed"])
+
+    def test_nothing_to_revert_is_reported(self):
+        with self.assertRaises(ValueError):
+            rearmory.revert(self.project)
+
+    def test_a_copy_does_not_take_the_original_along(self):
+        rearmory.edit(self.project, [dict(op="set", path=["WeaponData", "damage_near_value"], value="21")])
+        rearmory.duplicate_project(self.project, self.folder / "copy", "mp_weapon_copy")
+        self.assertFalse(rearmory.is_changed(self.folder / "copy"))
+
+    def test_mods_show_in_the_stats(self):
+        result = self.stats("big_mag")
+        magazine = self.row(result, "stats", "magazine")
+        self.assertEqual((magazine["value"], magazine["delta"]), (18, 8))
+        effects = {m["name"]: (m["label"], m["effect"]) for m in result["mods"]}
+        self.assertEqual(effects["big_mag"], ("Big mag", dict(stat="magazine", value=18)))
+        self.assertEqual(effects["painted_red"], ("Painted red", dict(settings=1)))
+
+    def test_ranges_come_from_weapons_of_the_same_kind(self):
+        near = self.row(self.stats(), "edit", "damage_near_value")
+        self.assertEqual((near["value"], near["range"]["min"], near["range"]["max"]), ("20", 20, 40))
+
+    def test_fire_mode_choices(self):
+        choices = self.row(self.stats(), "edit", "fire_mode")["choices"]
+        self.assertEqual([c["label"] for c in choices if c["selected"]], ["Semi-auto"])
+        self.assertEqual(next(c["set"] for c in choices if c["label"] == "Automatic"), {"is_semi_auto": "0"})
+        self.assertIn("mode_b", [c["label"] for c in choices])
+
+    def test_reload_commands(self):
+        self.assertEqual(self.stats()["reload"]["kind"], wt.DATA["weapon_reload"])
+
+
 class Installed(unittest.TestCase):
     """Every table of a real install reads, and an edit there and back restores the bytes."""
 

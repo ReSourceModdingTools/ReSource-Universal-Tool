@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "normal_blend",
   "label": "Normal blend",
-  "category": "Normal",
+  "category": "Blending and masks",
   "description": "Combines two tangent-space normals (reoriented normal mapping).",
   "params": [
     {

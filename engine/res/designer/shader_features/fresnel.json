@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "fresnel",
   "label": "Fresnel",
-  "category": "Effects",
+  "category": "Lighting",
   "description": "Edge factor from the angle between the surface normal and the view.",
   "params": [
     {

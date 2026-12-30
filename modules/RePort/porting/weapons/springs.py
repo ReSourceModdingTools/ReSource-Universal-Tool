@@ -6,6 +6,8 @@ along under a name of its own, and the weapons of the target game keep theirs. T
 spring, so mods that bring the same spring bring the same row.
 """
 
+import hashlib
+
 import rut_paths  # noqa: F401  (finds the scripts of every module)
 from pilots import config_edits
 from weapon_config import parse_keyvalues
@@ -38,6 +40,25 @@ def renamed(source, target, source_id):
         if name not in target or not same(row, target[name][1]):
             out[name] = f'{source_id}_{key}'
     return out
+
+
+def brought(config, source_text, target_text):
+    """(the settings of 1 weapon, the list of the target game) with the springs the weapon names, in its mods too, or None for a list
+    that stays as it is. Here nothing says which game the weapon is from, so the values of a spring make its name its own."""
+    source, target = table(source_text), table(target_text)
+    wanted, places, waiting = {}, [], list(parse_keyvalues(config).nodes)
+    while waiting:
+        node = waiting.pop()
+        waiting += node.children
+        if node.value and node.key.value.casefold() in SETTINGS and (low := node.value.value.casefold()) in source:
+            key, row = source[low]
+            if low not in target or not same(row, target[low][1]):
+                values = sorted((name, float(value)) for name, (_, value) in row.items())
+                wanted[low] = f'{key}_{hashlib.sha256(repr(values).encode()).hexdigest()[:8]}'
+                places.append((node.value, wanted[low]))
+    for token, name in sorted(places, key=lambda row: -row[0].start):
+        config = f'{config[:token.start]}"{name}"{config[token.end:]}'
+    return config, with_rows(target_text, source, wanted) if wanted else None
 
 
 def with_rows(text, source, wanted):

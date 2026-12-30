@@ -1151,10 +1151,10 @@ const ModuleInfo &module_info(Module module)
         {"RePaint", "Shaders and materials", Icon::RePaint, hex(0x33d6aa),
          "Build camo palettes, model skins and materials"},
         {"ReDesign", "Shaders and materials", Icon::ReDesign, hex(0xe06c9f), "Design and generate materials"},
-        {"Buffers", "Shaders and materials", Icon::Buffers, hex(0xc58af9), "Edit uber buffers"},
+        {"Buffers", "Shaders and materials", Icon::Buffers, hex(0xc58af9), "Parameters of a material", false},
         {"Atlas", "Shaders and materials", Icon::Atlas, hex(0x7cc46a), "Pack texture atlases"},
         {"ReBuild", "Editors", Icon::ReBuild, hex(0x4caf7a), "Edit maps"},
-        {"ReInterface", "Editors", Icon::ReInterface, hex(0x58c4dc), "Edit RUI layouts"},
+        {"ReInterface", "Editors", Icon::ReInterface, hex(0x58c4dc), "Edit RUI layouts, widgets and use prompts"},
         {"ReLocalize", "Editors", Icon::ReLocalize, hex(0xd555c8), "Load, compare, merge and check localization"},
         {"Native RUI", "Editors", Icon::NativeRui, hex(0x58c4dc), "Native RUI images", false},
         {"ReAudition", "Editors", Icon::ReAudition, hex(0xc9962e), "Audio banks and events"},
@@ -1162,10 +1162,10 @@ const ModuleInfo &module_info(Module module)
         {"ReWire", "Editors", Icon::ReWire, hex(0xc98a5a), "Edit and check VScripts"},
         {"ReEngineer", "Analysis", Icon::ReEngineer, hex(0x4c8dff), "Native analysis of the game"},
         {"Game systems", "Analysis", Icon::GameSystems, hex(0xa3b86c), "Game system data"},
-        {"ReConnect", "Gameplay", Icon::ReConnect, hex(0xefdf4f), "Use prompts and interactable mods"},
+        {"ReConnect", "Gameplay", Icon::ReConnect, hex(0xefdf4f), "Use prompts and interactable mods", false},
         {"ReArmory", "Gameplay", Icon::ReArmory, hex(0xe5484d), "Weapon configurations, mods and stats"},
-        {"ReDeploy", "Gameplay", Icon::ReDeploy, hex(0xa8d13a), "Manage installed mods"},
-        {"RePlug", "Gameplay", Icon::RePlug, hex(0xff7a1a), "Install, remove and roll back native plugins"},
+        {"ReDeploy", "Gameplay", Icon::ReDeploy, hex(0xa8d13a), "Install, order and remove mods and plugins"},
+        {"RePlug", "Gameplay", Icon::RePlug, hex(0xff7a1a), "Plugins of the game, in ReDeploy", false},
         {"Settings", "", Icon::Settings, hex(0xff7a1a), "Preferences and paths"},
         {"Unknown", "", Icon::None, hex(0x8b919c), ""}};
     const int i = int(module);
@@ -1398,8 +1398,16 @@ int area_header_end(const HeaderTail &tail)
         sec_ts = ImGui::CalcTextSize(tail.secondary_label);
         sec_w = m.space_m + sec_ts.x + m.space_m;
     }
+    ImVec2 ext_ts{};
+    float ext_w = 0;
+    if (tail.extra_label)
+    {
+        ext_ts = ImGui::CalcTextSize(tail.extra_label);
+        ext_w = m.space_m + (tail.extra_icon != Icon::None ? fs * .85f + m.space_s : 0) + ext_ts.x + m.space_m;
+    }
     const float right = k.header_start.x + k.header_width - m.space_s;
-    float x = right - pri_w - (log_w > 0 && pri_w > 0 ? m.space_s : 0) - log_w - (sec_w > 0 ? sec_w + m.space_s : 0);
+    float x = right - pri_w - (log_w > 0 && pri_w > 0 ? m.space_s : 0) - log_w - (sec_w > 0 ? sec_w + m.space_s : 0) -
+              (ext_w > 0 ? ext_w + m.space_s : 0);
     x = std::max(x, window->DC.CursorPos.x);
     const float y =
         k.header_start.y + (k.header_height == m.control_h ? 0.f : m.strip_h + (m.header_h - m.control_h) * .5f);
@@ -1424,6 +1432,28 @@ int area_header_end(const HeaderTail &tail)
         tooltip("Open the log");
         x += log_w + m.space_s;
     }
+    if (tail.extra_label)
+    {
+        const ImRect bb({x, y}, {x + ext_w, y + m.control_h});
+        bool hovered = false, held = false;
+        ImGui::BeginDisabled(!tail.extra_enabled);
+        const bool hit = behave(bb, window->GetID("##header_extra"), &hovered, &held);
+        RSR_TUT_CONTROL("kit.header.extra");
+        if (hit)
+            result |= HeaderExtraClicked;
+        d->AddRectFilled(bb.Min, bb.Max, held || hovered ? t.line : t.hover, m.radius_s);
+        const ImU32 c = tail.extra_enabled ? t.text : t.dim;
+        float cx = bb.Min.x + m.space_m;
+        if (tail.extra_icon != Icon::None)
+        {
+            draw_icon(d, tail.extra_icon, {cx + fs * .425f, bb.GetCenter().y}, fs * .85f, c);
+            cx += fs * .85f + m.space_s;
+        }
+        draw_text(d, ImGui::GetFont(), fs, {cx, bb.Min.y + (m.control_h - ext_ts.y) * .5f}, c, tail.extra_label);
+        ImGui::EndDisabled();
+        tooltip(tail.extra_tooltip);
+        x += ext_w + m.space_s;
+    }
     if (tail.secondary_label)
     {
         const ImRect bb({x, y}, {x + sec_w, y + m.control_h});
@@ -1433,7 +1463,8 @@ int area_header_end(const HeaderTail &tail)
         RSR_TUT_TARGET("kit.header.secondary");
         if (hit)
             result |= HeaderSecondaryClicked;
-        d->AddRectFilled(bb.Min, bb.Max, held ? t.line : hovered ? t.hover : t.raised, m.radius_s);
+        // the bar is t.raised: a step above it, so the button reads as one
+        d->AddRectFilled(bb.Min, bb.Max, held || hovered ? t.line : t.hover, m.radius_s);
         draw_text(d, ImGui::GetFont(), fs, {bb.Min.x + m.space_m, bb.Min.y + (m.control_h - sec_ts.y) * .5f},
                   tail.secondary_enabled ? t.text : t.dim, tail.secondary_label);
         ImGui::EndDisabled();

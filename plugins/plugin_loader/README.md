@@ -2,7 +2,7 @@
 
 The SDK loads 1 DLL from its plugin folder. `PluginLoader.dll` is that DLL, and it loads every plugin named in its list.
 
-RePlug installs and removes it like any plugin. DLLs that are already in the SDK's plugin folder move to the loader's folder and are added to its list in the same change. Rolling the change back undoes both.
+ReDeploy installs and removes it like any plugin. DLLs that are already in the SDK's plugin folder move to the loader's folder and are added to its list in the same change. Rolling the change back undoes both.
 
 ```text
 bin/x64_retail/

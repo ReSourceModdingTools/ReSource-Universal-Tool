@@ -47,7 +47,7 @@ Put double quotes around a text that starts or ends with a space.
 
 ## Install
 
-Use Install plugin DLL in RePlug and pick `bin/ResourceConsoleFilter.dll`.
+Press Add in ReDeploy, then Plugin file, and pick `bin/ResourceConsoleFilter.dll`.
 
 ## Build
 

@@ -1,4 +1,4 @@
-/* New plugin and Build: a plugin project from the feature templates of modules/RePlug/scaffold, and its DLL
+/* New plugin and Build: a plugin project from the feature templates of modules/ReDeploy/plugins/scaffold, and its DLL
    (plugin_scaffold.py). Takes the side panel's place while open. It writes only the project folder; the DLL enters the
    game through the same install as every other one. */
 struct Feature

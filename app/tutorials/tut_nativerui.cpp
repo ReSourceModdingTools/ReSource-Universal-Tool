@@ -100,7 +100,7 @@ RSR_TUTORIAL_LESSON("nativerui.has_curve", "Add a curve")
               "This part works on a curve of your own. A curve turns 1 number into another.")
         .target("nativerui.mapping.linear")
         .action("Click Add linear curve.")
-        .missing("Click Mappings in the parts list on the left. The button is on the right.")
+        .missing("Click Curves in the parts list on the left. The button is on the right.")
         .on_state("nativerui.has_curve")
         .press("nativerui.mapping.linear");
 }
@@ -127,7 +127,7 @@ RSR_TUTORIAL_LESSON("nativerui.has_hermite", "Add a smooth curve")
                  "This part works on a smooth curve of your own.")
         .target("nativerui.mapping.hermite")
         .action("Click Add Hermite curve.")
-        .missing("Click Mappings in the parts list on the left. The button is on the right.")
+        .missing("Click Curves in the parts list on the left. The button is on the right.")
         .on_state("nativerui.has_hermite")
         .press("nativerui.mapping.hermite");
 }
@@ -170,7 +170,7 @@ RSR_TUTORIAL("nativerui.basics", "nativerui", "Start here",
         .missing("The box is on the left side of the page.");
     practice_step(t, "The parts list",
                   "The widget is divided into parts, and each name in this list opens 1 of them. \"Arguments\" holds "
-                  "the values the game sends to the widget.")
+                  "the values the game sends to the widget. \"Show every part\" adds the technical parts.")
         .target("nativerui.part.Arguments")
         .focus("nativerui.outline")
         .focus("nativerui.part_panel")
@@ -260,7 +260,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
                "widget is measured on this area, so change it only when you need a different shape.")
         .target("nativerui.resolution")
         .focus("nativerui.part_panel")
-        .missing("Click Canvas and placement in the parts list on the left. Resolution is on the right.");
+        .missing("Click Canvas in the parts list on the left. Resolution is on the right.");
     placement_step(t, "Choose a placement",
                    "\"Placement\" sets how a script shows this widget. \"Screen / viewmodel\" puts it on the screen. "
                    "\"World plane\" puts it on a flat surface in the game world, like a sign, and \"World sphere\" "
@@ -268,7 +268,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .target("nativerui.placement.Placement")
         .focus("nativerui.part_panel")
         .action("Choose World plane in Placement.")
-        .missing("Click Canvas and placement in the parts list on the left. Placement is on the right.")
+        .missing("Click Canvas in the parts list on the left. Placement is on the right.")
         .on_state("nativerui.placed_plane")
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "plane");
@@ -320,7 +320,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .focus("nativerui.place.radius")
         .focus("nativerui.preview")
         .action("Choose World sphere in Placement.")
-        .missing("Click Canvas and placement in the parts list on the left. Placement is on the right.")
+        .missing("Click Canvas in the parts list on the left. Placement is on the right.")
         .on_state("nativerui.placed_sphere")
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "sphere");
@@ -343,7 +343,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .target("nativerui.placement.Placement")
         .focus("nativerui.place.macro_or_slot")
         .action("Choose Nested widget in Placement.")
-        .missing("Click Canvas and placement in the parts list on the left. Placement is on the right.")
+        .missing("Click Canvas in the parts list on the left. Placement is on the right.")
         .on_state("nativerui.placed_nested")
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "nested");
@@ -356,7 +356,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .focus("nativerui.place.text_after")
         .focus("nativerui.preview")
         .action("Choose Embedded text in Placement.")
-        .missing("Click Canvas and placement in the parts list on the left. Placement is on the right.")
+        .missing("Click Canvas in the parts list on the left. Placement is on the right.")
         .on_state("nativerui.placed_embedded")
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "embedded");
@@ -374,7 +374,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .target("nativerui.placement.Placement")
         .focus("nativerui.part_panel")
         .action("Choose Static prop in Placement.")
-        .missing("Click Canvas and placement in the parts list on the left. Placement is on the right.")
+        .missing("Click Canvas in the parts list on the left. Placement is on the right.")
         .on_state("nativerui.placed_prop")
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "static_prop");
@@ -385,7 +385,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .target("nativerui.placement.Placement")
         .focus("nativerui.placement.Draw group")
         .action("Choose Screen / viewmodel in Placement.")
-        .missing("Click Canvas and placement in the parts list on the left. Placement is on the right.")
+        .missing("Click Canvas in the parts list on the left. Placement is on the right.")
         .on_state("nativerui.placed_screen")
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "screen");
@@ -610,8 +610,8 @@ RSR_TUTORIAL("nativerui.values", "nativerui", "Arguments and default values",
         .press("nativerui.argument.health");
     part_step(t, "Arguments", "Read a row",
                  "The type comes after the name. A \"float\" is a number that can have a decimal part, and an \"image\" "
-                 "is a picture. The number at the end is the place of the value. The parts \"Styles\" and \"Render "
-                 "jobs\" use the same number to point to it.")
+                 "is a picture. \"Details\" at the bottom lists the data offset of each value. "
+                 "The parts \"Styles\" and \"Render jobs\" use the same number to point to it.")
         .target("nativerui.argument.glow")
         .focus("nativerui.argument.picture")
         .focus("nativerui.part_panel")
@@ -675,8 +675,8 @@ RSR_TUTORIAL("nativerui.styles", "nativerui", "Styles",
         .missing("Click Styles in the parts list on the left. Then open Style 0 on the right.");
     part_step(t, "Styles", "Change an offset",
                  "Changing an offset makes the style read another value of the widget. Here you make red read the "
-                 "value stored at byte 8. In your own work, look in \"Arguments\" for the byte of the value you "
-                 "want.")
+                 "value stored at byte 8. In your own work, look under \"Details\" in \"Arguments\" for the "
+                 "offset of the value you want.")
         .target("nativerui.part_panel")
         .focus("nativerui.style.Style 0")
         .action("Type 8 in Red data offset.")
@@ -722,7 +722,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
     t.unsaved("nativerui.unsaved");
     fresh_step(t, "What a job is",
                   "A widget is drawn in steps, and each step is a job. A job can draw text, a picture or another "
-                  "widget inside this one. The table lists the jobs in order, and later jobs are drawn on top.")
+                  "widget inside this one. They are listed in order, and later jobs are drawn on top.")
         .target("nativerui.part.Render jobs")
         .focus("nativerui.part_panel")
         .action("Click Render jobs.")
@@ -730,18 +730,21 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .on_click()
         .press("nativerui.part.Render jobs");
     part_step(t, "Render jobs", "Read the table",
-                 "\"Index\" is the job's place in the order, starting at 0. \"Family\" says what the job draws, and "
+                 "\"Details\" at the bottom holds a table. \"Index\" is the job's place in the order, "
+                 "starting at 0. \"Family\" says what the job draws, and "
                  "\"Type code\" is the same as a number. \"Byte offset\" and \"Bytes\" say where the job is stored and "
                  "how long it is.")
-        .target("nativerui.part_panel")
-        .missing("Click Render jobs in the parts list on the left. The table is on the right.");
+        .open("nativerui.open_row", "job details\ndetails")
+        .target("nativerui.details")
+        .focus("nativerui.part_panel")
+        .missing("Click Render jobs in the parts list on the left. Details is at the bottom on the right.");
     part_step(t, "Render jobs", "Open a text job",
                  "Open \"Job 0\", which draws text. Its values work like those in \"Styles\": a name that ends in "
                  "\"data offset\" is an address and not the value itself.")
         .target("nativerui.job.0")
         .focus("nativerui.part_panel")
         .action("Click Job 0.")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table.")
+        .missing("Click Render jobs in the parts list on the left.")
         .on_click()
         .press("nativerui.job.0");
     part_step(t, "Render jobs", "Where a job is drawn",
@@ -749,7 +752,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
                  "\"Transforms\". \"Clip frame\" is a second box, and anything outside it is cut off.")
         .target("nativerui.job.0")
         .focus("nativerui.part_panel")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table. Then open Job 0.")
+        .missing("Click Render jobs in the parts list on the left. Then open Job 0.")
         .open("nativerui.open_row", "job 0");
     part_step(t, "Render jobs", "The text values",
                  "\"Text data offset\" points to the words. \"Fit width data offset\" points to the width that long "
@@ -758,7 +761,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
                  "place the lines.")
         .target("nativerui.job.0")
         .focus("nativerui.part_panel")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table. Then open Job 0.")
+        .missing("Click Render jobs in the parts list on the left. Then open Job 0.")
         .open("nativerui.open_row", "job 0");
     part_step(t, "Render jobs", "Styles of a text job",
                  "\"Styles 1 and 2\" and \"Styles 3 and 4\" hold the numbers of up to 4 styles, 2 in each box. Text "
@@ -766,7 +769,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .target("nativerui.job.0")
         .focus("nativerui.part_panel")
         .focus("nativerui.part.Styles")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table. Then open Job 0.")
+        .missing("Click Render jobs in the parts list on the left. Then open Job 0.")
         .open("nativerui.open_row", "job 0");
     part_step(t, "Render jobs", "Open a picture job",
                  "\"Job 1\" draws a picture. \"Image data offset\" points to the picture and \"Mask data offset\" to a "
@@ -774,7 +777,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .target("nativerui.job.1")
         .focus("nativerui.part_panel")
         .action("Click Job 1.")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table.")
+        .missing("Click Render jobs in the parts list on the left.")
         .on_click()
         .press("nativerui.job.1");
     part_step(t, "Render jobs", "Which part is shown",
@@ -783,7 +786,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
                  "with \"Image\", such as \"Image left data offset\", choose which part of the picture is used.")
         .target("nativerui.job.1")
         .focus("nativerui.part_panel")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table. Then open Job 1.")
+        .missing("Click Render jobs in the parts list on the left. Then open Job 1.")
         .open("nativerui.open_row", "job 1");
     part_step(t, "Render jobs", "Move, rotate and scale",
                  "\"Rotation data offset\" turns the picture around its pivot, the point that stays still. \"Pivot x "
@@ -791,7 +794,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
                  "picture sideways and \"Scale x data offset\" stretches it. Both have a box for y as well.")
         .target("nativerui.job.1")
         .focus("nativerui.part_panel")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table. Then open Job 1.")
+        .missing("Click Render jobs in the parts list on the left. Then open Job 1.")
         .open("nativerui.open_row", "job 1");
     part_step(t, "Render jobs", "Style, flags and mask space",
                  "\"Style\" is the number of a style in \"Styles\". \"Flags\" holds several yes or no switches in 1 "
@@ -799,7 +802,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
                  "they are unless you copy them from a widget that works.")
         .target("nativerui.job.1")
         .focus("nativerui.part_panel")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table. Then open Job 1.")
+        .missing("Click Render jobs in the parts list on the left. Then open Job 1.")
         .open("nativerui.open_row", "job 1");
     part_step(t, "Render jobs", "Jobs that show a camera or movie",
                  "Some jobs show a picture the game makes while it runs, such as a camera view or a movie. The game "
@@ -808,7 +811,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .target("nativerui.job.target_slot")
         .focus("nativerui.job.2")
         .action("Choose 3 in Live picture.")
-        .missing("Click Render jobs in the parts list on the left and scroll below the table. Then open Job 2.")
+        .missing("Click Render jobs in the parts list on the left. Then open Job 2.")
         .on_state("nativerui.slot_changed")
         .request("nativerui.open_row", "job 2")
         .wait_state("nativerui.idle")
@@ -827,7 +830,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
                  "A job can also show a whole widget inside this one. Its \"Nested widget data offset\" points to the "
                  "inner widget. The practice project has no such job.")
         .target("nativerui.part_panel")
-        .missing("Click Render jobs in the parts list on the left. The table is on the right.");
+        .missing("Click Render jobs in the parts list on the left. The jobs are on the right.");
     part_step(t, "Render jobs", "Look at 1 job",
               "With a widget from a game, an open job has the \"Show only this\" button, which draws only that job. The "
               "list in the preview options does the same, and \"All layers\" shows everything again. The practice "
@@ -846,11 +849,13 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
     fresh_step(t, "What a transform is",
                   "A transform is a rule that makes a box. It starts from another box and moves, resizes or turns it. "
                   "Jobs are then drawn in these boxes. The rules run from top to bottom, and each rule can use the "
-                  "boxes made before it.")
+                  "boxes made before it. \"Show every part\" adds this part to the list.")
+        .open("nativerui.every_part")
         .target("nativerui.part.Transforms")
+        .focus("nativerui.every_part")
         .focus("nativerui.part_panel")
         .action("Click Transforms.")
-        .missing("The parts list is on the left side of the page.")
+        .missing("Turn on Show every part below the parts list on the left.")
         .on_click()
         .press("nativerui.part.Transforms");
     part_step(t, "Transforms", "The original rules",
@@ -959,33 +964,36 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
         .press("nativerui.transform.restore");
 }
 
-RSR_TUTORIAL("nativerui.curves", "nativerui", "Mappings and curves",
+RSR_TUTORIAL("nativerui.curves", "nativerui", "Curves",
              "Turn 1 number into another with a curve, and shape it key by key.")
 {
     t.examples("nativerui");
     t.unsaved("nativerui.unsaved");
-    fresh_step(t, "What a mapping is",
-                  "A mapping is a curve that turns 1 number into another. For example, time goes in and a size comes "
-                  "out. Widgets use mappings for smooth movements and colour changes.")
+    fresh_step(t, "What a curve is",
+                  "A curve turns 1 number into another. For example, time goes in and a size comes out. Widgets use "
+                  "curves for smooth movements and colour changes. The game calls them mappings.")
         .target("nativerui.part.Mappings")
         .focus("nativerui.part_panel")
-        .action("Click Mappings.")
+        .action("Click Curves.")
         .missing("The parts list is on the left side of the page.")
         .on_click()
         .press("nativerui.part.Mappings");
     part_step(t, "Mappings", "The table",
-                 "The table lists the curves of the widget. \"Byte offset\" says where a curve is stored and \"Data "
+                 "\"Details\" at the bottom holds a table of the mappings. \"Byte offset\" "
+                 "says where a curve is stored and \"Data "
                  "count\" how much data it has. \"Word A\", \"Word B\", \"Target page\" and \"Target offset\" are the "
-                 "raw numbers the game reads. You edit the curves themselves below the table.")
-        .target("nativerui.part_panel")
-        .missing("Click Mappings in the parts list on the left. The table is on the right.");
+                 "raw numbers the game reads. You edit the curves themselves above the table.")
+        .open("nativerui.open_row", "stock details\ndetails")
+        .target("nativerui.details")
+        .focus("nativerui.part_panel")
+        .missing("Click Curves in the parts list on the left. Details is at the bottom on the right.");
     part_step(t, "Mappings", "Open a curve",
-                 "This curve came with the widget. Its name says what type it is and where it is stored. \"Linear\" "
-                 "means straight lines between the points.")
+                 "This curve came with the widget. Its name says what type it is and which number it has. "
+                 "\"Linear\" means straight lines between the points.")
         .target("nativerui.mapping.stock.0")
         .focus("nativerui.part_panel")
-        .action("Click Linear curve byte 0.")
-        .missing("Click Mappings in the parts list on the left. The curve is below the table on the right.")
+        .action("Click Linear curve 0.")
+        .missing("Click Curves in the parts list on the left. The curve is on the right.")
         .on_click()
         .press("nativerui.mapping.stock.0");
     part_step(t, "Mappings", "Read the graph",
@@ -994,7 +1002,7 @@ RSR_TUTORIAL("nativerui.curves", "nativerui", "Mappings and curves",
         .open("nativerui.open_row", "stock curve")
         .target("nativerui.part_panel")
         .focus("nativerui.mapping.stock.0")
-        .missing("Click Mappings in the parts list on the left. Then open the curve on the right.");
+        .missing("Click Curves in the parts list on the left. Then open the curve on the right.");
     part_step(t, "Mappings", "Change a key",
                  "A key is 1 point of the curve. \"Time\" is the number that goes in and \"Value 1\" is the number "
                  "that comes out. Open \"Key 1\" and change its value. The graph changes at once.")
@@ -1002,7 +1010,7 @@ RSR_TUTORIAL("nativerui.curves", "nativerui", "Mappings and curves",
         .target("nativerui.curve.key")
         .focus("nativerui.mapping.stock.0")
         .action("Open Key 1 and type 0.5 in Value 1.")
-        .missing("Click Mappings in the parts list on the left. Then open the curve and Key 1 on the right.")
+        .missing("Click Curves in the parts list on the left. Then open the curve and Key 1 on the right.")
         .on_state("nativerui.stock_curve_changed")
         .wait_state("nativerui.idle")
         .request("nativerui.curve_example");
@@ -1012,13 +1020,13 @@ RSR_TUTORIAL("nativerui.curves", "nativerui", "Mappings and curves",
                  "graph back.")
         .open("nativerui.open_row", "stock curve")
         .target("nativerui.part_panel")
-        .missing("Click Mappings in the parts list on the left. Then open the curve on the right.");
+        .missing("Click Curves in the parts list on the left. Then open the curve on the right.");
     part_step(t, "Mappings", "Add your own curve",
                  "\"Add linear curve\" adds a new curve with 2 keys, from 0 to 1. It gets the next free number.")
         .target("nativerui.mapping.linear")
         .focus("nativerui.part_panel")
         .action("Click Add linear curve.")
-        .missing("Click Mappings in the parts list on the left. The button is on the right.")
+        .missing("Click Curves in the parts list on the left. The button is on the right.")
         .on_state("nativerui.has_curve")
         .press("nativerui.mapping.linear");
     curve_step(t, "Add a key",
@@ -1061,7 +1069,7 @@ RSR_TUTORIAL("nativerui.curves", "nativerui", "Mappings and curves",
         .target("nativerui.mapping.hermite")
         .focus("nativerui.part_panel")
         .action("Click Add Hermite curve.")
-        .missing("Click Mappings in the parts list on the left. The button is on the right.")
+        .missing("Click Curves in the parts list on the left. The button is on the right.")
         .on_state("nativerui.has_hermite")
         .press("nativerui.mapping.hermite");
     t.step("Tangents",
@@ -1093,11 +1101,13 @@ RSR_TUTORIAL("nativerui.data", "nativerui", "Relocations and raw data",
     fresh_step(t, "What a relocation is",
                   "A game file is divided into blocks called pages. A relocation is a link that says \"the data for "
                   "this place is over there\". You cannot edit relocations here. The tool writes them again when it "
-                  "builds the widget.")
+                  "builds the widget. \"Show every part\" adds this part to the list.")
+        .open("nativerui.every_part")
         .target("nativerui.part.Relocations")
+        .focus("nativerui.every_part")
         .focus("nativerui.part_panel")
         .action("Click Relocations.")
-        .missing("The parts list is on the left side of the page.")
+        .missing("Turn on Show every part below the parts list on the left.")
         .on_click()
         .press("nativerui.part.Relocations");
     part_step(t, "Relocations", "Read a link",

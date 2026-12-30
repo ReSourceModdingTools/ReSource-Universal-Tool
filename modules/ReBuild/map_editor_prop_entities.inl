@@ -150,11 +150,22 @@ std::string place_number(double v)
     std::snprintf(text, sizeof(text), "%g", v);
     return text;
 }
-// An armed Models pane hologram follows the settings as they change.
+// The model chosen in the Models pane, from the list that is open there.
+std::string model_place_path(const State &s)
+{
+    if (!s.presets.browse_maps)
+        return map_model_browser_selection();
+    const auto &b = preset_pool::browser();
+    return b.models && b.selected >= 0 && std::size_t(b.selected) < b.library.rows.size()
+               ? b.library.rows[std::size_t(b.selected)].name
+               : std::string{};
+}
+// An armed Models pane hologram follows the settings as they change. Map RPaks rebuilds its own row of copies
+// (preset_pool::panel).
 void model_place_refresh(State &s)
 {
-    const auto &path = map_model_browser_selection();
-    if (path.empty() || !placing(s) || s.place.entities.size() != 1 || !s.place.brushes.empty() ||
+    const auto path = model_place_path(s);
+    if (s.presets.browse_maps || path.empty() || !placing(s) || s.place.entities.size() != 1 || !s.place.brushes.empty() ||
         s.place.entities.front().property("model") != path)
         return;
     update_placement(s, {}, {model_entity(s, path, {}, false)});
@@ -399,7 +410,7 @@ bool model_rows(State &s, const Entity *placed, const Entity &entity, bool pane,
     }
     return edit && model_row_put(s, placed, *edit);
 }
-// The Models pane's box: the model with its packages, then its placement, folded until asked for. It edits the model
+// The Models pane's box: the model with its packages, then its class, rotation, scale, skin and keys. It edits the model
 // being placed, and the same model once it is placed and selected.
 void model_place_settings(State &s, ID3D11Device *device)
 {
@@ -407,7 +418,7 @@ void model_place_settings(State &s, ID3D11Device *device)
     if (!placing(s) && s.editor.selection().size() == 1)
         if (const auto *e = find_entity(s, s.editor.selection().front()); e && object_overview::model_entity(*e))
             placed = e;
-    const Entity entity = placed ? *placed : model_entity(s, map_model_browser_selection(), {}, false);
+    const Entity entity = placed ? *placed : model_entity(s, model_place_path(s), {}, false);
     const auto &t = ui::tok();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, t.raised);
     ImGui::PushStyleColor(ImGuiCol_Border, t.accent);
@@ -422,7 +433,7 @@ void model_place_settings(State &s, ID3D11Device *device)
             inspector_pickers::model_card(path, placed ? "Selected object" : "Next model", device);
             inspector_pickers::package_rows(path);
         }
-        if (ui::section_header("Placement", -1, false))
+        if (ui::section_header("Model settings"))
             model_rows(s, placed, entity, true, device);
     }
     ImGui::EndChild();

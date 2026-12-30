@@ -356,6 +356,12 @@ bool dependencies_ready(const MapAssetEntry &entry)
     return entry.blocker.empty() && entry.dependency_blocker.empty() && !entry.missing_dependencies &&
            !entry.ambiguous_dependencies;
 }
+// What keeps an asset from being used. A model whose own data is fine can always be placed: a texture or other file it
+// refers to that is not loaded shows its placeholder and is found again when its package loads.
+bool can_use(const MapAssetEntry &entry)
+{
+    return entry.kind == MapAssetKind::Model ? entry.blocker.empty() : dependencies_ready(entry);
+}
 bool current_selection(const MapAssetSelection &selection, std::string &error)
 {
     if (selection.catalog_revision != map_assets_catalog_revision())
@@ -411,7 +417,7 @@ bool current_selection(const MapAssetSelection &selection, std::string &error)
         error = "Asset authoring path does not match its exact source identity.";
         return false;
     }
-    if (!dependencies_ready(*entry))
+    if (!can_use(*entry))
     {
         error = !entry->blocker.empty() ? entry->blocker
                 : !entry->dependency_blocker.empty()
@@ -573,7 +579,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                 const auto *entry = row.tool ? nullptr : &catalog[row.index];
                 const auto *tile = row.tool ? &state.tiles[row.index] : nullptr;
                 const auto selection = row.tool ? tool_selection(*tile) : selection_for(*entry, state.type_filter == 3);
-                const bool usable = row.tool || (dependencies_ready(*entry) && identifier(selection.path) &&
+                const bool usable = row.tool || (can_use(*entry) && identifier(selection.path) &&
                                                  identifier(selection.authoring_path));
                 ImGui::PushID(visible);
                 const auto origin = ImGui::GetCursorScreenPos();
@@ -704,7 +710,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
             const auto *entry = row.tool ? nullptr : &catalog[row.index];
             auto selection =
                 row.tool ? tool_selection(state.tiles[row.index]) : selection_for(*entry, state.type_filter == 3);
-            const bool usable = row.tool || (dependencies_ready(*entry) && identifier(selection.path) &&
+            const bool usable = row.tool || (can_use(*entry) && identifier(selection.path) &&
                                              identifier(selection.authoring_path));
             ImGui::TextWrapped("%s", selection.authoring_path.c_str());
             const bool world_blocked = entry && entry->kind == MapAssetKind::Material &&
@@ -1235,7 +1241,7 @@ void draw_map_material_browser(std::string &selected, std::span<const std::strin
     ImGui::EndChild();
     ImGui::PopID();
 }
-std::optional<std::string> draw_map_model_browser(ID3D11Device *device)
+std::optional<std::string> draw_map_model_browser(ID3D11Device *device, std::string *notice)
 {
     ImGui::PushID("map-asset-model-browser");
     ImGui::SetNextItemWidth(-1);
@@ -1272,13 +1278,26 @@ std::optional<std::string> draw_map_model_browser(ID3D11Device *device)
                 auto status = map_assets_status(state.selected_model, MapAssetKind::Model);
                 ImGui::TextWrapped("%s", status.pending ? "Loading model..." : status.blocker.c_str());
                 if (!status.pending)
+                {
+                    if (state.arm_selected && notice)
+                        *notice = state.selected_model + " cannot be placed: " +
+                                  (status.blocker.empty() ? "it could not be loaded" : status.blocker);
                     state.arm_selected = false;
+                }
             }
-            else if (state.arm_selected && dependencies_ready(*selected))
+            else if (state.arm_selected)
             {
-                placement = state.selected_model;
                 state.arm_selected = false;
+                if (can_use(*selected))
+                    placement = state.selected_model;
+                else if (notice)
+                    *notice = state.selected_model + " cannot be placed: " + selected->blocker;
             }
+            if (model && !dependencies_ready(*selected))
+                ImGui::TextWrapped("%s", !selected->dependency_blocker.empty()
+                                             ? selected->dependency_blocker.c_str()
+                                             : "Some files this model uses are not in the loaded packages. It shows "
+                                               "placeholders until they are.");
         }
     }
     ImGui::TextDisabled("%zu models", state.model_filtered.size());
@@ -1313,7 +1332,7 @@ std::optional<std::string> draw_map_model_browser(ID3D11Device *device)
                         state.arm_selected = true;
                         map_assets_request_model(entry.name);
                     }
-                    drag_source(selection_for(entry), dependencies_ready(entry) && identifier(entry.name));
+                    drag_source(selection_for(entry), can_use(entry) && identifier(entry.name));
                     auto preview = model_thumbnail(device, entry.name, thumb);
                     auto *draw = ImGui::GetWindowDrawList();
                     draw->AddRectFilled(origin, {origin.x + width, origin.y + row_height - 4},

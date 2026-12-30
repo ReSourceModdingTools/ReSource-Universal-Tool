@@ -76,7 +76,9 @@ void draw_map_material_browser(std::string &selected_material, std::span<const s
                                ID3D11Device *device);
 // Place returns the exact loaded model path. Both legacy browser views emit
 // the same RESOURCE_MAP_ASSET typed payload as the unified view.
-std::optional<std::string> draw_map_model_browser(ID3D11Device *device = nullptr);
+// notice (optional): why a clicked model is not being placed, or what it still misses; untouched when there is nothing
+// to say.
+std::optional<std::string> draw_map_model_browser(ID3D11Device *device = nullptr, std::string *notice = nullptr);
 // Preferred thumbnail tile size every picker grid shares (models, materials, sky, water, ziplines, presets), in pixels
 // at UI scale 1; persisted with the editor's ImGui settings (model_picker::initialize_preferences).
 int &map_picker_tile_size();

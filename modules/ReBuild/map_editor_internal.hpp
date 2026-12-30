@@ -4898,8 +4898,8 @@ inline bool effect_tile(ID3D11Device *device, const std::string &name, float wid
     tip(tile.blocker.empty() ? name.c_str() : (name + "\n" + tile.blocker).c_str());
     return clicked;
 }
-// Search (also accepts a pasted exact name with Enter), the chosen effect as a big live tile,
-// and a grid of live tiles. sources is the union the caller wants to offer.
+// Search, the chosen effect as a big live tile, and a grid of live tiles. Only a listed effect is ever chosen while
+// typing: Enter takes the exact name or the only match. A name no loaded package has needs its own button. sources is the union the caller wants to offer.
 inline bool effect_browser(const char *id, std::string &effect, std::span<const std::string> sources,
                            ID3D11Device *device)
 {
@@ -4908,25 +4908,50 @@ inline bool effect_browser(const char *id, std::string &effect, std::span<const 
     bool changed = false;
     static std::string filter;
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputTextWithHint("##search", "Search or paste an effect name", &filter,
-                                 ImGuiInputTextFlags_EnterReturnsTrue) &&
-        !filter.empty())
+    const bool enter = ImGui::InputTextWithHint("##search", "Search effects", &filter,
+                                                ImGuiInputTextFlags_EnterReturnsTrue);
+    tip("Type any part of a name. Enter takes the effect when the name is exact or only 1 matches.");
+    std::vector<std::size_t> shown;
+    std::size_t exact = sources.size();
+    for (std::size_t index = 0; index < sources.size(); ++index)
+        if (contains_ci(sources[index], filter))
+        {
+            shown.push_back(index);
+            if (sources[index].size() == filter.size())
+                exact = index; // same length and contained: the same name
+        }
+    if (enter && !filter.empty())
+        if (const auto take = exact < sources.size() ? exact : shown.size() == 1 ? shown[0] : sources.size();
+            take < sources.size() && effect != sources[take])
+        {
+            effect = sources[take];
+            changed = true;
+        }
+    if (!filter.empty() && !sources.empty())
     {
-        effect = filter;
-        changed = true;
+        if (shown.empty())
+        {
+            hint("No loaded effect has this in its name.");
+            if (kit::secondary_button("Use this name anyway", kit::Icon::Check, {-FLT_MIN, 0}))
+            {
+                effect = filter;
+                changed = true;
+            }
+            tip("For an effect whose package is not loaded here. The game needs that package to play it.");
+        }
+        else
+            hint((std::to_string(shown.size()) + (shown.size() == 1 ? " effect" : " effects")).c_str());
     }
-    tip("Type to filter. Press Enter to use the typed name as is.");
     const float width = ImGui::GetContentRegionAvail().x;
     if (!effect.empty())
     {
-        effect_tile(device, effect, width, width * .5625f, true, true);
+        if (std::find(sources.begin(), sources.end(), effect) != sources.end())
+            effect_tile(device, effect, width, width * .5625f, true, true);
+        else
+            hint("Not in the loaded packages, so there is no preview.");
         ImGui::TextUnformatted(leaf(effect).c_str());
         tip(effect.c_str());
     }
-    std::vector<std::size_t> shown;
-    for (std::size_t index = 0; index < sources.size(); ++index)
-        if (contains_ci(sources[index], filter))
-            shown.push_back(index);
     if (sources.empty())
     {
         if (!preset_pool::loading_status("effects"))

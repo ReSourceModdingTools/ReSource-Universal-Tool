@@ -291,9 +291,12 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
         int row = -1, count = 0, axis = 0;
         float pitch = 0;
         std::string cls;
+        std::vector<std::pair<std::string, std::string>> keys; // the Models pane settings
         bool operator==(const Armed &) const = default;
     };
     static Armed armed;
+    // The pick whose packages were asked for, so 1 pick loads them once.
+    static int loading = -1;
     if (!placing(s))
         armed.row = -1;
     const int rows = int((b.matches.size() + std::size_t(columns) - 1) / std::size_t(columns));
@@ -332,6 +335,7 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
                         b.selected = id;
                         b.checked_revision = ~uint64_t{};
                         pending_arm = row.model ? id : -1;
+                        loading = -1;
                     }
                     tk::tip((row.name + "\n" + lib.sources[row.source].map).c_str());
                     ImGui::PopID();
@@ -354,9 +358,22 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
         else
         {
             b.resolve();
+            // Picking a model is placing it, so the pick loads the map's packages itself; the list below may have
+            // scrolled the button out of view.
+            const bool picked = pending_arm == b.selected;
+            const bool load = picked && !b.found && loading != b.selected;
+            auto refuse = [&](std::string why) {
+                if (picked)
+                {
+                    s.status = tk::leaf(row.name) + " cannot be placed: " + why;
+                    pending_arm = -1;
+                }
+            };
             if (!b.found)
             {
-                if (kit::primary_button("Load from game", kit::Icon::Download,
+                if (picked && !load)
+                    refuse("its package could not be loaded");
+                if (load || kit::primary_button("Load from game", kit::Icon::Download,
                                         {-FLT_MIN, ImGui::GetFrameHeight() * 1.6f}))
                 {
                     std::vector<std::string> paths;
@@ -365,6 +382,11 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
                             paths.push_back(path_text(item.path, false));
                     universal_add_map_providers(std::move(paths));
                     b.checked_revision = ~uint64_t{};
+                    if (load)
+                    {
+                        loading = b.selected;
+                        s.status = "Loading the packages of " + src.map + " for " + tk::leaf(row.name);
+                    }
                 }
                 tk::tip("Load this map's packages so the asset can be used");
             }
@@ -374,6 +396,7 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
                 ImGui::SameLine();
                 ImGui::TextUnformatted("Cannot use this asset");
                 tk::tip(b.blocker.c_str());
+                refuse(b.blocker.empty() ? "it has no asset ID" : b.blocker);
             }
             else if (!b.models)
             {
@@ -412,6 +435,7 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
                         ImGui::SameLine();
                         ImGui::TextUnformatted("Cannot load this model");
                         tk::tip(st.blocker.c_str());
+                        refuse(st.blocker);
                     }
                 }
                 else if (model->source_guid && model->source_guid != row.guid)
@@ -419,6 +443,7 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
                     kit::status_dot(kit::Tone::Warn);
                     ImGui::SameLine();
                     ImGui::TextUnformatted("Another version is loaded");
+                    refuse("another loaded package replaces this model with a different version");
                 }
                 else
                 {
@@ -428,7 +453,8 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
                     std::snprintf(size_text, sizeof size_text, "%.0f x %.0f x %.0f", span.x, span.y, span.z);
                     kit::chip(size_text, kit::Tone::Neutral, false, "Width, depth and height");
                     model_picker::remember_place_class(s);
-                    model_placement_control(s);
+                    if (!models_only) // the Models pane shows the class with the other model settings
+                        model_placement_control(s);
                     std::uint32_t copies = std::uint32_t(b.count);
                     if (tk::count("Copies", "##copies", copies, .1f, 1, std::numeric_limits<std::int32_t>::max(),
                                   "Place a row of copies"))
@@ -462,7 +488,8 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
                             models.push_back(model_entity(s, row.name, increment * i - middle - base, false));
                         place_models(s, std::move(models));
                     };
-                    const Armed now{b.selected, b.count, b.axis, b.pitch, model_place_class(s)};
+                    const Armed now{b.selected, b.count, b.axis, b.pitch, model_place_class(s),
+                                    s.place_settings.properties};
                     if (can_place && (pending_arm == b.selected ||
                                       (armed.row == b.selected && now != armed && !ImGui::IsAnyItemActive())))
                     {

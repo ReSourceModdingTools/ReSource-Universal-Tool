@@ -74,6 +74,7 @@ struct PilotBody
 {
 	asset body = $""
 	asset arms = $""
+	int groups = 0
 }
 
 struct WeaponLook
@@ -102,6 +103,7 @@ struct
 	table< entity, PilotBody > pilotLooks
 	table< entity, table< int, WeaponLook > > weaponLooks
 	table< entity, PilotBody > ownLooks
+	table< entity, array<entity> > standIns
 	array<PilotBody> pilotBodies
 	array<string> kits
 	// Asked once, because each question to a mod that is not there writes an error into the log.
@@ -146,6 +148,7 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterSignal( "PetTitanModeChanged" )
 	RegisterSignal( "UpdateRodeoAlert" )
 	RegisterSignal( "ResourceTF2RodeoSpotChanged" )
+	RegisterSignal( "ResourceTF2StandInsDone" )
 	RegisterNetworkedVariableChangeCallback_int( "resourceTf2RodeoSpot", RodeoSpotChanged )
 	RegisterSignal( "OnSyncedMelee" ) // Season 3 registers it on the server only
 	PrecacheParticleSystem( HATCH_BOLT_FX )
@@ -169,6 +172,7 @@ void function ResourceTF2TitanPlayers_RegisterNetworking()
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_RodeoerEjectWarning" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Rodeo_Event" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_PaintArms" )
+	ResourceTF2TitanAnimProbe_Init()
 }
 
 // The path of player settings as text, for functions that take the name of a settings file.
@@ -682,6 +686,7 @@ PilotBody function LookOf( entity player )
 {
 	PilotBody look
 	look.body = player.GetModelName()
+	look.groups = player.GetFullBodygroup()
 	entity arms = player.GetFirstPersonProxy()
 	if ( IsValid( arms ) )
 		look.arms = arms.GetModelName()
@@ -698,6 +703,7 @@ void function SetLook( entity player, PilotBody look )
 		player.SetBodyModelOverride( look.body )
 	if ( look.arms != own.arms && look.arms != $"" )
 		player.SetArmsModelOverride( look.arms )
+	player.SetFullBodygroup( look.groups )
 }
 
 // An override of the Pilot's body would stay on the player as a Titan.
@@ -706,6 +712,7 @@ void function ResourceTF2Titan_StorePilotLook( entity player )
 	file.pilotLooks[ player ] <- player in file.ownLooks ? file.ownLooks[ player ] : LookOf( player )
 	if ( player in file.ownLooks )
 		delete file.ownLooks[ player ]
+	RemoveStandIns( player )
 	player.SetBodyModelOverride( $"" )
 	player.SetArmsModelOverride( $"" )
 }
@@ -758,30 +765,104 @@ void function RestorePilotLook( entity player )
 	delete file.pilotLooks[ player ]
 }
 
-// Only the Pilots of Titanfall 2 can climb on a Titan. Another character gets the body of one for the length of the move.
-void function ResourceTF2Titan_TakePilotBody( entity player, string move )
+// Only the Pilots of Titanfall 2 have the moves on a Titan, and a move plays only on the bones it was made for. Another
+// character takes the body of a Pilot for the length of the move. Nobody sees that body: the character's own model, with
+// its skin, camo and parts, follows its bones, which have the same names in both games.
+void function ResourceTF2Titan_TakePilotBody( entity player, string move, bool firstPerson )
 {
 	if ( move == "" || player in file.ownLooks || player.Anim_HasSequence( move ) )
 		return
 	if ( file.pilotBodies.len() == 0 && !file.noLoadouts )
 		file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ "TF2PilotLoadouts_GetCatalog()" ] )
-	file.ownLooks[ player ] <- LookOf( player )
+	PilotBody own = LookOf( player )
+	int skin = player.GetSkin()
+	int camo = player.GetCamo()
+	int armsSkin = 0
+	int armsCamo = 0
+	entity arms = player.GetFirstPersonProxy()
+	if ( IsValid( arms ) )
+	{
+		armsSkin = arms.GetSkin()
+		armsCamo = arms.GetCamo()
+	}
+
+	file.ownLooks[ player ] <- own
 	foreach ( PilotBody body in file.pilotBodies )
 	{
 		player.SetBodyModelOverride( body.body )
 		if ( !player.Anim_HasSequence( move ) )
 			continue
 		player.SetArmsModelOverride( body.arms )
+
+		array<entity> standIns = []
+		entity ownBody = StandIn( player, player, own.body, skin, camo )
+		ownBody.SetFullBodygroup( own.groups )
+		// In first person the camera is inside the head.
+		if ( firstPerson )
+			ownBody.kv.VisibilityFlags = ENTITY_VISIBLE_TO_FRIENDLY | ENTITY_VISIBLE_TO_ENEMY
+		standIns.append( ownBody )
+
+		arms = player.GetFirstPersonProxy()
+		if ( firstPerson && IsValid( arms ) && own.arms != $"" )
+		{
+			entity ownArms = StandIn( player, arms, own.arms, armsSkin, armsCamo )
+			ownArms.kv.VisibilityFlags = ENTITY_VISIBLE_TO_OWNER
+			standIns.append( ownArms )
+		}
+		file.standIns[ player ] <- standIns
+		thread KeepStandIns( player, standIns )
 		return
 	}
 	printt( "No Pilot body in the game has the move", move, file.pilotBodies.len() )
 	ResourceTF2Titan_ReturnPilotBody( player )
 }
 
+entity function StandIn( entity player, entity bones, asset model, int skin, int camo )
+{
+	entity prop = CreatePropDynamic( model, bones.GetOrigin(), bones.GetAngles() )
+	prop.SetSkin( skin )
+	prop.SetCamo( camo )
+	prop.SetOwner( player )
+	prop.SetBoneMerge( bones )
+	bones.Hide() // hides only this entity, not what follows it
+	return prop
+}
+
+// A player can leave the game in the middle of a move.
+void function KeepStandIns( entity player, array<entity> standIns )
+{
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "ResourceTF2StandInsDone" )
+	OnThreadEnd(
+		function() : ( standIns )
+		{
+			foreach ( entity prop in standIns )
+			{
+				if ( IsValid( prop ) )
+					prop.Destroy()
+			}
+		}
+	)
+	WaitForever()
+}
+
+void function RemoveStandIns( entity player )
+{
+	if ( !( player in file.standIns ) )
+		return
+	delete file.standIns[ player ]
+	player.Signal( "ResourceTF2StandInsDone" )
+	player.Show()
+	entity arms = player.GetFirstPersonProxy()
+	if ( IsValid( arms ) )
+		arms.Show()
+}
+
 void function ResourceTF2Titan_ReturnPilotBody( entity player )
 {
 	if ( !( player in file.ownLooks ) )
 		return
+	RemoveStandIns( player )
 	SetLook( player, file.ownLooks[ player ] )
 	delete file.ownLooks[ player ]
 }

@@ -193,6 +193,15 @@ class InAndOut(unittest.TestCase):
         self.assertTrue(any('ReturnPilotBody' in t for t in self.edits('PlayerEndsDisembarkThread')))
         self.assertFalse(any('ReturnPilotBody' in t for t in self.edits('PlayerDisembarksTitanWithSequenceFuncs')))
 
+    def test_the_own_model_of_a_player_is_seen_in_every_move(self):
+        script = 'sh_resource_tf2_titan_players.gnut'
+        self.assertIn('StandIn( player, player, own.body, skin, camo )', self.function(script, 'ResourceTF2Titan_TakePilotBody'))
+        for name in ('ResourceTF2Titan_StorePilotLook', 'ResourceTF2Titan_ReturnPilotBody'):
+            self.assertIn('RemoveStandIns( player )', self.function(script, name))
+        for name in ('TitanEmbark_PlayerEmbarks', 'PlayerDisembarksTitanWithSequenceFuncs'):
+            self.assertTrue(any(re.search(r'TakePilotBody\( player, \w+\.thirdPersonAnim, \w+\.firstPersonAnim != "" \)', t)
+                                for t in self.edits(name)), name)
+
     def test_a_respawn_after_a_death_in_a_titan_gives_the_weapons_back(self):
         script = 'sh_resource_tf2_titan_players.gnut'
         self.assertIn('BecomePilotAgain( player )', self.function(script, 'PlayerRespawned'))

@@ -173,7 +173,7 @@
 			"at": "^thread FirstPersonSequence\\( sequence, player, titan \\)",
 			"do": "before",
 			"text": [
-				"\tResourceTF2Titan_TakePilotBody( player, sequence.thirdPersonAnim )"
+				"\tResourceTF2Titan_TakePilotBody( player, sequence.thirdPersonAnim, sequence.firstPersonAnim != \"\" )"
 			]
 		},
 		{
@@ -197,7 +197,7 @@
 			"at": "^thread FirstPersonSequence\\( titanSequence, titan \\)",
 			"do": "before",
 			"text": [
-				"\tResourceTF2Titan_TakePilotBody( player, playerSequence.thirdPersonAnim )"
+				"\tResourceTF2Titan_TakePilotBody( player, playerSequence.thirdPersonAnim, playerSequence.firstPersonAnim != \"\" )"
 			]
 		},
 		{

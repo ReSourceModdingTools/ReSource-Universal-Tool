@@ -51,6 +51,7 @@ struct ShaderDesigner
     /* Worker job in flight (shader-native design-reflect or design-build). */
     std::string jobKind, jobOutput;
     bool jobActive = false, buildAfterReflect = false;
+    bool pickMaterial = false; // show the list of game materials to start from
     double jobIdle = 0;
     std::string buildReport, buildError, buildOutput;
     ShaderDesignCmd cmd = ShaderDesignCmd::None;

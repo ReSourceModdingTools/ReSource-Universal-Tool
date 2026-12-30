@@ -139,9 +139,16 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         break;
     }
     case ShaderCmd::ExportUber: {
-        if (shader_value(s, "output").empty())
-            shader_value(s, "output") = pick(false, true);
-        if (!shader_value(s, "output").empty())
+        /* The writer never replaces a file, so a file that is there already asks for another name. */
+        auto &output = shader_value(s, "output");
+        std::error_code ec;
+        if (output.empty() || fs::exists(path_utf8(output), ec))
+        {
+            output = pick(false, true);
+            if (!output.empty() && !path_utf8(output).has_extension())
+                output += ".uber";
+        }
+        if (!output.empty())
         {
             auto path = rsr::workspace_root() / "projects" / ("uber-values-" + std::to_string(GetTickCount64()) + ".json");
             write(path, json(w.edits));

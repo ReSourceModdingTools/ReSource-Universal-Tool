@@ -4,21 +4,6 @@
 /* ---------------------------------------------------------------- ReShader: Shaders and Uber buffer workspaces */
 #include "universal_reshader_layout.inl"
 
-void reshader_header(State &s, ShaderWorkspace &w)
-{
-    ui::Module next = ui::Module::ReShader;
-    ui::area_header_begin("reshader-header", ui::Module::ReShader, &next);
-    reshader_menus(w, true);
-    ui::HeaderTail tail{};
-    tail.primary_label = "Export .uber";
-    tail.primary_icon = ui::Icon::Download;
-    tail.primary_enabled = true;
-    if (ui::area_header_end(tail) & ui::HeaderPrimaryClicked)
-        w.cmd = ShaderCmd::ExportUber;
-    reshader_commands(s, w);
-    if (next != ui::Module::ReShader)
-        w.pendingModule = int(next);
-}
 bool shader_native_request(const ShaderLibraryItem &it, MaterialPreviewShape shape, MaterialPreviewRequest &r); // same
 /* The material the shared workspace edits (ReDesign slots) binds to the Uber preview by slot role, the same mapping
    the designer's own preview uses; returns true when any authored slot file was bound. */
@@ -42,45 +27,6 @@ bool shader_bind_slot_textures(const ShaderWorkspace &w, ShaderMaterialPreview &
         }
     }
     return bound;
-}
-void reshader_preview(ShaderWorkspace &w, ImVec2 size)
-{
-    const auto &m = ui::met();
-    ImGui::BeginChild("preview", size, ImGuiChildFlags_None,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const ImRect bb = shader_stage("##stage", w, size);
-    RSR_TUT_TARGET_RECT("buffers.preview", bb.Min, bb.Max);
-    auto *d = ImGui::GetWindowDrawList();
-    reshader_backdrop(bb);
-    if (w.grid)
-        reshader_grid(bb);
-    ImGui::PushID(w.frameId); // A fresh inspector ID resets pan and zoom on Home.
-    shader_update_tint(w);
-    static ShaderPreviewView pv;
-    auto mp = reshader_material(w);
-    const bool authored = shader_bind_slot_textures(w, mp);
-    mp.tint[0] = w.ballTint.x / .72f;
-    mp.tint[1] = w.ballTint.y / .70f;
-    mp.tint[2] = w.ballTint.z / .67f;
-    mp.gloss_scale = w.ballGloss / .45f * .75f;
-    const float side = std::max(32.f, std::min(size.x - 2 * m.ribbon_w, size.y * .72f));
-    ImGui::SetCursorScreenPos({bb.Min.x + m.ribbon_w, bb.GetCenter().y - side * .5f});
-    /* As in ReDesign: a game material without authored slot files renders through its native game shader. */
-    MaterialPreviewRequest native;
-    auto *ref = !authored && w.materialTab == 0 ? shader_current_reference(w) : nullptr;
-    if (ref && shader_native_request(*ref,
-                                     w.mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere, native))
-        shader_live_view("uber-native", native, w.orbit, w.light, {size.x - 2 * m.ribbon_w, side}, false);
-    else
-    {
-        shader_preview_update(pv, mp, "Uber buffer preview");
-        shader_preview_draw("uber-preview", pv, {size.x - 2 * m.ribbon_w, side});
-    }
-    shader_stage_label(d, {bb.GetCenter().x, bb.Max.y - m.space_xl * 1.6f},
-                       shader_has_fields(w) ? "Uber buffer preview" : "Load reflected fields to tint the preview");
-    ImGui::PopID();
-    reshader_toolbar(w, bb);
-    ImGui::EndChild();
 }
 bool g_shaderTutorialAdvanced = false; // a tutorial step asked to see Advanced open
 void reshader_job_tab(State &, ShaderWorkspace &w)
@@ -421,45 +367,6 @@ void shader_log_tab(State &s, ShaderWorkspace &w)
     shader_log_view(w, std::max(120.f, ImGui::GetContentRegionAvail().y * .62f));
     results(s);
 }
-void reshader_uber_tab(State &s, ShaderWorkspace &w)
-{
-    const auto &m = ui::met();
-    ui::section_title("Uber buffer");
-    shader_option(s, "shader");
-    RSR_TUT_TARGET_RECT("buffers.shader", ImVec2(ImGui::GetWindowPos().x, ImGui::GetItemRectMin().y),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetItemRectMax().y));
-    shader_option(s, "buffer");
-    RSR_TUT_TARGET_RECT("buffers.buffer", ImVec2(ImGui::GetWindowPos().x, ImGui::GetItemRectMin().y),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetItemRectMax().y));
-    if (ui::secondary_button("Load reflected fields", ui::Icon::Refresh, {-FLT_MIN, 0}))
-        w.cmd = ShaderCmd::LoadUber;
-    ImGui::Dummy({0, m.space_xs});
-    shader_uber_summary(w);
-    RSR_TUT_TARGET_RECT("buffers.summary", ImVec2(ImGui::GetWindowPos().x, ImGui::GetItemRectMin().y),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetItemRectMax().y));
-    if (w.edits.IsObject() && w.edits.MemberCount())
-    {
-        ImGui::SameLine();
-        if (ui::link_button("Reset edits"))
-        {
-            w.edits.SetObject();
-            ++w.uberRev;
-        }
-        RSR_TUT_TARGET("buffers.reset");
-    }
-    ImGui::Dummy({0, m.space_xs});
-    [[maybe_unused]] const ImVec2 fieldsTop = ImGui::GetCursorScreenPos();
-    ui::section_title("Fields");
-    shader_uber_fields(w, false);
-    RSR_TUT_TARGET_RECT("buffers.fields", ImVec2(ImGui::GetWindowPos().x, fieldsTop.y),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetCursorScreenPos().y));
-    ImGui::Dummy({0, m.space_m});
-    shader_option(s, "output");
-    RSR_TUT_TARGET_RECT("buffers.output", ImVec2(ImGui::GetWindowPos().x, ImGui::GetItemRectMin().y),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetItemRectMax().y));
-    if (ui::primary_button("Export .uber", ui::Icon::Download, {-FLT_MIN, 0}))
-        w.cmd = ShaderCmd::ExportUber;
-}
 /* --ui-capture Buffers: RUT_CAPTURE_OPEN files or folders go through the Buffers drop path (a shader set .msw fills
    Shader, buffers stage into Buffer, RUT_CAPTURE_SELECT picks the staged buffer); the reflected fields then load as
    with "Load reflected fields". */
@@ -584,10 +491,12 @@ void shader_buffers_tutorial(State &s, ShaderWorkspace &w)
         if (RSR_TUT_DO("buffers.load_example"))
         {
             tut::on_exit([&w, &shader, &buffer, &output, oldShader = shader, oldBuffer = buffer, oldOutput = output,
-                          report = w.uberReport, doc = json(w.uberDoc), edits = json(w.edits)] {
+                          fieldsShader = w.fieldsShader, fieldsBuffer = w.fieldsBuffer, report = w.uberReport, doc = json(w.uberDoc), edits = json(w.edits)] {
                 shader = oldShader;
                 buffer = oldBuffer;
                 output = oldOutput;
+                w.fieldsShader = fieldsShader;
+                w.fieldsBuffer = fieldsBuffer;
                 w.uberReport = report;
                 w.uberDoc.Parse(doc.c_str());
                 w.edits.Parse(edits.c_str());
@@ -939,7 +848,7 @@ void reshader_lane_body(State &s, ShaderWorkspace &w)
     tail.primary_enabled = !w.views.empty() && !w.runPhase;
     tail.primary_tooltip = w.runPhase ? "A conversion is running" : w.views.empty() ? "Add a job first" : "Convert every job";
     int used = 0;
-    if (!report_header(s, [&] { reshader_menus(w, false); }, tail, &used))
+    if (!report_header(s, [&] { reshader_menus(w); }, tail, &used))
         return;
     if (used & ui::HeaderSecondaryClicked)
         w.cmd = ShaderCmd::SaveBatchAs;
@@ -989,92 +898,49 @@ void reshader_lane_body(State &s, ShaderWorkspace &w)
     w.page = w.propsTab == 3 ? w.page : w.propsTab;
     ImGui::PopStyleVar();
 }
-void reshader_layout(State &s, bool uber)
+/* Reports, new files, commands and views of the conversion list, before either page draws it. */
+void shader_lane_work(State &s, ShaderWorkspace &w)
 {
-    auto &w = shader_workspace();
-    /* Lane state keys by page (reports, staging, run tracking); fields come from the catalog group by id. */
-    const int page = uber ? BuffersPage : ReportShadersPage;
-    const int tool = catalog_tool_index(s, uber ? "material-buffer" : "shaders");
-    if (tool < 0)
-    {
-        int used = 0;
-        if (!uber && !report_header(s, [] {}, {}, &used))
-            return;
-        ui::empty_state(uber ? "reshader-uber-missing" : "reshader-missing", ui::Icon::Error, "Catalog tool missing",
-                        uber ? "catalog.json has no material-buffer tool" : "catalog.json has no shaders tool",
-                        nullptr, 0);
-        return;
-    }
-    s.tool = tool;
-    s.action = 0;
-    shader_register_palette();
-    ui::palette::set_context(uber ? "reshader-uber" : "reshader");
     shader_sync_log(s, w);
     try
     {
         shader_poll_report(s, w);
-        if (!uber)
-            shader_new_prepared(s, w, page, [&](const std::string &path) { shader_add_job(w, path); });
-        if (auto &capture = buffers_capture(); uber && capture.load && w.cmd == ShaderCmd::None)
-        {
-            const auto queued = s.dropped.find(BuffersPage);
-            if (queued == s.dropped.end() || queued->second.empty())
-            {
-                capture.load = false;
-                w.cmd = ShaderCmd::LoadUber;
-            }
-        }
+        shader_new_prepared(s, w, ReportShadersPage, [&](const std::string &path) { shader_add_job(w, path); });
         shader_run_command(s, w);
     }
     catch (const std::exception &e)
     {
         s.error = e.what();
     }
-    if (!uber)
+    shader_build_views(s, w);
+    if (w.job < 0 && !w.views.empty())
+        shader_select_job(w, 0);
+}
+void reshader_layout(State &s)
+{
+    auto &w = shader_workspace();
+    /* Lane state keys by page (reports, staging, run tracking); fields come from the catalog group by id. */
+    const int tool = catalog_tool_index(s, "shaders");
+    if (tool < 0)
     {
-        shader_build_views(s, w);
-        if (w.job < 0 && !w.views.empty())
-            shader_select_job(w, 0);
+        int used = 0;
+        if (!report_header(s, [] {}, {}, &used))
+            return;
+        ui::empty_state("reshader-missing", ui::Icon::Error, "Catalog tool missing", "catalog.json has no shaders tool",
+                        nullptr, 0);
+        return;
     }
-    if (uber)
-        shader_buffers_tutorial(s, w);
-    ImGui::PushID(uber ? "reshader-uber" : "reshader");
+    s.tool = tool;
+    s.action = 0;
+    shader_register_palette();
+    ui::palette::set_context("reshader");
+    shader_lane_work(s, w);
+    ImGui::PushID("reshader");
     shader_keys(w, false);
     if (rsr::keys::pressed("reshader.maximize"))
         w.maximized = !w.maximized;
     w.previewPending = false;
-    if (!uber)
-    {
-        reshader_lane_body(s, w);
-        ImGui::PopID();
-        shader_apply_pending(s, w);
-        return;
-    }
-    reshader_header(s, w);
-    const auto &m = ui::met();
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float statusH = 28 * m.scale, bodyH = std::max(330 * m.scale, avail.y - statusH);
-    const float split = 6 * m.scale;
-    const auto panes = ui::pane_sides(
-        ImGui::GetCursorScreenPos(), {avail.x, bodyH}, {},
-        {!w.maximized && w.props ? "reshader.props" : nullptr, 378 * m.scale, ui::pane_props_least()},
-        ui::pane_form_least(), split);
-    const float propsW = panes.second, centreW = panes.rest;
-    const ImVec2 start = ImGui::GetCursorPos();
-    reshader_preview(w, {centreW, bodyH});
-    if (propsW > 0)
-    {
-        ImGui::SameLine(0, split);
-        static const ui::PropTab tabs[] = {{ui::Icon::Sliders, "Uber buffer fields"}, {ui::Icon::Log, "Log"}};
-        const int tab = ui::properties_column_begin("props", tabs, 2, &w.uberTab, {propsW, bodyH});
-        if (tab == 0)
-            reshader_uber_tab(s, w);
-        else
-            shader_log_tab(s, w);
-        ui::properties_column_end();
-    }
-    ImGui::SetCursorPos({start.x, start.y + bodyH});
-    shader_status_bar(s, w, statusH, false);
+    reshader_lane_body(s, w);
     ImGui::PopID();
     shader_apply_pending(s, w);
 }
@@ -1158,15 +1024,10 @@ void report_shaders_lane(State &s)
     RSR_TUT_STATE("report.shaders.tab_packing", w.propsTab == 1);
     RSR_TUT_STATE("report.shaders.tab_log", w.bench == 1 || w.propsTab == 3);
     RSR_TUT_STATE("report.shaders.tab_single", w.propsTab == 2);
-    reshader_layout(s, false);
+    reshader_layout(s);
 }
 /* Kept for callers that still name the conversion workspace (reshader test page). */
 void shader_converter_ui(State &s)
 {
     report_shaders_lane(s);
-}
-/* Buffers module (BuffersPage): Uber buffer fields with its own area header; "Shaders" opens the shader designer. */
-void material_buffer_ui(State &s)
-{
-    reshader_layout(s, true);
 }

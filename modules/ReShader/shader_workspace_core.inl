@@ -212,6 +212,10 @@ struct ShaderWorkspace
         cam; // live preview camera from mouse drags; orbit/light steps (O, L, toolbar) add 30 degrees each
     bool showShell = false, previewPending = false, showWrapper = false;
     bool grid = true, flat = false, lightTool = false, revealJob = false;
+    /* ReShader page: the start page, the Convert tab, and the Parameters tab with its search and its rarely used rows. */
+    bool start = true, convert = false, rare = false, openParameters = false;
+    char paramFilter[64]{};
+    std::string fieldsShader, fieldsBuffer; // the files the last read of the parameters was for
     void framePreview()
     {
         orbit = light = 0;
@@ -964,6 +968,8 @@ void shader_load_uber(State &s, ShaderWorkspace &w, const std::string &shader, c
         if (shader_value(s, "shader").empty())
             throw Error("Choose an S3 shader set first.");
         shader_value(s, "values").clear();
+        w.fieldsShader = shader_value(s, "shader");
+        w.fieldsBuffer = shader_value(s, "buffer");
         auto save = shader_value(s, "output");
         shader_value(s, "output").clear();
         enqueue(s, arguments(s));

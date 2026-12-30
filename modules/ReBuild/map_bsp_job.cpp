@@ -32,6 +32,7 @@
 #include "modules/ReBuild/map_decal_compile.hpp"
 #include "formats/map_lighting_volumes.hpp"
 #include "formats/map_trigger_compile.hpp"
+#include "formats/rb_triggers_profile.hpp"
 #include "formats/map_places.hpp"
 #include "modules/ReBuild/map_brush_models.hpp"
 #include "modules/ReBuild/map_zipline.hpp"
@@ -1288,8 +1289,12 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
         }
         // Location triggers become the zone triggers the game knows. The scripts stage reported what is wrong with them.
         Document with_places;
-        if (apply_places(*authored_runtime, plan_places(document, document.scripts), with_places))
+        if (const auto places = plan_places(document, document.scripts); apply_places(*authored_runtime, places, with_places))
+        {
             authored_runtime = &with_places;
+            for (const auto &place : places.places)
+                result.reclassed[place.entity] = rb_triggers::trigger_profile().places.classname;
+        }
         TriggerCompileInput triggers;
         const Document *runtime_document = authored_runtime;
         if (std::any_of(authored_runtime->entities.begin(), authored_runtime->entities.end(), [](const auto &entity) {
@@ -1319,6 +1324,14 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
                 result.diagnostics.push_back({CompileDiagnostic::Severity::Error, object, error});
                 throw std::runtime_error(error);
             }
+            for (const auto &volume : triggers.volumes)
+            {
+                const auto &authored = volume.properties.property("classname");
+                if (const auto stored = rb_triggers::trigger_profile().compiled_class(authored); stored != authored)
+                    result.reclassed[volume.entity] = stored;
+            }
+            for (const auto &volume : triggers.script_volumes)
+                result.scripted.insert(volume.entity);
             runtime_document = &triggers.world_document;
         }
         CandidateAssetIsolationOutput isolation;
@@ -1361,7 +1374,8 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
                 validate_auxiliary_manifest(isolation.manifest_json);
                 runtime_document = &isolation.runtime_document;
                 result.isolated_assets = isolation.assets;
-                result.reclassed = isolation.reclassed;
+                for (const auto &[id, stored] : isolation.reclassed)
+                    result.reclassed[id] = stored;
                 result.warnings.insert(result.warnings.end(), isolation.warnings.begin(), isolation.warnings.end());
                 raise(isolation.alerts);
             }

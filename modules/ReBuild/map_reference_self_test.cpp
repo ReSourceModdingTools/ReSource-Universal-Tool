@@ -1210,6 +1210,23 @@ int run_map_reference_self_test(const std::string &save_path)
             return true;
         });
         t.check("labels in the client script", shown == labels, std::to_string(shown) + "/" + std::to_string(labels));
+        // A trigger whose shape no entity file can hold is created by the map's server script.
+        Document scripted;
+        std::erase_if(expected.entities, [&](const Entity &e) {
+            if (!result.scripted.contains(e.id))
+                return false;
+            scripted.entities.push_back(e);
+            return true;
+        });
+        for (const auto &[cls, n] : classnames(scripted))
+        {
+            // The block of a map trigger; other shipped scripts create the same classes.
+            const auto creates = "()\n{\n    entity trigger = CreateEntity( \"" + cls + "\" )";
+            std::size_t have = 0;
+            for (auto at = scripts.find(creates); at != std::string::npos; at = scripts.find(creates, at + 1))
+                ++have;
+            t.check("entity in the server script " + cls, have >= n, std::to_string(have) + "/" + std::to_string(n));
+        }
         auto want = classnames(expected), got = classnames(compiled_doc);
         for (const auto &[cls, n] : want)
         {

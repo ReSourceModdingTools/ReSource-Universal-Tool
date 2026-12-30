@@ -558,6 +558,12 @@ bool collect_trigger_volumes(const Document &source, TriggerCompileInput &output
                     }
                     if (key == "model")
                         continue;
+                    // The editor's own keys say how RUT treats the entity; they are not settings of the trigger.
+                    if (key.starts_with("_resource_"))
+                    {
+                        properties.set_property(key, value);
+                        continue;
+                    }
                     if (key.starts_with('*'))
                     {
                         issue("Generated collision keys cannot be authored", "stale key " + key + " is regenerated");

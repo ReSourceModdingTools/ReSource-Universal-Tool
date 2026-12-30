@@ -159,6 +159,7 @@ struct CandidateJobResult
     bool particle_providers_ready{}, particle_precache_ready{};
     // Entities compiled under another class than authored (id to compiled class).
     std::map<ObjectId, std::string> reclassed;
+    std::set<ObjectId> scripted; // entities no entity file can hold: the map's server script creates them
     std::size_t isolated_assets{}, navmesh_hulls{}, navmesh_tiles{}, navmesh_polygons{}, navmesh_islands{};
     bool baked_lighting{};
     bool lighting_reused{}; // BakedLighting took the kept bake of the same inputs instead of baking again

@@ -1,0 +1,8 @@
+{
+  "about": "Must fail: an open menu takes the mouse before the module's button",
+  "steps": [
+    {"click": {"id": "shell.menu.file"}},
+    {"wait": {"text": "Open packages..."}},
+    {"click": {"text": "ReBuild", "nth": 1}, "timeout": 2}
+  ]
+}

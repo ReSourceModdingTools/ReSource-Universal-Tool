@@ -1,0 +1,9 @@
+{
+  "about": "Must fail: a file dialog nobody answered stops the next step",
+  "steps": [
+    {"module": "ReMDL"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": "Open file"},
+    {"click": "Compile model"}
+  ]
+}

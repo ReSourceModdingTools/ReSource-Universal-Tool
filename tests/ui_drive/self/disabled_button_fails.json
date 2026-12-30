@@ -1,0 +1,10 @@
+{
+  "about": "Must fail: a model cannot be converted before one is chosen, so the button is disabled",
+  "steps": [
+    {"module": "RePort"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": {"id": "ways-model"}},
+    {"expect": {"disabled": "Convert model"}, "timeout": 10},
+    {"click": "Convert model", "timeout": 2}
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "about": "ReMDL: open a real model, look at it, decompile it, check the QC and the mesh",
+  "steps": [
+    {"find": {"files": "${game}/paks/Win64/*.rpak", "pick": "smallest", "holds": "mdl_", "as": "pack"}},
+    {"run": ["export", "${pack}", "--guid", "${pack.guid}", "--out", "${out}/source"]},
+    {"find": {"in": "${out}/source", "files": "**/*.rmdl", "as": "model"}},
+    {"module": "ReMDL"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": {"id": "remdl.card.decompile"}},
+    {"click": "Open file"},
+    {"answer": {"path": "${model}"}},
+    {"wait": {"text": "tris"}, "picture": "model"},
+    {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/decompiled"}},
+    {"click": {"id": "kit.button.Decompile model"}},
+    {"wait": {"file": "${out}/decompiled/**/${model.stem}.qc", "contains": "$modelname"}, "timeout": 60},
+    {"wait": {"file": "${out}/decompiled/**/*.smd", "contains": "triangles"}, "picture": "done"},
+    {"close": true}
+  ]
+}

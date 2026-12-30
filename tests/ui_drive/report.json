@@ -1,0 +1,18 @@
+{
+  "about": "RePort: drop a TF|2 texture from the smallest package that has one, port it, check the DDS and the job",
+  "steps": [
+    {"find": {"install": "*Titanfall*", "files": "vpk/*_dir.vpk", "pick": "smallest", "holds": "vtf", "as": "pack"}},
+    {"run": ["export", "${pack}", "--match", "${pack.asset}", "--out", "${out}/source"]},
+    {"find": {"in": "${out}/source", "files": "**/*.vtf", "as": "texture"}},
+    {"module": "RePort"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"drop": ["${texture}"]},
+    {"wait": {"text": "1 of 1 ready"}},
+    {"type": {"into": {"id": "report.output.folder"}, "text": "${out}/ported"}},
+    {"click": {"id": "kit.header.primary"}, "picture": "queue"},
+    {"wait": {"job": {"tool": "porting", "state": "done"}}, "timeout": 300},
+    {"wait": {"text": "1 of 1 done"}},
+    {"wait": {"file": "${out}/ported/*/assets/**/${texture.stem}.dds", "at_least_bytes": 129, "as": "ported"}, "picture": "done"},
+    {"close": true}
+  ]
+}

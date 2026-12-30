@@ -1026,7 +1026,9 @@ void select_action(State &s, unsigned nextIndex)
 {
     auto &group = s.catalog["tools"][s.tool];
     auto &actions = group["actions"];
-    auto previous = str(group, "id") + "/" + str(actions[s.action], "id") + "/";
+    // A caller that just changed the tool still has the action number of the tool before it.
+    const bool known = s.action >= 0 && unsigned(s.action) < actions.Size();
+    auto previous = known ? str(group, "id") + "/" + str(actions[s.action], "id") + "/" : std::string();
     auto next = str(group, "id") + "/" + str(actions[nextIndex], "id") + "/";
     for (auto &f : actions[nextIndex]["fields"].GetArray())
     {
@@ -1034,7 +1036,7 @@ void select_action(State &s, unsigned nextIndex)
         // Systems outputs are separate destinations. A palette input is a list, not a model.
         if (s.page == GameSystemsPage && (k == "output" || k == "out" || k == "source" || k == "component"))
             continue;
-        if (s.values.contains(previous + k) && !s.values.contains(next + k))
+        if (known && s.values.contains(previous + k) && !s.values.contains(next + k))
             s.values[next + k] = s.values[previous + k];
     }
     s.action = int(nextIndex);
@@ -3422,7 +3424,7 @@ void map_module_tick(State &s)
 }
 }
 /* ReDirect: unsaved scene on app close. Save / Don't save / Cancel, like File > New and Open. */
-bool sequence_confirm_close(HWND owner)
+bool universal_internal::sequence_confirm_close(HWND owner)
 {
     auto &u = skit::view();
     if (!u.open || !u.dirty)
@@ -3452,7 +3454,7 @@ bool universal_request_editor_close(HWND owner)
                rsr::dialogs::messages) &&
            request_embedded_editor_close(owner);
 }
-void universal_closing_declined()
+void universal_internal::universal_closing_declined()
 {
     closeQuestions.end();
 }

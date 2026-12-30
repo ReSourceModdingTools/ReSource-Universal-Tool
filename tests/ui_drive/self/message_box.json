@@ -1,0 +1,31 @@
+{
+  "about": "A message box: what it asks, a button it does not have, Cancel and Yes; then RUT stopped and opened again",
+  "steps": [
+    {"copy": {"from": "${script}/../../../app/tutorials/examples/remdl", "to": "${out}/model"}},
+    {"module": "ReMDL"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": "Open file"},
+    {"answer": {"path": "${out}/model/arm.qc"}},
+    {"wait": {"text": "tris"}, "timeout": 60},
+    {"click": "Edit QC"},
+    {"wait": {"text": "Save As..."}},
+    {"click": [450, 650]},
+    {"keys": "Ctrl+End"},
+    {"keys": "Enter"},
+    {"wait": {"text": "Unsaved edits"}},
+    {"close": true},
+    {"dialogs": true},
+    {"answer": {"button": "Maybe"}, "fails": true},
+    {"answer": {"button": "Cancel"}},
+    {"expect": {"text": "Unsaved edits"}},
+    {"close": true},
+    {"answer": {"button": "Yes", "title": "ReMDL unsaved QC files"}},
+    {"wait": {"closed": true}},
+    {"expect": {"file": "${out}/model/arm.qc", "contains": "loop\n\n"}},
+    {"open": true},
+    {"module": "ReMDL"},
+    {"kill": true},
+    {"open": true},
+    {"module": "Home"}
+  ]
+}

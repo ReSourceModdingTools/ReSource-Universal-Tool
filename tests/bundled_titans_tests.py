@@ -22,6 +22,7 @@ rut_paths.bootstrap()
 import npc_mods  # noqa: E402
 import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
+import titan_impacts  # noqa: E402
 import titan_mods  # noqa: E402
 import titan_npcs  # noqa: E402
 import titans  # noqa: E402
@@ -391,6 +392,12 @@ class OlderGame(unittest.TestCase):
         text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], [('mdl/a.rmdl', 30)])
         self.assertIn('int function ResourceTF2TitanData_NoseArts( asset model )\n{\n\tif ( model == $"mdl/a.rmdl" )\n\t\treturn 30\n\treturn 0\n}', text)
 
+    def test_the_impact_tables_of_a_landing_are_loaded(self):
+        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], impacts=['resource/tf2/landing_a'])
+        self.assertIn('"resource/tf2/landing_a"', text)
+        server = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts/sv_resource_tf2_titan_npcs.gnut'
+        self.assertIn('in ResourceTF2TitanData_Impacts() )\n\t\tPrecacheImpactEffectTable( impact )', server.read_text(encoding='utf-8'))
+
     def test_the_titans_of_titanfall_1_are_for_players_and_land_with_a_dome(self):
         folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
         recipe = (folder / 'recipe.py').read_text(encoding='utf-8')
@@ -425,6 +432,23 @@ class OlderGame(unittest.TestCase):
             text = path.read_text(encoding='utf-8')
             for name in found:
                 self.assertNotIn(f'$"{name}"', text, path.name)
+
+    def test_a_landing_shows_what_the_source_game_shows_on_the_same_surface(self):
+        def catalog(**surfaces):
+            return {'material_definitions': {name: [{'key': k, 'value': {'type': 'string', 'text': v}} for k, v in rows.items()] for name, rows in surfaces.items()}}
+        theirs = titan_impacts.letters(catalog(default={'gamematerial': 'C'}, dirt={'gamematerial': 'D'}, snow={'base': 'dirt'}, metalpanel={'gamematerial': 'R'}))
+        ours = titan_impacts.letters(catalog(default={'gamematerial': 'C'}, dirt={'gamematerial': 'd'}, snow={'gamematerial': 'Q'}, ice={'gamematerial': 'R'}))
+        same = titan_impacts.same_surfaces(ours, theirs)
+        self.assertEqual(same, {'C': 'C', 'D': 'D', 'Q': 'D', 'R': 'C'})
+        text = titan_impacts.table('ImpactTable { FX { "C" "a" "D" "b" "R" "c" "splash" "" } Sound { "C" "none" } }', same, lambda name: 'mod/' + name)
+        self.assertEqual(re.findall(r'"(\w+)"\t"([^"]*)"', text), [('C', 'mod/a'), ('D', 'mod/b'), ('R', 'mod/a'), ('splash', ''), ('Q', 'mod/b'),
+                                                                 ('C', 'none'), ('R', 'none')])
+
+    def test_only_the_named_damage_definitions_get_another_table(self):
+        text = 'DamageDefs { a { "impact_effect_table" "x" } b { "damage" "1" "impact_effect_table" "x" } }'
+        self.assertEqual(titan_impacts.with_tables(text, {'b': 'mod_x'}), text[::-1].replace('"x"', '"x_dom"', 1)[::-1])
+        with self.assertRaisesRegex(ValueError, 'no impact table for c'):
+            titan_impacts.with_tables(text, {'c': 'mod_x'})
 
     def test_every_script_reads_the_titans_of_all_mods(self):
         scripts = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts'

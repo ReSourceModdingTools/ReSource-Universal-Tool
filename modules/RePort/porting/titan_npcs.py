@@ -157,15 +157,16 @@ def more(prefix, rows, properties, models):
     return '\n'.join(out + _values('asset', prefix + 'Models', [f'$"{m}"' for m in models]))
 
 
-def script(rows, properties, kinds, models, dome, dome_effect, texts, camos, kits, nose_arts=()):
+def script(rows, properties, kinds, models, dome, dome_effect, texts, camos, kits, nose_arts=(), impacts=()):
     """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load,
-    the texts {'#KEY': text} that the scripts show, the camos in the order of the source game, the kits for a Titanfall
-    and (model, how many nose arts it has) for each model that has some."""
+    the texts {'#KEY': text} that the scripts show, the camos in the order of the source game, the kits for a Titanfall,
+    the impact tables to load and (model, how many nose arts it has) for each model that has some."""
     classes, loadouts = data_rows(rows, properties)
     prefix = 'ResourceTF2TitanData_'
-    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos', 'Kits', 'NoseArts')] + ['', STRUCTS]
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos', 'Kits', 'Impacts', 'NoseArts')] + ['', STRUCTS]
     out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
     for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('string', 'Camos', [quote(c) for c in camos]), ('string', 'Kits', [quote(k) for k in kits]),
+                               ('string', 'Impacts', [quote(i) for i in impacts]),
                                ('asset', 'Models', [f'$"{m}"' for m in models])):
         out += _values(kind, prefix + name, values)
     for name, value in (('Dome', dome), ('DomeEffect', dome_effect)):

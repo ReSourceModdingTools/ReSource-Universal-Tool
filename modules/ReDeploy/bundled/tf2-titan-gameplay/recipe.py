@@ -18,6 +18,7 @@ import port_camos  # noqa: E402
 import rui_hud  # noqa: E402
 import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
+import titan_impacts  # noqa: E402
 import titan_mods  # noqa: E402
 import titan_npcs  # noqa: E402
 import titans  # noqa: E402
@@ -36,6 +37,8 @@ DOME = 'models/fx/xo_shield.mdl'  # the shield over a Titan that landed
 DOME_EFFECT = 'P_shield_hld_01_CP'  # what is seen of it. Season 3 has the effect, but not the models that draw it
 KIT = 'TITAN_TITANFALL_PASSIVE'  # the passives that say how a Titan arrives
 NAMESPACE = 'resource/tf2/titan_gameplay'
+TABLES = 'resource/tf2/landing'  # the engine compares only the first 31 letters of 2 table names, so this is short
+LANDING = 'scripts/vscripts/titan/_titan_hotdrop.gnut'
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 DAMAGE = 'scripts/vscripts/cl_resource_tf2_titan_damage.gnut'
 
@@ -84,7 +87,7 @@ def nose_arts(entries, routes):
     return sorted((route, count) for route, count in counts.items() if count)
 
 
-def npc_types(job, folder, files, classes, routes, label):
+def npc_types(job, folder, files, classes, routes, label, landing):
     """Write the types with their behaviors. Season 3 has 2 of the types itself; those get the class and body of the source game."""
     texts, missing = titan_npcs.types(files.names, files.text, classes)
     if missing:
@@ -92,10 +95,13 @@ def npc_types(job, folder, files, classes, routes, label):
     out = folder / 'overrides'
     index = {name.casefold() for name in ai_data.index_names([job.game])}
     for name, text in texts.items():
+        text = landing.setting(text)
         if f'{name}.txt' in index:
             own = titan_npcs.flat(text)
             rows = [(key, pattern.search(own)) for key, pattern in (('DefaultModelName', titan_npcs.MODEL), ('npc_titan_player_settings', titan_npcs.CLASS))]
             values = {key: titan_npcs.convert(found[0], routes, classes).split('"')[1] for key, found in rows if found}
+            if found := titan_impacts.SETTING.search(own):
+                values[found['key']] = found['value']
             npc_mods.set_values(job.game, folder, f'{name}.txt', [{'key': k, 'value': v} for k, v in values.items()])
         else:
             write(out / titan_npcs.SETTINGS / f'{name}.txt', titan_npcs.convert(text, routes, classes, label))
@@ -134,13 +140,16 @@ def build(job):
     kits = [row['passive'] for row in table(tools, common, 'titan_passives', job.work / 'passives') if row['type'] == KIT]
     camos = port_camos.menu_patterns(table_file(tools, common, 'camo_skins', job.work / 'camos'))
     label = titan_mods.labels(job, files)
-    kinds = npc_types(job, folder, files, {row['id']: row['settings']['global']['bodymodel'] for row in rows}, routes, label)
+    landing = titan_impacts.LandingTables(files, job.game, (job.game / 'platform' / LANDING).read_text(encoding='utf-8', errors='replace'), rows, TABLES)
+    definitions = ai_data.required([job.game], *titan_impacts.DEFINITIONS.rsplit('/', 1))
+    landings = landing.write(folder, definitions.read_text(encoding='utf-8-sig'), NAMESPACE)
+    kinds = npc_types(job, folder, files, {row['id']: row['settings']['global']['bodymodel'] for row in rows}, routes, label, landing)
     for row in rows:
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
     write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome,
-                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits, nose_arts(source.runtime_skins(), routes)))
+                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits, nose_arts(source.runtime_skins(), routes), sorted(landing.names.values())))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
-    drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT, *script_effects(folder)])
+    drawn = converted_effects(job, tools, profile, source, files, sorted({DOME_EFFECT, *script_effects(folder), *landings}))
     # The 2 mods this one is made for count even while the user has them switched off.
     titan_mods.add_classes(job, folder, rows, routes, root=root, tools=tools, profile=profile, mods=(BODIES, WEAPONS), drawn=drawn)

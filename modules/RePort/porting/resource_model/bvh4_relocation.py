@@ -26,6 +26,7 @@ class BVH4Read:
     surfaces: list
     contents: list
     report: dict
+    second_surfaces: list  # (offset, record) of the polygon batches that use the second surface id of their record
 
 
 def read_bvh4(data, *, offset, profile):
@@ -60,8 +61,21 @@ def read_bvh4(data, *, offset, profile):
     for i in range(count):
         p = offset + 16 + i * stride
         flags, node, vertex, leaf = r.unpack('<4i', p)
-        if profile == 'apex12.1' and any(r.slice(p + 16, 8)):
-            raise FormatError('BVH4 per-group surface arrays/fields have no verified S3 query mapping')
+        surface_rows = None
+        if profile == 'apex12.1':
+            # A table of 4 bytes per surface (2 surface ids, flags) for every skin of the model.
+            rows_at, variants, per_variant, reserved = r.unpack('<i2BH', p + 16)
+            if reserved:
+                raise FormatError('BVH4 group padding is nonzero')
+            if variants and per_variant:
+                if rows_at < header or rows_at % 4:
+                    raise FormatError('BVH4 group surface table base is invalid')
+                starts.add(rows_at)
+                span(rows_at, variants * per_variant * 4)
+                surface_rows = [
+                    [r.unpack('<2BH', offset + rows_at + (v * per_variant + j) * 4) for j in range(per_variant)]
+                    for v in range(variants)
+                ]
         transform = r.unpack('<4f', p + (16 if stride == 32 else 24))
         if not all(math.isfinite(v) for v in transform) or transform[3] <= 0:
             raise FormatError('BVH4 group transform is nonfinite or nonpositive')
@@ -81,6 +95,7 @@ def read_bvh4(data, *, offset, profile):
                 'node': node,
                 'vertex': vertex,
                 'leaf': leaf,
+                'surface_rows': surface_rows,
                 'transform': transform,
                 'raw_transform': r.slice(p + (16 if stride == 32 else 24), 16),
             }
@@ -127,6 +142,7 @@ def read_bvh4(data, *, offset, profile):
         )
     visited_nodes = 0
     visited_leaves = 0
+    second_surfaces = []
     geometry_phase = True
     for group in groups:
         nodes = {}
@@ -139,6 +155,10 @@ def read_bvh4(data, *, offset, profile):
             span(at, 4)
             word = r.u32(offset + at)
             surface = word & 4095
+            if profile == 'apex12.1':  # 11 bits of record, 1 bit for which of its 2 surface ids
+                if surface & 2048:
+                    second_surfaces.append((at, surface & 2047))
+                surface &= 2047
             if surface >= surface_count:
                 raise FormatError('BVH4 primitive surface exceeds its table')
             used_surfaces.add(surface)
@@ -290,10 +310,29 @@ def read_bvh4(data, *, offset, profile):
             'contents_records': mask_count,
             'surface_indices_used': sorted(used_surfaces),
         },
+        second_surfaces,
     )
 
 
-def relocate_bvh4_121(data, *, surface_mapping):
+def _surface_ids(parsed):
+    """(both surface ids and the flags of every record, what S3 has no place for) from the tables of the groups.
+
+    The byte a S3 record holds its surface id in is the row of the record in those tables."""
+    tables = [group['surface_rows'] for group in parsed.groups if group['surface_rows']]
+    if any(table != tables[0] for table in tables):
+        raise FormatError('BVH4 groups have different surface tables; S3 has 1 table for all groups')
+    if not tables:
+        return [(0, 0, surface['flags']) for surface in parsed.surfaces], {'variants': 0, 'variants_left_out': 0}
+    first = tables[0][0]
+    if any(surface['surface_id'] >= len(first) for surface in parsed.surfaces):
+        raise FormatError('BVH4 surface record exceeds the surface table of its group')
+    return [first[surface['surface_id']] for surface in parsed.surfaces], {
+        'variants': len(tables[0]),
+        'variants_left_out': sum(variant != first for variant in tables[0][1:]),
+    }
+
+
+def relocate_bvh4_121(data, *, surface_mapping=None):
     """Return S3 block, selectors, target bone-group integers and evidence report."""
     r = Reader(data)
     r.range(0, 520)
@@ -319,14 +358,12 @@ def relocate_bvh4_121(data, *, surface_mapping):
     bindings = []
     for i in range(n):
         at = bones + i * 180
-        if any(r.slice(at + 177, 3)):
-            raise FormatError('12.1 bone collision padding is nonzero')
-        value = r.u8(at + 176)
-        value = -1 if value == 255 else value
-        if value >= count:
+        value = r.i32(at + 176)
+        value = -1 if value == 255 else value  # a file may set only the first byte
+        if not -1 <= value < count:
             raise FormatError('12.1 bone collision index exceeds BVH4 groups')
         bindings.append(value)
-    if not isinstance(surface_mapping, dict):
+    if surface_mapping is not None and not isinstance(surface_mapping, dict):
         raise FormatError('Explicit target BVH4 surface metadata mapping required')
     out = bytearray(r.slice(base, parsed.extent))
     out[16 : 16 + 40 * count] = bytes(40 * count)
@@ -334,20 +371,50 @@ def relocate_bvh4_121(data, *, surface_mapping):
         at = 16 + i * 32
         struct.pack_into('<4i', out, at, group['flags'], group['node'], group['vertex'], group['leaf'])
         out[at + 16 : at + 32] = group['raw_transform']
-    names = set()
-    for surface in parsed.surfaces:
-        name = surface['name'].decode('ascii')
-        names.add(name)
-        policy = surface_mapping.get(name)
-        if not isinstance(policy, dict) or set(policy) != {'surface_id', 'flags'}:
-            raise FormatError('Missing explicit target BVH4 surface mapping: ' + name)
-        identity = policy['surface_id']
-        flags = policy['flags']
-        if type(identity) is not int or not 0 <= identity < 128 or type(flags) is not int or flags != surface['flags']:
-            raise FormatError('BVH4 target surface ID/flags is outside the preserving profile')
-        struct.pack_into('<B', out, surface['record_offset'] + 2, identity)
-    if set(surface_mapping) != names:
-        raise FormatError('Unused or missing BVH4 surface mappings')
+    surface_ids, tables = _surface_ids(parsed)
+    if surface_mapping is not None:
+        names = {surface['name'].decode('ascii') for surface in parsed.surfaces}
+        if set(surface_mapping) != names:
+            raise FormatError('Missing, unused or excess BVH4 surface mappings')
+        surface_ids = []
+        for surface in parsed.surfaces:
+            policy = surface_mapping[surface['name'].decode('ascii')]
+            if not isinstance(policy, dict) or set(policy) != {'surface_id', 'flags'}:
+                raise FormatError('Missing explicit target BVH4 surface mapping: ' + surface['name'].decode('ascii'))
+            identity, flags = policy['surface_id'], policy['flags']
+            if type(identity) is not int or not 0 <= identity < 128 or type(flags) is not int:
+                raise FormatError('BVH4 target surface ID/flags is outside the preserving profile')
+            if flags != surface['flags']:
+                raise FormatError('BVH4 target surface ID/flags is outside the preserving profile')
+            surface_ids.append((identity, identity, flags))
+    # S3 has 1 id in a record, so a record whose polygons also use its second id becomes 2 records. The tables that
+    # grow go behind the trees, which stay where they are.
+    records = [(first, flags, surface) for (first, _, flags), surface in zip(surface_ids, parsed.surfaces)]
+    second = {}
+    for at, index in parsed.second_surfaces:
+        first, other, flags = surface_ids[index]
+        if index not in second:
+            second[index] = index
+            if other != first:
+                second[index] = len(records)
+                records.append((other, flags, parsed.surfaces[index]))
+        word = struct.unpack_from('<I', out, at)[0]
+        struct.pack_into('<I', out, at, word & ~4095 | second[index])
+    if len(records) > 4096:
+        raise FormatError('BVH4 surface records exceed the 12 bits a polygon has for them')
+    out += bytes(-len(out) % 16)
+    texts = bytearray()
+    places = {}
+    props = len(out)
+    for identity, flags, surface in records:
+        if surface['name'] not in places:
+            places[surface['name']] = len(texts)
+            texts += surface['name'] + b'\0'
+        out += struct.pack('<HBBi', flags & 0xFFFF, identity, surface['contents_index'], places[surface['name']])
+    masks = len(out)
+    out += struct.pack(f'<{len(parsed.contents)}I', *parsed.contents)
+    struct.pack_into('<3i', out, 0, masks, props, len(out))
+    out += texts
     checked = read_bvh4(out, offset=0, profile='s3')
     if checked.report['primitive_counts'] != parsed.report['primitive_counts']:
         raise FormatError('BVH4 relocation changed reachable primitive ownership')
@@ -358,12 +425,12 @@ def relocate_bvh4_121(data, *, surface_mapping):
         'group_headers': '40 to 32 bytes; freed bytes retained as padding to preserve stream alignment',
         'primitive_payloads_preserved': True,
         'target_surface_mapping': surface_mapping,
+        'surface_tables': tables,
         'source_bvh_offset': base,
         'selectors': list(selectors),
         'bone_group_indices': bindings,
         'required_output_alignment': 64,
         'native_layout_validation': 'independent bounded reader reparse',
         'runtime_validation': 'not performed',
-        'source_fixture_scope': 'Declared shared layouts and independent fixtures; actual 12.1 BVH fixture not established.',
     }
     return bytes(out), selectors, tuple(bindings), report

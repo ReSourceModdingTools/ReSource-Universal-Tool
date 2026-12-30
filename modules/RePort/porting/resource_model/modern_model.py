@@ -15,7 +15,7 @@ from .model import Model, BodyPart, SubModel, ModelMesh, append_model_sections, 
 from .modern_rigs import parse_modern_rig
 from .modern_geometry import convert_vg12_1, validate_shared_vg1
 from .modern_geometry_metadata import extract_vg12_1_metadata
-from .animations import parse_rseq, write_rseq, apply_event_policy, event_policy_name
+from .animations import blend_grid_size, parse_rseq, write_rseq, apply_event_policy, event_policy_name
 from .bundle import resolve_material_map
 from .model_contracts import verify_external_model_contract
 from .identity import asset_guid
@@ -24,6 +24,62 @@ from .bvh4_relocation import relocate_bvh4_121
 
 PROFILE = 'apex-v12.1-rmdl'
 MAX_BYTES = limit('file_bytes')
+
+
+# The source file name directly follows the header, so the field that points to it tells the header's size.
+_SOURCE_NAME_FIELD, _HEADER_BYTES = 404, 520
+_LATER_NAME_FIELD, _LATER_HEADER_BYTES = 408, 524
+# Offset and size of each geometry file the compiler packed into the .vg, in the 12.1 header, with its signature.
+_PACKED_GEOMETRY = ((440, 456, None), (444, 460, b'IDSV'), (448, 464, b'IDCV'), (512, 516, None))
+
+
+def studio_layout(data):
+    """'12.1', '12.2 or 12.3' or None. Layouts 12.2 and 12.3 have the same header and differ in their event records."""
+    if len(data) < _LATER_HEADER_BYTES or bytes(data[:8]) != b'IDST\x36\0\0\0':
+        return None
+    if struct.unpack_from('<i', data, _SOURCE_NAME_FIELD)[0] == _HEADER_BYTES:
+        return '12.1'
+    if struct.unpack_from('<i', data, _LATER_NAME_FIELD)[0] == _LATER_HEADER_BYTES:
+        return '12.2 or 12.3'
+    return None
+
+
+def as_layout12_1(data):
+    """(the same model with the header of layout 12.1, what that leaves out).
+
+    12.2 puts 1 number of unknown use before the source file name; every offset counts from the start of the file or
+    from its own record, so the data stays where it is. Offsets into the geometry files the compiler made on the way
+    are cleared when those files are not in the model."""
+    layout = studio_layout(data)
+    view = bytearray(data)
+    left_out = {}
+    if layout == '12.2 or 12.3':
+        unknown = struct.unpack_from('<i', view, _SOURCE_NAME_FIELD)[0]
+        if unknown:
+            left_out['unknown_header_number'] = unknown
+        view[_SOURCE_NAME_FIELD:_LATER_HEADER_BYTES] = view[_LATER_NAME_FIELD:_LATER_HEADER_BYTES] + bytes(4)
+        # An event is 272 bytes in 12.2 and 276 in 12.3, and nothing in the file tells which of the 2 it is.
+        count, table = _pair(Reader(bytes(view)), 192, 208)
+        events = 0
+        for at in range(table, table + count * 208, 208):
+            events += struct.unpack_from('<i', view, at + 24)[0]
+            struct.pack_into('<2i', view, at + 24, 0, 0)
+        if events:
+            left_out['events'] = events
+    if layout is None:
+        return bytes(view), left_out
+    spans = [(*struct.unpack_from('<i', view, at), *struct.unpack_from('<i', view, size), at, signature)
+             for at, size, signature in _PACKED_GEOMETRY]
+    inside = any(
+        offset > 0 and size > 0 and signature and view[offset : offset + 4] == signature
+        for offset, size, _, signature in spans
+    )
+    # The first of them starts inside the header when they count from the start of a file of their own.
+    first = min((offset for offset, size, _, _ in spans if offset > 0 and size > 0), default=_HEADER_BYTES)
+    if not inside and first < _HEADER_BYTES:
+        for _, _, at, _ in spans:
+            struct.pack_into('<i', view, at, 0)
+    return bytes(view), left_out
 
 
 def _count(value, maximum=None):
@@ -35,7 +91,7 @@ def _count(value, maximum=None):
 
 def preflight_model12_1_resources(data, *, vg_bytes=0):
     """Conservative expansion forecast before constructing decoded arrays."""
-    reader = Reader(data)
+    reader = Reader(as_layout12_1(data)[0])
     reader.range(0, 520)
     if reader.slice(0, 8) != b'IDST\x36\0\0\0':
         raise FormatError('Expected explicit RMDL12.1 header')
@@ -118,8 +174,8 @@ def _read_native_panels(reader, bones):
 def _read_hardware_tables(reader):
     ng = _count(reader.i32(376), 8)
     nl = _count(reader.i32(384), 8)
-    if ng > 1 or (nl and not ng):
-        raise FormatError('Hardware LOD rows require one admitted whole-VG group')
+    if nl and not ng:
+        raise FormatError('Hardware LOD rows have no VG group')
     groups = []
     lods = []
     if ng:
@@ -128,8 +184,11 @@ def _read_hardware_tables(reader):
             raise FormatError('Missing field-relative hardware group table')
         for at in reader.array(372 + relative, ng, 16, maximum=8):
             offset, size, first, count, mapping, pad = reader.unpack('ii4h', at)
-            if offset or size < 0 or first or not 1 <= count <= 8 or mapping != (1 << count) - 1 or pad:
-                raise FormatError('Noncanonical whole-VG hardware group requires chunk conversion', offset=at)
+            expected = sum(row['lod_count'] for row in groups)
+            if min(offset, size) < 0 or first != expected or not 1 <= count <= 8 - first or pad:
+                raise FormatError('Hardware VG group is out of order or outside the LOD range', offset=at)
+            if mapping != ((1 << count) - 1) << first:
+                raise FormatError('Hardware VG group LOD map differs from its LODs', offset=at)
             groups.append(
                 {'data_offset': offset, 'data_size': size, 'first_lod': first, 'lod_count': count, 'lod_map': mapping}
             )
@@ -139,8 +198,10 @@ def _read_hardware_tables(reader):
             raise FormatError('Missing field-relative hardware LOD table')
         for index, at in enumerate(reader.array(380 + relative, nl, 16, maximum=8)):
             level, group, first, count, switch, pad = reader.unpack('4hfI', at)
-            if level != index or group or first or count < 0 or not math.isfinite(switch) or pad:
-                raise FormatError('Noncanonical hardware LOD owner/reserved fields', offset=at)
+            owner = next((i for i, row in enumerate(groups)
+                          if row['first_lod'] <= index < row['first_lod'] + row['lod_count']), None)
+            if level != index or group != owner or first not in (0, sum(row['mesh_count'] for row in lods)) or count < 0 or not math.isfinite(switch) or pad:
+                raise FormatError('Hardware LOD row differs from its VG group or the LODs before it', offset=at)
             lods.append(
                 {
                     'level': level,
@@ -226,8 +287,6 @@ def read_model12_1(
             raise FormatError('Negative modern geometry declaration', offset=at)
     collision = None
     if r.i32(504):
-        if surface_mapping is None:
-            raise FormatError('BVH4 relocation requires explicit surface mapping')
         collision = relocate_bvh4_121(data, surface_mapping=surface_mapping)
     elif r.i32(508) or surface_mapping is not None:
         raise FormatError('BVH selectors or surface mapping supplied without collision data')
@@ -308,12 +367,12 @@ def read_model12_1(
         models = []
         for mi in r.array(b + delta, nmodels, 112):
             if r.i32(mi + 64):
-                raise FormatError('Unverified submodel extra string', offset=mi + 64)
-            typ, radius, nmesh, mesh_delta, nverts, vertex, tangent, attachments, attachment_at, color, uv = r.unpack(
+                _relative_text(r, mi, 64)  # the place of a string the game has no use for
+            # Fields the compiler has no value for keep the bytes of the file name it wrote over: the attachments, and
+            # the vertex offsets of a submodel without meshes.
+            typ, radius, nmesh, mesh_delta, nverts, vertex, tangent, _, _, color, uv = r.unpack(
                 'if9i', mi + 68
             )
-            if attachments or attachment_at:
-                raise FormatError('Unverified submodel attachment table', offset=mi + 96)
             if not math.isfinite(radius) or radius < 0 or min(nverts, vertex, tangent, color, uv) < 0:
                 raise FormatError('Invalid modern submodel bounds/vertex declarations', offset=mi)
             name = r.slice(mi, 64).split(b'\0', 1)[0].decode('utf8')
@@ -374,12 +433,13 @@ def read_model12_1(
     view = bytearray(data)
     if packed:
         struct.pack_into('<2i', view, 324, 0, 0)
+    view[172:176] = bytes(4)  # the place of the bone controllers, of which there are none
     procedures = []
     for i in range(bones):
         q = bone_at + i * 180
-        if any(r.slice(q + 177, 3)) or (collision is None and r.u8(q + 176) not in (0, 255)):
+        if collision is None and r.i32(q + 176) not in (-1, 0, 255):
             raise FormatError('Modern bone collision index requires BVH binding', offset=q + 176)
-        view[q + 176] = 0
+        view[q + 176 : q + 180] = bytes(4)
         flags, kind, delta = r.unpack('3i', q + 148)
         if kind or delta:
             if kind != 5 or not delta:
@@ -491,8 +551,8 @@ def embed_sequences(output, sequences, bones):
             value = struct.unpack_from('<i', blob, field)[0]
             if value:
                 struct.pack_into('<i', output, base + field, value + shift)
-        count, blend = struct.unpack_from('<2i', blob, 56)
-        for index in range(count):
+        blend = struct.unpack_from('<i', blob, 60)[0]
+        for index in range(blend_grid_size(blob)):
             value = struct.unpack_from('<i', blob, blend + 4 * index)[0]
             struct.pack_into('<i', output, base + blend + shift + 4 * index, value + shift)
     struct.pack_into('<i', output, 80, len(output))
@@ -616,6 +676,7 @@ def convert_model12_1(
         metadata_profile=metadata_profile,
         metadata_source_sha256=source.source_sha256,
         weight_profile=weight_profile,
+        groups=source.hardware['groups'],
     )
     lod_count = Reader(vg).i32(12)
     if Reader(data).u16(364) or Reader(data).u16(366) not in (0, lod_count):
@@ -629,8 +690,10 @@ def convert_model12_1(
     lod_table, lods = target.unpack('2Q', 112)
     meshes = [mesh for body in source.model.bodyparts for model in body.models for mesh in model.meshes]
     for group in source.hardware['groups']:
-        if group['data_size'] not in (0, len(vg)) or group['lod_count'] != lods:
-            raise FormatError('Hardware whole-VG group differs from selected geometry extent/LODs')
+        if group['data_offset'] + group['data_size'] > len(vg):
+            raise FormatError('Hardware VG group lies outside the selected geometry')
+    if source.hardware['groups'] and sum(group['lod_count'] for group in source.hardware['groups']) != lods:
+        raise FormatError('Hardware VG groups and the selected geometry have different LOD counts')
     if source.hardware['lods'] and len(source.hardware['lods']) != lods:
         raise FormatError('Hardware LOD count differs from selected VG')
     for level in range(lods):
@@ -645,7 +708,8 @@ def convert_model12_1(
             ):
                 raise FormatError('Hardware LOD cache differs from actual VG records')
         for index, mesh in enumerate(meshes):
-            if target.i32(mesh_table + (first + index) * 72 + 16) != mesh.lod_counts[level]:
+            # The model counts the vertices a LOD may use, the VG has the ones it does use.
+            if target.i32(mesh_table + (first + index) * 72 + 16) > mesh.lod_counts[level]:
                 raise FormatError('VG/model mesh LOD vertex count differs')
     collision_report = None
     if source.collision is not None:

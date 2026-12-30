@@ -29,11 +29,13 @@ static partial class StudioCompiler
                 remdl append --target tf2|apex-s3|both --out DIR [--jobs N]
                     [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
-                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc -- SOURCES...
+                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json]
+                    [--surface-list surfaceproperties_manifest.txt] input.qc -- SOURCES...
                 remdl compile --target tf2|apex-s3|both --out DIR [--jobs N]
                     [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
-                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc
+                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json]
+                    [--surface-list surfaceproperties_manifest.txt] input.qc
                 remdl decompile --out DIR [--jobs N] [--vg FILE] [--phy FILE] [--modelname PATH] [--definebone]
                     [--mesh-only] [--no-collision] [--no-bvh] input.mdl|input.rmdl
                 Use --outputs rmdl,rrig,rseq on compile/append to select any combination of native outputs.
@@ -102,7 +104,8 @@ static partial class StudioCompiler
             string[] accepted = mode switch
             {
                 "compile" or "append" => ["--target", "--out", "--jobs", "--bvh", "--bvh-file",
-                    "--collision-proxy", "--collision-padding", "--collision-file", "--animation-assets", "--outputs"],
+                    "--collision-proxy", "--collision-padding", "--collision-file", "--surface-list",
+                    "--animation-assets", "--outputs"],
                 "decompile" => ["--out", "--vg", "--modelname", "--definebone", "--jobs", "--mesh-only", "--phy",
                     "--no-collision", "--no-bvh"],
                 "decompile-animation" => ["--out", "--rig"],
@@ -335,6 +338,11 @@ static partial class StudioCompiler
                         throw new FormatException("--bvh bones applies only to Apex Season 3 output.");
                     asset = bvhMode == "bones" ? AddBoneCollision(asset) : GenerateApexBvh(asset, bvhMode);
                 }
+                if (target != "tf2" && asset.EmbeddedBvh is { } collision)
+                    asset = asset with
+                    {
+                        EmbeddedBvh = ResolveSurfaces(collision, options.GetValueOrDefault("--surface-list"))
+                    };
             }
             IReadOnlyDictionary<string, byte[]> files = emitModel
                 ? Emit(target, name, asset, jobs, autoAnimationAssets: selectedOutputs is null)

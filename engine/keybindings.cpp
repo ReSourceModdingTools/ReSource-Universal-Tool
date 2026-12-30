@@ -1074,15 +1074,23 @@ bool chord_claimed(std::string_view id)
     }
     return false;
 }
-// A chord as the keyboard prints it: punctuation keys by their character. format() stays the saved form.
+// A chord as people name it: punctuation keys by their character, the mouse in words. format() stays the saved form.
 static std::string printed(Chord c)
 {
     static constexpr std::pair<ImGuiKey, const char *> glyphs[] = {
         {ImGuiKey_Apostrophe, "'"},   {ImGuiKey_Comma, ","},        {ImGuiKey_Minus, "-"},
         {ImGuiKey_Period, "."},       {ImGuiKey_Slash, "/"},        {ImGuiKey_Semicolon, ";"},
         {ImGuiKey_Equal, "="},        {ImGuiKey_LeftBracket, "["},  {ImGuiKey_Backslash, "\\"},
-        {ImGuiKey_RightBracket, "]"}, {ImGuiKey_GraveAccent, "`"}};
+        {ImGuiKey_RightBracket, "]"}, {ImGuiKey_GraveAccent, "`"},  {ImGuiKey_MouseLeft, "Left mouse"},
+        {ImGuiKey_MouseRight, "Right mouse"},   {ImGuiKey_MouseMiddle, "Middle mouse"},
+        {ImGuiKey_KeypadEnter, "Keypad Enter"}, {ImGuiKey_PageUp, "Page Up"},
+        {ImGuiKey_PageDown, "Page Down"},       {ImGuiKey_LeftArrow, "Left arrow"},
+        {ImGuiKey_RightArrow, "Right arrow"},   {ImGuiKey_UpArrow, "Up arrow"},
+        {ImGuiKey_DownArrow, "Down arrow"}};
     auto text = format(c);
+    if (c.wheel)
+        if (const auto at = text.rfind("Wheel"); at != text.npos)
+            return text.substr(0, at) + (c.wheel > 0 ? "Wheel up" : "Wheel down");
     for (const auto &[key, glyph] : glyphs)
         if (c.key == key && !c.wheel)
             return text.substr(0, text.size() - std::strlen(ImGui::GetKeyName(key))) + glyph;

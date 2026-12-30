@@ -112,8 +112,13 @@ bool palette(State &s, int category, const char *filter)
         groups = group_entity_classes(names);
     }
     auto visible = [&](const EntityClassRow &row) {
-        return !*filter || matches(entity_class_words(row.classname), filter) || matches(row.classname, filter) ||
-               matches(rb_entity_description_s3(row.classname), filter);
+        if (!*filter || matches(entity_class_words(row.classname), filter) || matches(row.classname, filter) ||
+            matches(rb_entity_description_s3(row.classname), filter))
+            return true;
+        // A key, input or output finds the classes that have it.
+        const auto *cls = rb_find_entity_s3(row.classname);
+        return cls && std::any_of(cls->fields.begin(), cls->fields.end(),
+                                  [&](const auto &field) { return matches(field.name, filter); });
     };
     bool any = false;
     for (const auto &group : groups)

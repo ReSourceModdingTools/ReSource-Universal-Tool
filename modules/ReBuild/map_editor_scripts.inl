@@ -168,12 +168,37 @@ inline bool entity_section(State &s, const Entity &e)
     if (!edited)
         if (auto catalog = ms::shipped_catalog())
         {
-            const auto used = catalog->for_entity(e);
-            if (!used.empty() && ImGui::Button("Show the game script that uses this", {-1, 0}))
-                open_cheat_sheet(s, true, used.front()->value.empty() ? used.front()->editorclass : used.front()->value);
-            if (ImGui::Button("Use a game script...", {-1, 0}))
-                open_cheat_sheet(s, true);
-            ImGui::SetItemTooltip("Pick what a game script should do with this entity from the Cheat Sheet");
+            for (const auto *b : catalog->for_entity(e))
+                ImGui::TextDisabled("Used by %s, %s", b->file.c_str(), b->function.c_str());
+            if (ImGui::TreeNode("Names game scripts look for"))
+            {
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputTextWithHint("##filter", "Search", &u.filter);
+                if (ImGui::BeginChild("bindings", ImVec2(-1, ImGui::GetFontSize() * 12), ImGuiChildFlags_Borders))
+                    for (const auto &b : catalog->bindings)
+                    {
+                        if (b.kind == "classname" || (!b.classname.empty() && b.classname != classname))
+                            continue;
+                        const auto &name = b.kind == "editorclass" ? b.editorclass : b.value;
+                        if (!u.filter.empty() && !contains_text(name, u.filter) && !contains_text(b.file, u.filter))
+                            continue;
+                        ImGui::PushID(&b);
+                        if (ImGui::Selectable(name.c_str()))
+                        {
+                            report(s, ms::apply_binding(s.editor, id, b, error), error,
+                                   "The game script now handles this entity");
+                            edited = true;
+                        }
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("Sets %s\nUsed by %s, %s", b.kind.c_str(), b.file.c_str(),
+                                              b.function.c_str());
+                        ImGui::PopID();
+                        if (edited)
+                            break;
+                    }
+                ImGui::EndChild();
+                ImGui::TreePop();
+            }
         }
     if (!edited)
         editor_body(s, u);

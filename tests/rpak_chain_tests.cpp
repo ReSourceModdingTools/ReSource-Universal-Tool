@@ -215,6 +215,22 @@ void test_rpak_chain()
     chain.image.back() ^= 1;
     rejects([&] { save_flattened_rpak_chain(chain, temp.path / "image-change"); },
             "modified reconstructed image accepted");
+    {
+        // A family's files are held while 1 of its packages is still to be read, and not after the last.
+        const std::vector<fs::path> packages{base_path, temp.path / "other.rpak", top_path};
+        check(package_memory_cost(base_path) == base.size(), "a plain package holds its own size");
+        check(package_memory_cost(top_path) == (base.size() + top.size()) * 3, "a patch holds its whole family");
+        ChainDecodeCache family(1024 * 1024, packages);
+        ChainDecodeScope family_scope(family);
+        check(family.reading_order() == std::vector<std::size_t>{0, 2, 1}, "a patch family is read together");
+        (void)reconstruct_rpak_chain(top_path);
+        check(family.held_bytes() > 0, "a patch family is unpacked once for all of its packages");
+        family.finished(packages[1]);
+        family.finished(top_path);
+        check(family.held_bytes() > 0, "a patch family was given back too early");
+        family.finished(base_path);
+        check(family.held_bytes() == 0, "a patch family was kept after its last package");
+    }
     ChainDecodeCache cache(1024 * 1024);
     ChainDecodeScope cache_scope(cache);
     const std::vector<std::uint64_t> guids{0xabc};

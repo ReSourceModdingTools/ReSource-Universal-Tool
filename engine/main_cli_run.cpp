@@ -1740,32 +1740,49 @@ int run(Options o)
         for (const auto &input : o.inputs)
             paths.push_back(path_utf8(input));
         std::vector<std::optional<Package>> opened(paths.size());
+        // Listing prints the asset tables only, so the contents of a package go as soon as its table is read.
+        const bool listing = o.command == "list" || o.command == "inspect";
+        std::vector<ReleasedPackage> released(listing ? paths.size() : 0);
         // Revisions of 1 package are rebuilt from the same files: each file is unpacked once for all of them.
-        ChainDecodeCache chain_cache(available_physical_memory() / 3);
+        ChainDecodeCache chain_cache(available_physical_memory() / 3, paths);
+        const auto &order = chain_cache.reading_order();
         parallel_for_budgeted(
-            paths.size(), [&](std::size_t i) { return package_file_cost(paths[i]); }, parallel_package_budget,
-            [&](std::size_t i) {
+            paths.size(),
+            [&](std::size_t at) {
+                const auto &path = paths[order[at]];
+                return listing ? package_memory_cost(path) : package_file_cost(path);
+            },
+            // A list gives everything back, so what it holds at once is a small share of the memory that is free: other
+            // lists, builds and the game run beside it.
+            listing ? available_physical_memory() / 8 : parallel_package_budget,
+            [&](std::size_t at) {
+                const auto i = order[at];
                 ChainDecodeScope chain_scope(chain_cache);
                 const auto &path = paths[i];
                 auto header = read_range(path, 0, std::min<std::uint64_t>(16, fs::file_size(path)));
                 View view{header};
                 if (view.size() >= 4 && view.u32(0) == 0x6b615052)
-                    /* listing only reads the asset tables: an uncompressed package is file-mapped, not copied */
-                    opened[i] = o.command == "list" || o.command == "inspect" ? open_rpak_mapped(path) : open_rpak(path);
+                    opened[i] = listing ? open_rpak_mapped(path) : open_rpak(path);
                 else if (view.size() >= 4 && view.u32(0) == 0x55aa1234)
                     opened[i] = open_vpk(path);
                 else if (view.size() >= 4 && (view.u32(0) == 0x46464952 || view.u32(0) == 0x43424e4b))
                     opened[i] = open_audio_package(path);
                 else
                     throw Error("Unrecognized package signature: " + o.inputs[i]);
+                if (listing)
+                    released[i] = release_contents(*opened[i]);
+                chain_cache.finished(path);
             },
             o.threads);
         packages.reserve(opened.size());
         for (auto &package : opened)
             packages.push_back(std::move(*package));
+        load_trace("packages open");
+        if (listing)
+            refresh_released_eligibility(packages, released, open_rpak_mapped);
+        else
+            refresh_contextual_eligibility(packages);
     }
-    load_trace("packages open");
-    refresh_contextual_eligibility(packages);
     load_trace("packages checked together");
     std::vector<Ref> roots;
     std::optional<std::size_t> primary;

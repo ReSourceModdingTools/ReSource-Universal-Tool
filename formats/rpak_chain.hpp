@@ -38,6 +38,12 @@ class ChainDecodeCache
 
   public:
     explicit ChainDecodeCache(std::uint64_t budget);
+    // For a scan that knows its packages: the files of a patch family are given back once all of its packages were
+    // finished(). reading_order() is the order, as indexes, that keeps each family together.
+    ChainDecodeCache(std::uint64_t budget, std::span<const fs::path> packages);
+    const std::vector<std::size_t> &reading_order() const;
+    void finished(const fs::path &package);
+    std::uint64_t held_bytes() const;
     Impl &state();
 };
 struct ChainDecodeScope
@@ -46,6 +52,9 @@ struct ChainDecodeScope
     ~ChainDecodeScope();
     ChainDecodeCache *previous;
 };
+// What opening a package holds in memory at most, worked out from the headers of the files it is made of. The size on
+// disk says little: a patch of a few KB unpacks its whole family.
+std::uint64_t package_memory_cost(const fs::path &path);
 // The complete asset table lives in the top patch, before the page commands.
 std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &top);
 // Accepts native v7/v8 patch sources; produces a normalized v8 logical image.

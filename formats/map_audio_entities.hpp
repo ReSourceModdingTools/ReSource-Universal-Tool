@@ -108,6 +108,8 @@ class AudioEventProbe
     EventSound sound(std::string_view event, std::string *why = nullptr);
     // miles_event_level of the event; 0 unless it is Audible.
     double level(std::string_view event);
+    // The sound of the event as the game plays it. Throws when no installed bank can give it.
+    AudioClip clip(std::string_view event);
 
   private:
     struct Bank
@@ -115,6 +117,7 @@ class AudioEventProbe
         Package package;
         std::map<std::uint64_t, std::size_t> events;
     };
+    Bank &bank(std::size_t at);
     const AudioEventCatalog &catalog_;
     std::map<std::size_t, Bank> banks_;
     std::map<std::uint64_t, std::pair<EventSound, std::string>> known_;
@@ -151,7 +154,19 @@ struct MapAudioPanelState
     AudioEventCatalog catalog;
     bool catalog_started{};
     std::string browse_key, browse_filter;
-    int browse_source{}, browse_repeat{}; // sound events or soundscapes; every event, loops or one shot
+    int browse_source{}, browse_repeat{}; // sound events or soundscapes; every event, loops, one shot or used here
+    std::string browse_group;             // first word of the event names shown; empty shows all
+    // Loudness over time of the events the sound list has shown, decoded 1 at a time while they are in view.
+    struct Waves
+    {
+        AudioEventCatalog catalog;
+        AudioEventProbe probe{catalog};
+        explicit Waves(AudioEventCatalog c) : catalog(std::move(c)) {}
+    };
+    std::shared_ptr<Waves> wave_reader;
+    std::future<std::pair<std::uint64_t, std::vector<float>>> wave_job;
+    std::unordered_map<std::uint64_t, std::vector<float>> waves; // empty when the event could not be decoded
+    std::string wave_wanted;
     std::filesystem::path game_folder; // the game the lists below were read from
     std::uint64_t reads{};             // counts finished reads of those lists
     // Soundscapes and environments of the installed game (zones.folder overrides where they are read).

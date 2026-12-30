@@ -556,6 +556,8 @@ void begin_placement(State &s, std::vector<Brush> brushes, std::vector<Entity> e
     p.entities = std::move(entities);
     p.terrains = std::move(terrains);
     p.source = source;
+    static std::uint64_t armed = 0;
+    p.armed_serial = ++armed;
     place_refresh(p);
     if (!p.empty())
         s.status.clear();
@@ -838,6 +840,33 @@ void arm_entity_placement(State &s, Entity e)
     begin_placement(s, {}, {std::move(e)});
     s.status = "Click to place " + name + ". Esc cancels.";
 }
+// What a tool adds to a copy of the map; empty, with the reason in message, when it adds nothing.
+static std::vector<Entity> staged_entities(State &s, const std::function<bool(Editor &, std::string &)> &place,
+                                           std::string &message)
+{
+    Editor scratch;
+    if (!scratch.apply_document(s.editor.document(), message))
+        return {};
+    const auto first = scratch.document().next_id;
+    if (!place(scratch, message))
+        return {};
+    std::vector<Entity> added;
+    for (const auto &e : scratch.document().entities)
+        if (e.id >= first)
+            added.push_back(e);
+    if (added.empty())
+        message = "The tool added nothing to place.";
+    return added;
+}
+// Settings changed while the hologram is up: the same tool runs again and the hologram keeps its turn.
+bool refresh_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place, std::string &message)
+{
+    auto added = staged_entities(s, place, message);
+    if (added.empty())
+        return false;
+    update_placement(s, {}, std::move(added));
+    return true;
+}
 // Any tool that adds to the map (gameplay presets, towers, linked sets) places through the hologram: the tool runs on
 // a scratch copy of the map around the world origin, and what it added becomes the payload. The copy lets the tool
 // check and reserve names and links against the real map. point_keys name further keys that hold payload points
@@ -845,21 +874,9 @@ void arm_entity_placement(State &s, Entity e)
 bool begin_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place, std::string &message,
                             std::vector<std::string> point_keys)
 {
-    Editor scratch;
-    if (!scratch.apply_document(s.editor.document(), message))
-        return false;
-    const auto first = scratch.document().next_id;
-    if (!place(scratch, message))
-        return false;
-    std::vector<Entity> added;
-    for (const auto &e : scratch.document().entities)
-        if (e.id >= first)
-            added.push_back(e);
+    auto added = staged_entities(s, place, message);
     if (added.empty())
-    {
-        message = "The tool added nothing to place.";
         return false;
-    }
     begin_placement(s, {}, std::move(added));
     // The tool built around the world origin, so z=0 is its ground: a rope hung above it stays that high.
     s.place.keeps_height = true;

@@ -135,6 +135,8 @@ void event_facts(MapAudioPanelState &s, std::string_view event)
                   play->loops  ? "The event repeats until it is stopped"
                   : play->plays ? "The event plays and ends"
                                 : "The event starts no sound of its own");
+    if (!ImGui::TreeNode("How this sound plays"))
+        return;
     note("Set by the sound event. A map entity cannot change these values.");
     if (play->plays)
     {
@@ -151,6 +153,7 @@ void event_facts(MapAudioPanelState &s, std::string_view event)
     fact("Heard up to", play->max_distance ? number_text(*play->max_distance) + " units" : "No limit in the event");
     if (play->external)
         note("It also starts an event of another bank, which is not counted here.");
+    ImGui::TreePop();
 }
 void controllers(const char *title, const audio_zones::Environment::Controllers &rows)
 {
@@ -250,9 +253,112 @@ bool contains(const std::string &text, const std::string &lowered)
 {
     return lowered.empty() || lower(text).find(lowered) != std::string::npos;
 }
-// Every event of the game's sound banks, or the loop events of its soundscapes. True when one was chosen.
-bool event_browser(MapAudioPanelState &s, std::string &chosen)
+// The first word of an event name, which the game groups its sounds by.
+std::string event_group(std::string_view name)
 {
+    return lower(std::string(name.substr(0, name.find('_'))));
+}
+constexpr std::size_t wave_bars = 96;
+// Loudest sample of each slice of the clip, over the loudest of the whole clip.
+std::vector<float> wave_of(const AudioClip &clip)
+{
+    std::vector<float> out(std::min(wave_bars, clip.samples.size()));
+    float top = 0;
+    for (std::size_t i = 0; i < clip.samples.size(); ++i)
+    {
+        const float v = std::abs(float(clip.samples[i]));
+        auto &bar = out[i * out.size() / clip.samples.size()];
+        bar = std::max(bar, v);
+        top = std::max(top, v);
+    }
+    if (top > 0)
+        for (auto &v : out)
+            v /= top;
+    return out;
+}
+// Decodes 1 event the list asked for last frame, so what is in view comes first and scrolling past costs nothing.
+void poll_waves(MapAudioPanelState &s)
+{
+    const auto event = std::exchange(s.wave_wanted, {});
+    if (s.wave_job.valid())
+    {
+        if (s.wave_job.wait_for(0s) != std::future_status::ready)
+            return;
+        auto [id, wave] = s.wave_job.get();
+        s.waves.insert_or_assign(id, std::move(wave));
+    }
+    if (event.empty() || s.catalog.names.empty() || s.catalog_job.valid())
+        return;
+    if (!s.wave_reader)
+        s.wave_reader = std::make_shared<MapAudioPanelState::Waves>(s.catalog);
+    s.wave_job = std::async(std::launch::async, [reader = s.wave_reader, event] {
+        std::pair<std::uint64_t, std::vector<float>> out{point_audio::sound_id(event), {}};
+        try
+        {
+            out.second = wave_of(reader->probe.clip(event));
+        }
+        catch (const std::exception &)
+        {
+            // The card says that this event has no picture; playing it gives the reason.
+        }
+        return out;
+    });
+}
+// 1 sound: Play or Stop, its waveform, its name and what is known about it. True when it was picked.
+bool sound_card(MapAudioPanelState &s, const std::string &name, const std::string &event, int used, bool selected,
+                float width, float height)
+{
+    namespace kit = rsr::ui;
+    const auto &t = kit::tok();
+    const auto &m = kit::met();
+    const ImVec2 at = ImGui::GetCursorScreenPos(), end{at.x + width, at.y + height};
+    ImGui::SetNextItemAllowOverlap();
+    const bool picked = ImGui::InvisibleButton("##pick", {width, height});
+    const bool hovered = ImGui::IsItemHovered();
+    auto *draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(at, end, ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), m.space_xs);
+    if (selected)
+        draw->AddRect(at, end, ImGui::GetColorU32(ImGuiCol_CheckMark), m.space_xs, 0, 2);
+    const float pad = m.space_xs, line = ImGui::GetTextLineHeight();
+    const float left = at.x + pad + m.icon_button + m.space_s, right = end.x - m.space_s;
+    const float top = at.y + pad, bottom = end.y - pad * 2 - line * 2;
+    const auto wave = s.waves.find(point_audio::sound_id(event));
+    if (wave == s.waves.end())
+    {
+        if (ImGui::IsRectVisible(at, end) && s.wave_wanted.empty())
+            s.wave_wanted = event;
+    }
+    else if (wave->second.empty())
+        kit::text_fit(draw, {left, top}, right, t.dim, "No sound could be read");
+    else
+    {
+        const float mid = (top + bottom) * .5f, half = (bottom - top) * .5f, step = (right - left) / wave->second.size();
+        const ImU32 ink = ImGui::GetColorU32(selected ? ImGuiCol_CheckMark : ImGuiCol_PlotLines);
+        for (std::size_t i = 0; i < wave->second.size(); ++i)
+        {
+            const float x = left + step * i, h = std::max(.5f, half * wave->second[i]);
+            draw->AddRectFilled({x, mid - h}, {x + std::max(1.f, step * .6f), mid + h}, ink);
+        }
+    }
+    std::string facts = repeat_text(audio_event_playback(s, event));
+    if (used)
+        facts += (facts.empty() ? "" : ", ") + ("used " + std::to_string(used) + (used == 1 ? " time" : " times"));
+    kit::text_fit(draw, {at.x + m.space_s, end.y - pad - line * 2}, right, t.text, name.c_str());
+    kit::text_fit(draw, {at.x + m.space_s, end.y - pad - line}, right, t.dim, facts.c_str());
+    if (hovered)
+        ImGui::SetItemTooltip("%s", name.c_str());
+    const ImVec2 next = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos({at.x + pad, top});
+    play_button(s, event);
+    ImGui::SetCursorScreenPos(next);
+    ImGui::Dummy({0, 0});
+    return picked;
+}
+// Every event of the game's sound banks, or the loop events of its soundscapes. True when one was chosen.
+bool event_browser(MapAudioPanelState &s, const std::unordered_map<std::uint64_t, int> &used, const std::string &current,
+                   std::string &chosen)
+{
+    poll_waves(s);
     namespace kit = rsr::ui;
     bool picked = false;
     ImGui::PushID("event-browser");
@@ -261,16 +367,47 @@ bool event_browser(MapAudioPanelState &s, std::string &chosen)
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##search", s.browse_source ? "Search soundscapes" : "Search sound events",
                              &s.browse_filter);
-    const char *const repeats[] = {"All", "Loops", "One shot"};
+    const char *const repeats[] = {"All", "Loops", "One shot", "In this map"};
     const bool known = !s.playback.empty();
-    const bool usable[] = {true, known, known};
-    if (!known)
+    const bool usable[] = {true, known, known, true};
+    if (!known && s.browse_repeat != 3)
         s.browse_repeat = 0;
-    kit::segmented("##repeat", &s.browse_repeat, repeats, 3, nullptr, nullptr, ImGui::GetContentRegionAvail().x,
+    kit::segmented("##repeat", &s.browse_repeat, repeats, 4, nullptr, nullptr, ImGui::GetContentRegionAvail().x,
                    usable);
+    const auto uses = [&](std::string_view event) {
+        const auto at = used.find(point_audio::sound_id(event));
+        return at == used.end() ? 0 : at->second;
+    };
+    // The groups come from the names themselves.
+    static std::map<std::string, int> groups;
+    static std::pair<const MapAudioPanelState *, std::uint64_t> grouped{};
+    if (const std::pair now{static_cast<const MapAudioPanelState *>(&s), s.reads}; now != grouped)
+    {
+        grouped = now;
+        groups.clear();
+        for (const auto &name : s.catalog.names)
+            ++groups[event_group(name)];
+        if (!groups.contains(s.browse_group))
+            s.browse_group.clear();
+    }
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##group", s.browse_group.empty() ? "All kinds of sound" : s.browse_group.c_str()))
+    {
+        if (ImGui::Selectable("All kinds of sound", s.browse_group.empty()))
+            s.browse_group.clear();
+        for (const auto &[name, count] : groups)
+            if (!name.empty() &&
+                ImGui::Selectable((name + "  " + std::to_string(count) + "##" + name).c_str(), name == s.browse_group))
+                s.browse_group = name;
+        ImGui::EndCombo();
+    }
     const auto wanted = [&](std::string_view event) {
+        if (!s.browse_group.empty() && event_group(event) != s.browse_group)
+            return false;
         if (!s.browse_repeat)
             return true;
+        if (s.browse_repeat == 3)
+            return uses(event) > 0;
         const auto *play = audio_event_playback(s, event);
         return play && play->plays && play->loops == (s.browse_repeat == 1);
     };
@@ -278,15 +415,17 @@ bool event_browser(MapAudioPanelState &s, std::string &chosen)
     struct Shown
     {
         const MapAudioPanelState *owner{};
-        std::string filter;
+        std::string filter, group;
         int source{}, repeat{};
         std::uint64_t reads{};
+        std::unordered_map<std::uint64_t, int> used; // only for the sounds of this map
         bool operator==(const Shown &) const = default;
     };
     static Shown state;
     static std::vector<std::size_t> shown;
     const auto &loops = s.library.soundscapes;
-    if (Shown now{&s, lower(s.browse_filter), s.browse_source, s.browse_repeat, s.reads}; !(now == state))
+    if (Shown now{&s, lower(s.browse_filter), s.browse_group, s.browse_source, s.browse_repeat, s.reads,
+                  s.browse_repeat == 3 ? used : std::unordered_map<std::uint64_t, int>{}}; !(now == state))
     {
         state = std::move(now);
         shown.clear();
@@ -318,22 +457,39 @@ bool event_browser(MapAudioPanelState &s, std::string &chosen)
     const auto event_of = [&](std::size_t i) -> const std::string & {
         return s.browse_source ? loops[shown[i]].loop : s.catalog.names[shown[i]];
     };
-    const int row = pick_rows(
-        s, shown.size(), true,
-        [&](std::size_t i) {
-            return std::tuple(s.browse_source ? loops[shown[i]].name : event_of(i), event_of(i),
-                              std::string(repeat_text(audio_event_playback(s, event_of(i)))), false);
-        },
-        [&](std::size_t i) {
-            if (s.browse_source)
-                soundscape_facts(s, loops[shown[i]], false);
-        });
-    if (row >= 0)
-    {
-        chosen = event_of(std::size_t(row));
-        picked = true;
-    }
     note(std::to_string(shown.size()) + (s.browse_source ? " soundscapes with a sound" : " sound events"));
+    // Cards in the pane's own window: no second scrollbar, and only the rows in view are drawn.
+    const auto &style = ImGui::GetStyle();
+    const float room = ImGui::GetContentRegionAvail().x;
+    const int columns = std::max(1, int((room + style.ItemSpacing.x) / (kit::met().label_w * 1.5f + style.ItemSpacing.x)));
+    const float width = (room - style.ItemSpacing.x * (columns - 1)) / columns,
+                height = kit::met().icon_button + ImGui::GetTextLineHeight() * 2 + kit::met().space_xs * 3;
+    const auto selected = current.empty() ? 0 : point_audio::sound_id(current);
+    ImGuiListClipper clip;
+    clip.Begin(int((shown.size() + std::size_t(columns) - 1) / std::size_t(columns)), height + style.ItemSpacing.y);
+    while (clip.Step())
+        for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r)
+        {
+            const ImVec2 line = ImGui::GetCursorScreenPos();
+            for (int c = 0; c < columns; ++c)
+            {
+                const auto i = std::size_t(r) * std::size_t(columns) + std::size_t(c);
+                if (i >= shown.size())
+                    break;
+                const auto &event = event_of(i);
+                ImGui::PushID(int(i));
+                ImGui::SetCursorScreenPos({line.x + c * (width + style.ItemSpacing.x), line.y});
+                if (sound_card(s, s.browse_source ? loops[shown[i]].name : event, event, uses(event),
+                               !current.empty() && point_audio::sound_id(event) == selected, width, height))
+                {
+                    chosen = event;
+                    picked = true;
+                }
+                ImGui::PopID();
+            }
+            ImGui::SetCursorScreenPos(line);
+            ImGui::Dummy({room, height});
+        }
     ImGui::PopID();
     return picked;
 }

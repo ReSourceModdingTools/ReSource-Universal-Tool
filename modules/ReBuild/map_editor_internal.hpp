@@ -2827,6 +2827,7 @@ struct State
         std::vector<Entity> shown_entities;
         std::vector<TerrainMesh> shown_terrains;
         std::uint64_t shown_serial{}; // new value whenever shown* change (place_refresh)
+        std::uint64_t armed_serial{}; // new value for each begin_placement, so a pane knows its own hologram
         std::vector<std::array<Vec3, 2>> edges; // turned and rested on z=0
         Vec3 rest{};                            // lift that rests the turned payload on z=0
         bool keeps_height{};                    // built on z=0: parts above it stay above the surface
@@ -4355,6 +4356,8 @@ void turn_hint(ImDrawList *draw, ImVec2 origin, ImVec2 size, const int *axis, co
 void arm_entity_placement(State &s, Entity e);
 bool begin_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place, std::string &message,
                             std::vector<std::string> point_keys);
+bool refresh_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place,
+                              std::string &message);
 // Drag and drop from any list into the viewport. The drag arms the entry the same way a click does (its hologram or
 // surface tool follows the cursor); the drop places it under the cursor. A drop outside the viewport, or Esc, cancels
 // and gives back the tool that was active before the drag.

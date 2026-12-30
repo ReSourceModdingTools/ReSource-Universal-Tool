@@ -2141,21 +2141,28 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
         // A picked point class places through the shared hologram (R turns, Shift keeps placing); volume classes
         // keep their drag-a-box tool in audio_viewport, since the drag defines their size.
         auto &a = s.audio_panel;
-        if (const auto *spec = find_audio_entity(a.draft.classname); a.placing && spec && !spec->volume)
+        // While its hologram is up, a changed setting goes into it.
+        static std::uint64_t armed = 0;
+        static std::vector<std::pair<std::string, std::string>> armed_keys;
+        const bool live = armed && placing(s) && s.place.armed_serial == armed && !a.inspected;
+        if (const auto *spec = find_audio_entity(a.draft.classname);
+            spec && !spec->volume && (a.placing || (live && armed_keys != a.draft.properties)))
         {
-            a.placing = false;
+            const bool fresh = std::exchange(a.placing, false);
+            armed_keys = a.draft.properties;
             auto draft = a.draft; // built around the world origin; the hologram carries it to the cursor
             draft.origin = {};
             for (auto &[k, v] : draft.properties)
                 if (k == "link_guid")
                     v.clear();
-            begin_staged_placement(
-                s,
-                [&draft](Editor &scratch, std::string &error) {
-                    ObjectId id{};
-                    return place_audio_entity(scratch, draft, id, error);
-                },
-                a.status, {});
+            const auto place = [&draft](Editor &scratch, std::string &error) {
+                ObjectId id{};
+                return place_audio_entity(scratch, draft, id, error);
+            };
+            if (!fresh)
+                refresh_staged_placement(s, place, a.status);
+            else if (begin_staged_placement(s, place, a.status, {}))
+                armed = s.place.armed_serial;
         }
         if (action != MapAudioAction::None)
         {

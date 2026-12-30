@@ -17,7 +17,7 @@ void point_properties(MapAudioPanelState &s, const Editor *editor)
     std::vector<std::string> unreadable;
     const auto segments = audio_path(props, &unreadable);
     auto points = audio_path_points(segments);
-    if (rsr::ui::section_header("Sound path", int(points.empty() ? segments.size() : points.size()), true))
+    if (rsr::ui::section_header("Sound path", int(points.empty() ? segments.size() : points.size()), !segments.empty()))
     {
         note("The sound follows the listener along this path. Drag the square handles in the viewport.");
         bool changed = false;

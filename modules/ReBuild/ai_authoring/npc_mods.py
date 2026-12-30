@@ -52,11 +52,26 @@ def _only(sources):
     return sources
 
 
-def port(job, folder, pack, models=(), change=None, source=None, looks=()):
+def _effects(job, pack, names, tools, source, particles, profile):
+    """The effects that the sequences of these models start, from the game that has them, or None when neither has any."""
+    from weapons.sequence_effects import SequenceEffects
+    from weapons.source_files import SourceFiles
+
+    work = Path(job.work) / 'effects'
+    for game in (g for g in (source, particles) if g):
+        files = SourceFiles(tools, game, work / 'files')
+        if any(route.startswith('particles/') and route.endswith('.pcf') for route in files.names):
+            return SequenceEffects(names, files, namespace=f'resource/{pack}', name=pack, work=work, tools=tools, source=game, animated=source,
+                                   profile=profile, game=job.game, report=job.report)
+    return None
+
+
+def port(job, folder, pack, models=(), change=None, source=None, looks=(), particles=None):
     """Port the marked models of the mod folder and models into 1 pak, and write their places into the texts.
 
     source: (game, folder) to port from, for a mod with several games or with a set of files made ready for the port.
     looks: names of recolor rules. Their models are ported too, with each look as extra skins (model_looks).
+    particles: the Source that gives the effects the models start, for a game whose files hold none.
     """
     import rut_paths
 
@@ -66,13 +81,23 @@ def port(job, folder, pack, models=(), change=None, source=None, looks=()):
     source_id, root = source or next(iter(_only(job.sources).items()))
     rules = [json.loads((ROOT / f'modules/RePort/porting/recolor_rules/{name}.json').read_text(encoding='utf-8')) for name in looks]
     names = list(dict.fromkeys([*marked_models(folder), *models, *(m for r in rules for m in r['models'])]))
+    sys.path.append(str(ROOT / 'modules/RePort/porting'))
+    profile, tools = tf2port.load_profile(), tf2port.Tools()
+    source = tf2port.Source(tools, profile, source_id, root)
+    effects = _effects(job, pack, names, tools, source, particles, profile)
+    steps = [step for step in (change, effects and effects.link) if step]
     if rules:
-        sys.path.append(str(ROOT / 'modules/RePort/porting'))
         import model_looks
 
-        first = change or (lambda manifests: manifests)
-        change = lambda manifests: model_looks.add_looks(first(manifests), rules, report=job.report)  # noqa: E731
-    routes = tf2port.port_models(names, folder, pack, game=job.game, source_root=root, work=Path(job.work) / 'port', source_id=source_id, change=change, report=job.report)
+        steps.append(lambda manifests: model_looks.add_looks(manifests, rules, report=job.report))
+
+    def changed(manifests):
+        for step in steps:
+            manifests = step(manifests)
+        return manifests
+
+    routes = tf2port.port_models(names, folder, pack, game=job.game, source_root=root, work=Path(job.work) / 'port', change=changed if steps else None,
+                                 tools=tools, source=source, drawn=effects and effects.paks, report=job.report)
     fill_routes(folder, routes)
     precache_types(job.game, folder)
     return routes
@@ -155,7 +180,7 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
     for name in made.add_materials():
         job.report(f'No material file for {name}')
     made.add_files(path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*')))
-    routes = port(job, folder, pack, extra, source=(game, made.folder))
+    routes = port(job, folder, pack, extra, source=(game, made.folder), particles=source)
     rut_scratch.remove(made.folder)
     return routes
 

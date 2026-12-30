@@ -60,23 +60,24 @@ def linked(manifests, known, ours, namespace):
 class SequenceEffects:
     """What the sequences of these source models start. link is the change step of the port of the models, paks() what it then needs.
 
-    names: more effects that the mod starts, from its scripts."""
+    files, source: the game that has the effects. animated: the Source with the models, when that is another one. names: more
+    effects that the mod starts, from its scripts."""
 
-    def __init__(self, models, files, *, names=(), namespace, name, work, tools, source, profile, game, report=lambda text: None):
+    def __init__(self, models, files, *, names=(), namespace, name, work, tools, source, profile, game, animated=None, report=lambda text: None):
         self.files, self.namespace, self.name, self.work, self.report = files, namespace, name, Path(work), report
         self.port = dict(tools=tools, source=source, profile=profile, game=game)
         self.known = {n.casefold(): n for n in assets.effect_names(files)}
         self.names, self.document, self.materials, self.models = {n.casefold(): n for n in names}, None, {}, []
-        self._add(models)
+        self._add(models, animated or source)
         before = None
         while before != (before := len(self.names)) and self.names:
             # An effect can need models, and their sequences start more effects.
             self.document = assets.compiled(files, self.names.values(), namespace, self.known)
             self.materials, self.models = effects.needs(self.document)
-            self._add(self.models)
+            self._add(self.models, source)
 
-    def _add(self, models):
-        for file in self.port['source'].model_files(models):
+    def _add(self, models, source):
+        for file in source.model_files(models):
             started = {n.casefold() for n in started_effects(Path(file).read_bytes())}
             self.names.update({n: self.known[n] for n in started & self.known.keys()})
 

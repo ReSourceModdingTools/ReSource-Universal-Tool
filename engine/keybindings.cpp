@@ -1758,8 +1758,8 @@ int self_test()
     reset_all();
     expect(label("rebuild.edit.undo") == "Ctrl+Z", "default undo");
     expect(labels("efct.redo") == "Ctrl+Y, Ctrl+Shift+Z", "multiple default bindings");
-    expect(label("rebuild.fly.activate") == "MouseRight", "mouse button default");
-    expect(label("rebuild.grid.increase") == "Shift+WheelUp", "wheel default");
+    expect(label("rebuild.fly.activate") == "Right mouse", "mouse button default");
+    expect(label("rebuild.grid.increase") == "Shift+Wheel up", "wheel default");
     expect(labels("app.command_palette") == "F3, Ctrl+F" && label("rebuild.view.quick_tools").empty(),
            "command palette on F3 and Ctrl+F, quick tools absorbed");
     expect(all_conflicts().empty(), "defaults have no conflicts");

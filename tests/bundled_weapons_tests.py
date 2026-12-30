@@ -410,6 +410,15 @@ class Springs(unittest.TestCase):
         self.assertEqual([*made], ['lmg', 'same', 'src_lmg'])
         self.assertEqual((made['lmg'][1], made['src_lmg'][1]), (springs.table(self.TARGET)['lmg'][1], source['lmg'][1]))
 
+    def test_a_single_gun_brings_its_springs(self):
+        config = 'WeaponData\n{\n"viewkick_spring" "LMG" // kick\nMods\n{\nm { "viewkick_spring_hot" "lmg" }\nn { "viewkick_spring" "same" }\n}\n}\n'
+        made, listed = springs.brought(config, self.SOURCE, self.TARGET)
+        (new,) = springs.table(listed).keys() - springs.table(self.TARGET).keys()
+        self.assertEqual(made, config.replace('"LMG"', f'"{new}"').replace('"lmg"', f'"{new}"'))
+        self.assertEqual(springs.table(listed)[new][1], springs.table(self.SOURCE)['lmg'][1])
+        self.assertEqual(springs.brought(made, self.SOURCE, listed), (made, None))
+        self.assertEqual(springs.brought(config, self.TARGET, self.TARGET), (config, None))
+
     def test_the_limits_of_the_engine(self):
         source = springs.table(self.SOURCE)
         with self.assertRaisesRegex(ValueError, '31 characters'):

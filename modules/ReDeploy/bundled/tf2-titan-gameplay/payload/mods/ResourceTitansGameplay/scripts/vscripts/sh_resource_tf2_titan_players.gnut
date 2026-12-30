@@ -15,6 +15,8 @@ global function ResourceTF2Titan_LoadoutOfPlayer
 global function ResourceTF2Titan_Title
 global function ResourceTF2Titan_StorePilotPassives
 global function ResourceTF2Titan_StorePilotLook
+global function ResourceTF2Titan_StoreWeaponLooks
+global function ResourceTF2Titan_RestoreWeaponLooks
 global function ResourceTF2Titan_RestorePilot
 global function ResourceTF2Titan_TakePilotBody
 global function ResourceTF2Titan_ReturnPilotBody
@@ -73,6 +75,17 @@ struct PilotBody
 	asset body = $""
 	asset arms = $""
 }
+
+struct WeaponLook
+{
+	string name
+	int skin
+	int camo
+	var skinItem
+	var charmItem
+	var lockedSet
+	entity proScreenOwner
+}
 #else
 struct HeldKey
 {
@@ -87,6 +100,7 @@ struct
 #if SERVER
 	table< entity, array<int> > pilotPassives
 	table< entity, PilotBody > pilotLooks
+	table< entity, table< int, WeaponLook > > weaponLooks
 	table< entity, PilotBody > ownLooks
 	array<PilotBody> pilotBodies
 	array<string> kits
@@ -249,6 +263,59 @@ string function ResourceTF2Titan_Title( asset settings )
 void function ResourceTF2Titan_StorePilotPassives( entity player )
 {
 	file.pilotPassives[ player ] <- clone GetAllPassivesForPlayer( player )
+}
+
+// Season 3 stores the weapons of a pilot by class, mods and ammunition only: what else belongs to them is kept here, by slot.
+void function ResourceTF2Titan_StoreWeaponLooks( entity player )
+{
+	table< int, WeaponLook > looks
+	foreach ( entity weapon in player.GetMainWeapons() )
+	{
+		WeaponLook look
+		look.name = weapon.GetWeaponClassName()
+		look.skin = weapon.GetSkin()
+		look.camo = weapon.GetCamo()
+		look.skinItem = weapon.e.skinItemFlavorGUID
+		look.charmItem = weapon.e.charmItemFlavorGUID
+		look.proScreenOwner = weapon.GetProScreenOwner()
+		if ( "_entityVars" in weapon && weapon._entityVars != null && "weaponLockedSet" in weapon._entityVars )
+			look.lockedSet = weapon._entityVars.weaponLockedSet
+		looks[ weapon.GetInventoryIndex() ] <- look
+	}
+	file.weaponLooks[ player ] <- looks
+}
+
+void function ResourceTF2Titan_RestoreWeaponLooks( entity player )
+{
+	if ( !( player in file.weaponLooks ) )
+		return
+
+	table< int, WeaponLook > looks = file.weaponLooks[ player ]
+	delete file.weaponLooks[ player ]
+	foreach ( entity weapon in player.GetMainWeapons() )
+	{
+		int slot = weapon.GetInventoryIndex()
+		if ( !( slot in looks ) || looks[ slot ].name != weapon.GetWeaponClassName() )
+			continue
+
+		WeaponLook look = looks[ slot ]
+		ItemFlavor ornull skin = null
+		ItemFlavor ornull charm = null
+		if ( look.skinItem != -1 )
+			skin = GetItemFlavorByGUID( expect int( look.skinItem ) )
+		if ( look.charmItem != -1 )
+			charm = GetItemFlavorByGUID( expect int( look.charmItem ) )
+		WeaponCosmetics_Apply( weapon, skin, charm )
+		weapon.SetSkin( look.skin )
+		weapon.SetCamo( look.camo )
+		if ( IsValid( look.proScreenOwner ) )
+			weapon.SetProScreenOwner( look.proScreenOwner )
+		if ( look.lockedSet != null )
+		{
+			InitEntityVars( weapon )
+			SetEntityVar( weapon, "weaponLockedSet", look.lockedSet )
+		}
+	}
 }
 
 void function ResourceTF2Titan_RestorePilotPassives( entity player )

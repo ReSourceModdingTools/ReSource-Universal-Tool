@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+import types
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'modules/RePort/porting'))
@@ -43,6 +44,53 @@ class Effects(unittest.TestCase):
         defined = {'p_a': (True, effect('P_a', fallback='P_b')), 'p_b': (True, effect('P_b', 'fx/glow.vmt', fallback='P_a'))}
         self.assertEqual(self.causes(defined, set())[0][1], 'material/fx/glow_ptcu.rpak')
         self.assertEqual(self.causes({}, set()), [('effect is in no pak', 'p_a')])
+
+
+class Materials(unittest.TestCase):
+    def causes(self, port, original, sizes):
+        return [cause for cause, _ in port_check.differences({'surface': 'metal', **port}, {'surface': 'metal', **original}, sizes)]
+
+    def test_an_equal_material_is_fine_and_a_texture_that_the_new_shader_does_not_read_is_no_loss(self):
+        old = {'textures': {'albedo': 1, 'cavity': 2}}
+        self.assertEqual(self.causes({'textures': {'albedo': 3}}, old, {1: (512, 512, 10), 3: (512, 512, 10)}), [])
+
+    def test_empty_small_and_short_textures_and_the_surface_are_named(self):
+        old, sizes = {'textures': {'albedo': 1}}, {1: (512, 512, 10), 3: (256, 256, 9), 4: (512, 512, 1)}
+        self.assertIn('empty', self.causes({'textures': {'albedo': 0}}, old, sizes)[0])
+        self.assertIn('smaller', self.causes({'textures': {'albedo': 3}}, old, sizes)[0])
+        self.assertIn('fewer mips', self.causes({'textures': {'albedo': 4}}, old, sizes)[0])
+        self.assertIn('surface', self.causes({'textures': {'albedo': 1}, 'surface': 'default'}, old, sizes)[0])
+
+    def test_the_original_is_the_closest_name_and_few_packages_hold_all(self):
+        known = {port_check.key(port_check.tf2port.name_guid('material/models/a/gun_fix.rpak')): 1}
+        found = port_check.originals(['material/ports/models/a/gun_sknp.rpak', 'material/other_sknp.rpak'], ['_fix'], known)
+        self.assertEqual({name: row[0] for name, row in found.items()}, {'material/ports/models/a/gun_sknp.rpak': 'models/a/gun_fix'})
+        self.assertEqual(port_check.few_packages({1: ['a', 'b'], 2: ['b'], 3: ['c']}, {1, 2, 3, 4}), {'b': {1, 2}, 'c': {3}})
+
+
+class References(unittest.TestCase):
+    def test_lost_assets_and_a_rig_that_kept_its_old_name_are_named(self):
+        name = 'mdl/a/gun.rrig'
+        good = {'type': 'arig', 'name': name, 'guid': port_check.tf2port.name_guid(name), 'dependencies': [], 'package': 'a.rpak'}
+        installed = types.SimpleNamespace(known={port_check.key(good['guid']): good}, assets=[good, {**good, 'guid': '0x1'}, {**good, 'dependencies': ['0x2']}])
+        self.assertEqual([row['cause'] for row in port_check.references(None, installed, None)[0]],
+                         ['the game looks it up by a name that is not its own', 'asks for an asset that no pak has'])
+
+
+class Images(unittest.TestCase):
+    def test_slices_and_settings_are_compared_with_every_original_of_that_name(self):
+        original = {'1': [({'flags': 48}, [1], 'a'), ({'flags': 0}, None, 'b')]}
+        same = {'1': [({'flags': 48}, [1], 'c')], '2': [({'flags': 5}, None, 'd')]}
+        self.assertEqual(port_check.image_differences(same, original), [])
+        self.assertIn('stretches', port_check.image_differences({'1': [({'flags': 48}, [2], 'c')]}, original)[0][0])
+        self.assertIn('flags 7 instead of 48', port_check.image_differences({'1': [({'flags': 7}, [1], 'c')]}, original)[0][1])
+
+    def test_a_port_can_put_its_own_folder_before_the_name(self):
+        from rui_retail_converter import sprite_hash
+
+        image = sprite_hash('rui/borders/line')
+        self.assertEqual(port_check.image_original('5', 'resource_hud/rui/borders/line', {image: []}), image)
+        self.assertIsNone(port_check.image_original('5', 'resource_hud/other', {image: []}))
 
 
 if __name__ == '__main__':

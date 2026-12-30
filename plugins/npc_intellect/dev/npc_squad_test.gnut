@@ -44,6 +44,8 @@ global function DEV_TestAmpedWall
 global function DEV_TestBarrel
 global function DEV_TestHackSpectre
 global function DEV_TestRack
+global function DEV_NpcLevelHasDoors
+global function DEV_NpcLevelHasRacks
 global function DEV_TestTitanStun
 global function DEV_TestTitanFear
 global function DEV_TestShieldDrone
@@ -76,7 +78,6 @@ global function DEV_TestMorale
 global function DEV_TestDisorient
 global function DEV_TestDamage
 global function DEV_TestReload
-global function DEV_TestOutOfAmmo
 global function DEV_TestSurrender
 global function DEV_TestMelee
 global function DEV_TestMove
@@ -153,6 +154,18 @@ const array<string> NPC_TEST_PORTED = [
 	"mp_weapon_tf2_shotgun_pistol",
 	"mp_weapon_tf2_wingman_n"
 ]
+
+// The places around a doorway, from its middle
+const float NPCTEST_DOOR_STEP = 100.0 // where it is felt whether there is a roof
+const float NPCTEST_DOOR_FAR = 350.0 // where the squad or the player stands
+const float NPCTEST_DOOR_NEAR = 600.0 // a player as near as this is not moved
+
+struct NpcTestDoorway
+{
+	bool found
+	vector middle
+	vector inward // level, 1 unit long
+}
 
 struct NpcTestSetting
 {
@@ -820,7 +833,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestFlush()                  suppress and flush" )
 	printt( "DEV_TestSuppress()               suppressing fire at the place you were last seen" )
 	printt( "DEV_TestCover()                  fire from cover, around corners, and from cover to cover" )
-	printt( "DEV_TestRoomClear()              room clearing, do it at a building" )
+	printt( "DEV_TestRoomClear()              room clearing at the nearest doorway" )
 	printt( "DEV_TestSpread()                 spread out, then regroup" )
 	printt( "DEV_TestMerge()                  2 weak squads join" )
 	printt( "DEV_TestSplit()                  1 squad splits in 2" )
@@ -847,7 +860,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestAmpedWall()              a soldier sets up his amped wall" )
 	printt( "DEV_TestBarrel()                 a gas barrel is thrown towards you" )
 	printt( "DEV_TestHackSpectre()            the comms soldier turns a Spectre of your side against you" )
-	printt( "DEV_TestRack()                   the comms soldier opens the Spectre rack you stand at" )
+	printt( "DEV_TestRack()                   the comms soldier opens the nearest Spectre rack" )
 	printt( "DEV_TestTitanStun()              the comms soldier slows your Titan, or a new BT on your side" )
 	printt( "DEV_TestTitanFear()              grunts run from BT, on your side, into a building: stand near one" )
 	printt( "DEV_TestSecondWeapon()           who carries a launcher on his back changes to it against a Reaper or a Titan and back for you" )
@@ -863,7 +876,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestDeploy( role, what )     has a role deploy something" )
 	printt( "DEV_TestTick()                   a friendly soldier throws a tick" )
 	printt( "--- grenades" )
-	printt( "DEV_TestGrenades()               every purpose, thrown by everybody who has something for it" )
+	printt( "DEV_TestGrenades( purpose )      1 purpose or every one, thrown by everybody who has something for it" )
 	printt( "DEV_TestGrenade( role, purpose ) 1 role and 1 purpose" )
 	printt( "DEV_TestBankShot()               bounced off a wall, stand behind cover" )
 	printt( "DEV_TestSonar()                  the comms soldier's sonar" )
@@ -885,7 +898,6 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestDisorient()              disoriented soldiers" )
 	printt( "DEV_TestDamage()                 damage reactions, then shoot his leg" )
 	printt( "DEV_TestReload()                 reload call and cover for it" )
-	printt( "DEV_TestOutOfAmmo()              no rounds left" )
 	printt( "DEV_TestSurrender()              a soldier gives up" )
 	printt( "DEV_TestMelee()                  melee against another NPC" )
 	printt( "DEV_TestStates()                 hostile soldiers stand, set out, turn and stop: no hard change of pose" )
@@ -916,10 +928,10 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestAlarm()                  caller, loudspeaker, console that ends it" )
 	printt( "DEV_TestSensor( kind )           camera, laser, metal_detector, motion or microphone, with its console" )
 	printt( "DEV_TestRepair()                 you hack a prop, a soldier mends it" )
-	printt( "DEV_TestDoorPanel( panel )       aim at a door: door_panel or lock_panel" )
+	printt( "DEV_TestDoorPanel( panel )       door_panel or lock_panel at the door you aim at or the nearest" )
 	printt( "--- doors, ropes" )
-	printt( "DEV_TestBreach( way )            stand in a room, aim at its door: kick, charge or either" )
-	printt( "DEV_TestCorners()                aim into a building: friendly soldiers share the corners" )
+	printt( "DEV_TestBreach( way )            breaches the door you aim at or the nearest: kick, charge or either" )
+	printt( "DEV_TestCorners()                friendly soldiers share the corners at the nearest doorway" )
 	printt( "DEV_TestRappel()                 stand on a height, aim at the ground" )
 	printt( "DEV_TestZiplineGun()             aim at a roof" )
 	printt( "--- wounds" )
@@ -938,6 +950,28 @@ void function DEV_NpcHelp()
 entity function NpcTest_Player()
 {
 	return GetPlayerArray()[0]
+}
+
+// What the player has to know: on the screen and in the console.
+void function NpcTest_Say( string text, string title = "NPC test" )
+{
+	printt( "NPC test:", title == "NPC test" ? text : title + ": " + text )
+	Message( NpcTest_Player(), title, text, 12.0 )
+}
+
+// An order without which the test shows nothing: the reason of a refusal is said on the screen.
+bool function NpcTest_Order( string name, var args )
+{
+	try
+	{
+		NpcIntellect_Call( name, args )
+		return true
+	}
+	catch ( error )
+	{
+		NpcTest_Say( "The soldiers cannot do this here: " + string( error ) )
+	}
+	return false
 }
 
 // Runs a command or a query. Prints the plugin's reason and returns null when it is refused.
@@ -1079,7 +1113,7 @@ void function NpcTest_Event( var event )
 	{
 		table texts = expect table( data.texts )
 		if ( "why" in texts )
-			printt( "NPC test: no rope,", NpcTest_RopeWhy( string( texts.why ) ) )
+			NpcTest_Say( "No rope: " + NpcTest_RopeWhy( string( texts.why ) ) )
 	}
 }
 
@@ -1145,8 +1179,7 @@ void function NpcTest_Listen( string patterns )
 int function NpcTest_Begin( string title, string watchFor, string patterns )
 {
 	DEV_NpcCleanup()
-	printt( "NPC test:", title )
-	printt( "NPC test: watch for:", watchFor )
+	NpcTest_Say( watchFor, title )
 	NpcTest_Listen( patterns )
 	return file.testRun
 }
@@ -1164,7 +1197,7 @@ vector function NpcTest_OnMesh( vector place )
 		onMesh = NavMesh_ClampPointForHullWithExtents( place, HULL_HUMAN, <300, 300, 300> )
 	if ( onMesh == null )
 	{
-		printt( "NPC test: no navmesh near", place, "try another spot" )
+		NpcTest_Say( "Soldiers cannot walk there, the level has no navmesh near it. Try another spot" )
 		return place
 	}
 	return expect vector( onMesh )
@@ -1187,7 +1220,7 @@ vector ornull function NpcTest_Before( entity player, float ahead )
 	float room = max( ahead * wall.fraction - player.GetBoundingMaxs().x, 0.0 )
 	vector ornull place = NpcTest_OnFloor( player.GetOrigin() + forward * room )
 	if ( place == null )
-		printt( "NPC test: soldiers cannot walk on the floor you stand on, there is no navmesh. Stand somewhere else and start the test again" )
+		NpcTest_Say( "Soldiers cannot walk on the floor you stand on, there is no navmesh. Stand somewhere else and start the test again" )
 	return place
 }
 
@@ -1196,8 +1229,144 @@ bool function NpcTest_LineFits( vector from, vector to )
 {
 	if ( Distance( from, to ) >= NPCTEST_ZIPLINE_MIN )
 		return true
-	printt( "NPC test: from", from, "to", to, "is too short for a zipline. Aim at a floor or a roof at least", NPCTEST_ZIPLINE_MIN, "units away and start the test again" )
+	NpcTest_Say( "This is too short for a zipline. Aim at a floor or a roof at least " + NPCTEST_ZIPLINE_MIN + " units away and start the test again" )
 	return false
+}
+
+// ---- places of the level that a test needs. Soldiers know doorways and rooms from the navmesh, which nothing placed at
+// run time changes, so these tests go to the nearest real one.
+
+// The side of a doorway with a roof is inside. With a roof on both sides or on none it is the one the player is at.
+NpcTestDoorway function NpcTest_Sides( vector middle, vector axis )
+{
+	entity player = NpcTest_Player()
+	vector way = Normalize( < axis.x, axis.y, 0 > )
+	bool front = NpcTest_Roofed( middle + way * NPCTEST_DOOR_STEP )
+	if ( front == NpcTest_Roofed( middle - way * NPCTEST_DOOR_STEP ) )
+		front = DotProduct( player.GetOrigin() - middle, way ) > 0.0
+	NpcTestDoorway doorway
+	doorway.found = true
+	doorway.middle = middle
+	doorway.inward = front ? way : way * -1.0
+	return doorway
+}
+
+bool function NpcTest_Roofed( vector place )
+{
+	vector from = place + < 0, 0, 40 >
+	TraceResults above = TraceLine( from, from + < 0, 0, 2000 >, [], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+	return above.fraction < 1.0 && !above.hitSky
+}
+
+// The doorway nearest to where the player aims. The search grows from there for some seconds. Says so where there is none.
+NpcTestDoorway function NpcTest_Doorway( int run )
+{
+	NpcTestDoorway doorway
+	vector aim = GetPlayerCrosshairOrigin( NpcTest_Player() )
+	float radius = 0.0
+	float giveUp = Time() + 10.0
+	while ( file.testRun == run && Time() < giveUp )
+	{
+		radius += 500.0
+		var found = NpcTest_Try( "world.thresholds", { position = aim, radius = radius } )
+		float nearest = radius
+		vector through = < 0, 0, 0 >
+		if ( typeof( found ) == "array" )
+		{
+			array rows = expect array( found )
+			foreach ( item in rows )
+			{
+				table row = expect table( item )
+				vector middle = expect vector( row.position )
+				if ( NpcTest_Number( row.height, 0.0 ) <= 0.0 || Distance( middle, aim ) > nearest ) // no lintel: a gap between 2 things
+					continue
+				nearest = Distance( middle, aim )
+				doorway.found = true
+				doorway.middle = middle
+				through = expect vector( row.through )
+			}
+		}
+		if ( doorway.found )
+			return NpcTest_Sides( doorway.middle, through )
+		wait 0.25
+	}
+	if ( file.testRun == run )
+		NpcTest_Say( "No doorway that soldiers can walk through was found, so this test ends. Aim at a building of the level and start it again" )
+	return doorway
+}
+
+// Puts the player on 1 side of a doorway, looking at it. He stays where he is when he is there already.
+void function NpcTest_Enter( NpcTestDoorway doorway, bool inside )
+{
+	entity player = NpcTest_Player()
+	vector side = inside ? doorway.inward : doorway.inward * -1.0
+	vector apart = player.GetOrigin() - doorway.middle
+	if ( Length( apart ) < NPCTEST_DOOR_NEAR && DotProduct( apart, side ) > 0.0 )
+		return
+	player.SetOrigin( NpcTest_OnMesh( doorway.middle + side * NPCTEST_DOOR_FAR ) )
+	player.SnapEyeAngles( VectorToAngles( side * -1.0 ) )
+}
+
+// A closed Spectre rack, the nearest to the place. Null where the level has none.
+entity function NpcTest_Rack( vector place )
+{
+	string part = ""
+	try
+	{
+		part = string( NpcIntellect_GetSetting( "script-bridge.json", "/tasks/deploy.rack/0/args/1/value" ) ) // what the plugin itself looks for
+	}
+	catch ( error )
+	{
+		return null
+	}
+	entity nearest = null
+	foreach ( entity prop in GetEntArrayByClass_Expensive( "prop_dynamic" ) )
+	{
+		if ( part == "" || string( prop.GetModelName() ).find( part ) == -1 || prop.GetUsableValue() == 0 )
+			continue
+		if ( nearest == null || Distance( prop.GetOrigin(), place ) < Distance( nearest.GetOrigin(), place ) )
+			nearest = prop
+	}
+	return nearest
+}
+
+// For the menu, which shows a test only where the level has what it needs.
+bool function DEV_NpcLevelHasDoors()
+{
+	return GetAllPropDoors().len() > 0
+}
+
+bool function DEV_NpcLevelHasRacks()
+{
+	return NpcTest_Rack( < 0, 0, 0 > ) != null
+}
+
+// Solid things to hide behind in a row across the way from the player, known to the soldiers. A thing of the level that
+// is as high as a crouched man and not higher than a wall, else the console the game always has.
+void function NpcTest_PlaceCover( entity player, float ahead )
+{
+	float body = player.GetBoundingMaxs().z
+	asset model = $"mdl/communication/terminal_usable_imc_01.rmdl"
+	foreach ( entity prop in GetEntArrayByClass_Expensive( "prop_dynamic" ) )
+	{
+		vector size = prop.GetBoundingMaxs() - prop.GetBoundingMins()
+		if ( string( prop.kv.solid ) != "6" || size.z < body * 0.65 || size.z > body * 1.5 )
+			continue
+		if ( min( size.x, size.y ) < body * 0.4 || max( size.x, size.y ) > body * 3.0 )
+			continue
+		model = prop.GetModelName()
+		break
+	}
+	if ( !ModelIsPrecached( model ) )
+		return
+	for ( int i = 0; i < 4; i++ )
+	{
+		vector place = NpcTest_Place( player, ahead + 120.0 * float( i % 2 ), ( float( i ) - 1.5 ) * 200.0 )
+		entity cover = CreatePropDynamic( model, place, < 0, player.EyeAngles().y, 0 >, 6 )
+		file.testSpawned.append( cover )
+		vector size = cover.GetBoundingMaxs() - cover.GetBoundingMins()
+		NpcTest_Call( "world.add_object", { entity = cover, radius = max( size.x, size.y ) * 0.5 } )
+	}
 }
 
 entity function NpcTest_Spawn( int team, vector origin, float yaw, string squadName )
@@ -1278,7 +1447,7 @@ array<entity> function NpcTest_Squad( string roles, int team, vector middle, flo
 			alive.append( soldier )
 	}
 	if ( alive.len() == 0 )
-		printt( "NPC test: nobody of the squad is ready, so this test ends" )
+		NpcTest_Say( "Nobody of the squad is ready, so this test ends. The console says why" )
 	else
 		printt( "NPC test: squad", NpcTest_SquadId( alive[0] ), "of", alive.len(), "is ready" )
 	return alive
@@ -1314,7 +1483,7 @@ bool function NpcTest_Over( int run, array<entity> soldiers )
 		if ( IsAlive( soldier ) )
 			return false
 	}
-	printt( "NPC test: all soldiers of the test are dead" )
+	NpcTest_Say( "All soldiers of the test are dead" )
 	return true
 }
 
@@ -1363,7 +1532,7 @@ void function NpcTest_Plan_Thread( string plan, string roles, float ahead, strin
 	wait 2.0
 	if ( NpcTest_Over( run, soldiers ) || !IsAlive( soldiers[0] ) )
 		return
-	NpcTest_Call( "squad.force_plan", { squad = NpcTest_SquadId( soldiers[0] ), plan = plan } )
+	NpcTest_Order( "squad.force_plan", { squad = NpcTest_SquadId( soldiers[0] ), plan = plan } )
 	thread NpcTest_Watch( run, soldiers )
 }
 
@@ -1498,7 +1667,8 @@ void function DEV_TestCover()
 
 void function TestCover_Thread()
 {
-	int run = NpcTest_Begin( "cover, corners, cover to cover", "do it where there is cover: they lean out to shoot, go back in, and change to another cover every 10 s. they set off with a step or a turn, no foot slides, no arm signal stops a man who runs. actuation.leg says moving while he runs, actuation.move_start which start he had", "member.state,actuation.leg,actuation.fighting_leg,actuation.move_start" )
+	int run = NpcTest_Begin( "cover, corners, cover to cover", "cover is placed between you and them where the level has something for it: they lean out to shoot, go back in, and change to another cover every 10 s. They set off with a step or a turn, no foot slides, no arm signal stops a man who runs", "member.state,actuation.leg,actuation.fighting_leg,actuation.move_start" )
+	NpcTest_PlaceCover( NpcTest_Player(), 650.0 )
 	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,smg", 800.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return
@@ -1525,14 +1695,18 @@ void function DEV_TestRoomClear()
 
 void function TestRoomClear_Thread()
 {
-	int run = NpcTest_Begin( "room clearing", "stand inside a building: they stack up at the door, breach and clear. Without a room the plugin says why", "squad.plan,squad.plan_end,squad.step,squad.waits,search.,status.sector_clear" )
-	array<entity> soldiers = NpcTest_Facing( "rifleman,smg,smg,demolitionist", 700.0, 0.0 )
+	int run = NpcTest_Begin( "room clearing", "stay in the room at the nearest doorway, you are put there when you are elsewhere: they stack up at the doorway, go in and clear it", "squad.plan,squad.plan_end,squad.step,squad.waits,search.,status.sector_clear" )
+	NpcTestDoorway doorway = NpcTest_Doorway( run )
+	if ( !doorway.found )
+		return
+	NpcTest_Enter( doorway, true )
+	entity player = NpcTest_Player()
+	array<entity> soldiers = NpcTest_Squad( "rifleman,smg,smg,demolitionist", file.testTeam, doorway.middle - doorway.inward * NPCTEST_DOOR_FAR, VectorToAngles( doorway.inward ).y )
 	if ( soldiers.len() == 0 )
 		return
-	entity player = NpcTest_Player()
 	int squad = NpcTest_SquadId( soldiers[0] )
 	NpcTest_Try( "knowledge.tell", { squad = squad, who = player, position = player.GetOrigin(), error = 200.0, confidence = 0.5 } )
-	NpcTest_Call( "squad.do", { squad = squad, what = "room" } )
+	NpcTest_Order( "squad.do", { squad = squad, what = "room" } )
 	thread NpcTest_Watch( run, soldiers )
 }
 
@@ -1543,7 +1717,7 @@ void function DEV_TestSpread()
 
 void function TestSpread_Thread()
 {
-	int run = NpcTest_Begin( "spread out and regroup", "they spread out for 10 s, then gather at their leader for 10 s, twice. The width is printed", "member.order_done,regroup." )
+	int run = NpcTest_Begin( "spread out and regroup", "they spread out for 10 s, then gather at their leader for 10 s, twice.", "member.order_done,regroup." )
 	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,smg,lmg", 700.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return
@@ -1708,7 +1882,7 @@ void function TestPatrol_Thread()
 	points.append( NpcTest_OnMesh( middle + <-300, 300, 0> ) )
 	int squad = NpcTest_SquadId( soldiers[0] )
 	NpcTest_Call( "squad.set_patrol", { squad = squad, points = points } )
-	NpcTest_Call( "squad.do", { squad = squad, what = "patrol" } )
+	NpcTest_Order( "squad.do", { squad = squad, what = "patrol" } )
 	thread NpcTest_Watch( run, soldiers )
 	wait 5.0
 	if ( file.testRun == run && IsAlive( soldiers[0] ) )
@@ -1819,7 +1993,7 @@ void function TestBodies_Thread()
 	points.append( place )
 	points.append( patrolStart )
 	NpcTest_Call( "squad.set_patrol", { squad = squad, points = points } )
-	NpcTest_Call( "squad.do", { squad = squad, what = "patrol" } )
+	NpcTest_Order( "squad.do", { squad = squad, what = "patrol" } )
 	thread NpcTest_Watch( run, soldiers )
 	wait 30.0
 	if ( file.testRun == run )
@@ -1974,14 +2148,14 @@ void function DEV_TestSniper()
 
 void function TestSniper_Thread()
 {
-	int run = NpcTest_Begin( "sniper on a vantage point", "do it near high ground: the sniper goes up to a place that sees you. His height above you is printed", "squad.plan,squad.order_done,actuation.leg,comm.voiced" )
+	int run = NpcTest_Begin( "sniper on a vantage point", "do it near high ground: the sniper goes up to a place that sees you.", "squad.plan,squad.order_done,actuation.leg,comm.voiced" )
 	array<entity> soldiers = NpcTest_Facing( "sniper,rifleman,rifleman", 1800.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return
 	entity player = NpcTest_Player()
 	entity sniper = soldiers[0]
 	NpcTest_Alarm( soldiers, player )
-	NpcTest_Call( "squad.force_plan", { squad = NpcTest_SquadId( sniper ), plan = "overwatch" } )
+	NpcTest_Order( "squad.force_plan", { squad = NpcTest_SquadId( sniper ), plan = "overwatch" } )
 	while ( file.testRun == run && IsAlive( sniper ) && IsValid( player ) )
 	{
 		vector apart = sniper.GetOrigin() - player.GetOrigin()
@@ -2060,7 +2234,7 @@ void function TestCommsDrones_Thread()
 		if ( ordered )
 			printt( "NPC test:", what, "ordered" )
 		else
-			printt( "NPC test:", what, "never ordered, because", why )
+			NpcTest_Say( "He does not do it, because " + why )
 		wait 12.0
 	}
 }
@@ -2115,17 +2289,20 @@ bool function NpcTest_UseHeld( int run, entity soldier, string purpose, entity t
 	return used
 }
 
-void function DEV_TestGrenades()
+// Console: script DEV_TestGrenades( "screen" ), without a purpose all of them
+void function DEV_TestGrenades( string purpose = "" )
 {
-	thread TestGrenades_Thread()
+	thread TestGrenades_Thread( purpose )
 }
 
-void function TestGrenades_Thread()
+void function TestGrenades_Thread( string only )
 {
-	int run = NpcTest_Begin( "all grenades", "stay about where you are: for each purpose, everybody who has a grenade for it throws 1. Which kinds exist depends on the weapons the level has loaded", "ordnance.,world.grenade_thrown,actuation.throw_failed" )
+	int run = NpcTest_Begin( only == "" ? "all grenades" : "grenades to " + only, "stay about where you are: everybody who has a grenade for the purpose throws 1. Which kinds exist depends on the weapons the level has loaded", "ordnance.,world.grenade_thrown,actuation.throw_failed" )
 	entity player = NpcTest_Player()
 	array<string> roles = NpcTest_Ids( "outfit.json", "/roles" )
 	array<string> purposes = NpcTest_Ids( "ordnance.json", "/purposes" )
+	if ( purposes.contains( only ) )
+		purposes = [ only ]
 	if ( roles.len() == 0 || purposes.len() == 0 )
 		return
 	array<entity> soldiers = NpcTest_Facing( NpcTest_Join( roles ), 800.0, 0.0 )
@@ -2148,7 +2325,7 @@ void function TestGrenades_Thread()
 			NpcTest_UseHeld( run, soldier, purpose, player, 4 )
 		}
 	}
-	printt( "NPC test: all purposes are through" )
+	NpcTest_Say( "Everybody who has something for it had his turn" )
 }
 
 // Console: script DEV_TestGrenade( "smg", "kill" )
@@ -2187,7 +2364,7 @@ void function DEV_TestBankShot()
 
 void function TestBankShot_Thread()
 {
-	int run = NpcTest_Begin( "bank shot", "stand behind a corner with a wall beside or behind you: he throws only while he cannot see you, so it has to come over or off the wall. The planned burst place is printed", "ordnance.,actuation.thrown,actuation.throw_failed,world.grenade_thrown" )
+	int run = NpcTest_Begin( "bank shot", "stand behind a corner with a wall beside or behind you: he throws only while he cannot see you, so it has to come over or off the wall.", "ordnance.,actuation.thrown,actuation.throw_failed,world.grenade_thrown" )
 	array<entity> soldiers = NpcTest_Facing( "smg,rifleman", 700.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return
@@ -2282,7 +2459,7 @@ void function DEV_TestRadio()
 
 void function TestRadio_Thread()
 {
-	int run = NpcTest_Begin( "radio talk", "they speak 1 after the other, with radio sound when far and voice when near. comm.voiced says who and why not", "comm.voiced,comm.lost" )
+	int run = NpcTest_Begin( "radio talk", "they speak 1 after the other, with radio sound when far and voice when near", "comm.voiced,comm.lost" )
 	array<entity> soldiers = NpcTest_Facing( "comms,rifleman,smg", 900.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return
@@ -2385,21 +2562,35 @@ void function DEV_TestFire( bool planner = true )
 	thread TestFire_Thread( planner )
 }
 
+// The Spectre of this level, "" when it has none loaded.
+string function NpcTest_SpectreKind()
+{
+	array<string> kinds = [ "npc_spectre_tf2_port", "npc_spectre" ]
+	foreach ( string kind in kinds )
+	{
+		try
+		{
+			if ( ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( kind, "DefaultModelName" ) ) )
+				return kind
+		}
+		catch ( error )
+		{
+			continue // the game has no NPC of that name
+		}
+	}
+	return ""
+}
+
 void function TestFire_Thread( bool planner )
 {
-	int run = NpcTest_Begin( "fire", "stand still in the open: 3 Grunts and 2 Spectres shoot at you, you take no harm. With -npcdebug the report of the debugger says for each of them how often he shot and what held him", "" )
+	int run = NpcTest_Begin( "fire", "stand still in the open: 3 Grunts and 2 Spectres shoot at you, you take no harm", "" )
 	entity player = NpcTest_Player()
 	NpcTest_Change( "member.json", "/game/steers", planner )
 	array<entity> fighters = NpcTest_Facing( "rifleman,rifleman,smg", 700.0, 0.0 )
 	array<string> weapons = [ "mp_weapon_tf2_rspn101", "mp_weapon_rspn101" ]
-	string kind = ""
-	foreach ( string settings in [ "npc_spectre_tf2_port", "npc_spectre" ] )
-	{
-		if ( kind == "" && ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( settings, "DefaultModelName" ) ) )
-			kind = settings
-	}
+	string kind = NpcTest_SpectreKind()
 	if ( kind == "" )
-		printt( "NPC test: this level has no Spectre loaded, so only Grunts are here" )
+		NpcTest_Say( "This level has no Spectre loaded, so only Grunts are here" )
 	for ( int i = 0; kind != "" && i < 2; i++ )
 	{
 		entity spectre = CreateSpectre( file.testTeam, NpcTest_Place( player, 700.0, 200.0 + 80.0 * i ), <0, player.EyeAngles().y + 180.0, 0> )
@@ -2503,15 +2694,15 @@ void function NpcTest_CallEnds( int run, float request )
 	if ( why == "" )
 		why = "no reason given"
 	if ( state == "cut" )
-		printt( "NPC test: the call was cut:", why )
+		NpcTest_Say( "The call was cut: " + why )
 	else if ( state == "refused" )
-		printt( "NPC test: the call was refused: the odds of the caller's authority,", NpcTest_CallState( request, "authority" ) + ", were against it" )
+		NpcTest_Say( "The call was refused: the odds of the caller's authority, " + NpcTest_CallState( request, "authority" ) + ", were against it. Start the test again" )
 	else if ( state == "no_answer" )
-		printt( "NPC test: the call was granted, but no help can come:", why )
+		NpcTest_Say( "The call was granted, but no help can come: " + why )
 	else if ( state == "" )
 		printt( "NPC test: the plugin knows nothing more of the call" )
 	else
-		printt( "NPC test: the call was answered, help comes by", NpcTest_CallState( request, "entry_by" ) )
+		NpcTest_Say( "The call was answered, help comes by " + NpcTest_CallState( request, "entry_by" ) )
 }
 
 void function TestBackup_Thread( string cutBy, string way = "", string kindOfHelp = "reinforcements" )
@@ -2673,24 +2864,12 @@ void function TestDamage_Thread()
 
 void function DEV_TestReload()
 {
-	thread TestReload_Thread( false )
+	thread TestReload_Thread()
 }
 
-void function DEV_TestOutOfAmmo()
+void function TestReload_Thread()
 {
-	thread TestReload_Thread( true )
-}
-
-void function TestReload_Thread( bool noneLeft )
-{
-	string title = "reload"
-	string watchFor = "his magazine is emptied every 10 s: he calls it, a mate covers him, he reloads behind cover when there is some"
-	if ( noneLeft )
-	{
-		title = "out of ammo"
-		watchFor = "his magazine and reserve are emptied: he says so and falls back or changes weapon. The game may refill an NPC, then nothing happens"
-	}
-	int run = NpcTest_Begin( title, watchFor, "member.out_of_ammo,squad.fire_gap,squad.gap_covered,squad.assist,comm.voiced" )
+	int run = NpcTest_Begin( "reload", "his magazine is emptied every 10 s: he calls it, a mate covers him, he reloads behind cover when there is some", "member.out_of_ammo,squad.fire_gap,squad.gap_covered,squad.assist,comm.voiced" )
 	array<entity> soldiers = NpcTest_Facing( "rifleman,lmg,smg", 800.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return
@@ -2705,8 +2884,6 @@ void function TestReload_Thread( bool noneLeft )
 		if ( IsValid( gun ) )
 		{
 			gun.SetWeaponPrimaryClipCount( 0 )
-			if ( noneLeft )
-				gun.SetWeaponPrimaryAmmoCount( AMMOSOURCE_STOCKPILE, 0 )
 			printt( "NPC test: emptied", gun.GetWeaponClassName(), "of", soldier, NpcTest_StateOf( soldier ) )
 		}
 		wait 6.0
@@ -2739,7 +2916,7 @@ void function DEV_TestMelee()
 
 void function TestMelee_Thread()
 {
-	int run = NpcTest_Begin( "melee between NPCs", "a friendly and an enemy soldier stand face to face and hit each other. member.synced_melee is a paired finish", "actuation.melee,member.synced_melee" )
+	int run = NpcTest_Begin( "melee between NPCs", "a friendly and an enemy soldier stand face to face and hit each other", "actuation.melee,member.synced_melee" )
 	entity player = NpcTest_Player()
 	float yaw = player.EyeAngles().y
 	array<entity> friends = NpcTest_Squad( "rifleman", player.GetTeam(), NpcTest_Place( player, 400.0, 0.0 ), yaw )
@@ -2757,7 +2934,7 @@ void function TestMelee_Thread()
 		printt( "NPC test: distance", Distance( friends[0].GetOrigin(), enemies[0].GetOrigin() ), "health", friends[0].GetHealth(), enemies[0].GetHealth() )
 		wait 2.0
 	}
-	printt( "NPC test: the melee is over" )
+	NpcTest_Say( "The melee is over" )
 }
 
 void function DEV_TestStates()
@@ -2926,7 +3103,7 @@ void function TestClips_Thread( string only )
 			return
 	}
 	if ( found )
-		printt( "NPC test: clips are through" )
+		NpcTest_Say( "Clips are through" )
 	else
 		printt( "NPC test: there is no such use, see DEV_NpcClips()" )
 }
@@ -3044,7 +3221,7 @@ bool function NpcTest_Deploy( int run, entity soldier, string what, entity targe
 		}
 		wait 0.5
 	}
-	printt( "NPC test:", what, "never ordered, because", why )
+	NpcTest_Say( "He does not do it, because " + why )
 	return false
 }
 
@@ -3055,11 +3232,12 @@ void function DEV_TestHackSpectre()
 
 void function TestHackSpectre_Thread()
 {
-	int run = NpcTest_Begin( "Spectre hack", "the comms soldier works on his device and the Spectre of your side changes sides. Its team is printed", "squad.deployed,squad.deploy_refused,comm.voiced" )
+	int run = NpcTest_Begin( "Spectre hack", "the comms soldier works on his device and the Spectre of your side changes sides", "squad.deployed,squad.deploy_refused,comm.voiced" )
 	entity player = NpcTest_Player()
-	if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( "npc_spectre", "DefaultModelName" ) ) )
+	string kind = NpcTest_SpectreKind()
+	if ( kind == "" )
 	{
-		printt( "NPC test: this level has no Spectre loaded, so this test ends" )
+		NpcTest_Say( "This level has no Spectre loaded, so this test ends" )
 		return
 	}
 	array<entity> soldiers = NpcTest_Facing( "comms,rifleman", 900.0, 0.0 )
@@ -3071,6 +3249,7 @@ void function TestHackSpectre_Thread()
 			NpcTest_Call( "actuation.cease_fire", { npc = soldier, on = true } )
 	}
 	entity spectre = CreateSpectre( player.GetTeam(), NpcTest_OnMesh( NpcTest_Place( player, 650.0, 0.0 ) ), <0, player.EyeAngles().y, 0> )
+	SetSpawnOption_AISettings( spectre, kind )
 	DispatchSpawn( spectre )
 	file.testSpawned.append( spectre )
 	// this game no longer gives him the one of his kind
@@ -3102,11 +3281,23 @@ void function DEV_TestRack()
 
 void function TestRack_Thread()
 {
-	int run = NpcTest_Begin( "Spectre rack", "stand at a closed Spectre rack before you start this: the comms soldier opens it", "squad.deployed,squad.deploy_refused,comm.voiced" )
-	array<entity> soldiers = NpcTest_Facing( "comms", 200.0, 0.0 )
+	int run = NpcTest_Begin( "Spectre rack", "the comms soldier opens the nearest closed Spectre rack", "squad.deployed,squad.deploy_refused,comm.voiced" )
+	entity player = NpcTest_Player()
+	entity rack = NpcTest_Rack( player.GetOrigin() )
+	if ( !IsValid( rack ) )
+	{
+		NpcTest_Say( "This level has no closed Spectre rack, so this test ends" )
+		return
+	}
+	vector front = rack.GetForwardVector()
+	if ( Distance( player.GetOrigin(), rack.GetOrigin() ) > NPCTEST_DOOR_NEAR )
+	{
+		player.SetOrigin( NpcTest_OnMesh( rack.GetOrigin() + front * NPCTEST_DOOR_FAR ) )
+		player.SnapEyeAngles( VectorToAngles( front * -1.0 ) )
+	}
+	array<entity> soldiers = NpcTest_Squad( "comms", file.testTeam, rack.GetOrigin() + front * 150.0, VectorToAngles( front * -1.0 ).y )
 	if ( soldiers.len() == 0 )
 		return
-	entity player = NpcTest_Player()
 	NpcTest_Call( "actuation.cease_fire", { npc = soldiers[0], on = true } )
 	NpcTest_Alarm( soldiers, player )
 	NpcTest_Deploy( run, soldiers[0], "rack", player )
@@ -3133,7 +3324,7 @@ void function TestTitanStun_Thread()
 		titan = NpcTest_Titan( NpcTest_Place( player, 300.0, 250.0 ) )
 	if ( titan == null )
 	{
-		printt( "NPC test: this level has no Titan loaded, so this test ends" )
+		NpcTest_Say( "This level has no Titan loaded, so this test ends" )
 		return
 	}
 	array<entity> soldiers = NpcTest_Squad( "comms", file.testTeam, NpcTest_Place( titan, 900.0, 0.0 ), titan.GetAngles().y + 180.0 )
@@ -3193,7 +3384,7 @@ entity function NpcTest_HeavyFriend( vector place, string model = "" )
 		file.testSpawned.append( reaper )
 		return reaper
 	}
-	printt( "NPC test: this level has neither a Titan nor a Reaper loaded, so this test ends" )
+	NpcTest_Say( "This level has neither a Titan nor a Reaper loaded, so this test ends" )
 	return null
 }
 
@@ -3278,7 +3469,7 @@ void function DEV_TestFollow()
 
 void function TestFollow_Thread()
 {
-	int run = NpcTest_Begin( "follow", "walk away: 2 friendly riflemen come along and fight whom you meet, the 3rd stays. DEV_TestDismiss() sends them back to their squad", "script.soldier_led,script.follow_trigger,squad.plan,actuation.leg" )
+	int run = NpcTest_Begin( "follow", "walk away: 2 friendly riflemen come along and fight whom you meet, the 3rd stays. The menu entry Stop following you sends them back to their squad", "script.soldier_led,script.follow_trigger,squad.plan,actuation.leg" )
 	entity player = NpcTest_Player()
 	array<entity> soldiers = NpcTest_Squad( "rifleman,rifleman,rifleman", player.GetTeam(), NpcTest_Place( player, 300.0, 0.0 ), player.GetAngles().y )
 	if ( soldiers.len() == 0 )
@@ -3323,7 +3514,7 @@ void function DEV_TestFairness( string level = "easy" )
 
 void function TestFairness_Thread( string level )
 {
-	int run = NpcTest_Begin( "fairness " + level, "stand in their fire: with easy they need longer to aim well and you live longer than with game or master. Each hit made smaller is printed", "script.hit_softened,squad.fire_gap" )
+	int run = NpcTest_Begin( "fairness " + level, "stand in their fire: with easy they need longer to aim well and you live longer than with game or master.", "script.hit_softened,squad.fire_gap" )
 	NpcTest_Change( "fairness.json", "/use", level )
 	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,rifleman,rifleman", 1200.0, 0.0 )
 	if ( soldiers.len() == 0 )
@@ -3418,7 +3609,7 @@ void function TestWeapons_Thread( array<string> weapons )
 	{
 		if ( !WeaponIsPrecached( weapon ) )
 		{
-			printt( "NPC test:", weapon, "is not loaded in this level" )
+			NpcTest_Say( weapon + " is not loaded in this level" )
 			continue
 		}
 		array<entity> soldiers = NpcTest_Facing( "rifleman", 700.0, 0.0 )
@@ -3437,7 +3628,7 @@ void function TestWeapons_Thread( array<string> weapons )
 		if ( IsValid( soldier ) )
 			soldier.Destroy()
 	}
-	printt( "NPC test: weapons are through" )
+	NpcTest_Say( "Weapons are through" )
 }
 
 // Console: script DEV_TestWeaponDrops()
@@ -3500,7 +3691,7 @@ void function TestPortedDrops_Thread()
 			return
 		if ( !WeaponIsPrecached( weapon ) )
 		{
-			printt( "NPC test:", weapon, "is not loaded in this level" )
+			NpcTest_Say( weapon + " is not loaded in this level" )
 			continue
 		}
 		if ( IsValid( soldier.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
@@ -3557,7 +3748,7 @@ void function TestPortedDrops_Thread()
 	wait 4.5 // the first look is over
 	foreach ( entity gun in before )
 		NpcTest_SayGun( "yours later", gun )
-	printt( "NPC test: ported drops are through" )
+	NpcTest_Say( "Ported drops are through" )
 }
 
 // ---- stealth, security, doors, wounds, ropes
@@ -3687,7 +3878,7 @@ void function NpcTest_Arm( entity player, string weapon, int slot, array<string>
 {
 	if ( !WeaponIsPrecached( weapon ) )
 	{
-		printt( "NPC test:", weapon, "is not loaded in this level, use a weapon of your own" )
+		NpcTest_Say( weapon + " is not loaded in this level, use a weapon of your own" )
 		return
 	}
 	if ( IsValid( player.GetNormalWeapon( slot ) ) )
@@ -3802,7 +3993,7 @@ void function NpcTest_Chairs( array<entity> soldiers, vector middle )
 	NpcTest_Change( "world.json", pointer + "/probes", probes )
 	if ( typeof( found ) != "array" || expect array( found ).len() == 0 )
 	{
-		printt( "NPC test: no ground for a chair here, try another spot" )
+		NpcTest_Say( "There is no ground for a chair here, try another spot" )
 		return
 	}
 
@@ -3974,7 +4165,7 @@ void function TestNoise_Thread( float range )
 		printt( "NPC test: after noise", i, "they were calm again in", int( Time() - began ), "s, suspicion seen after it at most", int( most ) )
 		wait 12.0 // sooner than "apart" of alert.json it would be the same disturbance
 	}
-	printt( "NPC test: the 3 noises are through" )
+	NpcTest_Say( "The 3 noises are through" )
 }
 
 // Console: script DEV_TestWalls( 1200 )
@@ -4246,22 +4437,20 @@ void function TestRepair_Thread()
 	}
 }
 
-// The door nearest to where the player aims, and what is part of the same doorway.
+// The door the player aims at, else the one nearest to him, and what is part of the same doorway. Empty, and says so, where
+// the level has none.
 array<entity> function NpcTest_Doors( entity player )
 {
 	vector aim = GetPlayerCrosshairOrigin( player )
-	entity nearest = null
-	foreach ( entity door in GetAllPropDoors() )
-	{
-		if ( IsValid( door ) && ( nearest == null || Distance( door.GetOrigin(), aim ) < Distance( nearest.GetOrigin(), aim ) ) )
-			nearest = door
-	}
+	entity nearest = NpcTest_NearestDoor( aim )
 	array<entity> doors = []
-	if ( nearest == null || Distance( nearest.GetOrigin(), aim ) > 400.0 )
+	if ( nearest == null )
 	{
-		printt( "NPC test: aim at a door first" )
+		NpcTest_Say( "This level has no door, so this test ends" )
 		return doors
 	}
+	if ( Distance( nearest.GetOrigin(), aim ) > 400.0 )
+		nearest = NpcTest_NearestDoor( player.GetOrigin() )
 	doors.append( nearest )
 	foreach ( entity door in GetAllPropDoors() )
 	{
@@ -4269,6 +4458,43 @@ array<entity> function NpcTest_Doors( entity player )
 			doors.append( door )
 	}
 	return doors
+}
+
+entity function NpcTest_NearestDoor( vector place )
+{
+	entity nearest = null
+	foreach ( entity door in GetAllPropDoors() )
+	{
+		if ( IsValid( door ) && ( nearest == null || Distance( door.GetOrigin(), place ) < Distance( nearest.GetOrigin(), place ) ) )
+			nearest = door
+	}
+	return nearest
+}
+
+// Closed doors only: an open one is turned out of its doorway.
+NpcTestDoorway function NpcTest_DoorSides( array<entity> doors )
+{
+	vector middle = < 0, 0, 0 >
+	foreach ( entity door in doors )
+		middle += door.GetWorldSpaceCenter() * ( 1.0 / float( doors.len() ) )
+	return NpcTest_Sides( < middle.x, middle.y, doors[0].GetOrigin().z >, doors[0].GetForwardVector() )
+}
+
+// Shuts them and waits until they are. False when the test is over or a door is gone.
+bool function NpcTest_Shut( int run, array<entity> doors )
+{
+	foreach ( entity door in doors )
+	{
+		if ( IsValid( door ) && IsDoorOpen( door ) )
+			CloseDoor( door, null )
+	}
+	wait 1.0
+	foreach ( entity door in doors )
+	{
+		if ( !IsValid( door ) )
+			return false
+	}
+	return file.testRun == run && IsValid( NpcTest_Player() )
 }
 
 // Console: script DEV_TestDoorPanel( "lock_panel" )
@@ -4279,15 +4505,28 @@ void function DEV_TestDoorPanel( string panel = "door_panel" )
 		printt( "NPC test: panels are door_panel, lock_panel" )
 		return
 	}
-	entity player = NpcTest_Player()
-	array<entity> doors = NpcTest_Doors( player )
+	thread TestDoorPanel_Thread( panel )
+}
+
+void function TestDoorPanel_Thread( string panel )
+{
+	array<entity> doors = NpcTest_Doors( NpcTest_Player() )
 	if ( doors.len() == 0 )
 		return
-	NpcTest_Begin( "panel " + panel, "door_panel: the door is locked, hacking the panel opens it. lock_panel: hacking shuts and locks the door, hacking again frees it", "repair." )
+	bool opens = panel == "door_panel"
+	string watchFor = "hack the panel next to the nearest door: it shuts and locks the door, hacking it again frees the door"
+	if ( opens )
+		watchFor = "the nearest door is locked, hack the panel next to it: the door opens"
+	int run = NpcTest_Begin( opens ? "panel that opens a door" : "panel that locks a door", watchFor, "repair." )
+	if ( !NpcTest_Shut( run, doors ) )
+		return
 	foreach ( entity door in doors )
 		file.testDoors.append( door )
-	vector toPlayer = Normalize( player.GetOrigin() - doors[0].GetOrigin() )
-	NpcTest_Prop( "npc_intellect_" + panel, NpcTest_OnMesh( doors[0].GetOrigin() + toPlayer * 100.0 ), < 0, player.EyeAngles().y + 180.0, 0 >, 0 )
+	NpcTestDoorway doorway = NpcTest_DoorSides( doors )
+	NpcTest_Enter( doorway, false )
+	vector out = doorway.inward * -1.0
+	vector beside = CrossProduct( out, < 0, 0, 1 > ) * 80.0 // else it stands in the way
+	NpcTest_Prop( "npc_intellect_" + panel, NpcTest_OnMesh( doorway.middle + out * 80.0 + beside ), VectorToAngles( out ), 0 )
 }
 
 // Console: script DEV_TestBreach( "charge" )
@@ -4303,11 +4542,10 @@ void function TestBreach_Thread( string method )
 		printt( "NPC test: ways are kick, charge" )
 		return
 	}
-	entity player = NpcTest_Player()
-	array<entity> doors = NpcTest_Doors( player )
+	array<entity> doors = NpcTest_Doors( NpcTest_Player() )
 	if ( doors.len() == 0 )
 		return
-	int run = NpcTest_Begin( "door breach " + method, "stay in the room: the door is locked. They try it, say so, line up, count down, open it, throw a grenade first and share the corners. Block the door against a kick: it must break", "breach.,comm.voiced" )
+	int run = NpcTest_Begin( method == "" ? "door breach" : "door breach, " + method, "stay in the room, you are put there when you are elsewhere: the door is locked. They try it, say so, line up, count down, open it, throw a grenade first and share the corners. Block the door against a kick: it must break", "breach.,comm.voiced" )
 	foreach ( int i, string id in NpcTest_Ids( "breach.json", "/methods" ) )
 	{
 		if ( method == "" || id == method )
@@ -4315,30 +4553,20 @@ void function TestBreach_Thread( string method )
 		NpcTest_Change( "breach.json", "/methods/" + i + "/locked", false )
 		NpcTest_Change( "breach.json", "/methods/" + i + "/closed", false )
 	}
-	foreach ( entity door in doors )
-	{
-		if ( IsDoorOpen( door ) )
-			CloseDoor( door, null )
-	}
-	wait 0.5
-	if ( file.testRun != run || !IsValid( player ) )
+	if ( !NpcTest_Shut( run, doors ) )
 		return
 	foreach ( entity door in doors )
 	{
-		if ( !IsValid( door ) )
-			continue
 		LockDoor( door )
 		file.testDoors.append( door )
 	}
-	if ( !IsValid( doors[0] ) )
-		return
-	vector inside = player.GetOrigin()
-	vector away = doors[0].GetOrigin() - inside
-	away = Normalize( < away.x, away.y, 0 > )
-	array<entity> soldiers = NpcTest_Squad( "demolitionist,rifleman,smg,smg", file.testTeam, NpcTest_OnMesh( doors[0].GetOrigin() + away * 350.0 ), VectorToAngles( away * -1.0 ).y )
+	NpcTestDoorway doorway = NpcTest_DoorSides( doors )
+	NpcTest_Enter( doorway, true )
+	array<entity> soldiers = NpcTest_Squad( "demolitionist,rifleman,smg,smg", file.testTeam, doorway.middle - doorway.inward * NPCTEST_DOOR_FAR, VectorToAngles( doorway.inward ).y )
 	if ( soldiers.len() == 0 || !IsValid( doors[0] ) )
 		return
-	NpcTest_Call( "security.breach", { soldier = soldiers[0], door = doors[0], position = inside } )
+	vector inside = NpcTest_OnMesh( doorway.middle + doorway.inward * NPCTEST_DOOR_FAR )
+	NpcTest_Order( "security.breach", { soldier = soldiers[0], door = doors[0], position = inside } )
 	string last = ""
 	while ( !NpcTest_Over( run, soldiers ) )
 	{
@@ -4364,12 +4592,16 @@ void function DEV_TestCorners()
 
 void function TestCorners_Thread()
 {
-	int run = NpcTest_Begin( "corners behind doorways", "aim into a building: they go to and fro between you and there. At every doorway each turns to his own corners, the last one looks back", "breach.role" )
+	int run = NpcTest_Begin( "corners behind doorways", "they go to and fro through the nearest doorway. At it each turns to his own corners, the last one looks back", "breach.role" )
+	NpcTestDoorway doorway = NpcTest_Doorway( run )
+	if ( !doorway.found )
+		return
+	NpcTest_Enter( doorway, false )
 	entity player = NpcTest_Player()
-	vector goal = NpcTest_OnMesh( GetPlayerCrosshairOrigin( player ) )
+	vector goal = NpcTest_OnMesh( doorway.middle + doorway.inward * NPCTEST_DOOR_FAR )
 	NpcTest_Change( "breach.json", "/passing/calm", 1.0 )
 	NpcTest_Change( "breach.json", "/passing/again", 1.0 )
-	array<entity> soldiers = NpcTest_Squad( "rifleman,rifleman,smg,smg", player.GetTeam(), NpcTest_Place( player, 200.0, 0.0 ), player.EyeAngles().y )
+	array<entity> soldiers = NpcTest_Squad( "rifleman,rifleman,smg,smg", player.GetTeam(), doorway.middle - doorway.inward * NPCTEST_DOOR_FAR, VectorToAngles( doorway.inward ).y )
 	if ( soldiers.len() == 0 )
 		return
 	array<vector> points = []
@@ -4377,7 +4609,7 @@ void function TestCorners_Thread()
 	points.append( soldiers[0].GetOrigin() )
 	int squad = NpcTest_SquadId( soldiers[0] )
 	NpcTest_Call( "squad.set_patrol", { squad = squad, points = points } )
-	NpcTest_Call( "squad.do", { squad = squad, what = "patrol" } )
+	NpcTest_Order( "squad.do", { squad = squad, what = "patrol" } )
 	thread NpcTest_Watch( run, soldiers )
 }
 
@@ -4491,7 +4723,7 @@ void function DEV_TestFlinch()
 
 void function TestFlinch_Thread()
 {
-	int run = NpcTest_Begin( "flinches", "shoot close past them, then hit them: they flinch from both, and a hit shows the moment it lands, 1 movement that goes over into the flinch of the whole body. With -npcdebug the latency rows tell first_move_s and clear_s", "actuation.reacted,actuation.jolt,soldier.hurt_by" )
+	int run = NpcTest_Begin( "flinches", "shoot close past them, then hit them: they flinch from both, and a hit shows the moment it lands, 1 movement that goes over into the flinch of the whole body.", "actuation.reacted,actuation.jolt,soldier.hurt_by" )
 	int rows = NpcTest_RowCount( "member.json", "/flinches" )
 	for ( int i = 0; i < rows; i++ )
 		NpcTest_Change( "member.json", "/flinches/" + i + "/chance", [ [ 0.0, 1.0 ], [ 1.0, 1.0 ] ] ) // a curve over his trait
@@ -4538,7 +4770,7 @@ void function TestRope_Thread( bool down )
 		NpcTest_Set( "ropes.may_zipline", soldier, !down )
 	}
 	printt( "NPC test: from", soldiers[0].GetOrigin(), "to", goal )
-	NpcTest_Call( "ropes.go", { soldier = soldiers[0], position = goal } )
+	NpcTest_Order( "ropes.go", { soldier = soldiers[0], position = goal } )
 	thread NpcTest_Watch( run, soldiers )
 }
 
@@ -4754,7 +4986,7 @@ void function TestSkins_Thread( string id )
 	}
 	if ( models.len() == 0 )
 	{
-		printt( "NPC test: this level has no model with skins of", id )
+		NpcTest_Say( "This level has no model with skins of " + id )
 		return
 	}
 

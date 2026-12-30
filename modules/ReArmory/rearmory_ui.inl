@@ -70,7 +70,7 @@ struct Thumb
     std::shared_future<ModelLoad> job;
     ModelLoad m;
     std::future<float> measure;
-    float aspect = 0; /* height over width on the gun wall, once measured */
+    float aspect = 0; /* height over width, once measured */
 };
 struct Ui
 {
@@ -1760,42 +1760,12 @@ enum class ThumbState
     NoMesh, /* loaded, but only bones and animations: nothing of its own to draw */
     Failed
 };
-/* On the wall a gun hangs in profile without a backdrop: the shared thumbnail camera turned back from its
-   three-quarter angle to face the long side. */
-constexpr int kWallOrbit = -int(thumbnail_view::kThreeQuarterDegrees);
-/* Height over width of a model as that camera sees it. */
-float wall_aspect(const ModelPreview &m)
+/* Height over width of a model as its picture shows it: only what the thumbnail draws counts. */
+float picture_aspect(const ModelPreview &m)
 {
-    /* only what the thumbnail draws counts: the most detailed LOD with the default bodies */
-    std::vector<bool> drawn(m.vertices.size(), m.submeshes.empty());
-    auto lod = std::numeric_limits<std::uint32_t>::max();
-    for (const auto &mesh : m.submeshes)
-        lod = std::min(lod, mesh.lod);
-    for (const auto &mesh : m.submeshes)
-        if (mesh.lod == lod && !mesh.bodymodel)
-            for (size_t i = mesh.first_index; i < std::min(m.indices.size(), size_t(mesh.first_index) + mesh.index_count); ++i)
-                if (m.indices[i] < drawn.size())
-                    drawn[m.indices[i]] = true;
-    thumbnail_view::Footprint f;
-    for (size_t i = 0; i < m.vertices.size(); ++i)
-        if (drawn[i])
-            f.add(m.vertices[i].position[0], m.vertices[i].position[1]);
-    const auto b = thumbnail_view::basis(thumbnail_view::eye_azimuth(f) + kWallOrbit * std::numbers::pi / 180);
-    double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
-    for (size_t n = 0; n < m.vertices.size(); ++n)
-    {
-        if (!drawn[n])
-            continue;
-        const auto &v = m.vertices[n];
-        const thumbnail_view::Vec p{v.position[0], v.position[1], v.position[2]};
-        const double at[2] = {thumbnail_view::dot(p, b.right), thumbnail_view::dot(p, b.up)};
-        for (int i = 0; i < 2; ++i)
-        {
-            lo[i] = std::min(lo[i], at[i]);
-            hi[i] = std::max(hi[i], at[i]);
-        }
-    }
-    return hi[0] > lo[0] && hi[1] > lo[1] ? float((hi[1] - lo[1]) / (hi[0] - lo[0])) : 1.f;
+    return float(thumbnail_view::showing_aspect([&](auto add) {
+        each_shown_vertex(m, [&](const PreviewVertex &v) { add(v.position[0], v.position[1], v.position[2]); });
+    }));
 }
 /* The side a square picture is drawn at so that a model of this aspect (height over width) fills the box. */
 float picture_side(ImVec2 box, float aspect)
@@ -1804,12 +1774,10 @@ float picture_side(ImVec2 box, float aspect)
 }
 /* The render of one request at the size its box shows it; Busy while the shared renderer works on it. */
 ImTextureID request_thumb(Ui &u, MaterialPreviewRequest req, const std::string &ref, std::string &why, ThumbState &state,
-                          bool wall, ImVec2 box, float aspect)
+                          ImVec2 box, float aspect)
 {
     const float scale = std::max(1.f, ImGui::GetIO().DisplayFramebufferScale.x);
-    const auto size = unsigned(std::ceil(std::max(1.f, picture_side(box, wall ? aspect : 1.f)) * scale));
-    req.transparent = wall;
-    req.orbit = wall ? kWallOrbit : req.orbit;
+    const auto size = unsigned(std::ceil(std::max(1.f, picture_side(box, aspect)) * scale));
     const auto th = material_preview_thumb(req, size);
     if (th.ready)
     {
@@ -1830,7 +1798,7 @@ ImTextureID request_thumb(Ui &u, MaterialPreviewRequest req, const std::string &
     return {};
 }
 ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::string &ref, std::string &why,
-                        ThumbState &state, bool wall, ImVec2 box, float &aspect)
+                        ThumbState &state, ImVec2 box, float &aspect)
 {
     auto &t = u.thumbs[project + "\n" + ref];
     if (t.job.valid() && ready(t.job))
@@ -1847,7 +1815,7 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
     }
     if (t.m.model)
     {
-        if (wall && !(t.aspect > 0))
+        if (!(t.aspect > 0))
         {
             /* the thumbnail draws the reference pose, so that is what is measured; it reads sequence data */
             if (!t.measure.valid())
@@ -1858,13 +1826,13 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
                         std::string note;
                         if (r.model_package && r.model_asset)
                             if (auto posed = ::rsr::map::model_reference_pose(*m.packs, *r.model_package, *r.model_asset, *m.model, note))
-                                return wall_aspect(*posed);
+                                return picture_aspect(*posed);
                     }
                     catch (const std::exception &)
                     {
                         /* no readable sequence: the thumbnail keeps the bind pose too */
                     }
-                    return wall_aspect(*m.model);
+                    return picture_aspect(*m.model);
                 });
             if (!ready(t.measure))
             {
@@ -1875,7 +1843,7 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
             t.aspect = t.measure.get();
         }
         aspect = t.aspect;
-        return request_thumb(u, thumb_request(t.m), ref, why, state, wall, box, aspect);
+        return request_thumb(u, thumb_request(t.m), ref, why, state, box, aspect);
     }
     if (!t.m.error.empty())
     {
@@ -1929,11 +1897,10 @@ struct Picture
 {
     ImTextureID tex{};
     std::string shown, why;
-    float aspect = 1;     /* height over width of the model, wall pictures only */
+    float aspect = 1;     /* height over width of the model */
     bool missing = false; /* nothing to draw and nothing still loading */
 };
-Picture model_picture(Ui &u, State &s, const std::string &project, const std::vector<std::string> &refs, bool wall,
-                      ImVec2 box)
+Picture model_picture(Ui &u, State &s, const std::string &project, const std::vector<std::string> &refs, ImVec2 box)
 {
     Picture out;
     std::string meshless;
@@ -1943,7 +1910,7 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
         std::string w;
         ThumbState st = ThumbState::Busy;
         out.missing = false;
-        out.tex = model_thumb(u, s, project, ref, w, st, wall, box, out.aspect);
+        out.tex = model_thumb(u, s, project, ref, w, st, box, out.aspect);
         if (st == ThumbState::Ready)
         {
             out.shown = ref;
@@ -1971,7 +1938,7 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
             ThumbState st = ThumbState::Busy;
             std::string w;
             out.aspect = 1;
-            out.tex = request_thumb(u, *req, u.armsThumbAsset->name, w, st, wall, box, out.aspect);
+            out.tex = request_thumb(u, *req, u.armsThumbAsset->name, w, st, box, out.aspect);
             waiting = st == ThumbState::Busy;
             if (out.tex)
                 out.shown = meshless + "\nNo visible mesh; showing the first-person arms " + u.armsThumbAsset->name;
@@ -1991,9 +1958,9 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
    clicked. */
 bool thumb_box(Ui &u, State &s, const char *id, ImVec2 p, ImVec2 size, const std::string &project, const std::string &ref)
 {
-    const auto pic = model_picture(u, s, project, {ref}, false, size);
+    const auto pic = model_picture(u, s, project, {ref}, size);
     const ImVec2 q{p.x + size.x, p.y + size.y};
-    const float side = std::min(size.x, size.y);
+    const float side = picture_side(size, pic.aspect);
     const ImVec2 a{p.x + (size.x - side) * .5f, p.y + (size.y - side) * .5f};
     const bool hit = hit_area(id, p, q);
     rect(p, q, C(u, "picture"), L(u, "field_radius"));
@@ -4276,7 +4243,7 @@ void weapons_list(Ui &u, State &s, float w, float h)
             /* only the guns in sight are read and rendered */
             Picture pic;
             if (ImGui::IsRectVisible({a.x, p.y}, b))
-                pic = model_picture(u, s, project, weapon_model_refs(u, x), true, {ww, picture});
+                pic = model_picture(u, s, project, weapon_model_refs(u, x), {ww, picture});
             tip((err.empty() ? project : err) + (pic.tex || pic.why.empty() ? std::string() : "\n" + pic.why));
             wall_picture(u, pic, {a.x, p.y}, {b.x, a.y}, sel);
             const auto shape = plate::plate_shape(a, b, cut);

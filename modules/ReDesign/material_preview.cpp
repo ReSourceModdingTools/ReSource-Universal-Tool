@@ -50,8 +50,7 @@ using Clock = std::chrono::steady_clock;
 
 constexpr unsigned kSupersample = preview_studio::supersample, kMsaa = 4,
                    kShadowResolution = preview_studio::shadow_resolution;
-constexpr double kModelFill =
-    .9; // model images: the projected model spans 90% of the frame, the rest is room for bloom and edge AA
+constexpr double kModelFill = .97; // model images: the projected model's longer side spans the frame, less room for edge AA
 constexpr double kSphereRadius = 40, kCubeHalf = 34; // game units; textures repeat every 128 units like world brushes
 constexpr int kIdleFrames = 600;                     // other modules: release after ~5-10 s without a consumer
 constexpr std::size_t kImageCacheBytes = 48u << 20;
@@ -175,9 +174,7 @@ struct ModelMesh
     double radius = 1, height = 1, half_x = 1, half_y = 1;
     std::array<double, 3> origin{}; // model-space point placed at 0,0,0
     std::vector<std::string> material_search_paths;
-    // LOD 0 positions (as placed) and the three-quarter view chosen from them, for thumbnail framing.
-    std::vector<float> points;
-    double eye_azimuth = 0;
+    std::vector<float> points; // LOD 0 positions (as placed), for thumbnail framing
 };
 struct ModelEntry
 {
@@ -1087,15 +1084,10 @@ std::shared_ptr<ModelMesh> model_mesh(Gpu &g, const std::shared_ptr<const ModelP
         throw Error("Model has no LOD 0 geometry");
     const float cx = (lo[0] + hi[0]) * .5f, cy = (lo[1] + hi[1]) * .5f, cz = lo[2];
     std::vector<V> verts;
-    {
-        thumbnail_view::Footprint footprint;
-        each_shown_vertex(m, [&](const PreviewVertex &v) {
-            const auto &p = v.position;
-            out->points.insert(out->points.end(), {p[0] - cx, p[1] - cy, p[2] - cz});
-            footprint.add(p[0] - cx, p[1] - cy);
-        });
-        out->eye_azimuth = thumbnail_view::eye_azimuth(footprint);
-    }
+    each_shown_vertex(m, [&](const PreviewVertex &v) {
+        const auto &p = v.position;
+        out->points.insert(out->points.end(), {p[0] - cx, p[1] - cy, p[2] - cz});
+    });
     for (const auto &sm : m.submeshes)
     {
         if (!lod0(sm))
@@ -1394,11 +1386,13 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     const double fov = 26 * 3.14159265358979323846 / 180, focal = 1 / std::tan(fov * .5);
     const double pitch = live ? double(live->orbit.pitch) : .25,
                  yaw = 3.1966 + job.req.orbit * .01745329252 + (live ? double(live->orbit.yaw) : 0.0);
-    // Model images (thumbnails, inspector renders): the shared three-quarter view from diagonally above, chosen
-    // from the model's own footprint (thumbnail_view.hpp); the request's orbit turns it. Live views keep their orbit.
+    // Model images (thumbnails, inspector renders): the view that shows the most of the model's own box, as every asset
+    // thumbnail takes it (thumbnail_view::showing); the request's orbit turns it. Live views keep their orbit.
     const bool model_view = is_model && !live && model_shape && !model_shape->points.empty();
     const auto model_basis =
-        thumbnail_view::basis(model_view ? model_shape->eye_azimuth + job.req.orbit * .01745329252 : 0.0);
+        model_view ? thumbnail_view::showing({model_shape->half_x * 2, model_shape->half_y * 2, model_shape->height},
+                                             job.req.orbit * .01745329252)
+                   : thumbnail_view::Basis{};
     const map::Vec3 dir =
         model_view ? map::Vec3{model_basis.forward[0], model_basis.forward[1], model_basis.forward[2]}
                    : map::Vec3{std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), -std::sin(pitch)};
@@ -2233,10 +2227,22 @@ std::shared_ptr<const MaterialPreviewImage> material_preview_poll(const Material
     return {};
 }
 
-ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, ui::ThumbSize size)
+namespace
+{
+// A list's picture of a model shows the model alone, as the shared model thumbnails do (map_model_thumbnail): no floor,
+// shadow or backdrop, so the card or row that shows it is its ground. Studio images bring their own.
+MaterialPreviewRequest thumb_request(const MaterialPreviewRequest &request, unsigned side)
 {
     auto r = request;
-    r.side = ui::thumb_side(size);
+    r.side = side;
+    r.transparent |= !r.studio && (r.model || r.model_asset);
+    return r;
+}
+}
+
+ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, ui::ThumbSize size)
+{
+    const auto r = thumb_request(request, ui::thumb_side(size));
     const auto key = material_preview_key(r);
     auto cached = ui::thumbnail_cached(key, size);
     if (cached.ready || cached.pending || cached.failed)
@@ -2314,8 +2320,7 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
         std::erase_if(g_sized_thumbs, [frame](const auto &e) { return frame - e.second.used > 1; });
         std::erase_if(g_sized_latest, [](const auto &e) { return !g_sized_thumbs.contains(e.second); });
     }
-    auto r = request;
-    r.side = material_preview_thumb_side(pixels);
+    const auto r = thumb_request(request, material_preview_thumb_side(pixels));
     const auto key = material_preview_key(r);
     ui::ThumbResult out;
     auto &entry = g_sized_thumbs[key];
@@ -2328,9 +2333,7 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
     }
     if (!entry.subject)
     {
-        auto subject = request;
-        subject.side = 0;
-        entry.subject = material_preview_key(subject);
+        entry.subject = material_preview_key(thumb_request(request, 0));
         entry.first = frame;
     }
     // Until this size is rendered the subject's last picture stands in, and a size that is still changing (a dragged
@@ -2386,8 +2389,7 @@ ui::ThumbResult material_preview_thumb(const MaterialPreviewRequest &request, un
 
 std::string material_preview_failure(const MaterialPreviewRequest &request, unsigned pixels)
 {
-    auto r = request;
-    r.side = material_preview_thumb_side(pixels);
+    const auto r = thumb_request(request, material_preview_thumb_side(pixels));
     const auto key = material_preview_key(r);
     auto &s = service();
     std::lock_guard lock(s.mu);

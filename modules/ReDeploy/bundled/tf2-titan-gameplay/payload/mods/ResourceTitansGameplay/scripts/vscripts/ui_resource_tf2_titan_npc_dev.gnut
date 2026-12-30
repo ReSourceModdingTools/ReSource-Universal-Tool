@@ -8,7 +8,7 @@ struct
 
 void function ResourceTF2TitanNpcDev_AddEntry()
 {
-	SetupDevMenu( "NPC Titans of Titanfall 2", Open )
+	SetupDevMenu( "NPC Titans", Open )
 }
 
 void function Open( var unused )

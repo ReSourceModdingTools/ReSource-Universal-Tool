@@ -355,6 +355,20 @@ class OlderGame(unittest.TestCase):
         text = titan_npcs.more('Old_', [{'id': 'titan_old', 'settings': settings, 'skins': {'militiaSkin': 1}}], [row], ['mdl/a.rmdl'])
         for line in ('row.militiaSkin = 1', 'row.primaryMods.append( "old" )', '$"mdl/a.rmdl",', 'global function Old_Models'):
             self.assertIn(line, text)
+        self.assertIn('row.title = "#old_one"', text)
+
+    def test_the_titans_of_titanfall_1_are_for_players_and_land_with_a_dome(self):
+        folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
+        recipe = (folder / 'recipe.py').read_text(encoding='utf-8')
+        self.assertIn("'mp_npcUseAllowed': 'true'", recipe)
+        # The kit for a Titanfall is the third passive of a loadout.
+        self.assertIn("PASSIVES = ['', '', 'pas_bubbleshield']", recipe)
+
+    def test_every_script_reads_the_titans_of_all_mods(self):
+        scripts = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts'
+        for path in scripts.rglob('*.gnut'):
+            if path.name != 'sh_resource_tf2_titan_list.gnut':
+                self.assertNotRegex(path.read_text(encoding='utf-8'), r'ResourceTF2TitanData_(Classes|Loadouts)\(', path.name)
 
 
 if __name__ == '__main__':

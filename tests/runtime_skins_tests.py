@@ -88,7 +88,7 @@ class Skins(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(port_models, '_source_metadata', lambda d: {'materials': own[d[8:]]}),
-            mock.patch.object(port_models, 'required_model_frame_profile', lambda d, **faces: frames[d[8:]]),
+            mock.patch.object(port_models, 'required_model_frame_profile', lambda d, path, **faces: frames[d[8:]]),
             mock.patch.object(runtime_skins, 'source_skins', lambda d, e: (['a'], [[n] for n in e['skins']])),
             mock.patch.object(runtime_skins, 'route', lambda d, n: n),
         ):
@@ -109,7 +109,7 @@ class Skins(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(port_models, '_source_metadata', lambda d: {'materials': [d[8:].decode()]}),
             mock.patch.object(port_models, 'required_model_frame_profile',
-                              lambda d, normals_from_faces=False: 'float32' if d[8:] == b'a' and not normals_from_faces else 'packed'),
+                              lambda d, path, normals_from_faces=False: 'float32' if d[8:] == b'a' and not normals_from_faces else 'packed'),
             mock.patch.object(runtime_skins, 'source_skins', lambda d, e: (['a'], [[n] for n in e['skins']])),
             mock.patch.object(runtime_skins, 'route', lambda d, n: n),
         ):

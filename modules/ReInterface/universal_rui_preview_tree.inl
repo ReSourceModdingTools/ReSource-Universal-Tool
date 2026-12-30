@@ -718,7 +718,7 @@ class PreviewTree
                 // job frames on this canvas.
                 preview.measuredNested[layout.jobs[layer.index].offset] = {nested.width, nested.height, nested.width,
                                                                            nested.height};
-                ImVec2 low{FLT_MAX, FLT_MAX}, high{FLT_MIN, FLT_MIN};
+                ImVec2 low{FLT_MAX, FLT_MAX}, high{-FLT_MAX, -FLT_MAX};
                 bool placed = false;
                 for (const auto &content : nested.layers)
                 {

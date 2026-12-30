@@ -288,7 +288,7 @@ inline const Entry &entry(Id id)
         {"Moves with what it is attached to or holding"},
         {"Settings of the selected item"},
         {"Problems found in this scene"},
-        {"Save the scene as a mod, or install it into the game"},
+        {"Save the scene as a mod, or install it to the game"},
         {"Click to select the item with this problem"},
         {"Show or hide the game file check"},
         {"Look up every model, sound and effect the scene uses in the game files", nullptr, Why::CheckBusy},

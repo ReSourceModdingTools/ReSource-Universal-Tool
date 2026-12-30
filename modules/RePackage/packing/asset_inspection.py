@@ -9,6 +9,9 @@ from pathlib import Path
 from functools import lru_cache
 import csv, json, struct, math
 
+# First 4 bytes of the files that hold many assets.
+PACKAGES = {b'RPak': 'RPAK', bytes.fromhex('3412aa55'): 'VPK'}
+
 
 @lru_cache(maxsize=None)
 def _dds_reader():
@@ -285,7 +288,15 @@ def _inspect(p, size, read):
             need(text.strip() and '\0' not in text, 'RSON text is empty or contains NUL')
             out.update(type='rson', source_note='RSON text; RePackage checks its syntax during the build.')
         else:
-            raise ValueError('Unsupported source format; conversion may be required')
+            with p.open('rb') as file:
+                head = file.read(4)
+            kind = PACKAGES.get(head)
+            need(
+                kind is None,
+                f'This {kind} is a package of assets, not 1 asset. Open it in ReSearch and send the assets you want from '
+                'there, or add it to Source packages to find missing files in it',
+            )
+            raise ValueError(f'{ext or "A file without an extension"} files have no conversion here')
         out['verified'] = True
     except (ValueError, OSError, struct.error, UnicodeError, csv.Error) as ex:
         out['error'] = str(ex)

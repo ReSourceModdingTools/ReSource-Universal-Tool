@@ -1098,4 +1098,4 @@ if __name__ == '__main__':
         state['errors'] = [str(ex)]
         # Validation has already listed its own issues; otherwise the action itself failed and may be tried again.
         state['issues'] = state.get('issues') or [{'row': None, 'message': str(ex), 'failed': True}]
-    statepath.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+    _replace_json(statepath, state)

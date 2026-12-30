@@ -103,6 +103,9 @@ def sequence_effects(data):
 def rewrite(data, aliases, known_names=()):
     if not isinstance(aliases, dict) or not aliases:
         raise ValueError('A non-empty effect alias map is required')
+    events = list(_particle_events(data))
+    if not events:  # most sequences: checking every name for each of them takes minutes
+        return bytes(data), {'changes': [], 'unresolved': []}
     mapping = {}
     for source, target in aliases.items():
         source = _name(source).casefold()
@@ -115,7 +118,7 @@ def rewrite(data, aliases, known_names=()):
     output = bytearray(data)
     changes = []
     unresolved = []
-    for index, at, event, text, match in _particle_events(data):
+    for index, at, event, text, match in events:
         if not match:
             raise ValueError('Unsupported particle effect argument syntax')
         source = match[3].replace('\\', '/')

@@ -149,6 +149,10 @@ def package_content(packages, work):
     return sequences, models, settings
 
 
+# A text starts where the byte before it is no text: without that, a long run of plain bytes is read again from each byte.
+SAID = re.compile(rb'(?<![ -~])[ -~]{4,}+(?=\0)')
+
+
 def names_said(folders, packages, wanted):
     """The event keys of wanted that texts or packages say: scripts, settings, and the events of sequences."""
     found = set()
@@ -165,7 +169,7 @@ def names_said(folders, packages, wanted):
         with tempfile.TemporaryDirectory(prefix='names-said-', dir=rut_paths.WORKSPACE) as work:
             unpack(packages, work)
             for package in packages:
-                texts = re.findall(rb'[ -~]{4,}(?=\0)', unpacked(package, work))
+                texts = SAID.findall(unpacked(package, work))
                 found |= wanted.intersection(event_key(text.decode('ascii')) for text in set(texts))
     return found
 

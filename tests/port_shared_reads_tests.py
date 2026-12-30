@@ -106,5 +106,12 @@ class SharedReads(unittest.TestCase):
             self.assertEqual(compare.call_count, 3)
 
 
+class SaidTexts(unittest.TestCase):
+    def test_long_run_of_plain_bytes_is_read_once(self):
+        # 2 MB of picture data that happens to be printable: read again from each byte, this takes hours.
+        data = b'\x01' + b'a' * 2_000_000 + b'\x01Weapon_Fire\0abc\0\x02Pilot_Jump\0'
+        self.assertEqual(port_sounds.SAID.findall(data), [b'Weapon_Fire', b'Pilot_Jump'])
+
+
 if __name__ == '__main__':
     unittest.main()

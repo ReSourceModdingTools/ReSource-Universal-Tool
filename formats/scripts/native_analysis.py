@@ -217,8 +217,8 @@ class Image:
     def strings(self):
         rows = []
         for encoding, pattern in [
-            ('ascii', rb'[\x09\x0a\x0d\x20-\x7e]{5,}\x00'),
-            ('utf-16le', rb'(?:[\x20-\x7e]\x00){5,}\x00\x00'),
+            ('ascii', rb'(?<![\x09\x0a\x0d\x20-\x7e])[\x09\x0a\x0d\x20-\x7e]{5,}+\x00'),
+            ('utf-16le', rb'(?<![\x20-\x7e]\x00)(?:[\x20-\x7e]\x00){5,}+\x00\x00'),
         ]:
             for match in re.finditer(pattern, self.data):
                 rva = self.mapped(match.start())

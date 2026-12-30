@@ -286,11 +286,24 @@ def _check_slots(game, output):
         raise ValueError('Nothing installed fills ' + '; '.join(f'{kind} {slot}, which {users[0]} uses' for (kind, slot), users in sorted(missing.items())))
 
 
+def _kept_banks(game, output):
+    """The sound banks of output that replace an installed one of the same name and keep all its events.
+    Several mods share 1 bank, and mod_banks.add_bank makes it with the events of the installed one."""
+    events = mod_banks.replaced_events
+    return [bank.stem for bank in sorted((output / mod_banks.SHIP).glob('*.mbnk'))
+            if events(game / mod_banks.SHIP / bank.name) <= events(bank)]
+
+
+def _bank_file(path, banks):
+    """Whether a file is part of 1 of these banks: the bank, its digest, or a stream (bank name, _, language)."""
+    return any(path.stem == bank or path.name.startswith(bank + '_') for bank in banks)
+
+
 def _claims(game, ident, output, receipt):
     """{route: sha256} of what output puts outside mod folders. A file there that is not this mod's own is refused."""
     prefix = redeploy.MODS_DIR.casefold() + '/'
     own = receipt.get(ident, {}).get('files', {})
-    out = {}
+    out, kept = {}, None
     for path in redeploy._tree(output):
         route = path.relative_to(output).as_posix()
         if route.casefold().startswith(prefix):
@@ -303,6 +316,10 @@ def _claims(game, ident, output, receipt):
             continue
         out[route] = sha256(path)
         if there.is_file() and sha256(there) not in (out[route], own.get(route)):
+            if kept is None:
+                kept = _kept_banks(game, output)
+            if path.parent == output / mod_banks.SHIP and _bank_file(path, kept):
+                continue
             raise ValueError(f'{route} is already in the game and is not from this mod')
     return out
 

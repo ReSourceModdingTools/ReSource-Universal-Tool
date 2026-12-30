@@ -214,6 +214,29 @@ class Catalog(unittest.TestCase):
         self.assertEqual((self.game / 'cfg/game.cfg').read_text(), 'game')
 
 
+class SharedBank(unittest.TestCase):
+    """2 mods can bring 1 sound bank. The later one may replace it only when it has every sound of the earlier one."""
+
+    def claims(self, installed, new):
+        with tempfile.TemporaryDirectory() as folder:
+            game, output = Path(folder, 'game'), Path(folder, 'output')
+            for root, events in ((game, installed), (output, new)):
+                ship = root / bundled.mod_banks.SHIP
+                ship.mkdir(parents=True)
+                for name in ('shared_audio.mbnk', 'shared_audio.mbnk_digest', 'shared_audio_stream.mstr'):
+                    (ship / name).write_text(' '.join(events))
+            read = lambda bank: set(Path(bank).read_text().split()) if Path(bank).is_file() else set()
+            with mock.patch.object(bundled.mod_banks, 'replaced_events', read):
+                return bundled._claims(game, 'any', output, {})
+
+    def test_a_bank_that_keeps_every_event_replaces_the_installed_one(self):
+        self.assertEqual(3, len(self.claims(['a', 'b'], ['a', 'b', 'c'])))
+
+    def test_a_bank_that_loses_an_event_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.claims(['a', 'b'], ['b', 'c'])
+
+
 class ProjectHistory(unittest.TestCase):
     """Files a mod port makes and deletes again stay out of the user's project; any other port is recorded."""
 

@@ -52,6 +52,7 @@
 #include "formats/map_zipline_gameplay.hpp"
 #include "formats/material.hpp"
 #include "formats/model_metadata.hpp"
+#include "formats/rb_triggers_script.hpp"
 #include "formats/rpak.hpp"
 
 #include <d3dcompiler.h>
@@ -93,6 +94,15 @@ struct ItemSpec
     ZiplineDraft zipline; // make "zipline": everything but the end points
     double end_lift{};
     std::vector<std::pair<std::string, std::string>> keys; // entity keys on top of the class defaults
+    // make "trigger": the share of the ground the trigger covers along X, and what it needs to do something.
+    struct Partner
+    {
+        std::string cls, trigger; // a point entity class, or the template of a trigger over the same volume
+        double x{}, y{}, lift{};  // point entity: x and y as shares of the ground
+        std::vector<std::pair<std::string, std::string>> keys, outputs;
+    };
+    double share{1};
+    std::vector<Partner> partners;
 };
 struct SurfaceSpec
 {
@@ -150,7 +160,7 @@ struct Profile
     DividerSpec divider;
     SignSpec sign;  // the heading of a section
     SignSpec label; // the text at every item and at every part that has a note of its own
-    bool show_volumes{};
+    bool show_volumes{}, log_triggers{};
     std::vector<ItemSpec> items;
     std::vector<SurfaceSpec> surfaces;
 };
@@ -163,6 +173,15 @@ double number(const rapidjson::Value &o, const char *key, const char *where)
     if (!o.IsObject() || !o.HasMember(key) || !o[key].IsNumber())
         throw std::runtime_error(std::string(profile_relative) + ": " + where + " lacks number \"" + key + "\"");
     return o[key].GetDouble();
+}
+std::vector<std::pair<std::string, std::string>> text_pairs(const rapidjson::Value &o, const char *key)
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    if (o.IsObject() && o.HasMember(key) && o[key].IsObject())
+        for (auto k = o[key].MemberBegin(); k != o[key].MemberEnd(); ++k)
+            if (k->value.IsString())
+                out.emplace_back(k->name.GetString(), k->value.GetString());
+    return out;
 }
 double optional_number(const rapidjson::Value &o, const char *key)
 {
@@ -329,6 +348,7 @@ Profile load_profile()
     p.walk_in = p.label.rui.width + passage;
     p.walkway = passage + 2 * wall; // the walls of both neighbours stand in it
     p.show_volumes = doc.HasMember("show_volumes") && doc["show_volumes"].IsBool() && doc["show_volumes"].GetBool();
+    p.log_triggers = doc.HasMember("log_triggers") && doc["log_triggers"].IsBool() && doc["log_triggers"].GetBool();
     if (!(p.cell > 0 && passage > 0 && p.terrain_spacing > 0 && p.surface_thickness > 0 &&
           p.fluid_depth > 0 && p.volume_height > 0))
         throw std::runtime_error(std::string(profile_relative) + ": layout sizes must be positive");
@@ -374,10 +394,7 @@ Profile load_profile()
         spec.sky_map = text(i, "map");
         spec.layers = data_profile::strings(i, "layers");
         spec.lift = optional_number(i, "lift");
-        if (i.HasMember("keys") && i["keys"].IsObject())
-            for (auto k = i["keys"].MemberBegin(); k != i["keys"].MemberEnd(); ++k)
-                if (k->value.IsString())
-                    spec.keys.emplace_back(k->name.GetString(), k->value.GetString());
+        spec.keys = text_pairs(i, "keys");
         spec.width = optional_number(i, "width");
         spec.depth = optional_number(i, "depth");
         spec.height = optional_number(i, "height");
@@ -411,17 +428,38 @@ Profile load_profile()
                     if (b.IsArray() && b.Size() == 3 && b[0].IsNumber() && b[1].IsNumber() && b[2].IsNumber())
                         d.bends.push_back({b[0].GetDouble(), b[1].GetDouble(), b[2].GetDouble()});
         }
-        if (spec.make == "trigger") // 1 item per trigger RUT can compile
+        if (spec.make == "trigger") // 1 item per trigger template
         {
             for (const auto &t : trigger_templates())
-                if (t.readiness == TriggerTemplateReadiness::NativeAabbExperimental)
+            {
+                auto one = spec;
+                one.name += ": " + std::string(t.label);
+                one.trigger = t.id;
+                one.note = std::string(t.description);
+                // "setups": what the profile adds for a template by its id.
+                const std::string id(t.id);
+                if (i.HasMember("setups") && i["setups"].IsObject() && i["setups"].HasMember(id.c_str()))
                 {
-                    auto one = spec;
-                    one.name += ": " + std::string(t.label);
-                    one.trigger = t.id;
-                    one.note = std::string(t.description);
-                    p.items.push_back(std::move(one));
+                    const auto &setup = i["setups"][id.c_str()];
+                    if (auto note = text(setup, "note"); !note.empty())
+                        one.note = std::move(note);
+                    for (auto &row : text_pairs(setup, "keys"))
+                        one.keys.push_back(std::move(row));
+                    one.width = optional_number(setup, "width");
+                    one.depth = optional_number(setup, "depth");
+                    one.height = optional_number(setup, "height");
+                    if (setup.HasMember("share"))
+                        one.share = number(setup, "share", id.c_str());
+                    if (!(one.share > 0 && one.share <= 1))
+                        throw std::runtime_error(std::string(profile_relative) + ": " + id + ": share must be above 0 and at most 1");
+                    if (setup.HasMember("with") && setup["with"].IsArray())
+                        for (const auto &w : setup["with"].GetArray())
+                            one.partners.push_back({text(w, "class"), text(w, "trigger"), optional_number(w, "x"),
+                                                    optional_number(w, "y"), optional_number(w, "lift"),
+                                                    text_pairs(w, "keys"), text_pairs(w, "outputs")});
                 }
+                p.items.push_back(std::move(one));
+            }
             continue;
         }
         p.items.push_back(std::move(spec));
@@ -2011,13 +2049,38 @@ void place_sync(Session &s, Editor &e, const ItemSpec &i)
     }
     if (i.make == "trigger")
     {
-        TriggerDraft d;
-        ObjectId id{};
-        if (!make_trigger_template(i.trigger, d, error))
+        const auto size = c->maximum - c->minimum;
+        const auto place = [&](const std::string &id, const auto &keys, const auto &outputs) {
+            TriggerDraft d;
+            ObjectId placed{};
+            if (!make_trigger_template(id, d, error))
+                return false;
+            for (const auto &[key, value] : keys)
+                d.properties[key] = value;
+            d.outputs.assign(outputs.begin(), outputs.end());
+            d.minimum = c->minimum;
+            d.maximum = {c->minimum.x + size.x * i.share, c->maximum.y, std::max(s.profile.volume_height, i.height)};
+            rb_triggers::fit_shape(d.classname, d.minimum, d.maximum);
+            return place_trigger_draft(e, d, placed, error);
+        };
+        if (!place(i.trigger, i.keys, std::vector<std::pair<std::string, std::string>>{}))
             return set_item(s, i.name, false, error);
-        d.minimum = c->minimum, d.maximum = {c->maximum.x, c->maximum.y, s.profile.volume_height};
-        const bool ok = trigger_draft_compilable(d, error) && place_trigger_draft(e, d, id, error);
-        return set_item(s, i.name, ok, ok ? d.classname : error);
+        for (const auto &w : i.partners)
+        {
+            if (!w.trigger.empty())
+            {
+                if (!place(w.trigger, w.keys, w.outputs))
+                    return set_item(s, i.name, false, error);
+                continue;
+            }
+            const auto id = e.add_point_entity(w.cls, c->minimum + Vec3{size.x * w.x, size.y * w.y, w.lift});
+            if (!id)
+                return set_item(s, i.name, false, "editor rejected " + w.cls);
+            place_keys(e, id, w.cls);
+            for (const auto &[key, value] : w.keys)
+                e.set_entity_property(id, key, value);
+        }
+        return set_item(s, i.name, true, i.trigger);
     }
     if (i.make == "zipline")
     {
@@ -2629,6 +2692,8 @@ bool author_reference_map(Editor &editor, ReferenceMapReport &report, std::strin
     s.report.profile = reference_map_profile_path();
     if (s.profile.show_volumes)
         editor.set_entity_property(editor.document().entities.front().id, std::string(map_scripts::show_volumes_key), "1");
+    if (s.profile.log_triggers)
+        editor.set_entity_property(editor.document().entities.front().id, std::string(map_scripts::log_triggers_key), "1");
     for (const auto &section : s.sections)
     {
         s.report.sections.push_back({section.spec->id, section.spec->title, section.minimum, section.maximum});

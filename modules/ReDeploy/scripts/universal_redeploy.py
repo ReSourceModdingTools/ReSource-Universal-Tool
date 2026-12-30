@@ -663,6 +663,7 @@ def scan(game, *, verify=False, files=False):
         mod['depends_on'] = sorted({p['mod'] for r in result['dependencies'] if r['mod'] == mod['folder'] for p in r['providers']})
         mod['needed_by'] = sorted({r['mod'] for r in result['dependencies'] if any(p['mod'] == mod['folder'] for p in r['providers'])})
     result['conflicts'] = conflicts(mods, result['dependencies'])
+    _choices(game, mods, result['conflicts'])
     bank_mods = [m for m in mods if m['load_state'] == 'enabled' and any(r['path'] == SOUNDS['mod_list'] for r in m['_files'])]
     count = sound_files(game, [game / SOUNDS['game_list'], *(Path(m['path']) / SOUNDS['mod_list'] for m in bank_mods)])
     result['sound_files'] = count
@@ -931,6 +932,32 @@ def conflicts(mods, needs=None):
     return out
 
 
+def _choices(game, mods, found):
+    """Mark the conflicts the user can settle: "decide" says how. A shared file counts only when the game reads the one copy
+    that wins and the copies differ: a file below a folder the game itself has, not a list read from each mod in turn."""
+    rows = {m['folder']: m for m in mods}
+    roots = {p.name.casefold() for base in (game, *(game / r for r in OVERRIDES['merge']['base_roots'])) if base.is_dir()
+             for p in base.iterdir() if p.is_dir()}
+    lists = {x.casefold() for x in (*PROFILE['mod_system']['mod_lists'], SOUNDS['mod_list'], SHARED_AUDIO['list'], SHARED_AUDIO['marker'])}
+    for row in found:
+        row['decide'] = None
+        if row['kind'] == 'duplicate_id':
+            row['decide'] = 'remove'
+            continue
+        if row['kind'] not in ('shadowed_file', 'override_file') or row['severity'] == 'info':
+            continue
+        copy = row['key'] if row['kind'] == 'shadowed_file' else f'{OVERRIDES_DIR}/{row["key"]}'
+        group = [m for m in row['mods'] if rows[m]['load_state'] == 'enabled']
+        if len(group) < 2:
+            continue
+        if row['kind'] == 'shadowed_file' and (row['key'].split('/')[0].casefold() not in roots or row['key'].casefold() in lists
+                                               or '/' not in row['key']):
+            continue
+        paths = [Path(rows[m]['path']) / copy for m in group]
+        if len({p.stat().st_size for p in paths}) > 1 or len({_sha256(p) for p in paths}) > 1:
+            row['decide'] = 'file' if row['kind'] == 'shadowed_file' else 'priority'
+
+
 def inspect(game, ident, *, verify=False):
     result = scan(game, verify=verify, files=True)
     mod = _find(result['mods'], ident)
@@ -1169,11 +1196,95 @@ def uninstall(game, ids, files=()):
                 text = status_text(text, ident, False)
         merged = _finish(game, txn, raw, text)[0] if text is not None else []
     for folder in folders:
-        for sub in sorted((p for p in (game / MODS_DIR / folder).rglob('*') if p.is_dir()), key=lambda p: -len(p.parts)):
-            _drop_empty(sub)
-        _drop_empty(game / MODS_DIR / folder)
+        _drop_folders(game / MODS_DIR / folder)
     voices = refresh_voices(game, project)
     return {'ok': True, 'mods': folders, 'transaction': txn.id, 'backup': str(txn.folder), 'merged': merged, 'voices': voices}
+
+
+def _drop_folders(root):
+    for sub in sorted((p for p in root.rglob('*') if p.is_dir()), key=lambda p: -len(p.parts)):
+        _drop_empty(sub)
+    _drop_empty(root)
+
+
+def remove(game, ident):
+    """Take 1 mod out of the game. One that comes with RUT goes with the files and plugins RUT installed for it."""
+    game = _home(game)
+    state = scan(game)
+    mod = _find(state['mods'], ident)
+    import universal_bundled_mods as bundled
+    receipt = bundled._receipt(game)
+    for row in bundled.catalog()[0].values():
+        if row['id'] in receipt and mod['id'].casefold() in {m.casefold() for m in row['mods']}:
+            return bundled.remove(game, row['id'])
+    if any(m['folder'] != mod['folder'] and Path(m['path']).is_relative_to(mod['path']) for m in state['mods']):
+        raise ValueError(f'{mod["folder"]} has other mods in its folder; remove those first')
+    shared = any(m['folder'] != mod['folder'] and m['id'].casefold() == mod['id'].casefold() for m in state['mods'])
+    _game_closed(game)
+    path = game / MODS_DIR / STATUS_LIST
+    raw = path.read_bytes() if path.is_file() else None
+    text = _text(path) if raw is not None else None
+    project = _project_hash(game)
+    root, merged = game / MODS_DIR / mod['folder'], []
+    with _begin(game, 'uninstall', mod['folder']) as txn:
+        for file in _tree(root):
+            txn.change(_rel(file, game))
+        if text is not None:
+            if mod['id'] and not shared and mod['id'].casefold() in _status_values(text):
+                text = status_text(text, mod['id'], False)
+            merged = _finish(game, txn, raw, text)[0]
+    _drop_folders(root)
+    return {'ok': True, 'removed': mod['folder'], 'transaction': txn.id, 'backup': str(txn.folder), 'merged': merged,
+            'voices': refresh_voices(game, project)}
+
+
+def _with_priority(text, value):
+    """The settings text of a mod with its overridePriority set, the rest as it is."""
+    key = OVERRIDES['priority_key']
+    pattern = r'^(\s*"?' + re.escape(key) + r'"?[ \t]+)("[^"\r\n]*"|[^\s"]+)'
+    if re.search(pattern, text, re.M | re.I):
+        return re.sub(pattern, lambda m: f'{m[1]}"{value}"', text, flags=re.M | re.I)
+    line = '\r\n' if '\r\n' in text else '\n'
+    beside = re.search(r'^([ \t]*)"?' + re.escape(ID_KEY) + r'"?[ \t]+("[^"\r\n]*"|[^\s"]+)[^\r\n]*', text, re.M | re.I)
+    if not beside:
+        raise ValueError(f'{SETTINGS_FILE} has no line for its {ID_KEY}')
+    return text[: beside.end()] + f'{line}{beside[1]}"{key}"\t"{value}"' + text[beside.end():]
+
+
+def prefer(game, ident, over):
+    """Let 1 mod win the files it shares with others, in one transaction. A changed game file (overrides) follows the
+    priority of the mod. A loose file follows the folder order, which other RUT parts find a mod by, so the copies in front
+    of the winner's are taken out instead; rolling back puts them back."""
+    game = _home(game)
+    state = scan(game)
+    rows = {m['folder']: m for m in state['mods']}
+    mod, others = _find(state['mods'], ident), {_find(state['mods'], o)['folder'] for o in over}
+    name = mod['folder']
+    ahead, out = [], []
+    for row in state['conflicts']:
+        if name not in row['mods'] or row['winner'] == name or not others & set(row['mods']):
+            continue
+        if row['decide'] == 'priority':
+            ahead += [rows[m]['override_priority'] for m in row['mods'] if m in others]
+        elif row['decide'] == 'file':
+            out += [f'{MODS_DIR}/{m}/{row["key"]}' for m in row['mods'][: row['mods'].index(name)] if m in others]
+    if not ahead and not out:
+        return {'ok': True, 'changed': False, 'mod': name, 'transaction': None}
+    _game_closed(game)
+    path = game / MODS_DIR / STATUS_LIST
+    raw = path.read_bytes() if path.is_file() else None
+    project = _project_hash(game)
+    with _begin(game, 'prefer', name) as txn:
+        if ahead:
+            file = Path(mod['path']) / SETTINGS_FILE
+            before = file.read_bytes()
+            text = _with_priority(_text(file), max(max(ahead) + 1, mod['override_priority']))
+            txn.change(_rel(file, game), _encode_like(before, text))
+        for route in out:
+            txn.change(route)
+        merged = _finish(game, txn, raw, _text(path))[0] if raw is not None else []
+    return {'ok': True, 'changed': True, 'mod': name, 'files_out': out, 'transaction': txn.id, 'backup': str(txn.folder),
+            'merged': merged, 'voices': refresh_voices(game, project)}
 
 
 def _drop_empty(folder):
@@ -1379,6 +1490,9 @@ def parser():
     add('enable', 'Enable a mod in mods/mods.vdf (backed up)', mod=True)
     q = add('disable', 'Disable a mod in mods/mods.vdf (backed up)', mod=True)
     q.add_argument('--force', action='store_true', help='Disable even when conflicts.engine_slot.on_disable is "refuse" and loaded mods read slots only this mod fills')
+    add('remove', 'Take a mod out of the game (backed up)', mod=True)
+    q = add('prefer', 'Let a mod win the files it shares with other mods (backed up)', mod=True)
+    q.add_argument('--over', required=True, action='append', help='Folder or id of a mod that has the files too; can be given more than once')
     add('history', 'ReDeploy transactions that can be rolled back')
     q = add('rollback', 'Restore the files changed by a transaction', mod=False)
     q.add_argument('--transaction', required=True)
@@ -1411,6 +1525,10 @@ def run(opts):
         return {'schema': SCHEMA, **shared_images(game)}
     if opts.action in ('enable', 'disable'):
         return set_enabled(game, opts.mod, opts.action == 'enable', force=getattr(opts, 'force', False))
+    if opts.action == 'remove':
+        return remove(game, opts.mod)
+    if opts.action == 'prefer':
+        return prefer(game, opts.mod, opts.over)
     if opts.action == 'history':
         return history(game)
     if opts.action == 'rollback':

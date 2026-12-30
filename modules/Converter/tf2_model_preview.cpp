@@ -62,7 +62,7 @@ std::string text(View v, U base, U field)
 {
     if (!integer(v, field))
         return {};
-    return v.cstring(relative(v, base, field), 4096);
+    return v.cstring(relative(v, base, field));
 }
 std::string fixed(View v, U at, unsigned size)
 {

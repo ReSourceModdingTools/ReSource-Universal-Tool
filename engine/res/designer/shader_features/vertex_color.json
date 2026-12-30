@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "vertex_color",
   "label": "Vertex colour",
-  "category": "Vertex",
+  "category": "Lighting",
   "description": "Mesh vertex colour.",
   "params": [
     {

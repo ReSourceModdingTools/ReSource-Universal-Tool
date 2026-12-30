@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "mask_threshold",
   "label": "Threshold",
-  "category": "Mask",
+  "category": "Blending and masks",
   "description": "Turns a value into a soft-edged mask.",
   "params": [
     {

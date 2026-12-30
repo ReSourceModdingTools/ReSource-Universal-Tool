@@ -41,7 +41,7 @@ import zlib
 
 import bc7_blocks
 from port_vtf_atlas import decode_frame
-from porting_core import inspect_vtf
+from porting_core import inspect_still_vtf
 from resource_model.concurrency import worker_pool
 
 SCHEMA = 'texture-recolor-v1'
@@ -108,7 +108,7 @@ class Texture:
 
     def __init__(self, path):
         self.path = Path(path)
-        self.info = inspect_vtf(path)
+        self.info = inspect_still_vtf(path)
         self.data = self.path.read_bytes()
         self.width, self.height, self.format = self.info['width'], self.info['height'], self.info['fmt']
         at = self.info['offset']

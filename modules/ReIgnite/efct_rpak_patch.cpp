@@ -18,6 +18,7 @@
 #include "formats/rpak_chain.hpp"
 #include "formats/rpak_codec.hpp"
 #include "foundation/package_time.hpp"
+#include "foundation/replace_file.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -27,7 +28,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <iostream>
 #include <functional>
 #include <map>
@@ -205,8 +205,11 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         else if (options.add_missing)
             plans.push_back({&d, SIZE_MAX, true});
         else
+        {
+            result.skipped.push_back(d.guid);
             result.warnings.push_back("skipped " + guid_text(d.guid) + " (" + d.name +
                                       "): not in package and add_missing is off");
+        }
     }
     require(!plans.empty(), "nothing to write");
     auto each_element = [&](const Asset &a, const auto &visit) {
@@ -457,29 +460,16 @@ void verify_output(std::span<const std::uint8_t> bytes, std::span<const EfctDefi
                 "readback of " + guid_text(d.guid) + " differs from the definition");
     }
 }
-void write_new_file(const fs::path &path, std::span<const std::uint8_t> bytes)
-{
-    struct Handle
-    {
-        HANDLE h;
-        ~Handle()
-        {
-            if (h != INVALID_HANDLE_VALUE)
-                CloseHandle(h);
-        }
-    } f{CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr)};
-    require(f.h != INVALID_HANDLE_VALUE, "cannot create temporary file " + path_text(path));
-    for (std::size_t at = 0; at < bytes.size();)
-    {
-        const auto n = static_cast<DWORD>(std::min<std::size_t>(bytes.size() - at, 16u << 20));
-        DWORD written = 0;
-        require(WriteFile(f.h, bytes.data() + at, n, &written, nullptr) && written == n, "temporary write failed");
-        at += n;
-    }
-    require(FlushFileBuffers(f.h) != 0, "temporary flush failed");
-}
 }
 
+std::vector<std::string> other_assets(const fs::path &package, std::span<const std::uint64_t> effects)
+{
+    std::vector<std::string> out;
+    for (const auto &a : open_rpak_metadata(package).assets)
+        if (a.type != "efct" || std::ranges::find(effects, a.guid) == effects.end())
+            out.push_back(a.type + " " + (a.name.empty() ? guid_text(a.guid) : a.name));
+    return out;
+}
 RpakSaveResult save_into_rpak(const fs::path &source, std::span<const EfctDefinition> definitions, const fs::path &out,
                               const RpakSaveOptions &options)
 {
@@ -517,46 +507,21 @@ RpakSaveResult save_into_rpak(const fs::path &source, std::span<const EfctDefini
     }
     auto output = patch_rpak_image(load_image(source, result.warnings), definitions, options, &result);
     verify_output(output, definitions, result, target);
-    if (!target.parent_path().empty())
-        fs::create_directories(target.parent_path());
-    auto temporary = target;
-    temporary += ".rut-tmp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    write_new_file(temporary, output);
-    try
+    FileReplacement replacement(target, output);
+    require(fs::file_size(source) == source_size && fs::last_write_time(source) == source_time,
+            "source changed while saving");
+    if (options.overwrite_original)
     {
-        require(read_file(temporary) == output, "temporary readback differs");
-        require(fs::file_size(source) == source_size && fs::last_write_time(source) == source_time,
-                "source changed while saving");
-        if (options.overwrite_original)
+        if (options.keep_backup && !fs::exists(backup))
         {
-            if (options.keep_backup && !fs::exists(backup))
-            {
-                require(fs::copy_file(canonical_source, backup, fs::copy_options::none), "backup was not created");
-                require(fs::file_size(backup) == source_size && read_file(backup) == read_file(canonical_source),
-                        "backup verification failed");
-            }
-            if (fs::exists(backup))
-                result.backup = backup;
-            require(ReplaceFileW(canonical_source.c_str(), temporary.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS,
-                                 nullptr, nullptr) != 0,
-                    "replacing the source failed (Windows " + std::to_string(GetLastError()) + ")");
+            require(fs::copy_file(canonical_source, backup, fs::copy_options::none), "backup was not created");
+            require(fs::file_size(backup) == source_size && read_file(backup) == read_file(canonical_source),
+                    "backup verification failed");
         }
-        else if (fs::exists(target))
-        {
-            require(ReplaceFileW(target.c_str(), temporary.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr,
-                                 nullptr) != 0,
-                    "replacing the output failed (Windows " + std::to_string(GetLastError()) + ")");
-        }
-        else
-            require(MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH) != 0,
-                    "renaming the temporary output failed (Windows " + std::to_string(GetLastError()) + ")");
+        if (fs::exists(backup))
+            result.backup = backup;
     }
-    catch (...)
-    {
-        std::error_code ec;
-        fs::remove(temporary, ec);
-        throw;
-    }
+    replacement.publish();
     result.written = fs::weakly_canonical(target);
     return result;
 }
@@ -900,5 +865,60 @@ void test_efct_rpak_patch()
         threw = true;
     }
     check(threw, "cyclic child graph rejected");
+    // Files: writing over a package names what a rewrite would lose, keeps it when saving into it, and a write that
+    // cannot be finished leaves the old file as it was.
+    const auto folder = fs::temp_directory_path() / ("rut_efct_patch_selftest_" + std::to_string(GetCurrentProcessId()));
+    struct Folder
+    {
+        const fs::path &p;
+        ~Folder()
+        {
+            std::error_code ec;
+            fs::remove_all(p, ec);
+        }
+    } folder_owner{folder};
+    const auto package = folder / "two.rpak";
+    replace_file(package, patched); // also makes the folder
+    const std::uint64_t one[] = {edited.guid}, both[] = {edited.guid, extra.guid};
+    check(other_assets(package, one).size() == 1 && other_assets(package, both).empty(), "assets a rewrite would lose");
+    auto again = extra;
+    again.elements[0].maximum_particles = 55;
+    RpakSaveOptions over;
+    over.overwrite_original = true;
+    const auto saved = save_into_rpak(package, std::span<const EfctDefinition>(&again, 1), {}, over);
+    check(read_file(saved.backup) == patched && other_assets(package, one).size() == 1 && other_assets(package, both).empty(),
+          "saving into a package keeps its other assets");
+    const auto files = [&] { return std::distance(fs::directory_iterator(folder), fs::directory_iterator{}); };
+    const auto count = files();
+    const auto kept = read_file(package);
+    {
+        const HANDLE held = CreateFileW(package.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        threw = false;
+        try
+        {
+            save_rpak(std::span<const EfctDefinition>(&extra, 1), package);
+        }
+        catch (const Error &)
+        {
+            threw = true;
+        }
+        CloseHandle(held);
+    }
+    check(threw && read_file(package) == kept && files() == count, "a failed replace leaves the old file");
+    {
+        const FileReplacement stopped(package, opaque); // the bytes are on disk, the old file still stands
+        check(read_file(package) == kept && files() == count + 1, "the old file stands until the new one is complete");
+    }
+    check(read_file(package) == kept && files() == count, "an unpublished file is removed");
+    // A program that is reading the old file reads all of it: the file is replaced, never emptied and filled again.
+    const HANDLE reader = CreateFileW(package.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, 0, nullptr);
+    save_rpak(std::span<const EfctDefinition>(&extra, 1), package);
+    Bytes seen(kept.size());
+    DWORD got = 0;
+    const bool readable = ReadFile(reader, seen.data(), DWORD(seen.size()), &got, nullptr) != 0;
+    CloseHandle(reader);
+    check(readable && got == kept.size() && seen == kept, "the old file is never written into");
+    check(other_assets(package, one).size() == 1 && files() == count, "a finished write replaces the file");
 }
 }

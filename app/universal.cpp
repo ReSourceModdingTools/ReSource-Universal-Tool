@@ -2,9 +2,12 @@
 #define NOMINMAX
 #include <windows.h>
 #include "formats/parallel_open.hpp"
+#include "foundation/close_questions.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/publish_rename.hpp"
+#include "foundation/replace_file.hpp"
 #include "foundation/spawn.hpp"
 #include "formats/settings.hpp"
 #include <cstdio>
@@ -159,10 +162,7 @@ std::string read(const fs::path &p)
 }
 void write(const fs::path &p, const std::string &s)
 {
-    fs::create_directories(p.parent_path());
-    std::ofstream f(p, std::ios::binary);
-    if (!f.write(s.data(), s.size()))
-        throw Error("Cannot write " + path_text(p));
+    replace_file(p, {reinterpret_cast<const std::uint8_t *>(s.data()), s.size()});
 }
 std::string json(const V &v)
 {
@@ -391,7 +391,7 @@ std::string pick(bool folder, bool save)
         BROWSEINFOW b{};
         b.lpszTitle = L"Select folder";
         b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-        auto id = SHBrowseForFolderW(&b);
+        auto id = rsr::dialogs::browse_folder(&b);
         if (!id)
             return {};
         auto ok = SHGetPathFromIDListW(id, p);
@@ -403,7 +403,7 @@ std::string pick(bool folder, bool save)
     o.nMaxFile = 32768;
     o.lpstrFilter = L"All files\0*.*\0\0";
     o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)) ? path_text(fs::path(p), false) : "";
+    return (save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)) ? path_text(fs::path(p), false) : "";
 }
 void tip(const char *s)
 {
@@ -502,7 +502,12 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     ui::job_log::started(pi.dwProcessId);
     rsr::job_log::Program program(pi.dwProcessId, path_text(fs::path(cmd), false));
     if (owner)
+    {
         owner->job = job;
+        // A cancel that came before the worker had started finds its job here.
+        if (owner->cancel)
+            TerminateJobObject(job, ui::job_log::kCancelled);
+    }
     CloseHandle(pi.hThread);
     char b[8192];
     DWORD n;
@@ -539,6 +544,8 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
                         event["page"].IsInt() && event.HasMember("code") && event["code"].IsInt())
                         owner->preparedCompletions.push_back(
                             {event["page"].GetInt(), event["id"].GetUint64(), event["code"].GetInt()});
+                    if (!event.HasParseError() && str(event, "schema") == "resource-conversion-output-v1")
+                        owner->declaredOutput = str(event, "output");
                     if (!event.HasParseError() && str(event, "kind") == "asset-converted" &&
                         !str(event, "path").empty())
                         owner->portConvertedPaths.insert(str(event, "path"));
@@ -713,11 +720,16 @@ void event(State &, int);
 void finished(State &);
 void run(State &);
 }
-void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
+// The page a job is filed under: both RUI pages share 1.
+int job_page(int page)
+{
+    return page == NativeRuiPage ? RuiEditorPage : page;
+}
+std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, bool recordInProject)
 {
     if (args.empty())
-        return;
-    State::QueuedJob job{std::move(args), s.page == NativeRuiPage ? RuiEditorPage : s.page};
+        return nullptr;
+    State::QueuedJob job{std::move(args), job_page(s.page)};
     if (job.page == GameSystemsPage || job.page == RePaintPage)
         job.system = systems::snapshot(s, s.tool, s.action);
     if (recordInProject)
@@ -731,6 +743,7 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
             arg == "inspect" || arg == "jobs" || arg == "validate" || arg == "preview" || arg == "routes" ||
             arg == "describe" || arg == "reflect")
             converts = false;
+    job.looks = !converts;
     if (converts)
     {
         std::vector<std::string> inputs;
@@ -747,13 +760,19 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
             {
                 row.state = 1;
                 job.preparedPage = s.page;
-                job.preparedId = row.id;
+                job.preparedRows = {row.id};
+                // Only the worker knows what a relative path means to it; it declares its output then.
+                if (auto output = job_queue::output_argument(job.args); path_utf8(output).is_absolute())
+                    job.output = std::move(output);
+                row.output.clear();
+                row.made = prepared_record_of(s, row.path);
                 break;
             }
     }
+    auto run = job.run = std::make_shared<State::JobRun>();
     s.queue.push_back(std::move(job));
+    return run;
 }
-#include "modules/RePaint/universal_repaint_outputs.inl"
 void tick(State &s)
 {
     {
@@ -761,7 +780,7 @@ void tick(State &s)
         for (const auto &result : s.preparedCompletions)
             for (auto &row : s.prepared[result.page])
                 if (row.id == result.id)
-                    row.state = result.code == -1 ? 2 : result.code == 0 ? 3 : 4;
+                    row.state = job_queue::row_state(result.code);
         s.preparedCompletions.clear();
     }
     if (s.running)
@@ -771,33 +790,55 @@ void tick(State &s)
         if (WaitForSingleObject(s.worker.native_handle(), 0) != WAIT_OBJECT_0)
             return;
         s.worker.join();
+        job_queue::settle(s, s.current, s.result);
+        std::scoped_lock lock(s.mutex);
+        if (s.result == 0)
+            job_queue::deliver(s, s.current, s.declaredOutput);
+        s.declaredOutput.clear();
     }
     if (s.activeSystem)
-    {
-        repaint::verify(s);
         systems::finished(s);
-    }
+    job_queue::drop_cancelled(s, [&](const State::QueuedJob &job) {
+        std::scoped_lock lock(s.mutex);
+        s.reports[job.page].clear();
+        s.reportCodes[job.page] = job_queue::kCancelled;
+        s.history.push_back({job.args.front(), job_queue::kCancelled, job.looks});
+        ++s.completed;
+    });
     if (s.queue.empty() || (!map_editor_process && rsr::ui::hibernate::rebuild_active()))
         return; /* host: no new jobs while ReBuild is active; ReBuild's own process keeps its project records */
-    auto item = std::move(s.queue.front());
+    s.current = std::move(s.queue.front());
+    auto &item = s.current;
     s.activeSystem = std::move(item.system);
     if (s.activeSystem)
         systems::event(s, -1);
     auto args = std::move(item.args);
     const auto page = item.page;
-    const auto preparedPage = item.preparedPage;
-    const auto preparedId = item.preparedId;
+    const bool looks = item.looks;
     auto projectFile = std::move(item.projectFile);
-    if (preparedId)
-        for (auto &row : s.prepared[preparedPage])
-            if (row.id == preparedId)
-                row.state = 2;
+    if (args.front() != "conversion-batch") // a batch reports the start of each row itself
+        job_queue::mark(s, item, job_queue::Converting);
+    auto run = item.run;
     s.queue.erase(s.queue.begin());
     s.running = true;
     s.cancel = false;
+    {
+        std::scoped_lock lock(s.mutex);
+        s.studioArtifactEvents.clear();
+    }
+    const auto now = [] {
+        FILETIME time{};
+        GetSystemTimePreciseAsFileTime(&time);
+        return (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    };
+    if (run)
+    {
+        run->began = now();
+        run->state = State::JobRun::Running;
+    }
     auto python = s.python;
-    s.worker = std::thread([&s, args = std::move(args), python, page, preparedPage, preparedId,
-                            projectFile = std::move(projectFile)] {
+    s.worker = std::thread([&s, args = std::move(args), python, page, looks,
+                            projectFile = std::move(projectFile), run, now] {
         int code = 2;
         std::string report;
         try
@@ -830,13 +871,35 @@ void tick(State &s)
         s.reports[page] = s.lastReport;
         s.reportCodes[page] = code;
         s.result = code;
-        if (preparedId)
-            s.preparedCompletions.push_back({preparedPage, preparedId, code});
-        s.history.push_back(args.front() + ": " + (code == 0 ? "completed" : "failed (" + std::to_string(code) + ")"));
+        s.history.push_back({args.front(), code, looks});
         s.log += "\nExit code: " + std::to_string(code) + "\n";
         ++s.completed;
+        if (run)
+        {
+            run->code = code;
+            run->ended = now();
+            run->report = s.lastReport;
+            run->artifacts = std::move(s.studioArtifactEvents);
+            s.studioArtifactEvents.clear();
+            run->state = State::JobRun::Finished;
+        }
         s.running = false;
     });
+}
+bool jobs_active(const State &s, int page)
+{
+    return job_queue::active(s, job_page(page));
+}
+void cancel_jobs(State &s, int page)
+{
+    job_queue::cancel(s, job_page(page), [&] {
+        if (auto h = s.job.load())
+            TerminateJobObject(h, ui::job_log::kCancelled);
+    });
+}
+void cancel_current_job(State &s)
+{
+    cancel_jobs(s, job_queue::current_page(s, s.page));
 }
 std::string key(State &s, const V &f)
 {
@@ -1406,43 +1469,75 @@ void open_report_lane(State &s, int page)
    Ribbon or pinned module tabs, the all-modules grid with pins, module switching.
    The ribbon caches brand textures per device, size and theme. */
 constexpr int ReSearchPage = -1;
+/* What becomes of files dropped on a module's page. */
+enum class Drops
+{
+    None,   // the module takes no files; the shell says so
+    Routed, // process_conversion_drops hands them on
+    Own     // the module reads State::dropped itself
+};
+bool sequence_confirm_close(HWND owner);
+/* What closing RUT does about a module's unsaved work: the question it asks, or the reason why there is nothing to ask.
+   A module without this does not compile; tests/unsaved_work_tests.py checks the reasons against the modules. */
+struct UnsavedWork
+{
+    bool (*ask)(HWND owner) = nullptr;
+    const char *none = nullptr;
+    consteval UnsavedWork(bool (*question)(HWND)) : ask(question)
+    {
+        if (!question)
+            throw "a question is a function";
+    }
+    consteval UnsavedWork(const char *reason) : none(reason)
+    {
+        if (!reason || !*reason)
+            throw "say why there is no unsaved work";
+    }
+};
 struct ShellModule
 {
     ui::Module module;
     int page;
     const char *label;
     const char *brand;
+    UnsavedWork unsaved;
+    Drops drops = Drops::None;
 };
-/* Same order as ui::Module, so kShellModules[int(m)].module==m. BuffersPage is ReShader's Uber tab.
-   ModelConverter stays for saved ids and project maps; it is unlisted (ui::module_listed) and opens the RePort
-   Models lane. */
+/* Same order as ui::Module, so kShellModules[int(m)].module==m. BuffersPage is ReShader's Parameters tab.
+   ModelConverter and Buffers stay for saved ids and project maps; they are unlisted (ui::module_listed) and open the
+   RePort Models lane and ReShader's Parameters tab. */
 constexpr ShellModule kShellModules[] = {
-    {ui::Module::ReSearch, ReSearchPage, "ReSearch", "research"},
-    {ui::Module::RePort, PortingPage, "RePort", "report"},
-    {ui::Module::RePackage, PackingPage, "RePackage", "repackage"},
-    {ui::Module::ReIgnite, EfctEditorPage, "ReIgnite", "reignite"},
-    {ui::Module::Project, ProjectPage, "Project", "project"},
-    {ui::Module::ReMDL, StudioPage, "ReMDL", "remdl"},
-    {ui::Module::ModelConverter, ModelsPage, "Converter", "converter"},
-    {ui::Module::ReShader, ShadersPage, "ReShader", "reshader"},
-    {ui::Module::RePaint, RePaintPage, "RePaint", "repaint"},
-    {ui::Module::ReDesign, MaterialsPage, "ReDesign", "redesign"},
-    {ui::Module::Buffers, BuffersPage, "Buffers", "buffers"},
-    {ui::Module::Atlas, AtlasPage, "Atlas", "atlas"},
-    {ui::Module::ReBuild, MapEditorPage, "ReBuild", "rebuild"},
-    {ui::Module::ReInterface, RuiEditorPage, "ReInterface", "reinterface"},
-    {ui::Module::ReLocalize, ReLocalizePage, "ReLocalize", "relocalize"},
-    {ui::Module::NativeRui, NativeRuiPage, "Native RUI", "nativerui"},
-    {ui::Module::ReAudition, AudioPage, "ReAudition", "reaudition"},
-    {ui::Module::ReDirect, ReDirectPage, "ReDirect", "redirect"},
-    {ui::Module::ReWire, ReWirePage, "ReWire", "rewire"},
-    {ui::Module::ReEngineer, NativeAnalysisPage, "ReEngineer", "reengineer"},
-    {ui::Module::GameSystems, GameSystemsPage, "Systems", "systems"},
-    {ui::Module::ReConnect, ReConnectPage, "ReConnect", "reconnect"},
-    {ui::Module::ReArmory, ReArmoryPage, "ReArmory", "rearmory"},
-    {ui::Module::ReDeploy, ReDeployPage, "ReDeploy", "redeploy"},
-    {ui::Module::RePlug, RePlugPage, "RePlug", "replug"},
-    {ui::Module::Settings, SettingsPage, "Settings", "settings"},
+    {ui::Module::ReSearch, ReSearchPage, "ReSearch", "research", igui::research_confirm_close},
+    {ui::Module::RePort, PortingPage, "RePort", "report",
+     "Lists of files to convert; each job writes its own output", Drops::Own},
+    {ui::Module::RePackage, PackingPage, "RePackage", "repackage", PackingOriginal::confirm_close, Drops::Routed},
+    {ui::Module::ReIgnite, EfctEditorPage, "ReIgnite", "reignite", EfctEditorWorkspace::confirm_close, Drops::Own},
+    {ui::Module::Project, ProjectPage, "Project", "project", project_confirm_close, Drops::Own},
+    {ui::Module::ReMDL, StudioPage, "ReMDL", "remdl", studio_confirm_close_qcs, Drops::Routed},
+    {ui::Module::ModelConverter, ModelsPage, "Converter", "converter",
+     "A list of files to convert; each job writes its own output", Drops::Routed},
+    {ui::Module::ReShader, ShadersPage, "ReShader", "reshader", shader_design_confirm_close, Drops::Routed},
+    {ui::Module::RePaint, RePaintPage, "RePaint", "repaint", camo::confirm_close, Drops::Own},
+    {ui::Module::ReDesign, MaterialsPage, "ReDesign", "redesign", material_designer_confirm_close, Drops::Routed},
+    {ui::Module::Buffers, BuffersPage, "Buffers", "buffers", shader_parameters_confirm_close, Drops::Routed},
+    {ui::Module::Atlas, AtlasPage, "Atlas", "atlas", AtlasWorkspace::confirm_close, Drops::Routed},
+    {ui::Module::ReBuild, MapEditorPage, "ReBuild", "rebuild", request_embedded_editor_close, Drops::Own},
+    {ui::Module::ReInterface, RuiEditorPage, "ReInterface", "reinterface", rui_widget_confirm_close, Drops::Routed},
+    {ui::Module::ReLocalize, ReLocalizePage, "ReLocalize", "relocalize", reloc_ui::confirm_close},
+    {ui::Module::NativeRui, NativeRuiPage, "Native RUI", "nativerui", rui_native_confirm_close, Drops::Routed},
+    {ui::Module::ReAudition, AudioPage, "ReAudition", "reaudition", reaudition_confirm_close, Drops::Own},
+    {ui::Module::ReDirect, ReDirectPage, "ReDirect", "redirect", sequence_confirm_close},
+    {ui::Module::ReWire, ReWirePage, "ReWire", "rewire", sqre_ui::confirm_close},
+    {ui::Module::ReEngineer, NativeAnalysisPage, "ReEngineer", "reengineer",
+     "Shows what a file holds and changes nothing"},
+    {ui::Module::GameSystems, GameSystemsPage, "Systems", "systems",
+     "Choices for the next operation; each job writes its own output"},
+    {ui::Module::ReConnect, ReConnectPage, "ReConnect", "reconnect", interact::confirm_close},
+    {ui::Module::ReArmory, ReArmoryPage, "ReArmory", "rearmory", rearmory::confirm_close},
+    {ui::Module::ReDeploy, ReDeployPage, "ReDeploy", "redeploy",
+     "Every change is written to the game folder at once", Drops::Own},
+    {ui::Module::RePlug, RePlugPage, "RePlug", "replug", "Every change is written at once"},
+    {ui::Module::Settings, SettingsPage, "Settings", "settings", "Every setting is saved when it changes"},
 };
 static_assert(std::size(kShellModules) == std::size_t(ui::kModuleCount), "shell table must cover every module");
 /* Settings ends the ribbon and closes the last column in the grid. */
@@ -1470,7 +1565,9 @@ int shell_module_by_brand(std::string_view brand)
         {/*kRenamed*/ "retriever", "research"}, {/*kRenamed*/ "reefct", "reignite"},
         {/*kRenamed*/ "rebuilder", "rebuild"},  {/*kRenamed*/ "reverberate", "reaudition"},
         {/*kRenamed*/ "sequence", "redirect"},  {/*kRenamed*/ "squirrel", "rewire"},
-        {/*kRenamed*/ "interact", "reconnect"}, {"nativerui", "reinterface"}};
+        {/*kRenamed*/ "interact", "reinterface"}, {/*kRenamed*/ "reconnect", "reinterface"},
+        {"nativerui", "reinterface"},           {/*kRenamed*/ "replug", "redeploy"},
+        {"repaint", "redesign"},                {"atlas", "redesign"}};
     for (const auto &[legacy, current] : kRenamedBrands)
         if (brand == legacy)
             brand = current;
@@ -1519,17 +1616,27 @@ ui::Module page_module(int page)
             return e.module;
     return ui::Module::Settings;
 }
-/* Listed module whose workspace shows a page: a report lane shows in RePort, the Game RUI page in ReInterface. */
+Drops page_drops(int page)
+{
+    if (manifest_page(page))
+        return Drops::Routed;
+    return page == HomePage ? Drops::None : kShellModules[int(page_module(page))].drops;
+}
+/* Listed module whose workspace shows a page: a report lane shows in RePort, Game RUI and Prompts in ReInterface,
+   the Parameters page in ReShader, the camo and sheet pages in ReDesign. */
 ui::Module page_host(int page)
 {
-    return page == NativeRuiPage ? ui::Module::ReInterface : page_module(page);
+    return page == NativeRuiPage || page == ReConnectPage ? ui::Module::ReInterface
+           : page == BuffersPage                          ? ui::Module::ReShader
+           : page == RePaintPage || page == AtlasPage     ? ui::Module::ReDesign
+                                                          : page_module(page);
 }
 /* ui::Module::Count stands for the Home launcher, which is not a module. */
 ui::Module current_module(const State &s)
 {
     return !s.workspace ? ui::Module::ReSearch : s.page == HomePage ? ui::Module::Count : page_host(s.page);
 }
-/* ui2 S2 router: BuffersPage is shown as ReShader's Uber tab. ReShader's own tab strip can use these. */
+/* ui2 S2 router: BuffersPage is shown as ReShader's Parameters tab. ReShader's own tabs use these. */
 bool shader_uber_tab(const State &s)
 {
     return s.page == BuffersPage;
@@ -2298,12 +2405,13 @@ void register_shell_commands()
 {
     namespace pal = rsr::ui::palette;
     auto add = [](const char *id, const char *label, const char *group, ui::Icon icon, std::function<void()> run,
-                  const char *context = "", const char *keywords = "") {
+                  const char *context = "", const char *keywords = "", std::function<bool()> enabled = {}) {
         pal::Entry e;
         e.id = id;
         e.label = label;
         e.group = group;
         e.icon = icon;
+        e.enabled = std::move(enabled);
         e.run = std::move(run);
         e.context = context;
         e.keywords = keywords;
@@ -2393,12 +2501,14 @@ void register_shell_commands()
                 enqueue(s, arguments(s));
         },
         "catalog", "convert run queue");
+    // Only for a page that reads what is added to it, like the files dropped on it.
+    const auto takes_inputs = [] { return page_drops(state().page) != Drops::None; };
     add(
         "catalog.add_files", "Add input files", "Catalog", ui::Icon::File, [] { catalog_add_input(false); }, "catalog",
-        "inputs models");
+        "inputs models", takes_inputs);
     add(
         "catalog.add_folder", "Add input folder", "Catalog", ui::Icon::Folder, [] { catalog_add_input(true); },
-        "catalog", "inputs models");
+        "catalog", "inputs models", takes_inputs);
     add(
         "catalog.command_line", "Show command line", "Catalog", ui::Icon::Code,
         [] {
@@ -2436,9 +2546,7 @@ void register_shell_commands()
         "catalog.cancel", "Cancel job", "Catalog", ui::Icon::Stop,
         [] {
             auto &s = state();
-            s.queue.clear();
-            if (auto h = s.job.load())
-                TerminateJobObject(h, ui::job_log::kCancelled);
+            cancel_current_job(s);
         },
         "catalog", "stop");
     auto &groups = state().catalog["tools"];
@@ -2516,9 +2624,7 @@ void job_status_row(State &s)
     ImGui::SameLine(0, m.space_l);
     if (ui::icon_button("##cancel-job", ui::Icon::Stop, "Cancel job", false, ui::Tone::Neutral))
     {
-        s.queue.clear();
-        if (auto h = s.job.load())
-            TerminateJobObject(h, ui::job_log::kCancelled);
+        cancel_current_job(s);
     }
     ImGui::SameLine();
     if (ui::icon_button("##clear-log", ui::Icon::Trash, "Clear log"))
@@ -2694,7 +2800,7 @@ void property_field(State &s, const V &f)
     ImGui::Dummy({0, m.space_xs});
 }
 #include "modules/RePort/report_models_ui.inl"
-#include "modules/RePaint/universal_repaint_ui.inl"
+#include "modules/ReDesign/redesign_tabs.inl"
 #include "foundation/universal_steam_libraries.inl"
 
 
@@ -2732,6 +2838,7 @@ bool universal_command(const std::vector<std::string> &args)
                       "runtime-diagnostics",
                       "source-bloom",
                       "source-customization",
+                      "camos",
                       "redeploy",
                       "tf2port",
                       "plugins",
@@ -2896,6 +3003,12 @@ bool universal_drop_files(const std::vector<std::string> &paths)
         }
         return true;
     }
+    if (page_drops(s.page) == Drops::None)
+    {
+        const std::string name = s.page == HomePage ? "Home" : kShellModules[int(page_module(s.page))].label;
+        ui::notify(ui::NotifyKind::Warn, (name + " takes no dropped files").c_str(), "Nothing was opened.");
+        return true;
+    }
     auto &pending = s.dropped[s.page];
     pending.insert(pending.end(), paths.begin(), paths.end());
     return true;
@@ -2909,6 +3022,19 @@ void universal_preview()
 [[maybe_unused]] const bool palette_module_opener =
     (rsr::ui::palette::set_module_opener([](rsr::ui::Module m) { switch_module(state(), m); }),
      rsr::ui::set_module_art(shell_module_art), true);
+/* The Prompts tab of ReInterface is a page of its own without a ribbon entry; F3 still finds it by its old names. */
+[[maybe_unused]] const bool palette_prompts = [] {
+    rsr::ui::palette::Entry entry;
+    entry.id = "module.prompts";
+    entry.label = "Prompts";
+    entry.group = "Editors";
+    entry.keywords = "ReInterface ReConnect Interact interactable use prompt open module";
+    entry.kind = rsr::ui::palette::Kind::Module;
+    entry.icon = rsr::ui::Icon::ReConnect;
+    entry.run = [] { switch_module(state(), rsr::ui::Module::ReConnect); };
+    rsr::ui::palette::add(std::move(entry));
+    return true;
+}();
 void universal_selection(const std::string &request)
 {
     auto &s = state();
@@ -3301,7 +3427,7 @@ bool sequence_confirm_close(HWND owner)
     auto &u = skit::view();
     if (!u.open || !u.dirty)
         return true;
-    const int answer = MessageBoxW(owner, L"The scene has unsaved changes. Save them before closing?",
+    const int answer = rsr::dialogs::message(owner, L"The scene has unsaved changes. Save them before closing?",
                                    L"ReDirect", MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDCANCEL)
         return false;
@@ -3309,10 +3435,26 @@ bool sequence_confirm_close(HWND owner)
         return true;
     return skit::save(u, false) && !u.dirty;
 }
+static CloseQuestions closeQuestions;
+/* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
+   and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
 {
-    return studio_confirm_close_qcs(owner) && sqre_ui::confirm_close(owner) && sequence_confirm_close(owner) &&
+    ui::tutorial::stop();         // puts the user's own work back in the modules, so that they are asked about it
+    poll_embedded_editor_close(); // an answer of ReBuild that ended the closing before this one
+    /* ReBuild asks in its own window: it answers later by closing RUT again, so every other module comes first. */
+    return closeQuestions.pass(
+               std::size(kShellModules),
+               [owner](std::size_t i) {
+                   const auto ask = kShellModules[i].unsaved.ask;
+                   return !ask || ask == request_embedded_editor_close || ask(owner);
+               },
+               rsr::dialogs::messages) &&
            request_embedded_editor_close(owner);
+}
+void universal_closing_declined()
+{
+    closeQuestions.end();
 }
 void universal_persist_for_exit()
 {
@@ -3338,6 +3480,7 @@ void universal_shutdown()
     }
     shutdown_embedded_editors();
     AtlasWorkspace::shutdown();
+    camo::shutdown();
     EfctEditorWorkspace::shutdown();
     rearmory::shutdown();
     PackingOriginal::shutdown();
@@ -3363,14 +3506,13 @@ bool universal_capture_loading()
            (state().page == ReConnectPage && interact::loading()) ||
            (state().page == ReWirePage && sqre_ui::loading()) ||
            (state().page == ReDeployPage && redeploy::loading()) ||
-           (state().page == RePlugPage && replug::loading()) ||
            (state().page == ReLocalizePage && reloc_ui::loading()) ||
            (state().page == ReArmoryPage && rearmory::loading()) ||
            (state().page == EfctEditorPage && EfctEditorWorkspace::loading()) ||
            (state().page == AudioPage && reaudition_capture_loading()) ||
            (state().page == MapEditorPage && map_editor_capture_loading()) ||
            (state().page == MaterialsPage && material_designer_loading()) ||
-           (state().page == RePaintPage && repaint::loading()) ||
+           (state().page == RePaintPage && camo::loading()) ||
            (state().page == AtlasPage && AtlasWorkspace::busy()) ||
            (state().page == ProjectPage && !project_capture_demo() && project_capture_loading()) ||
            ((state().page == NativeRuiPage || state().page == RuiEditorPage) &&
@@ -3387,11 +3529,10 @@ bool universal_capture_ready()
             (!PackingOriginal::worker && PackingOriginal::state.HasMember("entries"))) &&
            (s.page != ReDirectPage || !skit::loading()) && (s.page != ReConnectPage || !interact::loading()) &&
            (s.page != ReWirePage || !sqre_ui::loading()) && (s.page != ReDeployPage || !redeploy::loading()) &&
-           (s.page != RePlugPage || !replug::loading()) &&
            (s.page != ReLocalizePage || !reloc_ui::loading()) && (s.page != ReArmoryPage || !rearmory::loading()) &&
            (s.page != AudioPage || !reaudition_capture_loading()) &&
            (s.page != MapEditorPage || !map_editor_capture_loading()) &&
-           (s.page != MaterialsPage || !material_designer_loading()) && (s.page != RePaintPage || !repaint::loading());
+           (s.page != MaterialsPage || !material_designer_loading()) && (s.page != RePaintPage || !camo::loading());
 }
 void universal_settings()
 {
@@ -3752,17 +3893,15 @@ bool universal_capture_page(const std::string &name)
             AtlasWorkspace::captureRequested = true;
         }
         if (entry.page == RePaintPage)
-            repaint::sample(s);
+            camo::capture_sample(s);
         if (entry.page == ReDirectPage)
             skit::capture_sample(s);
         if (entry.page == ReConnectPage)
             interact::capture_sample(s, interactFlow);
         if (entry.page == ReWirePage)
             sqre_ui::capture_sample(s);
-        if (entry.page == ReDeployPage)
+        if (entry.page == ReDeployPage || entry.page == RePlugPage)
             redeploy::capture_sample(s);
-        if (entry.page == RePlugPage)
-            replug::capture_sample(s);
         if (entry.page == ReLocalizePage)
             reloc_ui::capture_sample(s);
         if (entry.page == ReArmoryPage)
@@ -3820,6 +3959,7 @@ void universal_navigation()
         {
             registered = true;
             register_hibernation_services();
+            redesign_palette_tabs();
         }
     }
     if (!switch_stress_active)
@@ -4115,7 +4255,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         ImGui::BeginChild("tool-content", {0, 0});
         try
         {
-            if (page != AudioPage)
+            if (page_drops(page) == Drops::Routed)
                 process_conversion_drops(s);
         }
         catch (const std::exception &error)
@@ -4156,7 +4296,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         switch (page)
         {
         case RePaintPage:
-            repaint::draw(s);
+            camo::draw(s);
             break;
         case ReDirectPage:
             skit::draw(s);
@@ -4167,11 +4307,12 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         case ReWirePage:
             sqre_ui::draw(s);
             break;
+        case RePlugPage: // part of ReDeploy
+            redeploy::show_plugins();
+            s.page = ReDeployPage;
+            [[fallthrough]];
         case ReDeployPage:
             redeploy::draw(s);
-            break;
-        case RePlugPage:
-            replug::draw(s);
             break;
         case ReLocalizePage:
             reloc_ui::draw(s);

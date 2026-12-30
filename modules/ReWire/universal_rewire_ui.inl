@@ -1644,7 +1644,7 @@ bool confirm_close(HWND owner)
     if (!dirty)
         return true;
     const auto text = std::to_wstring(dirty) + L" script files have unsaved changes. Save them?";
-    const int answer = MessageBoxW(owner, text.c_str(), L"ReWire", MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::message(owner, text.c_str(), L"ReWire", MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDCANCEL)
         return false;
     if (answer == IDNO)

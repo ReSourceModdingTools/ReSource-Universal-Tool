@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "uv_transform",
   "label": "UV transform",
-  "category": "UV",
+  "category": "UV and animation",
   "description": "Scales, rotates and offsets UVs around a pivot.",
   "params": [
     {

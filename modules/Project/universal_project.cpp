@@ -1,5 +1,6 @@
 // Project workspace and its capture fixtures, compiled as their own translation unit (was universal_project_ui.inl part 2).
 #define RUT_UNIVERSAL_TU_PROJECT
+#include "foundation/dialogs.hpp"
 #include "app/universal_internal.hpp"
 #include "app/universal_project_internal.hpp"
 #include "foundation/ui_tutorial.hpp"
@@ -2440,7 +2441,7 @@ constexpr ProjectAddTool kProjectAddTools[] = {{"Import", pui::Icon::Download, n
                                                {"Model conversion", pui::Icon::RePort, "models", pui::Module::RePort},
                                                {"Shader conversion", pui::Icon::RePort, "shaders", pui::Module::RePort},
                                                {"Material conversion", pui::Icon::RePort, "materials", pui::Module::RePort},
-                                               {"Atlas", pui::Icon::Atlas, "atlas", pui::Module::Atlas},
+                                               {"Sheets", pui::Icon::Atlas, "atlas", pui::Module::Atlas},
                                                {"ReIgnite", pui::Icon::ReIgnite, "particles", pui::Module::ReIgnite},
                                                {"RePackage", pui::Icon::RePackage, "packing", pui::Module::RePackage},
                                                {"Export", pui::Icon::Upload, "retriever", pui::Module::ReSearch},
@@ -2556,7 +2557,9 @@ void project_left(State &s, ProjectUi &v, bool busy)
     ImGui::BeginDisabled(busy);
     for (auto &tool : kProjectAddTools)
     {
-        if (v.addFilter[0] && !ImStristr(tool.label, nullptr, v.addFilter, nullptr))
+        // The id of the tool also finds it: it keeps the name a module had before.
+        if (v.addFilter[0] && !ImStristr(tool.label, nullptr, v.addFilter, nullptr) &&
+            !(tool.tool && ImStristr(tool.tool, nullptr, v.addFilter, nullptr)))
             continue;
         if (shown++ % 2)
             ImGui::SameLine(0, m.space_s);
@@ -2628,6 +2631,77 @@ void project_left(State &s, ProjectUi &v, bool busy)
     pui::pop_font();
     ImGui::EndChild();
 }
+/* The workflow options typed in the editor that the opened workflow file does not hold. */
+bool project_workflow_unsaved(State &s)
+{
+    const auto &recipe = s.values["workflow/recipe"], &editor = s.values["workflow/editor"];
+    if (recipe.empty() || editor.empty() || ui::tutorial::in_workspace(path_utf8(recipe)))
+        return false;
+    try
+    {
+        return read(path_utf8(recipe)) != editor;
+    }
+    catch (const std::exception &)
+    {
+        return true; // the file is gone: the text exists only here
+    }
+}
+void project_workflow_save(State &s)
+{
+    const auto &editor = s.values["workflow/editor"];
+    J check;
+    check.Parse(editor.c_str());
+    if (check.HasParseError() || str(check, "schema") != "resource-workflow-v1")
+        throw Error("Invalid workflow JSON");
+    write(path_utf8(s.values["workflow/recipe"]), editor);
+    s.values["workflow/output"] = str(check, "outputRoot");
+}
+/* Asked before typed workflow options would be lost. False keeps them, and nothing else may happen. */
+bool project_workflow_leave(State &s, HWND owner)
+{
+    if (!project_workflow_unsaved(s))
+        return true;
+    const int answer = rsr::dialogs::message(owner, L"The workflow options have unsaved changes. Save them first?", L"Project",
+                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDYES)
+        project_workflow_save(s);
+    return answer == IDYES || answer == IDNO;
+}
+/* Closing RUT with typed workflow options. Moved nodes and wires are saved while they are edited. */
+bool project_confirm_close(HWND owner)
+{
+    auto &s = state();
+    bool leave = false;
+    try
+    {
+        project_edits_flush(project_ui());
+        leave = project_workflow_leave(s, owner);
+    }
+    catch (const std::exception &e)
+    {
+        s.error = e.what();
+    }
+    if (!leave)
+    {
+        s.page = ProjectPage;
+        s.workspace = true;
+        project_ui().propTab = 3;
+    }
+    return leave;
+}
+void project_workflow_open(State &s)
+{
+    const auto selected = pick();
+    if (selected.empty() || !project_workflow_leave(s, GetActiveWindow()))
+        return;
+    auto text = read(path_utf8(selected));
+    s.values["workflow/recipe"] = selected;
+    J loaded;
+    loaded.Parse(text.c_str());
+    if (loaded.IsObject() && str(loaded, "schema") == "resource-workflow-v1")
+        s.values["workflow/output"] = str(loaded, "outputRoot");
+    s.values["workflow/editor"] = std::move(text);
+}
 /* Batch workflow (old Batch workflows tab), now the Workflow properties tab. */
 void project_workflow_panel(State &s, bool busy)
 {
@@ -2692,6 +2766,8 @@ void project_workflow_panel(State &s, bool busy)
         project_ui_action(s, [&] {
             if (output.empty() || inputs.empty())
                 throw Error("Choose source assets and a fresh output folder");
+            if (!project_workflow_leave(s, GetActiveWindow()))
+                return;
             auto destination =
                 path_utf8(s.projectFile).parent_path() / ("workflow-" + std::to_string(GetTickCount64()) + ".json");
             recipe = path_text(destination);
@@ -2710,18 +2786,7 @@ void project_workflow_panel(State &s, bool busy)
     const bool openWorkflow = rsr::aligned_button("Open workflow...");
     RSR_TUT_TARGET("project.workflow.open");
     if (openWorkflow)
-    {
-        auto selected = pick();
-        if (!selected.empty())
-        {
-            recipe = selected;
-            editor = read(path_utf8(recipe));
-            J loaded;
-            loaded.Parse(editor.c_str());
-            if (loaded.IsObject() && str(loaded, "schema") == "resource-workflow-v1")
-                output = str(loaded, "outputRoot");
-        }
-    }
+        project_ui_action(s, [&] { project_workflow_open(s); });
     if (!recipe.empty())
     {
         ImGui::TextWrapped("Workflow: %s", recipe.c_str());
@@ -2742,14 +2807,7 @@ void project_workflow_panel(State &s, bool busy)
                 "from/after branches, mode=all combines inputs, distinct stage IDs allow return trips");
             ImGui::InputTextMultiline("##workflow-editor", &editor, {-1, 250 * sc});
             if (rsr::aligned_button("Save workflow options"))
-                project_ui_action(s, [&] {
-                    J check;
-                    check.Parse(editor.c_str());
-                    if (check.HasParseError() || str(check, "schema") != "resource-workflow-v1")
-                        throw Error("Invalid workflow JSON");
-                    write(path_utf8(recipe), editor);
-                    output = str(check, "outputRoot");
-                });
+                project_ui_action(s, [&] { project_workflow_save(s); });
         }
     }
     ImGui::EndDisabled();
@@ -3269,7 +3327,7 @@ void project_tutorial(State &s, ProjectUi &v)
     };
     const bool example = tutorial::in_workspace(path_utf8(s.projectFile));
     RSR_TUT_STATE("project.example.open", example);
-    RSR_TUT_STATE("project.unsaved", !example && (project_busy(s) || s.projectAwaiting));
+    RSR_TUT_STATE("project.unsaved", !example && (project_busy(s) || s.projectAwaiting || project_workflow_unsaved(s)));
     RSR_TUT_STATE("project.moved", !v.undo.empty() && v.undo.back().wires.empty() && !v.undo.back().places.empty());
     RSR_TUT_STATE("project.wire.cut", last(true));
     RSR_TUT_STATE("project.wire.connected", last(false));
@@ -3451,22 +3509,10 @@ void project_workspace_ui(State &s)
             case ProjectWorkflow:
                 v.propTab = 3;
                 break;
-            case ProjectWorkflowOpen: {
-                auto selected = pick();
-                if (!selected.empty())
-                {
-                    auto &recipe = s.values["workflow/recipe"];
-                    auto &editor = s.values["workflow/editor"];
-                    recipe = selected;
-                    editor = read(path_utf8(recipe));
-                    J loaded;
-                    loaded.Parse(editor.c_str());
-                    if (loaded.IsObject() && str(loaded, "schema") == "resource-workflow-v1")
-                        output = str(loaded, "outputRoot");
-                    v.propTab = 3;
-                }
+            case ProjectWorkflowOpen:
+                project_workflow_open(s);
+                v.propTab = 3;
                 break;
-            }
             case ProjectWorkflowRun: {
                 auto &recipe = s.values["workflow/recipe"];
                 if (recipe.empty())

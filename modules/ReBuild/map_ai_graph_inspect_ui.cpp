@@ -8,6 +8,7 @@
 #include <set>
 #include <stdexcept>
 #include "modules/ReBuild/map_panel_ui.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/core.hpp"
 #include "imgui.h"
 #include "modules/ReBuild/map_number_fields.hpp"
@@ -47,7 +48,7 @@ std::filesystem::path browse()
     dialog.lpstrFilter = L"AIN57 AI graph (*.ain)\0*.ain\0\0";
     dialog.lpstrDefExt = L"ain";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-    return GetOpenFileNameW(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
+    return rsr::dialogs::open_file(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
 }
 std::size_t count(const AiGraphInspection &graph, const char *name)
 {

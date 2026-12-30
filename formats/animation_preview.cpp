@@ -1980,8 +1980,14 @@ std::vector<U> guid_list(const Package &p, U field, U count)
         out.push_back(p.view().u64(where + i * 8));
     return out;
 }
+// The sequence is listed by the rig, or by the model itself (a model can carry sequences made for its own bones).
 bool rig_references(const Package &p, const Asset &rig, U sequence)
 {
+    if (rig.type == "mdl_" && asset_version_profile(rig))
+    {
+        const auto refs = guid_list(p, rig.header.offset + 104, p.view().u32(rig.header.offset + 100));
+        return std::find(refs.begin(), refs.end(), sequence) != refs.end();
+    }
     if (rig.type != "arig" || rig.version < 4 || rig.version > 7 || rig.header.size != 40)
         return false;
     const auto refs =
@@ -2191,47 +2197,71 @@ std::shared_ptr<const AnimationClip> load_animation(std::span<const Package> loa
                         preferred.insert(preferred.end(), refs.begin(), refs.end());
                     }
                 }
-    for (const auto rig_guid : preferred)
+    // A sequence decodes only with the bones of the rig it was made for. Several rigs can list it, and the one the
+    // model declares need not be it: the number of bones the sequence itself was written for decides (0 when it
+    // does not tell). First the declared rigs, then every loaded rig and model that lists the sequence.
+    const auto read = [&](const Package &p, const Asset &candidate,
+                          unsigned bones) -> std::shared_ptr<const AnimationClip> {
+        auto rig = candidate.type == "arig" ? preview_rig(p, candidate) : preview_model(p, candidate);
+        if (bones && rig.bones.size() != bones)
+            return nullptr;
+        auto bytes =
+            sequence_bytes(sequence_package, sequence, unsigned(rig.bones.size()), loaded, candidate.guid, blend);
+        const auto info = describe_profiled(bytes, blend).info;
+        if (rig.bones.size() != info.bones)
+            return nullptr;
+        auto clip = std::const_pointer_cast<AnimationClip>(load_profiled_animation(bytes, rig, blend));
+        clip->sequence_guid = sequence.guid;
+        if (candidate.type == "arig" && candidate.version == 4)
+        {
+            const auto studio_min = package_pointer(p, candidate.header.offset, 84);
+            const auto studio_length = p.view().u32(studio_min.offset + 80);
+            const auto studio = package_pointer(p, candidate.header.offset, studio_length);
+            clip->parameters = pose_parameters(p.view().slice(studio.offset, studio.size), 308, 312);
+        }
+        clip->target = model.bones;
+        clip->remap.clear();
+        std::map<std::string, int> names;
+        for (std::size_t i = 0; i < rig.bones.size(); ++i)
+            if (!names.emplace(lower(rig.bones[i].name), static_cast<int>(i)).second)
+                bad("ambiguous source rig bone name");
+        std::size_t mapped = 0;
+        for (const auto &bone : model.bones)
+        {
+            const auto found = names.find(lower(bone.name));
+            clip->remap.push_back(found == names.end() ? -1 : found->second);
+            if (found != names.end())
+                ++mapped;
+        }
+        if (!mapped)
+            bad("selected model has no named bones matching its declared animation rig");
+        clip->desc.info.warnings.push_back("Declared rig name mapping: " + std::to_string(mapped) + " of " +
+                                           std::to_string(model.bones.size()) +
+                                           " model bones; unmatched bones retain base transforms");
+        return clip;
+    };
+    const auto declared = [&](unsigned bones) -> std::shared_ptr<const AnimationClip> {
+        for (const auto rig_guid : preferred)
+            for (const auto &p : loaded)
+                for (const auto &candidate : p.assets)
+                    if (candidate.guid == rig_guid && rig_references(p, candidate, sequence.guid))
+                        if (auto clip = read(p, candidate, bones))
+                            return clip;
+        return nullptr;
+    };
+    const auto layout = sequence_weight_span_bones(sequence_package, sequence);
+    if (auto clip = declared(layout))
+        return clip;
+    if (layout && layout != model.bones.size())
+    {
         for (const auto &p : loaded)
             for (const auto &candidate : p.assets)
-                if (candidate.guid == rig_guid && rig_references(p, candidate, sequence.guid))
-                {
-                    auto rig = preview_rig(p, candidate);
-                    auto bytes =
-                        sequence_bytes(sequence_package, sequence, unsigned(rig.bones.size()), loaded, rig_guid, blend);
-                    const auto info = describe_profiled(bytes, blend).info;
-                    if (rig.bones.size() != info.bones)
-                        continue;
-                    auto clip = std::const_pointer_cast<AnimationClip>(load_profiled_animation(bytes, rig, blend));
-                    clip->sequence_guid = sequence.guid;
-                    if (candidate.version == 4)
-                    {
-                        const auto studio_min = package_pointer(p, candidate.header.offset, 84);
-                        const auto studio_length = p.view().u32(studio_min.offset + 80);
-                        const auto studio = package_pointer(p, candidate.header.offset, studio_length);
-                        clip->parameters = pose_parameters(p.view().slice(studio.offset, studio.size), 308, 312);
-                    }
-                    clip->target = model.bones;
-                    clip->remap.clear();
-                    std::map<std::string, int> names;
-                    for (std::size_t i = 0; i < rig.bones.size(); ++i)
-                        if (!names.emplace(lower(rig.bones[i].name), static_cast<int>(i)).second)
-                            bad("ambiguous source rig bone name");
-                    std::size_t mapped = 0;
-                    for (const auto &bone : model.bones)
-                    {
-                        const auto found = names.find(lower(bone.name));
-                        clip->remap.push_back(found == names.end() ? -1 : found->second);
-                        if (found != names.end())
-                            ++mapped;
-                    }
-                    if (!mapped)
-                        bad("selected model has no named bones matching its declared animation rig");
-                    clip->desc.info.warnings.push_back("Declared rig name mapping: " + std::to_string(mapped) + " of " +
-                                                       std::to_string(model.bones.size()) +
-                                                       " model bones; unmatched bones retain base transforms");
-                    return clip;
-                }
+                if (rig_references(p, candidate, sequence.guid))
+                    if (auto clip = read(p, candidate, layout))
+                        return clip;
+        if (auto clip = declared(0))
+            return clip;
+    }
     auto clip = std::const_pointer_cast<AnimationClip>(load_profiled_animation(
         sequence_bytes(sequence_package, sequence, unsigned(model.bones.size()), loaded, model.source_guid, blend),
         model, blend));

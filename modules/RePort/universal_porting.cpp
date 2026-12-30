@@ -8,8 +8,10 @@
 #include "formats/map_model_thumbnails.hpp"
 #include "formats/material_texture_slots.hpp"
 #include "formats/tf2_model_preview.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/map_parallel.hpp"
 #include "foundation/runtime_settings.hpp"
+#include "modules/RePort/port_selection.hpp"
 namespace rsr
 {
 namespace universal_internal

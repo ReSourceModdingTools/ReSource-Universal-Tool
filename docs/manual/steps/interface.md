@@ -20,7 +20,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [Native RUI: styles](#native-rui-styles)
 - [Native RUI: render jobs](#native-rui-render-jobs)
 - [Native RUI: transforms](#native-rui-transforms)
-- [Native RUI: mappings and curves](#native-rui-mappings-and-curves)
+- [Native RUI: curves](#native-rui-curves)
 - [Native RUI: relocations and raw data](#native-rui-relocations-and-raw-data)
 - [Native RUI: fill in the preview](#native-rui-fill-in-the-preview)
 - [Native RUI: build files for the game](#native-rui-build-files-for-the-game)
@@ -234,7 +234,7 @@ Find the colours, tint and text settings of a widget and learn what a data offse
 1. **What a style is.** Click Styles on the left, then Style 0. A style is a look that jobs can share: colour, tint, blending and, for text, the font. The line at the top says how many numbers each style has. Open "Style 0" to see them.
 2. **What a data offset is.** Most boxes end in "data offset". The number is not the colour itself but the address in the widget's data where the colour is read. This lets a script change the value while the game runs. Never type a colour here.
 3. **The main colour.** "Red data offset", "Green data offset" and "Blue data offset" point to the 3 parts of the colour. "Alpha data offset" points to its opacity. If 2 styles hold the same offsets, they always have the same colour.
-4. **Change an offset.** Type a number in Red data offset, for example 8. Changing an offset makes the style read another value of the widget. Here you make red read the value stored at byte 8. In your own work, look in "Arguments" for the byte of the value you want.
+4. **Change an offset.** Type a number in Red data offset, for example 8. Changing an offset makes the style read another value of the widget. Here you make red read the value stored at byte 8. In your own work, look under "Details" in "Arguments" for the offset of the value you want.
 5. **Tint, hue and brightness.** The 4 tint boxes, such as "Tint red data offset", point to a second colour that is multiplied in. "Hue data offset" shifts the colour around the colour wheel. "Saturation data offset" makes it stronger or greyer, and "Brightness data offset" makes it lighter or darker. Styles for TF|2 do not have these.
 6. **Blending.** "Blend data offset" chooses between normal drawing and adding light, which makes a picture glow. "Premultiply data offset" says whether the picture's colours are already multiplied by its alpha. If soft edges have a dark or bright rim, compare this value with a widget that looks right.
 7. **Text styles.** Open Style 1 and compare it with Style 0. "Type" at the top of a style says what it is for. Type 0 is for text. Only text styles have "Font face data offset" and "Text height data offset". In TF|2 the first of them is "Font face ID", which is the number of the font itself.
@@ -244,8 +244,8 @@ Find the colours, tint and text settings of a widget and learn what a data offse
 
 Read the drawing steps of a widget and learn what each value does.
 
-1. **What a job is.** Click Render jobs. A widget is drawn in steps, and each step is a job. A job can draw text, a picture or another widget inside this one. The table lists the jobs in order, and later jobs are drawn on top.
-2. **Read the table.** "Index" is the job's place in the order, starting at 0. "Family" says what the job draws, and "Type code" is the same as a number. "Byte offset" and "Bytes" say where the job is stored and how long it is.
+1. **What a job is.** Click Render jobs. A widget is drawn in steps, and each step is a job. A job can draw text, a picture or another widget inside this one. They are listed in order, and later jobs are drawn on top.
+2. **Read the table.** "Details" at the bottom holds a table. "Index" is the job's place in the order, starting at 0. "Family" says what the job draws, and "Type code" is the same as a number. "Byte offset" and "Bytes" say where the job is stored and how long it is.
 3. **Open a text job.** Click Job 0. Open "Job 0", which draws text. Its values work like those in "Styles": a name that ends in "data offset" is an address and not the value itself.
 4. **Where a job is drawn.** "Transform frame" is the number of the box the job is drawn in. These boxes are worked out in "Transforms". "Clip frame" is a second box, and anything outside it is cut off.
 5. **The text values.** "Text data offset" points to the words. "Fit width data offset" points to the width that long text shrinks to fit, and "Fit height data offset" to how much its height shrinks too. "Wrap width data offset" sets where a new line starts. "Alignment data offset" and "Line gap data offset" place the lines.
@@ -263,7 +263,7 @@ Read the drawing steps of a widget and learn what each value does.
 
 Change the list of rules that position and size the parts of a widget.
 
-1. **What a transform is.** Click Transforms. A transform is a rule that makes a box. It starts from another box and moves, resizes or turns it. Jobs are then drawn in these boxes. The rules run from top to bottom, and each rule can use the boxes made before it.
+1. **What a transform is.** Turn on Show every part, then click Transforms. A transform is a rule that makes a box. It starts from another box and moves, resizes or turns it. Jobs are then drawn in these boxes. The rules run from top to bottom, and each rule can use the boxes made before it.
 2. **The original rules.** Open a rule to change its numbers. "No operands for this opcode." means the rule has no numbers.
 3. **Edit the list itself.** Click Edit transform program structure. To add, remove or reorder rules, press "Edit transform program structure". The tool makes a copy of the list for you to work on. Numbers you changed before are kept in the copy.
 4. **Choose a rule.** Open New opcode and look at the names. An opcode is the kind of rule. "New opcode" lists them all. For example, "Resize" changes the size of a box, "Rotate" turns it and "Fit width" fits it to a width. "Reset" starts again from the whole canvas and needs no numbers.
@@ -276,13 +276,13 @@ Change the list of rules that position and size the parts of a widget.
 11. **Remove a group.** Click Remove group. "Remove group" deletes the whole rule with all its numbers. The list keeps at least 1 group.
 12. **Go back to the original.** Click Restore stock program. "Restore stock program" discards your copy and shows the rules the widget came with. It does not ask first, so save the project before you use it on real work.
 
-## Native RUI: mappings and curves
+## Native RUI: curves
 
 Turn 1 number into another with a curve, and shape it key by key.
 
-1. **What a mapping is.** Click Mappings. A mapping is a curve that turns 1 number into another. For example, time goes in and a size comes out. Widgets use mappings for smooth movements and colour changes.
-2. **The table.** The table lists the curves of the widget. "Byte offset" says where a curve is stored and "Data count" how much data it has. "Word A", "Word B", "Target page" and "Target offset" are the raw numbers the game reads. You edit the curves themselves below the table.
-3. **Open a curve.** Click Linear curve byte 0. This curve came with the widget. Its name says what type it is and where it is stored. "Linear" means straight lines between the points.
+1. **What a curve is.** Click Curves. A curve turns 1 number into another. For example, time goes in and a size comes out. Widgets use curves for smooth movements and colour changes. The game calls them mappings.
+2. **The table.** "Details" at the bottom holds a table of the mappings. "Byte offset" says where a curve is stored and "Data count" how much data it has. "Word A", "Word B", "Target page" and "Target offset" are the raw numbers the game reads. You edit the curves themselves above the table.
+3. **Open a curve.** Click Linear curve 0. This curve came with the widget. Its name says what type it is and which number it has. "Linear" means straight lines between the points.
 4. **Read the graph.** The input runs from left to right and the result from bottom to top. The line below the graph shows the lowest and highest result. "Channel 1" is the first number the curve gives.
 5. **Change a key.** Open Key 1 and type 0.5 in Value 1. A key is 1 point of the curve. "Time" is the number that goes in and "Value 1" is the number that comes out. Open "Key 1" and change its value. The graph changes at once.
 6. **Keep the times in order.** Each key needs a higher "Time" than the key before it. If 2 keys are in the wrong order, the graph is replaced by "Curve times must be finite and strictly ordered. Correct the time to bring the graph back.
@@ -298,7 +298,7 @@ Turn 1 number into another with a curve, and shape it key by key.
 
 Look at the bytes of a widget and compare 2 widgets.
 
-1. **What a relocation is.** Click Relocations. A game file is divided into blocks called pages. A relocation is a link that says "the data for this place is over there". You cannot edit relocations here. The tool writes them again when it builds the widget.
+1. **What a relocation is.** Turn on Show every part, then click Relocations. A game file is divided into blocks called pages. A relocation is a link that says "the data for this place is over there". You cannot edit relocations here. The tool writes them again when it builds the widget.
 2. **Read a link.** "Source page" and "Source offset" say where the link is stored. "Target page" and "Target offset" say where it points. "No records in this project." means the widget has no links.
 3. **Open a data block.** "Raw sections" lists the data blocks of the widget with their sizes. All files are made of bytes, and each byte is a number from 0 to 255. Click a block to see its bytes.
 4. **Raw sections.** Read the bytes

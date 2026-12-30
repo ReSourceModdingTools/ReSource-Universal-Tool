@@ -1,3 +1,4 @@
+#include "foundation/dialogs.hpp"
 #include "map_editor_internal.hpp"
 #include "formats/rb_ai_navigation.hpp"
 #include "engine/code_editor.hpp"

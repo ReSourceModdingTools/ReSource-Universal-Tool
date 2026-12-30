@@ -359,6 +359,10 @@
  // recognizable. share: how many get it next to 1 who keeps the look of his role. When the level has not loaded the model
  // or it lacks the skins, the others share its men.
  "bodies": [
+  // The bodies the game made for 1 weapon. Without these a Grunt spawned as a machine gunner could become a sniper.
+  { "id": "machine_gunner", "models": ["_grunt_lmg"], "role": "lmg" },
+  { "id": "submachine_gunner", "models": ["_grunt_smg"], "role": "smg" },
+  { "id": "shotgunner", "models": ["_grunt_shotgun"], "role": "shotgunner" },
   { "id": "tf1_imc_rifleman", "models": ["imc_grunt_battle_rifle"], "role": "rifleman",
     "joins": { "type": "npc_soldier_tf1_imc_grunt", "beside": ["imc_grunt_"], "share": 1 } },
   { "id": "tf1_imc_captain", "models": ["imc_grunt_captain"], "role": "comms",

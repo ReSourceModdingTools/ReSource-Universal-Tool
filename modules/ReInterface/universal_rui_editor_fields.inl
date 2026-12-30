@@ -1,6 +1,7 @@
 // Set by the tutorial request handler in universal_rui_ui.inl. Empty when no tutorial runs.
 inline std::string ruiTutorialSection;          // a part of the list to show
 inline std::string ruiShownSection;             // the part on screen, so a tutorial can put it back
+inline bool ruiShowEveryPart = false;           // the technical parts are in the list as well
 inline std::vector<std::string> ruiTutorialRows; // rows to open once
 inline bool ruiBindingOpen = false;             // the Native image binding window is open
 inline void rui_tutorial_open(std::string_view row)

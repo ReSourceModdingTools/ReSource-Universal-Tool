@@ -87,6 +87,60 @@ class Types(Folder):
         self.assertEqual(script.read_text(), 'const asset A = $"mdl/ports/one.rmdl"\n')
 
 
+class PortSteps(Folder):
+    """What every NPC mod does to its models between the conversion and the pak."""
+
+    def ported(self, routes_of_source, routes_of_other=None):
+        import universal_tf2port as tf2port
+        from weapons import sequence_effects, source_files
+
+        made, calls = [], {}
+
+        class Effects:
+            def __init__(self, models, files, **options):
+                made.append((models, options))
+
+            def link(self, manifests):
+                return [m + '+effects' for m in manifests]
+
+            def paks(self, routes):
+                return ['effects.rpak']
+
+        def port_models(names, folder, pack, **options):
+            calls.update(options, names=names)
+            return {name: 'mdl/' + name for name in names}
+
+        files = lambda tools, source, work: SimpleNamespace(names=source.routes)  # noqa: E731
+        own, other = SimpleNamespace(routes=routes_of_source), routes_of_other and SimpleNamespace(routes=routes_of_other)
+        job = SimpleNamespace(game=self.game, work=self.top / 'work', sources={'one': self.top}, report=lambda text: None)
+        self.write(self.mod / 'scripts/vscripts/a.gnut', '$"@models/a.mdl@"\n')
+        with mock.patch.multiple(tf2port, Tools=mock.DEFAULT, Source=lambda *_: own, port_models=port_models), \
+                mock.patch.object(sequence_effects, 'SequenceEffects', Effects), mock.patch.object(source_files, 'SourceFiles', files):
+            npc_mods.port(job, self.mod, 'pack', change=lambda manifests: [m + '+first' for m in manifests], particles=other)
+        return made, calls, own, other
+
+    def test_the_sequences_start_converted_effects_and_only_a_client_loads_them(self):
+        made, calls, own, _ = self.ported({'particles/a.pcf': 0})
+        ((models, options),) = made
+        self.assertEqual((models, options['source'], options['namespace']), (['models/a.mdl'], own, 'resource/pack'))
+        self.assertEqual(calls['change'](['m']), ['m+first+effects'])
+        self.assertEqual(calls['drawn']({}), ['effects.rpak'])
+
+    def test_a_game_without_effects_takes_those_of_the_other_one(self):
+        made, _, own, other = self.ported({'models/a.mdl': 0}, {'particles/a.pcf': 0})
+        self.assertEqual((made[0][1]['source'], made[0][1]['animated']), (other, own))
+        made, calls, *_ = self.ported({'models/a.mdl': 0})
+        self.assertEqual((made, calls['drawn'], calls['change'](['m'])), ([], None, ['m+first']))
+
+
+class PluginWeapons(unittest.TestCase):
+    def test_no_weapon_of_a_plugin_copies_the_route_of_a_ported_model(self):
+        # A route holds a hash and is made by the port. A copy goes stale, and the mod that has the model names it anyway.
+        files = list((ROOT / 'plugins').rglob('scripts/weapons/*.txt'))
+        self.assertTrue(files)
+        self.assertEqual([p.name for p in files if 'mdl/ports/' in p.read_text(encoding='utf-8')], [])
+
+
 class Scripts(unittest.TestCase):
     def test_edit_stays_in_its_function_and_applies_once(self):
         edits = [{'in': 'Two', 'at': '^int a = 1$', 'do': 'after', 'text': ['\tint c = 3']},
@@ -408,19 +462,16 @@ class WeakSpots(unittest.TestCase):
 
 
 class Looks(unittest.TestCase):
-    def test_the_profile_the_menu_and_the_rules_name_the_same_skins(self):
+    def test_the_profile_and_the_recolor_rules_name_the_same_skins(self):
         """A name the model does not have would silently leave the original skin."""
         profile = ROOT / 'plugins/npc_intellect/profile/outfit.json'
         text = re.sub(r'(?m)^\s*//.*$', '', profile.read_text(encoding='utf-8'))
-        menu = (ROOT / 'plugins/npc_intellect/dev/dev_menu.gnut').read_text(encoding='utf-8')
-        menu = {name: json.loads(f'[{skins}]') for name, skins in re.findall(r'DevMenu_Skin\( "[^"]+", "(\w+)", \[ (.*?) \] \)', menu)}
         rules = [json.loads(p.read_text(encoding='utf-8')) for p in (ROOT / 'modules/RePort/porting/recolor_rules').glob('*.json')]
         looks = {Path(m).stem: [v.get('skin', k) for k, v in r['variants'].items()] for r in rules for m in r['models']}
         rows = json.loads(text)['skins']
-        self.assertEqual([r['id'] for r in rows], list(menu))
+        self.assertTrue(rows)
         for row in rows:
             names = [name for name in row['shares'] if name]
-            self.assertEqual(names, menu[row['id']])
             routes = [*row.get('swap', {}).values(), *(m for m in row['models'] if m.endswith('.rmdl'))]
             self.assertTrue(routes)
             for stem in {Path(route).stem for route in routes} & looks.keys():
@@ -580,6 +631,43 @@ class SharedLibraries(Folder):
             project_execution._admit_reuse(name, entry, wanted, routes, wanted.profile)
         with self.assertRaisesRegex(ValueError, 'target/profile differs'):
             project_execution._admit_reuse(name, entry, wanted, routes, wanted.profile | {'adapt_slide': True})
+
+
+class HookListTests(unittest.TestCase):
+    """NPC Intellect refuses a detour that hooks.json does not list for the module, or that 2 modules ask for."""
+
+    PLUGIN = ROOT / 'plugins/npc_intellect'
+    COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*')
+    CALL = re.compile(r'\bsubscribe\(\s*(?:"(\w+)"|(\w+))')
+    # A module may wrap subscribe: a function whose site parameter goes on to it.
+    WRAPPER = re.compile(r'\bvoid (\w+)\([^)]*\bconst char\* site\b[^)]*\)\s*\{[^}]*\bsubscribe\(site\b')
+
+    def asked(self, path):
+        text = self.COMMENT.sub(lambda found: found[1] or '', path.read_text(encoding='utf-8'))
+        constants = dict(re.findall(r'\bchar (\w+)\[\]\s*=\s*"(\w+)"', text))
+        sites = set()
+        for literal, name in self.CALL.findall(text):
+            if literal or name != 'site':
+                sites.add(literal or constants[name])
+        for wrapper in self.WRAPPER.findall(text):
+            sites.update(re.findall(rf'\b{wrapper}\((?:\w+,\s*)?"(\w+)"', text))
+        return sites
+
+    def test_every_detour_is_listed_for_its_module(self):
+        listed = {row['name']: row.get('hooks', []) for row in json.loads(self.COMMENT.sub(
+            lambda found: found[1] or '', (self.PLUGIN / 'profile/hooks.json').read_text(encoding='utf-8')))['modules']}
+        owners = {}
+        for path in sorted(self.PLUGIN.rglob('*.cpp')):
+            if path.parent.name == 'core':
+                continue
+            module = path.stem.removesuffix('_module')
+            if module not in listed:
+                module = path.parent.name
+            for site in self.asked(path):
+                with self.subTest(module=module, site=site):
+                    self.assertIn(site, listed.get(module, []))
+                    self.assertEqual(owners.setdefault(site, module), module)
+        self.assertGreater(len(owners), 0)
 
 
 if __name__ == '__main__':

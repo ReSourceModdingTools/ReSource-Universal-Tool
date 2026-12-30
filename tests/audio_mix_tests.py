@@ -31,20 +31,30 @@ def bus(index, parent, gain=0.0, name=None, effects=(), outputs=()):
 LEGACY = [bus(0, 0, name='Master'), bus(1, 0, 4, 'guns'), bus(2, 1, 8, 'rifle'), bus(3, 1, 0, 'pistol'),
           bus(4, 0, 2, 'room', ['Reverb']), bus(5, 4, 3, 'room send'), bus(6, 0, 0, 'lonely')]
 TARGET = [bus(0, 0), bus(1, 0, -2), bus(2, 1, 3), bus(3, 0, 9, effects=['Reverb']), bus(4, 3), bus(5, 0, -96, outputs=[(1, 1)])]
-PAIRS = [(['rifle', 'room send'], [2, 4], 26)] * 3 + [(['rifle'], [1], 25)]
+PAIRS = [(['rifle', 'room send'], [2, 4], 26, False)] * 3 + [(['rifle'], [1], 25, False), (['rifle'], [], 4, True)]
+EVENTS = {'rifle_loop': [4, 4], 'rifle_shot': [26, 7, 26]}
 
 
 class Buses(unittest.TestCase):
     def setUp(self):
-        self.map = mix.BusMap(LEGACY, TARGET, PAIRS)
+        self.map = mix.BusMap(LEGACY, TARGET, PAIRS, EVENTS)
 
     def test_the_events_both_games_have_decide(self):
-        self.assertEqual((self.map.place('rifle'), self.map.voice('rifle')), (2, 26))
+        self.assertEqual((self.map.place('rifle'), self.map.voice('rifle', False)), (2, 26))
         self.assertEqual(self.map.place('room send'), 4)
 
     def test_a_bus_without_an_event_goes_where_its_relatives_went(self):
         self.assertEqual(self.map.place('guns'), 1)
-        self.assertEqual((self.map.place('pistol'), self.map.voice('pistol')), (1, 26))
+        self.assertEqual((self.map.place('pistol'), self.map.voice('pistol', False)), (1, 26))
+
+    def test_a_sound_has_the_voice_class_of_its_own_event(self):
+        self.assertEqual(self.map.voice('rifle', False, 'Rifle_Loop', 4, 5), 4)  # other layers in Season 3
+        self.assertEqual(self.map.voice('rifle', False, 'rifle_shot', 1, 3), 7)
+
+    def test_a_loop_only_titanfall_2_has_is_not_in_the_class_of_the_shots(self):
+        self.assertEqual(self.map.voice('rifle', True, 'new_loop'), 4)
+        self.assertEqual(self.map.voice('rifle', False, 'new_shot'), 26)
+        self.assertEqual(self.map.voice('pistol', True, 'new_loop'), 4)
 
     def test_the_volume_the_buses_differ_by_is_given_back(self):
         self.assertEqual(self.map.lift('rifle', 2), 12 - 1)
@@ -88,6 +98,14 @@ class VoiceClass(unittest.TestCase):
         self.assertEqual(mix.route_layout(1, 0, []), (1, 0))
 
 
+def plain(voice):
+    """A voice class without where its bank keeps the name of the controller (+4 of an expression)."""
+    if isinstance(voice, tuple):
+        choices, (controller, raw) = voice
+        return choices, controller, raw[:4] + raw[8:]
+    return voice
+
+
 @unittest.skipUnless(GAME and TF2, 'RUT_TEST_GAME and RUT_TEST_TF2 name the games')
 class RealBanks(unittest.TestCase):
     def test_converted_events_match_the_originals(self):
@@ -103,6 +121,9 @@ class RealBanks(unittest.TestCase):
                  and not unsupported(source, source.event(n))]
         names, (_, languages, _) = sorted(fades)[::8], read_project(ship / 'audio.mprj')
         self.assertTrue(names)
+        general = (ship / 'general.mbnk').read_bytes()
+        own = {text(general, u32(general, 0x80) + ref).casefold(): [plain(mix.voice_class(raw[at : at + size], general)) for at, kind, size
+               in records(raw) if not kind] for ref, raw in event_records(general)}
         with tempfile.TemporaryDirectory(dir=rut_paths.WORKSPACE) as folder:
             made = export_map_events(bank, names, ship, 'rut_mix_test', Path(folder) / 'mod')
             buses = u32((Path(folder) / 'mod/audio/ship/audio.mprj').read_bytes(), 0xE8)  # with those the export added
@@ -119,6 +140,8 @@ class RealBanks(unittest.TestCase):
             for old, new in zip(before, after):
                 group, voice = 4 * u16(new, 0x72), mix.voice_class(new, data)
                 self.assertEqual(old[0x70:0x74], new[group + 0x78 : group + 0x7C], name)
+                if stock := own.get(name.casefold()):
+                    self.assertIn(plain(voice), stock, name)
                 for one in voice[0] if isinstance(voice, tuple) else [voice]:
                     self.assertLess(one, 0x100, name)
                 for kind, _, target in mix.routes_of(new):

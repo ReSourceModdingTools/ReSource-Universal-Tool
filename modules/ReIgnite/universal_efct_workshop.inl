@@ -102,8 +102,8 @@ void header_bar(const State &st)
         x += 4 * u;
         line(x);
         x += 9 * u;
-        const auto undoTip = d->history.can_undo() ? rsr::keys::hint("Undo " + d->history.undo_label(), "efct.undo") : "Undo";
-        const auto redoTip = d->history.can_redo() ? rsr::keys::hint("Redo " + d->history.redo_label(), "efct.redo") : "Redo";
+        const auto undoTip = s.history.can_undo() ? rsr::keys::hint("Undo " + s.history.undo_label(), "efct.undo") : "Undo";
+        const auto redoTip = s.history.can_redo() ? rsr::keys::hint("Redo " + s.history.redo_label(), "efct.redo") : "Redo";
         if (round_tool("undo", {x, y}, box, undoTip, can_undo()))
             undo();
         curved_arrow({x + box * .5f, y + box * .5f}, 10 * u, true, faded(kText, can_undo()));
@@ -145,8 +145,8 @@ void header_bar(const State &st)
     {
         const auto set = active_packages(st);
         const std::string label = s.loader.valid() ? "Loading packages"
-                                  : d && !s.sourcePackage.empty() && set->size() > 0
-                                      ? path_text(s.sourcePackage.filename())
+                                  : d && !d->source.empty() && set->size() > 0
+                                      ? path_text(d->source.filename())
                                       : counted(set->size(), "package", "packages");
         if (place(label, s.loader.valid() ? kHot : kDim, Face::Body, 16,
                   "See, add and clear the packages in use", "packages"))
@@ -156,7 +156,7 @@ void header_bar(const State &st)
     if (s.saver.valid())
         place(format("Writing RPak %.0f s", ImGui::GetTime() - s.saverStarted), kHot, Face::Body, 16, "Saving in the background",
               "writing");
-    if (s.dirty)
+    if (unsaved())
         place("Unsaved", kWarn, Face::Body, 16, "The document has unsaved changes", "unsaved");
     if (d)
     {

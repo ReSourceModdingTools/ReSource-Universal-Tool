@@ -1,6 +1,7 @@
 // Shared declarations for the ReSearch frontend translation units (split from imgui_gui.cpp).
 #pragma once
 #include "engine/texture_streaming.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/local_folder.hpp"
 #include "formats/game_material_packages.hpp"

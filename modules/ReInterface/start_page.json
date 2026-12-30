@@ -1,28 +1,37 @@
 {
-    "samples": [
-        {
-            "name": "dataknife_upper_panel",
-            "arguments": {
-                "hackStartTime": 1,
-                "hackEndTime": 11,
-                "stageDuration": 2,
-                "currentStageDuration": 2,
-                "accStageTime": 8,
-                "stageCounter": 3,
-                "CounterWidget1__finalDigit": 14,
-                "CounterWidget2__finalDigit": 12
-            }
+    "packages": [
+        "r2/paks/Win64/ui(*).rpak"
+    ],
+    "samples": {
+        "dataknife_upper_panel": {
+            "hackStartTime": 4,
+            "hackEndTime": 18,
+            "stageDuration": 3,
+            "@changes": [
+                { "time": 10.2, "arguments": { "stageDuration": 4 } },
+                { "time": 10.4, "arguments": { "stageDuration": 5 } }
+            ]
         },
-        {
-            "name": "dataknife_lower_panel",
-            "arguments": {
-                "hackStartTime": 1,
-                "hackEndTime": 11,
-                "stageDuration": 2,
-                "currentStageDuration": 2,
-                "accStageTime": 8,
-                "stageCounter": 3
-            }
-        }
-    ]
+        "dataknife_lower_panel": {
+            "hackStartTime": 4,
+            "hackEndTime": 18,
+            "stageDuration": 3
+        },
+        "champion_screen": {},
+        "gc_solo_iron_crown_badge_pathfinder": {},
+        "gc_elite_badge_wraith": {},
+        "gc_elite_badge": {},
+        "badge_warlord": {},
+        "lstar_screens": {},
+        "arctool_panel": {},
+        "skyway_injector_screen": {}
+    },
+    "places": {
+        "screen": { "try": ["dataknife_upper_panel", "gc_elite_badge", "arctool_panel"] },
+        "plane": { "try": ["champion_screen", "skyway_injector_screen", "dataknife_upper_panel"] },
+        "sphere": { "try": ["gc_solo_iron_crown_badge_pathfinder", "badge_warlord", "arctool_panel"] },
+        "layers": { "try": ["dataknife_lower_panel", "gc_elite_badge_wraith", "gc_elite_badge"] },
+        "watch": { "try": ["lstar_screens", "dataknife_upper_panel"] },
+        "port": { "compare_games": true, "try": ["arctool_panel", "dataknife_upper_panel", "lstar_screens"] }
+    }
 }

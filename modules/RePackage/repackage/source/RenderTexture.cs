@@ -28,7 +28,7 @@ internal static partial class RenderAssets
         return (image.Width, image.Height);
     }
 
-    internal static void EncodeTexture(AssetInput input, PakBuilder builder, bool forceResident = false)
+    internal static void EncodeTexture(AssetInput input, PakBuilder builder, bool forceResident = false, bool residentByDefault = false)
     {
         string path = input.Resolve(Path.ChangeExtension(input.Path, ".dds"));
         if (new FileInfo(path).Length > TextureMemoryLimit)
@@ -64,7 +64,7 @@ internal static partial class RenderAssets
             throw new InvalidDataException("DDS payload size differs from the declared array and tightly packed mip sizes.");
 
         var (optionalMips, mandatoryMips) = TexturePartition(input, meta, rawSizes, image.Slices,
-            forceResident || Boolean(Option(input, meta, "disableStreaming"), "disableStreaming"));
+            forceResident || Boolean(Option(input, meta, "disableStreaming"), "disableStreaming"), residentByDefault);
         if (input.Version == 7)
         {
             // Legacy RPaks have a single streaming namespace. The source order of
@@ -146,7 +146,7 @@ internal static partial class RenderAssets
         }
     }
 
-    private static (int Optional, int Mandatory) TexturePartition(AssetInput input, JsonElement meta, int[] rawSizes, int slices, bool resident)
+    private static (int Optional, int Mandatory) TexturePartition(AssetInput input, JsonElement meta, int[] rawSizes, int slices, bool resident, bool residentByDefault)
     {
         if (resident || rawSizes.Length == 1)
             return (0, 0);
@@ -175,6 +175,8 @@ internal static partial class RenderAssets
             }
             return (optional, mandatory);
         }
+        if (residentByDefault)
+            return (0, 0);
         int streamed = rawSizes.Take(rawSizes.Length - 1).Count(size => (long)size * slices > LargestResidentMipBytes);
         return (Math.Max(0, streamed - 2), Math.Min(streamed, 2));
     }

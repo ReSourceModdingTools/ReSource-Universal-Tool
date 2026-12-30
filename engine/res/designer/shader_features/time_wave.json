@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "time_wave",
   "label": "Wave",
-  "category": "Animation",
+  "category": "UV and animation",
   "description": "A periodic value over time.",
   "params": [
     {

@@ -308,6 +308,7 @@ struct Preview
     float width = 0.f, height = 0.f;
     float framedAspect = 0.f; // width over height of what the canvas last framed
     std::string error, resourceError, targetName, liveState, liveNotice;
+    std::string evaluationError; // why its callback gave no values, so that it shows the stored ones
     fs::path liveStateFile;
     int targetJob = -1;
     bool loading = false, unresolved = false;

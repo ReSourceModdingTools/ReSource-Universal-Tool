@@ -10,6 +10,11 @@ enum class AtlasMode
 };
 // The largest 2D texture edge D3D11 accepts (D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION; atlas.cpp asserts the match).
 inline constexpr unsigned atlas_dimension_limit = 16384;
+// UI images the game can hold at the same time, over all loaded sheets.
+constexpr unsigned atlas_ui_capacity(bool expanded)
+{
+    return expanded ? 32768 : 8192;
+}
 struct AtlasOptions
 {
     AtlasMode mode = AtlasMode::ui;
@@ -19,6 +24,7 @@ struct AtlasOptions
     float duration = 1;
     bool srgb = true, loop = true, expanded_ui_registry = false;
     unsigned existing_ui_entries = 0;
+    bool operator==(const AtlasOptions &) const = default;
 };
 struct AtlasImage
 {
@@ -47,6 +53,16 @@ Bytes atlas_dds(unsigned width, unsigned height, std::span<const std::uint8_t> r
 std::string atlas_metadata(const AtlasResult &, std::string_view name);
 void export_atlas(const AtlasResult &, const fs::path &new_directory, std::string_view name,
                   std::vector<OutputFile> companions = {});
+// A saved sheet, read from the .atlas.json that export_atlas writes: its settings and images, ready to edit again.
+struct SavedAtlas
+{
+    AtlasOptions options;
+    std::string name;
+    std::vector<fs::path> sources; // the image files in the order of the sheet, each once
+    std::vector<std::string> names; // the name of each file's image
+    std::vector<std::string> missing; // images whose file is gone
+};
+SavedAtlas open_atlas(const fs::path &file);
 int run_atlas_cli(const std::vector<std::string> &);
 void test_atlas();
 }

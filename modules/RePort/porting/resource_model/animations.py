@@ -14,10 +14,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
 
-from .concurrency import memory_byte_budget, INT32_FORMAT_MAX
 from .binary import Reader
 from .sequence_fixups import read_weight_fixups, validate_weight_fixups
-from .format_profiles import studio, studio_shift_from, rseq_field_max
+from .format_profiles import limit, studio, studio_shift_from, rseq_field_max
 
 
 class AnimationError(ValueError):
@@ -99,7 +98,7 @@ def _resolved_window_events(sequence, window_settings):
 
 
 def apply_event_policy(sequence, *, event_policy='preserve', conversion_report=None):
-    """Explicit optional event omission with bounded complete removal receipts.
+    """Explicit optional event omission with complete removal receipts.
 
     Windows whose settings asset the policy lists are kept; the others are omitted and listed in the receipt.
     """
@@ -120,17 +119,13 @@ def apply_event_policy(sequence, *, event_policy='preserve', conversion_report=N
         if event.name in _OMITTED_EVENT_NAMES and index not in kept
     ]
     previous = conversion_report.get('removed_events', [])
-    used = conversion_report.get('event_policy_receipt_bytes', 0)
-    if not isinstance(previous, list) or type(used) is not int or not 0 <= used:
-        raise AnimationError('Removed event receipt exceeds record/resource budget')
+    if not isinstance(previous, list):
+        raise AnimationError('Removed event receipt is not a list')
     rows = []
     for index, event in selected:
         if not math.isfinite(event.cycle):
             raise AnimationError('Nonfinite filtered event cycle')
         options = bytes(event.options)
-        used += 256 + 6 * (len(sequence.name.encode('utf8')) + len(event.name.encode('utf8'))) + 2 * len(options)
-        if used > 64 * 1024**2:
-            raise AnimationError('Removed event receipt exceeds byte resource budget')
         rows.append(
             {
                 'sequence': sequence.name,
@@ -143,7 +138,6 @@ def apply_event_policy(sequence, *, event_policy='preserve', conversion_report=N
             }
         )
     conversion_report.setdefault('removed_events', []).extend(rows)
-    conversion_report['event_policy_receipt_bytes'] = used
     if window_settings is not None:
         conversion_report['kept_window_events'] = conversion_report.get('kept_window_events', 0) + len(kept)
     removed = {index for index, _ in selected}
@@ -151,8 +145,8 @@ def apply_event_policy(sequence, *, event_policy='preserve', conversion_report=N
 
 
 def _output_budget(value):
-    if type(value) is not int or not 0 <= value <= OUTPUT_BUDGET_MAX:
-        raise AnimationError(f'output resource budget must be an integer from 0 to {OUTPUT_BUDGET_MAX} bytes')
+    if type(value) is not int or not 0 <= value <= FILE_BYTES:
+        raise AnimationError(f'the output size limit must be a whole number from 0 to {FILE_BYTES} bytes')
     return value
 
 
@@ -174,10 +168,7 @@ def _selected_source_indices(sequence_indices, count):
     return selected
 
 
-# RSEQ lengths/offsets are int32 fields; outputs must also fit in measured memory.
-OUTPUT_BUDGET_MAX = memory_byte_budget(INT32_FORMAT_MAX)
-# One baked world sample = 3x4 float64 matrix (96 bytes) in memory.
-_WORLD_SAMPLE_BYTES = 96
+FILE_BYTES = limit('file_bytes')
 
 
 def _count(n, bound=None):
@@ -190,41 +181,11 @@ def _count(n, bound=None):
     return n
 
 
-def _resource_ledger(reader):
-    if not hasattr(reader, '_animation_resource_ledger'):
-        reader._animation_resource_ledger = {'strings': 0, 'payloads': 0}
-    return reader._animation_resource_ledger
-
-
-def _animation_string(reader, offset):
-    value = reader.cstring(offset)
-    ledger = _resource_ledger(reader)
-    ledger['strings'] += len(value.encode('utf-8')) + 1
-    if ledger['strings'] > OUTPUT_BUDGET_MAX:
-        raise AnimationError('animation string expansion resource budget exceeded')
-    return value
-
-
-def _copy_animation_payload(reader, offset, size):
-    ledger = _resource_ledger(reader)
-    if size > OUTPUT_BUDGET_MAX - ledger['payloads']:
-        raise AnimationError('animation encoded payload resource budget exceeded')
-    ledger['payloads'] += size
-    return reader.slice(offset, size)
-
-
-def _related_payload_reader(data, owner):
-    reader = Reader(data)
-    reader._animation_resource_ledger = _resource_ledger(owner)
-    return reader
-
-
-def _charge_auxiliary_resources(state, frames, rules, movement):
-    state[0] += rules
-    state[1] += frames * (rules * 6 + (4 if movement else 0))
-    # Expanded scalars are held as 8-byte floats: bound by the measured memory budget.
-    if state[1] * 8 > OUTPUT_BUDGET_MAX:
-        raise AnimationError('animation auxiliary expansion resource budget exceeded')
+def _held_samples(count, size):
+    """1 run of a compressed channel covers up to 255 samples, so a damaged count is seen by the size of the file."""
+    if count > 255 * size:
+        raise AnimationError(f'animation declares {count} samples, more than its {size} bytes can hold')
+    return count
 
 
 @dataclass
@@ -285,7 +246,7 @@ def _check_raw_ik_window(frames, first, start, end):
     # windows retain their stored end>1 representation and the same span.
     if (
         type(frames) is not int
-        or not 1 <= frames <= 1000000
+        or frames < 1
         or type(first) is not int
         or not 0 <= first < frames
         or not all(math.isfinite(value) for value in (start, end))
@@ -302,7 +263,7 @@ def _check_raw_ik_window(frames, first, start, end):
 def _compressed_ik_sample_count(frames, first, start, end):
     if (
         type(frames) is not int
-        or not 1 <= frames <= 1000000
+        or frames < 1
         or type(first) is not int
         or not 0 <= first < frames
         or not all(math.isfinite(value) for value in (start, end))
@@ -315,7 +276,9 @@ def _compressed_ik_sample_count(frames, first, start, end):
     # The native S3 consumer clamps against end-start without a one-cycle
     # restriction. An end past 2 cycles only stores samples that no cycle reaches.
     span = struct.unpack('<f', struct.pack('<f', (frames - 1) * difference))[0]
-    return _count(math.ceil(span) + 1, 16000000)  # The sample budget of 1 animation, see build_sequences.
+    if span >= FILE_BYTES:
+        raise AnimationError('IK error window is longer than an int32 sample number reaches')
+    return _count(math.ceil(span) + 1)
 
 
 def _source_ik_grid_count(frames, first, start, end):
@@ -345,7 +308,7 @@ def _ik_aux_shape(frames, first, cycles):
         return _compressed_ik_sample_count(frames, first, start, end), 0
     if (
         type(frames) is not int
-        or not 1 <= frames <= 1000000
+        or frames < 1
         or type(first) is not int
         or not 0 <= first < frames
         or not all(math.isfinite(x) and 0 <= x <= 1 for x in cycles)
@@ -356,8 +319,8 @@ def _ik_aux_shape(frames, first, cycles):
     f32 = lambda x: struct.unpack('<f', struct.pack('<f', x))[0]
     coordinate = f32(f32(f32(end - start) * (frames - 1)) + first)
     index = int(coordinate) - first
-    if not -65536 <= index < 0:
-        raise AnimationError('backwards IK signed table exceeds bounded profile')
+    if index >= 0:
+        raise AnimationError('backwards IK window does not start before its table')
     return 1, index
 
 
@@ -374,15 +337,13 @@ def _source_ik_native_pair(data, offset, frame):
     if valid == total == 1:
         value = r.i16(offset + 2)
         return value, value
-    steps = 0
     while total <= frame:
         frame -= total
         offset += 2 + valid * 2
         valid, total = r.unpack('<BB', offset)
-        steps += 1
         if not total:
             return 0, 0
-        if not valid or valid > total or steps > 1000000:
+        if not valid or valid > total:
             raise AnimationError('invalid native IK sample progress')
     if valid > frame + 1:
         return r.i16(offset + 2 + 2 * frame), r.i16(offset + 4 + 2 * frame)
@@ -407,8 +368,6 @@ def _source_ik_native_single(data, offset, frame):
         frame -= total
         offset += 2 + valid * 2
         steps += 1
-        if steps > 1000000:
-            raise AnimationError('invalid native IK sample progress')
 
 
 def _source_ik_signed_sections(data, base, offsets, first_section, fraction=0.0):
@@ -448,7 +407,7 @@ def _validate_compressed_ik_errors(value, count, first_section=0):
             type(axes.interval) is not int
             or axes.interval <= 0
             or axes.first_section != first_section
-            or (first_section != 0 and (axes.interval != 1 or not -65536 <= first_section < 0))
+            or (first_section != 0 and (axes.interval != 1 or first_section >= 0))
             or len(axes.sections) != (count - 1) // axes.interval + 1 - first_section
         ):
             raise AnimationError('compressed IK section count differs from its influence window')
@@ -481,7 +440,7 @@ def _validate_raw_ik_payload(payload, frames):
 
 def _read_raw_ik_errors(reader, offset, frames, first, start, end):
     count = _check_raw_ik_window(frames, first, start, end)
-    payload = _copy_animation_payload(reader, offset, count * 28)
+    payload = reader.slice(offset, count * 28)
     return RawIKErrors(count, _validate_raw_ik_payload(payload, count))
 
 
@@ -537,7 +496,7 @@ _SCALARS = [12, 16, 20, *range(32, 56, 4), *range(68, 148, 4), 180, 192, 196]
 
 def _name(r, base, field):
     delta = r.i32(base + field)
-    return _animation_string(r, base + delta) if delta else ""
+    return r.cstring(base + delta) if delta else ""
 
 
 def _validate_ik_lock(record):
@@ -661,8 +620,8 @@ def inspect_source_hierarchies(data, *, payload_preview_bytes=0):
     no hierarchy descriptor; only the explicit sampled policy evaluates it.
     """
     r = Reader(data)
-    if type(payload_preview_bytes) is not int or not 0 <= payload_preview_bytes <= 4096:
-        raise AnimationError('hierarchy payload preview must be an integer from0 to4096')
+    if type(payload_preview_bytes) is not int or payload_preview_bytes < 0:
+        raise AnimationError('hierarchy payload preview must be a whole number of bytes')
     if r.slice(0, 4) != b"IDST" or r.i32(4) not in (48, 49, 52, 53):
         raise AnimationError("unsupported hierarchy source profile")
     profile53 = r.i32(4) == 53
@@ -776,8 +735,9 @@ def decode_rle_section(data, offset, bone_count, frames, *, rest_pose=None, addi
     _count(bone_count)  # 4 bits of flags each, bounded where they are read
     if rest_pose is not None and len(rest_pose) != bone_count:
         raise AnimationError('rest_pose bone count differs from animation')
-    if frames < 1 or frames * bone_count > 16000000:
-        raise AnimationError('RLE sample budget exceeded')
+    if frames < 1:
+        raise AnimationError('RLE section has no frames')
+    _held_samples(frames, r.size)
     _section_bytes(r, offset, bone_count, frames)
     flag_size = ((bone_count + 3) // 2) & ~1
     flags = r.slice(offset, flag_size)
@@ -890,14 +850,14 @@ def _section_bytes(r, p, bones, frames=1):
                 if cursor > end + size:
                     raise AnimationError("bone channel header exceeds owning track")
             end += size
-    return _copy_animation_payload(r, p, end - p)
+    return r.slice(p, end - p)
 
 
 def _aux_sections(r, base, table, interval, channels, frames, *, compact=False, first_section=0):
     if interval <= 0:
         raise AnimationError("invalid auxiliary section interval")
     sections = []
-    if first_section and (compact or interval != 1 or channels != 6 or frames != 1 or not -65536 <= first_section < 0):
+    if first_section and (compact or interval != 1 or channels != 6 or frames != 1 or first_section >= 0):
         raise AnimationError('unsupported signed auxiliary section table')
     for section in range(first_section, (frames - 1) // interval + 1):
         p = base + (_compact_offset(r.u16(table + section * 2)) if compact else r.i32(table + section * 4))
@@ -911,7 +871,7 @@ def _aux_sections(r, base, table, interval, channels, frames, *, compact=False, 
                 raise AnimationError("auxiliary track overlaps offset table")
             cursor = _compressed_end(r, p + delta, desired, r.size)
             end = max(end, cursor)
-        sections.append(_copy_animation_payload(r, p, end - p))
+        sections.append(r.slice(p, end - p))
     return EncodedAux(interval, sections, first_section)
 
 
@@ -923,7 +883,7 @@ def _compact_offset(word):
 
 def _compact_name(r, base, field):
     word = r.u16(base + field)
-    return _animation_string(r, base + _compact_offset(word)) if word else ""
+    return r.cstring(base + _compact_offset(word)) if word else ""
 
 
 def _rest_bone(rest_pose, bone, *, required):
@@ -1000,11 +960,10 @@ def bake_rigid_world_pose_samples(
     if (
         frame_count < 1
         or not bones
-        or frame_count * bones * _WORLD_SAMPLE_BYTES > OUTPUT_BUDGET_MAX
         or rest_pose is None
         or len(rest_pose) != bones
     ):
-        raise AnimationError('world-pose bake has invalid dimensions or sample budget')
+        raise AnimationError('world-pose bake has invalid dimensions')
     if any(
         type(parent) is not int or parent < -1 or parent >= bones or parent == bone
         for bone, parent in enumerate(parents)
@@ -1143,8 +1102,8 @@ def decode_datapoint_section(
     bones = _count(bone_count)  # 4 bits of flags each, bounded where they are read
     if rest_pose is not None and len(rest_pose) != bones:
         raise AnimationError('rest_pose bone count differs from animation')
-    if frames < 1 or frames * bones > 16000000:
-        raise AnimationError("datapoint sample budget exceeded")
+    if frames < 1:
+        raise AnimationError("datapoint section has no frames")
     flag_size = ((bones + 3) // 2) & ~1
     flags = r.slice(offset, flag_size)
     cursor = offset + flag_size
@@ -1265,7 +1224,7 @@ def decode_datapoint_section(
 
 
 def _sampled_sections(
-    anim, bones, samples, report, *, codec='datapoint', maximum_bytes=OUTPUT_BUDGET_MAX, compression_error=None
+    anim, bones, samples, report, *, codec='datapoint', maximum_bytes=FILE_BYTES, compression_error=None
 ):
     """Quantize decoded target-relative samples into independently sized RLE."""
     interval = 61 if anim.frames > 61 else 0
@@ -1565,7 +1524,6 @@ def _parse_compact_rseq(
         raise AnimationError("compact blend grid disagrees with blend count")
     refs = r.unpack('<' + 'H' * n, _compact_offset(r.u16(42)))
     unique = {}
-    auxiliary_resources = [0, 0]
     for reference in refs:
         p = _compact_offset(reference)
         if p in unique:
@@ -1573,8 +1531,8 @@ def _parse_compact_rseq(
             continue
         r.slice(p, 48 if latest else 40)
         fps, flags, frames = r.unpack('<fii', p)
-        if frames < 1 or frames * bones > 16000000 or not math.isfinite(fps) or fps <= 0:
-            raise AnimationError("invalid compact animation duration/sample budget")
+        if frames < 1 or not math.isfinite(fps) or fps <= 0:
+            raise AnimationError("invalid compact animation duration")
         is_datapoint = bool(flags & 0x200000)
         if is_datapoint and flags & 0x20000 and datapoint_mode != 'sampled':
             raise AnimationError("unsupported compact datapoint animation codec")
@@ -1594,7 +1552,6 @@ def _parse_compact_rseq(
         if latest and r.slice(p + 18, 4) != bytes(4):
             raise AnimationError("unsupported compact animation reserved bytes")
         anim = Animation(_compact_name(r, p, 12), fps, flags, frames, [], interval)
-        _charge_auxiliary_resources(auxiliary_resources, frames, r.u16(p + (16 if latest else 20)), bool(r.u16(p + 14)))
         if r.u16(p + 14):
             q = p + _compact_offset(r.u16(p + 14))
             if is_datapoint:
@@ -1658,7 +1615,7 @@ def _parse_compact_rseq(
             if flags & 0x20000:
                 if animation_data is None or guid not in animation_data:
                     raise AnimationError(f"ASQD animation asset required: {guid:016x}")
-                sections_reader = _related_payload_reader(animation_data[guid], r)
+                sections_reader = Reader(animation_data[guid])
                 payload_offset = 0
             elif guid:
                 raise AnimationError("ASQD reference on animation without valid flag")
@@ -1712,7 +1669,7 @@ def _parse_compact_rseq(
                 if delta is not None and delta < 0:
                     if external is None:
                         raise AnimationError("external compact sequence data required")
-                    reader, offset = _related_payload_reader(external, r), -1 - delta
+                    reader, offset = Reader(external), -1 - delta
                 elif delta is not None:
                     reader, offset = (sections_reader, delta) if latest else (r, p + delta)
             else:
@@ -1868,7 +1825,6 @@ def parse_rseq(
     if not r.i32(base + 56) and all(not ref or not r.i32(base + ref + 16) for ref in refs):
         refs = ()  # a sequence without an animation: its descriptor has 0 frames
     unique = {}
-    auxiliary_resources = [0, 0]
     for relative in refs:
         p = base + relative
         if p in unique:
@@ -1888,7 +1844,7 @@ def parse_rseq(
         if frames < 1 or not math.isfinite(fps) or fps <= 0:
             raise AnimationError("invalid animation duration")
         anim = Animation(_name(r, p, 4), fps, r.i32(p + 12), frames, [], interval)
-        _charge_auxiliary_resources(auxiliary_resources, frames, _count(r.i32(p + 36), r), bool(r.i32(p + 28)))
+        _count(r.i32(p + 36), r)
         if r.i32(p + 20):
             anim.legacy_movements = _movement_records(r, p + r.i32(p + 24), r.i32(p + 20), frames)
         if r.i32(p + 28):
@@ -1939,8 +1895,6 @@ def parse_rseq(
             lengths = ([interval] * ((frames - 1) // interval) + [(frames - 1) % interval, 1]) if interval else [frames]
         count = len(lengths)
         _count(count, r)
-        if frames * bones > 16000000:
-            raise AnimationError("animation sample budget exceeded")
         if interval and not r.i32(p + 44):
             raise AnimationError("missing animation section table")
         chunks = []
@@ -1952,7 +1906,7 @@ def parse_rseq(
             if is_external:
                 if external is None:
                     raise AnimationError("external sequence data required")
-                reader, section_offset = _related_payload_reader(external, r), delta if later else -1 - delta
+                reader, section_offset = Reader(external), delta if later else -1 - delta
             else:
                 reader, section_offset = r, p + delta
             if stall:
@@ -2088,7 +2042,6 @@ def convert_embedded_model_sequences(
     return result
 
 
-@rut_job_log.tracked('animation', name=lambda seq, **k: seq.name, note=lambda r, *a, **k: f'{len(r)} bytes')
 def blend_grid_size(data, base=0):
     """Entries in the blend grid of a sequence. Models store 0 as the count of their bind pose sequence, the
     game reads the grid by its width and height."""
@@ -2099,7 +2052,8 @@ def blend_grid_size(data, base=0):
     return _count(count, r)
 
 
-def write_rseq(seq, *, output_season=3, maximum_bytes=OUTPUT_BUDGET_MAX):
+@rut_job_log.tracked('animation', name=lambda seq, **k: seq.name, note=lambda r, *a, **k: f'{len(r)} bytes')
+def write_rseq(seq, *, output_season=3, maximum_bytes=FILE_BYTES):
     """Allocate independently sized records, then resolve all relative references."""
     maximum_bytes = _output_budget(maximum_bytes)
     if output_season == 21:
@@ -2287,7 +2241,7 @@ def write_rseq(seq, *, output_season=3, maximum_bytes=OUTPUT_BUDGET_MAX):
     return bytes(out)
 
 
-def _write_compact21(seq, *, maximum_bytes=OUTPUT_BUDGET_MAX):
+def _write_compact21(seq, *, maximum_bytes=FILE_BYTES):
     """Write the declared experimental season21 v11 ordinary-RLE profile."""
     absent = (100, 120, 124, 128, 132, 136, 140)
     if any(seq.scalars.get(offset, 0) for offset in absent) or seq.keyvalues:
@@ -2587,8 +2541,6 @@ def _bake_source_full_weight_hierarchy(
     *,
     ramp=False,
 ):
-    if anim.frames * bones > 250000:
-        raise AnimationError('hierarchy sampled world-pose budget exceeded')
     if not records or len(records) > bones or len(seq.blends) != 0 or len(seq.animations) != 0:
         raise AnimationError('hierarchy profile requires bounded rules and one sequence animation')
     for record in records:
@@ -2987,8 +2939,8 @@ def decode_source_frame_section(data, offset, frames, version, bone_count, *, re
     """
     if version not in (49, 52):
         raise AnimationError('unverified source frame-animation version')
-    if frames < 1 or bone_count < 1 or frames * bone_count > 16000000 or len(rest_pose) != bone_count:
-        raise AnimationError('frame-animation sample resource budget exceeded')
+    if frames < 1 or bone_count < 1 or len(rest_pose) != bone_count:
+        raise AnimationError('frame-animation has no frames, or its bones differ from the rest pose')
     r = Reader(data)
     constants, frame_data, stride, marker, lookup, reserved = r.unpack('<6i', offset)
     if reserved or (version != 52 and (marker or lookup)) or (version == 52 and marker not in (0, 1337)):
@@ -3199,7 +3151,7 @@ def convert_model_sequences(
     conversion_report=None,
     hierarchy_position_tolerance=0.01,
     hierarchy_angular_tolerance=0.001,
-    output_budget_bytes=OUTPUT_BUDGET_MAX,
+    output_budget_bytes=None,
     event_policy='preserve',
     datapoint_basis='preserve',
     compression_error=None,
@@ -3220,7 +3172,8 @@ def convert_model_sequences(
     layer_guids maps local source sequence indices to final asset GUIDs.
     """
     _validate_event_policy(event_policy, conversion_report)
-    output_budget_bytes = _output_budget(output_budget_bytes)
+    if output_budget_bytes is not None:
+        _output_budget(output_budget_bytes)
     r = Reader(data)
     if hierarchy_mode not in ('reject', 'valve2013-full-weight-sampled', 'valve2013-ramp-sampled'):
         raise AnimationError('unsupported explicit hierarchy profile')
@@ -3254,6 +3207,11 @@ def convert_model_sequences(
     r.slice(seq_table, seq_count * studio('seqdesc_stride', version))
     result = {}
     retained_output_bytes = 0
+
+    def room():
+        """Bytes the next file may have: its format's own, or what is left when all go into 1 file."""
+        return FILE_BYTES if output_budget_bytes is None else output_budget_bytes - retained_output_bytes
+
     hierarchy_records = None
     frame_rest = None
 
@@ -3289,7 +3247,6 @@ def convert_model_sequences(
         n = _count(r.i32(base + 56), r)
         refs = r.unpack("<" + "h" * n, base + r.i32(base + 60))
         unique = {}
-        auxiliary_resources = [0, 0]
         section_bytes = 0
         for ref in refs:
             if not 0 <= ref < anim_count:
@@ -3326,18 +3283,9 @@ def convert_model_sequences(
             anim = Animation(_name(r, p, 4), r.f32(p + 8), flags, frames, [], interval)
             if frames < 1 or interval < 0:
                 raise AnimationError("invalid source animation frame count")
-            if frames * bones > 16000000:
-                raise AnimationError("animation sample budget exceeded")
-            if hierarchy_count and frames * bones > 250000:
-                raise AnimationError('hierarchy sampled world-pose budget exceeded')
             ik_count_offset = studio('animdesc_ikrule_count', version)
             frame_movement_field = studio('animdesc_framemovement', version)
-            _charge_auxiliary_resources(
-                auxiliary_resources,
-                frames,
-                _count(r.i32(p + ik_count_offset), r),
-                frame_movement_field is not None and bool(r.i32(p + frame_movement_field)),
-            )
+            _count(r.i32(p + ik_count_offset), r)
             if r.i32(p + 20):
                 anim.legacy_movements = _movement_records(r, p + r.i32(p + 24), r.i32(p + 20), frames)
             if frame_movement_field is not None and r.i32(p + frame_movement_field):
@@ -3415,7 +3363,9 @@ def convert_model_sequences(
                             error_data = MixedIKErrors(error_data, compressed) if error_data is not None else compressed
                             anim.ik_rules.append((metadata, attachment, error_data))
                             continue
-                        count = _compressed_ik_sample_count(frames, begin, start_cycle, end_cycle)
+                        count = _held_samples(
+                            _compressed_ik_sample_count(frames, begin, start_cycle, end_cycle), len(rule_data)
+                        )
                         stored_count = _source_ik_grid_count(frames, begin, start_cycle, end_cycle)
                         axes = []
                         for delta in offsets:
@@ -3512,7 +3462,7 @@ def convert_model_sequences(
                 if hierarchy_count:
                     hierarchy_chunks.append((length if interval else frames, section_samples))
                 section_bytes += len(section)
-                if section_bytes > output_budget_bytes - retained_output_bytes:
+                if section_bytes > room():
                     raise AnimationError('animation encoded section resource budget exceeded')
                 anim.sections.append(section)
             if frame_codec:
@@ -3524,10 +3474,10 @@ def convert_model_sequences(
                     samples,
                     conversion_report,
                     codec='Source frame-animation',
-                    maximum_bytes=output_budget_bytes - retained_output_bytes - section_bytes,
+                    maximum_bytes=room() - section_bytes,
                 )
                 section_bytes += sum(map(len, anim.sections))
-                if section_bytes > output_budget_bytes - retained_output_bytes:
+                if section_bytes > room():
                     raise AnimationError('animation encoded section resource budget exceeded')
                 if conversion_report is not None:
                     conversion_report.setdefault('source_frame_animations', []).append(
@@ -3571,8 +3521,8 @@ def convert_model_sequences(
         if output_name in result:
             raise AnimationError("duplicate sequence output label")
         apply_event_policy(seq, event_policy=event_policy, conversion_report=conversion_report)
-        encoded = write_rseq(seq, maximum_bytes=output_budget_bytes - retained_output_bytes)
-        if len(encoded) > output_budget_bytes - retained_output_bytes:
+        encoded = write_rseq(seq, maximum_bytes=room())
+        if len(encoded) > room():
             raise AnimationError('total animation output resource budget exceeded')
         result[output_name] = encoded
         retained_output_bytes += len(encoded)
@@ -3624,13 +3574,9 @@ def inspect_source_animation_references(data):
     r.slice(anim_table, anim_count * anim_stride)
     r.slice(seq_table, seq_count * seq_stride)
     references = [set() for _ in range(anim_count)]
-    reference_count = 0
     for index in range(seq_count):
         p = seq_table + index * seq_stride
         count = _count(r.i32(p + 56), r)
-        reference_count += count
-        if reference_count > 16000000:
-            raise AnimationError('animation reference audit resource budget exceeded')
         for ref in r.unpack('<' + 'h' * count, p + r.i32(p + 60)):
             if not 0 <= ref < anim_count:
                 raise AnimationError('sequence references absent source animation')
@@ -3684,7 +3630,7 @@ def convert_unreferenced_model_animations(
     bone_count=None,
     *,
     external_ani=None,
-    output_budget_bytes=OUTPUT_BUDGET_MAX,
+    output_budget_bytes=None,
     hierarchy_mode='reject',
     conversion_report=None,
     hierarchy_position_tolerance=0.01,
@@ -3707,7 +3653,6 @@ def convert_unreferenced_model_animations(
     explicitly distinguish these wrappers from authored source sequences.
     """
     _validate_event_policy(event_policy, conversion_report)
-    budget = _output_budget(output_budget_bytes)
     audit = inspect_source_animation_references(data)
     indices = audit['unreferenced_animation_indices']
     if not indices:
@@ -3719,8 +3664,8 @@ def convert_unreferenced_model_animations(
     labels = [row['output_label'] for row in rows]
     table = (len(data) + 3) & ~3
     extra = len(indices) * stride + sum(2 + len(label.encode('utf-8')) + 1 for label in labels)
-    if table + extra > OUTPUT_BUDGET_MAX:
-        raise AnimationError('orphan wrapper temporary source resource budget exceeded')
+    if table + extra > FILE_BYTES:
+        raise AnimationError('the source is too large to add its unused animations as sequences')
     temporary = bytearray(data)
     temporary.extend(bytes(table + len(indices) * stride - len(temporary)))
     struct.pack_into('<2i', temporary, 188 + shift, len(indices), table)
@@ -3750,7 +3695,7 @@ def convert_unreferenced_model_animations(
         temporary,
         bone_count,
         external_ani=external_ani,
-        output_budget_bytes=budget,
+        output_budget_bytes=output_budget_bytes,
         hierarchy_mode=hierarchy_mode,
         conversion_report=conversion_report,
         event_policy=event_policy,
@@ -3787,13 +3732,9 @@ def preflight_model_animation_resources(data, *, sequence_indices=None, include_
     selected = _selected_source_indices(sequence_indices, seq_count)
     references = set()
     sequence_references = []
-    total_references = 0
     for index in selected:
         p = seq_table + seq_stride * index
         count = _count(r.i32(p + 56), r)
-        total_references += count
-        if total_references > 16000000:
-            raise AnimationError('animation preflight reference resource budget exceeded')
         local = set()
         for ref in r.unpack('<' + 'h' * count, p + r.i32(p + 60)):
             if not 0 <= ref < anim_count:
@@ -3823,15 +3764,11 @@ def preflight_model_animation_resources(data, *, sequence_indices=None, include_
             neutral += 1
             continue
         samples = frames * bones
-        if samples > 16000000:
-            raise AnimationError('animation sample resource budget exceeded')
         maximum_frames, maximum_samples = max(maximum_frames, frames), max(maximum_samples, samples)
     maximum_auxiliary, maximum_rules = 0, 0
     for refs in sequence_references:
         rules = sum(auxiliary[index][0] for index in refs)
         scalars = sum(auxiliary[index][1] for index in refs)
-        if scalars * 8 > OUTPUT_BUDGET_MAX:
-            raise AnimationError('animation auxiliary expansion resource budget exceeded')
         maximum_auxiliary, maximum_rules = max(maximum_auxiliary, scalars), max(maximum_rules, rules)
     return {
         'source_bytes': r.size,

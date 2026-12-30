@@ -1,4 +1,5 @@
 #include "foundation/core.hpp"
+#include "formats/contextual_export.hpp"
 #include "formats/shader.hpp"
 namespace rsr
 {
@@ -258,6 +259,46 @@ void test_shader_context()
     rsr::fixture_bytes(loaded.back().storage).at(516) ^= 1;
     need(!shader_blocker(loaded, loaded.front(), loaded.front().assets.front()).empty(),
          "conflicting loaded shader GUID was silently selected");
+    // A list keeps no package contents: what it says must be what the loaded packages say.
+    const auto same_when_released = [](std::vector<Package> set, const char *what) {
+        for (auto &package : set) // the state a package is opened in: each shader checked on its own
+            for (auto &asset : package.assets)
+            {
+                asset.blocker = shader_blocker(package, asset);
+                asset.native_export = asset.blocker.empty();
+            }
+        auto kept = set;
+        refresh_contextual_eligibility(kept);
+        std::vector<ReleasedPackage> released;
+        for (auto &package : set)
+        {
+            released.push_back(release_contents(package));
+            need(package.storage->empty(), "a listed package kept its contents");
+        }
+        refresh_released_eligibility(set, released, [](const fs::path &) -> Package {
+            throw Error("shader listing read a package twice");
+        });
+        for (std::size_t p = 0; p < set.size(); ++p)
+            for (std::size_t i = 0; i < set[p].assets.size(); ++i)
+                need(set[p].assets[i].native_export == kept[p].assets[i].native_export &&
+                         set[p].assets[i].blocker == kept[p].assets[i].blocker,
+                     what);
+    };
+    {
+        auto first = owner, second = stages, third = stages, wrong = stages;
+        first.path = "a.rpak", second.path = "b.rpak", third.path = "c.rpak", wrong.path = "d.rpak";
+        third.storage = rsr::fixture_storage(stages.storage->to_bytes());
+        std::swap(wrong.assets[0].guid, wrong.assets[1].guid);
+        same_when_released({first}, "released: absent stages differ");
+        same_when_released({first, second}, "released: remote stages differ");
+        same_when_released({first, second, third}, "released: identical stages differ");
+        rsr::fixture_bytes(third.storage).at(516) ^= 1;
+        same_when_released({first, second, third}, "released: stage variants differ");
+        third.path = second.path;
+        same_when_released({first, second, third}, "released: conflicting stages differ");
+        same_when_released({first, wrong}, "released: wrong stage types differ");
+        same_when_released({fixture(), second}, "released: local stages differ");
+    }
     auto local = stages.assets.front();
     local.index = 1;
     loaded.front().assets.push_back(local);

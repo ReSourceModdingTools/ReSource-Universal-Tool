@@ -1216,11 +1216,6 @@ void draw(State &s)
         heading("Additional arguments");
         ImGui::InputTextMultiline("##arguments", &s.extra, {-1, 65 * z});
         RSR_TUT_STRING("systems.advanced_extra", &s.extra);
-        if (ImGui::Button("Add files..."))
-            catalog_add_input(false);
-        ImGui::SameLine();
-        if (ImGui::Button("Add folder..."))
-            catalog_add_input(true);
         if (ImGui::CollapsingHeader("Job output and results"))
         {
             {

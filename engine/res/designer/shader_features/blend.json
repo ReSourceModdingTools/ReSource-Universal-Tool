@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "blend",
   "label": "Blend",
-  "category": "Blend",
+  "category": "Blending and masks",
   "description": "Blends a layer over a base with a blend mode.",
   "params": [
     {

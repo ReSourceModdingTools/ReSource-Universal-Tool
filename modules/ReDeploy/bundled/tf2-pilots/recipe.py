@@ -50,6 +50,7 @@ COLOR_PROFILES = rut_paths.ROOT / 'app/profiles/color-correction'
 MODEL = re.compile(r'(?<=")models/[^"\n]+\.mdl(?=")')
 WIDGET = re.compile(r'(?<=")ui/(\w+)(?=")')
 EFFECT = re.compile(rf'(?<=")(?:{NAMESPACE})/(\w+)(?=")')
+ASSET = re.compile(r'\$"(\w+)"')
 LABEL = re.compile(r'"(#\w+)"')
 
 
@@ -75,7 +76,7 @@ def season3_script(text, change):
 def ability_texts(job, files, effects=()):
     """{path below the mod folder: (text, encoding)} of the files the abilities bring, still with source routes.
 
-    effects: every effect of the source game. Weapons start the converted ones, not what Season 3 has under the same name."""
+    effects: every effect of the source game. Weapons and scripts start the converted ones, not what Season 3 has under the same name."""
     plain, out = (b'', 'utf-8', 'surrogateescape'), {}
     folder = job.output / ABILITIES
     for path in folder.rglob('*nut'):
@@ -91,6 +92,7 @@ def ability_texts(job, files, effects=()):
     for route, change in edits('scripts.json').items():
         place = route if route.startswith('scripts/vscripts/') else 'overrides/' + route
         text = script_edits.apply(files.text(change['source']), change, change['source'])
+        text = ASSET.sub(lambda m: f'$"{converted.get(m[1].casefold(), m[1])}"', text)
         out[place] = ai_settings.engine_names(text) if route.startswith('scripts/aisettings/') else text, plain
     return out
 

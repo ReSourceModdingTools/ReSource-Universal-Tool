@@ -4,6 +4,7 @@ import math
 import hashlib
 
 from .binary import Reader, FormatError
+from .format_profiles import limit
 
 
 def validate_vg(
@@ -26,7 +27,7 @@ def validate_vg(
     padding = (-length) % 4096 if resident_padding else 0
     if r.size != length + padding or any(r.slice(length, padding)):
         raise FormatError('VG payload length or static resident padding is invalid')
-    if type(bone_count) is not int or not 0 <= bone_count <= 65536:
+    if type(bone_count) is not int or not 0 <= bone_count <= limit('bones'):
         raise FormatError('Invalid VG skeleton size')
     strides = (1, 72, 2, 1, 1, 48, 8, 16, 35)
     tables = []
@@ -58,10 +59,11 @@ def validate_vg(
     bone_map = list(r.slice(bone_at, bones))
     if len(set(bone_map)) != bones or any(b >= bone_count for b in bone_map):
         raise FormatError('VG global bone map is duplicate or outside the skeleton')
-    if not 1 <= lods <= 8 or meshes > 65535 or strips != meshes:
+    # The first mesh of a LOD is a uint16.
+    if not 1 <= lods <= limit('lods') or meshes > 65535 or strips != meshes:
         raise FormatError('VG LOD, mesh or strip counts are invalid')
     mesh_cursor = 0
-    for at in r.array(lod_at, lods, 8, maximum=8):
+    for at in r.array(lod_at, lods, 8):
         first, count, switch = r.unpack('HHf', at)
         if first != mesh_cursor or count != unknown_count or not math.isfinite(switch):
             raise FormatError('VG LOD mesh ranges or switch distance are invalid')
@@ -72,7 +74,7 @@ def validate_vg(
     total_vertices = 0
     float_frame_hash = hashlib.sha256()
     zero_normals = 0
-    for identity, at in enumerate(r.array(mesh_at, meshes, 72, maximum=65535)):
+    for identity, at in enumerate(r.array(mesh_at, meshes, 72)):
         flags, *fields = r.unpack('Q16i', at)
         vo, stride, vertices, unused, eo, eb, io, indices, wo, wc, so, sc, *tail = fields
         if min(vo, stride, vertices, eo, eb, io, indices, wo, wc, so, sc) < 0 or vertices > 65536:
@@ -109,10 +111,10 @@ def validate_vg(
             raise FormatError('VG mesh exceeds a declared stream')
         if wc != (vertices if bone_count > 1 else 0) or eb % 4 or indices % 3:
             raise FormatError('VG mesh skin or triangle count is invalid')
-        for position in r.array(index_at + io * 2, indices, 2, maximum=100000000):
+        for position in r.array(index_at + io * 2, indices, 2):
             if r.u16(position) >= vertices:
                 raise FormatError('VG triangle references an absent mesh vertex')
-        for position in r.array(vertex_at + vo, vertices, stride or 1, maximum=65536):
+        for position in r.array(vertex_at + vo, vertices, stride or 1):
             if not packed_positions:
                 r.finite(position, 3, field='VG float position')
             if bone_count > 1:

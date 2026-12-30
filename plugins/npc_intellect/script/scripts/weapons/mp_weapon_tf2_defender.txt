@@ -3,7 +3,6 @@
 WeaponData
 {
 	"weaponBaseClass"	"mp_weapon_defender"
-	"playermodel"	"mdl/ports/w_defender_df63c06c/w_defender.rmdl"
 	"OnWeaponNpcPrimaryAttack"	"OnWeaponNpcPrimaryAttack_npc_intellect_defender"
 	"npc_min_engage_range"	"100"
 	"npc_max_engage_range"	"4000"

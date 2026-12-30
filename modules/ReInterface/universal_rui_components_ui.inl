@@ -123,6 +123,17 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
             return std::string("-");
         return value->IsString() ? std::string(value->GetString()) : json(*value);
     };
+    // Where the values are stored, as the game reads them. Closed until it is asked for.
+    const auto details = [](const std::function<void()> &show) {
+        ImGui::Spacing();
+        rui_tutorial_open("details");
+        const bool open = ImGui::TreeNode("Details");
+        RSR_TUT_TARGET("nativerui.details");
+        if (!open)
+            return;
+        show();
+        ImGui::TreePop();
+    };
     auto table = [&](const char *id, const V *rows,
                      std::initializer_list<std::pair<const char *, const char *>> columns) {
         if (!rows || !rows->IsArray() || rows->Empty())
@@ -151,23 +162,42 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
 
     auto layout = member(project, "layout");
     auto counts = member(project, "counts");
-    static int section = 0;
+    enum { kCanvas, kImageLayers, kArguments, kStyles, kRenderJobs, kTransforms, kCurves, kRelocations, kRawSections };
+    // The parts in list order. The id is what tutorials name; technical parts are listed with "Show every part" on.
+    struct Part
+    {
+        int index;
+        const char *id, *label;
+        bool technical;
+    };
+    static constexpr Part parts[] = {{kCanvas, "Canvas and placement", "Canvas", false},
+                                     {kImageLayers, "Image layers", "Image layers", false},
+                                     {kRenderJobs, "Render jobs", "Render jobs", false},
+                                     {kArguments, "Arguments", "Arguments", false},
+                                     {kStyles, "Styles", "Styles", false},
+                                     {kCurves, "Mappings", "Curves", false},
+                                     {kTransforms, "Transforms", "Transforms", true},
+                                     {kRelocations, "Relocations", "Relocations", true},
+                                     {kRawSections, "Raw sections", "Raw sections", true}};
+    static int section = kCanvas;
     if (selectPreview)
     {
-        section = 0;
+        section = kCanvas;
         selectPreview = false;
     }
     if (selectImages)
     {
-        section = 1;
+        section = kImageLayers;
         selectImages = false;
     }
-    static constexpr const char *sections[] = {"Canvas and placement", "Image layers", "Arguments", "Styles",
-                                               "Render jobs",          "Transforms",   "Mappings",  "Relocations",
-                                               "Raw sections"};
-    for (int i = 0; i < int(std::size(sections)); ++i) if (ruiTutorialSection == sections[i]) section = i;
+    for (const auto &part : parts)
+        if (ruiTutorialSection == part.id)
+            section = part.index;
     ruiTutorialSection.clear();
-    ruiShownSection = sections[section];
+    const auto openPart = [] {
+        return std::find_if(std::begin(parts), std::end(parts), [](const Part &part) { return part.index == section; });
+    };
+    ruiShownSection = openPart()->id;
     const ImVec2 start = ImGui::GetCursorPos(), space = ImGui::GetContentRegionAvail();
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     static RuiSidePanels sides;
@@ -223,37 +253,58 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
     }
     const auto amount = [&](const V *rows) { return rows && rows->IsArray() ? int(rows->Size()) : -1; };
     const auto *jobStream = member(project, "render_jobs");
-    const int amounts[] = {-1,
-                           -1,
-                           amount(member(project, "argument_descriptors")),
-                           amount(layout ? member(*layout, "style_words") : nullptr),
-                           amount(jobStream ? member(*jobStream, "jobs") : nullptr),
-                           amount(member(project, "transform_records")),
-                           amount(member(project, "mapping_records")),
-                           amount(member(project, "relocations")),
-                           -1};
-    static_assert(std::size(amounts) == std::size(sections));
+    const auto partAmount = [&](int part) {
+        switch (part)
+        {
+        case kArguments: return amount(member(project, "argument_descriptors"));
+        case kStyles: return amount(layout ? member(*layout, "style_words") : nullptr);
+        case kRenderJobs: return amount(jobStream ? member(*jobStream, "jobs") : nullptr);
+        case kTransforms: return amount(member(project, "transform_records"));
+        case kCurves:
+        {
+            // Mappings that hold keys are the curves; the ones added here count as well.
+            const auto *rows = member(project, "mapping_records"), *added = member(project, "new_mapping_curves");
+            int curves = added && added->IsArray() ? int(added->Size()) : 0;
+            if (rows && rows->IsArray())
+                for (const auto &row : rows->GetArray())
+                    curves += amount(member(row, "keys")) >= 0;
+            return curves;
+        }
+        case kRelocations: return amount(member(project, "relocations"));
+        default: return -1;
+        }
+    };
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8 * s, 6 * s});
-    for (int i = 0; i < int(std::size(sections)); ++i)
+    for (const auto &part : parts)
     {
-        const bool chosen = section == i;
-        const auto row = rui_look::row((std::string("##") + sections[i]).c_str(), 42, 10, chosen);
+        const bool chosen = section == part.index;
+        // The open part always has its row, so a jump to a technical part shows where it is.
+        if (part.technical && !chosen && !ruiShowEveryPart)
+            continue;
+        const auto row = rui_look::row((std::string("##") + part.id).c_str(), 42, 10, chosen);
         if (row.pressed)
-            section = i;
-        RSR_TUT_CONTROL_N("nativerui.part.", sections[i]);
+            section = part.index;
+        RSR_TUT_CONTROL_N("nativerui.part.", part.id);
         const ImU32 ink = chosen ? rui_look::kCyanInk : rui_look::kInk;
         float right = row.b.x - 14 * s;
-        if (amounts[i] >= 0)
+        if (const int count = partAmount(part.index); count >= 0)
         {
             const auto number = rui_look::type(rui_look::Face::Saira, 18);
-            const auto words = std::to_string(amounts[i]);
+            const auto words = std::to_string(count);
             right -= rui_look::width(number, words);
             rui_look::text(number, {right, row.a.y}, row.b.y - row.a.y, ink, words);
             right -= 8 * s;
         }
         rui_look::text_within(rui_look::type(rui_look::Face::Semi, 18), {row.a.x + 14 * s, row.a.y}, row.b.y - row.a.y,
-                              right, ink, sections[i]);
+                              right, ink, part.label);
         rui_look::advance(row.a, {row.b.x - row.a.x, row.b.y - row.a.y});
+    }
+    {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        rui_look::check("Show every part", &ruiShowEveryPart, at);
+        RSR_TUT_TARGET("nativerui.every_part");
+        tip("Also lists Transforms, Relocations and Raw sections.");
+        rui_look::advance(at, {ImGui::GetContentRegionAvail().x, 36 * s});
     }
     ImGui::PopStyleVar();
     outlineContent = ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y;
@@ -277,7 +328,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
         const ImVec2 b{a.x + w, a.y + 60 * s};
         rui_look::fill(a, b, rui_look::kCyan);
         rui_look::text_within(rui_look::type(rui_look::Face::Saira, 20), {a.x + 14 * s, a.y + 6 * s}, 28 * s,
-                              b.x - 8 * s, rui_look::kCyanInk, sections[section]);
+                              b.x - 8 * s, rui_look::kCyanInk, openPart()->label);
         rui_look::text_within(rui_look::type(rui_look::Face::Body, 16), {a.x + 14 * s, a.y + 33 * s}, 20 * s,
                               b.x - 8 * s, rui_look::kCyanInk, widgetName.empty() ? "Unnamed RUI" : widgetName);
         rui_look::advance(a, {w, b.y - a.y});
@@ -286,7 +337,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
     std::optional<native_rui_preview::Projection> worldProjection;
     std::optional<native_rui_preview::InlinePreview> inlinePreview;
     float imageWidth = 1920.f, imageHeight = 1080.f;
-    if (section == 0)
+    if (section == kCanvas)
     {
         if (layout && layout->IsObject() && layout->HasMember("width") && layout->HasMember("height") &&
             (*layout)["width"].IsNumber() && (*layout)["height"].IsNumber())
@@ -343,8 +394,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
         if (jobs && jobs->IsArray() && !jobs->Empty())
         {
             rui_look::heading("Render jobs");
-            const auto number = rui_look::type(rui_look::Face::Saira, 17), body = rui_look::type(rui_look::Face::Body, 17),
-                       mono = rui_look::type(rui_look::Face::Mono, 15);
+            const auto number = rui_look::type(rui_look::Face::Saira, 17), body = rui_look::type(rui_look::Face::Body, 17);
             const float w = ImGui::GetContentRegionAvail().x;
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8 * s, 4 * s});
             ImGuiListClipper clip;
@@ -357,7 +407,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                     ImGui::PushID(n);
                     if (rui_look::area("job", a, b))
                     {
-                        section = 4; // its words are in the Render jobs part
+                        section = kRenderJobs; // its words are in the Render jobs part
                         ruiTutorialSection.clear();
                     }
                     ImGui::PopID();
@@ -373,17 +423,14 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                     const auto index = valueText(job, "index");
                     rui_look::text(number, {a.x + (44 * s - rui_look::width(number, index)) * .5f, a.y}, b.y - a.y,
                                    code <= 1 ? rui_look::kInk : rui_look::kWhite, index);
-                    const auto offset = "at " + valueText(job, "offset");
-                    const float x = b.x - 10 * s - rui_look::width(mono, offset);
-                    rui_look::text_within(body, {mark.x + 10 * s, a.y}, b.y - a.y, x - 8 * s, rui_look::kSideText,
+                    rui_look::text_within(body, {mark.x + 10 * s, a.y}, b.y - a.y, b.x - 10 * s, rui_look::kSideText,
                                           valueText(job, "family"));
-                    rui_look::text(mono, {x, a.y}, b.y - a.y, rui_look::kSideDim, offset);
                     rui_look::advance(a, {w, b.y - a.y});
                 }
             ImGui::PopStyleVar();
         }
     }
-    if (section == 1)
+    if (section == kImageLayers)
     {
         const auto dimension = [&](const char *key, float fallback) {
             const auto *value = layout ? member(*layout, key) : nullptr;
@@ -395,7 +442,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
         imageWidth = width;
         imageHeight = height;
     }
-    if (section == 2)
+    if (section == kArguments)
     {
         const auto *slots = member(project, "argument_descriptors");
         if (slots && slots->IsArray())
@@ -409,7 +456,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 const auto key = std::to_string(row["offset"].GetUint());
                 const auto name = str(row, "name");
                 const auto label = (name.empty() ? "Argument " + valueText(row, "slot") : name) + "   " +
-                                   valueText(row, "type") + "   " + key;
+                                   valueText(row, "type") + "###argument";
                 const auto *authored = member(row, "default");
                 if (!name.empty()) rui_tutorial_open(name);
                 if (ImGui::TreeNode(label.c_str()))
@@ -457,6 +504,9 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 else RSR_TUT_CONTROL_N("nativerui.argument.", name);
                 ImGui::PopID();
             }
+            details([&] {
+                table("argument-offsets", slots, {{"Name", "name"}, {"Type", "type"}, {"Data offset", "offset"}});
+            });
         }
         else
         {
@@ -467,7 +517,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                    {"Default", "default"}});
         }
     }
-    if (section == 3)
+    if (section == kStyles)
     {
         auto *styles = layout && layout->IsObject() && layout->HasMember("style_words")
                            ? &project["layout"]["style_words"]
@@ -527,19 +577,13 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
         else
             ImGui::TextDisabled("Open the RUI from a game first");
     }
-    if (section == 4)
+    if (section == kRenderJobs)
     {
         auto stream = member(project, "render_jobs");
         const auto *rows = stream ? member(*stream, "jobs") : nullptr;
         auto *records = layout && layout->IsObject() && layout->HasMember("job_records")
                             ? &project["layout"]["job_records"]
                             : nullptr;
-        table("jobs", rows,
-              {{"Index", "index"},
-               {"Byte offset", "offset"},
-               {"Family", "family"},
-               {"Type code", "type"},
-               {"Bytes", "size"}});
         const auto *defaults = counts ? member(*counts, "defaults_bytes") : nullptr;
         const unsigned defaultsBytes = defaults && defaults->IsUint() ? defaults->GetUint() : 0;
         if (records && records->IsArray())
@@ -673,8 +717,18 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 else RSR_TUT_CONTROL_N("nativerui.job.", std::to_string(i));
             }
         }
+        else if (!rows || !rows->IsArray() || rows->Empty())
+            ImGui::TextDisabled("No render jobs in this project.");
+        details([&] {
+            table("jobs", rows,
+                  {{"Index", "index"},
+                   {"Byte offset", "offset"},
+                   {"Family", "family"},
+                   {"Type code", "type"},
+                   {"Bytes", "size"}});
+        });
     }
-    if (section == 5)
+    if (section == kTransforms)
     {
         rui_transform_authoring(project, dirty);
         const auto *transforms = member(project, "transform_records");
@@ -713,25 +767,19 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 ImGui::TextDisabled("Open the RUI from a game first");
         }
     }
-    if (section == 6)
+    if (section == kCurves)
     {
         const auto *mappings = member(project, "mapping_records");
-        table("mapping-rows", mappings,
-              {{"Byte offset", "offset"},
-               {"Data count", "count"},
-               {"Word A", "word_a"},
-               {"Word B", "word_b"},
-               {"Target page", "target_page"},
-               {"Target offset", "target_offset"}});
         if (mappings && mappings->IsArray())
         {
-            for (const auto &mapping : mappings->GetArray())
+            for (unsigned at = 0; at < mappings->Size(); ++at)
             {
+                const auto &mapping = (*mappings)[at];
                 const auto *keys = member(mapping, "keys");
                 if (!keys || !keys->IsArray())
                     continue;
                 const auto key = valueText(mapping, "offset");
-                const auto label = str(mapping, "interpolation") + " curve   byte " + key;
+                const auto label = str(mapping, "interpolation") + " curve " + std::to_string(at) + "###stock" + key;
                 rui_tutorial_open("stock curve");
                 if (ImGui::TreeNode(label.c_str()))
                 {
@@ -828,8 +876,17 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 }
             }
         }
+        details([&] {
+            table("mapping-rows", mappings,
+                  {{"Byte offset", "offset"},
+                   {"Data count", "count"},
+                   {"Word A", "word_a"},
+                   {"Word B", "word_b"},
+                   {"Target page", "target_page"},
+                   {"Target offset", "target_offset"}});
+        });
     }
-    if (section == 7)
+    if (section == kRelocations)
     {
         table("pointers", member(project, "relocations"),
               {{"Source page", "source_page"},
@@ -837,7 +894,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                {"Target page", "target_page"},
                {"Target offset", "target_offset"}});
     }
-    if (section == 8)
+    if (section == kRawSections)
     {
         const auto &sections = project["sections"];
         static std::string lastPath, selected, bytes;
@@ -897,7 +954,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
     ImGui::BeginChild("native-preview", {previewWidth, space.y}, ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     RSR_TUT_TARGET_WINDOW("nativerui.preview");
-    if (section == 1)
+    if (section == kImageLayers)
     {
         native_rui_preview::draw(preview, overlay);
         if (!native_rui_preview::preview_ready(preview))
@@ -919,7 +976,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
             painter->PopClipRect();
         }
     }
-    else if (section == 0)
+    else if (section == kCanvas)
         native_rui_preview::draw(preview, {}, worldProjection ? &*worldProjection : nullptr,
                                  inlinePreview ? &*inlinePreview : nullptr);
     else
@@ -943,6 +1000,6 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
         previewToolbar();
     sides.hold();
     native_rui_preview::draw_options(preview, change,
-                                     section != 1 && !(section == 0 && (worldProjection || inlinePreview)));
+                                     section != kImageLayers && !(section == kCanvas && (worldProjection || inlinePreview)));
     ImGui::EndChild();
 }

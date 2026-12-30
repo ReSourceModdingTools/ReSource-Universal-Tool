@@ -57,14 +57,10 @@ void studio_add_source(State &s, const std::string &source)
                      [&](const auto &item) { return !_stricmp(item.c_str(), path.c_str()); }))
         workflow.appended.push_back(path);
 }
-void studio_collect_artifacts(State &s)
+// Files a finished command reported: every one is an output, those of a known kind can go on to a compile.
+void studio_collect_artifacts(const std::vector<std::string> &events)
 {
     auto &workflow = studio_workflow();
-    std::vector<std::string> events;
-    {
-        std::scoped_lock lock(s.mutex);
-        events.swap(s.studioArtifactEvents);
-    }
     for (const auto &text : events)
     {
         J event;
@@ -88,6 +84,11 @@ void studio_collect_artifacts(State &s)
                 existing->kind = kind;
         }
     }
+}
+// Sources of the former Append task, moved to Compile once.
+void studio_move_append_sources(State &s)
+{
+    auto &workflow = studio_workflow();
     if (!workflow.migrated)
     {
         workflow.migrated = true;
@@ -212,7 +213,7 @@ bool studio_confirm_close_qcs(HWND owner)
     if (std::none_of(workflow.documents.begin(), workflow.documents.end(),
                      [](const auto &item) { return item.second.dirty; }))
         return true;
-    const int choice = MessageBoxW(owner, L"Save edited QC files before closing?", L"ReMDL unsaved QC files",
+    const int choice = rsr::dialogs::message(owner, L"Save edited QC files before closing?", L"ReMDL unsaved QC files",
                                    MB_YESNOCANCEL | MB_ICONWARNING);
     if (choice == IDCANCEL)
         return false;
@@ -233,7 +234,7 @@ bool studio_confirm_close_qcs(HWND owner)
     }
     catch (const std::exception &error)
     {
-        MessageBoxW(owner, wide(error.what()).c_str(), L"ReMDL could not save the QC", MB_OK | MB_ICONERROR);
+        rsr::dialogs::message(owner, wide(error.what()).c_str(), L"ReMDL could not save the QC", MB_OK | MB_ICONERROR);
         return false;
     }
     return true;
@@ -409,106 +410,6 @@ void studio_qc_text_editor(StudioQcDocument &document, ImVec2 size)
         }
     }
     child->DrawList->PopClipRect();
-}
-void studio_compile_source_controls(State &s, const V &action)
-{
-    auto &workflow = studio_workflow();
-    const ImVec2 sourcesStart = ImGui::GetCursorScreenPos();
-    ImGui::SeparatorText("Appended sources");
-    if (!workflow.error.empty())
-    {
-        ImGui::TextWrapped("%s", workflow.error.c_str());
-        if (ImGui::SmallButton("Dismiss source error"))
-            workflow.error.clear();
-        RSR_TUT_CONTROL("remdl.sources.dismiss");
-    }
-    if (ImGui::SmallButton("Add sources..."))
-    {
-        for (const auto &path : porting_pick_files())
-            studio_add_source(s, path);
-    }
-    RSR_TUT_TARGET("remdl.sources.add");
-    if (!workflow.appended.empty())
-    {
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Clear sources"))
-            workflow.appended.clear();
-    }
-    if (workflow.appended.empty())
-        ImGui::TextDisabled("No additional sources.");
-    else
-    {
-        ImGui::BeginChild("appended-source-list",
-                          {0, std::min(130.f, workflow.appended.size() * ImGui::GetFrameHeightWithSpacing() + 4)},
-                          true);
-        int remove = -1;
-        for (int i = 0; i < int(workflow.appended.size()); i++)
-        {
-            ImGui::PushID(i);
-            if (ImGui::SmallButton("Remove"))
-                remove = i;
-            ImGui::SameLine();
-            const auto &path = workflow.appended[i];
-            auto extension = lower(path_text(path_utf8(path).extension()));
-            if ((extension == ".qc" || extension == ".qci") && ImGui::SmallButton("Edit QC"))
-                workflow.openDocument = path;
-            if (extension == ".qc" || extension == ".qci")
-                ImGui::SameLine();
-            ImGui::TextUnformatted(path_text(path_utf8(path).filename()).c_str());
-            tip(path.c_str());
-            ImGui::PopID();
-        }
-        if (remove >= 0)
-            workflow.appended.erase(workflow.appended.begin() + remove);
-        ImGui::EndChild();
-    }
-    if (auto *field = studio_ui_field(action, "collision-file"); field && !value(s, *field).empty())
-    {
-        ImGui::TextWrapped("Collision source: %s", value(s, *field).c_str());
-        if (ImGui::SmallButton("Detach collision"))
-            value(s, *field).clear();
-        RSR_TUT_CONTROL("remdl.sources.detach");
-    }
-    RSR_TUT_TARGET_RECT("remdl.sources", sourcesStart,
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x,
-                               ImGui::GetCursorScreenPos().y));
-}
-void studio_generated_controls(State &s)
-{
-    auto &workflow = studio_workflow();
-    if (workflow.generated.empty())
-        return;
-    const ImVec2 generatedStart = ImGui::GetCursorScreenPos();
-    ImGui::SeparatorText("Generated assets");
-    ImGui::BeginChild("generated-studio-assets", {0, 110}, true);
-    for (int i = int(workflow.generated.size()) - 1; i >= 0; i--)
-    {
-        const auto &item = workflow.generated[i];
-        ImGui::PushID(i);
-        if (item.kind == "qc")
-        {
-            if (ImGui::SmallButton("Send to Compile"))
-                studio_send_qc(s, item.path);
-            RSR_TUT_CONTROL("remdl.generated.send");
-        }
-        else if (item.kind == "collision")
-        {
-            if (ImGui::SmallButton("Append as collision"))
-                studio_send_collision(s, item.path);
-        }
-        else if (ImGui::SmallButton(item.kind == "fragment" ? "Append fragment" : "Append source"))
-            studio_add_source(s, item.path);
-        if (item.kind != "qc" && item.kind != "collision")
-            RSR_TUT_CONTROL("remdl.generated.append");
-        ImGui::SameLine();
-        ImGui::TextUnformatted(path_text(path_utf8(item.path).filename()).c_str());
-        tip(item.path.c_str());
-        ImGui::PopID();
-    }
-    ImGui::EndChild();
-    RSR_TUT_TARGET_RECT("remdl.generated", generatedStart,
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x,
-                               ImGui::GetCursorScreenPos().y));
 }
 void studio_qc_pane(State &s, const V &action, ImVec2 size)
 {

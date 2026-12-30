@@ -51,6 +51,18 @@ def script(name):
     return next((p / name for p in folders('scripts') if (p / name).is_file()), SCRIPTS / name)
 
 
+def extended_path(path, *, force=False):
+    """The path in the form Windows takes at any length. Without force only paths near the limit change."""
+    if os.name != 'nt' or (not force and len(str(path)) < 240):
+        return path
+    name = os.path.abspath(path)
+    if name.startswith('\\\\?\\'):
+        return Path(name)
+    if name.startswith('\\\\'):
+        return Path('\\\\?\\UNC\\' + name[2:])
+    return Path('\\\\?\\' + name)
+
+
 def bootstrap():
     for path in map(str, reversed([SCRIPTS, *(p for p in folders('scripts') if p != SCRIPTS)])):
         if path not in sys.path:

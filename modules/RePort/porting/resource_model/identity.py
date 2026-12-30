@@ -13,8 +13,8 @@ _LENGTH_FACTOR = 0xAE502812AA7333
 
 
 def asset_guid(name):
-    if not isinstance(name, str) or not name or len(name) > 4096 or '\0' in name:
-        raise FormatError('Asset name must be a nonempty bounded NUL-free string')
+    if not isinstance(name, str) or not name or '\0' in name:
+        raise FormatError('Asset name must be a nonempty NUL-free string')
     try:
         source = name.encode('ascii')
     except UnicodeEncodeError as error:

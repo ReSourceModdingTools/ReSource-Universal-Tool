@@ -156,10 +156,6 @@ def pack(document):
 def pack_file(manifest, output):
     source = Path(manifest)
     output = Path(output)
-    from porting_core import fits_in_memory
-
-    if not fits_in_memory(source.stat().st_size):
-        raise ValueError('EFCT manifest does not fit in available memory')
     payload = pack(json.loads(source.read_text(encoding='utf-8-sig')))
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open('xb') as stream:

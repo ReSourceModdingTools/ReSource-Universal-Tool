@@ -2,6 +2,9 @@
 
 Season 3 kept thousands of Titanfall 2 events under the same name. Their Plays show which bus of Season 3 took over a bus
 of Titanfall 2 and which voice class its sounds got. A bus without such an event goes where the buses around it went.
+The class also decides which voice ends when a class is full: most rank by age, so a loop in the class of the shots ends
+after a second (mileswin64 0x266b0, 0x27880). So a sound has the class of its own event in Season 3. One that only
+Titanfall 2 has gets the class of the sounds of its bus that fade out when they are stopped, or of those that do not.
 What the volumes along the way to the output differ by is given back to the route, so a sound keeps the volume it has
 next to the other sounds of its game.
 """
@@ -114,11 +117,21 @@ class _Levels:
         return False
 
 
+def fades_out(play):
+    """Does a v13 Play (a row of LegacyBank) fade out when it is stopped?"""
+    return '0x70' in play['expressions'] or f32(bytes.fromhex(play['prefix']), 0x70) > 0
+
+
 class BusMap:
     """The buses of a v13 project in the project of the target."""
 
-    def __init__(self, legacy, target, pairs):
-        """legacy, target: the buses of both projects. pairs: (v13 bus names, v40 buses, voice class) of the same Play."""
+    def __init__(self, legacy, target, pairs, events=None):
+        """legacy, target: the buses of both projects.
+
+        pairs: (v13 bus names, v40 buses or none, voice class, does the v13 Play fade out) of the same sound.
+        events: event of both games -> the voice classes of its Plays in the target.
+        """
+        self.events = events or {}
         self.names = {b['name']: b['index'] for b in legacy if b['name'] is not None}
         self.source, self.target = _Levels(legacy), _Levels(target)
         self.up, self.up_target = self.source.up, self.target.up
@@ -126,12 +139,12 @@ class BusMap:
         for child, parent in self.up.items():
             self.down[parent].append(child)
         self.votes, self.voices = defaultdict(Counter), defaultdict(Counter)
-        for names, buses, voice in pairs:
-            for i, (name, bus) in enumerate(zip(names, buses)):
+        for names, buses, voice, fades in pairs:
+            for name, bus in zip(names, buses):
                 if name in self.names and bus in self.target.rows:
                     self.votes[self.names[name]][bus] += 1
-                    if not i:
-                        self.voices[self.names[name]][voice] += 1
+            if names[0] in self.names:
+                self.voices[self.names[names[0]], fades][voice] += 1
         self.places = {}
 
     def _below(self, bus):
@@ -148,11 +161,11 @@ class BusMap:
             self.places[bus] = votes.most_common(1)[0][0] if votes else None
         return self.places[bus]
 
-    def _voices_below(self, bus):
-        votes = Counter(self.voices.get(bus))
+    def _voices_below(self, bus, fades):
+        votes = Counter(self.voices.get((bus, fades)) or self.voices.get((bus, not fades)))
         if not votes:
             for child in self.down[bus]:
-                votes.update(self._voices_below(child))
+                votes.update(self._voices_below(child, fades))
         return votes
 
     def _climb(self, name, ask):
@@ -168,9 +181,14 @@ class BusMap:
         """The bus of the target for a v13 bus, or None when nothing shows it."""
         return self._climb(name, self._below)
 
-    def voice(self, name):
-        """The voice class of the sounds of a v13 bus, or None when nothing shows it."""
-        votes = self._climb(name, self._voices_below)
+    def voice(self, name, fades, event=None, play=0, plays=1):
+        """The voice class of a sound on a v13 bus, or None when nothing shows it.
+
+        fades: fades_out() of it. event, play, plays: its event, which Play of the event it is, and of how many.
+        """
+        if own := self.events.get((event or '').casefold()):
+            return own[play] if len(own) == plays else Counter(own).most_common(1)[0][0]
+        votes = self._climb(name, lambda bus: self._voices_below(bus, fades))
         return votes.most_common(1)[0][0] if votes else None
 
     def lift(self, name, target):
@@ -185,10 +203,12 @@ class BusMap:
 
 
 def _same_plays(source, bank):
+    """(pairs, events) of a BusMap: what the events of a LegacyBank became in a v40 bank."""
     from bank_states import event_records
     from miles_v40_occlusion import text
 
     strings = u32(bank, 0x80)
+    pairs, events = [], {}
     for ref, raw in event_records(bank):
         name = text(bank, strings + ref)
         if name.casefold() not in source.events:
@@ -205,9 +225,16 @@ def _same_plays(source, bank):
             if not raw[at] & 15:
                 after.append(raw[at : at + size])
             at += size
-        if len(before) == len(after):
-            for old, new in zip(before, after):
-                yield [r['bus'] for r in old['routes']], [bus for _, _, bus in routes_of(new)], voice_class(new, bank)
+        if not after:
+            continue
+        voices = events[name.casefold()] = [voice_class(play, bank) for play in after]
+        same = len(before) == len(after)
+        # A Play of an event with other layers has no counterpart of its own, but the class that all of them have is its.
+        if same or len(set(voices)) == 1:
+            for i, old in enumerate(before):
+                buses = [bus for _, _, bus in routes_of(after[i])] if same else []
+                pairs.append(([r['bus'] for r in old['routes']], buses, voices[i if same else 0], fades_out(old)))
+    return pairs, events
 
 
 @lru_cache(maxsize=2)
@@ -218,7 +245,7 @@ def _measured(bank, bank_time, stock, stock_time, legacy_project, project, proje
     return BusMap(
         project_hierarchy(legacy_project)['buses'],
         list(_target_buses(Path(project).read_bytes())),
-        list(_same_plays(LegacyBank(bank), Path(stock).read_bytes())),
+        *_same_plays(LegacyBank(bank), Path(stock).read_bytes()),
     )
 
 

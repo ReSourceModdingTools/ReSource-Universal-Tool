@@ -7,7 +7,7 @@ import json
 
 from .binary import FormatError
 from .bundle import asset_path
-from .concurrency import available_memory, discard_pool, process_pool, resolve_execution
+from .concurrency import discard_pool, process_pool, resolve_execution
 from .identity import asset_guid
 from .input_files import decode_control, read_input
 from .modern_model import preflight_model12_1_resources
@@ -42,15 +42,13 @@ def _convert_job(options):
 def convert_modern_model_batch(plan_file, *, workers=None, backend=None):
     """Return one deterministic bundle; publication happens only after all jobs."""
     plan_path = Path(plan_file).resolve()
-    plan_raw = read_input(plan_path, 16 * 1024**2)
+    plan_raw = read_input(plan_path)
     plan = decode_control(plan_raw)
     if set(plan) != {'schema', 'jobs'} or plan['schema'] != 'original-modern-model-batch-v1':
         raise FormatError('Expected an explicit original-modern-model-batch-v1 plan')
     rows = plan['jobs']
     if not isinstance(rows, list) or not rows:
         raise FormatError('Modern model batch requires at least one job')
-    memory = available_memory()
-    retained_budget = memory if memory is not None else 128 * 1024**2
     inputs = {str(plan_path): hashlib.sha256(plan_raw).hexdigest()}
     options = []
     names = set()
@@ -86,19 +84,15 @@ def convert_modern_model_batch(plan_file, *, workers=None, backend=None):
         identities.add(guid)
         job['asset_name'] = name
         locations = []
-        input_size = 0
         for key in ('source', *sorted(PATH_OPTIONS)):
             if key not in job:
                 continue
             location = Path(job[key])
             if not location.is_file():
                 raise FormatError('Modern batch input is missing')
-            # Read exactly the measured size (detects growth during the batch); memory is admitted below.
+            # Read exactly the measured size (detects growth during the batch).
             limit = location.stat().st_size
-            input_size += location.stat().st_size
             locations.append((key, location, limit))
-        # Admit memory before reading any potentially large model or geometry.
-        resolve_execution(1, 'serial', 1, input_size)
         size = 0
         source_raw = None
         vg_size = 0
@@ -135,8 +129,6 @@ def convert_modern_model_batch(plan_file, *, workers=None, backend=None):
         largest = max(largest, size)
         expanded = max(expanded, work)
         forecast_total += work
-        if forecast_total > retained_budget:
-            raise FormatError('Modern batch aggregate forecast exceeds its retained-memory allowance; split the plan')
         options.append(job)
     settings = resolve_execution(workers, backend, len(options), largest, expanded_work_bytes=expanded)
     results = {}
@@ -146,14 +138,11 @@ def convert_modern_model_batch(plan_file, *, workers=None, backend=None):
     def accept(index, result):
         nonlocal retained
         payloads, receipt = result
-        charge = sum(len(raw) for raw in payloads.values()) + len(json.dumps(receipt).encode('utf-8'))
-        if retained + charge > retained_budget:
-            raise FormatError('Modern batch output exceeds its retained-memory allowance')
+        retained += sum(len(raw) for raw in payloads.values()) + len(json.dumps(receipt).encode('utf-8'))
         for location, digest in receipt.get('inputs', {}).items():
             if location in inputs and inputs[location] != digest:
                 raise FormatError('Modern batch worker observed changed source/control inputs')
             inputs[location] = digest
-        retained += charge
         results[index] = (payloads, receipt)
 
     if settings['backend'] == 'serial':
@@ -202,7 +191,6 @@ def convert_modern_model_batch(plan_file, *, workers=None, backend=None):
             'jobs': len(options),
             'maximum_in_flight': peak,
             'retained_output_bytes': retained,
-            'retained_output_budget_bytes': retained_budget,
             'aggregate_forecast_bytes': forecast_total,
         }
     )

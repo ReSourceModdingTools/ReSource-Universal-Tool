@@ -1501,7 +1501,7 @@ class Service
             try
             {
                 if (auto posed = model_reference_pose(*packages, package, asset,
-                                                      *model, pose_note);
+                                                      *model, pose_note, UnplacedRig::as_stored);
                     posed && posed->vertices.size() == model->vertices.size())
                 {
                     for (std::size_t v = 0; v < posed->vertices.size(); ++v)

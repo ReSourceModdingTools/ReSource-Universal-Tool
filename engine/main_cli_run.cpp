@@ -2,6 +2,7 @@
 // and its rsr::run_cli / run_cli_checked / load_profile entry points. Only the headers this code uses are included,
 // so map-editor header edits no longer recompile it; wmain stays in main.cpp.
 #include "engine/ui_kit.hpp"
+#include "foundation/close_questions.hpp"
 #include "foundation/load_trace.hpp"
 #include "foundation/local_folder.hpp"
 #include "foundation/map_vpk_source.hpp"
@@ -18,6 +19,7 @@
 #include "foundation/resource_pool.hpp"
 #include <wrl/client.h>
 #include "formats/atlas.hpp"
+#include "modules/ReDesign/camo/camo_design.hpp"
 #include "engine/scene_view.hpp"
 #include "foundation/universal.hpp"
 #include "formats/contextual_export.hpp"
@@ -85,6 +87,9 @@ namespace rsr
 {
 void test_game_material_packages();
 void test_material_references();
+void test_job_queue();
+void test_port_selection();
+void test_prepared_record();
 void test_asset_locator_order();
 }
 namespace
@@ -1113,6 +1118,7 @@ void self_test()
     };
     check_family("rpak", test_rpak);
     check_family("rpak-chain", test_rpak_chain);
+    check_family("close-questions", test_close_questions);
     check_family("stream-dedup", test_stream_dedup);
     check_family("scratch-cleanup", test_scratch);
     check_family("vpk", test_vpk);
@@ -1136,6 +1142,9 @@ void self_test()
     check_family("efct-edit", efct_edit::test_efct_edit);
     check_family("guid", test_guid);
     check_family("wrap", test_wrap);
+    check_family("job-queue", test_job_queue);
+    check_family("port-selection", test_port_selection);
+    check_family("prepared-record", test_prepared_record);
     check_family("rpak-resident-models", test_rpak_resident_models);
     check_family("rpak-codec", test_rpak_codec);
     check_family("studio-model", test_studio_model);
@@ -1153,6 +1162,7 @@ void self_test()
     check_family("animation-preview", test_animation_preview);
     check_family("audio", test_audio);
     check_family("atlas", test_atlas);
+    check_family("camo design", test_camo_design);
     check_family("settings", test_settings);
     check_family("game-material-packages", test_game_material_packages);
     check_family("material-references", test_material_references);
@@ -1233,7 +1243,7 @@ int run(Options o)
                "Module groups: [--project FILE] GROUP [ARGUMENTS] (GROUP --help for usage)\n  project pipeline maps "
                    "audio research porting models studio shaders materials material-buffer shader-native\n  "
                    "shader-design atlas particles packing rui rui-project conversion-batch catalog native-analysis "
-                   "\n  menu-lighting runtime-diagnostics source-bloom source-customization\n"
+                   "\n  menu-lighting runtime-diagnostics source-bloom source-customization camos\n"
                    "  redeploy plugins relocalize rearmory cleanup sequence interact efct-edit source-exposure\n"
                "Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is forensic data, not "
                "conversion-ready.\n";
@@ -1740,32 +1750,49 @@ int run(Options o)
         for (const auto &input : o.inputs)
             paths.push_back(path_utf8(input));
         std::vector<std::optional<Package>> opened(paths.size());
+        // Listing prints the asset tables only, so the contents of a package go as soon as its table is read.
+        const bool listing = o.command == "list" || o.command == "inspect";
+        std::vector<ReleasedPackage> released(listing ? paths.size() : 0);
         // Revisions of 1 package are rebuilt from the same files: each file is unpacked once for all of them.
-        ChainDecodeCache chain_cache(available_physical_memory() / 3);
+        ChainDecodeCache chain_cache(available_physical_memory() / 3, paths);
+        const auto &order = chain_cache.reading_order();
         parallel_for_budgeted(
-            paths.size(), [&](std::size_t i) { return package_file_cost(paths[i]); }, parallel_package_budget,
-            [&](std::size_t i) {
+            paths.size(),
+            [&](std::size_t at) {
+                const auto &path = paths[order[at]];
+                return listing ? package_memory_cost(path) : package_file_cost(path);
+            },
+            // A list gives everything back, so what it holds at once is a small share of the memory that is free: other
+            // lists, builds and the game run beside it.
+            listing ? available_physical_memory() / 8 : parallel_package_budget,
+            [&](std::size_t at) {
+                const auto i = order[at];
                 ChainDecodeScope chain_scope(chain_cache);
                 const auto &path = paths[i];
                 auto header = read_range(path, 0, std::min<std::uint64_t>(16, fs::file_size(path)));
                 View view{header};
                 if (view.size() >= 4 && view.u32(0) == 0x6b615052)
-                    /* listing only reads the asset tables: an uncompressed package is file-mapped, not copied */
-                    opened[i] = o.command == "list" || o.command == "inspect" ? open_rpak_mapped(path) : open_rpak(path);
+                    opened[i] = listing ? open_rpak_mapped(path) : open_rpak(path);
                 else if (view.size() >= 4 && view.u32(0) == 0x55aa1234)
                     opened[i] = open_vpk(path);
                 else if (view.size() >= 4 && (view.u32(0) == 0x46464952 || view.u32(0) == 0x43424e4b))
                     opened[i] = open_audio_package(path);
                 else
                     throw Error("Unrecognized package signature: " + o.inputs[i]);
+                if (listing)
+                    released[i] = release_contents(*opened[i]);
+                chain_cache.finished(path);
             },
             o.threads);
         packages.reserve(opened.size());
         for (auto &package : opened)
             packages.push_back(std::move(*package));
+        load_trace("packages open");
+        if (listing)
+            refresh_released_eligibility(packages, released, open_rpak_mapped);
+        else
+            refresh_contextual_eligibility(packages);
     }
-    load_trace("packages open");
-    refresh_contextual_eligibility(packages);
     load_trace("packages checked together");
     std::vector<Ref> roots;
     std::optional<std::size_t> primary;

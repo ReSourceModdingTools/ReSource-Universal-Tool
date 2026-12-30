@@ -5588,8 +5588,37 @@ namespace brush_presets
 void initialize_preferences();
 void open(State &s, int kind = -1);
 void panel(State &s, ID3D11Device *device, bool can_edit);
+// The open shape or building: its sizes, materials and repeats. The Place pane draws it unless Properties does.
+void settings(State &s, ID3D11Device *device, bool can_edit);
 bool active(const State &s);
 } // namespace brush_presets
+namespace place_ui // map_editor_place_tiles.inl
+{
+
+struct GridCell
+{
+    const char *label = "", *about = "";
+};
+// Dark picture tiles in columns: the picture, the name and what it is in small text. A tile keeps every word of its
+// name, so the tiles of 1 row are as high as the longest name needs. item runs after each tile, as its last item.
+void grid(const char *id, int columns, std::size_t count, const std::function<GridCell(std::size_t)> &cell,
+          const std::function<bool(std::size_t)> &selected,
+          const std::function<void(std::size_t, ImVec2, ImVec2)> &picture,
+          const std::function<void(std::size_t, bool clicked)> &item);
+bool model_picture(ID3D11Device *device, const std::string &name, ImVec2 lo, ImVec2 hi, ImU32 box, bool facing);
+const char *search_hint(State &s, std::string_view category);
+// The first content of a Place category. True when the category's full lists follow below it; drew says whether any
+// tile was shown.
+bool pane(State &s, std::string_view category, const char *filter, bool tool_open, ID3D11Device *device, bool &drew);
+// The object on the cursor, in Properties: picture, settings, what the map already holds. False when there is none.
+bool next_object(State &s, ID3D11Device *device);
+// Whether Properties shows the next object, so the Place pane does not repeat its settings.
+bool details_shown(const State &s);
+// The reach of the light on the cursor, and of the selected light with a handle that changes it. True while the
+// handle has the mouse.
+bool light_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 origin, ImVec2 size);
+bool owns_click();
+} // namespace place_ui
 void model_placement_control(State &s);
 bool place_model_batch(State &, std::string_view, std::span<const Vec3>);
 Entity model_entity(State &, std::string_view, Vec3, bool);

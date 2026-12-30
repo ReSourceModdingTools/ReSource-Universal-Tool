@@ -102,9 +102,10 @@ struct FakeHands final : EngineHands
     int weapons_given = 0;
     std::string weapon_given;
     std::string model_worn = "mdl/humans/test_soldier.rmdl";
-    bool model_loaded = true;
+    bool has_model = true;
     int models_given = 0;
     bool weapon_loaded = true;
+    bool tells_types = false;
     std::string settings_given;
     Vec3 looks_at;
     int looks = 0;
@@ -363,7 +364,7 @@ struct FakeHands final : EngineHands
     }
     bool set_model(Handle, const std::string& name, std::string& error) override
     {
-        if (!model_loaded)
+        if (!has_model)
         {
             error = "not loaded";
             return false;
@@ -525,6 +526,17 @@ struct FakeHands final : EngineHands
     std::string ai_settings_model(const std::string& name) const override
     {
         return has_ai_settings(name) ? name + ".rmdl" : std::string();
+    }
+    bool ai_types(std::vector<AiType>& out) const override
+    {
+        if (tells_types)
+            out = {{"npc_too", "npc_drone", "", "too.rmdl", "", false, true, true},
+                   {"npc_known", "npc_soldier", "Known", "known.rmdl", "gun", true, false, false}};
+        return tells_types;
+    }
+    bool model_loaded(const std::string& model) const override
+    {
+        return tells_types && model == "known.rmdl";
     }
     bool look(Handle, const Vec3& at, double) override
     {
@@ -1710,6 +1722,26 @@ void command_tests()
     };
     check(known("npc_other  npc_known npc_too") == "npc_known npc_too" && known("npc_other").empty() && known("").empty(),
           "AI settings the game has not are left out");
+    {
+        Value told;
+        check(!desk.registry.call("actuation.ai_types", Value::object(), told, desk.error) && !desk.error.empty(),
+              "a build that does not tell its kinds of NPC says so");
+        desk.hands.tells_types = true;
+        check(desk.registry.call("actuation.ai_types", Value::object(), told, desk.error) && told.list.size() == 2 &&
+                  told.list[0].text_or("name", "") == "npc_known" && told.list[0].text_or("base", "") == "npc_soldier" &&
+                  told.list[0].text_or("weapon", "") == "gun" && told.list[0].flag_or("loaded", false) &&
+                  told.list[1].flag_or("mechanical", false) && !told.list[1].flag_or("loaded", true),
+              "the kinds of NPC come sorted by name with what the menu shows of them");
+        Value there;
+        check(desk.registry.call("actuation.model_loaded", Value::object().set("model", Value::str("known.rmdl")), there,
+                                 desk.error) &&
+                  there.boolean &&
+                  desk.registry.call("actuation.model_loaded", Value::object().set("model", Value::str("too.rmdl")),
+                                     there, desk.error) &&
+                  !there.boolean,
+              "scripts can ask whether the level has a model");
+        desk.hands.tells_types = false;
+    }
 
     desk.hands.has_grenade = false;
     check(desk.command_refused("actuation.throw_grenade") && desk.error == "he has no grenade",
@@ -1889,10 +1921,10 @@ void captain_tests()
         check(!wrong.empty() && !read.mechanical_lacks.has(Mechanic::pastime), "an unknown mechanic is named");
     }
     const std::string other = "mdl/humans/other_soldier.rmdl";
-    dressed.hands.model_loaded = false;
+    dressed.hands.has_model = false;
     check(!dressed.core.wear_model(kSoldier, "test_", other, error) && error == "not loaded",
           "a model the level has not loaded is refused and named");
-    dressed.hands.model_loaded = true;
+    dressed.hands.has_model = true;
     check(!dressed.core.wear_model(kSoldier, "elsewhere_", other, error) && dressed.hands.models_given == 0,
           "a model is only for whoever has the one it replaces");
     check(!dressed.core.wear_model(Handle(987654), "test_", other, error) && dressed.hands.models_given == 0,
@@ -1911,7 +1943,7 @@ void captain_tests()
     };
     check(dress("mdl/robots/drone.rmdl") && dressed.hands.model_worn == "mdl/robots/drone.rmdl",
           "an NPC that is not steered gets the model too");
-    dressed.hands.model_loaded = false;
+    dressed.hands.has_model = false;
     check(!dress("mdl/robots/other.rmdl") && dressed.error.find("not loaded") != std::string::npos,
           "and is refused one the level has not loaded, with the reason");
 }

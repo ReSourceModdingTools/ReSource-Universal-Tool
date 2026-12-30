@@ -313,6 +313,41 @@
       "*": 184
     }
   },
+  "limits": {
+    "_doc": "Largest values the file formats and the engine take. Porting code compares with these and with the size of the file it reads, never with a number of its own.",
+    "file_bytes": {
+      "_doc": "studiohdr_t length and every offset in MDL, RMDL, VG, RRIG, RSEQ and PHY files are signed int32 fields.",
+      "value": 2147483647
+    },
+    "bones": {
+      "_doc": "A vertex, a weight palette and a bone lookup table name a bone in 1 byte (S3 book, X01 engine limits).",
+      "value": 256
+    },
+    "lods": {
+      "_doc": "The hardware data has arrays of 8 LOD entries (S3 book, X01 engine limits).",
+      "value": 8
+    },
+    "vg_meshes": {
+      "_doc": "The RMDL hardware header stores the mesh count in 1 byte.",
+      "value": 255
+    },
+    "mesh_metadata_bytes": {
+      "_doc": "Mesh ids of a VG are uint16 and 1 metadata record is 48 bytes.",
+      "value": 3145680
+    },
+    "skin_entries": {
+      "_doc": "Materials per skin and skin families, uint16 (S3 book, O01 format limits).",
+      "value": 65535
+    },
+    "submodel_name": {
+      "_doc": "mstudiomodel_t name is a 64 byte field with its end mark.",
+      "value": 63
+    },
+    "file_name": {
+      "_doc": "Windows file systems (NTFS, exFAT) hold 255 UTF-16 units in 1 file or folder name.",
+      "value": 255
+    }
+  },
   "rseq": {
     "compact_weight_fixup_count": {
       "_doc": "Compact RSEQ header weight-fixup count field (uint16 at 110).",

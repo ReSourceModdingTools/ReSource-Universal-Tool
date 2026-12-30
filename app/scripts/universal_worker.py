@@ -512,6 +512,9 @@ def catalog():
     )
     # Appended last: the GUI addresses the earlier groups by position.
     groups.append(dict(id='shader-design', label='Shader design', actions=parser_actions(shader_design_parser())))
+    import camo_mod
+
+    groups.append(dict(id='camos', label='Camos', actions=parser_actions(capture_parser(camo_mod.main))))
     for group in groups + auxiliary:
         group['label'] = game_display_name(group['label'])
         for action in group['actions']:
@@ -730,6 +733,11 @@ def _dispatch(tool, args, project_path=None):
         from source_bloom import main
 
         return main(args)
+    if tool == 'camos':
+        import camo_mod
+
+        print(json.dumps(camo_mod.main(args), indent=2))
+        return 0
     if tool == 'source-customization':
         from source_customization import main
 
@@ -961,7 +969,7 @@ def main(argv=None):
     os.environ['RESOURCE_RESEARCH_HOST'] = str(HOST)
     if not args or args[0] in ('--help', 'help'):
         print(
-            'ReSource Universal Tool: jobs | cleanup | project | pipeline | maps | audio | native-analysis | research | catalog | porting | studio | models | shaders | materials | packing | rui | rui-project | sequence | interact | atlas | shader-design | native-audit | particles | menu-lighting | runtime-diagnostics | plugins | source-bloom | source-exposure | source-customization'
+            'ReSource Universal Tool: jobs | cleanup | project | pipeline | maps | audio | native-analysis | research | catalog | porting | studio | models | shaders | materials | packing | rui | rui-project | sequence | interact | atlas | shader-design | native-audit | particles | menu-lighting | runtime-diagnostics | plugins | source-bloom | source-exposure | source-customization | camos'
         )
         return 0
     tool, args = args[0], args[1:]
@@ -1158,6 +1166,7 @@ def _run(tool, args, project_path):
                 'source-bloom',
                 'source-exposure',
                 'source-customization',
+                'camos',
             )
             and not (
                 (tool == 'maps' and args[:1] == ['convert-installed'])

@@ -349,7 +349,10 @@ U body_size(const Package &p, const Shader &s)
             size += p.view().slice(program.code.offset, program.code.size).bytes.size();
     return size;
 }
-using Providers = std::map<Bytes, std::set<std::string>>;
+// The different payloads of 1 stage, each with the packages that hold it. A payload is the shader body itself, or
+// whatever stands for it where only the question of an export is asked.
+template <class Payload> using Variants = std::map<Payload, std::set<std::string>>;
+using Providers = Variants<Bytes>;
 // Every asset with a GUID, in loaded-package then asset order.
 using Provider = std::pair<const Package *, const Asset *>;
 using ProviderIndex = std::unordered_map<U, std::vector<Provider>>;
@@ -361,18 +364,22 @@ ProviderIndex index_providers(std::span<const Package> loaded)
             index[a.guid].emplace_back(&p, &a);
     return index;
 }
-// index (optional) must have been built from loaded; without it the packages are scanned.
-Providers stage_body(std::span<const Package> loaded, const Package &owner, U guid, unsigned stage,
-                     const ProviderIndex *index)
+void require_shader(const Asset &a)
 {
-    auto bytes = [&](const Package &p, const Asset &a) {
-        if (a.type != "shdr")
-            throw Error("Packed MSW dependency GUID has a non-shader type");
-        const auto shader = decode(p, a);
-        if (shader.stage != stage && !(stage == 0 && shader.stage == 255))
-            throw Error("Packed MSW stage GUID has an unexpected shader type");
-        return body(p, shader);
-    };
+    if (a.type != "shdr")
+        throw Error("Packed MSW dependency GUID has a non-shader type");
+}
+void require_stage(unsigned found, unsigned stage)
+{
+    if (found != stage && !(stage == 0 && found == 255))
+        throw Error("Packed MSW stage GUID has an unexpected shader type");
+}
+// index (optional) must have been built from loaded; without it the packages are scanned. bytes(package, asset) reads
+// the payload of 1 provider.
+template <class Payload, class Read>
+Variants<Payload> stage_variants(std::span<const Package> loaded, const Package &owner, U guid,
+                                 const ProviderIndex *index, Read bytes)
+{
     std::vector<Provider> scanned;
     const std::vector<Provider> *found = &scanned;
     if (index)
@@ -401,7 +408,7 @@ Providers stage_body(std::span<const Package> loaded, const Package &owner, U gu
         }
     if (local)
         return {{bytes(owner, *local), {path_text(owner.path)}}};
-    Providers variants;
+    Variants<Payload> variants;
     for (const auto &[p, a] : *found)
     {
         auto value = bytes(*p, *a);
@@ -414,6 +421,39 @@ Providers stage_body(std::span<const Package> loaded, const Package &owner, U gu
     if (variants.empty())
         throw Error("Packed MSW shader stage dependency is absent from loaded packages");
     return variants;
+}
+Providers stage_body(std::span<const Package> loaded, const Package &owner, U guid, unsigned stage,
+                     const ProviderIndex *index)
+{
+    return stage_variants<Bytes>(loaded, owner, guid, index, [&](const Package &p, const Asset &a) {
+        require_shader(a);
+        const auto shader = decode(p, a);
+        require_stage(shader.stage, stage);
+        return body(p, shader);
+    });
+}
+// use(pixel, vertex, multiple, pixel sources, vertex sources) for every pair that makes a shader set. size(payload) is
+// the size of the body it stands for.
+template <class Payload, class Size, class Use>
+void stage_pairs(const Variants<Payload> &pixels, const Variants<Payload> &vertices, Size size, Use use)
+{
+    const bool multiple = pixels.size() > 1 || vertices.size() > 1;
+    bool any = false;
+    for (const auto &[pixel, pixel_sources] : pixels)
+        for (const auto &[vertex, vertex_sources] : vertices)
+        {
+            // Never invent a pair of independently ambiguous stages.
+            if (pixels.size() > 1 && vertices.size() > 1 &&
+                std::none_of(pixel_sources.begin(), pixel_sources.end(),
+                             [&](const auto &source) { return vertex_sources.contains(source); }))
+                continue;
+            if (size(pixel) > UINT32_MAX - 37 || size(vertex) > UINT32_MAX - 37 - size(pixel))
+                throw Error("Packed MSW exceeds its 32-bit offsets");
+            any = true;
+            use(pixel, vertex, multiple, pixel_sources, vertex_sources);
+        }
+    if (!any)
+        throw Error("Ambiguous shader stages have no common package provider");
 }
 ShaderSet decode_set(const Package &p, const Asset &a)
 {
@@ -516,28 +556,13 @@ ExportResult make(std::span<const Package> loaded, const Package &p, const Asset
         const Providers absent{{Bytes{}, {}}};
         const auto pixels = set.counts_known ? stage_body(loaded, p, ps, 0, index) : absent,
                    vertices = set.counts_known ? stage_body(loaded, p, vs, 1, index) : absent;
-        const bool multiple = pixels.size() > 1 || vertices.size() > 1;
         ExportResult variants;
-        for (const auto &[pixel, pixel_sources] : pixels)
-            for (const auto &[vertex, vertex_sources] : vertices)
-            {
-                // Never invent a pair of independently ambiguous stages.
-                if (pixels.size() > 1 && vertices.size() > 1)
-                {
-                    bool together = false;
-                    for (const auto &source : pixel_sources)
-                        if (vertex_sources.contains(source))
-                        {
-                            together = true;
-                            break;
-                        }
-                    if (!together)
-                        continue;
-                }
+        stage_pairs(
+            pixels, vertices, [](const Bytes &value) { return value.size(); },
+            [&](const Bytes &pixel, const Bytes &vertex, bool multiple, const auto &pixel_sources,
+                const auto &vertex_sources) {
                 out.clear();
                 append(out, 0x0357534d, 4);
-                if (pixel.size() > UINT32_MAX - 37 || vertex.size() > UINT32_MAX - 37 - pixel.size())
-                    throw Error("Packed MSW exceeds its 32-bit offsets");
                 append(out, 1, 1);
                 append(out, ps, 8);
                 append(out, vs, 8);
@@ -565,13 +590,9 @@ ExportResult make(std::span<const Package> loaded, const Package &p, const Asset
                     variants.warnings.push_back(std::move(warning));
                     variants.files.push_back({path, std::move(out)});
                 }
-            }
-        if (multiple)
-        {
-            if (variants.files.empty())
-                throw Error("Ambiguous shader stages have no common package provider");
+            });
+        if (!variants.files.empty())
             return variants;
-        }
     }
     else
         throw Error("Unsupported shader asset type");
@@ -791,6 +812,98 @@ std::string shader_preview_json(std::span<const Package> loaded, const Package &
                                 ",\n  \"packedExportBlocker\":" + json_string(blocker) + "\n");
     }
     return text;
+}
+// What a shader set asks of 1 shader, or of itself, once the contents of its package are gone.
+struct ShaderFacts
+{
+    struct Fact
+    {
+        std::string decode_error, body_error;
+        unsigned stage = 0;
+        std::pair<std::string, U> body; // hash and size
+        ShaderSet set;
+    };
+    std::unordered_map<const Asset *, Fact> assets; // by the entry in Package::assets
+};
+std::shared_ptr<const ShaderFacts> shader_facts(const Package &p)
+{
+    auto result = std::make_shared<ShaderFacts>();
+    for (const auto &a : p.assets)
+    {
+        if (a.type != "shdr" && a.type != "shds")
+            continue;
+        auto &fact = result->assets[&a];
+        std::optional<Shader> shader;
+        try
+        {
+            if (a.type == "shds")
+                fact.set = decode_set(p, a);
+            else
+                fact.stage = (shader = decode(p, a))->stage;
+        }
+        catch (const std::exception &e)
+        {
+            fact.decode_error = e.what();
+        }
+        if (shader)
+            try
+            {
+                const auto bytes = body(p, *shader);
+                fact.body = {sha256_hex(bytes), bytes.size()};
+            }
+            catch (const std::exception &e)
+            {
+                fact.body_error = e.what();
+            }
+    }
+    return result;
+}
+void refresh_shader_eligibility(std::span<Package> loaded, std::span<const std::shared_ptr<const ShaderFacts>> facts)
+{
+    const std::span<const Package> context = loaded;
+    const auto index = index_providers(context);
+    using Payload = std::pair<std::string, U>;
+    const auto known = [&](const Package &p, const Asset &a) -> const ShaderFacts::Fact & {
+        const auto &fact = facts[std::size_t(&p - context.data())]->assets.at(&a);
+        if (!fact.decode_error.empty())
+            throw Error(fact.decode_error);
+        return fact;
+    };
+    map::map_parallel_for(loaded.size(), {}, [&](std::size_t i) {
+        for (auto &a : loaded[i].assets)
+        {
+            if (a.type != "shds") // a shader's own check never looks outside its package
+                continue;
+            a.blocker.clear();
+            try
+            {
+                const auto &set = known(loaded[i], a).set;
+                if (!set.vertex || !set.pixel)
+                    throw Error("MSW shader set requires both vertex and pixel GUIDs");
+                if (set.counts_known)
+                {
+                    const auto stage = [&](U guid, unsigned wanted) {
+                        return stage_variants<Payload>(context, loaded[i], guid, &index,
+                                                       [&](const Package &p, const Asset &shader) {
+                                                           require_shader(shader);
+                                                           const auto &fact = known(p, shader);
+                                                           require_stage(fact.stage, wanted);
+                                                           if (!fact.body_error.empty())
+                                                               throw Error(fact.body_error);
+                                                           return fact.body;
+                                                       });
+                    };
+                    const auto pixels = stage(set.pixel, 0), vertices = stage(set.vertex, 1);
+                    stage_pairs(pixels, vertices, [](const Payload &body) { return body.second; }, [](auto &&...) {});
+                }
+            }
+            catch (const std::exception &e)
+            {
+                a.blocker = e.what();
+            }
+            a.native_export = a.blocker.empty();
+        }
+    });
 }
 void refresh_shader_eligibility(std::span<Package> loaded)
 {

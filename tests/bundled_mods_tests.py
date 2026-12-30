@@ -195,7 +195,7 @@ class Catalog(unittest.TestCase):
         self.write(source / 'resource_requirements.json',
                    json.dumps({'format': 'resource-mod-requirements-v1', 'plugins': [{'file': dll, 'contract': 1}]}))
         needs = lambda rows: [r['message'] for r in rows if r['kind'] == 'needs_plugin']  # noqa: E731
-        missing = 'Needs the plugin RePaintCompanion, which is not installed. Install it in RePlug.'
+        missing = 'Needs the plugin RePaintCompanion, which is not installed. Install it in ReDeploy.'
         plan = redeploy.install_plan(self.game, source)
         self.assertEqual((plan['ok'], needs(plan['collisions'])), (True, [missing]))
         self.assertEqual(redeploy.install(self.game, source, enable=False)['warnings'], ['Camos: ' + missing])

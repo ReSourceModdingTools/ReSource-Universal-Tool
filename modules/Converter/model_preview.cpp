@@ -47,11 +47,12 @@ std::string fixed_name(View v, std::uint64_t p, std::size_t n)
         s.push_back(static_cast<char>(v.u8(p + i)));
     return s;
 }
-std::uint32_t count(View v, std::uint64_t at, std::uint32_t limit)
+// Only required to be non-negative; the table it counts is bounded against the file.
+std::uint32_t count(View v, std::uint64_t at)
 {
     auto c = si(v, at);
-    if (c < 0 || static_cast<std::uint32_t>(c) > limit)
-        bad("count outside supported bounds");
+    if (c < 0)
+        bad("negative count");
     return c;
 }
 std::uint64_t table(View v, std::uint64_t base, std::uint64_t field, std::uint64_t n, std::uint64_t stride)
@@ -141,8 +142,6 @@ std::pair<ModelPreview, std::vector<MeshIdentity>> compact_metadata(View v, cons
     ModelPreview out;
     out.name = fixed_name(v, 10, 33);
     const unsigned bones = v.u16(116);
-    if (bones > 4096)
-        bad("Compact model bone count exceeds 4096");
     const auto headers = offset(v.u16(118)), data = offset(v.u16(120));
     const bool linear = profile.studio_header >= 228 && profile.bone_stride == 16;
     v.require(headers, std::uint64_t(bones) * 12);
@@ -223,8 +222,6 @@ std::pair<ModelPreview, std::vector<MeshIdentity>> compact_metadata(View v, cons
     const unsigned textures = v.u16(144), columns = v.u16(148), families = v.u16(150);
     const auto texture_table = offset(v.u16(146)), skins = offset(v.u16(152));
     v.require(texture_table, std::uint64_t(textures) * 8);
-    if (std::uint64_t(columns) * families > 16777216)
-        bad("Compact model skin table exceeds bounds");
     v.require(skins, std::uint64_t(columns) * families * 2);
     for (unsigned i = 0; i < textures; ++i)
         out.materials.push_back({{}, v.u64(texture_table + std::uint64_t(i) * 8)});
@@ -250,7 +247,7 @@ std::pair<ModelPreview, std::vector<MeshIdentity>> compact_metadata(View v, cons
         PreviewBodypart part;
         part.name = string(p, p);
         part.base = si(v, p + 4);
-        const auto n = count(v, p + 8, 65536);
+        const auto n = count(v, p + 8);
         const auto models = p + offset(v.u16(p + 2));
         v.require(models, std::uint64_t(n) * 10);
         for (unsigned j = 0; j < n; ++j)
@@ -290,8 +287,8 @@ Bytes normalized_group_geometry(View studio, View source, const NativeModelProfi
     };
     const auto field = profile.group_offset_field;
     const auto groups = profile.compact ? unsigned(studio.u16(profile.group_count_field))
-                                        : count(studio, profile.group_count_field, 256);
-    if (!groups || groups > 256)
+                                        : count(studio, profile.group_count_field);
+    if (!groups)
         bad("Native VG group count invalid");
     const auto group_table =
         profile.compact ? field + offset(studio.u16(field)) : relative(studio, field, si(studio, field));
@@ -309,11 +306,8 @@ Bytes normalized_group_geometry(View studio, View source, const NativeModelProfi
         std::vector<Mesh> meshes;
     };
     std::vector<Lod> lods;
-    std::uint64_t cursor = 0, decoded_bytes = 0;
+    std::uint64_t cursor = 0;
     auto read = [&](View v, std::uint64_t at, std::uint64_t n) {
-        if (n > 512ull * 1024 * 1024 - decoded_bytes)
-            bad("Normalized VG expanded stream budget exceeds 512MiB");
-        decoded_bytes += n;
         const auto bytes = v.slice(at, n).bytes;
         return Bytes(bytes.begin(), bytes.end());
     };
@@ -324,7 +318,7 @@ Bytes normalized_group_geometry(View studio, View source, const NativeModelProfi
         g.require(0, profile.compact ? 8 : 32);
         if (!profile.compact && (g.u32(0) != 0x47567430 || g.u32(4) != 1))
             bad("Native VG group signature invalid");
-        const auto n = profile.compact ? unsigned(g.u8(1)) : count(g, 12, 8);
+        const auto n = profile.compact ? unsigned(g.u8(1)) : count(g, 12);
         if (!n || n > 8)
             bad("Native VG group LOD count invalid");
         const auto lod_delta = profile.compact ? std::int64_t(g.u32(4)) : std::bit_cast<std::int64_t>(g.u64(24));
@@ -406,7 +400,7 @@ Bytes normalized_group_geometry(View studio, View source, const NativeModelProfi
                 };
                 mesh.index = buffer(16, indices * 2);
                 const auto bytes = profile.compact ? std::uint64_t(g.u32(m + 28)) : g.u64(m + 40);
-                if (bytes > 512 * 1024 * 1024 || mesh.vertices && !bytes || mesh.vertices && bytes % mesh.vertices)
+                if (mesh.vertices && !bytes || mesh.vertices && bytes % mesh.vertices)
                     bad("Native VG vertex byte count/stride invalid");
                 mesh.stride = mesh.vertices ? unsigned(bytes / mesh.vertices) : 0;
                 mesh.vertex = buffer(profile.compact ? 24 : 32, bytes);
@@ -438,8 +432,6 @@ Bytes normalized_group_geometry(View studio, View source, const NativeModelProfi
             out[size_t(at + i)] = std::uint8_t(value >> (8 * i));
     };
     auto append = [&](const Bytes &bytes) {
-        if (bytes.size() > 512ull * 1024 * 1024 - out.size())
-            bad("normalized VG exceeds 512MiB");
         const auto at = out.size();
         out.insert(out.end(), bytes.begin(), bytes.end());
         return std::uint64_t(at);
@@ -453,6 +445,7 @@ Bytes normalized_group_geometry(View studio, View source, const NativeModelProfi
     for (unsigned l = 0; l < lods.size(); ++l)
     {
         const auto &lod = lods[l];
+        // The LOD table stores the first mesh as u16.
         if (lod.level != l || total_meshes + lod.meshes.size() > 65535)
             bad("native VG LOD indices/mesh counts invalid");
         const auto lp = lod_table.size();
@@ -487,7 +480,7 @@ Bytes normalized_group_geometry(View studio, View source, const NativeModelProfi
     // native identity palette. Later compact profiles widen its entries to16bit.
     const unsigned map_stride = profile.bone_map_16 ? 2 : 1;
     const auto map_field = profile.compact ? 176u : profile.group_offset_field - 24;
-    const auto map_count = profile.compact ? unsigned(studio.u16(map_field + 2)) : count(studio, map_field + 4, 4096);
+    const auto map_count = profile.compact ? unsigned(studio.u16(map_field + 2)) : count(studio, map_field + 4);
     Bytes remap;
     if (map_count)
     {
@@ -500,7 +493,7 @@ Bytes normalized_group_geometry(View studio, View source, const NativeModelProfi
     }
     else
     {
-        const auto entries = std::min(bones, profile.bone_map_16 ? 1024u : 256u);
+        const auto entries = std::min(bones, profile.bone_map_16 ? 65536u : 256u); // what 1 index can name
         remap.resize(entries * map_stride);
         for (unsigned i = 0; i < entries; ++i)
             for (unsigned b = 0; b < map_stride; ++b)
@@ -543,7 +536,7 @@ ModelPreview parse_studio_model_preview(std::span<const std::uint8_t> rmdl, std:
         bad("requires complete S3 IDST54 native model");
     ModelPreview out;
     std::vector<MeshIdentity> identities;
-    const unsigned nb = profile.compact ? r.u16(116) : count(r, 160, 4096);
+    const unsigned nb = profile.compact ? r.u16(116) : count(r, 160);
     const bool packed_legacy_weights = (r.u32(profile.compact ? 0 : 156) & 0x4000) != 0;
     if (profile.compact)
     {
@@ -613,7 +606,7 @@ ModelPreview parse_studio_model_preview(std::span<const std::uint8_t> rmdl, std:
             }
         }
         const unsigned shifted = profile.vg_revision == 3 ? 8 : 0;
-        auto na = count(r, 244 + shifted, 65536);
+        auto na = count(r, 244 + shifted);
         auto ap = table(r, 0, 248 + shifted, na, 60);
         for (std::uint32_t i = 0; i < na; ++i)
         {
@@ -629,15 +622,15 @@ ModelPreview parse_studio_model_preview(std::span<const std::uint8_t> rmdl, std:
             a.world = product(out.bones[a.bone].world, a.local);
             out.attachments.push_back(std::move(a));
         }
-        auto nt = count(r, 208 + shifted, 65536);
+        auto nt = count(r, 208 + shifted);
         auto tp = table(r, 0, 212 + shifted, nt, 12);
         for (std::uint32_t i = 0; i < nt; ++i)
         {
             auto p = tp + i * 12;
             out.materials.push_back({str(r, p, p), r.u64(p + 4)});
         }
-        auto ns = count(r, 224 + shifted, 65536), nf = count(r, 228 + shifted, 65536);
-        if (std::uint64_t(ns) * nf > 16777216)
+        auto ns = count(r, 224 + shifted), nf = count(r, 228 + shifted);
+        if (nf > r.size())
             bad("skin table too large");
         auto sp = table(r, 0, 232 + shifted, std::uint64_t(ns) * nf, 2);
         for (std::uint32_t f = 0; f < nf; ++f)
@@ -678,7 +671,7 @@ ModelPreview parse_studio_model_preview(std::span<const std::uint8_t> rmdl, std:
                 {
                 }
         }
-        auto np = count(r, 236 + shifted, 65536);
+        auto np = count(r, 236 + shifted);
         auto pp = table(r, 0, 240 + shifted, np, profile.bodypart_stride);
         for (std::uint32_t i = 0; i < np; ++i)
         {
@@ -686,16 +679,16 @@ ModelPreview parse_studio_model_preview(std::span<const std::uint8_t> rmdl, std:
             PreviewBodypart part;
             part.name = str(r, p, p);
             part.base = si(r, p + 8);
-            auto nm = count(r, p + 4, 65536);
+            auto nm = count(r, p + 4);
             auto mp = table(r, p, p + 12, nm, profile.model_stride);
             for (std::uint32_t j = 0; j < nm; ++j)
             {
                 auto m = mp + j * profile.model_stride;
                 part.models.push_back(fixed_name(r, m, 64));
-                if (profile.vg_revision == 3 && count(r, m + 84, 65536))
+                if (profile.vg_revision == 3 && count(r, m + 84))
                     out.warnings.push_back("Neutral base meshes shown; native blend-shape controls are not "
                                            "simulated, matching Alpha preview.");
-                auto nmsh = count(r, m + (profile.vg_revision == 3 ? 80 : 76), 65536);
+                auto nmsh = count(r, m + (profile.vg_revision == 3 ? 80 : 76));
                 auto msh = table(r, m, m + (profile.vg_revision == 3 ? 88 : 80), nmsh, profile.mesh_stride);
                 for (std::uint32_t k = 0; k < nmsh; ++k)
                 {

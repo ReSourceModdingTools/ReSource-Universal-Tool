@@ -28,20 +28,36 @@ std::map<unsigned, std::string> indexed_strings(const V *node, unsigned limit)
     return result;
 }
 
-bool current_preview_bindings(const V &bindings)
+// Every binding schema whose images, text and tokens tables this reader understands, the one the evaluator writes first.
+// The evaluator takes its schema from the same file.
+const std::vector<std::string> &preview_binding_schemas()
 {
-    return str(bindings, "schema") == "resource-rui-preview-bindings-v22";
+    static const auto result = [] {
+        const auto file = root() / "modules" / "ReInterface" / "rui" / "preview_bindings_schemas.json";
+        J list;
+        list.Parse(read(file).c_str());
+        if (list.HasParseError() || !list.IsArray() || list.Empty())
+            throw Error(path_text(file.filename()) + " has no list of schemas");
+        std::vector<std::string> schemas;
+        for (const auto &schema : list.GetArray())
+            if (schema.IsString())
+                schemas.push_back(schema.GetString());
+            else
+                throw Error(path_text(file.filename()) + " has a schema that is not text");
+        return schemas;
+    }();
+    return result;
 }
 
-// Every binding schema whose images, text and tokens tables this reader understands (current first).
+bool current_preview_bindings(const V &bindings)
+{
+    return str(bindings, "schema") == preview_binding_schemas().front();
+}
+
 bool readable_preview_bindings(const V &bindings)
 {
-    static constexpr std::string_view schemas[] = {
-        "resource-rui-preview-bindings-v22", "resource-rui-preview-bindings-v21", "resource-rui-preview-bindings-v19",
-        "resource-rui-preview-bindings-v5",  "resource-rui-preview-bindings-v4",  "resource-rui-preview-bindings-v3",
-        "resource-rui-preview-bindings-v2",  "resource-rui-preview-bindings-v1"};
-    const auto schema = str(bindings, "schema");
-    return std::find(std::begin(schemas), std::end(schemas), schema) != std::end(schemas);
+    const auto &schemas = preview_binding_schemas();
+    return std::find(schemas.begin(), schemas.end(), str(bindings, "schema")) != schemas.end();
 }
 
 struct CallbackInput

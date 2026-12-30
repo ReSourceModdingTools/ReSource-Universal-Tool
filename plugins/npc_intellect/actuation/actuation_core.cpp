@@ -308,6 +308,15 @@ std::string ActuationCore::known_ai_settings(std::string_view names) const
     return known;
 }
 
+bool ActuationCore::ai_types(std::vector<AiType>& out) const
+{
+    out.clear();
+    if (!hands_.ai_types(out))
+        return refuse_with("this game build does not tell its AI settings");
+    std::sort(out.begin(), out.end(), [](const AiType& a, const AiType& b) { return a.name < b.name; });
+    return true;
+}
+
 bool ActuationCore::sequence_name(Handle entity, std::string_view wanted, std::string& out) const
 {
     SequenceSearch search(wanted);

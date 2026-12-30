@@ -21,7 +21,7 @@ def _read(data, fmt, offset):
 
 
 def _span(data, offset, count, stride):
-    if count < 0 or count > 1000000 or offset < 0 or offset + count * stride > len(data):
+    if count < 0 or offset < 0 or offset + count * stride > len(data):
         raise PhysicsError(f'Invalid physics array: 0x{offset:x}, count {count}, stride {stride}')
     return range(offset, offset + count * stride, stride)
 
@@ -49,8 +49,8 @@ def parse_s3_physics(data, *, expected_checksum=None):
     if expected_checksum is not None and checksum != (expected_checksum & 0xFFFFFFFF):
         raise PhysicsError('Physics/model checksum mismatch')
     group_offset, group_count, unknown, solid_size = _read(data, '4q', 20)
-    if groups != group_count or groups < 0 or groups > 65536:
-        raise PhysicsError('Physics group counts disagree or exceed profile')
+    if groups != group_count or groups < 0:
+        raise PhysicsError('Physics group counts disagree')
     if solid_size < 32 or 20 + solid_size > len(data):
         raise PhysicsError('Invalid native physics solid buffer length')
     shape_data = data[: 20 + solid_size]
@@ -122,7 +122,7 @@ def parse_valve_physics(data, *, expected_checksum=None):
         raise PhysicsError('Expected Valve PHY16/ID0 compact surface profile')
     # No known loader compares the checksum of a legacy PHY. A model that was compiled
     # again after its PHY still works there, so the difference is reported and not refused.
-    if count < 0 or count > 65536:
+    if count < 0 or 16 + count * 32 > len(data):
         raise PhysicsError('Invalid compact surface count')
     at = 16
     surfaces = []
@@ -474,7 +474,7 @@ def write_s3_rigid_physics(solids, *, checksum, properties, upper_limit_radius=N
     derived from geometry and independently compared against46 stock hulls.
     This is the bounded rigid/no-constraint profile, not general physics parity.
     """
-    if not 1 <= len(solids) <= 65536:
+    if not solids:
         raise PhysicsError('Rigid physics requires at least one convex hull')
     prepared = [_prepared_convex(s['vertices'], s['sides']) for s in solids]
     properties = _rigid_properties(properties)

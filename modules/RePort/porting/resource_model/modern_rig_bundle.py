@@ -17,8 +17,8 @@ from .identity import asset_guid
 def _sequence_order(value):
     if value is None:
         return None
-    if not isinstance(value, (list, tuple)) or len(value) > 65536:
-        raise FormatError('Sequence order must be a bounded list of original integer indices')
+    if not isinstance(value, (list, tuple)):
+        raise FormatError('Sequence order must be a list of original integer indices')
     result = list(value)
     if any(type(index) is not int or index < 0 for index in result) or len(set(result)) != len(result):
         raise FormatError('Sequence order contains an invalid, bool or duplicate original index')
@@ -59,7 +59,7 @@ def convert_modern_rig_bundle(
         raise FormatError('Supply external_contract or external_contract_file, not both')
     if external_contract_file is not None:
         contract_control = Path(external_contract_file)
-        control_raw = read_input(contract_control, 16 * 1024**2)
+        control_raw = read_input(contract_control)
         external_contract = decode_control(control_raw)
         inputs[str(contract_control.resolve())] = hashlib.sha256(control_raw).hexdigest()
     if external_contract is not None:
@@ -74,7 +74,7 @@ def convert_modern_rig_bundle(
     order_file = None
     if sequence_order_file is not None:
         control = Path(sequence_order_file)
-        raw = read_input(control, 16 * 1024**2)
+        raw = read_input(control)
         parsed = decode_control(raw)
         if set(parsed) != {'sequence_order'}:
             raise FormatError('Sequence order JSON requires exactly the sequence_order key')

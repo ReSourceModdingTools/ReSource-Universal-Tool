@@ -126,7 +126,7 @@ void file(Panel &p, bool save, std::string &status)
                                     : L"ReBuild brush preset (*.rbrush)\0*.rbrush\0\0";
     dialog.lpstrDefExt = building ? L"rbuilding" : L"rbrush";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)))
+    if (!(save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)))
         return;
     std::filesystem::path target(path);
     const bool is_building = !_wcsicmp(target.extension().c_str(), L".rbuilding");
@@ -426,7 +426,6 @@ void hologram(State &s, bool start)
 void panel(State &s, ID3D11Device *device, bool can_edit)
 {
     auto &p = s.presets;
-    auto &o = p.options;
     p.frame = ImGui::GetFrameCount();
     // One shared browser of every preset of brushes, models or both; picking a shape opens its settings below.
     quick_presets_ui::browser(s, device);
@@ -458,8 +457,13 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
         file(p, false, s.status);
         p.editing |= p.dirty;
     }
-    if (!p.editing)
-        return;
+    if (p.editing && !place_ui::details_shown(s))
+        settings(s, device, can_edit);
+}
+void settings(State &s, ID3D11Device *device, bool can_edit)
+{
+    auto &p = s.presets;
+    auto &o = p.options;
     rsr::ui::section_title(names[o.kind]);
     ImGui::SameLine(ImGui::GetContentRegionMax().x - ui::met().icon_button);
     if (ui::icon_button("##close-shape", ui::Icon::Close, "Close"))
@@ -541,7 +545,7 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
     // Saving goes into the shared Presets browser; the file export keeps the .rbrush and .rbuilding formats.
     auto save_row = [&] {
         const float half = (ImGui::GetContentRegionAvail().x - ui::met().space_xs) * .5f;
-        if (ImGui::Button("Save preset", {half, 0}))
+        if (ImGui::Button("Save as my template", {half, 0}))
             quick_presets_ui::save_generator(s);
         ImGui::SameLine(0, ui::met().space_xs);
         if (ImGui::Button("Export file", {half, 0}))

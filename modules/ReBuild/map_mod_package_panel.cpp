@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <shobjidl.h>
 #include "modules/ReBuild/map_mod_package_panel.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "formats/map_compile_panel.hpp"
@@ -57,7 +58,7 @@ std::vector<std::filesystem::path> map_choose_paths(bool folder, bool multiple, 
                                                     const wchar_t *filter_name, const wchar_t *filter)
 {
     IFileOpenDialog *raw{};
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&raw))))
+    if (FAILED(rsr::dialogs::create_open(&raw)))
         throw Error("Cannot open the file picker");
     struct Release
     {

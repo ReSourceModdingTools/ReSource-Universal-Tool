@@ -243,17 +243,15 @@ def _fits_in_memory(byte_count):
 
 
 def disassemble_shader_abi(path):
-    """Existing system D3D disassembler, bounded by the measured RAM allowance."""
+    """Existing system D3D disassembler."""
     from disassemble_material_shaders import disassemble
 
     path = Path(path)
     if not path.is_file():
         raise ValueError('Shader disassembly input requires a file.')
-    if not _fits_in_memory(path.stat().st_size):
-        raise ValueError('Shader disassembly input does not fit in available memory.')
     data = path.read_bytes()
     layout = inspect(path)
-    stages, retained = [], 0
+    stages = []
     for stage in layout['stages']:
         rows = []
         for entry in stage['entries']:
@@ -262,9 +260,6 @@ def disassemble_shader_abi(path):
                 code = Reader(data).span(entry['file_offset'], entry['bytes'])
                 binding_chunks(code)
                 assembly = disassemble(code)
-                retained += len(assembly.encode('utf-8'))
-                if not _fits_in_memory(retained):
-                    raise ValueError('Shader disassembly text does not fit in available memory.')
                 row.update(bytecode_sha256=sha256(code).hexdigest(), assembly=assembly)
             elif entry['kind'] == 'reference':
                 row['reference'] = entry['reference_index']

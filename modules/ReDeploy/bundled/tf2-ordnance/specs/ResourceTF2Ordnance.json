@@ -1,9 +1,6 @@
 {
   "name": "resource_tf2_ordnance",
   "namespace": "resource/tf2/ordnance",
-  "keep": [
-    "hud_icon"
-  ],
   "weapons": {
     "scripts/weapons/mp_weapon_resource_tf2_frag_grenade.txt": {
       "from": "scripts/weapons/mp_weapon_frag_grenade.txt",

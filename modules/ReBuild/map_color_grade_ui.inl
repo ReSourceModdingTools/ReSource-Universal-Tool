@@ -43,7 +43,7 @@ std::filesystem::path choose(bool save)
                               : L"Color corrections (*.raw_hdr;*.raw;*.cube)\0*.raw_hdr;*.raw;*.cube\0\0";
     dialog.lpstrDefExt = save ? L"cube" : nullptr;
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)) ? std::filesystem::path(path)
+    return (save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)) ? std::filesystem::path(path)
                                                                           : std::filesystem::path{};
 }
 Bytes loose(const std::string &route)

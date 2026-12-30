@@ -92,22 +92,9 @@ std::shared_ptr<const PkStartSample> pk_start_read(const ::rsr::AssetLocator &in
             shape = *posed; // the pose its picture is drawn in
         if (shape.vertices.empty())
             continue;
-        thumbnail_view::Footprint print;
-        ::rsr::each_shown_vertex(shape, [&](const auto &v) { print.add(v.position[0], v.position[1]); });
-        const auto side = thumbnail_view::basis(thumbnail_view::eye_azimuth(print) -
-                                                thumbnail_view::kThreeQuarterDegrees * std::numbers::pi / 180);
-        double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
-        ::rsr::each_shown_vertex(shape, [&](const auto &v) {
-            const thumbnail_view::Vec p{v.position[0], v.position[1], v.position[2]};
-            const double at[2] = {thumbnail_view::dot(p, side.right), thumbnail_view::dot(p, side.up)};
-            for (int i = 0; i < 2; ++i)
-            {
-                lo[i] = std::min(lo[i], at[i]);
-                hi[i] = std::max(hi[i], at[i]);
-            }
-        });
-        if (hi[0] > lo[0] && hi[1] > lo[1])
-            out->aspect = float((hi[1] - lo[1]) / (hi[0] - lo[0]));
+        out->aspect = float(thumbnail_view::showing_aspect([&](auto add) {
+            ::rsr::each_shown_vertex(shape, [&](const auto &v) { add(v.position[0], v.position[1], v.position[2]); });
+        }));
 
         /* every link, followed the way it is packed: what an asset refers to, then what that refers to */
         std::unordered_set<std::uint64_t> seen{guid};
@@ -215,7 +202,6 @@ ImTextureRef pk_start_render(const PkStartAsset &e, float edge, std::string *why
     {
         r.model_package = e.package;
         r.model_asset = e.asset;
-        r.orbit = -int(thumbnail_view::kThreeQuarterDegrees); // from its long side
     }
     const auto side = unsigned(std::max(1.f, std::ceil(edge)));
     const auto t = ::rsr::material_preview_thumb(r, side);
@@ -279,14 +265,15 @@ void pk_start_picture(int card, ImVec2 a, ImVec2 b)
     const auto label = pc_type(plate::Face::Saira, 20);
     if (card == 0)
     {
-        /* every asset type this version knows, in its own colour */
-        const int n = int(std::size(pk_types)), columns = 7, lines = (n + columns - 1) / columns;
+        /* every asset type RePackage packs, in its own colour */
+        const auto &types = pk_rules().types;
+        const int n = int(types.size()), columns = 7, lines = (n + columns - 1) / columns;
         const float pitch = std::min((b.x - a.x - 16 * s) / float(columns), (b.y - a.y - 16 * s) / float(lines));
         for (int i = 0; i < n; ++i)
-            pui::draw_icon(d, pk_types[i].icon,
+            pui::draw_icon(d, pk_type(types[i].c_str()).icon,
                            {mid.x + (float(i % columns) - (columns - 1) * .5f) * pitch,
                             mid.y + (float(i / columns) - float(lines - 1) * .5f) * pitch},
-                           pitch * .62f, packingAssetColor(pk_types[i].code));
+                           pitch * .62f, packingAssetColor(types[i].c_str()));
     }
     else if (card == 1 && sample)
     {
@@ -548,7 +535,7 @@ void pk_start(ImVec2 a, ImVec2 b)
         std::string words;
     };
     const Card cards[] = {
-        {"Drop in your files", "Files, folders or a saved list. It knows " + std::to_string(std::size(pk_types)) +
+        {"Drop in your files", "Files, folders or a saved list. It knows " + std::to_string(pk_rules().types.size()) +
                                    " asset types by their contents."},
         {"Follows every link", "Models bring rigs and sequences. Materials bring textures and shaders."},
         {"See every channel", "Look at each colour channel and size before you pack, then export PNG."},

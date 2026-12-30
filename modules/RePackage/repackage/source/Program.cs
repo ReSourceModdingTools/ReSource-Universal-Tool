@@ -52,6 +52,10 @@ internal static class Program
                 BindPhysics(args);
             else if (args[0] == "-name-skins")
                 return NameSkins(args) ? 0 : 1;
+            else if (args[0] == "-identities")
+                Identities(args);
+            else if (args[0] == "-recover")
+                Recover(args);
             else if (args[0] is "-compress" or "-decompress")
                 Compress(args);
             else
@@ -74,6 +78,8 @@ internal static class Program
         Console.WriteLine("RePackage.exe -compress PACKAGE [LEVEL [WORKERS]]");
         Console.WriteLine("RePackage.exe -decompress PACKAGE");
         Console.WriteLine("RePackage.exe -created PACKAGE [now | TIME]");
+        Console.WriteLine("RePackage.exe -identities BUILD.json");
+        Console.WriteLine("RePackage.exe -recover DIRECTORY");
         Console.WriteLine("RePackage.exe -sort-clips PACKAGE [--output FILE] [--names PACKAGE]...");
         Console.WriteLine("RePackage.exe -bind-physics PACKAGE PHY... --output FILE");
         Console.WriteLine("RePackage.exe -name-skins PACKAGE [--output FILE]");
@@ -89,6 +95,37 @@ internal static class Program
             Console.WriteLine($"0x{guid:X}");
         else
             Console.WriteLine($"0x{(uint)(guid ^ (guid >> 32)):X}");
+    }
+
+    // The entries a build refuses because of their type, path or GUID, all at once: [{"row": 1, "message": "..."}]. Reads no asset.
+    private static void Identities(string[] args)
+    {
+        if (args.Length != 2)
+            throw new ArgumentException("-identities requires a build manifest path.");
+        string path = Path.GetFullPath(args[1]);
+        using var document = ReadDocument(path);
+        var faults = new List<(int Row, string Message)>();
+        _ = new BuildManifest(path, document.RootElement, null, faults: faults);
+        using var output = Console.OpenStandardOutput();
+        using var writer = new Utf8JsonWriter(output);
+        writer.WriteStartArray();
+        foreach (var (row, message) in faults)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("row", row);
+            writer.WriteString("message", message);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
+    // For the caller that stopped a build. The next build in the folder does the same.
+    private static void Recover(string[] args)
+    {
+        if (args.Length != 2)
+            throw new ArgumentException("-recover requires the output directory of the build that was stopped.");
+        if (Directory.Exists(args[1]))
+            BatchOutput.Recover(Path.GetFullPath(args[1]));
     }
 
     private static void CreatedTime(string[] args)
@@ -237,9 +274,7 @@ internal static class Program
         var first = jobs[0];
         IReadOnlyList<string> outputs = [];
         JobLog.Item("write package", 0, 0, string.Join(", ", jobs.Select(job => Path.GetFileName(job.Manifest.OutputPath))), () =>
-            outputs = batch || first.Manifest.CompressLevel > 0
-                ? BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs)
-                : first.Builder.Write(first.Manifest.OutputPath, first.Manifest.MandatoryStream, first.Manifest.OptionalStream),
+            outputs = BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs),
             () => string.Join(", ", outputs.Select(file => $"{Path.GetFileName(file)} {new FileInfo(file).Length} bytes")));
         foreach (string file in outputs)
             Console.WriteLine(file);
@@ -328,7 +363,8 @@ internal static class Program
                     Geometry.Encode(input, builder);
                     break;
                 case "txtr":
-                    RenderAssets.EncodeTexture(input, builder, manifest.IsUiAtlasTexture(input.Guid));
+                    RenderAssets.EncodeTexture(input, builder,
+                        manifest.IsUiAtlasTexture(input.Guid), manifest.IsParticleTexture(input.Guid));
                     break;
                 case "matl" or "shdr" or "shds":
                     RenderAssets.Encode(input, builder);

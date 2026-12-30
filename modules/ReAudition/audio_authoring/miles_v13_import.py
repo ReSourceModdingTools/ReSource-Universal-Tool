@@ -468,7 +468,7 @@ def export_map_events(
         pending.extend(called(event))
     if len({event['name'].casefold() for event in events.values()}) != len(events):
         raise ValueError('Two events of the bank would have the same name')
-    from miles_v13_mix import bus_map, route_layout, routes_of, voice_class
+    from miles_v13_mix import bus_map, fades_out, route_layout, routes_of, voice_class
     from miles_v40_occlusion import stock_plays
 
     project_path = Path(stock_project or ship / 'audio.mprj')
@@ -513,11 +513,11 @@ def export_map_events(
             routed[key, tokens] = votes.most_common(1)[0][0]
         return routed[key, tokens]
 
-    def place(play, name):
+    def place(play, name, index, count):
         """Write the target bus of every route and the voice class into a Play."""
         rows = play['routes']
         buses = [measured and measured.place(r['bus']) for r in rows]
-        voice = measured and measured.voice(rows[0]['bus'])
+        voice = measured and measured.voice(rows[0]['bus'], fades_out(play), name, index, count)
         if None in buses or voice is None:
             key = tuple((route_layout(r['kind'], 0, r['pairs'])[0], r['flags'] & 0x4000) for r in rows)
             voted, other = route(key, frozenset(words(name)))
@@ -540,7 +540,7 @@ def export_map_events(
         recorded = {r['name'].casefold(): r['alias'] for r in report['sources']}
         spec = dict(bank=bank_name, sources={r['alias']: r['file'] for r in report['sources']}, events={})
         for event in events.values():
-            actions = []
+            actions, plays = [], [row for row in event['actions'] if 'routes' in row]
             for row in event['actions']:
                 if 'childEvent' in row:
                     key = row['childEvent'].casefold()
@@ -567,7 +567,7 @@ def export_map_events(
                     continue
                 for node in sources_of(row['selector']):
                     node['name'] = recorded[node['name'].casefold()]
-                place(row, event['sourceName'])
+                place(row, event['sourceName'], next(i for i, play in enumerate(plays) if play is row), len(plays))
                 actions.append(LegacyPlay(row))
             # An event of nothing but idle controls still exists for the scripts that play it.
             spec['events'][event['name']] = dict(actions=actions or [dict(action='marker')])

@@ -128,6 +128,9 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
 - `ropes.json`: who may use ropes and ziplines, when it is worth it, and how they are made.
 - `jolt.json`: the first sign of a hit on the screen of the player who hosts, before the server's clip arrives.
 - `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.
+- `ragdoll-log.json`: only when the game was started with `-dev`: a file in `platform/logs/ragdolls` with every body that
+  falls. 1 JSON object per line: `start` (bones, limits in degrees), `sample` (angles, degrees over a limit, `apart` in
+  game units, speeds) and 1 `summary` per body (worst joint at rest, `fall_*` for the whole fall, seconds until rest).
 - `script-bridge.json`: which VM may do what, tasks handed to script, map keys.
 
 Unknown keys are reported in the log with file and key. A file with a mistake is not used and the log names the
@@ -160,7 +163,10 @@ file per subject, `tests/npc_intellect_<subject>_tests.cpp`. `-Jobs` sets how ma
 
 `dev/npc_squad_test.gnut` holds console commands that try the features in game. It is not installed with the
 plugin: put it in a mod of your own, list it in its `scripts.rson` for the SERVER, and type
-`script DEV_NpcHelp()` in the console.
+`script DEV_NpcHelp()` in the console. `dev/dev_menu.gnut` (UI) puts it on the developer menu: the page Spawn
+NPC spawns any NPC of the level where you look, NPC Tests has the tests. It reads its lists from the plugin.
+`dev/dev_weapons.gnut` (SERVER and CLIENT) tells the menu which weapons, doors and Spectre racks the level has. Install the
+3 files together.
 
 ## Adding a module
 

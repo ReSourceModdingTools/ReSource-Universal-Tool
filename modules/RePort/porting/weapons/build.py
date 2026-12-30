@@ -42,7 +42,7 @@ import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from weapon_config import scalar_settings  # noqa: E402
-from weapons import assets, attachments, configs, damage_numbers, keep, lacking, material_twins, screens, status_effects  # noqa: E402
+from weapons import assets, attachments, configs, damage_numbers, keep, lacking, material_twins, screens, springs, status_effects  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 CLIENT = assets.CLIENT
@@ -129,6 +129,15 @@ class Games:
             ours = [n for n in weapon_classes(name, settings, targets, True) if n != name]
             out[name] = ours[-1]  # With the name the target game gave the same weapon, when it has one.
         return out
+
+    @cached_property
+    def source_springs(self):
+        return springs.table(self.files.text(springs.FILE))
+
+    @cached_property
+    def own_springs(self):
+        """{view kick spring of the source game that is another one in the target game: its name there}."""
+        return springs.renamed(self.source_springs, springs.table(self.own_text(springs.FILE)[0]), self.source_id)
 
     def class_guns(self, kind):
         """{weapon: its class in the target game}. kind: pilot, or what weaponClass of the source game says, such as titan. Those keep their name."""
@@ -246,6 +255,7 @@ class Mod:
         self.on_mesh = set()  # the widgets that a model shows
         self.shared_widgets = {}  # those of the installed HUD parts, when the spec says ui.parts
         self.names = assets.Names(spec, effects=games.effects, images=games.stock_images, stock_widgets=games.stock_widgets, label=games.label)
+        self.names.own_springs = games.own_springs
         if spec.get('classes', {}).get('impacts') == 'own':
             folder = 'scripts/impacts/'
             self.names.own_impacts = {n[len(folder):-4] for n in map(str.casefold, games.files.names) if n.startswith(folder) and n.endswith('.txt')}
@@ -282,6 +292,9 @@ class Mod:
                 folder = 'scripts/aisettings'
                 found = ai_settings.overrides(self.games.game / 'platform' / folder, texts.decode)
                 out |= {f'overrides/{folder}/{file}': row for file, row in found.items()}
+        if self.names.springs:
+            text, encoding = self.games.own_text(springs.FILE)
+            out['overrides/' + springs.FILE] = springs.with_rows(text, self.games.source_springs, self.names.springs), encoding
         for old, new in self.names.impacts.items():
             out[f'scripts/impacts/{new}.txt'] = self.names.impact_table(read(f'scripts/impacts/{old}.txt')), PLAIN
         for route, name in self.spec.get('scripts', {}).items():

@@ -12,6 +12,7 @@ import rui_universal_port as rui
 from rui_atlas_port import build_atlas_recipe
 from rui_retail_converter import sprite_hash, sprite_source
 import universal_tf2port as tf2port
+from weapons import springs
 
 CLIENT = 'Win64'
 PROJECTED = 'rgdu-projected-impact-v1'
@@ -38,6 +39,7 @@ class Names:
         self.models, self.effects, self.images, self.widgets = {}, {}, set(), set()
         self.impacts = dict(spec.get('impacts', {}))
         self.own_impacts = set()  # the impact tables of the source game that come along as soon as a setting names them
+        self.own_springs, self.springs = {}, {}  # {view kick spring that is another one in the target game: its name there}, and those a setting names
 
     def model(self, name):
         name = re.sub(r'[\\/]+', '/', name)
@@ -81,6 +83,8 @@ class Names:
             self.impacts.setdefault(low, f'{self.namespace}_{low}')
         if 'table' in key and low in self.impacts:
             return self.impacts[low]
+        if key in springs.SETTINGS and low in self.own_springs:
+            return self.springs.setdefault(low, self.own_springs[low])
         if 'sound' not in key and ('effect' in key or 'fx' in key):
             return self.effect(value)
         return self.label(value) if value.startswith('#') else value

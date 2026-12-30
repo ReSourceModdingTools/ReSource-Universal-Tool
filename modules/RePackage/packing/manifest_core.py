@@ -26,6 +26,7 @@ TYPES = list(TYPE_RULES)
 ORDER = {t: i for i, t in enumerate(TYPES)}
 EXT = {t: row['ext'] for t, row in TYPE_RULES.items()}
 ROOT_DIRS = {row['root_dir'].lower() for row in PROFILE['types'] if row.get('root_dir')}
+TYPE_DIRS = ROOT_DIRS | {row['type'].lower() for row in PROFILE['types'] if not row.get('root_dir')}
 SIDECAR_OF = {
     ext.lower(): [x.lower() for x in owners] for ext, owners in PROFILE.get('scan', {}).get('sidecar_of', {}).items()
 }
@@ -256,11 +257,22 @@ def detect(path):
     return info['type'] if info['verified'] else ''
 
 
-def infer_root(path):
-    for d in path.parents:
-        if d.name.lower() in ROOT_DIRS:
-            return d.parent
-    return path.parent
+def infer_root(*paths):
+    """The asset folder of files that are added together. A type has a folder of its own in the game; ReSearch writes the
+    types without one into a folder named like the type."""
+    for path in map(Path, paths):
+        folders = [d for d in path.parents if d.name.lower() in TYPE_DIRS]
+        if len(folders) > 1 or folders and folders[0].name.lower() not in ROOT_DIRS:
+            # texture/settings/a.dds: only the type of the file tells which one it is.
+            t = detect(path) if path.is_file() else ''
+            own = str(rule(t, 'root_dir') or t).lower() if t else ''
+            folders = [d for d in folders if d.name.lower() == own] or [d for d in folders if d.name.lower() in ROOT_DIRS]
+        if folders:
+            return folders[0].parent
+    try:
+        return Path(os.path.commonpath([Path(path).parent for path in paths]))
+    except ValueError:  # more than 1 drive
+        return Path(paths[0]).parent
 
 
 def logical(path, root, t):
@@ -1090,6 +1102,8 @@ def run(state, request, *, map_io=map):
         state = initial()
     elif action == 'add':
         known = {_source_key(e['source']): e for e in state['entries']}
+        if not state['assetsDir'] and (files := [f for f in (Path(p).resolve() for p in request['paths']) if f.is_file()]):
+            state['assetsDir'] = str(infer_root(*files))
         for path in request['paths']:
             try:
                 add(state, [path], declared=request.get('type', ''), _known_sources=known)

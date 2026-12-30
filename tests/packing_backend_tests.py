@@ -86,6 +86,13 @@ try:
         'an image without an area keeps its infinite anchors',
     )
 
+    root = WORK / 'folders'
+    take, picture = put(root, 'anir/0x00000000000000aa.anir', b'x'), put(root, 'texture/settings/a.dds', DDS)
+    other = put(root, 'more/b.dds', DDS)
+    for order in ([picture], [take, picture], [other, picture], [other, take], [other, put(root, 'c.dds', DDS)]):
+        found = packing.run({**fresh(root), 'assetsDir': ''}, {'action': 'add', 'paths': order})['assetsDir']
+        check(Path(found) == root.resolve(), 'the asset folder holds everything that was dropped: ' + found)
+
     root = WORK / 'raw'
     note = put(root, 'scripts/note.txt', b'text')
     state = packing.run(fresh(root), {'action': 'add', 'paths': [note], 'type': 'wrap'})

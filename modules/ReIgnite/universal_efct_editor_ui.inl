@@ -134,6 +134,7 @@ struct Ui
     std::future<ee::RpakSaveResult> saver;
     double saverStarted = 0;
     std::optional<ee::RpakSaveResult> patchResult;
+    std::vector<std::uint64_t> writtenGuids; // effects Save RPak last wrote to documentPath
     std::string patchError;
     std::map<std::string, EfctOperator> defaultOps;
     std::optional<EfctElement> defaultElement;
@@ -1340,7 +1341,28 @@ void save_rpak(bool ask)
     try
     {
         auto defs = all_definitions();
+        std::vector<std::uint64_t> guids;
+        for (const auto &d : defs)
+            guids.push_back(d.guid);
+        // A package that holds more than this document is not written anew: Save into RPak replaces the effects in it
+        // and keeps the rest, after its own question.
+        if (fs::exists(path))
+        {
+            auto own = guids;
+            if (s.documentFormat == 2 && path == s.documentPath)
+                own.insert(own.end(), s.writtenGuids.begin(), s.writtenGuids.end());
+            if (const auto others = ee::other_assets(path, own); !others.empty())
+            {
+                s.patchSource = path_text(path, false);
+                s.patchMode = 1;
+                s.patchAddMissing = true;
+                s.openPatchConfirm = true;
+                s.status = path_text(path.filename()) + " also holds " + counted(others.size(), "other asset", "other assets");
+                return;
+            }
+        }
         ee::save_rpak(defs, path);
+        s.writtenGuids = std::move(guids);
         s.documentPath = path;
         s.documentFormat = 2;
         s.dirty = false;

@@ -1384,6 +1384,7 @@ void save_sheet(const State &st)
                     s.patchBackup ? "Backup: " + path_text(backup) + (kept ? " (already exists; kept as is)" : "")
                                   : std::string("No backup will be made."),
                     s.patchBackup ? kGold : kErr);
+            c->note("Only the effects are replaced", "Everything else in the package stays.");
             c->note("Close the game first", "The game keeps its packages open while it runs.");
         }
         else

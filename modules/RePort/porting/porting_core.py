@@ -811,7 +811,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
         if model_results is not None:
             model_results[row['path']] = found
         if found['missing']:
-            row['note'] += ' Missing references: ' + ', '.join(found['missing'][:8])
+            row['note'] += ' Missing references: ' + ', '.join(found['missing'])
         for raw in found['files']:
             source, key = known(raw)
             model_context.add(key)
@@ -2327,7 +2327,7 @@ def run_port(rows, options, emit=None, cancel=None):
             raise ValueError(
                 'Required material dependencies are missing. Supply them under the selected asset root, or explicitly '
                 'allow external dependencies:\n'
-                + '\n'.join(missing[:30])
+                + '\n'.join(missing)
             )
         planned_dds = _plan_shared_dds(active, cancel) if scoped_cache else []
         preflight['planned_dds_assets'] = planned_dds

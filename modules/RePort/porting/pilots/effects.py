@@ -31,7 +31,7 @@ def needs(document):
     """({material: the forms (ptcu, ptcs) in which it is drawn}, models) of the effects, as source routes. A decal has no form."""
     found = inventory(document)
     if found['issues']:
-        raise ValueError(f'Effects name assets that cannot exist: {found["issues"][:3]}')
+        raise ValueError(f'Effects name assets that cannot exist: {found["issues"]}')
     rows = found['dependencies']
     materials = {f'materials/{r["name"]}.vmt': set() for r in rows if r['kind'] == 'material'}
     drawn = {name for effect in document['effects'] for e in effect['elements'] if draws_material(e) and (name := e.get('material'))}

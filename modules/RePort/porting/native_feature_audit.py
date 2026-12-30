@@ -335,10 +335,6 @@ def main(argv=None):
     if not args.plan:
         parser.error('--plan is required')
     p = Path(args.plan)
-    from porting_core import fits_in_memory
-
-    if not fits_in_memory(p.stat().st_size):
-        raise ValueError('Analysis plan does not fit in available memory')
     report = audit(
         json.loads(p.read_text(encoding='utf-8-sig')),
         args.out,

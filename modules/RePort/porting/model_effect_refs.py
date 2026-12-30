@@ -43,9 +43,9 @@ def _inspect(item):
         for index in range(count):
             base = table + index * stride
             n, offset = r.unpack('<ii', base + 24)
-            # The model file itself is the scan budget: every event row must lie inside it.
+            # The model file itself is the limit: every event row must lie inside it.
             if n < 0 or (n and not 0 <= base + offset <= len(raw) - n * 80):
-                raise ValueError('Source event count exceeds the model file scan budget')
+                raise ValueError('Source event count exceeds the size of the model file')
             events += n
             if n and not offset:
                 raise ValueError('Missing source event table')

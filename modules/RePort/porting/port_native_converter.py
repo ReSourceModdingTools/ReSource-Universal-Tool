@@ -20,8 +20,6 @@ from resource_model.model import embedded_companions
 from resource_model.physics import bind_s3_physics
 from resource_model.reporting import physics_summary
 from resource_model.input_files import read_control, read_input
-from resource_model.concurrency import available_memory
-from porting_core import available_memory_bytes
 
 
 def _animation_reuse(plan, projects, output_map):
@@ -30,10 +28,6 @@ def _animation_reuse(plan, projects, output_map):
     selected = {}
     origins = {}
     proofs = []
-    retained = 0
-    # Retained reused outputs must fit in the measured RAM allowance (Universal lease aware).
-    memory = available_memory()
-    budget = memory if memory is not None else available_memory_bytes()
     for supplied in projects:
         location = Path(supplied).resolve()
         if location.is_file() and location.name == 'conversion.json':
@@ -85,10 +79,6 @@ def _animation_reuse(plan, projects, output_map):
                 asset_path(name)
                 if not isinstance(entry, dict) or type(entry.get('size')) is not int or entry['size'] < 0:
                     raise ValueError('Invalid library output size')
-            size = sum(entry['size'] for entry in rows.values())
-            # A repeated proof for an already selected library adds no retained bytes once it is proven identical.
-            if identity not in selected and retained + size > budget:
-                raise ValueError('Animation project reuse exceeds the retained native output memory budget')
             payloads = {}
             for name, entry in rows.items():
                 path = (assets / name).resolve()
@@ -98,8 +88,6 @@ def _animation_reuse(plan, projects, output_map):
                 if len(raw) != entry['size'] or hashlib.sha256(raw).hexdigest() != entry.get('sha256'):
                     raise ValueError('Animation library output hash/size changed: ' + name)
                 payloads[name] = raw
-            if identity not in selected:
-                retained += size
             candidate = {'outputs': payloads, 'receipt': receipt, 'project_receipt': proof}
             if identity in selected and selected[identity]['outputs'] != payloads:
                 raise ValueError('Conflicting animation project reuse proofs for ' + identity)

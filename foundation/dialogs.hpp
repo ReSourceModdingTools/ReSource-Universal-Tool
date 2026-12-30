@@ -12,6 +12,8 @@ namespace rsr::dialogs
 {
 // MessageBoxW: the same flags, and the same IDYES, IDNO, IDCANCEL or IDOK back.
 int message(HWND__ *owner, const wchar_t *text, const wchar_t *title, unsigned flags);
+// How many message boxes were opened so far.
+unsigned messages();
 // GetOpenFileNameW and GetSaveFileNameW: nonzero when the person chose a file.
 int open_file(tagOFNW *dialog);
 int save_file(tagOFNW *dialog);

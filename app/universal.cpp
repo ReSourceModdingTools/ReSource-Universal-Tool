@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "formats/parallel_open.hpp"
+#include "foundation/close_questions.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -3373,16 +3374,26 @@ bool sequence_confirm_close(HWND owner)
         return true;
     return skit::save(u, false) && !u.dirty;
 }
+static CloseQuestions closeQuestions;
 /* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
    and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
 {
-    ui::tutorial::stop(); // puts the user's own work back in the modules, so that they are asked about it
-    for (const auto &module : kShellModules)
-        if (module.unsaved.ask && module.unsaved.ask != request_embedded_editor_close && !module.unsaved.ask(owner))
-            return false;
+    ui::tutorial::stop();         // puts the user's own work back in the modules, so that they are asked about it
+    poll_embedded_editor_close(); // an answer of ReBuild that ended the closing before this one
     /* ReBuild asks in its own window: it answers later by closing RUT again, so every other module comes first. */
-    return request_embedded_editor_close(owner);
+    return closeQuestions.pass(
+               std::size(kShellModules),
+               [owner](std::size_t i) {
+                   const auto ask = kShellModules[i].unsaved.ask;
+                   return !ask || ask == request_embedded_editor_close || ask(owner);
+               },
+               rsr::dialogs::messages) &&
+           request_embedded_editor_close(owner);
+}
+void universal_closing_declined()
+{
+    closeQuestions.end();
 }
 void universal_persist_for_exit()
 {

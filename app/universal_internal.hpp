@@ -133,6 +133,7 @@ bool research_confirm_close(HWND owner); // engine/imgui_gui_load.cpp
 }
 namespace universal_internal
 {
+void universal_closing_declined(); // app/universal.cpp: the user chose to keep working in ReBuild
 using J = rapidjson::Document;
 using V = rapidjson::Value;
 // Workspace IDs also appear in saved manifests. Keep them independent of the catalog length.

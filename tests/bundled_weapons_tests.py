@@ -26,7 +26,7 @@ from weapon_config import parse_weapon_config  # noqa: E402
 from resource_model import panels  # noqa: E402
 import rui_fonts  # noqa: E402
 from rui_engine_slots import provided_fonts  # noqa: E402
-from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, status_effects  # noqa: E402
+from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, sequence_effects, springs, status_effects  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -327,12 +327,42 @@ class Changes(unittest.TestCase):
             (run / 'assets').mkdir(parents=True)
             (run / 'assets/a.rseq').write_bytes(b'1')
             (run / 'build.json').write_text(json.dumps({'assetsDir': str(run / 'assets'), 'files': []}))
-            made = build.changed_copy(run / 'build.json', '_events')
+            made = sequence_effects.changed_copy(run / 'build.json', '_events')
             place = Path(json.loads(made.read_text())['assetsDir'])
             (place / 'b').write_bytes(b'2')
             (place / 'b').replace(place / 'a.rseq')
             self.assertEqual(((run / 'assets/a.rseq').read_bytes(), (place / 'a.rseq').read_bytes()), (b'1', b'2'))
             self.assertEqual(made.parent.name, 'run1_events')
+
+
+class SequenceEffectNames(unittest.TestCase):
+    @staticmethod
+    def sequence(*options):
+        data = bytearray(208 + 272 * len(options))
+        struct.pack_into('<ii', data, 24, len(options), 208)
+        for index, text in enumerate(options):
+            at, name = 208 + 272 * index, len(data)
+            data += b'AE_CL_CREATE_PARTICLE_EFFECT\0'
+            data[at + 12:at + 12 + len(text)] = text.encode()
+            struct.pack_into('<i', data, at + 268, name - at)
+        return bytes(data)
+
+    def test_the_effects_of_a_sequence_are_read_and_renamed(self):
+        from effect_event_links import rewrite, sequence_effects as started
+
+        data = self.sequence('P_Swipe follow HAND', 'P_Gone follow HAND')
+        self.assertEqual(started(data), {'P_Swipe', 'P_Gone'})
+        changed, found = rewrite(data, {'P_Swipe': 'ns/P_Swipe'})
+        self.assertEqual(started(changed), {'ns/P_Swipe', 'P_Gone'})
+        self.assertEqual(found['unresolved'], ['P_Gone'])
+
+    def test_a_started_effect_that_was_not_converted_is_refused(self):
+        rows = {'edits': [{'changes': [{'source': 'P_Swipe'}]}], 'unresolved': ['P_Gone']}
+        with mock.patch.object(sequence_effects, 'changed_copy', lambda path, suffix: path), \
+                mock.patch.object(sequence_effects, 'relink_project', lambda path, aliases: rows):
+            self.assertEqual(sequence_effects.linked(['a'], ['P_Swipe'], {'p_swipe'}, 'ns'), ([Path('a')], {'P_Gone'}))
+            with self.assertRaises(ValueError):
+                sequence_effects.linked(['a'], ['P_Swipe'], set(), 'ns')
 
 
 class Script(unittest.TestCase):
@@ -361,6 +391,43 @@ class Script(unittest.TestCase):
         mod.class_file = types.MethodType(build.Mod.class_file, mod)
         text = build.Mod.asset_script(mod)['a.nut'][0]
         self.assertIn('return [\n\t\t"mp_weapon_resource_tf2_gun",\n\t\t"x_gun"\n\t]', text)
+
+
+class Springs(unittest.TestCase):
+    """A kick made for the spring of the source game must not swing on another spring with the same name."""
+
+    SOURCE = 'WeaponSprings\n{\n\tlmg { "ADS_roll_damping" "25.0" }\n\tsame { "ADS_roll_damping" "5.0" }\n\tgone { "ADS_roll_damping" "9" }\n}\n'
+    TARGET = 'WeaponSprings\r\n{\r\n// note\r\n\tLMG { "ADS_roll_damping" "15.0" }\r\n\tsame { "ads_roll_damping" "5" }\r\n}\r\n'
+
+    def test_a_spring_that_is_another_one_gets_a_row_of_its_own(self):
+        source = springs.table(self.SOURCE)
+        found = springs.renamed(source, springs.table(self.TARGET), 'src')
+        self.assertEqual(found, {'lmg': 'src_lmg', 'gone': 'src_gone'})
+        text = springs.with_rows(self.TARGET, source, {'lmg': 'src_lmg'})
+        self.assertTrue(text.startswith(self.TARGET.removesuffix('}\r\n')))
+        self.assertNotRegex(text, r'[^\r]\n')
+        made = springs.table(text)
+        self.assertEqual([*made], ['lmg', 'same', 'src_lmg'])
+        self.assertEqual((made['lmg'][1], made['src_lmg'][1]), (springs.table(self.TARGET)['lmg'][1], source['lmg'][1]))
+
+    def test_the_limits_of_the_engine(self):
+        source = springs.table(self.SOURCE)
+        with self.assertRaisesRegex(ValueError, '31 characters'):
+            springs.with_rows(self.TARGET, source, {'lmg': 'x' * 32})
+        full = 'WeaponSprings\n{\n' + ''.join(f's{i} {{ }}\n' for i in range(springs.LIMIT)) + '}\n'
+        with self.assertRaisesRegex(ValueError, 'room for 128'):
+            springs.with_rows(full, source, {'lmg': 'src_lmg'})
+
+    def test_a_weapon_names_the_spring_it_brings_in_its_mods_too(self):
+        found = names()
+        found.own_springs = {'lmg': 'src_lmg'}
+        text = 'WeaponData\n{\n"viewkick_spring" "LMG"\nMods\n{\nm { "viewkick_spring_hot" "lmg" }\nn { "viewkick_spring" "same" }\n}\n}\n'
+        tree = config_edits.flat('gun.txt', lambda route: text)
+        made = config_edits.flat('gun.txt', lambda route: configs.new_class(tree, {}, {}, found.value))
+        self.assertEqual(made['viewkick_spring'][1], 'src_lmg')
+        self.assertEqual(made['mods'][1]['m'][1]['viewkick_spring_hot'][1], 'src_lmg')
+        self.assertEqual(made['mods'][1]['n'][1]['viewkick_spring'][1], 'same')
+        self.assertEqual(found.springs, {'lmg': 'src_lmg'})
 
 
 class PilotGuns(unittest.TestCase):
@@ -551,6 +618,23 @@ class Classes(unittest.TestCase):
         # without a burst the minimum is a rule of the weapon, not of its burst
         self.assertEqual(needed(0, 2), '2')
 
+    def test_an_automatic_weapon_empties_a_clip_it_could_start_on(self):
+        def relaxed(mode, minimum, spent):
+            text = f'WeaponData\n{{\n"projectilemodel" "a"\n"fire_mode" "{mode}"\n"ammo_min_to_fire" "{minimum}"\n{spent}}}\n'
+            return weapon_config.scalar_settings(weapon_config.adapt_s3_weapon_config(text)).get('rapid_fire_overrides_min_ammo')
+
+        self.assertEqual(relaxed('auto', 9, ''), '1')
+        # a shot that spends all it asks for, and weapons that fire once a pull, keep the check
+        self.assertIsNone(relaxed('auto', 4, '"ammo_per_shot" "4"\n'))
+        self.assertIsNone(relaxed('semi-auto', 2, ''))
+
+    def test_the_weapon_in_the_hands_is_not_blurred(self):
+        text = 'WeaponData\n{\n"projectilemodel" "a"\n"dof_nearDepthEnd" "6.6"\nMods\n{\nsight\n{\n"dof_zoom_nearDepthEnd" "9"\n}\n}\n}\n'
+        made = weapon_config.adapt_s3_weapon_config(text)
+        settings = weapon_config.scalar_settings(made)
+        self.assertEqual({settings[name] for name in weapon_config.S3_NEAR_BLUR}, {'0'})
+        self.assertNotIn('"9"', made)
+
     def test_a_weapon_without_a_projectile_fires_bullets(self):
         # Season 3 fires a projectile when a weapon does not say, and ends the match when there is no model for it.
         self.assertEqual(self.made('WeaponData\n{\n"damage" "5"\n}\n')['ballistic_type'][1], 'hitscan')
@@ -582,7 +666,7 @@ class Classes(unittest.TestCase):
         self.assertEqual([*made['mods'][1]['burn_mod_gun_resource_suppressed'][1]], ['is_burn_mod'])
 
     def test_each_gun_is_made_by_1_folder(self):
-        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), stock_widgets=(), label=str)
+        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), stock_widgets=(), label=str, own_springs={})
         rest = build.Mod(games, {'name': 'n', 'namespace': 'n', 'classes': {}}, 'f', taken={'b'})
         own = build.Mod(games, {'name': 'm', 'namespace': 'm', 'classes': {'guns': ['b']}}, 'f', taken={'b'})
         self.assertEqual((rest.guns, own.guns), ({'a': 'x_a'}, {'b': 'x_b'}))
@@ -603,7 +687,7 @@ class Classes(unittest.TestCase):
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
         guns = {'mp_weapon_defender': 'mp_weapon_resource_tf2_defender'}
         games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, stock_widgets=(), label=str, files=shown,
-                                      replaced_settings=lambda place: {})
+                                      replaced_settings=lambda place: {}, own_springs={})
         spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
         return build.Mod(games, spec, 'f')
 

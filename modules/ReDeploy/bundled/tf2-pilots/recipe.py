@@ -30,14 +30,17 @@ import universal_mod_files as mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu import scene, stock  # noqa: E402
-from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, script_edits  # noqa: E402
+from pilots import character_models, config_edits, movement_profile, pilot_classes, script_edits  # noqa: E402
 from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
-from weapons import assets, damage_numbers  # noqa: E402
+from weapons import damage_numbers  # noqa: E402
+from weapons.assets import effect_names  # noqa: E402
+from weapons.sequence_effects import SequenceEffects  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 ROSTER, ABILITIES = 'mods/ReSourcePilotRoster', 'mods/ResourcePilotAbilities'
 ROSTER_ID = 'ReSource.TitanfallPilotRoster'
 NAMESPACE = 'resource/tf2/abilities'
+PILOT_EFFECTS = 'resource/tf2/pilots'
 CLIENT = 'Win64'
 ENGLISH = 'resource/r1_english.txt'
 EXECUTIONS = 'scripts/vscripts/melee/sh_melee_synced_human.gnut'  # names the props and sounds of the pilots' executions
@@ -69,16 +72,21 @@ def season3_script(text, change):
     return text.replace('\n', newline)
 
 
-def ability_texts(job, files):
-    """{path below the mod folder: (text, encoding)} of the files the abilities bring, still with source routes."""
+def ability_texts(job, files, effects=()):
+    """{path below the mod folder: (text, encoding)} of the files the abilities bring, still with source routes.
+
+    effects: every effect of the source game. Weapons start the converted ones, not what Season 3 has under the same name."""
     plain, out = (b'', 'utf-8', 'surrogateescape'), {}
     folder = job.output / ABILITIES
     for path in folder.rglob('*nut'):
         out[path.relative_to(folder).as_posix()] = texts.decode(path.read_bytes())
     # a weapon calls our copy of a script by the name it has there, also when the callback comes from a #base file
     names = {old: new for change in edits('scripts.json').values() for old, new in change.get('words', {}).items()}
+    converted = {name.casefold(): f'{NAMESPACE}/{name}' for name in effects}
     for route, row in edits('weapons.json').items():
-        tree = config_edits.edited(config_edits.flat(row['source'], files.text), names, row['change'])
+        settings = config_edits.flat(row['source'], files.text)
+        words = names | {value: converted[value.casefold()] for value in config_edits.values(settings) if value.casefold() in converted}
+        tree = config_edits.edited(settings, words, row['change'])
         out[route] = config_edits.text(config_edits.with_suppressed(tree)), plain
     for route, change in edits('scripts.json').items():
         place = route if route.startswith('scripts/vscripts/') else 'overrides/' + route
@@ -164,17 +172,21 @@ def build_roster(job, shared, platforms, port):
     if not rows:
         raise ValueError(f'{source.data["label"]} has no pilot classes')
     pilot_models, pilot_paks = {}, []
-    for kind, pack in (('arms', 'tf2_pilot_hands'), ('body', 'tf2_pilot_world_models')):
-        pak, found = character_models.port(sorted({r[kind] for r in rows}), pack, work=job.work / pack, report=job.report, **port)
+    kinds = {pack: sorted({r[kind] for r in rows}) for kind, pack in (('arms', 'tf2_pilot_hands'), ('body', 'tf2_pilot_world_models'))}
+    started = SequenceEffects([m for models in kinds.values() for m in models], SourceFiles(tools, source, job.work / 'files'),
+                              namespace=PILOT_EFFECTS, name='tf2_pilots', work=job.work / 'pilot_effects', report=job.report, **port)
+    for pack, models in kinds.items():
+        pak, found = character_models.port(models, pack, work=job.work / pack, change=started.link, report=job.report, **port)
         pilot_paks.append(pak)
         pilot_models.update(found)
+    effect_paks = started.paks(pilot_models)
     job.report(f'Making {len(rows)} pilot classes')
     for platform in platforms:
         work = job.work / 'classes' / platform
         work.mkdir(parents=True, exist_ok=True)
         classes = pilot_classes.build(rows, pilot_models, tools=tools, stock=job.game / 'paks' / platform / 'common.rpak',
                                       server=source.root / 'server.dll', work=work)
-        tf2port.stage_paks([*pilot_paks, classes], shared, platform)
+        tf2port.stage_paks([*pilot_paks, *(effect_paks if platform == CLIENT else ()), classes], shared, platform)
     # The visor glows by the colour of the player and gets its glare from the bloom, which keeps a saturated colour in Titanfall 2.
     scene.bloom(types.SimpleNamespace(tools=tools, source=source), job.game, job.work / 'bloom', shared)
     colors = source_entity_colors.entity_colors(source.root / 'bin/x64_retail/client.dll', job.game / 'r5apex.exe')
@@ -193,7 +205,7 @@ def build(job):
 
     # The abilities come first: a changed Season 3 file stops the job before the long part.
     job.report('Reading the abilities of Titanfall 2')
-    made = ability_texts(job, files)
+    made = ability_texts(job, files, effect_names(files))
     season3_texts(job, files)
     ours = [value for words in edits('season3-weapons.json').values() for value in words.values()]
     ours += [value for row in edits('season3-scripts.json').values() for value in row.get('words', {}).values()]
@@ -201,11 +213,6 @@ def build(job):
     widgets = rui_hud.widget_names(job.game, sorted(set(WIDGET.findall(everything))))
 
     names = sorted(set(EFFECT.findall(everything)))
-    job.report(f'Converting {len(names)} effects')
-    document = effects.compiled(files, names, NAMESPACE)
-    materials, effect_models = effects.needs(document)
-    bound, paks = assets.effect_materials(materials, files, job.work / 'materials', namespace=NAMESPACE, name='resource_pilot_ability', **port)
-
     models = {}
     executions = files.unpack([EXECUTIONS])[EXECUTIONS]
     execution_text = '\n'.join(files.text(EXECUTIONS).splitlines())
@@ -214,18 +221,19 @@ def build(job):
     absent = [name for name in props if not source.named_model(name)]
     for name in absent:
         job.report(f'{source.data["label"]} names {name} but does not have it')
-    for name in [*MODEL.findall(everything), *effect_models, *(name for name in props if name not in absent)]:
+    for name in [*MODEL.findall(everything), *(name for name in props if name not in absent)]:
         models.setdefault(name.casefold(), name)
+    started = SequenceEffects(models.values(), files, names=names, namespace=NAMESPACE, name='resource_pilot_ability', work=job.work / 'effects',
+                              report=job.report, **port)
     routes = tf2port.port_models(sorted(models.values()), job.work / 'models', 'resource_pilot_ability_models', game=job.game,
-                                 source_root=root, source_id=source_id, work=job.work / 'model-work', tools=tools, report=job.report)
+                                 source_root=root, source_id=source_id, work=job.work / 'model-work', change=started.link, tools=tools, report=job.report)
     routes = {name.casefold(): route for name, route in routes.items()}
     folder = job.output / ABILITIES
     model_pak = job.work / 'models/paks' / CLIENT / 'resource_pilot_ability_models.rpak'
-    effect_pak = effects.write(effects.bind(document, bound, {m: routes[m.casefold()] for m in effect_models}),
-                               job.work / 'resource_pilot_ability_effects.rpak')
+    effect_paks = started.paks(routes)
     for platform in platforms:
         # A dedicated server draws nothing, but it places the models and tests against them.
-        tf2port.stage_paks([*paks, model_pak, effect_pak] if platform == CLIENT else [model_pak], folder, platform,
+        tf2port.stage_paks([model_pak, *effect_paks] if platform == CLIENT else [model_pak], folder, platform,
                            game=job.game, report=job.report)
 
     color_files(files, folder, job.work / 'colors')

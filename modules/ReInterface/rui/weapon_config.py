@@ -351,8 +351,51 @@ def adapt_s3_kick_scale(text: str) -> str:
     return text
 
 
+def adapt_s3_sustained_fire(text: str) -> str:
+    """Let an automatic weapon that needs several rounds to start firing, the L-STAR, empty its clip.
+
+    TF2 asks for ammo_min_to_fire when the trigger is pulled. S3 asks before every shot, so the clip stops short of 0
+    and the reload or burnout of an empty clip never starts. rapid_fire_overrides_min_ammo gives S3 the rule of TF2.
+    """
+    settings = {k.casefold(): v for k, v in scalar_settings(text).items()}
+    try:
+        needed, spent = int(settings.get('ammo_min_to_fire', 0)), int(settings.get('ammo_per_shot', 1))
+    except ValueError:
+        return text
+    if settings.get('fire_mode', '').casefold() not in ('auto', 'automatic') or needed <= spent:
+        return text
+    return rewrite_weapon_config(text, settings={'rapid_fire_overrides_min_ammo': '1'})
+
+
+# The distances within which the view model is blurred, from the hip and aiming. 0 and 0 is no blur in both games.
+S3_NEAR_BLUR = ('dof_nearDepthStart', 'dof_nearDepthEnd', 'dof_zoom_nearDepthStart', 'dof_zoom_nearDepthEnd')
+
+
+def adapt_s3_near_blur(text: str) -> str:
+    """Keep the weapon in the player's hands sharp.
+
+    The distances of TF2 blur more of the weapon than those of the guns S3 uses, and S3 blurs with its own distances
+    where a weapon gives none. So the weapon states 0 and its mods, which replace or scale that, do too.
+    """
+    names = {name.casefold() for name in S3_NEAR_BLUR}
+    document = parse_weapon_config(text)
+    if re.search(r'(?im)^\s*"?#base\b', text[: document.weapon.key.start]):
+        return text
+    nodes = [
+        node
+        for block in document.weapon.children
+        if block.key.value.casefold() == 'mods'
+        for mod in block.children
+        for node in mod.children
+        if node.value is not None and node.key.value.casefold() in names
+    ]
+    for node in sorted(nodes, key=lambda n: n.value.start, reverse=True):
+        text = text[: node.value.start] + _quoted('0') + text[node.value.end :]
+    return rewrite_weapon_config(text, settings={name: '0' for name in S3_NEAR_BLUR})
+
+
 def adapt_s3_weapon_config(text: str) -> str:
-    text = adapt_s3_kick_scale(text)
+    text = adapt_s3_near_blur(adapt_s3_sustained_fire(adapt_s3_kick_scale(text)))
     text = adapt_s3_burst_ammo(adapt_s3_lock_display(adapt_s3_shot_type(text)))
     return adapt_s3_lifetime_shots(
         adapt_s3_toss_flags(

@@ -12068,7 +12068,7 @@
      "evidence": "native"
     },
     "20": {
-     "name": "unknown flag A (Respawn)",
+     "name": "flip texture coord u",
      "type": "u8 bool",
      "meaning": "passed to orientation-3/mesh-path vertex builders (FUN_140b007f0/b00450/b00090)",
      "observed": "0/1",
@@ -12076,11 +12076,11 @@
      "evidence": "native"
     },
     "21": {
-     "name": "unknown flag B (Respawn)",
+     "name": "flip texture coord v",
      "type": "u8 bool",
      "meaning": "passed to the same builders as flag A",
      "observed": "0/1",
-     "default": 1,
+     "default": 0,
      "evidence": "native"
     },
     "22": {

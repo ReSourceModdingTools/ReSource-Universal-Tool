@@ -41,6 +41,13 @@ class SourceParticles(unittest.TestCase):
         named = {'sequence 0 model': 'fx\\glow.mdl', 'attach to control point 0': True}
         self.assertEqual(payload('Render models', 'renderers', named=named)[0x324:], bytes((1, 0, 0, 1)))
 
+    def test_flipped_sprites(self):
+        plain = payload('render_animated_sprites', 'renderers')
+        for at, axis in ((20, 'u'), (21, 'v')):
+            flipped = payload('render_animated_sprites', 'renderers', named={f'flip texture coord {axis}': True})
+            self.assertEqual((plain[at], flipped[at]), (0, 1))
+            self.assertEqual(plain[:at] + plain[at + 1:], flipped[:at] + flipped[at + 1:])
+
     def test_graph_of_one_point(self):
         found = payload('Graph Scalar', 'operators', named={'graph': [[0.0, 1.0]], 'output field': 16})
         self.assertEqual(found[:128], struct.pack('<2f', 0.0, 1.0) + bytes(120))

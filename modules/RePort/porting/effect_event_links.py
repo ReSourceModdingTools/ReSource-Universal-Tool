@@ -71,9 +71,36 @@ def started_effects(data):
     return found
 
 
-def rewrite(data, aliases, known_names=()):
+def _particle_events(data):
+    """(index, place, event, options, their effect or None) of every particle event of an S3 sequence."""
     from resource_model.animations import Reader, _name as read_name
 
+    if len(data) < 208:
+        raise ValueError('S3 sequence is truncated')
+    r = Reader(data)
+    count, offset = r.unpack('<ii', 24)
+    if count < 0 or (count and offset < 208):
+        raise ValueError('Invalid S3 particle event table')
+    r.slice(offset, count * 272)
+    for index in range(count):
+        at = offset + index * 272
+        event = read_name(r, at, 268)
+        if event not in EVENTS:
+            continue
+        field = bytes(r.slice(at + 12, 256))
+        if b'\0' not in field:
+            raise ValueError('Unterminated particle event options')
+        text = field.split(b'\0', 1)[0].decode('utf-8')
+        match = TOKEN.match(text)
+        yield index, at, event, text, match if match and match[2] == match[4] else None
+
+
+def sequence_effects(data):
+    """The effects that an S3 sequence starts or stops."""
+    return {match[3].replace('\\', '/') for *_, match in _particle_events(data) if match}
+
+
+def rewrite(data, aliases, known_names=()):
     if not isinstance(aliases, dict) or not aliases:
         raise ValueError('A non-empty effect alias map is required')
     mapping = {}
@@ -85,27 +112,11 @@ def rewrite(data, aliases, known_names=()):
         mapping[source] = target
     known = {_name(n).casefold() for n in known_names}
     targets = {n.casefold() for n in mapping.values()}
-    if len(data) < 208:
-        raise ValueError('S3 sequence is truncated')
-    r = Reader(data)
-    count, offset = r.unpack('<ii', 24)
-    if count < 0 or (count and offset < 208):
-        raise ValueError('Invalid S3 particle event table')
-    r.slice(offset, count * 272)
     output = bytearray(data)
     changes = []
     unresolved = []
-    for index in range(count):
-        at = offset + index * 272
-        event = read_name(r, at, 268)
-        if event not in EVENTS:
-            continue
-        field = bytes(r.slice(at + 12, 256))
-        if b'\0' not in field:
-            raise ValueError('Unterminated particle event options')
-        text = field.split(b'\0', 1)[0].decode('utf-8')
-        match = TOKEN.match(text)
-        if not match or match[2] != match[4]:
+    for index, at, event, text, match in _particle_events(data):
+        if not match:
             raise ValueError('Unsupported particle effect argument syntax')
         source = match[3].replace('\\', '/')
         target = mapping.get(source.casefold())

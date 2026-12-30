@@ -375,6 +375,16 @@ class Bundles(unittest.TestCase):
             texts = module.ability_texts(types.SimpleNamespace(output=Path(folder)), types.SimpleNamespace(text=read.__getitem__))
         self.assertIn('"MyFire"', texts['scripts/weapons/mine.txt'][0])
 
+    def test_a_weapon_starts_the_converted_effects(self):
+        module = recipe('tf2-pilots')
+        module.edits = lambda name: {'weapons.json': {'scripts/weapons/mine.txt': {'source': 'a.txt', 'change': {}}}, 'scripts.json': {}}[name]
+        text = 'WeaponData\n{\n"flash" "p_flash"\n"other" "P_flash_big"\nMods\n{\nx\n{\n"flash" "P_Flash"\n}\n}\n}\n'
+        with tempfile.TemporaryDirectory() as folder:
+            made = module.ability_texts(types.SimpleNamespace(output=Path(folder)), types.SimpleNamespace(text=lambda name: text), ['P_Flash'])
+        made = made['scripts/weapons/mine.txt'][0]
+        self.assertEqual(made.count(f'"{module.NAMESPACE}/P_Flash"'), 2)
+        self.assertIn('"P_flash_big"', made)
+
     def test_the_sentry_placement_asks_for_the_class_name_season_3_has(self):
         words = recipe('tf2-pilots').edits('scripts.json')['scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut']['words']
         self.assertEqual(words['GetSignifierName'], 'GetNetworkedClassName')

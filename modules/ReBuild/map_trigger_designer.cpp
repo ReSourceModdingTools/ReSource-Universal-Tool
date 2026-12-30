@@ -211,7 +211,7 @@ std::span<const TriggerTemplateSpec> trigger_templates()
             result.push_back(
                 {item.classname, item.label, item.classname, item.description, item.evidence,
                  generated(draft ? "draft_only" : "native"),
-                 draft ? TriggerTemplateReadiness::DraftOnly : TriggerTemplateReadiness::NativeAabbExperimental});
+                 draft ? TriggerTemplateReadiness::ServerScript : TriggerTemplateReadiness::NativeAabbExperimental});
         }
         return result;
     }();
@@ -229,7 +229,8 @@ bool make_trigger_template(std::string_view id, TriggerDraft &output, std::strin
         TriggerDraft next;
         next.label = selected->label;
         next.classname = selected->classname;
-        // Profile templates carry their full property set; generated class templates start empty.
+        // Every template starts with the defaults of its class; the properties of a profile template go on top.
+        next.properties = rb_triggers::trigger_profile().defaults(next.classname);
         for (const auto &t : rb_triggers::trigger_profile().designer_templates)
             if (t.spec.id == id)
                 for (const auto &[key, value] : t.properties)
@@ -274,10 +275,19 @@ bool set_trigger_draft_class(TriggerDraft &draft, std::string_view name, std::st
         error.clear();
         auto spec = find_trigger_class(name);
         need(spec, "Unsupported trigger class; choose a catalog entry");
-        if (draft.classname == name)
+        const auto &profile = rb_triggers::trigger_profile();
+        // An empty draft of the class is a new trigger that still needs its start values.
+        if (draft.classname == name && !draft.properties.empty())
             return false;
         TriggerDraft next = draft;
         next.classname = name;
+        // Start values the author left alone follow the class; everything the author set stays.
+        if (draft.classname != name)
+            for (const auto &[key, value] : profile.defaults(draft.classname))
+                if (const auto kept = next.properties.find(key); kept != next.properties.end() && kept->second == value)
+                    next.properties.erase(kept);
+        for (const auto &[key, value] : profile.defaults(name))
+            next.properties.try_emplace(key, value);
         std::erase_if(next.outputs, [&](const auto &pair) { return !rb_triggers::output(name, pair.first); });
         for (auto i = next.properties.begin(); i != next.properties.end();)
         {

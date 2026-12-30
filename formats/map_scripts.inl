@@ -8,6 +8,7 @@
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/rb_profile.hpp"
 #include "formats/map_trigger_compile.hpp"
+#include "formats/rb_triggers_catalog.hpp"
 #include "formats/asset_locator.hpp"
 #include "formats/ui_preview.hpp"
 #include "foundation/guid.hpp"
@@ -1086,6 +1087,7 @@ namespace
 #include "foundation/map_world_rui_script.inl"
 #include "foundation/map_vgui_script.inl"
 #include "foundation/map_volume_script.inl"
+#include "foundation/map_trigger_script.inl"
 std::optional<SceneScript> scene_script(const MapScript &s)
 {
     // The exporter's contract (modules/ReDirect/scripts/universal_redirect.py): "global function RutSeq_<name>_Init".
@@ -1435,6 +1437,7 @@ std::vector<File> compile(const Document &document, std::string_view map, const 
         }
     }
     volume_script_output(document, shipped_code, shipped_start);
+    trigger_script_output(document, shipped_code, shipped_start);
     npc_missing_output(document, shipped_code, shipped_start);
     npc_script_output(document, shipped_code, shipped_start);
     bin_script_output(document, shipped_code, shipped_start);

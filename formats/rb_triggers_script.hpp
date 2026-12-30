@@ -1,6 +1,7 @@
 #pragma once
 #include "formats/map_trigger_designer.hpp"
 #include "formats/rb_triggers_profile.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iomanip>
@@ -9,7 +10,7 @@
 
 namespace rsr::map::rb_triggers
 {
-// Draft-only arguments from profile script_geometry. Never written to an entity lump.
+// Arguments from profile script_geometry. The map's server script passes them; no entity file holds them.
 inline const std::span<const std::string_view> gravity_args = trigger_profile().shape_arguments("point_gravity");
 inline void geometry_fields(std::vector<TriggerFieldSpec> &fields, std::string_view classname)
 {
@@ -22,6 +23,19 @@ inline void geometry_fields(std::vector<TriggerFieldSpec> &fields, std::string_v
                           p.minimum(TriggerFieldKind::Real), p.maximum(TriggerFieldKind::Real)});
 }
 
+// The largest box of the shape the class can have (equal X and Y, for a sphere Z too), in the middle of the given floor.
+inline void fit_shape(std::string_view classname, Vec3 &minimum, Vec3 &maximum)
+{
+    const auto *geometry = trigger_profile().geometry(classname);
+    if (!geometry)
+        return;
+    const bool sphere = geometry->shape == "point_gravity";
+    const auto size = maximum - minimum;
+    const double side = sphere ? std::min({size.x, size.y, size.z}) : std::min(size.x, size.y);
+    const auto middle = (minimum + maximum) * 0.5;
+    minimum = {middle.x - side * 0.5, middle.y - side * 0.5, minimum.z};
+    maximum = {minimum.x + side, minimum.y + side, sphere ? minimum.z + side : maximum.z};
+}
 // Matches _utility.gnut CreateTriggerCylinderNoCylinderRadius.
 // SetParams copies outer radius to all three dimensions.
 inline bool server_script(const TriggerDraft &draft, std::string &output)
@@ -35,7 +49,7 @@ inline bool server_script(const TriggerDraft &draft, std::string &output)
     const auto cylinder_z = geometry->arguments.empty() ? std::string_view{} : geometry->arguments.front();
     if (!draft.outputs.empty())
     {
-        output = "Script export cannot bind map outputs. Remove connections before copying.";
+        output = "The map's script creates this trigger, so it cannot fire map outputs. Remove its connections.";
         return false;
     }
     const auto size = draft.maximum - draft.minimum;

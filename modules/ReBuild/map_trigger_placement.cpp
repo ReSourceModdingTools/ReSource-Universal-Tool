@@ -43,10 +43,14 @@ bool trigger_draft_compilable(const TriggerDraft &draft, std::string &error)
         return false;
     }
 }
-bool place_trigger_draft(Editor &editor, const TriggerDraft &draft, ObjectId &output, std::string &error)
+bool place_trigger_draft(Editor &editor, const TriggerDraft &input, ObjectId &output, std::string &error)
 {
     try
     {
+        // A trigger without any key lets nobody in, so an empty draft starts with the values of its class.
+        auto draft = input;
+        if (draft.properties.empty())
+            draft.properties = rb_triggers::trigger_profile().defaults(draft.classname);
         if (!trigger_draft_compilable(draft, error))
             return false;
         const auto &source = editor.document();
@@ -103,9 +107,9 @@ bool read_placed_trigger(const Document &source, ObjectId selected, TriggerDraft
         bsp::TriggerCompileInput proof;
         if (!bsp::collect_trigger_volumes(mini, proof, error))
             return false;
-        if (proof.volumes.size() != 1)
-            throw std::runtime_error("Selected trigger did not resolve to one native box");
-        const auto &volume = proof.volumes.front();
+        if (proof.volumes.size() + proof.script_volumes.size() != 1)
+            throw std::runtime_error("Selected trigger did not resolve to one box");
+        const auto &volume = proof.volumes.empty() ? proof.script_volumes.front() : proof.volumes.front();
         TriggerDraft next;
         next.classname = volume.properties.property("classname");
         next.minimum = volume.bounds.minimum;

@@ -340,6 +340,32 @@ bool rotated_angles(const std::string &value)
         rotated |= angle != 0;
     return rotated || !(input.eof() || value.empty());
 }
+long whole_number(const std::string &text)
+{
+    return std::strtol(text.c_str(), nullptr, 10);
+}
+// The filter keys a trigger lacks when neither filter of the engine lets anything into it.
+std::map<std::string, std::string> missing_filter(std::string_view kind, const std::map<std::string, std::string> &keys,
+                                                  bool &closed)
+{
+    const auto &profile = rb_triggers::trigger_profile();
+    closed = false;
+    auto defaults = profile.defaults(kind);
+    const auto value = [&](std::string_view key) {
+        const auto found = keys.find(std::string(key));
+        return found == keys.end() ? std::string() : found->second;
+    };
+    if (!defaults.contains(std::string(profile.filter_use_new)) || whole_number(value(profile.filter_use_new)) ||
+        (unsigned(whole_number(value(profile.filter_legacy))) & profile.filter_legacy_mask))
+        return {};
+    closed = true;
+    if (keys.contains(std::string(profile.filter_use_new))) // the author chose the old filter and left it empty
+        return {};
+    std::erase_if(defaults, [&](const auto &row) {
+        return !row.first.starts_with(profile.filter_prefix) || keys.contains(row.first);
+    });
+    return defaults;
+}
 }
 bool carries_brush_collision(const Entity &entity)
 {
@@ -474,15 +500,14 @@ bool collect_trigger_volumes(const Document &source, TriggerCompileInput &output
                     next.volumes.push_back(std::move(volume));
                     continue;
                 }
-                need(!rb_triggers::draft_only(kind),
-                     "Draft-only trigger requires unsupported geometry, AI graph or client routing");
+                const bool scripted = rb_triggers::draft_only(kind);
                 need(find_trigger_class(kind) != nullptr, "Trigger class is outside the curated S3 volume profile");
                 if (!entity.id || !identities.insert(entity.id).second)
                     issue("Invalid or duplicate trigger identity", "compiled with the shared identity");
                 if (!entity.property("model").empty())
                     issue("Generated model/*coll data cannot be supplied by authoring input",
                           "the model key is replaced by the compiled model");
-                need(!entity.brushes.empty(), "Native trigger profile requires exactly one axis-aligned box brush");
+                need(!entity.brushes.empty(), "A trigger needs at least 1 brush");
                 for (const auto &brush : entity.brushes)
                     if (std::any_of(brush.faces.begin(), brush.faces.end(), [](const Face &face) {
                             return face.gameplay_contents != GameplayContents::None;
@@ -498,6 +523,7 @@ bool collect_trigger_volumes(const Document &source, TriggerCompileInput &output
                 std::string why;
                 const bool box = exact_box(entity, bounds, why);
                 // Any convex brush set compiles exactly from its planes.
+                need(box || !scripted, "A " + kind + " takes its size from exactly 1 box brush that is not rotated");
                 if (!box)
                     bounds = brush_bounds(entity.brushes);
                 TriggerDraft draft;
@@ -553,6 +579,26 @@ bool collect_trigger_volumes(const Document &source, TriggerCompileInput &output
                 }
                 if (!validate_trigger_draft(draft, error))
                     issue(error, "the authored keys are passed through unchanged");
+                if (warnings)
+                {
+                    bool closed = false;
+                    const auto filter = missing_filter(kind, draft.properties, closed);
+                    if (closed)
+                        issue("Nothing passes the filter of this " + kind,
+                              filter.empty() ? "it does nothing in game until its filter lets something in"
+                                             : "the default filter of the class is used");
+                    for (const auto &[key, value] : filter)
+                    {
+                        draft.properties.emplace(key, value);
+                        properties.set_property(key, value);
+                    }
+                    for (const auto &needed : profile.needed_keys)
+                        if (const auto found = draft.properties.find(std::string(needed.key));
+                            profile.match(needed.when, kind) &&
+                            (found == draft.properties.end() || found->second.empty()))
+                            issue("This " + kind + " has no " + std::string(needed.key),
+                                  "it does nothing in game until that key names an entity");
+                }
                 // The model origin is stored as float32: use the nearest float32 point to the box center (any
                 // authored or picked box compiles; the local box below is measured from this stored origin).
                 auto center = (bounds.minimum + bounds.maximum) * .5;
@@ -562,6 +608,12 @@ bool collect_trigger_volumes(const Document &source, TriggerCompileInput &output
                 volume.properties = std::move(properties);
                 volume.bounds = bounds;
                 volume.origin = center;
+                if (scripted)
+                {
+                    need(rb_triggers::server_script(draft, volume.script), volume.script);
+                    next.script_volumes.push_back(std::move(volume));
+                    continue;
+                }
                 volume.model = std::uint32_t(next.volumes.size() + 1);
                 if (box)
                 {
@@ -641,6 +693,13 @@ bool append_trigger_entities(const TriggerCompileInput &input, const Document &w
         for (const auto &volume : input.volumes)
         {
             auto entity = volume.properties;
+            const auto &profile = rb_triggers::trigger_profile();
+            if (const auto as = profile.compile_as.find(entity.property("classname")); as != profile.compile_as.end())
+            {
+                const auto flags = unsigned(whole_number(entity.property(profile.filter_legacy))) | as->second.spawnflags;
+                entity.set_property("classname", std::string(as->second.classname));
+                entity.set_property(std::string(profile.filter_legacy), std::to_string(flags));
+            }
             if (has_trigger_planes(entity) && (entity_output::declared_partition(entity).empty() ||
                                                entity_output::declared_partition(entity) == "entities"))
                 entity.set_property(

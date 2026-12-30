@@ -26,17 +26,21 @@ struct TriggerVolume
     Vec3 origin;
     std::uint32_t model{};
     std::vector<std::uint8_t> collision;
+    std::string script;     // server code that creates it; only in TriggerCompileInput::script_volumes
     bool brush_collision{}; // carries_brush_collision: `bounds` are local and the entity keeps its angles
 };
 struct TriggerCompileInput
 {
     Document world_document;
     std::vector<TriggerVolume> volumes;
+    // Cylinders and gravity spheres: no entity file can hold their shape, so the map's server script creates them.
+    std::vector<TriggerVolume> script_volumes;
 };
 bool validate_trigger_staging(const Document &, std::string &);
 // With a warnings sink (build path) a trigger whose geometry is not an exact box compiles from its convex brush
 // planes, unsupported/duplicate/generated keys are reported and passed through or regenerated, and a trigger whose
-// collision cannot be encoded at all is reported and left out. Without a sink the first finding fails (editor proofs).
+// collision cannot be encoded at all is reported and left out. A trigger whose filter lets nothing in gets the default
+// filter of its class, and a missing key the class needs is reported. Without a sink the first finding fails (editor proofs).
 bool collect_trigger_volumes(const Document &, TriggerCompileInput &, std::string &,
                              std::vector<std::pair<ObjectId, std::string>> *warnings = nullptr);
 bool encode_trigger_collision_box(CompileBounds local, std::string_view classname, std::vector<std::uint8_t> &,

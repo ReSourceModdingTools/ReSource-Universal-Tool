@@ -47,6 +47,7 @@ void test_map_trigger_compile()
     trigger.set_property("classname", "trigger_multiple");
     trigger.set_property("targetname", "volume_touch");
     trigger.set_property("wait", "1");
+    trigger.set_property("spawnflags", "1");
     trigger.brushes.push_back(make_box(source.next_id++, {-32, -48, 8}, {96, 80, 136}, "tools/toolstrigger"));
     trigger.properties.emplace_back("OnTrigger", "relay,Enable,,0,-1");
     trigger.properties.emplace_back("OnTrigger", "relay,Disable,,1,-1");
@@ -186,6 +187,47 @@ void test_map_trigger_compile()
         require(collect_trigger_volumes(rotated, lenient, error, &warned) && lenient.volumes.size() == 1 &&
                     lenient.volumes[0].collision == blob && warned.size() == 2,
                 "Build path refused or silently ignored trigger angles/gameplay contents");
+    }
+    {
+        // Build path: a filter that lets nothing in becomes the default filter of the class, and is reported.
+        std::vector<std::pair<ObjectId, std::string>> warned;
+        TriggerCompileInput opened;
+        auto closed = source;
+        closed.entities.back().set_property("spawnflags", "0");
+        closed.entities.back().set_property("triggerFilterNpc", "all");
+        require(collect_trigger_volumes(closed, opened, error, &warned) && warned.size() == 1 &&
+                    opened.volumes.at(0).properties.property("triggerFilterUseNew") == "1" &&
+                    opened.volumes[0].properties.property("triggerFilterPlayer") == "all" &&
+                    opened.volumes[0].properties.property("triggerFilterNpc") == "all",
+                "Trigger that lets nothing in was not repaired");
+        require(collect_trigger_volumes(closed, opened, error) &&
+                    opened.volumes.at(0).properties.property("triggerFilterUseNew").empty(),
+                "Editor proof changed the authored filter");
+        closed.entities.back().set_property("triggerFilterUseNew", "0");
+        warned.clear();
+        require(collect_trigger_volumes(closed, opened, error, &warned) && warned.size() == 1 &&
+                    opened.volumes.at(0).properties.property("triggerFilterUseNew") == "0",
+                "Chosen old filter was replaced");
+        // The class the game does nothing for is written as the one that does it.
+        auto crouch = source;
+        crouch.entities.back().properties.clear();
+        crouch.entities.back().set_property("classname", "trigger_auto_crouch");
+        crouch.entities.back().set_property("spawnflags", "1");
+        Document written;
+        require(collect_trigger_volumes(crouch, opened, error) &&
+                    opened.volumes.at(0).properties.property("classname") == "trigger_auto_crouch" &&
+                    append_trigger_entities(opened, opened.world_document, written, error) &&
+                    written.entities.back().property("classname") == "trigger_playermovement" &&
+                    written.entities.back().property("spawnflags") == "2049",
+                "Auto crouch trigger was not written as player movement");
+        // A cylinder goes to the server script, never to an entity file.
+        auto round = source;
+        round.entities.back().properties.clear();
+        round.entities.back().set_property("classname", "trigger_cylinder");
+        require(collect_trigger_volumes(round, opened, error) && opened.volumes.empty() &&
+                    opened.script_volumes.size() == 1 &&
+                    opened.script_volumes[0].script.find("SetRadius( 64.") != std::string::npos,
+                "Cylinder trigger was not given to the server script");
     }
     for (const auto &value : {"nan 0 0", "1 2", "1 2 3 extra"})
     {

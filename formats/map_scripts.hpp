@@ -80,6 +80,9 @@ inline constexpr std::string_view world_rui_on_arg_prefix = "_resource_world_rui
 inline constexpr std::string_view world_rui_face_key = "_resource_world_rui_face";
 // worldspawn "1": draw every volume of the map in game (map_volume_script.inl).
 inline constexpr std::string_view show_volumes_key = "_resource_show_volumes";
+// worldspawn "1": the server console tells which triggers exist, who enters and leaves them and which outputs fire
+// (map_trigger_script.inl).
+inline constexpr std::string_view log_triggers_key = "_resource_log_triggers";
 // worldspawn "1": draw the NavMesh, AI nodes, navigation jumps and what each NPC does (map_scripts_npcnav.inl).
 inline constexpr std::string_view show_ai_key = "_resource_show_ai";
 // worldspawn "0": no label with what the map needs at the player start (map_requirements.hpp). The build writes the

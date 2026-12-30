@@ -42,7 +42,7 @@ struct TriggerDraft
 };
 enum class TriggerTemplateReadiness
 {
-    DraftOnly,
+    ServerScript, // the map's server script creates it
     NativeAabbExperimental
 };
 struct TriggerTemplateSpec
@@ -54,8 +54,8 @@ struct TriggerTemplateSpec
 std::span<const TriggerTemplateSpec> trigger_templates();
 bool make_trigger_template(std::string_view id, TriggerDraft &output, std::string &error);
 bool validate_trigger_draft(const TriggerDraft &, std::string &error);
-// True only on an actual class change. Same-class selection is a no-op; shared
-// valid typed fields survive a change, unsupported fields are removed.
+// Gives the draft a class and the start values of that class. True on a class change, or when an empty draft got the
+// start values of the class it has; other same-class selections are a no-op. What the author set survives a change.
 bool set_trigger_draft_class(TriggerDraft &, std::string_view classname, std::string &error);
 bool serialize_trigger_draft(const TriggerDraft &, std::string &output, std::string &error);
 bool parse_trigger_draft(std::string_view input, TriggerDraft &output, std::string &error);

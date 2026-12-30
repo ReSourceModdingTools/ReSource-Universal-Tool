@@ -181,11 +181,24 @@
     "note": "The alias factory alone does not establish a TriggerInit script binding. Filter keys stay on base triggers and trigger_wind; client classes keep the script flag fields."
   },
   "class_notes": {
+    "trigger_auto_crouch": {"description": "Players crouch while they are inside. The game's own class does nothing, so the build writes a trigger_playermovement that holds crouch."},
+    "trigger_playermovement": {"description": "Changes how players move while they are inside. Pick what it does with the spawn flag bits."},
+    "trigger_look": {"description": "Fires OnTrigger when a player inside looks at the entity named by target for LookTime seconds. FieldOfView is a cosine: 1 is straight at it, 0 is anywhere in front. With timeout above 0, OnTimeout fires when that time passes first."},
+    "trigger_teleport": {"description": "Moves whatever enters to the entity named by target."},
+    "trigger_push": {"description": "Pushes along pushdir (pitch yaw roll) at speed. The game doubles the speed."},
+    "trigger_gravity": {"description": "Sets the gravity of whatever is inside: 1 is normal, 0.5 is half. Leaving sets it back to 1."},
+    "trigger_proximity": {"description": "Fires NearestEntityDistance with how near the closest visitor is to the entity named by measuretarget: 0 at it, 1 at radius."},
+    "trigger_impact": {"description": "Off until it gets the input Impact, then throws everything inside once and fires ImpactForce."},
+    "trigger_wind": {"description": "Blows physics objects that are inside. Players feel nothing."},
+    "trigger_remove": {"description": "Deletes whatever passes its filter. New ones let only NPCs in. Never let players in."},
+    "trigger_slip": {"description": "Players slide on the surfaces inside."},
+    "trigger_no_grapple": {"description": "The grapple does not attach inside."},
+    "trigger_no_zipline": {"description": "Ziplines cannot be placed inside."},
     "trigger_indoor_area": {"description": "Requires navigation and an AI graph. Included in the entity checksum. Indoor classification is unverified."},
     "trigger_multiple_clientside": {"description": "Client model and script_flag. Experimental script partition routing. Client touch behavior is unverified.", "evidence": "Client factory 0x1413d0410, model reader 0x1406d9840", "io_note": "The client touch flag handler expects script_flag (up to 63 bytes). Server I/O and legacy draft fields are unverified."},
     "trigger_multiple": {"spawnflags_note": "The pressure plate handler in _script_movers.gnut requires mask 3 for a usable pressure plate."}
   },
-  "category_notes": {"script_geometry": "Script geometry. Use the server script export below.", "multiple": "CTriggerMultiple alias. Game-mode behavior depends on scripts.", "default": "Experimental box volume. Runtime behavior is unverified.", "evidence": "r5apex.exe 0x140d396d0, server factory"},
+  "category_notes": {"script_geometry": "The map's server script makes it when the map starts. It has no map outputs.", "multiple": "CTriggerMultiple alias. Game-mode behavior depends on scripts.", "default": "Experimental box volume. Runtime behavior is unverified.", "evidence": "r5apex.exe 0x140d396d0, server factory"},
   "script_geometry": {
     "trigger_point_gravity": {"shape": "point_gravity", "arguments": ["Pull inner radius", "Reduce speed inner radius", "Reduce speed outer radius", "Pull acceleration", "Pull speed"]},
     "trigger_cylinder": {"shape": "cylinder", "arguments": ["Cylinder origin Z"]},
@@ -212,8 +225,8 @@
     },
     {
       "when": {"any": ["trigger_playermovement"]},
-      "bits": {"11": "Either bit 11 or 12 sets byte 0xCA8 and clears flag 0x20 at 0xC8", "12": "Either bit 11 or 12 sets byte 0xCA8 and clears flag 0x20 at 0xC8"},
-      "evidence": "140e311c0"
+      "bits": {"7": "Turns automatic movement off while a player is inside", "11": "Players crouch while they are inside", "12": "Players walk while they are inside"},
+      "evidence": "140e311c0, 140c3aee0, 140c3af80"
     },
     {
       "when": {"any": ["trigger_slip"]},
@@ -233,7 +246,80 @@
     }
   ],
   "designer": {
-    "evidence": "Designer classes, templates and field specs; template properties are the complete initial key set of the draft.",
+    "evidence": "Designer classes, templates and field specs. A new trigger starts with the class_defaults of its class; template properties go on top.",
+    "class_defaults": [
+      {
+        "when": {"none": ["trigger_brush", "trigger_multiple_clientside", "trigger_slip", "trigger_no_grapple", "trigger_no_zipline"]},
+        "properties": {"StartDisabled": "0", "spawnflags": "1", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "triggerFilterTeamMilitia": "1", "triggerFilterTeamIMC": "1", "triggerFilterTeamNeutral": "1", "triggerFilterTeamBeast": "1", "triggerFilterTeamOther": "1", "triggerFilterPlayerDecoys": "1", "triggerFilterPlayerVehicles": "1", "triggerFilterNpcFlip": "0", "triggerFilterNpcOwnedByPlayer": "any", "triggerFilterLifeState": "alive"},
+        "evidence": "Filter keys and values of the player triggers of the stock maps (trigger_multiple, trigger_hurt, trigger_out_of_bounds). r5apex.exe 0x140e240e0 and 0x140e273c0: a trigger without them lets nobody in."
+      },
+      {
+        "when": {"any": ["trigger_multiple", "trigger_once", "trigger_hurt", "trigger_out_of_bounds", "trigger_slip"]},
+        "properties": {"spawnflags": "4097"},
+        "evidence": "Stock maps. Other classes give bit 12 a meaning of their own, so they keep only bit 0."
+      },
+      {
+        "when": {"any": ["trigger_slip"]},
+        "properties": {"StartDisabled": "0", "slipSpeed": "-1", "slipAcceleration": "-1"},
+        "evidence": "All 1803 stock trigger_slip"
+      },
+      {
+        "when": {"any": ["trigger_remove"]},
+        "properties": {"spawnflags": "2", "triggerFilterPlayer": "none", "triggerFilterNpc": "all"},
+        "evidence": "The class deletes whatever passes its filter, so players stay out of it."
+      },
+      {
+        "when": {"any": ["trigger_look"]},
+        "properties": {"FieldOfView": "0.9", "LookTime": "0.5", "timeout": "0"},
+        "evidence": "Source authoring defaults. FieldOfView is the cosine of the largest angle between the view and the target."
+      },
+      {
+        "when": {"any": ["trigger_push"]},
+        "properties": {"pushdir": "0 0 0", "speed": "40"},
+        "evidence": "Source authoring defaults"
+      },
+      {
+        "when": {"any": ["trigger_gravity"]},
+        "properties": {"gravity": "1"},
+        "evidence": "Source authoring default"
+      },
+      {
+        "when": {"any": ["trigger_proximity"]},
+        "properties": {"radius": "256"},
+        "evidence": "Source authoring default"
+      },
+      {
+        "when": {"any": ["trigger_wind"]},
+        "properties": {"Speed": "200", "SpeedNoise": "0", "DirectionNoise": "10", "HoldTime": "0", "HoldNoise": "0"},
+        "evidence": "Source authoring defaults"
+      },
+      {
+        "when": {"any": ["trigger_impact"]},
+        "properties": {"Magnitude": "200", "Noise": "0.1", "Viewkick": "0.05"},
+        "evidence": "Source authoring defaults"
+      },
+      {
+        "when": {"any": ["trigger_point_gravity"]},
+        "properties": {"Pull inner radius": "0", "Reduce speed inner radius": "32", "Reduce speed outer radius": "128", "Pull acceleration": "1500", "Pull speed": "600"},
+        "evidence": "Values of the Gravity Star"
+      }
+    ],
+    "filter": {
+      "use_new": "triggerFilterUseNew",
+      "legacy": "spawnflags",
+      "legacy_bits": [0, 1, 2, 3, 6],
+      "meaning": "A trigger lets something in only through its triggerFilter keys (use_new is 1) or through 1 of the legacy_bits. With neither, nothing can touch it.",
+      "evidence": "r5apex.exe 0x140e273c0"
+    },
+    "needs": [
+      {"when": {"any": ["trigger_look", "trigger_teleport"]}, "key": "target"},
+      {"when": {"any": ["trigger_proximity"]}, "key": "measuretarget"}
+    ],
+    "needs_evidence": "Each class finds the entity of that name when the map starts or on touch, and does nothing without it.",
+    "compile_as": {
+      "trigger_auto_crouch": {"classname": "trigger_playermovement", "spawnflags": 2048}
+    },
+    "compile_as_evidence": "CTriggerAutoCrouch does nothing in Season 3 (r5apex.exe 0x140e31840) and in Titanfall 2 (server.dll 0x18025beb0): StartTouch tests for a player and drops the answer. trigger_playermovement with bit 11 holds the crouch button while a player is inside, in both games.",
     "fields": {
       "shared": [
         {"key": "targetname", "label": "Entity name", "description": "Native entity lookup name. Naming the trigger alone does not connect an action or callback.", "value": "example_trigger", "kind": "Identifier", "range": [0, 0]},
@@ -280,7 +366,7 @@
       "flag": ["The installed TriggerInit consumer handles scr_flagSet/scr_flagClear on OnTrigger; no copied VScript is bundled.", "Installed TriggerInit registers referenced flags. Meaningful downstream behavior still requires runtime flag consumers; the editor does not synthesize arbitrary entity inputs.", "Only changes to script flags are configured. Teleports, entity inputs, spawning and zone links require separate supported runtime consumers."]
     },
     "generated_requirements": {
-      "draft_only": ["Draft only. Use the script geometry export. Native brush placement is unavailable."],
+      "draft_only": ["The map's server script makes it when the map starts. Add gameplay in a script."],
       "native": ["Native brush-submodel and generated *coll encoding is required for a native candidate; runtime validation remains pending.", "Touch events do not imply an action: link a supported script consumer or explicitly configure flag actions later.", "Raw spawn-flag meanings and filter runtime behavior need validation before playable export."]
     },
     "templates": [
@@ -291,7 +377,7 @@
         "description": "Player-only reusable touch draft; actions remain explicitly unconfigured.",
         "evidence": "Native authoring schema; stock S3 trigger_multiple plus script callback registration",
         "requirements": "touch",
-        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "wait": "1"}
+        "properties": {"wait": "1"}
       },
       {
         "id": "touch-once",
@@ -300,7 +386,7 @@
         "description": "Player-only one-shot class draft. This is not a custom editorclass or an arbitrary script template.",
         "evidence": "Native authoring schema; current SDK TriggerInit callback registration; no stock sidecar instance claimed",
         "requirements": "touch",
-        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any"}
+        "properties": {}
       },
       {
         "id": "damage-area",
@@ -309,7 +395,7 @@
         "description": "Player-only damage draft with requested damage 10, cap 20, burn source and force suppression; damage cadence still needs validation.",
         "evidence": "Stock S3 trigger_hurt field identities and burn/fall source values; native authoring schema",
         "requirements": "hurt",
-        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "damage": "10", "damagecap": "20", "nodmgforce": "1", "damageSourceName": "burn"}
+        "properties": {"damage": "10", "damagecap": "20", "nodmgforce": "1", "damageSourceName": "burn"}
       },
       {
         "id": "flag-set",
@@ -318,7 +404,7 @@
         "description": "Reusable player touch sets named existing script flags. Configure the flag names before placing.",
         "evidence": "Reviewed TriggerInit and TriggerSetFlagOnTrigger handlers in installed _trigger_functions.gnut",
         "requirements": "flag",
-        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "wait": "1", "scr_flagSet": "map_event_ready"}
+        "properties": {"wait": "1", "scr_flagSet": "map_event_ready"}
       },
       {
         "id": "flag-clear",
@@ -327,7 +413,7 @@
         "description": "Reusable player touch clears named existing script flags. Configure the flag names before placing.",
         "evidence": "Reviewed TriggerInit and TriggerClearFlagOnTrigger handlers in installed _trigger_functions.gnut",
         "requirements": "flag",
-        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "wait": "1", "scr_flagClear": "map_event_ready"}
+        "properties": {"wait": "1", "scr_flagClear": "map_event_ready"}
       },
       {
         "id": "flag-gated-touch",
@@ -336,7 +422,7 @@
         "description": "Touch area activates when every named flag is true. Another flag-action trigger can provide the shared flag.",
         "evidence": "Reviewed TriggerInit true-all activation mask; no raw entity I/O is invented",
         "requirements": "flag",
-        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "wait": "1", "scr_flagTrueAll": "map_event_ready"}
+        "properties": {"wait": "1", "scr_flagTrueAll": "map_event_ready"}
       },
       {
         "id": "flag-set-once",
@@ -345,7 +431,7 @@
         "description": "Player-only one-shot touch sets named existing script flags; no arbitrary entity actions are synthesized.",
         "evidence": "Reviewed TriggerInit OnTrigger flag handler and trigger_once registration",
         "requirements": "flag",
-        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "scr_flagSet": "map_event_ready", "trigger_once": "1"}
+        "properties": {"scr_flagSet": "map_event_ready", "trigger_once": "1"}
       },
       {
         "id": "out-of-bounds",
@@ -354,7 +440,7 @@
         "description": "Player-only unrestricted-team OOB draft; countdown policy remains the game mode's responsibility.",
         "evidence": "Stock S3 trigger_out_of_bounds with teamnumber0; current SDK OOB consumer",
         "requirements": "oob",
-        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "teamnumber": "0"}
+        "properties": {"teamnumber": "0"}
       }
     ],
     "client_volumes": {

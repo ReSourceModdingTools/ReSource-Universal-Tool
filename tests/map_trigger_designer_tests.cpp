@@ -35,10 +35,15 @@ void test_map_trigger_designer()
         TriggerDraft generated;
         require_trigger(make_trigger_template(item.id, generated, error) && generated.classname == item.classname &&
                             validate_trigger_draft(generated, error) &&
-                            (trigger_native_export_readiness(generated, error) ==
-                             (item.readiness == TriggerTemplateReadiness::NativeAabbExperimental)),
-                        "Trigger template factory failed typed/native AABB admission");
-        require_trigger((item.readiness == TriggerTemplateReadiness::DraftOnly) ==
+                            trigger_native_export_readiness(generated, error),
+                        "Trigger template factory made a trigger that does not compile");
+        if (rb_triggers::base_trigger(item.classname) && !generated.properties.contains("slipSpeed") &&
+            !item.classname.starts_with("trigger_no_"))
+            require_trigger(generated.properties.at("triggerFilterUseNew") == "1" &&
+                                (generated.properties.at("triggerFilterPlayer") == "all" ||
+                                 generated.properties.at("triggerFilterNpc") == "all"),
+                            "Trigger template lets nothing in");
+        require_trigger((item.readiness == TriggerTemplateReadiness::ServerScript) ==
                                 rb_triggers::draft_only(item.classname) &&
                             !item.requirements.empty(),
                         "Trigger template lacked explicit runtime-pending requirements");
@@ -98,8 +103,7 @@ void test_map_trigger_designer()
         TriggerDraft loaded;
         require_trigger(parse_trigger_draft(json, loaded, error) && same_draft(draft, loaded),
                         "Typed trigger draft did not round-trip");
-        require_trigger(trigger_native_export_readiness(loaded, error) != rb_triggers::draft_only(spec.classname),
-                        "Unexpected trigger export readiness");
+        require_trigger(trigger_native_export_readiness(loaded, error), error.c_str());
     }
     {
         TriggerDraft t, copy;
@@ -180,9 +184,18 @@ void test_map_trigger_designer()
     require_trigger(!set_trigger_draft_class(switching, "trigger_multiple", error) && error.empty() &&
                         same_draft(switching, same_selection),
                     "Reselecting current trigger class erased properties");
-    require_trigger(set_trigger_draft_class(switching, "trigger_hurt", error) && switching.properties.size() == 2 &&
+    require_trigger(set_trigger_draft_class(switching, "trigger_hurt", error) && switching.properties.at("triggerFilterPlayer") == "all" &&
                         switching.properties.at("wait") == "2" && switching.properties.at("StartDisabled") == "1",
                     "Trigger class switch lost shared fields or retained unsupported fields");
+    TriggerDraft fresh;
+    require_trigger(set_trigger_draft_class(fresh, "trigger_multiple", error) &&
+                        fresh.properties.at("triggerFilterUseNew") == "1" &&
+                        set_trigger_draft_class(fresh, "trigger_look", error) &&
+                        fresh.properties.at("FieldOfView") == "0.9" && fresh.properties.at("spawnflags") == "1" &&
+                        set_trigger_draft_class(fresh, "trigger_slip", error) &&
+                        !fresh.properties.contains("FieldOfView") && !fresh.properties.contains("triggerFilterUseNew") &&
+                        fresh.properties.at("spawnflags") == "4097",
+                    "Start values did not follow the trigger class");
     const auto before_unknown = switching;
     require_trigger(!set_trigger_draft_class(switching, "trigger_invalid", error) && !error.empty() &&
                         same_draft(switching, before_unknown),

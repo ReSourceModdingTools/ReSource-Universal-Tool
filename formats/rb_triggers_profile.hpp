@@ -308,6 +308,28 @@ struct TriggerProfile
         TriggerTemplateSpec spec;
         std::vector<std::pair<Name, Name>> properties;
     };
+    // Start values of a class; a later rule replaces the values of an earlier one.
+    struct ClassDefaults
+    {
+        ProfileCondition when;
+        std::vector<std::pair<Name, Name>> properties;
+    };
+    // What the build writes for a class the game does nothing for.
+    struct CompileAs
+    {
+        Name classname;
+        unsigned spawnflags{}; // added to the bits of the trigger
+    };
+    struct NeededKey
+    {
+        ProfileCondition when;
+        Name key;
+    };
+    std::vector<ClassDefaults> class_defaults;
+    std::map<std::string, CompileAs, std::less<>> compile_as;
+    std::vector<NeededKey> needed_keys;
+    Name filter_use_new, filter_legacy;
+    unsigned filter_legacy_mask{};
     std::deque<std::vector<Name>> name_lists;
     std::map<std::string, std::vector<TriggerFieldSpec>, std::less<>> designer_fields;
     std::vector<DesignerClass> designer_classes;
@@ -357,6 +379,32 @@ struct TriggerProfile
                           [&](std::string k, const rapidjson::Value &v) { designer_requirements[k] = names(&v); });
         each_member<void>(member(d, "generated_requirements"),
                           [&](std::string k, const rapidjson::Value &v) { generated_requirements[k] = names(&v); });
+        const auto pairs = [&](const rapidjson::Value *v) {
+            std::vector<std::pair<Name, Name>> out;
+            each_member<void>(v, [&](std::string k, const rapidjson::Value &value) {
+                out.emplace_back(keep(k), keep(rb_profile::text(value)));
+            });
+            return out;
+        };
+        if (const auto *rows = member(d, "class_defaults"); rows && rows->IsArray())
+            for (const auto &r : rows->GetArray())
+                class_defaults.push_back({condition(member(&r, "when")), pairs(member(&r, "properties"))});
+        if (const auto *f = member(d, "filter"))
+        {
+            filter_use_new = keep(rb_profile::text(*f, "use_new"));
+            filter_legacy = keep(rb_profile::text(*f, "legacy"));
+            if (const auto *bits = member(f, "legacy_bits"); bits && bits->IsArray())
+                for (const auto &bit : bits->GetArray())
+                    if (bit.IsUint() && bit.GetUint() < 32)
+                        filter_legacy_mask |= 1u << bit.GetUint();
+        }
+        if (const auto *rows = member(d, "needs"); rows && rows->IsArray())
+            for (const auto &r : rows->GetArray())
+                needed_keys.push_back({condition(member(&r, "when")), keep(rb_profile::text(r, "key"))});
+        each_member<void>(member(d, "compile_as"), [&](std::string k, const rapidjson::Value &v) {
+            compile_as[k] = {keep(rb_profile::text(v, "classname")),
+                             static_cast<unsigned>(rb_profile::real(v, "spawnflags", 0))};
+        });
         if (const auto *rows = member(d, "templates"); rows && rows->IsArray())
             for (const auto &r : rows->GetArray())
             {
@@ -369,9 +417,7 @@ struct TriggerProfile
                 if (auto q = designer_requirements.find(rb_profile::text(r, "requirements"));
                     q != designer_requirements.end())
                     t.spec.requirements = q->second;
-                each_member<void>(member(&r, "properties"), [&](std::string k, const rapidjson::Value &v) {
-                    t.properties.emplace_back(keep(k), keep(rb_profile::text(v)));
-                });
+                t.properties = pairs(member(&r, "properties"));
                 designer_templates.push_back(std::move(t));
             }
         if (const auto *m = member(d, "client_volumes"))
@@ -388,6 +434,22 @@ struct TriggerProfile
                 tool_material_by_class[k] = keep(rb_profile::text(v));
             });
         }
+    }
+    // Properties a new trigger of the class starts with.
+    std::map<std::string, std::string> defaults(Name classname) const
+    {
+        std::map<std::string, std::string> out;
+        for (const auto &rule : class_defaults)
+            if (match(rule.when, classname))
+                for (const auto &[key, value] : rule.properties)
+                    out[std::string(key)] = std::string(value);
+        return out;
+    }
+    // Classname the build writes for a trigger class.
+    Name compiled_class(Name classname) const
+    {
+        const auto found = compile_as.find(classname);
+        return found == compile_as.end() ? classname : found->second.classname;
     }
     // Designer class whose fields include the native audio entity's properties.
     bool audio_class(Name classname) const

@@ -27,17 +27,18 @@ struct SoftBox
     std::array<float, 3> radiance;
 };
 inline constexpr SoftBox rig[]{
-    {-28, 50, 44, 15, .30f, {7.4f, 7.2f, 6.9f}},  // key: wide box above the eye, on the sun's side
-    {118, 30, 12, 42, .30f, {10.f, 10.6f, 11.5f}},  // rim: upright strip behind, right
-    {-124, 22, 10, 40, .30f, {8.f, 8.4f, 9.f}}, // rim: upright strip behind, left
-    {58, 6, 14, 34, .60f, {1.1f, 1.13f, 1.2f}},   // fill: weak box beside the eye
+    {-28, 50, 44, 15, .30f, {4.6f, 4.5f, 4.35f}},  // key: wide box above the eye, on the sun's side
+    {118, 30, 12, 42, .30f, {14.f, 14.6f, 15.5f}},  // rim: upright strip behind, right
+    {-124, 22, 10, 40, .30f, {12.f, 12.5f, 13.2f}}, // rim: upright strip behind, left
+    {180, 58, 50, 12, .40f, {13.f, 13.4f, 14.f}},   // top light: wide box above and behind, outlines upper edges
+    {25, -10, 36, 30, .80f, {2.8f, 2.84f, 2.93f}}, // fill: broad box below the eye, what upright metal reflects
 };
-// The dark room around the boxes, by height: floor, horizon, ceiling. The boxes are aimed at the model: the stage's
-// floor takes the key light and the ceiling's light only.
-inline constexpr std::array<float, 3> room_floor{.02f, .02f, .021f}, room_horizon{.06f, .061f, .065f},
-    room_ceiling{.12f, .122f, .128f};
-// The studio's sun (the analytic key light that also casts the shadow): the boxes carry the rest of the light.
-inline constexpr float key_color = 1.3f;
+// The grey room around the boxes, by height: floor, horizon, ceiling. Its walls keep plain metal, which shows only what
+// it reflects, brighter than a dark panel.
+inline constexpr std::array<float, 3> room_floor{.33f, .333f, .342f}, room_horizon{.33f, .334f, .347f},
+    room_ceiling{.16f, .162f, .169f};
+// The studio's sun (the analytic key light): the boxes carry the rest of the light.
+inline constexpr float key_color = 1.2f;
 // The capture layout the game's shaders read: 256 texels, LOD 0-8, LOD 8 fully rough.
 inline constexpr unsigned cube_size = 256, cube_mips = 9;
 

@@ -57,6 +57,19 @@ def sequences(data):
     return [tuple(_text(data, base + unpack(data, 'i', base + field)[0]) for field in (4, 8)) for base in range(table, table + count * stride, stride)]
 
 
+def conditions(data):
+    """{clip: what has to hold for the game to choose it for its activity} of the sequences in this file, as {(modifier, negated)}."""
+    version = unpack(data, 'i', 4)[0]
+    count, table = unpack(data, '2i', studio('localseq_pair', version))
+    stride, step = studio('seqdesc_stride', version), studio('seqdesc_activity_modifier_stride', version)
+    out = {}
+    for (name, _), base in zip(sequences(data), range(table, table + count * stride, stride)):
+        at, number = unpack(data, '2i', base + 184)
+        rows = range(base + at, base + at + number * step, step)
+        out.setdefault(name.casefold(), {(_text(data, p + unpack(data, 'i', p)[0]).casefold(), version != 49 and bool(data[p + 4])) for p in rows})
+    return out
+
+
 def _keep_animations(data, out, wanted, version):
     """Give the file a table of only these animations. Returns {old number: new number}."""
     count, table = unpack(data, '2i', 180)

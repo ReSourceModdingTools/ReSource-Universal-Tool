@@ -68,6 +68,7 @@
 #include "modules/ReBuild/map_ai_graph_inspect_ui.hpp"
 
 #include "formats/rb_ai_navigation.hpp"
+#include "formats/rb_triggers_script.hpp"
 
 #include "modules/ReBuild/map_ai_graph_entities.hpp"
 
@@ -6577,6 +6578,7 @@ inline bool viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 
             }
             d.minimum = t.drawing.bounds.minimum;
             d.maximum = t.drawing.bounds.maximum;
+            rb_triggers::fit_shape(d.classname, d.minimum, d.maximum);
             ObjectId id{};
             if (error.empty() && place_trigger_draft(s.editor, d, id, error))
             {

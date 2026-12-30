@@ -278,7 +278,8 @@ class OutfitModule final : public Module, public Outfits
         recruit.squad = view.squad;
         recruit.rank = view.traits.rank;
         recruit.facts = facts_of(who, view);
-        recruit.body = book_.body_of(hands_->model_of(who), [&](const std::string& skin) {
+        recruit.model = hands_->model_of(who);
+        recruit.body = book_.body_of(recruit.model, [&](const std::string& skin) {
             Event facts;
             facts.source = who;
             facts.time = host_->time();
@@ -302,9 +303,10 @@ class OutfitModule final : public Module, public Outfits
         }
         std::string reason;
         // Before the weapon, which hangs on an attachment of the model.
-        for (const auto& [from, to] : look.swap)
-            if (hands_->wear_model(who, from, to, reason))
-                break;
+        if (!wear_body(who, look, recruit.model))
+            for (const auto& [from, to] : look.swap)
+                if (hands_->wear_model(who, from, to, reason))
+                    break;
         if (!outfit.weapon.empty() && !hands_->give_weapon(who, outfit.weapon, reason))
         {
             once("nobody gets " + outfit.weapon + ": " + reason);
@@ -335,6 +337,30 @@ class OutfitModule final : public Module, public Outfits
         said.set("second_weapon", std::string_view(outfit.second_weapon));
         host_->kernel().publish(std::move(said));
         return true;
+    }
+
+    // False: the level has none of them, he has the model he had.
+    bool wear_body(Handle who, const Appearance& look, const std::string& had)
+    {
+        for (const OtherBody& body : look.bodies)
+        {
+            const std::string model = hands_->model_of_type(body.row->type);
+            if (model.empty() || !hands_->give_model(who, model))
+                continue;
+            // A body that needs a skin shows the wrong side without it.
+            const auto worn = [&](const std::string& skin) { return wear_skin(who, skin, false); };
+            if (body.skins.empty() || std::any_of(body.skins.begin(), body.skins.end(), worn))
+            {
+                // The number of a skin of the other model means nothing on this one.
+                if (const auto old = skins_.find(who); body.skins.empty() && old != skins_.end() && !old->second.empty())
+                    wear_skin(who, {}, false);
+                book_.has_body(who, *body.row);
+                return true;
+            }
+            once("the model of " + body.row->type + " has none of the skins of " + body.row->id);
+            hands_->give_model(who, had);
+        }
+        return false;
     }
 
     SoldierFacts facts_of(Handle who, const MemberView& view) const

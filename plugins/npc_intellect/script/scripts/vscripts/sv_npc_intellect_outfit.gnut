@@ -128,9 +128,8 @@ bool function NpcIntellect_WearsSkin( entity npc, string skin )
     return index >= 0 && npc.GetSkin() == index
 }
 
-// Cloaks him for that long, 0 ends it. For a type of NPC that has "canCloak". With "decloakOnShoot" the game ends it as
-// he shoots. Fades and sounds are those of a Pilot. The EnableCloak of the game is for players: its end plays a sound
-// only a player can get.
+// Cloaks him for that long, 0 ends it. It also ends as he shoots. Fades and sounds are those of a Pilot. The EnableCloak
+// of the game is for players: its end plays a sound only a player can get.
 bool function NpcIntellect_Cloak( entity npc, float seconds )
 {
     if ( !IsAlive( npc ) || !npc.IsNPC() )
@@ -141,8 +140,9 @@ bool function NpcIntellect_Cloak( entity npc, float seconds )
             npc.SetCloakDuration( 0, 0, CLOAK_FADE_OUT )
         return true
     }
-    if ( !npc.CanCloak() || npc.IsCloaked( true ) )
+    if ( npc.IsCloaked( true ) )
         return false
+    npc.SetCanCloak( true ) // types without "canCloak" in their AI settings start without it
     npc.SetCloakDuration( CLOAK_FADE_IN, seconds, CLOAK_FADE_OUT )
     thread CloakSoundThread( npc )
     return true
@@ -164,9 +164,24 @@ void function CloakSoundThread( entity npc )
         }
     )
     npc.EndSignal( "OnDeath" )
+    // The game itself does this only for a type with "decloakOnShoot".
+    entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+    int rounds = IsValid( held ) ? held.GetWeaponPrimaryClipCount() : 0
+    bool shot = false
     WaitFrame()
     while ( npc.IsCloaked( true ) )
+    {
+        entity now = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+        int left = IsValid( now ) ? now.GetWeaponPrimaryClipCount() : 0
+        if ( !shot && now == held && left < rounds )
+        {
+            shot = true
+            npc.SetCloakDuration( 0, 0, CLOAK_FADE_OUT )
+        }
+        held = now
+        rounds = left
         WaitFrame()
+    }
 }
 
 // More or less top health. What he has now stays, unless it is above the new top.

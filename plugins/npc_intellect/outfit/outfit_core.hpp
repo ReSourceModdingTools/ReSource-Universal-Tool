@@ -131,6 +131,10 @@ struct BodyRow
     std::vector<std::string> skins;  // he wears 1 of these. Empty: any
     std::string role;
     std::map<std::string, double, std::less<>> abilities; // besides those of the role
+    // Which men of the role can get this body when they are drawn. Without a type nobody gets it here.
+    std::string type;                // of NPC, whose model it is
+    std::vector<std::string> beside; // a part of the name of the model they have, which also tells their side
+    double share = 0;                // of them, against 1 who keep theirs and the shares of the other bodies
 };
 
 // How somebody with the ability goes unseen from one place to the next.
@@ -185,10 +189,18 @@ struct Recruit
     double rank = 0;
     SoldierFacts facts;
     const BodyRow* body = nullptr; // what his body says he is
+    std::string model;             // the one he has
+};
+
+struct OtherBody
+{
+    const BodyRow* row = nullptr; // of the settings
+    std::vector<std::string> skins; // tried in order. He needs 1 of them, empty: the first of the model
 };
 
 struct Appearance
 {
+    std::vector<OtherBody> bodies; // tried in order before the swap, whose place the one he gets takes
     std::vector<std::pair<std::string, std::string>> swap;
     std::vector<std::pair<std::string, double>> bodygroups; // and 0 to 1, which of its models
     std::optional<int> skin;
@@ -238,6 +250,8 @@ class OutfitBook
               std::string_view role = {});
     // Whether draw() has decided about him, either way.
     bool decided(Handle who) const;
+    // He got the body: he can do what its row says.
+    void has_body(Handle who, const BodyRow& row);
     // The weapon could not be given to him: he has his own.
     void keeps_weapon(Handle who);
     // The second weapon is on his back now, with what it is for.

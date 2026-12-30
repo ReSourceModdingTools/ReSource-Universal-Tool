@@ -55,6 +55,11 @@ std::string ActuationCore::model_of(Handle who) const
     return hands_.model(who);
 }
 
+std::string ActuationCore::model_of_type(const std::string& type) const
+{
+    return hands_.ai_settings_model(type);
+}
+
 bool ActuationCore::clip_facts(Handle who, std::vector<ClipFacts>& out) const
 {
     const std::vector<ClipFacts>* const all = model_facts(who);

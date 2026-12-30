@@ -480,7 +480,7 @@ void body_tests()
     check(role_of("models/humans/imc_grunt/anti_titan/imc_grunt_anti_titan.rmdl", "") == "demolitionist",
           "outfit: IMC Anti-Titan of Titanfall 1");
     const char* const militia = "models/humans/mcor_grunt/battle_rifle/mcor_grunt_battle_rifle.rmdl";
-    check(role_of(militia, "imc_urban") == "shotgunner" && role_of(militia, "").empty(),
+    check(role_of(militia, "imc_urban") == "shotgunner" && role_of(militia, "") == "rifleman",
           "outfit: a Militia Rifleman is a Shotgunner only in the colors of the IMC");
     check(role_of("models/humans/mcor_grunt/captain/mcor_grunt_captain.rmdl", "imc_urban") == "medic",
           "outfit: a Militia Grunt Captain in the colors of the IMC is a Medic");
@@ -517,6 +517,78 @@ void body_tests()
     book.draw(recruit(2), everything, chance, outfit, look, "sniper");
     check(book.cloak(2, true, true, 1000, chance) == Cloak::stays && !book.ability(2, cloak.ability),
           "outfit: another sniper has no cloak");
+}
+
+// The soldiers of Titanfall 1 among those of a normal squad.
+void joining_body_tests()
+{
+    const OutfitSettings settings = shipped();
+    Kernel kernel;
+    OutfitBook book;
+    book.configure(settings);
+    const char* const imc = "models/humans/grunts/imc_grunt_rifle.rmdl";
+    const char* const militia = "models/humans/grunts/mlt_grunt_rifle.rmdl";
+    Handle who = 1000;
+    Outfit outfit;
+    const auto look_of = [&](const char* model, const std::string& role) {
+        Recruit one = recruit(++who);
+        one.squad = kNoSquad;
+        one.model = model;
+        Appearance look;
+        book.draw(one, everything, kernel.stream("outfit", who), outfit, look, role);
+        return look;
+    };
+    for (const BodyRow& row : settings.bodies)
+    {
+        check(!row.type.empty(), ("outfit: soldiers of a normal squad can get the body, " + row.id).c_str());
+        double others = 1;
+        for (const BodyRow& other : settings.bodies)
+            if (other.role == row.role && other.beside == row.beside)
+                others += other.share;
+        constexpr int men = 3000;
+        int first = 0, keep = 0;
+        bool sides = true, right = true;
+        std::set<std::string> skins;
+        for (int i = 0; i < men; i++)
+        {
+            const Appearance look = look_of(row.beside.front() == "imc_grunt_" ? imc : militia, row.role);
+            keep += look.bodies.empty();
+            for (const OtherBody& body : look.bodies)
+            {
+                sides = sides && body.row->beside == row.beside && body.row->role == row.role;
+                right = right && body.skins.size() == body.row->skins.size();
+            }
+            if (!look.bodies.empty() && look.bodies.front().row->id == row.id)
+            {
+                ++first;
+                if (!look.bodies.front().skins.empty())
+                    skins.insert(look.bodies.front().skins.front());
+            }
+        }
+        check(std::abs(first - men * row.share / others) < men * 0.05 && std::abs(keep - men / others) < men * 0.05,
+              ("outfit: the body joins the others as variety, " + row.id).c_str());
+        check(sides && right, ("outfit: only bodies of his side and role, " + row.id).c_str());
+        check(skins.size() == row.skins.size(), ("outfit: every skin of the body appears, " + row.id).c_str());
+    }
+    bool none = true;
+    for (int i = 0; i < 200; i++)
+        none = none && look_of("mdl/test/somebody.rmdl", "rifleman").bodies.empty();
+    check(none, "outfit: another model gets no such body");
+    Recruit has = recruit(1);
+    has.model = "mdl/test/imc_grunt_battle_rifle.rmdl";
+    has.body = book.body_of(has.model, {});
+    Appearance look;
+    check(has.body && book.draw(has, everything, kernel.stream("outfit", 1), outfit, look, "sniper") &&
+              look.bodies.empty(),
+          "outfit: who has such a body keeps it, also with another role");
+
+    const auto marksman = std::find_if(settings.bodies.begin(), settings.bodies.end(),
+                                       [&](const BodyRow& row) { return row.abilities.contains(settings.cloak.ability); });
+    look_of(imc, "sniper");
+    const bool before = book.ability(who, settings.cloak.ability) != nullptr;
+    if (marksman != settings.bodies.end())
+        book.has_body(who, *marksman);
+    check(!before && book.ability(who, settings.cloak.ability), "outfit: who gets the body of the Marksman can cloak");
 }
 
 void second_weapon_tests()
@@ -566,6 +638,7 @@ void second_weapon_tests()
 const npci_tests::Suite suite("outfit", [] {
     second_weapon_tests();
     body_tests();
+    joining_body_tests();
     settings_tests();
     skin_tests();
     draw_tests();

@@ -428,6 +428,15 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                 if (std::find(roles.begin(), roles.end(), row.role) == roles.end())
                     report.errors.push_back(place + ": there is no role " + row.role);
                 row.abilities = read_abilities(part, place, report);
+                if (const Json* const joins = part.nested("joins"))
+                {
+                    SettingsSection given(joins, place + ".joins", report);
+                    given.words("type", row.type);
+                    row.beside = words_of(*joins, given, "beside");
+                    given.number("share", row.share);
+                    if (row.type.empty() || row.beside.empty() || !(row.share >= 0))
+                        report.errors.push_back(place + ".joins needs a type of NPC, beside whom and a share from 0 up");
+                }
                 next.bodies.push_back(std::move(row));
             });
         if (const Json* const row = file.nested("cloak"))
@@ -491,17 +500,58 @@ const SkinRow* OutfitBook::skins_of(std::string_view model) const
 
 namespace
 {
-bool names_part_of(const BodyRow& row, std::string_view model)
+bool names_part_of(const std::vector<std::string>& parts, std::string_view model)
 {
-    return std::any_of(row.models.begin(), row.models.end(),
+    return std::any_of(parts.begin(), parts.end(),
                        [&](const std::string& part) { return model.find(part) != std::string_view::npos; });
+}
+
+// Those he can get instead of his own, by chance. One the level lacks leaves its share to the others, so all are named
+// that come before he keeps his own.
+std::vector<OtherBody> draw_bodies(const std::vector<BodyRow>& rows, const Recruit& recruit, std::string_view role,
+                                   Random& chance)
+{
+    std::vector<const BodyRow*> open;
+    double total = 1; // his own
+    for (const BodyRow& row : rows)
+        if (!row.type.empty() && row.share > 0 && row.role == role && names_part_of(row.beside, recruit.model))
+        {
+            open.push_back(&row);
+            total += row.share;
+        }
+    std::vector<OtherBody> out;
+    while (!open.empty())
+    {
+        double left = chance.real() * total;
+        const auto next = std::find_if(open.begin(), open.end(), [&](const BodyRow* row) {
+            const bool his = left < row->share;
+            left -= row->share;
+            return his;
+        });
+        if (next == open.end())
+            break;
+        OtherBody one{*next, {}};
+        for (std::vector<std::string> skins = (*next)->skins; !skins.empty();)
+        {
+            const auto at = skins.begin() + static_cast<std::ptrdiff_t>(
+                                                std::min(chance.real() * static_cast<double>(skins.size()),
+                                                         static_cast<double>(skins.size() - 1)));
+            one.skins.push_back(*at);
+            skins.erase(at);
+        }
+        out.push_back(std::move(one));
+        total -= (*next)->share;
+        open.erase(next);
+    }
+    return out;
 }
 } // namespace
 
 const BodyRow* OutfitBook::body_of(std::string_view model, const Wears& wears) const
 {
     for (const BodyRow& row : settings_.bodies)
-        if (names_part_of(row, model) && (row.skins.empty() || (wears && std::any_of(row.skins.begin(), row.skins.end(), wears))))
+        if (names_part_of(row.models, model) &&
+            (row.skins.empty() || (wears && std::any_of(row.skins.begin(), row.skins.end(), wears))))
             return &row;
     return nullptr;
 }
@@ -509,7 +559,7 @@ const BodyRow* OutfitBook::body_of(std::string_view model, const Wears& wears) c
 bool OutfitBook::skin_tells(std::string_view model) const
 {
     return std::any_of(settings_.bodies.begin(), settings_.bodies.end(),
-                       [&](const BodyRow& row) { return !row.skins.empty() && names_part_of(row, model); });
+                       [&](const BodyRow& row) { return !row.skins.empty() && names_part_of(row.models, model); });
 }
 
 OutfitBook::Cloak OutfitBook::cloak(Handle who, bool moves, bool free, double now, Random& chance)
@@ -675,6 +725,8 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
 
     look = {};
     look.immune = row.immune;
+    if (!recruit.body)
+        look.bodies = draw_bodies(settings_.bodies, recruit, row.id, chance);
     for (const LookRow& one : settings_.looks)
     {
         if (!one.roles.empty() && std::find(one.roles.begin(), one.roles.end(), row.id) == one.roles.end())
@@ -735,6 +787,12 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
 bool OutfitBook::decided(Handle who) const
 {
     return men_.contains(who);
+}
+
+void OutfitBook::has_body(Handle who, const BodyRow& row)
+{
+    if (const auto man = men_.find(who); man != men_.end())
+        man->second.abilities = row.abilities;
 }
 
 void OutfitBook::keeps_weapon(Handle who)

@@ -414,7 +414,11 @@ std::string request_identity(const MaterialPreviewRequest &r)
     auto k = m.empty() ? binding_key(r, r.guid, {r.material_name}) : m + ":skin" + std::to_string(r.skin);
     if (r.camo || !r.camo_file.empty())
         k += ":camo:" + (r.camo ? "img" + std::to_string(image_serial(r.camo))
-                                : r.camo_file.generic_string() + '@' + std::to_string(file_stamp(r.camo_file)));
+                                : r.camo_file.generic_string() + '@' + std::to_string(file_stamp(r.camo_file))) +
+             (r.camo_srgb ? ":srgb" : "");
+    if (r.camo || !r.camo_file.empty())
+        for (const auto guid : r.camo_materials)
+            k += ":on" + std::to_string(guid);
     return k;
 }
 
@@ -1298,18 +1302,24 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     if (job.req.camo || !job.req.camo_file.empty())
     {
         ComPtr<ID3D11ShaderResourceView> pattern;
-        const auto state = texture_view(s, g, job.req.camo_file, job.req.camo, true, pattern, &error);
+        const auto state = texture_view(s, g, job.req.camo_file, job.req.camo, job.req.camo_srgb, pattern, &error);
         if (state == Step::Failed)
             return Step::Failed;
         waiting |= state == Step::Retry;
         std::lock_guard lock(s.mu);
-        for (auto &e : entries)
-            if (pattern && e && e->state == BindingEntry::State::Ready && e->binding.takes_camo)
-            {
-                auto worn = std::make_shared<BindingEntry>(*e);
-                worn->binding = e->binding.with_camo(pattern.Get());
-                e = std::move(worn);
-            }
+        const auto &chosen = job.req.camo_materials;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+        {
+            auto &e = entries[i];
+            if (!pattern || !e || e->state != BindingEntry::State::Ready)
+                continue;
+            const bool own = !chosen.empty();
+            if (own ? std::find(chosen.begin(), chosen.end(), ranges[i].guid) == chosen.end() : !e->binding.takes_camo)
+                continue;
+            auto worn = std::make_shared<BindingEntry>(*e);
+            worn->binding = e->binding.with_camo(pattern.Get(), own);
+            e = std::move(worn);
+        }
     }
     if (job.studio || job.req.studio)
         return studio_job(s, g, job, *mesh, ranges, entries, model_shape, waiting, blocking, first_error, surface, error);

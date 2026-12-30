@@ -83,8 +83,9 @@ struct ModelMaterialBinding
     D3D11_CULL_MODE cull = D3D11_CULL_BACK;
     explicit operator bool() const { return implementation && blocker.empty(); }
     // The same material with this pattern in the camo slot, as the game draws it.
-    // A material that takes no camo comes back unchanged.
-    ModelMaterialBinding with_camo(ID3D11ShaderResourceView *pattern) const;
+    // A material that takes no camo comes back unchanged; with by_name it shows the pattern where its shader reads its
+    // detail texture, as the copy that a camo mask makes of it does.
+    ModelMaterialBinding with_camo(ID3D11ShaderResourceView *pattern, bool by_name = false) const;
     // Binds t0..t3, s0 and b1 to the original model preview shader below.
     // The caller retains its view/bone b0 and owns depth/culling configuration.
     void bind(ID3D11DeviceContext *) const;

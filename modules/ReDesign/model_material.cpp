@@ -1135,22 +1135,23 @@ struct ModelMaterialBinding::Impl
     std::array<ComPtr<ID3D11ShaderResourceView>, 3>
         native_vs_textures; // displacement, distortion, distortion2 (VS t32..t34)
 };
-ModelMaterialBinding ModelMaterialBinding::with_camo(ID3D11ShaderResourceView *pattern) const
+ModelMaterialBinding ModelMaterialBinding::with_camo(ID3D11ShaderResourceView *pattern, bool by_name) const
 {
-    if (!pattern || !takes_camo || !implementation)
+    if (!pattern || !(takes_camo || by_name) || !implementation)
         return *this;
     auto out = *this;
     auto drawn = std::make_shared<Impl>(*implementation);
     GpuTexture camo;
     camo.view = pattern;
-    for (auto &[slot, texture] : drawn->native_textures)
-        if (slot == kMaterialCamoSlot)
-            texture = camo;
+    for (std::size_t i = 0; i < drawn->native_textures.size(); ++i)
+        if (by_name ? i < drawn->native_texture_names.size() && material_detail_texture(drawn->native_texture_names[i])
+                    : drawn->native_textures[i].first == kMaterialCamoSlot)
+            drawn->native_textures[i].second = camo;
     if (auto &detail = drawn->textures[6]; detail.has_view()) // the editor shaders read the same texture by its role
         detail = camo;
     out.implementation = std::move(drawn);
     if (prepass)
-        out.prepass = std::make_shared<const ModelMaterialBinding>(prepass->with_camo(pattern));
+        out.prepass = std::make_shared<const ModelMaterialBinding>(prepass->with_camo(pattern, by_name));
     return out;
 }
 void ModelMaterialBinding::bind_blend(ID3D11DeviceContext *context) const

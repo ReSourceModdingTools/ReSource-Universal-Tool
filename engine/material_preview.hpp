@@ -83,6 +83,11 @@ struct MaterialPreviewRequest
     // The image wins over the file; without either such a material keeps its own texture.
     std::shared_ptr<const ui::RgbaImage> camo;
     std::filesystem::path camo_file;
+    // The pattern's texture has an sRGB format. The game's shader blends the stored values, so most patterns have none.
+    bool camo_srgb = false;
+    // The materials that show the pattern, by GUID, in place of the ones that take a camo: a camo mask that is still
+    // being chosen. They show it where their shader reads its detail texture.
+    std::vector<std::uint64_t> camo_materials;
     MaterialPreviewShape shape = MaterialPreviewShape::Sphere;
     std::shared_ptr<const ui::RgbaImage> layer;
     std::shared_ptr<const MaterialPreviewSurface> surface; // authored textures instead of guid/layer

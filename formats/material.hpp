@@ -44,6 +44,11 @@ inline constexpr bool material_takes_camo(std::uint32_t glue_flags)
 {
     return (glue_flags & (1u << 18)) != 0;
 }
+// What the shaders of the game and of a port call the texture that a camo replaces (scripts: camo_mod.py DETAIL_NAMES).
+inline constexpr bool material_detail_texture(std::string_view name)
+{
+    return name == "detailTexture" || name == "detailMap" || name == "detailColorMap";
+}
 struct MaterialRenderState
 {
     std::array<std::uint32_t, 8> blend_states{};

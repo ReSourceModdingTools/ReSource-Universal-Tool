@@ -1,0 +1,29 @@
+{
+  "about": "Drag, wheel, right click, a menu, undo with keys and Save JSON, on the example effect",
+  "steps": [
+    {"module": "ReIgnite"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"size": [1600, 1000]},
+    {"copy": {"from": "${script}/../../../app/tutorials/examples/reignite/tutorial_fountain.json", "to": "${out}/effect.json"}},
+    {"click": "Open JSON"},
+    {"answer": {"path": "${out}/effect.json"}},
+    {"wait": {"text": "tutorial_fountain_mist"}},
+    {"click": {"id": "reignite.outliner.element.tutorial_fountain_mist"}},
+    {"drag": {"from": {"id": "reignite.viewport"}, "by": [120, 30]}},
+    {"wheel": {"on": {"id": "reignite.viewport"}, "up": 2}},
+    {"right_click": {"id": "reignite.outliner.element.tutorial_fountain_mist"}, "picture": "menu"},
+    {"expect": {"text": "Add child link"}},
+    {"keys": "Escape"},
+    {"wait": {"no_text": "Add child link"}, "timeout": 5},
+    {"click": {"id": "kit.header_menu.Edit"}},
+    {"click": "Duplicate element"},
+    {"wait": {"text": "Elements 3"}, "timeout": 5},
+    {"keys": "Ctrl+Z"},
+    {"wait": {"text": "Elements 2"}, "timeout": 5},
+    {"keys": "Ctrl+Y"},
+    {"wait": {"text": "Elements 3"}, "timeout": 5},
+    {"click": "Save JSON"},
+    {"wait": {"file": "${out}/effect.json", "contains": "tutorial_fountain_mist_copy"}},
+    {"close": true}
+  ]
+}

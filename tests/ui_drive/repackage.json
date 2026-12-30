@@ -1,0 +1,20 @@
+{
+  "about": "RePackage: add a real texture, build a package through the window, read it back",
+  "steps": [
+    {"find": {"files": "${game}/paks/Win64/*.rpak", "pick": "smallest", "holds": "txtr", "as": "pack"}},
+    {"run": ["export", "${pack}", "--guid", "${pack.guid}", "--texture-format", "dds", "--out", "${out}/source"]},
+    {"find": {"in": "${out}/source", "files": "**/*.dds", "as": "texture"}},
+    {"module": "RePackage"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": "Add files"},
+    {"answer": {"path": "${texture}"}},
+    {"wait": {"text": "1 texture"}},
+    {"type": {"into": {"id": "repackage.package.name"}, "text": "driver_test"}},
+    {"type": {"into": {"id": "repackage.package.path.out"}, "text": "${out}/built"}},
+    {"click": "Build RPAK", "picture": "list"},
+    {"wait": {"job": {"tool": "packing", "state": "done"}}, "timeout": 300},
+    {"wait": {"file": "${out}/built/driver_test.rpak", "as": "built"}, "picture": "done"},
+    {"run": ["list", "${built}", "--format", "csv"], "contains": "${pack.guid}"},
+    {"close": true}
+  ]
+}

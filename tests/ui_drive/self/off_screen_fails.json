@@ -1,0 +1,7 @@
+{
+  "about": "Must fail: without the wheel a button below the view cannot be clicked",
+  "steps": [
+    {"module": "Settings"},
+    {"click": {"id": "settings.save_now", "scroll": false}, "timeout": 2}
+  ]
+}

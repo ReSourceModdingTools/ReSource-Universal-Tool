@@ -1,0 +1,26 @@
+{
+  "about": "A file dialog that is cancelled, refused and answered, a drop, and a compile judged by its file",
+  "steps": [
+    {"set": {"examples": "${script}/../../../app/tutorials/examples"}},
+    {"module": "ReMDL"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": {"id": "remdl.card.compile"}},
+    {"click": "Open file"},
+    {"dialogs": true},
+    {"answer": {"path": "${out}/not_there.qc"}, "fails": true},
+    {"answer": {"cancel": true}},
+    {"click": "Open file"},
+    {"answer": {"path": "${examples}/remdl/arm.qc", "title": "Open"}},
+    {"wait": {"text": "tris"}, "picture": "arm"},
+    {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/compiled"}},
+    {"click": {"id": "kit.button.Compile    Ctrl Enter"}},
+    {"wait": {"file": "${out}/compiled/**/*.rmdl", "at_least_bytes": 100}, "timeout": 120},
+    {"module": "RePackage"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"drop": ["${examples}/repackage/links/material/tutorial/crate.json"]},
+    {"wait": {"text": "3 assets"}},
+    {"type": {"into": {"id": "kit.search.##pk-filter"}, "text": "crate"}},
+    {"expect": {"value": {"of": {"id": "kit.search.##pk-filter"}, "is": "crate"}}},
+    {"close": true}
+  ]
+}

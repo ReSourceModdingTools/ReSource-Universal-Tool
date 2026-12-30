@@ -1,5 +1,6 @@
 untyped
-// When it goes off after a hit is in the weapon file (grenade_ignition_time): 0.75 s in TF|2 multiplayer, at once in its campaign.
+// It bounces and rolls like the frag grenade, with the bounce values of its weapon file. In TF|2 it sticks where it lands.
+// The first hit starts the delay before it goes off (grenade_ignition_time): 0.75 s in TF|2 multiplayer, at once in its campaign.
 global function ResourceTF2Arc_Init
 global function ResourceTF2Arc_Collision
 
@@ -21,9 +22,6 @@ void function ResourceTF2Arc_Collision( entity projectile, vector pos, vector no
 {
     if ( hitEnt == projectile.GetOwner() || projectile.GrenadeHasIgnited() )
         return
-    table collision = { pos = pos, normal = normal, hitEnt = hitEnt, hitbox = hitbox }
-    // The ignition time in its settings runs from here.
-    PlantStickyEntity( projectile, collision )
 #if SERVER
     projectile.ProjectileSetDamageSourceID( file.sourceID )
     projectile.GrenadeIgnite()

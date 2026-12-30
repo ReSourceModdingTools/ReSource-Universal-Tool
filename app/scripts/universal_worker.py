@@ -181,6 +181,21 @@ def parser_actions(parser, prefix=None):
     ]
 
 
+def studio_input(args):
+    """Position of the input file in a ReMDL command line, or None: the first argument that no option takes."""
+    # A release has no C# source; its catalog holds the same options.
+    source = (rut_paths.ROOT / 'modules/ReMDL/studio/source').is_dir()
+    actions = studio_actions() if source else next(x['actions'] for x in catalog()['tools'] if x['id'] == 'studio')
+    fields = [field for action in actions for field in action['fields']]
+    takes_value = {option for field in fields if field['kind'] != 'boolean' for option in field['options']}
+    index = 0 if args[0] == '--target' else 1
+    while index < len(args) and args[index] != '--':
+        if not args[index].startswith('-'):
+            return index
+        index += 2 if args[index] in takes_value else 1
+    return None
+
+
 def studio_actions():
     """Reuse the existing StudioGUI profile definitions as the action catalog."""
     text = (rut_paths.ROOT / 'modules/ReMDL/studio/source/StudioGui/Profiles.cs').read_text(encoding='utf-8-sig')
@@ -868,15 +883,12 @@ def _dispatch(tool, args, project_path=None):
                         raise ValueError('ReMDL working folder does not exist: ' + str(path))
                     working = path
                 del args[index : index + 2]
-        if (
-            working is None
-            and args
-            and args[0] in ('compile', 'compile-rig', 'compile-animation', 'append', 'decompile')
-        ):
-            source = Path(args[-1]).expanduser()
+        index = studio_input(args) if args and working is None else None
+        if index is not None:
+            source = Path(args[index]).expanduser()
             if source.is_file():
                 source = source.resolve()
-                args[-1] = str(source)
+                args[index] = str(source)
                 working = source.parent
         if not exe.is_file():
             raise ValueError('The ReMDL program is missing from ' + str(exe.parent) + '. Install RUT again.')

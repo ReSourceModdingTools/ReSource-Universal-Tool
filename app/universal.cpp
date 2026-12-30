@@ -753,7 +753,6 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
     }
     s.queue.push_back(std::move(job));
 }
-#include "modules/ReDesign/camo/universal_repaint_outputs.inl"
 void tick(State &s)
 {
     {
@@ -773,10 +772,7 @@ void tick(State &s)
         s.worker.join();
     }
     if (s.activeSystem)
-    {
-        repaint::verify(s);
         systems::finished(s);
-    }
     if (s.queue.empty() || (!map_editor_process && rsr::ui::hibernate::rebuild_active()))
         return; /* host: no new jobs while ReBuild is active; ReBuild's own process keeps its project records */
     auto item = std::move(s.queue.front());
@@ -2699,7 +2695,6 @@ void property_field(State &s, const V &f)
 }
 #include "modules/RePort/report_models_ui.inl"
 #include "modules/ReDesign/redesign_tabs.inl"
-#include "modules/ReDesign/camo/universal_repaint_ui.inl"
 #include "foundation/universal_steam_libraries.inl"
 
 

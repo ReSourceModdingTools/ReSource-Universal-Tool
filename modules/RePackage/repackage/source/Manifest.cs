@@ -250,8 +250,8 @@ internal sealed class BuildManifest
     {
         "nativeGraph" => version == 8,
         "ui" => version == 7,
-        "mdl_" or "arig" or "aseq" or "txan" or "txls" or "mt4a" or "stlt" or "stgs" or "wrap" or "hsys" or "subt" or "rson" => version == 8,
-        "txtr" or "matl" or "shdr" or "shds" or "uimg" or "font" or "dtbl" or "rlcd" or "Ptch" or "anir" => true,
+        "mdl_" or "arig" or "aseq" or "txan" or "txls" or "mt4a" or "stlt" or "stgs" or "wrap" or "subt" => version == 8,
+        "txtr" or "matl" or "shdr" or "shds" or "uimg" or "font" or "dtbl" or "rlcd" or "Ptch" or "anir" or "hsys" or "rson" => true,
         _ => false
     };
 

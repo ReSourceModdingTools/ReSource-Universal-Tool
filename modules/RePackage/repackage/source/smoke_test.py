@@ -189,6 +189,15 @@ def engine_types(exe, root):
     assert [image.u64(head + i * 8) for i in range(26)] == [0, 0, 0x1122334455667788] + [0] * 23
     table.write_text(json.dumps({"_type": "hsys", "version": 5, "slots": slots[:-1]}), encoding="utf-8")
     assert "26 slots" in build(hsys, success=False)
+    # Titanfall 2 reads version 2: 2 materials and 6 shaders.
+    slots = [f"0x{0x1122334455667700 + i:x}" for i in range(8)]
+    assert "version 2" in build(hsys, success=False, version=7)
+    table.write_text(json.dumps({"_type": "hsys", "version": 2, "slots": slots}), encoding="utf-8")
+    assert "version 5" in build(hsys, success=False)
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text(encoding="utf-8")), "version": 7}), encoding="utf-8")
+    invoke(exe, manifest)
+    inspect(root / "built/engine.rpak")
+    assert struct.pack("<8Q", *(int(slot, 16) for slot in slots)) in (root / "built/engine.rpak").read_bytes()
 
     rows = {i * 7919 + 1: f"line {i % 40}, \u00e9" for i in range(100)}
     table = assets / "subtitles/subtitles_test.csv"

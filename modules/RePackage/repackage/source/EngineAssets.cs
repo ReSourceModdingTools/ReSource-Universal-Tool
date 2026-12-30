@@ -2,11 +2,10 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
-// Season 3 registered types with small fixed headers: wrap v1, hsys v5 and subt v0. RSON v1 is in RsonAssets.cs.
+// Registered types with small fixed headers: wrap v1, hsys v5 (Titanfall 2: v2) and subt v0. RSON v1 is in RsonAssets.cs.
 internal static class EngineAssets
 {
     private const uint ResidentData = 1;
-    private const int HighlightSlots = 26;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     internal static void Encode(AssetInput input, PakBuilder builder)
@@ -50,12 +49,14 @@ internal static class EngineAssets
         JsonElement root = document.RootElement;
         if (root.RequiredString("_type") != "hsys")
             throw new InvalidDataException("Expected a highlight slot table (_type hsys).");
-        if (root.TryGetProperty("version", out JsonElement version) && version.GetInt32() != 5)
-            throw new InvalidDataException($"Highlight table version {version} cannot be written; the engine reads version 5.");
+        // v2: 2 materials (static and skinned geometry) and 6 shaders. v5: 10 materials, the same for extra bone weights, 6 shaders.
+        (uint native, int count) = input.Version == 7 ? (2u, 8) : (5u, 26);
+        if (root.TryGetProperty("version", out JsonElement version) && version.GetUInt32() != native)
+            throw new InvalidDataException($"Highlight table version {version} cannot be written; the engine reads version {native}.");
         JsonElement slots = root.GetProperty("slots");
-        if (slots.GetArrayLength() != HighlightSlots)
-            throw new InvalidDataException($"A highlight table has exactly {HighlightSlots} slots; found {slots.GetArrayLength()}.");
-        ushort page = builder.AddPage(new byte[HighlightSlots * 8]);
+        if (slots.GetArrayLength() != count)
+            throw new InvalidDataException($"A highlight table has exactly {count} slots; found {slots.GetArrayLength()}.");
+        ushort page = builder.AddPage(new byte[count * 8]);
         uint offset = 0;
         foreach (JsonElement slot in slots.EnumerateArray())
         {
@@ -66,7 +67,7 @@ internal static class EngineAssets
                 builder.Reference(new(page, offset), guid);
             offset += 8;
         }
-        builder.AddAsset(input.Guid, "hsys", 5, new(page, 0), HighlightSlots * 8);
+        builder.AddAsset(input.Guid, "hsys", native, new(page, 0), (uint)count * 8);
     }
 
     private static void EncodeSubtitles(AssetInput input, PakBuilder builder)

@@ -191,6 +191,10 @@ def command_paths(tool, args):
         for key in ('source_bsp', 'inventory', 'material_bindings', 'model_bindings', 'bootstrap'):
             if isinstance(control.get(key), str) and Path(control[key]).is_file():
                 inputs.append(Path(control[key]).resolve())
+    if tool == 'studio':
+        import universal_studio_surfaces
+
+        inputs.extend(universal_studio_surfaces.inputs(args))
     # Native workspaces use a control request rather than repeating all paths.
     if tool == 'shader-native' and len(args) == 2:
         control = read_control(args[1]) or {}

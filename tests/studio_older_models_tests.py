@@ -49,7 +49,7 @@ def turned(points):
 
 
 def bvh_triangles(document):
-    """(corners, surface number) of every triangle in the collision file of a decompiled model."""
+    """(corners, surface name) of every triangle in the collision file of a decompiled model."""
     rows, native = [], document['native']
     for group in native['groups']:
         values = group['floatVertices']
@@ -60,7 +60,7 @@ def bvh_triangles(document):
                 at += face['aDelta']
                 corners = at, at + 1 + face['bDelta'], at + 1 + face['cDelta']
                 rows.append((turned(values[3 * i : 3 * i + 3] for i in corners),
-                             native['surfaces'][leaf['batch']['surface']]['id']))
+                             native['surfaces'][leaf['batch']['surface']]['name']))
     return rows
 
 
@@ -127,7 +127,7 @@ class OlderModels(unittest.TestCase):
                 result = run('compile', '--target', 'apex-s3', '--out', self.folder / f'again{number}', qc)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_surfaces_of_the_collision_come_from_the_list_of_the_game(self):
+    def test_surfaces_of_the_collision_get_their_name_from_the_list_of_the_game(self):
         model = self.folder / 'game/models/props/box.mdl'
         model.parent.mkdir(parents=True)
         model.write_bytes(header(52))
@@ -142,12 +142,13 @@ class OlderModels(unittest.TestCase):
                 'resource_model.collision_bvh2.decode_source_bvh2', return_value=tree
             ):
                 found, notes = source_models._collision_mapping(model)
-            return found['pertri_surface_names'], {k: v['surface_id'] for k, v in found['surfaces'].items()}, notes
+            # No number of Titanfall gets into the files.
+            self.assertEqual({row['surface_id'] for row in found['surfaces'].values()}, {0})
+            return found['pertri_surface_names'], notes
 
-        names, numbers, notes = mapping()
+        names, notes = mapping()
         self.assertEqual(names, {'0': 'Metal', '2': '2', '9': '9'})
-        self.assertEqual(numbers, {'Metal': 0, '2': 2, '9': 9})
-        self.assertIn('Metal, 2, 9', notes[0])
+        self.assertIn('not in a folder above the model: 2, 9.', notes[0])
         scripts = self.folder / 'game/scripts'
         scripts.mkdir()
         (scripts / 'surfaceproperties_manifest.txt').write_text(
@@ -156,9 +157,8 @@ class OlderModels(unittest.TestCase):
         (scripts / 'surfaces.txt').write_text(
             ''.join(f'"{name}"\n{{\n"density" "1"\n}}\n' for name in ('default', 'metal', 'wood'))
         )
-        names, numbers, notes = mapping()
+        names, notes = mapping()
         self.assertEqual(names, {'0': 'Metal', '2': 'wood', '9': '9'})
-        self.assertEqual(numbers, {'Metal': 1, 'wood': 2, '9': 9})
         self.assertIn('not in the list of the game: 9.', notes[0])
 
     @unittest.skipUnless(os.environ.get('RUT_SOURCE_MODELS'), 'RUT_SOURCE_MODELS is not set')
@@ -175,6 +175,7 @@ class OlderModels(unittest.TestCase):
         self.assertTrue(found, 'no Titanfall 1 model with collision in that folder')
         for number, (path, tree) in enumerate(found.values()):
             with self.subTest(model=path.name):
+                names, _ = source_models._surfaces(path, 'titanfall2')
                 back, built, again = (self.folder / f'{name}{number}' for name in ('back', 'built', 'again'))
                 result = decompile(path, back)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -184,10 +185,12 @@ class OlderModels(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 for folder in (back, again):
                     document = json.loads(next(folder.glob('*.bvh.json')).read_text('utf-8'))
-                    # 0 is the surface of the model, which has a number of its own.
-                    own = {row['name'].encode(): row['id'] for row in document['native']['surfaces']}
+                    if folder == back:
+                        self.assertEqual({row['id'] for row in document['native']['surfaces']}, {0})
                     want = Counter(
-                        (turned(tree.vertices[i] for i in row.indices), row.surface_result or own[tree.default_surface])
+                        (turned(tree.vertices[i] for i in row.indices),
+                         names.get(row.surface_result, str(row.surface_result)) if row.surface_result
+                         else tree.default_surface.decode())
                         for row in tree.triangles
                     )
                     self.assertEqual(Counter(bvh_triangles(document)), want)

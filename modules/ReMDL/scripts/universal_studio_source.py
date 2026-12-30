@@ -2,7 +2,9 @@
 
 The model is converted in a temporary folder, with its animations put back into it, and ReMDL decompiles the result."""
 
+import json
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -75,22 +77,42 @@ def _later_apex(source, vg):
     return outputs, {}, notes
 
 
-def _surface_names(source):
-    """Surface names of the game the model is of, in the order that numbers them; None without the game's list."""
+def surface_list(source):
+    """The surface list of the game the model is of, which has it in a folder above the model, or None."""
+    return next((folder / SURFACE_LIST for folder in Path(source).resolve().parents
+                 if (folder / SURFACE_LIST).is_file()), None)
+
+
+def _surfaces(source, engine):
+    """({number: name}, {name in lower case: the surfaces it is based on, nearest first}) from the game of the model."""
+    listed = surface_list(source)
+    if listed is None:
+        return {}, {}
     from resource_model.surface_catalog import load_surface_catalog
 
-    for folder in source.resolve().parents:
-        listed = folder / SURFACE_LIST
-        if listed.is_file():
-            return load_surface_catalog(listed, engine_profile='titanfall2')['surface_order']
-    return None
+    catalog = load_surface_catalog(listed, engine_profile=engine)
+    # Titanfall numbers its surfaces in the order of the list, Apex writes the number down.
+    numbers = {number: name for name, number in catalog['surfaces'].items()} or dict(enumerate(catalog['surface_order']))
+    parents = {
+        name.lower(): row['value']['text']
+        for name, rows in catalog['material_definitions'].items()
+        for row in rows
+        if row['key'].lower() == 'base' and 'text' in row['value']
+    }
+    bases = {}
+    for name in parents:
+        chain, at = [], name
+        while (at := parents.get(at, '').lower()) and at != name and at not in map(str.lower, chain):
+            chain.append(at)
+        bases[name] = chain
+    return numbers, bases
 
 
 def _collision_mapping(source):
     """(how RePort converts the collision inside a Titanfall model, notes), or (None, []) for a model without one.
 
-    A triangle names its surface by number, or by 0 for the surface of the model. A number is the place of the surface
-    in the list of the game."""
+    A triangle names its surface by number, or by 0 for the surface of the model. Every game numbers its surfaces in
+    its own way, so the files get the name; Compile looks up the number in the list of the game it is for."""
     from resource_model.collision_bvh2 import decode_source_bvh2, parse_source_bvh2
     from resource_model.input_files import read_input
 
@@ -100,41 +122,28 @@ def _collision_mapping(source):
     tree = decode_source_bvh2(parse_source_bvh2(data))
     if not tree.present:
         return None, []
-    listed = _surface_names(source)
-    numbers = {name.lower(): number for number, name in enumerate(listed or ())}
-    names, surfaces, unnamed = {}, {}, []
+    listed, _ = _surfaces(source, 'titanfall2')
+    names, unnamed = {}, []
     for number in sorted({triangle.surface_result for triangle in tree.triangles}):
         if number == 0:
-            name = tree.default_surface.decode('utf-8')
-            # The game takes its first surface for a name that is not in its list.
-            identity = numbers.get(name.lower(), 0)
-            if name.lower() not in numbers and name.lower() != 'default':
-                unnamed.append(name)
-        elif listed and number < len(listed):
-            name, identity = listed[number], number
+            names['0'] = tree.default_surface.decode('utf-8')
+        elif number in listed:
+            names[str(number)] = listed[number]
         else:
-            name = identity = number
+            names[str(number)] = str(number)
             unnamed.append(str(number))
-        names[str(number)] = str(name)
-        surfaces[str(name)] = {'flags': 0, 'surface_id': identity}
-    if listed is None and unnamed:
-        notes = [f'Surfaces of its collision that need the list of the game ({SURFACE_LIST}), which is not in a folder '
-                 f'above the model: {", ".join(unnamed)}. A number stays as it is, a name gets number 0.']
-    elif unnamed:
-        notes = [f'Surfaces of its collision that are not in the list of the game: {", ".join(unnamed)}. '
-                 'A number stays as it is, a name gets number 0.']
-    else:
-        notes = []
-    if any(row['surface_id'] for row in surfaces.values()):
-        rows = ', '.join(f'{name} {row["surface_id"]}' for name, row in surfaces.items())
-        notes.append(f'The surfaces of its collision have the numbers of Titanfall 1: {rows}. Season 3 goes by the '
-                     'number, and some of its surfaces have another one.')
+    notes = []
+    if unnamed:
+        why = 'are not in the list of the game' if listed else (
+            f'need the list of the game ({SURFACE_LIST}), which is not in a folder above the model')
+        notes = [f'Surfaces of its collision that {why}: {", ".join(unnamed)}. Compile makes them default. To set 1, '
+                 'write a surface name in place of the number in the .bvh.json.']
     return {
         'profile': 'source53-collision-to-s3',
         'semantics': 'target-native-query',
         'group_flags': 0,
         'position_tolerance': 0,
-        'surfaces': surfaces,
+        'surfaces': {name: {'flags': 0, 'surface_id': 0} for name in names.values()},
         'pertri_surface_names': names,
     }, notes
 
@@ -189,6 +198,33 @@ def _named_layers(folder, before, names):
             path.write_text(text, encoding='utf-8', newline='\n')
 
 
+def _named_surfaces(folder, before, numbers, bases):
+    """The collision files name each surface, with what it is based on for a game that does not have it.
+
+    Returns the numbers that stay because nothing names them."""
+    left = set()
+    for path in folder.rglob('*.bvh.json'):
+        if path in before:
+            continue
+        text = path.read_text(encoding='utf-8')
+        if not (found := re.search(r'"surfaces":\s*(?=\[)', text)):
+            continue
+        # Only this list is written again, so that every other number keeps the way it is written.
+        rows, end = json.JSONDecoder().raw_decode(text, found.end())
+        for row in rows:
+            if not row['name'] and row['id'] in numbers:
+                row['name'] = numbers[row['id']]
+            if row['name']:
+                row['id'] = 0
+                if chain := bases.get(row['name'].lower()):
+                    row['bases'] = chain
+            elif row['id']:
+                left.add(row['id'])
+        text = text[: found.end()] + json.dumps(rows, indent=2, ensure_ascii=False) + text[end:]
+        path.write_text(text, encoding='utf-8', newline='\n')
+    return sorted(left)
+
+
 def _value(args, option):
     return args[args.index(option) + 1] if option in args[:-1] else None
 
@@ -200,9 +236,12 @@ def decompile(run, args, index, kind, working):
     # The options are relative to the folder ReMDL starts in.
     at = {option: Path(working or '.', _value(args, option)) for option in ('--vg', '--phy', '--out')
           if _value(args, option)}
+    with open(source, 'rb') as file:
+        version = struct.unpack('<4xi', file.read(8))[0]
     print(f'{source.name} is {kind}. RePort reads it first.', flush=True)
+    numbers, bases = _surfaces(source, 'apex-s3' if version == 54 else 'titanfall2')
     with tempfile.TemporaryDirectory(prefix='rut-remdl-') as folder:
-        if struct.unpack_from('<i', source.read_bytes()[:8], 4)[0] == 54:
+        if version == 54:
             outputs, names, notes = _later_apex(source, at.get('--vg'))
             files = {Path(path).suffix: data for path, data in outputs.items() if path != 'conversion.json'}
         elif '--vg' in at:
@@ -223,4 +262,9 @@ def decompile(run, args, index, kind, working):
         code = run(converted, working)
         if code == 0 and '--out' in at:
             _named_layers(at['--out'], before, names)
+            left = _named_surfaces(at['--out'], before, numbers if version == 54 else {}, bases)
+            if left:
+                print(f'Its collision has surfaces as numbers only: {", ".join(map(str, left))}. They stay as they '
+                      f'are. The list of its game ({SURFACE_LIST}) in a folder above the model gives their names.',
+                      flush=True)
         return code

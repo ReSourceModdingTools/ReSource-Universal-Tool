@@ -193,33 +193,25 @@ def studio_actions():
         for name in names:
             accepted[name] = flags
     reference = (rut_paths.ROOT / 'modules/ReMDL/studio/source/StudioGui/CliReference.cs').read_text(encoding='utf-8-sig')
-    references = re.findall(r'\["(--[\w-]+)"\]\s*=\s*new\(("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*")\)', reference)
-    help_by_flag = {flag: json.loads(help_text) for flag, _, help_text in references}
+    # A text is 1 literal, or several joined with + over the lines of the source.
+    text_part = r'"(?:[^"\\]|\\.)*"'
+    joined = rf'({text_part}(?:\s*\+\s*{text_part})*)'
+    references = [
+        (flag, *(''.join(map(json.loads, re.findall(text_part, part))) for part in parts))
+        for flag, *parts in re.findall(rf'\["(--[\w-]+)"\]\s*=\s*new\({joined},\s*{joined}\)', reference)
+    ]
+    help_by_flag = {flag: help_text for flag, _, help_text in references}
     # Enumerated values come from the CLI reference usage itself ("--flag a|b|c");
     # uppercase placeholders ("FILE.smd|FILE.dmx") are value fields, not choices.
     choices_by_flag = {}
     for flag, usage, _ in references:
-        parts = json.loads(usage).split(None, 1)
+        parts = usage.split(None, 1)
         values = parts[1].split('|') if len(parts) == 2 and parts[0] == flag else []
         if len(values) > 1 and all(re.fullmatch(r'[a-z0-9][a-z0-9_-]*', x) for x in values):
             choices_by_flag[flag] = values
     result = []
-    toggles = {
-        '--definebone',
-        '--no-collision',
-        '--no-bvh',
-        '--mesh-only',
-        '--json',
-        '--loop',
-        '--delta',
-        '--predelta',
-        '--reverse',
-        '--snap',
-        '--autoplay',
-        '--hidden',
-        '--realtime',
-        '--animation-assets',
-    }
+    # An option whose usage names no value is an on/off switch.
+    toggles = {flag for flag, usage, _ in references if usage == flag}
     for definition in definitions:
         strings = re.findall(r'"(?:[^"\\]|\\.)*"', definition)
         if len(strings) < 5:

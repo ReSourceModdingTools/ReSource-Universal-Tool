@@ -451,7 +451,7 @@ void clearSelection();
 std::vector<std::string> pick(bool folder = false, bool save = false, bool multiple = false,
                               const wchar_t *extension = nullptr);
 bool run(const char *action, const std::vector<std::string> &paths = {}, const std::string &path = "",
-         bool edit = false);
+         bool edit = false, const char *type = nullptr, int row = -1);
 void poll();
 void capture_sample(State &);
 bool capture_loading();

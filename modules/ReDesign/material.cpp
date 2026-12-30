@@ -188,7 +188,12 @@ void naming(Material &m, U guid)
                 throw Error("MATL12 stored partial name has no GUID-matching skn/fix/wld/gen/rgd suffix");
         }
         else
-            m.logical = base + "_" + m.shader + ".rpak";
+        {
+            // The engine's own materials store their whole name: only the GUID says whether the suffix is in it already.
+            m.logical = base + ".rpak";
+            if (string_to_guid(m.logical) != guid)
+                m.logical = base + "_" + m.shader + ".rpak";
+        }
     }
     if (m.layout.legacy && m.shader.empty())
         m.warnings.push_back("Legacy full material name preserved; no GUID-verified shader suffix was found.");

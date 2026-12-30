@@ -1109,7 +1109,7 @@ void activity(State &s, int n, float width, float height)
                     any = true;
                 }
             if (!any)
-                secondary_text("No RePaint jobs yet.");
+                secondary_text("No camo jobs yet.");
             std::string log;
             {
                 std::scoped_lock lock(s.mutex);
@@ -1295,6 +1295,15 @@ void draw(State &s)
     auto &t = ui::tok();
     float z = ui::met().scale;
     tutorial_requests(s);
+    ui::Module next = ui::Module::RePaint;
+    ui::area_header_begin("camo-header", ui::Module::ReDesign, &next);
+    redesign_tabs(ui::Module::RePaint, next);
+    ui::area_header_end();
+    if (next != ui::Module::RePaint)
+    {
+        switch_module(s, next);
+        return;
+    }
     auto selected = systems::find(s, tool, ops[w.tab]);
     if (!selected.valid())
     {
@@ -1322,9 +1331,6 @@ void draw(State &s)
         ImGui::BeginChild("repaint-scroll", {0, 0}, 0, ImGuiWindowFlags_HorizontalScrollbar);
     pane("repaint", width, height, 0, 0, t.line);
     pane("header", width, 54 * z, 20, 0, t.raised);
-    ImGui::SetCursorPosY(16 * z);
-    heading("RePaint");
-    ImGui::SameLine(116 * z);
     Icon icons[] = {Icon::Layers, Icon::Cube, Icon::Sphere};
     for (int i = 0; i < 3; ++i)
     {
@@ -1379,8 +1385,6 @@ void draw(State &s)
     ui::icon(Icon::Check, t.ok);
     ImGui::SameLine(0, 10 * z);
     secondary_text(s.running ? "Running" : "Ready");
-    ImGui::SameLine(0, 30 * z);
-    secondary_text("RePaint");
     ImGui::SameLine(0, 30 * z);
     secondary_text(titles[n]);
     if (w.sample)

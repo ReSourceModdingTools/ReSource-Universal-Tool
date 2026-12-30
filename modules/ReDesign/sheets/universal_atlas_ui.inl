@@ -596,7 +596,7 @@ bool particles(const Ui &s)
 }
 ImU32 identity()
 {
-    return kit::module_info(kit::Module::Atlas).color;
+    return kit::module_info(kit::Module::ReDesign).color;
 }
 ImU32 tag_color(int tag)
 {
@@ -2451,10 +2451,11 @@ void header(Ui &s)
     kit::Module next = kit::Module::Atlas;
     const bool b = busy();
     const float width = ImGui::GetContentRegionAvail().x;
-    kit::area_header_begin("atlas-hdr", kit::Module::Atlas, &next);
+    kit::area_header_begin("atlas-hdr", kit::Module::ReDesign, &next);
     RSR_TUT_TARGET("atlas.modules");
-    const bool compact = width < 1040 * m.scale;
-    const bool narrow = width < 860 * m.scale;
+    redesign_tabs(kit::Module::Atlas, next);
+    const bool compact = width < 1400 * m.scale;
+    const bool narrow = width < 1160 * m.scale;
     auto commands = [&] {
         panel_button(s, Panel::Images, "Images");
         panel_button(s, Panel::Pack, "Pack");

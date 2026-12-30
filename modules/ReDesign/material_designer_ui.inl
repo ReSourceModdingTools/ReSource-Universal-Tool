@@ -1149,6 +1149,7 @@ int redesign_header(ShaderWorkspace &w)
         ui::header_menu_end();
     }
     ui::header_gap();
+    redesign_tabs(ui::Module::ReDesign, next);
     static const char *const flows[] = {"Material", "Particle", "Opaque"};
     static const ui::Icon flowIcons[] = {ui::Icon::Material, ui::Icon::Sun, ui::Icon::Cube};
     int flow = tab;

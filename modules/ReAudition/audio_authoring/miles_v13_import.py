@@ -259,17 +259,20 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
     Routing destinations are resolved by the caller's source-project bus adapter.
     Curves retain their native knots, range endpoints, interpolation and boundaries.
     """
-    from miles_v40_occlusion import partial_occlusion
+    from miles_v13_mix import route_layout, write_voice_class
+    from miles_v40_occlusion import partial_occlusion, shifted_gain
     from miles_v40_pack import play_action, append
 
     prefix = bytes.fromhex(row['prefix'])
     flags = u32(prefix, 0x88)
 
-    def expr(value):
+    def expr(value, lift=0.0):
         if value is None:
             return NONE
         raw = bytearray.fromhex(value['bytes'])
         name = value['controller']
+        if lift:
+            raw = bytearray(shifted_gain((name, raw), lift)[1])
         if name == 'AutoDistance':
             # Season 3 has no such controller: its own distance curves carry no name.
             struct.pack_into('<I', raw, 4, NONE)
@@ -290,7 +293,7 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
     if not isinstance(refs, list):
         refs, mode = [source_node(row['selector'])], 0
     routes = [(r['targetBus'], 0) for r in row['routes']]
-    settings = [dict(route_kind=r['kind'], channel_matrix=r['pairs']) for r in row['routes']]
+    settings = [dict(route_kind=route_layout(r['kind'], 0, r['pairs'])[0], channel_matrix=r['pairs']) for r in row['routes']]
     play, next_state = play_action([(refs, 0, mode, None, 1)], routes, u16(prefix, 0x38), 0, state_index, {}, settings)
     group = 4 * u16(play, 0x72)
     layer = 4 * u16(play, 0x74)
@@ -309,7 +312,6 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
         (0x60, 0x40),
         (0x64, 0x44),
         (0x68, 0x48),
-        (0x54, 0x50),
         (0x74, 0x54),
         (0x78, 0x58),
     ):
@@ -318,11 +320,25 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
     # Source gain/pitch rate factors and repeats remain independent.
     play[layer + 8 : layer + 12] = prefix[0x50:0x54]
     struct.pack_into('<f', play, layer + 12, 0)
-    play[group + 0x30 : group + 0x34] = prefix[0x10:0x14]
     play[group + 0x34 : group + 0x38] = prefix[0x6C:0x70]
-    play[group + 0x54 : group + 0x58] = prefix[0x70:0x74]
-    # Native subgroup parameter flags: incoming fade bit1, outgoing fade bit9.
-    gf = (2 if flags & 8 else 0) | (0x200 if flags & 16 else 0)
+    # The fade-out is that of the group's transition row, the one a stop or the end takes (row at +0x58, its fade at
+    # +0x20, read at 0x3917c; bit 0x20 of its byte +0x18: the fade is an expression).
+    play[group + 0x78 : group + 0x7C] = prefix[0x70:0x74]
+    if flags & 16:
+        play[group + 0x70] |= 0x20
+    # Native subgroup parameter flags: incoming fade bit1, delay bit2.
+    gf = 2 if flags & 8 else 0
+    # The delay is that of the group, and with a random part it is a range.
+    delay, spread = f32(prefix, 0x54), f32(prefix, 0x10)
+    if flags & 32:
+        gf |= 4
+        play[group + 0x30 : group + 0x34] = prefix[0x10:0x14]
+    elif spread:
+        gf |= 4
+        raw = struct.pack('<BBHIff', 0, 0, 1, NONE, delay - spread, delay + spread)
+        struct.pack_into('<I', play, group + 0x3C, append(expressions, raw, 4))
+    else:
+        struct.pack_into('<f', play, group + 0x3C, delay)
     struct.pack_into('<H', play, group + 0x12, gf)
     lf = 1 if flags & 2 else 0
     # The random part of the source gain, up and down (v13 0x2ee0e). A v40 layer only has it as a range.
@@ -332,7 +348,7 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
         struct.pack_into('<I', play, layer + 8, append(expressions, raw, 4))
         lf |= 1
     struct.pack_into('<H', play, layer + 4, lf)
-    target_flags = flags & ~(2 | 8 | 16)
+    target_flags = flags & ~(2 | 8 | 16 | 32)
     if not flags & 4 and f32(prefix, 0x58):
         value = f32(prefix, 0x58)
         raw = struct.pack('<BBHIff', 0, 0, 1, NONE, value, value)
@@ -340,21 +356,24 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
         target_flags |= 4
     if 'targetVoiceClass' not in row:
         raise ValueError('A source-backed voice-budget class mapping is required')
-    struct.pack_into('<I', play, 0x4C, row['targetVoiceClass'])
     struct.pack_into('<I', play, 0x7C, target_flags)
     for src, dst in ((0x24, 0x1C), (0x28, 0x20), (0x2C, 0x24), (0x30, 0x28)):
         struct.pack_into('<I', play, dst, expr(row['expressions'].get(hex(src))))
     for bit, src, dst in (
         (1, 0x5C, 0x3C),
         (4, 0x58, 0x38),
-        (32, 0x54, 0x50),
         (64, 0x60, 0x40),
         (128, 0x64, 0x44),
         (512, 0x68, 0x48),
     ):
         if flags & bit:
             struct.pack_into('<I', play, dst, expr(row['expressions'][hex(src)]))
-    for bit, src, dst in ((2, 0x50, layer + 8), (8, 0x6C, group + 0x34), (16, 0x70, group + 0x54)):
+    for bit, src, dst in (
+        (2, 0x50, layer + 8),
+        (8, 0x6C, group + 0x34),
+        (16, 0x70, group + 0x78),
+        (32, 0x54, group + 0x3C),
+    ):
         if flags & bit:
             struct.pack_into('<I', play, dst, expr(row['expressions'][hex(src)]))
     if u32(prefix, 0x74) != NONE:
@@ -375,15 +394,15 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
     for route in row['routes']:
         # v13 bit14 marks non-spatial routing; v40 retains this bit, while
         # channel-pair count narrows from14 to12 bits.
-        rf = route['flags'] | len(route['pairs'])
-        if route['kind'] == 2 and not route['pairs']:
-            rf |= 0x2000
+        rf = route_layout(route['kind'], route['flags'], route['pairs'])[1] | len(route['pairs'])
         struct.pack_into('<H', play, pos + 2, rf)
+        lift = route.get('lift', 0.0)
         if 'expression' in route:
-            struct.pack_into('<I', play, pos + 8, expr(route['expression']))
+            struct.pack_into('<I', play, pos + 8, expr(route['expression'], lift))
         else:
-            struct.pack_into('<f', play, pos + 8, route['gain'])
+            struct.pack_into('<f', play, pos + 8, route['gain'] * 10 ** (lift / 20))
         pos += 16 + 8 * len(route['pairs'])
+    write_voice_class(play, row['targetVoiceClass'], lambda v: expr(dict(controller=v[0], bytes=v[1].hex())))
     return play, next_state
 
 
@@ -428,7 +447,6 @@ def export_map_events(
     from collections import Counter, defaultdict
     from tempfile import TemporaryDirectory
     import re
-    from miles_records import expand_event
     from reaudition_legacy_export import export_sources
     from miles_s3_mod import export_mod
 
@@ -450,48 +468,33 @@ def export_map_events(
         pending.extend(called(event))
     if len({event['name'].casefold() for event in events.values()}) != len(events):
         raise ValueError('Two events of the bank would have the same name')
-    # Infer routing from target actions with matching send layout and event vocabulary.
-    project = Path(stock_project or ship / 'audio.mprj').read_bytes()
+    from miles_v13_mix import bus_map, route_layout, routes_of, voice_class
+    from miles_v40_occlusion import stock_plays
+
+    project_path = Path(stock_project or ship / 'audio.mprj')
+    project = project_path.read_bytes()
+    measured = bus_map(bank, ship / 'general.mbnk', project_path)
+    # For a bus that no event of both games shows: the target Plays with the same send layout and the most name words.
     catalog = defaultdict(list)
-    data = (ship / 'general.mbnk').read_bytes()
 
     def words(name):
         return set(re.findall('[a-z]+', name.casefold()))
 
-    for i in range(u32(data, 0xB0)):
-        pos = u32(data, 0x68) + 8 * i
-        at = u32(data, 0x80) + u32(data, pos)
-        label = data[at : data.index(b'\0', at)].decode()
-        at = u32(data, 0x70) + u32(data, pos + 4)
-        size, packed = struct.unpack_from('<HH', data, at)
-        raw = data[at + 4 : at + 4 + packed]
-        if packed != size:
-            raw = expand_event(raw, size)
-        p = 0
-        while p + 4 <= len(raw):
-            length = 4 * u16(raw, p + 2)
-            if length < 4 or p + length > len(raw):
-                break
-            rec = raw[p : p + length]
-            p += length
-            if rec[0] & 15 or length < 128:
-                continue
-            offset = 4 * u16(rec, 0x6E)
-            key, buses = [], []
-            for _ in range((rec[6] & 15) + 1):
-                if offset + 16 > length:
-                    break
-                flags = u16(rec, offset + 2)
-                key.append((rec[offset], flags & 0x4000))
-                buses.append(u32(rec, offset + 4))
-                offset += 16 + 8 * (flags & 4095)
-            else:
-                if offset <= length and max(buses) < u32(project, 0xE8):
-                    catalog[tuple(key)].append((words(label), tuple(buses), u32(rec, 0x4C)))
+    def read_catalog():
+        data = (ship / 'general.mbnk').read_bytes()
+        for label, play in stock_plays(data):
+            rows = list(routes_of(play))
+            buses = tuple(bus for *_, bus in rows)
+            if max(buses) < u32(project, 0xE8):
+                key = tuple((kind, flags & 0x4000) for kind, flags, _ in rows)
+                catalog[key].append((words(label), buses, voice_class(play, data)))
+
     routed = {}
 
     def route(key, tokens):
         if (key, tokens) not in routed:
+            if not catalog:
+                read_catalog()
             choices = catalog.get(key)
             if not choices:
                 # Preserve source route kinds and matrix data. Infer only the
@@ -509,6 +512,20 @@ def export_map_events(
             votes = Counter((b, v) for w, b, v in choices if len(tokens & w) == best)
             routed[key, tokens] = votes.most_common(1)[0][0]
         return routed[key, tokens]
+
+    def place(play, name):
+        """Write the target bus of every route and the voice class into a Play."""
+        rows = play['routes']
+        buses = [measured and measured.place(r['bus']) for r in rows]
+        voice = measured and measured.voice(rows[0]['bus'])
+        if None in buses or voice is None:
+            key = tuple((route_layout(r['kind'], 0, r['pairs'])[0], r['flags'] & 0x4000) for r in rows)
+            voted, other = route(key, frozenset(words(name)))
+            buses = [own if own is not None else vote for own, vote in zip(buses, voted)]
+            voice = other if voice is None else voice
+        play['targetVoiceClass'] = voice
+        for target, bus in zip(rows, buses):
+            target['targetBus'] = bus
 
     with TemporaryDirectory(dir=out.parent) as temp:
         # Only the sources of the events that go into the bank.
@@ -550,10 +567,7 @@ def export_map_events(
                     continue
                 for node in sources_of(row['selector']):
                     node['name'] = recorded[node['name'].casefold()]
-                key = tuple((r['kind'], r['flags'] & 0x4000) for r in row['routes'])
-                buses, row['targetVoiceClass'] = route(key, frozenset(words(event['sourceName'])))
-                for target, bus in zip(row['routes'], buses):
-                    target['targetBus'] = bus
+                place(row, event['sourceName'])
                 actions.append(LegacyPlay(row))
             # An event of nothing but idle controls still exists for the scripts that play it.
             spec['events'][event['name']] = dict(actions=actions or [dict(action='marker')])
@@ -561,12 +575,21 @@ def export_map_events(
             if name.casefold() in {event.casefold() for event in spec['events']}:
                 raise ValueError(f'Two events of the bank would have the name {name}')
             spec['events'][name] = dict(actions=[dict(event=target, bank=owner, inputs=sorted(inputs))])
-        bind_control_buses(spec, project)
+        owners = bind_control_buses(spec, project)
+        if measured:
+            for event in spec['events'].values():
+                for target in (r for action in event['actions'] for r in action.get('routes', [])):
+                    if target['bus'] in measured.names:
+                        bus = target['targetBus']
+                        target['lift'] = measured.lift(target['bus'], owners.get(bus, bus))
         return export_mod(ship, spec, Path(temp), out, stock_project=stock_project, side_project=side_project)
 
 
 def bind_control_buses(spec, project):
-    """Keep stop operations isolated from unrelated sounds on shared target buses."""
+    """Keep stop operations isolated from unrelated sounds on shared target buses.
+
+    Returns {new bus: the stock bus it is in}.
+    """
     from collections import Counter
     from miles_v40_pack import project_buses
 
@@ -574,7 +597,7 @@ def bind_control_buses(spec, project):
     actions = [action for event in spec['events'].values() for action in event['actions']]
     targets = dict.fromkeys(a['bus'] for a in actions if a.get('action') == 'stop_bus')
     if not targets:
-        return
+        return {}
     routes = [route for action in actions for route in action.get('routes', []) if route.get('bus')]
     custom = {}
     for target in targets:
@@ -594,6 +617,7 @@ def bind_control_buses(spec, project):
             route['targetBus'] = slot
     if custom:
         spec['dsp'] = dict(buses=custom)
+    return {count + i: row['parent'] for i, row in enumerate(custom.values())}
 
 
 class LegacyPlay(dict):

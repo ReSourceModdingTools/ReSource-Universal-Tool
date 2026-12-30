@@ -157,7 +157,7 @@ def describe(play, bank, name):
         routes=routes,
         repeats=(u32(play, group + 0x40), u32(play, group + 0x44)),
         # The start delay of the action and of its group play one after the other.
-        times=[_sum(value(0x50, 32), value(group + 0x3C, 4, fades)), value(group + 0x34, 2, fades), value(group + 0x54, 0x200, fades), _range(f32(play, group + 0x30)),
+        times=[_sum(value(0x50, 32), value(group + 0x3C, 4, fades)), value(group + 0x34, 2, fades), value(group + 0x78, 0x20, play[group + 0x70]), _range(f32(play, group + 0x30)),
                _range(f32(play, 0x2C))],
         parts=[value(0x40, 64), value(0x44, 128), value(0x48, 512), *(_range(f32(play, at)) for at in (0x14, 0x18))],
         priority=_range(20 * math.log10(max(f32(play, 0x10), 1e-6))),

@@ -588,6 +588,23 @@ class Classes(unittest.TestCase):
         # without a burst the minimum is a rule of the weapon, not of its burst
         self.assertEqual(needed(0, 2), '2')
 
+    def test_an_automatic_weapon_empties_a_clip_it_could_start_on(self):
+        def relaxed(mode, minimum, spent):
+            text = f'WeaponData\n{{\n"projectilemodel" "a"\n"fire_mode" "{mode}"\n"ammo_min_to_fire" "{minimum}"\n{spent}}}\n'
+            return weapon_config.scalar_settings(weapon_config.adapt_s3_weapon_config(text)).get('rapid_fire_overrides_min_ammo')
+
+        self.assertEqual(relaxed('auto', 9, ''), '1')
+        # a shot that spends all it asks for, and weapons that fire once a pull, keep the check
+        self.assertIsNone(relaxed('auto', 4, '"ammo_per_shot" "4"\n'))
+        self.assertIsNone(relaxed('semi-auto', 2, ''))
+
+    def test_the_weapon_in_the_hands_is_not_blurred(self):
+        text = 'WeaponData\n{\n"projectilemodel" "a"\n"dof_nearDepthEnd" "6.6"\nMods\n{\nsight\n{\n"dof_zoom_nearDepthEnd" "9"\n}\n}\n}\n'
+        made = weapon_config.adapt_s3_weapon_config(text)
+        settings = weapon_config.scalar_settings(made)
+        self.assertEqual({settings[name] for name in weapon_config.S3_NEAR_BLUR}, {'0'})
+        self.assertNotIn('"9"', made)
+
     def test_a_weapon_without_a_projectile_fires_bullets(self):
         # Season 3 fires a projectile when a weapon does not say, and ends the match when there is no model for it.
         self.assertEqual(self.made('WeaponData\n{\n"damage" "5"\n}\n')['ballistic_type'][1], 'hitscan')

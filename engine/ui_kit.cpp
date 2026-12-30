@@ -1164,8 +1164,8 @@ const ModuleInfo &module_info(Module module)
         {"Game systems", "Analysis", Icon::GameSystems, hex(0xa3b86c), "Game system data"},
         {"ReConnect", "Gameplay", Icon::ReConnect, hex(0xefdf4f), "Use prompts and interactable mods"},
         {"ReArmory", "Gameplay", Icon::ReArmory, hex(0xe5484d), "Weapon configurations, mods and stats"},
-        {"ReDeploy", "Gameplay", Icon::ReDeploy, hex(0xa8d13a), "Manage installed mods"},
-        {"RePlug", "Gameplay", Icon::RePlug, hex(0xff7a1a), "Install, remove and roll back native plugins"},
+        {"ReDeploy", "Gameplay", Icon::ReDeploy, hex(0xa8d13a), "Install, order and remove mods and plugins"},
+        {"RePlug", "Gameplay", Icon::RePlug, hex(0xff7a1a), "Plugins of the game, in ReDeploy", false},
         {"Settings", "", Icon::Settings, hex(0xff7a1a), "Preferences and paths"},
         {"Unknown", "", Icon::None, hex(0x8b919c), ""}};
     const int i = int(module);

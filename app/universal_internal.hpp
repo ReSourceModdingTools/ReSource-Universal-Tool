@@ -508,17 +508,8 @@ namespace redeploy
 void draw(State &s);
 bool loading();
 void capture_sample(State &s);
-std::string folder_text(const std::string &path);
+void show_plugins();
 } // namespace redeploy
-#endif
-#ifndef RUT_UNIVERSAL_TU_REPLUG
-// universal_replug.cpp: replug_ui.inl.
-namespace replug
-{
-void draw(State &s);
-bool loading();
-void capture_sample(State &s);
-} // namespace replug
 #endif
 #ifndef RUT_UNIVERSAL_TU_REARMORY
 // universal_rearmory.cpp: rearmory_ui.inl.

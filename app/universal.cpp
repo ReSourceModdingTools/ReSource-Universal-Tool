@@ -1470,7 +1470,8 @@ int shell_module_by_brand(std::string_view brand)
         {/*kRenamed*/ "retriever", "research"}, {/*kRenamed*/ "reefct", "reignite"},
         {/*kRenamed*/ "rebuilder", "rebuild"},  {/*kRenamed*/ "reverberate", "reaudition"},
         {/*kRenamed*/ "sequence", "redirect"},  {/*kRenamed*/ "squirrel", "rewire"},
-        {/*kRenamed*/ "interact", "reconnect"}, {"nativerui", "reinterface"}};
+        {/*kRenamed*/ "interact", "reconnect"}, {"nativerui", "reinterface"},
+        {/*kRenamed*/ "replug", "redeploy"}};
     for (const auto &[legacy, current] : kRenamedBrands)
         if (brand == legacy)
             brand = current;
@@ -3363,7 +3364,6 @@ bool universal_capture_loading()
            (state().page == ReConnectPage && interact::loading()) ||
            (state().page == ReWirePage && sqre_ui::loading()) ||
            (state().page == ReDeployPage && redeploy::loading()) ||
-           (state().page == RePlugPage && replug::loading()) ||
            (state().page == ReLocalizePage && reloc_ui::loading()) ||
            (state().page == ReArmoryPage && rearmory::loading()) ||
            (state().page == EfctEditorPage && EfctEditorWorkspace::loading()) ||
@@ -3387,7 +3387,6 @@ bool universal_capture_ready()
             (!PackingOriginal::worker && PackingOriginal::state.HasMember("entries"))) &&
            (s.page != ReDirectPage || !skit::loading()) && (s.page != ReConnectPage || !interact::loading()) &&
            (s.page != ReWirePage || !sqre_ui::loading()) && (s.page != ReDeployPage || !redeploy::loading()) &&
-           (s.page != RePlugPage || !replug::loading()) &&
            (s.page != ReLocalizePage || !reloc_ui::loading()) && (s.page != ReArmoryPage || !rearmory::loading()) &&
            (s.page != AudioPage || !reaudition_capture_loading()) &&
            (s.page != MapEditorPage || !map_editor_capture_loading()) &&
@@ -3759,10 +3758,8 @@ bool universal_capture_page(const std::string &name)
             interact::capture_sample(s, interactFlow);
         if (entry.page == ReWirePage)
             sqre_ui::capture_sample(s);
-        if (entry.page == ReDeployPage)
+        if (entry.page == ReDeployPage || entry.page == RePlugPage)
             redeploy::capture_sample(s);
-        if (entry.page == RePlugPage)
-            replug::capture_sample(s);
         if (entry.page == ReLocalizePage)
             reloc_ui::capture_sample(s);
         if (entry.page == ReArmoryPage)
@@ -4167,11 +4164,12 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         case ReWirePage:
             sqre_ui::draw(s);
             break;
+        case RePlugPage: // part of ReDeploy
+            redeploy::show_plugins();
+            s.page = ReDeployPage;
+            [[fallthrough]];
         case ReDeployPage:
             redeploy::draw(s);
-            break;
-        case RePlugPage:
-            replug::draw(s);
             break;
         case ReLocalizePage:
             reloc_ui::draw(s);

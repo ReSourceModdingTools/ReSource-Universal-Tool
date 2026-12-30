@@ -571,6 +571,42 @@ ChainDecodeScope::~ChainDecodeScope()
 {
     active_cache = previous;
 }
+std::wstring package_family(const fs::path &path, unsigned long *patch)
+{
+    auto name = path.stem().wstring();
+    unsigned long number = 0;
+    if (const auto open = name.rfind(L'('); open != std::wstring::npos && open && name.ends_with(L')'))
+        if (const auto digits = name.substr(open + 1, name.size() - open - 2);
+            !digits.empty() && std::ranges::all_of(digits, [](wchar_t c) { return c >= L'0' && c <= L'9'; }))
+        {
+            number = std::wcstoul(digits.c_str(), nullptr, 10);
+            name.resize(open);
+        }
+    if (patch)
+        *patch = number;
+    name = (fs::weakly_canonical(path.parent_path()) / name).wstring();
+    std::ranges::transform(name, name.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+    return name;
+}
+std::vector<fs::path> newest_patches(std::span<const fs::path> packages)
+{
+    std::map<std::wstring, std::pair<unsigned long, std::size_t>> newest;
+    for (std::size_t i = 0; i < packages.size(); ++i)
+    {
+        unsigned long patch = 0;
+        const auto [at, first] = newest.try_emplace(package_family(packages[i], &patch), patch, i);
+        if (!first && patch > at->second.first)
+            at->second = {patch, i};
+    }
+    std::vector<std::size_t> kept;
+    for (const auto &[family, slot] : newest)
+        kept.push_back(slot.second);
+    std::ranges::sort(kept);
+    std::vector<fs::path> result;
+    for (const auto i : kept)
+        result.push_back(packages[i]);
+    return result;
+}
 struct ChainDecodeCache::Impl
 {
     struct Entry
@@ -585,16 +621,6 @@ struct ChainDecodeCache::Impl
     std::uint64_t used = 0, limit = 0;
     std::map<std::wstring, std::size_t> unread; // packages still to be read, by family
     std::vector<std::size_t> order;
-    // A package and its numbered patches: name.rpak, name(01).rpak, ...
-    static std::wstring family(const fs::path &path)
-    {
-        auto name = path.stem().wstring();
-        if (const auto open = name.rfind(L'('); open != std::wstring::npos && name.ends_with(L')'))
-            name.resize(open);
-        name = (fs::weakly_canonical(path.parent_path()) / name).wstring();
-        std::ranges::transform(name, name.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
-        return name;
-    }
     static Key key(const fs::path &path)
     {
         return {path, fs::file_size(path), fs::last_write_time(path)};
@@ -641,7 +667,7 @@ ChainDecodeCache::ChainDecodeCache(std::uint64_t budget, std::span<const fs::pat
     std::vector<const std::vector<std::size_t> *> seen; // in the order of their first package
     for (std::size_t i = 0; i < packages.size(); ++i)
     {
-        const auto name = Impl::family(packages[i]);
+        const auto name = package_family(packages[i]);
         auto &members = families[name];
         if (members.empty())
             seen.push_back(&members);
@@ -657,14 +683,14 @@ const std::vector<std::size_t> &ChainDecodeCache::reading_order() const
 }
 void ChainDecodeCache::finished(const fs::path &package)
 {
-    const auto name = Impl::family(package);
+    const auto name = package_family(package);
     std::lock_guard lock(impl->mutex);
     const auto left = impl->unread.find(name);
     if (left == impl->unread.end() || --left->second)
         return;
     impl->unread.erase(left);
     for (auto at = impl->ready.begin(); at != impl->ready.end();)
-        at = Impl::family(std::get<0>(*at)) == name ? impl->drop(at) : std::next(at);
+        at = package_family(std::get<0>(*at)) == name ? impl->drop(at) : std::next(at);
 }
 std::uint64_t ChainDecodeCache::held_bytes() const
 {

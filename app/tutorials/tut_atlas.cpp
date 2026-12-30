@@ -1,5 +1,5 @@
-// Atlas tutorials. Contract: research/tutorials/API.md. Ids and request handlers: modules/Atlas/universal_atlas_ui.inl and
-// modules/Atlas/universal_atlas_panels.inl. Every tutorial works on its own temporary sheet, which the module opens on the first
+// Atlas tutorials. Contract: research/tutorials/API.md. Ids and request handlers: modules/ReDesign/sheets/universal_atlas_ui.inl and
+// modules/ReDesign/sheets/universal_atlas_panels.inl. Every tutorial works on its own temporary sheet, which the module opens on the first
 // request and removes when the tutorial ends, so the user's sheets are never changed.
 #include "foundation/ui_tutorial.hpp"
 

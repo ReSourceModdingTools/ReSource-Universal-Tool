@@ -753,7 +753,7 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
     }
     s.queue.push_back(std::move(job));
 }
-#include "modules/RePaint/universal_repaint_outputs.inl"
+#include "modules/ReDesign/camo/universal_repaint_outputs.inl"
 void tick(State &s)
 {
     {
@@ -2694,7 +2694,7 @@ void property_field(State &s, const V &f)
     ImGui::Dummy({0, m.space_xs});
 }
 #include "modules/RePort/report_models_ui.inl"
-#include "modules/RePaint/universal_repaint_ui.inl"
+#include "modules/ReDesign/camo/universal_repaint_ui.inl"
 #include "foundation/universal_steam_libraries.inl"
 
 

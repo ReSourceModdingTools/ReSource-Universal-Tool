@@ -1,5 +1,5 @@
 // RePaint tutorials. Contract: research/tutorials/API.md. Example sources: app/tutorials/examples/repaint.
-// The repaint.* requests are handled by tutorial_requests in modules/RePaint/universal_repaint_ui.inl. Builds are always the user's
+// The repaint.* requests are handled by tutorial_requests in modules/ReDesign/camo/universal_repaint_ui.inl. Builds are always the user's
 // own click; every field points into the tutorial workspace, so that is where the results go.
 #include "../universal_internal.hpp"
 #include "foundation/ui_tutorial.hpp"

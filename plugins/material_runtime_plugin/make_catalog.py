@@ -1,5 +1,5 @@
 """Makes ResourceMaterial.catalog.json, the authored fields of the animated materials (VMT files with proxies) of the
-user's own Titanfall 2. RUT carries none of them. `make()` is what RePlug runs; as a program it writes the file named."""
+user's own Titanfall 2. RUT carries none of them. `make()` is what ReDeploy runs; as a program it writes the file named."""
 
 import hashlib
 import json

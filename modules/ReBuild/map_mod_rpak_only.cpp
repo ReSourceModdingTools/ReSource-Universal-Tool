@@ -116,7 +116,7 @@ std::string plugin_problem(std::string_view what, std::string_view plugin_file, 
                           ? std::string(RpakOnlyMapsPlugin::label) + " (" + std::string(plugin_file) + ")"
                           : std::string(plugin_file);
     return std::string(what) + " needs the plugin " + name +
-           (state.game.empty() ? ", but " + state.problem : ", which " + state.problem + ". Install it in RePlug") + ".";
+           (state.game.empty() ? ", but " + state.problem : ", which " + state.problem + ". Install it in ReDeploy") + ".";
 }
 std::string map_presence_pak_name(std::string_view map)
 {

@@ -934,17 +934,17 @@ void reshader_lane_body(State &s, ShaderWorkspace &w)
     tail.secondary_enabled = !w.views.empty();
     tail.secondary_tooltip = "Write the job list to a file";
     const std::string primary = w.views.empty() ? "Run all" : "Run all " + std::to_string(w.views.size());
-    tail.primary_label = primary.c_str();
-    tail.primary_icon = ui::Icon::Play;
-    tail.primary_enabled = !w.views.empty() && !w.runPhase;
-    tail.primary_tooltip = w.runPhase ? "A conversion is running" : w.views.empty() ? "Add a job first" : "Convert every job";
+    tail.primary_label = w.runPhase ? "Cancel" : primary.c_str();
+    tail.primary_icon = w.runPhase ? ui::Icon::Stop : ui::Icon::Play;
+    tail.primary_enabled = w.runPhase || !w.views.empty();
+    tail.primary_tooltip = w.runPhase ? "Cancel this lane's jobs" : w.views.empty() ? "Add a job first" : "Convert every job";
     int used = 0;
     if (!report_header(s, [&] { reshader_menus(w, false); }, tail, &used))
         return;
     if (used & ui::HeaderSecondaryClicked)
         w.cmd = ShaderCmd::SaveBatchAs;
     if (used & ui::HeaderPrimaryClicked)
-        w.cmd = ShaderCmd::RunAll;
+        w.cmd = w.runPhase ? ShaderCmd::CancelRun : ShaderCmd::RunAll;
     if (used & ui::HeaderLogClicked)
     {
         const auto failed = std::find_if(w.views.begin(), w.views.end(), [](const auto &v) { return v.state == 3; });

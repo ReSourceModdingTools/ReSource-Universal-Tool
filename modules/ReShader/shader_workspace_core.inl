@@ -18,6 +18,7 @@ enum class ShaderCmd : int
     SaveBatchAs,
     LoadExample,
     RunAll,
+    CancelRun,
     RunJob,
     NewJob,
     RemoveJob,
@@ -233,6 +234,7 @@ struct ShaderWorkspace
     /* Batch run in flight: request file, run ID, host page, phase (0 idle, 1 queued, 2 running) and live progress. */
     std::string runRequest, runId, runError;
     int runPage = -1, runPhase = 0, runIndex = -1, runCount = 0;
+    bool runCancelled = false; // the last run ended by a cancel
     size_t runCompleted = 0, progressSeen = 0;
     std::shared_ptr<ShaderRefJob> refJob;
     std::string logText;

@@ -344,7 +344,7 @@ const FieldDoc *find_field_doc(const std::map<std::uint32_t, FieldDoc> &m, std::
     auto it = m.find(offset);
     return it == m.end() ? nullptr : &it->second;
 }
-inline std::string counted(std::size_t n, const char *one, const char *many);
+using art::counted;
 bool busy()
 {
     auto &s = ui();

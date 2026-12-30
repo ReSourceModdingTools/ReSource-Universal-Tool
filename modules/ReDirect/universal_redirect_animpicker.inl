@@ -647,60 +647,26 @@ void animpicker_open(Ui &, const std::string &actor)
     pk.actor = actor;
     pk.focusSearch = true;
 }
-/* The Add animation panel. height: the list's height in pixels, 0 to fill the remaining space. */
-void animpicker_panel(Ui &u, float height)
+/* The animations of the selection's actor. swap: a click puts the animation in the selected clip; otherwise a click
+   previews it, and it is added at the playhead. Either way it can be dragged onto the timeline. */
+void animpicker_panel(Ui &u, bool swap)
 {
     auto &pk = picker();
     const auto &t = ui::tok();
     const auto &m = ui::met();
+    const float s = bench::sc();
     ImGui::PushID("animpicker");
     if (auto sel = actor_of_selection(u); !sel.empty() && sel != pk.actor)
     {
         pk.actor = sel;
         pk.chosen.clear();
     }
-    auto *actors = rows(u, "actors");
     if (!pk.actor.empty() && find_row(u, "actors", pk.actor) < 0)
         pk.actor.clear();
-    bench::section("Add animation");
-    ui::prop_label("Character");
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    const bool actorOpen =
-        ImGui::BeginCombo("##actor", pk.actor.empty() ? "Choose a character" : actor_name(u, pk.actor).c_str());
-    tips::show(tips::Id::AnimActor);
-    if (!actorOpen)
-        RSR_TUT_TARGET("redirect.anim.character");
-    if (actorOpen)
-    {
-        if (actors)
-            for (auto &row : actors->GetArray())
-            {
-                const auto id = text_of(member(row, "id"));
-                ImGui::PushID(id.c_str());
-                if (ImGui::Selectable(actor_name(u, id).c_str(), id == pk.actor))
-                {
-                    pk.actor = id;
-                    pk.chosen.clear();
-                    pk.focusSearch = true;
-                }
-                tips::show(actor_name(u, id));
-                ImGui::PopID();
-            }
-        ImGui::EndCombo();
-    }
     if (pk.auditionActor != pk.actor)
         stop_audition();
-    if (pk.actor.empty())
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextWrapped(actors && actors->Size() ? "Choose a character, or select one in the scene or the timeline."
-                                                    : "Add a character first. Its animations are listed here.");
-        ImGui::PopStyleColor();
-        ImGui::PopID();
-        return;
-    }
     // How it plays: the registry's animation clip types this actor accepts.
-    const auto types = actor_animation_types(u, pk.actor);
+    const auto types = pk.actor.empty() ? std::vector<const ClipType *>{} : actor_animation_types(u, pk.actor);
     const ClipType *type = nullptr;
     for (auto *ty : types)
         if (ty->type == pk.playAs)
@@ -709,11 +675,29 @@ void animpicker_panel(Ui &u, float height)
         type = types.front();
     if (!type)
     {
-        ui::hint_box(u.registry ? "This one cannot play animations." : "Loading...", Tone::Neutral, ui::Icon::Info);
         ImGui::PopID();
         return;
     }
-    if (types.size() > 1)
+    std::string current; /* the animation of the selected clip */
+    if (swap)
+        if (auto *c = clips(u, u.sel.a); c && u.sel.b >= 0 && unsigned(u.sel.b) < c->Size())
+        {
+            const auto &clip = (*c)[unsigned(u.sel.b)];
+            if (const V *ps = member(clip, "params"))
+                current = text_of(member(*ps, sequence_param(u, text_of(member(clip, "type"))).c_str()));
+        }
+    const auto list = listing(u, pk.actor);
+    std::vector<std::size_t> shown;
+    for (std::size_t i = 0; i < list.items.size(); ++i)
+        if (matches(*list.items[i], list.labels[i], pk.filter))
+            shown.push_back(i);
+    ImGui::Dummy({0, 6 * s});
+    bench::heading(swap ? "Animation" : "Add animation",
+                   list.reading ? (list.total ? "Reading " + std::to_string(list.done) + " of " + std::to_string(list.total)
+                                              : std::string("Reading"))
+                   : pk.filter.empty() ? std::to_string(shown.size())
+                                       : std::to_string(shown.size()) + " of " + std::to_string(list.items.size()));
+    if (!swap && types.size() > 1)
     {
         ui::prop_label("Plays as");
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -739,48 +723,36 @@ void animpicker_panel(Ui &u, float height)
     ImGui::InputTextWithHint("##search", "Search animations", &pk.filter);
     tips::show(tips::Id::AnimSearch);
     RSR_TUT_TARGET("redirect.anim.search");
-    const auto list = listing(u, pk.actor);
-    std::vector<std::size_t> shown;
-    for (std::size_t i = 0; i < list.items.size(); ++i)
-        if (matches(*list.items[i], list.labels[i], pk.filter))
-            shown.push_back(i);
-    ui::push_font_small();
-    ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-    if (list.reading)
-        ImGui::TextUnformatted(list.total ? ("Reading animations " + std::to_string(list.done) + " of " +
-                                             std::to_string(list.total))
-                                                .c_str()
-                                          : "Reading animations");
-    else if (list.items.empty() && list.errors.empty())
+    if (list.items.empty() && !list.reading && list.errors.empty())
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
         ImGui::TextWrapped(pk.context.count(pk.actor) ? "This model has no animations."
                                                       : "Waiting for the model to load in the 3D view.");
-    else
-        ImGui::TextUnformatted(
-            (std::to_string(shown.size()) + " of " + std::to_string(list.items.size()) + " animations").c_str());
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
+        ImGui::PopStyleColor();
+    }
     if (list.reading && list.total)
         ui::progress_bar(float(list.done) / float(list.total));
     for (auto &err : list.errors)
         ui::hint_box(err.c_str(), Tone::Warn, ui::Icon::Warning);
-    // List: click previews on the actor, double-click or Enter adds at the playhead, drag drops onto a lane.
-    const float footer = m.button_h + m.space_s * 2 + ImGui::GetTextLineHeightWithSpacing() * 2;
-    const float h = height > 0 ? height : std::max(m.row_h * 4, ImGui::GetContentRegionAvail().y - footer);
+    const float foot = swap ? 0 : bench::kButtonH * s + m.space_s, pitch = bench::kRowPitch * s;
+    const float h = std::max(pitch * 5, ImGui::GetContentRegionAvail().y - foot - m.space_xs);
     const AnimEntry *chosen = nullptr;
     for (auto *e : list.items)
-        if (e->name == pk.chosen)
+        if (e->name == (swap ? current : pk.chosen))
             chosen = e;
     bool add = false;
-    if (ImGui::BeginChild("##list", {-FLT_MIN, h}, ImGuiChildFlags_Borders))
+    const AnimEntry *use = nullptr;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {m.space_s, pitch - bench::kRowH * s});
+    if (ImGui::BeginChild("##list", {-FLT_MIN, h}))
     {
         RSR_TUT_TARGET_WINDOW("redirect.anim.list");
         std::vector<std::string> names;
         for (const auto i : shown)
             names.push_back(list.items[i]->name);
         pk.list.show(pk.actor + '\n' + pk.filter);
-        pk.list.anchor(std::move(names), m.row_h + ImGui::GetStyle().ItemSpacing.y);
+        pk.list.anchor(std::move(names), pitch);
         ImGuiListClipper clip;
-        clip.Begin(int(shown.size()));
+        clip.Begin(int(shown.size()), pitch);
         while (clip.Step())
             for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i)
             {
@@ -790,16 +762,22 @@ void animpicker_panel(Ui &u, float height)
                 const std::string right = e.length > 0 && e.frames > 1 ? seconds(e.length)
                                           : e.frames == 1               ? "Pose"
                                                                         : "";
-                const float rw = ImGui::CalcTextSize(right.c_str()).x;
                 const ImVec2 at = ImGui::GetCursorScreenPos();
-                const float w = ImGui::GetContentRegionAvail().x;
-                if (ImGui::Selectable("##row", &e == chosen, ImGuiSelectableFlags_AllowDoubleClick, {0, m.row_h}))
+                const float w = std::max(1.f, ImGui::GetContentRegionAvail().x);
+                if (ImGui::InvisibleButton("##row", {w, bench::kRowH * s}))
                 {
                     pk.chosen = e.name;
-                    chosen = &e;
                     start_audition(pk.actor, e);
-                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                        add = true;
+                    if (swap)
+                        use = &e;
+                    else
+                        chosen = &e;
+                }
+                const bool over = ImGui::IsItemHovered();
+                if (over && !swap && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                {
+                    chosen = &e;
+                    add = true;
                 }
                 if (ImGui::BeginDragDropSource())
                 {
@@ -810,7 +788,7 @@ void animpicker_panel(Ui &u, float height)
                     ImGui::EndDragDropSource();
                 }
                 {
-                    std::string tip = tips::entry(tips::Id::AnimRow).text;
+                    std::string tip = tips::entry(swap ? tips::Id::AnimUse : tips::Id::AnimRow).text;
                     if (e.additive)
                         tip += "\nAdds motion on top of another animation.";
                     if (e.looping)
@@ -819,40 +797,36 @@ void animpicker_panel(Ui &u, float height)
                         tip += "\nIts length could not be read.";
                     tips::show(tip);
                 }
-                auto *dl = ImGui::GetWindowDrawList();
-                const float y = at.y + (m.row_h - ImGui::GetFontSize()) * .5f;
-                dl->PushClipRect(at, {at.x + w - rw - m.space_m, at.y + m.row_h}, true);
-                dl->AddText({at.x + m.space_s, y}, e.additive ? t.dim : t.text, label.c_str());
-                dl->PopClipRect();
-                dl->AddText({at.x + w - rw - m.space_s, y}, t.dim, right.c_str());
+                bench::row_paint(at, w, label, right, &e == chosen, over, e.additive);
+                if (ImGui::BeginPopupContextItem("row-menu"))
+                {
+                    if (ImGui::MenuItem(("Add at " + seconds(u.time)).c_str()))
+                    {
+                        chosen = &e;
+                        add = true;
+                    }
+                    tips::show(tips::Id::AnimAdd);
+                    ImGui::EndPopup();
+                }
                 ImGui::PopID();
             }
-        if (ImGui::IsWindowFocused() && chosen && ImGui::IsKeyPressed(ImGuiKey_Enter, false))
+        if (!swap && ImGui::IsWindowFocused() && chosen && ImGui::IsKeyPressed(ImGuiKey_Enter, false))
             add = true;
     }
     ImGui::EndChild();
-    // Footer: add at the playhead, or put the animation in the selected animation clip of this actor.
-    bool hasClip = false;
-    if (u.sel.kind == Kind::Clip && track_actor(u, u.sel.a) == pk.actor)
-        if (auto *c = clips(u, u.sel.a); c && u.sel.b >= 0 && unsigned(u.sel.b) < c->Size())
-            hasClip = !sequence_param(u, text_of(member((*c)[unsigned(u.sel.b)], "type"))).empty();
-    if ((ui::primary_button(("Add at " + seconds(u.time)).c_str(), ui::Icon::Plus, {0, 0}, chosen != nullptr) ||
-         add) &&
-        chosen)
-        place_animation(u, pk.actor, *chosen, *type, -1, u.time);
-    tips::show(tips::Id::AnimAdd);
-    RSR_TUT_TARGET("redirect.anim.add");
-    if (hasClip)
+    ImGui::PopStyleVar();
+    if (!swap)
     {
-        ImGui::SameLine();
-        if (ui::secondary_button("Use in selected clip", ui::Icon::Refresh, {0, 0}, chosen != nullptr) && chosen)
-            swap_animation(u, *chosen);
-        tips::show(tips::Id::AnimUse);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float w = ImGui::GetContentRegionAvail().x;
+        if (bench::primary("##add", ui::Icon::Plus, "Add at " + seconds(u.time), at, {w, bench::kButtonH * s}, chosen != nullptr))
+            add = true;
+        tips::show(tips::Id::AnimAdd);
+        RSR_TUT_TARGET("redirect.anim.add");
     }
-    ui::push_font_small();
-    ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-    ImGui::TextWrapped("Click to preview, double-click to add, or drag onto the timeline.");
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
+    if (use && use->name != current)
+        swap_animation(u, *use);
+    else if (add && chosen)
+        place_animation(u, pk.actor, *chosen, *type, -1, u.time);
     ImGui::PopID();
 }

@@ -50,7 +50,7 @@
   },
   "entities": {
     "actor": {
-      "label": "Character or object",
+      "label": "Actor",
       "help": "Something placed in the scene: a character, prop, item or effect.",
       "category": null,
       "properties": [
@@ -86,8 +86,8 @@
       "evidence": "classname/origin/angles/targetname: RUT entity text contract (universal_map_entities bootstrap keys); script_name: SetScriptName/GetEntByScriptName API descriptions; model: SetModel API + RUT model binding contract; aisettings: SetAISettings API + RUT S3 map converter NPC keyvalue (universal_map_tf2_s3_entities)"
     },
     "skit_node": {
-      "label": "Position marker",
-      "help": "A named spot in the map that steps can refer to.",
+      "label": "Node",
+      "help": "A named spot in the map that clips can refer to.",
       "classname": "ai_skit_node",
       "properties": [
         [
@@ -114,7 +114,7 @@
       "evidence": "ai_skit_node -> CAI_SkitNode exact native registration; keyvalues beyond the shared set are not in evidence"
     },
     "trigger": {
-      "label": "Zone",
+      "label": "Trigger volume",
       "help": "An area that starts something when someone enters it.",
       "category": "Triggers and volumes",
       "properties": [
@@ -143,30 +143,30 @@
       "fields": {
         "radius": {
           "label": "Radius",
-          "help": "How far a round zone reaches from its position.",
+          "help": "How far a round trigger volume reaches from its position.",
           "type": "float",
           "min": 0
         },
         "above_height": {
           "label": "Height above",
-          "help": "How far a round zone reaches up from its position.",
+          "help": "How far a round trigger volume reaches up from its position.",
           "type": "float",
           "min": 0
         },
         "below_height": {
           "label": "Height below",
-          "help": "How far a round zone reaches down from its position.",
+          "help": "How far a round trigger volume reaches down from its position.",
           "type": "float",
           "min": 0
         },
         "mins": {
           "label": "Size from",
-          "help": "One corner of a box zone, measured from its position.",
+          "help": "One corner of a box trigger volume, measured from its position.",
           "type": "vector"
         },
         "maxs": {
           "label": "Size to",
-          "help": "The opposite corner of a box zone, measured from its position.",
+          "help": "The opposite corner of a box trigger volume, measured from its position.",
           "type": "vector"
         }
       },
@@ -423,7 +423,7 @@
   "actor_fields": {
     "team": {
       "label": "Team",
-      "help": "The team this character or object starts on.",
+      "help": "The team this actor starts on.",
       "type": "int",
       "setup": [
         {
@@ -512,8 +512,8 @@
       "about": "Play is threaded from the exported Init function"
     },
     "trigger": {
-      "label": "When someone enters a zone",
-      "help": "The scene starts when someone walks into the zone you pick.",
+      "label": "When someone enters a trigger volume",
+      "help": "The scene starts when someone walks into the trigger volume you pick.",
       "requires": "trigger",
       "init": [
         {
@@ -558,7 +558,7 @@
       "help": "How many frames the timeline has per second."
     },
     "duration": {
-      "label": "Length (seconds)",
+      "label": "Duration (seconds)",
       "help": "How long the scene lasts."
     },
     "start": {
@@ -570,19 +570,19 @@
       "help": "What starts the scene in game."
     },
     "trigger": {
-      "label": "Zone",
-      "help": "The zone that starts the scene."
+      "label": "Trigger volume",
+      "help": "The trigger volume that starts the scene."
     },
     "actors": {
-      "label": "Characters and objects",
+      "label": "Actors",
       "help": "Everything placed in the scene."
     },
     "skit_nodes": {
-      "label": "Position markers",
-      "help": "Named spots in the map that steps can refer to."
+      "label": "Nodes",
+      "help": "Named spots in the map that clips can refer to."
     },
     "triggers": {
-      "label": "Zones",
+      "label": "Trigger volumes",
       "help": "Areas that start something when someone enters them."
     },
     "markers": {
@@ -590,11 +590,11 @@
       "help": "Named points in time on the timeline."
     },
     "tracks": {
-      "label": "Rows",
-      "help": "Timeline rows that hold the steps."
+      "label": "Tracks",
+      "help": "Timeline tracks that hold the clips."
     },
     "clips": {
-      "label": "Steps",
+      "label": "Clips",
       "help": "What happens on this row, in order."
     },
     "classname": {
@@ -606,8 +606,8 @@
       "help": "The 3D model shown for this object."
     },
     "aisettings": {
-      "label": "Character preset",
-      "help": "A game preset that sets up this character, including its model."
+      "label": "Actor preset",
+      "help": "A game preset that sets up this actor, including its model."
     },
     "origin": {
       "label": "Position",
@@ -631,7 +631,7 @@
     },
     "once": {
       "label": "Only once",
-      "help": "When on, the zone reacts only the first time someone enters."
+      "help": "When on, the trigger volume reacts only the first time someone enters."
     },
     "label": {
       "label": "Shown name",
@@ -639,11 +639,11 @@
     },
     "muted": {
       "label": "Muted",
-      "help": "Steps on a muted row are skipped."
+      "help": "Clips on a muted track are skipped."
     },
     "actor": {
-      "label": "Character or object",
-      "help": "Who the steps on this row act on; empty means the whole scene."
+      "label": "Actor",
+      "help": "Who the clips on this track act on; empty means the whole scene."
     },
     "time": {
       "label": "Time (seconds)",
@@ -678,23 +678,23 @@
   "clip_fields": {
     "id": {
       "label": "Name",
-      "help": "The name of this step."
+      "help": "The name of this clip."
     },
     "type": {
-      "label": "Step kind",
-      "help": "What this step does."
+      "label": "Clip kind",
+      "help": "What this clip does."
     },
     "start": {
-      "label": "Starts at (seconds)",
-      "help": "When the step begins on the timeline."
+      "label": "Start (seconds)",
+      "help": "When the clip starts on the timeline."
     },
     "length": {
-      "label": "Length (seconds)",
-      "help": "How long the step lasts."
+      "label": "Duration (seconds)",
+      "help": "How long the clip lasts."
     },
     "params": {
       "label": "Settings",
-      "help": "Settings for this step."
+      "help": "Settings for this clip."
     },
     "label": {
       "label": "Shown name",
@@ -712,29 +712,33 @@
       "label": "Movement",
       "color": "33658c",
       "icon": "Push",
-      "help": "Move, turn or place a character or object."
+      "help": "Move, turn or place an actor."
     },
     "audio": {
       "label": "Sound",
       "color": "f0bd4a",
+      "card": {"order": 3, "label": "Sound", "note": "Game or custom"},
       "icon": "Wave",
       "help": "Play sounds and spoken lines."
     },
     "fx": {
       "label": "Effects",
       "color": "ff7a1a",
+      "card": {"order": 4, "label": "Effect", "note": "Particle system"},
       "icon": "Sun",
-      "help": "Show particle effects in the map or on a character."
+      "help": "Show particle effects in the map or on an actor."
     },
     "camera": {
       "label": "Camera",
       "color": "26282c",
+      "card": {"order": 2, "label": "Camera shot", "note": "Cut, move, return"},
       "icon": "Camera",
       "help": "Camera shots for the scene."
     },
     "script": {
       "label": "Mod script",
       "color": "2e7d58",
+      "card": {"order": 7, "label": "Script event", "note": "Calls a function"},
       "icon": "Code",
       "help": "Run code from your mod's own script."
     },
@@ -754,13 +758,13 @@
       "label": "Changes",
       "color": "94552f",
       "icon": "Sliders",
-      "help": "Change how a character or object looks or behaves."
+      "help": "Change how an actor looks or behaves."
     }
   },
   "receivers": {
     "actor": {
-      "label": "Character track",
-      "help": "Goes on a character track and acts on that character or object."
+      "label": "Actor track",
+      "help": "Goes on an actor track and acts on that actor."
     },
     "world": {
       "label": "Scene track",
@@ -768,7 +772,7 @@
     },
     "any": {
       "label": "Any track",
-      "help": "Goes on a character track or the scene track."
+      "help": "Goes on an actor track or the scene track."
     }
   },
   "entity_modes": {
@@ -807,7 +811,7 @@
       "help": "Pickups and carried items."
     },
     "zones": {
-      "label": "Zones (triggers)",
+      "label": "Trigger volumes",
       "help": "Areas that react when someone enters them."
     },
     "sounds": {
@@ -849,7 +853,7 @@
       },
       "Triggers and volumes": {
         "menu": "zones",
-        "label": "Zones"
+        "label": "Trigger volumes"
       },
       "Audio": {
         "menu": "sounds",
@@ -920,7 +924,7 @@
   "clip_types": {
     "animation": {
       "label": "Animation",
-      "help": "Plays an animation on this character or object.",
+      "help": "Plays an animation on this actor.",
       "group": "animation",
       "receiver": "actor",
       "params": {
@@ -932,7 +936,7 @@
         },
         "ref": {
           "label": "Play relative to",
-          "help": "Another character or object the animation is placed against.",
+          "help": "Another actor the animation is placed against.",
           "type": "actor_ref",
           "not_self": true
         },
@@ -942,14 +946,16 @@
           "type": "string"
         },
         "blend_time": {
-          "label": "Blend (seconds)",
+          "label": "Blend in",
+          "unit": "s",
           "help": "How long the change from the previous animation takes.",
           "type": "float",
           "default": 0.0,
           "min": 0
         },
         "initial_time": {
-          "label": "Start partway in (seconds)",
+          "label": "Start partway in",
+          "unit": "s",
           "help": "Skips this many seconds into the animation.",
           "type": "float",
           "min": 0
@@ -1047,7 +1053,7 @@
         },
         "ref": {
           "label": "Play relative to",
-          "help": "Another character or object the animation is placed against.",
+          "help": "Another actor the animation is placed against.",
           "type": "actor_ref",
           "not_self": true
         },
@@ -1057,14 +1063,16 @@
           "type": "string"
         },
         "blend_time": {
-          "label": "Blend (seconds)",
+          "label": "Blend in",
+          "unit": "s",
           "help": "How long the change from the previous animation takes.",
           "type": "float",
           "default": 0.0,
           "min": 0
         },
         "initial_time": {
-          "label": "Start partway in (seconds)",
+          "label": "Start partway in",
+          "unit": "s",
           "help": "Skips this many seconds into the animation.",
           "type": "float",
           "min": 0
@@ -1202,7 +1210,8 @@
           "space": "angles"
         },
         "blend_time": {
-          "label": "Blend (seconds)",
+          "label": "Blend in",
+          "unit": "s",
           "help": "How long the change from the previous animation takes.",
           "type": "float",
           "default": 0.0,
@@ -1234,7 +1243,7 @@
     },
     "move": {
       "label": "Move",
-      "help": "Slides this object to a position over the length of the step.",
+      "help": "Slides this object to a position over the length of the clip.",
       "group": "movement",
       "receiver": "actor",
       "params": {
@@ -1246,14 +1255,16 @@
           "space": "position"
         },
         "accel": {
-          "label": "Speed up (seconds)",
+          "label": "Speed up",
+          "unit": "s",
           "help": "Time spent speeding up at the start.",
           "type": "float",
           "default": 0.0,
           "min": 0
         },
         "decel": {
-          "label": "Slow down (seconds)",
+          "label": "Slow down",
+          "unit": "s",
           "help": "Time spent slowing down at the end.",
           "type": "float",
           "default": 0.0,
@@ -1295,7 +1306,7 @@
     },
     "rotate": {
       "label": "Turn",
-      "help": "Turns this object to a rotation over the length of the step.",
+      "help": "Turns this object to a rotation over the length of the clip.",
       "group": "movement",
       "receiver": "actor",
       "params": {
@@ -1307,14 +1318,16 @@
           "space": "angles"
         },
         "accel": {
-          "label": "Speed up (seconds)",
+          "label": "Speed up",
+          "unit": "s",
           "help": "Time spent speeding up at the start.",
           "type": "float",
           "default": 0.0,
           "min": 0
         },
         "decel": {
-          "label": "Slow down (seconds)",
+          "label": "Slow down",
+          "unit": "s",
           "help": "Time spent slowing down at the end.",
           "type": "float",
           "default": 0.0,
@@ -1354,7 +1367,7 @@
       ]
     },
     "goto": {
-      "label": "Walk or run to",
+      "label": "Move to",
       "help": "The NPC walks or runs to a position by itself.",
       "group": "movement",
       "receiver": "actor",
@@ -1424,7 +1437,7 @@
     },
     "set_transform": {
       "label": "Jump to position",
-      "help": "Instantly places this character or object at a position and rotation.",
+      "help": "Instantly places this actor at a position and rotation.",
       "group": "movement",
       "receiver": "actor",
       "params": {
@@ -1465,7 +1478,7 @@
     },
     "audio": {
       "label": "Play sound",
-      "help": "Plays a sound from this character or object.",
+      "help": "Plays a sound from this actor.",
       "group": "audio",
       "receiver": "actor",
       "params": {
@@ -1477,8 +1490,8 @@
           "asset_kind": "audio"
         },
         "stop_at_end": {
-          "label": "Stop at the end of the step",
-          "help": "Stops it when the step ends. A repeating scene always stops it before it plays again.",
+          "label": "Stop at the end of the clip",
+          "help": "Stops it when the clip ends. A repeating scene always stops it before it plays again.",
           "type": "bool"
         }
       },
@@ -1566,8 +1579,8 @@
       ]
     },
     "dialogue": {
-      "label": "Spoken line",
-      "help": "Plays a spoken line from this character, with optional subtitle text.",
+      "label": "Dialogue",
+      "help": "Plays a spoken line from this actor, with optional subtitle text.",
       "group": "audio",
       "receiver": "actor",
       "params": {
@@ -1593,7 +1606,8 @@
           "advanced": true
         },
         "subtitle_fade": {
-          "label": "Subtitle fade (seconds)",
+          "label": "Subtitle fade",
+          "unit": "s",
           "help": "How long the subtitle takes to fade in and out.",
           "type": "float",
           "default": 0.25,
@@ -1601,8 +1615,8 @@
           "advanced": true
         },
         "stop_at_end": {
-          "label": "Stop at the end of the step",
-          "help": "Stops it when the step ends. A repeating scene always stops it before it plays again.",
+          "label": "Stop at the end of the clip",
+          "help": "Stops it when the clip ends. A repeating scene always stops it before it plays again.",
           "type": "bool"
         }
       },
@@ -1695,8 +1709,8 @@
           "space": "angles"
         },
         "stop_at_end": {
-          "label": "Stop at the end of the step",
-          "help": "Stops it when the step ends. A repeating scene always stops it before it plays again.",
+          "label": "Stop at the end of the clip",
+          "help": "Stops it when the clip ends. A repeating scene always stops it before it plays again.",
           "type": "bool"
         }
       },
@@ -1746,8 +1760,8 @@
       ]
     },
     "fx_attached": {
-      "label": "Effect on character",
-      "help": "Shows a particle effect stuck to this character or object.",
+      "label": "Effect on actor",
+      "help": "Shows a particle effect stuck to this actor.",
       "group": "fx",
       "receiver": "actor",
       "params": {
@@ -1772,8 +1786,8 @@
           "default": 0
         },
         "stop_at_end": {
-          "label": "Stop at the end of the step",
-          "help": "Stops it when the step ends. A repeating scene always stops it before it plays again.",
+          "label": "Stop at the end of the clip",
+          "help": "Stops it when the clip ends. A repeating scene always stops it before it plays again.",
           "type": "bool"
         },
         "attachment_name": {
@@ -1908,7 +1922,7 @@
     },
     "camera_move": {
       "label": "Camera move",
-      "help": "Moves the camera from where the previous camera step left it to a new position over the length of the step.",
+      "help": "Moves the camera from where the previous camera clip left it to a new position over the length of the clip.",
       "group": "camera",
       "receiver": "world",
       "params": {
@@ -1927,14 +1941,16 @@
           "space": "angles"
         },
         "accel": {
-          "label": "Speed up (seconds)",
+          "label": "Speed up",
+          "unit": "s",
           "help": "Time spent speeding up at the start.",
           "type": "float",
           "default": 0.0,
           "min": 0
         },
         "decel": {
-          "label": "Slow down (seconds)",
+          "label": "Slow down",
+          "unit": "s",
           "help": "Time spent slowing down at the end.",
           "type": "float",
           "default": 0.0,
@@ -1988,7 +2004,7 @@
     },
     "camera_release": {
       "label": "Return view to players",
-      "help": "Gives players their own view back after camera steps.",
+      "help": "Gives players their own view back after camera clips.",
       "group": "camera",
       "receiver": "world",
       "clears_state": "view",
@@ -2032,7 +2048,7 @@
     },
     "wait": {
       "label": "Wait",
-      "help": "Does nothing for the length of the step.",
+      "help": "Does nothing for the length of the clip.",
       "group": "flow",
       "receiver": "any",
       "params": {},
@@ -2106,7 +2122,7 @@
     },
     "hide": {
       "label": "Hide",
-      "help": "Makes this character or object invisible.",
+      "help": "Makes this actor invisible.",
       "group": "state",
       "receiver": "actor",
       "params": {},
@@ -2133,7 +2149,7 @@
     },
     "show": {
       "label": "Show",
-      "help": "Makes this character or object visible again.",
+      "help": "Makes this actor visible again.",
       "group": "state",
       "receiver": "actor",
       "params": {},
@@ -2201,8 +2217,8 @@
       }
     },
     "set_invulnerable": {
-      "label": "Cannot be hurt",
-      "help": "This character or object takes no damage.",
+      "label": "Invulnerable",
+      "help": "This actor takes no damage.",
       "group": "state",
       "receiver": "actor",
       "params": {},
@@ -2227,8 +2243,8 @@
       ]
     },
     "clear_invulnerable": {
-      "label": "Can be hurt again",
-      "help": "This character or object takes damage again.",
+      "label": "Vulnerable",
+      "help": "This actor takes damage again.",
       "group": "state",
       "receiver": "actor",
       "params": {},
@@ -2246,7 +2262,7 @@
     },
     "set_health": {
       "label": "Set health",
-      "help": "Sets how much health this character or object has.",
+      "help": "Sets how much health this actor has.",
       "group": "state",
       "receiver": "actor",
       "params": {
@@ -2272,7 +2288,7 @@
     },
     "set_team": {
       "label": "Set team",
-      "help": "Moves this character or object to another team.",
+      "help": "Moves this actor to another team.",
       "group": "state",
       "receiver": "actor",
       "params": {
@@ -2298,7 +2314,7 @@
     },
     "set_model": {
       "label": "Change model",
-      "help": "Swaps the 3D model of this character or object.",
+      "help": "Swaps the 3D model of this actor.",
       "group": "state",
       "receiver": "actor",
       "params": {
@@ -2552,7 +2568,7 @@
     },
     "set_enemy": {
       "label": "Attack target",
-      "help": "Makes the NPC attack another character.",
+      "help": "Makes the NPC attack another actor.",
       "group": "state",
       "receiver": "actor",
       "actor_categories": [
@@ -2561,7 +2577,7 @@
       "params": {
         "enemy": {
           "label": "Target",
-          "help": "The character to attack.",
+          "help": "The actor to attack.",
           "type": "actor_ref",
           "required": true
         }
@@ -2580,7 +2596,7 @@
     },
     "destroy": {
       "label": "Remove",
-      "help": "Removes this character or object from the map for good.",
+      "help": "Removes this actor from the map for good.",
       "group": "state",
       "receiver": "actor",
       "ends_lifetime": true,
@@ -2600,7 +2616,7 @@
     },
     "snap_to": {
       "label": "Jump to an attach point",
-      "help": "Instantly places this character or object at an attach point of another one, without sticking to it.",
+      "help": "Instantly places this actor at an attach point of another one, without sticking to it.",
       "group": "movement",
       "receiver": "actor",
       "params": {
@@ -2644,7 +2660,7 @@
     },
     "rope": {
       "label": "Rope",
-      "help": "Hangs a rope between this object and another one. It is removed when the scene repeats or the step ends.",
+      "help": "Hangs a rope between this object and another one. It is removed when the scene repeats or the clip ends.",
       "group": "fx",
       "receiver": "actor",
       "params": {
@@ -2925,7 +2941,7 @@
     "fields": {
       "loop": {
         "label": "Repeat",
-        "help": "Plays the scene again and again. Characters that died come back, and effects are cleared each time."
+        "help": "Plays the scene again and again. Actors that died come back, and effects are cleared each time."
       },
       "gap": {
         "label": "Pause between (seconds)",
@@ -2941,11 +2957,11 @@
       },
       "required": {
         "label": "Scene needs this",
-        "help": "The scene does not run when this character or object is not in the player's game."
+        "help": "The scene does not run when this actor is not in the player's game."
       },
       "sequence_folders": {
         "label": "Animation folders",
-        "help": "Folders to look in for this character's animations when the short name is not enough."
+        "help": "Folders to look in for this actor's animations when the short name is not enough."
       },
       "fallbacks": {
         "label": "Stand-ins",
@@ -2957,11 +2973,11 @@
       },
       "on_event": {
         "label": "Run on animation event",
-        "help": "Runs when the animation fires this event between the start and end of the step. Start with signal: for script signals."
+        "help": "Runs when the animation fires this event between the start and end of the clip. Start with signal: for script signals."
       },
       "event_actor": {
         "label": "Whose animation",
-        "help": "The character whose animation fires the event; empty uses the one on this row."
+        "help": "The actor whose animation fires the event; empty uses the one on this track."
       }
     }
   }

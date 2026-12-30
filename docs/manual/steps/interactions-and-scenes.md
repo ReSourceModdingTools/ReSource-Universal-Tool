@@ -160,56 +160,56 @@ See and edit each key press as a row of boxes.
 
 ## ReDirect: place things in the scene
 
-Add characters, props, positions and zones, then move and turn them.
+Add actors, props, nodes and trigger volumes, then move and turn them.
 
 1. **What can be placed.** A scene is made of things placed in the 3D view.
-2. **Open the Add tab.** Click Add. You add everything new from the Add tab.
-3. **Positions.** Click Positions. A position is a named spot that is not visible in the game. Use it to mark a place you will need again, such as where someone should stand.
-4. **Choose a marker.** Click the Position marker tile. Clicking a tile does not add anything yet. It prepares the item, and a line of text tells you to click in the view.
+2. **Open Add.** Click Add. You add everything new from the Add button.
+3. **Nodes.** Click Node. A node is a named spot that is not visible in the game. Use it to mark a place you will need again, such as where someone should stand.
+4. **Choose a marker.** Click the Node tile. Clicking a tile does not add anything yet. It prepares the item, and a line of text tells you to click in the view. Place in viewport puts it in the middle of the view instead.
 5. **Place it.** Click the ground in the view. The marker follows the mouse to show where it will land. Hold Shift to place more than 1, or press Esc to stop.
-6. **Zones.** Click Zones. A zone is an area that detects when someone walks in. It can also start a scene: choose When someone enters a zone under Starts in the scene settings.
-7. **Place a zone.** Click a tile, then click the ground in the view. A zone is placed the same way as a position. You can change its size in Properties afterwards.
-8. **Characters.** Click Characters. Characters are people and other things that can act. The full list is read from your own game files, so it needs the game folder in Settings. Without it, you can still search for plain objects.
+6. **Trigger volumes.** Click Trigger volume. A trigger volume is an area that detects when someone walks in. It can also start a scene: choose When someone enters a trigger volume under Starts in the scene settings.
+7. **Place a trigger volume.** Click a tile, then click the ground in the view. A trigger volume is placed the same way as a node. You can change its size in the side panel afterwards.
+8. **Actors.** Click Actor. Actors are people and other things that can act. The full list is read from your own game files, so it needs the game folder in Settings. Without it, you can still search for plain objects.
 9. **Search.** Type part of a name. Search narrows the list to names that contain what you type.
-10. **Props.** Click Props. Props are 3D models such as crates and furniture. They are listed from your game files, so this list stays empty until the game folder is set.
-11. **Find your way back.** Click Show everything. Drag in empty space to look around. If you get lost, this button moves the view so that the whole scene fits.
-12. **The Select tool.** Click the first of the 3 tools. With Select, you can click things or drag them along the ground. Hold Shift or Ctrl and click to select several.
-13. **The Move tool.** Click the second tool. Move puts arrows on the selected thing. Each arrow moves it along 1 axis only.
-14. **Move it.** Drag one of the arrows. Positions snap to whole numbers while snap is on. Hold Alt to move freely.
-15. **The Turn tool.** Click the third tool. Turn puts rings on the selected thing. Drag a ring to turn it.
-16. **Undo.** Open the Edit menu and choose Undo. You can take back your changes 1 step at a time. Redo in the same menu applies them again.
+10. **Props.** Click Prop. Props are 3D models such as crates and furniture. They are listed from your game files, so this list stays empty until the game folder is set.
+11. **Find your way back.** Click Full view. Drag in empty space to look around. If you get lost, this button moves the view so that the whole scene fits.
+12. **Select and drag.** Click the Crate. Click things to select them, or drag them along the ground. Hold Shift or Ctrl and click to select several.
+13. **The Move tool.** Click Move. Move puts arrows on the selected thing. Each arrow moves it along 1 axis only. Click Move again to put them away.
+14. **Move it.** Drag one of the arrows. Things snap to whole numbers while snap is on. Hold Alt to move freely.
+15. **The Rotate tool.** Click Rotate. Rotate puts rings on the selected thing. Drag a ring to turn it.
+16. **Undo.** Click the undo button. You can take back your changes 1 step at a time. Redo is in the File menu, under Edit.
 
 ## ReDirect: tracks and clips
 
 Make things act: add tracks and clips, then trim, move, copy and delete them.
 
 1. **How things act.** An object does nothing until it has clips. A clip is 1 action, such as Move or Hide. Clips sit on a track, and each track belongs to 1 object or to the scene.
-2. **Add a track.** Click Add track. Objects you place get a track automatically. This button adds more.
-3. **The scene track.** Choose Scene track. A Scene track does not belong to an object. It holds actions for the whole scene, such as the camera. Your objects are listed under Character track.
+2. **Add a track.** Open the File menu, then Timeline, then Add track. Actors you place get a track automatically. The Timeline menu adds more. Right-clicking the ruler shows the same menu.
+3. **The scene track.** Choose Scene track. A Scene track does not belong to an object. It holds actions for the whole scene, such as the camera. Your objects are listed under Actor track.
 4. **Select a track.** Click the name of the track on the left of the timeline. Before you add a clip, select the track it should go on.
 5. **Choose the moment.** Click the ruler where the track is empty. A new clip starts at the playhead, so put the playhead where the action should begin.
-6. **Add a clip.** Open Add a clip at the playhead, then choose Movement and Move. The clip fills the free time up to the next clip. Clip at the playhead in the Add menu at the top shows the same list.
-7. **Set the destination.** Change 1 of the Destination numbers under Settings. Destination is where the object ends up, as 3 numbers: 2 along the ground and 1 for height. The object slides there during the clip.
+6. **Add a clip.** Open Add a clip at the playhead, then choose Movement and Move. The clip fills the free time up to the next clip. Add at the top lists clips too.
+7. **Set the destination.** Change 1 of the Destination numbers. Destination is where the object ends up, as 3 numbers: 2 along the ground and 1 for height. The object slides there during the clip.
 8. **Trim it.** Drag the right edge of the new clip to the left, to about a quarter of its length. Trimming changes how long a clip lasts. A shorter Move covers the same distance faster.
 9. **Move it.** Drag the middle of the clip a little to the right. Dragging the middle of a clip changes when it happens. Clips on 1 track never overlap. If you drag past half of a neighbour, the 2 swap places.
-10. **Duplicate.** Open the Edit menu and choose Duplicate clip. Duplicate clip puts a copy right after the selected clip, if there is room.
-11. **Copy.** Open the Edit menu and choose Copy. Copy remembers what is selected. The scene does not change yet.
-12. **Paste.** Click the ruler where the track is empty, then choose Paste in the Edit menu. Paste puts the copy at the playhead, so move the playhead to a free moment first.
-13. **Delete.** With the pasted clip selected, choose Delete in the Edit menu. Delete removes what is selected from the scene. You will bring it back in the next step.
-14. **Bring it back.** Choose Undo in the Edit menu. Undo works for deleting too, so it is safe to experiment.
-15. **Leave a track out.** Click the eye beside its name. The eye beside a track name leaves that track out of the saved mod. The track stays in your scene, so you can turn it on again.
+10. **Duplicate.** Open the File menu, then Edit, and choose Duplicate clip. Duplicate clip puts a copy right after the selected clip, if there is room.
+11. **Copy.** Open the File menu, then Edit, and choose Copy. Copy remembers what is selected. The scene does not change yet.
+12. **Paste.** Click the ruler where the track is empty, then choose Paste under File, Edit. Paste puts the copy at the playhead, so move the playhead to a free moment first.
+13. **Delete.** With the pasted clip selected, choose Delete under File, Edit. Delete removes what is selected from the scene. You will bring it back in the next step.
+14. **Bring it back.** Choose Undo under File, Edit. Undo works for deleting too, so it is safe to experiment.
+15. **Leave a track out.** Click the eye beside Crate. Rest the mouse on a track name to see its eye. It leaves that track out of the saved mod. The track stays in your scene, so you can turn it on again.
 
 ## ReDirect: timing and markers
 
 Move through time precisely and line things up.
 
 1. **Good timing.** A scene feels right when each action happens at the right moment. These tools help you line them up.
-2. **Go to the start.** This moves the playhead back to 0 seconds.
-3. **Zoom in.** Hold Ctrl and turn the mouse wheel over the timeline. Zooming in spreads out a short moment so that you can work precisely. Hold Shift and turn the wheel to move sideways.
-4. **See it all.** This button fits the whole scene in the timeline again.
-5. **Snap.** Click the magnet to turn it on or off. The magnet is snap. While it is on, whatever you drag snaps into line with nearby things, and positions in the view use whole numbers.
-6. **Add a marker.** Click Add marker. A marker is a named moment, such as the instant a door opens. It is added at the playhead.
-7. **Name it.** Type a new name in Properties. A name that says what happens makes a long scene easier to read.
+2. **Go to the start.** Open the File menu, then Timeline, and choose Go to start. This moves the playhead back to 0 seconds.
+3. **Zoom in.** Hold Ctrl and turn the mouse wheel over the timeline. Zooming in spreads out a short moment so that you can work precisely. Hold Shift and turn the wheel to move sideways. The plus and minus above the timeline zoom too.
+4. **See it all.** Open the File menu, then Timeline, and choose Fit whole scene. This fits the whole scene in the timeline again.
+5. **Snap.** Open the File menu, then Timeline, and choose Snap. While Snap is on, whatever you drag snaps into line with nearby things, and things in the view move in whole numbers.
+6. **Add a marker.** Right-click the ruler and choose Add marker. A marker is a named moment, such as the instant a door opens. It is added at the playhead.
+7. **Name it.** Type a new name in the side panel. A name that says what happens makes a long scene easier to read.
 8. **Move it.** Drag your marker along the ruler. Markers sit on the ruler. You can drag them to another time.
 9. **Wait for marker.** Click the clip called Wait for the marker on the Lift track. This clip ties a track to a marker and must start exactly at it. If you move only 1 of them, ReDirect reports a problem, so you notice that they no longer match.
 10. **Check the timing.** Click the play button. Playing the scene is the real test. You only hear sounds during playback, not while you drag the playhead.
@@ -221,7 +221,7 @@ Set names, exact numbers and extra properties, and change values during the scen
 
 1. **What properties are.** Properties are the settings of 1 thing: its name, where it is and how it behaves. The side panel shows them for whatever is selected.
 2. **Select an object.** Click the object. Start by selecting what you want to change.
-3. **Give it a name.** Type a new name at the top of Properties. Names help you find things again in the view, the timeline and the lists.
+3. **Give it a name.** Type a new name in the side panel. Names help you find things again in the view, the timeline and the lists.
 4. **Exact position.** Change 1 number of Position or Rotation. Type numbers here when dragging is not exact enough. This is where the object is before its first clip.
 5. **More settings.** This list holds the settings that are not in use yet. Attached to makes the object follow another one. Spawn time and Despawn time are the seconds at which it appears and disappears. Team decides which side it is on.
 6. **Add a property.** Choose Extra properties under More settings, open Advanced and Extra properties, then click Add a property. Extra properties are pairs of a key and a value given to the game when the object is created. The key names a setting, and the value is what it is set to. Use them only when you know which key you need, because ReDirect cannot explain every key.
@@ -236,9 +236,9 @@ Give an object a model and animate it.
 1. **What you need.** A model is the 3D shape of an object. An animation is movement made for a model. Without it, you can still read along.
 2. **Select an object.** Click the object. The model belongs to 1 object, so select that object first.
 3. **Pick a model.** Click Pick a model, then choose one if your game folder is set. This opens a list of the models in your game files. Type in Search models to narrow it, then click one. The box in the view becomes that model.
-4. **The animation list.** Add animation lists the animations this character's model can play. If it says it is waiting for the model, the model is still loading or none has been picked.
-5. **Search and preview.** Click a name in the list to see that animation on the character. A preview does not change the scene.
-6. **Put it on the timeline.** Double-click a name or click the Add button to add the animation at the playhead. You can also drag it onto a track. With an animation clip selected, Use in selected clip replaces its animation.
+4. **The animation list.** Add animation lists the animations this actor's model can play. If it says it is waiting for the model, the model is still loading or none has been picked.
+5. **Search and preview.** Click a name in the list to see that animation on the actor. A preview does not change the scene.
+6. **Put it on the timeline.** Double-click a name or click the Add button to add the animation at the playhead. You can also drag it onto a track. With an animation clip selected, a click in the list replaces its animation.
 7. **Adjust timing.** An animation is a clip like any other. Drag its middle to change when it plays, or an edge to change how long it lasts.
 
 ## ReDirect: camera, sound and effects
@@ -251,20 +251,20 @@ Direct what players see and hear.
 4. **Camera cut.** Open Add a clip at the playhead, then choose Camera and Camera cut. A cut switches to a camera at once. Camera position is where the camera stands, and Camera rotation is the direction it looks in.
 5. **Camera move.** Drag the right edge of the Camera cut to the left. Right-click the free time after it and choose Camera, then Camera move. This clip moves the camera from where the last camera clip left it to a new place. The cut fills all the free time, so make room first.
 6. **Return the view.** Make room after the camera move, then add Return view to players. End with Return view to players. Without it, players keep looking through your camera.
-7. **Sounds.** Play sound comes from an object, so it goes on that object's track. Sound at a place comes from a spot in the world. Spoken line can also show a subtitle. You choose the sound in the clip's settings, from the sounds in your game files.
-8. **Effects.** An effect is something like smoke or sparks. Effect in world stays in 1 place, and Effect on character follows an object. You choose effects from your game files too.
+7. **Sounds.** Play sound comes from an object, so it goes on that object's track. Sound at a place comes from a spot in the world. Dialogue can also show a subtitle. You choose the sound in the clip's settings, from the sounds in your game files.
+8. **Effects.** An effect is something like smoke or sparks. Effect in world stays in 1 place, and Effect on actor follows an object. You choose effects from your game files too.
 
 ## ReDirect: check, save and install
 
 Fix problems, save your work and try it in the game.
 
 1. **From scene to game.** The last 3 tasks are to check the scene for mistakes, save it so that you can edit it later, and turn it into a mod.
-2. **Open Problems.** Click Problems. ReDirect checks the scene while you work and lists what it finds here.
+2. **Open Problems.** Click the status. ReDirect checks the scene while you work and lists what it finds here.
 3. **Read the list.** Each line says what is wrong and, where possible, how to fix it. If a line is about something in the scene, click it to select that thing. Problems should be fixed, and warnings are worth reading.
 4. **Check game files.** This looks for the scene's models, sounds and effects in your game files. It only reads the files. It needs the game folder in Settings.
 5. **Save the scene.** Open the File menu and choose Save. Save writes a scene file, which is your working copy. The game cannot load it. Save as asks for a new place and leaves the old file unchanged.
-6. **The Save as mod tab.** Click Save as mod. This tab makes the files that the game can load.
+6. **Mod settings.** Open the File menu and choose Mod settings. These settings decide how the mod is made, and where it is saved.
 7. **Add objects to the map.** Some objects must be written into the map itself instead of being created by the script. When needed lets ReDirect decide, which suits most scenes.
 8. **Save as mod.** Click Save as mod. This button saves the scene, then writes the mod files to a folder. With your own scene, ReDirect asks for a folder the first time.
 9. **What was written.** Files written lists every file of the mod, and Open folder shows them. If something could not be included, a line here says so.
-10. **Install into game.** This button saves the scene, then writes the mod to the mods folder of the game set in Settings. Use it with a scene of your own.
+10. **Install to game.** This button saves the scene, then writes the mod to the mods folder of the game set in Settings. Use it with a scene of your own.

@@ -1398,8 +1398,16 @@ int area_header_end(const HeaderTail &tail)
         sec_ts = ImGui::CalcTextSize(tail.secondary_label);
         sec_w = m.space_m + sec_ts.x + m.space_m;
     }
+    ImVec2 ext_ts{};
+    float ext_w = 0;
+    if (tail.extra_label)
+    {
+        ext_ts = ImGui::CalcTextSize(tail.extra_label);
+        ext_w = m.space_m + (tail.extra_icon != Icon::None ? fs * .85f + m.space_s : 0) + ext_ts.x + m.space_m;
+    }
     const float right = k.header_start.x + k.header_width - m.space_s;
-    float x = right - pri_w - (log_w > 0 && pri_w > 0 ? m.space_s : 0) - log_w - (sec_w > 0 ? sec_w + m.space_s : 0);
+    float x = right - pri_w - (log_w > 0 && pri_w > 0 ? m.space_s : 0) - log_w - (sec_w > 0 ? sec_w + m.space_s : 0) -
+              (ext_w > 0 ? ext_w + m.space_s : 0);
     x = std::max(x, window->DC.CursorPos.x);
     const float y =
         k.header_start.y + (k.header_height == m.control_h ? 0.f : m.strip_h + (m.header_h - m.control_h) * .5f);
@@ -1424,6 +1432,28 @@ int area_header_end(const HeaderTail &tail)
         tooltip("Open the log");
         x += log_w + m.space_s;
     }
+    if (tail.extra_label)
+    {
+        const ImRect bb({x, y}, {x + ext_w, y + m.control_h});
+        bool hovered = false, held = false;
+        ImGui::BeginDisabled(!tail.extra_enabled);
+        const bool hit = behave(bb, window->GetID("##header_extra"), &hovered, &held);
+        RSR_TUT_CONTROL("kit.header.extra");
+        if (hit)
+            result |= HeaderExtraClicked;
+        d->AddRectFilled(bb.Min, bb.Max, held || hovered ? t.line : t.hover, m.radius_s);
+        const ImU32 c = tail.extra_enabled ? t.text : t.dim;
+        float cx = bb.Min.x + m.space_m;
+        if (tail.extra_icon != Icon::None)
+        {
+            draw_icon(d, tail.extra_icon, {cx + fs * .425f, bb.GetCenter().y}, fs * .85f, c);
+            cx += fs * .85f + m.space_s;
+        }
+        draw_text(d, ImGui::GetFont(), fs, {cx, bb.Min.y + (m.control_h - ext_ts.y) * .5f}, c, tail.extra_label);
+        ImGui::EndDisabled();
+        tooltip(tail.extra_tooltip);
+        x += ext_w + m.space_s;
+    }
     if (tail.secondary_label)
     {
         const ImRect bb({x, y}, {x + sec_w, y + m.control_h});
@@ -1433,7 +1463,8 @@ int area_header_end(const HeaderTail &tail)
         RSR_TUT_TARGET("kit.header.secondary");
         if (hit)
             result |= HeaderSecondaryClicked;
-        d->AddRectFilled(bb.Min, bb.Max, held ? t.line : hovered ? t.hover : t.raised, m.radius_s);
+        // the bar is t.raised: a step above it, so the button reads as one
+        d->AddRectFilled(bb.Min, bb.Max, held || hovered ? t.line : t.hover, m.radius_s);
         draw_text(d, ImGui::GetFont(), fs, {bb.Min.x + m.space_m, bb.Min.y + (m.control_h - sec_ts.y) * .5f},
                   tail.secondary_enabled ? t.text : t.dim, tail.secondary_label);
         ImGui::EndDisabled();

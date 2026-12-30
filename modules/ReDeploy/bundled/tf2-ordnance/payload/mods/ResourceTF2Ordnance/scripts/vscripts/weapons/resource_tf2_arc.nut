@@ -1,5 +1,5 @@
 untyped
-// It goes off on what it hits. The arc star of Season 3 sticks and counts down.
+// When it goes off after a hit is in the weapon file (grenade_ignition_time): 0.75 s in TF|2 multiplayer, at once in its campaign.
 global function ResourceTF2Arc_Init
 global function ResourceTF2Arc_Collision
 

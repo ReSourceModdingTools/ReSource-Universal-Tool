@@ -4,10 +4,9 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from array import array
-from pathlib import Path
 
-import rut_paths
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'foundation/scripts'))
+import rut_paths  # noqa: E402
 
 sys.path.insert(0, str(rut_paths.ROOT / 'modules/RePort/porting'))
 import texture_recolor as tool  # noqa: E402

@@ -1989,7 +1989,7 @@ void surrender_tests()
     Scene lacks;
     prepare(lacks, "another");
     bool told = false;
-    bool gave_up = false;
+    gave_up = false;
     for (int i = 0; i < 30; ++i)
     {
         told = lacks.step().no_clip || told;

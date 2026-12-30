@@ -1,5 +1,6 @@
 """Models and lit materials of Source games that keep a model in several files, on made up data."""
 
+import re
 from pathlib import Path
 import struct
 import sys
@@ -286,7 +287,7 @@ class OwnAnimations(unittest.TestCase):
             counted = source.animate_own('models/x/body.mdl', 'p', {'mp_stand': ['ACT_IDLE_COMBAT', 'ACT_RUN']}, other=other)
             self.assertEqual(counted, {'ACT_IDLE_COMBAT': ['stand'], 'ACT_RUN': ['mp_stand']})
             names = included_routes((made / 'models/x/body.mdl').read_bytes())
-            self.assertTrue(all(name.startswith('models/p/own/') for name in names), names)
+            self.assertTrue(all(re.match(r'models/p/own(_[0-9a-f]{8})?/', name) for name in names), names)
             clips = [row for name in names for row in sequences((made / name).read_bytes())]
             self.assertIn(('stand_ACT_IDLE_COMBAT', 'ACT_IDLE_COMBAT'), clips)
             self.assertNotIn('ACT_SIGNAL', [activity for _, activity in clips])
@@ -435,7 +436,7 @@ class Groups(unittest.TestCase):
         unit = lambda name, **draws: {'name': name, 'packages': [], 'materials': [], 'collision': 'mesh', 'draws': draws}
         units = [unit('body', metal='sknp'), unit('panel', metal='rgdc'), unit('arms', metal='sknp', glass='sknp'), unit('crate', wood='rgdc'), {**unit('known'), 'draws': None}]
         del units[-1]['draws']
-        groups = universal_tf2port.Port.groups(SimpleNamespace(source=source), units)
+        groups = universal_tf2port.Port.groups(SimpleNamespace(source=source, is_cockpit=lambda unit: False), units)
         self.assertEqual([[u['name'] for u in g['units']] for g in groups], [['body', 'arms', 'crate', 'known'], ['panel']])
 
 

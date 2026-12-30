@@ -134,6 +134,7 @@ void machine_tests()
     {
         Post post(kSeat);
         post.men.front().pastimes = !machine;
+        post.hands.clips = {{"sit", 10}, {"rise", 4}, {"jump", 2}};
         const Vec3 before = post.hands.to;
         post.run(10);
         check((distance(before, post.hands.to) > 0) != machine, "idle: a man looks for a seat, a machine does not");

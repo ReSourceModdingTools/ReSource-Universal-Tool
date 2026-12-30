@@ -24,7 +24,7 @@ constexpr Handle kPatient = 1, kMedic = 2, kMate = 3, kFoe = 4, kBody = 50;
 struct Man
 {
     PersonLook look;
-    std::map<std::string, double, std::less<>> facts;
+    std::map<std::string, double, std::less<>> facts{{"mechanical", 0}};
     std::set<std::string, std::less<>> abilities;
 };
 

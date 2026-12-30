@@ -1748,6 +1748,42 @@ void gesture_tests()
           "the counter can be set back");
 }
 
+ClipFacts clip_of(const char* name, double seconds, double kills_at = -1)
+{
+    ClipFacts out;
+    out.name = name;
+    out.seconds = seconds;
+    if (kills_at >= 0)
+        out.events.push_back({"AE_SCRIPT", "kill", kills_at});
+    return out;
+}
+
+// A soldier whose model holds an act, one that would kill him, a loop and a death.
+struct BodyScene : Scene
+{
+    std::string error;
+    std::string hold = data.settings.jobs.hold_kill;
+    std::string held_death = data.settings.jobs.hold_death;
+
+    BodyScene()
+    {
+        hands.model_clips = {clip_of("act", 1), clip_of("deadly_act", 2, 1.5), clip_of("loop", 1),
+                             clip_of("dies", 1, 0.9), clip_of("dies_at_once", 1, 0)};
+        hands.model_clips[2].loop = true;
+        data.settings.disabled_clips = {"lost_clip", "loop"};
+        hands.weapons[kMate] = machine_gun();
+        hands.bodies[kMate] = hands.bodies[kSoldier];
+        core.set_settings(data.settings); // reads the models again
+        core.decide(kMate, now);
+        tick();
+        events.clear();
+    }
+    bool did(const std::string& job, bool on) const
+    {
+        return std::count(hands.jobs_done.begin(), hands.jobs_done.end(), job + (on ? " on" : " off")) != 0;
+    }
+};
+
 void captain_tests()
 {
     Desk desk;
@@ -1822,11 +1858,11 @@ void captain_tests()
         for (std::size_t i = 0; i < std::size(kMechanicNames); ++i)
             check(scene.core.lacks(kSoldier).has(static_cast<Mechanic>(i)) == machine &&
                       !scene.core.lacks(kMate).has(static_cast<Mechanic>(i)),
-                  std::string(machine ? "a machine lacks " : "a man has ") + std::string(kMechanicNames[i]));
-        check(scene.core.set_downable(kSoldier, true, error) != machine, "only a man can lie wounded");
-        check(scene.core.drop_weapon(kSoldier, error) != machine, "only a man lets go of his weapon");
+                  (std::string(machine ? "a machine lacks " : "a man has ") + std::string(kMechanicNames[i])).c_str());
+        check(scene.core.set_downable(kSoldier, true) != machine, "only a man can lie wounded");
+        check(scene.core.drop_weapon(kSoldier, scene.error) != machine, "only a man lets go of his weapon");
         if (machine)
-            check(!scene.core.stand_down(kSoldier, true, error) && !scene.core.stood_down(kSoldier) && !error.empty(),
+            check(!scene.core.stand_down(kSoldier, true, scene.error) && !scene.core.stood_down(kSoldier) && !scene.error.empty(),
                   "a machine does not give itself up");
     }
     {
@@ -2111,42 +2147,6 @@ void perception_tests()
               "he takes the enemy he is given");
     }
 }
-
-ClipFacts clip_of(const char* name, double seconds, double kills_at = -1)
-{
-    ClipFacts out;
-    out.name = name;
-    out.seconds = seconds;
-    if (kills_at >= 0)
-        out.events.push_back({"AE_SCRIPT", "kill", kills_at});
-    return out;
-}
-
-// A soldier whose model holds an act, one that would kill him, a loop and a death.
-struct BodyScene : Scene
-{
-    std::string error;
-    std::string hold = data.settings.jobs.hold_kill;
-    std::string held_death = data.settings.jobs.hold_death;
-
-    BodyScene()
-    {
-        hands.model_clips = {clip_of("act", 1), clip_of("deadly_act", 2, 1.5), clip_of("loop", 1),
-                             clip_of("dies", 1, 0.9), clip_of("dies_at_once", 1, 0)};
-        hands.model_clips[2].loop = true;
-        data.settings.disabled_clips = {"lost_clip", "loop"};
-        hands.weapons[kMate] = machine_gun();
-        hands.bodies[kMate] = hands.bodies[kSoldier];
-        core.set_settings(data.settings); // reads the models again
-        core.decide(kMate, now);
-        tick();
-        events.clear();
-    }
-    bool did(const std::string& job, bool on) const
-    {
-        return std::count(hands.jobs_done.begin(), hands.jobs_done.end(), job + (on ? " on" : " off")) != 0;
-    }
-};
 
 // What the game makes of a place that is named for a clip.
 Placement begun(const Placement& begins, const Vec3& at, const Vec3& angles)

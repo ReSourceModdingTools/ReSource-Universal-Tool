@@ -163,7 +163,7 @@ class Catalog(unittest.TestCase):
         self.write(self.mods / 'top1mod/recipe.py', 'def build(job):\n    raise SystemExit("ran")\n')
         mod = bundled.catalog()[0]['top1mod']
         with tempfile.TemporaryDirectory() as work, self.assertRaisesRegex(ValueError, 'Top1Mod: Mod id may contain only'):
-            bundled._build(mod, self.game, {'other': self.source}, Path(work), print)
+            bundled.make(mod, self.game, {'other': self.source}, Path(work), print)
 
     def test_nothing_changes_when_something_is_missing(self):
         self.add('BaseMod')
@@ -269,6 +269,7 @@ class PortRetries(unittest.TestCase):
         port = bundled.tf2port.Port.__new__(bundled.tf2port.Port)
         port.profile, port.change, port.whole, port.runs = {'port': {'collision': list(modes)}}, None, whole, 0
         port.checked = False
+        port.source = mock.Mock(cockpits=lambda: set())
         port.tools = mock.Mock(porter=mock.Mock(return_value={'status': 'complete', 'rpak': 'merged.rpak'}))
         port.work = Path('work')
         port.prepare = lambda units: (units, [])
@@ -283,7 +284,7 @@ class PortRetries(unittest.TestCase):
             return {'status': 'complete', 'manifest': 'm.json', 'rpak': 'one.rpak' if pack else None, 'visual_only': set()}
 
         port.run = run
-        pak, ported, blocked = port.port([{'type': 'mdl_', 'name': f'm{i}', 'packages': [], 'materials': []} for i in range(count)], 'p')
+        pak, ported, blocked = port.port([{'type': 'mdl_', 'name': f'm{i}', 'source': f'models/m{i}.mdl', 'packages': [], 'materials': []} for i in range(count)], 'p')
         return port, pak, ported, blocked
 
     def test_a_good_batch_is_1_run(self):

@@ -144,10 +144,10 @@ test_*.py export-ignore
 /modules/RePaint/*.hpp export-ignore
 /modules/RePaint/*.inl export-ignore
 /modules/RePaint/*.h export-ignore
-/modules/RePlug/*.cpp export-ignore
-/modules/RePlug/*.hpp export-ignore
-/modules/RePlug/*.inl export-ignore
-/modules/RePlug/*.h export-ignore
+/modules/ReDeploy/plugins/*.cpp export-ignore
+/modules/ReDeploy/plugins/*.hpp export-ignore
+/modules/ReDeploy/plugins/*.inl export-ignore
+/modules/ReDeploy/plugins/*.h export-ignore
 /modules/RePort/*.cpp export-ignore
 /modules/RePort/*.hpp export-ignore
 /modules/RePort/*.inl export-ignore

@@ -39,16 +39,11 @@ def asset_versions(pak_version=None):
     return dict(_asset_version_profile().get(key, {}))
 
 
-def inspect(path, pak_version=None):
-    p = Path(path).resolve()
-    st = p.stat()
-    # CSV identification also reads the sibling JSON, so its stamp is part of the cache key.
-    neighbor = p.with_suffix('.json') if p.suffix.lower() == '.csv' else None
-    try:
-        companion = neighbor.stat().st_mtime_ns if neighbor else None
-    except OSError:
-        companion = None
-    data = dict(_inspect(str(p), st.st_size, st.st_mtime_ns, companion))
+def inspect(path, pak_version=None, *, read=None):
+    """read(path) returns the parsed content of a JSON file, for a caller that has it already."""
+    p = Path(path)
+    # Reading the header costs less than proving that an earlier answer is still true.
+    data = _inspect(p, None, read) if read and p.suffix.lower() == '.json' else _inspect(p, p.stat().st_size, None)
     version = asset_versions(pak_version).get(data.get('type'))
     data['file_format'] = data.get('file_format', p.suffix.lstrip('.').upper() if data['verified'] else 'Unverified')
     data['file_version_label'] = (
@@ -69,14 +64,14 @@ def inspect(path, pak_version=None):
     return data
 
 
-@lru_cache(maxsize=None)
-def _inspect(filename, size, mtime, companion=None):
-    p = Path(filename)
+def _inspect(p, size, read):
     ext = p.suffix.lower()
     out = {'type': '', 'verified': False, 'source_note': '', 'error': ''}
     try:
-        with p.open('rb') as f:
-            h = f.read(256)
+        h = b''
+        if not read:
+            with p.open('rb') as f:
+                h = f.read(256)
 
         def need(ok, message):
             if not ok:
@@ -113,6 +108,14 @@ def _inspect(filename, size, mtime, companion=None):
                 type='txtr',
                 source_note='DDS header:124 bytes. DDS does not record its originating RPAK texture asset version.',
             )
+            out['texture'] = {
+                'width': info.width,
+                'height': info.height,
+                'depth': info.depth,
+                'mips': info.mips,
+                'fourcc': info.marker.decode('ascii', errors='replace'),
+                'dxgi_format': info.format,
+            }
         elif ext == '.rseq':
             need(size >= 208, 'RSEQ descriptor is truncated')
             b = p.read_bytes()
@@ -191,7 +194,7 @@ def _inspect(filename, size, mtime, companion=None):
                 source_note='CSV datatable schema checked; asset version is selected by target RPAK version.',
             )
         elif ext == '.json':
-            j = json.loads(p.read_text(encoding='utf-8-sig'))
+            j = read(p) if read else json.loads(p.read_text(encoding='utf-8-sig'))
             need(isinstance(j, dict), 'Asset JSON must be an object')
             candidates = []
             exported_atlas = j.get('type') == 'uimg'
@@ -221,8 +224,9 @@ def _inspect(filename, size, mtime, companion=None):
             if isinstance(j.get('shaderType'), str) and isinstance(j.get('shaderSet'), str):
                 candidates.append('matl')
             if j.get('schema') == 'resource-structured-asset-v1' and j.get('asset_type') in ('stgs', 'stlt'):
-                d = j.get('data', {})
-                layout = d.get('layout', {}) if j['asset_type'] == 'stgs' and isinstance(d, dict) else d
+                d = j.get('data')
+                d = d if isinstance(d, dict) else {}
+                layout = d.get('layout') if j['asset_type'] == 'stgs' else d
                 need(
                     isinstance(layout, dict) and {'fields', 'stride', 'array_count', 'extra_index'} <= layout.keys(),
                     'Missing native settings layout metadata. Re-export the source with current RUT.',
@@ -236,10 +240,11 @@ def _inspect(filename, size, mtime, companion=None):
                 candidates.append('mt4a')
             if j.get('schema') == 'resource-companion-v1' and isinstance(j.get('data'), dict):
                 table = j['data']
+                columns = table.get('columns')
                 if (
                     j.get('type') == 'txls'
-                    and isinstance(table.get('columns'), list)
-                    and {'Name', 'GUID'} <= set(map(str, table['columns']))
+                    and isinstance(columns, list)
+                    and {'Name', 'GUID'} <= {c for c in columns if isinstance(c, str)}
                     and isinstance(table.get('rows'), list)
                 ):
                     candidates.append('txls')

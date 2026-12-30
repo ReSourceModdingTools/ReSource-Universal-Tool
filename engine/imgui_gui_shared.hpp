@@ -219,7 +219,6 @@ struct App
 {
     ULONGLONG scene_retry = 0;
     std::string scene_failure;
-    int export_dependency_scope = 0;
     HWND window = nullptr, scene = nullptr;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
@@ -270,7 +269,6 @@ struct App
     std::shared_ptr<struct ViewConfigState> view_config;
     std::atomic_size_t locator_done{0}, locator_total{0};
     bool custom_palette_open = false;
-    bool research_table = false;
     int info_tab = 0;
     std::uint64_t info_material = 0;
     const void *info_material_model = nullptr;
@@ -280,10 +278,9 @@ struct App
     int preview_focus = 0;
     std::set<std::string> hidden_types;
     std::size_t file_info_package = 0;
-    bool camera_focus = false, camera_drag = false, research_paths = false, show_rui_package_copies = false,
-         asset_sort_dirty = true;
+    bool camera_focus = false, camera_drag = false, asset_sort_dirty = true;
     bool busy = false, quit = false, layout_reset = false, activity_open = false, info_open = true, show_find = false,
-         raw = false, paused = false, scene_ready = false, preferences_failed = false;
+         paused = false, scene_ready = false, preferences_failed = false;
     std::string scene_note;
     std::shared_ptr<const AnimationClip> animation, base_animation;
     float base_frame = 0;
@@ -339,9 +336,6 @@ struct App
     std::vector<float> rig_pose_values;
     bool pose_grid = false;
     unsigned active_variant = 0;
-    int texture_export_format = 0;
-    bool texture_export_all_mips = true;
-    int model_export_format = 0;
     bool collision_view = false;
     std::optional<SceneViewmodelSettings> collision_viewmodel;
     bool show_bones = false;
@@ -356,6 +350,12 @@ struct App
     std::string local_source;
     std::string search, type_filter, package_filter, find, error, status = "Ready", log;
     Preferences preferences;
+    // Options of the Settings page live in the preferences, so every place that changes one changes what is saved.
+    bool &research_paths = preferences.full_paths, &show_rui_package_copies = preferences.rui_package_copies,
+         &research_table = preferences.details_table, &raw = preferences.export_raw,
+         &texture_export_all_mips = preferences.export_all_mips;
+    int &export_dependency_scope = preferences.export_scope, &texture_export_format = preferences.texture_format,
+        &model_export_format = preferences.model_format;
     Palette palette;
     fs::path settings_path;
     ImFont *font = nullptr;
@@ -682,7 +682,6 @@ void model_skin_combo(App &a);
 /* ---- S3 shell: notifications, top bar, status bar and the searchable Preferences page ---- */
 struct ShellState
 {
-    bool status_bar = true;
     int pref_category = 0;
     char pref_search[64]{};
     bool about = false;
@@ -710,6 +709,8 @@ fs::path layout_file(const App &a);
 bool shell_icon(const char *id, ui::Icon icon, const char *tooltip, int badge);
 void menu(App &a);
 void status_bar(App &a);
+// Draws an option of settings_table: a tick, or a list of its choices. True when it was changed.
+bool setting_control(App &a, const char *key, const char *label = nullptr);
 bool contains_text(const char *hay, const char *needle);
 struct PrefCategory
 {

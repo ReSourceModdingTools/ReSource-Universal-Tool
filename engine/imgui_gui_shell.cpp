@@ -1261,7 +1261,7 @@ void shell_tutorial(App &a)
 {
     auto &sh = shell();
     RSR_TUT_STATE("shell.palette.open", ui::palette::is_open());
-    RSR_TUT_STATE("shell.status.shown", sh.status_bar);
+    RSR_TUT_STATE("shell.status.shown", a.preferences.status_bar);
     RSR_TUT_STATE("shell.activity.shown", a.activity_open);
     if (const char *query = RSR_TUT_REQUEST("shell.palette.show"))
     {
@@ -1275,8 +1275,8 @@ void shell_tutorial(App &a)
     if (RSR_TUT_DO("shell.jobs.show"))
         sh.open_jobs = true;
     const auto keep = [&] {
-        ui::tutorial::on_exit([&a, status = sh.status_bar, info = a.info_open, activity = a.activity_open] {
-            shell().status_bar = status;
+        ui::tutorial::on_exit([&a, status = a.preferences.status_bar, info = a.info_open, activity = a.activity_open] {
+            a.preferences.status_bar = status;
             a.info_open = info;
             a.activity_open = activity;
         });
@@ -1286,7 +1286,7 @@ void shell_tutorial(App &a)
     if (RSR_TUT_REQUEST("shell.status.show"))
     {
         keep();
-        sh.status_bar = true;
+        a.preferences.status_bar = true;
     }
     if (RSR_TUT_REQUEST("shell.activity.show"))
     {
@@ -1366,7 +1366,7 @@ void menu(App &a)
                 universal_toggle_modules();
             ImGui::MenuItem("Asset info", nullptr, &a.info_open);
             ImGui::MenuItem("Activity", nullptr, &a.activity_open);
-            ImGui::MenuItem("Status bar", nullptr, &sh.status_bar);
+            ImGui::MenuItem("Status bar", nullptr, &a.preferences.status_bar);
             if (ImGui::MenuItem("Reset layout"))
                 a.layout_reset = true;
             ImGui::Separator();
@@ -1586,7 +1586,7 @@ void menu(App &a)
 void status_bar(App &a)
 {
     auto &sh = shell();
-    if (!sh.status_bar || universal_compact_studio())
+    if (!a.preferences.status_bar || universal_compact_studio())
         return;
     const auto &m = ui::met();
     const auto &t = ui::tok();
@@ -1860,6 +1860,14 @@ void path_display_row(const char *id, const char *label, std::string text, ui::I
     path_chip(state);
     ImGui::PopID();
 }
+bool setting_control(App &a, const char *key, const char *label)
+{
+    const auto &s = setting(key);
+    label = label ? label : s.label;
+    if (const auto *tick = std::get_if<bool Preferences::*>(&s.field))
+        return ImGui::Checkbox(label, &(a.preferences.*(*tick)));
+    return ImGui::Combo(label, &(a.preferences.*std::get<int Preferences::*>(s.field)), s.choices);
+}
 void pref_category_body(App &a, int category)
 {
     const auto &m = ui::met();
@@ -1867,17 +1875,17 @@ void pref_category_body(App &a, int category)
     switch (category)
     {
     case 0:
-        ImGui::Checkbox("Show full asset paths in the browser", &a.research_paths);
+        setting_control(a, "full_paths");
         RSR_TUT_BOOL("settings.interface.paths", &a.research_paths);
         {
-            bool copies = ImGui::Checkbox("Show RUI package copies", &a.show_rui_package_copies);
+            bool copies = setting_control(a, "rui_package_copies");
             copies |= RSR_TUT_BOOL("settings.interface.rui_copies", &a.show_rui_package_copies);
             if (copies)
                 filter(a);
         }
-        ImGui::Checkbox("Status bar", &sh.status_bar);
-        RSR_TUT_BOOL("settings.interface.status_bar", &sh.status_bar);
-        ImGui::Checkbox("Asset list as a details table", &a.research_table);
+        setting_control(a, "status_bar");
+        RSR_TUT_BOOL("settings.interface.status_bar", &a.preferences.status_bar);
+        setting_control(a, "details_table");
         RSR_TUT_BOOL("settings.interface.table", &a.research_table);
         if (ui::secondary_button("Reset panel layout", ui::Icon::Refresh))
             a.layout_reset = true;
@@ -2007,24 +2015,20 @@ void pref_category_body(App &a, int category)
     }
     case 4:
         export_scope_controls(a);
-        ImGui::Checkbox("Export raw diagnostic data", &a.raw);
+        setting_control(a, "export_raw");
         RSR_TUT_BOOL("settings.export.raw", &a.raw);
         hint("Preserve encoded asset data instead of normal converted exports.");
         pref_section("Textures");
         ui::prop_label("Format");
         ImGui::SetNextItemWidth(-1);
-        ImGui::Combo("##texfmt", &a.texture_export_format,
-                     "Native files\0DDS + metadata\0PNG + metadata\0Metadata JSON\0");
+        setting_control(a, "texture_format", "##texfmt");
         RSR_TUT_INT("settings.export.texture_format", &a.texture_export_format);
-        ImGui::Checkbox("Export all texture mips", &a.texture_export_all_mips);
+        setting_control(a, "export_all_mips");
         RSR_TUT_BOOL("settings.export.mips", &a.texture_export_all_mips);
         pref_section("Models and rigs");
         ui::prop_label("Format");
         ImGui::SetNextItemWidth(-1);
-        ImGui::Combo(
-            "##mdlfmt", &a.model_export_format,
-            "Native files\0SMD only (all blends)\0CAST\0RMAX\0QC + SMD (all blends)\0QCI + SMD (rig QC "
-            "included)\0Collision OBJ\0Collision STL\0");
+        setting_control(a, "model_format", "##mdlfmt");
         RSR_TUT_INT("settings.export.model_format", &a.model_export_format);
         ImGui::TextDisabled("Model export uses the selected preview LOD and skin.");
         break;
@@ -2071,23 +2075,10 @@ void settings_tutorial(App &a)
 {
     auto &sh = shell();
     if (RSR_TUT_REQUEST("settings.guard"))
-        ui::tutorial::on_exit([&a, preferences = a.preferences, paths = a.research_paths,
-                               copies = a.show_rui_package_copies, table = a.research_table,
-                               status = sh.status_bar, scope = a.export_dependency_scope,
-                               model = a.model_export_format, raw = a.raw, texture = a.texture_export_format,
-                               mips = a.texture_export_all_mips, display = PreviewFrameRate::Settings(),
+        ui::tutorial::on_exit([&a, preferences = a.preferences, display = PreviewFrameRate::Settings(),
                                blender = a.blender.layout()] {
-            const bool list = a.show_rui_package_copies != copies;
+            const bool list = a.preferences.rui_package_copies != preferences.rui_package_copies;
             a.preferences = preferences;
-            a.research_paths = paths;
-            a.show_rui_package_copies = copies;
-            a.research_table = table;
-            shell().status_bar = status;
-            a.export_dependency_scope = scope;
-            a.model_export_format = model;
-            a.raw = raw;
-            a.texture_export_format = texture;
-            a.texture_export_all_mips = mips;
             PreviewFrameRate::Settings() = display;
             ImGui::MarkIniSettingsDirty();
             if (a.blender.layout() != blender)

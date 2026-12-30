@@ -616,6 +616,7 @@
     "sounds_pointer": "0xd4ecc58",
     "ai_list": "0x257894a8",
     "ai_settings": "0x25e4b850",
+    "ai_settings_count": "0x25e4b868",
     "server_script_vm": "0xd4ea680",
     "client_script_vm": "0xd4d9700",
     "ui_script_vm": "0xd4151f0",
@@ -1839,6 +1840,18 @@
      ]
     },
     "ai_settings": {
+     "name": [
+      "0x0",
+      80
+     ],
+     "base_class": [
+      "0x7c0",
+      80
+     ],
+     "title": [
+      "0x818",
+      80
+     ],
      "dodge_period": [
       "0x1994",
       4

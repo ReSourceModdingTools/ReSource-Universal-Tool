@@ -1,5 +1,7 @@
 global function DEV_SpawnTestSquad
-global function DEV_SpawnType
+global function DEV_NpcSpawn
+global function DEV_NpcRemoveSeen
+global function DEV_NpcRemoveAll
 global function DEV_TestDrone
 global function DEV_TestTick
 global function DEV_NpcHelp
@@ -168,33 +170,380 @@ struct
 	int testPorted = -1 // the last weapon of NpcTest_Ported() a player got
 	array<int> testListens
 	array<entity> testSpawned
+	array<entity> freeSpawned // by the menu's first page, a test leaves them alone
 	array<entity> testDoors // locked by a test
 	array<entity> testGuarded // nobody can kill them while they call for help
 	array<string> testCallWhy // what the plugin said about the call for help that was made last
 	array<NpcTestSetting> testSettings
 } file
 
-// Console: script DEV_SpawnType( "npc_soldier_tf1_bish" ): 1 NPC of any AI type, 99 = an enemy of every player
-// skin: the name his model has for it, for a body whose skin says what he is.
-void function DEV_SpawnType( string aiType, int team = 99, string skin = "" )
+// ---- free spawning, the first page of dev_menu.gnut
+
+// NPCs of 1 kind where the player looks, as they are in a match: no test script leads them.
+// Console: script DEV_NpcSpawn( "npc_soldier_pve_smg" )
+// role: a role of outfit.json, "" = what NPC Intellect makes of him. weapon: "" = his own. side: enemy, friendly, neutral.
+// look: "" = his own body, the id of a row of "skins" in outfit.json, or a model. skin: "" = the original colors.
+// state: "", idle, holds_fire or frozen.
+void function DEV_NpcSpawn( string aiType, string role = "", string weapon = "", string side = "enemy", int count = 1, string look = "", string skin = "", string state = "" )
 {
-	entity player = GetPlayerArray()[0]
-	vector origin = GetPlayerCrosshairOrigin( player )
-	string base = expect string( Dev_GetAISettingByKeyField_Global( aiType, "BaseClass" ) )
-	entity npc = CreateNPC( base, team, origin, < 0, VectorToAngles( player.GetOrigin() - origin ).y, 0 > )
-	SetSpawnOption_AISettings( npc, aiType )
-	DispatchSpawn( npc )
-	file.testSpawned.append( npc )
-	if ( skin != "" )
+	entity player = NpcTest_Player()
+	vector eye = player.EyePosition()
+	TraceResults seen = TraceLine( eye, eye + player.GetViewVector() * 50000.0, [ player ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+	if ( seen.fraction >= 1.0 || seen.hitSky )
 	{
-		int index = npc.GetSkinIndexByName( skin )
-		if ( index < 0 )
-			printt( "Test NPC:", npc.GetModelName(), "has no skin", skin )
-		else
-			npc.SetSkin( index )
+		NpcSpawn_Say( "Look at the ground where the NPC shall appear" )
+		return
 	}
+	int team = file.testTeam
+	if ( side == "friendly" )
+		team = player.GetTeam()
+	else if ( side == "neutral" )
+		team = TEAM_UNASSIGNED
+
+	vector aim = GetPlayerCrosshairOrigin( player )
+	vector angles = <0, VectorToAngles( player.GetOrigin() - aim ).y, 0>
+	string squad = MakeSquadName( team, UniqueString( "dev_spawn" ) )
+	int columns = int( ceil( sqrt( float( count ) ) ) )
+	float width = player.GetBoundingMaxs().z // the 1st one tells how wide his kind is
+	for ( int i = 0; i < count; i++ )
+	{
+		vector place = aim + AnglesToRight( angles ) * width * float( i % columns ) - AnglesToForward( angles ) * width * float( i / columns )
+		entity npc = NpcSpawn_One( aiType, team, NpcSpawn_Floor( place, width ), angles, squad )
+		if ( !IsAlive( npc ) )
+			return
+		if ( i == 0 )
+			width = NpcTest_Width( npc )
+		file.freeSpawned.append( npc )
+		thread NpcSpawn_Settle_Thread( npc, aiType, role, weapon, look, skin, state )
+	}
+}
+
+void function NpcSpawn_Say( string text )
+{
+	printt( "NPC spawn:", text )
+	Message( NpcTest_Player(), text )
+}
+
+// Where somebody can walk, not farther away than his own width. Else the place itself: a roof, or the air for a drone.
+vector function NpcSpawn_Floor( vector place, float reach )
+{
+	vector ornull floor = NavMesh_ClampPointForHullWithExtents( place, HULL_HUMAN, <reach, reach, reach> )
+	return floor == null ? place : expect vector( floor )
+}
+
+entity function NpcSpawn_One( string aiType, int team, vector place, vector angles, string squad )
+{
+	entity npc = null
+	try
+	{
+		string base = expect string( Dev_GetAISettingByKeyField_Global( aiType, "BaseClass" ) )
+		if ( base == "npc_gunship" || base == "npc_dropship" )
+			place += <0, 0, 300> // as high as the game's own DEV_SpawnGunshipAtCrosshair
+		npc = CreateNPCFromAISettings( aiType, team, place, angles )
+		SetSpawnOption_SquadName( npc, squad )
+		if ( base == "npc_titan" )
+			npc.SetCollisionAllowed( false ) // the game's scripts do so too, they say it crashes otherwise
+		DispatchSpawn( npc )
+		if ( IsAlive( npc ) && base == "npc_titan" )
+			npc.kv.solid = SOLID_HITBOXES
+	}
+	catch ( error )
+	{
+		printt( "NPC spawn:", aiType, error )
+	}
+	if ( IsAlive( npc ) )
+		return npc
+	if ( IsValid( npc ) )
+		npc.Destroy()
+	NpcSpawn_Say( "The game could not spawn this NPC here. The console says why" )
+	return null
+}
+
+// What the menu asks for beyond his kind. NPC Intellect knows him from his first decision on, a moment after the spawn.
+void function NpcSpawn_Settle_Thread( entity npc, string aiType, string role, string weapon, string look, string skin, string state )
+{
+	npc.EndSignal( "OnDestroy" )
+	npc.EndSignal( "OnDeath" )
+	if ( state != "" )
+		npc.EnableNPCFlag( NPC_IGNORE_ALL | NPC_DISABLE_SENSING ) // until he is as he shall be
+	NpcSpawn_Arm( npc, aiType, weapon )
+
+	string captain = NpcSpawn_CaptainRole( aiType, role )
+	if ( captain != "" )
+		role = captain
+	if ( role != "" && !NpcTest_Ready( npc, role ) )
+		NpcSpawn_Say( "NPC Intellect did not give him the role. The console says why" )
+	else if ( role == "" && npc.GetClassName() == "npc_soldier" && ( weapon != "" || look != "" || skin != "" ) )
+		NpcSpawn_AwaitOutfit( npc ) // it would change them again
+	if ( captain != "" )
+	{
+		NpcTest_Call( "actuation.make_captain", { npc = npc } )
+		ShieldCaptainFX_Attach( npc )
+		wait 1.0 // he gets his weapon with his next tick
+	}
+
+	if ( weapon != "" )
+	{
+		entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+		if ( !IsValid( held ) || held.GetWeaponClassName() != weapon )
+			NpcSpawn_Arm( npc, aiType, weapon )
+	}
+	if ( look != "" || skin != "" )
+		NpcSpawn_Dress( npc, look, skin )
+
+	if ( state == "holds_fire" )
+	{
+		NpcSpawn_HoldFire( npc )
+		npc.DisableNPCFlag( NPC_IGNORE_ALL | NPC_DISABLE_SENSING )
+	}
+	else if ( state == "frozen" )
+	{
+		npc.Freeze()
+	}
+	entity gun = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+	printt( "NPC spawn:", npc, aiType, npc.GetModelName(), "skin", npc.GetSkin(), "team", npc.GetTeam(), "role", role, "in hand", IsValid( gun ) ? gun.GetWeaponClassName() : "none" )
+}
+
+// The role of a captain when his kind or the chosen role makes him 1, else "".
+string function NpcSpawn_CaptainRole( string aiType, string role )
+{
+	string row = string( NpcTest_Setting( "actuation.json", "/captain/row" ) )
+	if ( role != "" )
+		return role == row ? row : ""
+	// Titanfall 2's npc_soldier_shield_captain, under whatever name between class and kind this game has it.
+	string settings = string( NpcTest_Setting( "captain.json", "/values/ai_settings/value" ) )
+	string base = string( Dev_GetAISettingByKeyField_Global( aiType, "BaseClass" ) )
+	if ( settings.find( base ) != 0 || settings.len() <= base.len() )
+		return ""
+	string kind = settings.slice( base.len() )
+	return aiType.len() > kind.len() && aiType.slice( aiType.len() - kind.len() ) == kind ? row : ""
+}
+
+// weapon "": what his kind brings. NPC Intellect only leads a soldier with a weapon in his hand.
+void function NpcSpawn_Arm( entity npc, string aiType, string weapon )
+{
+	if ( npc.IsTitan() || npc.LookupAttachment( "PROPGUN" ) <= 0 )
+	{
+		if ( weapon != "" )
+			printt( "NPC spawn:", aiType, "has no hand for a weapon" )
+		return
+	}
+	if ( weapon != "" && !WeaponIsPrecached( weapon ) )
+	{
+		NpcSpawn_Say( "This level does not have the weapon " + weapon )
+		weapon = ""
+	}
+	string gun = weapon
+	if ( weapon != "" )
+	{
+		if ( IsValid( npc.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
+			npc.TakeActiveWeapon( eActiveInventorySlot.mainHand )
+	}
+	else if ( npc.GetMainWeapons().len() == 0 )
+	{
+		var own = Dev_GetAISettingByKeyField_Global( aiType, "DefaultWeapon" )
+		gun = own == null ? "" : string( own )
+		if ( gun != "" && !WeaponIsPrecached( gun ) )
+			gun = NpcSpawn_AnyWeapon()
+	}
+	if ( gun != "" )
+		npc.GiveWeapon( gun, WEAPON_INVENTORY_SLOT_ANY )
+
+	array<entity> guns = npc.GetMainWeapons()
+	if ( guns.len() == 0 )
+		return
+	if ( weapon != "" )
+		npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weapon )
+	else if ( !IsValid( npc.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
+		npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, guns[0].GetWeaponClassName() )
 	entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
-	printt( "Test NPC:", aiType, npc.GetModelName(), "in hand", IsValid( held ) ? held.GetWeaponClassName() : "none" )
+	if ( IsValid( held ) && held.UsesClipsForAmmo() && held.GetWeaponPrimaryClipCount() == 0 )
+		held.SetWeaponPrimaryClipCount( held.GetWeaponPrimaryClipCountMax() )
+}
+
+// The first weapon of the roles in outfit.json that this level has.
+string function NpcSpawn_AnyWeapon()
+{
+	var found = NpcTest_Setting( "outfit.json", "/roles" )
+	if ( typeof( found ) != "array" )
+		return ""
+	array rows = expect array( found )
+	foreach ( item in rows )
+	{
+		table row = expect table( item )
+		array entries = expect array( row.weapons )
+		foreach ( entry in entries )
+		{
+			if ( typeof( entry ) != "array" )
+				continue
+			array names = expect array( entry )
+			foreach ( name in names )
+			{
+				if ( WeaponIsPrecached( string( name ) ) )
+					return string( name )
+			}
+		}
+	}
+	return ""
+}
+
+void function NpcSpawn_AwaitOutfit( entity npc )
+{
+	float giveUp = Time() + 15.0
+	while ( Time() < giveUp )
+	{
+		var outfit = NpcTest_Try( "outfit.of", { soldier = npc } )
+		if ( typeof( outfit ) == "table" )
+		{
+			table told = expect table( outfit )
+			if ( "role" in told )
+				return
+		}
+		wait 0.1
+	}
+	printt( "NPC spawn: NPC Intellect gave", npc, "no role" )
+}
+
+void function NpcSpawn_Dress( entity npc, string look, string skin )
+{
+	string why = ""
+	float giveUp = Time() + 15.0
+	while ( true )
+	{
+		try
+		{
+			why = ""
+			string model = look.find( ".rmdl" ) == -1 ? NpcSpawn_LookModel( string( npc.GetModelName() ), look ) : look
+			if ( model != "" && NpcSpawn_FileOf( string( npc.GetModelName() ) ) != NpcSpawn_FileOf( model ) )
+				NpcIntellect_Call( "actuation.give_model", { npc = npc, model = model } )
+			if ( skin == "" )
+				npc.SetSkin( 0 )
+			else if ( npc.GetSkinIndexByName( skin ) >= 0 )
+				npc.SetSkin( npc.GetSkinIndexByName( skin ) )
+			else
+				NpcIntellect_Call( "outfit.wear_skin", { soldier = npc, skin = skin } )
+		}
+		catch ( error )
+		{
+			why = string( error )
+		}
+		if ( why == "" || Time() >= giveUp )
+			break
+		wait 0.1
+	}
+	if ( why == "" )
+		return
+	printt( "NPC spawn: look", look, skin, "refused:", why )
+	NpcSpawn_Say( "He cannot wear this look. The console says why" )
+}
+
+// The model of a row of "skins" that is nearest to the one he has. "": he has 1 of them already.
+string function NpcSpawn_LookModel( string has, string id )
+{
+	var found = NpcTest_Setting( "outfit.json", "/skins" )
+	if ( typeof( found ) != "array" )
+		return ""
+	array rows = expect array( found )
+	string own = NpcSpawn_FileOf( has )
+	string best = ""
+	int most = -1
+	foreach ( item in rows )
+	{
+		table row = expect table( item )
+		if ( string( row.id ) != id )
+			continue
+		foreach ( string model in NpcTest_SkinModels( row ) )
+		{
+			string name = NpcSpawn_FileOf( model )
+			if ( name == own )
+				return ""
+			int same = 0 // the end of the name says which weapon the body is made for
+			while ( same < name.len() && same < own.len() && name.slice( name.len() - same - 1 ) == own.slice( own.len() - same - 1 ) )
+				same++
+			if ( same > most )
+			{
+				most = same
+				best = model
+			}
+		}
+	}
+	return best
+}
+
+string function NpcSpawn_FileOf( string model )
+{
+	array<string> parts = split( model.tolower(), "/\\" )
+	return parts.len() == 0 ? "" : parts[parts.len() - 1]
+}
+
+void function NpcSpawn_HoldFire( entity npc )
+{
+	string why = ""
+	float giveUp = Time() + 15.0
+	while ( true )
+	{
+		try
+		{
+			NpcIntellect_Call( "actuation.cease_fire", { npc = npc, on = true } )
+			return
+		}
+		catch ( error )
+		{
+			why = string( error )
+		}
+		if ( Time() >= giveUp )
+			break
+		wait 0.1
+	}
+	printt( "NPC spawn: hold fire refused:", why )
+	NpcSpawn_Say( "Only soldiers that NPC Intellect leads can hold their fire" )
+}
+
+// The NPC under the crosshair, else the nearest one that the line of sight passes within his own width.
+// Console: script DEV_NpcRemoveSeen()
+void function DEV_NpcRemoveSeen()
+{
+	entity player = NpcTest_Player()
+	vector eye = player.EyePosition()
+	TraceResults seen = TraceLine( eye, eye + player.GetViewVector() * 50000.0, [ player ], TRACE_MASK_SHOT, TRACE_COLLISION_GROUP_NONE )
+	entity found = null
+	if ( IsValid( seen.hitEnt ) && seen.hitEnt.IsNPC() )
+	{
+		found = seen.hitEnt
+	}
+	else
+	{
+		float least = -1.0
+		foreach ( entity npc in GetNPCArray() )
+		{
+			vector middle = npc.GetWorldSpaceCenter()
+			float miss = Distance( middle, GetClosestPointOnLineSegment( eye, seen.endPos, middle ) )
+			if ( miss > NpcTest_Width( npc ) || ( least >= 0.0 && miss >= least ) )
+				continue
+			least = miss
+			found = npc
+		}
+	}
+	if ( found == null )
+	{
+		NpcSpawn_Say( "Look at an NPC to remove it" )
+		return
+	}
+	printt( "NPC spawn: removes", found, found.GetAISettingsName() )
+	found.Destroy()
+}
+
+// Everything the menu spawned, that of a test too.
+// Console: script DEV_NpcRemoveAll()
+void function DEV_NpcRemoveAll()
+{
+	foreach ( entity npc in file.freeSpawned )
+	{
+		if ( IsValid( npc ) )
+			npc.Destroy()
+	}
+	file.freeSpawned.clear()
+	DEV_NpcCleanup()
 }
 
 // Console: script DEV_SpawnTestSquad()
@@ -546,7 +895,9 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestClip( use )              plays 1 use" )
 	printt( "DEV_TestAllClips()               plays every use, 1 after the other" )
 	printt( "DEV_TestFaces()                  faces for each state of mind" )
-	printt( "DEV_TestSkins( row, skin )       skins of outfit.json, \"every\" side by side" )
+	printt( "DEV_NpcSpawn( kind, role, weapon, side, count, look, skin, state )  any NPC where you look" )
+	printt( "DEV_NpcRemoveSeen(), DEV_NpcRemoveAll()  the one you look at, everything the menu spawned" )
+	printt( "DEV_TestSkins( row )             all skins of a row of outfit.json side by side" )
 	printt( "DEV_TestSkinMix( mixed )         who spawns next wears any skin" )
 	// stealth, security, doors, wounds, ropes
 	printt( "--- stealth" )
@@ -4323,11 +4674,6 @@ void function TestMeleeWeapon_Thread( entity player, string weaponClass )
 
 // ---- skins of the ported models
 
-// Which living NPC wears the skins of a row in outfit.json. A row that is not here is shown on props.
-const array<string> NPCTEST_SKIN_ROWS = [ "imc_grunt", "militia_grunt", "grunt_specialist", "spectre", "stalker", "reaper", "tick" ]
-const array<string> NPCTEST_SKIN_CLASSES = [ "npc_soldier", "npc_soldier", "npc_soldier", "npc_spectre", "npc_stalker", "npc_super_spectre", "npc_frag_drone" ]
-const array<string> NPCTEST_SKIN_SETTINGS = [ "npc_soldier", "npc_soldier", "npc_soldier", "npc_spectre_tf2_port", "npc_stalker_tf2_port", "npc_super_spectre_tf2_port", "npc_frag_drone_tf2_port" ]
-
 // The names of the models with the skins that the level has loaded.
 array<string> function NpcTest_SkinModels( table row )
 {
@@ -4384,46 +4730,16 @@ float function NpcTest_Width( entity shown )
 	return max( max( size.x, size.y ), 40.0 ) + 24.0
 }
 
-// 1 skin by name on every model of the row, "" is the original. "every": each model in all of them side by side, the
-// original first, 1 line for each model.
-// Console: script DEV_TestSkins( "spectre", "Riot" )
-void function DEV_TestSkins( string row = "imc_grunt", string skin = "every" )
+// Every model of the row in all its skins side by side, the original first, 1 line for each model.
+// Console: script DEV_TestSkins( "spectre" )
+void function DEV_TestSkins( string row = "imc_grunt" )
 {
-	thread TestSkins_Thread( row, skin )
+	thread TestSkins_Thread( row )
 }
 
-// Gives an NPC a model and a skin of it. NPC Intellect knows him from his first decision on, which comes after the spawn.
-void function NpcTest_Dress_Thread( entity npc, string model, string skin )
+void function TestSkins_Thread( string id )
 {
-	npc.EndSignal( "OnDestroy" )
-	npc.EndSignal( "OnDeath" )
-	string why = ""
-	float end = Time() + 5.0
-	do
-	{
-		WaitFrame()
-		try
-		{
-			why = ""
-			if ( string( npc.GetModelName() ).find( model ) == -1 ) // soldiers take theirs from their settings
-				NpcIntellect_Call( "actuation.give_model", { npc = npc, model = model } )
-			if ( skin != "" )
-				NpcIntellect_Call( "outfit.wear_skin", { soldier = npc, skin = skin } )
-			else
-				npc.SetSkin( 0 )
-		}
-		catch ( error )
-		{
-			why = string( error )
-		}
-	}
-	while ( why != "" && Time() < end )
-	printt( "NPC test: skin", npc.GetSkin(), "of", npc.GetSkinCount(), skin == "" ? "Original" : skin, npc.GetModelName(), why )
-}
-
-void function TestSkins_Thread( string id, string skin )
-{
-	int run = NpcTest_Begin( "skins, " + id, skin == "every" ? "the same model in each skin, from left to right as listed below" : "each model of this kind in the skin " + skin, "outfit.assigned" )
+	int run = NpcTest_Begin( "skins, " + id, "the same model in each skin, from left to right as listed below", "outfit.assigned" )
 	entity player = NpcTest_Player()
 	var found = NpcTest_Setting( "outfit.json", "/skins" )
 	if ( typeof( found ) != "array" )
@@ -4445,55 +4761,29 @@ void function TestSkins_Thread( string id, string skin )
 	vector forward = AnglesToForward( <0, player.EyeAngles().y, 0> )
 	vector right = AnglesToRight( <0, player.EyeAngles().y, 0> )
 	vector angles = <0, player.EyeAngles().y + 180.0, 0>
-	if ( skin == "every" )
-	{
-		float ahead = 300.0
-		foreach ( string model in models )
-		{
-			entity first = NpcTest_SkinProp( model, "", player.GetOrigin() + forward * ahead, angles )
-			float width = NpcTest_Width( first )
-			array<string> names = [ "" ]
-			array<string> known = NpcTest_SkinNames( id )
-			for ( int index = 1; index < first.GetSkinCount(); index++ )
-			{
-				foreach ( string name in known )
-				{
-					if ( first.GetSkinIndexByName( name ) == index )
-						names.append( name )
-				}
-			}
-			ahead += width
-			foreach ( int i, string name in names )
-			{
-				vector place = player.GetOrigin() + forward * ahead + right * width * ( i - ( names.len() - 1 ) / 2.0 )
-				entity shown = i == 0 ? first : NpcTest_SkinProp( model, name, place, angles )
-				shown.SetOrigin( place )
-				printt( "NPC test: skin", i + 1, name == "" ? "Original" : name, model )
-			}
-		}
-		return
-	}
-
-	int kind = NPCTEST_SKIN_ROWS.find( id )
-	float across = 0.0
+	float ahead = 300.0
 	foreach ( string model in models )
 	{
-		entity shown
-		if ( kind == -1 )
+		entity first = NpcTest_SkinProp( model, "", player.GetOrigin() + forward * ahead, angles )
+		float width = NpcTest_Width( first )
+		array<string> names = [ "" ]
+		array<string> known = NpcTest_SkinNames( id )
+		for ( int index = 1; index < first.GetSkinCount(); index++ )
 		{
-			shown = NpcTest_SkinProp( model, skin, player.GetOrigin() + forward * 300.0 + right * across, angles )
+			foreach ( string name in known )
+			{
+				if ( first.GetSkinIndexByName( name ) == index )
+					names.append( name )
+			}
 		}
-		else
+		ahead += width
+		foreach ( int i, string name in names )
 		{
-			shown = CreateNPC( NPCTEST_SKIN_CLASSES[kind], player.GetTeam(), NpcTest_Place( player, 300.0, across ), angles )
-			SetSpawnOption_AISettings( shown, NPCTEST_SKIN_SETTINGS[kind] )
-			DispatchSpawn( shown )
-			file.testSpawned.append( shown )
-			thread NpcTest_Dress_Thread( shown, model, skin )
+			vector place = player.GetOrigin() + forward * ahead + right * width * ( i - ( names.len() - 1 ) / 2.0 )
+			entity shown = i == 0 ? first : NpcTest_SkinProp( model, name, place, angles )
+			shown.SetOrigin( place )
+			printt( "NPC test: skin", i + 1, name == "" ? "Original" : name, model )
 		}
-		across += NpcTest_Width( shown )
-		if ( kind == -1 )
-			printt( "NPC test: skin", shown.GetSkin(), "of", shown.GetSkinCount(), skin == "" ? "Original" : skin, shown.GetModelName() )
 	}
 }
 

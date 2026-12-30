@@ -1,4 +1,4 @@
-// Pages of the developer menu: every test of npc_squad_test.gnut, the skins of the NPCs, the ported Titanfall 2 weapons and infinite ammo.
+// Pages of the developer menu: spawning any NPC, the tests of npc_squad_test.gnut, the ported Titanfall 2 weapons and infinite ammo.
 
 global function DevMenu_AddEntries
 global function DevMenu_ClearWeapons
@@ -10,9 +10,63 @@ struct DevMenuWeapon
 	string name
 }
 
+struct DevMenuType
+{
+	string name // of its AI settings
+	string base // its class
+	string model
+	string weapon
+}
+
+struct DevMenuLook // look and skin as DEV_NpcSpawn takes them
+{
+	string look
+	string skin
+	string label
+}
+
+const string SOLDIER_CLASS = "npc_soldier" // the class that the roles of outfit.json are for
+
+// Words of file names that are not written the way they are said. "" leaves the word out.
+const table<string, string> WORDS = {
+	npc = "",
+	port = "",
+	resource = "",
+	tf1 = "Titanfall 1",
+	tf2 = "TF|2",
+	imc = "IMC",
+	cqb = "CQB",
+	lmg = "LMG",
+	smg = "SMG",
+	pve = "PvE",
+	mp = "",
+	comms = "Comms Specialist"
+}
+
+const table<string, string> CLASS_NAMES = {
+	npc_super_spectre = "Reaper",
+	npc_frag_drone = "Tick",
+	npc_dummie = "Legends",
+	npc_supressorturret = "Suppressor Turret"
+}
+
 struct
 {
 	array<DevMenuWeapon> weapons // the client knows which are loaded and sends them
+	array<DevMenuType> types // of this level
+
+	// the choices of the page Spawn NPC
+	string npcType
+	string npcRole
+	string npcWeapon
+	string npcWeaponName
+	string npcSide = "enemy"
+	string npcLook
+	string npcSkin
+	string npcLookName = "Original"
+	int npcCount = 1
+	string npcState
+	string npcStateName = "Normal"
 } file
 
 void function DevMenu_AddEntries()
@@ -20,10 +74,9 @@ void function DevMenu_AddEntries()
 	RunClientScript( "DevWeapons_SendToMenu" )
 	if ( !GetCheatsState() )
 		return
-	DevMenu_Page( "Titanfall 2 Weapons", DevMenu_Weapons )
+	DevMenu_Page( "Spawn NPC", DevMenu_Spawn )
 	DevMenu_Page( "NPC Tests", DevMenu_Npc )
-	DevMenu_Page( "Titanfall 1 Characters", DevMenu_TitanfallOne )
-	DevMenu_Page( "NPC Skins", DevMenu_Skins )
+	DevMenu_Page( "Titanfall 2 Weapons", DevMenu_Weapons )
 }
 
 void function DevMenu_ClearWeapons()
@@ -72,6 +125,19 @@ void function DevMenu_Choices( string label, string test, array<string> choices,
 	} )
 }
 
+// The same with the ids of a list in the settings of NPC Intellect.
+void function DevMenu_Ids( string label, string test, string settings, string pointer )
+{
+	DevMenu_Page( label, void function() : ( test, settings, pointer ) {
+		foreach ( item in DevMenu_Rows( settings, pointer ) )
+		{
+			table row = expect table( item )
+			string id = string( row.id )
+			DevMenu_Test( DevMenu_Words( id ), test + "( \"" + id + "\" )" )
+		}
+	} )
+}
+
 // ---- weapons
 
 void function DevMenu_Weapons()
@@ -88,39 +154,460 @@ void function DevMenu_NpcWeapon()
 		DevMenu_Test( weapon.name, "TestWeapon( \"" + weapon.weaponClass + "\" )" )
 }
 
-// ---- Titanfall 1
+// ---- spawning
 
-void function DevMenu_TitanfallOne()
+// Every list comes from the running game: the NPC settings of the level, outfit.json and the loaded weapons.
+// What this level does not have is not shown. The choices stay until they are changed.
+
+void function DevMenu_Spawn()
 {
-	DevMenu_Test( "Remove what the tests spawned", "NpcCleanup()" )
-	DevMenu_Test( "Bish", "SpawnType( \"npc_soldier_tf1_bish\" )" )
-	DevMenu_Test( "Sarah", "SpawnType( \"npc_soldier_tf1_sarah\" )" )
-	DevMenu_Test( "MacAllan", "SpawnType( \"npc_soldier_tf1_macallan\" )" )
-	DevMenu_Test( "Barker", "SpawnType( \"npc_soldier_tf1_barker\" )" )
-	DevMenu_Test( "Blisk", "SpawnType( \"npc_soldier_tf1_blisk\" )" )
-	DevMenu_Test( "Graves", "SpawnType( \"npc_soldier_tf1_graves\" )" )
-	DevMenu_Test( "Spyglass", "SpawnType( \"npc_soldier_tf1_spyglass\" )" )
-	DevMenu_Test( "IMC Rifleman: Rifleman", "SpawnType( \"npc_soldier_tf1_imc_grunt\" )" )
-	DevMenu_Test( "IMC Anti-Titan: Demolitionist", "SpawnType( \"npc_soldier_tf1_imc_grunt_anti_titan\" )" )
-	DevMenu_Test( "IMC Grunt Captain: Comms Specialist", "SpawnType( \"npc_soldier_tf1_imc_grunt_captain\" )" )
-	DevMenu_Test( "IMC gray Militia Rifleman: Shotgunner", "SpawnType( \"npc_soldier_tf1_militia_grunt\", 99, \"imc_urban\" )" )
-	DevMenu_Test( "IMC gray Militia Grunt Captain: Medic", "SpawnType( \"npc_soldier_tf1_militia_grunt_captain\", 99, \"imc_urban\" )" )
-	DevMenu_Test( "Militia Grunt", "SpawnType( \"npc_soldier_tf1_militia_grunt\" )" )
-	DevMenu_Test( "Militia Grunt, Anti-Titan", "SpawnType( \"npc_soldier_tf1_militia_grunt_anti_titan\" )" )
-	DevMenu_Test( "Militia Grunt Captain", "SpawnType( \"npc_soldier_tf1_militia_grunt_captain\" )" )
-	DevMenu_Test( "IMC Pilot, Rifle", "SpawnType( \"npc_soldier_tf1_imc_pilot_rifle\" )" )
-	DevMenu_Test( "IMC Pilot, CQB", "SpawnType( \"npc_soldier_tf1_imc_pilot_cqb\" )" )
-	DevMenu_Test( "IMC Marksman: Sniper with Cloak", "SpawnType( \"npc_soldier_tf1_imc_pilot_marksman\" )" )
-	DevMenu_Test( "Militia Pilot, Rifle", "SpawnType( \"npc_soldier_tf1_militia_pilot_rifle\" )" )
-	DevMenu_Test( "Militia Pilot, CQB", "SpawnType( \"npc_soldier_tf1_militia_pilot_cqb\" )" )
-	DevMenu_Test( "Militia Pilot, Marksman", "SpawnType( \"npc_soldier_tf1_militia_pilot_marksman\" )" )
-	DevMenu_Test( "Female Pilot, Rifle", "SpawnType( \"npc_soldier_tf1_female_pilot_rifle\" )" )
-	DevMenu_Test( "Female Pilot, CQB", "SpawnType( \"npc_soldier_tf1_female_pilot_cqb\" )" )
-	DevMenu_Test( "Female Pilot, Marksman", "SpawnType( \"npc_soldier_tf1_female_pilot_marksman\" )" )
-	DevMenu_Test( "IMC Spectre", "SpawnType( \"npc_spectre_tf1_imc\" )" )
-	DevMenu_Test( "Militia Spectre", "SpawnType( \"npc_spectre_tf1_militia\" )" )
-	DevMenu_Test( "Corporate Spectre", "SpawnType( \"npc_spectre_tf1_corporate\" )" )
-	DevMenu_Test( "Marvin", "SpawnType( \"npc_marvin_tf1\" )" )
+	DevMenu_LoadTypes()
+	if ( file.types.len() == 0 )
+	{
+		SetupDevFunc( "The installed NPC Intellect is older than this menu", DevMenu_Nothing )
+		return
+	}
+	if ( file.npcType != "" )
+		SetupDevFunc( "Spawn again: " + DevMenu_Summary(), DevMenu_SpawnNow )
+
+	DevMenu_Page( "Soldier by role", DevMenu_SpawnRoles )
+	array<string> bases = [ SOLDIER_CLASS ]
+	foreach ( DevMenuType kind in file.types )
+	{
+		if ( !bases.contains( kind.base ) )
+			bases.append( kind.base )
+	}
+	foreach ( string base in bases )
+		DevMenu_SpawnClass( base )
+
+	DevMenu_Page( "Weapon: " + ( file.npcWeapon == "" ? "His own" : file.npcWeaponName ), DevMenu_SpawnWeapon )
+	DevMenu_Page( "Side: " + DevMenu_Words( file.npcSide ), DevMenu_SpawnSide )
+	DevMenu_Page( "Look: " + ( DevMenu_LookFits() ? file.npcLookName : "Original" ), DevMenu_SpawnLook )
+	DevMenu_Page( "Count: " + file.npcCount, DevMenu_SpawnCount )
+	DevMenu_Page( "State: " + file.npcStateName, DevMenu_SpawnState )
+	DevMenu_Test( "Remove the one I look at", "NpcRemoveSeen()" )
+	DevMenu_Test( "Remove all", "NpcRemoveAll()" )
+}
+
+void function DevMenu_Nothing( var unused )
+{
+}
+
+void function DevMenu_LoadTypes()
+{
+	file.types.clear()
+	var found = null
+	try
+	{
+		found = NpcIntellect_Call( "actuation.ai_types", null )
+	}
+	catch ( error )
+	{
+		printt( "Dev menu:", error )
+	}
+	if ( typeof( found ) != "array" )
+		return
+	foreach ( item in expect array( found ) )
+	{
+		table row = expect table( item )
+		if ( !expect bool( row.loaded ) )
+			continue
+		DevMenuType kind
+		kind.name = string( row.name )
+		kind.base = string( row.base )
+		kind.model = string( row.model )
+		kind.weapon = string( row.weapon )
+		file.types.append( kind )
+	}
+}
+
+array function DevMenu_Rows( string settings, string pointer )
+{
+	array none = []
+	try
+	{
+		var found = NpcIntellect_GetSetting( settings, pointer )
+		if ( typeof( found ) == "array" )
+			return expect array( found )
+	}
+	catch ( error )
+	{
+		printt( "Dev menu:", error )
+	}
+	return none
+}
+
+// "npc_soldier_tf1_imc_grunt" of the class npc_soldier: "Titanfall 1 IMC Grunt".
+string function DevMenu_Words( string name )
+{
+	string text = ""
+	foreach ( string word in split( name, "_" ) )
+	{
+		if ( word == "" )
+			continue
+		string shown = word in WORDS ? WORDS[word] : word.slice( 0, 1 ).toupper() + word.slice( 1 )
+		if ( shown != "" )
+			text += ( text == "" ? "" : " " ) + shown
+	}
+	return text
+}
+
+string function DevMenu_ClassLabel( string base )
+{
+	return base in CLASS_NAMES ? CLASS_NAMES[base] : DevMenu_Words( base )
+}
+
+string function DevMenu_TypeLabel( DevMenuType kind )
+{
+	string rest = kind.name
+	if ( rest.find( kind.base ) == 0 )
+		rest = rest.slice( kind.base.len() )
+	string words = DevMenu_Words( rest )
+	return words == "" ? "Standard" : words
+}
+
+string function DevMenu_Summary()
+{
+	string text = file.npcRole != "" ? DevMenu_Words( file.npcRole ) : ""
+	foreach ( DevMenuType kind in file.types )
+	{
+		if ( text == "" && kind.name == file.npcType )
+			text = DevMenu_ClassLabel( kind.base ) + ", " + DevMenu_TypeLabel( kind )
+	}
+	return text
+}
+
+void function DevMenu_SpawnClass( string base )
+{
+	array<DevMenuType> kinds
+	foreach ( DevMenuType kind in file.types )
+	{
+		if ( kind.base == base )
+			kinds.append( kind )
+	}
+	if ( kinds.len() == 1 )
+		SetupDevFunc( DevMenu_ClassLabel( base ), DevMenu_SpawnType, kinds[0].name )
+	else if ( kinds.len() > 1 )
+		DevMenu_Page( DevMenu_ClassLabel( base ), void function() : ( kinds ) {
+			array<string> used
+			foreach ( DevMenuType kind in kinds )
+			{
+				string label = DevMenu_TypeLabel( kind )
+				if ( used.contains( label ) )
+					label += " (" + kind.name + ")"
+				used.append( label )
+				SetupDevFunc( label, DevMenu_SpawnType, kind.name )
+			}
+		} )
+}
+
+void function DevMenu_SpawnRoles()
+{
+	foreach ( item in DevMenu_Rows( "outfit.json", "/roles" ) )
+	{
+		table row = expect table( item )
+		string id = string( row.id )
+		SetupDevFunc( DevMenu_Words( id ), DevMenu_SpawnRole, id )
+	}
+}
+
+void function DevMenu_SpawnType( var name )
+{
+	file.npcType = expect string( name )
+	file.npcRole = ""
+	DevMenu_SpawnNow( null )
+}
+
+// A role goes to the plain soldier, NPC Intellect gives him the body and the weapon of it.
+void function DevMenu_SpawnRole( var role )
+{
+	string first = ""
+	foreach ( DevMenuType kind in file.types )
+	{
+		if ( kind.base == SOLDIER_CLASS && ( first == "" || kind.name == SOLDIER_CLASS ) )
+			first = kind.name
+	}
+	if ( first == "" )
+		return
+	file.npcType = first
+	file.npcRole = expect string( role )
+	DevMenu_SpawnNow( null )
+}
+
+void function DevMenu_SpawnNow( var unused )
+{
+	bool fits = DevMenu_LookFits()
+	string call = "script DEV_NpcSpawn( "
+	array<string> who = [ file.npcType, file.npcRole, file.npcWeapon, file.npcSide ]
+	foreach ( string text in who )
+		call += "\"" + text + "\", "
+	call += file.npcCount
+	array<string> how = [ fits ? file.npcLook : "", fits ? file.npcSkin : "", file.npcState ]
+	foreach ( string text in how )
+		call += ", \"" + text + "\""
+	ClientCommand( call + " )" )
+}
+
+void function DevMenu_SpawnWeapon()
+{
+	DevMenu_PickWeapon( "His own", "" )
+	array<string> names
+	foreach ( DevMenuWeapon weapon in file.weapons )
+	{
+		names.append( weapon.name )
+		DevMenu_PickWeapon( weapon.name, weapon.weaponClass )
+	}
+	foreach ( string weaponClass in DevMenu_OtherWeapons() )
+	{
+		string name = DevMenu_WeaponName( weaponClass )
+		if ( name == "" || names.contains( name ) )
+			continue
+		names.append( name )
+		DevMenu_PickWeapon( name, weaponClass )
+	}
+}
+
+// What the roles and the kinds of NPCs carry.
+array<string> function DevMenu_OtherWeapons()
+{
+	array<string> found
+	foreach ( item in DevMenu_Rows( "outfit.json", "/roles" ) )
+	{
+		table row = expect table( item )
+		if ( !( "weapons" in row ) )
+			continue
+		foreach ( entry in expect array( row.weapons ) )
+		{
+			if ( typeof( entry ) != "array" )
+				continue
+			foreach ( name in expect array( entry ) )
+				found.append( string( name ) )
+		}
+	}
+	foreach ( DevMenuType kind in file.types )
+		found.append( kind.weapon )
+	array<string> once
+	foreach ( string name in found )
+	{
+		if ( name != "" && !once.contains( name ) )
+			once.append( name )
+	}
+	return once
+}
+
+// "" when this level does not have it: the game only knows the weapons it loaded.
+string function DevMenu_WeaponName( string weaponClass )
+{
+	try
+	{
+		string name = Localize( GetWeaponInfoFileKeyField_GlobalString( weaponClass, "printname" ) )
+		return name == "" ? weaponClass : name
+	}
+	catch ( error )
+	{
+	}
+	return ""
+}
+
+void function DevMenu_PickWeapon( string label, string weaponClass )
+{
+	DevMenu_Pick( label, void function() : ( label, weaponClass ) {
+		file.npcWeapon = weaponClass
+		file.npcWeaponName = label
+	} )
+}
+
+// An entry that sets 1 choice and goes back to the page that shows it.
+void function DevMenu_Pick( string label, void functionref() pick )
+{
+	SetupDevFunc( label, void function( var unused ) : ( pick ) {
+		pick()
+		BackOnePage_Activate()
+	} )
+}
+
+void function DevMenu_SpawnSide()
+{
+	array<string> sides = [ "enemy", "friendly", "neutral" ]
+	foreach ( string side in sides )
+	{
+		DevMenu_Pick( DevMenu_Words( side ), void function() : ( side ) {
+			file.npcSide = side
+		} )
+	}
+}
+
+void function DevMenu_SpawnCount()
+{
+	array<int> counts = [ 1, 2, 4, 8 ]
+	foreach ( int count in counts )
+	{
+		DevMenu_Pick( count == 1 ? "1" : "Squad of " + count, void function() : ( count ) {
+			file.npcCount = count
+		} )
+	}
+}
+
+void function DevMenu_SpawnState()
+{
+	DevMenu_PickState( "Normal", "" )
+	DevMenu_PickState( "Idle, ignores everybody", "idle" )
+	DevMenu_PickState( "Does not shoot", "holds_fire" )
+	DevMenu_PickState( "Frozen in place", "frozen" )
+}
+
+void function DevMenu_PickState( string label, string state )
+{
+	DevMenu_Pick( label, void function() : ( label, state ) {
+		file.npcState = state
+		file.npcStateName = label
+	} )
+}
+
+// ---- looks: the recolors and bodies that fit the picked kind
+
+void function DevMenu_SpawnLook()
+{
+	DevMenuLook original
+	original.label = "Original"
+	DevMenu_PickLook( original )
+	foreach ( DevMenuLook look in DevMenu_Looks() )
+		DevMenu_PickLook( look )
+}
+
+void function DevMenu_PickLook( DevMenuLook look )
+{
+	DevMenu_Pick( look.label, void function() : ( look ) {
+		file.npcLook = look.look
+		file.npcSkin = look.skin
+		file.npcLookName = look.label
+	} )
+}
+
+bool function DevMenu_LookFits()
+{
+	if ( file.npcLook == "" && file.npcSkin == "" )
+		return true
+	foreach ( DevMenuLook look in DevMenu_Looks() )
+	{
+		if ( look.look == file.npcLook && look.skin == file.npcSkin )
+			return true
+	}
+	return false
+}
+
+array<DevMenuLook> function DevMenu_Looks()
+{
+	array<DevMenuLook> looks
+	DevMenuType picked
+	foreach ( DevMenuType kind in file.types )
+	{
+		if ( kind.name == file.npcType )
+			picked = kind
+	}
+	if ( picked.name == "" )
+		return looks
+
+	foreach ( item in DevMenu_Rows( "outfit.json", "/skins" ) )
+	{
+		table row = expect table( item )
+		bool own = DevMenu_RowHas( row, picked.model )
+		if ( !own && ( picked.base != SOLDIER_CLASS || !DevMenu_IsSoldierRow( row ) ) )
+			continue
+		if ( !DevMenu_RowLoaded( row ) )
+			continue
+		string id = string( row.id )
+		array<string> skins
+		foreach ( skin, share in expect table( row.shares ) )
+			skins.append( string( skin ) )
+		skins.sort()
+		foreach ( string skin in skins )
+		{
+			if ( skin == "" && own )
+				continue // the original
+			string color = skin == "" ? "" : DevMenu_Words( skin )
+			string label = own ? color : DevMenu_Words( id ) + ( color == "" ? "" : ", " + color )
+			looks.append( DevMenu_NewLook( own ? "" : id, skin, label ) )
+		}
+	}
+
+	array<string> bodies = [ picked.model ]
+	foreach ( DevMenuType kind in file.types )
+	{
+		if ( kind.base != picked.base || kind.model == "" || bodies.contains( kind.model ) )
+			continue
+		bodies.append( kind.model )
+		looks.append( DevMenu_NewLook( kind.model, "", "Body of " + DevMenu_TypeLabel( kind ) ) )
+	}
+	return looks
+}
+
+DevMenuLook function DevMenu_NewLook( string look, string skin, string label )
+{
+	DevMenuLook made
+	made.look = look
+	made.skin = skin
+	made.label = label
+	return made
+}
+
+string function DevMenu_FileOf( string model )
+{
+	array<string> parts = split( model.tolower(), "/\\" )
+	return parts.len() == 0 ? "" : parts[parts.len() - 1]
+}
+
+bool function DevMenu_RowHas( table row, string model )
+{
+	string name = DevMenu_FileOf( model )
+	if ( name == "" )
+		return false
+	foreach ( item in expect array( row.models ) )
+	{
+		string part = string( item )
+		if ( part.find( ".rmdl" ) == -1 ? name.find( part ) != -1 : DevMenu_FileOf( part ) == name )
+			return true
+	}
+	return false
+}
+
+// The models of the row that a soldier can wear: a kind of soldier has 1 of them.
+bool function DevMenu_IsSoldierRow( table row )
+{
+	foreach ( DevMenuType kind in file.types )
+	{
+		if ( kind.base == SOLDIER_CLASS && DevMenu_RowHas( row, kind.model ) )
+			return true
+	}
+	return false
+}
+
+bool function DevMenu_RowLoaded( table row )
+{
+	array<string> routes
+	foreach ( item in expect array( row.models ) )
+	{
+		if ( string( item ).find( ".rmdl" ) != -1 )
+			routes.append( string( item ) )
+	}
+	if ( "swap" in row )
+	{
+		foreach ( key, route in expect table( row.swap ) )
+			routes.append( string( route ) )
+	}
+	foreach ( string route in routes )
+	{
+		try
+		{
+			if ( expect bool( NpcIntellect_Call( "actuation.model_loaded", { model = route } ) ) )
+				return true
+		}
+		catch ( error )
+		{
+			printt( "Dev menu:", error )
+		}
+	}
+	return false
 }
 
 // ---- NPC tests
@@ -138,6 +625,7 @@ void function DevMenu_Npc()
 	DevMenu_Page( "Body and mind", DevMenu_Npc_BodyAndMind )
 	DevMenu_Page( "Movement, doors, ropes", DevMenu_Npc_MovementDoorsRopes )
 	DevMenu_Page( "Animations", DevMenu_Npc_Animations )
+	DevMenu_Page( "Skins", DevMenu_Npc_Skins )
 	DevMenu_Page( "Console output", DevMenu_Npc_ConsoleOutput )
 }
 
@@ -201,7 +689,7 @@ void function DevMenu_Npc_StealthAndSecurity()
 void function DevMenu_Npc_RolesAndEquipment()
 {
 	DevMenu_Test( "1 soldier of each role", "TestRoles()" )
-	DevMenu_Choices( "2 enemies of 1 role", "TestRole", [ "rifleman", "marksman", "sniper", "lmg", "smg", "shotgunner", "anti_titan", "demolitionist", "comms", "medic", "crowd_control", "amped_wall", "captain" ] )
+	DevMenu_Ids( "2 enemies of 1 role", "TestRole", "outfit.json", "/roles" )
 	DevMenu_Test( "Ranks and experience", "TestRanks()" )
 	DevMenu_Test( "Soldier made captain", "TestCaptain()" )
 	DevMenu_Test( "Sniper takes a vantage point", "TestSniper()" )
@@ -290,6 +778,13 @@ void function DevMenu_Npc_Animations()
 	DevMenu_Choices( "1 use", "TestClip", [ "dying", "flinch", "stunned", "dodge", "turn", "roll", "brace", "cower", "startled", "near_miss", "cloak_seen", "leapt_over", "flee", "signal", "signal_layer", "ACT_SIGNAL_ACKNOWLEDGE", "ACT_SIGNAL_FORWARD", "ACT_SIGNAL_GROUP", "ACT_SIGNAL_SALUTE", "salute", "corner", "cover_run", "traverse", "search", "idle_casual", "idle_talk", "idle_seated", "idle_console", "casual_act", "casual_walk", "arrive", "move", "stand", "fire", "reload", "melee", "place_device", "room", "room_pair", "breach", "room.breach", "melee_pair", "body", "body_pair", "captive", "ride", "flinch_layer", "gesture" ] )
 }
 
+void function DevMenu_Npc_Skins()
+{
+	DevMenu_Ids( "All looks side by side", "TestSkins", "outfit.json", "/skins" )
+	DevMenu_Test( "Who spawns next wears any skin", "TestSkinMix( true )" )
+	DevMenu_Test( "Who spawns next wears the original", "TestSkinMix( false )" )
+}
+
 void function DevMenu_Npc_ConsoleOutput()
 {
 	DevMenu_Test( "List of commands", "NpcHelp()" )
@@ -300,37 +795,4 @@ void function DevMenu_Npc_ConsoleOutput()
 	DevMenu_Test( "Script reference", "NpcReference()" )
 	DevMenu_Test( "Mark for the debugger", "DebugMark()" )
 	DevMenu_Test( "Debugger report", "DebugReport()" )
-}
-
-// ---- skins of the ported models
-
-// The rows and names of "skins" in outfit.json.
-void function DevMenu_Skins()
-{
-	DevMenu_Test( "Remove what the tests spawned", "NpcCleanup()" )
-	DevMenu_Skin( "IMC Grunts", "imc_grunt", [ "Blackout", "Desert", "Militia colors" ] )
-	DevMenu_Skin( "Militia Grunts", "militia_grunt", [ "IMC colors", "Night raid", "Desert", "Winter" ] )
-	DevMenu_Skin( "Grunt Specialist", "grunt_specialist", [ "Blackout", "Desert", "IMC gray", "Navy" ] )
-	DevMenu_Skin( "Titanfall 1 Militia Grunts", "tf1_militia_grunt", [ "imc_field", "imc_urban", "imc_dark" ] )
-	DevMenu_Skin( "Spectres", "spectre", [ "Arctic", "Desert", "Militia", "Riot" ] )
-	DevMenu_Skin( "Stalker", "stalker", [ "IMC white", "Militia", "Blackout", "Desert", "Navy" ] )
-	DevMenu_Skin( "Reaper", "reaper", [ "Blackout", "Militia", "Desert", "Navy" ] )
-	DevMenu_Skin( "Tick", "tick", [ "IMC white", "Blackout", "Militia", "Hazard" ] )
-	DevMenu_Skin( "Marvin", "marvin", [ "Medical white", "IMC slate", "Militia", "Rescue red", "Blackout" ] )
-	DevMenu_Skin( "Attack drones", "attack_drone", [ "Militia", "Blackout", "Desert", "Hazard" ] )
-	DevMenu_Skin( "Worker drone", "worker_drone", [ "White", "Militia", "Red", "Navy" ] )
-	DevMenu_Skin( "Sentry turrets", "sentry_turret", [ "Militia", "IMC white", "Blackout", "Navy" ] )
-	DevMenu_Skin( "Heavy turrets", "heavy_turret", [ "Militia", "Desert", "Blackout" ] )
-	DevMenu_Test( "Who spawns next wears any skin", "TestSkinMix( true )" )
-	DevMenu_Test( "Who spawns next wears the original", "TestSkinMix( false )" )
-}
-
-void function DevMenu_Skin( string label, string row, array<string> skins )
-{
-	DevMenu_Page( label, void function() : ( row, skins ) {
-		DevMenu_Test( "All looks side by side, original first", "TestSkins( \"" + row + "\", \"every\" )" )
-		DevMenu_Test( "Original", "TestSkins( \"" + row + "\", \"\" )" )
-		foreach ( string skin in skins )
-			DevMenu_Test( skin, "TestSkins( \"" + row + "\", \"" + skin + "\" )" )
-	} )
 }

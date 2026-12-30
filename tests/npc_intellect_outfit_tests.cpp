@@ -488,7 +488,11 @@ void body_tests()
           "outfit: whose skin says who he is");
     check(role_of("models/humans/grunts/imc_grunt_shield_captain.rmdl", "").empty() &&
               role_of("models/humans/grunts/imc_grunt_rifle.rmdl", "").empty(),
-          "outfit: the bodies of Titanfall 2 say nothing");
+          "outfit: a body that several roles wear says nothing");
+    check(role_of("models/humans/grunts/imc_grunt_lmg.rmdl", "") == "lmg" &&
+              role_of("mdl/ports/mlt_grunt_smg_412ed3d1/mlt_grunt_smg.rmdl", "") == "smg" &&
+              role_of("mdl/ports/imc_grunt_shotgun_87399b27/imc_grunt_shotgun.rmdl", "") == "shotgunner",
+          "outfit: a body made for 1 weapon gets the role of that weapon");
 
     check(role_of("models/humans/imc_pilot/male_dm/imc_pilot_male_dm.rmdl", "") == "sniper" &&
               book.ability(1, settings.cloak.ability),
@@ -540,7 +544,8 @@ void joining_body_tests()
     };
     for (const BodyRow& row : settings.bodies)
     {
-        check(!row.type.empty(), ("outfit: soldiers of a normal squad can get the body, " + row.id).c_str());
+        if (row.type.empty())
+            continue; // only for whoever has the body already
         double others = 1;
         for (const BodyRow& other : settings.bodies)
             if (other.role == row.role && other.beside == row.beside)

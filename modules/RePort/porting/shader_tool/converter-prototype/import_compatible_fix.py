@@ -314,6 +314,7 @@ def import_reflected_fix(
             ({'alphaedgefadeexponent': 152, 'alphaedgefadeinner': 156, 'alphaedgefadeouter': 160}, 'RESOURCE_RIM_FADE'),
             ({'alphadistancefadescale': 168, 'alphadistancefadebias': 172}, 'RESOURCE_DISTANCE_FADE'),
             ({'uvdistortion2intensity': 112}, 'RESOURCE_SECOND_WARP'),
+            ({'tsaadepthalphathreshold': 208}, 'RESOURCE_TRANSLUCENT_ALPHA_DISCARD'),
             ({'emissiveedgefadeexponent': 132, 'emissiveedgefadeinner': 136, 'emissiveedgefadeouter': 140}, 'RESOURCE_EMISSIVE_RIM'),
         ]:
             if group.keys() <= fields.keys() - carried:

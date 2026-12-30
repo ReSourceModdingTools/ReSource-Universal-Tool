@@ -17,6 +17,7 @@ HOOKS = {
     'opacityMultiplyTexture': 'RESOURCE_OPACITY_UV',
     'emissiveTexture': 'RESOURCE_EMISSIVE_UV',
     'emissiveMultiplyTexture': 'RESOURCE_EMISSIVE_MULTIPLY_UV',
+    'detailTexture': 'RESOURCE_DETAIL_COLOR_UV',
 }
 WARPS = {'uvDistortionTexture', 'uvDistortion2Texture'}
 OPERAND = re.compile(r'(-?)(\|?)([a-z]+)(\d*)(?:\[(\d+)\])?(?:\.([xyzw]+))?(?:\(([^)]*)\))?\|?')

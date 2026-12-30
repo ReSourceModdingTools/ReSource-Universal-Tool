@@ -56,6 +56,15 @@ def flat(route, read):
     return own
 
 
+def values(tree):
+    """Every value of the settings."""
+    for _, value in tree.values():
+        if isinstance(value, dict):
+            yield from values(value)
+        else:
+            yield value
+
+
 def edited(tree, words, change):
     """words {value: value} everywhere, then change {key: value, a block of changes, or None to remove}."""
     def swap(tree):

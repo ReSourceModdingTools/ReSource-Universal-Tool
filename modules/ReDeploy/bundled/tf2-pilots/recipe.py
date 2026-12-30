@@ -33,6 +33,7 @@ from pilot_menu import scene, stock  # noqa: E402
 from pilots import character_models, config_edits, movement_profile, pilot_classes, script_edits  # noqa: E402
 from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
 from weapons import damage_numbers  # noqa: E402
+from weapons.assets import effect_names  # noqa: E402
 from weapons.sequence_effects import SequenceEffects  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
@@ -71,16 +72,21 @@ def season3_script(text, change):
     return text.replace('\n', newline)
 
 
-def ability_texts(job, files):
-    """{path below the mod folder: (text, encoding)} of the files the abilities bring, still with source routes."""
+def ability_texts(job, files, effects=()):
+    """{path below the mod folder: (text, encoding)} of the files the abilities bring, still with source routes.
+
+    effects: every effect of the source game. Weapons start the converted ones, not what Season 3 has under the same name."""
     plain, out = (b'', 'utf-8', 'surrogateescape'), {}
     folder = job.output / ABILITIES
     for path in folder.rglob('*nut'):
         out[path.relative_to(folder).as_posix()] = texts.decode(path.read_bytes())
     # a weapon calls our copy of a script by the name it has there, also when the callback comes from a #base file
     names = {old: new for change in edits('scripts.json').values() for old, new in change.get('words', {}).items()}
+    converted = {name.casefold(): f'{NAMESPACE}/{name}' for name in effects}
     for route, row in edits('weapons.json').items():
-        tree = config_edits.edited(config_edits.flat(row['source'], files.text), names, row['change'])
+        settings = config_edits.flat(row['source'], files.text)
+        words = names | {value: converted[value.casefold()] for value in config_edits.values(settings) if value.casefold() in converted}
+        tree = config_edits.edited(settings, words, row['change'])
         out[route] = config_edits.text(config_edits.with_suppressed(tree)), plain
     for route, change in edits('scripts.json').items():
         place = route if route.startswith('scripts/vscripts/') else 'overrides/' + route
@@ -199,7 +205,7 @@ def build(job):
 
     # The abilities come first: a changed Season 3 file stops the job before the long part.
     job.report('Reading the abilities of Titanfall 2')
-    made = ability_texts(job, files)
+    made = ability_texts(job, files, effect_names(files))
     season3_texts(job, files)
     ours = [value for words in edits('season3-weapons.json').values() for value in words.values()]
     ours += [value for row in edits('season3-scripts.json').values() for value in row.get('words', {}).values()]

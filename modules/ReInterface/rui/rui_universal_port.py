@@ -108,6 +108,27 @@ def _by_name_pool(manifests, folder):
 
 
 @rut_job_log.tracked('atlas pack', name=2, note=lambda r, *a, **k: f'{len(r)} packages')
+def pack_pictures(pictures, output, name):
+    """The paks with these pictures, {image name: (width, height, RGBA pixels)}, on 1 sheet."""
+    edge = 4  # the empty border that keeps a picture apart from the next one
+    side = max(width for width, _, _ in pictures.values()) + 2 * edge
+    sheet, images = bytearray(side * edge * 4), []
+    for path, (width, height, pixels) in pictures.items():
+        images.append(dict(path=path, posX=edge, posY=len(sheet) // (side * 4), width=width, height=height))
+        for row in range(height):
+            sheet += bytes(edge * 4) + pixels[row * width * 4 : (row + 1) * width * 4] + bytes((side - edge - width) * 4)
+        sheet += bytes(side * edge * 4)
+    header = struct.pack('<4s7I44x2I4s20x5I', b'DDS ', 124, 0x100F, len(sheet) // (side * 4), side, side * 4, 0, 1, 32, 4, b'DX10', 0x1000, 0, 0, 0, 0)
+    header += struct.pack('<5I', 29, 3, 0, 1, 0)  # RGBA8 sRGB, 2D
+    output, atlas = Path(output), Path(f'texture/atlases/{name}')
+    (output / atlas).parent.mkdir(parents=True, exist_ok=True)
+    (output / atlas.with_suffix('.dds')).write_bytes(header + sheet)
+    entry = dict(_type='uimg', _path=f'ui_image/atlases/{name}.rpak', atlas=f'{atlas.as_posix()}.rpak', unkCount=0, images=images)
+    recipe = output / f'{name}_pictures.json'
+    recipe.write_text(json.dumps(dict(name=name, version=8, keepDevOnly=True, assetsDir=str(output), files=[entry])), encoding='utf-8')
+    return [output / 'paks/Win64' / pak for pak in pack_atlases([recipe], output, name)]
+
+
 def pack_atlases(recipes, output, name):
     """Pack UIMG recipes into as few atlases as their formats allow. Returns the packages in load order."""
     paks, manifests, groups, sheets = output / 'paks/Win64', [], {}, {}

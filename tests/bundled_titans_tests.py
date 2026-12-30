@@ -369,6 +369,23 @@ class OlderGame(unittest.TestCase):
         # The kit for a Titanfall is the third passive of a loadout.
         self.assertIn("PASSIVES = ['', '', 'pas_bubbleshield']", recipe)
 
+    def test_the_icons_of_titanfall_1_come_from_its_hud_script(self):
+        recipe = runpy.run_path(str(ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay/recipe.py'))
+        script = ('const HUD_DPAD_TITAN_FOLLOW_MATERIAL = "HUD/follow"\nconst HUD_DPAD_TITAN_GUARD_MATERIAL = "HUD/guard"\n'
+                  'const HUD_OGRE_CORE_BUILDING_ICON_MATERIAL = "HUD/a"\nconst HUD_OGRE_CORE_ICON_MATERIAL = "HUD/b"\n')
+        self.assertEqual(recipe['icons_of']('ogre', script), {
+            'core_building_icon': 'HUD/a', 'core_ready_icon': 'HUD/b', 'hud_follow_icon': 'HUD/follow', 'hud_guard_icon': 'HUD/guard'})
+        header = bytearray(80)
+        struct.pack_into('<4s3I2HI2H', header, 0, b'VTF\0', 7, 2, 80, 2, 1, 0, 1, 0)
+        struct.pack_into('<IBI2BH', header, 52, 0, 1, 0xFFFFFFFF, 0, 0, 1)
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / 'materials/vgui/hud').mkdir(parents=True)
+            (folder / 'materials/vgui/hud/a.vtf').write_bytes(bytes(header) + bytes([0, 0, 0, 255, 50, 100, 0, 255]))
+            for extra, pixels in (('', [0, 0, 0, 255, 50, 100, 0, 255]), ('"$additive" "1"', [0, 0, 0, 0, 127, 255, 0, 100])):
+                (folder / 'materials/vgui/hud/a.vmt').write_text('"Basic" { "$basetexture" "vgui\\HUD\\a" ' + extra + ' }')
+                self.assertEqual(recipe['picture'](folder, 'hud/a'), (2, 1, bytes(pixels)))
+
     def test_the_effects_the_scripts_name_are_the_ones_that_get_converted(self):
         folder = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay'
         recipe = runpy.run_path(str(folder / 'recipe.py'))

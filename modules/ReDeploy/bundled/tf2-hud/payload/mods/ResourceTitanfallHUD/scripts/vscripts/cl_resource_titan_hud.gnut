@@ -13,6 +13,7 @@ global function ResourceTitanHUD_GetTitanName
 global function ResourceTitanHUD_GetNameOfTitan
 global function ResourceTitanHUD_GetUpgradeLine
 global function ResourceTitanHUD_GetCoreIcon
+global function ResourceTitanHUD_GetIconOfTitan
 global function ResourceTitanHUD_FlashEnergyNeeded
 global function ResourceTitanHUD_HasStatusEffect
 global function ResourceTitanHUD_CreateCockpitBody
@@ -264,8 +265,10 @@ string function ResourceTitanHUD_GetUpgradeLine( entity player, int index )
 asset function ResourceTitanHUD_GetCoreIcon( entity player, bool active, bool ready )
 {
     string name = ResourceTitanHUD_GetTitanName( player )
-    if ( !ResourceTitanData_Has( name ) )
+    if ( name == "" )
         return $""
+    if ( !ResourceTitanData_Has( name ) )
+        return GetGlobalSettingsStringAsAsset( player.GetPlayerSettings(), ready ? "core_ready_icon" : "core_building_icon" )
     if ( active && name == UPGRADING_TITAN )
     {
         int step = GetUpgradeCount( player )
@@ -277,6 +280,17 @@ asset function ResourceTitanHUD_GetCoreIcon( entity player, bool active, bool re
     }
     ResourceTitan titan = ResourceTitanData_Get( name )
     return ready ? titan.coreReadyIcon : titan.coreBuildingIcon
+}
+
+// The icon of a Titan without its pilot, for following or for guarding. A Titan of another mod names its icons in its settings.
+asset function ResourceTitanHUD_GetIconOfTitan( entity titan, bool guard )
+{
+    string name = ResourceTitanHUD_GetNameOfTitan( titan )
+    if ( name == "" )
+        return $""
+    if ( !ResourceTitanData_Has( name ) )
+        return GetGlobalSettingsStringAsAsset( GetSoulPlayerSettings( titan.GetTitanSoul() ), guard ? "hud_guard_icon" : "hud_follow_icon" )
+    return guard ? ResourceTitanData_Get( name ).guardIcon : ResourceTitanData_Get( name ).followIcon
 }
 
 // ---------------------------------------------------------------- shared energy
@@ -496,6 +510,8 @@ void function RunDemo( entity player, string name )
         RuiSetInt( screens[0], "numHealthSegments", titan.health / titan.healthPerSegment )
         foreach ( int i in [ 0, 2 ] )
         {
+            if ( screens[i] == null )
+                continue
             RuiSetFloat( screens[i], "dashFrac", dash )
             RuiSetInt( screens[i], "numDashSegments", titan.dashes )
         }

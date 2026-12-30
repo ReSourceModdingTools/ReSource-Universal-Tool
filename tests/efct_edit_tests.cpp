@@ -85,8 +85,34 @@ void registration_order(const EfctDefinition &parent_first)
     check(!order_for_registration(after_child, resident) && after_child.elements[1].name == child.name,
           "the shipped order stays when the child is an earlier effect");
 }
+// A file that cannot be read says which element and which value is wrong.
+void refused_json(const EfctDefinition &source)
+{
+    const auto good = to_pack_json(std::span(&source, 1));
+    const auto refused = [&](const std::string &from, const std::string &to, const std::string &reason) {
+        auto bad = good;
+        const auto at = bad.find(from);
+        check(at != std::string::npos, "refused JSON test value");
+        bad.replace(at, from.size(), to);
+        std::string error;
+        try
+        {
+            from_pack_json(bad);
+        }
+        catch (const std::exception &e)
+        {
+            error = e.what();
+        }
+        check(error.find(reason) != std::string::npos, "JSON error does not say '" + reason + "': " + error);
+    };
+    const auto max = "\"maximumParticles\":" + std::to_string(source.elements[0].maximum_particles);
+    refused(max, "\"maximumParticles\":\"many\"", source.elements[0].name + ": Invalid maximumParticles");
+    refused("\"headerHex\":\"", "\"headerHex\":\"0", source.elements[0].name + ": EFCT hex field has an odd number of digits");
+    refused("\"guid\":\"0x", "\"guid\":\"0xzz", "Invalid EFCT guid");
+}
 void round_trip(const EfctDefinition &source)
 {
+    refused_json(source);
     const auto back = from_pack_json(to_pack_json(std::span(&source, 1)));
     check(back.size() == 1, "pack JSON effect count");
     same(source, back[0], true, "pack JSON");

@@ -144,6 +144,26 @@ class InAndOut(unittest.TestCase):
         for name in ('ForceScriptedEmbark', 'TitanEmbark_PlayerEmbarks', 'PlayerDisembarksTitanWithSequenceFuncs'):
             self.assertTrue(any('HolsterViewModelAndDisableWeapons( player, true )' in t for t in self.edits(name)), name)
 
+    def test_a_pilot_with_0_1_or_2_guns_gets_every_weapon_back_in_its_slot(self):
+        """Runs the edited statements: the melee weapon is a main weapon too, in the slot after the guns."""
+        slot = re.search(r'sw\.inventoryIndex = (.+?)(?: //.*)?$', '\n'.join(self.edits('StoreWeapons')), re.M).group(1)
+        given = '\n'.join(self.edits('GiveWeaponsFromStoredArray'))
+        start = int(re.search(r'int activeWeaponSlot = (-?\d+)', given).group(1))
+        when, then = re.search(r'if \( (.+) \)\s+activeWeaponSlot = (.+)', given).groups()
+        when = when.replace('||', 'or')
+        melee = 2
+        for guns in ((), (0,), (1,), (0, 1)):
+            for held in (*guns, melee, None):  # None: an ability is in the hand
+                stored = [SimpleNamespace(inventoryIndex=eval(slot, {'i': i, 'weapon': SimpleNamespace(GetInventoryIndex=lambda s=s: s)}),
+                                          activeWeapon=s == held) for i, s in enumerate((*guns, melee))]
+                self.assertEqual([w.inventoryIndex for w in stored], [*guns, melee])
+                active = start
+                for i, weapon in enumerate(stored):
+                    values = {'i': i, 'storedWeapon': weapon, 'activeWeaponSlot': active}
+                    if eval(when, values):
+                        active = eval(then, values)
+                self.assertEqual(active, held if held is not None else (*guns, melee)[0], (guns, held))
+
     def test_a_ride_puts_weapons_away_once_and_gives_them_back_once(self):
         text = (self.SCRIPTS / 'sv_resource_tf2_titan_rodeo.gnut').read_text('utf-8')
         thread = self.function('sv_resource_tf2_titan_rodeo.gnut', 'HoldWeaponsBack')

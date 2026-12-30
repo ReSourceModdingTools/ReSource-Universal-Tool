@@ -52,6 +52,7 @@
     },
     {
       "id": "reload",
+      "better": "lower",
       "label": "Reload",
       "expr": "reload_time",
       "unit": "s",
@@ -59,6 +60,7 @@
     },
     {
       "id": "ads_time",
+      "better": "lower",
       "label": "ADS time",
       "expr": "zoom_time_in",
       "unit": "s",

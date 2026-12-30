@@ -385,6 +385,19 @@ bool save(Ui &u, bool as)
     RSR_TUT_EVENT("reconnect.saved");
     return true;
 }
+bool confirm_close(HWND owner)
+{
+    auto &u = view();
+    if (!u.open || !u.dirty || (!u.path.empty() && ui::tutorial::in_workspace(path_utf8(u.path))))
+        return true;
+    const int answer = MessageBoxW(owner, L"The prompts have unsaved changes. Save them first?", L"ReConnect",
+                                   MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDNO || (answer == IDYES && save(u, false)))
+        return true;
+    state().page = ReConnectPage;
+    state().workspace = true;
+    return false;
+}
 void open_file(Ui &u, const std::string &path)
 {
     J d;

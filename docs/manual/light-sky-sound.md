@@ -24,9 +24,9 @@ Light on walls is calculated when the map is baked. After you change a light, ba
 | `_distance` | Where the light ends, used when the key above is empty |
 | `_fifty_percent_distance` | Where half of the light is left |
 | `_half_bright_fraction` | The same as a part of the whole distance |
-| `_cone` | Outer angle of a spot, at most 85 |
+| `_cone` | Outer angle of a spot, measured from the middle, above 0 and up to 90 |
 | `_inner_cone` | Angle inside which it is fully bright |
-| `_exponent` | How soft the edge of a spot is. 1 when not set |
+| `_exponent` | How soft the edge of a spot is. Above 1 is softer. 1 when not set |
 | `pitch` | Up and down. Here a negative number looks down |
 
 `pitch` is the other way round than in `angles`. See [Angles](units-and-formulas.md#directions-and-angles).
@@ -38,11 +38,10 @@ Light on walls is calculated when the map is baked. After you change a light, ba
 | `angles`, `pitch` | Where the sun shines to |
 | `_light` | Colour and brightness of the sun |
 | `_ambient` | Colour and brightness of the sky light |
-| `SunSpreadAngle` | How soft the edges of shadows are |
-| `sun_highlight_size` | Size of the shine of the sun on smooth things |
 | `cloudmask`, `cloudoffset` | A texture for the shadows of clouds |
 
 - Use 1 `light_environment`.
+- `SunSpreadAngle` and `sun_highlight_size` are not read by the game. They were meant for the program that builds the map. An effect with RUT was not found.
 - The sun and the sky light come only through surfaces with the material `tools/toolsskybox`.
 - If the texture in `cloudmask` is missing, light and fog turn pink (seen in the game).
 - A script on the player's computer can change the strength while playing: `GetLightEnvironmentEntity().ScaleSunSkyIntensity( 0.5, 0.8 )` gives half the sun and 80 percent of the sky.
@@ -70,7 +69,7 @@ Example: a mountain 500,000 units away and 80,000 units high becomes 500 units a
 | `foghalfdisttop`, `foghalfdistbottom` | Distance at which it has half its thickness, high up and low down |
 | `fogztop`, `fogzbottom` | What counts as high up and low down |
 | `fogdircolor`, `fogdircolorstrength`, `fogdirhalfangle` | Other colour when you look towards the sun |
-| `forceontosky` | How much the sky gets too |
+| `forceontosky` | 1 lets the fog cover the sky too |
 
 Keys that start with `vl_` are for light beams in the fog. The colour `vl_color` goes from 0 to 1, not to 255.
 
@@ -89,7 +88,7 @@ These keys and classes from other games do nothing in Season 3: `disableWhenVfog
 | `exclusive` | Turns the others off |
 
 - At most 3 can be active at the same time.
-- The file must have the exact size: a `.raw_hdr` file 143,752 bytes, a `.raw` file 98,304 bytes. Any other size stops the game.
+- The file must have the exact size: a `.raw_hdr` file 143,752 bytes, a `.raw` file 98,304 bytes. A `.raw_hdr` file of another size stops the game.
 
 ## Reflections
 
@@ -110,7 +109,7 @@ Players, weapons and props get their light from light probes. RUT places them wh
 
 | Key | What it does |
 |---|---|
-| `soundName` | Name of the sound event, shorter than 64 characters |
+| `soundName` | Name of the sound event |
 | `radius` | How far it is heard. 0 uses the range of the event itself |
 | `enabled` | 1 plays from the start |
 
@@ -121,7 +120,7 @@ Players, weapons and props get their light from light probes. RUT places them wh
 | `soundscape_name` | A name for it |
 | `play_event` | Sound event that plays inside |
 | `environment` | The kind of echo |
-| `priority` | Where 2 areas overlap, the highest number wins |
+| `priority` | Where areas overlap, the highest number wins. Areas with the same number share |
 | `fade_dist` | Distance over which it fades |
 | `occlusion_adjustment` | Changes how much walls take away |
 | `floor_occlusion_base`, `floor_occlusion_incremental` | How much floors take away |
@@ -129,7 +128,8 @@ Players, weapons and props get their light from light probes. RUT places them wh
 - It fades in over 2 seconds and out over 4 seconds.
 - A map can have at most 128 kinds of echo. The first is called `default`.
 - An area can have at most 32 floors.
-- `env_soundscape` from other Source games is silent in Season 3.
+- Every text here has at most 63 characters.
+- Do not use `env_soundscape` from other Source games. Whether it does anything in Season 3 is [not known](gaps.md#not-known).
 - The keys `floor_skip` and `allow_delegate_occlusion` are not read.
 
 ### Your own sounds

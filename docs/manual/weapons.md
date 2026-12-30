@@ -34,7 +34,7 @@ WeaponData
 
 - `#base` takes over everything from another file. What you write yourself wins.
 - A setting name that the game does not know stops the game with an error.
-- A base can have the blocks `MP_BASE`, `SP_BASE` and `PVE_BASE` for different kinds of match.
+- A weapon file can have the blocks `MP_BASE`, `SP_BASE` and `PVE_BASE`. `SP_BASE` counts in single player, `MP_BASE` in every other match, and `PVE_BASE` on top of that in PVE.
 - `UiData1`, `UiData2` and so on set up the screens on the gun. `RUI_CrosshairData` sets up the crosshair.
 
 "Clip" in a setting name means the magazine.
@@ -46,8 +46,9 @@ WeaponData
 | Setting | What it does | When not set |
 |---|---|---|
 | `fire_rate` | Shots per second | 1.0 |
-| `fire_mode` | Automatic, semi-auto and so on | |
-| `burst_fire_count` | Shots in a burst | |
+| `fire_mode` | The slot the weapon is used from: `automatic`, `offhand`, `offhandHybrid`, `offhandInstant`, `offhandMelee` | |
+| `is_semi_auto` | 1 fires 1 shot per press | |
+| `burst_fire_count` | Shots in a burst. 0 is no burst | 0 |
 | `projectiles_per_shot` | Pellets per shot. More than 12 stops the game | 1 |
 | `ammo_per_shot` | Ammo per shot | 1 |
 | `ammo_clip_size` | Size of the magazine | -1 |
@@ -59,8 +60,8 @@ WeaponData
 | `damage_near_value`, `damage_near_distance` | Damage up to this distance | not used |
 | `damage_far_value`, `damage_far_distance` | Damage from this distance on | not used |
 | `damage_very_far_value`, `damage_very_far_distance` | A third step | not used |
-| `damage_falloff_type` | 0 straight line, 1 fast at first | 0 |
-| `damage_inverse_distance` | How fast it drops with type 1. Must be set | -1 |
+| `damage_falloff_type` | `linear` straight line, `inverse` fast at first. It is a word, not a number | `linear` |
+| `damage_inverse_distance` | How fast it drops with `inverse`. Must be set then | -1 |
 | `damage_headshot_scale` | Headshot | 1.5 |
 | `damage_shield_scale` | Against shields | 1 |
 | `damage_unshielded_scale` | Against a target without a shield | 1 |
@@ -77,7 +78,11 @@ WeaponData
 | `spread_decay_rate` | How fast it gets smaller again, degrees per second | 5 |
 | `spread_decay_delay` | Seconds before that starts | 0.1 |
 
-The other spread settings are -1 when they are not set.
+When the others are not set:
+
+- For another stance, such as `spread_stand_ads`, and those that start with `spread_crouch_` or `spread_air_`: -1.
+- `spread_moving_increase_rate` and `spread_moving_decay_rate`: 75.
+- `spread_time_to_max`, and those that start with `spread_kick_on_fire_` or `spread_max_kick_`: 0.
 
 ### Aiming
 
@@ -153,7 +158,7 @@ A weapon file can name script functions that run when something happens. The set
 4. Give it with `player.GiveWeapon`, or `player.GiveOffhandWeapon` for an ability.
 
 - The RPAK must be loaded before `PrecacheWeapon` runs.
-- `RegisterWeaponForUse( name )` precaches it and also makes its name known as a cause of damage. There is room for only 2 more damage causes from mods before the message that shows a hit fails.
+- `RegisterWeaponForUse( name )` precaches it and also looks its name up in `eDamageSourceId`, the scripts' list of causes of damage. A new name that is not in the list is a script error, so use `PrecacheWeapon` for it. There is room for only 2 more damage causes from mods before the message that shows a hit fails.
 - The game can hold 255 weapon types in total. See [Limits: weapons](limits.md#weapons).
 
 To test a change without a restart, use `weapon_reparse` in the console.

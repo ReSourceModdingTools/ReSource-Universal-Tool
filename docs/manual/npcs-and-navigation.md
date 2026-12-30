@@ -2,7 +2,7 @@
 
 [Back to the contents](README.md)
 
-What an NPC needs to exist, to move and to fight.
+What an NPC needs to exist, to move and to fight. These facts were read from the game's code, scripts and maps. Most were not tested 1 by 1 in the game.
 
 The NPC Intellect plugin adds a lot of behaviour. It is described in [NPC Intellect features](../npc_intellect_features.md) and [NPC Intellect scripting](../npc_intellect_scripting.md), and not repeated here.
 
@@ -33,7 +33,7 @@ Navigation is made once per body size. Make only the sizes that your NPCs need.
 
 ## Links: how NPCs jump and climb
 
-A link connects 2 places that are not joined by floor. The kind of link must fit the height and the distance.
+A link connects 2 places that are not joined by floor. The table shows the heights and distances of most links that Respawn made for the small size in King's Canyon. They were measured there and are not hard limits. ReBuild takes the first kind that fits, or else the closest.
 
 | Kind | Height | Distance |
 |---|---|---|
@@ -52,7 +52,7 @@ A link connects 2 places that are not joined by floor. The kind of link must fit
 | 20 Steep climb | 208 to 367 | 230 to 390 |
 | 21 High climb | 404 to 616 | 460 to 680 |
 
-The radius of a link can be 1 to 512.
+In ReBuild the radius of a link can be 1 to 512.
 
 Example: a wall of 128 units with 100 units between the 2 points fits kind 8, a wall climb.
 
@@ -75,11 +75,11 @@ NPCs can also be linked to a path without the plugin. Then the AI Patrols plugin
 
 ## Squads
 
-NPCs with the same `squadname` fight together: they share what they see and take different places. In a script: `SetSpawnOption_SquadName( npc, "alpha" )` before the spawn.
+NPCs with the same `squadname` are 1 squad. What a squad shares was [not confirmed](gaps.md#not-known). In a script: `SetSpawnOption_SquadName( npc, "alpha" )` before the spawn.
 
-## Spawn distance
+## Distance to players
 
-The scripts that spawn NPCs around players work with 3 rings: 1000, 2000 and 3000 units.
+The game sorts the threats around a player into 3 rings: 1000, 2000 and 3000 units. They are not spawn distances. A script that spawns NPCs sets its own.
 
 ## When an NPC does nothing
 

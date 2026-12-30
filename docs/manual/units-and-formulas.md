@@ -4,6 +4,8 @@
 
 How the game measures things, and how to work out the number you need. Every formula has a worked example.
 
+The formulas were read from the game's code. The examples are calculated, not measured in the game.
+
 ## Distance
 
 The game measures in units. 1 unit is 1 inch.
@@ -60,7 +62,9 @@ These are the values of a normal Season 3 player. Speeds are in units per second
 | Standing height, eye height | 80, 70 | 72, 60 |
 | Speed limit for anything that flies (`sv_maxvelocity`) | 34,000 | 12,100 |
 
-The game does not remember a jump press made too early. The jump must be pressed when it can happen.
+The player values come from the settings files of a Season 3 installation with mods. They were not compared with an untouched one. A mod can change them.
+
+The game does not remember a jump press made too early. The jump must be pressed when it can happen. A jump still works up to 0.2 s after the player leaves the ground.
 
 Player movement is worked out on the player's computer and on the server. A movement value must be the same on both. If it is not, the player jerks back.
 
@@ -131,7 +135,7 @@ Example: a move of 0.24 s. A quarter is 0.06 s, so use 0.06 at each end.
 A weapon has a near and a far damage, each with a distance.
 
 - Closer than the near distance: the near damage.
-- Between near and far, `damage_falloff_type` 0: the damage changes in a straight line.
+- Between near and far, `damage_falloff_type` `linear`: the damage changes in a straight line.
 - Past the far distance: the far damage, or on to the very far damage when that is set.
 
 ```
@@ -142,7 +146,7 @@ The result is cut to a whole number, not rounded.
 
 Example: 30 near at 1000 units, 20 far at 2000 units. At 1350 units: 30 + (20 - 30) x 350 / 1000 = 26.5, so 26.
 
-With `damage_falloff_type` 1 the damage drops fast at first and then slower:
+With `damage_falloff_type` `inverse` the damage drops fast at first and then slower:
 
 ```
 k = damage_inverse_distance
@@ -151,7 +155,7 @@ damage = far + (near - far) x k / (distance - near distance + k)
 
 Example: the same weapon with k = 500, at 1500 units: 20 + 10 x 500 / (500 + 500) = 25.
 
-2 things to know about type 1:
+No weapon in the game's files that is in use has this type. 2 things to know about it:
 
 - You must set `damage_inverse_distance`. It starts as -1, which divides by 0 just 1 unit past the near distance.
 - The formula never reaches the far damage by itself. The damage drops in 1 step at the far distance.
@@ -184,11 +188,11 @@ Example: 18 x 1 x 13.5 = 243.
 ### What happens when something is hit
 
 1. The damage callbacks run. A script can change the damage here.
-2. The damage is cut to a whole number and taken from the health.
-3. If less than 1 health is left, it becomes 0 and the target dies.
+2. The damage is taken from the health. Players and NPCs keep the part behind the point: 10 hits of 0.5 take 5 health. For props and other plain entities the damage is cut to a whole number.
+3. If less than 1 health is left, it becomes 0 and the target dies. A script can still prevent the death.
 4. The killed callbacks run, and then the body or the entity is removed.
 
-The highest health is 524,287.
+The highest health, and the most damage a script can do at once, is 524,287.
 
 ## Weapons
 
@@ -291,11 +295,13 @@ weight = 1 - distance / fade distance
 volume = square root of the weight
 ```
 
+Where zones overlap, the zone with the highest `priority` is heard first. Zones with the same priority share, and what is left goes to the lower ones.
+
 Example: the fade distance is 200 and the player is 100 units outside. The weight is 0.5, and the volume is 0.71.
 
 ### Who hears a sound
 
-The server sends a sound to the players within 1.2 x its range. Example: a sound with a range of 2000 units is sent to players up to 2400 units away.
+The server sends a sound of an entity to the players within 1.2 x its range, when the length and the range of the sound are known. A sound played at a point goes to everyone. Example: a sound with a range of 2000 units is sent to players up to 2400 units away.
 
 ## Numbers in scripts
 

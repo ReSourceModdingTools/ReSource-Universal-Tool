@@ -24,11 +24,11 @@ Any console setting can be set at the start with a `+` before it, such as `+sv_c
 | Command | What it does |
 |---|---|
 | `map <name>` | Loads a map |
-| `launchplaylist <name>` | Starts a playlist |
-| `reload` | Loads the game again |
+| `launchplaylist <name>` | Starts a playlist. The name has at most 31 characters |
+| `reload` | Loads the current map again |
 | `give <item>` | Gives a weapon |
 | `status` | The server and its players |
-| `picker` | Shows the name of what you look at |
+| `picker` | Shows the name of what you look at. Use it again to turn it off |
 | `ent_fire <target> <action> <value> <delay>` | Sends an input to an entity |
 | `ent_create <class>` | Makes an entity |
 | `ent_remove` | Removes what you look at |
@@ -41,6 +41,8 @@ Any console setting can be set at the start with a `+` before it, such as `+sv_c
 | `script_client <code>` | Runs script code on your computer |
 | `exec <file>` | Runs a list of commands |
 | `bind <key> <command>`, `unbind <key>` | Puts a command on a key |
+
+`give`, `picker` and the commands that start with `ent_` need `sv_cheats 1`. `map`, `launchplaylist`, `reload` and `status` need the launch option `-devsdk`.
 
 Example: `ent_fire my_door open "" 2` opens the door with the `targetname` `my_door` after 2 seconds.
 
@@ -57,17 +59,17 @@ Example: `script printt( GetPlayerArray()[0].GetOrigin() )` writes the place of 
 | `mp_enablematchending 0` | The match does not end |
 | `sv_gravity` | Gravity of the world |
 | `cl_showpos 1` | Shows your place |
-| `cl_showfps` | 1 frames per second, 2 smooth, 3 server, 4 shows it and writes it to a log |
+| `cl_showfps` | 1 frames per second, 2 smooth, 3 server, 4 shows it and writes it to a log. From the help text of the game, not checked |
 | `cl_drawhud 0` | Hides the HUD |
 | `fps_max` | Most frames per second. -1 is that of your screen. 0 gives 300, although the help text of the game says it is no limit |
 | `thirdperson_override` | -1 off, 0 first person, 1 third person |
-| `ai_ainRebuildOnMapStart 1` | Builds the AI graph again when the map starts |
+| `ai_ainRebuildOnMapStart 1` | Builds the AI graph again when the map loads, loads the map once more and goes back to 0. 2 builds it at every load |
 
 Do not use `Test_RandomizeInPVS` and `sv_writeSendTableStreamFile`. Both end the game with an error.
 
 ## See what you cannot see
 
-First: `sv_cheats 1` and `enable_debug_overlays 1`. Without them, none of these show anything.
+First: `sv_cheats 1`. The drawings also need `enable_debug_overlays 1`, which is the default.
 
 | Setting | What it shows |
 |---|---|
@@ -75,7 +77,7 @@ First: `sv_cheats 1` and `enable_debug_overlays 1`. Without them, none of these 
 | `navmesh_draw_enable 1` | Where NPCs can walk |
 | `ai_debug_tasks 1` | What NPCs are doing |
 | `mat_fullbright 1` | The map without light and shadow |
-| `r_drawworld` | 0 nothing, 1 only solid, 2 only see-through, 3 both |
+| `r_drawworld` | 0 nothing, 1 only solid, 2 only see-through, 3 both. From the help text of the game, not checked |
 | `r_drawparticles 0` | Hides effects |
 | `fog_enable 0` | Hides fog. Needs `map_settings_override 1` |
 

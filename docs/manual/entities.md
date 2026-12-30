@@ -79,7 +79,7 @@ void function OnTouched( entity self, entity activator, entity caller, var value
 }
 ```
 
-The field of an output in a map holds at most 255 bytes of text. ReBuild does not let an output of a map call the input `CallScriptFunction`.
+The field of an output in a map holds at most 255 bytes of text. The game does not let an output of a map call the input `CallScriptFunction`.
 
 ### By script
 
@@ -130,7 +130,7 @@ A player needs a vault key to open it. The ReBuild preset "vault key" makes one 
 | Thing | What it needs |
 |---|---|
 | Loot bin | `prop_dynamic`, `script_name` `survival_lootbin`, model `mdl/props/loot_bin/loot_bin_01_animated.rmdl` |
-| Loot tick | `info_target`, `script_name` `static_loot_tick_spawn`. The game picks up to 12 of them at random and puts each tick 50 units above. The playlist must have `loot_ticks_enabled` |
+| Loot tick | `info_target`, `script_name` `static_loot_tick_spawn`. The game picks up to 12 of them at random and puts a tick at each. Only in Survival. On by default. A playlist turns them off with `loot_ticks_enabled` 0 |
 | Vault key | The ReBuild preset |
 
 What a bin holds is decided by the loot tables of the game mode, not by the map.
@@ -147,12 +147,12 @@ A zipline is a `zipline` and a `zipline_end` that are linked.
 | `ZiplineAutoDetachDistance` | A distance in units from the end where the player lets go. The game also refuses a grab too close to that end. How the 2 distances are worked out is [not confirmed](gaps.md#not-known) |
 | `ZiplineVertical` | 1 for a zipline that goes straight up |
 | `ZiplinePreserveVelocity` | 1 lets the player keep the speed after letting go |
-| `ZiplineBreakable` | 1 makes it breakable |
+| `ZiplineBreakable` | 1 makes it breakable. The game's scripts set it for the zipline of Pathfinder |
 | `ZiplineFadeDistance` | How far away it can be seen |
 | `ZiplineDropToBottom` | 1 lets the rope hang to the ground |
 | `Material`, `Width` | How the rope looks |
 
-In Season 3 the ends also need rest points: keys that start with `_zipline_rest_point_`, each with a position along the rope. ReBuild writes them when it exports.
+The ends also have rest points: keys that start with `_zipline_rest_point_`, each with a position along the rope. Without them the game works out the shape of the rope while it loads, which is slow. ReBuild writes them when it exports.
 
 ### Hanging rope
 
@@ -160,22 +160,26 @@ In Season 3 the ends also need rest points: keys that start with `_zipline_rest_
 
 ### Jump pad
 
-`prop_dynamic` with `editorclass` `script_survival_jumppad` and the jump pad model. It works only when the playlist turns jump pads on.
+`prop_dynamic` with `editorclass` `script_survival_jumppad` and the jump pad model. It works by default. A playlist turns jump pads off with `neutral_jump_pads_enabled` 0.
 
 ### Geyser
 
-`info_target` with `script_name` `geyser_jump`, and above it a `trigger_multiple` with `editorclass` `trigger_skydive`.
+`info_target` with `script_name` `geyser_jump`, and above it a `trigger_multiple` with `editorclass` `trigger_skydive`. The geyser only throws the player up. It takes players within 256 units and gives them a speed of 2000. The trigger starts the skydive.
+
+Only the scripts of the World's Edge maps have geysers. For another map, ReBuild adds that script when it builds the map.
 
 ### Jump tower
 
-A vertical zipline with `script_name` `skydive_tower` or `jump_tower`, and at the top a `trigger_multiple` with `editorclass` `trigger_skydive`.
+A vertical zipline, and at the top a `trigger_multiple` with `editorclass` `trigger_skydive`. The trigger starts the skydive, not a name.
+
+In the game's own maps the zipline has the `script_name` `skydive_tower`, and the model at the base (`prop_dynamic`) has `jump_tower`.
 
 ## Moving things
 
 | You want | Use |
 |---|---|
 | Something that turns all the time, or to an angle | `script_mover_lightweight` with `editorclass` `script_rotator` |
-| A platform that tips when a player stands on it | `editorclass` `script_seesaw`, limit `script_pitch_limit` (50) |
+| A platform that tips when a player stands on it | `script_mover_lightweight` with `editorclass` `script_seesaw`, limit `script_pitch_limit` (50) |
 | A platform that follows points | `script_mover` and points: `info_target` with `editorclass` `script_mover_path` |
 | A train | `script_mover` with `script_mover_train_node` points |
 
@@ -183,12 +187,13 @@ A vertical zipline with `script_name` `skydive_tower` or `jump_tower`, and at th
 
 | Key | What it does |
 |---|---|
-| `rotation_axis` | `yaw`, `pitch` or `roll` |
+| `rotation_axis` | `yaw`, `pitch` or `roll`. `roll` when not set |
 | `rotate_forever_speed` | Degrees per second, without end |
-| `rotate_to_degrees` | Turn to this angle instead |
-| `rotate_to_time`, `rotate_to_ease` | How long that takes, and how soft it starts and stops |
+| `rotate_to_degrees` | Turn to this angle instead. Needs `rotate_to_time`, and `rotate_forever_speed` must be 0 |
+| `rotate_to_time` | Seconds that takes |
+| `rotate_to_ease` | 1 speeds up in the first third of the time and slows down in the last |
 | `rotate_to_return_delay` | Seconds until it turns back. -1 is never |
-| `rotate_to_loop_time` | Seconds until it does it again. -1 is never |
+| `rotate_to_loop_time` | Seconds until it does it again. -1 is never. Needs `rotate_to_return_delay` |
 
 An angle above 180 goes the short way round. To turn 270 degrees, use 2 steps.
 
@@ -196,14 +201,14 @@ An angle above 180 goes the short way round. To turn 270 degrees, use 2 steps.
 
 | Key | What it does |
 |---|---|
-| `path_speed` | Speed in units per second. 100 for a mover and 300 for a train when it is not set |
+| `path_speed` | Speed in units per second from this point on. Empty keeps the speed it has. The `script_mover` itself must have this key: without it you get a script error. ReBuild writes 100 for a platform and 300 for a train |
 | `path_wait` | Seconds to wait at this point |
-| `ease_to_node`, `ease_from_node` | 1 slows down before the point, or speeds up after it |
+| `ease_to_node`, `ease_from_node` | 1 slows down in the second half of the way to the point, or speeds up in the first half of the way from it |
 | `teleport_to_node` | 1 jumps to this point |
 | `perfect_circular_rotation` | 1 goes round in a real circle between the points |
 | `scr_flag_set`, `scr_flag_clear` | Turns a flag on or off when it arrives |
 | `scr_flag_wait`, `scr_flag_wait_clear` | Waits until a flag is on or off |
-| `switchtrack_flag` | Takes the other track when this flag is on |
+| `switchtrack_flag` | This point can only be chosen while the flag is on. The flag starts on. When several points can be chosen, 1 is picked at random |
 
 A train needs room to brake: see [Brake distance](units-and-formulas.md#brake-distance).
 
@@ -237,7 +242,7 @@ ReConnect does all of this without a script. See [Interactions and scenes](steps
 
 ### Holding a key for some time
 
-`ExtendedUse` waits 1 second when its settings do not say otherwise. It stops when the player lets go, moves more than 64 units, looks at another target or enters the void.
+`ExtendedUse` waits 1 second when its settings do not say otherwise. It stops when the player lets go, enters the void, or gets about 64 units further away than at the start. Looking at another target stops it only when the setting `requireMatchingUseEnt` is on.
 
 Times that the game uses: 0.3 s swap an item, 4.5 s revive, 5 s respawn beacon, 6 s supply ship, 7 s mobile respawn beacon, 9 s revive yourself. A player can revive another one from up to 112 units.
 
@@ -245,15 +250,17 @@ Times that the game uses: 0.3 s swap an item, 4.5 s revive, 5 s respawn beacon, 
 
 | Class | What it does |
 |---|---|
-| `info_player_start` | The first place the game tries |
+| `info_player_start` | The first place the game's scripts try |
 | `info_spawnpoint_human_start` | Start points of a team. One is picked at random when there is no `info_player_start` |
 | `info_spawnpoint_human` | Points to come back at during the match |
+
+This order comes from the scripts of the game. If there is none of the 3, the player starts at the middle of the map. Some World's Edge maps use fixed points.
 
 Put them a little above the floor, with room for a player who is 80 units high.
 
 ## Arrivals
 
-ReBuild has 2 arrivals. The dropship comes when a player presses a button and takes 21 seconds. The flyer comes by itself and takes 5 seconds. Both can repeat.
+ReBuild has a dropship and a flyer that arrive. Each can be started by a button or come by itself, again and again. When you change nothing, the dropship waits for a button and can come again 21 seconds after it is done. The flyer comes by itself, 5 seconds after the last one is done.
 
 ## Effects and decals in a map
 

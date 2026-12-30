@@ -152,7 +152,7 @@ The sizes in units are in [Navigation sizes](npcs-and-navigation.md#navigation-s
 
 ## Types and places of network variables
 
-Type: `SNVT_BOOL` 0, `SNVT_INT` 1, `SNVT_UNSIGNED_INT` 2, `SNVT_BIG_INT` 3, `SNVT_FLOAT_RANGE` 4, `SNVT_FLOAT_RANGE_OVER_TIME` 5, `SNVT_TIME` 6, `SNVT_ENTITY` 7.
+Type: `SNVT_BOOL`, `SNVT_INT`, `SNVT_UNSIGNED_INT`, `SNVT_BIG_INT`, `SNVT_FLOAT_RANGE`, `SNVT_FLOAT_RANGE_OVER_TIME`, `SNVT_TIME`, `SNVT_ENTITY`. Use the names. Their numbers are not confirmed.
 
 Place: `SNDC_GLOBAL`, `SNDC_PLAYER_GLOBAL`, `SNDC_PLAYER_EXCLUSIVE`, `SNDC_TITAN_SOUL`, `SNDC_DEATH_BOX`. How many fit is in [Limits](limits.md#scripts-and-network).
 

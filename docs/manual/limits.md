@@ -2,7 +2,9 @@
 
 [Back to the contents](README.md)
 
-How much fits. These limits come from the game or its file formats, not from RUT.
+How much fits. These limits come from the game, its scripts or its file formats, not from RUT.
+
+Most facts on this page were read from the game's code and scripts, not measured while playing. Where something was watched in the game, it says "seen in the game".
 
 "With plugin" is the limit when RUT's capacity plugin is installed.
 
@@ -12,10 +14,10 @@ How much fits. These limits come from the game or its file formats, not from RUT
 |---|---|---|
 | Distance from the middle | 65,536 units | Things outside do not work |
 | Static props | 500,000 | |
-| Different models of static props | 2048 | |
+| Different models of static props | 65,536 | The game does not check it |
 | Texture entries | 2048 | |
-| Combinations of material and light page | 8192 | The game crashes (seen in the game) |
-| Areas that hide each other | 1023 | |
+| Combinations of material and light page | 8192 | The game crashes (seen in the game). By the code the last few that still fit end at 8256. Stay at 8192 |
+| Areas that hide each other | 1022 | ReBuild refuses more. See [What is not known yet](gaps.md#not-known) |
 | Lights in the file | 16,352 | The game stops |
 | Groups of trigger shapes | checked up to 64 groups with 128 planes | Not known above |
 | 1 entity output, all fields together | 255 bytes | It is cut off |
@@ -59,7 +61,7 @@ Too many atlases give no message. Memory is overwritten, and the game can crash 
 | Blast patterns | 7 |
 | Targets of a smart weapon | 8 |
 | Time to reload | 10.23 seconds |
-| Weapons on the ground from 1 player | 8 |
+| Dropped weapons on the ground (`dropped_weapon_limit`) | 8. They disappear after 90 seconds (`sv_weapon_despawn_time`) |
 | Looks of optics | 32 |
 
 ## NPCs
@@ -68,6 +70,7 @@ Too many atlases give no message. Memory is overwritten, and the game can crash 
 |---|---|
 | Points in the AI graph | 8000 |
 | AI hints | 2000. More stops the game |
+| NPCs at the same time | 190 is the number the game plans for. Above it you get a warning, but the NPC is still made |
 | Animation windows of scripts | 8 at work, 16 waiting |
 
 ## Scripts and network
@@ -77,9 +80,10 @@ Too many atlases give no message. Memory is overwritten, and the game can crash 
 | Script files | 1024 |
 | Blocks inside blocks | 32 |
 | Names of signals | 65,536 |
-| Functions the server can call on a player's computer | 256 |
+| Functions the server can call on a player's computer | 256 in the game's scripts. The limit of the engine is not known |
 | Values in 1 such call | 241 bytes |
 | Text of 1 console command | 1024 characters |
+| Console command that a script sends | 64 characters |
 | Text of 1 `print` | 2048 characters |
 | Chat text | 256 characters |
 | Commands that scripts listen to on the client | 50 for all scripts, 15 pressed per frame |
@@ -87,7 +91,7 @@ Too many atlases give no message. Memory is overwritten, and the game can crash 
 | Realms | 0 to 63 |
 | Teams | up to 126 |
 
-Room for network variables. The game's own scripts already use part of it, and all mods share the rest.
+Room for network variables, as the game's scripts set it. The game's own scripts already use part of it, and all mods share the rest.
 
 | Place | Bool | Number | Big number | Time | Entity |
 |---|---|---|---|---|---|
@@ -115,7 +119,7 @@ Room for network variables. The game's own scripts already use part of it, and a
 | Sound banks from mods | 9 at work. The 10th is refused |
 | Kinds of echo in a map | 128 |
 | Sound meters | 4 |
-| Length of a sound name in `ambient_generic` | 63 characters |
+| Length of a text in `trigger_soundscape`, such as `play_event` | 63 characters |
 
 ## Effects and colours
 
@@ -130,6 +134,6 @@ Room for network variables. The game's own scripts already use part of it, and a
 |---|---|
 | Mods | 1024 |
 | `sv_maxunlag` | 0 to 0.5 seconds |
-| Status effect strength | above 0 up to 1 |
-| Status effect time | above 0 up to 64 seconds |
+| Status effect that the player's computer predicts: strength | above 0 up to 1 |
+| Status effect that the player's computer predicts: time | above 0 up to 64 seconds |
 | Reserved places on top of `max_players` | 5 |

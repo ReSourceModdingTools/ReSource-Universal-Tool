@@ -1,4 +1,4 @@
-// ReConnect tutorials. Contract: research/tutorials/API.md. Target ids live in foundation/universal_reconnect_ui.inl.
+// ReConnect tutorials. Contract: research/tutorials/API.md. Target ids live in modules/ReInterface/prompts/prompts_ui.inl.
 // Example files are original text files shipped in app/tutorials/examples/reconnect.
 #include "foundation/ui_tutorial.hpp"
 

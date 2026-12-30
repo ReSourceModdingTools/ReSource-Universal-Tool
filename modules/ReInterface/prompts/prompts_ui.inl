@@ -569,7 +569,8 @@ void do_export(Ui &u, State &s)
     if (auto f = doc_file(u); !f.empty())
     {
         auto a = doc_args("export", f, s);
-        a.insert(a.end(), {"--out", u.exportDir});
+        // The files belong in the chosen folder, so an earlier run with another folder never stands in for this one.
+        a.insert(a.end(), {"--out", u.exportDir, "--stage-cache", "off"});
         start_cmd(u, s, "Export mod", std::move(a));
     }
 }
@@ -583,7 +584,7 @@ void do_install(Ui &u, State &s)
     if (game.empty())
         return;
     if (auto f = doc_file(u); !f.empty())
-        start_cmd(u, s, "Install to game", {"interact", "install", "--doc", f, "--game", game});
+        start_cmd(u, s, "Install to game", {"interact", "install", "--doc", f, "--game", game, "--stage-cache", "off"});
 }
 void do_import(Ui &u, State &s)
 {

@@ -41,6 +41,7 @@
 #include "modules/ReBuild/map_script_model_names.hpp"
 #include "formats/map_scripts.hpp"
 #include "modules/ReBuild/map_static_prop_rui.hpp"
+#include "formats/map_places.hpp"
 #include "modules/ReBuild/map_surface_types.hpp"
 #include "foundation/map_naming.hpp"
 #include "foundation/map_vpk_source.hpp"
@@ -517,6 +518,15 @@ int run_map_reference_self_test(const std::string &save_path)
     catch (const std::exception &e)
     {
         t.check("animated props", false, e.what());
+    }
+    try
+    {
+        test_map_places();
+        t.check("named places", true, "");
+    }
+    catch (const std::exception &e)
+    {
+        t.check("named places", false, e.what());
     }
     try
     {

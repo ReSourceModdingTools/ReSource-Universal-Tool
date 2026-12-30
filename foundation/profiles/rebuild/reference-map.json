@@ -125,6 +125,8 @@
     "trigger_no_zipline": {"note": "You should not be able to place a zipline inside."},
     "trigger_cylinder": {"note": "A round trigger made by the map's script. Walk in and out: the console shows both."},
     "trigger_cylinder_heavy": {"note": "A round trigger made by the map's script. Walk in and out: the console shows both."},
+    "trigger_location": {"note": "Walk in: the name Reference Place shows at the top left with a sound. The last 2 names do not show again.", "keys": {"location": "Reference Place", "place_tier": "rare"}},
+    "trigger_location_sp": {"note": "Works like trigger_location, without the sound: Second Reference Place shows at the top left.", "keys": {"location": "Second Reference Place", "place_tier": "loot"}},
     "trigger_point_gravity": {"note": "Pulls you to its middle like a Gravity Star, made by the map's script.", "width": 384, "depth": 384, "height": 384}
   }},
   {"name": "trigger soundscape volume", "section": "audio", "make": "audio", "role": "volume", "event": "survival_crowd_cheering_lp_01", "note": "Inside it you hear the arena crowd cheering. Walk in: the cheering starts. Walk out: it stops."},

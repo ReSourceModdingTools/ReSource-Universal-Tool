@@ -48,14 +48,18 @@
       "ACT_WALK_CASUAL"
     ],
     "ads_mp_forward": [
-      "ACT_WALK_AIM"
+      "ACT_WALK_AIM",
+      "ACT_WALK_AIM_FORWARD"
     ],
     "Run_mp_forward": [
       "ACT_RUN",
-      "ACT_RUN_AIM"
+      "ACT_RUN_AIM",
+      "ACT_RUN_FORWARD",
+      "ACT_RUN_AIM_FORWARD"
     ],
     "Sprint_mp_Rifle_forward": [
-      "ACT_SPRINT"
+      "ACT_SPRINT",
+      "ACT_SPRINT_FORWARD"
     ],
     "Jump_start_MP": [
       "ACT_JUMP"
@@ -65,6 +69,27 @@
     ],
     "Jump_land_MP": [
       "ACT_LAND"
+    ],
+    "Run_mp_backward": [
+      "ACT_RUN_BACKWARD",
+      "ACT_RUN_AIM_BACKWARD"
+    ],
+    "ads_mp_backward": [
+      "ACT_WALK_AIM_BACKWARD"
+    ],
+    "Run_mp_left": [
+      "ACT_RUN_LEFT",
+      "ACT_RUN_AIM_LEFT"
+    ],
+    "ads_mp_left": [
+      "ACT_WALK_AIM_LEFT"
+    ],
+    "Run_mp_right": [
+      "ACT_RUN_RIGHT",
+      "ACT_RUN_AIM_RIGHT"
+    ],
+    "ads_mp_right": [
+      "ACT_WALK_AIM_RIGHT"
     ]
   },
   "events": {

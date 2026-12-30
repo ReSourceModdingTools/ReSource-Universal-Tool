@@ -13,7 +13,7 @@
 #include "formats/model_preview.hpp"
 #include "foundation/thumbnail_view.hpp"
 #include "formats/map_model_thumbnails.hpp"
-#include "engine/preview_studio.hpp"
+#include "engine/preview_studio_cube.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <d3d11.h>
@@ -226,7 +226,8 @@ struct Gpu
     ComPtr<ID3D11Buffer> post;
     ComPtr<ID3D11SamplerState> linear;
     ComPtr<ID3D11DepthStencilState> depth_opaque, depth_transparent, depth_off;
-    ComPtr<ID3D11Buffer> camera, studio;
+    ComPtr<ID3D11Buffer> camera, studio, stage; // studio: light of the studio's own surface shaders; stage: of the floor
+    preview_studio::StudioCube studio_cube;     // what the game's shaders reflect
     std::array<Mesh, 2> meshes;
     // GPU meshes, most recent first (max 8); each holds its model so a freed model's address is never reused
     // as a key.
@@ -704,6 +705,7 @@ void create_gpu(Service &s, ID3D11Device *device, ID3D11DeviceContext *context)
     hr_check(device->CreateBuffer(&cb, nullptr, &g->camera), "Create preview camera");
     cb.ByteWidth = sizeof(StudioConstants);
     hr_check(device->CreateBuffer(&cb, nullptr, &g->studio), "Create preview studio constants");
+    hr_check(device->CreateBuffer(&cb, nullptr, &g->stage), "Create preview stage constants");
     for (int shape = 0; shape < 2; ++shape)
     {
         const auto verts = shape == 0 ? sphere_vertices() : cube_vertices();
@@ -1496,6 +1498,8 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         const double c = std::cos(live->orbit.light), sn = std::sin(live->orbit.light);
         sun = {kToSun.x * c - kToSun.y * sn, kToSun.x * sn + kToSun.y * c, kToSun.z};
     }
+    if (job.req.lighting == 2)
+        sun = {-sun.x, -sun.y, sun.z}; // rim light: from behind
     map::NativeFrame nf;
     nf.camera_origin[0] = float(eye.x);
     nf.camera_origin[1] = float(eye.y);
@@ -1503,16 +1507,31 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     nf.sun_direction[0] = float(sun.x);
     nf.sun_direction[1] = float(sun.y);
     nf.sun_direction[2] = float(sun.z);
-    for (int k = 0; k < 3; ++k)
-    {
-        nf.sun_color[k] = kSunColor;
-        nf.sky_color[k] = kSkyColor;
-    }
     nf.render_target_size[0] = float(w);
     nf.render_target_size[1] = float(h);
     nf.z_near = float(n);
     nf.z_far = float(f);
-    nf.environment_cube = nullptr;
+    // Game shaders stand in the studio's light rig, as the model thumbnails do: key light, reflection cube and
+    // directional ambient, all turned to the sun. The studio's own surface shaders have an environment made from their
+    // sun and sky, so they keep those.
+    const float sun_scale = job.req.lighting == 1 ? 1.6f : job.req.lighting == 2 ? .65f : 1.f,
+                sky_scale = job.req.lighting == 1 ? 1.45f : job.req.lighting == 2 ? .4f : 1.f;
+    const auto to_studio = preview_studio::orientation_for_key(sun.x, sun.y);
+    const bool game_light = !program && !job.req.surface && !layer;
+    nf.environment_cube = game_light ? g.studio_cube.get(g.device.Get(), &ctx, to_studio) : nullptr;
+    if (game_light && !nf.environment_cube)
+    {
+        static std::string logged;
+        if (std::exchange(logged, g.studio_cube.last_error()) != g.studio_cube.last_error())
+            std::fprintf(stderr, "[material preview] studio reflections: %s\n", logged.c_str());
+    }
+    for (int k = 0; k < 3; ++k)
+    {
+        nf.sun_color[k] = (nf.environment_cube ? preview_studio::key_color : kSunColor) * sun_scale;
+        nf.sky_color[k] = (nf.environment_cube ? preview_studio::studio_ambient().mean[k] : kSkyColor) * sky_scale;
+    }
+    if (nf.environment_cube)
+        preview_studio::ambient_gradient(to_studio, nf.sky_color, nf.ambient_gradient);
     // Saved so the caller's frame (backbuffer, viewport) is untouched.
     ComPtr<ID3D11RenderTargetView> saved_rtv;
     ComPtr<ID3D11DepthStencilView> saved_dsv;
@@ -1560,7 +1579,7 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     sr.center = {0, 0, target_z};
     sr.half_extent = std::clamp(height * 2.2, 64.0,
                                 16384.0); /* the shadow system accepts 64..16384 units; small props failed below */
-    sr.light = job.req.lighting == 2 ? map::Vec3{-sun.x, -sun.y, sun.z} : sun;
+    sr.light = sun;
     sr.geometry_stamp = geometry_stamp;
     sr.material_stamp = material_stamp;
     sr.frame_serial = ++g.shadow_serial;
@@ -1572,19 +1591,19 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     const bool shadow_ok = g.shadow->update(mesh->vertices.Get(), mesh->count, casters, sr, shadow_error);
     // Frame constants.
     ctx.UpdateSubresource(g.camera.Get(), 0, nullptr, &cam, 0, 0);
-    StudioConstants st{{float(sun.x), float(sun.y), float(sun.z), 0}, {kSunColor, kSunColor, kSunColor, 0},
-                       {kSkyColor, kSkyColor, kSkyColor, 0},          {0, 0, float(occ_z), float(occ_r)},
+    const float key = kSunColor * sun_scale, fill = kSkyColor * sky_scale;
+    StudioConstants st{{float(sun.x), float(sun.y), float(sun.z), 0}, {key, key, key, 0},
+                       {fill, fill, fill, 0},          {0, 0, float(occ_z), float(occ_r)},
                        {preview_studio::floor_albedo[0], preview_studio::floor_albedo[1], preview_studio::floor_albedo[2],
                         transparent ? 1.f : 0.f},  {float(w), float(h), float(kSupersample), 1}};
-    if (job.req.lighting)
+    ctx.UpdateSubresource(g.studio.Get(), 0, nullptr, &st, 0, 0);
+    if (nf.environment_cube) // the boxes are aimed at the model: the floor takes the key light and the ceiling's light
         for (int k = 0; k < 3; ++k)
         {
-            st.sun_color[k] = nf.sun_color[k] *= job.req.lighting == 1 ? 1.6f : .65f;
-            st.sky[k] = nf.sky_color[k] *= job.req.lighting == 1 ? 1.45f : .4f;
-            if (job.req.lighting == 2 && k < 2)
-                st.sun[k] = nf.sun_direction[k] *= -1;
+            st.sun_color[k] = nf.sun_color[k];
+            st.sky[k] = preview_studio::room_ceiling[k] * sky_scale;
         }
-    ctx.UpdateSubresource(g.studio.Get(), 0, nullptr, &st, 0, 0);
+    ctx.UpdateSubresource(g.stage.Get(), 0, nullptr, &st, 0, 0);
     const float clear[4] = {0, 0, 0, transparent ? 0.f : 1.f};
     ID3D11RenderTargetView *rtv = tg.hdr_msaa_rtv.Get();
     ctx.OMSetRenderTargets(1, &rtv, tg.dsv.Get());
@@ -1596,7 +1615,7 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
     ctx.HSSetShader(nullptr, nullptr, 0);
     ctx.DSSetShader(nullptr, nullptr, 0);
     ctx.GSSetShader(nullptr, nullptr, 0);
-    ID3D11Buffer *cbs[2] = {g.camera.Get(), g.studio.Get()};
+    ID3D11Buffer *cbs[2] = {g.camera.Get(), g.studio.Get()}, *stage[2] = {g.camera.Get(), g.stage.Get()};
     auto draw_backdrop = [&] {
         ctx.OMSetBlendState(nullptr, nullptr, 0xffffffff);
         ctx.OMSetDepthStencilState(g.depth_off.Get(), 0);
@@ -1604,7 +1623,7 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx.VSSetShader(g.full_vs.Get(), nullptr, 0);
         ctx.PSSetShader(g.backdrop_ps.Get(), nullptr, 0);
-        ctx.PSSetConstantBuffers(0, 2, cbs);
+        ctx.PSSetConstantBuffers(0, 2, stage);
         ctx.Draw(3, 0);
     };
     auto draw_floor = [&] {
@@ -1614,9 +1633,9 @@ Step render_job(Service &s, Job &job, bool blocking, std::string &error)
         ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx.VSSetShader(g.ground_vs.Get(), nullptr, 0);
         ctx.GSSetShader(nullptr, nullptr, 0);
-        ctx.VSSetConstantBuffers(0, 2, cbs);
+        ctx.VSSetConstantBuffers(0, 2, stage);
         ctx.PSSetShader(g.ground_ps.Get(), nullptr, 0);
-        ctx.PSSetConstantBuffers(0, 2, cbs);
+        ctx.PSSetConstantBuffers(0, 2, stage);
         g.shadow->bind_receiver(shadow_ok);
         ctx.Draw(6, 0);
     };

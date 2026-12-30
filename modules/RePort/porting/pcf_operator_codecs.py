@@ -56,6 +56,10 @@ SOURCE_NAMES = {
         'second dimension 0-2 (-1 disables)': 'second dimension',
         'scale from conrol point (radius 1/radius 2/offset)': 'scale from conrol point',
     },
+    'position along ring': {
+        'Override CP (X/Y/Z *= Radius/Thickness/Speed)': 'scale CP',
+        'Override CP 2 (X/Y/Z *= Pitch/Yaw/Roll)': 'angle scale CP',
+    },
     'remap difference of sequential particle vector to scalar': {
         'difference minimum': 'input minimum',
         'difference maximum': 'input maximum',
@@ -1654,10 +1658,10 @@ def compile_operator(element, group):
                 v = v.encode('utf-8')
                 if len(v) >= struct.calcsize('<' + fmt):
                     raise ValueError(key + ': string exceeds native fixed field')
-            if key == 'max constraint passes' and not 0 <= v <= 256:
-                raise ValueError('Constraint-pass count exceeds conversion budget')
-            if key in ('num_to_emit', 'num_to_emit_minimum', 'maximum emission per frame') and not -1 <= v <= 1000000:
-                raise ValueError('Emission count exceeds conversion budget')
+            if key == 'max constraint passes' and v < 0:
+                raise ValueError('Constraint-pass count is negative')
+            if key in ('num_to_emit', 'num_to_emit_minimum', 'maximum emission per frame') and v < -1:
+                raise ValueError(key + ': emission count is below -1')
             struct.pack_into('<' + fmt, payload, offset, *(v if kind == 8 or kind in VECTOR_WIDTH else (v,)))
         except (ValueError, TypeError, OverflowError, struct.error) as error:
             features.append(str(error))

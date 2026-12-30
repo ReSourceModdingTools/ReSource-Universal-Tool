@@ -494,19 +494,6 @@ def available_memory():
     return value
 
 
-# Studio MDL/RMDL/VG/RRIG/RSEQ lengths and offsets are signed int32 fields.
-INT32_FORMAT_MAX = 2**31 - 1
-
-
-def memory_byte_budget(format_max=None):
-    """Byte bound for in-memory data: the measured RAM allowance (Universal lease
-    aware), further bounded by the format's own maximum when it has one."""
-    value = available_memory()
-    if value is None:
-        raise ValueError('Cannot measure available memory for the input budget')
-    return value if format_max is None else min(value, format_max)
-
-
 def resolve_execution(workers, backend, job_count, largest_job_input_bytes=0, *, expanded_work_bytes=0):
     if workers is not None and (type(workers) is not int or workers < 1):
         raise ValueError('Worker count must be a positive integer or auto')

@@ -181,6 +181,21 @@ def parser_actions(parser, prefix=None):
     ]
 
 
+def studio_input(args):
+    """Position of the input file in a ReMDL command line, or None: the first argument that no option takes."""
+    # A release has no C# source; its catalog holds the same options.
+    source = (rut_paths.ROOT / 'modules/ReMDL/studio/source').is_dir()
+    actions = studio_actions() if source else next(x['actions'] for x in catalog()['tools'] if x['id'] == 'studio')
+    fields = [field for action in actions for field in action['fields']]
+    takes_value = {option for field in fields if field['kind'] != 'boolean' for option in field['options']}
+    index = 0 if args[0] == '--target' else 1
+    while index < len(args) and args[index] != '--':
+        if not args[index].startswith('-'):
+            return index
+        index += 2 if args[index] in takes_value else 1
+    return None
+
+
 def studio_actions():
     """Reuse the existing StudioGUI profile definitions as the action catalog."""
     text = (rut_paths.ROOT / 'modules/ReMDL/studio/source/StudioGui/Profiles.cs').read_text(encoding='utf-8-sig')
@@ -193,33 +208,25 @@ def studio_actions():
         for name in names:
             accepted[name] = flags
     reference = (rut_paths.ROOT / 'modules/ReMDL/studio/source/StudioGui/CliReference.cs').read_text(encoding='utf-8-sig')
-    references = re.findall(r'\["(--[\w-]+)"\]\s*=\s*new\(("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*")\)', reference)
-    help_by_flag = {flag: json.loads(help_text) for flag, _, help_text in references}
+    # A text is 1 literal, or several joined with + over the lines of the source.
+    text_part = r'"(?:[^"\\]|\\.)*"'
+    joined = rf'({text_part}(?:\s*\+\s*{text_part})*)'
+    references = [
+        (flag, *(''.join(map(json.loads, re.findall(text_part, part))) for part in parts))
+        for flag, *parts in re.findall(rf'\["(--[\w-]+)"\]\s*=\s*new\({joined},\s*{joined}\)', reference)
+    ]
+    help_by_flag = {flag: help_text for flag, _, help_text in references}
     # Enumerated values come from the CLI reference usage itself ("--flag a|b|c");
     # uppercase placeholders ("FILE.smd|FILE.dmx") are value fields, not choices.
     choices_by_flag = {}
     for flag, usage, _ in references:
-        parts = json.loads(usage).split(None, 1)
+        parts = usage.split(None, 1)
         values = parts[1].split('|') if len(parts) == 2 and parts[0] == flag else []
         if len(values) > 1 and all(re.fullmatch(r'[a-z0-9][a-z0-9_-]*', x) for x in values):
             choices_by_flag[flag] = values
     result = []
-    toggles = {
-        '--definebone',
-        '--no-collision',
-        '--no-bvh',
-        '--mesh-only',
-        '--json',
-        '--loop',
-        '--delta',
-        '--predelta',
-        '--reverse',
-        '--snap',
-        '--autoplay',
-        '--hidden',
-        '--realtime',
-        '--animation-assets',
-    }
+    # An option whose usage names no value is an on/off switch.
+    toggles = {flag for flag, usage, _ in references if usage == flag}
     for definition in definitions:
         strings = re.findall(r'"(?:[^"\\]|\\.)*"', definition)
         if len(strings) < 5:
@@ -505,6 +512,9 @@ def catalog():
     )
     # Appended last: the GUI addresses the earlier groups by position.
     groups.append(dict(id='shader-design', label='Shader design', actions=parser_actions(shader_design_parser())))
+    import camo_mod
+
+    groups.append(dict(id='camos', label='Camos', actions=parser_actions(capture_parser(camo_mod.main))))
     for group in groups + auxiliary:
         group['label'] = game_display_name(group['label'])
         for action in group['actions']:
@@ -723,6 +733,11 @@ def _dispatch(tool, args, project_path=None):
         from source_bloom import main
 
         return main(args)
+    if tool == 'camos':
+        import camo_mod
+
+        print(json.dumps(camo_mod.main(args), indent=2))
+        return 0
     if tool == 'source-customization':
         from source_customization import main
 
@@ -876,20 +891,24 @@ def _dispatch(tool, args, project_path=None):
                         raise ValueError('ReMDL working folder does not exist: ' + str(path))
                     working = path
                 del args[index : index + 2]
-        if (
-            working is None
-            and args
-            and args[0] in ('compile', 'compile-rig', 'compile-animation', 'append', 'decompile')
-        ):
-            source = Path(args[-1]).expanduser()
+        index = studio_input(args) if args else None
+        if index is not None and working is None:
+            source = Path(args[index]).expanduser()
             if source.is_file():
                 source = source.resolve()
-                args[-1] = str(source)
+                args[index] = str(source)
                 working = source.parent
         if not exe.is_file():
             raise ValueError('The ReMDL program is missing from ' + str(exe.parent) + '. Install RUT again.')
         from universal_studio_artifacts import run_studio
 
+        if args[:1] == ['decompile'] and index is not None:
+            import universal_studio_source
+
+            if kind := universal_studio_source.described(Path(working or '.', args[index])):
+                return universal_studio_source.decompile(
+                    lambda arguments, folder: run_studio(exe, arguments, working=folder), args, index, kind, working
+                )
         return run_studio(exe, args, working=working)
     if tool == 'porting':
         import porting_cli
@@ -949,7 +968,7 @@ def main(argv=None):
     os.environ['RESOURCE_RESEARCH_HOST'] = str(HOST)
     if not args or args[0] in ('--help', 'help'):
         print(
-            'ReSource Universal Tool: jobs | cleanup | project | pipeline | maps | audio | native-analysis | research | catalog | porting | studio | models | shaders | materials | packing | rui | rui-project | sequence | interact | atlas | shader-design | native-audit | particles | menu-lighting | runtime-diagnostics | plugins | source-bloom | source-exposure | source-customization'
+            'ReSource Universal Tool: jobs | cleanup | project | pipeline | maps | audio | native-analysis | research | catalog | porting | studio | models | shaders | materials | packing | rui | rui-project | sequence | interact | atlas | shader-design | native-audit | particles | menu-lighting | runtime-diagnostics | plugins | source-bloom | source-exposure | source-customization | camos'
         )
         return 0
     tool, args = args[0], args[1:]
@@ -1146,6 +1165,7 @@ def _run(tool, args, project_path):
                 'source-bloom',
                 'source-exposure',
                 'source-customization',
+                'camos',
             )
             and not (
                 (tool == 'maps' and args[:1] == ['convert-installed'])
@@ -1165,6 +1185,9 @@ def _run(tool, args, project_path):
 
 
 if __name__ == '__main__':
+    # The window reads UTF-8. A Python older than 3.15 writes a pipe in the Windows code page and stops at other letters.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding='utf-8', errors='replace')
     try:
         raise SystemExit(main())
     except (OSError, ValueError, RuntimeError) as error:

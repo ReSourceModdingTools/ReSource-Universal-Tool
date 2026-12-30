@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "mask_gradient",
   "label": "Gradient mask",
-  "category": "Mask",
+  "category": "Blending and masks",
   "description": "A linear gradient across UV space.",
   "params": [
     {

@@ -8,7 +8,6 @@ r-ex/rexx, RSX/RePak, R5-AnimConv contributors, rika and Kawe Mazidjatari (Amos)
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import hashlib
 import threading
 import json
@@ -27,7 +26,7 @@ import re
 import shutil
 import struct
 import tempfile
-from resource_model.format_profiles import studio
+from resource_model.format_profiles import limit, studio
 
 # MDL/RMDL headers declare their length and every offset as signed int32.
 MAX_BYTES = 0x7FFFFFFF
@@ -60,8 +59,8 @@ def _hdr(data, field, version=None):
 
 def _string(data, at):
     _range(data, at, 1)
-    end = data.find(b"\0", at, min(len(data), at + 4096))
-    _check(end >= at, "Unterminated or excessive model string")
+    end = data.find(b"\0", at)
+    _check(end >= at, "Unterminated model string")
     return data[at:end].decode("ascii")
 
 
@@ -104,7 +103,8 @@ def _modifiers(data, base):
 
 
 def _safe_leaf(name):
-    _check(bool(name) and name not in (".", "..") and len(name) <= 180, "Empty or excessive asset filename")
+    _check(bool(name) and name not in (".", ".."), "Empty asset filename")
+    _check(len(name) <= limit("file_name"), f"Asset filename is longer than Windows allows ({limit('file_name')}): {name}")
     _check(
         not any(ord(c) < 32 or c in '<>:"/\\|?*' for c in name) and not name.endswith((".", " ")),
         "Unsafe asset filename",
@@ -585,7 +585,7 @@ def _source_metadata(data):
     _check(len(data) >= 408 and _hdr(data, 'length') == len(data), "Model declared length mismatch")
     bones = _bone_names(data, 244)
     included_count, included_at = _unpack("<ii", data, 340)
-    _check(0 <= included_count <= 128, "Invalid included-model count")
+    _check(included_count >= 0, "Invalid included-model count")
     _range(data, included_at, included_count * 8)
     includes = []
     for i in range(included_count):
@@ -688,13 +688,12 @@ def included_model_graph(source):
     root = models.parent.resolve()
     visited, active, result = set(), set(), []
 
-    def visit(path, depth):
-        _check(depth <= 32, "Included-model nesting is excessive")
+    def enter(path):
         path = path.resolve(strict=True)
         key = str(path).casefold()
         _check(key not in active, "Cyclic included-model graph")
         if key in visited:
-            return
+            return None
         visited.add(key)
         active.add(key)
         data = _read(path)
@@ -718,17 +717,24 @@ def included_model_graph(source):
                     "matched_bones": len(common),
                 }
             )
-        for route in meta["includes"]:
-            candidate = root / route
-            _check(candidate.is_file(), "Missing included animation model: " + route)
-            _check(
-                not candidate.is_symlink() and candidate.resolve().is_relative_to(root),
-                "Included animation model leaves the selected asset root",
-            )
-            visit(candidate, depth + 1)
-        active.remove(key)
+        return key, iter(meta["includes"])
 
-    visit(source, 0)
+    nested = [enter(source)]
+    while nested:
+        key, routes = nested[-1]
+        route = next(routes, None)
+        if route is None:
+            active.remove(key)
+            nested.pop()
+            continue
+        candidate = root / route
+        _check(candidate.is_file(), "Missing included animation model: " + route)
+        _check(
+            not candidate.is_symlink() and candidate.resolve().is_relative_to(root),
+            "Included animation model leaves the selected asset root",
+        )
+        if entered := enter(candidate):
+            nested.append(entered)
     return result
 
 
@@ -771,7 +777,7 @@ def output_model_frame_profile(path):
 
 # Scans before and after staging see the same models at different paths.
 # Reuse only successful content-bound summaries, never source buffers or paths.
-_FRAME_PROFILES = OrderedDict()
+_FRAME_PROFILES = {}
 _FRAME_LOCK = threading.Lock()
 
 
@@ -803,7 +809,6 @@ def required_model_frame_profile(data, source=None, *, normals_from_faces=False)
     key = digest.digest()
     with _FRAME_LOCK:
         if key in _FRAME_PROFILES:
-            _FRAME_PROFILES.move_to_end(key)
             return _FRAME_PROFILES[key][normals_from_faces]
     model = parse_model(data)
     from resource_model.concurrency import resolve_execution
@@ -826,8 +831,6 @@ def required_model_frame_profile(data, source=None, *, normals_from_faces=False)
     profiles = tuple('float32' if needed else 'packed' for needed in ((zero_normal and stored) or outside, outside))
     with _FRAME_LOCK:
         _FRAME_PROFILES[key] = profiles
-        if len(_FRAME_PROFILES) > 4096:
-            _FRAME_PROFILES.popitem(last=False)
     return profiles[normals_from_faces]
 
 
@@ -1388,7 +1391,7 @@ def _normalize_weapon_viewmodel_illumination(converted, source_data):
 def _normalize_meshes(before):
     data = bytearray(before)
     count, start = _unpack("<ii", data, 236)
-    _check(0 <= count <= 256, "Invalid bodypart count")
+    _check(count >= 0, "Invalid bodypart count")
     _range(data, start, count * 16)
     meshes, models = [], []
     for i in range(count):

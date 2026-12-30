@@ -501,11 +501,7 @@ void child_links(Column &c, int d, int e)
         ImGui::PopID();
     }
     if (push("child-add", "Add child link", c.p, {c.w, 36 * u}, [] { auto l = kPlainButton; l.icon = kit::Icon::Plus; return l; }()))
-    {
-        children.push_back({});
-        s.sel.child = int(children.size()) - 1;
-        commit(d, "Add child link");
-    }
+        add_child_link(d, e);
     RSR_TUT_TARGET("reignite.child_add");
     c.p.y += 40 * u;
     RSR_TUT_TARGET_RECT("reignite.child_links", start, ImVec2(start.x + c.w, c.p.y));
@@ -805,12 +801,7 @@ void child_rows(Column &c, int d, int e, bool named)
     ButtonLook plus = kPlainButton;
     plus.icon = kit::Icon::Plus;
     if (push("child-add", "Add child link", c.p, {c.w, 36 * u}, plus))
-    {
-        children.push_back({});
-        s.sel = {d, e, -1, -1, int(children.size()) - 1};
-        s.propTab = PropElement;
-        commit(d, "Add child link");
-    }
+        add_child_link(d, e);
     c.p.y += 44 * u;
     if (moveA >= 0)
     {
@@ -866,7 +857,7 @@ void effect_sheet(Column &c, int d)
     plus.icon = kit::Icon::Plus;
     if (push("add-element", "Add element", c.p, {c.w, 36 * sc()}, plus))
     {
-        def.elements.push_back(ee::make_element("element_" + std::to_string(def.elements.size())));
+        def.elements.push_back(ee::new_element(def, all_definitions()));
         s.sel = {d, int(def.elements.size()) - 1, -1, -1, -1};
         commit(d, "Add element");
         return;
@@ -1124,9 +1115,7 @@ void new_sheet()
                 defs.push_back(index >= 0 && index < int(s.templates.size())
                                    ? ee::instantiate(s.templates[std::size_t(index)], name)
                                    : ee::make_definition(name));
-                adopt_document(std::move(defs), append);
-                if (!append)
-                    s.dirty = true;
+                adopt_document(std::move(defs), append, {}, 0, false);
                 s.status = "Created " + name;
             }
             catch (const std::exception &x)
@@ -1269,8 +1258,7 @@ void discard_sheet()
     {
         auto run = std::move(s.pendingDiscard);
         s.pendingDiscard = nullptr;
-        s.dirty = false;
-        s.dock.clear();
+        s.dock.clear(); // what opens next replaces the document; if it cannot be opened, the changes are still here
         if (run)
             run();
     }
@@ -1344,16 +1332,21 @@ void save_sheet(const State &st)
     const bool asking = s.dock == "Overwrite RPak?", overwrite = s.patchMode == 1;
     auto backup = source;
     backup += L".rut-backup";
+    const auto writes = patch_effects(source);
     {
         Sheet c;
-        const auto *d = current();
+        // The shown effect, if it is one of those that are written.
+        const Doc *d = writes.empty() ? nullptr : &s.docs[writes[0]];
+        for (const auto i : writes)
+            if (int(i) == s.sel.doc)
+                d = &s.docs[i];
         if (d)
         {
             plate_band(*c, d->def.name.empty() ? "(unnamed)" : d->def.name,
-                       s.docs.size() > 1 ? "and " + counted(s.docs.size() - 1, "more effect", "more effects") : "Replaces matching assets only",
+                       writes.size() > 1 ? "and " + counted(writes.size() - 1, "more effect", "more effects") : "Replaces matching assets only",
                        [&](ImVec2 a, ImVec2 b) {
                            fill(a, b, kStage);
-                           if (!draw_picture(document_picture(), a, b))
+                           if (d != current() || !draw_picture(document_picture(), a, b)) // the picture is of the shown effect
                                kit::draw_icon(dl(), kit::Icon::Bolt, centre(a, b), 36 * u, kDim);
                        });
             std::vector<Cell> cells;
@@ -1366,7 +1359,7 @@ void save_sheet(const State &st)
                                  {
                                      const auto picked = file_dialog(false, L"Source RPak", L"RPak (*.rpak)\0*.rpak\0All files\0*.*\0\0", L"rpak");
                                      if (!picked.empty())
-                                         s.patchSource = path_text(picked[0], false);
+                                         s.patchSource = path_text(picked[0], false), s.patchEvery = false;
                                  }
                                  ImGui::EndDisabled();
                              }});
@@ -1377,6 +1370,9 @@ void save_sheet(const State &st)
         c->space(10);
         if (!valid)
             c->note("", s.patchSource.empty() ? "Choose the package to save into." : "Source package not found.", kErr);
+        if (const auto rest = s.docs.size() - writes.size())
+            c->note(counted(rest, "effect is", "effects are") + " not written here",
+                    "From another package. Save into that package next.");
         if (asking)
         {
             const bool kept = fs::exists(backup, ec);
@@ -1384,6 +1380,7 @@ void save_sheet(const State &st)
                     s.patchBackup ? "Backup: " + path_text(backup) + (kept ? " (already exists; kept as is)" : "")
                                   : std::string("No backup will be made."),
                     s.patchBackup ? kGold : kErr);
+            c->note("Only the effects are replaced", "Everything else in the package stays.");
             c->note("Close the game first", "The game keeps its packages open while it runs.");
         }
         else

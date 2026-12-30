@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts
 import rut_job_log  # noqa: E402
 
 FORMATS = {8: (61, 1, 1), 13: (72, 8, 4), 15: (78, 16, 4)}
-MAX_BYTES = 64 * 1024 * 1024
+# The largest texture D3D11 may create: D3D11_REQ_RESOURCE_SIZE_IN_MEGABYTES_EXPRESSION_C_TERM.
+D3D11_TEXTURE_BYTES = 2048 * 1024 * 1024
 
 
 def has_sheet(data):
@@ -44,7 +45,7 @@ def sheet_frames(data):
 
 
 def _atlas_sheet(data, *, layered):
-    if not 80 <= len(data) <= MAX_BYTES or data[:12] != struct.pack('<4sII', b'VTF\0', 7, 5):
+    if len(data) < 80 or data[:12] != struct.pack('<4sII', b'VTF\0', 7, 5):
         raise ValueError('Expected a bounded VTF 7.5 atlas')
     header, width, height, flags, frames = struct.unpack_from('<IHHIH', data, 12)
     fmt, mips = struct.unpack_from('<IB', data, 52)
@@ -119,8 +120,8 @@ def _atlas_sheet(data, *, layered):
     ]
     if images[0] + sum(sizes) != len(data):
         raise ValueError('Atlas image bytes differ from mip dimensions')
-    if 148 + sum(sizes) * len(rects) > MAX_BYTES:
-        raise ValueError('Lossless atlas array exceeds 64 MiB; use a different verified layout')
+    if sum(sizes) * len(rects) > D3D11_TEXTURE_BYTES:
+        raise ValueError('The atlas needs a texture array over 2048 MB, more than D3D11 can create')
     offset = images[0]
     levels = []
     for size in reversed(sizes):
@@ -146,8 +147,6 @@ def convert_sheet(data, name='VTF'):
     field. The independent S3 explosion sheet preserves the same 16/4/128 rows.
     Irregular rectangles currently retain the stricter unit-timing profile.
     """
-    if not 80 <= len(data) <= MAX_BYTES:
-        raise ValueError('Atlas input exceeds the bounded sheet profile')
     from particle_sheet import create_sheet
 
     try:

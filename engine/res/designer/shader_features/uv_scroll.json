@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "uv_scroll",
   "label": "UV scroll",
-  "category": "UV",
+  "category": "UV and animation",
   "description": "Moves UVs over time.",
   "params": [
     {

@@ -1,12 +1,19 @@
 #include "foundation/dialogs.hpp"
+#include <atomic>
 #include <windows.h>
 #include <commdlg.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 namespace rsr::dialogs
 {
+static std::atomic<unsigned> messagesShown;
+unsigned messages()
+{
+    return messagesShown;
+}
 int message(HWND owner, const wchar_t *text, const wchar_t *title, unsigned flags)
 {
+    ++messagesShown;
     return MessageBoxW(owner, text, title, flags);
 }
 int open_file(OPENFILENAMEW *dialog)

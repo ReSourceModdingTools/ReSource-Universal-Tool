@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 import struct
 from .companions import SOURCE_COMPANIONS
+from .format_profiles import limit
 from .input_files import read_input
 
 from .rigs import parse_skeleton, RigError
@@ -42,8 +43,8 @@ def _include_records(data, version):
     if field + 8 > len(data):
         raise ProjectError('Truncated include-model header')
     count, at = struct.unpack_from('<ii', data, field)
-    if count < 0 or count > 4096 or at < 0 or at + count * 8 > len(data):
-        raise ProjectError('Invalid or excessive include-model table')
+    if count < 0 or at < 0 or at + count * 8 > len(data):
+        raise ProjectError('Invalid include-model table')
     result = []
     for i in range(count):
         base = at + i * 8
@@ -112,22 +113,15 @@ def plan_project(sources, *, library_sources=None, profile=None):
     registry = {}
     diagnostics = []
     requested = []
-    input_bytes = 0
 
     def read(path, role):
-        nonlocal input_bytes
         path = Path(path).resolve()
         key = str(path)
         if key not in file_cache:
-            if len(file_cache) >= 8192:
-                raise ProjectError('Project exceeds the bounded input-file count')
             try:
-                raw = read_input(path, maximum=min(512 * 1024**2, 2 * 1024**3 - input_bytes))
+                raw = read_input(path, maximum=limit('file_bytes'))
             except OSError as exc:
                 raise ProjectError(f'Cannot read {role} source {path}: {exc}') from exc
-            if len(raw) + input_bytes > 2 * 1024**3:
-                raise ProjectError('Project exceeds the 2 GiB source input budget')
-            input_bytes += len(raw)
             sha = hashlib.sha256(raw).hexdigest()
             file_cache[key] = (raw, sha)
             entry = content_pool.setdefault(sha, {'sha256': sha, 'size': len(raw), 'paths': set(), 'roles': set()})
@@ -170,8 +164,6 @@ def plan_project(sources, *, library_sources=None, profile=None):
                 )
             old['aliases'].add(path)
             return identity
-        if len(registry) >= 4096:
-            raise ProjectError('Project exceeds the bounded named-model count')
         registry[identity] = {
             'identity': identity,
             'internal_identity': internal,
@@ -195,29 +187,32 @@ def plan_project(sources, *, library_sources=None, profile=None):
         register(path, alias=identity)
     # Resolve every declared include before calculating any execution key.
     relevant = set()
-    active = []
     ordered = []
 
-    def visit(identity):
-        if len(active) >= 64:
-            diagnostics.append('Include dependency nesting exceeds the depth limit')
-            return
-        if identity in active:
-            diagnostics.append('Include dependency cycle: ' + ' -> '.join(active + [identity]))
-            return
-        if identity in relevant:
-            return
-        relevant.add(identity)
-        active.append(identity)
-        for dependency in registry[identity]['includes']:
-            if dependency not in registry:
+    def visit(first):
+        # Own stack: libraries may include each other deeper than Python calls nest.
+        active = {}
+
+        def enter(identity):
+            if identity in active:
+                diagnostics.append('Include dependency cycle: ' + ' -> '.join([*active, identity]))
+            elif identity not in relevant:
+                relevant.add(identity)
+                active[identity] = iter(registry[identity]['includes'])
+
+        enter(first)
+        while active:
+            identity = next(reversed(active))
+            dependency = next(active[identity], None)
+            if dependency is None:
+                del active[identity]
+                ordered.append(identity)
+            elif dependency not in registry:
                 diagnostics.append(
                     f'{identity}: missing included library {dependency}; supply library_sources[{dependency!r}] with the original source model/rig'
                 )
             else:
-                visit(dependency)
-        active.pop()
-        ordered.append(identity)
+                enter(dependency)
 
     # A library that the caller knows to be absent gives no animations; it is part of the profile, so of every key.
     for identity in profile.get('absent_libraries', ()):
@@ -260,17 +255,13 @@ def plan_project(sources, *, library_sources=None, profile=None):
 def verify_plan(plan):
     """Reject stale input receipts before an executor starts expensive work."""
     plan.require_complete()
-    if not isinstance(plan.inputs, list) or len(plan.inputs) > 8192:
-        raise ProjectError('Planned input count exceeds its bounded profile')
-    total = 0
+    if not isinstance(plan.inputs, list):
+        raise ProjectError('Planned inputs must be a list')
     for receipt in plan.inputs:
         path = Path(receipt['path'])
         size = receipt['size']
-        if type(size) is not int or not 0 <= size <= 512 * 1024**2:
-            raise ProjectError('Planned input size exceeds its bounded profile')
-        total += size
-        if total > 2 * 1024**3:
-            raise ProjectError('Planned input total exceeds its 2 GiB budget')
+        if type(size) is not int or size < 0:
+            raise ProjectError(f'Planned input has no valid size: {path}')
         try:
             raw = read_input(path, maximum=size)
         except (OSError, ValueError) as exc:

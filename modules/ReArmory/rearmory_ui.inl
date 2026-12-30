@@ -70,7 +70,22 @@ struct Thumb
     std::shared_future<ModelLoad> job;
     ModelLoad m;
     std::future<float> measure;
-    float aspect = 0; /* height over width on the gun wall, once measured */
+    float aspect = 0; /* height over width, once measured */
+};
+enum Page : int
+{
+    kWeaponPage,
+    kSettingsPage,
+    kScriptPage
+};
+/* The tabs of the All settings page. */
+enum SettingsTab : int
+{
+    kKeys,
+    kCommon,
+    kReferences,
+    kValidation,
+    kTables
 };
 struct Ui
 {
@@ -90,7 +105,7 @@ struct Ui
     std::string selMod;
     std::vector<Job> jobs;
     std::map<Kind, unsigned> seq;
-    int target = 0, rightTab = 0, lowerTab = 0, viewIdx = 0;
+    int target = 0, page = 0, lowerTab = 0, viewIdx = 0; /* Page, SettingsTab */
     bool gameShaders = true, bloom = true, capture = false;
     /* --ui-capture only: RUT_CAPTURE_SELECT, lower case; the first workspace row whose weapon id, file or title
        contains it opens (through open_project, as a list click does) instead of the first row */
@@ -99,6 +114,9 @@ struct Ui
     std::string search, keyFilter, name, addKey, addValue;
     int naming = 0; /* 1 new weapon, 2 duplicate, 3 new mod */
     bool adding = false, modAdding = false;
+    bool allMods = false;               /* the mod list shows every mod instead of what fits */
+    const char *openMenu = nullptr;     /* popup to open beside its button on the next draw */
+    std::map<std::string, double> drags; /* a slider's value while it is dragged, by key */
     /* a row the user just opened: its first field takes the keyboard on the next draw */
     bool focusName = false, focusAdd = false, focusModAdd = false, focusBrowse = false;
     std::string selKey, text;
@@ -109,6 +127,7 @@ struct Ui
     std::string tableId, tableRecord, tableRow, tableName, tableGame;
     ui::ListView tableList;
     bool textDirty = false;
+    std::string fileText, sentText; // the weapon file as last read, and the text the last save wrote
     std::map<std::string, std::string> edits;
     unsigned scratchN = 0;
     fs::path scratch;
@@ -323,7 +342,7 @@ void read_cfg(Ui &u)
     {
         J d;
         if (!parse_object(d, read(view_file())))
-            throw Error("not a JSON object");
+            throw Error("the file is damaged");
         u.cfg.Swap(d);
         u.cfgError.clear();
     }
@@ -491,7 +510,7 @@ std::string result(const Run &r, J &d)
     const auto at = r.out.rfind("\n{");
     const std::string tail = at == std::string::npos ? r.out : r.out.substr(at + 1);
     if (!parse_object(d, tail) && !parse_object(d, r.out))
-        return "the worker returned no JSON (exit " + std::to_string(r.code) + ")";
+        return "The step stopped without a result. Try again";
     if (text_of(member(d, "status")) == "error")
     {
         auto e = text_of(member(d, "error"));
@@ -740,7 +759,7 @@ void refresh_workspace(Ui &u, State &s)
     }
     start(u, s, Kind::Workspace, "Workspace", std::move(a));
 }
-void refresh(Ui &u, State &s, bool validate = false)
+void refresh(Ui &u, State &s)
 {
     if (u.project.empty())
         return;
@@ -760,28 +779,28 @@ void refresh(Ui &u, State &s, bool validate = false)
     if (auto p = text_of(cf(u, "profile")); !p.empty())
         add_path(b, "--profile", root() / path_utf8(p));
     start(u, s, Kind::Stats, "Stats", std::move(b));
-    if (validate || u.hasValid)
+    std::vector<std::string> c{"rearmory", "validate", u.project};
+    add_path(c, "--folder", weapons);
+    if (auto g = game_root_text(s); !g.empty())
     {
-        std::vector<std::string> c{"rearmory", "validate", u.project};
-        add_path(c, "--folder", weapons);
-        if (auto g = game_root_text(s); !g.empty())
-        {
-            c.push_back("--root");
-            c.push_back(g);
-        }
-        add_path(c, "--corpus", weapons);
-        add_path(c, "--engine", engine);
-        /* packaged game assets count as present: the locator's names are the validator's asset index */
-        start(u, s, Kind::Validate, "Validate", std::move(c), {}, [](std::vector<std::string> &a) {
-            if (const auto names = locator_names(); !names.empty())
-                add_path(a, "--index", names);
-        });
+        c.push_back("--root");
+        c.push_back(g);
     }
+    add_path(c, "--corpus", weapons);
+    add_path(c, "--engine", engine);
+    /* packaged game assets count as present: the locator's names are the validator's asset index */
+    start(u, s, Kind::Validate, "Validate", std::move(c), {}, [](std::vector<std::string> &a) {
+        if (const auto names = locator_names(); !names.empty())
+            add_path(a, "--index", names);
+    });
 }
+bool leave_text(Ui &u, State &s, const char *question);
 void open_project(Ui &u, State &s, const std::string &project)
 {
     if (project != u.project)
     {
+        if (!leave_text(u, s, "The weapon script has unsaved text. Save it before opening another weapon?"))
+            return;
         u.applied.clear();
         u.selMod.clear();
         u.selKey.clear();
@@ -805,44 +824,114 @@ void set_workspace(Ui &u, State &s, const std::string &folder)
     }
     refresh_workspace(u, s);
 }
-/* One edit operation through `rearmory edit --ops FILE` (the JSON goes through a file, never a command line). */
-void edit(Ui &u, State &s, const char *op, const std::string &path, const std::string *value)
+/* Edit operations through `rearmory edit --ops FILE` (the JSON goes through a file, never a command line). All of them
+   land in the weapon file together. */
+struct EditOp
 {
-    if (u.project.empty())
+    const char *op;
+    std::string path;
+    std::optional<std::string> value;
+};
+void edit_ops(Ui &u, State &s, const std::string &label, const std::vector<EditOp> &ops)
+{
+    if (u.project.empty() || ops.empty())
+        return;
+    if (!leave_text(u, s, "The weapon script has unsaved text. Save it before this change?"))
         return;
     rapidjson::StringBuffer b;
     rapidjson::Writer<rapidjson::StringBuffer> w(b);
     w.StartArray();
-    w.StartObject();
-    w.Key("op");
-    w.String(op);
-    w.Key("path");
-    w.String(path.c_str(), rapidjson::SizeType(path.size()));
-    if (value)
+    for (auto &x : ops)
     {
-        w.Key("value");
-        w.String(value->c_str(), rapidjson::SizeType(value->size()));
+        w.StartObject();
+        w.Key("op");
+        w.String(x.op);
+        w.Key("path");
+        w.String(x.path.c_str(), rapidjson::SizeType(x.path.size()));
+        if (x.value)
+        {
+            w.Key("value");
+            w.String(x.value->c_str(), rapidjson::SizeType(x.value->size()));
+        }
+        w.EndObject();
     }
-    w.EndObject();
     w.EndArray();
     const auto file = fresh(u, "edit", ".json");
     write(file, b.GetString());
-    start(u, s, Kind::Edit, "Edit " + path,
-          {"rearmory", "edit", u.project, "--in-place", "--ops", path_text(file, false)});
+    start(u, s, Kind::Edit, label, {"rearmory", "edit", u.project, "--in-place", "--ops", path_text(file, false)});
+}
+void edit(Ui &u, State &s, const char *op, const std::string &path, const std::string *value)
+{
+    edit_ops(u, s, "Edit " + path, {{op, path, value ? std::optional<std::string>(*value) : std::nullopt}});
+}
+/* Puts back the weapon file as it was when the project was made. */
+void revert_all(Ui &u, State &s)
+{
+    if (!u.project.empty())
+        start(u, s, Kind::Edit, "Revert all", {"rearmory", "revert", u.project});
 }
 void set_key(Ui &u, State &s, const std::string &key, const std::string &value)
 {
     u.list.hold(key); // the new value may no longer match the filter; the row stays where it was edited
     edit(u, s, "set", key_path(u, key), &value);
 }
+constexpr const char *kSaveText = "Save weapon file";
 void save_text(Ui &u, State &s)
 {
     if (u.project.empty() || !u.textDirty)
         return;
     const auto file = fresh(u, "text", ".txt");
     write(file, u.text);
-    start(u, s, Kind::Edit, "Save weapon file",
+    u.sentText = u.text;
+    start(u, s, Kind::Edit, kSaveText,
           {"rearmory", "write-text", u.project, "--text-file", path_text(file, false), "--in-place"});
+}
+void collect(Ui &u, State &s, const std::function<bool(const Job &)> &wanted);
+bool tutorial_project(const Ui &u);
+/* Waits for edits still being written, so the unsaved mark and the file are current. */
+void settle_edits(Ui &u, State &s)
+{
+    const auto edits = [](const Job &j) { return j.kind == Kind::Edit; };
+    for (auto &j : u.jobs)
+        if (edits(j))
+            j.f.wait();
+    collect(u, s, edits);
+}
+/* Asked before typed text would be replaced: Yes saves it, No drops it. False: the text stays and nothing else may
+   happen (Cancel, or it could not be saved, which the page says). */
+bool leave_text(Ui &u, State &s, const char *question)
+{
+    if (!u.textDirty)
+        return true;
+    settle_edits(u, s);
+    if (u.textDirty && !tutorial_project(u))
+    {
+        const int answer = rsr::dialogs::message(GetActiveWindow(), wide(question).c_str(), L"ReArmory",
+                                                 MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (answer != IDYES && answer != IDNO)
+            return false;
+        if (answer == IDYES)
+        {
+            save_text(u, s);
+            settle_edits(u, s);
+            return !u.textDirty;
+        }
+    }
+    u.textDirty = false;
+    return true;
+}
+/* Asked on window close, as the other modules do. */
+bool confirm_close(HWND)
+{
+    auto &u = view();
+    auto &s = state();
+    settle_edits(u, s);
+    if (leave_text(u, s, "The weapon script has unsaved text. Save it before closing?"))
+        return true;
+    s.page = ReArmoryPage;
+    s.workspace = true;
+    u.page = kScriptPage;
+    return false;
 }
 std::vector<std::string> install_args(const Ui &u, const State &s)
 {
@@ -897,8 +986,15 @@ void finish(Ui &u, State &s, Job &j, J &d)
             break;
         u.doc.Swap(d);
         u.hasDoc = true;
-        u.text = text_of(member(u.doc, "text"));
-        u.textDirty = false;
+        {
+            const auto text = text_of(member(u.doc, "text"));
+            if (!u.textDirty)
+                u.text = text;
+            else if (text != u.fileText && text != u.sentText)
+                u.notice = "The weapon file changed while its text was edited here. Saving the text replaces that change";
+            u.fileText = text;
+            u.textDirty = u.text != text;
+        }
         u.edits.clear();
         std::vector<std::string> keep;
         for (auto &m : u.applied)
@@ -906,11 +1002,7 @@ void finish(Ui &u, State &s, Job &j, J &d)
                 keep.push_back(m);
         u.applied = std::move(keep);
         if (!mod_row(u, u.selMod))
-        {
             u.selMod.clear();
-            if (auto *m = rows(u.doc, "mods"); m && !m->Empty())
-                u.selMod = text_of(member((*m)[0], "name"));
-        }
         break;
     }
     case Kind::Stats:
@@ -940,6 +1032,8 @@ void finish(Ui &u, State &s, Job &j, J &d)
         refresh(u, s); // the weapon's own checks use the tables
         break;
     case Kind::Edit:
+        if (j.label == kSaveText)
+            u.textDirty = u.text != u.sentText; // text typed since then is still unsaved
         u.tableStale = true;
         refresh(u, s);
         refresh_workspace(u, s);
@@ -993,12 +1087,12 @@ void finish(Ui &u, State &s, Job &j, J &d)
         break;
     }
 }
-void poll(Ui &u, State &s)
+/* Takes the finished jobs that are wanted. They leave the list first: finishing a job can start new ones. */
+void collect(Ui &u, State &s, const std::function<bool(const Job &)> &wanted)
 {
-    /* collect first: finishing a job can start new ones */
     std::vector<Job> done;
     for (auto it = u.jobs.begin(); it != u.jobs.end();)
-        if (ready(it->f))
+        if (wanted(*it) && ready(it->f))
         {
             done.push_back(std::move(*it));
             it = u.jobs.erase(it);
@@ -1021,6 +1115,10 @@ void poll(Ui &u, State &s)
             u.notice = j.label + ": " + err;
         note_log(u, j.label + " failed: " + err);
     }
+}
+void poll(Ui &u, State &s)
+{
+    collect(u, s, [](const Job &) { return true; });
     if (job_of(u, Kind::Workspace))
     {
         load_snapshot(u, s);
@@ -1177,6 +1275,7 @@ struct ButtonLook
     const char *skin = "plain";
     bool compact = false, chevron = false;
     float w = 0;
+    ui::Icon icon = ui::Icon::None;
 };
 bool strong_skin(const ButtonLook &k)
 {
@@ -1191,6 +1290,7 @@ float button_w(const Ui &u, const std::string &label, const ButtonLook &k = {})
 {
     return std::max(k.w, plate::width(button_type(u, k), visible(label)) +
                              2 * L(u, k.compact ? "button_small_pad" : "button_pad") +
+                             (k.icon != ui::Icon::None ? L(u, "icon") + L(u, "icon_gap") : 0.f) +
                              (k.chevron ? L(u, "chevron_gap") + L(u, "chevron_w") : 0.f));
 }
 bool button(const Ui &u, const std::string &label, bool enabled = true, const ButtonLook &k = {})
@@ -1205,7 +1305,11 @@ bool button(const Ui &u, const std::string &label, bool enabled = true, const Bu
     rect(p, q, ui::with_alpha(C(u, (enabled && ImGui::IsItemHovered() ? skin + "_hover" : skin).c_str()), alpha),
          L(u, "radius"));
     const float mark = k.chevron ? L(u, "chevron_gap") + L(u, "chevron_w") : 0.f;
-    plate::text(t, {p.x + (w - mark - plate::width(t, text)) * .5f, p.y}, h, ink, text);
+    const float icon = k.icon != ui::Icon::None ? L(u, "icon") + L(u, "icon_gap") : 0.f,
+                x0 = p.x + (w - mark - icon - plate::width(t, text)) * .5f;
+    if (icon > 0)
+        ui::draw_icon(ImGui::GetWindowDrawList(), k.icon, {x0 + L(u, "icon") * .5f, p.y + h * .5f}, L(u, "icon"), ink);
+    plate::text(t, {x0 + icon, p.y}, h, ink, text);
     if (k.chevron)
     {
         const float cw = L(u, "chevron_w"), ch = L(u, "chevron_h"), x = q.x - L(u, k.compact ? "button_small_pad" : "button_pad") - cw,
@@ -1247,32 +1351,25 @@ bool tab(const Ui &u, const std::string &label, bool on, const std::string &badg
     }
     return hit;
 }
-/* One part of a segmented control: bone with ink text when on. */
+/* One part of a segmented control: the module colour when on. */
 float segment_w(const Ui &u, const std::string &label)
 {
-    return std::max(plate::width(T(u, "small"), label), plate::width(T(u, "small_strong"), label)) + 2 * L(u, "segment_pad");
+    return std::max(plate::width(T(u, "button"), label), plate::width(T(u, "button_strong"), label)) + 2 * L(u, "segment_pad");
 }
 bool segment(const Ui &u, const std::string &label, bool on, bool enabled, bool first, bool last)
 {
-    const auto t = T(u, on ? "small_strong" : "small");
-    const float w = segment_w(u, label), h = L(u, "button_small_h");
+    const auto t = T(u, on ? "button_strong" : "button");
+    const float w = segment_w(u, label), h = L(u, "segment_h");
     const ImVec2 p = ImGui::GetCursorScreenPos(), q{p.x + w, p.y + h};
     const bool hit = hit_area(label.c_str(), p, q, enabled);
     const int corners = (first ? ImDrawFlags_RoundCornersLeft : 0) | (last ? ImDrawFlags_RoundCornersRight : 0);
     ImGui::GetWindowDrawList()->AddRectFilled(
-        p, q, C(u, on && enabled ? "bone" : enabled && ImGui::IsItemHovered() ? "segment_hover" : "segment"), L(u, "radius"),
+        p, q, C(u, on && enabled ? "accent" : enabled && ImGui::IsItemHovered() ? "segment_hover" : "segment"), L(u, "radius"),
         corners ? corners : ImDrawFlags_RoundCornersNone);
     plate::text(t, {p.x + (w - plate::width(t, label)) * .5f, p.y}, h,
-                C(u, !enabled ? "segment_off" : on ? "ink" : "segment_text"), label);
+                C(u, !enabled ? "segment_off" : on ? "strong" : "segment_text"), label);
     focus_frame(p, q); /* its neighbours cover the outer ring */
     return hit;
-}
-float segments_w(const Ui &u, const std::vector<std::string> &labels)
-{
-    float w = 0;
-    for (auto &l : labels)
-        w += segment_w(u, l);
-    return w;
 }
 int segments(const Ui &u, const char *id, const std::vector<std::string> &labels, int on,
              const std::vector<bool> &enabled = {}, const std::vector<std::string> &tips = {})
@@ -1416,6 +1513,19 @@ void focus_opened(bool &pending)
         ImGui::SetKeyboardFocusHere();
     pending = false;
 }
+constexpr FieldLook kSearch{"search", "search_h", "search", "search_line", "field_active", "strong", "dim"},
+    kEdit{"edit_label", "edit_field_h", "search", "search_line", "field_active", "strong", "dim"},
+    kEditValue{"edit_label", "edit_value_h", "search", "search", "field_active", "strong", "dim"};
+/* The search box of a list, with the magnifying glass at its right end. */
+bool search_field(const Ui &u, const char *id, std::string &buf, float w, const char *hint = "Search")
+{
+    const bool committed = field(u, id, buf, w, kSearch, {}, false, hint);
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const float k = L(u, "icon"), pad = L(u, "item_name_pad");
+    if (buf.empty() && !ImGui::IsItemActive())
+        ui::draw_icon(ImGui::GetWindowDrawList(), ui::Icon::Search, {b.x - pad - k * .5f, (a.y + b.y) * .5f}, k, C(u, "dim"));
+    return committed;
+}
 /* Editable value bound to a document key: the buffer lives while it is edited and until the reload lands. */
 void key_field(Ui &u, State &s, const std::string &id, const std::string &key, const std::string &value, float w,
                const std::string &tag, const FieldLook &look = {}, bool error = false)
@@ -1437,16 +1547,48 @@ void checkbox_box(const Ui &u, ImVec2 p, bool on)
 {
     auto *d = ImGui::GetWindowDrawList();
     const float k = L(u, "check");
+    d->AddRectFilled(p, {p.x + k, p.y + k}, C(u, "check_box"), L(u, "check_radius"));
     if (on)
-    {
-        d->AddRectFilled(p, {p.x + k, p.y + k}, C(u, "check_on"));
-        d->PathLineTo({p.x + k * .25f, p.y + k * .5f});
-        d->PathLineTo({p.x + k * .4375f, p.y + k * .6875f});
-        d->PathLineTo({p.x + k * .75f, p.y + k * .3125f});
-        d->PathStroke(C(u, "check_tick"), 0, 2 * sc());
-    }
-    else
-        d->AddRect(p, {p.x + k, p.y + k}, C(u, "check_off"));
+        ui::draw_icon(d, ui::Icon::Check, {p.x + k * .5f, p.y + k * .5f}, k * .75f, C(u, "check_tick"));
+}
+/* A menu row with a check box. */
+bool check_row(const Ui &u, const std::string &label, bool on, float w, bool enabled = true)
+{
+    const float h = L(u, "menu_row_h"), k = L(u, "check");
+    const ImVec2 p = ImGui::GetCursorScreenPos(), q{p.x + w, p.y + h};
+    const bool hit = hit_area(label.c_str(), p, q, enabled);
+    if (enabled && ImGui::IsItemHovered())
+        rect(p, q, C(u, "popup_row"), L(u, "radius"));
+    checkbox_box(u, {p.x, p.y + (h - k) * .5f}, on);
+    plate::text(T(u, "button"), {p.x + k + L(u, "mod_gap"), p.y}, h, C(u, enabled ? "text" : "faint"), visible(label));
+    focus_frame(p, q);
+    return hit;
+}
+/* A row of a menu: closes the menu when it is chosen. */
+bool menu_row(const Ui &u, const std::string &label, float w, bool enabled = true, bool on = false)
+{
+    const float h = L(u, "menu_row_h"), pad = L(u, "menu_pad");
+    const ImVec2 p = ImGui::GetCursorScreenPos(), q{p.x + w, p.y + h};
+    const bool hit = hit_area(label.c_str(), p, q, enabled);
+    if (on || (enabled && ImGui::IsItemHovered()))
+        rect(p, q, C(u, on ? "accent" : "popup_row"), L(u, "radius"));
+    plate::text_within(T(u, "button"), {p.x + pad, p.y}, h, q.x - pad, C(u, !enabled ? "faint" : on ? "strong" : "text"),
+                       visible(label));
+    focus_frame(p, q);
+    if (hit)
+        ImGui::CloseCurrentPopup();
+    return hit;
+}
+/* Section heading at the cursor; a compact button of `buttonW` fits at the right end. */
+void heading(const Ui &u, const std::string &text, float w, float buttonW = 0)
+{
+    const float line = L(u, "heading_line");
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const auto t = T(u, "heading");
+    plate::text_within(t, p, line, p.x + w - (buttonW > 0 ? buttonW + L(u, "head_gap") : 0.f), C(u, "strong"), text);
+    ImGui::Dummy({w, line});
+    if (buttonW > 0)
+        ImGui::SetCursorScreenPos({p.x + w - buttonW, p.y + (line - L(u, "button_small_h")) * .5f});
 }
 /* Value chip: gold for a mod that is ticked, grey for one that is not. */
 float chip_w(const Ui &u, const std::string &s)
@@ -1554,6 +1696,23 @@ std::string origin_text(const Ui &u, const V &x)
 }
 
 // ---------------------------------------------------------------- viewport
+/* Name of the view whose model is this weapon key; another model key is named as the References page names it. */
+std::string view_label(const Ui &u, const std::string &key)
+{
+    if (auto *v = arr(cf(u, "views")))
+        for (auto &x : v->GetArray())
+            if (lower(text_of(member(x, "key"))) == lower(key))
+                return lower(text_of(member(x, "label")));
+    if (auto *all = u.hasStats ? rows(u.stats, "sections") : nullptr)
+        for (auto &part : all->GetArray())
+            if (auto *lines = rows(part, "lines"))
+                for (auto &line : lines->GetArray())
+                    if (auto *fields = rows(line, "fields"))
+                        for (auto &f : fields->GetArray())
+                            if (lower(text_of(member(f, "key"))) == lower(key))
+                                return lower(text_of(member(line, "label")));
+    return "another model";
+}
 std::string view_key(const Ui &u)
 {
     auto *v = arr(cf(u, "views"));
@@ -1760,42 +1919,12 @@ enum class ThumbState
     NoMesh, /* loaded, but only bones and animations: nothing of its own to draw */
     Failed
 };
-/* On the wall a gun hangs in profile without a backdrop: the shared thumbnail camera turned back from its
-   three-quarter angle to face the long side. */
-constexpr int kWallOrbit = -int(thumbnail_view::kThreeQuarterDegrees);
-/* Height over width of a model as that camera sees it. */
-float wall_aspect(const ModelPreview &m)
+/* Height over width of a model as its picture shows it: only what the thumbnail draws counts. */
+float picture_aspect(const ModelPreview &m)
 {
-    /* only what the thumbnail draws counts: the most detailed LOD with the default bodies */
-    std::vector<bool> drawn(m.vertices.size(), m.submeshes.empty());
-    auto lod = std::numeric_limits<std::uint32_t>::max();
-    for (const auto &mesh : m.submeshes)
-        lod = std::min(lod, mesh.lod);
-    for (const auto &mesh : m.submeshes)
-        if (mesh.lod == lod && !mesh.bodymodel)
-            for (size_t i = mesh.first_index; i < std::min(m.indices.size(), size_t(mesh.first_index) + mesh.index_count); ++i)
-                if (m.indices[i] < drawn.size())
-                    drawn[m.indices[i]] = true;
-    thumbnail_view::Footprint f;
-    for (size_t i = 0; i < m.vertices.size(); ++i)
-        if (drawn[i])
-            f.add(m.vertices[i].position[0], m.vertices[i].position[1]);
-    const auto b = thumbnail_view::basis(thumbnail_view::eye_azimuth(f) + kWallOrbit * std::numbers::pi / 180);
-    double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
-    for (size_t n = 0; n < m.vertices.size(); ++n)
-    {
-        if (!drawn[n])
-            continue;
-        const auto &v = m.vertices[n];
-        const thumbnail_view::Vec p{v.position[0], v.position[1], v.position[2]};
-        const double at[2] = {thumbnail_view::dot(p, b.right), thumbnail_view::dot(p, b.up)};
-        for (int i = 0; i < 2; ++i)
-        {
-            lo[i] = std::min(lo[i], at[i]);
-            hi[i] = std::max(hi[i], at[i]);
-        }
-    }
-    return hi[0] > lo[0] && hi[1] > lo[1] ? float((hi[1] - lo[1]) / (hi[0] - lo[0])) : 1.f;
+    return float(thumbnail_view::showing_aspect([&](auto add) {
+        each_shown_vertex(m, [&](const PreviewVertex &v) { add(v.position[0], v.position[1], v.position[2]); });
+    }));
 }
 /* The side a square picture is drawn at so that a model of this aspect (height over width) fills the box. */
 float picture_side(ImVec2 box, float aspect)
@@ -1804,12 +1933,10 @@ float picture_side(ImVec2 box, float aspect)
 }
 /* The render of one request at the size its box shows it; Busy while the shared renderer works on it. */
 ImTextureID request_thumb(Ui &u, MaterialPreviewRequest req, const std::string &ref, std::string &why, ThumbState &state,
-                          bool wall, ImVec2 box, float aspect)
+                          ImVec2 box, float aspect)
 {
     const float scale = std::max(1.f, ImGui::GetIO().DisplayFramebufferScale.x);
-    const auto size = unsigned(std::ceil(std::max(1.f, picture_side(box, wall ? aspect : 1.f)) * scale));
-    req.transparent = wall;
-    req.orbit = wall ? kWallOrbit : req.orbit;
+    const auto size = unsigned(std::ceil(std::max(1.f, picture_side(box, aspect)) * scale));
     const auto th = material_preview_thumb(req, size);
     if (th.ready)
     {
@@ -1830,7 +1957,7 @@ ImTextureID request_thumb(Ui &u, MaterialPreviewRequest req, const std::string &
     return {};
 }
 ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::string &ref, std::string &why,
-                        ThumbState &state, bool wall, ImVec2 box, float &aspect)
+                        ThumbState &state, ImVec2 box, float &aspect)
 {
     auto &t = u.thumbs[project + "\n" + ref];
     if (t.job.valid() && ready(t.job))
@@ -1847,7 +1974,7 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
     }
     if (t.m.model)
     {
-        if (wall && !(t.aspect > 0))
+        if (!(t.aspect > 0))
         {
             /* the thumbnail draws the reference pose, so that is what is measured; it reads sequence data */
             if (!t.measure.valid())
@@ -1858,13 +1985,13 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
                         std::string note;
                         if (r.model_package && r.model_asset)
                             if (auto posed = ::rsr::map::model_reference_pose(*m.packs, *r.model_package, *r.model_asset, *m.model, note))
-                                return wall_aspect(*posed);
+                                return picture_aspect(*posed);
                     }
                     catch (const std::exception &)
                     {
                         /* no readable sequence: the thumbnail keeps the bind pose too */
                     }
-                    return wall_aspect(*m.model);
+                    return picture_aspect(*m.model);
                 });
             if (!ready(t.measure))
             {
@@ -1875,7 +2002,7 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
             t.aspect = t.measure.get();
         }
         aspect = t.aspect;
-        return request_thumb(u, thumb_request(t.m), ref, why, state, wall, box, aspect);
+        return request_thumb(u, thumb_request(t.m), ref, why, state, box, aspect);
     }
     if (!t.m.error.empty())
     {
@@ -1929,11 +2056,10 @@ struct Picture
 {
     ImTextureID tex{};
     std::string shown, why;
-    float aspect = 1;     /* height over width of the model, wall pictures only */
+    float aspect = 1;     /* height over width of the model */
     bool missing = false; /* nothing to draw and nothing still loading */
 };
-Picture model_picture(Ui &u, State &s, const std::string &project, const std::vector<std::string> &refs, bool wall,
-                      ImVec2 box)
+Picture model_picture(Ui &u, State &s, const std::string &project, const std::vector<std::string> &refs, ImVec2 box)
 {
     Picture out;
     std::string meshless;
@@ -1943,7 +2069,7 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
         std::string w;
         ThumbState st = ThumbState::Busy;
         out.missing = false;
-        out.tex = model_thumb(u, s, project, ref, w, st, wall, box, out.aspect);
+        out.tex = model_thumb(u, s, project, ref, w, st, box, out.aspect);
         if (st == ThumbState::Ready)
         {
             out.shown = ref;
@@ -1971,7 +2097,7 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
             ThumbState st = ThumbState::Busy;
             std::string w;
             out.aspect = 1;
-            out.tex = request_thumb(u, *req, u.armsThumbAsset->name, w, st, wall, box, out.aspect);
+            out.tex = request_thumb(u, *req, u.armsThumbAsset->name, w, st, box, out.aspect);
             waiting = st == ThumbState::Busy;
             if (out.tex)
                 out.shown = meshless + "\nNo visible mesh; showing the first-person arms " + u.armsThumbAsset->name;
@@ -1979,7 +2105,7 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
                 out.why = w;
         }
         else if (!failed)
-            out.why = meshless + "\nNo visible mesh, only bones and animations; choose Arms in the first-person view to "
+            out.why = meshless + "\nNo visible mesh, only bones and animations; choose Arms with the View model to "
                                  "show the hands here";
     }
     out.missing = !out.tex && !waiting;
@@ -1991,9 +2117,9 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
    clicked. */
 bool thumb_box(Ui &u, State &s, const char *id, ImVec2 p, ImVec2 size, const std::string &project, const std::string &ref)
 {
-    const auto pic = model_picture(u, s, project, {ref}, false, size);
+    const auto pic = model_picture(u, s, project, {ref}, size);
     const ImVec2 q{p.x + size.x, p.y + size.y};
-    const float side = std::min(size.x, size.y);
+    const float side = picture_side(size, pic.aspect);
     const ImVec2 a{p.x + (size.x - side) * .5f, p.y + (size.y - side) * .5f};
     const bool hit = hit_area(id, p, q);
     rect(p, q, C(u, "picture"), L(u, "field_radius"));
@@ -2006,7 +2132,7 @@ bool thumb_box(Ui &u, State &s, const char *id, ImVec2 p, ImVec2 size, const std
 }
 /* A gun hanging on the wall inside a..b, as large as its own proportions allow; a black silhouette while its weapon is
    the open one. */
-void wall_picture(const Ui &u, const Picture &pic, ImVec2 a, ImVec2 b, bool selected)
+void wall_picture(const Ui &u, const Picture &pic, ImVec2 a, ImVec2 b)
 {
     if (pic.missing)
     {
@@ -2021,8 +2147,6 @@ void wall_picture(const Ui &u, const Picture &pic, ImVec2 a, ImVec2 b, bool sele
         ImGui::GetWindowDrawList()->AddImage(ImTextureRef(pic.tex), {p.x, p.y + down}, {p.x + side, p.y + side + down}, {0, 0},
                                              {1, 1}, tint);
     };
-    if (selected)
-        return image(0, C(u, "gun_selected"));
     image(L(u, "item_shadow"), C(u, "gun_shadow"));
     image(0, IM_COL32_WHITE);
 }
@@ -2253,42 +2377,53 @@ void poll_viewport(Ui &u)
 }
 /* The painted bench behind the gun: steel, the bands of the view file ("bench", drawn to cover the view like an SVG
    sliced to its box) and the weapon's name in stencil. */
-void bench_backdrop(const Ui &u, ImVec2 mn, ImVec2 mx, const std::string &name)
+/* Radial backdrop behind the gun: centre, stops and colours are the view file's gradient of that name; its last stop
+   lies at the corner farthest from the centre, as in the approved page. */
+void radial_backdrop(const Ui &u, const char *name, ImVec2 mn, ImVec2 mx)
 {
+    const V *all = obj(cf(u, "gradients"));
+    const V *g = all ? obj(member(*all, name)) : nullptr;
+    const V *at = g ? rows(*g, "at") : nullptr, *list = g ? rows(*g, "stops") : nullptr;
+    std::vector<std::pair<float, ImVec4>> stops;
+    if (list)
+        for (auto &x : list->GetArray())
+            if (x.IsArray() && x.Size() == 2)
+                stops.push_back({float(num(&x[0])), ImGui::ColorConvertU32ToFloat4(hex_colour(text_of(&x[1]), C(u, "bg")))});
+    if (stops.empty() || !at || at->Size() != 2 || mx.x <= mn.x || mx.y <= mn.y)
+        return rect(mn, mx, C(u, "bg"));
+    const float ax = float(num(&(*at)[0])), ay = float(num(&(*at)[1])), root = std::sqrt(2.f);
+    const float rx = std::max(ax, 1 - ax) * root, ry = std::max(ay, 1 - ay) * root;
+    auto colour = [&](float x, float y) {
+        const float t = std::hypot((x - ax) / rx, (y - ay) / ry);
+        size_t i = 0;
+        while (i + 1 < stops.size() && stops[i + 1].first < t)
+            ++i;
+        const size_t j = std::min(i + 1, stops.size() - 1);
+        const float span = stops[j].first - stops[i].first, f = span > 0 ? std::clamp((t - stops[i].first) / span, 0.f, 1.f) : 0.f;
+        const auto &a = stops[i].second, &b = stops[j].second;
+        return ImGui::ColorConvertFloat4ToU32(
+            {a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f, a.w + (b.w - a.w) * f});
+    };
+    /* cells of about 1 text line: finer than the eye separates on a gradient this soft */
+    const float cell = std::max(1.f, L(u, "heading_line"));
+    const int nx = std::max(1, int(std::ceil((mx.x - mn.x) / cell))), ny = std::max(1, int(std::ceil((mx.y - mn.y) / cell)));
     auto *d = ImGui::GetWindowDrawList();
-    d->PushClipRect(mn, mx, true);
-    paint(u, "steel", plate::plate_shape(mn, mx, 0), mn, mx);
-    const V *bench = obj(cf(u, "bench"));
-    const V *box = bench ? rows(*bench, "box") : nullptr;
-    const V *bands = bench ? rows(*bench, "bands") : nullptr;
-    if (box && bands && box->Size() == 2 && num(&(*box)[0]) > 0 && num(&(*box)[1]) > 0)
-    {
-        const float bw = float(num(&(*box)[0])), bh = float(num(&(*box)[1]));
-        const float k = std::max((mx.x - mn.x) / bw, (mx.y - mn.y) / bh);
-        const ImVec2 o{(mn.x + mx.x - bw * k) * .5f, (mn.y + mx.y - bh * k) * .5f};
-        for (auto &b : bands->GetArray())
+    const auto uv = ImGui::GetFontTexUvWhitePixel();
+    d->PrimReserve(nx * ny * 6, (nx + 1) * (ny + 1));
+    const auto base = d->_VtxCurrentIdx;
+    for (int y = 0; y <= ny; ++y)
+        for (int x = 0; x <= nx; ++x)
         {
-            plate::Points shape;
-            if (auto *pts = rows(b, "points"))
-                for (auto &p : pts->GetArray())
-                    if (p.IsArray() && p.Size() == 2)
-                        shape.push_back({o.x + float(num(&p[0])) * k, o.y + float(num(&p[1])) * k});
-            plate::fill(shape, hex_colour(text_of(member(b, "color")), C(u, "accent")));
+            const float fx = float(x) / float(nx), fy = float(y) / float(ny);
+            d->PrimWriteVtx({mn.x + (mx.x - mn.x) * fx, mn.y + (mx.y - mn.y) * fy}, uv, colour(fx, fy));
         }
-    }
-    if (!name.empty())
-    {
-        const auto t = T(u, "bench_name");
-        const float x = L(u, "bench_name_x"), line = L(u, "bench_name_line");
-        const auto lines = plate::wrap(t, name, std::max(1.f, mx.x - mn.x - 2 * x), true);
-        float y = mx.y - L(u, "bench_name_bottom") - line * float(lines.size());
-        for (auto &l : lines)
+    for (int y = 0; y < ny; ++y)
+        for (int x = 0; x < nx; ++x)
         {
-            plate::text(t, {mn.x + x, y}, line, C(u, "bone"), l);
-            y += line;
+            const auto a = base + unsigned(y * (nx + 1) + x), b = a + unsigned(nx + 1);
+            for (const unsigned i : {a, a + 1, b + 1, a, b + 1, b})
+                d->PrimWriteIdx(ImDrawIdx(i));
         }
-    }
-    d->PopClipRect();
 }
 std::string open_title(const Ui &u)
 {
@@ -2325,7 +2460,7 @@ void viewport(Ui &u, State &s, ImVec2 size)
     update_arms(u, s);
     const bool meshless = u.model.model && u.model.model->vertices.empty();
     const bool drawn = u.scene && u.bound && u.sceneError.empty() && size.x > 2 && size.y > 2;
-    bench_backdrop(u, mn, mx, drawn && (!meshless || u.armsModel) ? open_title(u) : std::string());
+    radial_backdrop(u, "view", mn, mx);
     if (u.scene && u.clip && u.bound)
     {
         u.clipTime += ImGui::GetIO().DeltaTime;
@@ -2354,13 +2489,13 @@ void viewport(Ui &u, State &s, ImVec2 size)
     /* Centre message when nothing renders. */
     std::string msg;
     if (meshless && !u.armsModel)
-        msg = "This model has no visible mesh, only bones and animations; choose Arms to see them play";
+        msg = "This model has no visible mesh. Choose Arms to see its animations";
     else if (!u.sceneError.empty())
         msg = u.sceneError;
     else if (u.modelJob.valid())
-        msg = "Loading " + u.modelRef;
+        msg = "Loading the model";
     else if (u.modelRef.empty() && u.hasDoc && !view_key(u).empty())
-        msg = "This weapon sets no " + view_key(u) + " and references no other model";
+        msg = "This weapon has no model";
     const bool failed = !u.sceneError.empty();
     if (failed)
     {
@@ -2388,11 +2523,10 @@ void viewport(Ui &u, State &s, ImVec2 size)
                         C(u, "message_text"), lines[i]);
     }
     RSR_TUT_TARGET_RECT("rearmory.viewport", mn, mx);
-    const float px = L(u, "vp_pad_x"), py = L(u, "vp_pad_y"), gap = L(u, "vp_gap"), h = L(u, "button_small_h");
-    const ButtonLook compact{"segment", true};
+    const float px = L(u, "vp_pad_x"), py = L(u, "vp_pad_y"), gap = L(u, "vp_gap"), h = L(u, "segment_h");
+    const ButtonLook compact{"segment"};
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, 0});
-    /* Top left: views and the first-person arms. Top right: display toggles and Open in ReMDL, on a row of their own
-       when the view is too narrow for both. */
+    /* Top left: views and the first-person arms. Top right: the View menu, on a row of its own when both do not fit. */
     ImGui::SetCursorScreenPos({mn.x + px, mn.y + py});
     std::vector<std::string> labels;
     if (auto *v = arr(cf(u, "views")))
@@ -2433,23 +2567,48 @@ void viewport(Ui &u, State &s, ImVec2 size)
             popup_end();
         }
     }
-    const std::vector<std::string> toggles{"Game shaders", "Shadows", "Bloom"};
-    const bool loose = u.model.model && !u.model.guid && path_exists(path_utf8(u.model.file));
-    auto display_toggles = [&] {
-        ImGui::PushID("toggles");
-        if (segment(u, toggles[0], u.gameShaders, true, true, false))
+    const ButtonLook eye{"plain", false, false, 0, ui::Icon::Eye};
+    const float viewW = button_w(u, "View", eye);
+    int topRows = 1;
+    float y = mn.y + py;
+    if (mx.x - px - viewW < left + gap)
+    {
+        y += h + gap;
+        topRows = 2;
+    }
+    ImGui::SetCursorScreenPos({std::max(mn.x + px, mx.x - px - viewW), y});
+    if (button(u, "View", true, eye) || (u.openMenu && std::string_view(u.openMenu) == "view"))
+    {
+        u.openMenu = nullptr;
+        ImGui::OpenPopup("##ra-view");
+    }
+    RSR_TUT_CONTROL("rearmory.view_menu");
+    ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, ImGui::GetMainViewport()->WorkSize.y * .75f});
+    if (popup_begin(u, "##ra-view"))
+    {
+        const float w = L(u, "view_menu_w");
+        const bool shown = u.scene && u.bound && u.sceneError.empty();
+        const bool roam = shown && scene_view_status(u.scene).camera == SceneCameraMode::free_roam;
+        const std::vector<std::string> modes{"Orbit", "Free roam"};
+        const std::string look = ::rsr::free_roam_look_button() ? "right" : "left";
+        if (int hit = segments(u, "camera", modes, roam ? 1 : 0, {shown, shown},
+                               {"Left drag orbits, the wheel zooms",
+                                "Hold the " + look + " mouse button to look and fly with the camera keys"});
+            hit >= 0)
+            set_scene_camera(u.scene, hit == 1 ? SceneCameraMode::free_roam : SceneCameraMode::orbit);
+        ImGui::SameLine();
+        if (button(u, "Frame", shown))
+            reset_scene_camera(u.scene);
+        RSR_TUT_TARGET("rearmory.frame");
+        tip("Fit the weapon in the view");
+        if (check_row(u, "Game shaders", u.gameShaders, w))
         {
             u.gameShaders = !u.gameShaders;
             if (u.scene && u.bound)
                 set_scene_model_shading(u.scene, u.gameShaders ? SceneShading::Textured : SceneShading::Solid);
         }
         RSR_TUT_TARGET("rearmory.game_shaders");
-        ImGui::SameLine(0, 0);
-        segment(u, toggles[1], false, false, false, false);
-        RSR_TUT_TARGET("rearmory.shadows");
-        tip("The shared scene preview has no shadow pass yet, so there is nothing to switch");
-        ImGui::SameLine(0, 0);
-        if (segment(u, toggles[2], u.bloom, true, false, true))
+        if (check_row(u, "Bloom", u.bloom, w))
         {
             u.bloom = !u.bloom;
             if (u.scene)
@@ -2460,95 +2619,38 @@ void viewport(Ui &u, State &s, ImVec2 size)
             }
         }
         RSR_TUT_TARGET("rearmory.bloom");
-        ImGui::PopID();
-    };
-    auto open_remdl = [&] {
-        if (button(u, "Open in ReMDL", loose, compact))
+        if (shown)
+        {
+            ImGui::BeginGroup();
+            scene_camera_controls(u.scene);
+            ImGui::EndGroup();
+            RSR_TUT_TARGET("rearmory.camera_settings");
+        }
+        if (u.model.model && shown)
+        {
+            const auto st = scene_view_status(u.scene);
+            line_text(u, "small", C(u, "text"),
+                      path_text(path_utf8(u.model.file).filename(), false) + ", LOD " + std::to_string(st.model_lod) + ", " +
+                          std::to_string(st.model_materials) + " materials",
+                      L(u, "sources_line"));
+            tip(u.model.file);
+        }
+        const bool loose = u.model.model && !u.model.guid && path_exists(path_utf8(u.model.file));
+        if (button(u, "Open in ReMDL", loose))
             open_in_remdl(u, s);
         RSR_TUT_TARGET("rearmory.open_remdl");
-        tip(loose ? std::string() : "ReMDL opens model files; this model comes from the game packages");
-    };
-    std::vector<std::pair<std::string, const char *>> parts; /* the file line: model file, LOD, materials, warnings */
+        tip(loose ? std::string() : "ReMDL opens model files. This model comes from the game packages");
+        popup_end();
+    }
+    /* Bottom left: a word about what is shown when it is not what was asked for, and the animations. */
+    std::string note;
     if (u.model.model && u.scene && u.bound)
     {
-        const auto st = scene_view_status(u.scene);
-        parts = {{path_text(path_utf8(u.model.file).filename(), false), "message_text"},
-                 {"LOD " + std::to_string(st.model_lod), "segment_text"},
-                 {std::to_string(st.model_materials) + " materials", "segment_text"}};
-        /* a model promoted from another key (the weapon sets none for this view) says which key it comes from */
-        if (const auto shown = view_model(u); !shown.first.empty() && lower(shown.first) != lower(view_key(u)))
-            parts.push_back({"No " + view_key(u) + ", showing " + shown.first, "segment_text"});
+        if (const auto key = view_model(u).first; !key.empty() && lower(key) != lower(view_key(u)))
+            note = "No " + view_label(u, view_key(u)) + ", showing " + view_label(u, key);
         if (!u.model.warning.empty())
-            parts.push_back({"Some packages did not open", "warn"});
+            note += (note.empty() ? "" : ". ") + std::string("Some game packages did not open");
     }
-    ButtonLook display = compact;
-    display.chevron = true;
-    const float wide = segments_w(u, toggles) + gap + button_w(u, "Open in ReMDL", compact), narrow = button_w(u, "Display", display);
-    const bool folded = mx.x - px - wide < left + gap; /* 1 button when they do not fit beside the views */
-    const float right = folded ? narrow : wide;
-    float x = mx.x - px - right, y = mn.y + py;
-    int topRows = 1;
-    if (x < left + gap)
-    {
-        x = std::max(mn.x + px, x);
-        y += h + gap;
-        topRows = 2;
-    }
-    ImGui::SetCursorScreenPos({x, y});
-    if (folded)
-    {
-        if (button(u, "Display", true, display))
-            ImGui::OpenPopup("##ra-display");
-        RSR_TUT_CONTROL("rearmory.display");
-        tip("Shaders, shadows, bloom and the model file");
-        if (popup_begin(u, "##ra-display"))
-        {
-            display_toggles();
-            open_remdl();
-            for (auto &part : parts)
-                line_text(u, "small", C(u, part.second), part.first, L(u, "sources_line"));
-            popup_end();
-        }
-    }
-    else
-    {
-        display_toggles();
-        ImGui::SameLine();
-        open_remdl();
-    }
-
-    /* Bottom right: camera (as in ReSearch): orbit or free roam, frame, and the shared camera settings. */
-    const float low = mx.y - py - h;
-    float cameraX = mx.x - px;
-    if (u.scene && u.bound && u.sceneError.empty())
-    {
-        const bool roam = scene_view_status(u.scene).camera == SceneCameraMode::free_roam;
-        const std::vector<std::string> modes{"Orbit", "Free roam"};
-        cameraX -= segments_w(u, modes) + 2 * gap + button_w(u, "Frame", compact) + button_w(u, "Camera", compact);
-        ImGui::SetCursorScreenPos({std::max(mn.x + px, cameraX), low});
-        const std::string look = ::rsr::free_roam_look_button() ? "right" : "left";
-        if (int hit = segments(u, "camera", modes, roam ? 1 : 0, {},
-                               {"Left drag orbits, the wheel zooms",
-                                "Hold the " + look + " mouse button to look and fly with the camera keys"});
-            hit >= 0)
-            set_scene_camera(u.scene, hit == 1 ? SceneCameraMode::free_roam : SceneCameraMode::orbit);
-        ImGui::SameLine();
-        if (button(u, "Frame", true, compact))
-            reset_scene_camera(u.scene);
-        RSR_TUT_TARGET("rearmory.frame");
-        ImGui::SameLine();
-        if (button(u, "Camera", true, compact))
-            ImGui::OpenPopup("##ra-camera");
-        RSR_TUT_CONTROL("rearmory.camera");
-        tip("Camera speed, grid and axes");
-        if (popup_begin(u, "##ra-camera"))
-        {
-            scene_camera_controls(u.scene);
-            RSR_TUT_TARGET_WINDOW("rearmory.camera_settings");
-            popup_end();
-        }
-    }
-    /* Bottom left: file, LOD and materials, then the animations; above the camera when they would meet it. */
     labels.clear();
     std::vector<bool> en;
     std::vector<std::string> tips;
@@ -2569,47 +2671,23 @@ void viewport(Ui &u, State &s, ImVec2 size)
                                      std::to_string(l.size()) + ", click for the next)"
                                : u.anims.items[l.front()].name);
         }
-    const auto it = T(u, "small");
-    const float ip = L(u, "info_pad"), ig = L(u, "info_gap");
-    float info = parts.empty() ? 0.f : 2 * ip - ig;
-    for (auto &p : parts)
-        info += plate::width(it, p.first) + ig;
-    const float anims = labels.empty() ? 0.f : segments_w(u, labels), room = size.x - 2 * px;
-    /* rows the controls need without the file line, and with a line of its own for it */
-    const int bottomRows = anims > cameraX - gap - (mn.x + px) ? 2 : 1;
+    const float low = mx.y - py - h, line = L(u, "button_small_h"), pad = L(u, "info_pad");
     auto rows_h = [&](int n) { return float(n) * h + float(n - 1) * gap + 2 * py; };
-    u.vpLeast = rows_h(topRows + bottomRows) + gap + L(u, "vp_picture_least");
-    if (folded && size.y < rows_h(topRows + bottomRows + 1) + L(u, "vp_picture_least"))
-        info = 0; /* it stands in the Display list instead of over the picture */
-    const float both = info + anims + (info > 0 && anims > 0 ? gap : 0.f);
-    const bool stacked = both > room; /* the animations stand above the file line */
-    const float meets = cameraX - gap - (mn.x + px);
-    float infoY = low, animY = low;
-    if (stacked)
+    u.vpLeast = rows_h(topRows + (labels.empty() ? 0 : 1)) + gap + L(u, "vp_picture_least") + (note.empty() ? 0.f : line + gap);
+    if (!note.empty())
     {
-        infoY = info > meets ? low - h - gap : low;
-        animY = infoY - h - gap;
-    }
-    else if (both > meets)
-        infoY = animY = low - h - gap;
-    if (info > 0)
-    {
-        const ImVec2 a{mn.x + px, infoY}, b{std::min(mx.x - px, a.x + info), infoY + h};
+        const auto t = T(u, "small");
+        const ImVec2 a{mn.x + px, labels.empty() ? mx.y - py - line : low - gap - line},
+            b{std::min(mx.x - px, a.x + plate::width(t, note) + 2 * pad), a.y + line};
         ImGui::SetCursorScreenPos(a);
-        ImGui::Dummy({b.x - a.x, h});
-        tip(u.model.warning.empty() ? u.model.file : u.model.file + "\n" + u.model.warning);
-        rect(a, b, C(u, "segment"), L(u, "radius"));
-        float tx = a.x + ip;
-        for (auto &p : parts)
-        {
-            if (tx < b.x - ip)
-                plate::text_within(it, {tx, a.y}, h, b.x - ip, C(u, p.second), p.first);
-            tx += plate::width(it, p.first) + ig;
-        }
+        ImGui::Dummy({std::max(1.f, b.x - a.x), line});
+        tip(u.model.warning);
+        rect(a, b, C(u, "shown_note"), L(u, "radius"));
+        plate::text_within(t, {a.x + pad, a.y}, line, b.x - pad, C(u, u.model.warning.empty() ? "segment_text" : "warn"), note);
     }
     if (!labels.empty())
     {
-        ImGui::SetCursorScreenPos({mn.x + px + (stacked || !(info > 0) ? 0.f : info + gap), animY});
+        ImGui::SetCursorScreenPos({mn.x + px, low});
         if (int hit = segments(u, "anims", labels, u.animButton, en, tips); hit >= 0)
             play_anim(u, hit, lists[size_t(hit)]);
     }
@@ -2634,18 +2712,18 @@ std::string stat_value(const V &st, const char *k)
         return n;
     return text_of(member(st, "unit_position")) == "before" ? unit + " " + n : n + " " + unit;
 }
-/* One stat: name, value with the change the ticked mods make, and a ruler over the range of every weapon. The solid
-   marker is the value now, the faint one the weapon's own value. */
+/* One stat: name, a bar over the range weapons of its kind use, the value with the ticked mods and what they change. A
+   thin mark on the bar is the weapon's own value. */
 void stat_row(const Ui &u, const V &st, float w)
 {
-    const float h = L(u, "stat_row_h"), line = L(u, "stat_line");
+    const float h = L(u, "stat_row_h"), gap = L(u, "stat_gap");
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const auto label = T(u, "stat_label"), value = T(u, "stat_value");
+    const auto label = T(u, "stat_label"), value = T(u, "stat_value"), unitType = T(u, "stat_unit");
     const double delta = num(member(st, "delta"));
     const bool modded = std::abs(delta) > 0;
     const bool has = member(st, "value") && member(st, "value")->IsNumber();
     ImGui::Dummy({w, h});
-    std::string t = text_of(member(st, "label")) + "\n" + text_of(member(st, "expr"));
+    std::string t = text_of(member(st, "label"));
     const V *range = obj(member(st, "range"));
     const bool ranged = range && member(*range, "min") && member(*range, "max");
     const double lo = ranged ? num(member(*range, "min")) : 0, hi = ranged ? num(member(*range, "max")) : 0;
@@ -2654,7 +2732,7 @@ void stat_row(const Ui &u, const V &st, float w)
         if (modded)
             t += "\nWithout mods: " + stat_value(st, "base_value") + "\nWith mods: " + stat_value(st, "value");
         if (ranged)
-            t += "\nAll weapons: " + fmt(lo, decimals(st)) + " to " + fmt(hi, decimals(st));
+            t += "\nWeapons like this: " + fmt(lo, decimals(st)) + " to " + fmt(hi, decimals(st));
     }
     else if (auto *m = arr(member(st, "missing")); m && !m->Empty())
     {
@@ -2664,31 +2742,35 @@ void stat_row(const Ui &u, const V &st, float w)
         t += "\nNot set by this weapon: " + keys;
     }
     tip(t);
-    const std::string val = has ? stat_value(st, "value") : "not set",
-                      change = modded && has ? (delta > 0 ? "+" : "") + fmt(delta, decimals(st)) : std::string();
-    const float gap = L(u, "stat_delta_gap"), vw = plate::width(value, val),
-                cw = change.empty() ? 0.f : plate::width(value, change) + gap, vx = p.x + w - vw - cw;
-    plate::text_within(label, p, line, vx - gap, C(u, "ink"), text_of(member(st, "label")));
-    plate::text(value, {vx, p.y}, line, C(u, has ? "ink" : "ink_hint"), val);
-    if (!change.empty())
-        plate::text(value, {p.x + w - cw + gap, p.y}, line, C(u, "delta"), change);
-    const float rh = L(u, "ruler_h"), base = p.y + line + rh, stroke = 2 * sc();
-    for (int i = 0; i <= 10; ++i)
+    /* the unit stands with the value where both fit, otherwise in the last column */
+    const float vw = L(u, "stat_value_w"), uw = L(u, "stat_unit_w");
+    std::string val = has ? stat_value(st, "value") : std::string("-"), after;
+    if (has && plate::width(value, val) > vw)
     {
-        const float x = std::round(p.x + (w - 1) * float(i) / 10);
-        rect({x, base - stroke - L(u, "ruler_tick")}, {x + std::max(1.f, sc()), base - stroke}, C(u, "ruler_tick"));
+        val = fmt(num(member(st, "value")), decimals(st));
+        after = text_of(member(st, "unit"));
     }
-    rect({p.x, base - stroke}, {p.x + w, base}, C(u, "ruler"));
+    if (modded && has)
+        after = (delta > 0 ? "+" : "") + fmt(delta, decimals(st));
+    const bool worse = modded && (delta > 0) == (text_of(member(st, "better")) == "lower");
+    const float valueR = p.x + w - uw - gap, barR = valueR - vw - gap;
+    const float labelW = std::min(L(u, "stat_label_w"), std::max(0.f, barR - p.x - gap - L(u, "stat_bar_least")));
+    plate::text_within(label, p, h, p.x + labelW, C(u, "ink"), text_of(member(st, "label")));
+    plate::text(value, {valueR - plate::width(value, val), p.y}, h, C(u, has ? "ink" : "ink_hint"), val);
+    if (!after.empty())
+        plate::text(unitType, {valueR + gap, p.y}, h, C(u, worse ? "delta_worse" : "delta"), after);
+    const float bh = L(u, "stat_bar_h"), x0 = p.x + labelW + gap, y0 = p.y + (h - bh) * .5f, bw = barR - x0;
+    if (bw <= 0)
+        return;
+    rect({x0, y0}, {x0 + bw, y0 + bh}, C(u, "stat_track"));
     if (!has)
         return;
-    const float mw = L(u, "ruler_marker_w"), mh = L(u, "ruler_marker_h");
-    auto marker = [&](double f, ImU32 c) {
-        const float x = p.x + w * float(std::clamp(f, 0.0, 1.0)), top = base - stroke - mh;
-        ImGui::GetWindowDrawList()->AddTriangleFilled({x - mw * .5f, top}, {x + mw * .5f, top}, {x, base - stroke}, c);
-    };
+    rect({x0, y0}, {x0 + bw * float(std::clamp(num(member(st, "fraction")), 0.0, 1.0)), y0 + bh}, C(u, "stat_fill"));
     if (modded && hi > lo)
-        marker((num(member(st, "base_value")) - lo) / (hi - lo), C(u, "ruler_base"));
-    marker(num(member(st, "fraction")), C(u, modded ? "ruler_changed" : "ruler"));
+    {
+        const float x = x0 + bw * float(std::clamp((num(member(st, "base_value")) - lo) / (hi - lo), 0.0, 1.0)), line = 2 * sc();
+        rect({std::min(x, x0 + bw - line), y0}, {std::min(x, x0 + bw - line) + line, y0 + bh}, C(u, "stat_base"));
+    }
 }
 /* Largest 1, 2 or 5 times a power of 10 that puts the ticks of `span` at least `least` apart over `room`. */
 double tick_step(double span, float room, float least)
@@ -2768,12 +2850,19 @@ void curve_box(const Ui &u, const V &c, ImVec2 p, float w, float h)
     }
 }
 /* Height of the sheet: the layout's own, or more when the profile charts more stats than fit it. */
-float stats_height(const Ui &u)
+/* Columns of the stat panel at width w: the view file's count, fewer when a row would lose its bar. */
+unsigned stats_columns(const Ui &u, float w)
+{
+    const float least = L(u, "stat_label_w") + L(u, "stat_value_w") + L(u, "stat_unit_w") + L(u, "stat_bar_least") + 3 * L(u, "stat_gap"),
+                gap = L(u, "stats_gap");
+    const int fit = int((w - 2 * L(u, "stats_pad_x") + gap) / std::max(1.f, least + gap));
+    return unsigned(std::clamp(fit, 1, std::max(1, int(num(cf(u, "stat_columns"), 1)))));
+}
+float stats_height(const Ui &u, float w)
 {
     auto *st = u.hasStats ? rows(u.stats, "stats") : nullptr;
-    const unsigned cols = unsigned(std::max(1, int(num(cf(u, "stat_columns"), 1)))), n = st ? st->Size() : 0;
-    return std::max(L(u, "stats_h"), L(u, "stats_edge") + L(u, "stats_pad_top") + L(u, "stats_pad_bottom") +
-                                         float((n + cols - 1) / cols) * L(u, "stat_row_h"));
+    const unsigned cols = stats_columns(u, w), n = st ? st->Size() : 0;
+    return L(u, "stats_pad_top") + L(u, "stats_pad_bottom") + float(std::max(1u, (n + cols - 1) / cols)) * L(u, "stat_row_h");
 }
 void stat_compare(Ui &u, float h)
 {
@@ -2781,52 +2870,21 @@ void stat_compare(Ui &u, float h)
     const float w = ImGui::GetContentRegionAvail().x;
     const ImVec2 q{p.x + w, p.y + h};
     paint(u, "sheet", plate::plate_shape(p, q, 0), p, q);
-    rect(p, {q.x, p.y + L(u, "stats_edge")}, C(u, "sheet_edge"));
-    ImGui::BeginChild("##ra-cmp", {w, h}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+    ImGui::BeginChild("##ra-cmp", {w, h}, 0, ImGuiWindowFlags_NoBackground);
     RSR_TUT_TARGET_RECT("rearmory.stats", p, q);
-    const float px = L(u, "stats_pad_x"), py = L(u, "stats_edge") + L(u, "stats_pad_top"), gap = L(u, "stats_gap");
-    const auto note = T(u, "field_body");
-    if (u.hasStats)
+    const float px = L(u, "stats_pad_x"), py = L(u, "stats_pad_top"), gap = L(u, "stats_gap");
+    if (auto *st = u.hasStats ? rows(u.stats, "stats") : nullptr)
     {
-        auto *st = rows(u.stats, "stats");
-        auto *cv = rows(u.stats, "curves");
-        const bool curves = cv && !cv->Empty();
-        const int cols = std::max(1, int(num(cf(u, "stat_columns"), 1)));
-        const float curveW = curves ? std::min(L(u, "curve_w"), (w - 2 * px) / float(cols)) : 0.f;
-        const float cw = (w - 2 * px - gap * float(cols - 1) - (curves ? gap + curveW : 0.f)) / float(cols);
-        const unsigned n = st ? st->Size() : 0, per = (n + unsigned(cols) - 1) / unsigned(cols);
-        /* When the weapon sets none of the charted keys, say so instead of a block of empty rulers. */
-        unsigned set = 0;
-        std::string unset;
-        for (unsigned i = 0; i < n; ++i)
-            if (auto *v = member((*st)[i], "value"); v && v->IsNumber())
-                ++set;
-            else if (auto *m = arr(member((*st)[i], "missing")))
-                for (auto &k : m->GetArray())
-                    if (const auto key = text_of(&k); (", " + unset + ", ").find(", " + key + ", ") == std::string::npos)
-                        unset += (unset.empty() ? "" : ", ") + key;
-        if (n && !set)
-        {
-            flow(note, {p.x + px, p.y + py}, w - 2 * px, L(u, "finding_line"), C(u, "ink"),
-                 "This weapon sets none of the charted stat keys" + (unset.empty() ? std::string() : ": " + unset), true);
-            ImGui::EndChild();
-            return;
-        }
+        const unsigned cols = stats_columns(u, w), n = st->Size(), per = std::max(1u, (n + cols - 1) / cols);
+        const float cw = (w - 2 * px - gap * float(cols - 1)) / float(cols);
         for (unsigned i = 0; i < n && cw > 1; ++i)
         {
-            ImGui::SetCursorScreenPos(
-                {p.x + px + float(i / per) * (cw + gap), p.y + py + float(i % per) * L(u, "stat_row_h")});
+            ImGui::SetCursorPos({px + float(i / per) * (cw + gap), py + float(i % per) * L(u, "stat_row_h")});
             stat_row(u, (*st)[i], cw);
-        }
-        if (curves)
-        {
-            const float ch = (h - py - L(u, "stats_pad_bottom")) / float(cv->Size());
-            for (unsigned i = 0; i < cv->Size(); ++i)
-                curve_box(u, (*cv)[i], {q.x - px - curveW, p.y + py + float(i) * ch}, curveW, ch);
         }
     }
     else if (running(u, Kind::Stats))
-        plate::text(note, {p.x + px, p.y + py}, L(u, "finding_line"), C(u, "ink"), "Computing stats");
+        plate::text(T(u, "stat_label"), {p.x + px, p.y + py}, L(u, "stat_row_h"), C(u, "ink"), "Computing stats");
     ImGui::EndChild();
 }
 
@@ -2853,7 +2911,7 @@ bool applied(const Ui &u, const std::string &mod)
     return std::find(u.applied.begin(), u.applied.end(), mod) != u.applied.end();
 }
 /* A value typed straight onto the page: no frame, the given type and colour. Returns true when the edit is done. */
-bool bare_input(const Ui &u, const char *id, std::string &buf, const Type &t, ImU32 c, float w, float h)
+bool bare_input(const Ui &, const char *id, std::string &buf, const Type &t, ImU32 c, float w, float h)
 {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, 0);
     ImGui::PushStyleColor(ImGuiCol_Text, c);
@@ -3313,6 +3371,24 @@ void table_rows(Ui &u, State &s, ImVec2 size, bool editable)
     grid_end();
 }
 /* Pickers and actions of the open table: one line, more when the panel is too narrow for it. */
+/* What the game console needs to read a changed file again: the commands to copy and what to do with them. */
+void reload_menu(const Ui &u, const V &reload, const char *id)
+{
+    std::string all;
+    for (const char *side : {"server", "client"})
+        if (auto *c = arr(member(reload, side)))
+            for (auto &x : c->GetArray())
+                all += (all.empty() ? "" : "; ") + text_of(&x);
+    if (button(u, std::string("Copy console commands") + id, !all.empty(), {"primary", true}))
+        ImGui::SetClipboardText(all.c_str());
+    RSR_TUT_TARGET_N("rearmory.copy_commands", id);
+    tip(all);
+    const float w = L(u, "view_menu_w");
+    for (const char *k : {"paste", "note"})
+        if (const auto words = text_of(member(reload, k)); !words.empty())
+            for (auto &l : plate::wrap(T(u, "small"), words, w))
+                line_text(u, "small", C(u, "dim"), l, L(u, "finding_line"));
+}
 void table_bar(Ui &u, State &s, float w, bool editable)
 {
     const ButtonLook compact{"plain", true}, pick{"plain", true, true};
@@ -3430,7 +3506,7 @@ void table_bar(Ui &u, State &s, float w, bool editable)
     const auto *file = obj(member(u.table, "file"));
     const bool own = file && text_of(member(*file, "origin")) == "project";
     const float right = button_w(u, problems, compact) + button_w(u, "Use game file##table", compact) +
-                        button_w(u, "Apply in running game##table", compact) + 2 * gap;
+                        button_w(u, "Reload in running game##table", compact) + 2 * gap;
     const bool together = after() + right + cp <= w;
     if (together)
         right_align(u, right, "cell_pad");
@@ -3458,34 +3534,17 @@ void table_bar(Ui &u, State &s, float w, bool editable)
             ImGui::CloseCurrentPopup();
         popup_end();
     }
-    next(button_w(u, "Apply in running game##table", compact));
+    next(button_w(u, "Reload in running game##table", compact));
     const auto *reload = obj(member(u.table, "reload"));
     const auto restart = reload ? text_of(member(*reload, "restart")) : std::string();
-    if (button(u, "Apply in running game##table", reload && restart.empty(), compact))
+    if (button(u, "Reload in running game##table", reload && restart.empty(), compact))
         ImGui::OpenPopup("##ra-table-reload");
     RSR_TUT_CONTROL("rearmory.table_reload");
     tip(restart);
     if (popup_begin(u, "##ra-table-reload"))
     {
-        auto commands = [&](const char *label, const char *side) {
-            std::string text;
-            if (auto *c = arr(member(*reload, side)))
-                for (auto &x : c->GetArray())
-                    text += (text.empty() ? "" : "; ") + text_of(&x);
-            if (text.empty())
-                return;
-            if (button(u, label, true, compact))
-                ImGui::SetClipboardText(text.c_str());
-            tip(text);
-        };
         if (reload)
-        {
-            commands("Copy server commands##table", "server");
-            commands("Copy client commands##table", "client");
-            for (const char *k : {"paste", "note"})
-                if (const auto text = text_of(member(*reload, k)); !text.empty())
-                    line_text(u, "small", C(u, "dim"), text, L(u, "finding_line"));
-        }
+            reload_menu(u, *reload, "##table");
         popup_end();
     }
     ImGui::PopStyleVar();
@@ -3517,166 +3576,7 @@ void tables_body(Ui &u, State &s, ImVec2 size)
     if (side > 0)
         pattern_plot(u, *pts, {at.x + size.x - side, at.y}, side, size.y, plot == "path");
 }
-void lower_panel(Ui &u, State &s, float w, float h)
-{
-    ImGui::BeginChild("##ra-lower", {w, h}, 0, ImGuiWindowFlags_NoScrollbar);
-    {
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        rect(p, {p.x + w, p.y + h}, C(u, "lower"));
-    }
-    const ButtonLook compact{"plain", true};
-    head_begin(u, "##ra-keys-head", "lower_head_h", C(u, "raised"), "lower_pad", "tab_h");
-    if (tab(u, "All keys", u.lowerTab == 0))
-        u.lowerTab = 0;
-    RSR_TUT_CONTROL("rearmory.tab.keys");
-    ImGui::SameLine();
-    if (tab(u, u.textDirty ? "Weapon file *###wf" : "Weapon file###wf", u.lowerTab == 1))
-        u.lowerTab = 1;
-    RSR_TUT_CONTROL("rearmory.tab.file");
-    ImGui::SameLine();
-    const auto levels = level_counts(u);
-    int found = 0;
-    std::string worst;
-    for (auto &l : levels)
-    {
-        if (l.n && worst.empty())
-            worst = l.tone;
-        found += l.n;
-    }
-    if (tab(u, "Validation", u.lowerTab == 2, found ? std::to_string(found) : std::string(), tone_of(u, worst)))
-        u.lowerTab = 2;
-    RSR_TUT_CONTROL("rearmory.tab.validation");
-    ImGui::SameLine();
-    if (tab(u, "Tables", u.lowerTab == 3))
-        u.lowerTab = 3;
-    RSR_TUT_CONTROL("rearmory.tab.tables");
-    const bool tables = u.lowerTab == 3, tableEdit = tables && u.hasTable && flag(u.table, "editable");
-    if (tables && (u.tableStale || u.tableGame != game_root_text(s)) && !running(u, Kind::TableEdit))
-        load_table(u, s);
-    const float inset = (L(u, "lower_head_h") - L(u, "button_small_h")) * .5f;
-    if (u.lowerTab == 2)
-    {
-        const auto t = T(u, "small");
-        const float gap = L(u, "cell_gap");
-        float need = 0;
-        for (auto &l : levels)
-            need += plate::width(t, std::to_string(l.n) + " " + l.text) + gap;
-        if (need > 0)
-        {
-            if (!head_wrap(u, "##ra-keys-head2", need - gap, "lower_head_h", C(u, "raised"), "cell_pad", "tab_h"))
-                right_align(u, need - gap, "cell_pad");
-            ImVec2 p = ImGui::GetCursorScreenPos();
-            p.y = ImGui::GetWindowPos().y;
-            for (auto &l : levels)
-            {
-                const auto text = std::to_string(l.n) + " " + l.text;
-                plate::text(t, p, L(u, "lower_head_h"), l.n ? tone_of(u, l.tone) : C(u, "dim"), text);
-                p.x += plate::width(t, text) + gap;
-            }
-            ImGui::Dummy({need - gap, 1});
-        }
-    }
-    else
-    {
-        /* the filter gives way first when the panel is narrow, down to its hint; then both take a strip of their own */
-        const float gap = L(u, "head_gap"), add = button_w(u, tables ? "Add row##keys" : "Add key##keys", compact);
-        const char *hint = tables ? "Filter rows" : "Filter keys";
-        const float least = std::min(L(u, "filter_w"), plate::width(T(u, kInput.type), hint) + 2 * L(u, "field_pad"));
-        const bool wrapped = head_wrap(u, "##ra-keys-head2", least + gap + add, "lower_head_h", C(u, "raised"), "lower_pad");
-        const float used = wrapped ? L(u, "lower_pad") - gap : ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
-        const float free = std::max(1.f, w - used - add - 2 * gap - L(u, "lower_pad")),
-                    fw = wrapped ? free : std::min(L(u, "filter_w"), free);
-        if (!wrapped)
-            right_align(u, fw + gap + add, "lower_pad");
-        ImGui::SetCursorPosY(inset);
-        field(u, "##filter", u.keyFilter, fw, kInput, {}, false, hint);
-        RSR_TUT_STRING("rearmory.key_filter", &u.keyFilter);
-        ImGui::SameLine();
-        ImGui::SetCursorPosY(inset);
-        if (button(u, tables ? "Add row##keys" : "Add key##keys", tables ? tableEdit : u.hasDoc, compact))
-        {
-            u.adding = u.focusAdd = !u.adding;
-            u.lowerTab = tables ? 3 : 0;
-        }
-        RSR_TUT_CONTROL("rearmory.add_key");
-    }
-    head_end();
-    if (tables && u.hasTable)
-        table_bar(u, s, w, tableEdit);
-    if (u.adding && u.lowerTab != 2 && (!tables || tableEdit))
-    {
-        /* a name list takes a name only; a pattern takes a line without a key as its next shot */
-        const bool names = tables && table_names(u), next = tables && !text_of(member(u.table, "entry_prefix")).empty();
-        /* inline add row: key and value, Enter or Add commits, Escape closes */
-        const float cp = L(u, "cell_pad"), gap = L(u, "cell_gap"), y = ImGui::GetCursorPosY() + gap;
-        ImGui::SetCursorPos({cp, y});
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, 0});
-        const float fw =
-            (w - 2 * cp - 3 * gap - button_w(u, "Add##key", compact) - button_w(u, "Cancel##key", compact)) * .5f;
-        focus_opened(u.focusAdd);
-        field(u, "##addk", u.addKey, fw, kInputMono, {}, false, names ? "Name" : next ? "Key, or empty for the next shot" : "Key");
-        bool enter = ImGui::IsItemDeactivated() && entered();
-        RSR_TUT_STRING("rearmory.new_key", &u.addKey);
-        ImGui::SameLine();
-        if (!names)
-        {
-            field(u, "##addv", u.addValue, fw, kInputMono, {}, false, "Value");
-            enter = enter || (ImGui::IsItemDeactivated() && entered());
-            RSR_TUT_STRING("rearmory.new_value", &u.addValue);
-            ImGui::SameLine();
-        }
-        const bool full = !u.addKey.empty() || (next && !u.addValue.empty());
-        if ((button(u, "Add##key", full, {"primary", true}) || enter) && full)
-        {
-            if (names)
-                table_edit(u, s, {{"op", "add"}, {"name", u.addKey}});
-            else if (tables && u.addKey.empty())
-                table_edit(u, s, {{"op", "add_entry"}, {"record", u.tableRecord}, {"value", u.addValue}});
-            else if (tables)
-                table_edit(u, s, {{"op", "set"}, {"record", u.tableRecord}, {"key", u.addKey}, {"value", u.addValue}});
-            else
-                edit(u, s, "set", root_block(u) + "/" + u.addKey, &u.addValue);
-            u.addKey.clear();
-            u.addValue.clear();
-            u.adding = false;
-        }
-        RSR_TUT_TARGET("rearmory.new_key_add");
-        ImGui::SameLine();
-        if (button(u, "Cancel##key", true, compact) || escaped())
-            u.adding = false;
-        RSR_TUT_CONTROL("rearmory.new_key_cancel");
-        ImGui::PopStyleVar();
-        ImGui::SetCursorPos({0, y + L(u, "button_small_h") + gap});
-        ImGui::Dummy({0, 0});
-    }
-    const ImVec2 p = ImGui::GetCursorScreenPos(),
-                 avail{w, std::max(1.f, ImGui::GetWindowPos().y + h - p.y)};
-    if (u.lowerTab == 0)
-    {
-        RSR_TUT_TARGET_RECT("rearmory.keys", p, ImVec2(p.x + avail.x, p.y + avail.y));
-        keys_table(u, s, avail);
-    }
-    else if (u.lowerTab == 2)
-        validation(u, avail);
-    else if (tables)
-        tables_body(u, s, avail);
-    else
-    {
-        FontScope mono(T(u, "mono"));
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, C(u, "lower"));
-        ImGui::PushStyleColor(ImGuiCol_Text, C(u, "key"));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {L(u, "text_pad_x"), L(u, "text_pad_y")});
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
-        if (ImGui::InputTextMultiline("##text", &u.text, avail, ImGuiInputTextFlags_AllowTabInput))
-            u.textDirty = true;
-        RSR_TUT_TARGET("rearmory.text");
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor(2);
-    }
-    ImGui::EndChild();
-}
-
-// ---------------------------------------------------------------- inspector
+// ---------------------------------------------------------------- all settings
 const V *validation_ref(const Ui &u, const std::string &id)
 {
     if (auto *r = u.hasValid ? rows(u.valid, "references") : nullptr)
@@ -3886,19 +3786,25 @@ void reference_row(Ui &u, State &s, const std::string &label, const std::string 
     const bool model = is_model(u, value), sound = !model && u.events.count(lower(value));
     const std::string act = model ? "Preview" : "Play";
     const ButtonLook look{"plain", true}, open{u.browsing == id ? "bone" : "plain", true};
-    /* every model reference (any key) shows its real render; clicking it previews the model in the viewport */
+    /* every model reference (any key) shows its real render; clicking it previews the model on the Weapon page */
     const float th = model ? L(u, "ref_picture_w") : 0, tg = model ? gap : 0;
     const float bw = button_w(u, act, look) + button_w(u, "Browse", open) + 2 * gap + th + tg;
     const ImVec2 r = ImGui::GetCursorScreenPos();
     if (model && thumb_box(u, s, ("##th" + id).c_str(), r, {th, rh}, u.project, value))
+    {
         u.override_ = value;
+        u.page = kWeaponPage;
+    }
     ImGui::SetCursorScreenPos({r.x + th + tg, r.y});
     key_field(u, s, "r:" + id, key, value, w - bw, {}, kPath, err);
     ImGui::SameLine(0, gap);
     if (button(u, act + "##" + id, model || sound, look))
     {
         if (model)
+        {
             u.override_ = value;
+            u.page = kWeaponPage;
+        }
         else
             play_sound(u, value);
     }
@@ -3918,235 +3824,449 @@ void reference_row(Ui &u, State &s, const std::string &label, const std::string 
         browse_list(u, s, key, value, w);
     }
 }
-/* The weapon's tag: its file, where it came from, and its counts. */
+/* The open weapon: where it comes from on the bone strip, its name on the band. */
 void ticket(const Ui &u, float w)
 {
-    const float pad = L(u, "ins_pad"), strip = L(u, "ticket_strip_h"), band = L(u, "ticket_band_h"),
-                cut = L(u, "ticket_cut"), low = L(u, "ticket_cut_low"), rule = L(u, "ticket_rule");
+    const float pad = L(u, "ins_pad"), strip = L(u, "ticket_strip_h"), cut = L(u, "ticket_cut"), sx = L(u, "ticket_strip_pad"),
+                line = L(u, "message_line"), py = L(u, "heading_bottom");
     const ImVec2 o = ImGui::GetCursorScreenPos();
+    const auto title = T(u, "ticket_title"), name = T(u, "ticket_name");
+    const auto lines = plate::wrap(name, open_title(u), std::max(1.f, w - 2 * pad - 2 * sx), true);
+    const float band = std::max(L(u, "ticket_band_h"), 2 * py + line * float(lines.size()));
     const ImVec2 a{o.x + pad, o.y + L(u, "ticket_top")}, b{o.x + w - pad, a.y + strip + band};
     const float y = a.y + strip;
     plate::fill({a, {b.x - cut, a.y}, {b.x, a.y + cut}, {b.x, y}, {a.x, y}}, C(u, "bone"));
-    paint(u, "ticket", {{a.x, y}, {b.x, y}, b, {a.x + low, b.y}, {a.x, b.y - low}}, {a.x, y}, b);
-    /* gold rule with the 2 ticket notches; its left end follows the corner cut */
-    const float gaps[] = {0, .74f, .75f, .76f, .77f, 1};
-    for (int i = 0; i < 6; i += 2)
-    {
-        const float x0 = a.x + (b.x - a.x) * gaps[i], x1 = a.x + (b.x - a.x) * gaps[i + 1];
-        plate::fill({{i ? x0 : a.x + low - rule, b.y - rule}, {x1, b.y - rule}, {x1, b.y}, {i ? x0 : a.x + low, b.y}},
-                    C(u, "ticket_rule"));
-    }
-    const auto name = T(u, "ticket_file"), number = T(u, "ticket_count"), label = T(u, "ticket_label");
-    const float sx = L(u, "ticket_strip_pad"), gap = L(u, "ticket_item_gap");
-    std::string file = path_text(path_utf8(text_of(member(u.doc, "config"))).filename(), false);
+    rect({a.x, y}, b, C(u, "accent"));
     const std::string origin = open_row(u) ? origin_text(u, *open_row(u)) : std::string();
-    const float ow = plate::width(name, origin), fx = a.x + sx, edge = b.x - L(u, "ticket_strip_right");
+    const float edge = b.x - L(u, "ticket_strip_right"), ox = std::max(a.x + sx, edge - plate::width(title, origin));
     ImGui::SetCursorScreenPos(a);
-    ImGui::Dummy({b.x - a.x, strip});
+    ImGui::Dummy({b.x - a.x, b.y - a.y});
     tip(u.project);
-    const float ox = std::max(fx, edge - ow);
-    plate::text_within(name, {ox, a.y}, strip, edge, C(u, "ink_dim"), origin);
-    plate::text_within(name, {fx, a.y}, strip, ox - (origin.empty() ? 0.f : gap), C(u, "ink"), file);
-    std::vector<std::pair<std::string, std::string>> items;
-    if (const V *c = obj(member(u.doc, "counts")))
-        for (const char *k : {"keys", "mods"})
-            items.emplace_back(std::to_string(int(num(member(*c, k)))), k);
-    for (auto &l : level_counts(u))
-        if (l.n)
-            items.emplace_back(std::to_string(l.n), l.text);
-    float x = fx;
-    for (auto &[n, t] : items)
+    plate::text_within(title, {ox, a.y}, strip, edge, C(u, "ink"), origin);
+    plate::text_within(title, {a.x + sx, a.y}, strip, ox - L(u, "head_gap"), C(u, "ink"), "Selected weapon");
+    float ty = y + (band - line * float(lines.size())) * .5f;
+    for (auto &l : lines)
     {
-        const float nw = plate::width(number, n) + L(u, "ticket_label_gap"), tw = plate::width(label, t);
-        if (x + nw + tw > b.x - sx)
-            break; /* the Validation tab carries every count */
-        plate::text(number, {x, y}, band - rule, C(u, "ticket_text"), n);
-        plate::text(label, {x + nw, y}, band - rule, C(u, "ticket_text"), t);
-        x += nw + tw + gap;
+        plate::text(name, {a.x + sx, ty}, line, C(u, "strong"), l);
+        ty += line;
     }
     ImGui::SetCursorScreenPos({o.x, b.y});
     ImGui::Dummy({w, 0});
 }
-void inspector(Ui &u, State &s, float w, float h)
+/* Sheets of the All settings page: as many columns of the panel width as fit, filled by weight. */
+struct Sheet
 {
-    ImGui::BeginChild("##ra-right", {w, h}, 0, ImGuiWindowFlags_NoScrollbar);
-    {
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        rect(p, {p.x + w, p.y + h}, C(u, "inspector"));
-        vline(p.x + 1, p.y, p.y + h, C(u, "border"));
-        RSR_TUT_TARGET_RECT("rearmory.inspector", p, ImVec2(p.x + w, p.y + h));
-    }
-    const float px = L(u, "ins_pad"), th = L(u, "tab_h");
-    if (u.hasDoc)
-        ticket(u, w);
-    const float ty = ImGui::GetCursorPosY() + L(u, "tabs_pad_top");
-    ImGui::SetCursorPos({px, ty});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {L(u, "head_gap"), 0});
-    if (tab(u, "Stats", u.rightTab == 0))
-        u.rightTab = 0;
-    RSR_TUT_CONTROL("rearmory.tab.stats");
-    ImGui::SameLine();
-    if (tab(u, "References", u.rightTab == 1))
-        u.rightTab = 1;
-    RSR_TUT_CONTROL("rearmory.tab.references");
-    if (u.rightTab == 0)
-    {
-        const float note = plate::width(T(u, "small"), "Base values"), used = ImGui::GetItemRectMax().x;
-        if (used + L(u, "head_gap") + note + px <= ImGui::GetWindowPos().x + w)
-        {
-            right_align(u, note, "ins_pad");
-            line_text(u, "small", C(u, "dim"), "Base values", th);
-            tip("Fields show this weapon's own values; hover a field for the value with the ticked mods");
-        }
-    }
-    ImGui::PopStyleVar();
-    ensure_bank(u, s);
-    ImGui::SetCursorPos({0, ty + th + L(u, "tabs_pad_bottom")});
-    ImGui::BeginChild(u.rightTab ? "##ra-ins-refs" : "##ra-ins", {w, std::max(1.f, h - ImGui::GetCursorPosY())}, 0, 0);
-    ImGui::SetCursorPosX(px);
+    ImVec2 at{};
+    float w = 0, gap = 0;
+    std::vector<float> weight, bottom;
+    size_t col = 0;
+};
+Sheet sheet_begin(const Ui &u, const char *id, ImVec2 size)
+{
+    ImGui::BeginChild(id, size, 0, 0);
+    Sheet k;
+    k.gap = L(u, "ins_pad");
+    const float full = ImGui::GetContentRegionAvail().x - k.gap, unit = std::max(1.f, L(u, "inspector_w") - k.gap);
+    const size_t n = size_t(std::max(1.f, full / (unit + k.gap)));
+    k.w = std::max(1.f, full / float(n) - k.gap);
+    k.at = ImGui::GetCursorScreenPos();
+    k.at.x += k.gap;
+    k.at.y += L(u, "heading_top");
+    k.weight.assign(n, 0);
+    k.bottom.assign(n, k.at.y);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {L(u, "row_gap"), 0});
+    return k;
+}
+/* Starts a block in the column that holds the least; the weight is the block's row count, so opening a list inside a
+   block moves no other block to another column. */
+void sheet_block(Sheet &k, float weight)
+{
+    k.col = size_t(std::min_element(k.weight.begin(), k.weight.end()) - k.weight.begin());
+    k.weight[k.col] += weight;
+    ImGui::SetCursorScreenPos({k.at.x + float(k.col) * (k.w + k.gap), k.bottom[k.col]});
     ImGui::BeginGroup();
-    const float iw = ImGui::GetContentRegionAvail().x - px;
-    const auto title = T(u, "group_title"), labels = T(u, "label"), values = T(u, "field");
-    auto group = [&](const std::string &label, bool first) {
-        if (!first)
-            ImGui::Dummy({0, L(u, "group_top")});
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float gh = L(u, "group_h"), m = L(u, "group_mark"), my = p.y + (gh - m) * .5f;
-        rect({p.x, my}, {p.x + m, my + m}, C(u, "group_mark"));
-        plate::text(title, {p.x + m + L(u, "group_mark_gap"), p.y}, gh, C(u, "strong"), label);
-        ImGui::Dummy({iw, gh});
-    };
-    if (u.rightTab == 0 && u.hasStats)
+}
+void sheet_block_end(const Ui &u, Sheet &k)
+{
+    ImGui::Dummy({k.w, L(u, "heading_top")});
+    ImGui::EndGroup();
+    k.bottom[k.col] = ImGui::GetItemRectMax().y;
+}
+void sheet_end(Sheet &k)
+{
+    ImGui::SetCursorScreenPos({k.at.x, *std::max_element(k.bottom.begin(), k.bottom.end())});
+    ImGui::Dummy({0, 0});
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+}
+void sheet_title(const Ui &u, const std::string &label, float w)
+{
+    heading(u, label, w);
+    ImGui::Dummy({0, L(u, "heading_bottom")});
+}
+/* The values a weapon is usually tuned by, in sections from the stat profile, and its curves. */
+void common_values(Ui &u, State &s, ImVec2 size)
+{
+    if (!u.hasStats)
     {
-        /* In a panel narrower than the layout's own, labels stand above their fields when that shows a value the
-           column beside the label would cut. */
-        const float beside = iw - L(u, "row_label_w") - L(u, "row_gap");
-        bool above = false;
-        if (auto *secs = w < L(u, "inspector_w") ? rows(u.stats, "sections") : nullptr)
-            for (auto &sec : secs->GetArray())
-                if (auto *lines = flag(sec, "references") ? nullptr : rows(sec, "lines"))
-                    for (auto &line : lines->GetArray())
-                        if (auto *fields = rows(line, "fields"); fields && !fields->Empty())
+        if (const Job *j = job_of(u, Kind::Stats))
+            busy_panel(u, *j, "Computing stats", size.x, size.y);
+        return;
+    }
+    ensure_bank(u, s);
+    auto k = sheet_begin(u, "##ra-common", size);
+    const float iw = k.w;
+    const auto labels = T(u, "label"), values = T(u, "field");
+    if (auto *curves = rows(u.stats, "curves"))
+        for (auto &c : curves->GetArray())
+        {
+            const float pad = L(u, "stats_pad_top"), h = L(u, "curve_h");
+            sheet_block(k, h / std::max(1.f, L(u, "row_h")));
+            const ImVec2 a = ImGui::GetCursorScreenPos(), b{a.x + iw, a.y + h};
+            paint(u, "bone_card", plate::plate_shape(a, b, 0), a, b);
+            curve_box(u, c, {a.x + pad, a.y + pad}, iw - 2 * pad, h - 2 * pad);
+            ImGui::Dummy({iw, h});
+            sheet_block_end(u, k);
+        }
+    /* In a column narrower than the layout's own, labels stand above their fields when that shows a value the
+       column beside the label would cut. */
+    const float beside = iw - L(u, "row_label_w") - L(u, "row_gap");
+    bool above = false;
+    if (auto *secs = iw + 2 * L(u, "ins_pad") < L(u, "inspector_w") ? rows(u.stats, "sections") : nullptr)
+        for (auto &sec : secs->GetArray())
+            if (auto *lines = flag(sec, "references") ? nullptr : rows(sec, "lines"))
+                for (auto &line : lines->GetArray())
+                    if (auto *fields = rows(line, "fields"); fields && !fields->Empty())
+                    {
+                        const float n = float(fields->Size()), gaps = L(u, "pair_gap") * (n - 1);
+                        for (auto &f : fields->GetArray())
                         {
-                            const float n = float(fields->Size()), gaps = L(u, "pair_gap") * (n - 1);
-                            for (auto &f : fields->GetArray())
-                            {
-                                const float need = plate::width(values, vtext(member(f, "value"))) + 2 * L(u, "field_pad");
-                                above |= need > (beside - gaps) / n && need <= (iw - gaps) / n;
-                            }
+                            const float need = plate::width(values, vtext(member(f, "value"))) + 2 * L(u, "field_pad");
+                            above |= need > (beside - gaps) / n && need <= (iw - gaps) / n;
                         }
-        bool first = true;
-        if (auto *secs = rows(u.stats, "sections"))
-            for (unsigned si = 0; si < secs->Size(); ++si)
+                    }
+    auto *secs = rows(u.stats, "sections");
+    for (unsigned si = 0; secs && si < secs->Size(); ++si)
+    {
+        const auto &sec = (*secs)[si];
+        const bool refs = flag(sec, "references");
+        auto *lines = rows(sec, "lines");
+        sheet_block(k, 2.f + (lines ? float(lines->Size()) * (refs ? 2.f : 1.f) : 0.f));
+        sheet_title(u, text_of(member(sec, "label")), iw);
+        ImGui::PushID(int(si));
+        for (unsigned li = 0; lines && li < lines->Size(); ++li)
+        {
+            const auto &line = (*lines)[li];
+            auto *fields = rows(line, "fields");
+            if (!fields || fields->Empty())
+                continue;
+            ImGui::PushID(int(li));
+            const auto label = text_of(member(line, "label"));
+            if (refs)
             {
-                const auto &sec = (*secs)[si];
-                group(text_of(member(sec, "label")), first);
-                first = false;
-                const bool refs = flag(sec, "references");
-                auto *lines = rows(sec, "lines");
-                ImGui::PushID(int(si));
-                for (unsigned li = 0; lines && li < lines->Size(); ++li)
+                for (unsigned fi = 0; fi < fields->Size(); ++fi)
                 {
-                    const auto &line = (*lines)[li];
-                    auto *fields = rows(line, "fields");
-                    if (!fields || fields->Empty())
-                        continue;
-                    ImGui::PushID(int(li));
-                    const auto label = text_of(member(line, "label"));
-                    if (refs)
-                    {
-                        for (unsigned fi = 0; fi < fields->Size(); ++fi)
-                        {
-                            const auto &f = (*fields)[fi];
-                            const auto key = text_of(member(f, "key"));
-                            ImGui::PushID(int(fi));
-                            reference_row(u, s, label, key, key_path(u, key), vtext(member(f, "value")), iw);
-                            ImGui::PopID();
-                        }
-                        ImGui::PopID();
-                        continue;
-                    }
-                    const float lw = above ? iw : L(u, "row_label_w"), gap = L(u, "row_gap"), fh = L(u, "field_h");
-                    const ImVec2 p = ImGui::GetCursorScreenPos();
-                    /* a label longer than its column wraps and the row grows */
-                    const auto wrapped = plate::wrap(labels, label, lw, true);
-                    const float text = labels.size * 1.2f, labelH = text * float(wrapped.size()),
-                                rh = above ? labelH + L(u, "row_h") : std::max(L(u, "row_h"), labelH + L(u, "row_h") - fh);
-                    const float ly = above ? 0.f : (rh - labelH) * .5f, fx = above ? 0.f : lw + gap,
-                                fy = above ? labelH : (rh - fh) * .5f;
-                    for (size_t i = 0; i < wrapped.size(); ++i)
-                        plate::text(labels, {p.x, p.y + ly + text * float(i)}, text,
-                                    C(u, "label"), wrapped[i]);
-                    const unsigned n = fields->Size();
-                    const float pg = L(u, "pair_gap"), fw = (iw - fx - pg * float(n - 1)) / float(n);
-                    for (unsigned fi = 0; fi < n; ++fi)
-                    {
-                        const auto &f = (*fields)[fi];
-                        const auto key = text_of(member(f, "key"));
-                        const auto value = vtext(member(f, "value")), modded = vtext(member(f, "modded_value"));
-                        auto tag = text_of(member(f, "tag"));
-                        if (tag.empty())
-                            tag = key;
-                        /* the value the ticked mods give stands in the field as a gold chip */
-                        const bool changed = !modded.empty() && modded != value;
-                        const bool fits = changed && plate::width(values, value) + chip_w(u, modded) + pg <=
-                                                         fw - 2 * L(u, "field_pad");
-                        ImGui::SetCursorScreenPos({p.x + fx + float(fi) * (fw + pg), p.y + fy});
-                        ImGui::PushID(int(fi));
-                        key_field(u, s, "s:" + key, key, value, fw, fits ? std::string() : tag);
-                        const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
-                        if (changed && !ImGui::IsItemActive())
-                        {
-                            if (fits)
-                                chip(u, {mx.x - L(u, "pair_gap") - chip_w(u, modded), mn.y + (fh - L(u, "chip_h")) * .5f},
-                                     modded, true);
-                            else
-                                ImGui::GetWindowDrawList()->AddRect(mn, mx, C(u, "ticket_rule"), L(u, "field_radius"));
-                        }
-                        std::string t = key;
-                        if (auto d = text_of(member(f, "display")); !d.empty())
-                            t += "\n" + d;
-                        if (!modded.empty())
-                            t += "\nWith mods: " + modded;
-                        tip(t);
-                        ImGui::PopID();
-                    }
-                    ImGui::SetCursorScreenPos({p.x, p.y + rh});
-                    ImGui::Dummy({iw, 0});
+                    const auto &f = (*fields)[fi];
+                    const auto key = text_of(member(f, "key"));
+                    ImGui::PushID(int(fi));
+                    reference_row(u, s, label, key, key_path(u, key), vtext(member(f, "value")), iw);
                     ImGui::PopID();
                 }
                 ImGui::PopID();
+                continue;
             }
-    }
-    else if (u.rightTab == 1 && u.hasDoc)
-    {
-        /* Every reference the document holds (paths, identifiers, callbacks). */
-        group("References", true);
-        if (auto *r = rows(u.doc, "references"))
-            for (unsigned i = 0; i < r->Size(); ++i)
+            const float lw = above ? iw : L(u, "row_label_w"), gap = L(u, "row_gap"), fh = L(u, "field_h");
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            /* a label longer than its column wraps and the row grows */
+            const auto wrapped = plate::wrap(labels, label, lw, true);
+            const float text = labels.size * 1.2f, labelH = text * float(wrapped.size()),
+                        rh = above ? labelH + L(u, "row_h") : std::max(L(u, "row_h"), labelH + L(u, "row_h") - fh);
+            const float ly = above ? 0.f : (rh - labelH) * .5f, fx = above ? 0.f : lw + gap,
+                        fy = above ? labelH : (rh - fh) * .5f;
+            for (size_t i = 0; i < wrapped.size(); ++i)
+                plate::text(labels, {p.x, p.y + ly + text * float(i)}, text,
+                            C(u, "label"), wrapped[i]);
+            const unsigned n = fields->Size();
+            const float pg = L(u, "pair_gap"), fw = (iw - fx - pg * float(n - 1)) / float(n);
+            for (unsigned fi = 0; fi < n; ++fi)
             {
-                const auto &x = (*r)[i];
-                ImGui::PushID(int(i));
-                std::string label = text_of(member(x, "kind"));
-                if (auto script = text_of(member(x, "script")); !script.empty())
-                    label += " in " + script;
-                reference_row(u, s, label, text_of(member(x, "key")), text_of(member(x, "id")), vtext(member(x, "value")),
-                              iw);
+                const auto &f = (*fields)[fi];
+                const auto key = text_of(member(f, "key"));
+                const auto value = vtext(member(f, "value")), modded = vtext(member(f, "modded_value"));
+                auto tag = text_of(member(f, "tag"));
+                if (tag.empty())
+                    tag = key;
+                /* the value the ticked mods give stands in the field as a gold chip */
+                const bool changed = !modded.empty() && modded != value;
+                const bool fits = changed && plate::width(values, value) + chip_w(u, modded) + pg <=
+                                                 fw - 2 * L(u, "field_pad");
+                ImGui::SetCursorScreenPos({p.x + fx + float(fi) * (fw + pg), p.y + fy});
+                ImGui::PushID(int(fi));
+                key_field(u, s, "s:" + key, key, value, fw, fits ? std::string() : tag);
+                const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+                if (changed && !ImGui::IsItemActive())
+                {
+                    if (fits)
+                        chip(u, {mx.x - L(u, "pair_gap") - chip_w(u, modded), mn.y + (fh - L(u, "chip_h")) * .5f},
+                             modded, true);
+                    else
+                        ImGui::GetWindowDrawList()->AddRect(mn, mx, C(u, "ticket_rule"), L(u, "field_radius"));
+                }
+                std::string t = key;
+                if (auto d = text_of(member(f, "display")); !d.empty())
+                    t += "\n" + d;
+                if (!modded.empty())
+                    t += "\nWith mods: " + modded;
+                tip(t);
                 ImGui::PopID();
             }
+            ImGui::SetCursorScreenPos({p.x, p.y + rh});
+            ImGui::Dummy({iw, 0});
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+        sheet_block_end(u, k);
     }
-    ImGui::Dummy({0, px});
-    ImGui::EndGroup();
-    ImGui::PopStyleVar();
+    sheet_end(k);
+}
+/* Every reference the document holds (paths, identifiers, callbacks). */
+void references(Ui &u, State &s, ImVec2 size)
+{
+    if (!u.hasDoc)
+        return;
+    ensure_bank(u, s);
+    auto k = sheet_begin(u, "##ra-references", size);
+    auto *r = rows(u.doc, "references");
+    /* read down the first column, then the next */
+    const unsigned n = r ? r->Size() : 0, cols = unsigned(k.weight.size()), each = std::max(1u, (n + cols - 1) / cols);
+    for (unsigned c = 0; c < cols && c * each < n; ++c)
+    {
+        sheet_block(k, float(each));
+        for (unsigned i = c * each; i < std::min(n, (c + 1) * each); ++i)
+        {
+            const auto &x = (*r)[i];
+            ImGui::PushID(int(i));
+            std::string label = text_of(member(x, "kind"));
+            if (auto script = text_of(member(x, "script")); !script.empty())
+                label += " in " + script;
+            reference_row(u, s, label, text_of(member(x, "key")), text_of(member(x, "id")), vtext(member(x, "value")), k.w);
+            ImGui::PopID();
+        }
+        sheet_block_end(u, k);
+    }
+    sheet_end(k);
+}
+
+/* All settings: every key of the weapon file, its common values and references, the findings and the shared tables. */
+void settings_page(Ui &u, State &s, float w, float h)
+{
+    ImGui::BeginChild("##ra-lower", {w, h}, 0, ImGuiWindowFlags_NoScrollbar);
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        rect(p, {p.x + w, p.y + h}, C(u, "lower"));
+    }
+    const ButtonLook compact{"plain", true};
+    head_begin(u, "##ra-keys-head", "lower_head_h", C(u, "raised"), "lower_pad", "tab_h");
+    struct SubTab
+    {
+        const char *label, *name;
+        int id;
+    };
+    auto sub = [&](const SubTab &t, const std::string &badge = {}, ImU32 fill = 0) {
+        if (tab(u, t.label, u.lowerTab == t.id, badge, fill))
+        {
+            u.adding = u.adding && u.lowerTab == t.id;
+            u.lowerTab = t.id;
+        }
+        RSR_TUT_CONTROL_N("rearmory.tab.", t.name);
+    };
+    sub({"Settings", "keys", kKeys});
+    ImGui::SameLine();
+    sub({"Common values", "stats", kCommon});
+    ImGui::SameLine();
+    sub({"References", "references", kReferences});
+    ImGui::SameLine();
+    const auto levels = level_counts(u);
+    int found = 0;
+    std::string worst;
+    for (auto &l : levels)
+    {
+        if (l.n && worst.empty())
+            worst = l.tone;
+        found += l.n;
+    }
+    sub({"Validation", "validation", kValidation}, found ? std::to_string(found) : std::string(), tone_of(u, worst));
+    ImGui::SameLine();
+    sub({"Tables", "tables", kTables});
+    const bool tables = u.lowerTab == kTables, tableEdit = tables && u.hasTable && flag(u.table, "editable");
+    if (tables && (u.tableStale || u.tableGame != game_root_text(s)) && !running(u, Kind::TableEdit))
+        load_table(u, s);
+    const float inset = (L(u, "lower_head_h") - L(u, "button_small_h")) * .5f;
+    const bool listed = tables || u.lowerTab == kKeys;
+    if (u.lowerTab == kValidation)
+    {
+        const auto t = T(u, "small");
+        const float gap = L(u, "cell_gap");
+        float need = 0;
+        for (auto &l : levels)
+            need += plate::width(t, std::to_string(l.n) + " " + l.text) + gap;
+        if (need > 0)
+        {
+            if (!head_wrap(u, "##ra-keys-head2", need - gap, "lower_head_h", C(u, "raised"), "cell_pad", "tab_h"))
+                right_align(u, need - gap, "cell_pad");
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            p.y = ImGui::GetWindowPos().y;
+            for (auto &l : levels)
+            {
+                const auto text = std::to_string(l.n) + " " + l.text;
+                plate::text(t, p, L(u, "lower_head_h"), l.n ? tone_of(u, l.tone) : C(u, "dim"), text);
+                p.x += plate::width(t, text) + gap;
+            }
+            ImGui::Dummy({need - gap, 1});
+        }
+    }
+    else if (listed)
+    {
+        /* the filter gives way first when the panel is narrow, down to its hint; then both take a strip of their own */
+        const float gap = L(u, "head_gap"), add = button_w(u, tables ? "Add row##keys" : "Add key##keys", compact);
+        const char *hint = tables ? "Filter rows" : "Filter keys";
+        const float least = std::min(L(u, "filter_w"), plate::width(T(u, kInput.type), hint) + 2 * L(u, "field_pad"));
+        const bool wrapped = head_wrap(u, "##ra-keys-head2", least + gap + add, "lower_head_h", C(u, "raised"), "lower_pad");
+        const float used = wrapped ? L(u, "lower_pad") - gap : ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+        const float free = std::max(1.f, w - used - add - 2 * gap - L(u, "lower_pad")),
+                    fw = wrapped ? free : std::min(L(u, "filter_w"), free);
+        if (!wrapped)
+            right_align(u, fw + gap + add, "lower_pad");
+        ImGui::SetCursorPosY(inset);
+        field(u, "##filter", u.keyFilter, fw, kInput, {}, false, hint);
+        RSR_TUT_STRING("rearmory.key_filter", &u.keyFilter);
+        ImGui::SameLine();
+        ImGui::SetCursorPosY(inset);
+        if (button(u, tables ? "Add row##keys" : "Add key##keys", tables ? tableEdit : u.hasDoc, compact))
+            u.adding = u.focusAdd = !u.adding;
+        RSR_TUT_CONTROL("rearmory.add_key");
+    }
+    else if (u.lowerTab == kCommon)
+    {
+        const char *words = "Base values";
+        const float need = plate::width(T(u, "small"), words);
+        if (!head_wrap(u, "##ra-keys-head2", need, "lower_head_h", C(u, "raised"), "lower_pad"))
+            right_align(u, need, "lower_pad");
+        ImGui::SetCursorPosY(0);
+        line_text(u, "small", C(u, "dim"), words, L(u, "lower_head_h"));
+        tip("Fields show this weapon's own values; point at a field for the value with the ticked mods");
+    }
+    head_end();
+    if (tables && u.hasTable)
+        table_bar(u, s, w, tableEdit);
+    if (u.adding && listed && (!tables || tableEdit))
+    {
+        /* a name list takes a name only; a pattern takes a line without a key as its next shot */
+        const bool names = tables && table_names(u), next = tables && !text_of(member(u.table, "entry_prefix")).empty();
+        /* inline add row: key and value, Enter or Add commits, Escape closes */
+        const float cp = L(u, "cell_pad"), gap = L(u, "cell_gap"), y = ImGui::GetCursorPosY() + gap;
+        ImGui::SetCursorPos({cp, y});
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, 0});
+        const float fw =
+            (w - 2 * cp - 3 * gap - button_w(u, "Add##key", compact) - button_w(u, "Cancel##key", compact)) * .5f;
+        focus_opened(u.focusAdd);
+        field(u, "##addk", u.addKey, fw, kInputMono, {}, false, names ? "Name" : next ? "Key, or empty for the next shot" : "Key");
+        bool enter = ImGui::IsItemDeactivated() && entered();
+        RSR_TUT_STRING("rearmory.new_key", &u.addKey);
+        ImGui::SameLine();
+        if (!names)
+        {
+            field(u, "##addv", u.addValue, fw, kInputMono, {}, false, "Value");
+            enter = enter || (ImGui::IsItemDeactivated() && entered());
+            RSR_TUT_STRING("rearmory.new_value", &u.addValue);
+            ImGui::SameLine();
+        }
+        const bool full = !u.addKey.empty() || (next && !u.addValue.empty());
+        if ((button(u, "Add##key", full, {"primary", true}) || enter) && full)
+        {
+            if (names)
+                table_edit(u, s, {{"op", "add"}, {"name", u.addKey}});
+            else if (tables && u.addKey.empty())
+                table_edit(u, s, {{"op", "add_entry"}, {"record", u.tableRecord}, {"value", u.addValue}});
+            else if (tables)
+                table_edit(u, s, {{"op", "set"}, {"record", u.tableRecord}, {"key", u.addKey}, {"value", u.addValue}});
+            else
+                edit(u, s, "set", root_block(u) + "/" + u.addKey, &u.addValue);
+            u.addKey.clear();
+            u.addValue.clear();
+            u.adding = false;
+        }
+        RSR_TUT_TARGET("rearmory.new_key_add");
+        ImGui::SameLine();
+        if (button(u, "Cancel##key", true, compact) || escaped())
+            u.adding = false;
+        RSR_TUT_CONTROL("rearmory.new_key_cancel");
+        ImGui::PopStyleVar();
+        ImGui::SetCursorPos({0, y + L(u, "button_small_h") + gap});
+        ImGui::Dummy({0, 0});
+    }
+    const ImVec2 p = ImGui::GetCursorScreenPos(),
+                 avail{w, std::max(1.f, ImGui::GetWindowPos().y + h - p.y)};
+    if (tables)
+        tables_body(u, s, avail);
+    else if (u.lowerTab == kValidation)
+        validation(u, avail);
+    else if (u.lowerTab == kCommon)
+        common_values(u, s, avail);
+    else if (u.lowerTab == kReferences)
+        references(u, s, avail);
+    else
+    {
+        RSR_TUT_TARGET_RECT("rearmory.keys", p, ImVec2(p.x + avail.x, p.y + avail.y));
+        keys_table(u, s, avail);
+    }
     ImGui::EndChild();
+}
+/* Weapon script: the text of the weapon file, saved as typed. */
+void script_page(Ui &u, State &s, float w, float h)
+{
+    ImGui::BeginChild("##ra-script", {w, h}, 0, ImGuiWindowFlags_NoScrollbar);
+    const ImVec2 o = ImGui::GetWindowPos();
+    rect(o, {o.x + w, o.y + h}, C(u, "lower"));
+    head_begin(u, "##ra-script-head", "lower_head_h", C(u, "raised"));
+    const auto config = path_utf8(text_of(member(u.doc, "config")));
+    const ButtonLook save{u.textDirty ? "primary" : "plain", true};
+    const float right = button_w(u, "Save", save);
+    const auto file = u.hasDoc ? path_text(config.filename(), false) : std::string("Choose a weapon in the list");
+    const float room = std::max(1.f, w - right - 2 * L(u, "head_pad") - L(u, "head_gap")), line = L(u, "button_small_h");
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    plate::text_within(T(u, "field"), at, line, at.x + room, C(u, u.hasDoc ? "text" : "dim"), file);
+    ImGui::Dummy({std::min(room, plate::width(T(u, "field"), file)), line});
+    if (u.hasDoc)
+        tip(path_text(config, false));
+    right_align(u, right);
+    if (button(u, "Save", u.hasDoc && u.textDirty, save))
+        save_text(u, s);
+    RSR_TUT_TARGET("rearmory.save");
+    tip(u.textDirty ? "Save the text (Ctrl S)" : "The text has no unsaved changes");
+    head_end();
+    if (u.hasDoc)
+    {
+        const ImVec2 avail{w, std::max(1.f, o.y + h - ImGui::GetCursorScreenPos().y)};
+        FontScope mono(T(u, "mono"));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, C(u, "lower"));
+        ImGui::PushStyleColor(ImGuiCol_Text, C(u, "key"));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {L(u, "text_pad_x"), L(u, "text_pad_y")});
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
+        if (ImGui::InputTextMultiline("##text", &u.text, avail, ImGuiInputTextFlags_AllowTabInput))
+            u.textDirty = true;
+        RSR_TUT_TARGET("rearmory.text");
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(2);
+    }
     ImGui::EndChild();
 }
 
+
 /* The row that names a new weapon, a duplicate or a mod: the name, then Create and Cancel. */
-void name_row(Ui &u, State &s, const char *hint)
+void name_row(Ui &u, State &s, const char *hint, const char *pad = "head_pad")
 {
-    const float px = L(u, "head_pad"), gap = L(u, "name_gap"), h = L(u, "button_small_h"),
+    const float px = L(u, pad), gap = L(u, "name_gap"), h = L(u, "button_small_h"),
                 w = ImGui::GetContentRegionAvail().x - 2 * px;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos({p.x + px, p.y});
@@ -4236,15 +4356,18 @@ void weapons_list(Ui &u, State &s, float w, float h)
     ImGui::BeginChild("##ra-list", {w, h}, 0, ImGuiWindowFlags_NoBackground);
     RSR_TUT_TARGET_RECT("rearmory.weapons", ImGui::GetWindowPos(),
                         ImVec2(ImGui::GetWindowPos().x + w, ImGui::GetWindowPos().y + h));
-    const float left = L(u, "item_pad_left"), picture = L(u, "item_picture_h"), gap = L(u, "item_gap"),
-                tx = L(u, "item_text_x"), ty = L(u, "item_text_y"), cut = L(u, "item_cut");
-    const float lineH[3] = {L(u, "item_title_line"), L(u, "item_id_line"), L(u, "item_source_line")};
-    const Type type[3] = {T(u, "weapon_title"), T(u, "weapon_id"), T(u, "small")};
+    const float left = L(u, "head_pad"), picture = L(u, "item_picture_h"), gap = L(u, "item_gap"), ring = L(u, "item_ring"),
+                nameH = L(u, "item_name_h"), px = L(u, "item_name_pad"), inset = L(u, "item_picture_pad"),
+                more = L(u, "item_title_line"), smallLine = L(u, "item_source_line");
+    const auto name = T(u, "card_name"), note = T(u, "small");
     const auto f = lower(u.search);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     if (auto *list = u.hasWs ? rows(u.ws, "weapons") : nullptr)
     {
-        ImGui::Dummy({0, L(u, "item_pad_top")});
+        std::map<std::string, int> same; /* weapons of 1 name are told apart by where they come from */
+        for (auto &x : list->GetArray())
+            ++same[weapon_title(x)];
+        ImGui::Dummy({0, ring});
         std::string wanted;
         for (unsigned i = 0; i < list->Size(); ++i)
         {
@@ -4258,54 +4381,48 @@ void weapons_list(Ui &u, State &s, float w, float h)
             const bool sel = project == u.project;
             ImGui::PushID(int(i));
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            const float full = ImGui::GetContentRegionAvail().x, ww = std::max(1.f, full - left - L(u, "item_pad_right"));
-            /* the text wraps and the label grows; the source shares the id's last line where both fit */
-            const auto &rt = row_text(u, project, title, weapon, err.empty() ? origin_text(u, x) : err, ww - 2 * tx, type);
-            const float idW = rt.lines[1].empty() ? 0.f : plate::width(type[1], rt.lines[1].back());
-            const bool beside = err.empty() && rt.lines[1].size() && rt.lines[2].size() == 1 &&
-                                idW + tx + plate::width(type[2], rt.lines[2][0]) <= ww - 2 * tx;
-            const float textH = lineH[0] * float(std::max<size_t>(1, rt.lines[0].size())) +
-                                lineH[1] * float(std::max<size_t>(1, rt.lines[1].size())) +
-                                (beside ? 0.f : lineH[2] * float(rt.lines[2].size()));
-            const float labelH = textH + 2 * ty, rowH = picture + labelH + gap;
-            const ImVec2 a{p.x + left, p.y + picture}, b{a.x + ww, a.y + labelH};
-            if (hit_area("##it", {a.x, p.y}, b))
+            const float full = ImGui::GetContentRegionAvail().x, ww = std::max(1.f, full - 2 * left);
+            const auto &rt = row_text(u, project, title, weapon, !err.empty() ? err : same[title] > 1 ? origin_text(u, x) : std::string(),
+                                      ww - 2 * px, {name, note, note});
+            const auto &under = rt.lines[2];
+            const float labelH = nameH + more * float(std::max<size_t>(1, rt.lines[0].size()) - 1) +
+                                 smallLine * float(under.size());
+            const ImVec2 a{p.x + left, p.y}, m{a.x + ww, a.y + picture}, b{m.x, m.y + labelH};
+            if (hit_area("##it", a, b))
                 wanted = project;
             RSR_TUT_CONTROL_N("rearmory.weapon.", weapon);
             const bool hovered = ImGui::IsItemHovered();
+            rect(a, m, C(u, "weapon_card"));
             /* only the guns in sight are read and rendered */
             Picture pic;
-            if (ImGui::IsRectVisible({a.x, p.y}, b))
-                pic = model_picture(u, s, project, weapon_model_refs(u, x), true, {ww, picture});
-            tip((err.empty() ? project : err) + (pic.tex || pic.why.empty() ? std::string() : "\n" + pic.why));
-            wall_picture(u, pic, {a.x, p.y}, {b.x, a.y}, sel);
-            const auto shape = plate::plate_shape(a, b, cut);
-            if (sel)
-                plate::fill(shape, C(u, "accent"));
-            else
-                paint(u, "bone_label", shape, a, b);
+            const ImVec2 room{ww - 2 * inset, picture - 2 * inset};
+            if (ImGui::IsRectVisible(a, b))
+                pic = model_picture(u, s, project, weapon_model_refs(u, x), room);
+            tip(weapon + "\n" + (err.empty() ? origin_text(u, x) : err) +
+                (pic.tex || pic.why.empty() ? std::string() : "\n" + pic.why));
+            wall_picture(u, pic, {a.x + inset, a.y + inset}, {m.x - inset, m.y - inset});
+            rect({a.x, m.y}, b, C(u, sel ? "accent" : "weapon_card_name"));
             if (hovered && !sel)
-                plate::fill(shape, C(u, "list_line"));
+                rect(a, b, C(u, "list_line"));
+            auto *d = ImGui::GetWindowDrawList();
+            if (sel)
+                d->AddRect({a.x - ring * .5f, a.y - ring * .5f}, {b.x + ring * .5f, b.y + ring * .5f}, C(u, "accent"), 0, 0, ring + sc());
+            else
+                d->AddRect(a, b, C(u, "weapon_card_line"));
             focus_frame(a, b);
-            const ImU32 colors[3] = {C(u, sel ? "strong" : "ink"), C(u, sel ? "strong" : "ink_mono"),
-                                     C(u, sel               ? "strong"
-                                          : err.empty()     ? "ink_dim"
-                                                            : "operator")};
-            float y = a.y + ty;
-            for (int k = 0; k < (beside ? 2 : 3); ++k)
+            float y = m.y;
+            for (size_t k = 0; k < rt.lines[0].size(); ++k)
             {
-                for (const auto &line : rt.lines[k])
-                {
-                    plate::text(type[k], {a.x + tx, y}, lineH[k], colors[k], line);
-                    y += lineH[k];
-                }
-                if (rt.lines[k].empty() && k < 2)
-                    y += lineH[k];
+                plate::text(name, {a.x + px, y}, k + 1 == rt.lines[0].size() ? nameH : more, C(u, sel ? "strong" : "text"), rt.lines[0][k]);
+                y += more;
             }
-            if (beside)
-                plate::text(type[2], {b.x - tx - plate::width(type[2], rt.lines[2][0]), y - lineH[1]}, lineH[1], colors[2],
-                            rt.lines[2][0]);
-            ImGui::SetCursorScreenPos({p.x, p.y + rowH});
+            y = b.y - smallLine * float(under.size()) - 2 * sc();
+            for (auto &line : under)
+            {
+                plate::text(note, {a.x + px, y}, smallLine, C(u, sel ? "strong" : err.empty() ? "dim" : "err"), line);
+                y += smallLine;
+            }
+            ImGui::SetCursorScreenPos({p.x, b.y + gap});
             ImGui::Dummy({full, 0});
             ImGui::PopID();
         }
@@ -4322,40 +4439,26 @@ void gun_wall(Ui &u, State &s, float w, float h)
 {
     ImGui::BeginChild("##ra-left", {w, h}, 0, ImGuiWindowFlags_NoScrollbar);
     const ImVec2 o = ImGui::GetCursorScreenPos(), e{o.x + w, o.y + h};
-    paint(u, "steel", plate::plate_shape(o, e, 0), o, e);
-    const float step = L(u, "peg_step"), dark = L(u, "peg_dark"), light = L(u, "peg_light");
-    for (float y = o.y + step; step > 0 && y <= e.y; y += step)
-    {
-        rect({o.x, y - light - dark}, {e.x, y - light}, C(u, "peg_dark"));
-        rect({o.x, y - light}, {e.x, y}, C(u, "peg_light"));
-    }
+    rect(o, e, C(u, "wall"));
     vline(e.x, o.y, e.y, C(u, "border"));
-    const ButtonLook steel{"steel", true};
-    head_begin(u, "##ra-w-head");
-    line_text(u, "head_title", C(u, "strong"), "Weapons", L(u, "button_small_h"));
-    const float headW = button_w(u, "New##w", steel) + button_w(u, "Duplicate", steel) + L(u, "head_gap");
-    if (!head_wrap(u, "##ra-w-head2", headW))
-        right_align(u, headW);
-    if (button(u, "New##w", !u.folder.empty(), steel))
+    const float pad = L(u, "head_pad"), cw = std::max(1.f, w - 2 * pad);
+    const ButtonLook plus{"plain", true, false, 0, ui::Icon::Plus};
+    ImGui::SetCursorScreenPos({o.x + pad, o.y + L(u, "heading_top")});
+    heading(u, "Weapons", cw, button_w(u, "New##w", plus));
+    if (button(u, "New##w", !u.folder.empty(), plus))
     {
         u.naming = u.naming == 1 ? 0 : 1;
         u.focusName = u.naming != 0;
     }
     RSR_TUT_CONTROL("rearmory.list_new");
-    ImGui::SameLine();
-    if (button(u, "Duplicate", !u.project.empty(), steel))
-    {
-        u.naming = u.naming == 2 ? 0 : 2;
-        u.focusName = u.naming != 0;
-    }
-    RSR_TUT_CONTROL("rearmory.duplicate");
-    head_end();
+    ImGui::SetCursorScreenPos({o.x, o.y + L(u, "heading_top") + L(u, "heading_line") + L(u, "heading_bottom")});
+    ImGui::Dummy({0, 0});
     if (u.naming == 1 || u.naming == 2)
         name_row(u, s, u.naming == 1 ? "Weapon name" : "New weapon name");
-    ImGui::SetCursorPosX(L(u, "head_pad"));
-    field(u, "##search", u.search, w - 2 * L(u, "head_pad"), kInput, {}, false, "Search weapons");
+    ImGui::SetCursorPosX(pad);
+    search_field(u, "##search", u.search, cw);
     RSR_TUT_STRING("rearmory.search", &u.search);
-    ImGui::Dummy({0, L(u, "search_pad_bottom")});
+    ImGui::Dummy({0, L(u, "item_gap") - L(u, "item_ring")});
     /* rows already shown while the scan continues: its phase and count stand below them */
     std::vector<std::string> scan;
     const auto t = T(u, "small");
@@ -4489,61 +4592,103 @@ void mod_sets(Ui &u, State &s, const V &m, ImVec2 a, ImVec2 b)
     ImGui::EndChild();
     ImGui::EndChild();
 }
-/* Tick list: the box applies a mod to the preview and stats; the rest of the row selects it for the card below. */
-void mod_list(Ui &u, State &s, const V &mods, ImVec2 a, ImVec2 b)
+/* What 1 mod alone does: the stat it changes with the new value, or how many settings it sets. */
+std::string mod_note(const Ui &u, const std::string &name, bool compact)
 {
-    rect(a, b, C(u, "list"));
-    ImGui::SetCursorScreenPos(a);
-    ImGui::BeginChild("##ra-mod-list", {b.x - a.x, b.y - a.y}, 0, ImGuiWindowFlags_NoBackground);
-    const float rh = L(u, "mod_row_h"), edge = L(u, "mod_edge"), px = L(u, "mod_row_pad"), gap = L(u, "mod_gap"),
-                k = L(u, "check"), ww = ImGui::GetContentRegionAvail().x;
-    std::string toggled;
+    auto *mods = u.hasStats ? rows(u.stats, "mods") : nullptr;
+    auto *stats = u.hasStats ? rows(u.stats, "stats") : nullptr;
+    for (unsigned i = 0; mods && i < mods->Size(); ++i)
+        if (text_of(member((*mods)[i], "name")) == name)
+        {
+            const V *effect = obj(member((*mods)[i], "effect"));
+            if (!effect)
+                return {};
+            const auto id = text_of(member(*effect, "stat"));
+            for (unsigned k = 0; stats && k < stats->Size(); ++k)
+                if (!id.empty() && text_of(member((*stats)[k], "id")) == id)
+                {
+                    const auto &st = (*stats)[k];
+                    const auto unit = text_of(member(st, "unit")), n = fmt(num(member(*effect, "value")), decimals(st));
+                    const auto value = unit.empty() ? n : text_of(member(st, "unit_position")) == "before" ? unit + " " + n : n + " " + unit;
+                    return compact ? value : text_of(member(st, "label")) + " " + value;
+                }
+            const int n = int(num(member(*effect, "settings")));
+            return n > 0 ? std::to_string(n) + (n == 1 ? " setting" : " settings") : std::string();
+        }
+    return {};
+}
+/* 1 row per mod: the box applies it to the preview and stats, the rest of the row opens what it sets below it. */
+void mod_list(Ui &u, State &s, const V &mods, float x, float w, unsigned most)
+{
+    const float rh = L(u, "mod_row_h"), px = L(u, "mod_row_pad"), gap = L(u, "mod_gap"), k = L(u, "check"),
+                between = L(u, "mod_row_gap");
+    /* while the list is folded, ticked mods and the open one stay in sight; the first of the others fill it up */
+    unsigned held = 0;
+    for (auto &m : mods.GetArray())
+        if (const auto n = text_of(member(m, "name")); applied(u, n) || n == u.selMod)
+            ++held;
+    unsigned others = most > held ? most - held : 0;
+    std::string toggled, chosen;
     for (unsigned i = 0; i < mods.Size(); ++i)
     {
         const auto name = text_of(member(mods[i], "name"));
-        const bool on = applied(u, name);
+        const bool on = applied(u, name), open = name == u.selMod;
+        if (!u.allMods && !on && !open)
+        {
+            if (!others)
+                continue;
+            --others;
+        }
         ImGui::PushID(int(i));
-        const ImVec2 p = ImGui::GetCursorScreenPos(), q{p.x + ww, p.y + rh};
-        const ImVec2 box{p.x + edge + px, p.y + (rh - k) * .5f};
-        const float split = box.x + k + gap * .5f;
-        if (name == u.selMod)
-            rect(p, q, C(u, "selected"));
-        else if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, q))
-            rect(p, q, C(u, "row_hover"));
+        const ImVec2 p{x, ImGui::GetCursorScreenPos().y}, q{x + w, p.y + rh};
+        const ImVec2 box{p.x + px, p.y + (rh - k) * .5f};
+        const float split = box.x + k + gap * .5f, radius = L(u, "field_radius");
+        rect(p, q, C(u, "mod_row"), radius);
+        if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, q))
+            rect(p, q, C(u, "row_hover"), radius);
+        if (open)
+            ImGui::GetWindowDrawList()->AddRect(p, q, C(u, "accent"), radius, 0, sc());
         if (hit_area("##chk", p, {split, q.y}))
             toggled = name;
         RSR_TUT_CONTROL_N("rearmory.mod_check.", name);
         tip(on ? "Applied to the preview and stats" : "Apply to the preview and stats");
         focus_frame(p, {split, q.y});
         if (hit_area("##row", {split, p.y}, q))
-            u.selMod = name;
+            chosen = name;
         RSR_TUT_CONTROL_N("rearmory.mod.", name);
         focus_frame({split, p.y}, q);
-        if (i)
-            hline(p.x, q.x, p.y + sc(), C(u, "list_line"));
-        if (on)
-            rect(p, {p.x + edge, q.y}, C(u, "check_on"));
         checkbox_box(u, box, on);
         const auto label = mod_label(u, name);
-        const auto type = T(u, on ? "mod_on" : "mod"), mono = T(u, "mono_small");
+        const auto type = T(u, "mod"), smallType = T(u, "small");
         const auto &shown = label.empty() ? name : label;
-        const float x = box.x + k + gap;
-        float right = q.x - px;
-        if (const float nw = plate::width(mono, name); !label.empty() && x + plate::width(type, label) + gap + nw <= right)
+        const float tx = box.x + k + gap, room = q.x - px - tx - plate::width(type, shown) - gap;
+        auto note = mod_note(u, name, false);
+        const auto whole = note;
+        if (plate::width(smallType, note) > room)
+            note = mod_note(u, name, true);
+        if (plate::width(smallType, note) > room)
+            note.clear();
+        tip(shown + (whole.empty() ? "" : "\n" + whole) + (label.empty() ? "" : "\nName in the file: " + name));
+        const float right = q.x - px - (note.empty() ? 0.f : plate::width(smallType, note) + gap);
+        plate::text_within(type, {tx, p.y}, rh, right, C(u, on ? "strong" : "text"), shown);
+        if (!note.empty())
+            plate::text(smallType, {q.x - px - plate::width(smallType, note), p.y}, rh, C(u, "dim"), note);
+        ImGui::SetCursorScreenPos({p.x, q.y + between});
+        ImGui::Dummy({w, 0});
+        if (const V *m = open ? mod_row(u, name) : nullptr)
         {
-            plate::text(mono, {right - nw, p.y}, rh, C(u, "dim"), name);
-            right -= nw + gap;
+            const ImVec2 a{x, q.y + between}, b{x + w, a.y + card_height(u, *m)};
+            mod_sets(u, s, *m, a, b);
+            ImGui::SetCursorScreenPos({x, b.y + between});
+            ImGui::Dummy({w, 0});
         }
-        else if (!label.empty())
-            tip(label + "\n" + name);
-        else if (x + plate::width(type, name) > right)
-            tip(name);
-        plate::text_within(type, {x, p.y}, rh, right, C(u, on ? "strong" : "off"), shown);
-        ImGui::SetCursorScreenPos({p.x, q.y});
-        ImGui::Dummy({ww, 0});
         ImGui::PopID();
     }
-    ImGui::EndChild();
+    if (!chosen.empty())
+    {
+        u.selMod = chosen == u.selMod ? std::string() : chosen;
+        u.modAdding = false;
+    }
     if (toggled.empty())
         return;
     std::vector<std::string> next; /* keep the document's mod order */
@@ -4553,48 +4698,333 @@ void mod_list(Ui &u, State &s, const V &mods, ImVec2 a, ImVec2 b)
     u.applied = std::move(next);
     refresh(u, s);
 }
-void mods_column(Ui &u, State &s, float w, float h)
+/* A number at the start of the text, alone or followed by its unit. */
+bool read_number(const std::string &text, const std::string &unit, double &out)
 {
-    ImGui::BeginChild("##ra-mods", {w, h}, 0, ImGuiWindowFlags_NoScrollbar);
-    const ImVec2 o = ImGui::GetCursorScreenPos(), e{o.x + w, o.y + h};
-    rect(o, e, C(u, "mods"));
-    vline(e.x, o.y, e.y, C(u, "border"));
-    RSR_TUT_TARGET_RECT("rearmory.mods", o, e);
-    const ButtonLook plain{"plain", true};
-    head_begin(u, "##ra-m-head");
-    line_text(u, "head_title", C(u, "strong"), "Mods", L(u, "button_small_h"));
-    if (!head_wrap(u, "##ra-m-head2", button_w(u, "New mod", plain)))
-        right_align(u, button_w(u, "New mod", plain));
-    if (button(u, "New mod", u.hasDoc, plain))
+    char *end = nullptr;
+    const double v = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || !std::isfinite(v))
+        return false;
+    std::string rest = end;
+    const auto a = rest.find_first_not_of(' ');
+    rest = a == std::string::npos ? std::string() : rest.substr(a, rest.find_last_not_of(' ') - a + 1);
+    if (!rest.empty() && lower(rest) != lower(unit))
+        return false;
+    out = v;
+    return true;
+}
+std::string number_text(double v)
+{
+    char b[64];
+    std::snprintf(b, sizeof b, "%.9g", v);
+    return b;
+}
+/* A number of the weapon file: a slider over the range weapons of its kind use and a box that takes any number. Shown
+   values are the stored ones times the control's scale (rounds per minute for a rate per second). */
+void edit_slider(Ui &u, State &s, const V &e, ImVec2 p, float w)
+{
+    const auto key = text_of(member(e, "key")), unit = text_of(member(e, "unit")), id = "e:" + key;
+    const double scale = member(e, "scale") ? num(member(e, "scale")) : 1;
+    const float h = L(u, "edit_row_h"), gap = L(u, "edit_gap"), boxW = L(u, "edit_value_w"), boxH = L(u, "edit_value_h"),
+                labelW = std::min(L(u, "edit_label_w"), w * .4f);
+    const auto type = T(u, "edit_label");
+    const auto held = u.edits.find(id);
+    double stored = 0, now = 0;
+    const bool has = read_number(vtext(member(e, "value")), {}, stored);
+    const double shown = stored * scale;
+    bool known = has;
+    now = shown;
+    bool bad = false;
+    if (held != u.edits.end())
+        bad = !(known = read_number(held->second, unit, now));
+    if (auto d = u.drags.find(key); d != u.drags.end())
+        now = d->second, known = true;
+    auto text = [&](double v) { /* 6 significant digits, the trailing zeros dropped */
+        char b[64];
+        std::snprintf(b, sizeof b, std::abs(v) < 1e6 ? "%g" : "%.0f", v);
+        return std::string(b);
+    };
+    auto store = [&](double v, const std::string &typed) {
+        u.edits[id] = typed;
+        if (!has || v != shown)
+            set_key(u, s, key, number_text(v / scale));
+    };
+    plate::text_within(type, p, h, p.x + labelW, C(u, "text"), text_of(member(e, "label")));
+    const V *range = obj(member(e, "range"));
+    const double lo = range ? num(member(*range, "min")) * scale : 0, hi = range ? num(member(*range, "max")) * scale : 0;
+    const float x0 = p.x + labelW + gap, x1 = p.x + w - boxW - gap;
+    std::string about = hi > lo ? "Weapons like this use " + text(lo) + " to " + text(hi) + (unit.empty() ? "" : " " + unit) +
+                                      ". Type any other value in the box"
+                                : std::string();
+    if (const auto modded = member(e, "modded_value"); modded && !modded->IsNull())
+        if (double v = 0; read_number(vtext(modded), {}, v) && v != stored)
+            about += (about.empty() ? "" : "\n") + std::string("With the ticked mods: ") + text(v * scale) + (unit.empty() ? "" : " " + unit);
+    if (hi > lo && x1 > x0 + L(u, "handle_w") * 2)
+    {
+        const float hw = L(u, "handle_w"), hh = L(u, "handle_h"), th = L(u, "track_h"), inset = 2; /* ImGui's own grab inset */
+        double v = known ? now : lo;
+        ImGui::SetCursorScreenPos({x0, p.y + (h - hh) * .5f});
+        ImGui::PushFont(type.font, type.size);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, std::max(0.f, (hh - ImGui::GetFontSize()) * .5f)});
+        ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, hw);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
+        for (auto c : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrab,
+                       ImGuiCol_SliderGrabActive, ImGuiCol_Text})
+            ImGui::PushStyleColor(c, IM_COL32(0, 0, 0, 0));
+        ImGui::SetNextItemWidth(x1 - x0);
+        const std::string format = "%." + std::to_string(std::max(0, decimals(e))) + "f";
+        const bool moved = ImGui::SliderScalar(("##s" + key).c_str(), ImGuiDataType_Double, &v, &lo, &hi, format.c_str(),
+                                               ImGuiSliderFlags_NoInput);
+        const bool active = ImGui::IsItemActive(), done = ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::PopStyleColor(6);
+        ImGui::PopStyleVar(3);
+        ImGui::PopFont();
+        RSR_TUT_TARGET_N("rearmory.slider.", key);
+        if (!active)
+            tip(about);
+        if (moved)
+            u.drags[key] = v, now = v, known = true;
+        if (done)
+        {
+            u.drags.erase(key);
+            store(v, text(v));
+        }
+        const float f = known ? float(std::clamp((now - lo) / (hi - lo), 0.0, 1.0)) : 0.f, y = p.y + h * .5f,
+                    cx = x0 + inset + hw * .5f + f * (x1 - x0 - 2 * inset - hw);
+        rect({x0, y - th * .5f}, {x1, y + th * .5f}, C(u, "track"), th * .5f);
+        if (known)
+        {
+            rect({x0, y - th * .5f}, {cx, y + th * .5f}, C(u, "track_fill"), th * .5f);
+            const float r = L(u, "handle_radius");
+            rect({cx - hw * .5f, y - hh * .5f + 2 * sc()}, {cx + hw * .5f, y + hh * .5f + 2 * sc()}, C(u, "handle_shadow"), r);
+            rect({cx - hw * .5f, y - hh * .5f}, {cx + hw * .5f, y + hh * .5f}, C(u, "handle"), r);
+        }
+    }
+    /* the box: any number, with or without the unit */
+    std::string buf = bad ? held->second : known ? text(now) : std::string();
+    ImGui::SetCursorScreenPos({p.x + w - boxW, p.y + (h - boxH) * .5f});
+    const bool committed = field(u, ("##" + id).c_str(), buf, boxW, kEditValue, {}, bad);
+    RSR_TUT_TARGET_N("rearmory.field.", key);
+    const bool typing = ImGui::IsItemActive();
+    tip(bad ? "Type a number" : about);
+    if (committed)
+    {
+        if (double v = 0; read_number(buf, unit, v))
+            store(v, buf);
+        else
+            u.edits[id] = buf;
+    }
+    if (!typing && !committed)
+    {
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        std::string line = bad ? buf : known ? text(now) : "-";
+        if (known && !bad && !unit.empty() && plate::width(type, line + " " + unit) <= b.x - a.x)
+            line += " " + unit;
+        rect(a, b, C(u, kEditValue.fill), L(u, "field_radius"));
+        const float tw = plate::width(type, line);
+        plate::text_within(type, {std::max(a.x, (a.x + b.x - tw) * .5f), a.y}, b.y - a.y, b.x, C(u, bad ? "err" : known ? "strong" : "dim"),
+                           line);
+    }
+}
+/* A setting with fixed answers. 1 answer may set more than 1 key; they are written together. */
+void edit_choice(Ui &u, State &s, const V &e, ImVec2 p, float w)
+{
+    const auto key = text_of(member(e, "key"));
+    const float h = L(u, "edit_field_h"), pad = L(u, "item_name_pad"), icon = L(u, "icon");
+    const auto type = T(u, "edit_label");
+    auto *choices = rows(e, "choices");
+    std::string now = vtext(member(e, "value"));
+    for (unsigned i = 0; choices && i < choices->Size(); ++i)
+        if (flag((*choices)[i], "selected"))
+            now = text_of(member((*choices)[i], "label"));
+    const std::string popup = "##choice-" + key;
+    const ImVec2 q{p.x + w, p.y + h};
+    if (hit_area(("##open-" + key).c_str(), p, q, choices != nullptr))
+        ImGui::OpenPopup(popup.c_str());
+    RSR_TUT_TARGET_N("rearmory.field.", key);
+    rect(p, q, C(u, "search"), L(u, "check_radius"));
+    ImGui::GetWindowDrawList()->AddRect(p, q, C(u, ImGui::IsItemHovered() ? "field_active" : "search_line"), L(u, "check_radius"));
+    focus_frame(p, q);
+    plate::text_within(type, {p.x + pad, p.y}, h, q.x - pad - icon, C(u, "strong"), now.empty() ? "Not set" : now);
+    ui::draw_icon(ImGui::GetWindowDrawList(), ui::Icon::ChevronDown, {q.x - pad - icon * .5f, p.y + h * .5f}, icon, C(u, "dim"));
+    ImGui::SetNextWindowPos({p.x, q.y});
+    if (popup_begin(u, popup.c_str()))
+    {
+        for (unsigned i = 0; choices && i < choices->Size(); ++i)
+        {
+            const auto &c = (*choices)[i];
+            if (!menu_row(u, text_of(member(c, "label")), std::max(1.f, w - 2 * L(u, "popup_pad_x")), true, flag(c, "selected")))
+                continue;
+            std::vector<EditOp> ops;
+            if (const V *set = obj(member(c, "set")))
+                for (auto &m : set->GetObj())
+                {
+                    const std::string k = m.name.GetString();
+                    u.list.hold(k);
+                    ops.push_back({"set", key_path(u, k), vtext(&m.value)});
+                }
+            edit_ops(u, s, "Edit " + key, ops);
+        }
+        popup_end();
+    }
+}
+/* A text of the weapon file. A name kept in the game's language files shows as the game shows it. */
+void edit_text(Ui &u, State &s, const V &e, ImVec2 p, float w)
+{
+    const auto key = text_of(member(e, "key")), id = "e:" + key, raw = vtext(member(e, "value")), seen = text_of(member(e, "display"));
+    const auto &value = seen.empty() ? raw : seen;
+    auto it = u.edits.find(id);
+    std::string buf = it == u.edits.end() ? value : it->second;
+    ImGui::SetCursorScreenPos(p);
+    const bool committed = field(u, ("##" + id).c_str(), buf, w, kEdit, {}, false, "Not set");
+    RSR_TUT_TARGET_N("rearmory.field.", key);
+    if (committed)
+    {
+        u.edits[id] = buf;
+        if (buf != value)
+            set_key(u, s, key, buf);
+    }
+    else if (ImGui::IsItemActive())
+        u.edits[id] = buf;
+}
+float edit_panel_height(const Ui &u)
+{
+    float h = 0;
+    if (auto *list = u.hasStats ? rows(u.stats, "edit") : nullptr)
+        for (auto &e : list->GetArray())
+            h += text_of(member(e, "control")) == "slider" ? L(u, "edit_row_h") : L(u, "edit_field_h") + L(u, "edit_field_gap");
+    return h;
+}
+void edit_panel(Ui &u, State &s, float x, float w)
+{
+    auto *list = u.hasStats ? rows(u.stats, "edit") : nullptr;
+    for (unsigned i = 0; list && i < list->Size(); ++i)
+    {
+        const auto &e = (*list)[i];
+        const auto control = text_of(member(e, "control"));
+        const ImVec2 p{x, ImGui::GetCursorScreenPos().y};
+        float h = L(u, "edit_row_h");
+        if (control == "slider")
+            edit_slider(u, s, e, p, w);
+        else
+        {
+            const float labelW = std::min(L(u, "edit_label_w"), w * .4f);
+            h = L(u, "edit_field_h");
+            plate::text_within(T(u, "edit_label"), p, h, p.x + labelW, C(u, "text"), text_of(member(e, "label")));
+            if (control == "choice")
+                edit_choice(u, s, e, {p.x + labelW, p.y}, w - labelW);
+            else
+                edit_text(u, s, e, {p.x + labelW, p.y}, w - labelW);
+            h += L(u, "edit_field_gap");
+        }
+        ImGui::SetCursorScreenPos({x, p.y + h});
+        ImGui::Dummy({w, 0});
+    }
+}
+/* Right side of the Weapon page: the open weapon, its mods and the settings changed most. */
+void weapon_aside(Ui &u, State &s, float w, float h)
+{
+    ImGui::BeginChild("##ra-aside", {w, h}, 0, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    const ImVec2 o = ImGui::GetWindowPos();
+    rect(o, {o.x + w, o.y + h}, C(u, "inspector"));
+    vline(o.x + 1, o.y, o.y + h, C(u, "border"));
+    const float pad = L(u, "ins_pad"), full = ImGui::GetContentRegionAvail().x, cw = std::max(1.f, full - 2 * pad), x = o.x + pad;
+    const float top = L(u, "heading_top"), line = L(u, "heading_line"), low = L(u, "heading_bottom");
+    if (!u.hasDoc)
+    {
+        if (const Job *j = job_of(u, Kind::Load))
+            busy_panel(u, *j, "Reading the weapon", full, h);
+        else
+            flow(T(u, "message"), {x, o.y + top}, cw, line, C(u, "dim"), "Choose a weapon in the list");
+        ImGui::PopStyleVar();
+        ImGui::EndChild();
+        return;
+    }
+    ticket(u, full);
+    auto section = [&](const char *title, float buttonW = 0) {
+        ImGui::SetCursorScreenPos({x, ImGui::GetCursorScreenPos().y + top});
+        const float y = ImGui::GetCursorScreenPos().y;
+        heading(u, title, cw, buttonW);
+        return y + line + low;
+    };
+    auto at = [&](float y) {
+        ImGui::SetCursorScreenPos({x, y});
+        ImGui::Dummy({0, 0});
+    };
+    const ImVec2 modsAt = ImGui::GetCursorScreenPos();
+    const ButtonLook plus{"plain", true, false, 0, ui::Icon::Plus};
+    float y = section("Attachments and mods", button_w(u, "New##mod", plus));
+    if (button(u, "New##mod", true, plus))
     {
         u.naming = u.naming == 3 ? 0 : 3;
         u.focusName = u.naming != 0;
     }
     RSR_TUT_CONTROL("rearmory.new_mod");
-    head_end();
-    const float pad = L(u, "mod_pad"), line = L(u, "mod_hint_line");
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    auto *mods = u.hasDoc ? rows(u.doc, "mods") : nullptr;
-    const bool none = u.hasDoc && (!mods || mods->Empty());
-    p.y += flow(T(u, "small"), {p.x + pad, p.y}, w - 2 * pad, line, C(u, "dim"),
-                none ? "This weapon has no mods" : "Ticked mods apply to the preview and stats");
-    ImGui::SetCursorScreenPos({p.x, p.y + pad});
-    ImGui::Dummy({0, 0});
+    at(y);
     if (u.naming == 3)
-        name_row(u, s, "Mod name");
-    if (mods && !mods->Empty())
     {
-        /* the list and the card share the column: each takes what it needs, and the card keeps at least half */
-        const V *m = u.selMod.empty() ? nullptr : mod_row(u, u.selMod);
-        const ImVec2 a{o.x + pad, ImGui::GetCursorScreenPos().y};
-        const float right = e.x - pad, room = std::max(1.f, e.y - pad - a.y - (m ? pad : 0.f));
-        const float wantList = L(u, "mod_row_h") * float(mods->Size()), wantCard = m ? card_height(u, *m) : 0.f;
-        const float card = std::min(wantCard, std::max(room * .5f, room - wantList));
-        const float list = std::max(1.f, std::min(wantList, room - card));
-        mod_list(u, s, *mods, a, {right, a.y + list});
-        if (m)
-            mod_sets(u, s, *m, {a.x, a.y + list + pad}, {right, a.y + list + pad + card});
+        ImGui::SetCursorScreenPos({o.x, y});
+        name_row(u, s, "Mod name", "ins_pad");
     }
+    if (auto *mods = rows(u.doc, "mods"); mods && !mods->Empty())
+    {
+        /* folded, the list takes the height the edit panel leaves */
+        const float rh = L(u, "mod_row_h") + L(u, "mod_row_gap"), bh = L(u, "button_h");
+        const float left = h - (ImGui::GetCursorScreenPos().y - o.y + ImGui::GetScrollY()) - (top + line + low) -
+                           edit_panel_height(u) - 2 * bh - 2 * top;
+        const unsigned most = unsigned(std::max(L(u, "mod_least_rows") / sc(), left / rh));
+        mod_list(u, s, *mods, x, cw, most);
+        if (mods->Size() > most)
+        {
+            if (button(u, (u.allMods ? std::string("Show fewer") : "Show all " + std::to_string(mods->Size())) + "##mods"))
+                u.allMods = !u.allMods;
+            RSR_TUT_CONTROL("rearmory.all_mods");
+            at(ImGui::GetItemRectMax().y);
+        }
+    }
+    else
+        line_text(u, "edit_label", C(u, "dim"), "This weapon has no mods", L(u, "mod_row_h"));
+    RSR_TUT_TARGET_RECT("rearmory.mods", modsAt, ImVec2(o.x + full, ImGui::GetCursorScreenPos().y));
+    const float editTop = ImGui::GetCursorScreenPos().y;
+    at(section("Edit weapon"));
+    if (u.hasStats)
+        edit_panel(u, s, x, cw);
+    else if (const Job *j = job_of(u, Kind::Stats))
+        busy_panel(u, *j, "Computing stats", cw, L(u, "browse_h"));
+    RSR_TUT_TARGET_RECT("rearmory.inspector", ImVec2(o.x, editTop), ImVec2(o.x + full, ImGui::GetCursorScreenPos().y));
+    /* the last row stands at the bottom when there is room */
+    const float bh = L(u, "button_h");
+    at(std::max(ImGui::GetCursorScreenPos().y + low, o.y + h - bh - top));
+    const bool changed = u.hasStats && flag(u.stats, "changed");
+    if (button(u, "Revert all", changed && !running(u, Kind::Edit)))
+        ImGui::OpenPopup("##ra-revert");
+    RSR_TUT_TARGET("rearmory.revert_all");
+    tip(changed ? "Undo every change made to this weapon since it was made or imported" : "This weapon has no changes");
+    const ImVec2 end = ImGui::GetItemRectMax();
+    if (popup_begin(u, "##ra-revert"))
+    {
+        line_text(u, "button", C(u, "text"), "Undo every change made to this weapon?", L(u, "button_small_h"));
+        if (button(u, "Revert all##yes", true, {"primary"}))
+        {
+            u.textDirty = false;
+            revert_all(u, s);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (button(u, "Cancel##revert-all"))
+            ImGui::CloseCurrentPopup();
+        popup_end();
+    }
+    ImGui::SetCursorScreenPos({std::max(end.x + L(u, "head_gap"), x + cw - button_w(u, "All settings##go")), end.y - bh});
+    if (button(u, "All settings##go"))
+    {
+        u.page = kSettingsPage;
+        u.lowerTab = kKeys;
+    }
+    RSR_TUT_CONTROL("rearmory.all_settings");
+    at(end.y + top);
+    ImGui::PopStyleVar();
     ImGui::EndChild();
 }
 
@@ -4700,92 +5130,47 @@ void sources_popup(Ui &u, State &s)
     }
     popup_end();
 }
-void module_bar(Ui &u, State &s)
+/* The File menu: weapons, folders and checks. */
+void file_menu(Ui &u, State &s)
 {
-    const auto titleType = T(u, "bar_title"), text = T(u, "bar_text"), note = T(u, "small");
-    const std::string folder = u.folder.empty() ? std::string() : path_text(path_utf8(u.folder).filename(), false);
-    const auto targetLabel = target_text(u, "label");
-    const ButtonLook plain, primary{"primary"}, saving{u.textDirty ? "bone" : "plain"},
-        sources{u.sourcesOpen ? "bone" : "plain"}, target{"plain", false, true};
-    const float gap = L(u, "bar_gap"), pad = L(u, "bar_pad"), bh = L(u, "button_h"), rowH = L(u, "bar_h"),
-                mark = 2 * L(u, "bar_line_gap") + sc();
-    const float leftW = plate::width(titleType, "ReArmory") + (folder.empty() ? 0.f : 2 * gap + mark + plate::width(text, folder)) +
-                        button_w(u, "New", plain) + button_w(u, "Open", plain) + button_w(u, "Sources", sources) +
-                        button_w(u, "Save", saving) + button_w(u, "Import TF|2 weapon", plain) + 5 * gap;
-    const float rightW = plate::width(note, "Target") + button_w(u, targetLabel, target) + button_w(u, "Validate", plain) +
-                         button_w(u, "Install to game", plain) + button_w(u, "Export mod", primary) + 4 * gap;
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float w = ImGui::GetContentRegionAvail().x;
-    /* the output group takes a row of its own when both do not fit side by side */
-    const bool two = leftW + gap + rightW + 2 * pad > w;
-    const float h = two ? 2 * rowH - (rowH - bh) * .5f : rowH;
-    rect(p, {p.x + w, p.y + h}, C(u, "bar"));
-    hline(p.x, p.x + w, p.y + h, C(u, "bar_line"));
-    ImGui::BeginChild("##ra-bar", {w, h}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
-    ImGui::SetCursorPos({pad, (rowH - bh) * .5f});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, 0});
-    line_text(u, "bar_title", C(u, "strong"), "ReArmory", bh);
-    ImGui::SameLine();
-    if (!folder.empty())
-    {
-        const ImVec2 m = ImGui::GetCursorScreenPos();
-        const float lh = L(u, "bar_line_h"), x = m.x + L(u, "bar_line_gap");
-        rect({x, m.y + (bh - lh) * .5f}, {x + sc(), m.y + (bh + lh) * .5f}, C(u, "bar_mark"));
-        ImGui::Dummy({mark, bh});
-        ImGui::SameLine();
-        line_text(u, "bar_text", C(u, "text"), folder, bh);
-        tip(u.folder);
-        ImGui::SameLine();
-    }
-    if (button(u, "New", !u.folder.empty(), plain))
-    {
-        u.naming = u.naming == 1 ? 0 : 1;
+    RSR_TUT_TARGET_WINDOW("rearmory.file_menu_list");
+    const float w = L(u, "file_menu_w");
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    auto name = [&](int what) {
+        u.naming = u.naming == what ? 0 : what;
         u.focusName = u.naming != 0;
-    }
+    };
+    if (menu_row(u, "New weapon", w, !u.folder.empty()))
+        name(1);
     RSR_TUT_CONTROL("rearmory.new");
     tip(u.folder.empty() ? "Open a workspace folder first" : "New weapon project in this workspace");
-    ImGui::SameLine();
-    if (button(u, "Open", true, plain))
-        if (auto p2 = pick(true); !p2.empty())
+    if (menu_row(u, "Duplicate weapon", w, !u.project.empty()))
+        name(2);
+    RSR_TUT_CONTROL("rearmory.duplicate");
+    if (menu_row(u, "Open", w))
+        if (auto folder = pick(true);
+            !folder.empty() &&
+            leave_text(u, s, "The weapon script has unsaved text. Save it before opening another weapon?"))
         {
             /* a project folder opens in its workspace; any other folder becomes the workspace */
-            if (path_exists(path_utf8(p2) / "rearmory.json"))
+            if (path_exists(path_utf8(folder) / "rearmory.json"))
             {
-                set_workspace(u, s, path_text(path_utf8(p2).parent_path(), false));
-                open_project(u, s, p2);
+                set_workspace(u, s, path_text(path_utf8(folder).parent_path(), false));
+                open_project(u, s, folder);
             }
             else
             {
                 u.project.clear();
                 u.hasDoc = u.hasStats = u.hasValid = false;
-                set_workspace(u, s, p2);
+                set_workspace(u, s, folder);
             }
         }
     RSR_TUT_TARGET("rearmory.open");
     tip("Open a workspace folder or a weapon project");
-    ImGui::SameLine();
-    if (button(u, "Sources", true, sources))
-        ImGui::OpenPopup("##ra-sources");
-    RSR_TUT_CONTROL("rearmory.sources");
-    {
-        std::string t = "Folders searched for existing weapon files";
-        if (auto *e = u.hasWs ? rows(u.ws, "package_errors") : nullptr; e && !e->Empty())
-            t += "\n" + std::to_string(e->Size()) + " packages could not be read";
-        if (auto *e = text_problems(u); e && !e->Empty())
-            t += "\n" + std::to_string(e->Size()) + " language text sources could not be read";
-        tip(t);
-    }
-    const ImVec2 under{ImGui::GetItemRectMin().x, p.y + rowH};
-    ImGui::SameLine();
-    if (button(u, "Save", u.textDirty, saving))
-        save_text(u, s);
-    RSR_TUT_TARGET("rearmory.save");
-    tip(u.textDirty ? "Save the Weapon file text" : "Edits save as you make them");
-    ImGui::SameLine();
     /* A found weapon (a file, not a project) imports as it is; otherwise pick a weapon file. */
     std::error_code ec;
     const bool found = !u.project.empty() && fs::is_regular_file(path_utf8(u.project), ec);
-    if (button(u, "Import TF|2 weapon", !u.folder.empty(), plain))
+    if (menu_row(u, "Import TF|2 weapon", w, !u.folder.empty()))
         if (auto cfg = found ? u.project : pick(false); !cfg.empty())
         {
             const auto stem = path_text(path_utf8(cfg).stem(), false);
@@ -4801,49 +5186,156 @@ void module_bar(Ui &u, State &s)
         }
     RSR_TUT_TARGET("rearmory.import");
     tip(found ? "Copy the open weapon into a project in this workspace to edit it" : std::string());
-    /* right group: Target, Validate, Install to game, Export mod */
-    if (two)
-        ImGui::SetCursorPos({std::max(pad, w - pad - rightW), rowH});
-    else
-        right_align(u, rightW, "bar_pad");
-    line_text(u, "small", C(u, "dim"), "Target", bh);
-    ImGui::SameLine();
-    if (button(u, targetLabel + "##target", true, target))
-        ImGui::OpenPopup("##targets");
-    RSR_TUT_CONTROL("rearmory.target");
-    if (popup_begin(u, "##targets"))
+    if (menu_row(u, "Sources", w))
+        u.openMenu = "sources";
+    RSR_TUT_CONTROL("rearmory.sources");
     {
-        FontScope font(text);
-        if (auto *t = arr(cf(u, "targets")))
-            for (unsigned i = 0; i < t->Size(); ++i)
-                if (ImGui::Selectable(text_of(member((*t)[i], "label")).c_str(), int(i) == u.target) && int(i) != u.target)
-                {
-                    u.target = int(i);
-                    refresh(u, s);
-                }
+        std::string t = "Folders searched for existing weapon files";
+        if (auto *e = u.hasWs ? rows(u.ws, "package_errors") : nullptr; e && !e->Empty())
+            t += "\n" + std::to_string(e->Size()) + " packages could not be read";
+        if (auto *e = text_problems(u); e && !e->Empty())
+            t += "\n" + std::to_string(e->Size()) + " language text sources could not be read";
+        tip(t);
+    }
+    if (menu_row(u, "Validate", w, !u.project.empty() && !running(u, Kind::Validate)))
+    {
+        u.page = kSettingsPage;
+        u.lowerTab = kValidation;
+        refresh(u, s);
+    }
+    RSR_TUT_CONTROL("rearmory.validate");
+    if (auto *t = arr(cf(u, "targets")); t && !t->Empty())
+    {
+        const ImVec2 a = ImGui::GetCursorScreenPos();
+        ImGui::BeginGroup();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + L(u, "menu_pad"));
+        line_text(u, "small", C(u, "dim"), "Target", L(u, "menu_row_h"));
+        for (unsigned i = 0; i < t->Size(); ++i)
+            if (menu_row(u, text_of(member((*t)[i], "label")), w, true, int(i) == u.target) && int(i) != u.target)
+            {
+                u.target = int(i);
+                refresh(u, s);
+            }
+        ImGui::EndGroup();
+        RSR_TUT_TARGET_RECT("rearmory.target", a, ImVec2(a.x + w, ImGui::GetItemRectMax().y));
+    }
+    ImGui::PopStyleVar();
+}
+/* Header: module, File menu, workspace, the 3 pages, and what to do with the finished weapon. */
+void module_bar(Ui &u, State &s)
+{
+    const auto titleType = T(u, "bar_title"), nameType = T(u, "bar_text");
+    const std::string folder = u.folder.empty() ? std::string() : path_text(path_utf8(u.folder).filename(), false);
+    const ButtonLook file{"bar_button", false, true}, plain{"plain", false, true}, install,
+        primary{"primary", false, false, 0, ui::Icon::Upload};
+    const float gap = L(u, "bar_gap"), pad = L(u, "bar_pad"), end = L(u, "head_pad"), bh = L(u, "button_h"), rowH = L(u, "bar_h"),
+                chipH = L(u, "chip_bar_h"), icon = L(u, "module_icon"), chipW = 2 * pad + icon + gap + plate::width(titleType, "ReArmory"),
+                mark = 2 * L(u, "bar_line_gap") + sc();
+    const std::string pages[]{"Weapon", "All settings", u.textDirty ? "Weapon script *" : "Weapon script"};
+    const char *pageNames[]{"weapon", "settings", "script"};
+    const auto on = T(u, "button_strong"), off = T(u, "button");
+    const float tabPad = L(u, "page_tab_pad"), track = 2 * sc();
+    float tabsW = 2 * track, pageW[3];
+    for (int i = 0; i < 3; ++i)
+        tabsW += pageW[i] = std::max(plate::width(on, pages[i]), plate::width(off, pages[i])) + 2 * tabPad;
+    const float leftW = chipW + gap + button_w(u, "File", file) + (folder.empty() ? 0.f : 2 * gap + mark + plate::width(nameType, folder));
+    const float rightW = button_w(u, "Reload in running game", plain) + button_w(u, "Install to game", install) +
+                         button_w(u, "Save as mod", primary) + 2 * gap;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    /* 1 row with the pages in its middle; in a narrow window the pages, then the output buttons, take rows of their own */
+    const float middle = (w - tabsW) * .5f, rightX = w - end - rightW;
+    const bool centred = pad + leftW + gap <= middle && middle + tabsW + gap <= rightX;
+    const bool one = centred || pad + leftW + gap + tabsW + gap <= rightX;
+    const bool shared = one || pad + tabsW + gap <= rightX;
+    const float tabsX = centred ? middle : one ? pad + leftW + gap : pad, tabsY = one ? 0.f : rowH, rightY = one ? 0.f : shared ? rowH : 2 * rowH;
+    const float h = rightY + rowH;
+    rect(p, {p.x + w, p.y + h}, C(u, "bar"));
+    hline(p.x, p.x + w, p.y + h, C(u, "bar_line"));
+    ImGui::BeginChild("##ra-bar", {w, h}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, 0});
+    auto *d = ImGui::GetWindowDrawList();
+    const float cy = p.y + rowH * .5f;
+    rect({p.x + pad, cy - chipH * .5f}, {p.x + pad + chipW, cy + chipH * .5f}, C(u, "module_chip"), L(u, "radius"));
+    ui::draw_module_icon(d, ui::Module::ReArmory, {p.x + 2 * pad + icon * .5f, cy}, icon, C(u, "strong"));
+    plate::text(titleType, {p.x + 2 * pad + icon + gap, cy - chipH * .5f}, chipH, C(u, "strong"), "ReArmory");
+    ImGui::SetCursorPos({pad + chipW + gap, (rowH - bh) * .5f});
+    if (button(u, "File", true, file) || (u.openMenu && std::string_view(u.openMenu) == "file"))
+    {
+        u.openMenu = nullptr;
+        ImGui::OpenPopup("##ra-file");
+    }
+    RSR_TUT_CONTROL("rearmory.file_menu");
+    const ImVec2 under{ImGui::GetItemRectMin().x, p.y + rowH};
+    if (!folder.empty())
+    {
+        const float lh = L(u, "bar_sep_h"), x = ImGui::GetItemRectMax().x + gap + L(u, "bar_line_gap");
+        rect({x, cy - lh * .5f}, {x + sc(), cy + lh * .5f}, C(u, "bar_mark"));
+        /* a long folder name gives way to the window's edge */
+        const float nx = x + sc() + L(u, "bar_line_gap") + gap, most = std::max(1.f, p.x + w - end - nx);
+        plate::text_within(nameType, {nx, cy - bh * .5f}, bh, nx + most, C(u, "strong"), folder);
+        ImGui::SetCursorScreenPos({nx, cy - bh * .5f});
+        ImGui::Dummy({std::min(most, plate::width(nameType, folder)), bh});
+        tip(u.folder);
+    }
+    ImGui::SetNextWindowPos(under);
+    if (popup_begin(u, "##ra-file"))
+    {
+        file_menu(u, s);
+        popup_end();
+    }
+    if (u.openMenu && std::string_view(u.openMenu) == "sources")
+    {
+        u.openMenu = nullptr;
+        ImGui::OpenPopup("##ra-sources");
+    }
+    ImGui::SetNextWindowPos(under);
+    sources_popup(u, s);
+    /* the pages */
+    const float th = bh + 2 * track;
+    ImVec2 at{p.x + tabsX, p.y + tabsY + (rowH - th) * .5f};
+    rect(at, {at.x + tabsW, at.y + th}, C(u, "tabs"), L(u, "radius"));
+    at = {at.x + track, at.y + track};
+    for (int i = 0; i < 3; ++i)
+    {
+        const ImVec2 q{at.x + pageW[i], at.y + bh};
+        const bool sel = u.page == i, hit = hit_area(pageNames[i], at, q);
+        if (sel || ImGui::IsItemHovered())
+            rect(at, q, C(u, sel ? "accent" : "segment_hover"), L(u, "field_radius"));
+        const auto &t = sel ? on : off;
+        plate::text(t, {at.x + (pageW[i] - plate::width(t, pages[i])) * .5f, at.y}, bh, C(u, sel ? "strong" : "off"), pages[i]);
+        focus_frame(at, q);
+        if (hit)
+            u.page = i;
+        RSR_TUT_CONTROL_N("rearmory.page.", pageNames[i]);
+        at.x = q.x;
+    }
+    /* the output buttons */
+    ImGui::SetCursorPos({std::max(pad, rightX), rightY + (rowH - bh) * .5f});
+    const auto *reload = u.hasStats ? obj(member(u.stats, "reload")) : nullptr;
+    const auto restart = reload ? text_of(member(*reload, "restart")) : std::string();
+    if (button(u, "Reload in running game", reload && restart.empty(), plain))
+        ImGui::OpenPopup("##ra-reload");
+    RSR_TUT_CONTROL("rearmory.reload");
+    tip(!restart.empty() ? restart : reload ? "Make a running game read this weapon again" : "Open a weapon first");
+    if (popup_begin(u, "##ra-reload"))
+    {
+        if (reload)
+            reload_menu(u, *reload, "##weapon");
         popup_end();
     }
     ImGui::SameLine();
-    if (button(u, "Validate", !u.project.empty() && !running(u, Kind::Validate), plain))
-    {
-        u.lowerTab = 2;
-        refresh(u, s, true);
-    }
-    RSR_TUT_CONTROL("rearmory.validate");
-    ImGui::SameLine();
     const bool game = !game_root_text(s).empty();
-    if (button(u, "Install to game", !u.project.empty() && !installing(u) && game, plain))
+    if (button(u, "Install to game", !u.project.empty() && !installing(u) && game, install))
         start_install(u, s);
     RSR_TUT_TARGET("rearmory.install");
-    tip(game ? "Export, preview the install, then install" : "Set the game folder in Settings");
+    tip(game ? "Shows what changes in the game first, then installs" : "Set the game folder in Settings");
     ImGui::SameLine();
-    if (button(u, "Export mod", !u.project.empty() && !running(u, Kind::Export), primary))
+    if (button(u, "Save as mod", !u.project.empty() && !running(u, Kind::Export), primary))
         if (auto out = pick(true); !out.empty())
-            start(u, s, Kind::Export, "Export mod", {"rearmory", "export", u.project, "--output", out}, out);
+            start(u, s, Kind::Export, "Save as mod", {"rearmory", "export", u.project, "--output", out}, out);
     RSR_TUT_TARGET("rearmory.export");
-    tip("Export into a new, empty folder");
-    ImGui::SetNextWindowPos(under);
-    sources_popup(u, s);
+    tip("Save into a new, empty folder");
     ImGui::PopStyleVar();
     ImGui::EndChild();
 }
@@ -4972,33 +5464,48 @@ void install_strip(Ui &u, State &s)
 }
 void status_bar(Ui &u)
 {
-    const float h = L(u, "status_h"), pad = L(u, "status_pad"), gap = L(u, "status_gap"), w = ImGui::GetContentRegionAvail().x;
+    const float h = L(u, "status_h"), pad = L(u, "status_pad"), gap = L(u, "status_gap"), dot = L(u, "status_dot"),
+                w = ImGui::GetContentRegionAvail().x;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const auto t = T(u, "small");
     rect(p, {p.x + w, p.y + h}, C(u, "status"));
     hline(p.x, p.x + w, p.y + sc(), C(u, "status_line"));
-    std::vector<std::string> items;
-    if (u.hasDoc)
+    std::string words;
+    ImU32 colour = C(u, "ok");
+    if (!u.jobs.empty())
     {
-        const V *c = obj(member(u.doc, "counts"));
-        items.push_back(path_text(path_utf8(text_of(member(u.doc, "config"))).filename(), false) + "  " +
-                        std::to_string(int(num(c ? member(*c, "keys") : nullptr))) + " keys  " +
-                        std::to_string(int(num(c ? member(*c, "mods") : nullptr))) + " mods");
-        const auto n = u.applied.size();
-        items.push_back(std::to_string(n) + (n == 1 ? " mod" : " mods") + " applied to the preview");
+        colour = C(u, "faint");
+        for (auto &j : u.jobs)
+            words += (words.empty() ? "" : ", ") + j.label;
     }
-    for (auto &j : u.jobs)
-        items.push_back(j.label);
-    const auto target = target_text(u, "short");
-    const float right = p.x + w - pad - plate::width(t, target);
-    float x = p.x + pad;
-    for (auto &i : items)
+    else if (!u.hasDoc)
+        words = "Ready";
+    else if (!u.hasValid)
     {
-        if (x < right - gap)
-            plate::text_within(t, {x, p.y}, h, right - gap, C(u, "dim"), i);
-        x += plate::width(t, i) + gap;
+        colour = C(u, "faint");
+        words = open_title(u) + " could not be checked";
     }
-    plate::text(t, {right, p.y}, h, C(u, "dim"), target);
+    else
+    {
+        std::string found, worst;
+        for (auto &l : level_counts(u))
+            if (l.n)
+            {
+                if (worst.empty())
+                    worst = l.tone;
+                found += (found.empty() ? "" : ", ") + std::to_string(l.n) + " " + l.text;
+            }
+        words = found.empty() ? "Ready. " + open_title(u) + " has no problems" : open_title(u) + " has " + found;
+        if (!found.empty())
+            colour = tone_of(u, worst);
+    }
+    std::string right = target_text(u, "short");
+    if (const auto n = u.hasDoc ? u.applied.size() : 0)
+        right = std::to_string(n) + (n == 1 ? " mod" : " mods") + " ticked, " + right;
+    const float rx = p.x + w - pad - plate::width(t, right), x = p.x + pad + dot + L(u, "status_dot_gap");
+    ImGui::GetWindowDrawList()->AddCircleFilled({p.x + pad + dot * .5f, p.y + h * .5f}, dot * .5f, colour);
+    plate::text_within(t, {x, p.y}, h, rx - gap, C(u, "dim"), words);
+    plate::text(t, {rx, p.y}, h, C(u, "dim"), right);
     ImGui::Dummy({w, h});
     RSR_TUT_TARGET_RECT("rearmory.status", p, ImVec2(p.x + w, p.y + h));
 }
@@ -5040,15 +5547,15 @@ void tutorial_keep(Ui &u, State &s)
     {
         std::string folder, project, search, keyFilter, selMod, selKey, override_;
         std::vector<std::string> applied;
-        int rightTab, lowerTab, viewIdx, naming;
+        int page, lowerTab, viewIdx, naming;
         bool adding, modAdding;
     };
     Kept k{u.folder,  u.project,  u.search,  u.keyFilter, u.selMod, u.selKey,  u.override_,
-           u.applied, u.rightTab, u.lowerTab, u.viewIdx,  u.naming, u.adding, u.modAdding};
+           u.applied, u.page,     u.lowerTab, u.viewIdx,  u.naming, u.adding, u.modAdding};
     ui::tutorial::on_exit([&u, &s, k = std::move(k)] {
         u.search = k.search;
         u.keyFilter = k.keyFilter;
-        u.rightTab = k.rightTab;
+        u.page = k.page;
         u.lowerTab = k.lowerTab;
         u.viewIdx = k.viewIdx;
         u.naming = k.naming;
@@ -5081,10 +5588,19 @@ void tutorial_show(Ui &u, const std::string &wanted) // "name=value;name=value"
     {
         const auto at = part.find('=');
         const auto name = part.substr(0, at), value = at == std::string::npos ? std::string() : part.substr(at + 1);
-        if (name == "right")
-            u.rightTab = value == "references";
-        else if (name == "lower")
-            u.lowerTab = value == "file" ? 1 : value == "validation" ? 2 : value == "tables" ? 3 : 0;
+        if (name == "page")
+            u.page = value == "settings" ? kSettingsPage : value == "script" ? kScriptPage : kWeaponPage;
+        else if (name == "tab") // of All settings
+        {
+            u.page = kSettingsPage;
+            u.lowerTab = value == "stats"        ? kCommon
+                         : value == "references" ? kReferences
+                         : value == "validation" ? kValidation
+                         : value == "tables"     ? kTables
+                                                 : kKeys;
+        }
+        else if (name == "menu")
+            u.openMenu = value == "file" ? "file" : value == "view" ? "view" : nullptr;
         else if (name == "filter")
             u.keyFilter = value;
         else if (name == "search")
@@ -5168,7 +5684,7 @@ void tutorial_hooks(Ui &u, State &s)
     }
     if (const char *arg = RSR_TUT_REQUEST("rearmory.add_text"); arg && tutorial_project(u))
     {
-        u.lowerTab = 1;
+        u.page = kScriptPage;
         u.text = "// " + std::string(arg) + "\n" + u.text;
         u.textDirty = true;
     }
@@ -5238,7 +5754,7 @@ void bench(Ui &u, State &s, float cw, float h)
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float rest = std::max(1.f, h - noticeH);
-        bench_backdrop(u, p, {p.x + cw, p.y + rest}, {});
+        radial_backdrop(u, "view", p, {p.x + cw, p.y + rest});
         const Job *load = job_of(u, Kind::Load), *scan = job_of(u, Kind::Workspace);
         const auto t = T(u, "message");
         const std::string m = "Pick a weapon, or create or import one";
@@ -5258,21 +5774,10 @@ void bench(Ui &u, State &s, float cw, float h)
     }
     else
     {
-        /* The score sheet is content height; the keys panel keeps its share of the body the layout file measured it
-           at (body_h), so the preview keeps the mockup's proportion at any window size. */
-        const float sh = stats_height(u), ref = L(u, "body_h");
-        const float fallbackLower = ref > 0 ? L(u, "lower_h") * h / ref : L(u, "lower_h");
-        /* The preview and the keys panel share a drag bar (the shared pane splitter, persisted in the layout
-           ini). The preview keeps room for its top and bottom control rows; the keys panel for its heading. */
-        const float bar = ::rsr::ui::pane_splitter_size();
-        const float body = std::max(1.f, h - sh - bar);
-        const float vpMost = std::max(1.f, body - L(u, "lower_head_h"));
-        const float vpLeast = std::min(vpMost, noticeH + std::max(u.vpLeast, 2 * (L(u, "button_small_h") + 2 * L(u, "vp_pad_y"))));
-        float vh = ::rsr::ui::pane_extent("rearmory-viewport", body - fallbackLower, vpLeast, vpMost);
-        viewport(u, s, {cw, std::max(1.f, vh - noticeH)});
-        vh = ::rsr::ui::pane_splitter("rearmory-viewport", vh, vpLeast, vpMost, true);
+        /* the stat panel is as high as its rows, the view has the rest */
+        const float sh = std::min(stats_height(u, cw), std::max(1.f, h - noticeH) * .5f);
+        viewport(u, s, {cw, std::max(1.f, h - noticeH - sh)});
         stat_compare(u, sh);
-        lower_panel(u, s, cw, std::max(1.f, body - vh));
     }
     ImGui::EndChild();
 }
@@ -5309,21 +5814,35 @@ void draw(State &s)
         empty_wall(u, s, avail);
     else
     {
-        /* columns: sizes from the view file; the wall and the inspector take the sides, then the mods column takes
-           its width from what is left and the bench has the rest */
+        /* the weapon list stays on every page; the Weapon page has its mods and values at the right */
         const float least = ::rsr::ui::pane_list_least();
+        ::rsr::ui::PaneSpec aside{};
+        if (u.page == kWeaponPage)
+            aside = {"rearmory.right", L(u, "inspector_w"), ::rsr::ui::pane_form_least()};
         const auto sides = ::rsr::ui::pane_sides(ImGui::GetCursorScreenPos(), avail, {"rearmory.left", L(u, "wall_w"), least},
-                                                 {"rearmory.right", L(u, "inspector_w"), ::rsr::ui::pane_form_least()},
-                                                 3 * least);
+                                                 aside, 2 * least);
         gun_wall(u, s, sides.first, avail.y);
         ImGui::SameLine(0, 0);
-        const auto middle = ::rsr::ui::pane_sides(ImGui::GetCursorScreenPos(), {sides.rest, avail.y},
-                                                  {"rearmory.mods", L(u, "mods_w"), least}, {}, 2 * least);
-        mods_column(u, s, middle.first, avail.y);
-        ImGui::SameLine(0, 0);
-        bench(u, s, middle.rest, avail.y);
-        ImGui::SameLine(0, 0);
-        inspector(u, s, sides.second, avail.y);
+        if (u.page == kWeaponPage)
+        {
+            bench(u, s, sides.rest, avail.y);
+            ImGui::SameLine(0, 0);
+            weapon_aside(u, s, sides.second, avail.y);
+        }
+        else
+        {
+            ImGui::BeginGroup();
+            const float top = ImGui::GetCursorScreenPos().y;
+            ImGui::BeginChild("##ra-notices", {sides.rest, 0}, ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar);
+            notices(u);
+            ImGui::EndChild();
+            const float rest = std::max(1.f, avail.y - (ImGui::GetCursorScreenPos().y - top));
+            if (u.page == kSettingsPage)
+                settings_page(u, s, sides.rest, rest);
+            else
+                script_page(u, s, sides.rest, rest);
+            ImGui::EndGroup();
+        }
     }
     ImGui::EndChild();
     status_bar(u);
@@ -5441,7 +5960,7 @@ void capture_sample(State &s)
         if (u.jobs.empty() && !validated && !u.project.empty())
         {
             validated = true;
-            refresh(u, s, true);
+            refresh(u, s);
         }
     }
 }

@@ -13,11 +13,8 @@ from .project import plan_project, verify_plan, ProjectError, _canonical
 
 def _verify_catalog(catalog):
     inputs = catalog.get('inputs')
-    combined = catalog.get('source_catalog') is not None
-    maximum = (32 if combined else 16) * 1024**2
-    if not isinstance(inputs, list) or not inputs or len(inputs) > (130 if combined else 65):
-        raise ProjectError('Surface catalog must retain its bounded manifest/source input receipts')
-    total = 0
+    if not isinstance(inputs, list) or not inputs:
+        raise ProjectError('Surface catalog must retain its manifest/source input receipts')
     seen = set()
     for row in inputs:
         if (
@@ -33,11 +30,8 @@ def _verify_catalog(catalog):
         if identity in seen:
             raise ProjectError('Duplicate surface catalog input path')
         seen.add(identity)
-        total += row['size']
-        if total > maximum:
-            raise ProjectError('Surface catalogs exceed their bounded input byte budget')
         try:
-            raw = read_input(row['path'], maximum=min(row['size'], maximum))
+            raw = read_input(row['path'], maximum=row['size'])
         except (OSError, ValueError) as error:
             raise ProjectError(f'Surface catalog input changed or unavailable: {row["path"]}') from error
         if len(raw) != row['size'] or hashlib.sha256(raw).hexdigest() != row['sha256']:
@@ -176,8 +170,6 @@ def plan_with_surface_catalog(
             raise ProjectError('Conflicting catalog content size')
         item['paths'] = sorted(set(item['paths']) | {row['path']})
         item['roles'] = sorted(set(item['roles']) | {'surface-catalog'})
-    if len(merged) > 8192 or sum(row['size'] for row in merged.values()) > 2 * 1024**3:
-        raise ProjectError('Catalog and project inputs exceed the bounded project input budget')
     result.inputs = sorted(merged.values(), key=lambda row: row['path'])
     result.contents = [contents[key] for key in sorted(contents)]
     _verify_catalog(catalog)

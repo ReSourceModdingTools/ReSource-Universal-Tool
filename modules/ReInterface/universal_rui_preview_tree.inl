@@ -51,6 +51,21 @@ std::string capture_live_state(const std::string &path, const std::string &pytho
     return "Using captured game arguments.";
 }
 
+// What a failed job said last, without the line that names its log.
+std::string last_line(const std::string &report)
+{
+    std::string out;
+    std::istringstream lines(report);
+    for (std::string line; std::getline(lines, line);)
+    {
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())))
+            line.pop_back();
+        if (!line.empty() && !line.starts_with("Log: "))
+            out = std::move(line);
+    }
+    return out;
+}
+
 void infer_bindings(J &project, const fs::path &path, const std::string &python, const PreviewInputs &inputs,
                     const V *captured)
 {
@@ -162,12 +177,13 @@ void infer_bindings(J &project, const fs::path &path, const std::string &python,
     {
         if (captured)
             throw Error("ReEngineer could not apply the captured RUI arguments.");
-        return;
+        throw Error("The values and images of the RUI could not be read: " + last_line(report));
     }
     J bindings;
     bindings.Parse(report.c_str());
-    if (!current_preview_bindings(bindings))
-        return;
+    if (bindings.HasParseError() || !current_preview_bindings(bindings))
+        throw Error("The values and images of the RUI came back in a form this version does not read: " +
+                    (bindings.IsObject() ? str(bindings, "schema") : last_line(report)));
     if (existing && !str(*existing, "callback_sha256").empty() && str(bindings, "callback_sha256").empty() && !captured)
         return;
     if (captured && str(bindings, "callback_sha256") != str(*captured, "callback_sha256"))
@@ -203,6 +219,7 @@ class PreviewTree
     struct StillFrame
     {
         J report, frame;
+        std::string error;  // why there is no frame
         bool shows = false; // evaluated, and the RUI does not hide itself
     };
     std::map<std::string, StillFrame> stills; // by project state
@@ -276,6 +293,8 @@ class PreviewTree
                 still.report.CopyFrom(reply.report, still.report.GetAllocator());
             for (const auto &frame : reply.frames)
                 still.frame.CopyFrom(frame.second, still.frame.GetAllocator());
+            if (!reply.error.empty())
+                still.error = reply.error;
             if (reply.done || !reply.error.empty())
                 break;
         }
@@ -362,7 +381,17 @@ class PreviewTree
         if (layout.jobs.size() > jobBudget)
             throw Error("Nested RUI preview job limit exceeded");
         jobBudget -= static_cast<unsigned>(layout.jobs.size());
-        infer_bindings(manifest, path, python, inputs, captured);
+        try
+        {
+            infer_bindings(manifest, path, python, inputs, captured);
+        }
+        catch (const std::exception &cause)
+        {
+            if (captured)
+                throw;
+            if (error.empty())
+                error = cause.what();
+        }
         const StillFrame *still = nullptr;
         if (!captured && !inputs.simulated && !python.empty())
         {
@@ -671,6 +700,8 @@ class PreviewTree
                                              : "Using captured game arguments.";
         }
         preview.resourceError = std::move(error);
+        if (still)
+            preview.evaluationError = still->error;
         std::map<unsigned, fs::path> children;
         for (const auto &[offset, child] : indexed_strings(field(manifest, "preview_children"), layout.instanceSize))
             children.emplace(offset, relative_resource(path, child));

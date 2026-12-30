@@ -1,0 +1,196 @@
+// Tests of plugins/npc_intellect/remains/ragdoll_log_core: the angles of the joints, how far they are past their
+// limits or pulled apart, and the rows of the file.
+#include "../plugins/npc_intellect/data/settings_json.hpp"
+#include "../plugins/npc_intellect/remains/ragdoll_log_core.hpp"
+#include "npc_intellect_tests.hpp"
+
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace npci;
+using npci_tests::check;
+
+namespace
+{
+constexpr double kPi = std::numbers::pi;
+
+double rad(double degrees)
+{
+    return degrees * kPi / 180;
+}
+
+bool near_to(double a, double b, double by = 0.01)
+{
+    return std::fabs(a - b) < by;
+}
+
+// A turn about an axis of length 1.
+Turn about(const Vec3& axis, double degrees)
+{
+    const double half = rad(degrees) / 2;
+    const float s = float(std::sin(half));
+    return {float(std::cos(half)), axis.x * s, axis.y * s, axis.z * s};
+}
+
+const Vec3 kX{1, 0, 0}, kY{0, 1, 0}, kZ{0, 0, 1};
+
+JointAxis limits(const Vec3& axis, double low, double high)
+{
+    return {axis, float(rad(low)), float(rad(high)), 0.2f};
+}
+
+// Both bodies stand turned in the world, as they do in a model.
+const Turn kReference = about(kZ, 40) * about(kX, 25);
+const Turn kMoved = about(kY, -70) * about(kZ, 15);
+
+RagdollJoint joint_of(JointKind kind, std::vector<JointAxis> axes)
+{
+    return {kind, inverse(kReference) * kMoved, std::move(axes)};
+}
+
+// The moved body after a turn about an axis that is fixed to the reference body.
+Turn moved_by(const Vec3& axis, double degrees)
+{
+    return kReference * about(axis, degrees) * inverse(kReference) * kMoved;
+}
+
+void angles()
+{
+    const RagdollJoint ball = joint_of(JointKind::ball, {limits(kX, -10, 10), limits(kY, -20, 45), limits(kZ, -5, 5)});
+    std::vector<double> found = joint_angles(ball, kReference, kMoved);
+    check(found.size() == 3 && near_to(found[0], 0) && near_to(found[1], 0) && near_to(found[2], 0),
+          "ragdoll log: a ball joint in the pose of its model has no angle");
+    found = joint_angles(ball, kReference, moved_by(kY, 30));
+    check(near_to(found[0], 0) && near_to(found[1], -rad(30)) && near_to(found[2], 0),
+          "ragdoll log: a ball joint turned about 1 axis shows it on that axis alone");
+    Turn other = moved_by(kY, 30);
+    other = {-other.w, -other.x, -other.y, -other.z};
+    check(near_to(joint_angles(ball, kReference, other)[1], -rad(30)),
+          "ragdoll log: both ways to write 1 turn give the same angle");
+    const Turn world = about(kX, 77) * about(kZ, -130);
+    check(near_to(joint_angles(ball, world * kReference, world * moved_by(kZ, -50))[2], rad(50)),
+          "ragdoll log: how the whole body lies does not change an angle");
+
+    const RagdollJoint hinge = joint_of(JointKind::hinge, {limits(kZ, 0, 120)});
+    bool good = true;
+    for (const double turn : {-170.0, -90.0, -20.0, 0.0, 35.0, 90.0, 175.0})
+        good = good && near_to(joint_angles(hinge, kReference, moved_by(kZ, turn))[0], -rad(turn));
+    check(good, "ragdoll log: a hinge gives its angle over the whole circle");
+}
+
+void limits_and_gaps()
+{
+    check(past_limit(rad(9), rad(-10), rad(10)) == 0 && near_to(past_limit(rad(25), rad(-10), rad(10)), rad(15)) &&
+              near_to(past_limit(rad(-14), rad(-10), rad(10)), rad(4)),
+          "ragdoll log: degrees past a limit on either side");
+    check(near_to(past_limit(rad(-175), rad(90), rad(170)), rad(15)), "ragdoll log: past a limit the shorter way round");
+    check(past_limit(rad(25), rad(10), rad(-10)) == 0, "ragdoll log: limits that are off are never passed");
+
+    JointEnds ends;
+    ends.reference = {kReference, {100, 200, 300}, {}, {}};
+    ends.reference_anchor = {4, 0, 1};
+    ends.moved_anchor = {-3, 2, 0};
+    const Vec3 on = turned(kReference, ends.reference_anchor), off = turned(kMoved, ends.moved_anchor);
+    ends.moved = {kMoved, {100 + on.x - off.x, 200 + on.y - off.y, 300 + on.z - off.z}, {}, {}};
+    check(near_to(joint_gap(ends), 0, 0.001), "ragdoll log: a joint that holds has no gap");
+    ends.moved.at.z += 2.5f;
+    check(near_to(joint_gap(ends), 2.5, 0.001), "ragdoll log: a joint pulled apart shows by how much");
+}
+
+std::vector<rapidjson::Document> parsed(const std::string& rows, bool& good)
+{
+    std::vector<rapidjson::Document> out;
+    std::istringstream lines(rows);
+    std::string error;
+    for (std::string line; std::getline(lines, line);)
+        good = parse_json(line, out.emplace_back(), error) && good;
+    return out;
+}
+
+double number(const Json& row, const char* name)
+{
+    double out = std::numeric_limits<double>::quiet_NaN();
+    real(row, name, out);
+    return out;
+}
+
+void rows()
+{
+    RagdollLog log;
+    RagdollLogSettings settings;
+    settings.samples_per_second = 4;
+    log.configure(settings);
+    const int body = 0, late = 0;
+    std::vector<RagdollPart> parts(2);
+    parts[0].bone = "hip";
+    parts[1] = {"knee \"left\"", 0, 5, joint_of(JointKind::hinge, {limits(kZ, 0, 120)})};
+    const auto posed = [](double turn, float gap) {
+        std::vector<RagdollMoment> out(2);
+        out[1].ends.reference.turn = kReference;
+        out[1].ends.moved = {moved_by(kZ, turn), {gap, 0, 0}, {}, {}};
+        out[1].body = out[1].ends.moved;
+        out[1].body.velocity = {3, 4, 0};
+        out[1].pushed = {turn > 0 ? 1 : 0};
+        return out;
+    };
+    log.begin(&body, "mdl/a.rmdl", parts);
+    check(log.due(&body, 100), "ragdoll log: the first moment is written");
+    log.sample(&body, 100, posed(30, 1));
+    check(!log.due(&body, 100.2) && log.due(&body, 100.25), "ragdoll log: then so many times per second");
+    log.sample(&body, 100.25, posed(-60, 0));
+    log.end(&body, 101.5, posed(12, 0.5f), true);
+    check(!log.known(&body) && !log.due(&body, 200), "ragdoll log: a body at rest is not written any more");
+
+    bool good = true;
+    std::vector<rapidjson::Document> read = parsed(log.take_rows(), good);
+    check(good && read.size() == 4 && log.take_rows().empty(), "ragdoll log: every row is a JSON object of its own");
+    if (!good || read.size() != 4)
+        return;
+    std::string bone;
+    text(read[0]["parts"][1], "bone", bone);
+    check(bone == "knee \"left\"" && near_to(read[0]["parts"][1]["axes"][0]["limits"][1].GetDouble(), 120),
+          "ragdoll log: the start names the bones and their limits in degrees");
+    const Json& part = read[1]["parts"][1];
+    check(near_to(part["angles"][0].GetDouble(), -30) && near_to(part["over"][0].GetDouble(), 30) &&
+              near_to(number(part, "apart"), 1) && near_to(number(part, "speed"), 5) && part["pushed"][0].GetInt() == 1,
+          "ragdoll log: a sample holds angle, degrees over, gap, speed and what the game does");
+    text(read[3], "worst_joint", bone);
+    check(bone == "knee \"left\"" && near_to(number(read[3], "over"), 12) && near_to(number(read[3], "apart"), 0.5) &&
+              near_to(number(read[3], "fall_over"), 30) && near_to(number(read[3], "fall_apart"), 1) &&
+              near_to(number(read[3], "seconds"), 1.5) && read[3]["rested"].GetBool() && read[3]["sound"].GetBool(),
+          "ragdoll log: the summary holds the worst joint at rest and of the whole fall");
+
+    log.begin(&late, "", parts);
+    log.end(&late, 5, posed(0, std::numeric_limits<float>::quiet_NaN()), false);
+    read = parsed(log.take_rows(), good);
+    check(good && read.size() == 2 && !read[1]["rested"].GetBool() && !read[1]["sound"].GetBool() &&
+              number(read[1], "seconds") == 0,
+          "ragdoll log: a body removed at once, with broken numbers, still gives a readable summary");
+
+    settings.enabled = false;
+    log.configure(settings);
+    log.begin(&body, "", parts);
+    check(!log.known(&body) && log.take_rows().empty(), "ragdoll log: switched off it writes nothing");
+}
+
+void shipped()
+{
+    std::string source;
+    RagdollLogSettings settings;
+    Problems problems;
+    check(read_file(npci_tests::profile_folder() / "ragdoll-log.json", source) &&
+              read_ragdoll_log_settings(source, settings, problems) && problems.empty() && !settings.folder.empty(),
+          "ragdoll log: the shipped settings load");
+}
+
+const npci_tests::Suite kSuite("ragdoll log", [] {
+    angles();
+    limits_and_gaps();
+    rows();
+    shipped();
+});
+} // namespace

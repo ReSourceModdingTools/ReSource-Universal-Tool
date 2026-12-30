@@ -18,7 +18,7 @@ def package_directories(packages=(), inputs=(), roots=()):
         base = path if path.is_dir() else path.parent
         if path.suffix.lower() == '.rpak' and path.is_file():
             result.append(path.parent)
-        for parent in [base, *list(base.parents)[:4]]:
+        for parent in [base, *base.parents]:
             for relative in ('paks/Win64', 'r2/paks/Win64'):
                 candidate = parent / relative
                 if candidate.is_dir():
@@ -92,10 +92,6 @@ def _ordered_rows(data):
 
 
 def registry_names(path):
-    from porting_core import fits_in_memory
-
-    if not fits_in_memory(path.stat().st_size):
-        raise ValueError('Camo registry does not fit in available memory')
     if path.suffix.lower() == '.csv':
         with path.open(encoding='utf-8-sig', newline='') as stream:
             rows = list(csv.DictReader(stream))
@@ -312,7 +308,7 @@ def acquire(*, workspace, reader, packages=(), inputs=(), roots=(), registry=Non
         lookup = {int(row['guid'], 16): row for row in inventory if row['type'] == 'txtr'}
         missing = [route for _, route, guid in requested if guid not in lookup]
         if missing:
-            raise ValueError('Source camo texture packages are missing: ' + ', '.join(missing[:8]))
+            raise ValueError('Source camo texture packages are missing: ' + ', '.join(missing))
         exports = cache.prefetch(
             reader,
             list(map(str, scope)),

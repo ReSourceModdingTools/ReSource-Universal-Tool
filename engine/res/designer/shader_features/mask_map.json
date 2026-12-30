@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "mask_map",
   "label": "Mask texture",
-  "category": "Texture",
+  "category": "Textures",
   "description": "Reads one channel of a texture as a mask.",
   "params": [
     {

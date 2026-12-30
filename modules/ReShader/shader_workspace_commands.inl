@@ -32,6 +32,10 @@ void shader_run_command(State &s, ShaderWorkspace &w)
     case ShaderCmd::RunAll:
         shader_run_batch(s, w, w.batch, false);
         break;
+    case ShaderCmd::CancelRun:
+        if (w.runPhase)
+            cancel_jobs(s, w.runPage);
+        break;
     case ShaderCmd::RunJob:
         shader_run_one(s, w, arg < 0 ? w.job : arg);
         break;
@@ -133,20 +137,41 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         break;
     case ShaderCmd::LoadUber: {
         if (shader_materials_context(s))
+        {
             shader_load_uber(s, w, shader_value(s, "shaderset"), shader_value(s, "uber"));
-        else
-            shader_load_uber(s, w, {}, {});
+            break;
+        }
+        if (shader_parameters_unsaved(w))
+            if (const int answer = shader_parameters_question(GetActiveWindow()); answer != IDNO)
+            {
+                // The changed parameters belong to the files they were read from.
+                shader_value(s, "shader") = w.fieldsShader;
+                shader_value(s, "buffer") = w.fieldsBuffer;
+                if (answer == IDYES)
+                    w.cmd = ShaderCmd::ExportUber;
+                break;
+            }
+        shader_load_uber(s, w, {}, {});
         break;
     }
     case ShaderCmd::ExportUber: {
-        if (shader_value(s, "output").empty())
-            shader_value(s, "output") = pick(false, true);
-        if (!shader_value(s, "output").empty())
+        /* The writer never replaces a file, so a file that is there already asks for another name. */
+        auto &output = shader_value(s, "output");
+        std::error_code ec;
+        if (output.empty() || fs::exists(path_utf8(output), ec))
+        {
+            output = pick(false, true);
+            if (!output.empty() && !path_utf8(output).has_extension())
+                output += ".uber";
+        }
+        if (!output.empty())
         {
             auto path = rsr::workspace_root() / "projects" / ("uber-values-" + std::to_string(GetTickCount64()) + ".json");
             write(path, json(w.edits));
             shader_value(s, "values") = path_text(path, false);
             enqueue(s, arguments(s));
+            w.sentEdits = json(w.edits);
+            w.sentOutput = output;
         }
         break;
     }
@@ -236,6 +261,9 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         break;
     }
     case ShaderCmd::LoadLibrary: {
+        // The new material's state replaces an edited one; slot files stay.
+        if (shader_materials_context(s) && w.renderState != w.reference && !md_confirm_leave(s, w, GetActiveWindow()))
+            break;
         shader_load_library(s, w, arg);
         break;
     }
@@ -283,6 +311,8 @@ void shader_register_palette()
     static const Item items[] = {
         {"reshader.run-all", "Run all shader jobs", "reshader", ui::Module::RePort, ShaderCmd::RunAll, 0, ui::Icon::Play,
          "batch convert run", ReportShadersPage},
+        {"reshader.cancel", "Cancel shader jobs", "reshader", ui::Module::RePort, ShaderCmd::CancelRun, 0, ui::Icon::Stop,
+         "stop abort", ReportShadersPage},
         {"reshader.run-job", "Convert this shader job", "reshader", ui::Module::RePort, ShaderCmd::RunJob, 0, ui::Icon::Play,
          "job convert single", ReportShadersPage},
         {"reshader.open-batch", "Open shader batch", "reshader", ui::Module::RePort, ShaderCmd::OpenBatch, 0,
@@ -304,12 +334,12 @@ void shader_register_palette()
          ui::Icon::Folder, "results", ReportShadersPage},
         {"reshader.open-report", "Open shader batch report", "reshader", ui::Module::RePort, ShaderCmd::OpenReport, 0,
          ui::Icon::File, "results json", ReportShadersPage},
-        {"reshader.uber", "Uber buffer workspace", "", ui::Module::ReShader, ShaderCmd::None, 1, ui::Icon::Buffers,
-         "material buffer fields"},
-        {"reshader.load-uber", "Load reflected uber fields", "", ui::Module::Buffers, ShaderCmd::LoadUber, 1,
-         ui::Icon::Refresh, "uber buffer reflect"},
-        {"reshader.export-uber", "Export .uber", "", ui::Module::Buffers, ShaderCmd::ExportUber, 1, ui::Icon::Download,
-         "uber buffer save"},
+        {"reshader.uber", "Parameters of a material", "", ui::Module::ReShader, ShaderCmd::None, 1, ui::Icon::Buffers,
+         "buffers uber buffer material fields values"},
+        {"reshader.load-uber", "Read the parameters again", "", ui::Module::ReShader, ShaderCmd::LoadUber, 1,
+         ui::Icon::Refresh, "load reflected uber fields buffers"},
+        {"reshader.export-uber", "Save parameters", "", ui::Module::ReShader, ShaderCmd::ExportUber, 1, ui::Icon::Download,
+         "export .uber buffer buffers"},
         {"redesign.save-pack", "Save and pack material", "redesign", ui::Module::ReDesign, ShaderCmd::SavePack, -1,
          ui::Icon::RePackage, "rpak"},
         {"redesign.save", "Save material project", "redesign", ui::Module::ReDesign, ShaderCmd::SaveProject, -1,

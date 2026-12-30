@@ -269,11 +269,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
                 const HWND host = (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD) ? GetParent(hwnd) : nullptr;
                 if (host)
                     SetPropW(host, L"ReSource.EditorClosePrompt", HANDLE(1));
-                const bool closing =
-                    universal_request_editor_close(hwnd) &&
-                    (!unsaved(*a) ||
-                     rsr::dialogs::message(hwnd, L"Discard staged package changes and close?", L"Unsaved changes",
-                                           MB_YESNO | MB_ICONQUESTION) == IDYES);
+                const bool closing = universal_request_editor_close(hwnd);
                 if (host)
                 {
                     RemovePropW(host, L"ReSource.EditorClosePrompt");

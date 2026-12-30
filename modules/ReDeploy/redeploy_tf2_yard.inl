@@ -446,26 +446,11 @@ void offer_steps(const Ui &u, Pen &pen)
     }
     pen.p.y += 10 * s;
 }
-void offer_steps_pane(const Ui &u, ImVec2 size)
+/* Under the ticket of the offer: its steps, what happens without it, and the history. */
+void offer_aside(Ui &u, State &s_, Pen &pen)
 {
-    ImGui::BeginChild("##redeploy-steps", size, 0, ImGuiWindowFlags_NoBackground);
-    const float s = sc(), pad = 20 * s;
-    const ImVec2 o = ImGui::GetCursorScreenPos();
-    Pen pen{{o.x + pad, o.y + 18 * s}, std::max(80 * s, size.x - pad * 2)};
+    const float s = sc();
     offer_steps(u, pen);
-    advance(o, 1, pen.p.y - o.y);
-    ImGui::EndChild();
-}
-void offer_side(Ui &u, State &s_, ImVec2 size, bool withSteps)
-{
-    ImGui::BeginChild("##redeploy-offer-side", size, 0, ImGuiWindowFlags_NoBackground);
-    RSR_TUT_TARGET_WINDOW("redeploy.history");
-    const float s = sc(), pad = 20 * s;
-    const ImVec2 o = ImGui::GetCursorScreenPos(), win = ImGui::GetWindowPos();
-    fill(win, {win.x + hair(), win.y + size.y}, col("rule"));
-    Pen pen{{o.x + pad, o.y + 18 * s}, std::max(80 * s, size.x - pad * 2)};
-    if (withSteps)
-        offer_steps(u, pen);
     if (const auto note = offer_text(u, u.install.open || u.offer.step == Step::Done ? "aside" : "asideInstalled"); !note.empty())
     {
         heading(pen, offer_text(u, "asideTitle"));
@@ -479,5 +464,4 @@ void offer_side(Ui &u, State &s_, ImVec2 size, bool withSteps)
     }
     heading(pen, label_of_tab("sideTabs", "history"));
     history(u, s_, pen);
-    ImGui::EndChild();
 }

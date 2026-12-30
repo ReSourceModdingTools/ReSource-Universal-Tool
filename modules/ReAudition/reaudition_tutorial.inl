@@ -5,6 +5,15 @@ bool unsavedWork()
     return (!clips.empty() || !events.empty()) && !rsr::ui::tutorial::in_workspace(fs::u8path(projectFile)) &&
            baseline != studioState(true);
 }
+// Asked before another file is opened or RUT closes. False keeps what is open.
+bool confirmReplace(HWND owner)
+{
+    if (!unsavedWork())
+        return true;
+    const int answer = rsr::dialogs::message(owner, L"The preview settings have unsaved changes. Save them first?", L"ReAudition",
+                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    return answer == IDYES ? saveStudio() : answer == IDNO;
+}
 void tutorialSound()
 {
     namespace tut = rsr::ui::tutorial;

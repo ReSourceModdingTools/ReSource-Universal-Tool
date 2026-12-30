@@ -461,7 +461,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
         }
         // Search stays inside the open category: a category never lists another one's items.
         ui::search_field("##search", rt.place_filter, sizeof(rt.place_filter),
-                         rt.place_category == 1 ? "Search entities" : "Search");
+                         place_ui::search_hint(s, categories[rt.place_category].tooltip));
         RSR_TUT_TEXT("rebuild.create.place.search", rt.place_filter, sizeof(rt.place_filter));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, studio_px(3)});
         // One line about what is armed, from the data of the entity classes it places.
@@ -499,7 +499,8 @@ void draw_place_panel(State &s, ID3D11Device *device)
         }
         head();
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
-        placement_entity_keys(s, device);
+        if (!place_ui::details_shown(s))
+            placement_entity_keys(s, device);
         ImGui::PopStyleVar();
         if (rt.place_open == -2)
         {
@@ -551,6 +552,17 @@ void draw_place_panel(State &s, ID3D11Device *device)
         {
             const bool in_use = rt.place_open >= 0 && actions[rt.place_open].group == props_category;
             tools = ui::section_header("Prop tools and presets", -1, false) || *rt.place_filter || in_use;
+        }
+        bool tiles = false;
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+        const bool lists = place_ui::pane(s, categories[rt.place_category].tooltip, rt.place_filter,
+                                          rt.place_open >= 0 && actions[rt.place_open].group == rt.place_category,
+                                          device, tiles);
+        ImGui::PopStyleVar();
+        if (!lists)
+        {
+            ImGui::PopStyleVar();
+            return;
         }
         for (std::size_t index = 0; tools && index < std::size(actions); ++index)
         {
@@ -615,7 +627,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
             model_browser_list(s, device);
             ImGui::PopStyleVar();
         }
-        else if (!palette && group < 0 && !quick)
+        else if (!palette && group < 0 && !quick && !tiles)
             ImGui::TextDisabled("No matches");
         ImGui::PopStyleVar();
         if (rt.place_category == 4)

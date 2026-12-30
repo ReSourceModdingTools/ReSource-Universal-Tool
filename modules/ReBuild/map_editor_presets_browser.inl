@@ -4,6 +4,11 @@
 // filter. It heads the Presets page (brush_presets::panel), reached from the Place panel's Geometry and Props
 // categories and everywhere brush_presets::open is offered. Picking a tile arms the placement hologram at once; a
 // shape or building also opens its settings below the grid and keeps the hologram in step with them.
+namespace place_ui // map_editor_place_tiles.inl
+{
+void template_picked(State &s, const quick_presets_ui::qp::Preset &p);
+bool template_selected(const State &s, const quick_presets_ui::qp::Preset &p);
+} // namespace place_ui
 namespace quick_presets_ui
 {
 constexpr const char *browser_rail = "Presets"; // rail of the content kinds below: listed only by this browser
@@ -235,6 +240,13 @@ struct Content
     std::vector<Brush> payload_brushes;
     std::vector<Entity> payload_entities;
     std::vector<std::array<Vec3, 2>> edges; // rested outline: brush edges and model bounds
+    // Brush faces seen from the camera, farthest first, on a 1 by 1 picture; light is the brightness of the side.
+    struct Face
+    {
+        std::vector<ImVec2> at;
+        float light = 1;
+    };
+    std::vector<Face> faces;
     Camera camera;
 };
 std::map<std::string, Content> &contents()
@@ -293,6 +305,62 @@ void frame_outline(Content &c)
     c.camera = cam;
     c.framed = true;
 }
+// Top, right and left sides at 3 brightnesses, so a template reads as a solid object.
+void shade_faces(Content &c, const std::vector<const Brush *> &brushes)
+{
+    c.faces.clear();
+    if (!c.framed)
+        return;
+    std::vector<std::pair<double, Content::Face>> sorted;
+    std::vector<rsr::map::FacePolygon> sides;
+    std::string error;
+    for (const auto *b : brushes)
+    {
+        sides.clear();
+        if (!polygons(*b, sides, error))
+            continue;
+        for (const auto &side : sides)
+        {
+            const auto &v = side.vertices;
+            if (v.size() < 3)
+                continue;
+            Vec3 normal{}, middle{};
+            for (std::size_t i = 0; i < v.size(); ++i)
+            {
+                const auto &p = v[i], &q = v[(i + 1) % v.size()];
+                normal = normal + Vec3{(p.y - q.y) * (p.z + q.z), (p.z - q.z) * (p.x + q.x), (p.x - q.x) * (p.y + q.y)};
+                middle = middle + p;
+            }
+            if (length(normal) < 1e-9)
+                continue;
+            normal = normalized(normal);
+            middle = middle * (1. / double(v.size()));
+            Vec3 inside{};
+            for (const auto &other : sides)
+                for (const auto &p : other.vertices)
+                    inside = inside + p * (1. / double(other.vertices.size() * sides.size()));
+            if (dot(normal, middle - inside) < 0)
+                normal = normal * -1.;
+            if (dot(normal, middle - c.camera.eye) >= 0)
+                continue; // turned away
+            Content::Face face;
+            const double right = dot(normal, c.camera.custom_right);
+            face.light = float(std::abs(normal.z) > .7 ? 1. : right > 0 ? .5 : .72);
+            for (const auto &p : v)
+            {
+                ImVec2 at;
+                if (!project(c.camera, p, {0, 0}, {1, 1}, at))
+                    break;
+                face.at.push_back(at);
+            }
+            if (face.at.size() == v.size())
+                sorted.emplace_back(length(middle - c.camera.eye), std::move(face));
+        }
+    }
+    std::stable_sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    for (auto &[distance, face] : sorted)
+        c.faces.push_back(std::move(face));
+}
 void outline(Content &c)
 {
     const std::array<Vec3, 3> identity{Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}};
@@ -300,6 +368,15 @@ void outline(Content &c)
     std::vector<Entity> shown_entities;
     placement::transform(c.payload_brushes, c.payload_entities, identity, shown, shown_entities, &c.edges);
     c.boxes_missing = false;
+    const auto whole_brushes = [&] {
+        std::vector<const Brush *> all;
+        for (const auto &b : shown)
+            all.push_back(&b);
+        for (const auto &e : shown_entities)
+            for (const auto &b : e.brushes)
+                all.push_back(&b);
+        return all;
+    }();
     for (const auto &e : shown_entities)
     {
         if (e.property("model").empty())
@@ -321,6 +398,7 @@ void outline(Content &c)
                     c.edges.push_back({corner(k), corner(k | bit)});
     }
     frame_outline(c);
+    shade_faces(c, whole_brushes);
 }
 const Content &content_of(State &s, const qp::Preset &p)
 {
@@ -364,7 +442,7 @@ const Content &content_of(State &s, const qp::Preset &p)
         outline(c);
     return c;
 }
-void draw_outline(const Content &c, ImVec2 min, ImVec2 max)
+void draw_outline(const Content &c, ImVec2 min, ImVec2 max, ImU32 colour)
 {
     const float side = std::min(max.x - min.x, max.y - min.y);
     if (side <= 0)
@@ -372,7 +450,6 @@ void draw_outline(const Content &c, ImVec2 min, ImVec2 max)
     const ImVec2 origin{(min.x + max.x - side) * .5f, (min.y + max.y - side) * .5f}, size{side, side};
     auto *d = ImGui::GetWindowDrawList();
     d->PushClipRect(min, max, true);
-    const ImU32 colour = ui::tok().accent;
     const float width = studio_px(1);
     for (const auto &e : c.edges)
     {
@@ -383,62 +460,79 @@ void draw_outline(const Content &c, ImVec2 min, ImVec2 max)
     d->PopClipRect();
 }
 
+std::string content_words(const Content &c)
+{
+    std::string what;
+    if (c.brushes)
+        what = std::to_string(c.brushes) + (c.brushes == 1 ? " brush" : " brushes");
+    if (c.models)
+        what += (what.empty() ? "" : ", ") + std::to_string(c.models) + (c.models == 1 ? " model" : " models");
+    return what;
+}
+// Models only: the model with its game materials and its bounds. Brushes: their shaded sides, with the bounds of the
+// models that stand among them.
+void content_picture(ID3D11Device *device, const Content &c, ImVec2 min, ImVec2 max)
+{
+    if (!c.brushes && !c.model.empty() && place_ui::model_picture(device, c.model, min, max, ui::tok().text, false))
+        return;
+    auto *d = ImGui::GetWindowDrawList();
+    const float side = std::min(max.x - min.x, max.y - min.y);
+    if (c.faces.empty() || c.models)
+    {
+        if (c.framed)
+            draw_outline(c, min, max, ui::tok().dim);
+        else
+            ui::draw_icon(d, c.brushes ? ui::Icon::Cube : ui::Icon::Layers,
+                          {(min.x + max.x) * .5f, (min.y + max.y) * .5f}, studio_px(28), ui::tok().faint);
+    }
+    if (side <= 0)
+        return;
+    const ImVec2 origin{(min.x + max.x - side) * .5f, (min.y + max.y - side) * .5f};
+    d->PushClipRect(min, max, true);
+    std::vector<ImVec2> at;
+    for (const auto &face : c.faces)
+    {
+        at.clear();
+        for (const auto &p : face.at)
+            at.push_back({origin.x + p.x * side, origin.y + p.y * side});
+        const auto tone = [&](int v) { return int(float(v) * face.light); };
+        d->AddConvexPolyFilled(at.data(), int(at.size()), IM_COL32(tone(185), tone(180), tone(166), 255));
+    }
+    d->PopClipRect();
+}
+
 // ---------------------------------------------------------------- browser
 void browser_pick(State &s, const qp::Preset &p)
 {
     if (!generator_kind(p))
         s.presets.editing = s.presets.arm = false;
     apply(s, p);
+    place_ui::template_picked(s, p);
 }
 void browser_tiles(State &s, const std::vector<const qp::Preset *> &list, ID3D11Device *device)
 {
     if (list.empty())
         return;
     const auto names = display_names(list);
-    const float edge = tool_kit::tile_edge();
-    const int columns = tool_kit::tile_columns(edge);
-    const auto &m = ui::met();
-    for (std::size_t i = 0; i < list.size(); ++i)
-    {
-        const auto &p = *list[i];
-        const auto &c = content_of(s, p);
-        if (i % columns)
-            ImGui::SameLine();
-        ImGui::PushID(&p);
-        // Models only: the model rendered with its game materials. Brushes (with or without models): the outline.
-        auto *thumb = device && !c.brushes && !c.model.empty() ? tool_kit::model_thumbnail(device, c.model, tool_kit::tile_image_edge(edge))
-                                                                : nullptr;
-        rsr::ui::ThumbCard card;
-        card.texture = ImTextureRef(reinterpret_cast<ImTextureID>(thumb));
-        card.has_texture = thumb != nullptr;
-        card.icon = !thumb && c.framed ? rsr::ui::Icon::None
-                    : c.brushes        ? rsr::ui::Icon::Cube
-                                       : rsr::ui::Icon::Layers;
-        card.caption = names[i].c_str();
-        card.caption_lines = tool_kit::tile_caption_lines;
-        card.bone = true;
-        if (rsr::ui::thumb_card("pb-tile", card, {edge, tool_kit::tile_height(edge)}))
-            browser_pick(s, p);
-        if (!thumb && c.framed)
-        {
-            const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-            draw_outline(c, {lo.x + m.space_s, lo.y + m.space_s},
-                         {hi.x - m.space_s, hi.y - rsr::ui::thumb_caption_height(tool_kit::tile_caption_lines) - m.space_s});
-        }
-        if (ImGui::IsItemHovered())
-        {
-            std::string what;
-            if (c.brushes)
-                what = std::to_string(c.brushes) + (c.brushes == 1 ? " brush" : " brushes");
-            if (c.models)
-                what += (what.empty() ? "" : ", ") + std::to_string(c.models) + (c.models == 1 ? " model" : " models");
-            const auto about = tooltip(p, names[i]);
-            ImGui::SetTooltip("%s%s%s", what.c_str(), about.empty() || what.empty() ? "" : "\n", about.c_str());
-        }
-        place_drag_source(s, names[i].c_str(), [&] { browser_pick(s, p); });
-        tile_menu(s, p);
-        ImGui::PopID();
-    }
+    const qp::Preset *chosen = nullptr;
+    place_ui::grid(
+        "templates", 3, list.size(), [&](std::size_t i) { return place_ui::GridCell{names[i].c_str(), ""}; },
+        [&](std::size_t i) { return place_ui::template_selected(s, *list[i]); },
+        [&](std::size_t i, ImVec2 lo, ImVec2 hi) { content_picture(device, content_of(s, *list[i]), lo, hi); },
+        [&](std::size_t i, bool clicked) {
+            const auto &p = *list[i];
+            if (clicked)
+                chosen = &p;
+            if (ImGui::IsItemHovered())
+            {
+                const auto what = content_words(content_of(s, p)), about = tooltip(p, names[i]);
+                ImGui::SetTooltip("%s%s%s", what.c_str(), about.empty() || what.empty() ? "" : "\n", about.c_str());
+            }
+            place_drag_source(s, names[i].c_str(), [&] { browser_pick(s, p); });
+            tile_menu(s, p);
+        });
+    if (chosen)
+        browser_pick(s, *chosen);
 }
 void browser(State &s, ID3D11Device *device)
 {
@@ -449,7 +543,7 @@ void browser(State &s, ID3D11Device *device)
     save_popup(s, {});
     static const char *const labels[] = {"All", "Brushes", "Models", "Mixed"};
     rsr::ui::segmented("##pb-content", &r.content, labels, int(std::size(labels)));
-    ui::search_field("##pb-search", r.browser_filter, int(sizeof r.browser_filter), "Search presets");
+    ui::search_field("##pb-search", r.browser_filter, int(sizeof r.browser_filter), "Search templates");
     const bool searching = *r.browser_filter != 0;
     std::vector<const qp::Preset *> shown;
     for (const auto &p : r.lib.presets)
@@ -496,21 +590,41 @@ void browser(State &s, ID3D11Device *device)
         ImGui::PopID();
     }
     if (shown.empty())
-        ImGui::TextDisabled("No presets match");
-    const float half = (ImGui::GetContentRegionAvail().x - m.space_xs) * .5f;
-    ImGui::BeginDisabled(s.editor.selection().empty());
-    if (studio_button("pb-save", "Save selection", SI::Save, SS::Tool, false, half,
-                      "Save the selected brushes, models and entities as a preset"))
+        ImGui::TextDisabled("No templates match");
+    // An empty place for the next template, drawn as an outline.
+    const bool none = s.editor.selection().empty();
+    const float height = studio_px(56), width = std::max(1.f, ImGui::GetContentRegionAvail().x);
+    ImGui::BeginDisabled(none);
+    if (ImGui::InvisibleButton("pb-save", {width, height}, ImGuiButtonFlags_EnableNav))
     {
         r.save_source = {};
-        snprintf(r.save_name, sizeof r.save_name, "%s", "New preset");
+        snprintf(r.save_name, sizeof r.save_name, "%s", "New template");
         r.open_save = true;
     }
     RSR_TUT_TARGET("rebuild.create.presets.save");
     ImGui::EndDisabled();
-    ImGui::SameLine(0, m.space_xs);
-    if (studio_button("pb-import", "Import", SI::Open, SS::Tool, false, half,
-                      "Add a preset file: library .json, .rbrush or .rbuilding"))
+    {
+        const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+        const auto &t = ui::tok();
+        const bool hot = !none && ImGui::IsItemHovered();
+        auto *d = ImGui::GetWindowDrawList();
+        const float dash = studio_px(7), line = studio_px(1.5f);
+        const ImU32 edge = hot ? t.accent : t.faint;
+        for (float x = lo.x; x < hi.x; x += dash * 2)
+            for (float y : {lo.y, hi.y})
+                d->AddLine({x, y}, {std::min(x + dash, hi.x), y}, edge, line);
+        for (float y = lo.y; y < hi.y; y += dash * 2)
+            for (float x : {lo.x, hi.x})
+                d->AddLine({x, y}, {x, std::min(y + dash, hi.y)}, edge, line);
+        const char *label = "Save selection as template";
+        const float text = std::min(ImGui::CalcTextSize(label).x, width - 2 * m.space_s);
+        studio_text({lo.x + (width - text) * .5f, lo.y}, text + 1, height, label, none ? t.faint : t.text);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip(none ? "Select brushes, models or entities first"
+                                   : "Keeps the selected brushes, models and entities for later");
+    }
+    if (studio_button("pb-import", "Import template", SI::Open, SS::Tool, false, width,
+                      "Add a preset file: library .json, .rbrush or .rbuilding", studio_px(42)))
         if (auto path = map_layout::pick_file(false, ""); !path.empty())
             import_preset_file(s, path);
 }

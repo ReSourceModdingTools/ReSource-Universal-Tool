@@ -221,7 +221,7 @@ static partial class StudioCompiler
         }
         int sorted = 0;
         foreach (int index in Enumerable.Range(0, count)
-                     .OrderBy(index => asset.Bones[index].Name, StringComparer.OrdinalIgnoreCase))
+                     .OrderBy(index => asset.Bones[index].Name, GameNameOrder))
             model.Byte(boneByName + sorted++, (byte)index);
 
         WriteApexBoneProcedures(model, asset, boneTable, animationRig, linearBlocks);
@@ -752,6 +752,18 @@ static partial class StudioCompiler
         return handedness << 31 | (uint)dominant << 29 | sign << 28 | second << 19 | third << 10 | phase;
     }
 
+    /// The order of both games' name lists: letters A-Z as a-z, then by byte. They are searched by halves, so a name
+    /// in another place is not found. OrdinalIgnoreCase folds to capitals, which puts _ after the letters.
+    private static readonly IComparer<string> GameNameOrder = Comparer<string>.Create(static (left, right) =>
+        GameNameBytes(left).AsSpan().SequenceCompareTo(GameNameBytes(right)));
+
+    private static byte[] GameNameBytes(string name) => Encoding.UTF8.GetBytes(string.Create(name.Length, name,
+        static (folded, source) =>
+        {
+            for (int i = 0; i < folded.Length; i++)
+                folded[i] = char.IsAsciiLetterUpper(source[i]) ? (char)(source[i] | 0x20) : source[i];
+        }));
+
     private static ulong ApexMaterialGuid(string route)
     {
         byte[] bytes = Encoding.ASCII.GetBytes(route);
@@ -796,8 +808,7 @@ static partial class StudioCompiler
 
         public void Text(int offset, string value, int limit)
         {
-            ReadOnlySpan<char> input = value.AsSpan(0, Math.Min(value.Length, limit));
-            Encoding.ASCII.GetBytes(input, data.GetBuffer().AsSpan(offset, limit));
+            Encoding.UTF8.GetEncoder().Convert(value, data.GetBuffer().AsSpan(offset, limit), true, out _, out _, out _);
         }
 
         public void Byte(int offset, byte value) => data.GetBuffer()[offset] = value;

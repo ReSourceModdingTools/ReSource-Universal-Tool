@@ -238,7 +238,7 @@ void function OnButtonUsed( entity button, entity player, int useInputFlags )
 - On a keyboard, 1 short tap of the use key also sends the long use. The game itself has no timer for holding. A real hold is made by script with `ExtendedUse`.
 - While the key is held, the use repeats every 0.7 s.
 
-ReConnect does all of this without a script. See [Interactions and scenes](steps/interactions-and-scenes.md).
+The Prompts tab of ReInterface does all of this without a script. See [Interactions and scenes](steps/interactions-and-scenes.md).
 
 ### Holding a key for some time
 

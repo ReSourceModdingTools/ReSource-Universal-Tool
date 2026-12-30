@@ -117,6 +117,9 @@ void set_scene_model_lod(HWND view, std::uint32_t lod);
 void set_scene_model_skin(HWND view, std::uint32_t skin);
 void set_scene_model_body(HWND view, std::uint32_t bodypart, std::uint32_t bodymodel);
 void set_scene_model_bones(HWND view, bool visible);
+// Whether the primary model's own mesh is drawn; on for every newly selected model. Its bones, the overlays and the
+// companion (e.g. a collision mesh) are drawn either way.
+void set_scene_model_mesh(HWND view, bool visible);
 // Source XYZ row-major 3x4 skinning matrices (world * inverse_bind). Only the
 // bone palette and optional bone-overlay vertices change; mesh data stays fixed.
 // An empty palette restores the bind pose. Every stored vertex influence is used.

@@ -33,6 +33,19 @@ struct LegFacts
     bool arrived = false;
 };
 
+// 1 of the game's kinds of NPC, as its AI settings name it.
+struct AiType
+{
+    std::string name;
+    std::string base; // the class of entity it is spawned as
+    std::string title;
+    std::string model;
+    std::string weapon; // empty: it brings none
+    bool loaded = false; // this level has its model
+    bool mechanical = false;
+    bool non_combat = false;
+};
+
 // What only the game can do. Every call answers false when this NPC or this game build cannot do it.
 class EngineHands
 {
@@ -284,6 +297,16 @@ class EngineHands
     virtual bool has_ai_settings(const std::string& name) const = 0;
     // Empty: there is no such record, or this build does not tell.
     virtual std::string ai_settings_model(const std::string& name) const = 0;
+    // Every kind of NPC the game has AI settings of, in its order. False: this build does not tell.
+    virtual bool ai_types(std::vector<AiType>&) const
+    {
+        return false;
+    }
+    // Whether this level has a model, under its own name or that of the source files.
+    virtual bool model_loaded(const std::string&) const
+    {
+        return false;
+    }
 
     virtual bool look(Handle npc, const Vec3& at, double seconds) = 0;
     // The direction the game turns his body to.
@@ -553,6 +576,12 @@ class ActuationCore final : public Actuation, public ClipHands
     bool sequence_name(Handle entity, std::string_view wanted, std::string& out) const;
     // Those of these names, with a space between them, the game has AI settings of.
     std::string known_ai_settings(std::string_view names) const;
+    // Every kind of NPC there is, sorted by name.
+    bool ai_types(std::vector<AiType>& out) const;
+    bool model_loaded(const std::string& model) const
+    {
+        return hands_.model_loaded(model);
+    }
     bool change(const std::string& file, std::string_view pointer, const Value& value, std::string& error) const;
     const std::string& why() const override
     {

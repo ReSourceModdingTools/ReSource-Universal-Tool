@@ -11,6 +11,7 @@ namespace EfctEditorWorkspace
 bool busy();
 void request_edit(const std::string &package, const std::string &guid);
 void finish_saves();
+bool confirm_close(HWND owner);
 void shutdown();
 void collect(const State &st);
 void capture_sample();

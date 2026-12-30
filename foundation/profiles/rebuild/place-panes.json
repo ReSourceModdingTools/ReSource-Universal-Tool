@@ -1,0 +1,98 @@
+{
+  "schema": "resource-place-panes-v1",
+  "meaning": "What the Spawns, Entities and Lighting panes of ReBuild show first. A tile places 1 thing: classname (a preset of that class when there is one, with properties on top), gameplay (a kind of gameplay-presets.json) or category and card (a card of another Place category). A tile whose class or preset does not exist is left out. shows is the class whose model stands in for a tile without its own, model a model path. drawing is a picture drawn by the editor. box is the color of the bounding box.",
+  "panes": [
+    {
+      "category": "Spawns",
+      "search": "Search spawns",
+      "sections": [
+        {
+          "title": "Players", "columns": 2, "box": [0.31, 0.76, 0.51],
+          "tiles": [
+            {"label": "Spawn point", "about": "Player respawn", "classname": "info_spawnpoint_human", "shows": "npc_soldier"},
+            {"label": "Match start", "about": "First spawn", "classname": "info_spawnpoint_human_start", "shows": "npc_soldier"}
+          ]
+        },
+        {
+          "title": "Drop pod and dropship", "columns": 2, "box": [0.31, 0.76, 0.51],
+          "tiles": [
+            {"label": "Drop pod", "classname": "info_spawnpoint_droppod", "model": "mdl/vehicle/droppod_fireteam/droppod_fireteam.rmdl"},
+            {"label": "Dropship", "classname": "info_spawnpoint_dropship", "shows": "npc_dropship"}
+          ]
+        },
+        {
+          "title": "NPCs", "columns": 3, "box": [0.89, 0.31, 0.25],
+          "tiles": [
+            {"label": "Soldier", "classname": "npc_soldier"},
+            {"label": "Marvin", "classname": "npc_marvin"},
+            {"label": "Prowler", "classname": "npc_prowler"},
+            {"label": "Spider", "classname": "npc_spider"},
+            {"label": "Frag drone", "classname": "npc_frag_drone"},
+            {"label": "Dummie", "classname": "npc_dummie"}
+          ]
+        }
+      ],
+      "counts": [
+        {"label": "Spawn points", "kind": "spawn_point", "except": "info_spawnpoint_human_start"},
+        {"label": "Match starts", "classname": "info_spawnpoint_human_start"},
+        {"label": "NPCs", "kind": "npc"}
+      ],
+      "counts_title": "Spawns in this map",
+      "teams": [
+        {"label": "Any", "value": "0"},
+        {"label": "Team 1", "value": "2"},
+        {"label": "Team 2", "value": "3"}
+      ]
+    },
+    {
+      "category": "Entities",
+      "search": "Search entities, for example door or turret",
+      "sections": [
+        {
+          "columns": 2, "box": [0.93, 0.93, 0.95],
+          "tiles": [
+            {"label": "Door", "gameplay": "Door"},
+            {"label": "Double door", "gameplay": "DoubleDoor"},
+            {"label": "Loot bin", "gameplay": "Bin"},
+            {"label": "Jump pad", "gameplay": "JumpPad"},
+            {"label": "Trigger volume", "category": "Triggers", "card": "Trigger volume", "drawing": "volume"},
+            {"label": "Sentry turret", "classname": "npc_turret_sentry"},
+            {"label": "Hover tank", "gameplay": "HoverTank"},
+            {"label": "Training dummy", "classname": "npc_dummie"}
+          ]
+        }
+      ],
+      "counts_title": "Objects in this map",
+      "showcase": true
+    },
+    {
+      "category": "Lighting",
+      "search": "Search lights",
+      "sections": [
+        {
+          "columns": 2,
+          "tiles": [
+            {"label": "Point light", "about": "Omnidirectional", "classname": "light", "drawing": "point"},
+            {"label": "Spot light", "about": "Cone angle and falloff", "classname": "light_spot", "drawing": "spot"},
+            {"label": "Sun", "about": "light_environment", "classname": "light_environment", "drawing": "sun"},
+            {"label": "Dynamic light", "about": "Switched and tinted by script", "classname": "light_dynamic", "drawing": "dynamic"},
+            {"label": "Light probe", "about": "Ambient for dynamic models", "classname": "info_lightprobe", "drawing": "probe"},
+            {"label": "Cubemap", "about": "Reflections at this position", "classname": "env_cubemap", "drawing": "cubemap"}
+          ]
+        },
+        {
+          "title": "Presets", "columns": 3,
+          "tiles": [
+            {"label": "Orange lamp", "classname": "light", "properties": {"_light": "255 168 84 300"}, "drawing": "glow"},
+            {"label": "Cool lamp", "classname": "light", "properties": {"_light": "150 200 255 300"}, "drawing": "glow"},
+            {"label": "Red alarm", "classname": "light", "properties": {"_light": "255 60 48 300"}, "drawing": "glow"}
+          ]
+        }
+      ],
+      "counts_title": "Lights in this map",
+      "swatches": [[255, 255, 255], [255, 214, 170], [255, 168, 84], [255, 60, 48], [150, 200, 255], [84, 140, 255], [110, 230, 150], [190, 120, 255]],
+      "slider_intensity": 1000,
+      "slider_radius": 4096
+    }
+  ]
+}

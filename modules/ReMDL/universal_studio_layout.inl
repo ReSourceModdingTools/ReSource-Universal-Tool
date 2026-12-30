@@ -104,140 +104,6 @@ void studio_sequence(StudioPageUi &v)
     set_scene_model_pose(v.scene, pose.skinning);
 }
 
-void studio_sequence_row(StudioPageUi &v)
-{
-    const float z = sui::met().scale;
-    const auto &t = sui::tok();
-    const auto *info = v.clip ? &animation_info(*v.clip) : nullptr;
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {4 * z, 3 * z});
-    const auto caption = [&](const char *text) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.dim), "%s", text);
-        ImGui::SameLine(0, 8 * z);
-    };
-    const auto nextGroup = [&](float width, bool right) {
-        ImGui::SameLine(0, 24 * z);
-        const float room = ImGui::GetContentRegionAvail().x;
-        if (room < width)
-        {
-            ImGui::NewLine();
-            ImGui::SetCursorPosX(8 * z);
-        }
-        else if (right)
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + room - width);
-    };
-    caption("Sequence");
-    if (info)
-    {
-        if (sui::link_button(v.playing ? "Pause" : "Play", v.playing ? sui::Icon::Pause : sui::Icon::Play))
-            v.playing = !v.playing;
-        RSR_TUT_CONTROL("remdl.seq.play");
-        ImGui::SameLine(0, 8 * z);
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::min(240 * z, ImGui::GetContentRegionAvail().x));
-        ImGui::TextUnformatted(info->name.c_str());
-        ImGui::PopTextWrapPos();
-    }
-    else
-        ImGui::TextUnformatted("None");
-    const bool seekable = info && info->frames && info->fps > 0;
-    char fmt[48];
-    std::snprintf(fmt, sizeof fmt, "%%d of %u", info ? info->frames : 0u);
-    const float frameW =
-        ImGui::CalcTextSize(fmt).x + ImGui::CalcTextSize("0000").x * 2 + 2 * ImGui::GetStyle().FramePadding.x;
-    nextGroup(ImGui::CalcTextSize("Frame").x + 8 * z + (seekable ? frameW : ImGui::CalcTextSize("0 of 0").x), false);
-    caption("Frame");
-    sui::push_font_mono();
-    if (seekable)
-    {
-        static int frame = 1;
-        frame = std::min(int(info->frames), int(v.time * info->fps + .001) + 1);
-        ImGui::SetNextItemWidth(frameW);
-        bool seek = ImGui::SliderInt("##frame", &frame, 1, int(info->frames), fmt);
-        seek |= RSR_TUT_INT("remdl.seq.frame", &frame);
-        if (seek)
-        {
-            v.time = (frame - 1) / double(info->fps);
-            v.playing = false;
-            v.poseDirty = true;
-        }
-    }
-    else
-        ImGui::TextUnformatted("0 of 0");
-    sui::pop_font();
-    const float speedW = ImGui::CalcTextSize("0.00").x + 2 * ImGui::GetStyle().FramePadding.x;
-    const float speedWidth = ImGui::CalcTextSize("Speed").x + 8 * z + speedW + ImGui::CalcTextSize("Root motion").x +
-                             ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + 12 * z;
-    nextGroup(speedWidth, true);
-    caption("Speed");
-    sui::push_font_mono();
-    ImGui::SetNextItemWidth(speedW);
-    ImGui::DragFloat("##speed", &v.speed, .05f, .1f, 5.f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-    (void)RSR_TUT_FLOAT("remdl.seq.speed", &v.speed);
-    sui::pop_font();
-    ImGui::SameLine(0, 12 * z);
-    bool motion = ImGui::Checkbox("Root motion", &v.motion);
-    motion |= RSR_TUT_BOOL("remdl.seq.motion", &v.motion);
-    if (motion)
-        v.poseDirty = true;
-    ImGui::PopStyleVar();
-}
-
-void studio_inspection(StudioPageUi &v)
-{
-    if (!v.inspect || !v.model)
-        return;
-    const auto &model = *v.model;
-    if (model.bones.empty())
-    {
-        ImGui::TextUnformatted("No bones");
-        return;
-    }
-    v.bone = std::clamp(v.bone, 0, int(model.bones.size()) - 1);
-    const auto &bone = model.bones[size_t(v.bone)];
-    ImGui::SetNextItemWidth(ImGui::CalcTextSize("M").x * 18);
-    if (ImGui::BeginCombo("##bone", bone.name.c_str(), ImGuiComboFlags_HeightLarge))
-    {
-        for (size_t i = 0; i < model.bones.size(); ++i)
-        {
-            ImGui::PushID(int(i));
-            if (ImGui::Selectable(model.bones[i].name.c_str(), int(i) == v.bone))
-                v.bone = int(i);
-            RSR_TUT_CONTROL_N("remdl.bone.", model.bones[i].name);
-            ImGui::PopID();
-        }
-        ImGui::EndCombo();
-    }
-    RSR_TUT_CONTROL("remdl.bone");
-    const auto &t = sui::tok();
-    const auto dim = ImGui::ColorConvertU32ToFloat4(t.dim);
-    const char *parent = bone.parent >= 0 && size_t(bone.parent) < model.bones.size()
-                             ? model.bones[size_t(bone.parent)].name.c_str()
-                             : "None";
-    char text[256];
-    const auto field = [&](const char *caption) {
-        ImGui::SameLine(0, ImGui::GetStyle().ItemSpacing.x * 3);
-        if (ImGui::GetContentRegionAvail().x <
-            ImGui::CalcTextSize(caption).x + ImGui::CalcTextSize(text).x + ImGui::GetStyle().ItemSpacing.x)
-            ImGui::NewLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(dim, "%s", caption);
-        ImGui::SameLine();
-        sui::push_font_mono();
-        ImGui::TextUnformatted(text);
-        sui::pop_font();
-    };
-    std::snprintf(text, sizeof text, "%d of %zu", v.bone, model.bones.size());
-    field("Index");
-    std::snprintf(text, sizeof text, "%s", parent);
-    field("Parent");
-    std::snprintf(text, sizeof text, "%.2f  %.2f  %.2f", bone.world[3], bone.world[7], bone.world[11]);
-    field("Position");
-    constexpr float degrees = 57.2957795f;
-    std::snprintf(text, sizeof text, "%.1f  %.1f  %.1f", bone.euler[0] * degrees, bone.euler[1] * degrees,
-                  bone.euler[2] * degrees);
-    field("Rotation");
-}
-
 // Target segments, then the native outputs the chosen target can emit (both lists come from the catalog).
 void studio_segments(StudioPageUi &v, bool outputs)
 {
@@ -301,236 +167,238 @@ void studio_segments(StudioPageUi &v, bool outputs)
     sui::pop_font();
 }
 
-void studio_preview_header(State &s, StudioPageUi &v)
+void studio_set_mode(StudioPageUi &v, int mode)
+{
+    if (mode == 1)
+        v.inspect = 1;
+    else if (v.mode == 1)
+        v.inspect = 0;
+    v.mode = mode;
+}
+void studio_set_inspect(StudioPageUi &v, bool on)
+{
+    v.inspect = on ? 1 : 0;
+    if (on)
+        v.mode = 1;
+}
+void studio_toggle_collision(State &s, StudioPageUi &v)
+{
+    try
+    {
+        if (v.collision)
+        {
+            set_scene_companion_model(v.scene, {});
+            v.collision = false;
+        }
+        else if (auto file = pick(); !file.empty())
+        {
+            auto bytes = read_file(path_utf8(file));
+            auto mesh = studio_ends_with(file, ".phy") ? decode_phy(bytes) : decode_bvh4(bytes);
+            set_scene_companion_model(v.scene, std::make_shared<ModelPreview>(collision_preview(mesh)));
+            v.collision = true;
+        }
+    }
+    catch (const std::exception &e)
+    {
+        s.error = e.what();
+    }
+}
+void studio_reload_preview(StudioPageUi &v)
+{
+    v.previewPath.clear();
+    v.model.reset();
+    v.sceneModel = false;
+}
+void studio_display_menu(StudioPageUi &v)
+{
+    std::string keys;
+    if (!sui::header_menu_begin("Display"))
+        return;
+    if (ImGui::MenuItem("Frame model", studio_key_label("remdl.frame", keys), false, v.scene != nullptr))
+        reset_scene_camera(v.scene);
+    if (ImGui::MenuItem("Orbit camera", studio_key_label("remdl.orbit", keys), v.orbit))
+    {
+        v.orbit = true;
+        if (v.scene)
+            set_scene_camera(v.scene, SceneCameraMode::orbit);
+    }
+    if (ImGui::MenuItem("Fly camera", studio_key_label("remdl.fly", keys), !v.orbit))
+    {
+        v.orbit = false;
+        if (v.scene)
+            set_scene_camera(v.scene, SceneCameraMode::free_roam);
+    }
+    RSR_TUT_CONTROL("remdl.model.fly");
+    bool helpers = ImGui::MenuItem("Grid", nullptr, &v.grid);
+    helpers |= ImGui::MenuItem("Axes", nullptr, &v.axes);
+    if (helpers && v.scene)
+        set_scene_orientation_helpers(v.scene, v.grid, v.axes);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Show bones", nullptr, &v.bones, v.sceneModel))
+        set_scene_model_bones(v.scene, v.bones);
+    RSR_TUT_CONTROL("remdl.model.show_bones");
+    ImGui::MenuItem("All bone axes", nullptr, &v.boneAxes, v.sceneModel);
+    ImGui::MenuItem("All bone names", nullptr, &v.boneNames, v.sceneModel);
+    RSR_TUT_CONTROL("remdl.model.bone_names");
+    if (ImGui::MenuItem("Bone inspect", studio_key_label("remdl.inspect", keys), v.inspect == 1, v.sceneModel))
+        studio_set_inspect(v, v.inspect != 1);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Reload preview", nullptr, false, !v.previewPath.empty() && !v.pending.valid()))
+        studio_reload_preview(v);
+    sui::header_menu_end();
+}
+// Room for `width` more on this line, else a new line.
+void studio_flow(float width, float gap, float left)
+{
+    ImGui::SameLine(0, gap);
+    if (ImGui::GetContentRegionAvail().x >= width)
+        return;
+    ImGui::NewLine();
+    ImGui::SetCursorPosX(left);
+}
+float studio_checkbox_width(const char *label)
+{
+    return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label).x;
+}
+// The controls above the preview.
+void studio_preview_strip(State &s, StudioPageUi &v)
 {
     const auto &m = sui::met();
-    const float z = m.scale;
+    const float z = m.scale, left = m.space_m;
+    ImGui::SetCursorPos({left, m.space_s});
+    if (v.mode == 0)
+    {
+        static const char *const names[] = {"Textured", "Shaded", "Wireframe"};
+        int shading = 2 - int(v.shading);
+        if (sui::segmented("shading", &shading, names, 3))
+        {
+            try
+            {
+                const auto wanted = SceneShading(2 - shading);
+                if (v.sceneModel)
+                    set_scene_model_shading(v.scene, wanted);
+                v.shading = wanted;
+            }
+            catch (const std::exception &e)
+            {
+                s.error = e.what();
+            }
+        }
+    }
+    else
+    {
+        bool bones = v.bones || v.inspect == 1;
+        if (ImGui::Checkbox("Bones", &bones))
+        {
+            v.bones = bones;
+            if (!bones)
+                v.inspect = 0;
+            if (v.sceneModel)
+                set_scene_model_bones(v.scene, v.bones);
+        }
+        RSR_TUT_CONTROL("remdl.tool.bones");
+        if (v.mode == 1)
+        {
+            studio_flow(studio_checkbox_width("Bone names"), m.space_l, left);
+            ImGui::Checkbox("Bone names", &v.boneNames);
+        }
+        studio_flow(studio_checkbox_width("Model"), m.space_l, left);
+        ImGui::Checkbox("Model", &v.mesh);
+    }
+    studio_flow(ImGui::CalcTextSize("Display").x + 2 * m.space_l, m.space_m, left);
+    studio_display_menu(v);
+    studio_flow(57 * z, m.space_m, left);
+    if (studio_tool("grid", sui::Icon::Grid, "Grid", v.grid))
+    {
+        v.grid = !v.grid;
+        if (v.scene)
+            set_scene_orientation_helpers(v.scene, v.grid, v.axes);
+    }
+    RSR_TUT_CONTROL("remdl.tool.grid");
+    ImGui::SameLine(0, z);
+    if (studio_tool("axes", sui::Icon::Target, "Axes", v.axes))
+    {
+        v.axes = !v.axes;
+        if (v.scene)
+            set_scene_orientation_helpers(v.scene, v.grid, v.axes);
+    }
+    RSR_TUT_CONTROL("remdl.tool.axes");
+    const char *full = v.maximized ? "Exit full view" : "Full view";
+    const float width = ImGui::CalcTextSize(full).x + ImGui::GetTextLineHeight() + 3 * m.space_m;
+    studio_flow(width + m.space_m, m.space_m, left);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - width - m.space_m));
+    if (sui::secondary_button(full, sui::Icon::Maximize, {width, m.control_h}))
+        v.maximized = !v.maximized;
+    RSR_TUT_CONTROL("remdl.full_view");
     std::string keys;
-    sui::push_font_small();
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6 * z, 4 * z});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {4 * z, 2 * z});
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, sui::tok().raised);
-    ImGui::SetCursorPos({8 * z, 6 * z});
-    const auto pill = ImGui::GetCursorScreenPos();
-    const float pillW = 29 * z + ImGui::CalcTextSize("Preview").x + 28 * z, pillH = ImGui::GetFrameHeight();
-    ImGui::GetWindowDrawList()->AddRectFilled(pill, {pill.x + pillW, pill.y + pillH}, sui::tok().raised, 6 * z);
-    sui::draw_icon(ImGui::GetWindowDrawList(), sui::Icon::Cube, {pill.x + 14 * z, pill.y + pillH * .5f}, 13 * z,
-                   sui::tok().dim);
-    sui::draw_icon(ImGui::GetWindowDrawList(), sui::Icon::ChevronDown, {pill.x + pillW - 13 * z, pill.y + pillH * .5f},
-                   10 * z, sui::tok().dim);
-    ImGui::SetCursorPos({29 * z, 3 * z});
-    if (sui::header_menu_begin("Preview"))
-    {
-        studio_menu_toggle("Maximize viewport", "remdl.maximize", &v.maximized);
-        if (ImGui::MenuItem("Reload preview", nullptr, false, !v.previewPath.empty() && !v.pending.valid()))
-        {
-            v.previewPath.clear();
-            v.model.reset();
-            v.sceneModel = false;
-        }
-        sui::header_menu_end();
-    }
-    ImGui::SameLine(116 * z);
-    if (sui::header_menu_begin("View"))
-    {
-        studio_menu_toggle("Properties", "remdl.properties", &v.props);
-        studio_menu_toggle("QC source", "remdl.qc_panel", &v.qcPanel);
-        studio_menu_toggle("Log", "remdl.log", &v.logDock);
-        sui::header_menu_end();
-    }
-    ImGui::SameLine();
-    if (sui::header_menu_begin("Model"))
-    {
-        if (ImGui::MenuItem("Frame model", studio_key_label("remdl.frame", keys), false, v.scene != nullptr))
-            reset_scene_camera(v.scene);
-        if (ImGui::MenuItem("Orbit camera", studio_key_label("remdl.orbit", keys), v.orbit))
-        {
-            v.orbit = true;
-            if (v.scene)
-                set_scene_camera(v.scene, SceneCameraMode::orbit);
-        }
-        if (ImGui::MenuItem("Fly camera", studio_key_label("remdl.fly", keys), !v.orbit))
-        {
-            v.orbit = false;
-            if (v.scene)
-                set_scene_camera(v.scene, SceneCameraMode::free_roam);
-        }
-        RSR_TUT_CONTROL("remdl.model.fly");
-        if (ImGui::MenuItem("Grid", nullptr, v.grid))
-        {
-            v.grid = !v.grid;
-            if (v.scene)
-                set_scene_orientation_helpers(v.scene, v.grid, v.axes);
-        }
-        if (ImGui::MenuItem("Axes", nullptr, v.axes))
-        {
-            v.axes = !v.axes;
-            if (v.scene)
-                set_scene_orientation_helpers(v.scene, v.grid, v.axes);
-        }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Show bones", nullptr, v.bones, v.sceneModel))
-        {
-            v.bones = !v.bones;
-            set_scene_model_bones(v.scene, v.bones);
-        }
-        RSR_TUT_CONTROL("remdl.model.show_bones");
-        if (ImGui::MenuItem("All bone axes", nullptr, v.boneAxes, v.sceneModel))
-            v.boneAxes = !v.boneAxes;
-        if (ImGui::MenuItem("All bone names", nullptr, v.boneNames, v.sceneModel))
-            v.boneNames = !v.boneNames;
-        RSR_TUT_CONTROL("remdl.model.bone_names");
-        if (ImGui::MenuItem("Bone inspect", studio_key_label("remdl.inspect", keys), v.inspect == 1, v.sceneModel))
-            v.inspect = v.inspect == 1 ? 0 : 1;
-        ImGui::Separator();
-        if (ImGui::MenuItem("Reload preview", nullptr, false, !v.previewPath.empty() && !v.pending.valid()))
-        {
-            v.previewPath.clear();
-            v.model.reset();
-            v.sceneModel = false;
-        }
-        sui::header_menu_end();
-    }
-    ImGui::SameLine();
-    if (ImGui::GetContentRegionAvail().x < 76 * z)
-        ImGui::NewLine();
-    if (sui::header_menu_begin("Sequence"))
-    {
-        const bool loading = v.sequencePending.valid();
-        for (size_t i = 0; i < v.sequences.size(); ++i)
-        {
-            const auto &entry = v.sequences[i].entry;
-            ImGui::PushID(int(i));
-            const std::string name = entry.info.name.empty() ? entry.path.stem().string() : entry.info.name;
-            if (ImGui::MenuItem(name.c_str(), nullptr, v.sequence == int(i), v.sceneModel && entry.blocker.empty()))
-                studio_play_sequence(s, v, int(i));
-            if (!entry.blocker.empty())
-                ImGui::SetItemTooltip("%s", entry.blocker.c_str());
-            RSR_TUT_CONTROL_N("remdl.sequence.", std::to_string(i));
-            ImGui::PopID();
-        }
-        if (!v.sequences.empty())
-            ImGui::Separator();
-        if (ImGui::MenuItem(loading ? "Compiling animation..." : "Open animation...", nullptr, false,
-                            v.sceneModel && !loading))
-        {
-            auto file = pick();
-            if (!file.empty())
-            {
-                if (studio_ends_with(file, ".rseq"))
-                    try
-                    {
-                        v.clip = load_loose_animation(path_utf8(file), *v.model, *v.model);
-                        v.sequence = -1;
-                        v.playing = true;
-                        v.time = 0;
-                        v.poseDirty = true;
-                    }
-                    catch (const std::exception &e)
-                    {
-                        s.error = e.what();
-                    }
-                else
-                {
-                    v.sequenceError.clear();
-                    v.sequencePending = std::async(std::launch::async, [file, python = s.python] {
-                        return studio_source_preview(file, python, true);
-                    });
-                }
-            }
-        }
-        ImGui::SetItemTooltip("RSEQ, or SMD, DMX or QC animation source (compiled with ReMDL)");
-        if (ImGui::MenuItem("Bind pose", nullptr, false, v.clip && v.sceneModel))
-        {
-            v.clip.reset();
-            v.sequence = -1;
-            set_scene_model_pose(v.scene, {});
-        }
-        if (!v.sequenceError.empty())
-        {
-            ImGui::Separator();
-            ImGui::PushTextWrapPos(ImGui::CalcTextSize("M").x * 32);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(sui::tok().dim), "%s", v.sequenceError.c_str());
-            ImGui::PopTextWrapPos();
-        }
-        sui::header_menu_end();
-    }
-    const float width = ImGui::GetWindowWidth();
-    ImGui::SameLine();
-    if (ImGui::GetContentRegionAvail().x <
-        ImGui::CalcTextSize("LOD 00Skin default").x + 2 * ImGui::GetFrameHeight() + 40 * z)
-    {
-        ImGui::NewLine();
-        ImGui::SetCursorPosX(8 * z);
-    }
-    else
-        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), width * .5f - 96 * z));
-    ImGui::BeginDisabled(!v.sceneModel);
+    if (const char *key = studio_key_label("remdl.maximize", keys))
+        ImGui::SetItemTooltip("%s", key);
+}
+void studio_model_bench(State &s, StudioPageUi &v)
+{
+    const auto &m = sui::met();
+    const float left = ImGui::GetCursorPosX();
     char label[64];
-    std::snprintf(label, sizeof label, "LOD %u", v.lod);
-    ImGui::SetNextItemWidth(ImGui::CalcTextSize("LOD 00").x + ImGui::GetFrameHeight() +
-                            2 * ImGui::GetStyle().FramePadding.x);
-    if (ImGui::BeginCombo("##lod", label))
+    std::vector<std::uint32_t> lods(v.lods.begin(), v.lods.end());
+    if (!lods.empty())
     {
-        for (auto i : v.lods)
+        std::vector<std::string> names;
+        std::vector<const char *> labels;
+        const float full = float(lods.size()) * (ImGui::CalcTextSize("LOD 0").x + 2 * m.space_m) + m.space_xs;
+        const bool numbers = full > ImGui::GetContentRegionAvail().x;
+        for (const auto lod : lods)
+            names.push_back((numbers ? "" : "LOD ") + std::to_string(lod));
+        for (const auto &name : names)
+            labels.push_back(name.c_str());
+        int chosen = int(std::find(lods.begin(), lods.end(), v.lod) - lods.begin());
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        if (sui::segmented("lod", &chosen, labels.data(), int(labels.size())))
         {
-            std::snprintf(label, sizeof label, "LOD %u", i);
-            if (ImGui::Selectable(label, i == v.lod))
+            v.lod = lods[size_t(chosen)];
+            studio_update_hud(v);
+            try
             {
-                v.lod = i;
-                studio_update_hud(v);
-                if (v.scene)
-                    try
-                    {
-                        set_scene_model_lod(v.scene, std::uint32_t(i));
-                    }
-                    catch (const std::exception &e)
-                    {
-                        s.error = e.what();
-                    }
+                set_scene_model_lod(v.scene, v.lod);
             }
-            RSR_TUT_CONTROL_N("remdl.lod.", std::to_string(i));
+            catch (const std::exception &e)
+            {
+                s.error = e.what();
+            }
         }
-        ImGui::EndCombo();
+        RSR_TUT_TARGET_RECT("remdl.lod", at, ImGui::GetItemRectMax());
     }
-    RSR_TUT_CONTROL("remdl.lod");
-    const auto skinName = [&](int i) -> const char * {
-        if (i == 0 || !v.model || size_t(i) >= v.model->skin_names.size() || v.model->skin_names[size_t(i)].empty())
-            return nullptr;
-        return v.model->skin_names[size_t(i)].c_str();
+    const auto skinName = [&](int i) -> std::string {
+        if (i == 0)
+            return "Default skin";
+        if (v.model && size_t(i) < v.model->skin_names.size() && !v.model->skin_names[size_t(i)].empty())
+            return v.model->skin_names[size_t(i)];
+        std::snprintf(label, sizeof label, "Skin %d", i);
+        return label;
     };
-    if (const char *n = skinName(v.skin))
-        std::snprintf(label, sizeof label, "Skin %s", n);
-    else if (v.skin == 0)
-        std::snprintf(label, sizeof label, "Skin default");
-    else
-        std::snprintf(label, sizeof label, "Skin %d", v.skin);
-    ImGui::SameLine(0, 12 * z);
-    ImGui::SetNextItemWidth(ImGui::CalcTextSize("Skin default").x + ImGui::GetFrameHeight() +
-                            2 * ImGui::GetStyle().FramePadding.x);
-    if (ImGui::BeginCombo("##skin", label))
+    float widest = 0;
+    for (int i = 0; i < v.skins; ++i)
+        widest = std::max(widest, ImGui::CalcTextSize(skinName(i).c_str()).x);
+    const float width = std::min(widest + ImGui::GetFrameHeight() + 2 * m.space_m, m.label_w * 2.f);
+    if (!lods.empty())
+        studio_flow(width, m.space_l, left);
+    ImGui::SetNextItemWidth(width);
+    ImGui::BeginDisabled(v.skins < 2);
+    if (ImGui::BeginCombo("##skin", skinName(v.skin).c_str()))
     {
         for (int i = 0; i < v.skins; ++i)
         {
             ImGui::PushID(i);
-            if (const char *n = skinName(i))
-                std::snprintf(label, sizeof label, "%s", n);
-            else if (i == 0)
-                std::snprintf(label, sizeof label, "Default");
-            else
-                std::snprintf(label, sizeof label, "Skin %d", i);
-            if (ImGui::Selectable(label, i == v.skin))
+            if (ImGui::Selectable(skinName(i).c_str(), i == v.skin))
             {
                 v.skin = i;
-                if (v.scene)
-                    try
-                    {
-                        set_scene_model_skin(v.scene, std::uint32_t(i));
-                    }
-                    catch (const std::exception &e)
-                    {
-                        s.error = e.what();
-                    }
+                try
+                {
+                    set_scene_model_skin(v.scene, std::uint32_t(i));
+                }
+                catch (const std::exception &e)
+                {
+                    s.error = e.what();
+                }
             }
             RSR_TUT_CONTROL_N("remdl.skin.", std::to_string(i));
             ImGui::PopID();
@@ -539,120 +407,164 @@ void studio_preview_header(State &s, StudioPageUi &v)
     }
     RSR_TUT_CONTROL("remdl.skin");
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::GetContentRegionAvail().x < 232 * z)
-    {
-        ImGui::NewLine();
-        ImGui::SetCursorPosX(8 * z);
-    }
-    else
-        ImGui::SetCursorPosX(width - 232 * z);
-    using I = sui::Icon;
-    if (studio_tool("bones", I::Graph, "Bones", v.bones))
-    {
-        v.bones = !v.bones;
-        if (v.sceneModel)
-            set_scene_model_bones(v.scene, v.bones);
-    }
-    RSR_TUT_CONTROL("remdl.tool.bones");
-    ImGui::SameLine(0, z);
-    ImGui::BeginDisabled(!v.sceneModel);
-    if (studio_tool("collision", I::Shield, "Collision   Load PHY or BVH", v.collision))
-    {
-        try
-        {
-            if (v.collision)
-            {
-                set_scene_companion_model(v.scene, {});
-                v.collision = false;
-            }
-            else if (auto file = pick(); !file.empty())
-            {
-                auto bytes = read_file(path_utf8(file));
-                auto mesh = studio_ends_with(file, ".phy") ? decode_phy(bytes) : decode_bvh4(bytes);
-                set_scene_companion_model(v.scene, std::make_shared<ModelPreview>(collision_preview(mesh)));
-                v.collision = true;
-            }
-        }
-        catch (const std::exception &e)
-        {
-            s.error = e.what();
-        }
-    }
+    studio_flow(studio_checkbox_width("Show collision"), m.space_l, left);
+    bool collision = v.collision;
+    if (ImGui::Checkbox("Show collision", &collision))
+        studio_toggle_collision(s, v);
     RSR_TUT_TARGET("remdl.tool.collision");
-    ImGui::EndDisabled();
-    ImGui::SameLine(0, z);
-    if (studio_tool("grid", I::Grid, "Grid", v.grid))
+    ImGui::SetItemTooltip("Shows a PHY or BVH file over the model");
+}
+void studio_animation_bench(State &s, StudioPageUi &v)
+{
+    const auto &m = sui::met();
+    const auto &t = sui::tok();
+    if (!v.clip)
     {
-        v.grid = !v.grid;
-        if (v.scene)
-            set_scene_orientation_helpers(v.scene, v.grid, v.axes);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.dim), "%s",
+                           "Choose a sequence on the right to play it.");
+        return;
     }
-    RSR_TUT_CONTROL("remdl.tool.grid");
-    ImGui::SameLine(0, 12 * z);
-    if (studio_tool("axes", I::Target, "Axes", v.axes))
+    const auto &info = animation_info(*v.clip);
+    const float left = ImGui::GetCursorPosX(),
+                side = ImGui::CalcTextSize("Pause").x + ImGui::GetFontSize() + 40 * m.scale;
+    if (sui::primary_button(v.playing ? "Pause" : "Play", v.playing ? sui::Icon::Pause : sui::Icon::Play,
+                            {side, m.control_h}))
+        v.playing = !v.playing;
+    RSR_TUT_CONTROL("remdl.seq.play");
+    const bool seekable = info.frames > 0 && info.fps > 0;
+    const double position = seekable ? std::min(double(info.frames - 1), v.time * info.fps) : 0;
+    const auto seek = [&](int frame) {
+        v.time = frame / double(info.fps);
+        v.playing = false;
+        v.poseDirty = true;
+    };
+    if (seekable)
     {
-        v.axes = !v.axes;
-        if (v.scene)
-            set_scene_orientation_helpers(v.scene, v.grid, v.axes);
+        static int frame = 1;
+        frame = int(position + .001) + 1;
+        char format[48];
+        std::snprintf(format, sizeof format, "%%d of %u", info.frames);
+        const float width = ImGui::CalcTextSize(format).x + 2 * m.label_w * .5f;
+        studio_flow(width, m.space_m, left);
+        ImGui::SetNextItemWidth(width);
+        bool moved = ImGui::SliderInt("##frame", &frame, 1, int(info.frames), format);
+        moved |= RSR_TUT_INT("remdl.seq.frame", &frame);
+        ImGui::SetItemTooltip("Frame");
+        if (moved)
+            seek(frame - 1);
     }
-    RSR_TUT_CONTROL("remdl.tool.axes");
-    static const I icons[] = {I::Graph, I::Sphere, I::Texture};
-    static const char *names[] = {"Wire", "Solid", "Textured"};
+    static const char *const speeds[] = {"0.5x", "1x", "2x"};
+    static constexpr float rates[] = {.5f, 1.f, 2.f};
+    int rate = -1;
     for (int i = 0; i < 3; ++i)
+        if (v.speed == rates[i])
+            rate = i;
+    const float number = ImGui::CalcTextSize("0.00").x + 2 * ImGui::GetStyle().FramePadding.x;
+    studio_flow(ImGui::CalcTextSize("0.5x1x2x").x + 7 * m.space_m, m.space_m, left);
+    if (sui::segmented("speed", &rate, speeds, 3))
+        v.speed = rates[rate];
+    studio_flow(number, m.space_xs, left);
+    ImGui::SetNextItemWidth(number);
+    ImGui::DragFloat("##speed", &v.speed, .05f, .1f, 5.f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    (void)RSR_TUT_FLOAT("remdl.seq.speed", &v.speed);
+    ImGui::SetItemTooltip("Speed");
+    studio_flow(studio_checkbox_width("Root motion"), m.space_l, left);
+    bool motion = ImGui::Checkbox("Root motion", &v.motion);
+    motion |= RSR_TUT_BOOL("remdl.seq.motion", &v.motion);
+    if (motion)
+        v.poseDirty = true;
+    if (!seekable)
+        return;
+
+    // Events are kept in the events file of Create sequence.
+    auto &events = s.values["studio/sequence-create/events"];
+    auto &line = studio_timeline();
+    if (!line.dragging)
+        studio_timeline_load(line, events.empty() ? std::string{} : studio_source_path(s, events));
+    const float add = ImGui::CalcTextSize("Remove event").x + ImGui::GetFontSize() + 40 * m.scale;
+    const bool chosen = line.mark >= 0 && line.mark < int(line.events.Size());
+    const float both = chosen ? 2 * add + m.space_s : add;
+    studio_flow(both, m.space_m, left);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - both));
+    if (chosen)
     {
-        ImGui::SameLine(0, i ? z : 12 * z);
-        char hint[160];
-        std::snprintf(hint, sizeof hint, "%s", names[i]);
-        if (i == 2 && v.sceneModel)
-        {
-            const auto status = scene_view_status(v.scene);
-            if (status.model_textured < status.model_materials)
-                std::snprintf(
-                    hint, sizeof hint,
-                    "Textured   %zu of %zu materials resolved. Load the game packages in ReSearch for the rest.",
-                    status.model_textured, status.model_materials);
-        }
-        if (studio_tool(names[i], icons[i], hint, v.shading == SceneShading(i)))
-        {
-            try
+        if (sui::secondary_button("Remove event", sui::Icon::Trash, {add, m.control_h}))
+            studio_timeline_remove(line, line.mark);
+        ImGui::SameLine(0, m.space_s);
+    }
+    if (sui::secondary_button("Add event", sui::Icon::Plus, {add, m.control_h}))
+    {
+        v.eventFilter[0] = 0;
+        ImGui::OpenPopup("add-event");
+    }
+    RSR_TUT_CONTROL("remdl.seq.add_event");
+    ImGui::SetItemTooltip("%s", events.empty()
+                                    ? "Adds an event at this frame. You choose the events file for it."
+                                    : ("Adds an event at this frame to " +
+                                       path_text(path_utf8(events).filename()) + ", the events file of Create sequence")
+                                          .c_str());
+    std::string wanted;
+    if (ImGui::BeginPopup("add-event"))
+    {
+        const auto &known = studio_animation_events();
+        float width = 0;
+        for (const auto &event : known)
+            width = std::max(width, ImGui::CalcTextSize(event.name.c_str()).x);
+        width += 2 * m.space_m + ImGui::GetStyle().ScrollbarSize;
+        if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(width);
+        ImGui::InputTextWithHint("##find", "Search events", v.eventFilter, sizeof v.eventFilter);
+        const auto text = lower(v.eventFilter);
+        ImGui::BeginChild("names", {width, 10 * ImGui::GetTextLineHeightWithSpacing()});
+        for (const auto &event : known)
+            if ((text.empty() || lower(event.name).find(text) != std::string::npos) &&
+                ImGui::Selectable(event.name.c_str()))
             {
-                if (v.sceneModel)
-                    set_scene_model_shading(v.scene, SceneShading(i));
-                v.shading = SceneShading(i);
+                wanted = event.name;
+                ImGui::CloseCurrentPopup();
             }
-            catch (const std::exception &e)
-            {
-                s.error = e.what();
-            }
+        ImGui::EndChild();
+        ImGui::EndPopup();
+    }
+    if (!wanted.empty())
+    {
+        if (events.empty())
+        {
+            auto file = pick(false, true);
+            if (!file.empty() && !path_utf8(file).has_extension())
+                file += ".json";
+            events = file;
+            if (!file.empty())
+                studio_timeline_load(line, studio_source_path(s, file));
         }
-        RSR_TUT_CONTROL_N("remdl.shading.", names[i]);
+        if (!events.empty() && !line.unreadable)
+            studio_timeline_add(line, wanted, int(position + .001));
     }
-    ImGui::SetCursorPosX(8 * z);
-    const float sequenceTop = ImGui::GetCursorScreenPos().y;
-    studio_sequence_row(v);
-    RSR_TUT_TARGET_RECT("remdl.seqrow",
-                        ImVec2(ImGui::GetWindowPos().x, sequenceTop),
-                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetCursorScreenPos().y));
-    try
-    {
-        studio_sequence(v);
-    }
-    catch (const std::exception &e)
-    {
-        v.clip.reset();
-        s.error = e.what();
-    }
-    if (v.inspect && v.model)
-    {
-        ImGui::SetCursorPosX(8 * z);
-        const float bonesTop = ImGui::GetCursorScreenPos().y;
-        studio_inspection(v);
-        RSR_TUT_TARGET_RECT("remdl.bonerow",
-                            ImVec2(ImGui::GetWindowPos().x, bonesTop),
-                            ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetCursorScreenPos().y));
-    }
+    if (!line.error.empty())
+        sui::hint_box(line.error.c_str(), sui::Tone::Err, sui::Icon::Error);
+    if (const int frame = studio_playback_timeline(line, position, int(info.frames)); frame >= 0)
+        seek(frame);
+}
+// The controls under the preview, at the bottom of the viewport. Their height is known 1 frame later.
+void studio_bench(State &s, StudioPageUi &v, float height)
+{
+    const auto &m = sui::met();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, sui::tok().panel);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {m.space_m, m.space_m});
+    ImGui::BeginChild("bench", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar();
     ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
-    sui::pop_font();
+    if (v.mode == 0)
+        studio_model_bench(s, v);
+    else
+    {
+        studio_animation_bench(s, v);
+        RSR_TUT_TARGET_WINDOW("remdl.seqrow");
+    }
+    const float needed = ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + m.space_m;
+    if (v.benchH != needed && !studio_timeline().dragging)
+        v.benchH = needed;
+    ImGui::EndChild();
 }

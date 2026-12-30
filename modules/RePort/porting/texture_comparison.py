@@ -58,10 +58,6 @@ def _rgba(path):
         raise ValueError('Native PNG comparison supports noninterlaced 8-bit gray/RGB/RGBA')
     stride = width * channels
     expected = height * (stride + 1)
-    from porting_core import fits_in_memory
-
-    if not fits_in_memory(expected, 2):
-        raise ValueError('Decoded PNG does not fit in available memory')
     decoder = zlib.decompressobj()
     raw = decoder.decompress(packed, expected + 1)
     if len(raw) != expected or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
@@ -345,7 +341,7 @@ def _compare_batch(request, output, cache, emit, cancel, directories):
                                     stream.seek(max(0, log.stat().st_size - 4096))
                                     detail = stream.read(4096).decode('utf-8', errors='replace').strip()
                             for member in members:
-                                failures[member] = str(error) + (' — ' + detail if detail else '')
+                                failures[member] = str(error) + (': ' + detail if detail else '')
                     if key in failures:
                         raise ValueError(failures[key])
                     endpoint = exports[key]

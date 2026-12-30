@@ -28,10 +28,6 @@ import struct
 
 def load_manifest(path):
     path = Path(path)
-    from porting_core import fits_in_memory
-
-    if not fits_in_memory(path.stat().st_size):
-        raise ValueError('Manifest does not fit in available memory')
     raw = path.read_bytes()
     return json.loads(raw.decode('utf-8-sig')), hashlib.sha256(raw).hexdigest()
 

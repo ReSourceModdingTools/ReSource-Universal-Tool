@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .binary import FormatError
 from .bundle import asset_path
+from .format_profiles import limit
 from .input_files import read_input, decode_control
 from .concurrency import resolve_execution
 from .modern_model import PROFILE, convert_model12_1, preflight_model12_1_resources
@@ -56,8 +57,8 @@ def convert_modern_model_bundle(
     if native_physics is not None:
         paths.append(Path(native_physics).resolve())
     sizes = [path.stat().st_size for path in paths]
-    if any(size > 512 * 1024**2 for size in sizes):
-        raise FormatError('Modern model input exceeds 512MiB')
+    if any(size > limit('file_bytes') for size in sizes):
+        raise FormatError('Modern model input is larger than its int32 offsets reach')
     admission = resolve_execution(1, 'serial', 1, expanded_work_bytes=8 * sum(sizes))
     buffers = [read_input(path, maximum=size) for path, size in zip(paths, sizes)]
     external_raw = buffers[2] if external is not None else None
@@ -82,7 +83,7 @@ def convert_modern_model_bundle(
         if path is None:
             continue
         location = Path(path).resolve()
-        raw = read_input(location, 16 * 1024**2)
+        raw = read_input(location)
         parsed = decode_control(raw)
         inputs[str(location)] = hashlib.sha256(raw).hexdigest()
         controls.append((location, raw))

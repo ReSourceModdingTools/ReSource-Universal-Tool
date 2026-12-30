@@ -1,4 +1,4 @@
-// ReInterface (RUI) and ReConnect pages, compiled as its own translation unit.
+// ReInterface: widgets, game RUIs and prompts, compiled as its own translation unit.
 #define RUT_UNIVERSAL_TU_RUI
 #include "app/universal_internal.hpp"
 #include "foundation/dialogs.hpp"
@@ -15,7 +15,8 @@ namespace universal_internal
 #include "foundation/plate_ui.inl"
 #include "universal_rui_look.inl"
 #include "universal_rui_ui.inl"
-#include "foundation/universal_reconnect_ui.inl"
+#include "prompts/prompts_ui.inl"
+#include "prompts/prompts_screen.inl"
 } // namespace universal_internal
 
 void list_rui_images(const std::filesystem::path &folder, std::ostream &out)

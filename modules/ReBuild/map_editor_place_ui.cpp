@@ -26,6 +26,8 @@ namespace map_editor_detail
 
 #include "map_editor_presets_browser.inl" // shared Presets browser: brushes, models or both, one tile grid
 
+#include "map_editor_place_tiles.inl" // picture tiles of the panes, and the next object in Properties
+
 } // namespace map_editor_detail
 
 } // namespace rsr

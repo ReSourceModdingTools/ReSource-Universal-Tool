@@ -8,6 +8,8 @@ import math
 import struct
 import sys
 
+from .format_profiles import limit
+
 
 class CollisionError(ValueError):
     pass
@@ -71,7 +73,7 @@ def clear_collision_references(data):
     if struct.unpack_from('<I', data, 4)[0] != 53:
         return result
     count, offset = struct.unpack_from('<2I', data, 160)
-    if count > 4096 or offset + count * 244 > len(data):
+    if offset + count * 244 > len(data):
         raise CollisionError('Invalid Source53 skeleton during collision omission')
     struct.pack_into('<2i', result, 460, 0, 0)
     for index in range(count):
@@ -136,8 +138,10 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
         raise CollisionError('Embedded convex section reader requires actual Source53 IDST')
     offset, static_count = get('ii', 460)
     count, bones = get('ii', 160)
-    if not 0 <= static_count <= 65535 or not 0 <= count <= 256:
-        raise CollisionError('Collision section/bone count outside bounded profile')
+    if not 0 <= count <= limit('bones'):
+        raise CollisionError(f'The model has {count} bones and the format holds {limit("bones")}')
+    if static_count < 0 or static_count and (offset < 0 or offset + static_count * 20 > len(data)):
+        raise CollisionError(f'The file has no room for its {static_count} collision sections')
     raw(bones, count * 244)
     bindings = []
     if static_count:
@@ -164,8 +168,8 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
         face_count, plane_count, edge_count, vertex_count, relative = get('5i', at)
         if not (
             4 <= face_count <= 255
-            and face_count <= plane_count <= 1024
-            and 6 <= edge_count <= 65535
+            and face_count <= plane_count
+            and 6 <= edge_count
             and 4 <= vertex_count <= 255
         ):
             raise CollisionError(f'Collision section {index}: counts outside verified convex profile')

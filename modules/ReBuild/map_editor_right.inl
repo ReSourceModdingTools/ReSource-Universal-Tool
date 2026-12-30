@@ -3730,6 +3730,8 @@ bool draw(State &s, ID3D11Device *device)
 void studio_details(State &s, ID3D11Device *device)
 {
     tool_kit::panel_device() = device; // panels below without a device parameter draw thumbnails too
+    if (place_ui::next_object(s, device)) // what is on the cursor, before what is selected
+        return;
     // Class, size and scale of every selection come first (one undo step per edit).
     if (object_overview::draw(s, device))
         return;

@@ -172,13 +172,15 @@ inline bool check(const std::string &label, bool *on, ImVec2 p)
 class ToolPlate
 {
   public:
-    ToolPlate(const char *id, ImVec2 low, ImVec2 high)
+    // rightWidth is the width of a plate that stands at the right end of the canvas, from plate_width().
+    ToolPlate(const char *id, ImVec2 low, ImVec2 high, float rightWidth = 0)
         : most(high.x - 32 * sc()), open(high.x - low.x > 64 * sc() && high.y - low.y > 64 * sc())
     {
         if (!open)
             return;
         const float s = sc();
-        ImGui::SetCursorScreenPos(at(low, 16, 16));
+        ImGui::SetCursorScreenPos(
+            rightWidth > 0 ? ImVec2{std::max(low.x + 16 * s, high.x - 16 * s - rightWidth), low.y + 16 * s} : at(low, 16, 16));
         ImGui::PushStyleColor(ImGuiCol_ChildBg, rgb(0x1b1c20, 235));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4 * s, 4 * s});
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6 * s);
@@ -194,6 +196,13 @@ class ToolPlate
     {
         if (open)
             ImGui::EndChild();
+    }
+    static float plate_width(std::initializer_list<const char *> labels)
+    {
+        float w = 4 * sc() + 4 * sc() * float(labels.size());
+        for (const char *label : labels)
+            w += icon_text_width(ui::Icon::None, label, true);
+        return w;
     }
     explicit operator bool() const
     {

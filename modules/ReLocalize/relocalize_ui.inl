@@ -291,6 +291,7 @@ struct Job
     std::vector<fs::path> temp;
     fs::path stage;  // merge output that the next edit step reads
     fs::path target; // final output of a write
+    std::pair<std::string, std::string> written; // language and the choices and edits a write puts in the file
 };
 struct Row
 {
@@ -323,6 +324,7 @@ struct Ui
         std::map<std::string, std::string> removes;
     };
     std::map<std::string, Edits> stash;
+    std::map<std::string, std::string> written; // language -> its choices and edits as last written to a file
     Model m;
     std::future<Job> job;
     unsigned pending = 0, running = 0;
@@ -511,7 +513,7 @@ std::vector<std::string> with_paths(std::vector<std::string> head, const std::ve
     head.insert(head.end(), paths.begin(), paths.end());
     return head;
 }
-std::string resolutions_json(const Ui &u)
+template <class Choices> std::string resolutions_json(const Choices &u)
 {
     J d(rapidjson::kObjectType);
     auto &a = d.GetAllocator();
@@ -523,7 +525,7 @@ std::string resolutions_json(const Ui &u)
     }
     return json(d);
 }
-std::string edits_json(const Ui &u)
+template <class Changes> std::string edits_json(const Changes &u)
 {
     J d(rapidjson::kObjectType);
     auto &a = d.GetAllocator();
@@ -536,6 +538,14 @@ std::string edits_json(const Ui &u)
     d.AddMember("set", set, a);
     d.AddMember("remove", remove, a);
     return json(d);
+}
+// The choices and edits of the language on screen (Ui) or of another one (Ui::Edits) that no written file holds.
+template <class Changes> bool unwritten(const Ui &u, const std::string &language, const Changes &c)
+{
+    if (c.picks.empty() && c.sets.empty() && c.removes.empty())
+        return false;
+    const auto it = u.written.find(language);
+    return it == u.written.end() || it->second != resolutions_json(c) + edits_json(c);
 }
 void merge_args(Ui &u, Job &j, std::vector<std::string> &args)
 {
@@ -625,6 +635,8 @@ void start_write(Ui &u, State &s, bool withEdits)
     Job j;
     j.target = fs::path(path_utf8(u.out));
     const bool edits = withEdits && (!u.sets.empty() || !u.removes.empty());
+    if (withEdits)
+        j.written = {u.language, resolutions_json(u) + edits_json(u)};
     Step merge{"merge-write"};
     merge_args(u, j, merge.args);
     if (edits)
@@ -863,7 +875,11 @@ void poll(Ui &u, State &s)
                 take_merge(u.m, d);
             take_output(u, d);
             if (st.name == "edit" || j.steps.size() == 1)
+            {
                 u.tab = 1;
+                if (!j.written.first.empty())
+                    u.written[j.written.first] = j.written.second;
+            }
         }
     }
     u.rowsDirty = true;
@@ -2550,9 +2566,10 @@ void footer(Ui &u)
                            : std::to_string(u.rows.size()) + " tokens, " + std::to_string(u.m.langs.size()) +
                                  " languages, " + std::to_string(u.m.sources.size()) + " sources";
     d->AddText({p.x + pad + ds + lay("footer_gap", m.space_m), ty}, col("label", t.dim), left.c_str());
-    std::size_t edits = u.sets.size() + u.removes.size();
+    std::size_t edits = unwritten(u, u.language, u) ? u.sets.size() + u.removes.size() : 0;
     for (const auto &[lang, e] : u.stash)
-        edits += e.sets.size() + e.removes.size();
+        if (unwritten(u, lang, e))
+            edits += e.sets.size() + e.removes.size();
     if (edits)
     {
         const auto right = std::to_string(edits) + (edits == 1 ? " unsaved edit" : " unsaved edits") +
@@ -2562,6 +2579,37 @@ void footer(Ui &u)
     pop();
     ImGui::Dummy({w, h});
     RSR_TUT_TARGET("relocalize.footer");
+}
+
+// Closing RUT with choices or edits that are in no file. Writing runs as a job, so RUT stays open and shows the page.
+bool confirm_close(HWND owner)
+{
+    auto &u = view();
+    auto &s = state();
+    std::string language = unwritten(u, u.language, u) ? u.language : std::string();
+    for (const auto &[lang, e] : u.stash)
+        if (language.empty() && unwritten(u, lang, e))
+            language = lang;
+    if (language.empty())
+        return true;
+    const int answer = rsr::dialogs::message(owner,
+                                             (L"The edits for " + wide(language) + L" are not written to a file. Write them first?").c_str(),
+                                             L"ReLocalize", MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDNO)
+        return true;
+    if (answer == IDYES)
+    {
+        s.page = ReLocalizePage;
+        s.workspace = true;
+        set_language(u, s, language);
+        if (u.out.empty())
+            u.errors.push_back("Choose the new file first, then use Write output.");
+        else if (u.job.valid())
+            u.errors.push_back("Use Write output when the running job is done.");
+        else
+            start_write(u, s, true);
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------- tutorials
@@ -2574,6 +2622,7 @@ struct TutorialKept
     decltype(Ui::removes) removes;
     decltype(Ui::stash) stash;
     std::vector<Output> outputs;
+    decltype(Ui::written) written;
 };
 // The user's own session, held from the first change a tutorial makes until it has been put back.
 std::optional<TutorialKept> &tutorial_kept()
@@ -2585,7 +2634,7 @@ void tutorial_keep(const Ui &u)
 {
     if (auto &k = tutorial_kept(); !k)
         k = TutorialKept{u.paths, u.scans, u.fonts, u.reference, u.language, u.out, u.selected, u.search,
-                         u.prefer, u.filter, u.tab, u.picks, u.sets, u.removes, u.stash, u.outputs};
+                         u.prefer, u.filter, u.tab, u.picks, u.sets, u.removes, u.stash, u.outputs, u.written};
     tutorial_session().restore = false;
     ui::tutorial::on_exit([] {
         tutorial_session().restore = true;
@@ -2628,6 +2677,7 @@ void tutorial_restore(Ui &u, State &s)
     u.removes = k.removes;
     u.stash = k.stash;
     u.outputs = k.outputs;
+    u.written = k.written;
     u.editKey.clear();
     u.rowsDirty = true;
     u.m = {};

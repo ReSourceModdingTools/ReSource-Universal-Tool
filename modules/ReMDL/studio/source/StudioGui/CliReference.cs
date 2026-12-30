@@ -12,7 +12,7 @@ internal static class CliReference
         ["--target"] = new("--target tf2|apex-s3|both", "Choose Titanfall 2, Apex Season 3, or both formats."),
         ["--out"] = new("--out DIR", "Write files to this folder. Quote paths containing spaces."),
         ["--jobs"] = new("--jobs N",
-            "Use a positive number of workers. The default is the smaller of 8 and the logical processor count."),
+            "Use a positive number of workers. The default is every logical processor."),
         ["--bvh"] = new("--bvh render|collision|bones",
             "Build an Apex BVH from rigid root-weighted render geometry or the static collision mesh. Use Apex "
             + "Season 3 or Both and choose one BVH source. bones makes collision that moves with the animation "
@@ -78,6 +78,12 @@ internal static class CliReference
         ["--frames-start"] = new("--frames-start N",
             "First included source frame. Events are authored relative to the resulting output sequence."),
         ["--frames-end"] = new("--frames-end N", "Last included source frame, inclusive."),
+        ["--snap"] = new("--snap", "Switch to this sequence at once, without blending from the previous one."),
+        ["--autoplay"] = new("--autoplay", "Always play this sequence on top of the others."),
+        ["--hidden"] = new("--hidden", "Leave this sequence out of default selection lists."),
+        ["--realtime"] = new("--realtime", "Take the playback position from the clock instead of the animation cycle."),
+        ["--cycle-pose"] = new("--cycle-pose NAME",
+            "Take the playback position from this pose parameter instead of time."),
         ["--reverse"] = new("--reverse", "Reverse the selected frame range."),
         ["--events"] = new("--events FILE.json",
             "JSON array of events: frame or cycle, id, type, optional name, options."),
@@ -152,8 +158,8 @@ internal static class CliReference
             + "--activity-weight 2 idle.smd -- activitymodifier relaxed event 5004 4 step",
             ["--out", "--name", "--fps", "--loop", "--weightlist", "--activity", "--activity-weight",
              "--activity-id", "--delta", "--predelta", "--subtract", "--subtract-frame", "--fadein", "--fadeout",
-             "--frames-start", "--frames-end", "--reverse", "--events", "--modifiers", "--blend",
-             "--pose-parameters", "--layers", "--native"],
+             "--frames-start", "--frames-end", "--reverse", "--snap", "--autoplay", "--hidden", "--realtime",
+             "--cycle-pose", "--events", "--modifiers", "--blend", "--pose-parameters", "--layers", "--native"],
             "After --, pass QC sequence tokens such as activitymodifier relaxed, event 5004 4 \"step\", "
             + "or rootmotion walk.motion.json. In the GUI, enter the tokens in QC sequence options."),
         new("weightlist-create",
@@ -205,7 +211,9 @@ internal static class CliReference
     {
         var remaining = Commands.Where(command => command.Name != "CLI basics").ToDictionary(command => command.Name);
         const string prefix = "remdl ";
-        foreach (string line in helpText.Split('\n').Select(line => line.Trim())
+        // A command that needs more than 1 line goes on in lines with a deeper indent.
+        string usage = Regex.Replace(helpText, @"\r?\n[ \t]+", " ");
+        foreach (string line in usage.Split('\n').Select(line => line.Trim())
             .Where(line => line.StartsWith(prefix, StringComparison.Ordinal)))
         {
             string name = line[prefix.Length..].Split(' ', 2)[0];

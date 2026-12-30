@@ -105,10 +105,14 @@ String studioState(bool settled = false)
     return buf.GetString();
 }
 String baseline; // settled state after the last load or save
-void saveStudio()
+// False when nothing was written; notice says why.
+bool saveStudio()
 {
     if (projectFile.empty())
-        return;
+    {
+        notice = "Open a Miles project, bank or WAV first. The preview settings are saved next to it.";
+        return false;
+    }
     auto file = fs::u8path(projectFile + ".reverberate.json");
     auto temp = file;
     temp += L".tmp";
@@ -122,11 +126,13 @@ void saveStudio()
             throw Error("Cannot replace preview settings");
         message = "Preview settings saved";
         baseline = studioState(true);
+        return true;
     }
     catch (const std::exception &e)
     {
         notice = e.what();
     }
+    return false;
 }
 void readStudio()
 {

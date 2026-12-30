@@ -1,32 +1,33 @@
-// Atlas tutorials. Contract: research/tutorials/API.md. Ids and request handlers: modules/Atlas/universal_atlas_ui.inl and
-// modules/Atlas/universal_atlas_panels.inl. Every tutorial works on its own temporary sheet, which the module opens on the first
+// Atlas tutorials. Contract: research/tutorials/API.md. Ids and request handlers: modules/ReDesign/sheets/universal_atlas_ui.inl and
+// modules/ReDesign/sheets/universal_atlas_panels.inl. Every tutorial works on its own temporary sheet, which the module opens on the first
 // request and removes when the tutorial ends, so the user's sheets are never changed.
 #include "foundation/ui_tutorial.hpp"
 
 namespace
 {
-constexpr const char *kInBar = "This is in the bar at the top of the Atlas page.";
-constexpr const char *kInSecondBar = "This is in the second bar at the top of the Atlas page, under the buttons.";
-constexpr const char *kInFrames = "The frames list is on the left side of the Atlas page.";
-constexpr const char *kInCanvas = "The atlas canvas is in the middle of the Atlas page. It needs a built preview.";
+constexpr const char *kInBar = "This is in the bar at the top of the Sheets tab.";
+constexpr const char *kInSecondBar = "This is in the second bar at the top of the Sheets tab, under the buttons.";
+constexpr const char *kInFrames = "The frames list is on the left side of the Sheets tab.";
+constexpr const char *kInCanvas = "The atlas canvas is in the middle of the Sheets tab. It needs a built preview.";
 constexpr const char *kInPreview = "The preview pane is beside or below the atlas canvas.";
 constexpr const char *kInFrameTab = "This is on the Frame tab on the right side. Select a frame to see it.";
 constexpr const char *kInSheetTab = "This is on the Sheet tab on the right side. Scroll down if you cannot see it.";
 constexpr const char *kInExportTab = "This is on the Export tab on the right side. Scroll down if you cannot see it.";
-constexpr const char *kInPanel = "The command panel opens at the top of the right side of the Atlas page.";
+constexpr const char *kInPanel = "The command panel opens at the top of the right side of the Sheets tab.";
 constexpr const char *kNeedIcons = "This step needs the example icons.";
 constexpr const char *kNeedIconsBuilt = "This step needs the example icons and a built preview.";
 constexpr const char *kNeedSpark = "This step needs the example spark frames.";
 constexpr const char *kNeedSparkBuilt = "This step needs the example flipbook and a built preview.";
 
-RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Atlas page", "See every part of the page and build a first sheet.")
+RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Sheets tab of ReDesign", "See every part of the page and build a first sheet.")
 {
     t.examples("atlas");
 
     t.step("What an atlas is",
            "A texture is an image the game draws on surfaces, menus or effects. An atlas is 1 large texture that holds "
            "many smaller images. The game finds each image by its rectangle: its position and size inside the atlas. "
-           "This module builds the texture and the list of rectangles for you.")
+           "This module builds the texture and the list of rectangles for you. More settings on the Sheets tab opens "
+           "the controls these tutorials use.")
         .open("atlas.show", "all frame flipbook")
         .target("atlas.toolbar")
         .missing(kInBar)
@@ -78,14 +79,14 @@ RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Atlas page", "See every pa
         .open("atlas.show", "frame")
         .target("atlas.properties")
         .focus("atlas.tabs")
-        .missing("The tabs are on the right side of the Atlas page.");
+        .missing("The tabs are on the right side of the Sheets tab.");
 
     t.step("The Sheet tab",
            "A sheet is the atlas you are working on. The \"Sheet\" tab holds its name, purpose, size and other settings.")
         .target("atlas.tabs")
         .focus("atlas.properties")
         .action("Click the second icon in the strip. Its tooltip says Sheet.")
-        .missing("The tabs are on the right side of the Atlas page.")
+        .missing("The tabs are on the right side of the Sheets tab.")
         .on_state("atlas.sheet_tab_open")
         .wait_state("atlas.idle")
         .request("atlas.show", "sheet");
@@ -96,7 +97,7 @@ RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Atlas page", "See every pa
         .target("atlas.tabs")
         .focus("atlas.properties")
         .action("Click the third icon in the strip. Its tooltip says Export.")
-        .missing("The tabs are on the right side of the Atlas page.")
+        .missing("The tabs are on the right side of the Sheets tab.")
         .on_state("atlas.export_tab_open")
         .wait_state("atlas.idle")
         .request("atlas.show", "export");

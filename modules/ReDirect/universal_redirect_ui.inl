@@ -299,11 +299,11 @@ std::string kind_label(const Ui &u, Kind k)
     switch (k)
     {
     case Kind::Actor:
-        return "Character or object";
+        return "Actor";
     case Kind::Node:
-        return "Position";
+        return "Node";
     case Kind::Trigger:
-        return "Zone";
+        return "Trigger volume";
     case Kind::Marker:
         return "Marker";
     case Kind::Track:
@@ -330,6 +330,7 @@ std::string where_text(Ui &u, const Sel &s);
 std::string row_name(Ui &u, Kind kind, int index);
 std::string track_title(Ui &u, int index);
 std::string clip_title(Ui &u, const V &clip);
+std::string named_caption(Ui &u, const V &clip);
 std::string id_name(Ui &u, const std::string &id);
 ui::Icon kind_icon(Kind k)
 {
@@ -591,7 +592,7 @@ void load_registry(Ui &u, Registry r)
     u.registry = false;
     u.registryError.clear();
     u.registryDetail.clear();
-    const char *failed = "Could not load the game's character and clip lists";
+    const char *failed = "Could not load the game's actor and clip lists";
     if (!r.inspect.error.empty())
     {
         u.registryError = failed;
@@ -992,7 +993,7 @@ std::string file_dialog(bool save, const std::string &current = {})
     o.lStructSize = sizeof(o);
     o.lpstrFile = p.data();
     o.nMaxFile = DWORD(p.size());
-    o.lpstrFilter = L"ReDirect sequence (*.rutseq.json)\0*.rutseq.json\0All files\0*.*\0\0";
+    o.lpstrFilter = L"ReDirect scene (*.rutseq.json)\0*.rutseq.json\0All files\0*.*\0\0";
     o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
     if (!(save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)))
         return {};
@@ -1022,7 +1023,7 @@ bool save(Ui &u, bool as)
     }
     catch (const std::exception &e)
     {
-        tell(u, "The sequence could not be saved there.", e.what());
+        tell(u, "The scene could not be saved there.", e.what());
         return false;
     }
     if (path != u.path)
@@ -1045,7 +1046,7 @@ void open_file(Ui &u, const std::string &path)
     }
     if (d.HasParseError() || !d.IsObject())
     {
-        tell(u, "This file is damaged or is not a scripted sequence.", path);
+        tell(u, "This file is damaged or is not a ReDirect scene.", path);
         return;
     }
     set_doc(u, std::move(d), path, false);
@@ -1084,7 +1085,7 @@ void leave_prompt(Ui &u, State &s)
         ImGui::OpenPopup(id);
     if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         return;
-    ImGui::TextUnformatted("This sequence has changes that are not saved.");
+    ImGui::TextUnformatted("This scene has changes that are not saved.");
     const int what = u.leaveAsk;
     int go = 0;
     if (ui::primary_button("Save"))
@@ -1121,6 +1122,8 @@ void do_export(Ui &u, State &s, bool choose)
     entity_args(u.entityMode, a);
     if (auto g = game_root(s); !g.empty())
         a.insert(a.end(), {"--game-root", g});
+    /* The files belong in the chosen folder, so an earlier run with another folder never stands in for this one. */
+    a.insert(a.end(), {"--stage-cache", "off"});
     enqueue(s, a);
     u.exportQueued = true;
     u.exportInstall = false;
@@ -1143,6 +1146,8 @@ void do_install(Ui &u, State &s)
         return;
     std::vector<std::string> a = {"sequence", "install", "--input", u.path, "--game", g, "--game-root", g};
     entity_args(u.entityMode, a);
+    /* The files belong in the chosen folder, so an earlier run with another folder never stands in for this one. */
+    a.insert(a.end(), {"--stage-cache", "off"});
     enqueue(s, a);
     u.exportQueued = true;
     u.exportInstall = true;
@@ -1627,7 +1632,7 @@ bool id_combo(Ui &u, const char *id, std::string &value, std::initializer_list<c
 {
     bool changed = false;
     const std::string shown = value.empty() && none ? none : id_name(u, value);
-    const bool open = bench::combo(id, shown.c_str());
+    const bool open = ImGui::BeginCombo(id, shown.c_str());
     tips::show(tips::Id::RefPick);
     if (open)
     {
@@ -1658,7 +1663,7 @@ bool id_combo(Ui &u, const char *id, std::string &value, std::initializer_list<c
                     tips::show(heading);
                 }
             }
-        bench::combo_end();
+        ImGui::EndCombo();
     }
     return changed;
 }
@@ -1741,6 +1746,20 @@ std::string row_name(Ui &u, Kind kind, int index)
         }
     return same > 1 ? base + " " + std::to_string(nth) : base;
 }
+/* The clip group every clip of the track belongs to; empty when they differ or there are none. */
+std::string track_group(Ui &u, int index)
+{
+    std::string group;
+    if (auto *c = clips(u, index))
+        for (auto &clip : c->GetArray())
+        {
+            const ClipType *t = clip_type(u, text_of(member(clip, "type")));
+            if (!t || (!group.empty() && group != t->group))
+                return {};
+            group = t->group;
+        }
+    return group;
+}
 std::string track_title(Ui &u, int index)
 {
     auto *tr = rows(u, "tracks");
@@ -1754,11 +1773,16 @@ std::string track_title(Ui &u, int index)
         const int i = find_row(u, "actors", a);
         return i >= 0 ? row_name(u, Kind::Actor, i) : display_name(u, a);
     }
+    /* a track of the scene whose clips are all of 1 group, such as the camera, goes by that group */
+    if (const auto group = track_group(u, index); !group.empty())
+        return registry_label(u, "groups", group);
     return registry_label(u, "receivers", "world");
 }
 std::string clip_title(Ui &u, const V &clip)
 {
     if (auto l = text_of(member(clip, "label")); !l.empty())
+        return l;
+    if (auto l = named_caption(u, clip); !l.empty())
         return l;
     if (const ClipType *t = clip_type(u, text_of(member(clip, "type"))))
         return t->label;
@@ -1874,12 +1898,12 @@ bool settings_combo(Ui &u, const char *id, std::string &value, const std::string
     bool changed = false;
     auto *ns = member(u.inspect, "npc_settings");
     auto *list = ns ? member(*ns, "settings") : nullptr;
-    const bool open = bench::combo(id, value.empty() ? "" : display_name(u, value).c_str(), ImGuiComboFlags_HeightLarge);
+    const bool open = ImGui::BeginCombo(id, value.empty() ? "" : display_name(u, value).c_str(), ImGuiComboFlags_HeightLarge);
     tips::show(tips::Id::CharacterSettings);
     if (open)
     {
         if (!is_array(list) || list->Empty())
-            ImGui::TextDisabled("No character presets found. Set the game folder in Settings.");
+            ImGui::TextDisabled("No actor presets found. Set the game folder in Settings.");
         else
             for (int pass = 0; pass < 2; ++pass)
             {
@@ -1903,7 +1927,7 @@ bool settings_combo(Ui &u, const char *id, std::string &value, const std::string
                     tips::show(text_of(member(x, "model")));
                 }
             }
-        bench::combo_end();
+        ImGui::EndCombo();
     }
     return changed;
 }
@@ -1911,7 +1935,7 @@ bool class_combo(Ui &u, const char *id, std::string &value)
 {
     bool changed = false;
     const bool open =
-        bench::combo(id, value.empty() ? "Pick a kind" : class_label(u, value).c_str(), ImGuiComboFlags_HeightLarge);
+        ImGui::BeginCombo(id, value.empty() ? "Pick a kind" : class_label(u, value).c_str(), ImGuiComboFlags_HeightLarge);
     tips::show(value.empty() ? std::string(tips::entry(tips::Id::EntityType).text)
                              : tips::named(tips::Id::EntityType, value));
     if (open)
@@ -1922,7 +1946,7 @@ bool class_combo(Ui &u, const char *id, std::string &value)
             value = c;
             changed = true;
         }
-        bench::combo_end();
+        ImGui::EndCombo();
     }
     return changed;
 }
@@ -1933,7 +1957,7 @@ void id_field(Ui &u, V &obj, const std::string &pointer, const std::vector<Probl
         u.idPointer = pointer;
         u.idText = text_of(member(obj, "id"));
     }
-    bench::prop("Name");
+    ui::prop_label("Name");
     ImGui::InputText("##id", &u.idText);
     tips::show(tips::Id::IdField);
     u.idEditing = ImGui::IsItemActive();
@@ -1981,7 +2005,7 @@ void kv_editor(Ui &u, V &obj, const char *key)
     {
         ImGui::PushID(i);
         std::string k = e.name.GetString();
-        const float w = (bench::room() - m.icon_button - m.space_s * 2) * .5f;
+        const float w = (ImGui::GetContentRegionAvail().x - m.icon_button - m.space_s * 2) * .5f;
         ImGui::SetNextItemWidth(w);
         if (ImGui::InputText("##k", &k, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank))
             if (!k.empty() && k != e.name.GetString() && !kv.HasMember(k.c_str()))
@@ -2001,7 +2025,7 @@ void kv_editor(Ui &u, V &obj, const char *key)
         tips::show(tips::Id::KvValue);
         track_history(u);
         ImGui::SameLine(0, m.space_s);
-        if (bench::act("##rm", ui::Icon::Close))
+        if (ui::icon_button("##rm", ui::Icon::Close, nullptr))
             remove = i;
         tips::show(tips::Id::KvRemove);
         ImGui::PopID();
@@ -2021,7 +2045,7 @@ void kv_editor(Ui &u, V &obj, const char *key)
         kv.EraseMember(kv.MemberBegin() + remove);
         touched(u);
     }
-    const bool addKey = bench::link("Add a property", ui::Icon::Plus);
+    const bool addKey = ui::link_button("Add a property", ui::Icon::Plus);
     tips::show(tips::Id::KvAdd);
     if (addKey)
     {
@@ -2099,7 +2123,6 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
         if (!anyAdvanced)
             break;
         ImGui::PushID(pointer.c_str());
-        bench::row_break();
         advancedOpen = ImGui::TreeNodeEx("Advanced", ImGuiTreeNodeFlags_SpanAvailWidth);
         tips::show(tips::Id::InsAdvanced);
         ImGui::PopID();
@@ -2145,7 +2168,6 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
             if (!present)
                 obj.AddMember(V(key, a), V(rapidjson::kObjectType), a);
             bool removed = false;
-            bench::row_break();
             const bool openTree =
                 ImGui::TreeNodeEx(label.c_str(), (advanced(ps) ? 0 : ImGuiTreeNodeFlags_DefaultOpen) |
                                                      ImGuiTreeNodeFlags_SpanAvailWidth);
@@ -2156,11 +2178,10 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
                     schema_fields(u, obj[key], ps, ptr, list);
                 else
                     kv_editor(u, obj, key);
-                bench::cell_end();
                 bool remove = false;
                 if (removable)
                 {
-                    remove = bench::link("Remove", ui::Icon::Trash);
+                    remove = ui::link_button("Remove", ui::Icon::Trash);
                     tips::show(tips::Id::InsRemoveItem);
                 }
                 if (remove)
@@ -2179,9 +2200,9 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
         }
         const float right = removable ? m.icon_button + m.space_s : 0;
         const bool number = type == "number" || type == "integer";
-        bench::prop(label.c_str(), (number || type == "boolean") && !is_array(member(ps, "enum")));
+        ui::prop_label(label.c_str());
         schema_help(ps);
-        ImGui::SetNextItemWidth(bench::room() - right);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - right);
         /* An unset required field edits a detached value, so undo snapshots taken while it is edited
            never hold a placeholder null; it joins the document once it has a value. */
         const bool placeholder = !present;
@@ -2209,26 +2230,8 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
                 v.SetString(value, a);
                 touched(u);
             };
-            /* on the clapperboard, choices with their own names and help are all in sight */
-            const bool listed = is_array(one) && bench::ink();
-            if (listed)
-            {
-                ImGui::BeginGroup();
-                for (auto &x : e->GetArray())
-                    if (x.IsString())
-                    {
-                        const std::string value = x.GetString();
-                        if (ImGui::RadioButton((title(value) + "##" + value).c_str(), cur == value) && cur != value)
-                            set_choice(value.c_str());
-                        const V *o = choice(value);
-                        tips::setting(o ? *o : ps);
-                    }
-                ImGui::EndGroup();
-            }
-            const bool open = !listed && bench::combo("##e", title(cur).c_str());
-            if (listed)
-                ;
-            else if (const V *o = choice(cur))
+            const bool open = ImGui::BeginCombo("##e", title(cur).c_str());
+            if (const V *o = choice(cur))
                 tips::setting(*o);
             else
                 tips::setting(ps);
@@ -2244,7 +2247,7 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
                         else
                             tips::setting(ps);
                     }
-                bench::combo_end();
+                ImGui::EndCombo();
             }
         }
         else if (type == "string|null" || (type == "string" && is_ref(u.schema, ps)))
@@ -2297,7 +2300,6 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
         }
         else if (number)
         {
-            const bench::Numeral numeral(true);
             const bool hasMin = member(ps, "minimum") || member(ps, "exclusiveMinimum");
             const double mn = num(member(ps, "minimum"), num(member(ps, "exclusiveMinimum"), 0));
             if (type == "integer")
@@ -2380,7 +2382,7 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
         else if (removable)
         {
             ImGui::SameLine(0, m.space_s);
-            const bool unsetIt = bench::act("##unset", ui::Icon::Close);
+            const bool unsetIt = ui::icon_button("##unset", ui::Icon::Close, nullptr);
             tips::show(tips::Id::InsUnset);
             if (unsetIt)
             {
@@ -2392,16 +2394,14 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
         ImGui::PopID();
     }
     }
-    bench::cell_end();
     if (advancedOpen)
         ImGui::TreePop();
     absent.insert(absent.end(), absentAdvanced.begin(), absentAdvanced.end());
     if (!absent.empty())
     {
         ImGui::PushID(pointer.c_str());
-        bench::row_break();
-        ImGui::SetNextItemWidth(bench::room());
-        const bool more = bench::combo("##addfield", "More settings");
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+        const bool more = ImGui::BeginCombo("##addfield", "More settings");
         tips::show(tips::Id::InsMoreSettings);
         if (!more)
             RSR_TUT_TARGET("redirect.props.more");
@@ -2439,7 +2439,7 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
                     touched(u);
                 }
             }
-            bench::combo_end();
+            ImGui::EndCombo();
         }
         ImGui::PopID();
     }
@@ -2448,8 +2448,9 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
 /* Names of game assets of the package asset type a registry asset kind declares ("asset_type"), from the
    scene's packages and the game sound bank; nullptr with a plain reason while there is no list. */
 const std::vector<std::string> *asset_names(Ui &u, const V *kind, std::string &why);
+/* main: only what the clip needs, has or starts with, without the setting named `skip`. */
 void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::string &pointer,
-                  const std::vector<Problem> &list)
+                  const std::vector<Problem> &list, bool main = false, const std::string &skip = {})
 {
     auto &a = u.doc.GetAllocator();
     if (!clip.HasMember("params") || !clip["params"].IsObject())
@@ -2457,11 +2458,15 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
     V &params = clip["params"];
     const auto &m = ui::met();
     const V *reg = member(u.inspect, "registry");
-    if (type.params.empty())
+    if (type.params.empty() && !main)
         ImGui::TextDisabled("This clip has no settings.");
     for (auto &p : type.params)
     {
         const V &spec = *p.spec;
+        if (main && (p.name == skip || !(params.HasMember(p.name.c_str()) ||
+                                         (member(spec, "required") && spec["required"].IsTrue()) ||
+                                         (member(spec, "default") && !member(spec, "advanced")))))
+            continue;
         const auto kind = text_of(member(spec, "type"));
         const bool required = member(spec, "required") && spec["required"].IsTrue();
         const char *key = p.name.c_str();
@@ -2472,8 +2477,7 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
         std::string label = text_of(member(spec, "label"));
         if (label.empty())
             label = field_label(p.name);
-        const bool number = kind == "float" || kind == "int";
-        bench::prop((label + (required ? " *" : "")).c_str(), number || kind == "bool");
+        ui::prop_label((label + (required ? " *" : "")).c_str());
         /* the registry's help for the setting (help, else about); required ones say so */
         std::string help = tips::data(&spec);
         if (required && !help.empty())
@@ -2483,7 +2487,7 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
         const bool unverified = member(spec, "unverified") != nullptr;
         const float right = (present && !required ? m.icon_button + m.space_s : 0) + (unverified ? m.icon_button : 0) +
                             (kind == "vector" ? m.icon_button + m.space_s : 0);
-        ImGui::SetNextItemWidth(bench::room() - right);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - right);
         const V *dflt = member(spec, "default");
         auto commit = [&](V &&v, bool step) {
             if (step)
@@ -2491,12 +2495,23 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
             set_member(params, key, std::move(v), a);
             touched(u);
         };
-        if (kind == "float")
+        if (const auto unit = text_of(member(spec, "unit")); kind == "float" && !unit.empty())
         {
-            const bench::Numeral numeral(true);
+            /* a length of time runs up to the clip's own unless the registry gives an end */
+            const V *mn = member(spec, "min"), *mx = member(spec, "max");
+            const double lo = mn ? num(mn) : -std::numeric_limits<double>::infinity(),
+                         hi = mx ? num(mx) : std::numeric_limits<double>::infinity();
+            double x = present ? num(&params[key]) : num(dflt);
+            if (bench::slider("##t", x, mn ? lo : 0, mx ? hi : num(member(clip, "length")), lo, hi, 0,
+                              ("%.2f " + unit).c_str(), help))
+                commit(V(x), false);
+            track_history(u);
+        }
+        else if (kind == "float")
+        {
             double x = present ? num(&params[key]) : num(dflt);
             if (!present)
-                ImGui::PushStyleColor(ImGuiCol_Text, bench::dim());
+                ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
             if (ImGui::InputDouble("##f", &x, 0, 0, "%.4g"))
             {
                 if (auto *mn = member(spec, "min"))
@@ -2512,10 +2527,9 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
         }
         else if (kind == "int")
         {
-            const bench::Numeral numeral(true);
             int x = present ? int(num(&params[key])) : int(num(dflt));
             if (!present)
-                ImGui::PushStyleColor(ImGuiCol_Text, bench::dim());
+                ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
             if (ImGui::InputInt("##i", &x))
             {
                 if (auto *mn = member(spec, "min"))
@@ -2549,7 +2563,7 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
             tips::show(help);
             track_history(u);
             ImGui::SameLine(0, m.space_s);
-            const bool here = bench::act("##here", ui::Icon::Target);
+            const bool here = ui::icon_button("##here", ui::Icon::Target, nullptr);
             tips::show(tips::Id::InsUseActorPosition);
             if (here)
             {
@@ -2592,7 +2606,7 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
             const float pickW = listed ? ImGui::CalcTextSize(pickText).x + ImGui::GetStyle().FramePadding.x * 2 +
                                              ImGui::GetStyle().ItemSpacing.x
                                        : 0;
-            ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize(), bench::room() - pickW));
+            ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize(), ImGui::GetContentRegionAvail().x - pickW));
             if (ImGui::InputTextWithHint("##s", hint.c_str(), &cur))
                 commit(V(cur.c_str(), a), false);
             tips::show(help);
@@ -2618,7 +2632,7 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
                 }
                 ImGui::EndDisabled();
                 tips::show("Pick from the " + kindName + " names in the game files", {}, why);
-                if (names && bench::popup("asset-list"))
+                if (names && ImGui::BeginPopup("asset-list"))
                 {
                     if (ImGui::IsWindowAppearing())
                         ImGui::SetKeyboardFocusHere();
@@ -2655,7 +2669,7 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
                             tips::show(name);
                         }
                     ImGui::EndChild();
-                    bench::popup_end();
+                    ImGui::EndPopup();
                 }
             }
         }
@@ -2679,7 +2693,7 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
         if (unverified)
         {
             ImGui::SameLine(0, 0);
-            ui::icon(ui::Icon::Warning, bench::warn());
+            ui::icon(ui::Icon::Warning, ui::tok().warn);
             /* the registry's own plain reason this setting may not work in game */
             const V *uv = member(spec, "unverified");
             const auto reason = uv && uv->IsString() ? std::string(uv->GetString()) : std::string();
@@ -2688,7 +2702,7 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
         if (present && !required)
         {
             ImGui::SameLine(0, m.space_s);
-            const bool reset = bench::act("##reset", ui::Icon::Close);
+            const bool reset = ui::icon_button("##reset", ui::Icon::Close, nullptr);
             tips::show(tips::Id::InsReset);
             if (reset)
             {
@@ -2699,13 +2713,18 @@ void param_fields(Ui &u, V &clip, const ClipType &type, int track, const std::st
         }
         ImGui::PopID();
     }
-    bench::cell_end();
 }
 /* Whether the clip runs in game, in plain words; the worker's reasons and engine functions on hover. */
 void support_block(const ClipType &t)
 {
     const Tone tone = t.status == "supported" ? Tone::Ok : t.status == "partial" ? Tone::Warn : Tone::Err;
-    bench::stamp(support_text(t.status), tone);
+    const float side = ImGui::GetTextLineHeight();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy({side, side});
+    ui::draw_icon(ImGui::GetWindowDrawList(), tone == Tone::Ok ? ui::Icon::Check : ui::Icon::Warning,
+                  {p.x + side * .5f, p.y + side * .5f}, side, ui::tone_color(tone));
+    ImGui::SameLine(0, ui::met().space_s);
+    ImGui::TextDisabled("%s", support_text(t.status).c_str());
     std::string tip = t.status == "supported" ? std::string("This works in game") : support_text(t.status);
     for (auto &r : t.reasons)
         tip += "\n" + r;
@@ -2713,6 +2732,8 @@ void support_block(const ClipType &t)
 }
 bool clip_menu_items(Ui &u, int track, double at);
 bool compatible(Ui &u, const ClipType &t, int track, std::string *why);
+/* Whether a clip of this type works on that actor (empty: on the scene). */
+bool accepts(Ui &u, const ClipType &t, const std::string &actor, std::string *why);
 void placement_line(Ui &u, const std::string &id)
 {
     const V *p = placement_of(u, id);
@@ -3012,7 +3033,7 @@ bool model_picker(Ui &u, std::string &picked)
     tips::show(tips::Id::ModelSearch);
     ImGui::BeginChild("##models", {m.label_w * 5, m.row_h * 12});
     if (!list)
-        ImGui::TextDisabled("Loading models...");
+        ImGui::TextDisabled("Loading models");
     else
     {
         const auto &names = *list;
@@ -3069,7 +3090,7 @@ Custom actor_fields(Ui &u)
         const auto id = text_of(member(obj, "id"));
         if (!std::strcmp(key, "model"))
         {
-            bench::prop("Model");
+            ui::prop_label("Model");
             std::string value = text_of(member(obj, "model"));
             if (ImGui::InputTextWithHint("##model", "Default model", &value))
             {
@@ -3078,11 +3099,11 @@ Custom actor_fields(Ui &u)
             }
             tips::show(value.empty() ? std::string(tips::entry(tips::Id::Model).text) : tips::named(tips::Id::Model, value));
             track_history(u);
-            if (bench::link("Pick a model", ui::Icon::Search))
+            if (ui::link_button("Pick a model", ui::Icon::Search))
                 ImGui::OpenPopup("pick-model");
             tips::show(tips::Id::PickModel);
             RSR_TUT_TARGET("redirect.props.pick_model");
-            if (bench::popup("pick-model"))
+            if (ImGui::BeginPopup("pick-model"))
             {
                 std::string pick;
                 if (model_picker(u, pick))
@@ -3091,15 +3112,15 @@ Custom actor_fields(Ui &u)
                     set_text(u, obj, "model", pick);
                     touched(u);
                 }
-                bench::popup_end();
+                ImGui::EndPopup();
             }
             return true;
         }
         if (!std::strcmp(key, "parent"))
         {
-            bench::prop("Attached to");
+            ui::prop_label("Attached to");
             const auto current = text_of(member(obj, "parent"));
-            const bool open = bench::combo("##parent", current.empty() ? "None" : id_name(u, current).c_str());
+            const bool open = ImGui::BeginCombo("##parent", current.empty() ? "None" : id_name(u, current).c_str());
             tips::show(tips::Id::Parent);
             if (open)
             {
@@ -3128,7 +3149,7 @@ Custom actor_fields(Ui &u)
                         }
                         tips::show(class_label(u, text_of(member(row, "classname"))));
                     }
-                bench::combo_end();
+                ImGui::EndCombo();
             }
             return true;
         }
@@ -3137,9 +3158,9 @@ Custom actor_fields(Ui &u)
             const auto parent = text_of(member(obj, "parent"));
             if (parent.empty())
                 return true;
-            bench::prop("Attach point");
+            ui::prop_label("Attach point");
             const auto current = text_of(member(obj, "attachment"));
-            const bool open = bench::combo("##attachment", current.empty() ? "Center" : current.c_str(),
+            const bool open = ImGui::BeginCombo("##attachment", current.empty() ? "Center" : current.c_str(),
                                                 ImGuiComboFlags_HeightLarge);
             tips::show(tips::Id::Attachment);
             if (open)
@@ -3165,7 +3186,7 @@ Custom actor_fields(Ui &u)
                         }
                         tips::show(at.name);
                     }
-                bench::combo_end();
+                ImGui::EndCombo();
             }
             return true;
         }
@@ -3173,9 +3194,98 @@ Custom actor_fields(Ui &u)
     };
 }
 #include "universal_redirect_animpicker.inl"
+/* Whether the panel shows every setting of the selected clip. */
+bool &clip_more()
+{
+    static bool more = false;
+    return more;
+}
+/* Moves the selected clip to a track of that actor (empty: of the scene) with room for it at the same time; a track is
+   made when none has room. */
+void move_clip_to(Ui &u, const std::string &actor)
+{
+    const int from = u.sel.a, index = u.sel.b;
+    auto *c = u.sel.kind == Kind::Clip ? clips(u, from) : nullptr;
+    if (!c || index < 0 || unsigned(index) >= c->Size() || track_actor(u, from) == actor)
+        return;
+    const double start = num(member((*c)[unsigned(index)], "start")), end = start + num(member((*c)[unsigned(index)], "length"));
+    int target = -1;
+    auto *tracks = rows(u, "tracks");
+    for (unsigned i = 0; tracks && i < tracks->Size() && target < 0; ++i)
+        if (double lo, hi; track_actor(u, int(i)) == actor && clips(u, int(i)) && gap_at(u, int(i), start, lo, hi) && hi >= end)
+            target = int(i);
+    before(u);
+    if (target < 0)
+        target = add_track(u, actor, false);
+    auto &a = u.doc.GetAllocator();
+    c = clips(u, from); /* a new track moved the rows */
+    V moved(rapidjson::kObjectType);
+    moved.Swap((*c)[unsigned(index)]);
+    c->Erase(c->Begin() + index);
+    auto *to = clips(u, target);
+    to->PushBack(moved, a);
+    u.sel = {Kind::Clip, target, int(to->Size()) - 1};
+    touched(u);
+}
+/* The clip's main settings: who does it, when, for how long, and what its type needs. The rest is under More settings. */
+void clip_fields(Ui &u, V &clip, const ClipType &type, const std::string &pointer, const std::vector<Problem> &list)
+{
+    const int track = u.sel.a;
+    const std::string actor = track_actor(u, track), world = registry_label(u, "receivers", "world");
+    const double start = num(member(clip, "start")), length = num(member(clip, "length")), frame = 1 / fps(u);
+    double lo = 0, hi = 0;
+    if (!gap_at(u, track, start, lo, hi, u.sel.b)) /* clips that overlap in an older scene */
+        lo = 0, hi = std::numeric_limits<double>::infinity();
+    const double end = std::isfinite(hi) ? hi : std::max(duration(u), start + length);
+    bench::heading("Clip");
+    std::optional<std::string> moveTo;
+    ui::prop_label("Actor");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    const bool open = ImGui::BeginCombo("##clip-actor", actor.empty() ? world.c_str() : id_name(u, actor).c_str());
+    tips::show(tips::Id::PanelActor);
+    if (open)
+    {
+        auto choice = [&](const std::string &id, const std::string &label) {
+            std::string why;
+            const bool can = id == actor || accepts(u, type, id, &why);
+            if (ImGui::Selectable((label + "##" + id).c_str(), id == actor, can ? 0 : ImGuiSelectableFlags_Disabled) && id != actor)
+                moveTo = id;
+            tips::show(can ? label : why);
+        };
+        choice("", world);
+        if (auto *all = rows(u, "actors"))
+            for (auto &row : all->GetArray())
+                choice(text_of(member(row, "id")), id_name(u, text_of(member(row, "id"))));
+        ImGui::EndCombo();
+    }
+    auto time = [&](const char *key, double was, double barLo, double barHi, double least, double most, tips::Id tip) {
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        double x = was;
+        if (bench::slider(key, x, barLo, barHi, least, most, frame, "%.2f s", tips::entry(tip).text))
+        {
+            set_member(clip, key, V(x), u.doc.GetAllocator());
+            touched(u);
+        }
+    };
+    ui::prop_label("Start");
+    time("start", start, lo, std::max(lo, end - length), lo, hi - length, tips::Id::PanelStart);
+    ui::prop_label("Duration");
+    time("length", length, frame, end - start, frame, hi - start, tips::Id::PanelDuration);
+    param_fields(u, clip, type, track, pointer, list, true, sequence_param(u, type.type));
+    if (type.status != "supported")
+        support_block(type);
+    if (std::string why; !accepts(u, type, actor, &why))
+        ui::hint_box(why.c_str(), Tone::Warn);
+    for (auto &p : list)
+        if (p.path == pointer || p.path.starts_with(pointer + "/"))
+            ui::hint_box(p.message.c_str(), p.tone == Tone::Warn ? Tone::Warn : Tone::Err, ui::Icon::Warning);
+    if (moveTo)
+        move_clip_to(u, *moveTo); /* last: the clip moves */
+}
+void inspector_body(Ui &u, V *obj, const ClipType *type, const std::vector<Problem> &list);
+/* The panel of the selection: its name, its settings, and Delete pinned at the bottom. */
 void inspector(Ui &u, const std::vector<Problem> &list)
 {
-    const auto &m = ui::met();
     V *obj = selected(u);
     if (!obj)
     {
@@ -3184,51 +3294,81 @@ void inspector(Ui &u, const std::vector<Problem> &list)
     }
     if (!obj)
         return;
+    const float s = bench::sc(), h = ImGui::GetContentRegionAvail().y;
+    const bool scene = u.sel.kind == Kind::Project, clip = u.sel.kind == Kind::Clip;
+    const auto typeName = clip ? text_of(member(*obj, "type")) : std::string();
+    const ClipType *type = clip ? clip_type(u, typeName) : nullptr;
+    const Sel was = u.sel;
+    const float foot = scene ? 0 : (bench::kButtonH + 16) * s;
+    ImGui::BeginChild("##fields", {0, std::max(1.f, h - foot)});
+    ImGui::PushItemWidth(-FLT_MIN);
+    inspector_body(u, obj, type, list);
+    ImGui::PopItemWidth();
+    ImGui::EndChild();
+    if (scene)
+        return;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float y = at.y + foot - bench::kButtonH * s;
+    const std::string what = lower(kind_label(u, was.kind));
+    const bool remove = bench::button("##delete", ui::Icon::None, "Delete " + what, {at.x, y});
+    RSR_TUT_TARGET("redirect.panel.delete");
+    tips::show(tips::Id::InsDelete);
+    if (clip && type)
+    {
+        const std::string label = clip_more() ? "Main settings" : "More settings";
+        const float w = bench::button_width(label);
+        if (bench::button("##more", ui::Icon::None, label, {at.x + ImGui::GetWindowWidth() - 2 * (at.x - ImGui::GetWindowPos().x) - w, y}))
+            clip_more() = !clip_more();
+        RSR_TUT_CONTROL("redirect.panel.more");
+        tips::show(clip_more() ? tips::Id::PanelLess : tips::Id::PanelMore);
+    }
+    if (remove && u.sel == was)
+        delete_selected(u);
+}
+void inspector_body(Ui &u, V *obj, const ClipType *type, const std::vector<Problem> &list)
+{
     const auto pointer = sel_pointer(u.sel);
+    const auto typeName = text_of(member(*obj, "type"));
     auto items = [&](const char *key) -> const V * {
         auto *p = member(u.schema, "properties");
         auto *r = p ? member(*p, key) : nullptr;
         return r ? member(*r, "items") : nullptr;
     };
-    /* The clapperboard: a coloured band with who or what is selected, and its settings on the board. */
-    const auto typeName = u.sel.kind == Kind::Clip ? text_of(member(*obj, "type")) : std::string();
-    const ClipType *type = u.sel.kind == Kind::Clip ? clip_type(u, typeName) : nullptr;
-    bench::Band band{u.sel.kind == Kind::Project ? text_of(member(*obj, "name")) : where_text(u, u.sel),
-                     kind_label(u, u.sel.kind)};
-    band.icon = kind_icon(u.sel.kind);
-    band.color = bench::kViolet;
-    band.removable = u.sel.kind != Kind::Project;
-    if (u.sel.kind == Kind::Actor)
-    {
-        band.note = class_label(u, text_of(member(*obj, "classname")));
-        band.actor = text_of(member(*obj, "id"));
-    }
-    else if (u.sel.kind == Kind::Track || u.sel.kind == Kind::Clip)
-        band.actor = track_actor(u, u.sel.a);
-    if (type)
-    {
-        band.note = type->label;
-        band.color = bench::group_color(u, type->group);
-        if (const auto icon = bench::group_icon(u, type->group); icon != ui::Icon::None)
-            band.icon = icon;
-    }
-    const ImVec2 slate = ImGui::GetCursorScreenPos();
-    const float slateW = ImGui::GetContentRegionAvail().x;
-    bench::sticks(slate, slateW, u.playing);
-    const ImVec2 bandAt{slate.x, slate.y + bench::sticks_height(slateW)};
-    const bool removeIt = bench::band(u, bandAt, slateW, band);
-    if (band.removable)
-        tips::show(tips::Id::InsDelete);
-    if (removeIt)
-    {
-        delete_selected(u);
-        return;
-    }
-    const ImVec2 paper{slate.x, bandAt.y + 88 * bench::sc()};
     auto board = [&](const V &schema, const Custom &custom = {}, bool trackId = false) {
-        const bench::BoardScope scope(paper, slateW);
         schema_fields(u, *obj, schema, pointer, list, custom, trackId);
     };
+    /* what the panel is about */
+    {
+        std::string name = where_text(u, u.sel), note = kind_label(u, u.sel.kind);
+        auto icon = kind_icon(u.sel.kind);
+        if (u.sel.kind == Kind::Project)
+            name = text_of(member(*obj, "name"));
+        else if (u.sel.kind == Kind::Actor)
+            note = class_label(u, text_of(member(*obj, "classname")));
+        else if (u.sel.kind == Kind::Track)
+            name = track_title(u, u.sel.a);
+        else if (u.sel.kind == Kind::Clip)
+        {
+            name = clip_caption(u, u.sel.a, *obj, type);
+            if (type)
+            {
+                note = registry_label(u, "groups", type->group) + " clip";
+                if (const auto own = bench::group_icon(u, type->group); own != ui::Icon::None)
+                    icon = own;
+            }
+            if (const auto actor = track_actor(u, u.sel.a); !actor.empty())
+                note += " on " + id_name(u, actor);
+        }
+        bench::title(name, icon, note);
+    }
+    if (u.sel.kind == Kind::Clip && type && !clip_more())
+    {
+        const Sel was = u.sel;
+        clip_fields(u, *obj, *type, pointer, list);
+        if (u.sel == was && !sequence_param(u, typeName).empty() && !track_actor(u, was.a).empty())
+            animpicker_panel(u, true);
+        return;
+    }
     switch (u.sel.kind)
     {
     case Kind::Project:
@@ -3272,7 +3412,7 @@ void inspector(Ui &u, const std::vector<Problem> &list)
                 }
                 if (auto why = model_problem(pm); !why.empty())
                 {
-                    ui::hint_box(model.empty() ? "No model. Pick a model or a character preset."
+                    ui::hint_box(model.empty() ? "No model. Pick a model or an actor preset."
                                                : "Parts of this model could not be found.",
                                  model.empty() ? Tone::Warn : Tone::Neutral);
                     tips::show(why);
@@ -3281,7 +3421,7 @@ void inspector(Ui &u, const std::vector<Problem> &list)
                     if (auto *c = member(*pm, "candidates"); is_array(c) && !c->Empty())
                     {
                         std::string pick;
-                        bench::prop("Character preset");
+                        ui::prop_label("Actor preset");
                         if (settings_combo(u, "##pickais", pick, text_of(member(*obj, "classname"))) && !pick.empty())
                         {
                             before(u);
@@ -3297,7 +3437,7 @@ void inspector(Ui &u, const std::vector<Problem> &list)
                         hasTrack = true;
             if (!hasTrack)
             {
-                if (bench::link("Add a track", ui::Icon::Plus))
+                if (ui::link_button("Add a track", ui::Icon::Plus))
                     add_track(u, id);
                 tips::show(tips::Id::InsAddTrack);
             }
@@ -3308,11 +3448,11 @@ void inspector(Ui &u, const std::vector<Problem> &list)
         if (auto *it = items("tracks"))
             board(*it, {}, true);
         if (auto *c = member(*obj, "clips"); is_array(c))
-            ImGui::TextDisabled("%u clips", c->Size());
-        if (bench::combo("##addclip", "Add a clip at the playhead", ImGuiComboFlags_HeightLarge))
+            ImGui::TextDisabled("%s", (std::to_string(c->Size()) + (c->Size() == 1 ? " clip" : " clips")).c_str());
+        if (ImGui::BeginCombo("##addclip", "Add a clip at the playhead", ImGuiComboFlags_HeightLarge))
         {
             clip_menu_items(u, u.sel.a, u.time);
-            bench::combo_end();
+            ImGui::EndCombo();
         }
         tips::show(tips::Id::InsAddClip);
         RSR_TUT_TARGET("redirect.props.add_clip");
@@ -3329,8 +3469,8 @@ void inspector(Ui &u, const std::vector<Problem> &list)
         Custom custom = [&](const char *key, V &clip, const std::string &ptr) -> bool {
             if (!std::strcmp(key, "type"))
             {
-                bench::prop("Does");
-                const bool openType = bench::combo("##type", type ? type->label.c_str() : typeName.c_str(),
+                ui::prop_label("Does");
+                const bool openType = ImGui::BeginCombo("##type", type ? type->label.c_str() : typeName.c_str(),
                                                         ImGuiComboFlags_HeightLarge);
                 tips::show(tips::Id::InsClipType);
                 if (openType)
@@ -3366,14 +3506,13 @@ void inspector(Ui &u, const std::vector<Problem> &list)
                                 tips::clip(ct);
                             }
                     }
-                    bench::combo_end();
+                    ImGui::EndCombo();
                 }
                 field_marker(u, list, ptr);
                 return true;
             }
             if (!std::strcmp(key, "params"))
             {
-                bench::row_break();
                 const bool openSettings =
                     ImGui::TreeNodeEx("Settings", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth);
                 tips::show(tips::Id::InsSettings);
@@ -3430,18 +3569,18 @@ void inspector(Ui &u, const std::vector<Problem> &list)
         break;
     }
     }
-    /* Add animation: inline, for the selected character, its track or a clip on it. */
-    if (u.sel.kind == Kind::Actor || u.sel.kind == Kind::Track || u.sel.kind == Kind::Clip)
-    {
-        ImGui::Spacing();
-        animpicker_panel(u, m.row_h * 10);
-    }
+    /* The animations of the selected actor, to add at the playhead. */
+    if (u.sel.kind == Kind::Actor || (u.sel.kind == Kind::Track && !track_actor(u, u.sel.a).empty()))
+        animpicker_panel(u, false);
 }
 
 // ---------------------------------------------------------------- timeline
 bool compatible(Ui &u, const ClipType &t, int track, std::string *why)
 {
-    const auto actor = track_actor(u, track);
+    return accepts(u, t, track_actor(u, track), why);
+}
+bool accepts(Ui &u, const ClipType &t, const std::string &actor, std::string *why)
+{
     /* the registry's receivers help says which track a clip goes on */
     if ((t.receiver == "actor" && actor.empty()) || (t.receiver == "world" && !actor.empty()))
     {
@@ -3565,118 +3704,78 @@ void toggle_play(Ui &u)
     u.playing = !u.playing;
 }
 #include "universal_redirect_edit.inl"
+/* The timeline's commands besides the buttons over it, for the File menu and a right click on the ruler. */
+void timeline_commands(Ui &u)
+{
+    namespace kb = rsr::keys;
+    if (ImGui::MenuItem("Go to start", kb::label("redirect.to_start").c_str()))
+    {
+        u.time = 0;
+        u.playing = false;
+    }
+    RSR_TUT_CONTROL("redirect.timeline.start");
+    tips::show(tips::Id::TlStart);
+    if (ImGui::MenuItem("Fit whole scene"))
+    {
+        u.pxPerSec = 0;
+        u.scroll = 0;
+    }
+    RSR_TUT_CONTROL("redirect.timeline.fit");
+    tips::show(tips::Id::TlFit);
+    const bool snapped = ImGui::MenuItem("Snap", kb::label("redirect.snap").c_str(), &u.snap);
+    if (ui::tutorial::g_live)
+        ui::tutorial::detail::mark_group(RSR_TUT_FAMILY_("kit.icon_toggle.", Bool), "##snap", ImGui::GetItemRectMin(),
+                                         ImGui::GetItemRectMax(), snapped);
+    (void)RSR_TUT_BOOL_N("kit.icon_toggle.", "##snap", &u.snap);
+    tips::show(tips::Id::TlSnap);
+    ImGui::Separator();
+    const bool trackMenu = ImGui::BeginMenu("Add track");
+    RSR_TUT_CONTROL("redirect.timeline.add_track");
+    tips::show(tips::Id::TlAddTrack);
+    if (trackMenu)
+    {
+        if (ImGui::MenuItem(registry_label(u, "receivers", "world").c_str()))
+            add_track(u, "");
+        RSR_TUT_TARGET("redirect.timeline.add_track.scene");
+        tips::show(tips::Id::AddSceneTrack);
+        if (auto *a = rows(u, "actors"); a && !a->Empty())
+        {
+            ImGui::SeparatorText(registry_label(u, "receivers", "actor").c_str());
+            for (auto &row : a->GetArray())
+            {
+                auto id = text_of(member(row, "id"));
+                if (ImGui::MenuItem((id_name(u, id) + "##" + id).c_str()))
+                {
+                    add_track(u, id);
+                    break; /* the rows moved */
+                }
+                tips::show(tips::Id::TlAddActorTrack);
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Add marker"))
+        add_marker(u);
+    RSR_TUT_CONTROL("redirect.timeline.add_marker");
+    tips::show(tips::Id::AddMarker);
+}
+/* Sizes of the timeline at UI scale 1: the row of buttons, the ruler and 1 track. */
+constexpr float kControlRow = 60, kRuler = 26, kTrackRow = 56, kTrackHead = 172;
 void timeline(Ui &u, const std::vector<Problem> &list)
 {
     const auto &m = ui::met();
+    const auto &t = ui::tok();
     auto *d = ImGui::GetWindowDrawList();
     auto &io = ImGui::GetIO();
     const float s = bench::sc();
-    const auto smallType = bench::type(bench::Face::Saira, 16), strong = bench::type(bench::Face::Semi, 17);
+    const auto smallType = bench::type(bench::Face::Body, 15);
     const ImVec2 page = ImGui::GetWindowPos(), pageEnd{page.x + ImGui::GetWindowWidth(), page.y + ImGui::GetWindowHeight()};
-    bench::steel(page, pageEnd);
-    bench::fill(page, {pageEnd.x, page.y + 4 * s}, bench::rgb(0x24272b));
-    // Transport row.
-    {
-        const float y = page.y + 14 * s, h = 44 * s, gap = 8 * s;
-        float x = page.x + 16 * s;
-        if (bench::key("##start", ui::Icon::ChevronLeft, "", {x, y}))
-        {
-            u.time = 0;
-            u.playing = false;
-        }
-        tips::show(tips::Id::TlStart);
-        RSR_TUT_CONTROL("redirect.timeline.start");
-        x += h + gap;
-        const bool wasPlaying = u.playing;
-        const ImVec2 play{x, y}, playEnd{x + 72 * s, y + h};
-        if (bench::hit("##play", play, playEnd))
-            toggle_play(u);
-        bench::fill(bench::plate_shape(play, playEnd, 12 * s, 12 * s),
-                    ImGui::IsItemHovered() ? bench::rgb(0x7d6be6) : bench::kViolet);
-        ui::draw_icon(d, u.playing ? ui::Icon::Pause : ui::Icon::Play, {(play.x + playEnd.x) * .5f, y + h * .5f}, 26 * s,
-                      bench::kWhite);
-        tips::show(wasPlaying ? tips::Id::TlPause : tips::Id::TlPlay);
-        RSR_TUT_CONTROL("redirect.timeline.play");
-        x = playEnd.x + 16 * s;
-        /* The time, as wide as the longest one so nothing moves while it runs. */
-        const auto clock = bench::type(bench::Face::Stencil, 38), unit = bench::type(bench::Face::Body, 18);
-        char now[32], total[48];
-        std::snprintf(now, sizeof now, "%.2f", u.time);
-        std::snprintf(total, sizeof total, "s of %.2f s", duration(u));
-        char last[32];
-        std::snprintf(last, sizeof last, "%.2f", duration(u));
-        std::string widest = std::strlen(last) > std::strlen(now) ? last : now;
-        for (char &c : widest)
-            if (c >= '0' && c <= '9')
-                c = '0';
-        const float nowW = std::max(bench::width(clock, widest), bench::width(clock, std::string(now)));
-        const float timeW = nowW + gap + bench::width(unit, std::string(total));
-        ImGui::SetCursorScreenPos({x, y});
-        ImGui::Dummy({timeW, h});
-        tips::show(tips::named(tips::Id::TlTime, "Frame " + std::to_string(int(std::lround(u.time * fps(u))))));
-        bench::text(clock, {x, y}, h, bench::kWhite, now);
-        bench::text(unit, {x + nowW + gap, y + 4 * s}, h, bench::rgb(0xeef0f1), total);
-        x += timeW + 20 * s;
-        {
-            const ImVec2 at{x, y};
-            bool changed = false;
-            if (bench::key("##snap", ui::Icon::Magnet, "", at, u.snap))
-            {
-                u.snap = !u.snap;
-                changed = true;
-            }
-            tips::show(tips::Id::TlSnap);
-            if (ui::tutorial::g_live)
-                ui::tutorial::detail::mark_group(RSR_TUT_FAMILY_("kit.icon_toggle.", Bool), "##snap", at, {x + h, y + h},
-                                                 changed);
-            (void)RSR_TUT_BOOL_N("kit.icon_toggle.", "##snap", &u.snap);
-        }
-        x += h + gap;
-        if (bench::key("##fit", ui::Icon::Maximize, "", {x, y}))
-        {
-            u.pxPerSec = 0;
-            u.scroll = 0;
-        }
-        tips::show(tips::Id::TlFit);
-        RSR_TUT_CONTROL("redirect.timeline.fit");
-        x += h + 20 * s;
-        /* Their words go when the row has no room for them; the icons and tooltips stay. */
-        std::string track = "Add track", marker = "Add marker";
-        if (x + bench::key_width(ui::Icon::Plus, track) + gap + bench::key_width(ui::Icon::Flag, marker) >
-            pageEnd.x - 24 * s)
-            track = marker = "";
-        if (bench::key("##add-track", ui::Icon::Plus, track, {x, y}))
-            ImGui::OpenPopup("add-track");
-        tips::show(tips::Id::TlAddTrack);
-        RSR_TUT_CONTROL("redirect.timeline.add_track");
-        x += bench::key_width(ui::Icon::Plus, track) + gap;
-        if (ImGui::BeginPopup("add-track"))
-        {
-            if (ImGui::MenuItem(registry_label(u, "receivers", "world").c_str()))
-                add_track(u, "");
-            RSR_TUT_TARGET("redirect.timeline.add_track.scene");
-            tips::show(tips::Id::AddSceneTrack);
-            if (auto *a = rows(u, "actors"); a && !a->Empty())
-            {
-                ImGui::SeparatorText(registry_label(u, "receivers", "actor").c_str());
-                for (auto &row : a->GetArray())
-                {
-                    auto id = text_of(member(row, "id"));
-                    if (ImGui::MenuItem((id_name(u, id) + "##" + id).c_str()))
-                        add_track(u, id);
-                    tips::show(tips::Id::TlAddActorTrack);
-                }
-            }
-            ImGui::EndPopup();
-        }
-        if (bench::key("##add-marker", ui::Icon::Flag, marker, {x, y}))
-            add_marker(u);
-        tips::show(tips::Id::AddMarker);
-    }
+    bench::fill(page, pageEnd, t.panel);
+    bench::fill(page, {pageEnd.x, page.y + std::max(1.f, s)}, bench::aside());
 
-    const float headW = 200 * s, rulerH = 36 * s, cardW = 192 * s, cardH = 64 * s, laneH = 70 * s;
-    const ImVec2 origin{page.x + 16 * s, page.y + 68 * s};
-    const float width = std::max(1.f, pageEnd.x - 24 * s - origin.x), height = std::max(1.f, pageEnd.y - 8 * s - origin.y);
+    const float headW = kTrackHead * s, rulerH = kRuler * s, laneH = kTrackRow * s;
+    const ImVec2 origin{page.x + 16 * s, page.y + kControlRow * s};
+    const float width = std::max(1.f, pageEnd.x - 16 * s - origin.x), height = std::max(1.f, pageEnd.y - 8 * s - origin.y);
     const float laneX = origin.x + headW, laneW = std::max(1.f, width - headW);
     RSR_TUT_TARGET_RECT("redirect.timeline", origin, ImVec2(origin.x + width, origin.y + height));
     const double dur = std::max(duration(u), 1 / fps(u)), fit = std::max(1., double(laneW - m.space_xl)) / dur;
@@ -3708,29 +3807,72 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         u.scroll = std::max(0., u.scroll - w * m.label_w / u.pxPerSec);
     }
 
+    /* Zooms round the playhead when it is in sight, else round the middle. */
+    auto zoom = [&](double factor) {
+        double at = xOf(u.time) >= laneX && xOf(u.time) <= laneX + laneW ? u.time : timeOf(laneX + laneW * .5f);
+        const float x = xOf(at);
+        u.pxPerSec = std::clamp(u.pxPerSec * factor, minPx, maxPx);
+        u.scroll = std::max(0., at - (x - laneX) / u.pxPerSec);
+    };
+    // Play and the time at the left; undo and zoom at the right.
+    {
+        const float h = bench::kButtonH * s, y = page.y + 13 * s, gap = 12 * s;
+        float x = page.x + 16 * s;
+        const bool wasPlaying = u.playing;
+        if (bench::primary("##play", u.playing ? ui::Icon::Pause : ui::Icon::Play, "", {x, y}, {48 * s, h}))
+            toggle_play(u);
+        tips::show(wasPlaying ? tips::Id::TlPause : tips::Id::TlPlay);
+        RSR_TUT_CONTROL("redirect.timeline.play");
+        x += 48 * s + gap;
+        const auto clock = bench::type(bench::Face::Saira, 24), unit = bench::type(bench::Face::Body, 16);
+        char now[32], total[48];
+        std::snprintf(now, sizeof now, "%.2f", u.time);
+        std::snprintf(total, sizeof total, "/ %.2f s", duration(u));
+        const float nowW = bench::width(clock, std::string(now)), timeW = nowW + 6 * s + bench::width(unit, std::string(total));
+        ImGui::SetCursorScreenPos({x, y});
+        ImGui::Dummy({timeW, h});
+        tips::show(tips::named(tips::Id::TlTime, "Frame " + std::to_string(int(std::lround(u.time * fps(u))))));
+        bench::text(clock, {x, y}, h, bench::strong(), now);
+        bench::text(unit, {x + nowW + 6 * s, y + 2 * s}, h, t.dim, total);
+        const float used = x + timeW + gap;
+        const double wheel = rsr::runtime_setting("sequenceTimelineWheelZoom", 1.15), press = wheel * wheel * wheel;
+        x = pageEnd.x - 16 * s - bench::button_width("Zoom in");
+        const bool room = x - 2 * gap - bench::button_width("Zoom out") - bench::button_width("Undo") > used;
+        /* too narrow for the words: signs, with the words on hover */
+        const std::string in = room ? "Zoom in" : "+", out = room ? "Zoom out" : "-";
+        x = pageEnd.x - 16 * s - bench::button_width(in);
+        if (bench::button("##zoom-in", ui::Icon::None, in, {x, y}, u.pxPerSec < maxPx))
+            zoom(press);
+        RSR_TUT_CONTROL("redirect.timeline.zoom_in");
+        tips::show(tips::Id::TlZoomIn);
+        x -= gap + bench::button_width(out);
+        if (bench::button("##zoom-out", ui::Icon::None, out, {x, y}, u.pxPerSec > minPx))
+            zoom(1 / press);
+        RSR_TUT_CONTROL("redirect.timeline.zoom_out");
+        tips::show(tips::Id::TlZoomOut);
+        x -= gap + bench::button_width("Undo");
+        if (bench::button("##undo", ui::Icon::None, "Undo", {x, y}, !u.undo.empty()))
+            history_step(u, true);
+        RSR_TUT_CONTROL("redirect.timeline.undo");
+        tips::show(tips::Id::EditUndo);
+    }
+
     // Ruler.
     const float rulerEnd = origin.y + rulerH;
-    bench::gradient({{laneX, origin.y}, {laneX + laneW, origin.y}, {laneX + laneW, rulerEnd}, {laneX, rulerEnd}},
-                    {laneX, origin.y}, {laneX + laneW, rulerEnd}, 180, {{0, 0xdfe2e2}, {1, 0xa9afb2}});
+    const float hair = std::max(1.f, std::round(s));
     d->PushClipRect({laneX, origin.y}, {laneX + laneW, rulerEnd}, true);
-    const double step = nice_step(m.label_w * .66 / u.pxPerSec), minor = step / 5;
-    for (double s0 = std::floor(u.scroll / minor) * minor; s0 <= timeOf(laneX + laneW); s0 += minor)
+    const double step = nice_step(m.label_w * .66 / u.pxPerSec);
+    for (double tick = std::floor(u.scroll / step) * step; tick <= timeOf(laneX + laneW); tick += step)
     {
-        const float x = std::round(xOf(s0));
-        const bool major = std::abs(std::remainder(s0, step)) < minor * .01;
-        bench::fill({x, rulerEnd - (major ? 20 : 8) * s}, {x + (major ? 2 : 1) * s, rulerEnd}, bench::kTick);
-        if (major)
-        {
-            char l[32];
-            std::snprintf(l, sizeof l, "%g", std::round(s0 * 1000) / 1000);
-            bench::text(smallType, {x + 6 * s, origin.y + 2 * s}, 20 * s, bench::kTick, l);
-        }
+        const float x = std::round(xOf(tick));
+        char l[32];
+        std::snprintf(l, sizeof l, "%g s", std::round(tick * 1000) / 1000);
+        bench::fill({x, origin.y}, {x + hair, rulerEnd}, t.line);
+        bench::text(smallType, {x + 7 * s, origin.y - 2 * s}, rulerH, t.dim, l);
     }
-    if (xOf(dur) < laneX + laneW)
-        bench::fill({std::max(laneX, xOf(dur)), origin.y}, {laneX + laneW, rulerEnd}, IM_COL32(36, 39, 43, 110));
     if (auto *mk = rows(u, "markers"))
         for (unsigned i = 0; i < mk->Size(); ++i)
-            bench::flag({std::round(xOf(num(member((*mk)[i], "time")))), rulerEnd - 24 * s}, row_name(u, Kind::Marker, int(i)),
+            bench::flag({std::round(xOf(num(member((*mk)[i], "time")))), rulerEnd - 23 * s}, row_name(u, Kind::Marker, int(i)),
                         is_selected(u, Sel{Kind::Marker, int(i), -1}));
     /* The marker under the mouse: its flag, or its pole anywhere on the ruler; the one drawn last wins. */
     auto marker_at = [&](ImVec2 p) {
@@ -3740,7 +3882,7 @@ void timeline(Ui &u, const std::vector<Problem> &list)
             {
                 const float x = xOf(num(member((*mk)[i], "time")));
                 if (std::abs(x - p.x) < m.space_s ||
-                    (p.y >= rulerEnd - 24 * s && p.x >= x && p.x <= x + bench::flag_width(row_name(u, Kind::Marker, int(i)))))
+                    (p.y >= rulerEnd - 23 * s && p.x >= x && p.x <= x + bench::flag_width(row_name(u, Kind::Marker, int(i)))))
                     found = int(i);
             }
         return found;
@@ -3777,7 +3919,7 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         for (auto &g : tags)
         {
             const float x = xOf(g.time);
-            const ImU32 c = is_selected(u, Sel{g.kind, g.row, -1}) ? bench::kViolet : bench::kTick;
+            const ImU32 c = is_selected(u, Sel{g.kind, g.row, -1}) ? t.accent : t.dim;
             if (g.kind == Kind::Node)
                 d->AddQuadFilled({x, y - r}, {x + r, y}, {x, y + r}, {x - r, y}, c);
             else
@@ -3791,6 +3933,11 @@ void timeline(Ui &u, const std::vector<Problem> &list)
     ImGui::InvisibleButton("##ruler", {laneW, rulerH});
     RSR_TUT_TARGET("redirect.timeline.ruler");
     tips::show(marker_at(io.MousePos) >= 0 ? tips::Id::TlMarker : tips::Id::TlRuler);
+    if (ImGui::BeginPopupContextItem("ruler-menu"))
+    {
+        timeline_commands(u);
+        ImGui::EndPopup();
+    }
     if (ImGui::IsItemActivated())
     {
         u.dragMarker = marker_at(io.MousePos);
@@ -3841,7 +3988,8 @@ void timeline(Ui &u, const std::vector<Problem> &list)
     auto *ld = ImGui::GetWindowDrawList();
     auto *tr = rows(u, "tracks");
     const int count = tr ? int(tr->Size()) : 0;
-    const ImVec2 top{origin.x, ImGui::GetCursorScreenPos().y + 6 * s};
+    const ImVec2 top{origin.x, ImGui::GetCursorScreenPos().y};
+    const float clipTop = 8 * s, clipH = 42 * s;
     const float edge = m.space_s;
     int hoverLane = -1;
     for (int ti = 0; ti < count; ++ti)
@@ -3855,25 +4003,29 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         const bool trackSel = is_selected(u, Sel{Kind::Track, ti, -1});
         const bool muted = track.HasMember("muted") && track["muted"].IsBool() && track["muted"].GetBool();
         const auto actor = text_of(member(track, "actor"));
-        const bool inView = ImGui::IsRectVisible({origin.x, y}, {origin.x + width, y + cardH});
-        const ImVec2 card{origin.x, y}, cardEnd{origin.x + cardW, y + cardH};
-        const bool chosen = bench::hit("##head", card, {cardEnd.x - 44 * s, cardEnd.y});
+        const bool inView = ImGui::IsRectVisible({origin.x, y}, {origin.x + width, y + laneH});
+        const ImVec2 card{origin.x, y}, cardEnd{laneX, y + laneH};
+        /* who the track belongs to; the eye shows while the mouse is on the track, and stays when it is off */
+        const bool eyeShown = muted || (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+                                        ImGui::IsMouseHoveringRect(card, cardEnd));
+        const ImVec2 eye{cardEnd.x - 38 * s, y + 13 * s}, eyeEnd{cardEnd.x - 8 * s, y + 43 * s};
+        const bool chosen = bench::hit("##head", card, {eye.x, cardEnd.y});
         if (inView)
         {
-            /* The cast card: who the track belongs to. */
-            const auto shape = bench::plate_shape(card, cardEnd, 12 * s);
-            bench::bone(shape, card, cardEnd);
-            bench::portrait(u, actor, actor.empty() ? ui::Icon::Sequence : kind_icon(Kind::Actor), card,
-                            {card.x + 60 * s, cardEnd.y}, trackSel ? bench::kViolet : bench::kSlab);
-            const float left = card.x + 66 * s, right = cardEnd.x - 42 * s;
-            const auto *own = member(track, "clips");
-            const unsigned clipCount = is_array(own) ? own->Size() : 0;
-            bench::text_within(bench::type(bench::Face::Semi, 18), {left, y + 9 * s}, 24 * s, right, bench::kInk,
-                               track_title(u, ti));
-            bench::text_within(bench::type(bench::Face::Body, 16), {left, y + 33 * s}, 21 * s, right, bench::kInkDim,
-                               std::to_string(clipCount) + (clipCount == 1 ? " clip" : " clips"));
-            if (trackSel)
-                bench::fill({card.x, cardEnd.y - 4 * s}, cardEnd, bench::kViolet);
+            if (trackSel || ImGui::IsItemHovered())
+                bench::fill({card.x, y + 4 * s}, {laneX - 6 * s, cardEnd.y - 4 * s}, trackSel ? t.accent_soft : t.raised,
+                            5 * s);
+            bench::fill({origin.x, y}, {origin.x + width, y + hair}, bench::dark() ? bench::rgb(0x2b2e34) : t.line);
+            const auto group = actor.empty() ? track_group(u, ti) : std::string();
+            const auto sign = group.empty() ? ui::Icon::None : bench::group_icon(u, group);
+            bench::thumb(u, actor,
+                         !actor.empty()                ? kind_icon(Kind::Actor)
+                         : sign != ui::Icon::None ? sign
+                                                       : ui::Icon::Sequence,
+                         {card.x, y + 8 * s}, 40 * s);
+            bench::text_within(bench::type(bench::Face::Body, 18), {card.x + 50 * s, y}, laneH,
+                               eyeShown ? eye.x : cardEnd.x - 10 * s,
+                               ui::with_alpha(trackSel ? bench::strong() : t.text, muted ? .5f : 1.f), track_title(u, ti));
         }
         /* The mouse picks on press; the release that ends the same click must not toggle it again. */
         if (ImGui::IsItemClicked() || (chosen && !ImGui::IsMouseReleased(ImGuiMouseButton_Left)))
@@ -3882,6 +4034,13 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         bool deleted = false;
         if (ImGui::BeginPopupContextItem("head-menu"))
         {
+            if (ImGui::MenuItem(muted ? "Turn on" : "Turn off"))
+            {
+                before(u);
+                set_member(track, "muted", V(!muted), u.doc.GetAllocator());
+                touched(u);
+            }
+            tips::show(muted ? tips::Id::TlUnmute : tips::Id::TlMute);
             const bool addOpen = ImGui::BeginMenu("Add a clip at the playhead");
             tips::show(tips::Id::AddClip);
             if (addOpen)
@@ -3903,14 +4062,13 @@ void timeline(Ui &u, const std::vector<Problem> &list)
             ImGui::PopID();
             break;
         }
-        const ImVec2 eye{cardEnd.x - 40 * s, y + 14 * s}, eyeEnd{cardEnd.x - 4 * s, y + 50 * s};
         const bool toggled = bench::hit("##mute", eye, eyeEnd);
-        if (inView)
+        if (inView && (eyeShown || ImGui::IsItemFocused()))
         {
             if (ImGui::IsItemHovered())
-                bench::fill(eye, eyeEnd, IM_COL32(0, 0, 0, 34), 4 * s);
+                bench::fill(eye, eyeEnd, t.hover, 4 * s);
             ui::draw_icon(ld, muted ? ui::Icon::EyeOff : ui::Icon::Eye, {(eye.x + eyeEnd.x) * .5f, (eye.y + eyeEnd.y) * .5f},
-                          20 * s, muted ? bench::kRed : bench::rgb(0x55585a));
+                          18 * s, muted ? t.warn : t.dim);
         }
         if (toggled)
         {
@@ -3921,7 +4079,7 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         tips::show(muted ? tips::Id::TlUnmute : tips::Id::TlMute);
         // Lane.
         ImGui::SetCursorScreenPos({laneX, y});
-        ImGui::InvisibleButton("##lane", {laneW, cardH},
+        ImGui::InvisibleButton("##lane", {laneW, laneH},
                                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
         animpicker_lane_drop(u, ti, timeOf(io.MousePos.x));
         if (ImGui::IsItemHovered())
@@ -4021,13 +4179,12 @@ void timeline(Ui &u, const std::vector<Problem> &list)
             tips::show(tips::Id::EditDelete);
             ImGui::EndPopup();
         }
-        // The film strip and its clips.
+        // The clips of the track.
         c = clips(u, ti);
         if (inView)
         {
-            ld->PushClipRect({laneX, y}, {laneX + laneW, y + cardH}, true);
-            bench::film({laneX, y}, {laneX + laneW, y + cardH}, float(u.scroll * u.pxPerSec));
-            /* 2 passes: the selected clips lie on top, with their shadow. */
+            ld->PushClipRect({laneX, y}, {laneX + laneW, y + laneH}, true);
+            /* 2 passes: the selected clips lie on top. */
             for (int pass = 0; c && pass < 2; ++pass)
                 for (unsigned j = 0; j < c->Size(); ++j)
                 {
@@ -4036,38 +4193,37 @@ void timeline(Ui &u, const std::vector<Problem> &list)
                         continue;
                     auto &clip = (*c)[j];
                     const double s0 = num(member(clip, "start")), len = num(member(clip, "length"));
-                    const float x0 = xOf(s0), x1 = std::max(x0 + 2.f, xOf(s0 + len));
+                    const float x0 = std::round(xOf(s0)), x1 = std::max(x0 + 2.f, std::round(xOf(s0 + len)) - hair);
                     if (x1 < laneX || x0 > laneX + laneW)
                         continue;
                     const ClipType *type = clip_type(u, text_of(member(clip, "type")));
-                    const ImVec2 a{x0, y + (sel ? 8 : 14) * s}, b{x1, y + (sel ? 56 : 50) * s};
-                    const ImU32 paint = bench::group_color(u, type ? type->group : std::string()),
-                                ink = bench::text_on(paint);
+                    const ImVec2 a{x0, y + clipTop}, b{x1, y + clipTop + clipH};
                     /* what keeps it from working: its type, or a problem found in it */
                     const Tone found = worst(list, "/tracks/" + std::to_string(ti) + "/clips/" + std::to_string(j));
                     const bool bad = !type || type->status == "unsupported" || found == Tone::Err || found == Tone::Accent;
                     const bool doubtful = !bad && (type->status == "partial" || found == Tone::Warn);
-                    if (sel)
-                        bench::shadow(a, b, 0);
-                    bench::fill(a, b, paint);
-                    if (bad || doubtful)
-                        bench::stripes({a.x, b.y - 7 * s}, b, 7, 14, bad ? bench::kRed : bench::kGold, true);
-                    bench::fill(a, {std::min(b.x, a.x + 6 * s), b.y}, IM_COL32(0, 0, 0, 77));
+                    const bool over = hoverLane == ti && !u.drag && io.MousePos.x >= a.x && io.MousePos.x <= b.x;
+                    const ImU32 ink = ui::with_alpha(sel ? t.on_accent : t.text, muted ? .45f : 1.f),
+                                sign = sel ? ink : ui::with_alpha(t.dim, muted ? .45f : 1.f);
+                    bench::fill(a, b, ui::with_alpha(sel ? t.accent : over ? t.hover : t.raised, muted ? .5f : 1.f), 4 * s);
                     const std::string name = clip_caption(u, ti, clip, type);
-                    float left = a.x + 14 * s;
-                    const auto icon = type ? bench::group_icon(u, type->group) : ui::Icon::None;
-                    if (icon != ui::Icon::None && b.x - left > bench::width(strong, name) + 34 * s)
+                    const auto face = bench::type(sel ? bench::Face::Semi : bench::Face::Body, 18);
+                    /* a clip scrolled out at the left keeps its name in sight */
+                    float left = std::max(a.x, laneX) + 12 * s, right = b.x - 8 * s;
+                    if ((bad || doubtful) && right - left > 22 * s)
                     {
-                        ui::draw_icon(ld, icon, {left + 9 * s, (a.y + b.y) * .5f}, 18 * s, ink);
-                        left += 26 * s;
+                        ui::draw_icon(ld, ui::Icon::Warning, {right - 9 * s, (a.y + b.y) * .5f}, 18 * s,
+                                      sel ? ink : bad ? t.err : t.warn);
+                        right -= 24 * s;
                     }
-                    if (b.x - left > 8 * s)
-                        bench::text_within(strong, {left, a.y}, b.y - a.y, b.x - 6 * s, ink, name);
-                    if (muted)
-                        bench::fill(a, b, IM_COL32(201, 196, 181, 150));
-                    if (sel || bad)
-                        ld->AddRect({a.x - 1.5f * s, a.y - 1.5f * s}, {b.x + 1.5f * s, b.y + 1.5f * s},
-                                    sel ? bench::kWhite : bench::kRed, 0, 0, 3 * s);
+                    const auto icon = type ? bench::group_icon(u, type->group) : ui::Icon::None;
+                    if (icon != ui::Icon::None && right - left > 18 * s)
+                    {
+                        ui::draw_icon(ld, icon, {left + 9 * s, (a.y + b.y) * .5f}, 18 * s, sign);
+                        left += 27 * s;
+                    }
+                    if (right - left > 8 * s)
+                        bench::text_within(face, {left, a.y}, clipH, right, ink, name);
                 }
             ld->PopClipRect();
         }
@@ -4118,7 +4274,7 @@ void timeline(Ui &u, const std::vector<Problem> &list)
             if (u.drag == 1 && hoverLane >= 0 && hoverLane != u.dragTrack)
             {
                 const float y = top.y + hoverLane * laneH;
-                ld->AddRect({xOf(s0), y + 8 * s}, {xOf(s0 + len), y + 56 * s}, bench::kWhite, 0, 0, 3 * s);
+                ld->AddRect({xOf(s0), y + clipTop}, {xOf(s0 + len), y + clipTop + clipH}, t.accent, 4 * s, 0, 2 * s);
             }
         }
         else
@@ -4152,41 +4308,35 @@ void timeline(Ui &u, const std::vector<Problem> &list)
     if (count == 0)
     {
         ImGui::SetCursorScreenPos({laneX, top.y + m.space_s});
-        ImGui::PushStyleColor(ImGuiCol_Text, bench::kWhite);
-        ImGui::TextWrapped("No tracks yet. Add a character or object, then use Add track to give it a track; clips on it make it "
-                           "move, animate, talk or play effects. The Scene track holds camera, effects and script clips.");
+        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
+        ImGui::TextWrapped("No tracks yet. Use Add to place an actor. It comes with its own track, and clips on that track make "
+                           "it move, animate, talk or play effects.");
         ImGui::PopStyleColor();
     }
     ImGui::Dummy({1, m.space_s});
-    /* Over the strips: past the end, the marker poles and the playhead. */
+    /* Over the tracks: past the end, the marker lines and the playhead. */
     const float childTop = ImGui::GetWindowPos().y, childEnd = childTop + ImGui::GetWindowHeight();
-    const float strips = std::min(childEnd, top.y + count * laneH - (laneH - cardH));
+    const float tracksEnd = std::min(childEnd, top.y + count * laneH);
     ld->PushClipRect({laneX, childTop}, {laneX + laneW, childEnd}, true);
     if (count && xOf(dur) < laneX + laneW)
-        bench::fill({std::max(laneX, xOf(dur)), childTop}, {laneX + laneW, strips}, IM_COL32(36, 39, 43, 110));
+        bench::fill({std::max(laneX, xOf(dur)), childTop}, {laneX + laneW, tracksEnd}, ui::with_alpha(t.bg, .55f));
     if (auto *mk = rows(u, "markers"))
         for (unsigned i = 0; i < mk->Size(); ++i)
         {
             const float x = std::round(xOf(num(member((*mk)[i], "time"))));
-            bench::fill({x, childTop}, {x + 2 * s, childEnd},
-                        is_selected(u, Sel{Kind::Marker, int(i), -1}) ? bench::kWhite : bench::kGold);
+            bench::fill({x, childTop}, {x + hair, childEnd},
+                        is_selected(u, Sel{Kind::Marker, int(i), -1}) ? t.accent : t.dim);
         }
-    const float px = xOf(u.time);
-    const bool headShown = px >= laneX && px <= laneX + laneW;
-    if (headShown)
-        bench::fill({px - 2 * s, childTop}, {px + 2 * s, childEnd}, bench::kWhite);
+    const float px = std::round(xOf(u.time));
+    const bool headShown = px >= laneX - 1 && px <= laneX + laneW;
     ld->PopClipRect();
+    if (headShown)
+        bench::fill({px, childTop}, {px + 2 * s, childEnd}, bench::strong());
     ImGui::EndChild();
     if (headShown)
     {
-        /* its flag carries the time */
-        char at[32];
-        std::snprintf(at, sizeof at, "%.2f", u.time);
-        const auto numerals = bench::type(bench::Face::Saira, 18);
-        const float w = bench::width(numerals, std::string(at)), half = std::max(32 * s, w * .5f + 8 * s);
-        bench::fill({{px - half, origin.y}, {px + half, origin.y}, {px + half, origin.y + 26 * s},
-                     {px, rulerEnd}, {px - half, origin.y + 26 * s}}, bench::kViolet);
-        bench::text(numerals, {px - w * .5f, origin.y}, 27 * s, bench::kWhite, at);
+        bench::fill({px, origin.y}, {px + 2 * s, rulerEnd}, bench::strong());
+        bench::fill({px - 6 * s, origin.y}, {px + 8 * s, origin.y + 10 * s}, bench::strong(), 2 * s);
     }
 }
 
@@ -4939,6 +5089,23 @@ struct Handle
     const struct Marked *marker = nullptr; /* its ReBuild marker (no model of its own) */
 };
 #include "universal_redirect_markers.inl"
+/* The head of a pane that is not the selection's: its name, and the way back. */
+void pane_head(Ui &u, const char *label, ui::Icon icon, const std::string &note)
+{
+    const float s = bench::sc();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float full = ImGui::GetContentRegionAvail().x;
+    bench::title(label, icon, note);
+    const ImVec2 after = ImGui::GetCursorScreenPos(), a{p.x + full - 30 * s, p.y}, b{p.x + full, p.y + 30 * s};
+    if (bench::hit("##pane-back", a, b))
+        u.tab = PaneProperties;
+    RSR_TUT_CONTROL("redirect.pane.back");
+    tips::show(tips::Id::PanelBack);
+    if (ImGui::IsItemHovered())
+        bench::fill(a, b, ui::tok().hover, 4 * s);
+    ui::draw_icon(ImGui::GetWindowDrawList(), ui::Icon::Close, {(a.x + b.x) * .5f, (a.y + b.y) * .5f}, 16 * s, ui::tok().dim);
+    ImGui::SetCursorScreenPos(after);
+}
 #include "universal_redirect_add.inl"
 #include "universal_redirect_gizmo.inl"
 #include "universal_redirect_tutorial.inl"
@@ -5030,7 +5197,7 @@ void viewport(Ui &u, State &s)
             const std::string label = row_name(u, Kind::Actor, int(i));
             if (ref.empty())
             {
-                notes.push_back({label + " has no model yet. Pick one in Properties.", t.warn});
+                notes.push_back({label + " has no model yet. Select it to pick one.", t.warn});
                 continue;
             }
             // A located package asset when the package preview names the same model.
@@ -5307,7 +5474,9 @@ void viewport(Ui &u, State &s)
                         {
                             const double local =
                                 time - num(member(*sg, "start_time")) + num(member(*sg, "initial_time"));
-                            const bool loop = idle || move || animation_info(*c.clip).looping;
+                            const V *again = member(*sg, "loop"); /* the clip's own Loop setting */
+                            const bool loop = idle || move || animation_info(*c.clip).looping ||
+                                              (again && again->IsBool() && again->GetBool());
                             pose = sampled_pose(c.clip, local, loop);
                             if (auto *own = member(*sg, "use_ref_attachment");
                                 own && own->IsBool() && own->GetBool())
@@ -5601,9 +5770,26 @@ void viewport(Ui &u, State &s)
                 if (read3(member(c, "origin"), o))
                 {
                     read3(member(c, "angles"), g);
+                    /* A camera that follows an actor carries along when the actor is held by, or plays against,
+                       another one: the preview data only knows the actor's own path. */
+                    if (const auto target = text_of(member(c, "follow")); actor_row(u, target))
+                    {
+                        const double at = num(member(c, "follow_time"));
+                        double p[3]{}, a[3]{};
+                        read3(member(*actor_row(u, target), "origin"), p);
+                        read3(member(*actor_row(u, target), "angles"), a);
+                        actor_at(u, target, at, p, a, nullptr);
+                        const auto own = actor_world(p, a), now = world_at(target, at, nullptr);
+                        const auto yaw = [](const PreviewMatrix &w) { return std::atan2(double(w[4]), double(w[0])); };
+                        const double turn = yaw(now) - yaw(own), dx = o[0] - p[0], dy = o[1] - p[1];
+                        o[0] = now[3] + dx * std::cos(turn) - dy * std::sin(turn);
+                        o[1] = now[7] + dx * std::sin(turn) + dy * std::cos(turn);
+                        o[2] += now[11] - own[11];
+                        g[1] += turn * 180 / std::numbers::pi;
+                    }
                     const double fov = num(member(c, "fov"), 0);
                     notes.push_back({"Camera: " + text_of(member(c, "clip")), t.text});
-                    const auto key = dump(c);
+                    const auto key = dump(c) + std::format(" {:.3f} {:.3f} {:.3f} {:.3f}", o[0], o[1], o[2], g[1]);
                     if (key != vp.cameraKey)
                     {
                         set_scene_camera_pose(vp.scene, {float(o[0]), float(o[1]), float(o[2])},
@@ -5868,7 +6054,7 @@ void viewport(Ui &u, State &s)
     // Overlay: what the data lacks, then the events active at the playhead.
     d->PushClipRect(mn, mx, true);
     const float px = bench::sc();
-    float oy = mn.y + (u.playing ? 40 : 84) * px; /* below the tools. Notes wrap inside the viewport so long paths stay readable. */
+    float oy = mn.y + (u.playing ? 40 : 64) * px; /* below the buttons. Notes wrap inside the viewport so long paths stay readable. */
     auto overlay = [&](const std::string &text, ImU32 col) {
         const float wrap = std::max(1.f, size.x - 2 * m.space_m);
         d->AddText(font, m.type_small, {mn.x + m.space_m, oy}, col, text.c_str(), nullptr, wrap);
@@ -5915,7 +6101,7 @@ void viewport(Ui &u, State &s)
         }
     }
     /* The clips running now, stacked in the bottom left corner. */
-    std::vector<std::pair<std::string, ImU32>> running;
+    std::vector<std::string> running;
     if (u.hasPreview)
         if (auto *ev = member(u.preview, "events"); is_array(ev))
             for (auto &e : ev->GetArray())
@@ -5928,8 +6114,7 @@ void viewport(Ui &u, State &s)
                     const ClipType *type = clip_type(u, kind);
                     const std::string name = type ? type->label : field_label(kind);
                     auto actor = text_of(member(e, "actor"));
-                    running.push_back({actor.empty() ? name : name + " on " + id_name(u, actor),
-                                       bench::group_color(u, type ? type->group : std::string())});
+                    running.push_back(actor.empty() ? name : name + " on " + id_name(u, actor));
                     // In the view: at the event's own origin (effects), else at its actor.
                     double w[3]{}, ang[3]{};
                     const V *prm = member(e, "params");
@@ -5947,10 +6132,10 @@ void viewport(Ui &u, State &s)
                 }
             }
     {
-        const float left = mn.x + (u.playing ? 64 : 16) * px, step = 38 * px;
-        float y = mx.y - (u.playing ? 52 : 16) * px - 32 * px;
+        const float left = mn.x + (u.playing ? 64 : 16) * px, step = 36 * px;
+        float y = mx.y - (u.playing ? 52 : 16) * px - 30 * px;
         for (auto it = running.rbegin(); it != running.rend(); ++it, y -= step)
-            bench::chip({left, y}, it->second, it->first);
+            bench::view_label({left, y}, *it);
     }
     playback_overlay(u, d, mn, mx, overlay); /* effects and subtitles of the active clips */
     // Placed things drawn the way ReBuild draws entities: a marker's outline in a shade of its class colour (a zone's
@@ -5975,7 +6160,30 @@ void viewport(Ui &u, State &s)
             const bool chosen = is_selected(u, Sel{h.kind, h.row, -1});
             const float alpha = h.visible ? 1.f : .5f;
             const auto *mk = h.marker ? &h.marker->marker : nullptr;
-            if (h.box && (mk || chosen))
+            /* The selected actor stands in a ring on the ground. */
+            const bool ring = chosen && h.kind == Kind::Actor && h.box && !mk;
+            if (ring)
+            {
+                const double cx = (h.lo[0] + h.hi[0]) * .5, cy = (h.lo[1] + h.hi[1]) * .5,
+                             r = std::max(h.hi[0] - h.lo[0], h.hi[1] - h.lo[1]) * .5;
+                constexpr int kSteps = 48;
+                ImVec2 last;
+                bool had = false;
+                for (int n = 0; n <= kSteps; ++n)
+                {
+                    const double turn = 2 * IM_PI * n / kSteps;
+                    const double l[3]{cx + std::cos(turn) * r, cy + std::sin(turn) * r, h.lo[2]};
+                    double w[3];
+                    ImVec2 at;
+                    place(h.world, l, w);
+                    const bool has = project(w, at);
+                    if (had && has)
+                        d->AddLine(last, at, ui::with_alpha(t.accent, alpha), 2 * px);
+                    last = at;
+                    had = has;
+                }
+            }
+            if (h.box && !ring && (mk || chosen))
             {
                 ImVec2 q[8];
                 bool all = true;
@@ -6009,11 +6217,7 @@ void viewport(Ui &u, State &s)
             /* The name above it (ReBuild labels its markers above the box); a playing scene shows none. */
             if (u.playing)
                 continue;
-            const ImVec2 ts = font->CalcTextSizeA(m.type_small, FLT_MAX, 0, h.name.c_str());
-            const ImVec2 at{h.top.x - ts.x * .5f, h.top.y - ts.y - m.space_s};
-            bench::fill({at.x - 8 * px, at.y - 3 * px}, {at.x + ts.x + 8 * px, at.y + ts.y + 3 * px},
-                        chosen ? bench::kViolet : IM_COL32(27, 28, 32, 217));
-            d->AddText(font, m.type_small, at, ui::with_alpha(bench::kWhite, alpha), h.name.c_str());
+            bench::view_label({h.top.x - bench::view_label_width(h.name) * .5f, h.top.y - (30 + 8) * px}, h.name, chosen, alpha);
         }
         /* The armed Add pick where it would land: its ReBuild marker in the accent, its name above. */
         if (auto &adding = add_state(); adding.over && !adding.armed.label.empty())
@@ -6034,17 +6238,15 @@ void viewport(Ui &u, State &s)
                     for (int bit = 1; bit < 8; bit <<= 1)
                         if (!(n & bit))
                             d->AddLine(q[n], q[n | bit], t.accent, line * 2);
-                const ImVec2 ts = font->CalcTextSizeA(m.type_small, FLT_MAX, 0, adding.armed.label.c_str());
                 const ImVec2 top{(q[4].x + q[7].x) * .5f, std::min({q[4].y, q[5].y, q[6].y, q[7].y})};
-                d->AddText(font, m.type_small, {top.x - ts.x * .5f, top.y - ts.y - m.space_s}, t.accent,
-                           adding.armed.label.c_str());
+                bench::view_label({top.x - bench::view_label_width(adding.armed.label) * .5f, top.y - (30 + 8) * px},
+                                  adding.armed.label, true);
             }
         }
         if (vp.scene)
             sequence_gizmo_draw(u, sequence_gizmo_state(), marks, vp.scene, mn, mx,
                                 ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(mn, mx), d);
     }
-    const float strip = (6 + 8 + 3 * 44 + 2 * 4 + 8 + 44 + 6) * px + bench::key_width(ui::Icon::Plus, "Add");
     if (u.playing)
     {
         /* viewfinder corners */
@@ -6059,7 +6261,7 @@ void viewport(Ui &u, State &s)
     }
     if (const auto &armed = add_state().armed.label; u.tab == PaneAdd && !armed.empty())
     {
-        /* What a click does now, on a plate over the view; under the tools when there is no room beside them. */
+        /* What a click does now, on a plate over the view, under the buttons. */
         const auto face = bench::type(bench::Face::Semi, 18);
         const float line = 26 * px;
         const auto lines = bench::wrap(face, "Click in the view to place " + armed + ". Shift keeps placing, Esc stops.",
@@ -6069,40 +6271,35 @@ void viewport(Ui &u, State &s)
             w = std::max(w, bench::width(face, l));
         w += 40 * px;
         const float h = line * float(lines.size()) + 18 * px, x = mn.x + (size.x - w) * .5f;
-        const ImVec2 a{x, mn.y + (!u.playing && x < mn.x + 24 * px + strip ? 84 : 16) * px}, e{a.x + w, a.y + h};
-        bench::bone(bench::plate_shape(a, e, 12 * px), a, e);
+        const ImVec2 a{x, mn.y + (u.playing ? 16 : 64) * px}, e{a.x + w, a.y + h};
+        bench::fill(a, e, bench::plate_paint(), 4 * px);
         for (std::size_t n = 0; n < lines.size(); ++n)
-            bench::text(face, {a.x + 20 * px, a.y + 9 * px + line * float(n)}, line, bench::kInk, lines[n]);
+            bench::text(face, {a.x + 20 * px, a.y + 9 * px + line * float(n)}, line, bench::strong(), lines[n]);
     }
     d->PopClipRect();
     if (u.playing)
         return;
-    /* The tools lie on the view. What goes into the scene is picked in the Add tab, then placed here. */
-    ImGui::SetCursorScreenPos({mn.x + 16 * px, mn.y + 16 * px});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(27, 28, 32, 235));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6 * px);
-    const bool tools = ImGui::BeginChild("view-tools", {strip, 56 * px}, ImGuiChildFlags_None,
-                                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-    if (tools)
-    {
-        const ImVec2 o = ImGui::GetWindowPos();
-        float x = o.x + 6 * px;
-        const float y = o.y + 6 * px;
-        if (bench::key("Add", ui::Icon::Plus, "Add", {x, y}))
-            u.tab = PaneAdd;
-        tips::show(tips::Id::AddActor);
-        x += bench::key_width(ui::Icon::Plus, "Add") + 8 * px;
-        ImGui::SetCursorScreenPos({x, y});
-        sequence_gizmo_tools(sequence_gizmo_state());
-        x += (3 * 44 + 2 * 4 + 8) * px;
-        if (bench::key("##frame", ui::Icon::Maximize, "", {x, y}))
+    /* The buttons lie on the view, in a child of their own so the view does not take their clicks. */
+    const float side = 16 * px, wide = bench::button_width("Full view", ui::Icon::Maximize);
+    auto over = [&](const char *id, ImVec2 at, float w, auto &&draw) {
+        ImGui::SetCursorScreenPos(at);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, 0);
+        const bool shown = ImGui::BeginChild(id, {w, bench::kButtonH * px}, ImGuiChildFlags_None,
+                                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleColor();
+        if (shown)
+            draw(ImGui::GetWindowPos());
+        ImGui::EndChild();
+    };
+    const auto face = bench::type(bench::Face::Body, 18);
+    over("view-tools", {mn.x + side, mn.y + side}, bench::width(face, "Move") + bench::width(face, "Rotate") + 56 * px,
+         [&](ImVec2 p) { sequence_gizmo_tools(sequence_gizmo_state(), p); });
+    over("view-frame", {mx.x - side - wide, mn.y + side}, wide, [&](ImVec2 p) {
+        if (bench::button("##frame", ui::Icon::Maximize, "Full view", p))
             vp.frameRequest = true;
-        tips::show(tips::Id::VpFrameAll);
         RSR_TUT_CONTROL("redirect.view.frame");
-    }
-    ImGui::EndChild();
+        tips::show(tips::Id::VpFrameAll);
+    });
 }
 
 // ---------------------------------------------------------------- problems, assets and export
@@ -6119,26 +6316,7 @@ std::string count_text(int n, const char *one, const char *many)
 {
     return std::to_string(n) + " " + (n == 1 ? one : many);
 }
-void side_tabs(Ui &u, const std::vector<Problem> &list)
-{
-    int errors = 0;
-    for (auto &p : list)
-        if (p.tone == Tone::Err || p.tone == Tone::Accent)
-            ++errors;
-    std::string problems = list.empty() ? std::string("Problems") : "Problems " + std::to_string(list.size());
-    /* Add first, like ReBuild's pickers; shown position -> pane. */
-    const int panes[] = {PaneAdd, PaneProperties, PaneProblems, PaneExport};
-    const char *labels[] = {"Add", "Properties", problems.c_str(), "Save as mod"};
-    const ImU32 colors[] = {0, 0, errors ? bench::rgb(0xff8a7a) : 0u, 0};
-    const char *const tabTips[] = {tips::entry(tips::Id::AddActor).text, tips::entry(tips::Id::TabProperties).text,
-                                   tips::entry(tips::Id::TabProblems).text, tips::entry(tips::Id::TabExport).text};
-    int shown = int(std::find(std::begin(panes), std::end(panes), u.tab) - std::begin(panes));
-    if (shown >= 4)
-        shown = 1;
-    if (bench::tabs("side-tabs", &shown, labels, 4, tabTips, colors, 17))
-        u.tab = panes[shown];
-}
-/* A list row: a card with its tone on the left edge, or plain text for a neutral one. Rows that name a part of the
+/* A flat list row whose icon carries its tone, or plain text for a neutral one. Rows that name a part of the
    sequence select it. */
 struct RowList
 {
@@ -6153,7 +6331,7 @@ struct RowList
                    card = tone != Tone::Neutral;
         const auto title = bench::type(card ? bench::Face::Semi : bench::Face::Body, 17),
                    note = bench::type(bench::Face::Body, 16);
-        const float full = ImGui::GetContentRegionAvail().x, left = (card ? 48.f : 32.f) * s,
+        const float full = ImGui::GetContentRegionAvail().x, left = (card ? 42.f : 32.f) * s,
                     wrap = std::max(1.f, full - left - 12 * s);
         const float textH = title.font->CalcTextSizeA(title.size, FLT_MAX, wrap, text.c_str()).y,
                     headH = head.empty() ? 0 : note.font->CalcTextSizeA(note.size, FLT_MAX, wrap, head.c_str()).y + 3 * s;
@@ -6164,6 +6342,8 @@ struct RowList
         {
             select_pointer(u, path);
             u.tab = PaneProperties;
+            if (u.sel.kind == Kind::Clip && path.size() > sel_pointer(u.sel).size())
+                clip_more() = true; /* the problem is in 1 of its settings */
         }
         const bool over = ImGui::IsItemHovered();
         {
@@ -6175,20 +6355,19 @@ struct RowList
         const ImU32 mark = ui::tone_color(tone);
         if (card)
         {
-            bench::fill(a, b, bench::rgb(pointer && over ? 0x3f444d : 0x33373e), 4 * s);
-            bench::fill(a, {a.x + 12 * s, b.y}, mark);
+            bench::fill(a, b, pointer && over ? t.raised : t.panel, 4 * s);
         }
         else if (over && pointer)
             bench::fill(a, b, ui::with_alpha(t.text, .08f), 4 * s);
         if (sel)
-            d->AddRect(a, b, card ? bench::kWhite : t.text, 4 * s, 0, 2 * s);
+            d->AddRect(a, b, t.accent, 4 * s, 0, 2 * s);
         ui::draw_icon(d, icon, {a.x + left - 16 * s, a.y + padY + title.size * .7f}, 18 * s, card ? mark : t.dim);
-        d->AddText(title.font, title.size, {a.x + left, a.y + padY}, card ? bench::kWhite : t.text, text.c_str(), nullptr,
+        d->AddText(title.font, title.size, {a.x + left, a.y + padY}, t.text, text.c_str(), nullptr,
                    wrap);
         if (!head.empty())
-            d->AddText(note.font, note.size, {a.x + left, a.y + padY + textH + 3 * s}, card ? bench::kSideText : t.dim,
+            d->AddText(note.font, note.size, {a.x + left, a.y + padY + textH + 3 * s}, t.dim,
                        head.c_str(), nullptr, wrap);
-        ImGui::SetCursorScreenPos({a.x, b.y + (card ? 6 : 0) * s});
+        ImGui::SetCursorScreenPos({a.x, b.y + (card ? 4 : 0) * s});
         ImGui::Dummy({0, 0});
     }
 };
@@ -6211,7 +6390,7 @@ void problems_pane(Ui &u, const std::vector<Problem> &list)
         (p.tone == Tone::Err ? errors : p.tone == Tone::Warn ? warnings : notInGame)++;
     RowList row{u};
     if (u.checkJob.valid())
-        ImGui::TextDisabled("Checking the scene...");
+        ImGui::TextDisabled("Checking the scene");
     else if (!u.checkError.empty())
     {
         ImGui::PushStyleColor(ImGuiCol_Text, t.err);
@@ -6347,16 +6526,16 @@ void export_pane(Ui &u, State &s)
     const auto &m = ui::met();
     const auto &t = ui::tok();
     RowList row{u};
-    ImGui::TextWrapped("Save the scene as mod files in a folder, or install it into the game so it plays there.");
+    ImGui::TextWrapped("Save the scene as mod files in a folder, or install it to the game so it plays there.");
     const bool canRun = u.open && u.registry && !u.exportQueued;
     const tips::Why runWhy = !u.open ? tips::Why::OpenFirst : !u.registry ? tips::Why::ListsLoading : tips::Why::ExportBusy;
-    if (ui::primary_button(u.exportQueued && !u.exportInstall ? "Saving..." : "Save as mod", ui::Icon::Upload, {0, 0},
+    if (ui::primary_button(u.exportQueued && !u.exportInstall ? "Saving" : "Save as mod", ui::Icon::Upload, {0, 0},
                            canRun))
         do_export(u, s, u.exportDir.empty());
     tips::show(tips::Id::ExportRun, runWhy);
     ImGui::SameLine(0, m.space_s);
     const bool noGame = game_root(s).empty();
-    if (ui::secondary_button(u.exportQueued && u.exportInstall ? "Installing..." : "Install into game",
+    if (ui::secondary_button(u.exportQueued && u.exportInstall ? "Installing" : "Install to game",
                              ui::Icon::Download, {0, 0}, canRun && !noGame))
         do_install(u, s);
     tips::show(tips::Id::ExportInstall, noGame ? tips::Why::NoGameFolder : runWhy);
@@ -6370,7 +6549,7 @@ void export_pane(Ui &u, State &s)
     mode_selector(u);
     ImGui::Spacing();
     if (u.exportQueued)
-        ImGui::TextDisabled(u.exportInstall ? "Installing into the game..." : "Saving the mod...");
+        ImGui::TextDisabled(u.exportInstall ? "Installing to the game" : "Saving the mod");
     else if (!u.exportError.empty())
     {
         ImGui::PushStyleColor(ImGuiCol_Text, t.err);
@@ -6393,24 +6572,18 @@ void export_pane(Ui &u, State &s)
         const auto folder = !text_of(member(r, "folder")).empty() ? text_of(member(r, "folder")) : u.exportDir;
         if (ok)
         {
-            /* the clapperboard, clapped shut */
+            const float side = bench::sc() * 24;
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            const float w = ImGui::GetContentRegionAvail().x, top = bench::sticks_height(w);
-            bench::sticks(p, w, true);
-            bench::Band done{u.exportInstall ? "Installed" : "Saved", text_of(member(u.doc, "name"))};
-            done.icon = ui::Icon::Check;
-            done.color = bench::rgb(0x2a7c52);
-            bench::band(u, {p.x, p.y + top}, w, done);
-            ImGui::SetCursorScreenPos(p);
-            ImGui::Dummy({w, top + 88 * bench::sc()});
+            ImGui::Dummy({ImGui::GetContentRegionAvail().x, side});
+            ui::draw_icon(ImGui::GetWindowDrawList(), ui::Icon::Check, {p.x + side * .5f, p.y + side * .5f}, side * .8f, t.ok);
+            bench::text(bench::type(bench::Face::Semi, 19), {p.x + side * 1.4f, p.y}, side, bench::strong(),
+                        std::string(u.exportInstall ? "Installed: " : "Saved: ") + text_of(member(u.doc, "name")));
         }
         else
             ui::chip(u.exportInstall ? "Not installed" : "Saved with problems", Tone::Err, true, nullptr);
         tips::show(ok ? tips::Id::ExportDone : tips::Id::ExportDoneProblems);
         if (!folder.empty())
         {
-            if (!ok)
-                ImGui::SameLine(0, m.space_m);
             if (ui::link_button("Open folder", ui::Icon::Folder))
                 ShellExecuteW(nullptr, L"open", wide(folder).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             tips::show(tips::named(tips::Id::ExportOpenFolder, folder));
@@ -6506,8 +6679,44 @@ void keys(Ui &u)
     if (kb::pressed("redirect.snap"))
         u.snap = !u.snap;
 }
-void header(Ui &u, State &s, const std::vector<Problem> &list)
+/* 1 line on the scene's state, for the line under the page. */
+std::pair<Tone, std::string> scene_status(Ui &u, const std::vector<Problem> &list)
 {
+    if (u.checkJob.valid())
+        return {Tone::Accent, "Checking"};
+    if (!u.checkError.empty())
+        return {Tone::Err, "Check could not run"};
+    if (!u.hasValidation)
+        return {Tone::Dim, "Not checked yet"};
+    const auto errors = std::count_if(list.begin(), list.end(), [](const Problem &p) { return p.tone == Tone::Err; });
+    if (errors)
+        return {Tone::Err, count_text(int(errors), "error", "errors")};
+    return {Tone::Ok, list.empty() ? "Ready. Scene valid" : "Ready, with notes"};
+}
+/* The line under the page: the scene's state. A click shows the problems. */
+void status_line(Ui &u, const std::vector<Problem> &list, float height)
+{
+    const auto &t = ui::tok();
+    const float s = bench::sc();
+    const ImVec2 a = ImGui::GetCursorScreenPos(), b{a.x + ImGui::GetContentRegionAvail().x, a.y + height};
+    bench::fill(a, b, t.panel);
+    bench::fill(a, {b.x, a.y + std::max(1.f, s)}, bench::aside());
+    const auto [tone, words] = scene_status(u, list);
+    const auto face = bench::type(bench::Face::Body, 16);
+    const ImVec2 end{a.x + 36 * s + bench::width(face, words) + 12 * s, b.y};
+    if (bench::hit("##scene-status", a, end))
+        u.tab = PaneProblems;
+    RSR_TUT_CONTROL("redirect.header.status");
+    tips::show(tips::Id::StatusChip);
+    const bool over = ImGui::IsItemHovered();
+    ImGui::GetWindowDrawList()->AddCircleFilled({a.x + 22 * s, (a.y + b.y) * .5f}, 4.5f * s,
+                                                tone == Tone::Dim ? t.dim : ui::tone_color(tone));
+    bench::text(face, {a.x + 36 * s, a.y}, height, over ? t.text : t.dim, words);
+    ImGui::SetCursorScreenPos({a.x, b.y});
+}
+void header(Ui &u, State &s)
+{
+    const ui::TokensScope tokens(bench::header_tokens);
     ui::Module next = ui::Module::ReDirect;
     ui::area_header_begin("sequence-header", ui::Module::ReDirect, &next);
     namespace kb = rsr::keys;
@@ -6533,7 +6742,7 @@ void header(Ui &u, State &s, const std::vector<Problem> &list)
                 seq_map_open(p, s.ruiPackages);
             }
         RSR_TUT_TARGET("redirect.menu.file.map");
-        tips::show("Open a map file so characters stand on its real ground", {},
+        tips::show("Open a map file so actors stand on its real ground", {},
                    u.open ? "" : "Open or create a scene first");
         if (ImGui::MenuItem("Close the map", nullptr, false, u.open && member(u.doc, "map_file")))
         {
@@ -6555,44 +6764,53 @@ void header(Ui &u, State &s, const std::vector<Problem> &list)
         if (ImGui::MenuItem("Save as mod", nullptr, false, u.open && !u.exportQueued))
             do_export(u, s, true);
         tips::show(Id::FileExport, u.open ? tips::Why::ExportBusy : tips::Why::OpenFirst);
-        if (ImGui::MenuItem("Install into game", nullptr, false, u.open && !u.exportQueued && !game_root(s).empty()))
+        if (ImGui::MenuItem("Install to game", nullptr, false, u.open && !u.exportQueued && !game_root(s).empty()))
             do_install(u, s);
         tips::show(Id::FileInstall, !u.open             ? tips::Why::OpenFirst
                                     : u.exportQueued    ? tips::Why::ExportBusy
                                                         : tips::Why::NoGameFolder);
-        ui::header_menu_end();
-    }
-    const bool editMenu = ui::header_menu_begin("Edit");
-    tips::show(Id::MenuEdit);
-    if (editMenu)
-    {
-        if (ImGui::MenuItem("Undo", kb::label("redirect.undo").c_str(), false, !u.undo.empty()))
-            history_step(u, true);
-        RSR_TUT_TARGET("redirect.menu.edit.undo");
-        tips::show(Id::EditUndo);
-        if (ImGui::MenuItem("Redo", kb::label("redirect.redo").c_str(), false, !u.redo.empty()))
-            history_step(u, false);
-        tips::show(Id::EditRedo);
         ImGui::Separator();
-        const bool any = !selection(u).empty();
-        if (ImGui::MenuItem("Copy", kb::label("redirect.copy").c_str(), false, any))
-            copy_selection(u);
-        RSR_TUT_TARGET("redirect.menu.edit.copy");
-        tips::show(Id::EditCopy);
-        if (ImGui::MenuItem("Paste", kb::label("redirect.paste").c_str(), false,
-                            u.open && !edit_state().clipboard.empty()))
-            paste(u);
-        RSR_TUT_TARGET("redirect.menu.edit.paste");
-        tips::show(Id::EditPaste, u.open ? tips::Why::CopyFirst : tips::Why::OpenFirst);
-        if (ImGui::MenuItem("Duplicate clip", kb::label("redirect.duplicate").c_str(), false, u.sel.kind == Kind::Clip))
-            duplicate_clip(u);
-        RSR_TUT_TARGET("redirect.menu.edit.duplicate");
-        tips::show(Id::EditDuplicate);
-        if (ImGui::MenuItem("Delete", kb::label("redirect.delete").c_str(), false, any))
-            delete_selected(u);
-        RSR_TUT_TARGET("redirect.menu.edit.delete");
-        tips::show(Id::EditDelete);
-        ImGui::Separator();
+        const bool editMenu = ImGui::BeginMenu("Edit", u.open);
+        RSR_TUT_CONTROL("redirect.menu.edit");
+        tips::show(Id::MenuEdit, tips::Why::OpenFirst);
+        if (editMenu)
+        {
+            if (ImGui::MenuItem("Undo", kb::label("redirect.undo").c_str(), false, !u.undo.empty()))
+                history_step(u, true);
+            RSR_TUT_TARGET("redirect.menu.edit.undo");
+            tips::show(Id::EditUndo);
+            if (ImGui::MenuItem("Redo", kb::label("redirect.redo").c_str(), false, !u.redo.empty()))
+                history_step(u, false);
+            tips::show(Id::EditRedo);
+            ImGui::Separator();
+            const bool any = !selection(u).empty();
+            if (ImGui::MenuItem("Copy", kb::label("redirect.copy").c_str(), false, any))
+                copy_selection(u);
+            RSR_TUT_TARGET("redirect.menu.edit.copy");
+            tips::show(Id::EditCopy);
+            if (ImGui::MenuItem("Paste", kb::label("redirect.paste").c_str(), false,
+                                u.open && !edit_state().clipboard.empty()))
+                paste(u);
+            RSR_TUT_TARGET("redirect.menu.edit.paste");
+            tips::show(Id::EditPaste, u.open ? tips::Why::CopyFirst : tips::Why::OpenFirst);
+            if (ImGui::MenuItem("Duplicate clip", kb::label("redirect.duplicate").c_str(), false, u.sel.kind == Kind::Clip))
+                duplicate_clip(u);
+            RSR_TUT_TARGET("redirect.menu.edit.duplicate");
+            tips::show(Id::EditDuplicate);
+            if (ImGui::MenuItem("Delete", kb::label("redirect.delete").c_str(), false, any))
+                delete_selected(u);
+            RSR_TUT_TARGET("redirect.menu.edit.delete");
+            tips::show(Id::EditDelete);
+            ImGui::EndMenu();
+        }
+        const bool timelineMenu = ImGui::BeginMenu("Timeline", u.open && u.registry);
+        RSR_TUT_CONTROL("redirect.menu.timeline");
+        tips::show(Id::PanelMenu, tips::Why::OpenFirst);
+        if (timelineMenu)
+        {
+            timeline_commands(u);
+            ImGui::EndMenu();
+        }
         if (ImGui::MenuItem("Scene settings", nullptr, u.sel.kind == Kind::Project, u.open))
         {
             u.sel = {};
@@ -6600,44 +6818,14 @@ void header(Ui &u, State &s, const std::vector<Problem> &list)
         }
         RSR_TUT_CONTROL("redirect.menu.edit.settings");
         tips::show(Id::EditSettings);
-        ui::header_menu_end();
-    }
-    const bool addMenu = ui::header_menu_begin("Add");
-    tips::show(Id::MenuAdd);
-    if (addMenu)
-    {
-        const bool can = u.open && u.registry;
-        if (!can)
-            ImGui::BeginDisabled();
-        /* Each opens its picker in the Add tab. */
-        const std::pair<const char *, Id> picks[] = {{"Character or object", Id::AddActor},
-                                                     {"Prop", Id::AddProp},
-                                                     {"Position", Id::AddPoint},
-                                                     {"Zone", Id::AddTrigger}};
-        for (int k = 0; k < 4; ++k)
-        {
-            if (ImGui::MenuItem(picks[k].first))
-            {
-                add_state().category = k;
-                u.tab = PaneAdd;
-            }
-            tips::show(picks[k].second, tips::Why::OpenFirst);
-        }
-        if (ImGui::MenuItem("Marker at playhead"))
-            add_marker(u);
-        tips::show(Id::AddMarker, tips::Why::OpenFirst);
-        ImGui::Separator();
-        if (ImGui::MenuItem("Scene track"))
-            add_track(u, "");
-        tips::show(Id::AddSceneTrack, tips::Why::OpenFirst);
-        if (ImGui::BeginMenu("Clip at the playhead", u.sel.kind == Kind::Track || u.sel.kind == Kind::Clip))
-        {
-            clip_menu_items(u, u.sel.a, u.time);
-            ImGui::EndMenu();
-        }
-        tips::show(Id::AddClip);
-        if (!can)
-            ImGui::EndDisabled();
+        if (ImGui::MenuItem("Problems", nullptr, u.tab == PaneProblems, u.open))
+            u.tab = PaneProblems;
+        RSR_TUT_CONTROL("redirect.menu.problems");
+        tips::show(Id::TabProblems, tips::Why::OpenFirst);
+        if (ImGui::MenuItem("Mod settings", nullptr, u.tab == PaneExport, u.open))
+            u.tab = PaneExport;
+        RSR_TUT_CONTROL("redirect.menu.export");
+        tips::show(Id::TabExport, tips::Why::OpenFirst);
         ui::header_menu_end();
     }
     if (u.open)
@@ -6646,53 +6834,32 @@ void header(Ui &u, State &s, const std::vector<Problem> &list)
         std::string file = u.path.empty() ? "Unsaved scene" : path_text(path_utf8(u.path).filename(), false);
         if (u.dirty && !u.path.empty())
             file += "  (changed)";
-        ui::chip(file.c_str(), u.dirty ? Tone::Warn : Tone::Neutral, false, nullptr);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", file.c_str());
         RSR_TUT_TARGET("redirect.header.file");
         tips::show(u.dirty ? Id::FileChipDirty : Id::FileChip);
-        ui::header_gap();
-        int errors = 0;
-        for (auto &p : list)
-            if (p.tone == Tone::Err)
-                ++errors;
-        std::string status = "Ready";
-        Tone tone = Tone::Ok;
-        if (u.checkJob.valid())
-        {
-            status = "Checking";
-            tone = Tone::Accent;
-        }
-        else if (!u.checkError.empty())
-        {
-            status = "Check could not run";
-            tone = Tone::Err;
-        }
-        else if (!u.hasValidation)
-        {
-            status = "Not checked yet";
-            tone = Tone::Dim;
-        }
-        else if (errors)
-        {
-            status = count_text(errors, "error", "errors");
-            tone = Tone::Err;
-        }
-        else if (!list.empty())
-            status = "Ready, with notes";
-        if (ui::chip(status.c_str(), tone, true, nullptr))
-            u.tab = PaneProblems;
-        RSR_TUT_TARGET("redirect.header.status");
-        tips::show(Id::StatusChip);
     }
+    const bool hasGame = !game_root(s).empty(), ready = u.open && u.registry && !u.exportQueued;
     ui::HeaderTail tail;
-    const bool hasGame = !game_root(s).empty();
-    tail.primary_label = u.exportQueued ? (u.exportInstall ? "Installing" : "Saving mod") : "Install into game";
+    tail.extra_label = "Add";
+    tail.extra_enabled = u.open && u.registry;
+    tail.extra_tooltip = tips::entry(Id::PanelAdd).text;
+    tail.secondary_label = u.exportQueued && u.exportInstall ? "Installing" : "Install to game";
+    tail.secondary_enabled = ready && hasGame;
+    tail.secondary_tooltip = !hasGame ? "Save, then put this scene into the game's mods folder so it plays in game. "
+                                        "Set the game folder in Settings first"
+                                      : "Save, then put this scene into the game's mods folder so it plays in game";
+    tail.primary_label = u.exportQueued && !u.exportInstall ? "Saving mod" : "Save as mod";
     tail.primary_icon = ui::Icon::Upload;
-    tail.primary_enabled = u.open && u.registry && !u.exportQueued && hasGame;
-    tail.primary_tooltip = !hasGame ? "Save, then put this scene into the game's mods folder so it plays in game. "
-                                      "Set the game folder in Settings first"
-                                    : "Save, then put this scene into the game's mods folder so it plays in game";
-    if (ui::area_header_end(tail) & ui::HeaderPrimaryClicked)
+    tail.primary_enabled = ready;
+    tail.primary_tooltip = tips::entry(Id::ExportRun).text;
+    const int pressed = ui::area_header_end(tail);
+    if (pressed & ui::HeaderExtraClicked)
+        u.tab = PaneAdd;
+    if (pressed & ui::HeaderSecondaryClicked)
         do_install(u, s);
+    if (pressed & ui::HeaderPrimaryClicked)
+        do_export(u, s, u.exportDir.empty());
     if (next != ui::Module::ReDirect)
         switch_module(s, next);
 }
@@ -6782,7 +6949,7 @@ void first_page(Ui &u, State &s)
     };
     const Way ways[]{{"New scene", ui::Icon::Plus, tips::entry(tips::Id::FileNew).text},
                      {"New scene on a map", ui::Icon::Locate,
-                      "Pick a map file and start a scene whose characters stand on its real ground"},
+                      "Pick a map file and start a scene whose actors stand on its real ground"},
                      {"Open scene", ui::Icon::Folder, tips::entry(tips::Id::FileOpen).text}};
     const ImVec2 paper{x, board + 92 * k}, paperEnd{x + boardW, board + (92 + 2 * 76) * k};
     bone({paper, {paperEnd.x, paper.y}, {paperEnd.x, paperEnd.y - 20 * k}, {paperEnd.x - 20 * k, paperEnd.y},
@@ -6847,9 +7014,9 @@ void first_page(Ui &u, State &s)
         text(type(Face::Semi, 20), {x, below + 12 * k}, 28 * k, kWhite, "Starting a new scene");
     }
     // The reel: 4 steps, on as many strips as the width needs.
-    const char *const steps[]{"Start a new scene.", "Add characters, objects and props in the 3D view.",
+    const char *const steps[]{"Start a new scene.", "Add actors and props in the 3D view.",
                               "Give them animations and other clips on the timeline, then play it back.",
-                              "Install it into the game."};
+                              "Install it to the game."};
     const int columns = full >= 4 * 300 * k ? 4 : full >= 2 * 300 * k ? 2 : 1, strips = 4 / columns;
     const float reelH = 348 * k, gap = 12 * k, reels = reelH * float(strips);
     float ry = std::max(below + 52 * k, viewEnd.y - 48 * k - reels);
@@ -6967,7 +7134,7 @@ void draw_page(Ui &u, State &s)
     keys(u);
     delete_prompt(u);
     leave_prompt(u, s);
-    header(u, s, list);
+    header(u, s);
     if (!u.registry || !u.open)
         notices(u);
     if (!u.registry)
@@ -6983,7 +7150,7 @@ void draw_page(Ui &u, State &s)
             tips::show(tips::Id::RegistryRetry);
         }
         else
-            ImGui::TextDisabled("Loading the game's character and clip lists");
+            ImGui::TextDisabled("Loading the game's actor and clip lists");
         ImGui::EndChild();
         return;
     }
@@ -6994,13 +7161,18 @@ void draw_page(Ui &u, State &s)
         ImGui::EndChild();
         return;
     }
-    /* 2 columns: the 3D view with the timeline under it, and the side panel (Properties, Problems, Export)
-       at full height on the right. The timeline is as tall as its tracks until dragged. */
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    /* 2 columns: the 3D view with the timeline under it, and the side panel (the selection, Add, Problems, the mod)
+       at full height on the right, over the status line. The timeline is as tall as its tracks until dragged. */
+    std::optional<bench::PageStyle> style; /* ends inside the page's window */
+    style.emplace();
+    const float px = bench::sc(), statusH = std::round(30 * px);
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    avail.y = std::max(1.f, avail.y - statusH);
+    const ImVec2 corner = ImGui::GetCursorScreenPos();
     const float minRow = m.row_h * 3, th = m.space_xs;
     const float sideMin = m.label_w * 2.5f, viewMin = m.label_w * 3;
     const auto columns = ui::pane_fit(
-        avail, {}, {"redirect.side", std::max(m.label_w * 3.f, avail.x / 4), sideMin}, viewMin, th);
+        avail, {}, {"redirect.side", std::min(440 * px, avail.x / 3), sideMin}, viewMin, th);
     const float leftW = columns.rest;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {m.space_s, m.space_xs});
     ImGui::BeginChild("sequence-main", {leftW, avail.y}, ImGuiChildFlags_None,
@@ -7008,9 +7180,9 @@ void draw_page(Ui &u, State &s)
     {
         const float h = ImGui::GetContentRegionAvail().y;
         const auto *tracks = rows(u, "tracks");
-        /* the transport, the ruler and every track's strip */
-        const float fitted = (118 + 70 * float(std::max(1u, tracks ? tracks->Size() : 0u))) * bench::sc();
-        const auto split = ui::pane_fit({leftW, h}, {}, {"redirect.timeline", std::min(fitted, h * 2 / 5), 188 * bench::sc()}, minRow,
+        /* the buttons, the ruler and every track */
+        const float fitted = (kControlRow + kRuler + kTrackRow * float(std::max(1u, tracks ? tracks->Size() : 0u)) + 24) * px;
+        const auto split = ui::pane_fit({leftW, h}, {}, {"redirect.timeline", std::min(fitted, h * 2 / 5), (kControlRow + kRuler + kTrackRow + 24) * px}, minRow,
                                         th + 2 * ImGui::GetStyle().ItemSpacing.y, true);
         const float viewH = split.rest;
         ImGui::BeginChild("sequence-viewport", {0, viewH}, ImGuiChildFlags_None,
@@ -7028,7 +7200,7 @@ void draw_page(Ui &u, State &s)
     ImGui::SameLine(0, 0);
     splitter("redirect.side", ui::PaneSide::Right, avail.y);
     ImGui::SameLine(0, 0);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, bench::side_paint());
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, bench::aside());
     ImGui::BeginChild("sequence-side", {0, avail.y}, ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     RSR_TUT_TARGET_WINDOW("redirect.side");
@@ -7038,33 +7210,39 @@ void draw_page(Ui &u, State &s)
         if (!(u.tab == PaneAdd && !add_state().armed.label.empty())) /* placing several keeps the picker */
             u.tab = PaneProperties;
     }
-    side_tabs(u, list);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * bench::sc(), 20 * bench::sc()));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * px, 20 * px));
     ImGui::BeginChild("sequence-side-body", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {m.space_s, 10 * px});
     if (u.tab == PaneAdd)
         add_pane(u);
     else if (u.tab == PaneProblems)
-        problems_pane(u, list);
-    else if (u.tab == PaneExport)
-        export_pane(u, s);
-    else
     {
-        ImGui::PushItemWidth(-FLT_MIN);
-        inspector(u, list);
-        ImGui::PopItemWidth();
+        pane_head(u, "Problems", ui::Icon::Warning, "In this scene and its game files");
+        problems_pane(u, list);
     }
+    else if (u.tab == PaneExport)
+    {
+        pane_head(u, "Mod", ui::Icon::Upload, "Save as mod or install to the game");
+        export_pane(u, s);
+    }
+    else
+        inspector(u, list);
+    ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::EndChild();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
+    ImGui::SetCursorScreenPos({corner.x, corner.y + avail.y});
+    status_line(u, list, statusH);
+    style.reset();
     bench::portraits_flush(u);
     ImGui::EndChild();
 }
 /* --ui-capture only: a sample sequence built from the live registry (the first category, classes and
    clip types it lists), checked by the real worker so the capture shows real validation and preview. */
-/* RUT_CAPTURE_ADD: an Add category (characters, props, positions, zones, clips; case-insensitive start of its name) opens
-   the Add tab on it for the capture. */
+/* RUT_CAPTURE_ADD: an Add card (its name or characters, props, positions, zones, clips; case-insensitive start) opens
+   the Add panel on it for the capture. */
 void capture_add_tab(Ui &u)
 {
     std::array<wchar_t, 64> b{};
@@ -7076,6 +7254,9 @@ void capture_add_tab(Ui &u)
     for (int k = 0; k < int(std::size(names)); ++k)
         if (std::string_view(names[k]).starts_with(want))
             add_state().category = k;
+    for (const auto &c : add_cards(u))
+        if (lower(c.label).starts_with(want))
+            add_state().category = c.category;
     add_state().capture = true;
     u.tab = PaneAdd;
     u.shownSel = u.sel;

@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "texture_sample",
   "label": "Texture",
-  "category": "Texture",
+  "category": "Textures",
   "description": "Samples a 2D texture at a UV.",
   "params": [],
   "inputs": [

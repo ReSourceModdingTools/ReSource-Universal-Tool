@@ -1157,11 +1157,12 @@ def finished_routes(tools, profile, pak, units):
 
 
 def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None, camos=True,
-                report=lambda text: None):
+                drawn=None, report=lambda text: None):
     """Port models known by their source path into 1 pak of the mod folder, for clients and servers.
 
     Returns {source path: route in the game}. change(manifests) returns the manifests to pack. It leaves the converted files as
-    they are, because the project records them, and gives a changed copy its own folder. source is a Source that already read things. A model that cannot be ported is an
+    they are, because the project records them, and gives a changed copy its own folder. drawn(routes) returns more paks that only a client loads,
+    after the models. source is a Source that already read things. A model that cannot be ported is an
     error: a mod that names it would crash or show the error model. work is this port's own folder and is removed at the end.
     """
     profile, tools = load_profile(), tools or Tools()
@@ -1178,8 +1179,10 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
     routes = finished_routes(tools, profile, pak, ported)
+    more = drawn(routes) if drawn else []
     for platform in profile['port']['platforms']:
-        stage_paks([pak], folder, platform)
+        # A dedicated server draws nothing, but it places the models and tests against them.
+        stage_paks([pak, *more] if platform == profile['port']['drawing_platform'] else [pak], folder, platform, game=game if more else None, report=report)
     rut_scratch.remove(work)  # the converted files are many times the size of the pak, and a mod can port models more than once
     return routes
 

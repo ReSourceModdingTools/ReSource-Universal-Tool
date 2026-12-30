@@ -1,10 +1,11 @@
 /* The page shown while nothing is open: what ReInterface builds, ways to begin, and what else it does. Its pictures are
-   a RUI of the installed games, read when the page opens. start_page.json names the ones to try, in order, and what a
-   script has told each by then: a RUI that no script has touched shows only its first moment. Game time is 10 when the
-   RUI is made. Until one is read the places for it stay empty and the page says why. */
+   RUIs of the installed games, read when the page opens. start_page.json names the ones to try at each place, in order,
+   and what a script has told each by then: a RUI that no script has touched shows only its first moment. Game time is
+   10 when the RUI is made. Each place is filled on its own; one that stays empty is named with the reason. */
 namespace rui_start
 {
 using namespace rui_look;
+using native_rui_preview::field;
 using native_rui_preview::Projection;
 using Point = std::array<float, 3>; // x right, y up, z forward
 
@@ -28,10 +29,18 @@ struct Sample
     ImVec2 canvas{1.f, 1.f};        // it fills once turned
 };
 
+// A RUI named by start_page.json, and its installed copies: 1 for each RUI version, the newest first.
 struct Wanted
 {
-    LocatedAsset asset;
-    std::string arguments; // JSON object, by argument name
+    std::string name, arguments; // the arguments as a JSON object, by argument name
+    std::vector<LocatedAsset> copies;
+};
+
+// A place on the page: the RUIs to try there, in order. A comparing place shows a RUI of 2 games side by side.
+struct Place
+{
+    bool compares = false;
+    std::vector<Wanted> wanted;
 };
 
 /* A RUI made for a surface that is turned in the world has all its text turned the same way. This is the turn back, or
@@ -56,39 +65,105 @@ inline float upright_turn(const NativeRuiPreview &preview, const std::vector<std
     return line ? -std::atan2(line->y, line->x) : 0.f;
 }
 
-/* The installed copies of the RUIs start_page.json names, grouped by name in its order. The newest RUI version leads:
-   it is the one ReInterface builds. */
-inline std::vector<Wanted> find_samples(const AssetLocator &installed)
+/* The newest package of each family that start_page.json names in games other than the one the index covers. */
+inline std::vector<fs::path> other_packages(const V &page)
 {
-    const auto file = root() / "modules" / "ReInterface" / "start_page.json";
-    J list;
-    list.Parse(read(file).c_str());
-    if (list.HasParseError() || !list.IsObject() || !list.HasMember("samples") || !list["samples"].IsArray())
-        throw Error(path_text(file.filename()) + " has no list of samples");
-    std::vector<Wanted> out;
-    for (const auto &sample : list["samples"].GetArray())
-        if (sample.IsObject() && sample.HasMember("name") && sample["name"].IsString())
-        {
-            std::string arguments;
-            if (sample.HasMember("arguments") && sample["arguments"].IsObject())
-                arguments = json(sample["arguments"]);
-            const auto first = std::ptrdiff_t(out.size());
-            for (auto &asset :
-                 installed.find_guid(string_to_guid("ui/" + std::string(sample["name"].GetString()) + ".rpak"))
-                     .candidates)
-                if (asset.type == "ui")
-                    out.push_back({std::move(asset), arguments});
-            std::stable_sort(out.begin() + first, out.end(),
-                             [](const auto &a, const auto &b) { return a.asset.version > b.asset.version; });
-        }
-    if (out.empty())
-        throw Error("no installed game has the RUIs this page shows");
+    std::vector<fs::path> out;
+    if (const auto *patterns = field(page, "packages"); patterns && patterns->IsArray())
+        for (const auto &game : universal_game_candidates())
+            for (const auto &pattern : patterns->GetArray())
+            {
+                if (!pattern.IsString())
+                    throw Error("start_page.json has a package that is not text");
+                const auto wanted = path_utf8(game) / path_utf8(pattern.GetString());
+                WIN32_FIND_DATAW file{};
+                const auto search = FindFirstFileW(wanted.c_str(), &file);
+                if (search == INVALID_HANDLE_VALUE)
+                    continue;
+                std::wstring newest; // a later patch has a higher number at the same place in its name
+                do
+                    newest = std::max(newest, std::wstring(file.cFileName));
+                while (FindNextFileW(search, &file));
+                FindClose(search);
+                out.push_back(wanted.parent_path() / newest);
+            }
     return out;
 }
 
-inline Sample read_sample(const Wanted &wanted, ID3D11Device *device, const std::string &python)
+/* The places of start_page.json, with the installed copies of the RUIs it names for each. */
+inline std::map<std::string, Place> find_places(const AssetLocator &installed)
 {
-    const auto &asset = wanted.asset;
+    const auto file = root() / "modules" / "ReInterface" / "start_page.json";
+    J page;
+    page.Parse(read(file).c_str());
+    const auto *samples = page.IsObject() ? field(page, "samples") : nullptr;
+    const auto *places = page.IsObject() ? field(page, "places") : nullptr;
+    if (page.HasParseError() || !samples || !samples->IsObject() || !places || !places->IsObject())
+        throw Error(path_text(file.filename()) + " has no samples or no places");
+
+    AssetLocator other{fs::path{}};
+    if (const auto packages = other_packages(page); !packages.empty())
+        other.scan(packages);
+    std::map<std::string, Wanted> known;
+    for (auto sample = samples->MemberBegin(); sample != samples->MemberEnd(); ++sample)
+    {
+        Wanted wanted;
+        wanted.name = sample->name.GetString();
+        if (sample->value.IsObject() && !sample->value.ObjectEmpty())
+            wanted.arguments = json(sample->value);
+        const auto guid = string_to_guid("ui/" + wanted.name + ".rpak");
+        for (const auto *games : {&installed, static_cast<const AssetLocator *>(&other)})
+            for (auto &asset : games->find_guid(guid).candidates)
+                if (asset.type == "ui" &&
+                    std::none_of(wanted.copies.begin(), wanted.copies.end(),
+                                 [&](const LocatedAsset &copy) { return copy.version == asset.version; }))
+                    wanted.copies.push_back(std::move(asset));
+        std::stable_sort(wanted.copies.begin(), wanted.copies.end(),
+                         [](const auto &a, const auto &b) { return a.version > b.version; });
+        known.emplace(wanted.name, std::move(wanted));
+    }
+    std::map<std::string, Place> out;
+    for (auto entry = places->MemberBegin(); entry != places->MemberEnd(); ++entry)
+    {
+        const std::string name = entry->name.GetString();
+        const auto *names = entry->value.IsObject() ? field(entry->value, "try") : nullptr;
+        if (!names || !names->IsArray())
+            throw Error(path_text(file.filename()) + " names no RUI for " + name);
+        auto &place = out[name];
+        if (const auto *compares = field(entry->value, "compare_games"))
+            place.compares = compares->IsBool() && compares->GetBool();
+        for (const auto &sample : names->GetArray())
+        {
+            const auto found = known.find(sample.IsString() ? sample.GetString() : "");
+            if (found == known.end())
+                throw Error(path_text(file.filename()) + " has no sample for a RUI of " + name);
+            place.wanted.push_back(found->second);
+        }
+    }
+    return out;
+}
+
+/* Why a RUI that was read has nothing to show, or empty: it has no size, its images were not found, or its values hide
+   every layer. What went wrong on the way comes with it. */
+inline std::string why_empty(const NativeRuiPreview &preview, const std::vector<std::size_t> &drawn)
+{
+    const bool lost =
+        !preview.imageCount && std::any_of(preview.layers.begin(), preview.layers.end(),
+                                           [](const auto &layer) { return !layer.missingResources.empty(); });
+    std::string out = !preview_ready(preview) ? "it has no size to draw at"
+                      : lost                 ? "none of its images were found"
+                      : drawn.empty()        ? "its values hide all " + std::to_string(preview.layers.size()) + " layers"
+                                             : std::string();
+    if (!out.empty())
+        for (const auto &cause : {preview.evaluationError, preview.resourceError})
+            if (!cause.empty())
+                out += ": " + cause.substr(0, cause.find_first_of("\r\n"));
+    return out;
+}
+
+inline Sample read_sample(const LocatedAsset &asset, const std::string &values, ID3D11Device *device,
+                          const std::string &python)
+{
     const auto folder = rui_decompile_folder();
     const auto clean = [&] {
         std::error_code ignored;
@@ -110,10 +185,10 @@ inline Sample read_sample(const Wanted &wanted, ID3D11Device *device, const std:
         project.Parse(read(control).c_str());
         if (project.HasParseError() || !is_native_rui_project(project))
             throw Error("the worker did not write a valid RUI");
-        if (!wanted.arguments.empty())
+        if (!values.empty())
         {
             J arguments(&project.GetAllocator());
-            arguments.Parse(wanted.arguments.c_str());
+            arguments.Parse(values.c_str());
             project.RemoveMember("preview_arguments");
             project.AddMember("preview_arguments", V(std::move(static_cast<V &>(arguments))), project.GetAllocator());
             write(control, json(project)); // the evaluator reads the file
@@ -141,8 +216,8 @@ inline Sample read_sample(const Wanted &wanted, ID3D11Device *device, const std:
         for (std::size_t i = 0; i < preview.layers.size(); ++i)
             if (layer_draws(preview.layers[i], additive))
                 out.drawn.push_back(i);
-        if (!preview_ready(preview) || !preview.imageCount || out.drawn.empty())
-            throw Error(asset.name + " draws no images");
+        if (const auto failure = why_empty(preview, out.drawn); !failure.empty())
+            throw Error(failure);
         out.turn = upright_turn(preview, out.drawn);
         const float c = std::abs(std::cos(out.turn)), s = std::abs(std::sin(out.turn));
         out.canvas = {preview.width * c + preview.height * s, preview.width * s + preview.height * c};
@@ -156,8 +231,54 @@ inline Sample read_sample(const Wanted &wanted, ID3D11Device *device, const std:
     return out;
 }
 
-/* The RUI of the page as textures, each drawn at the size it is shown. The first copy that can be read is the page's
-   picture; copies of the same RUI from games with another RUI version follow it. */
+// What a place shows: 1 RUI, or its copies from the games compared there.
+struct Shown
+{
+    std::string rui;
+    std::vector<Sample> samples;
+    std::string failure; // of every RUI tried before it
+};
+
+/* The first RUI of the place that can be shown. Where games are compared, 1 that only 1 game can show is kept while no
+   other is complete. */
+inline Shown read_place(const Place &place, ID3D11Device *device, const std::string &python)
+{
+    Shown best;
+    std::string failures;
+    const auto failed = [&](const std::string &what, const std::string &why) {
+        failures += (failures.empty() ? "" : "\n") + what + ": " + why;
+    };
+    const std::size_t complete = place.compares ? 2 : 1;
+    for (const auto &wanted : place.wanted)
+    {
+        if (wanted.copies.empty())
+            failed(wanted.name, "no installed game has it");
+        else if (wanted.copies.size() < complete)
+            failed(wanted.name, "only 1 installed game has it");
+        Shown now{wanted.name};
+        for (const auto &copy : wanted.copies)
+            if (now.samples.size() < complete)
+                try
+                {
+                    now.samples.push_back(read_sample(copy, wanted.arguments, device, python));
+                }
+                catch (const std::exception &cause)
+                {
+                    const std::string why = cause.what();
+                    failed(wanted.name + " (RUI v" + std::to_string(copy.version) + ")",
+                           why.substr(0, why.find_first_of("\r\n")));
+                }
+        if (now.samples.size() > best.samples.size())
+            best = std::move(now);
+        if (best.samples.size() == complete)
+            break;
+    }
+    if (best.samples.size() < complete)
+        best.failure = failures.empty() ? "start_page.json names no RUI" : failures;
+    return best;
+}
+
+/* The RUIs of the page as textures, each drawn at the size it is shown. */
 class Pictures
 {
   public:
@@ -166,23 +287,7 @@ class Pictures
         device = on;
         if (settled || !device)
             return;
-        if (load.valid())
-        {
-            if (load.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-                return;
-            try
-            {
-                samples.push_back(load.get());
-                shown = found[next - 1].asset.guid;
-                reason.clear();
-            }
-            catch (const std::exception &cause)
-            {
-                if (samples.empty())
-                    reason = cause.what();
-            }
-        }
-        if (!looked)
+        if (!search.valid() && !looked)
         {
             const auto installed = installed_asset_index(&reason);
             if (!installed)
@@ -191,111 +296,133 @@ class Pictures
                 return;
             }
             looked = true;
-            try
+            search = std::async(std::launch::async, [installed] { return find_places(*installed); });
+        }
+        try
+        {
+            if (search.valid())
             {
-                found = find_samples(*installed);
+                if (search.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                    return;
+                for (auto &[name, place] : search.get())
+                    waiting.emplace_back(name, std::move(place));
             }
-            catch (const std::exception &cause)
+            if (load.valid())
             {
-                reason = cause.what();
+                if (load.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                    return;
+                auto &shown = places[reading] = load.get();
+                if (!shown.failure.empty() && reason.empty())
+                    reason = shown.failure;
             }
         }
-        while (next < found.size() &&
-               std::any_of(samples.begin(), samples.end(), [&](const Sample &sample) {
-                   return found[next].asset.guid != shown || sample.version == found[next].asset.version;
-               }))
-            ++next;
-        if (next == found.size())
+        catch (const std::exception &cause)
+        {
+            reason = cause.what();
+        }
+        if (waiting.empty())
         {
             settled = true;
             return;
         }
-        load = std::async(std::launch::async, [wanted = found[next++],
+        reading = waiting.front().first;
+        load = std::async(std::launch::async, [place = std::move(waiting.front().second),
                                                device = Microsoft::WRL::ComPtr<ID3D11Device>(device), python] {
-            return read_sample(wanted, device.Get(), python);
+            return read_place(place, device.Get(), python);
         });
+        waiting.pop_front();
     }
     bool loading() const
     {
         return !settled;
     }
-    bool ready() const
-    {
-        return !samples.empty();
-    }
-    // What the page says while it has no picture, or empty.
+    // What the page says while a place has no picture, or empty.
     std::string note() const
     {
-        return ready()     ? std::string()
-               : loading() ? std::string("Reading a RUI from the installed games")
-                           : "No picture: " + reason.substr(0, reason.find_first_of("\r\n"));
+        const bool any = std::any_of(places.begin(), places.end(),
+                                     [](const auto &place) { return !place.second.samples.empty(); });
+        return loading()        ? (any ? std::string() : std::string("Reading RUIs from the installed games"))
+               : reason.empty() ? std::string()
+                                : "No picture: " + reason.substr(0, reason.find_first_of("\r\n"));
     }
-    const std::vector<Sample> &copies() const
+    const std::vector<Sample> &copies(const char *place) const
     {
-        return samples;
+        static const std::vector<Sample> none;
+        const auto found = places.find(place);
+        return found == places.end() ? none : found->second.samples;
     }
-    ImVec2 canvas(std::size_t copy = 0) const
+    // Width to height of the RUI at this place.
+    float aspect(const char *place) const
     {
-        return copy < samples.size() ? samples[copy].canvas : ImVec2{1, 1};
-    }
-    float aspect() const
-    {
-        return canvas().x / canvas().y;
+        const auto &samples = copies(place);
+        return samples.empty() ? 1.f : samples.front().canvas.x / samples.front().canvas.y;
     }
     // Sheets the RUI is taken apart into, from the back to the front.
-    int sheets(int most) const
+    int sheets(const char *place, int most) const
     {
-        return ready() ? std::min(most, int(samples.front().drawn.size())) : 0;
+        const auto &samples = copies(place);
+        return samples.empty() ? 0 : std::min(most, int(samples.front().drawn.size()));
     }
-    // The RUI, or one of its sheets, within a box of this size. `use` tells the places it is shown at apart.
-    ImTextureID get(const char *use, ImVec2 box, int sheet = 0, int sheetCount = 1, std::size_t copy = 0)
+    // The RUI of a place, or 1 of its sheets, within a box of this size.
+    ImTextureID get(const char *place, ImVec2 box, int sheet = 0, int sheetCount = 1, std::size_t copy = 0)
     {
-        if (copy >= samples.size())
+        const auto found = places.find(place);
+        if (found == places.end() || copy >= found->second.samples.size())
             return {};
-        const ImVec2 whole = canvas(copy);
+        auto &sample = found->second.samples[copy];
+        const ImVec2 whole = sample.canvas;
         const float k = std::min(box.x / whole.x, box.y / whole.y);
         const ImVec2 size{std::max(1.f, std::ceil(box.x)), std::max(1.f, std::ceil(box.y))};
-        auto &entry = made[{use, sheet, copy}];
-        const bool resizing = ImGui::IsMouseDown(ImGuiMouseButton_Left) && entry.texture.has_view();
+        auto &entry = made[{place, sheet, copy}];
+        const bool resizing = ImGui::IsMouseDown(ImGuiMouseButton_Left) && entry.stage.view;
         if ((entry.size.x != size.x || entry.size.y != size.y) && !resizing && device)
         {
             entry.size = size;
             try
             {
+                if (!presenter)
+                    presenter = std::make_unique<native_rui_preview::StagePresenter>(device);
                 native_rui_preview::StageTarget target;
                 target.resize(device, unsigned(size.x), unsigned(size.y));
                 ImDrawList list(ImGui::GetDrawListSharedData());
                 list._ResetForNewFrame();
                 list.PushTexture(ImGui::GetIO().Fonts->TexRef);
                 list.PushClipRect({0, 0}, size);
-                paint(samples[copy], list, {(size.x - whole.x * k) * .5f, (size.y - whole.y * k) * .5f}, k, sheet,
-                      sheetCount, [&] {
+                paint(sample, list, {(size.x - whole.x * k) * .5f, (size.y - whole.y * k) * .5f}, k, sheet, sheetCount,
+                      [&] {
                           list.PopClipRect();
                           list.PopTexture();
                           target.render(device, list, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f});
                       });
-                entry.texture =
-                    upload_dds(device, atlas_dds(target.width, target.height, target.pixels(device), false));
+                entry.stage = std::move(target);
             }
             catch (const std::exception &cause)
             {
-                entry.texture = {};
-                reason = cause.what();
+                entry.stage = {};
+                if (reason.empty())
+                    reason = found->second.rui + ": it could not be drawn: " + cause.what();
             }
         }
-        return entry.texture.has_view() ? reinterpret_cast<ImTextureID>(entry.texture.GetSRV()) : ImTextureID{};
+        return reinterpret_cast<ImTextureID>(entry.stage.view.Get());
+    }
+    // Draws what `get` returned, in any shape.
+    template <class Draw> void present(const Draw &draw) const
+    {
+        presenter->begin(*dl());
+        draw();
+        native_rui_preview::CompositePipeline::end(*dl());
     }
     // Draws it into an upright box.
-    void show(const char *use, ImVec2 a, ImVec2 b, std::size_t copy = 0)
+    void show(const char *place, ImVec2 a, ImVec2 b, std::size_t copy = 0)
     {
-        if (const auto picture = get(use, {b.x - a.x, b.y - a.y}, 0, 1, copy))
-            dl()->AddImage(picture, a, b);
+        if (const auto picture = get(place, {b.x - a.x, b.y - a.y}, 0, 1, copy))
+            present([&] { dl()->AddImage(picture, a, b); });
     }
     // Named numbers of the RUI and what they are now.
-    std::vector<std::pair<std::string, std::string>> values(std::size_t most) const
+    std::vector<std::pair<std::string, std::string>> values(const char *place, std::size_t most) const
     {
         std::vector<std::pair<std::string, std::string>> out;
-        if (ready())
+        if (const auto &samples = copies(place); !samples.empty())
             for (const auto &[name, number] : samples.front().preview.namedNumbers)
             {
                 if (out.size() == most)
@@ -356,17 +483,18 @@ class Pictures
     struct Made
     {
         ImVec2 size{};
-        GpuTexture texture;
+        native_rui_preview::StageTarget stage;
     };
+    std::unique_ptr<native_rui_preview::StagePresenter> presenter;
     ID3D11Device *device = nullptr;
-    std::vector<Wanted> found; // installed copies to try
-    std::size_t next = 0;            // of them
-    std::uint64_t shown = 0;         // the RUI the page shows
-    std::vector<Sample> samples;
+    std::future<std::map<std::string, Place>> search;
+    std::deque<std::pair<std::string, Place>> waiting; // places still to read, by name
+    std::string reading;                               // the place that `load` reads
+    std::future<Shown> load;
+    std::map<std::string, Shown> places;
     std::map<std::tuple<std::string, int, std::size_t>, Made> made;
-    std::string reason;
+    std::string reason; // the first failure
     bool looked = false, settled = false;
-    std::future<Sample> load;
 };
 
 inline void quad(ImVec2 a, ImVec2 b, ImVec2 c, ImVec2 d, ImU32 color)
@@ -443,7 +571,7 @@ class Surface
         for (int i = 0; i <= rows; ++i)
             line(0, float(i) / float(rows), 1, float(i) / float(rows), color, wide);
     }
-    void draw(ImTextureID picture, int columns, int rows) const
+    void draw(const Pictures &pictures, ImTextureID picture, int columns, int rows) const
     {
         const float s = sc();
         const ImVec2 corners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
@@ -457,15 +585,16 @@ class Surface
         dl()->AddConcavePolyFilled(rim.data(), int(rim.size()), rgb(0x0c1f27, 0xd8));
         mesh(columns, rows, rgb(0x7ad3e6, 0x66), 1.2f * s);
         if (picture)
-            for (const int alpha : {255, 153}) // twice, so that faint parts stay readable on the mesh
+            pictures.present([&] {
                 for (int y = 0; y < kPieces; ++y)
                     for (int x = 0; x < kPieces; ++x)
                     {
                         const float u0 = float(x) / kPieces, u1 = float(x + 1) / kPieces, v0 = float(y) / kPieces,
                                     v1 = float(y + 1) / kPieces;
                         dl()->AddImageQuad(picture, (*this)(u0, v0), (*this)(u1, v0), (*this)(u1, v1), (*this)(u0, v1),
-                                           {u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}, rgb(0xffffff, alpha));
+                                           {u0, v0}, {u1, v0}, {u1, v1}, {u0, v1});
                     }
+            });
         dl()->AddPolyline(rim.data(), int(rim.size()), rgb(0xd6f6fc), ImDrawFlags_Closed, 2.5f * s);
     }
 
@@ -550,8 +679,11 @@ inline Choice scene(ImVec2 a, ImVec2 b, Pictures &pictures, bool enabled)
         ground(z, {-last, 0, float(z)}, {last, 0, float(z)});
     crate(camera, {1.5f, 0, 1.2f}, -20, .9f, .7f);
 
-    const float aspect = pictures.aspect(), across = std::min(1.f, aspect), down = std::min(1.f, 1 / aspect);
-    const auto shown = [&](float size) { return ImVec2{size * across * camera.unit, size * down * camera.unit}; };
+    // The part of a square that the RUI of a place fills.
+    const auto part = [&](const char *place) {
+        const float aspect = pictures.aspect(place);
+        return ImVec2{std::min(1.f, aspect), std::min(1.f, 1 / aspect)};
+    };
     const auto link = [&](ImVec2 from, Point to) {
         const ImVec2 end = camera(to);
         dashes(from, end, 9 * s, 6 * s, kGold, 3 * s);
@@ -563,21 +695,24 @@ inline Choice scene(ImVec2 a, ImVec2 b, Pictures &pictures, bool enabled)
     };
     {
         constexpr float size = 2.7f;
+        const auto [across, down] = part("plane");
         const Point right = turned(-24);
         const Point origin = plus(plus({-1.6f, 3.15f, .5f}, right, size * (1 - across) * .5f),
                                   {0, -size * (1 - down) * .5f, 0});
         const Surface plane(camera, origin, {right[0] * size * across, 0, right[2] * size * across},
                             {0, -size * down, 0});
-        plane.draw(pictures.get("plane", shown(290)), 6, 6);
+        plane.draw(pictures, pictures.get("plane", {290 * across * camera.unit, 290 * down * camera.unit}), 6, 6);
         link(plane(1, .85f), {1.4f, .7f, 1.2f});
     }
     {
         constexpr float radius = 1.5f, step = 10;
+        const auto [across, down] = part("sphere");
         const float wide = 120 * across, high = 90 * down;
         const Point origin{4.1f, 1.65f, 1.5f}, right = turned(20), below{0, -1, 0};
         Surface(camera, origin, right, below, radius, 360, 180).mesh(24, 12, rgb(0xe2f8fc, 0x2e), s);
         const Surface piece(camera, origin, right, below, radius, wide, high);
-        piece.draw(pictures.get("sphere", shown(320)), int(std::ceil(wide / step)), int(std::ceil(high / step)));
+        piece.draw(pictures, pictures.get("sphere", {320 * across * camera.unit, 320 * down * camera.unit}),
+                   int(std::ceil(wide / step)), int(std::ceil(high / step)));
         link(piece(0, .85f), {1.6f, .7f, 1.2f});
     }
     {
@@ -714,7 +849,7 @@ struct Drawing
 inline void draw_browse(const Drawing &d, Pictures &pictures)
 {
     constexpr int places = 4;
-    const int count = pictures.sheets(places);
+    const int count = pictures.sheets("layers", places);
     const float slope = std::tan(-20 * IM_PI / 180);
     for (int i = 0; i < places; ++i)
     {
@@ -725,7 +860,7 @@ inline void draw_browse(const Drawing &d, Pictures &pictures)
         fill(sheet, rgb(0x10262c, 0xe0));
         if (i < count)
             if (const auto picture = pictures.get("layers", {96 * d.k, 96 * d.k}, i, count))
-                dl()->AddImageQuad(picture, p(2, 8), p(98, 8), p(98, 104), p(2, 104));
+                pictures.present([&] { dl()->AddImageQuad(picture, p(2, 8), p(98, 8), p(98, 104), p(2, 104)); });
         dl()->AddPolyline(sheet.data(), int(sheet.size()), rgb(0xd6f6fc), ImDrawFlags_Closed, 2 * d.k);
     }
 }
@@ -757,7 +892,7 @@ inline void draw_watch(const Drawing &d, Pictures &pictures)
     d.frame(14, 12, 122, 122, kWhite, 3);
     pictures.show("watch", d(19, 17), d(131, 129));
     float y = 12;
-    for (const auto &[name, value] : pictures.values(4))
+    for (const auto &[name, value] : pictures.values("watch", 4))
     {
         d.box(146, y, 146, 28, rgb(0xe6e1d3));
         d.box(246, y, 46, 28, kInk);
@@ -770,7 +905,7 @@ inline void draw_watch(const Drawing &d, Pictures &pictures)
 }
 inline void draw_port(const Drawing &d, Pictures &pictures)
 {
-    const auto &copies = pictures.copies();
+    const auto &copies = pictures.copies("port");
     const auto card = [&](float x, const char *game, bool retail, ImU32 color) {
         d.box(x, 12, 116, 120, kDeep);
         d.box(x, 12, 116, 26, color);

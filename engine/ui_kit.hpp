@@ -327,13 +327,18 @@ struct HeaderTail
     const char *secondary_label = nullptr; // quieter action left of the primary; nullptr hides it
     bool secondary_enabled = true;
     const char *secondary_tooltip = nullptr;
+    const char *extra_label = nullptr; // a third action left of the secondary, with an icon; nullptr hides it
+    Icon extra_icon = Icon::Plus;
+    bool extra_enabled = true;
+    const char *extra_tooltip = nullptr;
 };
 enum HeaderResult : int
 {
     HeaderNone = 0,
     HeaderLogClicked = 1,
     HeaderPrimaryClicked = 2,
-    HeaderSecondaryClicked = 4
+    HeaderSecondaryClicked = 4,
+    HeaderExtraClicked = 8
 };
 int area_header_end(const HeaderTail &tail = {});
 // Optional row 2 (filter field, filter chips, essential fields).

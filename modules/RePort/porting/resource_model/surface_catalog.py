@@ -10,7 +10,6 @@ import re
 
 from .collision import CollisionModel
 from .input_files import read_input
-from .concurrency import memory_byte_budget
 import sys
 
 
@@ -18,15 +17,11 @@ class SurfaceCatalogError(ValueError):
     pass
 
 
-# Input is bounded by measured memory; tokens and token text cannot exceed the bytes read.
-MAX_BYTES = memory_byte_budget()
-MAX_TOKENS = MAX_BYTES
-MAX_TOKEN_CHARS = MAX_BYTES
 # The block parser recurses once per nesting level: stay inside the interpreter's stack.
 MAX_DEPTH = sys.getrecursionlimit() // 4
 
 
-def _tokens(text, budget):
+def _tokens(text):
     out = []
     i = 0
     while i < len(text):
@@ -62,8 +57,6 @@ def _tokens(text, budget):
                         raise SurfaceCatalogError('Unsupported catalog quoted escape')
                     c = {'n': '\n', 'r': '\r', 't': '\t'}.get(c, c)
                 value.append(c)
-                if len(value) > MAX_TOKEN_CHARS:
-                    raise SurfaceCatalogError('Catalog quoted token exceeds its character limit')
             if i == len(text):
                 raise SurfaceCatalogError('Unterminated catalog quoted string')
             i += 1
@@ -76,17 +69,12 @@ def _tokens(text, budget):
                 i += 1
             if i == start:
                 raise SurfaceCatalogError('Invalid catalog token')
-            if i - start > MAX_TOKEN_CHARS:
-                raise SurfaceCatalogError('Catalog token exceeds its character limit')
             out.append(('word', text[start:i]))
-        budget[0] -= 1
-        if budget[0] < 0:
-            raise SurfaceCatalogError('Surface catalog aggregate token limit exceeded')
     return out
 
 
-def _document(text, budget):
-    tokens = _tokens(text, budget)
+def _document(text):
+    tokens = _tokens(text)
     at = 0
 
     def pairs(depth, closing=False):
@@ -154,13 +142,9 @@ def load_surface_catalog(manifest, *, engine_profile='apex-s3'):
     manifest = Path(manifest).resolve()
     target_root = manifest.parent.parent.resolve()
     inputs = []
-    remaining = MAX_BYTES
-    tokens = [MAX_TOKENS]
 
     def read(path):
-        nonlocal remaining
-        data = read_input(path, maximum=remaining)
-        remaining -= len(data)
+        data = read_input(path)
         if b'\0' in data:
             raise SurfaceCatalogError('Catalog control files must not contain NUL bytes')
         try:
@@ -168,7 +152,7 @@ def load_surface_catalog(manifest, *, engine_profile='apex-s3'):
         except UnicodeError as exc:
             raise SurfaceCatalogError('Catalog control files require UTF-8 text') from exc
         inputs.append({'path': str(path), 'sha256': hashlib.sha256(data).hexdigest(), 'size': len(data)})
-        return _document(text, tokens)
+        return _document(text)
 
     declarations = read(manifest)
     if (
@@ -250,8 +234,6 @@ def load_surface_catalog(manifest, *, engine_profile='apex-s3'):
             history.append({'name': name, 'source_path': str(path), 'properties': definitions[name]})
     if not definitions:
         raise SurfaceCatalogError('Surface manifest contains no surface definitions')
-    if len(definitions) > 4096:
-        raise SurfaceCatalogError('Surface definition count exceeds 4096')
     profile = (
         'apex-s3-explicit-rson-surface-ids'
         if engine_profile == 'apex-s3'

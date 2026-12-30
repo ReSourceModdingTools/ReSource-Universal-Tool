@@ -203,6 +203,27 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
                 routes,
             )
             config_path.write_text(config, encoding="utf-8", newline="\n")
+        spring_report = {"skipped": "request has no target_game"}
+        if request.get("target_game"):
+            from rut_paths import bootstrap
+
+            bootstrap()
+            from universal_mod_merge import decode, encode
+            from weapons import springs
+
+            source_list = _path(root, request.get("source_springs", source_config.with_name(Path(springs.FILE).name)))
+            target_list = target / Path(springs.FILE).name
+            if absent := [str(p) for p in (source_list, target_list) if not p.is_file()]:
+                spring_report = {"skipped": "no list of view kick springs: " + ", ".join(absent)}
+            else:
+                text, encoding = decode(target_list.read_bytes())
+                config, text = springs.brought(config, decode(source_list.read_bytes())[0], text)
+                spring_report = {"added": text is not None}
+                if text is not None:
+                    config_path.write_text(config, encoding="utf-8", newline="\n")
+                    config_path.with_name(target_list.name).write_bytes(encode(text, encoding))
+            if emit and "skipped" in spring_report:
+                emit({"kind": "log", "message": "Warning: " + spring_report["skipped"]})
         (mod / "mod.vdf").write_text(
             '"Mod"\n{\n "id" "' + mod_id + '"\n "name" "' + mod_id + '"\n "author" "ReSource"\n "version" "1.0.0"\n}\n',
             encoding="utf-8",
@@ -391,6 +412,7 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
             runtime=bool(runtime),
             required_features=["core_script_overrides"] + (runtime["required_features"] if runtime else []),
             weapon_slots=slot_report,
+            view_kick_springs=spring_report,
             sounds=sounds,
             in_game_verified=False,
         )

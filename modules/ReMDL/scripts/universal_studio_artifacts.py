@@ -23,7 +23,7 @@ def run_studio(executable, args, working=None):
     for line in process.stdout:
         print(line, end='', flush=True)
         text = line.strip()
-        if not text or len(text) > 32768 or len(artifacts) >= 10000:
+        if not text:
             continue
         path = Path(text)
         if not path.is_absolute():

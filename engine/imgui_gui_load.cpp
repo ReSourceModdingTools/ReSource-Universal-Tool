@@ -1,4 +1,5 @@
 // ReSearch frontend translation unit split from imgui_gui.cpp; shared types in imgui_gui_shared.hpp.
+#include "foundation/dialogs.hpp"
 #include "imgui_gui_shared.hpp"
 namespace rsr
 {
@@ -320,6 +321,13 @@ bool unsaved(const App &a)
         if (doc->change_count() || doc->has_invalid_drafts())
             return true;
     return false;
+}
+bool research_confirm_close(HWND owner)
+{
+    const auto *a = reinterpret_cast<App *>(GetWindowLongPtrW(owner, GWLP_USERDATA));
+    return !a || !unsaved(*a) ||
+           rsr::dialogs::message(owner, L"Discard staged package changes and close?", L"ReSearch", MB_YESNO | MB_ICONQUESTION) ==
+               IDYES;
 }
 void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
 {

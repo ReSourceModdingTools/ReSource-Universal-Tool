@@ -361,6 +361,8 @@ void authoring_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVe
         return;
     if (gameplay_tools::viewport(s, hovered, ray, draw, origin, size))
         return;
+    if (place_ui::light_viewport(s, hovered, ray, draw, origin, size))
+        return;
     if (s.authoring == AuthoringMode::None)
         return;
     auto &io = ImGui::GetIO();

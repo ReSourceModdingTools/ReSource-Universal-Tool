@@ -15,6 +15,7 @@
 #include "formats/animation_preview.hpp"
 #include "engine/model_material.hpp"
 #include "engine/map_native_shader.hpp"
+#include "engine/preview_studio_cube.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "engine/texture_gpu.hpp"
 #include "formats/wrap.hpp"
@@ -654,6 +655,7 @@ struct ModelGpu
     ComPtr<ID3D11RasterizerState> raster, wire;
     ComPtr<ID3D11DepthStencilState> depth, noDepth;
     SceneShading shading = SceneShading::Textured;
+    bool meshVisible = true;
     UINT boneVertices = 0;
     std::vector<ModelMaterialBinding> materials;
     static std::vector<Vertex> boneLines(const ModelPreview &model, std::span<const PreviewMatrix> skinning = {})
@@ -956,7 +958,8 @@ struct ModelGpu
         for (const auto &mesh : model.submeshes)
         {
             const auto selected = bodies.find(mesh.bodypart);
-            if (mesh.lod != lod || mesh.bodymodel != (selected == bodies.end() ? 0 : selected->second))
+            if (!meshVisible || mesh.lod != lod ||
+                mesh.bodymodel != (selected == bodies.end() ? 0 : selected->second))
                 continue;
             size_t material = mesh.material_slot;
             if (!model.skin_families.empty())
@@ -1079,6 +1082,7 @@ struct State
     // game PS.
     std::unique_ptr<map::NativeVertexStages> nativeStages;
     std::unique_ptr<map::NativeEngineState> nativeEngine;
+    preview_studio::StudioCube studioCube; // reflections while no loaded package holds a cubemap
     ComPtr<ID3D11InputLayout> nativeLayout;
     ComPtr<ID3D11Buffer> nativeSelected;
     std::string nativeError;

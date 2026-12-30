@@ -24,6 +24,7 @@
 #include "dependents_index.hpp"
 #include "weapon_types.hpp"
 #include "key_callbacks.hpp"
+#include "particle_effect_names.hpp"
 #pragma comment(lib, "bcrypt.lib")
 namespace
 {
@@ -41,6 +42,7 @@ BulletMapLimit bulletLimit;
 DependentsIndex dependentsIndex;
 WeaponTypes weaponTypes;
 KeyCallbacks keyCallbacks;
+ParticleEffectNames particleEffectNames;
 std::uintptr_t host = 0, sdkHost = 0;
 bool prepared = false;
 std::string status = "Not prepared";
@@ -415,6 +417,8 @@ bool install()
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : keyCallbacks.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : particleEffectNames.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     // The ID bitmap already supports 65536 entries, but the original pointer
     // table has only 32768. Its index 35160 aliases the TLS context cache.
     // Never migrate after overflow: adjacent state would already be corrupted.
@@ -503,6 +507,7 @@ bool install()
     dependentsIndex.Publish();
     weaponTypes.Publish();
     keyCallbacks.Publish();
+    particleEffectNames.Publish();
     prepared = true;
     bool restored = true;
     for (auto &page : pages)
@@ -562,6 +567,9 @@ bool install()
     std::snprintf(text, sizeof(text), "Weapon types of client and server expanded %u -> %u",
                   WeaponTypes::stockTypes - 1, WeaponTypes::types - 1);
     logStatus(text);
+    std::snprintf(text, sizeof(text), "Particle effect names of a match expanded %u -> %u; network fields have %u bits",
+                  ParticleEffectNames::stockNames, ParticleEffectNames::names, ParticleEffectNames::FieldBits());
+    logStatus(text);
     std::snprintf(
         text, sizeof(text),
         "Material object pool expanded %u -> %u; original live pointers preserved=%u; "
@@ -580,7 +588,7 @@ bool active()
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
            materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
            serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && dependentsIndex.Active() &&
-           weaponTypes.Active() && keyCallbacks.Active();
+           weaponTypes.Active() && keyCallbacks.Active() && particleEffectNames.Active();
 }
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdk)
@@ -604,6 +612,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             bulletLimit.DiscardUnpublished();
             weaponTypes.DiscardUnpublished();
             keyCallbacks.DiscardUnpublished();
+            particleEffectNames.DiscardUnpublished();
             materialMapping.DiscardUnpublished();
             materialAllocator.DiscardUnpublished();
         }

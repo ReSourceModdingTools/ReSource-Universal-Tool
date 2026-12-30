@@ -64,6 +64,8 @@
     "collision": ["map", "omit"],
     "platforms": ["Win64", "Win64_server"],
     "_platforms_doc": "Pak folders of a mod: clients and servers both load the models.",
+    "drawing_platform": "Win64",
+    "_drawing_platform_doc": "The one that draws: it also loads effects and what draws them.",
     "material_policy": "compatible",
     "surfaces": "platform/scripts/surfaceproperties_manifest.txt",
     "_surfaces_doc": "Surface list of the Season 3 install. Collision needs it; without it models are made without collision.",

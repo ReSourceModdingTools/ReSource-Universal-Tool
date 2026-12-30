@@ -74,7 +74,7 @@ def encode_convex_tree(sections, *, surface_indices, position_tolerance, content
     """Build type8 hull leaves; caller explicitly chooses group query flags."""
     sections = tuple(sections)
     surfaces = tuple(surface_indices)
-    if not sections or len(sections) != len(surfaces) or len(sections) > 65535:
+    if not sections or len(sections) != len(surfaces):
         raise BVHError('Convex sections require one explicit surface index each')
     if type(group_flags) is not int or not -(1 << 31) <= group_flags < (1 << 31):
         raise BVHError('Collision group flags must fit the native signed32 field')
@@ -253,8 +253,6 @@ def _convex_precision(vertices, origin, scale, error, policy):
 def inspect_convex_precision(sections):
     """Bounded representation diagnostics, not collision or engine admission."""
     sections = tuple(sections)
-    if len(sections) > 65535:
-        raise BVHError('Convex precision section count exceeds 65535')
     rows = []
     for ordinal, section in enumerate(sections):
         vertices = tuple(tuple(v) for v in section.vertices)
@@ -813,7 +811,6 @@ def encode_bvh_table(trees, *, contents, surfaces):
             or not 0 <= surface.contents_index < len(contents)
             or not isinstance(surface.name, bytes)
             or b'\0' in surface.name
-            or len(surface.name) > 4096
         ):
             raise BVHError('Invalid explicit native surface metadata')
         relative = len(out) - names_at
@@ -1265,8 +1262,9 @@ def encode_triangle_tree(triangles, *, edge_masks, surface_indices=None, content
     if type(contents_index) is not int or not 0 <= contents_index < 256:
         raise BVHError('Contents table index exceeds the native eight-bit field')
     triangles = tuple(tuple(tuple(point) for point in tri) for tri in triangles)
-    if not triangles or len(triangles) > 1_000_000:
-        raise BVHError('Triangle tree requires 1..1000000 triangles')
+    # The 24-bit child index of a node, checked below, is what bounds the triangles.
+    if not triangles:
+        raise BVHError('Triangle tree requires at least 1 triangle')
     surfaces = tuple(surface_indices) if surface_indices is not None else (0,) * len(triangles)
     if len(surfaces) != len(triangles) or any(type(x) is not int or not 0 <= x < 4096 for x in surfaces):
         raise BVHError('Each triangle requires a twelve-bit surface-property index')

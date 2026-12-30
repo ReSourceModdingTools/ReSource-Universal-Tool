@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
-from porting_core import fits_in_memory, material_route_key
+from porting_core import material_route_key
 import hashlib
 import json
 import math
@@ -104,27 +104,28 @@ def parse_vmt(text):
     shader = tokens[0].casefold()
     at = 2
 
-    def block(depth):
-        nonlocal at
-        _check(depth <= 16, 'VMT nesting exceeds the supported depth.')
-        pairs = []
-        while at < len(tokens) and tokens[at] != '}':
-            key = tokens[at]
-            at += 1
-            _check(key not in '{}', 'Invalid VMT key.')
-            _check(at < len(tokens), 'VMT key has no value.')
-            value = tokens[at]
-            at += 1
-            if value == '{':
-                value = block(depth + 1)
-            else:
-                _check(value != '}', 'VMT key has no value.')
-            pairs.append((key.casefold(), value))
-        _check(at < len(tokens) and tokens[at] == '}', 'Unterminated VMT block.')
+    pairs, parents = [], []
+    while True:
+        _check(at < len(tokens), 'Unterminated VMT block.')
+        key = tokens[at]
         at += 1
-        return pairs
-
-    pairs = block(0)
+        if key == '}':
+            if not parents:
+                break
+            block = pairs
+            name, pairs = parents.pop()
+            pairs.append((name, block))
+            continue
+        _check(key not in '{}', 'Invalid VMT key.')
+        _check(at < len(tokens), 'VMT key has no value.')
+        value = tokens[at]
+        at += 1
+        if value == '{':
+            parents.append((key.casefold(), pairs))
+            pairs = []
+            continue
+        _check(value != '}', 'VMT key has no value.')
+        pairs.append((key.casefold(), value))
     _check(at == len(tokens), 'Unexpected data after VMT block.')
     values = {}
     proxies = []
@@ -945,18 +946,10 @@ def _decode_565(word):
 
 def _tint_vtf(path, tint, cancel=None):
     """Bounded supported VTF -> sRGB RGBA DDS, retaining every mip and alpha bit."""
-    from porting_core import inspect_vtf
+    from porting_core import inspect_still_vtf
 
-    info = inspect_vtf(path)
+    info = inspect_still_vtf(path)
     _check(info['fmt'] in {0, 2, 3, 12, 13, 14, 15, 20}, 'Unsupported static secondary VTF format.')
-    _check(
-        fits_in_memory(
-            Path(path).stat().st_size
-            + sum(max(1, info['width'] >> mip) * max(1, info['height'] >> mip) * 4 for mip in range(info['mips'])),
-            2,
-        ),
-        'Decoded VTF artwork does not fit in available memory.',
-    )
     source = Path(path).read_bytes()
     cursor = info['offset']
     levels = []

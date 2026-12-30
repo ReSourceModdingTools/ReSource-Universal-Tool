@@ -159,7 +159,7 @@ static partial class StudioCompiler
 
     private static void AppendCollisionBlock(StringBuilder text, CollisionTextBlock block, string indent)
     {
-        static string Quoted(string value) => value.Any(ch => ch is '"' or < ' ' or > '~')
+        static string Quoted(string value) => value.Any(ch => ch == '"' || char.IsControl(ch))
             ? throw new FormatException($"Physics property text cannot be quoted: {value}") : $"\"{value}\"";
         // A plain word stays plain, like the generated blocks; anything else needs quotes to stay one token.
         bool plain = block.Name.Length > 0 && block.Name.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '$');

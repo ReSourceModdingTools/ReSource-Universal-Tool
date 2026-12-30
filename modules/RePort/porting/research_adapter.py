@@ -24,8 +24,8 @@ def _run(args, work, log, emit, cancel):
 
 
 def _json(path, schema):
-    if not path.is_file() or path.stat().st_size > 512 * 1024 * 1024:
-        raise ValueError('Missing or excessive ReSearch report: ' + str(path))
+    if not path.is_file():
+        raise ValueError('Missing ReSearch report: ' + str(path))
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     if not isinstance(data, dict) or data.get('schema') != schema:
         raise ValueError('Unexpected ReSearch report schema.')

@@ -17,7 +17,7 @@ from pathlib import Path
 import re
 
 import port_packages
-from porting_core import fits_in_memory, material_route_key
+from porting_core import material_route_key
 from resource_model.companions import SUFFIXES
 
 _MATERIAL_ACTIONS = {'Convert material', 'Convert hologram', 'Use target equivalent'}
@@ -106,8 +106,6 @@ class _Proof:
         signature = (stat.st_size, stat.st_mtime_ns)
         if (known := self.documents.get(path)) and known[0] == signature:
             return known[1]
-        if not fits_in_memory(stat.st_size):
-            raise ValueError('Preflight metadata does not fit in available memory.')
         value = json.loads(path.read_text(encoding='utf-8-sig'))
         if not isinstance(value, dict):
             raise ValueError('Preflight metadata must be an object.')

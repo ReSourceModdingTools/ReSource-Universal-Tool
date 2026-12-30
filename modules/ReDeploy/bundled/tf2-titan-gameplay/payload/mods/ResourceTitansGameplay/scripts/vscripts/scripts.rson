@@ -29,6 +29,7 @@ Scripts:
 When: "SERVER || CLIENT"
 Scripts:
 [
+    sh_resource_tf2_titan_anim_probe.gnut
     sh_resource_tf2_titan_players.gnut
 ]
 

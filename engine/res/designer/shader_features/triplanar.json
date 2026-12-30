@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "triplanar",
   "label": "Triplanar texture",
-  "category": "Texture",
+  "category": "Textures",
   "description": "Projects a texture along the three world axes and blends by the normal.",
   "params": [
     {

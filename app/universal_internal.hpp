@@ -9,6 +9,8 @@
 #include <windows.h>
 #include "formats/parallel_open.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/job_queue.hpp"
+#include "foundation/prepared_record.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/settings.hpp"
 #include <cstdio>
@@ -127,8 +129,13 @@
 #include "engine/material_preview.hpp"
 namespace rsr
 {
+namespace igui
+{
+bool research_confirm_close(HWND owner); // engine/imgui_gui_load.cpp
+}
 namespace universal_internal
 {
+void universal_closing_declined(); // app/universal.cpp: the user chose to keep working in ReBuild
 using J = rapidjson::Document;
 using V = rapidjson::Value;
 // Workspace IDs also appear in saved manifests. Keep them independent of the catalog length.
@@ -206,6 +213,8 @@ struct State
         unsigned long long id = 0;
         int state = 0;
         std::string output;
+        prepared_record::Record made; // what the last conversion of this row was made from
+        bool stale = false;           // converted, but its output, source or options changed since
     };
     unsigned long long nextPreparedId = 1;
     struct PreparedCompletion
@@ -215,6 +224,7 @@ struct State
         int code;
     };
     std::vector<PreparedCompletion> preparedCompletions;
+    std::string declaredOutput; // folder or file the running worker says it made
     std::vector<std::string> studioArtifactEvents;
     std::map<int, std::vector<PreparedAsset>> prepared;
     std::map<int, std::vector<std::string>> dropped;
@@ -249,19 +259,40 @@ struct State
     }
     std::optional<SystemsRun> activeSystem;
     std::map<std::string, std::pair<SystemsRun, int>> systemResults;
+    // 1 queued command, for the page that asked for it. The other members are valid once state is Finished; a run
+    // whose job is cancelled or gone from the queue while it is still Waiting never starts.
+    struct JobRun
+    {
+        enum
+        {
+            Waiting,
+            Running,
+            Finished
+        };
+        std::atomic<int> state{Waiting};
+        int code = 2;
+        unsigned long long began = 0, ended = 0; // system time in 100 ns, as Windows stamps files
+        std::string report;
+        std::vector<std::string> artifacts; // artifact events of this run
+    };
     struct QueuedJob
     {
         std::vector<std::string> args;
         int page;
         int preparedPage = -1;
-        unsigned long long preparedId = 0;
+        std::vector<unsigned long long> preparedRows; // rows of the prepared list this job works on
+        std::string output; // where a job of 1 row was asked to write
+        bool cancelled = false;
+        bool looks = false; // reads or checks its input and makes nothing
         std::string projectFile;
         std::optional<SystemsRun> system;
+        std::shared_ptr<JobRun> run;
     };
     std::vector<QueuedJob> queue;
+    QueuedJob current; // the job that runs; the UI thread owns it
     std::map<int, std::string> reports;
     std::map<int, int> reportCodes;
-    std::vector<std::string> history;
+    std::vector<job_queue::Finished> history;
     std::thread worker;
     std::mutex mutex;
     std::atomic<bool> running = false, cancel = false;
@@ -300,7 +331,7 @@ void tip(const char *s);
 const std::string &python_in_use();
 int process(const std::vector<std::string> &args, const std::string &python, std::string *output, State *owner,
             const std::string &projectFile = {}, bool mergeStderr = false);
-void enqueue(State &s, std::vector<std::string> args, bool recordInProject = true);
+std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, bool recordInProject = true);
 void switch_module(State &s, ui::Module m);
 std::string json(const V &v);
 bool flag(const V &v, const char *key);
@@ -311,6 +342,11 @@ void load(State &s);
 void settings(State &s);
 std::string effective_pack_tool(const State &s);
 void tick(State &s);
+// Cancels the jobs of 1 page: the running one and those still waiting. Jobs of other pages go on.
+void cancel_jobs(State &s, int page);
+bool jobs_active(const State &s, int page); // a job of this page runs or waits
+// Cancels the running job, for controls that belong to no page.
+void cancel_current_job(State &s);
 std::string key(State &s, const V &f);
 std::string &value(State &s, const V &f);
 std::vector<std::string> arguments(State &s);
@@ -413,6 +449,9 @@ void prepared_remove_selected(State &s);
 void prepared_again(State &s);
 void prepared_convert(State &s);
 void prepared_cancel(State &s);
+prepared_record::Record prepared_record_of(State &s, const std::string &path);
+int prepared_state(const State::PreparedAsset &row);
+void prepared_watch(State &s);
 bool prepared_busy(const State &s);
 void prepared_menu_items(State &s);
 void prepared_register_palette();
@@ -455,6 +494,7 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
 void poll();
 void capture_sample(State &);
 bool capture_loading();
+bool confirm_close(HWND owner);
 void shutdown();
 } // namespace PackingOriginal
 #endif
@@ -464,6 +504,9 @@ struct ShaderWorkspace;
 ShaderWorkspace &shader_workspace();
 std::string &shader_value(State &s, const char *name);
 void shader_test_fixture(ShaderWorkspace &w);
+bool shader_design_confirm_close(HWND owner);
+bool shader_parameters_confirm_close(HWND owner);
+bool material_designer_confirm_close(HWND owner);
 void material_designer_ui(State &s);
 void material_designer_drop(State &s, const std::vector<std::string> &files);
 bool material_designer_loading();
@@ -479,15 +522,18 @@ bool shader_designer_capture_loading();
 void shader_designer_ui(State &s);
 #endif
 #ifndef RUT_UNIVERSAL_TU_RUI
-// universal_rui.cpp: universal_rui_ui.inl, universal_reconnect_ui.inl.
+// universal_rui.cpp: universal_rui_ui.inl, prompts/prompts_ui.inl, prompts/prompts_screen.inl.
 bool is_rui_image_file(const std::string &extension);
 void rui_capture_sample(State &s);
 void rui_tool_layout(State &s, ID3D11Device *device);
+bool rui_widget_confirm_close(HWND owner);
+bool rui_native_confirm_close(HWND owner);
 namespace interact
 {
 extern Microsoft::WRL::ComPtr<ID3D11Device> previewDeviceHud;
 bool loading();
 void draw(State &s);
+bool confirm_close(HWND owner);
 void capture_sample(State &s, bool flow);
 } // namespace interact
 #endif
@@ -508,22 +554,14 @@ namespace redeploy
 void draw(State &s);
 bool loading();
 void capture_sample(State &s);
-std::string folder_text(const std::string &path);
+void show_plugins();
 } // namespace redeploy
-#endif
-#ifndef RUT_UNIVERSAL_TU_REPLUG
-// universal_replug.cpp: replug_ui.inl.
-namespace replug
-{
-void draw(State &s);
-bool loading();
-void capture_sample(State &s);
-} // namespace replug
 #endif
 #ifndef RUT_UNIVERSAL_TU_REARMORY
 // universal_rearmory.cpp: rearmory_ui.inl.
 namespace rearmory
 {
+bool confirm_close(HWND owner);
 void draw(State &s);
 bool loading();
 void shutdown();
@@ -535,9 +573,21 @@ void capture_sample(State &s);
 namespace reloc_ui
 {
 void draw(State &s);
+bool confirm_close(HWND owner);
 bool loading();
 void capture_sample(State &s);
 } // namespace reloc_ui
+#endif
+#ifndef RUT_UNIVERSAL_TU_CAMO
+// universal_camo.cpp: universal_camo_data.inl, universal_camo_ui.inl.
+namespace camo
+{
+void draw(State &s);
+bool confirm_close(HWND owner);
+bool loading();
+void capture_sample(State &s);
+void shutdown();
+} // namespace camo
 #endif
 #ifndef RUT_UNIVERSAL_TU_ATLAS
 // universal_atlas.cpp: universal_atlas_ui.inl.
@@ -547,6 +597,7 @@ bool busy();
 void shutdown();
 void add(std::vector<fs::path> paths);
 void collect_exports();
+bool confirm_close(HWND owner);
 void collect(ID3D11Device *device);
 extern bool captureRequested;
 extern int captureVariant;
@@ -561,6 +612,7 @@ void reaudition_park(bool parked);
 void reaudition_capture_view(const char *view);
 void reaudition_wait_discovery();
 void reaudition_draw(State &s);
+bool reaudition_confirm_close(HWND owner);
 void map_editor_draw(bool live);
 extern float editorRibbonBottom;
 void update_embedded_editor_visibility(int page);
@@ -581,6 +633,7 @@ void native_analysis_workspace_ui(State &s);
 // universal_project.cpp: Project workspace and its capture fixtures (was universal_project_ui.inl part 2).
 bool project_capture_demo();
 void project_workspace_ui(State &s);
+bool project_confirm_close(HWND owner);
 void reengineer_capture_data(State &s, int variant);
 bool reengineer_capture_sample(State &s);
 bool reengineer_capture_loading(State &s);

@@ -42,7 +42,7 @@ struct ShaderDesigner
     std::vector<ShaderDesignLayer> layers;
     std::map<std::string, std::string> outputs; // RutSurface member -> "layer.port"
     int selected = -1, bottomTab = 0, hlslView = 0, mesh = 0;
-    bool bottom = true, sync = false;
+    bool bottom = false, sync = false; // bottom: the Code panel
     unsigned rev = 1, composedRev = 0, pendingRev = 0;
     std::shared_ptr<const sd::Composed> composed;
     std::future<std::shared_ptr<const sd::Composed>> pending;
@@ -51,6 +51,10 @@ struct ShaderDesigner
     /* Worker job in flight (shader-native design-reflect or design-build). */
     std::string jobKind, jobOutput;
     bool jobActive = false, buildAfterReflect = false;
+    bool pickMaterial = false; // show the list of game materials to start from
+    bool useWhenBuilt = false; // Use on a material was pressed before the shader was compiled
+    unsigned builtRev = 0;     // the revision that was compiled last
+    std::string autoOutput;    // report of the last automatic compile that nothing else uses
     double jobIdle = 0;
     std::string buildReport, buildError, buildOutput;
     ShaderDesignCmd cmd = ShaderDesignCmd::None;
@@ -550,6 +554,7 @@ void shader_design_build(State &s, ShaderDesigner &d, int mode, const std::strin
     d.buildReport.clear();
     d.buildError.clear();
     d.buildOutput = path_text(output, false);
+    d.builtRev = d.rev;
     shader_design_start(s, d, "build", "design-build", req, d.buildOutput);
 }
 /* The design-build report written at the request "output" path, or empty while it does not exist yet. */
@@ -600,7 +605,7 @@ void shader_design_poll(State &s, ShaderDesigner &d)
         }
         else
         {
-            d.abiError = "Reference reflection failed. See Compile output.";
+            d.abiError = "The game shader could not be read. See Code, Shader details.";
             d.buildAfterReflect = false;
         }
         return;
@@ -608,7 +613,7 @@ void shader_design_poll(State &s, ShaderDesigner &d)
     d.buildReport = shader_design_find_report(d.jobOutput);
     if (d.buildReport.empty())
     {
-        d.buildError = "The build wrote no report. See Compile output.";
+        d.buildError = "The build wrote no report. See Code, Shader details.";
         return;
     }
     J doc;
@@ -620,7 +625,24 @@ void shader_design_poll(State &s, ShaderDesigner &d)
 }
 bool shader_design_build_ok(const ShaderDesigner &d)
 {
-    return !d.buildReport.empty() && d.buildError.empty() && !d.jobActive;
+    return !d.buildReport.empty() && d.buildError.empty() && !d.jobActive && d.builtRev == d.rev;
+}
+/* Compiles after a change, once no control is held. Each run replaces the files of the automatic run before it. */
+void shader_design_auto(State &s, ShaderDesigner &d)
+{
+    if (d.builtRev == d.rev || d.sync || d.buildAfterReflect || s.running || !s.queue.empty() || ImGui::IsAnyItemActive() ||
+        !shader_design_exportable(d))
+        return;
+    if (!d.autoOutput.empty())
+    {
+        const auto report = path_utf8(d.autoOutput);
+        std::error_code ec;
+        fs::remove(report, ec);
+        fs::remove_all(report.parent_path() / (report.stem().wstring() + L"-build"), ec);
+        d.autoOutput.clear();
+    }
+    shader_design_build(s, d, 0);
+    d.autoOutput = d.buildOutput;
 }
 
 /* ---------------------------------------------------------------- reference library (formats/material_references.hpp) */
@@ -659,39 +681,53 @@ const std::vector<ShaderDesignReference> &shader_design_references(const std::st
 }
 
 /* ---------------------------------------------------------------- handoffs, drops, capture */
-/* Opens a design in ReShader: an empty string starts a new design, JSON text loads in place, anything else is the
+/* Opens a design in ReShader: an empty string is File, New, JSON text loads in place, anything else is the
    path of a design file. */
+bool shader_design_confirm_clear(State &s, ShaderDesigner &d);
 void shader_designer_open(State &s, const std::string &designJson)
 {
     auto &d = shader_designer();
     const auto start = designJson.find_first_not_of(" \t\r\n");
     if (start == std::string::npos)
         d.cmd = ShaderDesignCmd::New;
+    else if (!shader_design_confirm_clear(s, d))
+        return;
     else
         try
         {
             const bool text = designJson[start] == '{';
             const auto error = shader_design_load(d, text ? designJson : read(path_utf8(designJson)));
             if (!error.empty())
-                s.error = "Shader design: " + error;
+                s.error = "Shader: " + error;
             else if (!text)
                 d.designPath = designJson;
         }
         catch (const std::exception &e)
         {
-            s.error = std::string("Shader design: ") + e.what();
+            s.error = std::string("Shader: ") + e.what();
         }
+    shader_workspace().start = shader_workspace().convert = false;
     switch_module(s, ui::Module::ReShader);
     shader_set_uber_tab(s, false);
 }
 void shader_designer_drop(State &s, const std::vector<std::string> &paths)
 {
     auto &d = shader_designer();
+    auto &w = shader_workspace();
+    if (w.convert && s.page == ShadersPage)
+    {
+        for (const auto &path : paths)
+            shader_add_job(w, path);
+        return;
+    }
+    w.start = false;
     for (const auto &path : paths)
     {
         const auto ext = lower(path_text(path_utf8(path).extension()));
         if (ext == ".json")
         {
+            if (!shader_design_confirm_clear(s, d))
+                continue;
             const auto error = shader_design_load(d, read(path_utf8(path)));
             if (error.empty())
                 d.designPath = path;
@@ -719,8 +755,8 @@ void shader_designer_drop(State &s, const std::vector<std::string> &paths)
         }
         else
             s.error = std::string(shader_file_name(path)) +
-                      ": drop a shader design (.json), a reference shaderset (.msw), a vertex shader (.hlsl) or a "
-                      "texture on a layer with texture inputs";
+                      ": drop a shader (.json), a shader set (.msw), a vertex shader (.hlsl), or a texture while an "
+                      "effect with a texture is selected";
     }
 }
 bool &shader_designer_capture_wait()
@@ -794,13 +830,14 @@ bool shader_designer_capture_loading()
 }
 
 /* ---------------------------------------------------------------- commands and palette */
-void shader_design_save(State &s, ShaderDesigner &d, bool as)
+/* False when nothing was saved: no file chosen, or the file could not be written. */
+bool shader_design_save(State &s, ShaderDesigner &d, bool as)
 {
     std::string path = d.designPath;
     if (as || path.empty())
         path = pick(false, true);
     if (path.empty())
-        return;
+        return false;
     if (lower(path_text(path_utf8(path).extension())) != ".json")
         path += ".json";
     try
@@ -808,11 +845,52 @@ void shader_design_save(State &s, ShaderDesigner &d, bool as)
         write(path_utf8(path), shader_design_json(d));
         d.designPath = path;
         RSR_TUT_EVENT("reshader.saved");
+        return true;
     }
     catch (const std::exception &e)
     {
         s.error = e.what();
     }
+    return false;
+}
+bool shader_design_unsaved(const ShaderDesigner &d);
+/* Asked before the open shader is cleared. False keeps it open. */
+bool shader_design_confirm_clear(State &s, ShaderDesigner &d)
+{
+    if (!shader_design_unsaved(d))
+        return true;
+    const int answer = rsr::dialogs::message(GetActiveWindow(), L"The shader has unsaved changes. Save them first?", L"ReShader",
+                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDYES)
+        return shader_design_save(s, d, false);
+    return answer == IDNO;
+}
+/* Closing RUT with an unsaved shader. */
+bool shader_design_confirm_close(HWND)
+{
+    auto &s = state();
+    try
+    {
+        if (shader_design_confirm_clear(s, shader_designer()))
+            return true;
+    }
+    catch (const std::exception &e)
+    {
+        s.error = std::string("Shader: ") + e.what();
+    }
+    s.page = ShadersPage;
+    s.workspace = true;
+    return false;
+}
+/* Back to no shader and no game material. */
+void shader_design_clear(ShaderDesigner &d)
+{
+    ShaderDesigner next;
+    next.rev = d.rev + 1;
+    next.autoOutput = d.autoOutput; // still deleted once the next compile replaces it
+    if (d.pending.valid())
+        d.pending.wait();
+    d = std::move(next);
 }
 void shader_design_run(State &s, ShaderDesigner &d, ShaderWorkspace &w)
 {
@@ -820,19 +898,13 @@ void shader_design_run(State &s, ShaderDesigner &d, ShaderWorkspace &w)
     d.cmd = ShaderDesignCmd::None;
     switch (cmd)
     {
-    case ShaderDesignCmd::New: {
-        ShaderDesigner next;
-        next.family = d.family;
-        next.referenceJson = d.referenceJson;
-        next.referenceLabel = d.referenceLabel;
-        next.abiJson = d.abiJson;
-        next.reflectFor = d.reflectFor;
-        next.rev = d.rev + 1;
-        if (d.pending.valid())
-            d.pending.wait();
-        d = std::move(next);
+    case ShaderDesignCmd::New:
+        if (shader_design_confirm_clear(s, d))
+        {
+            shader_design_clear(d);
+            w.start = true;
+        }
         break;
-    }
     case ShaderDesignCmd::Open: {
         const auto p = pick();
         if (!p.empty())
@@ -879,7 +951,10 @@ void shader_design_run(State &s, ShaderDesigner &d, ShaderWorkspace &w)
         break;
     case ShaderDesignCmd::SendToReDesign:
         if (shader_design_build_ok(d))
+        {
+            d.autoOutput.clear(); // the material uses these files from now on
             material_designer_open_shader(s, d.buildReport);
+        }
         break;
     case ShaderDesignCmd::OpenWork: {
         std::error_code ec;
@@ -913,22 +988,22 @@ void shader_designer_register_palette()
         const char *keywords;
     };
     static const Item items[] = {
-        {"reshader.design.new", "New shader design", ShaderDesignCmd::New, ui::Icon::Plus, "create"},
-        {"reshader.design.open", "Open shader design", ShaderDesignCmd::Open, ui::Icon::Folder, "load json"},
-        {"reshader.design.save", "Save shader design", ShaderDesignCmd::Save, ui::Icon::Download, "json"},
-        {"reshader.design.save-as", "Save shader design as", ShaderDesignCmd::SaveAs, ui::Icon::Download, "json"},
-        {"reshader.design.reference", "Open reference shaderset", ShaderDesignCmd::OpenReference, ui::Icon::File,
-         "msw reference"},
+        {"reshader.design.new", "New shader", ShaderDesignCmd::New, ui::Icon::Plus, "create design"},
+        {"reshader.design.open", "Open shader", ShaderDesignCmd::Open, ui::Icon::Folder, "load json design"},
+        {"reshader.design.save", "Save shader", ShaderDesignCmd::Save, ui::Icon::Download, "json"},
+        {"reshader.design.save-as", "Save shader as", ShaderDesignCmd::SaveAs, ui::Icon::Download, "json"},
+        {"reshader.design.reference", "Start from a shader set file", ShaderDesignCmd::OpenReference, ui::Icon::File,
+         "msw reference shaderset"},
         {"reshader.design.compile", "Compile shader", ShaderDesignCmd::Compile, ui::Icon::Play, "build hlsl"},
-        {"reshader.design.check-abi", "Check ABI against reference", ShaderDesignCmd::CheckAbi, ui::Icon::Check,
+        {"reshader.design.check-abi", "Check against the game shader", ShaderDesignCmd::CheckAbi, ui::Icon::Check,
          "abi plan verify"},
-        {"reshader.design.export", "Export shaderset", ShaderDesignCmd::Export, ui::Icon::Download, "msw"},
-        {"reshader.design.pack", "Pack shader into RPAK", ShaderDesignCmd::Pack, ui::Icon::RePackage, "rpak"},
-        {"reshader.design.send", "Send to ReDesign", ShaderDesignCmd::SendToReDesign, ui::Icon::ReDesign,
-         "material"},
-        {"reshader.design.work", "Open design work folder", ShaderDesignCmd::OpenWork, ui::Icon::Folder, ""},
-        {"reshader.design.reload", "Reload feature library", ShaderDesignCmd::ReloadLibrary, ui::Icon::Refresh,
-         "features families"}};
+        {"reshader.design.export", "Export shader files", ShaderDesignCmd::Export, ui::Icon::Download, "msw shaderset"},
+        {"reshader.design.pack", "Pack shader into RPAKs", ShaderDesignCmd::Pack, ui::Icon::RePackage, "rpak"},
+        {"reshader.design.send", "Use on a material", ShaderDesignCmd::SendToReDesign, ui::Icon::ReDesign,
+         "send redesign"},
+        {"reshader.design.work", "Open work folder", ShaderDesignCmd::OpenWork, ui::Icon::Folder, ""},
+        {"reshader.design.reload", "Reload effects", ShaderDesignCmd::ReloadLibrary, ui::Icon::Refresh,
+         "feature library families"}};
     for (const auto &it : items)
     {
         pal::Entry e;
@@ -944,6 +1019,7 @@ void shader_designer_register_palette()
             auto &s = state();
             switch_module(s, ui::Module::ReShader);
             shader_set_uber_tab(s, false);
+            shader_workspace().start = shader_workspace().convert = false;
             shader_designer().cmd = cmd;
         };
         if (cmd == ShaderDesignCmd::Export || cmd == ShaderDesignCmd::Pack)
@@ -954,861 +1030,7 @@ void shader_designer_register_palette()
     }
 }
 
-/* ---------------------------------------------------------------- header */
-void shader_design_header(State &, ShaderDesigner &d, ShaderWorkspace &w)
-{
-    const auto &m = ui::met();
-    ui::Module next = ui::Module::ReShader;
-    ui::area_header_begin("reshader-design-header", ui::Module::ReShader, &next);
-    if (ui::header_menu_begin("File"))
-    {
-        if (ImGui::MenuItem("New design"))
-            d.cmd = ShaderDesignCmd::New;
-        RSR_TUT_TARGET("reshader.menu.new");
-        if (ImGui::MenuItem("Open design...", "Ctrl O"))
-            d.cmd = ShaderDesignCmd::Open;
-        RSR_TUT_TARGET("reshader.menu.open");
-        if (ImGui::MenuItem("Save design", "Ctrl S", false, !d.family.empty()))
-            d.cmd = ShaderDesignCmd::Save;
-        RSR_TUT_TARGET("reshader.menu.save");
-        if (ImGui::MenuItem("Save design as...", nullptr, false, !d.family.empty()))
-            d.cmd = ShaderDesignCmd::SaveAs;
-        RSR_TUT_TARGET("reshader.menu.save_as");
-        ImGui::Separator();
-        if (ImGui::MenuItem("Open reference shaderset..."))
-            d.cmd = ShaderDesignCmd::OpenReference;
-        RSR_TUT_TARGET("reshader.menu.open_reference");
-        if (ImGui::MenuItem("Open work folder"))
-            d.cmd = ShaderDesignCmd::OpenWork;
-        RSR_TUT_TARGET("reshader.menu.work");
-        if (ImGui::MenuItem("Reload feature library", nullptr, false, !d.jobActive))
-            d.cmd = ShaderDesignCmd::ReloadLibrary;
-        ui::header_menu_end();
-    }
-    if (ui::header_menu_begin("Build"))
-    {
-        const bool ok = shader_design_composed_ok(d) && !d.jobActive;
-        if (ImGui::MenuItem("Compile", "Ctrl Enter", false, ok && !d.referenceJson.empty()))
-            d.cmd = ShaderDesignCmd::Compile;
-        RSR_TUT_TARGET("reshader.menu.compile");
-        if (ImGui::MenuItem("Check ABI", nullptr, false, ok && !d.referenceJson.empty()))
-            d.cmd = ShaderDesignCmd::CheckAbi;
-        RSR_TUT_TARGET("reshader.menu.check_abi");
-        ImGui::Separator();
-        if (ImGui::MenuItem("Export shaderset...", nullptr, false, shader_design_exportable(d)))
-            d.cmd = ShaderDesignCmd::Export;
-        if (ImGui::MenuItem("Pack into RPAK", nullptr, false, shader_design_exportable(d)))
-            d.cmd = ShaderDesignCmd::Pack;
-        RSR_TUT_TARGET("reshader.menu.pack");
-        if (ImGui::MenuItem("Send to ReDesign", nullptr, false, shader_design_build_ok(d)))
-            d.cmd = ShaderDesignCmd::SendToReDesign;
-        RSR_TUT_TARGET("reshader.menu.send");
-        ui::header_menu_end();
-    }
-    if (ui::header_menu_begin("View"))
-    {
-        ImGui::MenuItem("Application menus and ribbon", nullptr, &w.showShell);
-        RSR_TUT_TARGET("reshader.menu.shell");
-        if (ImGui::MenuItem("Feature library", "T", w.library))
-            w.library = !w.library;
-        RSR_TUT_CONTROL("reshader.menu.library");
-        if (ImGui::MenuItem("Layers and properties", "N", w.props))
-            w.props = !w.props;
-        ImGui::MenuItem("Code and reports", nullptr, &d.bottom);
-        RSR_TUT_TARGET("reshader.menu.code");
-        if (ImGui::MenuItem("Cube preview", nullptr, d.mesh == 1))
-            d.mesh = d.mesh == 1 ? 0 : 1;
-        RSR_TUT_CONTROL("reshader.menu.cube");
-        if (ImGui::MenuItem("Maximize preview", "Ctrl Space", w.maximized))
-            w.maximized = !w.maximized;
-        RSR_TUT_CONTROL("reshader.menu.maximize");
-        ui::header_menu_end();
-    }
-    if (ui::header_menu_begin("Help"))
-    {
-        ImGui::TextUnformatted("Click a feature to add it as a layer");
-        ImGui::TextUnformatted("Drag to orbit, right drag to turn the sun, wheel to zoom");
-        ImGui::TextUnformatted("O to orbit, L to rotate light, Home to reset");
-        ImGui::TextUnformatted("T for library, N for layers and properties");
-        if (ImGui::MenuItem("Search commands and settings", "F3"))
-            ui::palette::open();
-        RSR_TUT_CONTROL("reshader.menu.search");
-        ui::header_menu_end();
-    }
-    ui::HeaderTail tail{};
-    tail.primary_label = "Export shaderset";
-    tail.primary_icon = ui::Icon::Download;
-    tail.primary_enabled = shader_design_exportable(d);
-    tail.primary_tooltip = d.referenceJson.empty() ? "Pick a reference shader first; export needs a verified ABI"
-                                                   : "Compile, plan the ABI against the reference and write the "
-                                                     "shaderset";
-    if (ui::area_header_end(tail) & ui::HeaderPrimaryClicked)
-        d.cmd = ShaderDesignCmd::Export;
-    if (next != ui::Module::ReShader)
-        w.pendingModule = int(next);
-
-    /* Row 2: workspace segments, family, reference, name, ABI state. */
-    ui::area_header_row2_begin("reshader-design-commands");
-    static const char *const spaces[] = {"Shader", "Uber buffer"};
-    static const ui::Icon icons[] = {ui::Icon::ReShader, ui::Icon::Buffers};
-    int space = 0;
-    if (ui::segmented("workspace", &space, spaces, 2, icons))
-        w.pendingSpace = space;
-    ImGui::SameLine(0, m.space_l);
-    const auto &lib = sd::library();
-    const auto *fam = shader_design_family(d.family);
-    ImGui::SetNextItemWidth(m.label_w * 1.5f);
-    if (ImGui::BeginCombo("##family", fam ? fam->label.c_str() : "Shader family"))
-    {
-        for (const auto &f : lib.families)
-        {
-            if (ImGui::Selectable(f.label.c_str(), f.id == d.family) && f.id != d.family)
-            {
-                d.family = f.id;
-                shader_design_set_reference(d, {}, {});
-                shader_design_changed(d);
-            }
-            RSR_TUT_CONTROL_N("reshader.family_option.", f.id.c_str());
-        }
-        if (lib.families.empty())
-            ImGui::TextDisabled("No families in engine/res/designer/shader_families");
-        ImGui::EndCombo();
-    }
-    RSR_TUT_CONTROL("reshader.family");
-    if (ImGui::IsItemHovered() && fam)
-        ImGui::SetTooltip("Material type %s", fam->material_type.c_str());
-    ImGui::SameLine(0, m.space_s);
-    ImGui::SetNextItemWidth(m.label_w * 2);
-    ImGui::BeginDisabled(!fam);
-    if (ImGui::BeginCombo("##reference", d.referenceLabel.empty() ? "Reference shader" : d.referenceLabel.c_str(),
-                          ImGuiComboFlags_HeightLarge))
-    {
-        if (ImGui::Selectable("Shaderset file..."))
-            d.cmd = ShaderDesignCmd::OpenReference;
-        if (fam)
-        {
-            const auto &refs = shader_design_references(fam->material_type);
-            ImGui::Separator();
-            if (refs.empty() || !material_references_status().notice.empty())
-                redesign_library_status();
-            ImGuiListClipper clipper;
-            clipper.Begin(int(refs.size()));
-            while (clipper.Step())
-                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-                {
-                    ImGui::PushID(i);
-                    if (ImGui::Selectable(refs[i].label.c_str(), refs[i].json == d.referenceJson))
-                        shader_design_set_reference(d, refs[i].json, refs[i].label);
-                    ImGui::PopID();
-                }
-        }
-        ImGui::EndCombo();
-    }
-    RSR_TUT_CONTROL("reshader.reference");
-    ImGui::EndDisabled();
-    ImGui::SameLine(0, m.space_s);
-    ImGui::SetNextItemWidth(m.label_w * 1.5f);
-    if (ImGui::InputTextWithHint("##name", "shader_name", &d.name, ImGuiInputTextFlags_CallbackCharFilter,
-                                 shader_design_name_filter))
-        shader_design_changed(d);
-    RSR_TUT_TARGET("reshader.name");
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Shader name: lower case letters, digits and _; starts with a letter");
-    ImGui::SameLine(0, m.space_m);
-    if (!shader_design_name_valid(d.name))
-        ui::chip("Name must start with a letter", ui::Tone::Err, true);
-    else if (d.referenceJson.empty())
-        ui::chip("Preview only", ui::Tone::Dim, true, "Pick a reference shader to compile, check the ABI and export");
-    else if (d.jobActive && d.jobKind == "reflect")
-        ui::chip("Reflecting reference", ui::Tone::Accent, true);
-    else if (!d.abiError.empty())
-        ui::chip("Reference failed", ui::Tone::Err, true, d.abiError.c_str());
-    else if (!d.abiJson.empty())
-        ui::chip("Reference ABI loaded", ui::Tone::Ok, true);
-    RSR_TUT_TARGET("reshader.state");
-    ui::area_header_row2_end();
-}
-
-/* ---------------------------------------------------------------- feature library (left) */
-void shader_design_library(ShaderDesigner &d, ImVec2 size)
-{
-    const auto &m = ui::met();
-    const auto &t = ui::tok();
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, t.panel);
-    ImGui::BeginChild("library", size, ImGuiChildFlags_AlwaysUseWindowPadding);
-    const auto &lib = sd::library();
-    ui::section_title("Features", int(lib.features.size()));
-    ui::search_field("##feature-filter", d.filter, int(sizeof d.filter), "Filter", nullptr,
-                     ImGui::GetContentRegionAvail().x);
-    ImGui::Dummy({0, m.space_xs});
-    ImGui::BeginChild("features");
-    const std::string q = lower(d.filter);
-    auto matches = [&](const sd::FeatureInfo &f) {
-        return q.empty() || lower(f.label).find(q) != std::string::npos || lower(f.id).find(q) != std::string::npos ||
-               lower(f.category).find(q) != std::string::npos ||
-               lower(f.description).find(q) != std::string::npos;
-    };
-    std::vector<std::string> categories;
-    for (const auto &f : lib.features)
-        if (std::find(categories.begin(), categories.end(), f.category) == categories.end())
-            categories.push_back(f.category);
-    const bool canAdd = !d.family.empty();
-    for (const auto &cat : categories)
-    {
-        int count = 0;
-        for (const auto &f : lib.features)
-            count += f.category == cat && matches(f);
-        if (!count)
-            continue;
-        ImGui::PushID(cat.c_str());
-        if (ui::section_header(cat.empty() ? "General" : cat.c_str(), count))
-            for (const auto &f : lib.features)
-            {
-                if (f.category != cat || !matches(f))
-                    continue;
-                ImGui::PushID(f.id.c_str());
-                ImGui::BeginDisabled(!canAdd);
-                if (ImGui::Selectable(f.label.empty() ? f.id.c_str() : f.label.c_str()))
-                    shader_design_add(d, f);
-                RSR_TUT_CONTROL_N("reshader.feature.", f.id.c_str());
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("%s%s", canAdd ? "" : "Pick a shader family first\n", f.description.c_str());
-                ImGui::PopID();
-            }
-        ImGui::PopID();
-    }
-    if (lib.features.empty())
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextWrapped("No features found in engine/res/designer/shader_features.");
-        ImGui::PopStyleColor();
-    }
-    for (const auto &e : lib.errors)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.err);
-        ImGui::TextWrapped("%s", e.c_str());
-        ImGui::PopStyleColor();
-    }
-    ImGui::EndChild();
-    RSR_TUT_TARGET_WINDOW("reshader.library");
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
-}
-
-/* ---------------------------------------------------------------- properties (right): layers, outputs, params */
-bool shader_design_value(const char *label, const std::string &type, const sd::ParamInfo *p, std::vector<float> &v)
-{
-    const auto &m = ui::met();
-    const int n = std::max(1, shader_design_components(type));
-    if (int(v.size()) != n)
-    {
-        std::vector<float> def = p ? p->def : std::vector<float>{};
-        def.resize(n, def.empty() ? 0.f : def.back());
-        v = def;
-    }
-    const std::string hint = p ? p->ui : std::string();
-    ui::prop_label(label);
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    bool changed = false;
-    if (type == "bool" || hint == "toggle")
-    {
-        bool b = v[0] != 0;
-        if (ImGui::Checkbox("##v", &b))
-        {
-            v[0] = b ? 1.f : 0.f;
-            changed = true;
-        }
-    }
-    else if (hint == "enum" && p && !p->options.empty())
-    {
-        const int i = std::clamp(int(std::lround(v[0])), 0, int(p->options.size()) - 1);
-        if (ImGui::BeginCombo("##v", p->options[i].c_str()))
-        {
-            for (int k = 0; k < int(p->options.size()); ++k)
-                if (ImGui::Selectable(p->options[k].c_str(), k == i))
-                {
-                    v[0] = float(k);
-                    changed = true;
-                }
-            ImGui::EndCombo();
-        }
-    }
-    else if ((type.starts_with("color") || hint == "color") && n >= 3)
-        changed = n == 3 ? ImGui::ColorEdit3("##v", v.data(), ImGuiColorEditFlags_Float)
-                         : ImGui::ColorEdit4("##v", v.data(), ImGuiColorEditFlags_Float);
-    else
-    {
-        const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-        const float each = (ImGui::GetContentRegionAvail().x - spacing * (n - 1)) / n;
-        for (int k = 0; k < n; ++k)
-        {
-            ImGui::PushID(k);
-            if (k)
-                ImGui::SameLine(0, spacing);
-            ImGui::SetNextItemWidth(each);
-            const bool bounded = p && int(p->min.size()) > 0 && int(p->max.size()) > 0;
-            const float lo = bounded ? p->min[std::min(k, int(p->min.size()) - 1)] : 0.f;
-            const float hi = bounded ? p->max[std::min(k, int(p->max.size()) - 1)] : 0.f;
-            if (type == "int")
-            {
-                int i = int(std::lround(v[k]));
-                const bool c = bounded && hint == "slider" ? ImGui::SliderInt("##c", &i, int(lo), int(hi))
-                                                           : ImGui::DragInt("##c", &i, .1f, int(lo), int(hi));
-                if (c)
-                {
-                    v[k] = float(i);
-                    changed = true;
-                }
-            }
-            else if (bounded && hint == "slider")
-                changed |= ImGui::SliderFloat("##c", &v[k], lo, hi, "%.3f");
-            else
-                changed |= ImGui::DragFloat("##c", &v[k], bounded ? (hi - lo) / 200.f : .01f, lo, hi, "%.3f");
-            ImGui::PopID();
-        }
-    }
-    if (p && ImGui::BeginPopupContextItem("reset"))
-    {
-        if (ImGui::MenuItem("Reset to default"))
-        {
-            v = p->def;
-            changed = true;
-        }
-        ImGui::EndPopup();
-    }
-    (void)m;
-    return changed;
-}
-void shader_design_layers(ShaderDesigner &d)
-{
-    const auto &m = ui::met();
-    const auto &t = ui::tok();
-    ui::section_title("Layers", int(d.layers.size()));
-    if (d.layers.empty())
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextWrapped(d.family.empty() ? "Pick a shader family, then add features from the library."
-                                            : "Add features from the library.");
-        ImGui::PopStyleColor();
-        return;
-    }
-    const auto &blends = shader_design_blend_options();
-    int move = -1, moveTo = -1, remove = -1;
-    for (int i = 0; i < int(d.layers.size()); ++i)
-    {
-        auto &l = d.layers[i];
-        const auto *f = shader_design_feature(l.feature);
-        ImGui::PushID(i);
-        if (ImGui::Checkbox("##on", &l.enabled))
-            shader_design_changed(d);
-        RSR_TUT_CONTROL_N("reshader.layer_on.", l.id.c_str());
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(l.enabled ? "Disable layer" : "Enable layer");
-        ImGui::SameLine(0, m.space_s);
-        const float buttons = m.icon_button * 3 + m.space_xs * 2;
-        const float blendW = blends.empty() ? 0 : m.label_w * .75f + m.space_s;
-        const float textW = std::max(m.label_w * .5f, ImGui::GetContentRegionAvail().x - buttons - blendW - m.space_s);
-        std::string text = f ? (f->label.empty() ? f->id : f->label) : "Unknown feature " + l.feature;
-        ImGui::PushStyleColor(ImGuiCol_Text, f ? (l.enabled ? t.text : t.dim) : t.err);
-        if (ImGui::Selectable((text + "##sel").c_str(), d.selected == i, 0, {textW, 0}))
-            d.selected = i;
-        RSR_TUT_CONTROL_N("reshader.layer.", l.id.c_str());
-        ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", l.id.c_str());
-        if (!blends.empty())
-        {
-            ImGui::SameLine(0, m.space_s);
-            ImGui::SetNextItemWidth(m.label_w * .75f);
-            if (ImGui::BeginCombo("##blend", l.blend.empty() ? blends.front().c_str() : l.blend.c_str()))
-            {
-                for (const auto &b : blends)
-                {
-                    if (ImGui::Selectable(b.c_str(), b == l.blend))
-                    {
-                        l.blend = b;
-                        shader_design_changed(d);
-                    }
-                    RSR_TUT_CONTROL_N("reshader.blend_option.", b.c_str());
-                }
-                ImGui::EndCombo();
-            }
-            RSR_TUT_CONTROL_N("reshader.layer_blend.", l.id.c_str());
-        }
-        ImGui::SameLine(0, m.space_s);
-        ImGui::BeginDisabled(i == 0);
-        if (ui::icon_button("up", ui::Icon::ChevronUp, "Move up"))
-            move = i, moveTo = i - 1;
-        RSR_TUT_CONTROL_N("reshader.layer_up.", l.id.c_str());
-        ImGui::EndDisabled();
-        ImGui::SameLine(0, m.space_xs);
-        ImGui::BeginDisabled(i + 1 == int(d.layers.size()));
-        if (ui::icon_button("down", ui::Icon::ChevronDown, "Move down"))
-            move = i, moveTo = i + 1;
-        ImGui::EndDisabled();
-        ImGui::SameLine(0, m.space_xs);
-        if (ui::icon_button("remove", ui::Icon::Trash, "Remove layer"))
-            remove = i;
-        RSR_TUT_TARGET_N("reshader.layer_remove.", l.id.c_str());
-        ImGui::PopID();
-    }
-    if (move >= 0)
-    {
-        std::swap(d.layers[move], d.layers[moveTo]);
-        if (d.selected == move)
-            d.selected = moveTo;
-        else if (d.selected == moveTo)
-            d.selected = move;
-        shader_design_changed(d);
-    }
-    if (remove >= 0)
-        shader_design_remove(d, remove);
-}
-/* Combo of every layer output ("layer.port"); before < 0 lists all layers, else only earlier ones. */
-bool shader_design_link_combo(const char *id, ShaderDesigner &d, std::string &link, int before, const std::string &type,
-                              bool allowConstant, bool &constant)
-{
-    bool changed = false;
-    std::string preview = constant ? "Constant" : link.empty() ? "Not bound" : link;
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::BeginCombo(id, preview.c_str(), ImGuiComboFlags_HeightLarge))
-    {
-        if (ImGui::Selectable("Not bound", link.empty() && !constant))
-        {
-            link.clear();
-            constant = false;
-            changed = true;
-        }
-        RSR_TUT_CONTROL_N("reshader.link_option.", "not_bound");
-        if (allowConstant && ImGui::Selectable("Constant", constant))
-        {
-            link.clear();
-            constant = true;
-            changed = true;
-        }
-        if (allowConstant)
-            RSR_TUT_CONTROL_N("reshader.link_option.", "constant");
-        const auto &t = ui::tok();
-        for (int i = 0; i < (before < 0 ? int(d.layers.size()) : before); ++i)
-            if (const auto *f = shader_design_feature(d.layers[i].feature))
-                for (const auto &out : f->outputs)
-                {
-                    const std::string v = d.layers[i].id + "." + out.name;
-                    const bool match = type.empty() || out.type == type;
-                    ImGui::PushStyleColor(ImGuiCol_Text, match ? t.text : t.dim);
-                    if (ImGui::Selectable((v + "  " + out.type).c_str(), v == link && !constant))
-                    {
-                        link = v;
-                        constant = false;
-                        changed = true;
-                    }
-                    RSR_TUT_CONTROL_N("reshader.link_option.", v.c_str());
-                    ImGui::PopStyleColor();
-                }
-        ImGui::EndCombo();
-    }
-    return changed;
-}
-void shader_design_outputs(ShaderDesigner &d)
-{
-    const auto *fam = shader_design_family(d.family);
-    if (!fam || fam->surface_outputs.empty())
-        return;
-    ui::section_title("Surface outputs", int(fam->surface_outputs.size()));
-    for (const auto &member : fam->surface_outputs)
-    {
-        ImGui::PushID(member.c_str());
-        ui::prop_label(member.c_str());
-        auto &link = d.outputs[member];
-        bool constant = false;
-        if (shader_design_link_combo("##out", d, link, -1, {}, false, constant))
-            shader_design_changed(d);
-        RSR_TUT_CONTROL_N("reshader.output.", member.c_str());
-        ImGui::PopID();
-    }
-}
-void shader_design_properties(ShaderDesigner &d)
-{
-    const auto &t = ui::tok();
-    if (d.selected < 0 || d.selected >= int(d.layers.size()))
-        return;
-    auto &l = d.layers[d.selected];
-    const auto *f = shader_design_feature(l.feature);
-    ui::section_title(f ? (f->label.empty() ? f->id.c_str() : f->label.c_str()) : "Layer");
-    if (!f)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.err);
-        ImGui::TextWrapped("The library has no feature %s. Remove the layer or reload the library.",
-                           l.feature.c_str());
-        ImGui::PopStyleColor();
-        return;
-    }
-    if (!f->description.empty())
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextWrapped("%s", f->description.c_str());
-        ImGui::PopStyleColor();
-    }
-    ImGui::PushID(l.id.c_str());
-    for (const auto &p : f->params)
-    {
-        ImGui::PushID(p.name.c_str());
-        if (shader_design_value(p.label.empty() ? p.name.c_str() : p.label.c_str(), p.type, &p, l.values[p.name]))
-            shader_design_changed(d);
-        RSR_TUT_TARGET_RECT_N("reshader.param.", p.name.c_str(), ImVec2(ImGui::GetWindowPos().x, ImGui::GetItemRectMin().y),
-                              ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetItemRectMax().y));
-        ImGui::PopID();
-    }
-    if (!l.blend.empty())
-    {
-        /* The layer blend opacity is a live parameter of the composed shader (<layer>_blend_opacity). */
-        static const sd::ParamInfo opacity{"blend_opacity", "float", {1.0f}, {0.0f}, {1.0f}, "Blend opacity", "slider", {}};
-        ImGui::PushID("blend_opacity");
-        if (shader_design_value(opacity.label.c_str(), opacity.type, &opacity, l.blendOpacity))
-            shader_design_changed(d);
-        RSR_TUT_TARGET("reshader.blend_opacity");
-        ImGui::PopID();
-    }
-    for (auto &[name, path] : l.files)
-    {
-        ImGui::PushID(name.c_str());
-        std::string before = path;
-        shader_input(name.c_str(), path, true);
-        RSR_TUT_TARGET_RECT_N("reshader.texture.", name.c_str(), ImVec2(ImGui::GetWindowPos().x, ImGui::GetItemRectMin().y),
-                              ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetItemRectMax().y));
-        if (path != before)
-            shader_design_changed(d);
-        ImGui::PopID();
-    }
-    if (!f->inputs.empty())
-    {
-        ui::section_title("Inputs", int(f->inputs.size()));
-        for (const auto &in : f->inputs)
-        {
-            ImGui::PushID(in.name.c_str());
-            ui::prop_label(in.name.c_str());
-            bool constant = l.constants.count(in.name) > 0;
-            std::string link = l.links.count(in.name) ? l.links[in.name] : std::string();
-            if (shader_design_link_combo("##in", d, link, d.selected, in.type, shader_design_components(in.type) > 0,
-                                         constant))
-            {
-                l.links.erase(in.name);
-                l.constants.erase(in.name);
-                if (constant)
-                    l.constants[in.name] = std::vector<float>(shader_design_components(in.type), 0.f);
-                else if (!link.empty())
-                    l.links[in.name] = link;
-                shader_design_changed(d);
-            }
-            RSR_TUT_CONTROL_N("reshader.input.", in.name.c_str());
-            if (l.constants.count(in.name) &&
-                shader_design_value("Value", in.type, nullptr, l.constants[in.name]))
-                shader_design_changed(d);
-            if (l.constants.count(in.name))
-                RSR_TUT_TARGET_N("reshader.constant.", in.name.c_str());
-            ImGui::PopID();
-        }
-    }
-    ImGui::PopID();
-}
-
-/* ---------------------------------------------------------------- bottom panel: HLSL, compile, ABI, Uber layout */
-std::string shader_design_pretty(const V &v)
-{
-    rapidjson::StringBuffer b;
-    rapidjson::PrettyWriter<rapidjson::StringBuffer> w(b);
-    w.SetIndent(' ', 2);
-    v.Accept(w);
-    return b.GetString();
-}
-void shader_design_text(const char *id, const std::string &text, ImVec2 size)
-{
-    ui::push_font_mono();
-    ImGui::InputTextMultiline(id, const_cast<std::string *>(&text), size, ImGuiInputTextFlags_ReadOnly);
-    ui::pop_font();
-}
-void shader_design_messages(const std::vector<std::string> &lines, ImU32 color)
-{
-    ImGui::PushStyleColor(ImGuiCol_Text, color);
-    for (const auto &l : lines)
-        ImGui::TextWrapped("%s", l.c_str());
-    ImGui::PopStyleColor();
-}
-void shader_design_bottom(State &s, ShaderDesigner &d, ShaderWorkspace &w, const MaterialPreviewRequest &req,
-                          ImVec2 size)
-{
-    const auto &m = ui::met();
-    const auto &t = ui::tok();
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, t.panel);
-    ImGui::BeginChild("bottom", size, ImGuiChildFlags_AlwaysUseWindowPadding);
-    static const char *const tabs[] = {"HLSL", "Compile output", "ABI report", "Uber layout"};
-    ui::segmented("bottom-tabs", &d.bottomTab, tabs, 4);
-    RSR_TUT_TARGET_WINDOW("reshader.code");
-    const auto *c = d.composed.get();
-    if (d.bottomTab == 0)
-    {
-        static const char *const views[] = {"Surface", "Game pixel", "Preview"};
-        ImGui::SameLine(0, m.space_l);
-        ui::segmented("hlsl-view", &d.hlslView, views, 3);
-    }
-    ImGui::Dummy({0, m.space_xs});
-    const ImVec2 room = ImGui::GetContentRegionAvail();
-    if (d.bottomTab == 0)
-    {
-        if (d.hlslFor != c || d.hlslForView != d.hlslView)
-        {
-            d.hlslFor = c;
-            d.hlslForView = d.hlslView;
-            d.hlslCache = !c                ? std::string()
-                          : d.hlslView == 0 ? c->surface_hlsl
-                          : d.hlslView == 1 ? c->game_pixel_hlsl
-                                            : c->preview_hlsl;
-        }
-        if (d.hlslCache.empty())
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-            ImGui::TextUnformatted(d.family.empty() ? "Pick a shader family to generate code." : "No code yet.");
-            ImGui::PopStyleColor();
-        }
-        else
-            shader_design_text("##hlsl", d.hlslCache, room);
-    }
-    else if (d.bottomTab == 1)
-    {
-        ImGui::BeginChild("compile", room);
-        if (c && !c->errors.empty())
-            shader_design_messages(c->errors, t.err);
-        if (d.program)
-        {
-            const auto error = material_preview_program_error(req);
-            if (!error.empty())
-                shader_design_messages({"Preview compile: " + error}, t.err);
-        }
-        if (!d.buildError.empty())
-            shader_design_messages({d.buildError}, t.err);
-        if (!d.buildReport.empty())
-        {
-            J doc;
-            doc.Parse(d.buildReport.c_str());
-            for (const char *key : {"shaderset", "pixel", "vertex", "manifest", "rpak"})
-                if (!str(doc, key).empty())
-                {
-                    ImGui::PushID(key);
-                    ui::prop_label(key);
-                    if (ui::link_button(shader_file_name(str(doc, key)), ui::Icon::Folder))
-                        shader_open(str(doc, key), true);
-                    ImGui::PopID();
-                }
-        }
-        ImGui::Dummy({0, m.space_xs});
-        shader_log_view(w, std::max(m.row_h * 2, ImGui::GetContentRegionAvail().y), true);
-        ImGui::EndChild();
-    }
-    else if (d.bottomTab == 2)
-    {
-        ImGui::BeginChild("abi", room);
-        if (d.referenceJson.empty())
-            shader_design_messages({"Pick a reference shader. Export needs its reflected ABI."}, t.dim);
-        else if (!d.abiError.empty())
-            shader_design_messages({d.abiError}, t.err);
-        else if (d.abiJson.empty())
-            shader_design_messages({"Reflecting the reference."}, t.dim);
-        if (c && !c->errors.empty())
-            shader_design_messages(c->errors, t.err);
-        J doc;
-        if (!d.buildReport.empty())
-            doc.Parse(d.buildReport.c_str());
-        if (!d.buildReport.empty() && !doc.HasParseError() && doc.HasMember("abi_plan"))
-        {
-            static std::string cache, cacheFor;
-            if (cacheFor != d.buildReport)
-            {
-                cacheFor = d.buildReport;
-                cache = shader_design_pretty(doc["abi_plan"]);
-            }
-            shader_design_text("##abi-plan", cache, ImGui::GetContentRegionAvail());
-        }
-        else if (!d.abiJson.empty())
-            shader_design_messages({"Run Check ABI to plan the shader against the reference."}, t.dim);
-        ImGui::EndChild();
-    }
-    else
-    {
-        if (!c || c->uber.empty())
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-            ImGui::TextUnformatted("No constant buffer fields.");
-            ImGui::PopStyleColor();
-        }
-        else if (ImGui::BeginTable("uber", 5,
-                                   ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH,
-                                   room))
-        {
-            ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("Field");
-            ImGui::TableSetupColumn("Type");
-            ImGui::TableSetupColumn("Offset");
-            ImGui::TableSetupColumn("Size");
-            ImGui::TableSetupColumn("Source");
-            ImGui::TableHeadersRow();
-            for (const auto &f : c->uber)
-            {
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(f.name.c_str());
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(f.type.c_str());
-                ImGui::TableNextColumn();
-                ImGui::Text("%u", f.offset);
-                ImGui::TableNextColumn();
-                ImGui::Text("%u", f.size);
-                ImGui::TableNextColumn();
-                ImGui::PushStyleColor(ImGuiCol_Text, f.preserved ? t.dim : t.text);
-                ImGui::TextUnformatted(f.preserved ? "Reference" : "Design");
-                ImGui::PopStyleColor();
-            }
-            ImGui::EndTable();
-        }
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
-    (void)s;
-}
-
-/* ---------------------------------------------------------------- preview (centre) */
-void shader_design_preview(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPreviewRequest &req, ImVec2 size)
-{
-    const auto &m = ui::met();
-    const auto &t = ui::tok();
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const ImRect bb = shader_stage("design-stage", w, size);
-    auto *dl = ImGui::GetWindowDrawList();
-    reshader_backdrop(bb);
-    if (w.grid)
-        reshader_grid(bb);
-    if (d.program)
-    {
-        ImGui::SetCursorScreenPos(origin);
-        // The floor grid is drawn behind the view, so the grid view renders without backdrop and studio floor.
-        shader_live_view("design-preview", req, w.orbit, w.light, size, w.grid);
-    }
-    else
-    {
-        const char *text = sd::library().families.empty() ? "No shader families found in engine/res/designer"
-                           : d.family.empty()               ? "Pick a shader family to start"
-                           : d.layers.empty()               ? "Add features from the library"
-                           : d.pending.valid()              ? "Composing"
-                                                            : "Bind a surface output to preview";
-        shader_stage_label(dl, bb.GetCenter(), text);
-    }
-    /* View toggles on the preview. */
-    ImGui::SetCursorScreenPos({origin.x + m.space_m, origin.y + m.space_s});
-    static const char *const meshes[] = {"Sphere", "Cube"};
-    static const ui::Icon icons[] = {ui::Icon::Sphere, ui::Icon::Cube};
-    ui::segmented("mesh", &d.mesh, meshes, 2, icons);
-    ImGui::SameLine(0, m.space_s);
-    if (ui::icon_button("orbit", ui::Icon::Refresh, "Orbit 30 degrees (O)"))
-    {
-        w.orbit = (w.orbit + 1) % 12;
-        w.lightTool = false;
-    }
-    ImGui::SameLine(0, m.space_xs);
-    if (ui::icon_button("light", ui::Icon::Sun, "Rotate the sun 30 degrees (L)", w.lightTool))
-    {
-        w.light = (w.light + 1) % 12;
-        w.lightTool = true;
-        w.flat = false;
-    }
-    ImGui::SameLine(0, m.space_xs);
-    if (ui::icon_button("lighting", ui::Icon::Sun, "Switch studio and flat lighting", !w.flat))
-        w.flat = !w.flat;
-    ImGui::SameLine(0, m.space_xs);
-    if (ui::icon_button("grid", ui::Icon::Grid, "Floor grid", w.grid))
-        w.grid = !w.grid;
-    ImGui::SameLine(0, m.space_xs);
-    if (ui::icon_button("frame", ui::Icon::Home, "Reset view (Home)"))
-        w.framePreview();
-    ImGui::SameLine(0, m.space_xs);
-    if (ui::icon_button("maximize", ui::Icon::Maximize, "Maximize preview (Ctrl Space)", w.maximized))
-        w.maximized = !w.maximized;
-    if (d.composed && d.composedRev == d.rev && !d.composed->errors.empty())
-    {
-        ImGui::SetCursorScreenPos({origin.x + m.space_m, bb.Max.y - m.chip_h - m.space_m});
-        if (ui::chip(d.composed->errors.size() == 1 ? "1 compose error" : "Compose errors", ui::Tone::Err, true,
-                     d.composed->errors.front().c_str()))
-        {
-            d.bottom = true;
-            d.bottomTab = 1;
-        }
-    }
-    else if (d.program)
-    {
-        /* Preview program compile failures (render thread, shader_compile_cache) show under the preview. */
-        const auto error = material_preview_program_error(req);
-        if (!error.empty())
-        {
-            ImGui::SetCursorScreenPos({origin.x + m.space_m, bb.Max.y - m.chip_h - m.space_m});
-            if (ui::chip("Preview compile error", ui::Tone::Err, true, error.c_str()))
-            {
-                d.bottom = true;
-                d.bottomTab = 1;
-            }
-        }
-    }
-    (void)t;
-    RSR_TUT_TARGET_RECT("reshader.preview", origin, ImVec2(origin.x + size.x, origin.y + size.y));
-    ImGui::SetCursorScreenPos({origin.x, origin.y + size.y});
-    ImGui::Dummy({0, 0});
-}
-void shader_design_status(ShaderDesigner &d, float height)
-{
-    const auto &m = ui::met();
-    const auto &t = ui::tok();
-    auto *dl = ImGui::GetWindowDrawList();
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float width = ImGui::GetContentRegionAvail().x;
-    dl->AddRectFilled(p, {p.x + width, p.y + height}, t.panel);
-    dl->AddLine(p, {p.x + width, p.y}, t.line);
-    RSR_TUT_TARGET_RECT("reshader.status", p, ImVec2(p.x + width, p.y + height));
-    ImGui::SetCursorScreenPos({p.x + m.space_m, p.y + (height - ImGui::GetFrameHeight()) * .5f});
-    ImGui::BeginGroup();
-    ui::push_font_small();
-    if (d.jobActive)
-    {
-        const float fs = ImGui::GetFontSize();
-        shader_spinner(dl, {p.x + m.space_m + fs * .4f, p.y + height * .5f}, fs * .35f, t.accent);
-        ImGui::Dummy({fs, 0});
-        ImGui::SameLine(0, m.space_s);
-        ImGui::TextUnformatted(d.jobKind == "reflect" ? "Reflecting reference" : "Building shader");
-    }
-    else if (!d.buildError.empty())
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.err);
-        ImGui::TextUnformatted(d.buildError.substr(0, d.buildError.find('\n')).c_str());
-        ImGui::PopStyleColor();
-    }
-    else if (shader_design_build_ok(d))
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.ok);
-        ImGui::TextUnformatted("Build finished");
-        ImGui::PopStyleColor();
-    }
-    else
-    {
-        ui::status_hint("Click", "Add feature");
-        ImGui::SameLine(0, m.space_l);
-        ui::status_hint("Drop", "Design, reference or texture");
-        ImGui::SameLine(0, m.space_l);
-        ui::status_hint("F3", "Commands");
-    }
-    ui::pop_font();
-    ImGui::EndGroup();
-    ImGui::SetCursorScreenPos({p.x, p.y + height});
-    ImGui::Dummy({0, 0});
-}
-
-/* ---------------------------------------------------------------- entry point (ShadersPage) */
+/* ---------------------------------------------------------------- tutorial */
 /* Tutorial support (research/tutorials/API.md). Requests that change the design act on practice designs only. */
 bool shader_design_unsaved(const ShaderDesigner &d)
 {
@@ -1851,7 +1073,8 @@ void shader_design_tutorial(State &s, ShaderDesigner &d, ShaderWorkspace &w)
     }
     const auto keep_view = [&d, &w] {
         tut::on_exit([&d, &w, library = w.library, props = w.props, maximized = w.maximized, bottom = d.bottom,
-                      tab = d.bottomTab, mesh = d.mesh, flat = w.flat, grid = w.grid] {
+                      tab = d.bottomTab, mesh = d.mesh, flat = w.flat, grid = w.grid, start = w.start,
+                      convert = w.convert] {
             w.library = library;
             w.props = props;
             w.maximized = maximized;
@@ -1860,17 +1083,22 @@ void shader_design_tutorial(State &s, ShaderDesigner &d, ShaderWorkspace &w)
             d.mesh = mesh;
             w.flat = flat;
             w.grid = grid;
+            w.start = start;
+            w.convert = convert;
         });
     };
     shader_view_tutorial(w);
     const auto show = [&](const std::string &part, bool on) {
         const bool all = part == "all";
+        w.start = part == "start" && on;
+        w.convert = part == "convert" && on;
         if (all || part == "library")
             w.library = on;
         if (all || part == "properties")
             w.props = on;
-        if (all || part == "code")
-            d.bottom = on;
+        /* The Code panel takes the place of the effects and of the settings. */
+        if (part == "code" || on)
+            d.bottom = part == "code" && on;
         if (on)
             w.maximized = false;
     };
@@ -2014,114 +1242,4 @@ void shader_design_tutorial(State &s, ShaderDesigner &d, ShaderWorkspace &w)
     RSR_TUT_STATE("reshader.build_done", built);
     RSR_TUT_STATE("reshader.exported", built && !d.buildReport.empty() &&
                                            path_utf8(d.buildOutput).parent_path() != shader_design_work(d));
-}
-void shader_designer_ui(State &s)
-{
-    auto &w = shader_workspace();
-    auto &d = shader_designer();
-    w.previewPending = false; // set again this frame by the live preview while its surface is still loading
-    const int tool = catalog_tool_index(s, "shader-design");
-    if (tool >= 0)
-        s.tool = tool;
-    s.action = 0;
-    shader_designer_register_palette();
-    ui::palette::set_context("reshader-design");
-    shader_sync_log(s, w);
-    try
-    {
-        shader_design_poll(s, d);
-        shader_design_run(s, d, w);
-        shader_design_reflect(s, d);
-        shader_design_compose(d);
-        if (d.buildAfterReflect && shader_design_exportable(d))
-        {
-            d.buildAfterReflect = false;
-            shader_design_build(s, d, 0);
-        }
-        else if (d.buildAfterReflect && !d.jobActive && !d.abiJson.empty() && !d.pending.valid() &&
-                 d.composedRev == d.rev)
-            d.buildAfterReflect = false; // composed with errors; Compile output shows them
-    }
-    catch (const std::exception &e)
-    {
-        s.error = e.what();
-    }
-    shader_design_tutorial(s, d, w);
-    ImGui::PushID("reshader-design");
-    shader_keys(w, true);
-    if (rsr::keys::pressed("reshader.maximize"))
-        w.maximized = !w.maximized;
-    {
-        const auto &io = ImGui::GetIO();
-        if (!io.WantTextInput && io.KeyCtrl && !io.KeyShift && !io.KeyAlt &&
-            ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
-        {
-            if (ImGui::IsKeyPressed(ImGuiKey_S, false) && !d.family.empty())
-                d.cmd = ShaderDesignCmd::Save;
-            if (ImGui::IsKeyPressed(ImGuiKey_O, false))
-                d.cmd = ShaderDesignCmd::Open;
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) && shader_design_composed_ok(d) &&
-                !d.referenceJson.empty() && !d.jobActive)
-                d.cmd = ShaderDesignCmd::Compile;
-        }
-    }
-    shader_design_header(s, d, w);
-
-    MaterialPreviewRequest req;
-    req.shape = d.mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere;
-    req.program = d.program;
-    req.full_mips = true;
-    req.flat = w.flat;
-
-    const auto &m = ui::met();
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float statusH = m.chip_h + m.space_xs, bodyH = std::max(m.row_h * 4, avail.y - statusH);
-    const float split = 6 * m.scale;
-    const float minSide = m.label_w * 2;
-    const auto panes = ui::pane_sides(
-        ImGui::GetCursorScreenPos(), {avail.x, bodyH},
-        {!w.maximized && w.library ? "shaderdesigner.library" : nullptr, avail.x / 6, minSide},
-        {!w.maximized && w.props ? "shaderdesigner.props" : nullptr, avail.x / 4, ui::pane_form_least()}, minSide,
-        split);
-    const float libW = panes.first, propsW = panes.second, centreW = panes.rest;
-    const ImVec2 start = ImGui::GetCursorPos();
-    if (libW > 0)
-    {
-        shader_design_library(d, {libW, bodyH});
-        ImGui::SameLine(0, split);
-    }
-    ImGui::BeginChild("centre", {centreW, bodyH}, ImGuiChildFlags_None,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const bool bottom = d.bottom && !w.maximized;
-    const float bottomH =
-        ui::pane_sides(ImGui::GetCursorScreenPos(), {centreW, bodyH}, {},
-                       {bottom ? "shaderdesigner.bottom" : nullptr, std::max(m.row_h * 4, bodyH / 3), m.row_h * 3},
-                       m.row_h * 4, split, true)
-            .second;
-    shader_design_preview(d, w, req, {centreW, bodyH - bottomH - (bottom ? split : 0)});
-    if (bottom)
-    {
-        ImGui::Dummy({centreW, split});
-        shader_design_bottom(s, d, w, req, {centreW, bottomH});
-    }
-    ImGui::EndChild();
-    if (propsW > 0)
-    {
-        ImGui::SameLine(0, split);
-        const auto &t = ui::tok();
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, t.panel);
-        ImGui::BeginChild("properties", {propsW, bodyH}, ImGuiChildFlags_AlwaysUseWindowPadding);
-        shader_design_layers(d);
-        ImGui::Dummy({0, m.space_s});
-        shader_design_outputs(d);
-        ImGui::Dummy({0, m.space_s});
-        shader_design_properties(d);
-        RSR_TUT_TARGET_WINDOW("reshader.properties");
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-    }
-    ImGui::SetCursorPos({start.x, start.y + bodyH});
-    shader_design_status(d, statusH);
-    ImGui::PopID();
-    shader_apply_pending(s, w);
 }

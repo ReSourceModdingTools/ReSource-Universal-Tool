@@ -13,8 +13,11 @@ from .geometry import (
     GeometryMesh,
     GeometryLod,
 )
-from .format_profiles import studio, studio_shift_from
+from .format_profiles import limit, studio, studio_shift_from
 from .source_skins import split_names
+
+# Studio versions of Source 2013, Titanfall 1 and TF|2 that parse_model reads without a profile.
+SOURCE_VERSIONS = (48, 49, 52, 53)
 
 
 def string(data, start):
@@ -86,8 +89,10 @@ def parse_model(data, *, source_profile=None):
         raise GeometryError(
             'Version54 requires explicit source_profile="apex8"; file version does not identify the subversion'
         )
-    if version not in (48, 49, 52, 53) and not native8:
-        raise GeometryError(f'Model source version {version} is unsupported; expected 48, 49, 52 or 53')
+    if version not in SOURCE_VERSIONS and not native8:
+        raise GeometryError(
+            f'Model source version {version} is unsupported; expected one of {", ".join(map(str, SOURCE_VERSIONS))}'
+        )
     shift = 4 if version in (53, 54) else 0
     length = unpack(data, 'i', 76 + shift)[0]
     if length < (548 if native8 else 408) or length > len(data):
@@ -498,8 +503,8 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
         skin_names = [named.get(i, f'skin{i}') for i in range(1, len(model.skins))]
     if not isinstance(skin_names, (list, tuple)) or len(skin_names) != named_families:
         raise GeometryError('Skin names require exactly skin-family-count minus1 labels; family0 is implicit')
-    if any(not isinstance(label, str) or not label.isascii() or '\0' in label or len(label) > 4096 for label in skin_names):
-        raise GeometryError('Explicit skin-family names require bounded ASCII NUL-free strings')
+    if any(not isinstance(label, str) or not label.isascii() or '\0' in label for label in skin_names):
+        raise GeometryError('Explicit skin-family names require ASCII NUL-free strings')
 
     def patch(offset, *values):
         struct.pack_into('<' + 'i' * len(values), out, offset, *values)
@@ -521,8 +526,8 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
         out.extend(bytes(136 * len(body.models)))
         for mi, sub in enumerate(body.models):
             mp = model_records + 136 * mi
-            # The field holds 63 bytes and an end mark. Nothing looks a submodel up by this name.
-            encoded = sub.name.encode('utf-8', 'surrogateescape')[:63]
+            # Nothing looks a submodel up by this name.
+            encoded = sub.name.encode('utf-8', 'surrogateescape')[: limit('submodel_name')]
             out[mp : mp + len(encoded)] = encoded
             struct.pack_into('<if', out, mp + 68, sub.type, sub.radius)
             patch(mp + 76, len(sub.meshes), len(out) - mp, sub.vertex_count, sub.vertex_index, sub.tangent_index)

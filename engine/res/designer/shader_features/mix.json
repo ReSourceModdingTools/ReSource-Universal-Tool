@@ -2,7 +2,7 @@
   "schema": "resource-shader-feature-v1",
   "id": "mix",
   "label": "Mix",
-  "category": "Blend",
+  "category": "Blending and masks",
   "description": "Linear interpolation between two values.",
   "params": [],
   "inputs": [

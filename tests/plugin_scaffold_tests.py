@@ -12,9 +12,10 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'modules/RePlug/scripts'))
+sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import plugin_scaffold as scaffold  # noqa: E402
 import universal_replug as replug  # noqa: E402
 
@@ -89,6 +90,7 @@ class Scaffold(unittest.TestCase):
             (root / name).write_bytes(b'')
         return root
 
+    @mock.patch.object(replug, '_running', lambda root: False)
     def test_builds_and_installs(self):
         game = self.fixture()
         layout = replug.Layout(game)

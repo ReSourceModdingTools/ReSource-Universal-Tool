@@ -584,7 +584,7 @@ RSR_TUTORIAL("redesign.uber", "redesign", "Change the uber buffer",
         .missing("The preview is in the middle of ReDesign.");
     t.step("Keep your values",
            "The values you change here are only a trial. Saving the material still uses the \"Uber\" file as it is. To "
-           "keep new values, open the Buffers module, use \"Export .uber\" to write a new file, and choose that file "
+           "keep new values, open the Parameters tab of ReShader, use \"Save parameters\" to write a new file, and choose that file "
            "in \"Uber\".")
         .open("redesign.prepare", "design;tab=material")
         .target("redesign.field.uber")
@@ -602,10 +602,10 @@ RSR_TUTORIAL("redesign.uber", "redesign", "Change the uber buffer",
         .on_state("redesign.all_fields")
         .request("redesign.set", "fields=all");
     t.step("The full buffer editor",
-           "\"Edit in Uber buffer\" opens the Buffers module, which has more tools for working on the whole file. It "
+           "\"Edit parameters\" opens the Parameters tab of ReShader, which has more tools for working on the whole file. It "
            "leaves this page, so stay here for now.")
         .open("redesign.prepare", "design;tab=material")
-        .target("kit.button.Edit in Uber buffer")
+        .target("kit.button.Edit parameters")
         .focus("redesign.settings")
         .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.");
 }
@@ -1092,7 +1092,7 @@ RSR_TUTORIAL("redesign.tools", "redesign", "Menus, log and shortcuts",
         .press("kit.header_menu.Textures")
         .press("redesign.menu.texture_list");
     t.step("The Buffer menu",
-           "\"Load uber fields\" reads the shader's settings. \"Edit in Uber buffer\" opens the Buffers module.")
+           "\"Load uber fields\" reads the shader's settings. \"Edit parameters\" opens the Parameters tab of ReShader.")
         .open("redesign.prepare", "design")
         .target("kit.header_menu.Buffer")
         .action("Click \"Buffer\" to look.")

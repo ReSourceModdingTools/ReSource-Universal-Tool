@@ -671,39 +671,74 @@ def mod_id(seq, registry):
     return prefix + str(seq.get('name', ''))
 
 
+def follow_settings(clip, spec):
+    """The settings of a camera clip that follows something, by role (preview.follow in the registry); None for others."""
+    roles = spec.get('preview', {}).get('follow')
+    params = clip.get('params') or {}
+    return {role: params.get(key, spec['params'][key].get('default')) for role, key in roles.items()} if roles else None
+
+
+def follow_place(settings, point, yaw):
+    """Where a following camera is when it follows this point and yaw (Follow in universal_redirect_managed.py)."""
+    turn, back = yaw + settings['angle'], settings['distance']
+    pitch = -math.degrees(math.atan2(settings['look_height'] - settings['height'], back))
+    origin = [
+        point[0] - math.cos(math.radians(turn)) * back,
+        point[1] - math.sin(math.radians(turn)) * back,
+        point[2] + settings['height'],
+    ]
+    return {'origin': origin, 'angles': [pitch, turn, 0.0]}
+
+
+def _timed_clips(seq):
+    rows = [
+        (c['start'], c['id'], c)
+        for t in seq.get('tracks', [])
+        if isinstance(t, dict) and not t.get('muted')
+        for c in (t.get('clips') if isinstance(t.get('clips'), list) else [])
+        if isinstance(c, dict) and _number(c.get('start')) and isinstance(c.get('id'), str)
+    ]
+    return [row[2] for row in sorted(rows, key=lambda row: (row[0], row[1]))]
+
+
+def previous_clips(seq, registry):
+    """Clip id -> the clip it starts from (by time, all tracks), for types that set entity_from_previous."""
+    out, history = {}, []
+    for clip in _timed_clips(seq):
+        wanted = registry['clip_types'].get(clip.get('type'), {}).get('entity_from_previous')
+        if wanted:
+            out[clip['id']] = next((c for c in reversed(history) if c.get('type') in wanted), None)
+        history.append(clip)
+    return out
+
+
 def _clip_places(seq, registry):
     """Clip id -> {'origin', 'angles'} for clips that own an entity. A clip whose type sets
     entity_from_previous starts where the previous clip of those types (by time, all tracks) put it;
-    None when there is no such clip."""
-    clips = sorted(
-        (
-            (c['start'], c['id'], c)
-            for t in seq.get('tracks', [])
-            if isinstance(t, dict) and not t.get('muted')
-            for c in t.get('clips', [])
-            if isinstance(c, dict) and _number(c.get('start')) and isinstance(c.get('id'), str)
-        ),
-        key=lambda row: (row[0], row[1]),
-    )
-    out, history = {}, []
-    for _, cid, clip in clips:
-        spec = registry['clip_types'].get(clip.get('type'), {})
-        params = clip.get('params') or {}
-        if spec.get('entity'):
-            previous = spec.get('entity_from_previous')
-            if previous:
-                prior = next((c for c in reversed(history) if c.get('type') in previous), None)
-                out[cid] = (
-                    {
-                        'origin': (prior.get('params') or {}).get('origin'),
-                        'angles': (prior.get('params') or {}).get('angles', [0, 0, 0]),
-                    }
-                    if prior
-                    else None
-                )
-            else:
-                out[cid] = {'origin': params.get('origin'), 'angles': params.get('angles', [0, 0, 0])}
-        history.append(clip)
+    None when there is no such clip. A camera that follows something starts from its placement."""
+    placed = {
+        r['id']: r
+        for table in ('actors', 'triggers', 'skit_nodes')
+        for r in (seq.get(table) if isinstance(seq.get(table), list) else [])
+        if isinstance(r, dict) and isinstance(r.get('id'), str)
+    }
+    previous, out = previous_clips(seq, registry), {}
+
+    def own(clip):
+        spec, params = registry['clip_types'].get(clip.get('type'), {}), clip.get('params') or {}
+        follow = follow_settings(clip, spec)
+        if not follow:
+            return {'origin': params.get('origin'), 'angles': params.get('angles', [0, 0, 0])}
+        row = placed.get(follow['actor']) if isinstance(follow['actor'], str) else None
+        origin, angles = (row or {}).get('origin'), (row or {}).get('angles', [0, 0, 0])
+        if not _vector(origin) or not _vector(angles) or not all(_number(v) for k, v in follow.items() if k != 'actor'):
+            return {'origin': None, 'angles': [0, 0, 0]}  # reported with the setting that is wrong
+        return follow_place(follow, origin, angles[1])
+
+    for clip in _timed_clips(seq):
+        if registry['clip_types'].get(clip.get('type'), {}).get('entity'):
+            source = previous.get(clip['id'], clip)
+            out[clip['id']] = own(source) if source else None
     return out
 
 
@@ -747,7 +782,7 @@ def _validate_managed(seq, registry, evidence, report, actors):
         missing = managed.missing_apis(registry, evidence)
         if missing:
             report.warn(
-                'managed_unsupported', '/loop', 'Repeating, stand-ins, map placement and animation events are left out.',
+                'managed_unsupported', '/loop', 'Repeating, looped animations, camera follow, stand-ins, map placement and animation events are left out.',
                 'Set the game folder in Settings so RUT can read the game scripts.', 'unverified: ' + ', '.join(missing),
             )
 
@@ -1842,6 +1877,15 @@ def build_squirrel(seq, registry, evidence, source_sha, rows=None, callback=None
                     values['p:' + key] = _literal(pspec['type'], params[key], names, registry)
                 elif 'default' in pspec:
                     values['p:' + key] = _literal(pspec['type'], pspec['default'], names, registry)
+            left_out = managed.left_out(clip, registry)
+            if left_out:
+                # Only the managed exporter can play these, and this one runs when its functions are not confirmed.
+                where = f'clip {clip["id"]} ({clip["type"]})'
+                reason = 'needs functions that are not confirmed: ' + ', '.join(managed.missing_apis(registry, evidence))
+                unsupported.append({'where': where, 'reason': reason})
+                body.append(f'\t// RUT-UNSUPPORTED {where}: {", ".join(left_out)} {reason}')
+                if spec.get('managed_only'):
+                    continue
             role = spec.get('entity')
             if role:
                 carried = registry['entities'][role].get('carries')
@@ -2389,6 +2433,7 @@ def preview_data(seq, registry, *, fps=None, base=None, game_roots=(), locator=T
     idles = {aid: [] for aid in actors}
     move_anims = {aid: [] for aid in actors}
     roles = registry.get('preview_playback', {}).get('roles', {})
+    views = {c.get('sets_state') for c in registry['clip_types'].values() if c.get('preview', {}).get('kind') == 'camera'} - {None}
     for track in seq.get('tracks', []):
         if track.get('muted'):
             continue
@@ -2423,7 +2468,9 @@ def preview_data(seq, registry, *, fps=None, base=None, game_roots=(), locator=T
             if pv.get('approximation'):
                 notes.append({'clip': clip['id'], 'note': pv['approximation']})
             if pv['kind'] == 'camera':
-                camera.append((clip, pv))
+                camera.append((clip, pv, spec))
+            elif spec.get('clears_state') in views:
+                camera.append((clip, None, spec))
             elif actor_id in per_actor:
                 per_actor[actor_id].append((clip, spec, pv))
             if pv['kind'] == 'move_anim' and actor_id in actors:
@@ -2461,6 +2508,7 @@ def preview_data(seq, registry, *, fps=None, base=None, game_roots=(), locator=T
                         }
                     )
                 initial = float(clip['params'].get('initial_time') or 0.0)
+                again = managed.repeats(clip, registry)
                 segments[actor_id].append(
                     {
                         'clip': clip['id'],
@@ -2483,13 +2531,17 @@ def preview_data(seq, registry, *, fps=None, base=None, game_roots=(), locator=T
                         'start_frame': int(round(clip['start'] * fps)),
                         'end_frame': int(round((clip['start'] + clip['length']) * fps)),
                         'rseq': info,
+                        **({'loop': True} if again else {}),
                     }
                 )
                 if info:
                     for event in info['events']:
                         if info['duration'] > 0:
-                            at = clip['start'] + event['cycle'] * info['duration'] - initial
-                            if clip['start'] - EPS <= at <= clip['start'] + clip['length'] + EPS:
+                            first = clip['start'] + event['cycle'] * info['duration'] - initial
+                            passes = int((clip['length'] + initial) / info['duration']) + 1 if again else 1
+                            for at in (first + n * info['duration'] for n in range(passes)):
+                                if not clip['start'] - EPS <= at <= clip['start'] + clip['length'] + EPS:
+                                    continue
                                 events.append(
                                     {
                                         'time': at,
@@ -2626,33 +2678,82 @@ def preview_data(seq, registry, *, fps=None, base=None, game_roots=(), locator=T
             }
         )
     camera_out = None
-    if camera:
+    if any(pv for _, pv, _ in camera):
         camera.sort(key=lambda row: (row[0]['start'], row[0]['id']))
-        camera_out = []
-        for frame in range(count):
-            t = frame / fps
-            current = None
-            for index, (clip, pv) in enumerate(camera):
-                if clip['start'] > t + EPS:
-                    break
-                origin, angles = clip['params'][pv['origin']], clip['params'][pv['angles']]
-                if pv.get('accel') is not None and index > 0:
-                    prev = camera[index - 1][0]['params']
-                    prev_pv = camera[index - 1][1]
+        previous = previous_clips(seq, registry)
+        by_id = {clip['id']: (clip, pv, spec) for clip, pv, spec in camera}
+        fixed = {r['id']: r for table in ('triggers', 'skit_nodes') for r in seq.get(table, [])}
+        paths, caches = {}, {}
+
+        def target_at(target, t):
+            if target in actors:
+                gone = any(spec.get('ends_lifetime') and clip['start'] <= t + EPS for clip, spec, _ in per_actor[target])
+                return evaluate(target, t, caches.setdefault(target, {})) if alive(target, t) and not gone else None
+            row = fixed.get(target)
+            return {'origin': row['origin'], 'angles': row.get('angles', [0, 0, 0])} if row else None
+
+        def follow_at(clip, spec, t):
+            """The camera at t; None from the moment the actor is gone. Same steps as Follow in the exported script."""
+            if clip['id'] not in paths:
+                settings, start, end = follow_settings(clip, spec), clip['start'], clip['start'] + clip['length']
+                first = int(math.floor(start * fps + EPS)) + 1
+                times = [start] + [f / fps for f in range(first, count) if f / fps < end - EPS]
+                path, point, yaw = [], None, 0.0
+                for i, now in enumerate(times):
+                    state = target_at(settings['actor'], now)
+                    if state is None:
+                        path.append((now, None))
+                        break
+                    if point is None:
+                        point, yaw = list(state['origin']), state['angles'][1]
+                    else:
+                        passed = now - times[i - 1]
+                        part = passed / (passed + settings['smoothing'])
+                        point = [a + (b - a) * part for a, b in zip(point, state['origin'])]
+                        yaw = _lerp_angles([yaw], [state['angles'][1]], part)[0]
+                    path.append((now, dict(follow_place(settings, point, yaw), target=settings['actor'], time=now)))
+                paths[clip['id']] = path
+            return next(place for now, place in reversed(paths[clip['id']]) if now <= t + EPS)
+
+        def camera_at(clip, pv, spec, t):
+            if pv.get('follow'):
+                return follow_at(clip, spec, t)
+            place = {'origin': clip['params'][pv['origin']], 'angles': clip['params'][pv['angles']]}
+            prior = previous.get(clip['id'])
+            if pv.get('accel') is not None and prior:
+                row = by_id[prior['id']]
+                if row[1].get('follow'):  # wherever it is by then, also after its actor is gone
+                    follow_at(row[0], row[2], clip['start'])
+                    reached = [p for now, p in paths[prior['id']] if p and now <= clip['start'] + EPS]
+                    begin = reached[-1] if reached else None
+                else:
+                    begin = camera_at(*row, math.inf)
+                if begin:
                     f = _profile(
                         t - clip['start'],
                         clip['length'],
                         clip['params'].get(pv['accel'], 0.0),
                         clip['params'].get(pv['decel'], 0.0),
                     )
-                    a, b = prev[prev_pv['origin']], prev[prev_pv['angles']]
-                    origin = [x + (y - x) * f for x, y in zip(a, origin)]
-                    angles = _lerp_angles(b, angles, f)
+                    place = {
+                        'origin': [x + (y - x) * f for x, y in zip(begin['origin'], place['origin'])],
+                        'angles': _lerp_angles(begin['angles'], place['angles'], f),
+                    }
+            return place
+
+        camera_out = []
+        for frame in range(count):
+            t, current = frame / fps, None
+            shot = next((row for row in reversed(camera) if row[0]['start'] <= t + EPS), None)
+            place = camera_at(*shot, t) if shot and shot[1] else None
+            if place:
                 current = {
-                    'clip': clip['id'],
-                    'origin': [round(v, 4) for v in origin],
-                    'angles': [round(v, 4) for v in angles],
+                    'clip': shot[0]['id'],
+                    'origin': [round(v, 4) for v in place['origin']],
+                    'angles': [round(v, 4) for v in place['angles']],
                 }
+                if 'target' in place:
+                    current.update(follow=place['target'], follow_time=place['time'])
             camera_out.append(current)
     events.sort(key=lambda e: (e['time'], e.get('clip') or ''))
     return {

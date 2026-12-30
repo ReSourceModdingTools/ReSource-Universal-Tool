@@ -2,12 +2,14 @@
 // standalone RPak8 write -> open_rpak -> inspect_efct equality, compile_efct).
 #include "formats/efct_edit.hpp"
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
+#include "foundation/guid.hpp"
 #include "foundation/package_time.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <optional>
 
@@ -165,6 +167,121 @@ std::optional<EfctDefinition> corpus_effect()
 }
 }
 
+void test_history(const EfctDefinition &d)
+{
+    const auto capacity = [](const History &h, std::size_t i) { return h.effects().at(i).def.elements[0].maximum_particles; };
+    const auto edit = [&](History &h, std::size_t i, std::uint32_t particles, const char *label) {
+        auto e = h.effects().at(i);
+        e.def.elements[0].maximum_particles = particles;
+        h.edit(i, e, label);
+    };
+    History h;
+    check(!h.unsaved() && !h.can_undo() && !h.undo() && !h.redo(), "nothing open, nothing to undo");
+    const OpenEffect opened{d, "a.rpak"};
+    h.reset(std::span(&opened, 1), true);
+    check(!h.unsaved(), "an opened effect is saved");
+    edit(h, 0, 32, "capacity");
+    check(h.unsaved() && h.undo_label() == "capacity" && h.undo() && capacity(h, 0) == 16 && h.redo() && capacity(h, 0) == 32,
+          "undo/redo");
+    // The saved mark belongs to what was written.
+    check(h.undo() && !h.unsaved() && h.redo() && h.unsaved(), "undo back to the saved state shows saved");
+    const auto written = h.snapshot();
+    edit(h, 0, 64, "while the save runs");
+    h.mark_saved(written);
+    check(h.unsaved(), "an edit made while a save runs is not saved by it");
+    check(h.undo() && !h.unsaved() && h.undo() && h.unsaved(), "the written state is the saved one, the one before is not");
+    check(h.redo() && !h.unsaved(), "redo to the saved state shows saved");
+    // Effects come and go as steps.
+    const OpenEffect second{make_definition("rut_selftest/second"), "b.rpak"};
+    h.add(std::span(&second, 1), "Add effect");
+    check(h.effects().size() == 2 && h.changed() == 1 && h.unsaved(), "add an effect");
+    edit(h, 1, 7, "second");
+    h.remove(0, "Remove effect");
+    check(h.effects().size() == 1 && capacity(h, 0) == 7, "remove an effect");
+    check(h.undo() && h.effects().size() == 2 && h.changed() == 0 && capacity(h, 0) == 32 && h.effects()[0].source == "a.rpak",
+          "undo brings a removed effect back");
+    check(h.undo() && h.undo_label() == "Add effect", "the edits before the removal are still there");
+    // A save that leaves an effect out marks only the others.
+    auto part = h.snapshot();
+    part.effects.pop_back();
+    part.whole = false;
+    h.mark_saved(part);
+    check(h.unsaved() && !h.unsaved(0) && h.unsaved(1), "an effect the save left out stays unsaved");
+    h.mark_saved(h.snapshot());
+    check(!h.unsaved(), "all written");
+    // Remove 1 of 2 and save the other into its package.
+    h.remove(1, "Remove effect");
+    check(h.unsaved(), "a removal is a change");
+    part = h.snapshot();
+    part.whole = false;
+    h.mark_saved(part);
+    check(!h.unsaved(), "the effect that is left is written");
+    // A save that ends after another document was opened says nothing about it.
+    const auto old = h.snapshot();
+    h.reset(std::span(&second, 1), false);
+    check(h.unsaved(), "a new effect is unsaved");
+    h.mark_saved(old);
+    check(h.unsaved(), "a late save leaves the new document alone");
+}
+void test_child_target()
+{
+    auto d = make_definition("rut_selftest/links");
+    const auto link = [&](std::size_t from, std::uint32_t to) {
+        EfctChild c;
+        c.index = to;
+        d.elements[from].children.push_back(c);
+    };
+    check(!child_target(d, 0), "a single element has nothing to link to");
+    d.elements.push_back(make_element("b"));
+    d.elements.push_back(make_element("c"));
+    check(child_target(d, 0) == 1u && child_target(d, 2) == 0u, "a new link points at another element");
+    link(0, 1);
+    check(child_target(d, 0) == 2u, "at one it has no link to");
+    check(child_target(d, 1) == 2u, "and at none that leads back");
+    link(1, 2);
+    check(!child_target(d, 2), "no target when every element leads back");
+    link(0, 2);
+    check(child_target(d, 0) == 1u, "a 2nd link to the same element when all have 1");
+}
+void test_duplicate()
+{
+    std::vector<EfctDefinition> open{make_definition("rut_selftest/spark")};
+    open[0].elements.push_back(make_element("rut_selftest/spark/glow"));
+    open[0].elements.push_back(make_element("shared/smoke"));
+    for (int i = 0; i < 2; ++i)
+        open.push_back(duplicate_effect(open[0], open));
+    std::set<std::string> names, elements;
+    std::set<std::uint64_t> guids, ids;
+    for (const auto &d : open)
+    {
+        names.insert(d.name);
+        guids.insert(d.guid);
+        check(d.guid == string_to_guid("effect/" + d.name + ".rpak"), "the asset ID of " + d.name + " comes from its name");
+        for (const auto &e : d.elements)
+        {
+            elements.insert(e.name);
+            std::uint64_t id = 0;
+            std::memcpy(&id, e.header.data() + 8, 8);
+            ids.insert(id);
+            check(id == string_to_guid("efct-element/" + e.name), "the ID of element " + e.name + " comes from its name");
+        }
+    }
+    check(names.size() == 3 && guids.size() == 3 && !guids.contains(0), "every copy has a name and an asset ID of its own");
+    check(elements.size() == 9 && ids.size() == 9, "and so have its elements");
+    check(open[1].name == "rut_selftest/spark_copy" && open[1].elements[1].name == "rut_selftest/spark_copy/glow" &&
+              open[2].name == "rut_selftest/spark_copy2",
+          "names of the copies");
+    check(!write_rpak(open).empty(), "an effect and its copies pack together");
+    auto &e = open[0].elements;
+    e.push_back(duplicate_element(e[1], open));
+    e.push_back(duplicate_element(e[1], open));
+    check(e[3].name == "rut_selftest/spark/glow_copy" && e[4].name == "rut_selftest/spark/glow_copy2", "element copies");
+    e.erase(e.begin() + 1);
+    e.push_back(new_element(open[0], open));
+    e.erase(e.begin() + 1);
+    e.push_back(new_element(open[0], open));
+    check(e[3].name != e[4].name && e.back().name.starts_with("rut_selftest/spark/element_"), "a new element has a name of its own");
+}
 void test_efct_edit()
 {
     const auto &schema = Schema::get();
@@ -229,14 +346,9 @@ void test_efct_edit()
           "initial particles header view");
     for (const auto &issue : validate(d))
         check(issue.severity < 2, "validate: " + issue.text);
-    History h;
-    h.reset(d);
-    auto edited = d;
-    edited.elements[0].maximum_particles = 32;
-    h.commit(edited, "capacity");
-    check(h.can_undo() && h.undo_label() == "capacity" && h.undo()->elements[0].maximum_particles == 16 &&
-              h.redo()->elements[0].maximum_particles == 32,
-          "undo/redo");
+    test_history(d);
+    test_child_target();
+    test_duplicate();
     registration_order(d);
     round_trip(d);
     if (auto corpus = corpus_effect())

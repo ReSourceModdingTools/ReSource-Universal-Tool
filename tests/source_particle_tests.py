@@ -41,6 +41,10 @@ class SourceParticles(unittest.TestCase):
         named = {'sequence 0 model': 'fx\\glow.mdl', 'attach to control point 0': True}
         self.assertEqual(payload('Render models', 'renderers', named=named)[0x324:], bytes((1, 0, 0, 1)))
 
+    def test_ring_scaled_by_control_points(self):
+        named = {'Override CP (X/Y/Z *= Radius/Thickness/Speed)': 1, 'Override CP 2 (X/Y/Z *= Pitch/Yaw/Roll)': 2}
+        self.assertEqual(payload('Position Along Ring', 'initializers', named=named)[0x2C:0x34], struct.pack('<2i', 1, 2))
+
     def test_flipped_sprites(self):
         plain = payload('render_animated_sprites', 'renderers')
         for at, axis in ((20, 'u'), (21, 'v')):

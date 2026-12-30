@@ -76,6 +76,16 @@ try:
         check(not state['errors'], 'an export folder is ready to pack as it is: ' + ' '.join(state['errors'])[:200])
     check(any('only holds information' in m for m in state['messages']), 'an information file is named, not packed')
 
+    root = WORK / 'emptyimage'
+    flat = [*row[:6], '0', '0', *row[8:12], *['nonfinite:0xff800000'] * 2, *['nonfinite:0x7f800000'] * 2, '0']
+    put(root, 'uimg/0x00000000000000ef.atlas.dds', DDS)
+    state = added(root, [put(root, 'uimg/0x00000000000000ef.json', {**table, 'rows': [flat]})])
+    images = [e['fields']['images'][0] for e in state['entries'] if e['_type'] == 'uimg']
+    check(
+        images and (images[0]['startAnchorX'], images[0]['scaleRatioY']) == ('nonfinite:0xff800000', 'nonfinite:0x7f800000'),
+        'an image without an area keeps its infinite anchors',
+    )
+
     root = WORK / 'raw'
     note = put(root, 'scripts/note.txt', b'text')
     state = packing.run(fresh(root), {'action': 'add', 'paths': [note], 'type': 'wrap'})

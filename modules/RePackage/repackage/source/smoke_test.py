@@ -599,6 +599,23 @@ def material_slots(exe, root):
     assert image.target(header + 104) - image.target(header + 96) == pixel_textures * 8
 
 
+def empty_image(exe, root):
+    """An image without an area has infinite anchors and ratios in the game's own atlases. They are packed as they are."""
+    manifest, document = fixture(root)
+    infinite = {"startAnchorX": 0xFF800000, "startAnchorY": 0xFF800000, "scaleRatioX": 0x7F800000, "scaleRatioY": 0x7F800000}
+    image = document["files"][0]["images"][1]
+    image.update({key: f"nonfinite:0x{bits:08x}" for key, bits in infinite.items()}, uvRect=[0.5, 0.5, 0, 0])
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest)
+    package = Image(root / "built/atlas_test.rpak")
+    record = package.target(package.assets["uimg"][0] + 16) + 32
+    assert [package.u32(record + 16 + i * 4) for i in range(4)] == list(infinite.values())
+    image["posX"] = "nonfinite:0x7fc00000"
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    result = subprocess.run([exe, manifest], capture_output=True, text=True)
+    assert result.returncode and "position" in result.stdout + result.stderr
+
+
 def mipmapped(width):
     """A DDS with every mip level and no equal parts, large enough to stream."""
     levels = width.bit_length()
@@ -730,7 +747,9 @@ def main():
         stream_files(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         material_slots(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        empty_image(args.executable, Path(directory))
+    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":

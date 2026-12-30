@@ -81,8 +81,8 @@ internal static class AtlasAssets
                 int component = 0;
                 foreach (JsonElement value in slice.EnumerateArray())
                 {
-                    if (!value.TryGetSingle(out float number) || !float.IsFinite(number))
-                        throw new InvalidDataException("Atlas slice descriptor contains a nonfinite value.");
+                    if (!TryNative(value, out float number))
+                        throw new InvalidDataException("Atlas slice descriptor contains a value that is no number.");
                     Float32(metadata, slicesOffset + sliceIndex * 32 + component++ * 4, number);
                 }
                 sliceIndex++;
@@ -108,6 +108,8 @@ internal static class AtlasAssets
                 throw new InvalidDataException($"Duplicate atlas image hash for '{name}'.");
             float x = ReadFloat(image, "posX", -1);
             float y = ReadFloat(image, "posY", -1);
+            if (!float.IsFinite(x) || !float.IsFinite(y))
+                throw new InvalidDataException($"Atlas rectangle '{name}' has no position.");
             int w = image.IntOr("width", -1);
             int h = image.IntOr("height", -1);
             if (x < 0 || y < 0 || w < 1 || h < 1 || w > ushort.MaxValue || h > ushort.MaxValue ||
@@ -153,7 +155,7 @@ internal static class AtlasAssets
                     throw new InvalidDataException("'uvRect' requires normalized u, v, width and height.");
                 float[] values = rectangle.EnumerateArray().Select(value => value.GetSingle()).ToArray();
                 if (values.Any(value => !float.IsFinite(value)) || values[0] < 0 || values[1] < 0 ||
-                    values[2] <= 0 || values[3] <= 0 || values[0] + values[2] > 1.00001f || values[1] + values[3] > 1.00001f)
+                    values[2] < 0 || values[3] < 0 || values[0] + values[2] > 1.00001f || values[1] + values[3] > 1.00001f)
                     throw new InvalidDataException("'uvRect' exceeds normalized atlas bounds.");
                 for (int component = 0; component < 4; component++)
                     Float32(uv, at + component * 4, values[component]);
@@ -187,9 +189,25 @@ internal static class AtlasAssets
     {
         if (!row.TryGetProperty(property, out var value))
             return fallback;
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetSingle(out float number) || !float.IsFinite(number))
-            throw new InvalidDataException($"'{property}' requires a finite number.");
+        if (!TryNative(value, out float number))
+            throw new InvalidDataException($"'{property}' requires a number.");
         return number;
+    }
+
+    // An image without an area has infinite anchors and ratios. JSON has no such numbers: exports write their bits,
+    // "nonfinite:0xff800000".
+    private static bool TryNative(JsonElement value, out float number)
+    {
+        number = 0;
+        if (value.ValueKind == JsonValueKind.Number)
+            return value.TryGetSingle(out number) && float.IsFinite(number);
+        const string prefix = "nonfinite:0x";
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not string text ||
+            !text.StartsWith(prefix, StringComparison.Ordinal) ||
+            !uint.TryParse(text.AsSpan(prefix.Length), System.Globalization.NumberStyles.AllowHexSpecifier, null, out uint bits))
+            return false;
+        number = BitConverter.UInt32BitsToSingle(bits);
+        return !float.IsFinite(number);
     }
 
     private static ushort Read16(byte[] bytes, int offset) =>

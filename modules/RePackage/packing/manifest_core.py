@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
 import rut_job_log  # noqa: E402
 import rut_streams  # noqa: E402
+from rut_numbers import native_float  # noqa: E402
 import model_break_pieces  # noqa: E402
 
 import asset_inspection
@@ -525,7 +526,7 @@ def add(state, paths, *, declared='', _known_sources=None):
                         ('ratio_x', 'scaleRatioX'),
                         ('ratio_y', 'scaleRatioY'),
                     ]:
-                        image[destination] = float(row[original])
+                        image[destination] = native_float(row[original])
                     image['imageHash'] = int(row['hash'], 16)
                     if not image['path']:
                         del image['path']

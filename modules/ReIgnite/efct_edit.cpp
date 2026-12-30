@@ -1014,6 +1014,23 @@ void normalize_for_pack(EfctDefinition &d)
 }
 
 // ---- diagnostics --------------------------------------------------------------------------
+namespace
+{
+// The game reads an operator by the sizes of its class, so a record of another size reads past its end.
+bool damaged(const EfctOperator &op, int group, const Schema *schema)
+{
+    if (op.prefix.size() != prefix_size(group) || get_n(op.prefix, 2, 2) != op.payload.size() ||
+        get_n(op.prefix, 8, 2) != op.prefix.size() ||
+        get_n(op.prefix, 10, 2) != aligned_total(op.prefix.size(), op.payload.size()))
+        return true;
+    const auto *known = schema ? schema->find(op.name, group) : nullptr;
+    return known && known->default_payload.size() != op.payload.size();
+}
+std::string damaged_text(const EfctOperator &op)
+{
+    return op.name + ": the operator is damaged and cannot be saved";
+}
+}
 std::vector<Issue> validate(const EfctDefinition &d)
 {
     std::vector<Issue> out;
@@ -1076,29 +1093,15 @@ std::vector<Issue> validate(const EfctDefinition &d)
                 if (schema && !schema->loads_in_engine(op.name, g))
                     out.push_back(
                         {1, ei, g, oi, op.name + " is not in the game as one of the " + kGroupNames[g] + ", so the game skips it"});
-                if (op.prefix.size() != prefix_size(g))
-                    out.push_back({2, ei, g, oi,
-                                   op.name + ": the operator is damaged and cannot be saved"});
-                else if (get_n(op.prefix, 2, 2) != op.payload.size() || get_n(op.prefix, 8, 2) != op.prefix.size() ||
-                         get_n(op.prefix, 10, 2) != aligned_total(op.prefix.size(), op.payload.size()))
-                    out.push_back({2, ei, g, oi,
-                                   op.name + ": the operator is damaged and cannot be saved"});
-                if (schema)
-                {
-                    if (const auto *s = schema->find(op.name, g))
-                    {
-                        if (s->default_payload.size() != op.payload.size())
-                            out.push_back({2, ei, g, oi,
-                                           op.name + ": the operator is damaged and cannot be saved"});
-                    }
-                    else
-                        out.push_back({0, ei, g, oi, op.name + ": RUT does not know its settings and keeps it as it is"});
-                }
+                if (damaged(op, g, schema))
+                    out.push_back({2, ei, g, oi, damaged_text(op)});
+                if (schema && !schema->find(op.name, g))
+                    out.push_back({0, ei, g, oi, op.name + ": RUT does not know its settings and keeps it as it is"});
                 if (schema)
                     for (const auto &[offset, text] : op.payload_strings)
                         if (!relocated_string_field(schema->find(op.name, g), offset, op.payload.size()))
                             out.push_back({2, ei, g, oi,
-                                           op.name + ": the operator is damaged and cannot be saved"});
+                                           damaged_text(op)});
                 if (g == 2 && lower(op.name).find("sprite") != std::string::npos && e.material.empty())
                     out.push_back({1, ei, g, oi, op.name + ": the element has no material, so nothing is drawn"});
             }
@@ -1618,8 +1621,8 @@ EncodedEfct encode_efct_asset(const EfctDefinition &d)
                 const auto &op = ops[j];
                 const auto &prefix = op.prefix;
                 const auto &payload = op.payload;
-                if (prefix.size() < 16)
-                    throw Error("EFCT operator prefix is truncated (" + op.name + ")");
+                if (damaged(op, g, &Schema::get(g_root)))
+                    throw Error(d.elements[i].name + ", " + damaged_text(op));
                 const auto total = aligned_total(prefix.size(), payload.size());
                 if (prefix.size() + payload.size() + 15 > 65535)
                     throw Error("EFCT operator record exceeds 65535 bytes (" + op.name + ")");

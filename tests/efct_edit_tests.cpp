@@ -110,8 +110,32 @@ void refused_json(const EfctDefinition &source)
     refused("\"headerHex\":\"", "\"headerHex\":\"0", source.elements[0].name + ": EFCT hex field has an odd number of digits");
     refused("\"guid\":\"0x", "\"guid\":\"0xzz", "Invalid EFCT guid");
 }
+void damaged_operator(EfctDefinition source)
+{
+    for (auto &e : source.elements)
+        for (auto &group : e.groups)
+            for (auto &op : group)
+            {
+                if (op.payload.empty())
+                    continue;
+                op.payload.resize(op.payload.size() / 2);
+                std::string error;
+                try
+                {
+                    write_rpak(std::span(&source, 1));
+                }
+                catch (const std::exception &x)
+                {
+                    error = x.what();
+                }
+                check(error.find(op.name + ": the operator is damaged and cannot be saved") != std::string::npos,
+                      "an operator that lost data is written: " + error);
+                return;
+            }
+}
 void round_trip(const EfctDefinition &source)
 {
+    damaged_operator(source);
     refused_json(source);
     const auto back = from_pack_json(to_pack_json(std::span(&source, 1)));
     check(back.size() == 1, "pack JSON effect count");

@@ -648,7 +648,8 @@ void watch_mod(State &s, Ui &u)
     const auto result = s.systemResults.find("camos/mod");
     if (result == s.systemResults.end())
     {
-        if (!s.running && s.queue.empty() && !s.activeSystem) // taken out of the queue
+        // Cancelled before its turn: jobs of other pages may still run or wait.
+        if (!jobs_active(s, RePaintPage) && !(s.activeSystem && s.current.page == RePaintPage))
         {
             u.waiting = false;
             clear_scratch(u.scratch);

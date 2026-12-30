@@ -106,6 +106,10 @@ def write_routes(folder, routes):
     (Path(folder) / 'models.json').write_bytes((json.dumps(dict(sorted(routes.items())), indent=2) + '\n').encode('utf-8'))
 
 
+def _longest_start(starts, name):
+    return max((s for s in starts if name.startswith(s)), key=len, default=None)
+
+
 def port_with_counterparts(job, folder, pack, plan_file, game, other):
     """port, for the bodies of one game that take the animations of their counterparts in another.
 
@@ -113,6 +117,8 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
     this game has, "extra": models no text names, "below", "not_in", "leave_out" {model: why}: see planned_models, "looks": rules of texture_recolor that add skins}. The longest start
     counts. A model that has no animation models, no counterpart or bones of another length than its counterpart keeps the
     clips of its own game; "activities" {clip: activities} and "events" name what else those are for, see SourceSet.animate_own.
+    "asked_of" {start of a model name: body of the other game}: such a body is held against the activities of that one, and
+    those it has no clip for are reported. Nothing is given to it for them.
     """
     import rut_paths
 
@@ -136,12 +142,15 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
         made.lay_over(looks)
     source = tf2port.Source(tf2port.Tools(), tf2port.load_profile(), other, job.sources[other])
     for name in names:
-        start = max((s for s in starts if name.startswith(s)), key=len, default=None)
+        start = _longest_start(starts, name)
         if 'clips_below' not in plan or not included_routes((made.folder / name).read_bytes()):
             continue
         if start is None or made.animate_like(name, starts[start], source, plan['clips_below']) is None:
-            labelled = made.animate_own(name, plan['clips_below'], plan.get('activities'), plan.get('events'))
+            labelled = made.animate_own(name, plan['clips_below'], plan.get('activities'), plan.get('events'), other=source)
             job.report(f'{name} keeps the animations of its own game' + (f', {len(labelled)} activities with clips it has under another name' if labelled else ''))
+            asked = _longest_start(plan.get('asked_of', {}), name)
+            if asked is not None and (lacks := made.lacks(name, plan['asked_of'][asked], source)):
+                job.report(f'{name} has no clip for {len(lacks)} activities, and none is made up for them: {", ".join(lacks)}')
     made.add_animations()
     for name in made.add_materials():
         job.report(f'No material file for {name}')

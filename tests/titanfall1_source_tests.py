@@ -288,6 +288,9 @@ class OwnAnimations(unittest.TestCase):
             self.assertEqual(counted, {'ACT_IDLE_COMBAT': ['stand'], 'ACT_RUN': ['mp_stand']})
             names = included_routes((made / 'models/x/body.mdl').read_bytes())
             self.assertTrue(all(re.match(r'models/p/own(_[0-9a-f]{8})?/', name) for name in names), names)
+            far.write_bytes(library([('a', 'ACT_WALK', 0, None), ('b', 'act_signal', 1, None)]))
+            whole = mock.Mock(named_model=lambda name: (1, 2, 3), files=lambda rows: [(far,)])
+            self.assertEqual(source.lacks('models/x/body.mdl', 'models/far.mdl', whole), ['ACT_SIGNAL'])
             clips = [row for name in names for row in sequences((made / name).read_bytes())]
             self.assertIn(('stand_ACT_IDLE_COMBAT', 'ACT_IDLE_COMBAT'), clips)
             self.assertNotIn('ACT_SIGNAL', [activity for _, activity in clips])
@@ -471,6 +474,7 @@ class Counterparts(unittest.TestCase):
                 npc_mods.port_with_counterparts(job, base, 'pack', plan, 'one', 'two')
             self.assertEqual([call.args[:2] for call in like.call_args_list], [(names[0], 'near'), (names[1], 'far')])
             self.assertEqual([call.args[0] for call in own.call_args_list], [names[3]])
+            self.assertIs(own.call_args.kwargs['other'], like.call_args.args[2])
             self.assertEqual(port.call_args.kwargs['source'][0], 'one')
 
 

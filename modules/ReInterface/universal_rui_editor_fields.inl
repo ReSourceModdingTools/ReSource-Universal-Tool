@@ -197,7 +197,7 @@ void rui_transform_authoring(J &project, bool &dirty)
         return;
     }
 
-    if (ImGui::Button("Restore stock program"))
+    if (ImGui::Button("Restore the original rules"))
     {
         project.RemoveMember("transform_program");
         dirty = true;

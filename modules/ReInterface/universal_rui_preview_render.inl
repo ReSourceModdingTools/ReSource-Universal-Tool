@@ -849,13 +849,13 @@ Preview compose(const V &manifest, const Layout &layout, const Resources &bindin
                 if (!layer.missingResources.empty())
                     layer.unresolvedInput = layer.missingResources.front();
                 else if (job.type == 0)
-                    layer.unresolvedInput = "Text from callback at offset " + std::to_string(*layer.input);
+                    layer.unresolvedInput = std::string("text that the game writes");
                 else if (job.type == 5)
-                    layer.unresolvedInput = "Nested widget at offset " + std::to_string(*layer.input);
+                    layer.unresolvedInput = std::string("a RUI that the game puts here");
                 else if (layer.renderTarget)
-                    layer.unresolvedInput = "Render target slot " + std::to_string(*layer.renderTarget);
+                    layer.unresolvedInput = "live picture " + std::to_string(*layer.renderTarget);
                 else
-                    layer.unresolvedInput = "Runtime image or render target at offset " + std::to_string(*layer.input);
+                    layer.unresolvedInput = std::string("a picture that the game chooses");
             }
         }
         result.layers.push_back(std::move(layer));
@@ -1107,7 +1107,7 @@ void draw_dependency_warnings(const Preview &preview)
             for (const auto &resource : layer.missingResources)
                 lines.emplace_back(searching ? amber : red, "Job " + label + "  " + resource);
             if ((!layer.ready || layer.dummyText) && layer.missingResources.empty() && !layer.unresolvedInput.empty())
-                lines.emplace_back(red, "Job " + label + "  " + layer.unresolvedInput);
+                lines.emplace_back(red, "Layer " + label + " needs " + layer.unresolvedInput);
             if (layer.missingGeometry)
                 lines.emplace_back(red, "Job " + label + "  Transform unavailable");
             self(self, layer.children, label + ".");
@@ -1915,7 +1915,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
     const auto editText = [&](const Layer &layer) {
         auto &content = preview.textOverrides[*layer.input];
         ImGui::PushID(static_cast<int>(layer.index));
-        const auto label = "Job " + std::to_string(layer.index + 1);
+        const auto label = "Layer " + std::to_string(layer.index + 1);
         fieldFor(label);
         const auto hint = layer.text.empty() ? "Enter preview text" : layer.text.c_str();
         if (ImGui::InputTextWithHint(label.c_str(), hint, &content))
@@ -1932,7 +1932,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
             {
                 ImGui::PushID(static_cast<int>(offset));
                 const auto label =
-                    sample.name.empty() ? sample.kind + "   byte " + std::to_string(offset) : sample.name;
+                    sample.name.empty() ? sample.kind + " " + std::to_string(offset) : sample.name;
                 fieldFor(label);
                 if (auto *integer = std::get_if<int>(&sample.value))
                 {
@@ -1967,7 +1967,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
             }
             if (std::any_of(preview.numericSamples.begin(), preview.numericSamples.end(),
                             [](const auto &row) { return !row.second.role.empty(); }) &&
-                ImGui::Checkbox("Share counter samples across widgets", &preview.linkCounters))
+                ImGui::Checkbox("Same counters in every RUI", &preview.linkCounters))
                 change({PreviewAction::Kind::LinkCounters, static_cast<unsigned>(preview.linkCounters)});
             if (ImGui::SmallButton("Reset sample numbers"))
                 change({PreviewAction::Kind::ResetSampleNumbers});
@@ -1983,11 +1983,6 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
     };
     /* An option that changes the preview returns, and nothing after it depends on this frame. */
     const auto drawControls = [&] {
-        ImGui::TextDisabled("Static preview");
-        if (preview.samplePalette)
-            ImGui::TextDisabled("Sample palette");
-        if (preview.callbackTextSample)
-            ImGui::TextDisabled("Sample Text");
         if (preview.liveState.empty() && std::any_of(preview.layers.begin(), preview.layers.end(), [](const Layer &layer) {
                 return layer.type == 0 && (!layer.ready || layer.dummyText);
             }))
@@ -1996,16 +1991,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
                 change({PreviewAction::Kind::DummyText, static_cast<unsigned>(preview.dummyText)});
         }
         if (!preview.pendingDirectories.empty())
-            ImGui::TextDisabled("Finding dependencies…");
-        ImGui::TextDisabled("%u images, %u masks", preview.imageCount, preview.maskCount);
-        ImGui::TextDisabled("%u text jobs, %u nested", preview.textCount, preview.nestedCount);
-        if (preview.runtimeLayers)
-            ImGui::TextDisabled("%u need inputs", preview.runtimeLayers);
-        if (preview.nativeFontJobs)
-            ImGui::TextDisabled("%u text jobs use native FONT atlases", preview.nativeFontJobs);
-        if (preview.missingGeometry)
-            ImGui::TextDisabled("%u jobs have unavailable or degenerate transforms", preview.missingGeometry);
-
+            ImGui::TextDisabled("Finding files…");
         if (!preview.layers.empty())
         {
             const auto label = [](const Layer &layer) {
@@ -2014,11 +2000,11 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
             };
             ImGui::SetNextItemWidth(-FLT_MIN);
             const auto title = preview.selectedJob < 0
-                                   ? std::string("All jobs")
+                                   ? std::string("All layers")
                                    : label(preview.layers[static_cast<std::size_t>(preview.selectedJob)]);
             if (ImGui::BeginCombo("##preview-job", title.c_str()))
             {
-                if (ImGui::Selectable("All jobs", preview.selectedJob < 0))
+                if (ImGui::Selectable("All layers", preview.selectedJob < 0))
                     preview.selectedJob = -1;
                 for (std::size_t i = 0; i < preview.layers.size(); ++i)
                     if (ImGui::Selectable(label(preview.layers[i]).c_str(), preview.selectedJob == static_cast<int>(i)))
@@ -2027,21 +2013,21 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
             }
         }
         if (preview.runtimeLayers)
-            ImGui::Checkbox("Show unresolved job bounds", &preview.unresolved);
-        if (ImGui::Button("Add resource package…"))
+            ImGui::Checkbox("Outline layers that cannot be drawn", &preview.unresolved);
+        if (ImGui::Button("Add a game file…"))
         {
             const auto package = pick();
             if (!package.empty())
                 change({PreviewAction::Kind::Package, 0, package});
             return;
         }
-        tip("Add an RPAK or a directory VPK to resolve referenced images.");
-        if (ImGui::Button("Capture running game"))
+        tip("Look for missing pictures in this file too (.rpak or _dir.vpk).");
+        if (ImGui::Button("Use values of the running game"))
         {
             change({PreviewAction::Kind::CaptureLive});
             return;
         }
-        if (ImGui::Button("Open captured state…"))
+        if (ImGui::Button("Open saved values…"))
         {
             const auto snapshot = pick();
             if (!snapshot.empty())
@@ -2050,7 +2036,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
         }
         if (!preview.liveState.empty())
         {
-            if (ImGui::Button("Clear capture"))
+            if (ImGui::Button("Back to test values"))
             {
                 change({PreviewAction::Kind::ClearLive});
                 return;
@@ -2060,21 +2046,21 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
             ImGui::TextWrapped("%s", preview.liveNotice.c_str());
         if (preview.imageCount && standalone)
         {
-            if (ImGui::Checkbox("Additive image preview", &preview.additiveBlend))
+            if (ImGui::Checkbox("Glow on dark", &preview.additiveBlend))
                 preview.additiveBlendOverride = preview.additiveBlend;
-            tip("Use additive blending for images displayed on emissive surfaces. Black pixels contribute no light.");
+            tip("Show pictures as light on a glowing surface: black disappears.");
         }
         if (preview.canDesaturate)
         {
             ImGui::Checkbox("Without colour", &preview.desaturate);
-            tip("Show the widget in grey, as the game does on some of its UI layers when gfx_desaturate_force is 1.");
+            tip("Show the widget in grey, as the game does on some of its UI layers.");
         }
-        if (!preview.arguments.empty() && ImGui::CollapsingHeader("Callback inputs"))
+        if (!preview.arguments.empty() && ImGui::CollapsingHeader("Values from the game"))
         {
             for (auto &argument : preview.arguments)
             {
                 ImGui::PushID(static_cast<int>(argument.offset));
-                const auto label = argument.kind + "   slot " + std::to_string(argument.slot);
+                const auto label = argument.kind + " " + std::to_string(argument.slot);
                 fieldFor(label);
                 bool apply = false;
                 if (auto *number = std::get_if<int>(&argument.value))
@@ -2100,15 +2086,15 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
         {
             const auto &layer = preview.layers[static_cast<std::size_t>(preview.selectedJob)];
             if (!layer.ready && !layer.unresolvedInput.empty())
-                ImGui::TextWrapped("Missing input  %s", layer.unresolvedInput.c_str());
+                ImGui::TextWrapped("Missing: %s", layer.unresolvedInput.c_str());
             if (layer.missingGeometry)
-                ImGui::TextDisabled("No transform: fallback canvas");
+                ImGui::TextDisabled("Its place is decided by the game");
             if (layer.renderTarget)
             {
-                ImGui::Text("Native render-target slot %u", *layer.renderTarget);
-                fieldFor("Plane");
-                ImGui::SliderInt("Plane", &preview.capturePlane, 0, resource::rui_scene::target_planes - 1);
-                if (ImGui::Button("Capture live slot"))
+                ImGui::Text("Live picture %u", *layer.renderTarget);
+                fieldFor("Version");
+                ImGui::SliderInt("Version", &preview.capturePlane, 0, resource::rui_scene::target_planes - 1);
+                if (ImGui::Button("Take it from the game"))
                 {
                     change({PreviewAction::Kind::NativeTargetCapture, *layer.renderTarget, {}, preview.capturePlane});
                     return;
@@ -2118,8 +2104,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
                 if (live != preview.nativePlanes.end() && requested != preview.requestedTargets.end())
                 {
                     const auto &atlas = *live->second.atlas;
-                    ImGui::TextDisabled("Engine slot %u, plane %u (%u × %u)", *layer.renderTarget, requested->second,
-                                        atlas.width, atlas.height);
+                    ImGui::TextDisabled("From the game, %u x %u", atlas.width, atlas.height);
                     if (requested->second != 0)
                     {
                         const float w = ImGui::GetContentRegionAvail().x;
@@ -2132,7 +2117,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
                 {
                     ImGui::TextDisabled("No texture");
                 }
-                if (ImGui::Button("Assign slot image..."))
+                if (ImGui::Button("Use a picture file..."))
                 {
                     const auto image = pick();
                     if (!image.empty())
@@ -2141,7 +2126,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
                 }
                 if (preview.hasCapturedScene)
                 {
-                    if (ImGui::Button("Assign captured scene"))
+                    if (ImGui::Button("Use the captured scene"))
                     {
                         change({PreviewAction::Kind::RenderTargetCapture, *layer.renderTarget});
                         return;
@@ -2162,8 +2147,8 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
                     preview.targetName = layer.targetName;
                 }
                 ImGui::SetNextItemWidth(-FLT_MIN);
-                ImGui::InputTextWithHint("##target-texture", "RPAK texture path or GUID", &preview.targetName);
-                if (ImGui::Button(layer.sceneTexture ? "Bind scene texture" : "Bind target texture"))
+                ImGui::InputTextWithHint("##target-texture", "Name of a game picture", &preview.targetName);
+                if (ImGui::Button("Use this picture"))
                 {
                     change({PreviewAction::Kind::Target, *layer.input, preview.targetName});
                     return;
@@ -2191,7 +2176,7 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
             }
             if (layer.type == 5 && layer.input)
             {
-                if (ImGui::Button("Attach nested control…"))
+                if (ImGui::Button("Open the inner RUI…"))
                 {
                     const auto child = pick();
                     if (!child.empty())
@@ -2204,16 +2189,16 @@ void draw_options(Preview &preview, const std::function<void(PreviewAction)> &ch
     if (standalone && !preview.layers.empty())
     {
         bool fit = preview.fitVisibleJobs.value_or(true);
-        if (ImGui::Checkbox("Fit visible jobs", &fit))
+        if (ImGui::Checkbox("Fit to what is drawn", &fit))
             preview.fitVisibleJobs = fit;
         tip("Fill the preview with what the RUI draws. Off shows its whole canvas.");
     }
     if (preview.additiveBlend && !use_additive_preview(preview))
-        ImGui::TextDisabled("Alpha blending used");
+        ImGui::TextDisabled("Shown without glow");
     if (preview.jobCount == 0)
-        ImGui::TextDisabled("This widget contains no render jobs.");
+        ImGui::TextDisabled("This RUI draws nothing.");
     else if (preview.runtimeLayers || preview.missingGeometry)
-        ImGui::TextWrapped("Some jobs need game inputs");
+        ImGui::TextWrapped("Some layers need values from the game");
     if (standalone)
         drawInputs();
     drawControls();
@@ -2226,7 +2211,7 @@ void draw(Preview &preview, const CanvasOverlay &overlay = {}, const Projection 
 {
     if (!preview_ready(preview))
     {
-        const auto message = preview.loading          ? std::string("Resolving native RUI resources...")
+        const auto message = preview.loading          ? std::string("Loading the RUI...")
                              : !preview.error.empty() ? "Preview unavailable. " + preview.error
                                                       : std::string("This RUI has no canvas size.");
         ImGui::TextWrapped("%s", message.c_str());

@@ -534,7 +534,7 @@ class PreviewTree
             if (layer.type == 0 && layer.input && dummyOffsets.contains(*layer.input))
             {
                 layer.dummyText = true;
-                layer.unresolvedInput = "Text from callback at offset " + std::to_string(*layer.input);
+                layer.unresolvedInput = std::string("text that the game writes");
                 ++preview.runtimeLayers;
             }
         }

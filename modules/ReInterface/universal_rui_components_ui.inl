@@ -199,19 +199,14 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
             std::string words, help;
             bool code;
         };
-        std::vector<Line> lines{{str(project, "guid"), {}, true}};
-        if (!path.empty())
-            lines.push_back({path_text(path_utf8(path).filename()), path, true});
+        std::vector<Line> lines;
         if (layout && layout->IsObject())
-            lines.push_back({valueText(*layout, "width") + " x " + valueText(*layout, "height"), {}, false});
-        if (counts && counts->IsObject())
-            lines.push_back({valueText(*counts, "styles") + " styles, " + valueText(*counts, "jobs") + " jobs",
-                             valueText(*counts, "instance_bytes") + " instance bytes", false});
+            lines.push_back({valueText(*layout, "width") + " x " + valueText(*layout, "height"), path, false});
         const ImVec2 a = ImGui::GetCursorScreenPos();
         const float w = ImGui::GetContentRegionAvail().x, lineHeight = 21 * s;
         const ImVec2 b{a.x + w, a.y + 44 * s + lineHeight * float(lines.size())};
         rui_look::fill(a, b, rui_look::kInk);
-        const auto name = widgetName.empty() ? std::string("Native RUI") : widgetName;
+        const auto name = widgetName.empty() ? std::string("Unnamed RUI") : widgetName;
         rui_look::text_within(title, {a.x + 12 * s, a.y + 6 * s}, 28 * s, b.x - 8 * s, rui_look::kWhite, name);
         float y = a.y + 36 * s;
         for (const auto &line : lines)
@@ -284,7 +279,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
         rui_look::text_within(rui_look::type(rui_look::Face::Saira, 20), {a.x + 14 * s, a.y + 6 * s}, 28 * s,
                               b.x - 8 * s, rui_look::kCyanInk, sections[section]);
         rui_look::text_within(rui_look::type(rui_look::Face::Body, 16), {a.x + 14 * s, a.y + 33 * s}, 20 * s,
-                              b.x - 8 * s, rui_look::kCyanInk, widgetName.empty() ? "Native RUI" : widgetName);
+                              b.x - 8 * s, rui_look::kCyanInk, widgetName.empty() ? "Unnamed RUI" : widgetName);
         rui_look::advance(a, {w, b.y - a.y});
         ImGui::Spacing();
     }
@@ -320,7 +315,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
         const native_rui_preview::InlinePreview inlineContext{placement.textBefore, placement.textAfter};
         if (world)
         {
-            if (rui_button("Capture native world pass"))
+            if (rui_button("Compare with the running game"))
                 change({native_rui_preview::PreviewAction::Kind::WorldFrame});
             RSR_TUT_TARGET("nativerui.world_pass");
             if (preview.nativeWorldFrame)
@@ -328,33 +323,18 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 const auto &atlas = *preview.nativeWorldFrame->atlas;
                 const float w = std::clamp(ImGui::GetContentRegionAvail().x, 1.f, 800.f);
                 const float aspect = float(atlas.width) / std::max(1u, atlas.height);
-                ImGui::TextDisabled("Native world pass output");
-                if (preview.nativeWorldState)
-                {
-                    const auto &state = *preview.nativeWorldState;
-                    constexpr const char *comparisons[] = {"Unknown",   "Never",         "Less",
-                                                           "Equal",     "Less equal",    "Greater",
-                                                           "Not equal", "Greater equal", "Always"};
-                    const auto comparison = state.depthFunction < std::size(comparisons)
-                                                ? comparisons[state.depthFunction]
-                                                : comparisons[0];
-                    ImGui::Text("Depth %s   Compare %s   Write %s   Clip %s", state.depthEnabled ? "on" : "off",
-                                comparison, state.depthWrite ? "on" : "off", state.depthClip ? "on" : "off");
-                    ImGui::Text("Depth surface %u   Stencil %s (ref %u)   Scissor %s", state.depthFormat,
-                                state.stencilEnabled ? "on" : "off", state.stencilRef,
-                                state.scissorEnabled ? "on" : "off");
-                }
+                ImGui::TextDisabled("Picture from the game");
                 ImGui::Image(reinterpret_cast<ImTextureID>(atlas.view.Get()), {w, w / aspect});
             }
             else if (preview.requestedWorldFrame && !preview.loading)
             {
-                ImGui::TextDisabled("World pass unavailable");
+                ImGui::TextDisabled("No picture from the game");
             }
         }
         else if (placement.mode == "nested")
-            ImGui::TextDisabled("Local widget content before parent transforms");
+            ImGui::TextDisabled("The widget before its parent moves it");
         else if (placement.mode == "embedded")
-            ImGui::TextDisabled("Content inserted at the text substitution");
+            ImGui::TextDisabled("The widget as it sits in the text");
         if (world)
             worldProjection = projection;
         if (placement.mode == "embedded")
@@ -428,8 +408,8 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 ImGui::PushID(static_cast<int>(row["slot"].GetUint()));
                 const auto key = std::to_string(row["offset"].GetUint());
                 const auto name = str(row, "name");
-                const auto label = (name.empty() ? "Slot " + valueText(row, "slot") : name) + "   " +
-                                   valueText(row, "type") + "   byte " + key + "   " + valueText(row, "hash");
+                const auto label = (name.empty() ? "Argument " + valueText(row, "slot") : name) + "   " +
+                                   valueText(row, "type") + "   " + key;
                 const auto *authored = member(row, "default");
                 if (!name.empty()) rui_tutorial_open(name);
                 if (ImGui::TreeNode(label.c_str()))
@@ -460,7 +440,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                         if (value)
                         {
                             ImGui::SameLine();
-                            if (rui_button("Restore stock default"))
+                            if (rui_button("Restore the original"))
                             {
                                 for (const auto *group : {"default_edits", "image_defaults"})
                                     if (project.HasMember(group) && project[group].IsObject())
@@ -471,7 +451,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                         }
                     }
                     else
-                        ImGui::TextDisabled("No editable value in the authored defaults block.");
+                        ImGui::TextDisabled("The game always sets this value.");
                     ImGui::TreePop();
                 }
                 else RSR_TUT_CONTROL_N("nativerui.argument.", name);
@@ -484,20 +464,8 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                   {{"Slot", "slot"},
                    {"Type", "type"},
                    {"Value offset", "offset"},
-                   {"Short hash", "hash"},
                    {"Default", "default"}});
         }
-        const bool clustersOpen = ImGui::CollapsingHeader("Argument clusters");
-        RSR_TUT_CONTROL("nativerui.clusters");
-        if (clustersOpen)
-            table("clusters", member(project, "argument_clusters"),
-                  {{"Cluster", "index"},
-                   {"First slot", "first"},
-                   {"Count", "count"},
-                   {"Hash multiplier", "multiplier"},
-                   {"Hash addend", "addend"},
-                   {"Default bytes", "defaults_bytes"},
-                   {"Instance bytes", "instance_bytes"}});
     }
     if (section == 3)
     {
@@ -508,8 +476,6 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
         {
             const auto *native = member(project, "native_version");
             const bool retail = native && native->IsUint() && native->GetUint() == 30;
-            if (!styles->Empty() && (*styles)[0].IsArray())
-                ImGui::TextDisabled("Each style contains %u unsigned 16-bit words.", (*styles)[0].Size());
             for (unsigned index = 0; index < styles->Size(); ++index)
             {
                 auto label = "Style " + std::to_string(index);
@@ -520,7 +486,6 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                     auto &row = (*styles)[index];
                     if (row.IsArray())
                     {
-                        ImGui::Text("Type %s", row.Empty() ? "-" : json(row[0]).c_str());
                         std::vector<const char *> labels(row.Size());
                         const auto name = [&](unsigned word, const char *text) {
                             if (word < labels.size())
@@ -560,7 +525,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
             }
         }
         else
-            ImGui::TextDisabled("Decompile the asset first");
+            ImGui::TextDisabled("Open the RUI from a game first");
     }
     if (section == 4)
     {
@@ -589,7 +554,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                     RSR_TUT_CONTROL_N("nativerui.job.", std::to_string(i));
                     const auto layer = std::find_if(preview.layers.begin(), preview.layers.end(),
                                                     [i](const auto &candidate) { return candidate.index == i; });
-                    if (layer != preview.layers.end() && rui_button("Preview job"))
+                    if (layer != preview.layers.end() && rui_button("Show only this"))
                     {
                         preview.selectedJob = static_cast<int>(layer - preview.layers.begin());
                         selectPreview = true;
@@ -674,9 +639,9 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                                                        ? static_cast<int>(stock->GetUint())
                                                        : -1;
                                 const auto title =
-                                    target < 0 ? std::string("Engine or callback default") : std::to_string(target);
+                                    target < 0 ? std::string("The game decides") : std::to_string(target);
                                 ImGui::SetNextItemWidth(240.f);
-                                if (ImGui::BeginCombo("Native render-target slot", title.c_str()))
+                                if (ImGui::BeginCombo("Live picture", title.c_str()))
                                 {
                                     for (unsigned index = 0; index < 10; ++index)
                                     {
@@ -692,7 +657,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                                     ImGui::EndCombo();
                                 }
                                 RSR_TUT_TARGET("nativerui.job.target_slot");
-                                if (hasEdit && rui_button("Restore target default"))
+                                if (hasEdit && rui_button("Restore the original picture"))
                                 {
                                     project["render_target_edits"].RemoveMember(key.c_str());
                                     dirty = true;
@@ -721,7 +686,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 for (const auto &row : transforms->GetArray())
                 {
                     const auto key = valueText(row, "offset");
-                    const auto name = valueText(row, "name") + "   byte " + key;
+                    const auto name = valueText(row, "name") + "##" + key;
                     if (ImGui::TreeNode(name.c_str()))
                     {
                         const auto *words = member(row, "words");
@@ -739,16 +704,13 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                             }
                         }
                         else
-                            ImGui::TextDisabled("No operands for this opcode.");
+                            ImGui::TextDisabled("This rule has no numbers.");
                         ImGui::TreePop();
                     }
                 }
             }
             else
-                ImGui::TextDisabled("Decompile the package first");
-            if (project.HasMember("transform_opaque_offset"))
-                ImGui::TextDisabled("Original opaque tail starts at byte %s.",
-                                    valueText(project, "transform_opaque_offset").c_str());
+                ImGui::TextDisabled("Open the RUI from a game first");
         }
     }
     if (section == 6)

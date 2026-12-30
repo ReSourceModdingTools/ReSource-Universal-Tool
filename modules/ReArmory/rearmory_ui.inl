@@ -3751,19 +3751,25 @@ void reference_row(Ui &u, State &s, const std::string &label, const std::string 
     const bool model = is_model(u, value), sound = !model && u.events.count(lower(value));
     const std::string act = model ? "Preview" : "Play";
     const ButtonLook look{"plain", true}, open{u.browsing == id ? "bone" : "plain", true};
-    /* every model reference (any key) shows its real render; clicking it previews the model in the viewport */
+    /* every model reference (any key) shows its real render; clicking it previews the model on the Weapon page */
     const float th = model ? L(u, "ref_picture_w") : 0, tg = model ? gap : 0;
     const float bw = button_w(u, act, look) + button_w(u, "Browse", open) + 2 * gap + th + tg;
     const ImVec2 r = ImGui::GetCursorScreenPos();
     if (model && thumb_box(u, s, ("##th" + id).c_str(), r, {th, rh}, u.project, value))
+    {
         u.override_ = value;
+        u.page = kWeaponPage;
+    }
     ImGui::SetCursorScreenPos({r.x + th + tg, r.y});
     key_field(u, s, "r:" + id, key, value, w - bw, {}, kPath, err);
     ImGui::SameLine(0, gap);
     if (button(u, act + "##" + id, model || sound, look))
     {
         if (model)
+        {
             u.override_ = value;
+            u.page = kWeaponPage;
+        }
         else
             play_sound(u, value);
     }

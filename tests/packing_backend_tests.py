@@ -7,6 +7,7 @@ files. The last check builds a package when the bundled packer is present.
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -143,6 +144,25 @@ try:
             check(False, 'a damaged texture stops the build')
         except ValueError as error:
             check(str(error).startswith(('The package could not', 'cut.dds')), 'a failed build says why: ' + str(error))
+        check(not list((WORK / 'workspace').rglob('previous_outputs')), 'a build makes no copies of the old outputs')
+        # Cancel: the window makes the file while the build runs.
+        slow = WORK / 'slow'
+        names = [put(slow, f'raw/{i}.bin', os.urandom(1 << 20) * 64) for i in range(4)]
+        state = packing.run(fresh(slow), {'action': 'add', 'paths': names, 'type': 'wrap'})
+        state['repackageExe'] = str(packer)
+        out = WORK / 'out'
+        out.mkdir(exist_ok=True)
+        (out / 'test_pack.rpak').write_bytes(b'before')
+        before = {f.name: f.read_bytes() for f in out.iterdir()}
+        session, stop = WORK / 'session.json', WORK / 'cancel'
+        session.write_text(json.dumps(state))
+        request = put(WORK, 'request.json', {'action': 'build', 'cancel': str(stop)})
+        stop.write_bytes(b'')
+        worker = subprocess.run([sys.executable, packing.__file__, str(session), request], capture_output=True, text=True)
+        check(worker.returncode == packing.CANCELLED, 'a cancelled build ends as cancelled ' + worker.stderr[-300:])
+        check({f.name: f.read_bytes() for f in out.iterdir()} == before, 'and leaves the old outputs and nothing else')
+        check(json.loads(session.read_text()) == state, 'and the list')
+        stop.unlink()
         ready = added(EXAMPLES / 'assets', [str(p) for p in (EXAMPLES / 'assets').rglob('*') if p.is_file()])
         built = packing.run(ready, {'action': 'build', 'packer': str(packer)})
         check(Path(built['builtRpak']).stat().st_size and built['buildExitCode'] == 0, 'the package builds')

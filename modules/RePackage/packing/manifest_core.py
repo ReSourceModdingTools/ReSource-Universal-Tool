@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, json, re, stat, sys, subprocess, datetime, os, threading
+import copy, json, re, stat, sys, subprocess, datetime, os, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -33,6 +33,8 @@ for _row in PROFILE['types']:
     for _ext in _row.get('companions', []):
         COMPANION_OWNERS.setdefault(_ext, []).append(_row['ext'])
 PACKABLE_EXTS = {row['ext'].lower() for row in PROFILE['types'] if row['ext']}
+CANCELLED = 130  # The exit code of a worker the user stopped, kCancelled in engine/ui_job_log.hpp.
+NOTE = 'note: '  # RePackage begins a line for the user with it.
 # Build-map keys owned by the editor; everything else in an opened manifest is preserved as 'extra'.
 MANIFEST_KEYS = ('name', 'version', 'assetsDir', 'outputDir', 'keepDevOnly', *RPAK['stream_files'])
 
@@ -985,6 +987,35 @@ def open_manifest(state, path, *, map_io=map, view=None):
     return fresh
 
 
+def _pack(exe, buildfile, out, log, cancel=None, timeout=None):
+    """Run the packer and return its exit code. cancel: the file whose appearance stops the build.
+
+    A stopped build leaves the output folder as it was and ends this process with the exit code of a cancelled job.
+    """
+    hidden = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    began = time.monotonic()
+    packer = subprocess.Popen(
+        [str(exe), str(buildfile)], cwd=buildfile.parent, stdout=log, stderr=subprocess.STDOUT, creationflags=hidden
+    )
+    while True:
+        try:
+            return packer.wait(0.1)
+        except subprocess.TimeoutExpired:
+            cancelled = cancel and Path(cancel).exists()
+            late = timeout and time.monotonic() - began > timeout
+            if not cancelled and not late:
+                continue
+        packer.kill()
+        packer.wait()
+        back = subprocess.run([str(exe), '-recover', str(out)], stdout=log, stderr=subprocess.STDOUT, creationflags=hidden)
+        if back.returncode:
+            raise ValueError(f'The build was stopped, but the files before it could not be put back in {out}')
+        if late:
+            raise ValueError(f'The package was not ready after {timeout} seconds')
+        log.flush()
+        os._exit(CANCELLED)  # Without an end in the job log, as for every job the window stops.
+
+
 def run(state, request, *, map_io=map):
     action = request.get('action', 'validate')
     errors = None
@@ -1038,48 +1069,27 @@ def run(state, request, *, map_io=map):
         buildfile.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
         out = Path(data['outputDir'])
         out.mkdir(parents=True, exist_ok=True)
-        # Preserve prior outputs before letting RePackage replace them.
-        previous = [out / (data['name'] + ext) for ext in RPAK['build_outputs']]
-        previous += [
-            out / Path(data[k].replace('\\', '/')).name
-            for k in ['streamFileMandatory', 'streamFileOptional']
-            if data.get(k)
-        ]
-        if data.get('streamFileMandatory'):
-            previous.append((out / Path(data['streamFileMandatory'].replace('\\', '/')).name).with_suffix('.starmap'))
-        import shutil
-
-        for old in previous:
-            if old.is_file():
-                history = run / 'previous_outputs'
-                history.mkdir(exist_ok=True)
-                shutil.copy2(old, history / old.name)
+        # RePackage puts all outputs in place at the end, in 1 step. Until then, and when it fails, the old ones stay.
         with (run / 'build.log').open('wb') as log:
-            result = subprocess.run(
-                [str(exe.resolve()), str(buildfile)],
-                cwd=run,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-                timeout=state.get('buildTimeoutSeconds'),
-            )
+            exitcode = _pack(exe, buildfile, out, log, request.get('cancel'), state.get('buildTimeoutSeconds'))
         log = (run / 'build.log').read_text(errors='replace')
         state['buildPacker'] = str(exe)
         state['buildLog'] = log
         state['buildLogPath'] = str(run / 'build.log')
-        state['buildExitCode'] = result.returncode
+        state['buildExitCode'] = exitcode
         package = out / (data['name'] + RPAK['package_extension'])
         state['builtRpak'] = str(package)
-        if result.returncode or not package.is_file():
+        if exitcode or not package.is_file():
             said = [line.strip() for line in log.splitlines() if line.strip()]
             raise ValueError('The package could not be built. ' + (said[-1] if said else 'RePackage gave no reason.'))
-        starmaps = [p for p in previous if p.suffix == '.starmap']
+        state['messages'] += [line[len(NOTE) :] for line in log.splitlines() if line.startswith(NOTE)]
+        starmaps = [
+            out / Path(data[k].replace('\\', '/')).with_suffix('.starmap').name for k in RPAK['stream_files'] if data.get(k)
+        ][:1]  # RePackage names it after the first STARPAK.
         notes = rut_streams.deduplicate([package], starmaps)
         with (run / 'build.log').open('a', encoding='utf-8') as extra:
             extra.writelines(note + '\n' for note in notes)
         state['buildLog'] = '\n'.join([log.rstrip(), *notes]) + '\n'
-        # The replaced outputs were only kept for a failed build.
-        shutil.rmtree(run / 'previous_outputs', ignore_errors=True)
         state['status'] = 'Built ' + str(package)
     # Validate once; the preview reuses that result instead of re-inspecting every asset.
     state['errors'] = errors if errors is not None else problems(state, map_io=map_io)

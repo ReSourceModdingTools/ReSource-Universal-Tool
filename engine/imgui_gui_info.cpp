@@ -185,12 +185,10 @@ void asset_fields(const Package &p, const Asset &asset)
     if (ImGui::BeginTable("asset-fields", 2, ImGuiTableFlags_SizingStretchProp))
     {
         ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthFixed,
-                                ImGui::CalcTextSize("Version").x + ui::met().space_m);
+                                ImGui::CalcTextSize("Package").x + ui::met().space_m);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
         asset_field("Type", research_type_name(asset.type));
-        asset_field("GUID", hex64(asset.guid));
         asset_field("Package", path_text(p.path.filename()));
-        asset_field("Version", "v" + std::to_string(asset.version));
         if (!asset.name.empty())
             asset_field("Path", asset.name);
         ImGui::EndTable();
@@ -223,6 +221,64 @@ void model_skin_combo(App &a)
     }
 }
 // Preview state of the model: collision, LOD, skin and bones.
+namespace
+{
+struct LodRow
+{
+    unsigned lod = 0;
+    std::size_t triangles = 0; // of the body part models shown now
+    std::string from;          // where the game changes to this LOD
+};
+std::vector<LodRow> lod_rows(const App &a, const ModelPreview &model)
+{
+    std::map<unsigned, std::size_t> triangles;
+    for (const auto &mesh : model.submeshes)
+    {
+        auto &count = triangles[mesh.lod];
+        const auto body = a.model_bodies.find(mesh.bodypart);
+        if (mesh.bodymodel == (body == a.model_bodies.end() ? 0 : body->second))
+            count += mesh.index_count / 3;
+    }
+    std::vector<LodRow> rows;
+    for (const auto &[lod, count] : triangles)
+    {
+        LodRow row{lod, count, "Not stored"};
+        if (lod < model.lod_distances.size())
+        {
+            // The game shows LOD n past its switch distance; a negative last distance marks the shadow LOD.
+            const float distance = model.lod_distances[lod];
+            char text[48];
+            std::snprintf(text, sizeof text, "%.0f units", distance);
+            row.from = distance < 0 ? "Shadow only" : text;
+        }
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+void lod_table(App &a, const std::vector<LodRow> &rows, unsigned shown)
+{
+    if (!ImGui::BeginTable("lods", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+        return;
+    ImGui::TableSetupColumn("LOD");
+    ImGui::TableSetupColumn("Triangles");
+    ImGui::TableSetupColumn("Starts at");
+    ImGui::TableHeadersRow();
+    for (const auto &row : rows)
+    {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Selectable(std::to_string(row.lod).c_str(), row.lod == shown, ImGuiSelectableFlags_SpanAllColumns))
+            set_scene_model_lod(a.scene, row.lod);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Click to show this LOD. The game switches to it at this distance from the camera.");
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextUnformatted(grouped(row.triangles).c_str());
+        ImGui::TableSetColumnIndex(2);
+        ImGui::TextUnformatted(row.from.c_str());
+    }
+    ImGui::EndTable();
+}
+} // namespace
 void model_view_controls(App &a)
 {
     const auto &m = ui::met();
@@ -236,22 +292,7 @@ void model_view_controls(App &a)
     };
     if (!a.collision_view)
     {
-        std::set<unsigned> lods;
-        for (const auto &mesh : model.submeshes)
-            lods.insert(mesh.lod);
-        label("LOD");
-        if (ImGui::BeginCombo("##lod", std::to_string(state.model_lod).c_str()))
-        {
-            for (auto lod : lods)
-            {
-                std::string text = std::to_string(lod);
-                if (lod < model.lod_distances.size() && model.lod_distances[lod] > 0)
-                    text += "   from " + std::to_string(int(model.lod_distances[lod])) + " units";
-                if (ImGui::Selectable(text.c_str(), lod == state.model_lod))
-                    set_scene_model_lod(a.scene, lod);
-            }
-            ImGui::EndCombo();
-        }
+        lod_table(a, lod_rows(a, model), state.model_lod);
         label("Skin");
         model_skin_combo(a);
     }
@@ -271,14 +312,14 @@ void model_view_controls(App &a)
     if (ImGui::Checkbox("Bones", &a.show_bones))
         set_scene_model_bones(a.scene, a.show_bones);
 }
-// Bodygroups as one segmented row per group; a dropdown when the choices do not fit the width.
+// 1 row per bodygroup: a switch for 2 choices, segments for more, a dropdown when they do not fit the width.
 void model_bodygroups(App &a)
 {
     const auto &m = ui::met();
     const auto &model = *a.view->model;
     if (model.bodyparts.empty())
     {
-        ImGui::TextDisabled("No declared bodygroups");
+        ImGui::TextDisabled("No bodygroups");
         return;
     }
     ImGui::BeginDisabled(!a.scene_ready || a.collision_view);
@@ -304,12 +345,46 @@ void model_bodygroups(App &a)
             labels.push_back(n.c_str());
         // Built only while the name is hovered, not every frame.
         auto tip = [&] {
-            std::string text = "Bodygroup " + std::to_string(part) + ", base " + std::to_string(group.base) +
-                               ". Preview selection only.";
+            std::string text = "Only changes this preview.";
             for (std::size_t i = 0; i < group.models.size(); ++i)
                 text += "\n" + numbers[i] + "   " + (group.models[i].empty() ? std::string("Blank") : group.models[i]);
             return text;
         };
+        if (group.models.size() == 2)
+        {
+            // On shows the part: the choice that is not blank, or the 2nd model when both have geometry.
+            const unsigned on = group.models[1].empty() && !group.models[0].empty() ? 0 : 1;
+            bool shown = choice == on;
+            const float start = ImGui::GetCursorPosX(), room = ImGui::GetContentRegionAvail().x,
+                        width = ui::toggle_switch_width();
+            ImGui::AlignTextToFramePadding();
+            ImGui::PushTextWrapPos(start + std::max(0.f, room - width - m.space_m));
+            ImGui::TextWrapped("%s", group.name.c_str());
+            ImGui::PopTextWrapPos();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s", tip().c_str());
+            ImGui::SameLine(start + std::max(0.f, room - width));
+            const bool flipped = ui::toggle_switch("##switch", &shown);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s", tip().c_str());
+            if (flipped)
+            {
+                choice = shown ? on : 1 - on;
+                set_scene_model_body(a.scene, unsigned(part), choice);
+            }
+            ImGui::PopID();
+            continue;
+        }
+        if (group.models.size() == 1)
+        {
+            // Nothing to choose.
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextWrapped("%s", group.name.c_str());
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s", tip().c_str());
+            ImGui::PopID();
+            continue;
+        }
         float segment = 2 * m.scale * 2;
         for (const auto &n : numbers)
             segment += ImGui::CalcTextSize(n.c_str()).x + 2 * m.space_m;
@@ -479,9 +554,9 @@ void material_textures(App &a, std::uint64_t guid, const std::string &fallback_n
         row.icon = ui::Icon::Material;
         row.title = leaf_name(fallback_name.empty() ? "0x" + hex64(guid) : fallback_name);
         row.line = fallback_name;
-        row.detail = "0x" + hex64(guid) + "   not in the loaded packages";
+        row.detail = "Not in the open packages";
         info_row(a, "material", row);
-        dim_text("Load the package with this material to list its textures.");
+        dim_text("Open the package with this material to see its textures.");
         return;
     }
     const auto &p = a.data->packages[ref->package];
@@ -492,7 +567,7 @@ void material_textures(App &a, std::uint64_t guid, const std::string &fallback_n
     head.side = 2 * m.thumb;
     head.title = leaf_name(x.name.empty() ? fallback_name : x.name);
     head.line = x.name.empty() ? fallback_name : x.name;
-    head.detail = "0x" + hex64(x.guid) + "   " + path_text(p.path.filename());
+    head.detail = path_text(p.path.filename());
     if (info_row(a, "material", head) && !a.busy)
     {
         navigate_asset(a, *ref);
@@ -503,9 +578,9 @@ void material_textures(App &a, std::uint64_t guid, const std::string &fallback_n
     const auto &s = material_slots(a, *ref);
     ui::section_title("TEXTURES", int(s.slots.size()));
     if (!s.note.empty())
-        dim_text(("Slot names unavailable: " + s.note).c_str());
+        dim_text("It is not known what each texture is used for.");
     if (s.slots.empty())
-        ImGui::TextDisabled("This material binds no textures.");
+        ImGui::TextDisabled("This material has no textures.");
     for (std::size_t i = 0; i < s.slots.size(); ++i)
     {
         const auto &slot = s.slots[i];
@@ -516,13 +591,12 @@ void material_textures(App &a, std::uint64_t guid, const std::string &fallback_n
         row.ref = tex;
         row.icon = ui::Icon::Texture;
         row.side = 1.6f * m.thumb;
-        const std::string where = s.linked ? "Linked texture" : "Slot " + std::to_string(slot.slot);
+        const std::string where = s.linked ? "Texture" : "Texture " + std::to_string(slot.slot);
         row.title = slot.name.empty() ? where : slot.name;
         const std::string texName = tex ? a.data->packages[tex->package].assets[tex->asset].name : std::string();
         row.line = texName.empty() ? "0x" + hex64(slot.guid) : leaf_name(texName);
-        row.detail = (slot.name.empty() ? std::string() : where + "   ") + "0x" + hex64(slot.guid);
         if (!tex)
-            row.detail += "   not loaded";
+            row.detail = "Not in the open packages";
         ImGui::PushID(int(i));
         std::array<unsigned, 2> dims{};
         const bool clicked = info_row(a, "texture", row, &dims);
@@ -783,7 +857,7 @@ void asset_materials_tab(App &a, const Asset &asset)
             row.icon = pass ? ui::Icon::Texture : ui::Icon::Material;
             row.title = leaf_name(x.name.empty() ? "0x" + hex64(x.guid) : x.name);
             row.line = x.name;
-            row.detail = "0x" + hex64(x.guid) + "   " + path_text(a.data->packages[ref.package].path.filename());
+            row.detail = path_text(a.data->packages[ref.package].path.filename());
             ImGui::PushID(pass);
             ImGui::PushID(int(i));
             const bool clicked = info_row(a, "link", row);
@@ -797,7 +871,7 @@ void asset_materials_tab(App &a, const Asset &asset)
         }
     }
     if (materials.empty() && textures.empty())
-        ImGui::TextDisabled("No materials or textures linked in the loaded packages.");
+        ImGui::TextDisabled("No materials or textures in the open packages.");
 }
 /* Sequence types: header-only descriptions (flags, blend grid, layers, events, timing) of every listed sequence,
    read on a worker so long lists never stall the UI; loose and embedded entries reuse their parsed info. */
@@ -1152,13 +1226,6 @@ void details_tab(App &a, Ref ref)
 {
     const auto &p = a.data->packages[ref.package];
     const auto &asset = p.assets[ref.asset];
-    if (ImGui::BeginTable("asset-source", 2))
-    {
-        asset_field("Name", asset.name);
-        asset_field("Type", asset.type);
-        asset_field("Encoding", p.storage_encoding);
-        ImGui::EndTable();
-    }
     std::vector<Ref> dependentRefs;
     if (auto it = a.data->dependents.find(asset.guid); it != a.data->dependents.end())
         dependentRefs = it->second;
@@ -1176,7 +1243,7 @@ void details_tab(App &a, Ref ref)
     }
     if (ui::section_header("Used by", int(dependentRefs.size()), true))
     {
-        hint("Reverse references from currently loaded packages; unloaded packages are not searched.");
+        hint("Only looks in the open packages.");
         ImGui::PushID("dependants");
         relationship_table(a, asset, nullptr, &dependentRefs);
         ImGui::PopID();

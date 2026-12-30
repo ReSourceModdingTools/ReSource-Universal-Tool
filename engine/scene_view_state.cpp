@@ -461,7 +461,8 @@ size_t State::drawEffectModels(const std::vector<EfctNativeDraw::Model> &items, 
                 entry.gpu->uploadPalette(context.Get(), {}); // leave shared GPU models in reference pose
         return triangles;
     }
-void State::updateDiagnostics(std::span<const PreviewMatrix> palette)
+// The overlay stands on the palette the mesh is drawn with: the rest pose stood upright, or the animated pose.
+void State::updateDiagnostics()
     {
         diagnostics.bones.clear();
         if (!model)
@@ -484,8 +485,8 @@ void State::updateDiagnostics(std::span<const PreviewMatrix> palette)
         {
             const auto &bone = model->bones[i];
             auto m = convert(bone.world);
-            if (!palette.empty())
-                m = m * convert(palette[i]);
+            if (i < modelPalette.size())
+                m = m * convert(modelPalette[i]);
             world.push_back(m);
         }
         for (size_t i = 0; i < world.size(); ++i)
@@ -763,6 +764,7 @@ void State::release()
         model.reset();
         modelGpu.reset();
         restPalette.clear();
+        modelPalette.clear();
         companion.reset();
         companionGpu.reset();
         actors.clear();
@@ -790,6 +792,7 @@ void State::fail(std::string reason)
         model.reset();
         modelGpu.reset();
         restPalette.clear();
+        modelPalette.clear();
         companion.reset();
         companionGpu.reset();
         actors.clear();

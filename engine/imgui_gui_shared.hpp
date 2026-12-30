@@ -304,7 +304,7 @@ struct App
     AnimationAudioPlayer animation_audio;
     std::vector<AnimationAudioCue> audio_cues;
     fs::path animation_bank;
-    bool animation_sounds = false;
+    bool animation_sounds = true;
     float animation_volume = .5f;
     std::string animation_audio_key;
     // Sequence events of the shown clip (cached by clip), each event's last firing (UI clock, -1 = not fired) fed by

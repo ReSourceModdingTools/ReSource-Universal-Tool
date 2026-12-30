@@ -1203,7 +1203,7 @@ struct State
     bool showBones = false;
     alpha::CDXDrawData diagnostics;
     XMFLOAT4X4 overlayView{}, overlayProjection{};
-    void updateDiagnostics(std::span<const PreviewMatrix> palette = {});
+    void updateDiagnostics();
     std::array<float, 3> center{};
     std::shared_ptr<const AnimationClip> adsClip, adsBase;
     std::vector<std::shared_ptr<const AnimationClip>> adsGrid;

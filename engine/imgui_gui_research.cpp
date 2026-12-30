@@ -38,7 +38,7 @@ void package_overview(App &a)
             {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                auto label = friendly_asset_type(type) + " (" + type + ")";
+                auto label = friendly_asset_type(type);
                 ImGui::TextColored(appearance_asset_color(type, vpk), "%s", label.c_str());
                 ImGui::TableNextColumn();
                 ImGui::Text("%zu", count);
@@ -63,7 +63,6 @@ void package_overview(App &a)
         if (expanded)
         {
             ImGui::TextWrapped("%s", path_text(package.path).c_str());
-            ImGui::TextDisabled("Format: %s", package.format.c_str());
             std::map<std::string, std::size_t> byType;
             for (const auto &[profile, count] : a.data->profiles[i])
                 byType[std::get<0>(profile)] += count;
@@ -1332,7 +1331,7 @@ void view_config_source(App &a)
     if (!a.view_config)
         a.view_config = std::make_shared<ViewConfigState>();
     auto &v = *a.view_config;
-    const char *sources[] = {"Cached", "RPAK", "Loose"};
+    const char *sources[] = {"Found automatically", "Choose from packages", "Open a file"};
     if (ImGui::Combo("Source", &v.source, sources, 3))
     {
         v.selection.clear();
@@ -1343,9 +1342,8 @@ void view_config_source(App &a)
             refresh_rpak_view_configs(a, v);
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Cached: every weapon config in the loaded packages, read once. RPAK: weapon definitions and "
-                          "wrapped configs in the loaded RPAKs, read when selected. Loose: a config file and the "
-                          "#base files beside it.");
+        ImGui::SetTooltip("Where the weapon's settings come from. A file also uses the files it is based on, from the "
+                          "same folder.");
     if (v.source == 0)
     {
         /* The scan never blocks this thread: a changed package set stops the running scan, it is joined only once it
@@ -1385,24 +1383,24 @@ void view_config_source(App &a)
             if (total)
                 ImGui::TextDisabled("Reading weapon configs: %zu of %zu", done, total);
             else
-                ImGui::TextDisabled("Finding weapon configs in the loaded packages");
+                ImGui::TextDisabled("Finding weapon configs in the open packages");
             ui::progress_bar(total ? float(done) / float(total) : 0.0f);
             if (!v.catalog)
                 return;
         }
         if (v.matched_model != view_config_model_name(a))
             match_view_config(a, v);
-        if (ImGui::SmallButton("Match model"))
+        if (ImGui::SmallButton("Find for this model"))
             match_view_config(a, v);
         ImGui::SameLine();
         if (ImGui::SmallButton("Refresh"))
             v.catalog_data.reset();
         if (v.catalog->entries.empty())
         {
-            ImGui::TextDisabled("No weapon configs in the loaded packages");
+            ImGui::TextDisabled("No weapon configs in the open packages");
             return;
         }
-        if (ImGui::BeginCombo("Config", v.selection.empty() ? "Choose cached config" : v.selection.c_str()))
+        if (ImGui::BeginCombo("Config", v.selection.empty() ? "Choose a config" : v.selection.c_str()))
         {
             ImGui::SetNextItemWidth(-FLT_MIN);
             ImGui::InputTextWithHint("##ConfigSearch", "Search configs", v.search, sizeof(v.search));
@@ -1421,7 +1419,7 @@ void view_config_source(App &a)
             };
             if (!v.matched.empty())
             {
-                ImGui::TextDisabled("Model matches");
+                ImGui::TextDisabled("For this model");
                 for (auto i : v.matched)
                     option(i);
                 ImGui::Spacing();
@@ -1431,8 +1429,8 @@ void view_config_source(App &a)
                     option(i);
             ImGui::EndCombo();
         }
-        ImGui::TextDisabled("%zu configs, %zu read%s", v.catalog->entries.size(), v.catalog->read,
-                            v.catalog->failed ? std::format(", {} unreadable", v.catalog->failed).c_str() : "");
+        if (v.catalog->failed)
+            ImGui::TextDisabled("%zu configs could not be read", v.catalog->failed);
     }
     else if (v.source == 1)
     {
@@ -1441,7 +1439,7 @@ void view_config_source(App &a)
         if (ImGui::SmallButton("Refresh"))
             refresh_rpak_view_configs(a, v);
         if (!v.rpak.empty() &&
-            ImGui::BeginCombo("Config", v.selection.empty() ? "Choose loaded config" : v.selection.c_str()))
+            ImGui::BeginCombo("Config", v.selection.empty() ? "Choose a config" : v.selection.c_str()))
         {
             ImGui::SetNextItemWidth(-FLT_MIN);
             ImGui::InputTextWithHint("##ConfigSearch", "Search configs", v.search, sizeof(v.search));
@@ -1460,7 +1458,7 @@ void view_config_source(App &a)
     }
     else
     {
-        if (ImGui::SmallButton("Load config..."))
+        if (ImGui::SmallButton("Open file..."))
         {
             std::array<wchar_t, 32768> file{};
             OPENFILENAMEW dialog{sizeof(dialog)};
@@ -1524,14 +1522,6 @@ void apply_hands_removal(App &a)
     a.view = std::move(view);
     a.animation_uploaded = -1;
 }
-/* Animated bone matches, as RSX-Alpha counts them: hands bones whose remap into the playing sequence's skeleton is
-   valid. The remap is the one bind_animation_model built for the clip that poses the hands in the scene. */
-std::size_t hands_animated_bones(const App &a)
-{
-    if (!a.companion_clip)
-        return 0;
-    return animation_matched_bones(*a.companion_clip);
-}
 void view_hands_controls(App &a)
 {
     if (!a.view || !a.view->companion)
@@ -1572,17 +1562,8 @@ void view_hands_controls(App &a)
         }
         ImGui::EndDisabled();
     }
-    if (ImGui::TreeNode("Additional info: hands"))
-    {
-        ImGui::TextWrapped("%s", hands.name.c_str());
-        ImGui::Text("Bones: %zu", hands.bones.size());
-        ImGui::Text("Materials: %zu", hands.materials.size());
-        ImGui::Text("Skins: %u", skins);
-        ImGui::Text("Animated bone matches: %zu / %zu", hands_animated_bones(a), hands.bones.size());
-        if (!a.companion_clip)
-            ImGui::TextDisabled("Play a sequence to animate the hands");
-        ImGui::TreePop();
-    }
+    if (!a.companion_clip)
+        ImGui::TextDisabled("Play a sequence to animate the hands");
 }
 /* Scene background colour, shared by the View menu and the Sequences tab viewport section. */
 void view_background_control(App &a)
@@ -1720,6 +1701,8 @@ void research_header(App &a)
         }
         if (a.scene_ready && scene_view_status(a.scene).model && ImGui::BeginMenu("Model"))
         {
+            // A menu is as wide as its content; the rows below fill the width they are given.
+            ImGui::Dummy({ImGui::GetFontSize() * 18, 0});
             model_properties(a);
             ImGui::EndMenu();
         }
@@ -1851,9 +1834,9 @@ void research_header(App &a)
     {
         export_scope_controls(a);
         RSR_TUT_TARGET_WINDOW("research.export_options");
-        ImGui::Checkbox("Export raw diagnostic data", &a.raw);
+        ImGui::Checkbox("Export files unconverted", &a.raw);
         RSR_TUT_BOOL("research.export_raw", &a.raw);
-        hint("Preserve raw asset data for inspection instead of normal converted exports.");
+        hint("Saves the game's own files instead of ones other programs can open.");
         ImGui::TextDisabled("Formats live in Preferences, Export.");
         ImGui::EndPopup();
     }
@@ -2468,7 +2451,7 @@ void relationship_table(App &a, const Asset &source, const std::vector<std::uint
     std::optional<Ref> navigate;
     if (!count)
     {
-        ImGui::TextDisabled("None declared in loaded packages");
+        ImGui::TextDisabled("None in the open packages");
         return;
     }
     const char *pane = dependencies ? "retriever-dependencies" : "retriever-used-by";
@@ -2481,9 +2464,9 @@ void relationship_table(App &a, const Asset &source, const std::vector<std::uint
                               ImGuiTableFlags_ScrollY,
                           {0, height}))
     {
-        ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 68);
+        ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 110);
         ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Pak",
+        ImGui::TableSetupColumn("Package",
                                 ImGuiTableColumnFlags_WidthFixed |
                                     (ImGui::GetWindowWidth() < 360 ? ImGuiTableColumnFlags_DefaultHide : 0),
                                 96);
@@ -2497,13 +2480,13 @@ void relationship_table(App &a, const Asset &source, const std::vector<std::uint
             {
                 const auto &p = a.data->packages[target->package];
                 const auto &asset = p.assets[target->asset];
-                ImGui::TextColored(appearance_asset_color(asset.type, is_vpk_package(p)), "%s v%u", asset.type.c_str(),
-                                   asset.version);
+                ImGui::TextColored(appearance_asset_color(asset.type, is_vpk_package(p)), "%s",
+                                   friendly_asset_type(asset.type).c_str());
                 ImGui::TableSetColumnIndex(1);
-                name = asset.name.empty() ? "(unnamed asset)" : asset.name;
+                name = asset.name.empty() ? "Unnamed" : asset.name;
                 if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
                     navigate = target;
-                hint((name + "\nGUID: " + hex64(guid) + "\n" + path_text(p.path)).c_str());
+                hint((name + "\n" + path_text(p.path)).c_str());
                 ImGui::TableSetColumnIndex(2);
                 ImGui::TextWrapped("%s", path_text(p.path.filename()).c_str());
             }
@@ -2516,10 +2499,9 @@ void relationship_table(App &a, const Asset &source, const std::vector<std::uint
                             name = material.name;
                             break;
                         }
-                ImGui::TextDisabled("—");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(name.empty() ? ("Not loaded: " + hex64(guid)).c_str() : name.c_str());
-                hint(("GUID: " + hex64(guid) + "\nDependency is absent from the currently loaded packages.").c_str());
+                ImGui::TextUnformatted(name.empty() ? ("Unknown " + hex64(guid)).c_str() : name.c_str());
+                hint("Not in the open packages. Open the package it is in to see it.");
                 ImGui::TableSetColumnIndex(2);
                 ImGui::TextDisabled("Not loaded");
             }
@@ -2560,7 +2542,7 @@ void effect_hierarchy(const EfctDefinition &definition)
     {
         const auto &element = definition.elements[i];
         ImGui::PushID(int(i));
-        if (ImGui::TreeNodeEx(("[" + std::to_string(i) + "] " + element.name).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+        if (ImGui::TreeNodeEx(element.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
         {
             ImGui::TextWrapped("Material: %s", element.material.c_str());
             ImGui::Text("Maximum particles: %llu", static_cast<unsigned long long>(element.maximum_particles));
@@ -2571,20 +2553,17 @@ void effect_hierarchy(const EfctDefinition &definition)
                         (std::string(names[group]) + " (" + std::to_string(operators.size()) + ")").c_str()))
                 {
                     for (const auto &op : operators)
-                    {
                         ImGui::BulletText("%s", op.name.c_str());
-                        hint(("Dictionary " + std::to_string(op.dictionary_index) + ", payload " +
-                              std::to_string(op.payload_bytes) + " bytes, record " + std::to_string(op.total_bytes) +
-                              " bytes")
-                                 .c_str());
-                    }
                     ImGui::TreePop();
                 }
             }
-            if (ImGui::TreeNode(("Child links (" + std::to_string(element.children.size()) + ")").c_str()))
+            if (ImGui::TreeNode(("Starts others (" + std::to_string(element.children.size()) + ")").c_str()))
             {
                 for (const auto &child : element.children)
-                    ImGui::BulletText("Element %u at %.3f s", child.index, child.time);
+                    ImGui::BulletText("%s at %.3g s",
+                                      child.index < definition.elements.size() ? definition.elements[child.index].name.c_str()
+                                                                               : "Unknown",
+                                      child.time);
                 ImGui::TreePop();
             }
             ImGui::TreePop();
@@ -2698,34 +2677,33 @@ void file_info_contents(App &a, std::size_t package)
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", path_text(p.path).c_str());
     ImGui::PopTextWrapPos();
-    ImGui::TextDisabled("%s   %zu assets", p.format.c_str(), p.assets.size());
-    const float profilesFull = ImGui::GetTextLineHeightWithSpacing() * float(a.data->profiles[package].size() + 2) + 8,
+    ImGui::TextDisabled("%zu assets", p.assets.size());
+    std::map<std::string, std::size_t> types;
+    for (const auto &[profile, count] : a.data->profiles[package])
+        types[std::get<0>(profile)] += count;
+    const float profilesFull = ImGui::GetTextLineHeightWithSpacing() * float(types.size() + 2) + 8,
                 profilesLeast = std::min(profilesFull, ImGui::GetTextLineHeightWithSpacing() * 4 + 8);
     const float profilesHeight =
         ui::pane_extent("retriever-asset-profiles", std::min(profilesFull, std::max(profilesLeast, visible_height())),
                         profilesLeast, profilesFull);
     bool profilesShown = false;
-    if (ui::section_header("Asset profiles", int(a.data->profiles[package].size())) && (profilesShown = true) &&
-        ImGui::BeginTable("Asset profiles", 4,
+    if (ui::section_header("Asset types", int(types.size())) && (profilesShown = true) &&
+        ImGui::BeginTable("Asset profiles", 2,
                           ImGuiTableFlags_Resizable | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
                               ImGuiTableFlags_ScrollY,
                           {0, profilesHeight}))
     {
-        for (auto label : {"Type", "Version", "Header Size", "#"})
+        for (auto label : {"Type", "Count"})
             ImGui::TableSetupColumn(label);
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
-        for (const auto &[profile, count] : a.data->profiles[package])
+        for (const auto &[type, count] : types)
         {
-            const auto &[type, version, header] = profile;
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            ImGui::TextColored(appearance_asset_color(type, is_vpk_package(p)), "%s", type.c_str());
+            ImGui::TextColored(appearance_asset_color(type, is_vpk_package(p)), "%s",
+                               friendly_asset_type(type).c_str());
             ImGui::TableSetColumnIndex(1);
-            ImGui::Text("%u", version);
-            ImGui::TableSetColumnIndex(2);
-            ImGui::Text("%llu", static_cast<unsigned long long>(header));
-            ImGui::TableSetColumnIndex(3);
             ImGui::Text("%zu", count);
         }
         ImGui::EndTable();

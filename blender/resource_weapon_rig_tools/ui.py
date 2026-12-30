@@ -2,9 +2,13 @@
 """The panels of the ReSource tab, in working order. Parent Switch draws its own panel (bl_order 2)."""
 import bpy
 
+from . import diagrams
+from .characters.pose_switch import MODE_PROPS
 from .pose import MARKER
 from .weapon import BOUND, PREPARED, wrapped_label
 
+# The limb names of the generated rigs.
+MODES = {'left_arm': 'arm_L', 'right_arm': 'arm_R', 'left_leg': 'leg_L', 'right_leg': 'leg_R'}
 LIMBS = (('left_arm', 'Left Arm'), ('right_arm', 'Right Arm'),
          ('left_leg', 'Left Leg'), ('right_leg', 'Right Leg'))
 BONE_FIELDS = (
@@ -23,36 +27,50 @@ class Tab:
 
 class RESOURCE_PT_character(Tab, bpy.types.Panel):
     bl_idname = 'RESOURCE_PT_character_section'
-    bl_label = 'Character'
+    bl_label = 'Control Rig Setup'
     bl_order = 0
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
         layout = self.layout
+        wrapped_label(layout.column(align=True), context, 'An imported character only has the bones of the game. '
+                      'A control rig gives it handles that are easy to animate.')
         arm = context.view_layer.objects.active
         if arm is None or arm.type != 'ARMATURE':
-            layout.label(text='Select an armature', icon='INFO')
+            layout.label(text="Select the character's armature in the 3D view", icon='INFO')
             return
-        layout.label(text=arm.name, icon='ARMATURE_DATA')
+        layout.label(text=f'Selected: {arm.name}', icon='ARMATURE_DATA')
         if 'RS_limb_chains' in arm:
-            wrapped_label(layout, context, 'Control rig ready. Switch IK/FK on SettingsBone.')
+            wrapped_label(layout.column(align=True), context,
+                          'This is a finished control rig. Animate it in Pose Mode. FK/IK Snapping switches its arms and legs.')
             return
         if arm.name == 'ArmatureCustom':
-            wrapped_label(layout, context, 'This is your control rig. Select an imported skeleton to set it up.')
+            wrapped_label(layout.column(align=True), context,
+                          'This is your control rig. Select the imported character to connect it.')
             return
-        converted = bool(arm.get(MARKER))
+        manager = context.window_manager
         box = layout.box()
-        box.label(text='Use my rig')
+        box.label(text='I need a control rig', icon='ADD')
+        wrapped_label(box.column(align=True), context, 'Makes one for Pilots and for Northstar, with FK and IK for arms and legs. '
+                      'The imported character stays as it is.')
+        box.prop(manager, 'resource_character_profile', text='')
+        box.operator('resource.generate_character_rig', icon='ARMATURE_DATA').profile = manager.resource_character_profile
+        converted, rig = bool(arm.get(MARKER)), context.scene.objects.get('ArmatureCustom')
+        box = layout.box()
+        box.label(text='I have my own control rig', icon='LINKED')
+        wrapped_label(box.column(align=True), context, 'It stands in a T-pose, is in this scene and is called ArmatureCustom.', inset=16)
+        if rig is None:
+            box.label(text='No ArmatureCustom in this scene', icon='INFO')
         column = box.column()
         column.enabled = not converted
         column.operator('object.respawn_a_to_t_rest', text='1. Convert A-Pose to T-Pose',
                         icon='CHECKMARK' if converted else 'ARMATURE_DATA')
-        box.operator('object.respawn_connect_custom', text='2. Connect to ArmatureCustom', icon='CONSTRAINT_BONE')
-        box = layout.box()
-        box.label(text='Make a new rig')
-        manager = context.window_manager
-        box.prop(manager, 'resource_character_profile', text='')
-        box.operator('resource.generate_character_rig', icon='ARMATURE_DATA').profile = manager.resource_character_profile
+        wrapped_label(box.column(align=True), context, 'The character and its meshes get the T-pose as rest pose, without bone parents.',
+                      inset=16)
+        column = box.column()
+        column.enabled = converted and rig is not None
+        column.operator('object.respawn_connect_custom', text='2. Connect to ArmatureCustom', icon='CONSTRAINT_BONE')
+        wrapped_label(box.column(align=True), context, 'Every bone of the character follows the bone of your rig.', inset=16)
 
 
 class RESOURCE_PT_weapon(Tab, bpy.types.Panel):
@@ -105,15 +123,52 @@ class RESOURCE_PT_fkik(Tab, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        row = layout.row()
+        for name, title, text in (('fk', 'FK', 'Turn each bone. For swings.'),
+                                  ('ik', 'IK', 'Move the hand or foot, the limb follows. For holding and standing.')):
+            column = row.column(align=True)
+            column.template_icon(diagrams.icon(name), scale=5)
+            column.label(text=title)
+            part = column.column(align=True)
+            part.active = False
+            wrapped_label(part, context, text, inset=context.region.width / context.preferences.system.ui_scale / 2 - 20)
         arm = context.active_object
-        if arm is None or arm.type != 'ARMATURE' or context.mode != 'POSE':
-            layout.label(text='Enter Pose Mode on a rig', icon='INFO')
+        if arm is None or arm.type != 'ARMATURE':
+            layout.label(text='Select your control rig', icon='INFO')
             return
+        layout.label(text=arm.name, icon='ARMATURE_DATA')
+        if 'RS_limb_chains' in arm and 'SettingsBone' in arm.pose.bones:
+            self.switches(layout, context, arm)
+        elif context.mode != 'POSE':
+            layout.label(text='Go to Pose Mode', icon='INFO')
+        else:
+            self.snaps(layout, context, arm)
+
+    def switches(self, layout, context, arm):
+        # These rigs match the pose themselves when the switch on SettingsBone changes.
+        settings = arm.pose.bones['SettingsBone']
+        wrapped_label(layout.column(align=True), context, 'Click to switch between FK and IK. The pose stays the same.')
+        column = layout.column(align=True)
         for limb, label in LIMBS:
-            row = layout.row(align=True)
-            row.label(text=label)
-            row.operator(f'pose.fkik_snap_fk_to_ik_{limb}', text='FK → IK')
-            row.operator(f'pose.fkik_snap_ik_to_fk_{limb}', text='IK → FK')
+            mode = MODE_PROPS[MODES[limb]]
+            if mode in settings:
+                row = column.split(factor=0.5, align=True)
+                row.label(text=label)
+                row.prop(settings, f'["{mode}"]', text='IK' if settings[mode] else 'FK', toggle=True)
+
+    def snaps(self, layout, context, arm):
+        wrapped_label(layout.column(align=True), context, 'Before you switch a limb on your rig, put the other controls on '
+                      'its pose here, so it does not jump. Key them afterwards.')
+        for limb, label in LIMBS:
+            settings, bones = getattr(arm.fkik_settings, limb), arm.pose.bones
+            box = layout.box()
+            box.label(text=label)
+            if not all(getattr(settings, name) in bones for name in ('fk_bone_1', 'fk_bone_2', 'fk_bone_3', 'ik_target')):
+                box.label(text='Choose its bones in Bone Settings', icon='INFO')
+                continue
+            column = box.column(align=True)
+            column.operator(f'pose.fkik_snap_fk_to_ik_{limb}', text='Move FK controls to IK pose', icon='CON_ROTLIKE')
+            column.operator(f'pose.fkik_snap_ik_to_fk_{limb}', text='Move IK controls to FK pose', icon='CON_KINEMATIC')
 
 
 class RESOURCE_PT_fkik_bones(Tab, bpy.types.Panel):
@@ -123,10 +178,11 @@ class RESOURCE_PT_fkik_bones(Tab, bpy.types.Panel):
 
     @classmethod
     def poll(cls, context):
-        return context.mode == 'POSE' and context.active_object is not None
+        return context.mode == 'POSE' and context.active_object is not None and 'RS_limb_chains' not in context.active_object
 
     def draw(self, context):
-        pass
+        wrapped_label(self.layout.column(align=True), context,
+                      'Which bones of your rig belong to each limb. Deform bones are the ones that move the mesh.')
 
 
 def limb_panel(limb, label, order):

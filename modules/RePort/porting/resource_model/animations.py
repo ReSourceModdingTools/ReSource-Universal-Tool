@@ -2134,9 +2134,19 @@ def write_rseq(seq, *, output_season=3, maximum_bytes=OUTPUT_BUDGET_MAX):
         if o not in _SCALARS:
             raise AnimationError(f"unsupported scalar offset {o}")
         pack("f" if o in _FLOATS else "i", o, value)
-    for offset, values in [(156, seq.weights), (160, seq.pose_keys)]:
-        if values:
-            pack("i", offset, append(struct.pack("<" + "f" * len(values), *values)))
+    if seq.weights:
+        pack("i", 156, append(struct.pack("<" + "f" * len(seq.weights), *seq.weights)))
+        # The weight list has no count. Respawn's modifier table always follows it, also when it is empty, so the
+        # distance between the 2 tells how many bones the sequence has.
+        pack("i", 184, len(out))
+    modifiers = append(bytes(8 * len(seq.modifiers)))
+    if seq.modifiers:
+        pack("ii", 184, modifiers, len(seq.modifiers))
+    for i, record in enumerate(seq.modifiers or ()):
+        string(modifiers + i * 8, 0, record[0])
+        pack("B", modifiers + i * 8 + 4, record[1])
+    if seq.pose_keys:
+        pack("i", 160, append(struct.pack("<" + "f" * len(seq.pose_keys), *seq.pose_keys)))
     if seq.keyvalues:
         pack("ii", 172, append(seq.keyvalues), len(seq.keyvalues))
     if seq.weight_fixups:
@@ -2151,7 +2161,6 @@ def write_rseq(seq, *, output_season=3, maximum_bytes=OUTPUT_BUDGET_MAX):
     for count_off, offset_off, records, size in [
         (24, 28, seq.events, 272),
         (148, 152, seq.layers, 32),
-        (188, 184, seq.modifiers, 8),
     ]:
         if not records:
             continue
@@ -2166,7 +2175,7 @@ def write_rseq(seq, *, output_season=3, maximum_bytes=OUTPUT_BUDGET_MAX):
                 pack("fii", q, record.cycle, record.event, record.type)
                 out[q + 12 : q + 12 + len(record.options)] = record.options
                 string(q, 268, record.name)
-            elif size == 32:
+            else:
                 pack(
                     "Qii4f",
                     q,
@@ -2178,9 +2187,6 @@ def write_rseq(seq, *, output_season=3, maximum_bytes=OUTPUT_BUDGET_MAX):
                     record.tail,
                     record.end,
                 )
-            else:
-                string(q, 0, record[0])
-                pack("B", q + 4, record[1])
     blend_table = append(bytes(4 * len(seq.blends)))
     pack("ii", 56, len(seq.blends), blend_table)
     positions = []

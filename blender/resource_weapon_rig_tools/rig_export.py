@@ -468,9 +468,15 @@ def read_known(path):
 def saved_tool():
     try:
         with open(SETUP, encoding='utf-8') as stream:
-            return json.load(stream)['resource_universal']
+            chosen = json.load(stream)['resource_universal']
     except (OSError, ValueError, KeyError, TypeError):
-        return ''
+        chosen = ''
+    if os.path.isfile(chosen):
+        return chosen
+    # An add-on that is linked from ReSource's own folder finds the program there.
+    home = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    beside = [os.path.join(home, *place, 'resource_universal.exe') for place in ((), ('build',))]
+    return next(filter(os.path.isfile, beside), chosen)
 
 
 def get_tool(_settings):

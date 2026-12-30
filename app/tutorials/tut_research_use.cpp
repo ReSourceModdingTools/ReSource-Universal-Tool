@@ -113,8 +113,8 @@ RSR_TUTORIAL("research.export", "research", "Export 1 or many assets",
         .on_edit();
 
     crate_step(t, "Raw data",
-               "\"Export raw diagnostic data\" saves the bytes exactly as they are in the package. Leave it off unless you "
-               "want to study the format.")
+               "\"Export files unconverted\" saves the game's own files exactly as they are in the package. Leave it off "
+               "unless you need those.")
         .target("research.export_raw")
         .focus("research.export_options")
         .missing("Click the small arrow beside Export at the top to see the options.");

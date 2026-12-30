@@ -3,6 +3,25 @@ static partial class StudioCompiler
     private const int ActivityModifierBytes = 8;
     private const int EventOptionsOffset = 12;
 
+    private static void WriteActivityModifiers(int seq, StudioActivityModifier[]? modifiers,
+        Func<int, int> reserve, Action<int, int> writeInt, Action<int, byte> writeByte,
+        Func<string, int> writeString)
+    {
+        if (modifiers is not { Length: > 0 })
+            return;
+        int table = reserve(modifiers.Length * ActivityModifierBytes);
+        writeInt(seq + 0xb8, table - seq);
+        writeInt(seq + 0xbc, modifiers.Length);
+        for (int i = 0; i < modifiers.Length; i++)
+        {
+            StudioActivityModifier modifier = modifiers[i];
+            ValidateBoneName(modifier.Name);
+            int row = table + i * ActivityModifierBytes;
+            writeInt(row, writeString(modifier.Name) - row);
+            writeByte(row + 4, modifier.Negated ? (byte)1 : (byte)0);
+        }
+    }
+
     private static void WriteSequenceLabels(int version, int seq, StudioClip clip,
         Func<int, int> reserve, Action<int, int> writeInt, Action<int, byte> writeByte,
         Func<string, int> writeString)
@@ -20,20 +39,9 @@ static partial class StudioCompiler
             writeInt(seq + 0x14, activity.Weight);
         }
 
-        if (clip.Modifiers is { Length: > 0 } modifiers)
-        {
-            int table = reserve(modifiers.Length * ActivityModifierBytes);
-            writeInt(seq + 0xb8, table - seq);
-            writeInt(seq + 0xbc, modifiers.Length);
-            for (int i = 0; i < modifiers.Length; i++)
-            {
-                StudioActivityModifier modifier = modifiers[i];
-                ValidateBoneName(modifier.Name);
-                int row = table + i * ActivityModifierBytes;
-                writeInt(row, writeString(modifier.Name) - row);
-                writeByte(row + 4, modifier.Negated ? (byte)1 : (byte)0);
-            }
-        }
+        // Apex clips have their modifiers right after the bone weights, see WriteActivityModifiers.
+        if (version != 54)
+            WriteActivityModifiers(seq, clip.Modifiers, reserve, writeInt, writeByte, writeString);
 
         if (clip.Events is not { Length: > 0 } events)
             return;

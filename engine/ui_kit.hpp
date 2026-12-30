@@ -351,6 +351,9 @@ void header_gap();
 // enabled[i] false shows a choice that cannot be picked now.
 bool segmented(const char *id, int *value, const char *const *labels, int count, const Icon *icons = nullptr,
                const char *const *tips = nullptr, float width = 0, const bool *enabled = nullptr);
+// On/off switch: a sliding knob, accent when on. Returns true on change.
+bool toggle_switch(const char *id, bool *on);
+float toggle_switch_width();
 // Square icon toggle; with chevron_popup a small chevron opens that popup (BeginPopup it after).
 bool icon_toggle(const char *id, Icon icon, bool *on, const char *tooltip = nullptr,
                  const char *chevron_popup = nullptr);

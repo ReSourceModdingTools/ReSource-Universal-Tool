@@ -8,12 +8,13 @@ import os
 from collections import namedtuple
 
 import bpy
-from bpy.props import BoolProperty, CollectionProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, PointerProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Euler, Matrix, Vector
 
 from . import bone_removal, game_rigs
 from .rig_export import SOURCE_AXES, ExportError, read_known, rig_titles, saved_tool, signature, some
+from .weapon import wrapped_label
 
 SAME_LENGTH = 0.05      # game units
 ENDING = '_respawn'
@@ -244,82 +245,149 @@ def fix_file(path, rigs, wanted='', bones=''):
     return lines
 
 
-OFFERED = {}
-
-
-def offered_rigs(operator, _context, typed):
-    path = operator.paths()[0] if operator.paths() else ''
+def offered_rigs(_settings, context, typed):
+    """The rigs for the first chosen file, the closest one first, then every other rig of the game."""
+    settings, fits, others = context.scene.resource_smd_fix, [], []
+    path = settings.files[0].name if settings.files else ''
     try:
-        key = path, os.path.getmtime(path)
+        key = path, path and os.path.getmtime(path)
         if key not in OFFERED:
             rigs = game_rig_list(saved_tool())
             titles = {source: title for title, source in rig_titles([path for path, _ in rigs]).items()}
+            if path:
+                fits = [titles[source] for source, _ in closest(read_smd(path), rigs, os.path.basename(path))]
+            others = sorted(set(titles.values()) - set(fits))
             OFFERED.clear()
-            OFFERED[key] = [titles[source] for source, _ in closest(read_smd(path), rigs, os.path.basename(path))]
-        return [title for title in OFFERED[key] if typed.lower() in title.lower()]
+            OFFERED[key] = fits, others
+        fits, others = OFFERED[key]
+        return [title for title in [*fits, *others] if typed.lower() in title.lower()]
     except (ExportError, OSError):
         return []
 
 
-class RESOURCE_OT_fix_smd(ImportHelper, bpy.types.Operator):
-    bl_idname = 'resource.fix_smd'
-    bl_label = 'Fix SMD'
-    bl_description = ("Give finished animation SMDs exactly the bones of the game's rig. Saved beside the original, "
-                      'which is not changed')
-    bl_options = {'REGISTER'}
+OFFERED = {}
+
+
+class SmdFile(bpy.types.PropertyGroup):
+    """1 chosen file. Its name is the whole path."""
+
+
+class SmdFixSettings(bpy.types.PropertyGroup):
+    files: CollectionProperty(type=SmdFile)
+    match: BoolProperty(name='Match a rig in the game', default=True,
+                        description='An animation with 1 bone more or less than its rig crashes the game. '
+                                    'This gives it exactly the bones, order and parents of the rig')
+    rig: StringProperty(name='Rig', search=offered_rigs, search_options={'SORT'},
+                        description='The game rig that the animations are for. The closest ones are at the top of the list')
+    remove_bones: StringProperty(name='Remove bone from animation', description=bone_removal.HELP)
+    closest: StringProperty()       # what the files looked like when they were chosen, for the panel
+
+
+class RESOURCE_OT_choose_smds(ImportHelper, bpy.types.Operator):
+    bl_idname = 'resource.choose_smds'
+    bl_label = 'Choose SMD Files'
+    bl_description = 'Choose 1 or more animation SMDs. The closest rig in the game is found for you'
 
     filename_ext = '.smd'
     filter_glob: StringProperty(default='*.smd', options={'HIDDEN'})
     files: CollectionProperty(type=bpy.types.OperatorFileListElement, options={'HIDDEN', 'SKIP_SAVE'})
     directory: StringProperty(subtype='DIR_PATH', options={'HIDDEN', 'SKIP_SAVE'})
-    rig: StringProperty(name='Rig', search=offered_rigs, search_options={'SUGGESTION'},
-                        description='The game rig that the animations are for. Empty uses the closest one')
-    match: BoolProperty(name='Match a rig in the game', default=True,
-                        description="Give the animation exactly the bones and hierarchy of the game's rig")
-    remove_bones: StringProperty(name='Remove bone from animation', description=bone_removal.HELP)
-
-    def invoke(self, context, event):
-        if not self.properties.is_property_set('remove_bones'):
-            self.remove_bones = context.scene.resource_game_export.remove_bones
-        return super().invoke(context, event)
-
-    def paths(self):
-        names = [file.name for file in self.files if file.name]
-        return [os.path.join(self.directory, name) for name in names] or [path for path in [self.filepath] if path]
-
-    def draw(self, _context):
-        column = self.layout.column()
-        column.prop(self, 'match')
-        if self.match:
-            column.prop(self, 'rig', text='', placeholder='Closest rig', icon='ARMATURE_DATA')
-        column.separator()
-        column.label(text='Remove bone from animation')
-        column.prop(self, 'remove_bones', text='', placeholder='Bone name', icon='BONE_DATA')
 
     def execute(self, context):
-        settings, lines, failed = context.scene.resource_game_export, [], False
+        settings = context.scene.resource_smd_fix
+        names = [file.name for file in self.files if file.name]
+        settings.files.clear()
+        for path in [os.path.join(self.directory, name) for name in names] or [self.filepath]:
+            settings.files.add().name = path
+        settings.closest = settings.rig = ''
         try:
-            if not self.match and not bone_removal.names(self.remove_bones):
+            rigs = game_rig_list(saved_tool())
+            titles = {source: title for title, source in rig_titles([path for path, _ in rigs]).items()}
+            found = []
+            for file in settings.files:
+                fits = closest(read_smd(file.name), rigs, os.path.basename(file.name))
+                found.append(titles[fits[0][0]] if fits else '')
+            if len(set(found)) == 1:
+                settings.closest = settings.rig = found[0]
+            else:
+                settings.closest = ', '.join(sorted(set(filter(None, found))))
+        except (ExportError, OSError) as error:
+            self.report({'WARNING'}, str(error))
+        return {'FINISHED'}
+
+
+class RESOURCE_OT_fix_smd(bpy.types.Operator):
+    bl_idname = 'resource.fix_smd'
+    bl_label = 'Fix SMD'
+    bl_description = 'Save a fixed copy beside every chosen file. The files themselves are not changed'
+
+    @classmethod
+    def poll(cls, context):
+        return bool(context.scene.resource_smd_fix.files)
+
+    def execute(self, context):
+        chosen, settings, lines, failed = context.scene.resource_smd_fix, context.scene.resource_game_export, [], False
+        try:
+            if not chosen.match and not bone_removal.names(chosen.remove_bones):
                 raise ExportError('Nothing to do. Match a rig or name a bone to remove')
-            rigs = game_rig_list(saved_tool()) if self.match else []
+            rigs = game_rig_list(saved_tool()) if chosen.match else []
         except (ExportError, OSError) as error:
             rigs, failed = None, True
             lines.append(str(error))
-        for path in self.paths() if rigs is not None else ():
+        for file in chosen.files if rigs is not None else ():
             try:
-                lines += (fix_file(path, rigs, self.rig, self.remove_bones) if self.match
-                          else remove_from_file(path, self.remove_bones))
+                lines += (fix_file(file.name, rigs, chosen.rig, chosen.remove_bones) if chosen.match
+                          else remove_from_file(file.name, chosen.remove_bones))
             except (ExportError, OSError) as error:
                 lines.append(str(error))
                 failed = True
         settings.message, settings.state = '\n'.join(lines), 'ERROR' if failed else 'OK'
-        self.report({'ERROR' if failed else 'INFO'}, lines[0] if lines else 'No file chosen')
+        self.report({'ERROR' if failed else 'INFO'}, lines[0])
         return {'CANCELLED' if failed else 'FINISHED'}
 
 
+def draw(layout, context):
+    """Its own part of the Export section."""
+    settings = context.scene.resource_smd_fix
+    header, body = layout.panel('RESOURCE_export_fix_smd', default_closed=True)
+    header.label(text='Fix SMD files')
+    if body is None:
+        return
+    wrapped_label(body.column(align=True), context, 'For animation SMDs you already have. An animation only plays on a rig '
+                  'with exactly the same bones, so this adds, removes and sorts bones until they match.')
+    count = len(settings.files)
+    title = os.path.basename(settings.files[0].name) if count == 1 else f'{count} files' if count else 'Choose SMD Files'
+    body.operator('resource.choose_smds', text=title, icon='FILE_FOLDER')
+    if not count:
+        return
+    body.prop(settings, 'match')
+    if settings.match:
+        column = body.column(align=True)
+        column.label(text='Rig')
+        column.prop(settings, 'rig', text='', placeholder='Closest rig per file', icon='ARMATURE_DATA')
+        if settings.rig:
+            text = f'The files get exactly the bones of {settings.rig}' + (', the closest rig.' if settings.rig == settings.closest else '.')
+        elif settings.closest:
+            text = f'Every file gets the bones of the rig closest to it: {settings.closest}.'
+        else:
+            text = 'No rig in the game looks like these files. Choose one.'
+        wrapped_label(column, context, text)
+    column = body.column(align=True)
+    column.label(text='Remove bone from animation')
+    column.prop(settings, 'remove_bones', text='', placeholder='Bone name', icon='BONE_DATA')
+    body.operator('resource.fix_smd', icon='FILE_REFRESH')
+
+
+CLASSES = (SmdFile, SmdFixSettings, RESOURCE_OT_choose_smds, RESOURCE_OT_fix_smd)
+
+
 def register():
-    bpy.utils.register_class(RESOURCE_OT_fix_smd)
+    for cls in CLASSES:
+        bpy.utils.register_class(cls)
+    bpy.types.Scene.resource_smd_fix = PointerProperty(type=SmdFixSettings)
 
 
 def unregister():
-    bpy.utils.unregister_class(RESOURCE_OT_fix_smd)
+    del bpy.types.Scene.resource_smd_fix
+    for cls in reversed(CLASSES):
+        bpy.utils.unregister_class(cls)

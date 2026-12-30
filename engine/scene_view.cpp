@@ -390,6 +390,7 @@ SceneStatus set_scene_model(HWND window, std::shared_ptr<const ModelPreview> mod
         s.model = std::move(model);
         s.modelGpu = std::move(gpu);
         s.restPalette.clear();
+        s.modelPalette.clear();
         if (rest)
         {
             s.restPalette.assign(s.model->bones.size(), *rest);
@@ -977,7 +978,7 @@ void set_scene_model_pose(HWND window, std::span<const PreviewMatrix> skinning)
         skinning.empty() ? std::span<const PreviewMatrix>(s.restPalette) : skinning;
     s.modelGpu->pose(s.context.Get(), *s.model, used);
     s.modelPalette.assign(used.begin(), used.end());
-    s.updateDiagnostics(used);
+    s.updateDiagnostics();
     InvalidateRect(window, nullptr, FALSE);
 }
 void set_scene_three_quarter(HWND window, bool enabled)

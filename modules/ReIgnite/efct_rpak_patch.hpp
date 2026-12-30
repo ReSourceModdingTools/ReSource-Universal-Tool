@@ -21,6 +21,9 @@ struct RpakSaveResult
 // (writes to a temp file, then renames).
 RpakSaveResult save_into_rpak(const std::filesystem::path &source, std::span<const EfctDefinition> definitions,
                               const std::filesystem::path &out, const RpakSaveOptions &options = {});
+// Names of the assets in a package file that are not effects with one of these GUIDs: what writing the package anew
+// with only those effects would lose. Throws when the file is not a readable package.
+std::vector<std::string> other_assets(const std::filesystem::path &package, std::span<const std::uint64_t> effects);
 // In-memory core of save_into_rpak: `image` is a normalized standalone v8 image (raw, decoded or
 // a flattened chain image). Returns the patched uncompressed image; fills `result` lists.
 Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions, const RpakSaveOptions &options = {},

@@ -8,6 +8,7 @@
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
 #include "foundation/guid.hpp"
 #include "foundation/package_time.hpp"
+#include "foundation/replace_file.hpp"
 #include <foundation/core/render/preview/efct_native_class_registry.h>
 #include <rapidjson/document.h>
 #ifndef NOMINMAX
@@ -18,7 +19,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -140,17 +140,6 @@ std::string read_text(const std::filesystem::path &path)
     if (s.starts_with("\xEF\xBB\xBF"))
         s.erase(0, 3);
     return s;
-}
-void write_bytes(const std::filesystem::path &path, std::span<const std::uint8_t> bytes)
-{
-    if (path.has_parent_path())
-        std::filesystem::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-        throw Error("Cannot write " + path_text(path));
-    out.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
-    if (!out)
-        throw Error("Cannot write " + path_text(path));
 }
 rapidjson::Document parse_json(std::string_view text)
 {
@@ -1608,7 +1597,7 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
 void save_rpak(std::span<const EfctDefinition> defs, const std::filesystem::path &path)
 {
     const auto bytes = write_rpak(defs);
-    write_bytes(path, bytes);
+    replace_file(path, bytes);
 }
 
 // ---- templates ------------------------------------------------------------------------------
@@ -1739,11 +1728,11 @@ int run_cli(std::span<const std::wstring> wargs)
         if (ext == ".json")
         {
             const auto text = to_pack_json(defs);
-            write_bytes(out, std::span(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()));
+            replace_file(out, std::span(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()));
             return text.size();
         }
         const auto bytes = write_rpak(defs);
-        write_bytes(out, bytes);
+        replace_file(out, bytes);
         return bytes.size();
     };
     auto receipt = [&](std::string_view schema, const std::filesystem::path &out, std::size_t bytes,
@@ -1809,7 +1798,7 @@ int run_cli(std::span<const std::wstring> wargs)
         const auto defs = from_pack_json(text);
         const auto out = destination(positional[1]);
         const auto bytes = write_rpak(defs);
-        write_bytes(out, bytes);
+        replace_file(out, bytes);
         receipt("resource-efct-pack-receipt-v1", out, bytes.size(), defs);
         return 0;
     }
@@ -1845,7 +1834,7 @@ int run_cli(std::span<const std::wstring> wargs)
                                        : "EFCT asset not found: " + options["--asset"]);
         const auto out = destination(positional[1]);
         const auto text = to_pack_json(defs);
-        write_bytes(out, std::span(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()));
+        replace_file(out, std::span(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()));
         receipt("resource-efct-unpack-receipt-v1", out, text.size(), defs);
         return 0;
     }

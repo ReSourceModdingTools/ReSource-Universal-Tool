@@ -654,6 +654,7 @@ struct ModelGpu
     ComPtr<ID3D11RasterizerState> raster, wire;
     ComPtr<ID3D11DepthStencilState> depth, noDepth;
     SceneShading shading = SceneShading::Textured;
+    bool meshVisible = true;
     UINT boneVertices = 0;
     std::vector<ModelMaterialBinding> materials;
     static std::vector<Vertex> boneLines(const ModelPreview &model, std::span<const PreviewMatrix> skinning = {})
@@ -956,7 +957,8 @@ struct ModelGpu
         for (const auto &mesh : model.submeshes)
         {
             const auto selected = bodies.find(mesh.bodypart);
-            if (mesh.lod != lod || mesh.bodymodel != (selected == bodies.end() ? 0 : selected->second))
+            if (!meshVisible || mesh.lod != lod ||
+                mesh.bodymodel != (selected == bodies.end() ? 0 : selected->second))
                 continue;
             size_t material = mesh.material_slot;
             if (!model.skin_families.empty())

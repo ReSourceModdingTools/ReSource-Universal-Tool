@@ -624,6 +624,7 @@ struct StudioPageUi
     std::uint32_t lod = 0;
     bool bones = false, boneAxes = false, boneNames = false, grid = true, axes = false, orbit = true,
          cameraDrag = false, cameraFocus = false;
+    bool mesh = true; // the Model checkbox of the Rig and Animation views
     int inspect = 0, bone = 0, hoverBone = -1;
     SceneShading shading = SceneShading::Solid;
     std::array<float, 3> extent{};
@@ -1445,6 +1446,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
             v.skins = std::max(1, int(v.model->skin_families.size()));
             // A rig without geometry is only visible through its bones.
             v.bones = v.model->vertices.empty();
+            v.mesh = true;
             studio_update_hud(v);
         }
     }
@@ -1995,6 +1997,8 @@ void studio_viewport(State &s, StudioPageUi &v, const V &actions, float height)
     const bool showModel = v.model && v.scene && v.sceneModel && size.x > 8 && size.y > 8;
     if (showModel)
     {
+        // The Model view has no checkbox for it and always draws the mesh.
+        set_scene_model_mesh(v.scene, v.mesh || v.mode == 0);
         if (auto *srv = render_scene_canvas(v.scene, unsigned(size.x), unsigned(size.y)))
         {
             // The canvas owns its drag (shared ReSearch behaviour); a passive image let ImGui move the window instead.
@@ -2734,8 +2738,9 @@ void studio_tutorial_begin(State &s, StudioPageUi &v)
          dockTab = v.dockTab, qcPanel = v.qcPanel, logDock = v.logDock, props = v.props, maximized = v.maximized,
          showCommand = v.showCommand, followLog = v.followLog,
          referenceCommand = v.referenceCommand, orbit = v.orbit, grid = v.grid, axes = v.axes, bones = v.bones,
-         boneAxes = v.boneAxes, boneNames = v.boneNames, inspect = v.inspect, shading = v.shading,
-         lastOutput = v.lastOutput, outputs = v.outputs, outputModel = v.outputModel, lastInput = v.lastInput,
+         boneAxes = v.boneAxes, boneNames = v.boneNames, mesh = v.mesh, inspect = v.inspect,
+         shading = v.shading, lastOutput = v.lastOutput, outputs = v.outputs, outputModel = v.outputModel,
+         lastInput = v.lastInput,
          appended = flow.appended, generated = flow.generated, openDocument = flow.openDocument,
          rootDocument = flow.rootDocument, sourceError = flow.error] {
             const std::string cliKey = "studio/shared/@cli", recentKey = "studio/shared/@recent";
@@ -2772,6 +2777,7 @@ void studio_tutorial_begin(State &s, StudioPageUi &v)
             v.bones = bones;
             v.boneAxes = boneAxes;
             v.boneNames = boneNames;
+            v.mesh = mesh;
             v.inspect = inspect;
             v.shading = shading;
             v.lastOutput = lastOutput;
@@ -2804,6 +2810,7 @@ void studio_tutorial_begin(State &s, StudioPageUi &v)
         return entry.first.starts_with("studio/") && entry.first != "studio/shared/@recent" &&
                entry.first != "studio/shared/@cli";
     });
+    v.mesh = true;
     v.lastOutput.clear();
     v.outputs.clear();
     v.outputModel.clear();

@@ -302,6 +302,8 @@ void studio_preview_strip(State &s, StudioPageUi &v)
             studio_flow(studio_checkbox_width("Bone names"), m.space_l, left);
             ImGui::Checkbox("Bone names", &v.boneNames);
         }
+        studio_flow(studio_checkbox_width("Model"), m.space_l, left);
+        ImGui::Checkbox("Model", &v.mesh);
     }
     studio_flow(ImGui::CalcTextSize("Display").x + 2 * m.space_l, m.space_m, left);
     studio_display_menu(v);

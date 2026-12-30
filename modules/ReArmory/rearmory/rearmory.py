@@ -43,6 +43,7 @@ for _directory in ("porting", "packing", "rui"):
 
 from formats.localization import language_sources  # noqa: E402
 from formats.resource_kv.vpk_reader import decode_entries, package_chunks, package_entries  # noqa: E402
+from universal_transactions import write_atomic  # noqa: E402
 from weapon_config import _quoted, _tokens, parse_weapon_config, rewrite_weapon_config  # noqa: E402
 
 # Weapon format and project conventions: weapon_format.json beside this module.
@@ -78,7 +79,11 @@ def read_config(path):
 
 def write_config(path, text, bom):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_bytes((_BOM if bom else b"") + text.encode(CONFIG["encoding"], "surrogateescape"))
+    write_atomic(Path(path), (_BOM if bom else b"") + text.encode(CONFIG["encoding"], "surrogateescape"))
+
+
+def _write_manifest(path, value):
+    write_atomic(Path(path), json.dumps(value, indent=2).encode("utf-8"))
 
 
 def _original_file(config, project):
@@ -95,7 +100,7 @@ def _write_edit(source_config, project, target, text, bom):
         original = _original_file(source_config, project)
         if not original.is_file():
             original.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source_config, original)
+            write_atomic(original, Path(source_config).read_bytes())
     write_config(target, text, bom)
 
 
@@ -113,7 +118,7 @@ def revert(source):
         raise ValueError("This weapon has no changes to revert.")
     assert_safe_target(config)
     before, _ = read_config(config)
-    shutil.copyfile(original, config)
+    write_atomic(config, original.read_bytes())
     return dict(schema="resource-rearmory-edit-v1", status="complete", config=str(config), output=str(config), changes=diff_texts(before, read_config(config)[0])["changes"])
 
 
@@ -965,7 +970,7 @@ def import_weapon(config, project, folders=None, scripts=None, namespace=None, w
         # The weapon names its view kick spring; the port compares it with the one of the target game.
         shutil.copy2(springs, project / PROJECT["source_springs"])
         manifest["request"]["source_springs"] = PROJECT["source_springs"]
-    (project / PROJECT_FILE).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    _write_manifest(project / PROJECT_FILE, manifest)
     return dict(
         schema="resource-rearmory-import-v1",
         status="complete",
@@ -992,7 +997,7 @@ def project_info(project, merge=None):
         if not isinstance(merge, dict) or _MANAGED & set(merge):
             raise ValueError("Request changes must be an object without schema/source_config.")
         manifest["request"].update(merge)
-        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        _write_manifest(manifest_path, manifest)
     return dict(schema="resource-rearmory-project-info-v1", status="complete", project=str(project), manifest=manifest)
 
 
@@ -1267,7 +1272,7 @@ def new_project(project, weapon, namespace=None):
     (project / PROJECT["config_folder"]).mkdir(parents=True)
     write_config(project / _config_route(weapon), ROOT_BLOCK + "\n{\n}\n", False)
     manifest = _manifest(weapon, namespace or _namespace(weapon), PROJECT["new_source_profile"])
-    (project / PROJECT_FILE).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    _write_manifest(project / PROJECT_FILE, manifest)
     return dict(schema="resource-rearmory-project-info-v1", status="complete", project=str(project), manifest=manifest)
 
 
@@ -1286,7 +1291,7 @@ def duplicate_project(project, to, weapon, namespace=None):
     manifest.update(weapon=weapon, config=_config_route(weapon), duplicated_from=str(source))
     manifest["request"].update(weapon=weapon, namespace=namespace or _namespace(weapon))
     manifest["request"].pop("mod_id", None)
-    (target / PROJECT_FILE).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    _write_manifest(target / PROJECT_FILE, manifest)
     return dict(schema="resource-rearmory-project-info-v1", status="complete", project=str(target), manifest=manifest)
 
 

@@ -127,6 +127,7 @@ struct Ui
     std::string tableId, tableRecord, tableRow, tableName, tableGame;
     ui::ListView tableList;
     bool textDirty = false;
+    std::string fileText, sentText; // the weapon file as last read, and the text the last save wrote
     std::map<std::string, std::string> edits;
     unsigned scratchN = 0;
     fs::path scratch;
@@ -793,10 +794,13 @@ void refresh(Ui &u, State &s)
             add_path(a, "--index", names);
     });
 }
+bool leave_text(Ui &u, State &s, const char *question);
 void open_project(Ui &u, State &s, const std::string &project)
 {
     if (project != u.project)
     {
+        if (!leave_text(u, s, "The weapon script has unsaved text. Save it before opening another weapon?"))
+            return;
         u.applied.clear();
         u.selMod.clear();
         u.selKey.clear();
@@ -831,6 +835,8 @@ struct EditOp
 void edit_ops(Ui &u, State &s, const std::string &label, const std::vector<EditOp> &ops)
 {
     if (u.project.empty() || ops.empty())
+        return;
+    if (!leave_text(u, s, "The weapon script has unsaved text. Save it before this change?"))
         return;
     rapidjson::StringBuffer b;
     rapidjson::Writer<rapidjson::StringBuffer> w(b);
@@ -869,14 +875,63 @@ void set_key(Ui &u, State &s, const std::string &key, const std::string &value)
     u.list.hold(key); // the new value may no longer match the filter; the row stays where it was edited
     edit(u, s, "set", key_path(u, key), &value);
 }
+constexpr const char *kSaveText = "Save weapon file";
 void save_text(Ui &u, State &s)
 {
     if (u.project.empty() || !u.textDirty)
         return;
     const auto file = fresh(u, "text", ".txt");
     write(file, u.text);
-    start(u, s, Kind::Edit, "Save weapon file",
+    u.sentText = u.text;
+    start(u, s, Kind::Edit, kSaveText,
           {"rearmory", "write-text", u.project, "--text-file", path_text(file, false), "--in-place"});
+}
+void collect(Ui &u, State &s, const std::function<bool(const Job &)> &wanted);
+bool tutorial_project(const Ui &u);
+/* Waits for edits still being written, so the unsaved mark and the file are current. */
+void settle_edits(Ui &u, State &s)
+{
+    const auto edits = [](const Job &j) { return j.kind == Kind::Edit; };
+    for (auto &j : u.jobs)
+        if (edits(j))
+            j.f.wait();
+    collect(u, s, edits);
+}
+/* Asked before typed text would be replaced: Yes saves it, No drops it. False: the text stays and nothing else may
+   happen (Cancel, or it could not be saved, which the page says). */
+bool leave_text(Ui &u, State &s, const char *question)
+{
+    if (!u.textDirty)
+        return true;
+    settle_edits(u, s);
+    if (u.textDirty && !tutorial_project(u))
+    {
+        const int answer = MessageBoxW(GetActiveWindow(), wide(question).c_str(), L"ReArmory",
+                                       MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (answer != IDYES && answer != IDNO)
+            return false;
+        if (answer == IDYES)
+        {
+            save_text(u, s);
+            settle_edits(u, s);
+            return !u.textDirty;
+        }
+    }
+    u.textDirty = false;
+    return true;
+}
+/* Asked on window close, as the other modules do. */
+bool confirm_close(HWND)
+{
+    auto &u = view();
+    auto &s = state();
+    settle_edits(u, s);
+    if (leave_text(u, s, "The weapon script has unsaved text. Save it before closing?"))
+        return true;
+    s.page = ReArmoryPage;
+    s.workspace = true;
+    u.page = kScriptPage;
+    return false;
 }
 std::vector<std::string> install_args(const Ui &u, const State &s)
 {
@@ -931,8 +986,15 @@ void finish(Ui &u, State &s, Job &j, J &d)
             break;
         u.doc.Swap(d);
         u.hasDoc = true;
-        u.text = text_of(member(u.doc, "text"));
-        u.textDirty = false;
+        {
+            const auto text = text_of(member(u.doc, "text"));
+            if (!u.textDirty)
+                u.text = text;
+            else if (text != u.fileText && text != u.sentText)
+                u.notice = "The weapon file changed while its text was edited here. Saving the text replaces that change";
+            u.fileText = text;
+            u.textDirty = u.text != text;
+        }
         u.edits.clear();
         std::vector<std::string> keep;
         for (auto &m : u.applied)
@@ -970,6 +1032,8 @@ void finish(Ui &u, State &s, Job &j, J &d)
         refresh(u, s); // the weapon's own checks use the tables
         break;
     case Kind::Edit:
+        if (j.label == kSaveText)
+            u.textDirty = u.text != u.sentText; // text typed since then is still unsaved
         u.tableStale = true;
         refresh(u, s);
         refresh_workspace(u, s);
@@ -1023,12 +1087,12 @@ void finish(Ui &u, State &s, Job &j, J &d)
         break;
     }
 }
-void poll(Ui &u, State &s)
+/* Takes the finished jobs that are wanted. They leave the list first: finishing a job can start new ones. */
+void collect(Ui &u, State &s, const std::function<bool(const Job &)> &wanted)
 {
-    /* collect first: finishing a job can start new ones */
     std::vector<Job> done;
     for (auto it = u.jobs.begin(); it != u.jobs.end();)
-        if (ready(it->f))
+        if (wanted(*it) && ready(it->f))
         {
             done.push_back(std::move(*it));
             it = u.jobs.erase(it);
@@ -1051,6 +1115,10 @@ void poll(Ui &u, State &s)
             u.notice = j.label + ": " + err;
         note_log(u, j.label + " failed: " + err);
     }
+}
+void poll(Ui &u, State &s)
+{
+    collect(u, s, [](const Job &) { return true; });
     if (job_of(u, Kind::Workspace))
     {
         load_snapshot(u, s);
@@ -5113,7 +5181,9 @@ void file_menu(Ui &u, State &s)
         name(2);
     RSR_TUT_CONTROL("rearmory.duplicate");
     if (menu_row(u, "Open", w))
-        if (auto folder = pick(true); !folder.empty())
+        if (auto folder = pick(true);
+            !folder.empty() &&
+            leave_text(u, s, "The weapon script has unsaved text. Save it before opening another weapon?"))
         {
             /* a project folder opens in its workspace; any other folder becomes the workspace */
             if (path_exists(path_utf8(folder) / "rearmory.json"))

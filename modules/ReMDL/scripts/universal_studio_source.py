@@ -9,8 +9,7 @@ import tempfile
 
 REMDL_VERSIONS = (53, 54)
 GAMES = {48: 'Source', 49: 'Source', 52: 'Titanfall 1'}
-# The first Apex layout after Season 3 has its source file name behind a header of 520 bytes, at this field.
-APEX_12_1_FIELD, APEX_12_1_HEADER = 404, 520
+HEADER_BYTES = 524  # the longest header of the Apex layouts RePort reads
 EXTRA_WEIGHTS = 0x4000
 
 
@@ -24,16 +23,18 @@ def described(source):
     """What the model is, as text, when RePort's reader is the one that takes it; None for every other file."""
     try:
         with open(source, 'rb') as file:
-            header = file.read(APEX_12_1_FIELD + 4)
+            header = file.read(HEADER_BYTES)
     except OSError:
         return None
-    if len(header) < APEX_12_1_FIELD + 4 or header[:4] != b'IDST':
+    if len(header) < 8 or header[:4] != b'IDST':
         return None
     version = struct.unpack_from('<i', header, 4)[0]
-    if version == 54:
-        later = struct.unpack_from('<i', header, APEX_12_1_FIELD)[0] == APEX_12_1_HEADER
-        return 'an Apex model of studio layout 12.1' if later else None
     _reader()
+    if version == 54:
+        from resource_model.modern_model import studio_layout
+
+        layout = studio_layout(header)
+        return f'an Apex model of studio layout {layout}' if layout else None
     from resource_model.model import SOURCE_VERSIONS
 
     if version in REMDL_VERSIONS or version not in SOURCE_VERSIONS:
@@ -41,29 +42,36 @@ def described(source):
     return f'a {GAMES.get(version, "Source")} model (v{version})'
 
 
-def _apex_12_1(source, vg):
-    from resource_model.bvh4_relocation import read_bvh4
+def _later_apex(source, vg):
     from resource_model.input_files import read_input
     from resource_model.modern_model_bundle import convert_modern_model_bundle
 
     data = read_input(source)
-    collision = struct.unpack_from('<i', data, 504)[0]
-    surfaces = None
-    if collision:
-        # Only the names matter to a source file; the numbers are the ones the model came with.
-        surfaces = {
-            row['name'].decode('ascii'): {'surface_id': row['surface_id'], 'flags': row['flags']}
-            for row in read_bvh4(data, offset=collision, profile='apex12.1').surfaces
-        }
     physics = source.with_suffix('.phy')
     outputs, receipt = convert_modern_model_bundle(
         source,
         vg=vg,
         weight_profile='packed-extended' if struct.unpack_from('<I', data, 156)[0] & EXTRA_WEIGHTS else 'packed-three',
         native_physics=physics if physics.is_file() else None,
-        surface_mapping=surfaces,
+        omit_included_models=True,
     )
-    return outputs, {}, []
+    report = receipt['report']
+    left_out = report['left_out']
+    surfaces = (report['collision'] or {}).get('surface_tables')
+    notes = []
+    if 'unknown_header_number' in left_out:
+        notes.append(f"A number in its header that nothing explains ({left_out['unknown_header_number']}) is left out.")
+    if 'events' in left_out:
+        notes.append(f"Its {left_out['events']} animation events are left out. Layouts 12.2 and 12.3 store them in "
+                     'different sizes and the file does not say which layout it is.')
+    if 'included_models' in left_out:
+        notes.append('It uses the animations of other models. Their names are not in the file, so they are left out.')
+    if surfaces and not surfaces['variants']:
+        notes.append('Its collision has no surfaces. They are set to default.')
+    elif surfaces and surfaces['variants_left_out']:
+        notes.append('Its collision has other surfaces for other skins. It keeps those of the first skin, '
+                     'Season 3 has 1 set for all skins.')
+    return outputs, {}, notes
 
 
 def _source_model(source, physics):
@@ -131,7 +139,7 @@ def decompile(run, args, index, kind, working):
     print(f'{source.name} is {kind}. RePort reads it first.', flush=True)
     with tempfile.TemporaryDirectory(prefix='rut-remdl-') as folder:
         if struct.unpack_from('<i', source.read_bytes()[:8], 4)[0] == 54:
-            outputs, names, notes = _apex_12_1(source, at.get('--vg'))
+            outputs, names, notes = _later_apex(source, at.get('--vg'))
             files = {Path(path).suffix: data for path, data in outputs.items() if path != 'conversion.json'}
         elif '--vg' in at:
             raise ValueError(f'--vg is for Apex models. {source.name} has its geometry in its .vvd and .vtx files.')

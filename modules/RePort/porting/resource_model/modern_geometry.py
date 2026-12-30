@@ -228,11 +228,13 @@ def convert_vg12_1(
     metadata_profile,
     metadata_source_sha256,
     weight_profile,
+    groups=(),
 ):
     """Relocate the admitted VG2 layout using explicitly supplied model metadata.
 
     There is no checksum binding VG to RMDL: the caller must establish the pair,
     hash the matching RMDL as an input, and pass its metadata provenance here.
+    groups are the RMDL's rows for the parts of the VG that the game streams on their own.
     """
     if source_profile != SOURCE_PROFILE:
         raise ModernGeometryError(
@@ -250,12 +252,13 @@ def convert_vg12_1(
     magic, version, lod_index, lod_count, group, lod_map, relative = _read(data, '4s5iq', 0)
     if magic != b'0tVG' or version != 1 or not 1 <= lod_count <= 8:
         raise ModernGeometryError('Invalid explicit VG2 header or LOD count')
-    if lod_index or group or lod_map:
+    if lod_index or group or lod_map not in (0, (1 << lod_count) - 1):
         raise ModernGeometryError('Nonzero VG2 chunk/group/LOD-map metadata requires a verified target mapping')
     table = 24 + relative
     claims = [(0, 32, 'header'), (table, table + lod_count * 24, 'lods')]
     meshes = []
     lods = []
+    parts = {}
 
     def stream(at, field, count, stride, kind):
         offset = _read(data, 'q', at + field)[0]
@@ -272,10 +275,8 @@ def convert_vg12_1(
     for i in range(lod_count):
         at = table + i * 24
         data_offset, data_size, count, first, level, subgroup, switch, mesh_relative = _read(data, 'ii4Bfq', at)
-        if data_offset or data_size or first or subgroup or level != i:
-            raise ModernGeometryError(
-                f'VG2 LOD{i}: nonzero chunk/mesh-group fields or noncanonical level require verified mapping'
-            )
+        if data_offset < 0 or data_size < 0 or first or subgroup >= max(1, len(groups)) or level != i:
+            raise ModernGeometryError(f'VG2 LOD{i}: its part of the file, first mesh or level is not valid')
         if not math.isfinite(switch):
             raise ModernGeometryError('Nonfinite VG LOD switch point')
         if count != len(mesh_metadata) // 48:
@@ -284,14 +285,16 @@ def convert_vg12_1(
         _span(data, start, count * 96)
         claims.append((start, start + count * 96, 'mesh-headers'))
         lods.append((len(meshes), count, switch))
+        parts.setdefault(subgroup, []).append((level, count, switch, start))
         for j in range(count):
             m = start + j * 96
             flags, stride, vertices = _read(data, 'Qii', m)
             packed = _read(data, 'Q', m + 24)[0]
             indices = packed & ((1 << 56) - 1)
             index_type = packed >> 56
-            if index_type:
-                raise ModernGeometryError('VG2 nonzero indexType requires a verified S3 triangle representation')
+            # 12.2 writes the kinds of the strips here, bit 0 is a triangle list. The strips are checked on their own.
+            if index_type and not index_type & 1:
+                raise ModernGeometryError('VG2 mesh has no triangle list')
             vertex_bytes = _read(data, 'q', m + 40)[0]
             extra_bytes = _read(data, 'q', m + 56)[0]
             legacy_count = _read(data, 'q', m + 72)[0]
@@ -308,6 +311,24 @@ def convert_vg12_1(
             )
             _check_mesh(row, bone_count, bone_remap, weight_profile)
             meshes.append(row)
+    # A part that starts at 0 shares the header of the file; every other one repeats the rows of its own LODs.
+    for index, row in enumerate(groups):
+        base = row['data_offset']
+        if not base:
+            continue
+        magic, version, first, count, group, lod_map, relative = _read(data, '4s5iq', base)
+        own = parts.get(index, [])
+        if (magic, version, first, count, group, lod_map) != (
+            b'0tVG', 1, row['first_lod'], row['lod_count'], index, row['lod_map']
+        ) or [level for level, *_ in own] != list(range(first, first + count)):
+            raise ModernGeometryError(f'VG2 part {index} does not hold the LODs the model lists for it')
+        table = base + 24 + relative
+        claims += [(base, base + 32, 'header'), (table, table + count * 24, 'lods')]
+        for i, expected in enumerate(own):
+            at = table + i * 24
+            _, _, meshes_here, _, level, _, switch, mesh_relative = _read(data, 'ii4Bfq', at)
+            if (level, meshes_here, switch, at + 16 + mesh_relative) != expected:
+                raise ModernGeometryError(f'VG2 part {index} and the file header disagree on LOD{expected[0]}')
     # Refuse unknown nonzero source payload instead of quietly dropping chunks.
     claims = sorted((a, b, k) for a, b, k in claims if a != b)
     covered = 0

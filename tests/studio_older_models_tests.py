@@ -1,5 +1,6 @@
 """Decompile takes models older than TF|2 through RePort, and reads the physics format they share with Season 3.
-Needs a built remdl.exe. RUT_SOURCE_MODELS names a folder with loose Source or Titanfall 1 models for the last test."""
+Needs a built remdl.exe. RUT_SOURCE_MODELS names a folder with loose Source or Titanfall 1 models, RUT_APEX_MODELS 1 with
+loose Apex models of later seasons, for the last 2 tests."""
 
 import os
 from pathlib import Path
@@ -41,7 +42,7 @@ class OlderModels(unittest.TestCase):
             (header(53), False),
             (header(54), False),
             (header(54, [(404, 520)]), True),
-            (header(54, [(408, 524)]), False),
+            (header(54, [(408, 524)]), True),
             (header(12), False),
             (b'IDST', False),
         ):
@@ -91,6 +92,28 @@ class OlderModels(unittest.TestCase):
                 qc = only(back, '.qc')
                 self.assertFalse(re.search(r'autolayer "0x', qc.read_text('utf-8')))
                 result = run('compile', '--target', 'apex-s3', '--out', self.folder / f'again{number}', qc)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(os.environ.get('RUT_APEX_MODELS'), 'RUT_APEX_MODELS is not set')
+    def test_later_apex_model_decompiles_and_compiles(self):
+        found = {}  # 1 model of every kind of property that has a path of its own in the reader
+        for path in sorted(Path(os.environ['RUT_APEX_MODELS']).rglob('*.rmdl')):
+            if source_models.described(path):
+                data = path.read_bytes()
+                collision = struct.unpack_from('<i', data, 508)[0]
+                static = bool(struct.unpack_from('<i', data, 156)[0] & 16)
+                found.setdefault((static, bool(collision), path.with_suffix('.phy').is_file()), path)
+        self.assertTrue(found, 'no later Apex model in that folder')
+        for number, path in enumerate(found.values()):
+            with self.subTest(model=path.name):
+                worker = [sys.executable, str(ROOT / 'app/scripts/universal_worker.py'), 'studio']
+                back = self.folder / f'back{number}'
+                result = subprocess.run(
+                    [*worker, '--universal-cli', str(REMDL), 'decompile', '--out', str(back), str(path)],
+                    capture_output=True, encoding='utf-8', timeout=300,
+                )  # fmt: skip
+                self.assertEqual(result.returncode, 0, result.stderr)
+                result = run('compile', '--target', 'apex-s3', '--out', self.folder / f'c{number}', only(back, '.qc'))
                 self.assertEqual(result.returncode, 0, result.stderr)
 
 

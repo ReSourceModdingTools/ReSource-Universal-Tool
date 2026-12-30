@@ -7,13 +7,15 @@ struct StudioProfileUi
     const char *inputLabel = "Input file";
     const char *tail = nullptr;
     bool output = true, paired = false, named = false, nameOptional = false;
+    bool executable = true; // false: RUT does it itself, without the ReMDL executable and its working folder
 };
 const StudioProfileUi studioProfilesUi[] = {
     {"Models", "Compile model", "compile", "QC / SMD", nullptr, true, true},
     {"Models", "Compile rig (RRIG)", "compile-rig", "QC file", nullptr, true, true},
     {"Models", "Compile animations (RSEQ + RRIG)", "compile-animation", "QC file", nullptr, true, true},
     {"Models", "Decompile model", "decompile", "Input file", nullptr, true, true},
-    {"Models", "Extract animation", "decompile-animation"},
+    {"Models", "Extract animations", "decompile-animation"},
+    {"Models", "Normalize animations", "normalize-animation", "Input file", nullptr, true, false, false, false, false},
     {"Advanced", "Export collision", "collision-export"},
     {"Physics", "Simplify collision mesh", "collision-simplify", "Render model or mesh", nullptr, true, false, true,
      true},
@@ -195,17 +197,23 @@ void studio_ui_local_control(std::string &text, const char *id, const char *hint
 }
 #include "universal_studio_workflow.inl"
 /* preview=true builds the command line for display only: dirty QC documents are not saved. */
+// Workers a run may use when none are asked for: the CPUs and free memory the shared job runner would admit.
+unsigned studio_default_workers()
+{
+    const auto byMemory = std::max<std::size_t>(1, rsr::map::map_memory_budget(0) / rsr::map::map_parallel_min_memory);
+    return unsigned(std::min<std::size_t>(std::max(1u, rsr::map::map_available_cpus()), byMemory));
+}
 std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p, const V &action, bool preview = false)
 {
     std::vector<std::string> result = {"studio"};
     auto &working = studio_ui_local(s, "shared", "working");
     auto &cli = studio_ui_local(s, "shared", "cli");
-    if (!cli.empty())
+    if (p.executable && !cli.empty())
     {
         result.push_back("--universal-cli");
         result.push_back(cli);
     }
-    if (!working.empty())
+    if (p.executable && !working.empty())
     {
         result.push_back("--universal-working");
         result.push_back(working);
@@ -259,6 +267,14 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
             continue;
         if (name == "out" && text.empty())
             text = "remdl-output";
+        if (name == "out" && !p.executable && path_utf8(text).is_relative())
+        {
+            const auto folder = working.empty() ? fs::absolute(path_utf8(value(s, *input))).parent_path()
+                                                : fs::absolute(path_utf8(working));
+            text = path_text(folder / path_utf8(text), false);
+        }
+        if (name == "jobs" && text.empty())
+            text = std::to_string(studio_default_workers());
         if (text.empty() || f["options"].Empty())
             continue;
         if (str(f, "kind") == "boolean")
@@ -400,19 +416,6 @@ sui::Icon studio_task_icon(std::string_view c)
         return I::Code;
     return I::File;
 }
-/* Input kind of a task: 0 QC source, 1 compiled model or rig, 2 mesh source, 3 other.
-   Opening a file switches task only across kinds. */
-int studio_input_kind(std::string_view c)
-{
-    if (c == "compile" || c == "compile-rig" || c == "compile-animation")
-        return 0;
-    if (c == "decompile" || c == "decompile-animation" || c == "model-metadata" || c == "sequence-metadata" ||
-        c == "collision-export" || c == "bvh-export" || c == "bvh-inspect" || c == "-definebones")
-        return 1;
-    if (c == "qc")
-        return 2;
-    return 3;
-}
 bool studio_ends_with(const std::string &text, const char *suffix)
 {
     const size_t n = std::strlen(suffix);
@@ -439,9 +442,25 @@ bool studio_previewable(const std::string &path)
 {
     return studio_source_model(path) || studio_ends_with(path, ".rmdl") || studio_ends_with(path, ".mdl");
 }
-const char *studio_kind_command(int kind)
+// Whether a task reads this file: the endings its catalog entry names ("*.qc;*.smd" or ".rseq, .mdl").
+bool studio_accepts(const V &action, const std::string &path)
 {
-    return kind == 0 ? "compile" : kind == 1 ? "decompile" : kind == 2 ? "compile" : nullptr;
+    // Compile also takes a mesh without a QC file.
+    if (str(action, "id") == "compile" && studio_source_model(path))
+        return true;
+    const auto *input = studio_ui_field(action, "input");
+    const auto ending = lower(path_text(path_utf8(path).extension()));
+    if (!input || ending.size() < 2)
+        return false;
+    const auto help = lower(str(*input, "help"));
+    for (size_t at = help.find(ending); at != std::string::npos; at = help.find(ending, at + 1))
+    {
+        const size_t end = at + ending.size();
+        const bool starts = at == 0 || !std::isalnum(static_cast<unsigned char>(help[at - 1]));
+        if (starts && (end == help.size() || !std::isalnum(static_cast<unsigned char>(help[end]))))
+            return true;
+    }
+    return false;
 }
 sui::Icon studio_file_icon(const std::string &path)
 {
@@ -452,13 +471,19 @@ sui::Icon studio_file_icon(const std::string &path)
         return sui::Icon::Sequence;
     return kind == 1 ? sui::Icon::Cube : kind == 2 ? sui::Icon::Layers : sui::Icon::File;
 }
-bool studio_has_word(const char *begin, const char *end, const char *word)
+// What a line of ReMDL output is. ReMDL starts a warning with "Warning:" and the reason of a failed run with "ReMDL:".
+enum class StudioLine
 {
-    const size_t n = std::strlen(word);
-    for (const char *p = begin; p + n <= end; ++p)
-        if (_strnicmp(p, word, n) == 0)
-            return true;
-    return false;
+    text,
+    warning,
+    failure
+};
+StudioLine studio_line(std::string_view line)
+{
+    const auto starts = [&](std::string_view mark) {
+        return line.size() >= mark.size() && _strnicmp(line.data(), mark.data(), mark.size()) == 0;
+    };
+    return starts("warning:") ? StudioLine::warning : starts("remdl:") ? StudioLine::failure : StudioLine::text;
 }
 
 struct StudioFieldUi
@@ -504,6 +529,20 @@ struct StudioPreviewLoad
     std::shared_ptr<const ModelPreview> model;
     std::vector<StudioSequence> sequences;
 };
+/* A command this page put in the shared queue. */
+struct StudioRun
+{
+    std::shared_ptr<State::JobRun> job;
+    std::string label, output;
+    bool custom = false, started = false, cancelled = false;
+};
+enum class StudioOutcome
+{
+    none,
+    succeeded,
+    failed,
+    cancelled
+};
 struct StudioPageUi
 {
     int tab = 0, dockTab = 0;
@@ -522,11 +561,15 @@ struct StudioPageUi
     bool acceptsOutputs = false;
     std::string lastOutput, outputModel, lastInput, commandLine, commandShown, commandError;
     double commandTime = -100;
-    bool wasRunning = false;
+    std::vector<StudioRun> jobs; // running and waiting, in queue order
+    bool running = false;        // 1 of them runs now
+    int waiting = 0;
+    StudioOutcome outcome = StudioOutcome::none;
+    std::future<size_t> clearing; // removes what a cancelled run left behind
     int runs = 0;
-    double runStart = 0, lastSeconds = 0;
+    double lastSeconds = 0;
     std::string runTask, summary;
-    int warnings = 0, errors = 0;
+    int warnings = 0;
     size_t runLogStart = 0;
     std::vector<StudioOutputFile> outputs;
     std::vector<std::uint32_t> lineStarts;
@@ -751,16 +794,6 @@ void studio_build_fields(State &s, StudioPageUi &v, const StudioProfileUi &p, co
         }
         if (name == "outputs" || name == "animation-assets")
             continue;
-        if (name == "jobs")
-        {
-            auto k = key(s, f);
-            if (!s.values.contains(k))
-            {
-                SYSTEM_INFO info{};
-                GetSystemInfo(&info);
-                s.values[k] = std::to_string(std::min(8ul, std::max(1ul, info.dwNumberOfProcessors)));
-            }
-        }
         StudioFieldUi u;
         u.field = &f;
         u.key = name;
@@ -818,8 +851,13 @@ void studio_open_path(State &s, StudioPageUi &v, const V &actions, const std::st
 {
     const int kind = studio_file_kind(path);
     const char *want = preferred;
-    if (!want && (v.custom || kind == 2 || studio_input_kind(str(actions[s.action], "id")) != kind))
-        want = studio_kind_command(kind);
+    // Keep the chosen task when it reads this file; else take the first that does, those that need no name first.
+    if (!want && (v.custom || !studio_accepts(actions[s.action], path)))
+        for (const bool named : {false, true})
+            for (size_t i = 0; !want && i < std::size(studioProfilesUi) && i < v.profileAction.size(); ++i)
+                if (studioProfilesUi[i].named == named && v.profileAction[i] >= 0 &&
+                    studio_accepts(actions[unsigned(v.profileAction[i])], path))
+                    want = studioProfilesUi[i].command;
     if (want)
         for (size_t i = 0; i < std::size(studioProfilesUi); ++i)
             if (std::string_view(studioProfilesUi[i].command) == want)
@@ -871,39 +909,49 @@ void studio_new_qc(State &s, StudioPageUi &v)
             break;
         }
 }
-void studio_cancel(State &s)
+// Stops this page's own commands. Commands of other pages in the shared queue go on.
+void studio_cancel(State &s, StudioPageUi &v)
 {
-    if (!s.running)
-        return;
-    s.cancel = true;
-    s.queue.clear();
-    if (auto h = s.job.load())
-        TerminateJobObject(h, 130);
+    for (auto &run : v.jobs)
+    {
+        const int state = run.job->state.load();
+        if (state == State::JobRun::Finished)
+            continue;
+        run.cancelled = true;
+        if (state == State::JobRun::Waiting)
+        {
+            std::erase_if(s.queue, [&](const auto &item) { return item.run == run.job; });
+            continue;
+        }
+        s.cancel = true;
+        if (auto h = s.job.load())
+            TerminateJobObject(h, 130);
+    }
 }
 void studio_run(State &s, StudioPageUi &v, const StudioProfileUi &p, const V &action)
 {
-    if (s.running)
-        return;
     try
     {
         auto args = studio_ui_invocation(s, p, action);
-        v.lastOutput.clear();
+        StudioRun run;
         for (size_t i = 1; i + 1 < args.size(); ++i)
             if (args[i] == "--out")
-                v.lastOutput = args[i + 1];
-        if (!v.lastOutput.empty() && path_utf8(v.lastOutput).is_relative())
+                run.output = args[i + 1];
+        if (!run.output.empty() && path_utf8(run.output).is_relative())
         {
             auto working = *v.working;
             if (working.empty() && !v.custom && v.input)
                 working = path_text(fs::absolute(path_utf8(*v.input)).parent_path(), false);
-            v.lastOutput = path_text((working.empty() ? root() : path_utf8(working)) / path_utf8(v.lastOutput), false);
+            run.output = path_text((working.empty() ? root() : path_utf8(working)) / path_utf8(run.output), false);
         }
         s.error.clear();
-        v.runTask = v.custom ? "Custom CLI" : p.label;
+        run.custom = v.custom;
+        run.label = v.custom ? "Custom CLI" : p.label;
         if (!v.custom && v.input && !v.input->empty())
             studio_push_recent(s, v, studio_source_path(s, *v.input), p.label);
-        studio_workflow().runOutputs.clear();
-        enqueue(s, std::move(args));
+        run.job = enqueue(s, std::move(args));
+        if (run.job)
+            v.jobs.push_back(std::move(run));
     }
     catch (const std::exception &e)
     {
@@ -934,7 +982,7 @@ void studio_size_text(std::uintmax_t bytes, std::string &out)
     out = buf;
 }
 /* Runs once when a command finishes: lists the newest files of the output folder and picks the model to preview. */
-void studio_scan_outputs(StudioPageUi &v)
+void studio_scan_outputs(StudioPageUi &v, bool custom)
 {
     v.outputs.clear();
     v.outputModel.clear();
@@ -959,7 +1007,7 @@ void studio_scan_outputs(StudioPageUi &v)
         if (!ec && file.is_regular_file(ec))
             items.push_back({file.path(), file.last_write_time(ec), file.file_size(ec)});
     }
-    if (reported.empty() && v.custom)
+    if (reported.empty() && custom)
         for (fs::directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
              it != end && !ec; it.increment(ec))
         {
@@ -976,15 +1024,12 @@ void studio_scan_outputs(StudioPageUi &v)
             if (!studio_ends_with(v.outputModel, ".rmdl"))
                 v.outputModel = text;
         }
-        if (v.outputs.size() < 6)
-        {
-            StudioOutputFile f;
-            f.path = text;
-            f.name = path_text(item.path.filename());
-            studio_size_text(item.size, f.size);
-            f.icon = studio_file_icon(text);
-            v.outputs.push_back(std::move(f));
-        }
+        StudioOutputFile f;
+        f.path = text;
+        f.name = path_text(item.path.filename());
+        studio_size_text(item.size, f.size);
+        f.icon = studio_file_icon(text);
+        v.outputs.push_back(std::move(f));
     }
 }
 /* Append-only line index of the shared log; only new bytes are scanned. */
@@ -997,7 +1042,7 @@ void studio_index_log(State &s, StudioPageUi &v)
         v.lineStarts.clear();
         v.indexed = 0;
         v.runLogStart = 0;
-        v.warnings = v.errors = 0;
+        v.warnings = 0;
     }
     if (v.lineStarts.empty())
         v.lineStarts.push_back(0);
@@ -1005,57 +1050,163 @@ void studio_index_log(State &s, StudioPageUi &v)
         if (log[i] == '\n')
         {
             const size_t begin = v.lineStarts.back();
-            if (begin >= v.runLogStart)
-            {
-                const char *b = log.data() + begin;
-                const char *e = log.data() + i;
-                if (studio_has_word(b, e, "warning"))
-                    ++v.warnings;
-                else if (studio_has_word(b, e, "error"))
-                    ++v.errors;
-            }
+            if (v.running && begin >= v.runLogStart &&
+                studio_line({log.data() + begin, i - begin}) == StudioLine::warning)
+                ++v.warnings;
             v.lineStarts.push_back(std::uint32_t(i + 1));
         }
     v.indexed = log.size();
 }
+unsigned long long studio_ticks(FILETIME time)
+{
+    return (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+}
+double studio_seconds_since(unsigned long long began)
+{
+    FILETIME now{};
+    GetSystemTimePreciseAsFileTime(&now);
+    return studio_ticks(now) > began ? double(studio_ticks(now) - began) / 1e7 : 0;
+}
+unsigned long long studio_created(const fs::path &path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    return GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) ? studio_ticks(data.ftCreationTime) : 0;
+}
+/* ReMDL writes every file of a run as <name>.<32 hex digits>.tmp and moves the whole set into place at the end; when
+   that fails it takes the set back. A stopped process cannot, so its unfinished files, and files of the same name it
+   had already moved, are removed here. Without unfinished files the set was complete and stays. */
+size_t studio_clear_unfinished(const fs::path &folder, unsigned long long since)
+{
+    const auto unfinished = [](const fs::path &path) {
+        const auto id = path.stem().extension().wstring();
+        return _wcsicmp(path.extension().c_str(), L".tmp") == 0 && id.size() == 33 &&
+               std::all_of(id.begin() + 1, id.end(), [](wchar_t c) { return iswxdigit(c) != 0; });
+    };
+    std::vector<fs::path> made, leftovers;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec))
+    {
+        std::error_code fileError;
+        if (!it->is_regular_file(fileError) || studio_created(it->path()) < since)
+            continue;
+        (unfinished(it->path()) ? leftovers : made).push_back(it->path());
+    }
+    size_t removed = 0;
+    for (const auto &path : leftovers)
+    {
+        const auto name = path.stem().stem(); // model.rmdl.<id>.tmp belongs to model.rmdl
+        for (const auto &file : made)
+            if (file.parent_path() == path.parent_path() && file.stem() == name.stem())
+                removed += fs::remove(file, ec);
+        removed += fs::remove(path, ec);
+    }
+    return removed;
+}
+// The reason ReMDL gave for a failed run: its "ReMDL:" line, else the last line it printed.
+std::string studio_failure(const std::string &report)
+{
+    std::istringstream lines(report);
+    std::string line, last, reason;
+    while (std::getline(lines, line))
+    {
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())))
+            line.pop_back();
+        if (line.empty())
+            continue;
+        if (studio_line(line) == StudioLine::failure)
+            reason = line.substr(line.find(':') + 1);
+        last = line;
+    }
+    if (reason.empty())
+        reason = last;
+    return reason.substr(std::min(reason.size(), reason.find_first_not_of(' ')));
+}
+void studio_finish_run(StudioPageUi &v, const StudioRun &run)
+{
+    const bool cancelled = run.cancelled || run.job->code == 130;
+    if (run.started)
+    {
+        v.lastSeconds = run.job->ended > run.job->began ? double(run.job->ended - run.job->began) / 1e7 : 0;
+        ++v.runs;
+    }
+    v.runTask = run.label;
+    v.warnings = 0;
+    std::istringstream lines(run.job->report);
+    for (std::string line; std::getline(lines, line);)
+        v.warnings += studio_line(line) == StudioLine::warning;
+    if (cancelled)
+    {
+        v.outcome = StudioOutcome::cancelled;
+        v.summary = run.label + " cancelled";
+        if (run.started && !run.output.empty())
+            v.clearing = std::async(std::launch::async, [folder = path_utf8(run.output), since = run.job->began,
+                                                         before = std::move(v.clearing)]() mutable {
+                return (before.valid() ? before.get() : 0) + studio_clear_unfinished(folder, since);
+            });
+    }
+    else if (run.job->code != 0)
+    {
+        v.outcome = StudioOutcome::failed;
+        const auto reason = studio_failure(run.job->report);
+        v.summary = run.label + " failed" + (reason.empty() ? "" : ": " + reason);
+    }
+    else
+    {
+        v.outcome = StudioOutcome::succeeded;
+        v.lastOutput = run.output;
+        studio_workflow().runOutputs.clear();
+        studio_collect_artifacts(run.job->artifacts);
+        studio_scan_outputs(v, run.custom);
+        if (!v.outputModel.empty())
+            v.previewPath.clear();
+        v.summary = v.outputModel.empty() ? run.label + " finished"
+                                          : "Compiled " + path_text(path_utf8(v.outputModel).filename());
+    }
+    if (v.outcome != StudioOutcome::succeeded)
+    {
+        v.outputs.clear();
+        v.outputModel.clear();
+        v.lastOutput.clear();
+    }
+    RSR_TUT_EVENT("remdl.run_finished");
+}
 void studio_track_run(State &s, StudioPageUi &v)
 {
-    const bool running = s.running.load();
-    if (running && !v.wasRunning)
+    if (v.clearing.valid() && v.clearing.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        if (const auto removed = v.clearing.get(); removed && v.outcome == StudioOutcome::cancelled)
+            v.summary += removed == 1 ? ". 1 unfinished file removed"
+                                      : ". " + std::to_string(removed) + " unfinished files removed";
+    for (size_t i = 0; i < v.jobs.size();)
     {
-        v.runStart = ImGui::GetTime();
+        auto &run = v.jobs[i];
+        const int state = run.job->state.load();
+        // A command that left the queue without running belongs only to this list.
+        const bool dropped = state == State::JobRun::Waiting && run.job.use_count() == 1;
+        if (state != State::JobRun::Waiting && !run.started)
         {
-            std::scoped_lock lock(s.mutex);
-            v.runLogStart = s.log.size();
+            run.started = true;
+            v.running = true;
+            v.runTask = run.label;
+            v.runLogStart = v.indexed; // everything read before this command wrote its first line
+            v.warnings = 0;
         }
-        v.warnings = v.errors = 0;
+        if (state != State::JobRun::Finished && !dropped)
+        {
+            ++i;
+            continue;
+        }
+        auto done = std::move(run);
+        v.jobs.erase(v.jobs.begin() + std::ptrdiff_t(i));
+        done.cancelled |= dropped;
+        if (done.started)
+        {
+            studio_index_log(s, v); // the last lines of this command
+            v.running = false;
+        }
+        studio_finish_run(v, done);
     }
-    if (!running && v.wasRunning)
-    {
-        v.lastSeconds = ImGui::GetTime() - v.runStart;
-        ++v.runs;
-        if (s.result.load() == 0)
-        {
-            studio_collect_artifacts(s);
-            studio_scan_outputs(v);
-            if (!v.outputModel.empty())
-                v.previewPath.clear();
-        }
-        else
-        {
-            v.outputs.clear();
-            v.outputModel.clear();
-        }
-        const int code = s.result.load();
-        if (code != 0)
-            v.summary = v.runTask + " failed with exit code " + std::to_string(code);
-        else if (!v.outputModel.empty())
-            v.summary = "Compiled " + path_text(path_utf8(v.outputModel).filename());
-        else
-            v.summary = v.runTask + " finished";
-        RSR_TUT_EVENT("remdl.run_finished");
-    }
-    v.wasRunning = running;
+    v.waiting = int(std::count_if(v.jobs.begin(), v.jobs.end(), [](const auto &run) { return !run.started; }));
 }
 void studio_update_hud(StudioPageUi &v)
 {
@@ -1571,10 +1722,10 @@ void studio_header(State &s, StudioPageUi &v, const V &actions, const StudioProf
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem(v.custom ? "Run ReMDL" : p.label, studio_key_label("remdl.run", keys), false, !s.running))
+        if (ImGui::MenuItem(v.custom ? "Run ReMDL" : p.label, studio_key_label("remdl.run", keys)))
             studio_run(s, v, p, action);
-        if (ImGui::MenuItem("Cancel", nullptr, false, s.running.load()))
-            studio_cancel(s);
+        if (ImGui::MenuItem("Cancel", studio_key_label("remdl.cancel", keys), false, !v.jobs.empty()))
+            studio_cancel(s, v);
         sui::header_menu_end();
     }
     ImGui::SameLine(0, 2 * z);
@@ -1962,13 +2113,15 @@ void studio_log_dock(State &s, StudioPageUi &v, const V &actions, float height)
     sui::segmented("dock-tab", &v.dockTab, tabs, 2);
     if (v.dockTab == 0)
     {
-        if (v.runs > 0 || s.running)
+        if (v.outcome != StudioOutcome::none || !v.jobs.empty())
         {
             ImGui::SameLine(0, m.space_m);
-            if (s.running)
-                sui::chip("Running", sui::Tone::Accent, true);
-            else if (s.result.load() == 0)
+            if (!v.jobs.empty())
+                sui::chip(v.running ? "Running" : "Waiting", sui::Tone::Accent, true);
+            else if (v.outcome == StudioOutcome::succeeded)
                 sui::chip("Succeeded", sui::Tone::Ok, true);
+            else if (v.outcome == StudioOutcome::cancelled)
+                sui::chip("Cancelled", sui::Tone::Warn, true);
             else
                 sui::chip("Failed", sui::Tone::Err, true);
             RSR_TUT_TARGET("remdl.log.result");
@@ -1979,12 +2132,6 @@ void studio_log_dock(State &s, StudioPageUi &v, const V &actions, float height)
             ImGui::SameLine(0, m.space_s);
             std::snprintf(text, sizeof text, v.warnings == 1 ? "%d warning" : "%d warnings", v.warnings);
             sui::chip(text, sui::Tone::Warn);
-        }
-        if (v.errors > 0)
-        {
-            ImGui::SameLine(0, m.space_s);
-            std::snprintf(text, sizeof text, v.errors == 1 ? "%d error" : "%d errors", v.errors);
-            sui::chip(text, sui::Tone::Err);
         }
     }
     const float right =
@@ -2054,16 +2201,17 @@ void studio_log_dock(State &s, StudioPageUi &v, const V &actions, float height)
                             --e;
                         const char *pb = log.data() + b;
                         const char *pe = log.data() + e;
-                        const ImU32 color = studio_has_word(pb, pe, "warning") ? t.warn
-                                            : studio_has_word(pb, pe, "error") ? t.err
-                                                                               : t.text;
+                        const auto kind = studio_line({pb, size_t(pe - pb)});
+                        const ImU32 color = kind == StudioLine::warning   ? t.warn
+                                            : kind == StudioLine::failure ? t.err
+                                                                          : t.text;
                         rsr::ui::log_entry_separator(i == 0);
                         ImGui::PushStyleColor(ImGuiCol_Text, color);
                         ImGui::TextUnformatted(pb, pe);
                         ImGui::PopStyleColor();
                     }
             }
-            if (v.followLog && s.running &&
+            if (v.followLog && v.running &&
                 ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - ImGui::GetTextLineHeight() * 3)
                 ImGui::SetScrollHereY(1);
         }
@@ -2119,7 +2267,21 @@ void studio_log_dock(State &s, StudioPageUi &v, const V &actions, float height)
     RSR_TUT_TARGET_WINDOW("remdl.log");
     ImGui::EndChild();
 }
-void studio_summary_bar(State &s, StudioPageUi &v, float height)
+// What the page's commands are doing, for the bars that show it.
+std::string studio_run_text(const StudioPageUi &v)
+{
+    std::string text;
+    for (const auto &run : v.jobs)
+        if (run.started)
+            text = run.label + "   " + std::to_string(int(studio_seconds_since(run.job->began))) + " s";
+    if (text.empty() && !v.jobs.empty())
+        text = v.jobs.front().label + " waits for another job";
+    const int more = v.waiting - (v.running ? 0 : 1);
+    if (more > 0)
+        text += "   " + std::to_string(more) + " more waiting";
+    return text;
+}
+void studio_summary_bar(StudioPageUi &v, float height)
 {
     const auto &m = sui::met();
     const auto &t = sui::tok();
@@ -2133,13 +2295,11 @@ void studio_summary_bar(State &s, StudioPageUi &v, float height)
     ImGui::SameLine(0, m.space_s);
     ImGui::AlignTextToFramePadding();
     char text[96];
-    if (s.running)
+    if (!v.jobs.empty())
     {
-        std::snprintf(text, sizeof text, "%s   %.0f s", v.runTask.empty() ? "Running" : v.runTask.c_str(),
-                      ImGui::GetTime() - v.runStart);
-        ImGui::TextUnformatted(text);
+        ImGui::TextUnformatted(studio_run_text(v).c_str());
     }
-    else if (v.runs == 0)
+    else if (v.outcome == StudioOutcome::none)
     {
         ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
         ImGui::TextUnformatted("No runs yet");
@@ -2147,24 +2307,15 @@ void studio_summary_bar(State &s, StudioPageUi &v, float height)
     }
     else
     {
-        ImGui::PushStyleColor(ImGuiCol_Text, s.result.load() == 0 ? t.text : t.err);
+        ImGui::PushStyleColor(ImGuiCol_Text, v.outcome == StudioOutcome::failed ? t.err : t.text);
         ImGui::TextUnformatted(v.summary.c_str());
         ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("%s", v.summary.c_str());
         if (v.warnings > 0)
         {
             ImGui::SameLine(0, m.space_m);
             std::snprintf(text, sizeof text, v.warnings == 1 ? "%d warning" : "%d warnings", v.warnings);
             if (sui::chip(text, sui::Tone::Warn, false, "Show the log"))
-            {
-                v.logDock = true;
-                v.dockTab = 0;
-            }
-        }
-        if (v.errors > 0)
-        {
-            ImGui::SameLine(0, m.space_s);
-            std::snprintf(text, sizeof text, v.errors == 1 ? "%d error" : "%d errors", v.errors);
-            if (sui::chip(text, sui::Tone::Err, false, "Show the log"))
             {
                 v.logDock = true;
                 v.dockTab = 0;
@@ -2177,12 +2328,12 @@ void studio_summary_bar(State &s, StudioPageUi &v, float height)
         ImGui::PopStyleColor();
     }
     const char *logLabel = v.logDock ? "Hide log" : "Show log";
-    const float w = (v.lastOutput.empty() || s.running
+    const float w = (v.lastOutput.empty() || !v.jobs.empty()
                          ? 0
                          : ImGui::CalcTextSize("Open output").x + ImGui::GetFontSize() * .7f + m.space_xs + m.space_l) +
                     ImGui::CalcTextSize(logLabel).x + ImGui::GetFontSize() * .7f + m.space_xs;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + m.space_m, ImGui::GetWindowContentRegionMax().x - w));
-    if (!v.lastOutput.empty() && !s.running)
+    if (!v.lastOutput.empty() && v.jobs.empty())
     {
         if (sui::link_button("Open output", sui::Icon::Folder))
             studio_open_output(v);
@@ -2236,6 +2387,7 @@ void studio_field_row(State &s, StudioPageUi &v, const StudioProfileUi &profile,
         sui::push_font_mono();
         ImGui::InputTextWithHint("##value",
                                  u.key == "out"         ? "remdl-output"
+                                 : u.key == "jobs"      ? "All cores"
                                  : u.label == "QC file" ? "Drop a .qc or browse"
                                  : u.key == "input"     ? "Drop a file or browse"
                                                         : "",
@@ -2449,12 +2601,8 @@ void studio_properties(State &s, StudioPageUi &v, const V &actions, const Studio
     ImGui::PopID();
     ImGui::Dummy({0, m.space_s});
     std::string keys = ::rsr::keys::label("remdl.run");
-    if (s.running)
-    {
-        if (sui::secondary_button("Cancel", sui::Icon::Stop, {-FLT_MIN, m.button_h * 1.2f}))
-            studio_cancel(s);
-    }
-    else
+    if (!v.jobs.empty() && sui::secondary_button("Cancel", sui::Icon::Stop, {-FLT_MIN, m.button_h * 1.2f}))
+        studio_cancel(s, v);
     {
         char label[96];
         std::snprintf(label, sizeof label, "%s",
@@ -2605,8 +2753,8 @@ void studio_status_bar(State &s, StudioPageUi &v, float height)
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {m.space_xs, m.space_xs});
     const float lh = ImGui::GetTextLineHeight();
     ImGui::SetCursorPosY((height - lh) * .5f);
-    const bool running = s.running.load();
-    const bool failed = !running && v.runs > 0 && s.result.load() != 0;
+    const bool running = !v.jobs.empty();
+    const bool failed = !running && v.outcome == StudioOutcome::failed;
     const char *message = running ? "Running" : failed ? "Last command failed" : "Ready";
     const auto tone = running ? sui::Tone::Accent : failed ? sui::Tone::Err : sui::Tone::Ok;
     const auto tint = sui::tone_color(tone);
@@ -2686,7 +2834,7 @@ void studio_handle_keys(State &s, StudioPageUi &v, const V &actions, const Studi
     if (k::pressed("remdl.run"))
         studio_run(s, v, p, action);
     if (k::pressed("remdl.cancel") && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
-        studio_cancel(s);
+        studio_cancel(s, v);
     if (k::pressed("remdl.qc_panel"))
         v.qcPanel = !v.qcPanel;
     if (k::pressed("remdl.properties"))
@@ -3184,7 +3332,7 @@ void studio_tool_layout(State &s)
     }
     if (s.action < 0 || s.action >= int(actions.Size()))
         s.action = 0;
-    if (const auto id = str(actions[s.action], "id"); id == "append" || id == "normalize-animation")
+    if (const auto id = str(actions[s.action], "id"); id == "append")
     {
         for (unsigned i = 0; i < actions.Size(); ++i)
             if (str(actions[i], "id") == "compile")
@@ -3193,7 +3341,7 @@ void studio_tool_layout(State &s)
                 break;
             }
     }
-    studio_collect_artifacts(s);
+    studio_move_append_sources(s);
     /* Capture-only regression: exercise both form modes repeatedly before the screenshot. */
     if (rsr::env_setting_w(L"RSR_GUI_CAPTURE_PATH", nullptr, 0) &&
         rsr::env_setting_w(L"RSR_GUI_CAPTURE_STUDIO_ROUNDTRIP", nullptr, 0))
@@ -3370,7 +3518,7 @@ void studio_tool_layout(State &s)
             y += dockH;
         }
         ImGui::SetCursorPos({0, y});
-        studio_summary_bar(s, v, summaryH);
+        studio_summary_bar(v, summaryH);
     }
     ImGui::EndChild();
     if (showProps)
@@ -3427,7 +3575,7 @@ void studio_ui_test_page(int variant, int frame)
             s.log = variant == 1 ? "remdl compile baseline.qc --target apex-s3 --outputs rmdl,rrig\n"
                                    "Reading baseline_ref.smd   1 204 triangles\n"
                                    "Building RRIG   12 bones\n"
-                                   "Warning   bone jx_c_pov has no weights\n"
+                                   "Warning: bone jx_c_pov has no weights\n"
                                    "Wrote out/baseline.rmdl   212 KB\n"
                                    "Wrote out/baseline.rrig   18 KB\n"
                                    "Done in 3.1 s\n"
@@ -3436,10 +3584,11 @@ void studio_ui_test_page(int variant, int frame)
         v.lineStarts.clear();
         v.indexed = 0;
         v.runLogStart = 0;
-        v.warnings = v.errors = 0;
+        v.warnings = 0;
         if (variant == 1)
         {
             v.runs = 1;
+            v.outcome = StudioOutcome::succeeded;
             v.lastSeconds = 3.1;
             v.runTask = "Compile model";
             v.summary = "Compiled baseline.rmdl";
@@ -3451,6 +3600,7 @@ void studio_ui_test_page(int variant, int frame)
         else
         {
             v.runs = 0;
+            v.outcome = StudioOutcome::none;
             v.outputs.clear();
             v.lastOutput.clear();
         }

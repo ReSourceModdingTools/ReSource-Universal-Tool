@@ -1160,7 +1160,7 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .press("remdl.card.compile-rig");
 
     t.step("Get an animation back",
-           "\"Extract animation\" turns an RSEQ back into source files you can edit. It also needs the matching RRIG "
+           "\"Extract animations\" turns an RSEQ back into source files you can edit. It also needs the matching RRIG "
            "in \"Rig\", because an RSEQ alone does not describe the bones.")
         .open("remdl.prepare", "task=decompile-animation;input=;field.rig=;" PANELS)
         .target("remdl.field.input")

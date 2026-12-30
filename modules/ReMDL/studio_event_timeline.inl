@@ -52,24 +52,41 @@ double studio_event_time(rapidjson::Value &event)
     const auto *v = studio_event_member(event, studio_event_uses_cycle(event) ? "Cycle" : "Frame");
     return v && v->IsNumber() ? v->GetDouble() : 0;
 }
-// 0 = no window event, else 1 client begin, 2 client end, 3 server begin, 4 server end.
+// The engine's animation events, from profiles/remdl/animation-events.json.
+struct StudioAnimationEvent
+{
+    int id{};
+    std::string name;
+    int window{}; // 0 = no window event, else 1 client begin, 2 client end, 3 server begin, 4 server end
+};
+const std::vector<StudioAnimationEvent> &studio_animation_events()
+{
+    static const auto events = [] {
+        namespace profile = rsr::map::rb_profile;
+        std::vector<StudioAnimationEvent> out;
+        const auto *list = profile::member(rsr::map::rb_profile_json("remdl/animation-events.json"), "events");
+        if (list && list->IsArray())
+            for (const auto &entry : list->GetArray())
+            {
+                const auto *id = profile::member(&entry, "id");
+                const auto window = profile::text(entry, "window");
+                const bool server = profile::text(entry, "side") == "server";
+                out.push_back({id ? int(profile::number(*id)) : 0, std::string(profile::text(entry, "name")),
+                               window.empty() ? 0 : (server ? 3 : 1) + (window == "end")});
+            }
+        return out;
+    }();
+    return events;
+}
 int studio_window_kind(rapidjson::Value &event)
 {
-    const auto name = lower(studio_event_text(event, "Name"));
-    if (!name.empty())
-    {
-        constexpr std::string_view stem = "_script_anim_window_";
-        const auto at = name.find(stem);
-        if (at == std::string::npos)
-            return 0;
-        const auto kind = name.substr(at + stem.size());
-        if (kind != "begin" && kind != "end")
-            return 0;
-        const bool client = at >= 3 && name.compare(at - 3, 3, "_cl") == 0;
-        return (client ? 1 : 3) + (kind == "end");
-    }
+    // The engine reads the name when there is one, else the number.
+    const auto name = studio_event_text(event, "Name");
     const auto *id = studio_event_member(event, "Id");
-    return id && id->IsInt() && id->GetInt() >= 0x89 && id->GetInt() <= 0x8c ? id->GetInt() - 0x88 : 0;
+    for (const auto &known : studio_animation_events())
+        if (name.empty() ? id && id->IsInt() && id->GetInt() == known.id : !_stricmp(name.c_str(), known.name.c_str()))
+            return known.window;
+    return 0;
 }
 void studio_timeline_pair(StudioEventTimeline &t)
 {

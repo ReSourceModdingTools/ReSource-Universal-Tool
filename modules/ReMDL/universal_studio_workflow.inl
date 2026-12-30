@@ -57,14 +57,10 @@ void studio_add_source(State &s, const std::string &source)
                      [&](const auto &item) { return !_stricmp(item.c_str(), path.c_str()); }))
         workflow.appended.push_back(path);
 }
-void studio_collect_artifacts(State &s)
+// Files a finished command reported: every one is an output, those of a known kind can go on to a compile.
+void studio_collect_artifacts(const std::vector<std::string> &events)
 {
     auto &workflow = studio_workflow();
-    std::vector<std::string> events;
-    {
-        std::scoped_lock lock(s.mutex);
-        events.swap(s.studioArtifactEvents);
-    }
     for (const auto &text : events)
     {
         J event;
@@ -88,6 +84,11 @@ void studio_collect_artifacts(State &s)
                 existing->kind = kind;
         }
     }
+}
+// Sources of the former Append task, moved to Compile once.
+void studio_move_append_sources(State &s)
+{
+    auto &workflow = studio_workflow();
     if (!workflow.migrated)
     {
         workflow.migrated = true;

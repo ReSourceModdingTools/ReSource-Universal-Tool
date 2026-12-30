@@ -1,4 +1,5 @@
 """A port is made again when a file it read has changed, and its result is used again when nothing has.
+A result that is used again is in the folder that was asked for.
 Usage: python tests/port_reuse_tests.py"""
 
 import json
@@ -50,26 +51,48 @@ class Reuse(unittest.TestCase):
         path.write_text(json.dumps({'schema': 'resource-port-selection-v1', 'files': [str(f) for f in files]}), encoding='utf-8')
         return '--request', path
 
-    def port(self, *source):
-        """(was it used again, the textures it made)"""
+    def port(self, *source, out=None):
+        """(was it used again, the textures in the folder it was asked for)"""
         self.count += 1
-        out = self.space / f'out{self.count}'
+        out = out or self.space / f'out{self.count}'
         result = self.worker('port', *source, '--output', out, '--json')
-        if result.get('cache') == 'hit':
-            return True, None
-        made = sorted(Path(result['manifest']).parent.rglob('*.dds'))
+        run = Path(result['manifest']).parent
+        self.assertTrue(run.is_relative_to(out), run)
+        self.assertEqual(json.loads((run / 'build.json').read_text())['assetsDir'], str(run / 'assets'))
+        for path in result.get('outputs', ()):
+            self.assertTrue(Path(path).is_file() and Path(path).is_relative_to(out), path)
+        made = sorted(run.rglob('*.dds'))
         self.assertTrue(made)
-        return False, [p.read_bytes() for p in made]
+        return result.get('cache') == 'hit', [p.read_bytes() for p in made]
 
     def changed(self, *source, change):
         first = self.port(*source)
         self.assertFalse(first[0])
-        self.assertTrue(self.port(*source)[0])
+        self.assertEqual(self.port(*source), (True, first[1]))
         change()
         second = self.port(*source)
         self.assertFalse(second[0])
         self.assertNotEqual(first[1], second[1])
-        self.assertTrue(self.port(*source)[0])
+        self.assertEqual(self.port(*source), (True, second[1]))
+
+    def test_first_folder_changed_or_deleted(self):
+        first = self.port(self.texture)
+        self.assertEqual(self.port(self.texture), (True, first[1]))
+        (self.space / 'out1').rename(self.space / 'gone out1')
+        self.assertEqual(self.port(self.texture), (True, first[1]))  # from the 2nd folder
+        (self.space / 'out3').rename(self.space / 'gone out3')
+        next((self.space / 'out2').rglob('wall.dds')).write_bytes(b'edited')
+        self.assertEqual(self.port(self.texture), (False, first[1]))
+        self.assertEqual(self.port(self.texture, out=self.space / 'out1'), (True, first[1]))
+
+    def test_folder_with_files(self):
+        first = self.port(self.texture)
+        own = self.space / 'full/own.txt'
+        own.parent.mkdir()
+        own.write_text('mine')
+        self.assertEqual(self.port(self.texture, out=own.parent), (False, first[1]))
+        self.assertEqual(self.port(self.texture, out=own.parent), (True, first[1]))
+        self.assertEqual(own.read_text(), 'mine')
 
     def test_texture_named_by_a_request(self):
         self.changed(*self.request(self.texture), change=lambda: self.texture.write_bytes(vtf(200)))
@@ -82,7 +105,6 @@ class Reuse(unittest.TestCase):
 
     def test_new_texture_in_a_folder(self):
         self.changed(self.space / 'in', change=lambda: (self.materials / 'floor.vtf').write_bytes(vtf(90)))
-
 
     def test_new_texture_in_a_folder_of_a_request(self):
         folder = self.request(self.space / 'in')

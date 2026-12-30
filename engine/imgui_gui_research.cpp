@@ -1720,6 +1720,8 @@ void research_header(App &a)
         }
         if (a.scene_ready && scene_view_status(a.scene).model && ImGui::BeginMenu("Model"))
         {
+            // A menu is as wide as its content; the rows below fill the width they are given.
+            ImGui::Dummy({ImGui::GetFontSize() * 18, 0});
             model_properties(a);
             ImGui::EndMenu();
         }

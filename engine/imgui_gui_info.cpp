@@ -223,6 +223,65 @@ void model_skin_combo(App &a)
     }
 }
 // Preview state of the model: collision, LOD, skin and bones.
+namespace
+{
+struct LodRow
+{
+    unsigned lod = 0;
+    std::size_t triangles = 0; // of the body part models shown now
+    std::string from;          // where the game changes to this LOD
+};
+std::vector<LodRow> lod_rows(const App &a, const ModelPreview &model)
+{
+    std::map<unsigned, std::size_t> triangles;
+    for (const auto &mesh : model.submeshes)
+    {
+        auto &count = triangles[mesh.lod];
+        const auto body = a.model_bodies.find(mesh.bodypart);
+        if (mesh.bodymodel == (body == a.model_bodies.end() ? 0 : body->second))
+            count += mesh.index_count / 3;
+    }
+    std::vector<LodRow> rows;
+    for (const auto &[lod, count] : triangles)
+    {
+        LodRow row{lod, count, "Not stored"};
+        if (lod < model.lod_distances.size())
+        {
+            // The game shows LOD n past its switch distance; a negative last distance marks the shadow LOD.
+            const float distance = model.lod_distances[lod];
+            char text[48];
+            std::snprintf(text, sizeof text, "%.0f units", distance);
+            row.from = distance < 0 ? "Shadow only" : text;
+        }
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+void lod_table(App &a, const std::vector<LodRow> &rows, unsigned shown)
+{
+    if (!ImGui::BeginTable("lods", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+        return;
+    ImGui::TableSetupColumn("LOD");
+    ImGui::TableSetupColumn("Triangles");
+    ImGui::TableSetupColumn("Starts at");
+    ImGui::TableHeadersRow();
+    for (const auto &row : rows)
+    {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Selectable(std::to_string(row.lod).c_str(), row.lod == shown, ImGuiSelectableFlags_SpanAllColumns))
+            set_scene_model_lod(a.scene, row.lod);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Click to show this LOD. Triangles count the bodygroup choices shown now. The game switches "
+                              "at this distance from the camera at its normal LOD scale and field of view.");
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextUnformatted(grouped(row.triangles).c_str());
+        ImGui::TableSetColumnIndex(2);
+        ImGui::TextUnformatted(row.from.c_str());
+    }
+    ImGui::EndTable();
+}
+} // namespace
 void model_view_controls(App &a)
 {
     const auto &m = ui::met();
@@ -236,22 +295,7 @@ void model_view_controls(App &a)
     };
     if (!a.collision_view)
     {
-        std::set<unsigned> lods;
-        for (const auto &mesh : model.submeshes)
-            lods.insert(mesh.lod);
-        label("LOD");
-        if (ImGui::BeginCombo("##lod", std::to_string(state.model_lod).c_str()))
-        {
-            for (auto lod : lods)
-            {
-                std::string text = std::to_string(lod);
-                if (lod < model.lod_distances.size() && model.lod_distances[lod] > 0)
-                    text += "   from " + std::to_string(int(model.lod_distances[lod])) + " units";
-                if (ImGui::Selectable(text.c_str(), lod == state.model_lod))
-                    set_scene_model_lod(a.scene, lod);
-            }
-            ImGui::EndCombo();
-        }
+        lod_table(a, lod_rows(a, model), state.model_lod);
         label("Skin");
         model_skin_combo(a);
     }
@@ -271,7 +315,7 @@ void model_view_controls(App &a)
     if (ImGui::Checkbox("Bones", &a.show_bones))
         set_scene_model_bones(a.scene, a.show_bones);
 }
-// Bodygroups as one segmented row per group; a dropdown when the choices do not fit the width.
+// 1 row per bodygroup: a switch for 2 choices, segments for more, a dropdown when they do not fit the width.
 void model_bodygroups(App &a)
 {
     const auto &m = ui::met();
@@ -310,6 +354,41 @@ void model_bodygroups(App &a)
                 text += "\n" + numbers[i] + "   " + (group.models[i].empty() ? std::string("Blank") : group.models[i]);
             return text;
         };
+        if (group.models.size() == 2)
+        {
+            // On shows the part: the choice that is not blank, or the 2nd model when both have geometry.
+            const unsigned on = group.models[1].empty() && !group.models[0].empty() ? 0 : 1;
+            bool shown = choice == on;
+            const float start = ImGui::GetCursorPosX(), room = ImGui::GetContentRegionAvail().x,
+                        width = ui::toggle_switch_width();
+            ImGui::AlignTextToFramePadding();
+            ImGui::PushTextWrapPos(start + std::max(0.f, room - width - m.space_m));
+            ImGui::TextWrapped("%s", group.name.c_str());
+            ImGui::PopTextWrapPos();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s", tip().c_str());
+            ImGui::SameLine(start + std::max(0.f, room - width));
+            const bool flipped = ui::toggle_switch("##switch", &shown);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s", tip().c_str());
+            if (flipped)
+            {
+                choice = shown ? on : 1 - on;
+                set_scene_model_body(a.scene, unsigned(part), choice);
+            }
+            ImGui::PopID();
+            continue;
+        }
+        if (group.models.size() == 1)
+        {
+            // Nothing to choose.
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextWrapped("%s", group.name.c_str());
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s", tip().c_str());
+            ImGui::PopID();
+            continue;
+        }
         float segment = 2 * m.scale * 2;
         for (const auto &n : numbers)
             segment += ImGui::CalcTextSize(n.c_str()).x + 2 * m.space_m;

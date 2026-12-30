@@ -1395,85 +1395,11 @@ AnimationPose sample_current_animation(const App &a, bool companion, AnimationSi
 }
 void model_properties(App &a)
 {
-    auto state = scene_view_status(a.scene);
-    bool collision = a.collision_view;
-    ImGui::BeginDisabled(a.busy);
-    if (ImGui::Checkbox("Collision geometry", &collision))
-        try
-        {
-            collision_toggle(a, collision);
-        }
-        catch (const std::exception &e)
-        {
-            a.error = e.what();
-        }
-    ImGui::EndDisabled();
-    if (!a.collision_view && a.view->model)
+    if (a.view->model)
     {
-        if (ImGui::BeginCombo("LOD", std::to_string(state.model_lod).c_str()))
-        {
-            std::set<unsigned> lods;
-            for (const auto &mesh : a.view->model->submeshes)
-                lods.insert(mesh.lod);
-            for (auto lod : lods)
-                if (ImGui::Selectable(std::to_string(lod).c_str(), lod == state.model_lod))
-                    set_scene_model_lod(a.scene, lod);
-            ImGui::EndCombo();
-        }
-        const auto &model = *a.view->model;
-        auto skinLabel = [&](unsigned skin) {
-            return skin < model.skin_names.size() && !model.skin_names[skin].empty() ? model.skin_names[skin]
-                   : skin                                                            ? "Skin " + std::to_string(skin)
-                                                                                     : std::string("Default");
-        };
-        if (ImGui::BeginCombo("Skin", skinLabel(state.model_skin).c_str()))
-        {
-            for (unsigned skin = 0; skin < std::max<std::size_t>(1, model.skin_families.size()); ++skin)
-            {
-                ImGui::PushID(int(skin));
-                if (ImGui::Selectable(skinLabel(skin).c_str(), skin == state.model_skin))
-                    set_scene_model_skin(a.scene, skin);
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
-        }
-        if (ImGui::Checkbox("Bones", &a.show_bones))
-            set_scene_model_bones(a.scene, a.show_bones);
-        if (ImGui::CollapsingHeader("Bodygroups", ImGuiTreeNodeFlags_DefaultOpen))
-        {
-            if (a.view->model->bodyparts.empty())
-                ImGui::TextDisabled("No declared bodygroups");
-            for (std::size_t part = 0; part < a.view->model->bodyparts.size(); ++part)
-            {
-                const auto &group = a.view->model->bodyparts[part];
-                ImGui::PushID(int(part));
-                auto &choice = a.model_bodies[unsigned(part)];
-                if (!group.models.empty())
-                    choice = std::min(choice, unsigned(group.models.size() - 1));
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextWrapped("%s", group.name.c_str());
-                hint(("Bodygroup " + std::to_string(part) + ", base " + std::to_string(group.base) + ", " +
-                      std::to_string(group.models.size()) + " choices. Preview selection only.")
-                         .c_str());
-                for (std::size_t body = 0; body < group.models.size(); ++body)
-                {
-                    const auto label = std::to_string(body);
-                    if (ImGui::GetContentRegionMax().x + ImGui::GetWindowPos().x - ImGui::GetItemRectMax().x >
-                        ImGui::GetFrameHeight() + ImGui::CalcTextSize(label.c_str()).x +
-                            2 * ImGui::GetStyle().ItemSpacing.x)
-                        ImGui::SameLine();
-                    if (ImGui::RadioButton(label.c_str(), choice == body))
-                    {
-                        choice = unsigned(body);
-                        set_scene_model_body(a.scene, unsigned(part), choice);
-                    }
-                    hint(group.models[body].empty() ? "Blank / hidden" : group.models[body].c_str());
-                }
-                if (group.models.empty())
-                    ImGui::TextDisabled("No models");
-                ImGui::PopID();
-            }
-        }
+        model_view_controls(a);
+        if (!a.collision_view && ImGui::CollapsingHeader("Bodygroups", ImGuiTreeNodeFlags_DefaultOpen))
+            model_bodygroups(a);
     }
     if (a.view->companion && ImGui::Checkbox("Show hands", &a.show_hands))
     {

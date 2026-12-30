@@ -1629,6 +1629,34 @@ bool icon_button(const char *id, Icon ic, const char *tip, bool active, Tone ton
     tooltip(tip);
     return pressed;
 }
+float toggle_switch_width()
+{
+    return M().control_h * 1.5f;
+}
+bool toggle_switch(const char *id, bool *on)
+{
+    auto *window = ImGui::GetCurrentWindow();
+    if (window->SkipItems)
+        return false;
+    const auto &t = T();
+    const float h = M().control_h, w = toggle_switch_width(), track = h * .75f;
+    const ImVec2 p(window->DC.CursorPos.x, window->DC.CursorPos.y + row_offset(h));
+    ImGui::ItemSize(ImVec2(w, line_height(h)));
+    const ImRect bb(p, {p.x + w, p.y + h});
+    bool hovered = false, held = false, changed = false;
+    if (behave(bb, window->GetID(id), &hovered, &held) && on)
+    {
+        *on = !*on;
+        changed = true;
+    }
+    const bool active = on && *on;
+    const float top = p.y + (h - track) * .5f, radius = track * .5f;
+    auto *d = window->DrawList;
+    d->AddRectFilled({p.x, top}, {p.x + w, top + track}, active ? t.accent : hovered ? t.hover : t.bg, radius);
+    d->AddCircleFilled({active ? p.x + w - radius : p.x + radius, top + radius}, radius * .75f,
+                       active ? t.bg : ImGui::GetColorU32(ImGuiCol_Text));
+    return changed;
+}
 bool icon_toggle(const char *id, Icon ic, bool *on, const char *tip, const char *chevron_popup)
 {
     auto *window = ImGui::GetCurrentWindow();

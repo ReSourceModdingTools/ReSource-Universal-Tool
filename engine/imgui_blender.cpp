@@ -3,6 +3,7 @@
 #include <array>
 #include <utility>
 #include "formats/imgui_blender.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -37,12 +38,12 @@ fs::path executable_dialog()
     dialog.lpstrFile = file.data();
     dialog.nMaxFile = static_cast<DWORD>(file.size());
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-    return GetOpenFileNameW(&dialog) ? fs::path(file.data()) : fs::path{};
+    return rsr::dialogs::open_file(&dialog) ? fs::path(file.data()) : fs::path{};
 }
 fs::path folder_dialog()
 {
     IFileOpenDialog *dialog = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+    if (FAILED(rsr::dialogs::create_open(&dialog)))
         throw Error("Cannot open Blender transfer folder picker");
     struct Release
     {

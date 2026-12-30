@@ -1,5 +1,6 @@
 // Project workspace and its capture fixtures, compiled as their own translation unit (was universal_project_ui.inl part 2).
 #define RUT_UNIVERSAL_TU_PROJECT
+#include "foundation/dialogs.hpp"
 #include "app/universal_internal.hpp"
 #include "app/universal_project_internal.hpp"
 #include "foundation/ui_tutorial.hpp"
@@ -2658,8 +2659,8 @@ bool project_workflow_leave(State &s, HWND owner)
 {
     if (!project_workflow_unsaved(s))
         return true;
-    const int answer = MessageBoxW(owner, L"The workflow options have unsaved changes. Save them first?", L"Project",
-                                   MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::message(owner, L"The workflow options have unsaved changes. Save them first?", L"Project",
+                                             MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDYES)
         project_workflow_save(s);
     return answer == IDYES || answer == IDNO;

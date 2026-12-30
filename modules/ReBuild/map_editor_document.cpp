@@ -1,4 +1,5 @@
 #include "map_editor_internal.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include <set>
 #include <tuple>
@@ -6103,7 +6104,7 @@ std::filesystem::path choose_path(bool save, const std::filesystem::path &existi
                                 L"Classic brush map (*.map)\0*.map\0\0";
     dialog.lpstrDefExt = L"rmap";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)) ? std::filesystem::path(path)
+    return (save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)) ? std::filesystem::path(path)
                                                                           : std::filesystem::path{};
 }
 std::string filename(const std::filesystem::path &p)

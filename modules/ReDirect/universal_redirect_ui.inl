@@ -995,7 +995,7 @@ std::string file_dialog(bool save, const std::string &current = {})
     o.nMaxFile = DWORD(p.size());
     o.lpstrFilter = L"ReDirect scene (*.rutseq.json)\0*.rutseq.json\0All files\0*.*\0\0";
     o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)))
+    if (!(save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)))
         return {};
     auto path = path_text(fs::path(p.data()), false);
     if (save && !path.ends_with(".rutseq.json"))

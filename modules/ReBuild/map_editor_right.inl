@@ -2961,7 +2961,7 @@ void model_browser_settings(State &s, ID3D11Device *device)
         dialog.lpstrFile = paths.data();
         dialog.nMaxFile = DWORD(paths.size());
         dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_ALLOWMULTISELECT | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-        if (GetOpenFileNameW(&dialog))
+        if (rsr::dialogs::open_file(&dialog))
         {
             std::vector<std::string> files;
             auto root = std::filesystem::path(paths.data());

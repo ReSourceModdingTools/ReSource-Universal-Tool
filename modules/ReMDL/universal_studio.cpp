@@ -1,6 +1,7 @@
 // ReMDL studio and conversion manifest pages, compiled as their own translation unit.
 #define RUT_UNIVERSAL_TU_STUDIO
 #include "app/universal_internal.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/rb_profile.hpp"
 #include "app/universal_redirect.hpp"
 #include "app/universal_efct_editor.hpp"

@@ -1,3 +1,4 @@
+#include "foundation/dialogs.hpp"
 #include "map_editor_internal.hpp"
 #include "modules/ReBuild/map_bsp_lump_read.hpp"
 

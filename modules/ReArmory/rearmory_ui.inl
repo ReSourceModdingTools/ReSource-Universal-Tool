@@ -906,8 +906,8 @@ bool leave_text(Ui &u, State &s, const char *question)
     settle_edits(u, s);
     if (u.textDirty && !tutorial_project(u))
     {
-        const int answer = MessageBoxW(GetActiveWindow(), wide(question).c_str(), L"ReArmory",
-                                       MB_YESNOCANCEL | MB_ICONQUESTION);
+        const int answer = rsr::dialogs::message(GetActiveWindow(), wide(question).c_str(), L"ReArmory",
+                                                 MB_YESNOCANCEL | MB_ICONQUESTION);
         if (answer != IDYES && answer != IDNO)
             return false;
         if (answer == IDYES)

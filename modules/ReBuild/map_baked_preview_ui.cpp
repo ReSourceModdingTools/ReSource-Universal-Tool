@@ -1,6 +1,7 @@
 // Original asynchronous compiler-lightmap inspector; no scene effect substitute.
 #include "modules/ReBuild/map_baked_preview_ui.hpp"
 #include "modules/ReBuild/map_panel_ui.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/core.hpp"
 #include "imgui.h"
 #include "modules/ReBuild/map_number_fields.hpp"
@@ -40,7 +41,7 @@ std::filesystem::path browse()
     dialog.lpstrFilter = L"Compiled baked Apex BSP (*.bsp)\0*.bsp\0\0";
     dialog.lpstrDefExt = L"bsp";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-    return GetOpenFileNameW(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
+    return rsr::dialogs::open_file(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
 }
 void check(HRESULT value, const char *why)
 {

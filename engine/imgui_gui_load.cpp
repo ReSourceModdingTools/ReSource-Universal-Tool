@@ -1,4 +1,5 @@
 // ReSearch frontend translation unit split from imgui_gui.cpp; shared types in imgui_gui_shared.hpp.
+#include "foundation/dialogs.hpp"
 #include "imgui_gui_shared.hpp"
 namespace rsr
 {
@@ -205,7 +206,7 @@ std::vector<fs::path> pick_files(HWND owner)
 {
     std::vector<fs::path> out;
     ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+    if (FAILED(rsr::dialogs::create_open(&dialog)))
         throw Error("Cannot open file picker");
     DWORD options = 0;
     dialog->GetOptions(&options);
@@ -254,7 +255,7 @@ fs::path pick_folder(HWND owner, const wchar_t *title, const fs::path &remember)
         }
     }
     IFileOpenDialog *dialog = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+    if (FAILED(rsr::dialogs::create_open(&dialog)))
         throw Error("Cannot open folder picker");
     struct Release
     {
@@ -325,7 +326,7 @@ bool research_confirm_close(HWND owner)
 {
     const auto *a = reinterpret_cast<App *>(GetWindowLongPtrW(owner, GWLP_USERDATA));
     return !a || !unsaved(*a) ||
-           MessageBoxW(owner, L"Discard staged package changes and close?", L"ReSearch", MB_YESNO | MB_ICONQUESTION) ==
+           rsr::dialogs::message(owner, L"Discard staged package changes and close?", L"ReSearch", MB_YESNO | MB_ICONQUESTION) ==
                IDYES;
 }
 void load(App &a, std::vector<fs::path> paths, bool editor, bool append)

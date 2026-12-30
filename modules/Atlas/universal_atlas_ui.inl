@@ -1098,11 +1098,11 @@ bool confirm_close(HWND owner)
             found = i;
     if (found < 0)
         return true;
-    const int answer = MessageBoxW(owner,
-                                   (L"The sheet " + wide(sheet_name(s, found)) +
-                                    L" is not exported as it is now. Go back and export it?")
-                                       .c_str(),
-                                   L"Atlas", MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::message(owner,
+                                             (L"The sheet " + wide(sheet_name(s, found)) +
+                                              L" is not exported as it is now. Go back and export it?")
+                                                 .c_str(),
+                                             L"Atlas", MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDNO)
         return true;
     if (answer == IDYES)

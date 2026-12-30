@@ -35,7 +35,7 @@ inline std::string seq_map_pick_file(const std::string &current = {})
     o.lpstrFilter = rsr::map::map_open_filter;
     o.lpstrTitle = L"Open a map";
     o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-    if (!GetOpenFileNameW(&o))
+    if (!rsr::dialogs::open_file(&o))
         return {};
     return path_text(fs::path(p.data()), false);
 }

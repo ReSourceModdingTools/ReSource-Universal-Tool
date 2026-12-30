@@ -973,8 +973,8 @@ bool shader_parameters_of_material(const State &s, const ShaderWorkspace &w)
 }
 int shader_parameters_question(HWND owner)
 {
-    return MessageBoxW(owner, L"The changed parameters are not saved. Save them first?", L"ReShader",
-                       MB_YESNOCANCEL | MB_ICONQUESTION);
+    return rsr::dialogs::message(owner, L"The changed parameters are not saved. Save them first?", L"ReShader",
+                                 MB_YESNOCANCEL | MB_ICONQUESTION);
 }
 /* Closing RUT with changed parameters. Saving runs as a job, so RUT stays open and shows the page. */
 bool shader_parameters_confirm_close(HWND owner)

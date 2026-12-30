@@ -2592,9 +2592,9 @@ bool confirm_close(HWND owner)
             language = lang;
     if (language.empty())
         return true;
-    const int answer = MessageBoxW(owner,
-                                   (L"The edits for " + wide(language) + L" are not written to a file. Write them first?").c_str(),
-                                   L"ReLocalize", MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::message(owner,
+                                             (L"The edits for " + wide(language) + L" are not written to a file. Write them first?").c_str(),
+                                             L"ReLocalize", MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDNO)
         return true;
     if (answer == IDYES)

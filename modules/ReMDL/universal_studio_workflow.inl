@@ -212,7 +212,7 @@ bool studio_confirm_close_qcs(HWND owner)
     if (std::none_of(workflow.documents.begin(), workflow.documents.end(),
                      [](const auto &item) { return item.second.dirty; }))
         return true;
-    const int choice = MessageBoxW(owner, L"Save edited QC files before closing?", L"ReMDL unsaved QC files",
+    const int choice = rsr::dialogs::message(owner, L"Save edited QC files before closing?", L"ReMDL unsaved QC files",
                                    MB_YESNOCANCEL | MB_ICONWARNING);
     if (choice == IDCANCEL)
         return false;
@@ -233,7 +233,7 @@ bool studio_confirm_close_qcs(HWND owner)
     }
     catch (const std::exception &error)
     {
-        MessageBoxW(owner, wide(error.what()).c_str(), L"ReMDL could not save the QC", MB_OK | MB_ICONERROR);
+        rsr::dialogs::message(owner, wide(error.what()).c_str(), L"ReMDL could not save the QC", MB_OK | MB_ICONERROR);
         return false;
     }
     return true;

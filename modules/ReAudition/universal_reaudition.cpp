@@ -1,5 +1,6 @@
 // ReAudition page and the embedded map editor host, compiled as their own translation unit.
 #define RUT_UNIVERSAL_TU_AUDIO
+#include "foundation/dialogs.hpp"
 #include "app/universal_internal.hpp"
 #include "foundation/job_log.hpp"
 #include "app/universal_redirect.hpp"

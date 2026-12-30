@@ -10,8 +10,8 @@ bool confirmReplace(HWND owner)
 {
     if (!unsavedWork())
         return true;
-    const int answer = MessageBoxW(owner, L"The preview settings have unsaved changes. Save them first?", L"ReAudition",
-                                   MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::message(owner, L"The preview settings have unsaved changes. Save them first?", L"ReAudition",
+                                             MB_YESNOCANCEL | MB_ICONQUESTION);
     return answer == IDYES ? saveStudio() : answer == IDNO;
 }
 void tutorialSound()

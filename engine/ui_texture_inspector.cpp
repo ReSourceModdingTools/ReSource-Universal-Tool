@@ -1,5 +1,6 @@
 // S4 Texture inspector (ui3 design 3.8) and the S4 headless self-test.
 #include "engine/ui_texture_inspector.hpp"
+#include "foundation/dialogs.hpp"
 #include "foundation/core.hpp"
 #include "formats/atlas.hpp"
 #include "formats/scratch.hpp"
@@ -551,8 +552,8 @@ std::filesystem::path pick_path(bool folder, const std::wstring &name, const wch
     const bool own = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
     std::filesystem::path out;
     ComPtr<IFileDialog> dlg;
-    if (SUCCEEDED(folder ? CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))
-                         : CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
+    if (SUCCEEDED(folder ? rsr::dialogs::create_open(&dlg)
+                         : rsr::dialogs::create_save(&dlg)))
     {
         DWORD o = 0;
         dlg->GetOptions(&o);

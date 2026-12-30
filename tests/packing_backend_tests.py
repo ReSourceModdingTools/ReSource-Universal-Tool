@@ -150,6 +150,9 @@ try:
     check(saved['errors'] and saved['contents'] == worked(saved, action='validate')['contents'], 'a saved list is unchanged')
     opened = worked(saved, action='open', path=str(ready_root / 'list.json'))
     check(opened['contents'] == saved['contents'], 'and after it was opened')
+    check(opened['manifestPath'] == saved['manifestPath'] == str(ready_root / 'list.json'), 'and the file it came from is known')
+    text = worked(opened, action='open', path=put(WORK, 'text.json', (ready_root / 'list.json').read_text()), edit=True)
+    check(text['manifestPath'] == saved['manifestPath'], 'also after an edit of its text')
     opened['entries'][0]['fields']['$guid'] = '0x5'
     failed = worked(opened, action='open', path=str(ready_root / 'missing.json'))
     check(failed['status'].startswith('Error') and failed['contents'] != saved['contents'], 'an edit is seen, also after a failure')

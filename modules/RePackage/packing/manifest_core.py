@@ -1088,11 +1088,14 @@ def run(state, request, *, map_io=map):
     elif action == 'discover':
         discover(state, map_io=map_io)
     elif action == 'open':
+        listed = state.get('manifestPath', '') if request.get('edit') else str(request['path'])
         state = open_manifest(state, request['path'], map_io=map_io)
+        state['manifestPath'] = listed  # The file the user saves to; an edit of the text comes from a file of the window.
         discover(state, map_io=map_io)
     elif action == 'save':
         output = Path(request['path'])
         _replace_json(output, _manifest_data(state))  # Problems only stop a build; unfinished work is saved too.
+        state['manifestPath'] = str(output)
         state['status'] = 'Saved ' + str(output)
         # A list names its files by their path in the asset folder, so these would be gone when it is opened again.
         state['messages'] += [

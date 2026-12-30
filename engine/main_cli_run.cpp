@@ -19,6 +19,7 @@
 #include "foundation/resource_pool.hpp"
 #include <wrl/client.h>
 #include "formats/atlas.hpp"
+#include "modules/ReDesign/camo/camo_design.hpp"
 #include "engine/scene_view.hpp"
 #include "foundation/universal.hpp"
 #include "formats/contextual_export.hpp"
@@ -1161,6 +1162,7 @@ void self_test()
     check_family("animation-preview", test_animation_preview);
     check_family("audio", test_audio);
     check_family("atlas", test_atlas);
+    check_family("camo design", test_camo_design);
     check_family("settings", test_settings);
     check_family("game-material-packages", test_game_material_packages);
     check_family("material-references", test_material_references);
@@ -1241,7 +1243,7 @@ int run(Options o)
                "Module groups: [--project FILE] GROUP [ARGUMENTS] (GROUP --help for usage)\n  project pipeline maps "
                    "audio research porting models studio shaders materials material-buffer shader-native\n  "
                    "shader-design atlas particles packing rui rui-project conversion-batch catalog native-analysis "
-                   "\n  menu-lighting runtime-diagnostics source-bloom source-customization\n"
+                   "\n  menu-lighting runtime-diagnostics source-bloom source-customization camos\n"
                    "  redeploy plugins relocalize rearmory cleanup sequence interact efct-edit source-exposure\n"
                "Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is forensic data, not "
                "conversion-ready.\n";

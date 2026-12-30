@@ -771,7 +771,6 @@ void enqueue(State &s, std::vector<std::string> args, bool recordInProject)
     }
     s.queue.push_back(std::move(job));
 }
-#include "modules/RePaint/universal_repaint_outputs.inl"
 void tick(State &s)
 {
     {
@@ -796,10 +795,7 @@ void tick(State &s)
         s.declaredOutput.clear();
     }
     if (s.activeSystem)
-    {
-        repaint::verify(s);
         systems::finished(s);
-    }
     job_queue::drop_cancelled(s, [&](const State::QueuedJob &job) {
         std::scoped_lock lock(s.mutex);
         s.reports[job.page].clear();
@@ -1495,8 +1491,7 @@ constexpr ShellModule kShellModules[] = {
     {ui::Module::ModelConverter, ModelsPage, "Converter", "converter",
      "A list of files to convert; each job writes its own output", Drops::Routed},
     {ui::Module::ReShader, ShadersPage, "ReShader", "reshader", shader_design_confirm_close, Drops::Routed},
-    {ui::Module::RePaint, RePaintPage, "RePaint", "repaint",
-     "Choices for the next camo; each job writes its own output"},
+    {ui::Module::RePaint, RePaintPage, "RePaint", "repaint", camo::confirm_close, Drops::Own},
     {ui::Module::ReDesign, MaterialsPage, "ReDesign", "redesign", material_designer_confirm_close, Drops::Routed},
     {ui::Module::Buffers, BuffersPage, "Buffers", "buffers", shader_parameters_confirm_close, Drops::Routed},
     {ui::Module::Atlas, AtlasPage, "Atlas", "atlas", AtlasWorkspace::confirm_close, Drops::Routed},
@@ -1545,7 +1540,8 @@ int shell_module_by_brand(std::string_view brand)
         {/*kRenamed*/ "rebuilder", "rebuild"},  {/*kRenamed*/ "reverberate", "reaudition"},
         {/*kRenamed*/ "sequence", "redirect"},  {/*kRenamed*/ "squirrel", "rewire"},
         {/*kRenamed*/ "interact", "reinterface"}, {/*kRenamed*/ "reconnect", "reinterface"},
-        {"nativerui", "reinterface"},           {/*kRenamed*/ "replug", "redeploy"}};
+        {"nativerui", "reinterface"},           {/*kRenamed*/ "replug", "redeploy"},
+        {"repaint", "redesign"},                {"atlas", "redesign"}};
     for (const auto &[legacy, current] : kRenamedBrands)
         if (brand == legacy)
             brand = current;
@@ -1601,11 +1597,12 @@ Drops page_drops(int page)
     return page == HomePage ? Drops::None : kShellModules[int(page_module(page))].drops;
 }
 /* Listed module whose workspace shows a page: a report lane shows in RePort, Game RUI and Prompts in ReInterface,
-   the Parameters page in ReShader. */
+   the Parameters page in ReShader, the camo and sheet pages in ReDesign. */
 ui::Module page_host(int page)
 {
     return page == NativeRuiPage || page == ReConnectPage ? ui::Module::ReInterface
            : page == BuffersPage                          ? ui::Module::ReShader
+           : page == RePaintPage || page == AtlasPage     ? ui::Module::ReDesign
                                                           : page_module(page);
 }
 /* ui::Module::Count stands for the Home launcher, which is not a module. */
@@ -2777,7 +2774,7 @@ void property_field(State &s, const V &f)
     ImGui::Dummy({0, m.space_xs});
 }
 #include "modules/RePort/report_models_ui.inl"
-#include "modules/RePaint/universal_repaint_ui.inl"
+#include "modules/ReDesign/redesign_tabs.inl"
 #include "foundation/universal_steam_libraries.inl"
 
 
@@ -2815,6 +2812,7 @@ bool universal_command(const std::vector<std::string> &args)
                       "runtime-diagnostics",
                       "source-bloom",
                       "source-customization",
+                      "camos",
                       "redeploy",
                       "tf2port",
                       "plugins",
@@ -3456,6 +3454,7 @@ void universal_shutdown()
     }
     shutdown_embedded_editors();
     AtlasWorkspace::shutdown();
+    camo::shutdown();
     EfctEditorWorkspace::shutdown();
     rearmory::shutdown();
     PackingOriginal::shutdown();
@@ -3487,7 +3486,7 @@ bool universal_capture_loading()
            (state().page == AudioPage && reaudition_capture_loading()) ||
            (state().page == MapEditorPage && map_editor_capture_loading()) ||
            (state().page == MaterialsPage && material_designer_loading()) ||
-           (state().page == RePaintPage && repaint::loading()) ||
+           (state().page == RePaintPage && camo::loading()) ||
            (state().page == AtlasPage && AtlasWorkspace::busy()) ||
            (state().page == ProjectPage && !project_capture_demo() && project_capture_loading()) ||
            ((state().page == NativeRuiPage || state().page == RuiEditorPage) &&
@@ -3507,7 +3506,7 @@ bool universal_capture_ready()
            (s.page != ReLocalizePage || !reloc_ui::loading()) && (s.page != ReArmoryPage || !rearmory::loading()) &&
            (s.page != AudioPage || !reaudition_capture_loading()) &&
            (s.page != MapEditorPage || !map_editor_capture_loading()) &&
-           (s.page != MaterialsPage || !material_designer_loading()) && (s.page != RePaintPage || !repaint::loading());
+           (s.page != MaterialsPage || !material_designer_loading()) && (s.page != RePaintPage || !camo::loading());
 }
 void universal_settings()
 {
@@ -3868,7 +3867,7 @@ bool universal_capture_page(const std::string &name)
             AtlasWorkspace::captureRequested = true;
         }
         if (entry.page == RePaintPage)
-            repaint::sample(s);
+            camo::capture_sample(s);
         if (entry.page == ReDirectPage)
             skit::capture_sample(s);
         if (entry.page == ReConnectPage)
@@ -3934,6 +3933,7 @@ void universal_navigation()
         {
             registered = true;
             register_hibernation_services();
+            redesign_palette_tabs();
         }
     }
     if (!switch_stress_active)
@@ -4270,7 +4270,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         switch (page)
         {
         case RePaintPage:
-            repaint::draw(s);
+            camo::draw(s);
             break;
         case ReDirectPage:
             skit::draw(s);

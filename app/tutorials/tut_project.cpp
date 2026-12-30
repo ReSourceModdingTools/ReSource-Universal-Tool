@@ -137,7 +137,7 @@ RSR_TUTORIAL("project.start", "project", "Start here: your first project",
         .missing(kCanvas);
 
     t.step("A tool is a node too",
-           "This node is a tool job. The Atlas tool read the pictures at its left and combined them into 1 bigger "
+           "This node is a tool job. The Sheets tool read the pictures at its left and combined them into 1 bigger "
            "picture.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
@@ -174,7 +174,7 @@ RSR_TUTORIAL("project.start", "project", "Start here: your first project",
         .target("project.node.j:icons")
         .focus("project.canvas")
         .focus("project.node.a:key")
-        .action("Drag the end of the icon_key.png wire off the Atlas node and release it over an empty place.")
+        .action("Drag the end of the icon_key.png wire off the Sheets node and release it over an empty place.")
         .missing(kCanvas)
         .on_state("project.wire.cut")
         .request("project.disconnect", "a:key>j:icons");
@@ -195,7 +195,7 @@ RSR_TUTORIAL("project.start", "project", "Start here: your first project",
         .focus("project.canvas")
         .focus("project.node.a:key")
         .focus("project.node.j:icons")
-        .action("Drag from the dot at the right of icon_key.png to the Atlas node.")
+        .action("Drag from the dot at the right of icon_key.png to the Sheets node.")
         .missing(kCanvas)
         .on_state("project.wire.connected")
         .request("project.connect", "a:key>j:icons");
@@ -279,7 +279,7 @@ RSR_TUTORIAL("project.graph", "project", "Move around the graph",
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
         .target("project.node.j:icons")
         .focus("project.canvas")
-        .action("Click this Atlas node.")
+        .action("Click this Sheets node.")
         .missing(kCanvas)
         .on_state("project.job.selected")
         .request("project.select", "j:icons");
@@ -363,7 +363,7 @@ RSR_TUTORIAL("project.wires", "project", "Connect and disconnect",
         .focus("project.canvas")
         .focus("project.node.a:heart")
         .focus("project.node.j:icons")
-        .action("Drag from the dot at the right of icon_heart.png to the Atlas node that made icons.dds.")
+        .action("Drag from the dot at the right of icon_heart.png to the Sheets node that made icons.dds.")
         .missing(kCanvas)
         .on_state("project.wire.connected")
         .request("project.connect", "a:heart>j:icons");
@@ -373,7 +373,7 @@ RSR_TUTORIAL("project.wires", "project", "Connect and disconnect",
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
         .target("project.canvas")
-        .action("Click the wire from icon_heart.png to the Atlas node.")
+        .action("Click the wire from icon_heart.png to the Sheets node.")
         .missing(kCanvas)
         .on_state("project.wire.selected");
 
@@ -408,7 +408,7 @@ RSR_TUTORIAL("project.wires", "project", "Connect and disconnect",
         .missing(kCanvas);
 
     t.step("Fixed wires",
-           "Some wires cannot be moved. They are thinner and end in a small bar. The Atlas tool writes to a folder "
+           "Some wires cannot be moved. They are thinner and end in a small bar. The Sheets tool writes to a folder "
            "and picks the file names itself, so its output wires are fixed. Point at a wire to read why.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
@@ -797,7 +797,7 @@ RSR_TUTORIAL("project.add", "project", "Your own project",
            "appears in the graph.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
-        .target("project.add.Atlas")
+        .target("project.add.Sheets")
         .focus("kit.search.##add-search")
         .missing(kLeft);
 
@@ -806,10 +806,10 @@ RSR_TUTORIAL("project.add", "project", "Your own project",
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
         .target("kit.search.##add-search")
-        .action("Type atlas in the field.")
+        .action("Type sheets in the field.")
         .missing(kLeft)
         .on_edit()
-        .type("kit.search.##add-search", "atlas");
+        .type("kit.search.##add-search", "sheets");
 
     t.step("Clear the search",
            "Empty the field to see all tools again.")

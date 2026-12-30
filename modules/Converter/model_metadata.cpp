@@ -699,6 +699,31 @@ StaticModelMaterials static_model_materials(std::span<const std::uint8_t> studio
     }
     return out;
 }
+std::vector<unsigned> static_model_drawn_columns(std::span<const std::uint8_t> studio)
+{
+    const Reader reader{View{studio}};
+    reader.v.require(0, 548);
+    if (reader.v.u32(0) != 0x54534449 || reader.v.u32(4) != 54 || reader.v.u32(80) != studio.size())
+        throw Error("Expected a complete classic S3 RMDL54 header");
+    constexpr U part_size = 16, model_size = 136, mesh_size = 92;
+    std::vector<unsigned> out;
+    const U parts = reader.count(236), part_table = reader.table(0, 240, parts, part_size);
+    for (U p = 0; p < parts; ++p)
+    {
+        const U part = part_table + p * part_size, models = reader.count(part + 4),
+                model_table = reader.table(part, part + 12, models, model_size);
+        for (U m = 0; m < models; ++m)
+        {
+            const U model = model_table + m * model_size, meshes = reader.count(model + 76),
+                    mesh_table = reader.table(model, model + 80, meshes, mesh_size);
+            for (U k = 0; k < meshes; ++k)
+                out.push_back(reader.v.u32(mesh_table + k * mesh_size));
+        }
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
 PreviewVec3 model_lighting_origin(std::span<const std::uint8_t> studio)
 {
     const Reader reader{View{studio}};

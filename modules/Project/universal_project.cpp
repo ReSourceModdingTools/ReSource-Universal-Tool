@@ -2441,7 +2441,7 @@ constexpr ProjectAddTool kProjectAddTools[] = {{"Import", pui::Icon::Download, n
                                                {"Model conversion", pui::Icon::RePort, "models", pui::Module::RePort},
                                                {"Shader conversion", pui::Icon::RePort, "shaders", pui::Module::RePort},
                                                {"Material conversion", pui::Icon::RePort, "materials", pui::Module::RePort},
-                                               {"Atlas", pui::Icon::Atlas, "atlas", pui::Module::Atlas},
+                                               {"Sheets", pui::Icon::Atlas, "atlas", pui::Module::Atlas},
                                                {"ReIgnite", pui::Icon::ReIgnite, "particles", pui::Module::ReIgnite},
                                                {"RePackage", pui::Icon::RePackage, "packing", pui::Module::RePackage},
                                                {"Export", pui::Icon::Upload, "retriever", pui::Module::ReSearch},
@@ -2557,7 +2557,9 @@ void project_left(State &s, ProjectUi &v, bool busy)
     ImGui::BeginDisabled(busy);
     for (auto &tool : kProjectAddTools)
     {
-        if (v.addFilter[0] && !ImStristr(tool.label, nullptr, v.addFilter, nullptr))
+        // The id of the tool also finds it: it keeps the name a module had before.
+        if (v.addFilter[0] && !ImStristr(tool.label, nullptr, v.addFilter, nullptr) &&
+            !(tool.tool && ImStristr(tool.tool, nullptr, v.addFilter, nullptr)))
             continue;
         if (shown++ % 2)
             ImGui::SameLine(0, m.space_s);

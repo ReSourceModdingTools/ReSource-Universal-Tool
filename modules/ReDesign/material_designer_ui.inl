@@ -346,7 +346,7 @@ void redesign_caption(char *out, size_t size, const char *role)
     if (out[0] >= 'a' && out[0] <= 'z')
         out[0] = char(out[0] - 32);
     if (!std::strcmp(out, "Ao"))
-        std::snprintf(out, size, "AO");
+        std::snprintf(out, size, "Ambient occlusion");
 }
 void redesign_slot_strip(ShaderWorkspace &w, const std::vector<DesignSlot> &slots, float height)
 {
@@ -501,6 +501,188 @@ void redesign_slot_strip(ShaderWorkspace &w, const std::vector<DesignSlot> &slot
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
+/* A flag word of the render state. The JSON holds it as "0x6" or as a number; it is written back the way it came. */
+std::optional<std::uint64_t> redesign_state_word(const V &state, const char *key)
+{
+    if (!state.IsObject() || !state.HasMember(key))
+        return {};
+    const auto &v = state[key];
+    if (v.IsUint64())
+        return v.GetUint64();
+    if (!v.IsString() || !v.GetStringLength())
+        return {};
+    char *end = nullptr;
+    const auto word = std::strtoull(v.GetString(), &end, 0);
+    if (*end)
+        return {};
+    return word;
+}
+/* The numbers of a parameter; empty when its text holds none. */
+std::vector<double> redesign_parameter(std::string_view text)
+{
+    std::vector<double> out;
+    while (!text.empty())
+    {
+        const auto from = text.find_first_not_of(" ,\t");
+        if (from == text.npos)
+            break;
+        text.remove_prefix(from);
+        const std::string word(text.substr(0, text.find_first_of(" ,\t")));
+        text.remove_prefix(word.size());
+        char *end = nullptr;
+        const double value = word == "true" ? 1 : word == "false" ? 0 : std::strtod(word.c_str(), &end);
+        if (end && (*end || end == word.c_str()))
+            return {};
+        out.push_back(value);
+    }
+    return out;
+}
+/* The edited material as a look for the game material it started from. */
+MaterialPreviewOverride redesign_override(ShaderWorkspace &w, std::uint64_t material)
+{
+    MaterialPreviewOverride look;
+    look.material = material;
+    for (const auto &texture : w.textures)
+        if (texture.enabled && !texture.dds.empty() && texture.slot >= 0)
+            look.textures.push_back({unsigned(texture.slot), path_utf8(texture.dds), nullptr, false});
+    const auto add = [&](const char *name, const char *text) {
+        if (auto values = redesign_parameter(text); !values.empty())
+            look.parameters.push_back({name, std::move(values)});
+    };
+    // Without a file the fields are the empty layout of the shader, so only what was typed counts.
+    if (shader_has_fields(w) && !shader_value(state(), "uber").empty())
+    {
+        for (const auto &field : w.uberDoc["fields"].GetArray())
+            if (field.HasMember("name") && field["name"].IsString())
+                add(field["name"].GetString(), shader_uber_value(w, field));
+    }
+    else if (w.edits.IsObject())
+        for (auto edit = w.edits.MemberBegin(); edit != w.edits.MemberEnd(); ++edit)
+            if (edit->value.IsString())
+                add(edit->name.GetString(), edit->value.GetString());
+    J now, was;
+    now.Parse(w.renderState.c_str());
+    was.Parse(w.reference.c_str());
+    if (!now.HasParseError() && !was.HasParseError())
+    {
+        const auto flags = redesign_state_word(now, "rasterizerFlags"), before = redesign_state_word(was, "rasterizerFlags");
+        if (flags && flags != before)
+            look.cull = material_rasterizer_cull(std::uint16_t(*flags));
+    }
+    return look;
+}
+/* The live material on a sphere (mesh 0) or cube (1), or on a model that uses it. Shared by the short and the full view. */
+void redesign_preview(ShaderWorkspace &w, const std::vector<DesignSlot> &slots, ImVec2 at, ImVec2 area, int mesh,
+                      const MaterialPreviewRequest *model = nullptr)
+{
+    const int n = int(slots.size());
+    w.avg.reset();
+    shader_update_tint(w);
+    ImVec4 tint = w.ballTint;
+    if (w.materialTab == 1)
+    {
+        float c[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto &v = w.fields["tint" + std::to_string(i)];
+            c[i] = v.empty() ? 1.f : float(std::atof(v.c_str()));
+        }
+        tint.x *= c[0];
+        tint.y *= c[1];
+        tint.z *= c[2];
+    }
+    /* A material that starts from a game material is drawn by the game's shader, with the user's textures, parameters
+       and culling in it. Without one there is no shader to draw with, so the texture renderer shows the textures. */
+    MaterialPreviewRequest native;
+    auto *ref = w.materialTab == 0 ? shader_current_reference(w) : nullptr;
+    if (ref && model)
+        native = *model;
+    if (ref && (model || shader_native_request(
+                             *ref, mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere, native)))
+    {
+        if (auto look = redesign_override(w, ref->guid); look.textures.size() + look.parameters.size() + look.cull)
+            native.overrides.push_back(std::move(look));
+        ImGui::SetCursorScreenPos(at);
+        shader_live_view("design-native", native, w.orbit, w.light, area, false);
+        ImGui::SetCursorScreenPos({at.x, at.y + area.y});
+        ImGui::Dummy({0, 0});
+    }
+    else
+    {
+        static ShaderPreviewView pv;
+        ShaderMaterialPreview mp;
+        mp.shape = mesh;
+        mp.closeup = true;
+        for (int i = 0; i < n; ++i)
+        {
+            const std::string role = slots[i].role;
+            auto &path = *slots[i].path;
+            if (path.empty() ||
+                (slots[i].texture >= 0 && !w.textures[slots[i].texture].enabled))
+                continue;
+            if (role == "albedo" && mp.albedo.empty())
+                mp.albedo = path;
+            else if (role == "normal")
+                mp.normal = path;
+            else if (role == "gloss")
+                mp.gloss = path;
+            else if (role == "specular" || role == "spec")
+                mp.spec = path;
+            else if (role == "ao")
+                mp.ao = path;
+        }
+        mp.tint[0] = tint.x / .72f;
+        mp.tint[1] = tint.y / .70f;
+        mp.tint[2] = tint.z / .67f;
+        mp.gloss_scale = std::clamp(w.ballGloss / .45f, .2f, 2.f);
+        if (!mp.albedo.empty())
+            mp.gloss_scale = 1.f;
+        shader_preview_update(pv, mp, "Material preview");
+        ImGui::SetCursorScreenPos(at);
+        shader_preview_draw("design-ball", pv, area);
+    }
+}
+/* Points w.view at the texture of the chosen slot. False while the slot has none, or its game texture is still read. */
+bool redesign_sync_view(ShaderWorkspace &w, const std::vector<DesignSlot> &slots)
+{
+    const int n = int(slots.size());
+    const std::string *path = n ? slots[w.slot].path : nullptr;
+    char caption[40];
+    redesign_caption(caption, sizeof(caption), n ? slots[w.slot].role : "texture");
+    /* A slot without an assigned file inspects the reference's game texture once a thumbnail worker has read it. */
+    const std::uint64_t guid = n && path && path->empty() ? slots[w.slot].guid : 0;
+    std::shared_ptr<const std::vector<std::uint8_t>> gameDds;
+    if (guid)
+    {
+        auto &c = *w.gameTextures;
+        std::scoped_lock lock(c.results);
+        if (const auto it = c.dds.find(guid); it != c.dds.end())
+            gameDds = it->second;
+    }
+    const std::string identity = gameDds ? "game-texture:" + shader_guid_text(guid) : path ? *path : std::string{};
+    if (!gameDds && (!path || path->empty()))
+        return false;
+    if (identity != w.viewPath || w.viewName != caption)
+    {
+        w.viewPath = identity;
+        w.view = ui::TextureView{};
+        w.viewName = caption;
+        w.view.name = w.viewName.c_str();
+        if (gameDds)
+        {
+            w.view.key = shader_game_thumb_key(guid);
+            w.view.source.dds = gameDds;
+            w.view.source.label = shader_game_texture_name(w, guid);
+        }
+        else
+        {
+            w.view.key = shader_thumb_key(w, *path);
+            w.view.source.file = path_utf8(*path);
+            w.view.source.label = *path;
+        }
+    }
+    return true;
+}
 void redesign_centre(State &s, ShaderWorkspace &w, ImVec2 size)
 {
     const auto &m = ui::met();
@@ -517,21 +699,6 @@ void redesign_centre(State &s, ShaderWorkspace &w, ImVec2 size)
     const int n = int(slots.size());
     if (w.slot >= n)
         w.slot = n ? n - 1 : 0;
-    w.avg.reset();
-    shader_update_tint(w);
-    ImVec4 tint = w.ballTint;
-    if (w.materialTab == 1)
-    {
-        float c[4];
-        for (int i = 0; i < 4; ++i)
-        {
-            const auto &v = w.fields["tint" + std::to_string(i)];
-            c[i] = v.empty() ? 1.f : float(std::atof(v.c_str()));
-        }
-        tint.x *= c[0];
-        tint.y *= c[1];
-        tint.z *= c[2];
-    }
     // Leave room for the inspector channels, export controls and histogram on smaller displays.
     const bool inspecting = n && (!slots[w.slot].path->empty() || slots[w.slot].guid);
     const float half = std::floor(size.x * .5f);
@@ -545,59 +712,8 @@ void redesign_centre(State &s, ShaderWorkspace &w, ImVec2 size)
     {
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         const ImRect bb = shader_stage("##stage", w, {ballW, topH});
-        const bool authored = std::any_of(slots.begin(), slots.end(), [&](const DesignSlot &slot) {
-            return !slot.path->empty() &&
-                   (slot.texture < 0 || w.textures[slot.texture].enabled);
-        });
-        /* A game reference with no authored textures yet renders through the native game shader path; authored
-           textures use the texture renderer. */
-        MaterialPreviewRequest native;
-        auto *ref = w.materialTab == 0 ? shader_current_reference(w) : nullptr;
-        if (!authored && ref &&
-            shader_native_request(*ref, w.mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere,
-                                  native))
-        {
-            ImGui::SetCursorScreenPos({bb.Min.x, bb.Min.y + m.header_h});
-            const ImVec2 area{ballW, topH - m.header_h - m.chip_h - m.space_m * 2};
-            const ImVec2 at = ImGui::GetCursorScreenPos();
-            shader_live_view("design-native", native, w.orbit, w.light, area, false);
-            ImGui::SetCursorScreenPos({at.x, at.y + area.y});
-            ImGui::Dummy({0, 0});
-        }
-        else
-        {
-            static ShaderPreviewView pv;
-            ShaderMaterialPreview mp;
-            mp.shape = w.mesh;
-            mp.closeup = true;
-            for (int i = 0; i < n; ++i)
-            {
-                const std::string role = slots[i].role;
-                auto &path = *slots[i].path;
-                if (path.empty() ||
-                    (slots[i].texture >= 0 && !w.textures[slots[i].texture].enabled))
-                    continue;
-                if (role == "albedo" && mp.albedo.empty())
-                    mp.albedo = path;
-                else if (role == "normal")
-                    mp.normal = path;
-                else if (role == "gloss")
-                    mp.gloss = path;
-                else if (role == "specular" || role == "spec")
-                    mp.spec = path;
-                else if (role == "ao")
-                    mp.ao = path;
-            }
-            mp.tint[0] = tint.x / .72f;
-            mp.tint[1] = tint.y / .70f;
-            mp.tint[2] = tint.z / .67f;
-            mp.gloss_scale = std::clamp(w.ballGloss / .45f, .2f, 2.f);
-            if (!mp.albedo.empty())
-                mp.gloss_scale = 1.f;
-            shader_preview_update(pv, mp, "Material preview");
-            ImGui::SetCursorScreenPos({bb.Min.x, bb.Min.y + m.header_h});
-            shader_preview_draw("design-ball", pv, {ballW, topH - m.header_h - m.chip_h - m.space_m * 2});
-        }
+        redesign_preview(w, slots, {bb.Min.x, bb.Min.y + m.header_h},
+                         {ballW, topH - m.header_h - m.chip_h - m.space_m * 2}, w.mesh);
         ImGui::SetCursorScreenPos({origin.x + m.space_m, origin.y + m.space_s});
         static const char *const meshes[] = {"Sphere", "Cube"};
         static const ui::Icon icons[] = {ui::Icon::Sphere, ui::Icon::Cube};
@@ -648,41 +764,10 @@ void redesign_centre(State &s, ShaderWorkspace &w, ImVec2 size)
         auto *d = ImGui::GetWindowDrawList();
         const ImVec2 p = ImGui::GetCursorScreenPos();
         d->AddLine(p, {p.x, p.y + topH}, t.line);
-        const std::string *path = n ? slots[w.slot].path : nullptr;
         char caption[40];
         redesign_caption(caption, sizeof(caption), n ? slots[w.slot].role : "texture");
-        /* A slot without an assigned file inspects the reference's game texture once a thumbnail worker has read it. */
-        const std::uint64_t guid = n && path && path->empty() ? slots[w.slot].guid : 0;
-        std::shared_ptr<const std::vector<std::uint8_t>> gameDds;
-        if (guid)
+        if (redesign_sync_view(w, slots))
         {
-            auto &c = *w.gameTextures;
-            std::scoped_lock lock(c.results);
-            if (const auto it = c.dds.find(guid); it != c.dds.end())
-                gameDds = it->second;
-        }
-        const std::string identity = gameDds ? "game-texture:" + shader_guid_text(guid) : path ? *path : std::string{};
-        if (gameDds || (path && !path->empty()))
-        {
-            if (identity != w.viewPath || w.viewName != caption)
-            {
-                w.viewPath = identity;
-                w.view = ui::TextureView{};
-                w.viewName = caption;
-                w.view.name = w.viewName.c_str();
-                if (gameDds)
-                {
-                    w.view.key = shader_game_thumb_key(guid);
-                    w.view.source.dds = gameDds;
-                    w.view.source.label = shader_game_texture_name(w, guid);
-                }
-                else
-                {
-                    w.view.key = shader_thumb_key(w, *path);
-                    w.view.source.file = path_utf8(*path);
-                    w.view.source.label = *path;
-                }
-            }
             const float inspectorH = std::max(topH, 320 * m.scale);
             const float scrollbar = ImGui::GetStyle().ScrollbarSize;
             const float inspectorW = std::max(450 * m.scale, size.x - ballW - (topH < inspectorH ? scrollbar : 0.f));
@@ -762,6 +847,31 @@ void md_shader_source(State &s, ShaderWorkspace &w)
     }
     ImGui::Dummy({0, m.space_xs});
 }
+/* The tint of a particle material. */
+void redesign_tint(ShaderWorkspace &w)
+{
+    ui::prop_label("Tint");
+    float c[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        auto &v = w.fields["tint" + std::to_string(i)];
+        if (v.empty())
+            v = "1";
+        c[i] = float(std::atof(v.c_str()));
+    }
+    if (ImGui::ColorEdit4("##tint", c,
+                          ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR |
+                              ImGuiColorEditFlags_AlphaPreviewHalf))
+    {
+        char b[32];
+        for (int i = 0; i < 4; ++i)
+        {
+            std::snprintf(b, sizeof(b), "%.4g", c[i]);
+            w.fields["tint" + std::to_string(i)] = b;
+        }
+    }
+    RSR_TUT_TARGET("redesign.tint");
+}
 void redesign_material_tab(State &s, ShaderWorkspace &w)
 {
     const auto &m = ui::met();
@@ -791,29 +901,7 @@ void redesign_material_tab(State &s, ShaderWorkspace &w)
     if (tab == 0 || tab == 2)
         md_shader_source(s, w);
     if (tab == 1)
-    {
-        ui::prop_label("Tint");
-        float c[4];
-        for (int i = 0; i < 4; ++i)
-        {
-            auto &v = w.fields["tint" + std::to_string(i)];
-            if (v.empty())
-                v = "1";
-            c[i] = float(std::atof(v.c_str()));
-        }
-        if (ImGui::ColorEdit4("##tint", c,
-                              ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR |
-                                  ImGuiColorEditFlags_AlphaPreviewHalf))
-        {
-            char b[32];
-            for (int i = 0; i < 4; ++i)
-            {
-                std::snprintf(b, sizeof(b), "%.4g", c[i]);
-                w.fields["tint" + std::to_string(i)] = b;
-            }
-        }
-        RSR_TUT_TARGET("redesign.tint");
-    }
+        redesign_tint(w);
     if (tab == 0 || tab == 2)
     {
         ImGui::Dummy({0, m.space_m});
@@ -824,7 +912,7 @@ void redesign_material_tab(State &s, ShaderWorkspace &w)
         shader_uber_fields(w, true);
         RSR_TUT_TARGET_RECT("redesign.uber", mark.min, mark.max());
         ImGui::Dummy({0, m.space_xs});
-        if (ui::secondary_button("Edit in Uber buffer", ui::Icon::Buffers, {-FLT_MIN, 0}))
+        if (ui::secondary_button("Edit parameters", ui::Icon::Buffers, {-FLT_MIN, 0}))
             w.cmd = ShaderCmd::EditUber;
     }
 }
@@ -1081,6 +1169,20 @@ void redesign_advanced_tab(State &s, ShaderWorkspace &w)
             RSR_TUT_TARGET_RECT("redesign.result", mark.min, mark.max());
     }
 }
+/* The page opens short; "More settings" shows the full workspace. Both work on the same material. */
+struct MdSimple
+{
+    bool details = false, full = false, large = false; // all settings; the preview alone; the chosen texture alone
+    bool onModel = true;       // the preview shows a model that uses the material, when there is one
+    std::string model;         // its name; the first of the list when it doesn't use the material
+    bool openPack = false, openRevert = false, pack = false; // pack: the open question ends in packing, not only saving
+    std::string sizeOf, sizeText; // the texture the size was read from
+};
+MdSimple &redesign_simple()
+{
+    static MdSimple v;
+    return v;
+}
 int redesign_header(ShaderWorkspace &w)
 {
     ui::Module next = ui::Module::ReDesign;
@@ -1131,12 +1233,14 @@ int redesign_header(ShaderWorkspace &w)
     {
         if (ImGui::MenuItem("Load uber fields", nullptr, false, tab == 0 || tab == 2))
             w.cmd = ShaderCmd::LoadUber;
-        if (ImGui::MenuItem("Edit in Uber buffer", nullptr, false, tab == 0 || tab == 2))
+        if (ImGui::MenuItem("Edit parameters", nullptr, false, tab == 0 || tab == 2))
             w.cmd = ShaderCmd::EditUber;
         ui::header_menu_end();
     }
     if (ui::header_menu_begin("View"))
     {
+        if (ImGui::MenuItem("Fewer settings"))
+            redesign_simple().details = false;
         if (ImGui::MenuItem("Library", "T", w.library))
             w.library = !w.library;
         RSR_TUT_CONTROL("redesign.menu.library");
@@ -1149,6 +1253,7 @@ int redesign_header(ShaderWorkspace &w)
         ui::header_menu_end();
     }
     ui::header_gap();
+    redesign_tabs(ui::Module::ReDesign, next);
     static const char *const flows[] = {"Material", "Particle", "Opaque"};
     static const ui::Icon flowIcons[] = {ui::Icon::Material, ui::Icon::Sun, ui::Icon::Cube};
     int flow = tab;
@@ -1178,6 +1283,7 @@ int redesign_header(ShaderWorkspace &w)
         w.pendingModule = int(next);
     return flow;
 }
+#include "material_designer_simple.inl"
 /* Catalog default of the materials `type` field, else its first choice with a reference in the reference library. */
 std::string md_default_material_type(State &s, const ShaderWorkspace &w)
 {
@@ -1749,6 +1855,20 @@ void material_creator_ui(State &s)
         return;
     }
     ImGui::PushID("redesign");
+    if (!redesign_simple().details && !md_tutorial().active) // the tutorials explain the full workspace
+    {
+        try
+        {
+            redesign_draw_simple(s, w);
+        }
+        catch (const std::exception &e)
+        {
+            s.error = e.what();
+        }
+        ImGui::PopID();
+        shader_apply_pending(s, w);
+        return;
+    }
     shader_keys(w, true);
     // Commit the workflow after drawing so every control sees the same catalog action.
     const int nextTab = redesign_header(w);

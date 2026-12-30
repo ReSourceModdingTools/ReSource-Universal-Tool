@@ -9,6 +9,7 @@
 #include "foundation/model_material_indexed.hpp"
 #include "formats/material.hpp"
 #include "foundation/guid.hpp"
+#include <bit>
 #include <charconv>
 #include "engine/texture_gpu.hpp"
 #include "engine/texture_streaming.hpp"
@@ -1130,11 +1131,119 @@ struct ModelMaterialBinding::Impl
     ComPtr<ID3D11PixelShader> native_ps, native_indexed_ps;
     ComPtr<ID3D11Buffer> native_uber;
     unsigned native_uber_slot = 0;
+    std::vector<std::uint8_t> native_uber_bytes;             // what native_uber holds
+    ComPtr<ID3D11ShaderReflection> native_reflection;        // names and places the values in it
+    std::vector<std::uint64_t> material_textures;            // the material's texture GUIDs by slot
     std::vector<std::pair<unsigned, GpuTexture>> native_textures; // GpuTexture: streamed views resolve at bind
     std::vector<std::string> native_texture_names; // the shader's name of each native_textures entry
     std::array<ComPtr<ID3D11ShaderResourceView>, 3>
         native_vs_textures; // displacement, distortion, distortion2 (VS t32..t34)
 };
+ModelMaterialBinding ModelMaterialBinding::with_camo(ID3D11ShaderResourceView *pattern, bool by_name) const
+{
+    if (!pattern || !(takes_camo || by_name) || !implementation)
+        return *this;
+    auto out = *this;
+    auto drawn = std::make_shared<Impl>(*implementation);
+    GpuTexture camo;
+    camo.view = pattern;
+    for (std::size_t i = 0; i < drawn->native_textures.size(); ++i)
+        if (by_name ? i < drawn->native_texture_names.size() && material_detail_texture(drawn->native_texture_names[i])
+                    : drawn->native_textures[i].first == kMaterialCamoSlot)
+            drawn->native_textures[i].second = camo;
+    if (auto &detail = drawn->textures[6]; detail.has_view()) // the editor shaders read the same texture by its role
+        detail = camo;
+    out.implementation = std::move(drawn);
+    if (prepass)
+        out.prepass = std::make_shared<const ModelMaterialBinding>(prepass->with_camo(pattern, by_name));
+    return out;
+}
+namespace
+{
+void native_flatten(ID3D11ShaderReflectionType *type, unsigned base, const std::string &name,
+                    std::vector<NativeShaderVariable> &out);
+}
+ModelMaterialBinding ModelMaterialBinding::with_override(
+    ID3D11Device *device, std::span<const std::pair<unsigned, ID3D11ShaderResourceView *>> replaced,
+    std::span<const MaterialParameterValue> parameters, std::optional<D3D11_CULL_MODE> culling) const
+{
+    if (!implementation)
+        return *this;
+    auto out = *this;
+    auto drawn = std::make_shared<Impl>(*implementation);
+    for (const auto &[slot, view] : replaced)
+    {
+        if (!view)
+            continue;
+        GpuTexture texture;
+        texture.view = view;
+        for (auto &[at, bound] : drawn->native_textures)
+            if (at == slot)
+                bound = texture;
+        // The editor shaders read the same texture by its role.
+        const auto id = slot < drawn->material_textures.size() ? drawn->material_textures[slot] : 0;
+        for (std::size_t role = 0; id && role < texture_guids.size(); ++role)
+            if (texture_guids[role] == id)
+                drawn->textures[role] = texture;
+    }
+    if (!parameters.empty() && drawn->native_uber && drawn->native_reflection)
+    {
+        std::vector<NativeShaderVariable> fields;
+        D3D11_SHADER_DESC shader{};
+        check(drawn->native_reflection->GetDesc(&shader), "Native shader reflection failed");
+        for (unsigned i = 0; i < shader.ConstantBuffers; ++i)
+        {
+            auto *buffer = drawn->native_reflection->GetConstantBufferByIndex(i);
+            D3D11_SHADER_BUFFER_DESC bd{};
+            if (FAILED(buffer->GetDesc(&bd)) || lower(bd.Name ? bd.Name : "") != "cbufuberstatic")
+                continue;
+            for (unsigned j = 0; j < bd.Variables; ++j)
+            {
+                auto *variable = buffer->GetVariableByIndex(j);
+                D3D11_SHADER_VARIABLE_DESC vd{};
+                if (SUCCEEDED(variable->GetDesc(&vd)))
+                    native_flatten(variable->GetType(), vd.StartOffset, vd.Name ? vd.Name : "", fields);
+            }
+        }
+        auto &bytes = drawn->native_uber_bytes;
+        for (const auto &parameter : parameters)
+            for (const auto &field : fields)
+            {
+                // 1 row of values: what the parameters of a material are.
+                if (field.name != parameter.name || field.elements || field.rows != 1)
+                    continue;
+                const auto count = std::min<std::size_t>(parameter.values.size(), field.columns);
+                if (field.offset + count * 4 > bytes.size())
+                    continue;
+                for (std::size_t k = 0; k < count; ++k)
+                {
+                    const double value = parameter.values[k];
+                    std::uint32_t raw = 0;
+                    if (field.type == D3D_SVT_FLOAT)
+                        raw = std::bit_cast<std::uint32_t>(float(value));
+                    else if (field.type == D3D_SVT_BOOL)
+                        raw = value != 0;
+                    else if (field.type == D3D_SVT_INT || field.type == D3D_SVT_UINT)
+                        raw = std::uint32_t(std::int64_t(value));
+                    else
+                        continue;
+                    std::memcpy(bytes.data() + field.offset + k * 4, &raw, 4);
+                }
+            }
+        D3D11_BUFFER_DESC bd{};
+        drawn->native_uber->GetDesc(&bd);
+        if (bd.ByteWidth == bytes.size())
+        {
+            const D3D11_SUBRESOURCE_DATA data{bytes.data(), 0, 0};
+            drawn->native_uber.Reset();
+            check(device->CreateBuffer(&bd, &data, &drawn->native_uber), "Native uber upload failed");
+        }
+    }
+    if (culling)
+        out.cull = *culling;
+    out.implementation = std::move(drawn);
+    return out;
+}
 void ModelMaterialBinding::bind_blend(ID3D11DeviceContext *context) const
 {
     if (context && implementation)
@@ -2125,6 +2234,7 @@ ModelMaterialBinding ModelMaterialLibrary::resolve_locked(std::uint64_t guid)
         const auto material = material_preview_info(impl_->packages, p, a);
         out.name = material.name;
         out.shader_family = material.shader_family;
+        out.takes_camo = material_takes_camo(material.glue_flags);
         out.warnings = material.warnings;
         out.mapping_size = {material.width, material.height};
         // Every shader family resolves (particle and other non-model families included): the native PS runs when its
@@ -2231,6 +2341,7 @@ ModelMaterialBinding ModelMaterialLibrary::resolve_locked(std::uint64_t guid)
         // slots; every reflected bind point is checked against it before indexing.
         const auto count = material.textures.size();
         auto value = std::make_shared<ModelMaterialBinding::Impl>();
+        value->material_textures = material.textures;
         Parameters params;
         unsigned flags = 0;
         std::string reflectedTextures;
@@ -2533,6 +2644,8 @@ ModelMaterialBinding ModelMaterialLibrary::resolve_locked(std::uint64_t guid)
                             check(impl_->device->CreateBuffer(&ub, &ud, &value->native_uber),
                                   "Native uber upload failed");
                             value->native_uber_slot = d.BindPoint;
+                            value->native_uber_bytes = std::move(raw);
+                            value->native_reflection = reflection;
                             uber = true;
                         }
                         else

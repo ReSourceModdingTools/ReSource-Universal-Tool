@@ -1691,10 +1691,23 @@ Bytes efct_head(std::uint32_t page, std::uint32_t offset)
 }
 
 // ---- standalone RPak8 writer ----------------------------------------------------------------------
+void check_asset_ids(std::span<const EfctDefinition> effects)
+{
+    std::map<std::uint64_t, const EfctDefinition *> seen;
+    for (const auto &d : effects)
+    {
+        if (!d.guid)
+            throw Error(d.name + " has no asset ID. Set one on the Effect tab under Advanced");
+        if (const auto [at, added] = seen.emplace(d.guid, &d); !added)
+            throw Error(at->second->name + " and " + d.name + " have the same asset ID 0x" + hex64(d.guid) +
+                        ". Set another one on the Effect tab under Advanced");
+    }
+}
 Bytes write_rpak(std::span<const EfctDefinition> effects)
 {
     if (effects.empty() || effects.size() > 65535)
         throw Error("EFCT effect count outside profile");
+    check_asset_ids(effects);
     struct Page
     {
         std::uint32_t segment, align;
@@ -1703,7 +1716,6 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
     std::vector<Page> pages;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pointers;
     std::vector<Bytes> assets;
-    std::set<U> seen;
     std::set<std::string> registered;
     for (std::size_t first = 0; first < effects.size(); first += kEfctHeadsPerPage)
     {
@@ -1714,8 +1726,6 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
         for (std::size_t k = 0; k < count; ++k)
         {
             const auto &effect = effects[first + k];
-            if (!effect.guid || !seen.insert(effect.guid).second)
-                throw Error("Invalid/duplicate EFCT identity");
             auto ordered = effect;
             order_for_registration(ordered, registered);
             const auto encoded = encode_efct_asset(ordered);

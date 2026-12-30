@@ -189,11 +189,9 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         bool added;
     };
     std::vector<Plan> plans;
-    std::unordered_set<U> seen;
+    check_asset_ids(definitions);
     for (const auto &d : definitions)
     {
-        require(d.guid != 0, "definition '" + d.name + "' has no GUID");
-        require(seen.insert(d.guid).second, "duplicate definition GUID " + guid_text(d.guid));
         const auto found = by_guid.find(d.guid);
         if (found != by_guid.end())
         {

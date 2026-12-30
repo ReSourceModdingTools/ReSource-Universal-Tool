@@ -2319,6 +2319,10 @@ void refresh_issues()
         {
             s.issues.push_back({2, -1, -1, -1, std::string("validate failed: ") + e.what()});
         }
+        for (const auto &other : s.docs)
+            if (&other != d && d->def.guid && other.def.guid == d->def.guid)
+                s.issues.push_back({2, -1, -1, -1,
+                                    other.def.name + " has the same asset ID, so they cannot be saved together. Set another one on the Effect tab under Advanced"});
         for (auto &is : s.issues)
         {
             std::string where;

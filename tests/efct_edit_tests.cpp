@@ -322,6 +322,19 @@ void test_duplicate()
               open[2].name == "rut_selftest/spark_copy2",
           "names of the copies");
     check(!write_rpak(open).empty(), "an effect and its copies pack together");
+    auto twice = open;
+    twice[1].guid = twice[0].guid;
+    std::string error;
+    try
+    {
+        write_rpak(twice);
+    }
+    catch (const std::exception &x)
+    {
+        error = x.what();
+    }
+    check(error.starts_with(open[0].name + " and " + open[1].name + " have the same asset ID"),
+          "2 effects with 1 asset ID: " + error);
     auto &e = open[0].elements;
     e.push_back(duplicate_element(e[1], open));
     e.push_back(duplicate_element(e[1], open));

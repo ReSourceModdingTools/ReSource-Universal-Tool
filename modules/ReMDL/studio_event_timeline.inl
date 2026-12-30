@@ -21,7 +21,17 @@ struct StudioEventTimeline
     std::vector<StudioWindowSetting> settings;
     double lastFrame = 0;
     int selected = -1;
+    bool dragging = false;   // a drag in progress lives in memory until the mouse is released
+    bool unreadable = false; // the file is there and is no events list; it is never written over
+    int mark = -1;           // chosen event on the animation timeline
+    double dragBegin = 0, dragEnd = 0;
 };
+// The events file open now, for the settings of Create sequence and for the timeline under the preview.
+StudioEventTimeline &studio_timeline()
+{
+    static StudioEventTimeline value;
+    return value;
+}
 rapidjson::Value *studio_event_member(rapidjson::Value &event, const char *key)
 {
     if (event.IsObject())
@@ -145,6 +155,8 @@ void studio_timeline_load(StudioEventTimeline &t, const std::string &path)
     t.error.clear();
     t.windows.clear();
     t.lastFrame = 0;
+    t.mark = -1;
+    t.unreadable = false;
     t.events.SetArray();
     if (ec)
         return;
@@ -162,6 +174,7 @@ void studio_timeline_load(StudioEventTimeline &t, const std::string &path)
     catch (const std::exception &e)
     {
         t.events.SetArray();
+        t.unreadable = true;
         t.error = e.what();
     }
 }
@@ -239,10 +252,8 @@ void studio_event_timeline(const std::string &path)
 {
     if (path.empty())
         return;
-    static StudioEventTimeline t;
-    // A drag in progress lives in memory until the mouse is released.
-    static bool dragging = false;
-    if (!dragging)
+    auto &t = studio_timeline();
+    if (!t.dragging)
         studio_timeline_load(t, path);
     const auto &m = sui::met();
     const auto &c = sui::tok();
@@ -295,7 +306,7 @@ void studio_event_timeline(const std::string &path)
             if (ImGui::IsItemActivated())
             {
                 t.selected = i;
-                dragging = true;
+                t.dragging = true;
             }
             if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0))
             {
@@ -311,7 +322,7 @@ void studio_event_timeline(const std::string &path)
             }
             if (ImGui::IsItemDeactivated())
             {
-                dragging = false;
+                t.dragging = false;
                 changed = true;
             }
             if (ImGui::IsItemHovered())
@@ -342,7 +353,7 @@ void studio_event_timeline(const std::string &path)
         ImGui::Dummy({0, 0});
         ImGui::PopID();
     }
-    if (t.selected >= 0 && !dragging)
+    if (t.selected >= 0 && !t.dragging)
     {
         auto &w = t.windows[t.selected];
         const auto oldName = w.name;
@@ -425,4 +436,204 @@ void studio_event_timeline(const std::string &path)
         studio_timeline_pair(t);
     }
     ImGui::PopID();
+}
+// Removes 1 event, or both ends of a window.
+void studio_timeline_remove(StudioEventTimeline &t, int index)
+{
+    if (index < 0 || index >= static_cast<int>(t.events.Size()))
+        return;
+    int other = -1;
+    for (const auto &w : t.windows)
+        if (static_cast<int>(w.begin) == index)
+            other = w.end;
+    for (int i : {std::max(index, other), std::min(index, other)})
+        if (i >= 0)
+            t.events.Erase(t.events.Begin() + i);
+    t.mark = t.selected = -1;
+    studio_timeline_save(t);
+    studio_timeline_pair(t);
+}
+void studio_timeline_add(StudioEventTimeline &t, const std::string &name, int frame)
+{
+    // An event given by name: the type marks the name as the one to read, the number stays 0.
+    constexpr int named = 1024;
+    auto &pool = t.events.GetAllocator();
+    rapidjson::Value event(rapidjson::kObjectType);
+    event.AddMember("Frame", frame, pool);
+    event.AddMember("Id", 0, pool);
+    event.AddMember("Type", named, pool);
+    event.AddMember("Name", rapidjson::Value(name.c_str(), pool), pool);
+    event.AddMember("Options", "", pool);
+    t.events.PushBack(event, pool);
+    t.mark = static_cast<int>(t.events.Size()) - 1;
+    studio_timeline_save(t);
+    studio_timeline_pair(t);
+}
+// Ruler, playhead and events of the played animation. Returns the frame to show, or -1.
+int studio_playback_timeline(StudioEventTimeline &t, double frame, int frames)
+{
+    struct Mark
+    {
+        int begin, end;
+        std::string label;
+        double from, to;
+        float x0, x1;
+        int lane;
+    };
+    const auto &m = sui::met();
+    const auto &c = sui::tok();
+    const double last = std::max(frames - 1, 1);
+    t.lastFrame = std::max(t.lastFrame, last);
+    const auto range = [&](int e) {
+        return studio_event_uses_cycle(t.events[static_cast<rapidjson::SizeType>(e)]) ? 1. : last;
+    };
+    const auto when = [&](int e) {
+        return studio_event_time(t.events[static_cast<rapidjson::SizeType>(e)]);
+    };
+    ImGui::PushID("playback");
+    sui::push_font_small();
+    const float line = ImGui::GetTextLineHeight(), step = line + m.space_s, inset = m.space_m;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float width = std::max(ImGui::GetContentRegionAvail().x, 1.f),
+                usable = std::max(width - 2 * inset - ImGui::GetStyle().ScrollbarSize, 1.f);
+    const auto place = [&](double part) {
+        return at.x + inset + static_cast<float>(std::clamp(part, 0., 1.)) * usable;
+    };
+
+    // Windows first take both of their events, the others stand alone.
+    static std::vector<Mark> marks;
+    static std::vector<float> lanes;
+    marks.clear();
+    lanes.clear();
+    std::vector<char> paired(t.events.Size(), 0);
+    for (const auto &w : t.windows)
+    {
+        const int begin = static_cast<int>(w.begin);
+        paired[w.begin] = 1;
+        if (w.end >= 0)
+            paired[static_cast<size_t>(w.end)] = 1;
+        marks.push_back({begin, w.end, w.name + (w.server ? " (server)" : ""), when(begin) / range(begin),
+                         w.end >= 0 ? when(w.end) / range(w.end) : 1, 0, 0, 0});
+    }
+    for (int i = 0; i < static_cast<int>(paired.size()); ++i)
+        if (!paired[static_cast<size_t>(i)])
+        {
+            auto &event = t.events[static_cast<rapidjson::SizeType>(i)];
+            auto name = studio_event_text(event, "Name");
+            const auto *id = studio_event_member(event, "Id");
+            if (name.empty() && id && id->IsInt())
+                name = "Event " + std::to_string(id->GetInt());
+            const double from = when(i) / range(i);
+            marks.push_back({i, -1, std::move(name), from, from, 0, 0, 0});
+        }
+    std::ranges::stable_sort(marks, {}, &Mark::from);
+    for (auto &mark : marks)
+    {
+        const float label = ImGui::CalcTextSize(mark.label.c_str()).x + 2 * m.space_s;
+        mark.x0 = place(mark.from);
+        mark.x1 = std::max(place(mark.to), mark.x0 + label);
+        // A label that would leave the timeline on the right begins further left.
+        if (const float over = mark.x1 - (at.x + inset + usable); over > 0 && mark.to == mark.from)
+        {
+            mark.x0 = std::max(at.x + inset, mark.x0 - over);
+            mark.x1 -= over;
+        }
+        const auto lane = std::ranges::find_if(lanes, [&](float end) { return end <= mark.x0; });
+        mark.lane = static_cast<int>(lane - lanes.begin());
+        if (lane == lanes.end())
+            lanes.push_back(mark.x1 + m.space_xs);
+        else
+            *lane = mark.x1 + m.space_xs;
+    }
+
+    int seek = -1;
+    auto *draw = ImGui::GetWindowDrawList();
+    const float ruler = line + m.space_s;
+    ImGui::InvisibleButton("ruler", {width, ruler});
+    if (ImGui::IsItemActive())
+        seek = static_cast<int>(
+            std::lround(std::clamp((ImGui::GetIO().MousePos.x - at.x - inset) / usable, 0.f, 1.f) * last));
+    draw->AddRectFilled(at, {at.x + width, at.y + ruler}, c.bg, m.radius_s);
+    // Numbers at the closest round step that leaves room between them.
+    const double room = std::max(1., last * (ImGui::CalcTextSize("00000").x + m.space_m) / usable);
+    double tick = std::pow(10., std::floor(std::log10(room)));
+    tick *= tick >= room ? 1 : tick * 2 >= room ? 2 : tick * 5 >= room ? 5 : 10;
+    for (double f = 0; f <= last; f += tick)
+    {
+        const float x = place(f / last);
+        char text[16];
+        std::snprintf(text, sizeof text, "%.0f", f + 1);
+        draw->AddLine({x, at.y + ruler - m.space_xs}, {x, at.y + ruler}, c.faint);
+        const float w = ImGui::CalcTextSize(text).x;
+        draw->AddText({std::min(x + 2 * m.scale, at.x + width - w), at.y + m.space_xs * .5f}, c.dim, text);
+    }
+
+    const ImVec2 area(at.x, at.y + ruler + m.space_xs);
+    const float shown = step * static_cast<float>(std::clamp(static_cast<int>(lanes.size()), 1, 4)) + m.space_xs;
+    ImGui::SetCursorScreenPos(area);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, c.bg);
+    ImGui::BeginChild("events", {width, shown});
+    ImGui::PopStyleColor();
+    auto *inner = ImGui::GetWindowDrawList();
+    const float top = ImGui::GetCursorScreenPos().y + m.space_xs;
+    if (marks.empty())
+        inner->AddText({at.x + inset, top}, c.faint, "No events");
+    bool changed = false;
+    for (const auto &mark : marks)
+    {
+        const ImVec2 a(mark.x0, top + step * static_cast<float>(mark.lane)), b(mark.x1, a.y + line + m.space_xs);
+        ImGui::PushID(mark.begin);
+        ImGui::SetCursorScreenPos(a);
+        ImGui::InvisibleButton(mark.label.empty() ? "##event" : mark.label.c_str(), {b.x - a.x, b.y - a.y});
+        const bool on = t.mark == mark.begin;
+        inner->AddRectFilled(a, b, on ? c.accent : ImGui::IsItemHovered() ? c.hover : c.raised, m.radius_s);
+        inner->AddRectFilled({place(mark.from) - m.scale, a.y}, {place(mark.from) + m.scale, b.y}, c.accent);
+        inner->AddText({a.x + m.space_s, a.y + m.space_xs * .5f}, on ? c.on_accent : c.text, mark.label.c_str());
+        if (ImGui::IsItemActivated())
+        {
+            t.mark = mark.begin;
+            t.dragBegin = when(mark.begin);
+            t.dragEnd = mark.end >= 0 ? when(mark.end) : 0;
+        }
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+        {
+            t.dragging = true;
+            const double begin = t.dragBegin / range(mark.begin),
+                         end = mark.end >= 0 ? t.dragEnd / range(mark.end) : begin,
+                         moved = std::clamp(double(ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x / usable), -begin,
+                                            std::max(-begin, 1 - end));
+            studio_timeline_time(t, static_cast<rapidjson::SizeType>(mark.begin),
+                                 (begin + moved) * range(mark.begin));
+            if (mark.end >= 0)
+                studio_timeline_time(t, static_cast<rapidjson::SizeType>(mark.end), (end + moved) * range(mark.end));
+        }
+        if (ImGui::IsItemDeactivated() && t.dragging)
+        {
+            t.dragging = false;
+            changed = true;
+        }
+        if (ImGui::IsItemHovered())
+        {
+            if (mark.end >= 0)
+                ImGui::SetTooltip("%s\nFrame %.0f to %.0f. Drag to move.", mark.label.c_str(), mark.from * last + 1,
+                                  mark.to * last + 1);
+            else
+                ImGui::SetTooltip("%s\nFrame %.0f. Drag to move.", mark.label.c_str(), mark.from * last + 1);
+        }
+        ImGui::PopID();
+    }
+    const float head = place(frame / last);
+    draw->AddLine({head, at.y}, {head, at.y + ruler}, c.accent, 2 * m.scale);
+    inner->AddLine({head, area.y}, {head, area.y + shown}, c.accent, 2 * m.scale);
+    ImGui::SetCursorScreenPos({at.x, top + step * static_cast<float>(lanes.size())});
+    ImGui::Dummy({0, 0});
+    ImGui::EndChild();
+    sui::pop_font();
+    if (changed)
+    {
+        studio_timeline_save(t);
+        studio_timeline_pair(t);
+    }
+    ImGui::PopID();
+    return seek;
 }

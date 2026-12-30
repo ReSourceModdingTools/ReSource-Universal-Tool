@@ -64,7 +64,9 @@ def listed(host, packages, list_packages, folder=None):
     unique = list(dict.fromkeys(packages))
     before = {p: _identity(host, p, folders) for p in unique}
     files = {p: folder / (hashlib.sha256(os.path.normcase(str(p)).encode()).hexdigest()[:32] + '.json') for p in unique}
-    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+    from universal_resources import pool_workers
+
+    with ThreadPoolExecutor(max_workers=max(1, pool_workers(None, len(unique), worker_mib=16))) as pool:
         rows = dict(zip(unique, pool.map(lambda p: _read(files[p], before[p]), unique)))
         if lacking := [p for p in unique if rows[p] is None]:
             by_name = {os.path.normcase(str(p)): p for p in lacking}

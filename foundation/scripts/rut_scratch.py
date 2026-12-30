@@ -65,7 +65,9 @@ def by_folder(work, items, place):
         for index in indexes:
             results[index] = work(items[index])
 
-    with ThreadPoolExecutor() as pool:
+    from universal_resources import pool_workers
+
+    with ThreadPoolExecutor(max(1, pool_workers(None, len(folders), worker_mib=16))) as pool:
         jobs = [pool.submit(copy_context().run, run, indexes) for indexes in folders.values()]
         try:
             for job in jobs:

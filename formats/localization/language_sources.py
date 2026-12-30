@@ -233,7 +233,9 @@ def _index(root, progress):
             return 'problem', f'{path}: {error}'
         return None, None
 
-    with ThreadPoolExecutor() as pool:
+    from universal_resources import pool_workers
+
+    with ThreadPoolExecutor(max(1, pool_workers(None, len(files), worker_mib=16))) as pool:
         for done, (path, (kind, value)) in enumerate(zip(files, pool.map(check, files)), 1):
             if kind == 'text':
                 out['text'][path] = value

@@ -109,6 +109,7 @@ using MoveAndShootFn = bool (*)(void*, bool);
 using TryStartMoveFn = bool (*)(void*, bool);
 constexpr int kOverlayHolds = 2; // the overlay's state while it neither aims nor fires
 using SetActivityFn = void (*)(void*, int);
+using HasPoseFn = bool (*)(void*, int, int);
 
 class ActuationModule final : public Module, public EngineHands
 {
@@ -372,6 +373,8 @@ class ActuationModule final : public Module, public EngineHands
     static bool on_move_and_shoot(void* overlay, bool strict);
     static bool on_try_start_move(void* npc, bool turns_only);
     static int on_stance_activity(void* npc, int activity);
+    static void on_movement_activity(void* navigator, int activity);
+    int way_activity(void* npc, int activity) const;
     bool starts_plain(const void* npc) const;
     static void on_rewind(void* all, void* entity, void* older, void* newer, void* kept, float share);
     static void on_restore(void* all, void* entity, void* track, void* kept, void* changed);
@@ -506,6 +509,18 @@ class ActuationModule final : public Module, public EngineHands
     std::string backward_name_;
     std::vector<int> sprints_;
     FightingLegSettings fighting_rule_;
+    // The clip he moves with has to show the way he moves.
+    struct WayGroup
+    {
+        int blend = -1;
+        std::vector<int> clips;
+    };
+    SetActivityFn movement_activity_ = nullptr; // the game's own, behind the hook
+    HasPoseFn has_pose_ = nullptr;
+    const Field* navigator_outer_ = nullptr;
+    const Field* way_pose_ = nullptr; // of an NPC: the pose parameter the game turns his legs into the way with
+    WayClipSettings way_rule_;
+    std::vector<WayGroup> way_groups_; // activities by the names of actuation.json
     bool fighting_due_ = false; // the names have to be looked up
     bool told_fighting_ = false;
 
@@ -903,6 +918,14 @@ bool ActuationModule::load(Host& host)
     overlay_until_ = start_field("move_shoot_overlay.until", sizeof(float));
     if (move_and_shoot_ && faces_to_start_ && start_plays_ && overlay_state_ && overlay_until_)
         hook(host, "try_start_move", &on_try_start_move, try_start_move_);
+    take(host, "has_pose_parameter", has_pose_);
+    navigator_outer_ = start_field("navigator.outer", sizeof(void*));
+    way_pose_ = start_field("npc.move_yaw_parameter", sizeof(int));
+    if (has_pose_ && navigator_outer_ && way_pose_ && sequence_)
+        hook(host, "set_movement_activity", &on_movement_activity, movement_activity_);
+    if (!movement_activity_)
+        plugin::warn("actuation: a soldier moves with a clip that goes 1 way before his body points there, this game "
+                     "build lacks the calls");
     if (!try_start_move_)
         plugin::warn("actuation: a soldier who sets off with his side to the enemy gets no start clip, this game "
                      "build lacks the calls");
@@ -1153,6 +1176,7 @@ void ActuationModule::configure(Host& host)
         hit_rules_told_ = false;
         settings_known_ = true;
         fighting_rule_ = settings.fighting;
+        way_rule_ = settings.way_clips;
         fighting_due_ = true;
         throw_schedule_ = host.build().schedule(settings.grenade_schedule);
         corner_steps_.clear();
@@ -3078,6 +3102,21 @@ void ActuationModule::read_fighting(const FightingLegSettings& rule)
         if (backward_ < 0 || fight_run_ < 0)
             lacks = "the game has no activity of the names in \"fighting_leg\"";
     }
+    way_groups_.clear();
+    for (const WayClipSettings::Group& named : way_rule_.groups)
+    {
+        WayGroup group;
+        group.blend = activity_id_ ? activity_id_(named.blend.c_str()) : -1;
+        for (const std::string& name : named.clips)
+            if (const int id = activity_id_ ? activity_id_(name.c_str()) : -1; id >= 0)
+                group.clips.push_back(id);
+            else
+                plugin::warn("%s: the game has no activity %s", kSettingsFile, name.c_str());
+        if (group.blend >= 0)
+            way_groups_.push_back(std::move(group));
+        else
+            plugin::warn("%s: the game has no activity %s", kSettingsFile, named.blend.c_str());
+    }
     if (lacks && !told_fighting_)
         plugin::warn("actuation: soldiers turn their backs when they move away from an enemy, %s", lacks);
     told_fighting_ = told_fighting_ || lacks != nullptr;
@@ -3185,6 +3224,44 @@ bool ActuationModule::on_move_and_shoot(void* overlay, bool strict)
         return false;
     }
     return can;
+}
+
+// What he moves with instead of `activity`. The game's clips for a fighter on his way go 1 way off his body each,
+// and it puts them on before his body points there: he turns into them at full speed while his feet go another way.
+// The clip of the same kind that follows the way shows every way his body can point on it, so a model that has one
+// moves with it. Both are asked of his own model, in his stance and with his weapon.
+int ActuationModule::way_activity(void* npc, int activity) const
+{
+    if (!translate_ || !modifiers_ || !modifier_count_)
+        return activity;
+    for (const WayGroup& group : way_groups_)
+    {
+        if (std::find(group.clips.begin(), group.clips.end(), activity) == group.clips.end())
+            continue;
+        const int way = read<int>(npc, way_pose_->at);
+        const auto follows = [&](int asked) {
+            const int clip = sequence_(npc, translate_(npc, asked, nullptr),
+                                       static_cast<const unsigned char*>(npc) + modifiers_->at,
+                                       read<int>(npc, modifier_count_->at));
+            return std::pair(clip >= 0, clip >= 0 && way >= 0 && has_pose_(npc, clip, way));
+        };
+        const auto [has, own_follows] = follows(activity);
+        return core_->takes_way_clip(handle_of(npc), has && !own_follows, follows(group.blend).second) ? activity
+                                                                                                       : group.blend;
+    }
+    return activity;
+}
+
+void ActuationModule::on_movement_activity(void* navigator, int activity)
+{
+    ActuationModule& me = *self;
+    int with = activity;
+    if (void* const npc = navigator ? read<void*>(navigator, me.navigator_outer_->at) : nullptr)
+    {
+        const auto lock = me.host_->guard();
+        with = me.way_activity(npc, activity);
+    }
+    me.movement_activity_(navigator, with);
 }
 
 // The game works out here where his body has to point for the clip he moves in, and turns it there afterwards.

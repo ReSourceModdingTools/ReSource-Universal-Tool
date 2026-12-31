@@ -1426,6 +1426,37 @@ void fighting_leg_tests()
         check(!scene.core.starts_plain(kSoldier, here, 180, enemy, narrow), "there the game chooses alone");
     }
     {
+        // The clip he moves with has to show the way he moves.
+        Scene scene;
+        scene.fight();
+        const WayClipSettings& rule = scene.data.settings.way_clips;
+        bool named = !rule.groups.empty();
+        for (const WayClipSettings::Group& group : rule.groups)
+            named = named && !group.blend.empty() && !group.clips.empty();
+        check(rule.on && named, "the shipped settings name the clips of 1 way and the blend of each kind");
+        scene.tick();
+        bool blends = !scene.core.takes_way_clip(kSoldier, true, true);
+        scene.tick();
+        check(blends && scene.heard("actuation.way_clip", "blend"),
+              "where the game asks for a clip of 1 way he moves with his model's blend over the way");
+        scene.events.clear();
+        blends = !scene.core.takes_way_clip(kSoldier, true, true);
+        scene.tick();
+        check(blends && !scene.heard("actuation.way_clip"), "and the debugger hears it once");
+        blends = !scene.core.takes_way_clip(kSoldier, true, false);
+        scene.tick();
+        check(!blends && scene.heard("actuation.way_clip", "game"), "a model without the blend keeps the game's clip");
+        check(scene.core.takes_way_clip(kSoldier, false, true), "and so does a clip that follows the way itself");
+        check(scene.core.takes_way_clip(kOpponent, true, true), "somebody the plugin does not steer is left alone");
+        check(scene.core.set_way_clips(kSoldier, false) && scene.core.takes_way_clip(kSoldier, true, true) &&
+                  scene.core.set_way_clips(kSoldier, true) && !scene.core.takes_way_clip(kSoldier, true, true),
+              "a script can give 1 soldier the game's own clips and take that back");
+        ActuationSettings off = scene.data.settings;
+        off.way_clips.on = false;
+        scene.core.set_settings(off);
+        check(scene.core.takes_way_clip(kSoldier, true, true), "switched off the game's clips stay");
+    }
+    {
         Scene scene;
         scene.fight();
         scene.hands.backs_away = true;

@@ -6,7 +6,7 @@ import struct
 from collections import deque
 from pathlib import Path
 
-from .animations import parse_rseq
+from .animations import frame_movement_index, parse_rseq
 from .binary import FormatError, Reader
 from .bundle import asset_path
 from .format_profiles import limit
@@ -61,7 +61,7 @@ def preflight_native_sequence_resources(data, bones):
             raise FormatError('Native sequence duration/IK count is invalid')
         frames_total += frames
         rules_total += rules
-        auxiliary += frames * (rules * 6 + (4 if r.i32(at + 28) else 0))
+        auxiliary += frames * (rules * 6 + (4 if frame_movement_index(r.i32(at + 12), r.i32(at + 28)) else 0))
     estimate = frames_total * bones * 192 + auxiliary * 32 + rules_total * 2048
     return {
         'unique_animations': len(seen),

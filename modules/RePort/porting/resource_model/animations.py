@@ -459,6 +459,18 @@ class SourceHierarchyRecord:
     payload_preview: bytes = b''
 
 
+FRAME_MOVEMENT = 0x40000
+
+
+def frame_movement_index(flags, index):
+    """Where the frame movement of an animation is, or 0. The game reads the index only with this flag; without it, any value can stand there."""
+    return index if flags & FRAME_MOVEMENT else 0
+
+
+def _written_flags(anim):
+    return anim.flags & ~FRAME_MOVEMENT | (FRAME_MOVEMENT if anim.movement else 0)
+
+
 @dataclass
 class Animation:
     name: str
@@ -1552,8 +1564,8 @@ def _parse_compact_rseq(
         if latest and r.slice(p + 18, 4) != bytes(4):
             raise AnimationError("unsupported compact animation reserved bytes")
         anim = Animation(_compact_name(r, p, 12), fps, flags, frames, [], interval)
-        if r.u16(p + 14):
-            q = p + _compact_offset(r.u16(p + 14))
+        if movement := frame_movement_index(flags, r.u16(p + 14)):
+            q = p + _compact_offset(movement)
             if is_datapoint:
                 anim.movement = _decode_dense_dp_movement(
                     r, q, frames, conversion_report, anim.name, datapoint_movement
@@ -1847,8 +1859,8 @@ def parse_rseq(
         _count(r.i32(p + 36), r)
         if r.i32(p + 20):
             anim.legacy_movements = _movement_records(r, p + r.i32(p + 24), r.i32(p + 20), frames)
-        if r.i32(p + 28):
-            q = p + r.i32(p + 28)
+        if movement := frame_movement_index(anim.flags, r.i32(p + 28)):
+            q = p + movement
             anim.movement = (r.unpack("<4f", q), _aux_sections(r, q, q + 20, r.i32(q + 16), 4, frames))
         for i in range(_count(r.i32(p + 36), r)):
             q = p + r.i32(p + 40) + 136 * i
@@ -2179,7 +2191,7 @@ def write_rseq(seq, *, output_season=3, maximum_bytes=FILE_BYTES):
         p = append(bytes(52))
         positions.append(p)
         string(p, 4, anim.name)
-        pack("fii", p + 8, anim.fps, anim.flags, anim.frames)
+        pack("fii", p + 8, anim.fps, _written_flags(anim), anim.frames)
         pack("i", p + 48, anim.section_frames)
         section_table = append(bytes(4 * expected)) if anim.section_frames else None
         if section_table is not None:
@@ -2388,7 +2400,7 @@ def _write_compact21(seq, *, maximum_bytes=FILE_BYTES):
         p = append(bytes(40), encoded=True)
         descriptors.append(p)
         string(p, 12, anim.name)
-        pack('fii', p, anim.fps, anim.flags, anim.frames)
+        pack('fii', p, anim.fps, _written_flags(anim), anim.frames)
         pack('H', p + 38, anim.section_frames)
         section_table = append(bytes(expected * 4), base=p, encoded=True) if anim.section_frames else None
         if section_table is not None:
@@ -3288,8 +3300,8 @@ def convert_model_sequences(
             _count(r.i32(p + ik_count_offset), r)
             if r.i32(p + 20):
                 anim.legacy_movements = _movement_records(r, p + r.i32(p + 24), r.i32(p + 20), frames)
-            if frame_movement_field is not None and r.i32(p + frame_movement_field):
-                q = p + r.i32(p + frame_movement_field)
+            if frame_movement_field is not None and (movement := frame_movement_index(source_flags, r.i32(p + frame_movement_field))):
+                q = p + movement
                 scales = r.unpack("<4f", q)
                 offsets = r.unpack("<4h", q + 16)
                 axes = [source_rle_values(data, q + delta, frames) if delta else [0] * frames for delta in offsets]
@@ -3758,7 +3770,8 @@ def preflight_model_animation_resources(data, *, sequence_indices=None, include_
         if frames < 1:
             raise AnimationError('preflight animation has invalid frame count')
         rules = _count(r.i32(p + studio('animdesc_ikrule_count', version)), r)
-        movement = bool(r.i32(p + 28)) if version == 53 else bool(r.i32(p + 32)) if version == 52 else False
+        movement_field = studio('animdesc_framemovement', version)
+        movement = movement_field is not None and frame_movement_index(r.i32(p + 12), r.i32(p + movement_field))
         auxiliary[index] = (rules, frames * (rules * 6 + (4 if movement else 0)))
         if r.i32(p + 12) & 32:
             neutral += 1

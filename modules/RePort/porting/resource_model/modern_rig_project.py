@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .animations import parse_rseq, write_rseq, required_animation_data_guids, apply_event_policy, event_policy_name
+from .animations import frame_movement_index, parse_rseq, write_rseq, required_animation_data_guids, apply_event_policy, event_policy_name
 from .binary import Reader, FormatError
 from .bundle import asset_path
 from .concurrency import discard_pool, process_pool, resolve_execution
@@ -43,7 +43,7 @@ def preflight_modern_sequence(data, bones, season):
         r.range(at, 48 if latest else 40 if compact else 72 if season in (7, 8) else 64)
         frames = r.i32(at + 8 if compact else at + 16)
         rules = r.u16(at + (16 if latest else 20)) if compact else r.i32(at + 36)
-        movement = r.u16(at + 14) if compact else r.i32(at + 28)
+        movement = frame_movement_index(r.i32(at + (4 if compact else 12)), r.u16(at + 14) if compact else r.i32(at + 28))
         if frames < 1 or rules < 0:
             raise FormatError('Modern sequence frame/IK count is invalid')
         frames_total += frames

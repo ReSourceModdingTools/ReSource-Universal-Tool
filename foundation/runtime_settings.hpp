@@ -34,6 +34,9 @@ std::filesystem::path python_program(const std::filesystem::path &chosen);
 bool python_works(const std::filesystem::path &program); // starts it once and checks its version and modules
 std::string python_missing_text();
 std::filesystem::path workspace_root(); // settings, projects, caches and logs, outside the source folders
+// <workspace>/cache/<name>, made and tagged on first use: the cleanup keeps such a folder within its size, oldest
+// files first. Only for folders whose every file can be made again.
+std::filesystem::path cache_folder(const std::filesystem::path &name);
 std::vector<std::filesystem::path> tool_folders();
 std::filesystem::path tool_folder(std::wstring_view name);
 std::filesystem::path script_path(std::wstring_view name);

@@ -246,7 +246,7 @@ const fs::path &cache_directory()
         const DWORD n = GetModuleFileNameW(nullptr, p, 32768);
         if (!n || n == 32768)
             return fs::path{};
-        return rsr::workspace_root() / L"cache" / L"thumbnails";
+        return rsr::cache_folder(L"thumbnails");
     }();
     return dir;
 }

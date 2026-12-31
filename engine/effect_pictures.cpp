@@ -61,7 +61,7 @@ std::string id_of(const std::string &effect, const fs::path &package)
 }
 const fs::path &folder()
 {
-    static const auto pictures = workspace_root() / L"cache" / L"effect-pictures";
+    static const auto pictures = cache_folder(L"effect-pictures");
     return pictures;
 }
 // A file's version: its path, size and time.

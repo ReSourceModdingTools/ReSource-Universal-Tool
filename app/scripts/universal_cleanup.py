@@ -493,6 +493,7 @@ def prune(*, force=False):
                     result['removed_outputs'] += 1
                 except (OSError, ValueError):
                     result['blocked_outputs'] += 1
+        result['reclaimed_cache_bytes'] = trim_tagged(rut_paths.WORKSPACE / 'cache', int(cfg['cache_gib'] * 1024**3))
         atomic(previous, result)
         return result
     finally:
@@ -694,6 +695,35 @@ def trim_cache(root):
         return {'removed': removed, 'reclaimed_bytes': freed, 'independent_bytes': total, 'limit_bytes': limit}
     finally:
         c.close()
+
+
+def trim_tagged(root, limit):
+    """Bring each tagged folder directly in a cache root down to the limit, oldest files first; returns the bytes freed.
+
+    The tag says that every file directly in the folder can be made again. Folders inside it are left alone.
+    """
+    freed = 0
+    for tag in sorted(Path(root).glob('*/' + CACHE_TAG)):
+        try:
+            folder = checked(tag.parent)
+            with os.scandir(folder) as found:
+                files = [
+                    (item.stat(), item.path)
+                    for item in found
+                    if item.name != CACHE_TAG and item.is_file(follow_symlinks=False)
+                ]
+        except (OSError, ValueError):
+            continue
+        total = sum(info.st_size for info, _ in files)
+        for info, path in sorted(files, key=lambda entry: (entry[0].st_mtime, entry[1])):
+            if total <= limit:
+                break
+            try:
+                freed += _unlink(path)
+                total -= info.st_size
+            except (OSError, ValueError):
+                pass  # in use; the next cleanup takes it
+    return freed
 
 
 def main(args):

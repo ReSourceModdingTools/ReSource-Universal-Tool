@@ -44,6 +44,26 @@ class CacheLease(unittest.TestCase):
                 cleanup.store, cleanup.config = before
 
 
+class TaggedFolders(unittest.TestCase):
+    def test_oldest_files_go_and_untagged_folders_stay(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            for name in ('pictures', 'other'):
+                (root / name / 'inner').mkdir(parents=True)
+                (root / name / 'inner/kept').write_bytes(bytes(500))
+                for age in range(4):
+                    file = root / name / f'{age}.png'
+                    file.write_bytes(bytes(100))
+                    os.utime(file, (1000 - age, 1000 - age))
+            (root / 'pictures' / cleanup.CACHE_TAG).write_text(cleanup.CACHE_TAG_TEXT)
+            self.assertEqual(cleanup.trim_tagged(root, 250), 200)
+            self.assertEqual(sorted(p.name for p in (root / 'pictures').glob('*.png')), ['0.png', '1.png'])
+            self.assertTrue((root / 'pictures/inner/kept').exists())
+            self.assertEqual(len(list((root / 'other').glob('*.png'))), 4)
+            self.assertEqual(cleanup.trim_tagged(root, 250), 0)
+            self.assertEqual(cleanup.trim_tagged(root / 'missing', 250), 0)
+
+
 class FileLock(unittest.TestCase):
     def test_a_stopped_program_leaves_no_lock(self):
         with tempfile.TemporaryDirectory() as folder:

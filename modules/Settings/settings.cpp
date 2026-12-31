@@ -826,6 +826,16 @@ fs::path workspace_root()
     }();
     return found;
 }
+fs::path cache_folder(const fs::path &name)
+{
+    const auto folder = workspace_root() / L"cache" / name;
+    const auto tag = folder / L"CACHEDIR.TAG";
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    if (!fs::exists(tag, ec)) // a folder that cannot be written is reported by whoever stores in it
+        std::ofstream(tag, std::ios::binary) << "Signature: 8a477f597d28d172789f06886806bc55\n";
+    return folder;
+}
 std::vector<fs::path> tool_folders()
 {
     // Folders of a level (formats/x) and of a module or plugin (modules/Name/x).

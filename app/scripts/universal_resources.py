@@ -542,6 +542,9 @@ def dispatch(tool, args):
     for key, value in options.items():
         integer(value, maxima[key], key, 1)
     previous = {envnames[k]: os.environ.get(envnames[k]) for k in options}
+    # The memory limit counts everything that the first command starts, also what it starts without a pool.
+    previous['RESOURCE_UNIVERSAL_RAM_ROOT'] = os.environ.get('RESOURCE_UNIVERSAL_RAM_ROOT')
+    os.environ.setdefault('RESOURCE_UNIVERSAL_RAM_ROOT', str(os.getpid()))
     for key, value in options.items():
         os.environ[envnames[key]] = str(value)
     try:

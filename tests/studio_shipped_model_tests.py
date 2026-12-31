@@ -5,6 +5,7 @@ remdl.exe."""
 
 from pathlib import Path
 import os
+import re
 import struct
 import subprocess
 import tempfile
@@ -109,6 +110,49 @@ class ShippedModels(unittest.TestCase):
                     for step in range(2):
                         data = b''.join(path.read_bytes() for path in model.parent.glob('m.*'))
                         self.assertEqual((data.count(b'solid {'), data.count(b'ragdollconstraint {')), (2, constraints), step)
+                        if step == 0:
+                            model = self.build(qc=self.decompile(model)[0], target=target, out='second')
+
+    def test_unstated_root_and_concave_joints_stay(self):
+        lines = (self.folder / 'mesh.smd').read_text().replace('0 "root" -1', '0 "root" -1\n1 "arm" 0') \
+            .replace('0 0 0 0 0 0 0.0', '0 0 0 0 0 0 0\n1 20 0 0 0 0 0').split('\n')
+        mesh = '\n'.join('1' + line[1:] if line.startswith('0 2') and line.count(' ') == 8 else line for line in lines)
+        # In the last case the root is below the other joint in the skeleton: only the parents say so.
+        for options, root, concave, constraints in (
+                (' $rootbone "root"\n', b'root', 0, 1), (' $concaveperjoint\n', b'', 1, 1),
+                (' $concaveperjoint\n $jointparent "arm" "arm"\n', b'', 1, 0),
+                (' $jointparent "arm" "arm"\n $jointparent "root" "arm"\n', b'', 0, 1)):
+            for target in ('tf2', 'apex-s3'):
+                with self.subTest(options=options, target=target), tempfile.TemporaryDirectory() as folder:
+                    self.folder = Path(folder)
+                    (self.folder / 'mesh.smd').write_text(mesh)
+                    model, seen = self.build('$collisionjoints "mesh.smd" {\n $mass 5\n' + options + '}\n', target), []
+                    for step in range(2):
+                        data = b''.join(path.read_bytes() for path in model.parent.glob('m.*'))
+                        seen.append(data[data.index(b'solid {'):].split(b'\0')[0])
+                        self.assertIn(b'"rootname" "' + root + b'"', seen[-1])
+                        self.assertEqual((seen[-1].count(b'"concave" "1"'), seen[-1].count(b'ragdollconstraint {')),
+                                         (concave, constraints), step)
+                        if step == 0:
+                            model = self.build(qc=self.decompile(model)[0], target=target, out='second')
+                    self.assertEqual(seen[0].split(b'"volume"')[0], seen[1].split(b'"volume"')[0])
+
+    def test_solid_properties_stay(self):
+        mesh = (self.folder / 'mesh.smd').read_text()
+        for lines, wanted in (('$surfaceprop "metal"\n$collisionmodel "mesh.smd" { $mass 5 }\n', ('metal', 1, 0, 0)),
+                              ('$surfaceprop "metal"\n$collisionmodel "mesh.smd" { $mass 5 $surfaceprop "wood" $inertia 10 '
+                               '$damping 0.5 $rotdamping 2 }\n', ('wood', 10, .5, 2))):
+            for target in ('tf2', 'apex-s3'):
+                with self.subTest(wanted=wanted, target=target), tempfile.TemporaryDirectory() as folder:
+                    self.folder = Path(folder)
+                    (self.folder / 'mesh.smd').write_text(mesh)
+                    model = self.build(lines, target)
+                    for step in range(2):
+                        data = b''.join(path.read_bytes() for path in model.parent.glob('m.*'))
+                        text = data[data.index(b'solid {'):].split(b'}')[0].decode()
+                        got = dict(re.findall(r'"([^"]*)" "([^"]*)"', text))
+                        self.assertEqual((got['surfaceprop'], *(float(got[key]) for key in ('inertia', 'damping', 'rotdamping'))),
+                                         wanted, step)
                         if step == 0:
                             model = self.build(qc=self.decompile(model)[0], target=target, out='second')
 

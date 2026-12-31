@@ -8,7 +8,13 @@ sealed record StudioJointConstraint(int Bone, int Parent, int Axis, float Min, f
 sealed record StudioJointPair(int First, int Second);
 sealed record StudioRagdoll(int RootBone, StudioRagdollSolid[] Solids, StudioJointConstraint[] Constraints,
     bool NoSelfCollisions = false, StudioJointPair[]? Pairs = null, StudioJointPair[]? Merges = null,
-    float[]? AnimatedFriction = null);
+    float[]? AnimatedFriction = null)
+{
+    /// <summary>False when no root is stated. The first parentless solid then stands in RootBone.</summary>
+    public bool RootStated { get; init; } = true;
+    /// <summary>A joint may have more than 1 shape, stated also when none has.</summary>
+    public bool Concave { get; init; }
+}
 
 static partial class StudioCompiler
 {
@@ -45,7 +51,8 @@ static partial class StudioCompiler
         return Array.FindIndex(ragdoll.Solids, solid => solid.Bone == ragdoll.RootBone);
     }
 
-    private static (float Mass, StudioRagdoll? Ragdoll, CollisionTextBlock[]? Blocks) ReadRagdollProperties(string text,
+    private static (float Mass, StudioRagdoll? Ragdoll, StudioRagdollSolid Solid, CollisionTextBlock[]? Blocks)
+        ReadRagdollProperties(string text,
         StudioBone[] bones, int solidCount, int[]? nativeBoneIds = null)
     {
         // 32 solids: the native ragdoll collision masks are 32-bit. The text itself is already in memory and is
@@ -78,8 +85,13 @@ static partial class StudioCompiler
             : solidRows.Length == 0 ? 1 : solidRows.Sum(row => NumberOrNull(row, "mass") ?? 1);
         if (!float.IsFinite(mass) || mass <= 0)
             throw new FormatException("Invalid PHY mass.");
+        StudioRagdollSolid Solid(int bone, int? parent, KeyValuePair<string, string>[] row) =>
+            new(bone, NumberOrNull(row, "mass"), NumberOrNull(row, "inertia") ?? 1, NumberOrNull(row, "damping") ?? 0,
+                NumberOrNull(row, "rotdamping") ?? 0, Value(row, "surfaceprop") ?? "default", parent,
+                NumberOrNull(row, "massbias"));
+        var single = Solid(0, null, solidRows.FirstOrDefault() ?? []);
         if (!articulated)
-            return (mass, null, kept);
+            return (mass, null, single, kept);
         // A ragdoll is a tree: at most one constraint per non-root solid.
         if (solidRows.Length != solidCount || constraints.Length > solidCount - 1)
             throw new FormatException("PHY ragdoll solids or constraints do not match its binary geometry.");
@@ -96,12 +108,9 @@ static partial class StudioCompiler
             int bone = FindBone(Value(row, "name"));
             if (nativeBoneIds is not null && nativeBoneIds[index] >= 0 && nativeBoneIds[index] != bone)
                 throw new FormatException("Physics solid bone differs between compact ledge and properties.");
-            solids[index] = new StudioRagdollSolid(bone, NumberOrNull(row, "mass"),
-                NumberOrNull(row, "inertia") ?? 1, NumberOrNull(row, "damping") ?? 0,
-                NumberOrNull(row, "rotdamping") ?? 0, Value(row, "surfaceprop") ?? "default",
-                // A solid that names itself as its parent is a root.
-                Value(row, "parent") is { Length: > 0 } parent && FindBone(parent) != bone ? FindBone(parent) : null,
-                NumberOrNull(row, "massbias"));
+            // A solid that names itself as its parent is a root.
+            solids[index] = Solid(bone,
+                Value(row, "parent") is { Length: > 0 } parent && FindBone(parent) != bone ? FindBone(parent) : null, row);
         }
         int SolidBone(string? value)
         {
@@ -145,11 +154,28 @@ static partial class StudioCompiler
         bool noSelf = Value(rules, "selfcollisions") is "0" or "false"
             || Value(rules, "noselfcollisions") is "1" or "true"
             || Value(edit, "noselfcollisions") is "1" or "true";
-        int root = Value(edit, "rootname") is { Length: > 0 } label ? FindBone(label) : solids[0].Bone;
+        string? label = Value(edit, "rootname");
+        bool rootStated = !string.IsNullOrEmpty(label);
+        int root = rootStated ? FindBone(label) : (solids.FirstOrDefault(solid => solid.Parent is null) ?? solids[0]).Bone;
         var ragdoll = new StudioRagdoll(root, solids, joints.ToArray(), noSelf, pairs.ToArray(), merges.ToArray(),
-            animated);
+            animated) { RootStated = rootStated, Concave = Value(edit, "concave") is "1" or "true" };
         ValidateRagdoll(ragdoll, bones);
-        return (mass, ragdoll, kept);
+        return (mass, ragdoll, single, kept);
+    }
+
+    /// <summary>The properties of a model whose collision is 1 solid without joints.</summary>
+    private static string WriteSolidProperties(StudioCollision collision, string modelSurface, float volume,
+        bool apex)
+    {
+        var solid = collision.Solid;
+        string surface = solid.Surface.Length != 0 ? solid.Surface : modelSurface;
+        return FormattableString.Invariant($"solid {{\n\"index\" \"0\"\n\"name\" \"collision\"\n")
+            + FormattableString.Invariant($"\"mass\" \"{collision.Mass:R}\"\n\"surfaceprop\" \"{surface}\"\n")
+            + FormattableString.Invariant($"\"damping\" \"{solid.Damping:R}\"\n\"rotdamping\" \"{solid.RotDamping:R}\"\n")
+            + FormattableString.Invariant($"\"inertia\" \"{solid.Inertia:R}\"\n\"volume\" \"{volume:R}\"\n}}\n")
+            + FormattableString.Invariant($"editparams {{\n\"rootname\" \"\"\n\"totalmass\" \"{collision.Mass:R}\"\n")
+            // Season 3 states it for every model, TF|2 only when it is set.
+            + (collision.Hulls.Length > 1 ? "\"concave\" \"1\"\n" : apex ? "\"concave\" \"0\"\n" : "") + "}\n";
     }
 
     private static string WriteRagdollProperties(StudioCollision collision, StudioBone[] bones, float[] volumes)
@@ -230,8 +256,10 @@ static partial class StudioCompiler
             text.Append("}\n");
         }
         text.Append("editparams {\n");
-        Pair("rootname", bones[ragdoll.RootBone].Name);
+        Pair("rootname", ragdoll.RootStated ? bones[ragdoll.RootBone].Name : "");
         Float("totalmass", collision.Mass);
+        if (ragdoll.Concave)
+            Pair("concave", "1");
         foreach (var merge in ragdoll.Merges ?? [])
             Pair("jointmerge", $"{bones[merge.First].Name},{bones[merge.Second].Name}");
         text.Append("}\n");

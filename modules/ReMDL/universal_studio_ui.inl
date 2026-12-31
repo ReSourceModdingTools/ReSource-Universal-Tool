@@ -661,7 +661,7 @@ struct StudioPageUi
     double time = 0;
     float speed = 1;
     bool playing = false, motion = false, poseDirty = false, collision = false;
-    bool cliKnown = false;
+    bool cliKnown = true; // until the first check says otherwise
     double cliChecked = -100;
     std::vector<int> profileAction;
     std::vector<std::string> taskKeys;
@@ -670,7 +670,11 @@ struct StudioPageUi
 };
 StudioPageUi &studio_page()
 {
-    static StudioPageUi value;
+    static StudioPageUi value = [] {
+        StudioPageUi page;
+        page.custom = studio_ui_local(state(), "shared", "custom") == "true"; // the task of the last start
+        return page;
+    }();
     return value;
 }
 // ---- tutorials: example files, panels and views a step asks for, and what the steps wait on.
@@ -882,6 +886,17 @@ const StudioProfileUi &studio_custom_profile()
 {
     return studioProfilesUi[std::size(studioProfilesUi) - 1];
 }
+// The catalog action of every task. Another module can open a file here before this page was ever shown.
+void studio_find_actions(StudioPageUi &v, const V &actions)
+{
+    if (v.profileAction.size() == std::size(studioProfilesUi))
+        return;
+    v.profileAction.assign(std::size(studioProfilesUi), -1);
+    for (size_t i = 0; i < std::size(studioProfilesUi); ++i)
+        for (unsigned a = 0; a < actions.Size(); ++a)
+            if (str(actions[a], "id") == studioProfilesUi[i].command)
+                v.profileAction[i] = int(a);
+}
 void studio_select_profile(State &s, StudioPageUi &v, size_t index)
 {
     const auto &p = studioProfilesUi[index];
@@ -902,6 +917,7 @@ void studio_select_profile(State &s, StudioPageUi &v, size_t index)
 void studio_open_path(State &s, StudioPageUi &v, const V &actions, const std::string &path,
                       const char *preferred = nullptr)
 {
+    studio_find_actions(v, actions);
     const int kind = studio_file_kind(path);
     const char *want = preferred;
     // Keep the chosen task when it reads this file; else take the first that does, those that need no name first.
@@ -1346,13 +1362,8 @@ std::vector<StudioSequence> studio_find_sequences(const fs::path &input, std::sh
 StudioPreviewLoad studio_source_preview(const std::string &source, const std::string &python, bool animation = false)
 {
     // A private output root prevents previewing from changing the user's build products.
-    // Model and sequence loads run on separate workers; the serial keeps two loads in one tick apart.
-    static std::atomic<unsigned> serial{0};
-    const auto folder = fs::temp_directory_path() /
-                        ("rut-remdl-" + std::to_string(GetCurrentProcessId()) + "-" +
-                         std::to_string(GetTickCount64()) + "-" + std::to_string(serial.fetch_add(1)));
-    if (!fs::create_directory(folder))
-        throw Error("Could not reserve a preview folder.");
+    // Recorded, so a later start removes what a killed RUT left behind.
+    const auto folder = new_scratch_folder("rut-remdl");
     const auto scratch = std::make_shared<StudioScratch>(folder);
     std::vector<std::string> args{"studio", "preview-source"};
     if (animation)
@@ -1574,7 +1585,6 @@ void studio_update_preview(State &s, StudioPageUi &v)
         if (studio_source_model(*candidate) && ImGui::IsAnyItemActive() && ImGui::GetTime() - resolvedAt < .5)
             return;
         v.previewPath = *candidate;
-        std::error_code ec;
         v.model.reset();
         v.modelError.clear();
         v.sceneModel = false;
@@ -1583,13 +1593,6 @@ void studio_update_preview(State &s, StudioPageUi &v)
         v.sequence = -1;
         if (v.scene)
             clear_scene_view(v.scene);
-        if (!fs::is_regular_file(path_utf8(v.previewPath), ec))
-        {
-            v.model.reset();
-            v.modelError = "File unavailable: " + v.previewPath;
-            v.sceneModel = false;
-            return;
-        }
         // RSEQs a compile reported next to this model are its sequences.
         std::vector<std::string> compiled;
         if (*candidate == v.outputModel)
@@ -1598,6 +1601,9 @@ void studio_update_preview(State &s, StudioPageUi &v)
                     compiled.push_back(path);
         v.pending =
             std::async(std::launch::async, [path = v.previewPath, python = s.python, compiled]() -> StudioPreviewLoad {
+                std::error_code ec;
+                if (!fs::is_regular_file(path_utf8(path), ec))
+                    throw Error("File unavailable: " + path);
                 if (studio_source_model(path))
                     return studio_source_preview(path, python);
                 const auto file = path_utf8(path);
@@ -1710,12 +1716,15 @@ void studio_header(State &s, StudioPageUi &v, const V &actions, const StudioProf
     const float z = m.scale, row = studio_header_row();
     ImGui::BeginChild("menubar", {0, studio_header_height(v)}, 0,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::SetCursorPos({8 * z, (row - 24 * z) * .5f});
+    // The line starts at the top of its tallest controls, so everything that follows the lower module name keeps 1 height.
+    ImGui::SetCursorPos({8 * z, (row - m.control_h) * .5f});
+    ImGui::Dummy({0, m.control_h});
+    ImGui::SameLine(0, 0);
+    ImGui::SetCursorPosY((row - 24 * z) * .5f);
     sui::compact_module_dropdown(sui::Module::ReMDL, &next);
     RSR_TUT_TARGET("remdl.module");
     module_context_menu(s, sui::Module::ReMDL);
     ImGui::SameLine(0, 12 * z);
-    ImGui::SetCursorPosY((row - m.control_h) * .5f);
     if (sui::header_menu_begin("File"))
     {
         if (ImGui::MenuItem("Open file..."))
@@ -2543,15 +2552,20 @@ void studio_status_bar(State &s, StudioPageUi &v, float height)
     const auto &t = sui::tok();
     const double now = ImGui::GetTime();
     auto &cli = studio_ui_local(s, "shared", "cli");
-    if (now - v.cliChecked > 2)
+    static ui::BackgroundLoad<std::string, bool> check; // a busy disk answers late
+    if (auto done = check.take())
+        v.cliKnown = done->value.value_or(false);
+    if (now - v.cliChecked > 2 && !check.busy())
     {
         v.cliChecked = now;
-        std::error_code ec;
-        v.cliKnown = fs::is_regular_file(
-            cli.empty() ? rsr::renamed_output(root() / "modules/ReMDL/studio/bin/remdl.exe",
-                                              root() / /*kRenamed*/ "modules/ReMDL/studio/bin/studiomdl.exe")
-                        : path_utf8(cli),
-            ec);
+        check.start(cli, [](const std::string &path) {
+            std::error_code ec;
+            return fs::is_regular_file(
+                path.empty() ? rsr::renamed_output(root() / "modules/ReMDL/studio/bin/remdl.exe",
+                                                   root() / /*kRenamed*/ "modules/ReMDL/studio/bin/studiomdl.exe")
+                             : path_utf8(path),
+                ec);
+        });
     }
     ImGui::PushStyleColor(ImGuiCol_ChildBg, t.panel);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {m.space_m, 0});
@@ -3179,14 +3193,7 @@ void studio_tool_layout(State &s)
     studio_register_keys(v);
     sui::palette::set_context("remdl");
     ::rsr::keys::set_scope("remdl", true);
-    if (v.profileAction.size() != std::size(studioProfilesUi))
-    {
-        v.profileAction.assign(std::size(studioProfilesUi), -1);
-        for (size_t i = 0; i < std::size(studioProfilesUi); ++i)
-            for (unsigned a = 0; a < actions.Size(); ++a)
-                if (str(actions[a], "id") == studioProfilesUi[i].command)
-                    v.profileAction[i] = int(a);
-    }
+    studio_find_actions(v, actions);
     /* Drops: the shared manifest already put the file into this task's input;
        switch task when the file kind needs another one. */
     {
@@ -3230,6 +3237,7 @@ void studio_tool_layout(State &s)
         studio_build_fields(s, v, *profile, action);
         v.cacheAction = s.action;
         v.cacheCustom = v.custom;
+        studio_ui_local(s, "shared", "custom") = v.custom ? "true" : "";
         v.commandTime = -100;
     }
     v.cacheValues = s.values.size();

@@ -548,6 +548,10 @@ void test_animation_auxiliary_tracks()
         if (std::abs(pose.local.front().position[0] - (dp ? 2.5f : 4.f)) > .0001f ||
             std::abs(pose.local.front().rotation[2] - std::sin(20.f * 3.14159265359f / 360)) > .0001f)
             throw Error("Frame movement did not compose into existing root pose");
+        const auto still = sample_animation(*clip, 2, false, false);
+        if (std::abs(still.local.front().position[0] - (dp ? .5f : 2.f)) > .0001f ||
+            std::abs(still.local.front().rotation[2]) > .0001f)
+            throw Error("A pose without movement does not stay in place");
         auto ranges = animation_no_interp_ranges(*clip);
         if (ranges.size() != 1 || ranges.front().first != 1 || ranges.front().last != 3)
             throw Error("Native no-interp metadata pair differs");
@@ -580,5 +584,7 @@ void test_animation_auxiliary_tracks()
     if (std::abs(origin.position[0] - 2) > .0001f || std::abs(origin.yaw_degrees - 45) > .0001f ||
         std::abs(pose.local.front().position[0] - 4) > .0001f)
         throw Error("Native legacy movement array was rejected or not composed");
+    if (std::abs(sample_animation(*clip, 2, false, false).local.front().position[0] - 2) > .0001f)
+        throw Error("A pose without legacy movement does not stay in place");
 }
 }

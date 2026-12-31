@@ -134,7 +134,8 @@ std::vector<PreviewAttachment> posed_attachments(const ModelPreview &, const Ani
 // Declared MDL sequence lists and referenced loaded ARIG libraries; no name/rig-size guessing.
 std::vector<std::uint64_t> model_animation_guids(const Package &, const Asset &);
 std::vector<std::uint64_t> model_animation_guids(std::span<const Package> loaded, const Package &, const Asset &);
-AnimationPose sample_animation(const AnimationClip &, double seconds, bool loop = true);
+// The pose carries the movement of the clip (sample_animation_origin); without movement the model stays in place.
+AnimationPose sample_animation(const AnimationClip &, double seconds, bool loop = true, bool movement = true);
 AnimationBlendGrid animation_blend_grid(const AnimationClip &);
 unsigned animation_timeline_variant(std::span<const std::shared_ptr<const AnimationClip>>, unsigned selected);
 // Uniform or native nonuniform pose grids. Load variants once; all corners share cycle.
@@ -142,7 +143,7 @@ AnimationPose sample_animation_grid(std::span<const std::shared_ptr<const Animat
                                     const std::array<float, 2> &parameter_values, double cycle,
                                     const AnimationPose *base = nullptr, float additive_weight = 1);
 AnimationPose sample_animation_additive(const AnimationClip &, double seconds, const AnimationPose &base, float weight,
-                                        bool loop = true);
+                                        bool loop = true, bool movement = true);
 // CPU reference skinning; GPU callers can upload AnimationPose::skinning instead.
 ModelPreview skin_model_preview(const ModelPreview &bind, const AnimationPose &);
 

@@ -367,7 +367,7 @@ static partial class StudioCompiler
         int physicsOffset = 0;
         if (asset.Collision is { } collision)
         {
-            byte[] physics = EncodeTfCollision(collision, bones);
+            byte[] physics = EncodeTfCollision(collision, bones, asset.Metadata?.Surface ?? "default");
             physicsOffset = mdl.Append(physics);
             mdl.Int(0x1b8, physicsOffset);
             mdl.Int(0x1c8, physics.Length);

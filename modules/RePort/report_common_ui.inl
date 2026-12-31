@@ -250,7 +250,7 @@ void report_tutorial_show(State &s)
         if (owned(key))
             values.emplace(key, text);
     ui::tutorial::on_exit([owned, values, extra = s.extra, page = s.page, tool = s.tool, action = s.action,
-                           lane = s.reportLane, actions = s.reportLaneAction, port = port_tutorial_snapshot(),
+                           lane = s.reportLane, actions = s.pageAction, port = port_tutorial_snapshot(),
                            shaders = shader_lanes_tutorial_snapshot(), models = models_tutorial_snapshot()] {
         auto &s = state();
         std::erase_if(s.values, [&](const auto &entry) { return owned(entry.first) && !values.contains(entry.first); });
@@ -264,7 +264,7 @@ void report_tutorial_show(State &s)
             s.action = action;
         }
         s.reportLane = lane;
-        s.reportLaneAction = actions;
+        s.pageAction = actions;
         port();
         shaders();
         models();

@@ -24,7 +24,7 @@ def parser():
     )
     result.add_argument('--out', required=True, help='New output directory.')
     result.add_argument(
-        '--rig', type=Path, help='Matching RRIG. Required for loose RSEQ and models with externally owned rig metadata.'
+        '--rig', type=Path, help='Matching RRIG, or the RMDL that has the skeleton. Required for loose RSEQ and models with externally owned rig metadata.'
     )
     result.add_argument(
         '--datapoint-mode',
@@ -88,7 +88,9 @@ def main(argv=None):
             )
         )
     if struct.unpack_from('<i', rig_data, 4)[0] != 54:
-        raise ValueError('An explicitly supplied matching rig must be an S3 RRIG.')
+        raise ValueError('An explicitly supplied matching rig must be an S3 RRIG or RMDL.')
+    # A model has the skeleton the sequences need, but body parts too, so a copy of it is no rig file.
+    is_rig = struct.unpack_from('<i', rig_data, 0xEC)[0] == 0
     sequences = []
     if extension == '.rseq':
         sequences.append(
@@ -127,7 +129,9 @@ def main(argv=None):
     if not sequences:
         raise ValueError('The source has no animation sequences.')
     # Build every payload before publication. No failed partial bank is kept.
-    files = {source.stem + '.rrig': rig_data}
+    files = {source.stem + '.rrig': rig_data} if is_rig else {}
+    if not is_rig:
+        report['rig'] = str(rig_path)
     entries = []
     for i, sequence in enumerate(sequences):
         name = f'{source.stem}.sequence-{i:03}.rseq'

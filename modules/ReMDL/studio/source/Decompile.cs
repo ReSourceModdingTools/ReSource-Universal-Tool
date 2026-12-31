@@ -144,7 +144,8 @@ static partial class StudioCompiler
         AppendPoseParameterQc(qc, ReadPoseParameters(model, version));
         var attachments = ReadNativeAttachments(model, version, bones);
         AppendNativeRigQc(qc, files, stem, bones, attachments);
-        AppendModelMetadataQc(qc, ReadModelMetadata(model, version, bones, attachments));
+        var metadata = ReadModelMetadata(model, version, bones, attachments);
+        AppendModelMetadataQc(qc, metadata);
         AppendMaterialQc(qc, version == 53 ? DecodeTfSkinGroup(model) : DecodeApexSkinGroup(model),
             version == 53 ? DecodeTfMaterialPaths(model) : DecodeApexMaterialPaths(model),
             version == 54 ? DecodeApexMaterialInfo(model) : null);
@@ -194,7 +195,7 @@ static partial class StudioCompiler
             if (collision is not null)
             {
                 files.Add(".collision.smd", Encoding.UTF8.GetBytes(WriteCollisionSmd(bones, collision)));
-                qc.Append(collision.Ragdoll is null ? CollisionQc(stem + ".collision.smd", collision.Mass)
+                qc.Append(collision.Ragdoll is null ? CollisionQc(stem + ".collision.smd", collision.Mass, collision.Solid, metadata.Surface)
                     : ArticulatedQc(stem + ".collision.smd", collision, bones));
                 qc.Append(CollisionTextQc(collision));
                 int field = version == 54 ? 488 : 468;
@@ -377,16 +378,26 @@ static partial class StudioCompiler
         {
             [".collision.smd"] = Encoding.UTF8.GetBytes(WriteCollisionSmd(bones, collision)),
             [".collision.qci"] = Encoding.UTF8.GetBytes((collision.Ragdoll is null
-                ? CollisionQc(name, collision.Mass)
+                ? CollisionQc(name, collision.Mass, collision.Solid)
                 : ArticulatedQc(name, collision, bones)) + CollisionTextQc(collision))
         });
     }
 
-    private static string CollisionQc(string relative, float mass)
+    private static string CollisionQc(string relative, float mass, StudioRagdollSolid? solid = null,
+        string? modelSurface = null)
     {
         if (relative.Any(ch => ch is '"' or '\r' or '\n'))
             throw new FormatException("Collision SMD path cannot be quoted in QC.");
-        return FormattableString.Invariant($"$collisionmodel \"{relative}\" {{ $mass {mass:R} }}\n");
+        // Only what differs from the default of a solid is stated.
+        string more = "";
+        if (solid is not null)
+            foreach (var (option, value, usual) in new[] { ("$inertia", solid.Inertia, 1), ("$damping", solid.Damping, 0),
+                ("$rotdamping", solid.RotDamping, 0) })
+                if (value != usual)
+                    more += FormattableString.Invariant($" {option} {value:R}");
+        if (solid is { Surface.Length: > 0 } && !solid.Surface.Equals(modelSurface, StringComparison.OrdinalIgnoreCase))
+            more += $" $surfaceprop \"{solid.Surface}\"";
+        return FormattableString.Invariant($"$collisionmodel \"{relative}\" {{ $mass {mass:R}{more} }}\n");
     }
 
     private static StudioCollision? ReadModelCollision(ModelInput model, int version, StudioBone[] bones,

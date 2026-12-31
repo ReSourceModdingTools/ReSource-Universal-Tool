@@ -5,6 +5,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <future>
 #include <optional>
 #include <windows.h>
 #include "formats/parallel_open.hpp"
@@ -195,9 +196,9 @@ struct State
     bool open = true, loaded = false, focus = true, workspace = true;
     int focusFrames = 0;
     int tool = 0, action = 0, page = HomePage;
-    /* Merge 2026-12-19: RePort remembers its last lane and each lane's catalog action. */
+    /* RePort remembers its last lane, every page of a catalog tool its last action, also for the next start. */
     int reportLane = PortingPage;
-    std::map<int, int> reportLaneAction;
+    std::map<int, int> pageAction;
     J catalog;
     std::map<std::string, std::string> values, deps;
     std::string pythonChoice; // the Python chosen in Settings; empty while RUT finds one itself
@@ -289,9 +290,11 @@ struct State
         bool cancelled = false;
         bool looks = false; // reads or checks its input and makes nothing
         std::string projectFile;
+        std::shared_future<void> settings; // the save the command waits for before it starts
         std::optional<SystemsRun> system;
         std::shared_ptr<JobRun> run;
     };
+    std::shared_future<void> settingsSave; // the last save of the settings file, until it has ended
     std::vector<QueuedJob> queue;
     QueuedJob current; // the job that runs; the UI thread owns it
     std::map<int, std::string> reports;
@@ -499,6 +502,7 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
 void poll();
 void capture_sample(State &);
 bool capture_loading();
+bool building(); // a package is being built
 bool confirm_close(HWND owner);
 void shutdown();
 } // namespace PackingOriginal

@@ -276,7 +276,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
                     return 0;
                 break;
             case WM_CLOSE: {
-                // A running job never blocks closing: it is cancelled and the loop exits.
+                // Closing asks about jobs and unsaved work, then cancels what runs and the loop exits.
                 if (!universal_request_editor_close(hwnd))
                     return 0;
                 a->work_stop.request_stop();

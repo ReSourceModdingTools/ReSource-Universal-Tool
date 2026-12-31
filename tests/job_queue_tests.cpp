@@ -23,7 +23,7 @@ struct Host
         int page = -1, preparedPage = -1;
         std::vector<unsigned long long> preparedRows;
         std::string output;
-        bool cancelled = false;
+        bool cancelled = false, looks = false;
         std::optional<int> system;
     };
     std::vector<Job> queue;
@@ -54,8 +54,22 @@ void test_job_queue()
     int stopped = 0;
     auto stop = [&] { ++stopped; };
 
-    // The page that owns the running job: its work ends, the jobs of the others stay.
+    // What closing asks about: jobs that make something, by page; not a look at a file and not a cancelled job.
     auto s = fresh();
+    s.queue.push_back({packages});
+    s.queue.push_back({materials});
+    s.queue.back().looks = true;
+    s.queue.push_back({materials});
+    s.queue.back().cancelled = true;
+    const auto open = jq::open_jobs(s);
+    check(open.size() == 3 && open[0].page == models && open[0].running == 1 && open[0].waiting == 1);
+    check(open[1].page == materials && open[1].waiting == 1 && open[2].page == packages && open[2].waiting == 2);
+    s.queue.clear();
+    s.cancel = true;
+    check(jq::open_jobs(s).empty());
+
+    // The page that owns the running job: its work ends, the jobs of the others stay.
+    s = fresh();
     check(jq::active(s, models) && jq::active(s, packages) && jq::current_page(s, 9) == models);
     jq::cancel(s, models, stop);
     check(stopped == 1 && s.cancel);

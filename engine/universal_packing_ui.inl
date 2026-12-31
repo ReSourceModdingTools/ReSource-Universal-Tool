@@ -3269,6 +3269,13 @@ void draw_embedded(const fs::path &base)
     form(base);
     ImGui::PopFont();
 }
+bool building()
+{
+    if (!initialized)
+        return false;
+    poll();
+    return worker && workerAction == "build";
+}
 /* The manifest itself is kept between runs; files that are still being added are not in it yet. */
 bool confirm_close(HWND owner)
 {

@@ -534,6 +534,7 @@ void refresh()
 template <typename Change> void mutate(Change change)
 {
     auto &s = store();
+    std::scoped_lock lock(rsr::user_settings_mutex);
     rapidjson::Document d;
     if (!read_document(d))
         d.SetObject();

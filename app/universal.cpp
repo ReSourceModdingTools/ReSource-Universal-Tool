@@ -607,6 +607,17 @@ void load(State &s)
             }
             if (j.HasMember("studioRecent") && j["studioRecent"].IsString())
                 s.values["studio/shared/@recent"] = j["studioRecent"].GetString();
+            // The last action of every page, and the file and options of ReMDL's tasks.
+            if (j.HasMember("pageActions") && j["pageActions"].IsObject())
+                for (const auto &route : kCatalogRoutes)
+                    if (const int tool = route.pageTool ? catalog_tool_index(s, route.tool) : -1; tool >= 0)
+                        for (int i = 0; i < catalog_action_count(s, tool); ++i)
+                            if (str(s.catalog["tools"][tool]["actions"][i], "id") == str(j["pageActions"], route.tool))
+                                s.pageAction[route.page] = i;
+            if (j.HasMember("studioValues") && j["studioValues"].IsObject())
+                for (auto entry = j["studioValues"].MemberBegin(); entry != j["studioValues"].MemberEnd(); ++entry)
+                    if (entry->value.IsString())
+                        s.values[entry->name.GetString()] = entry->value.GetString();
             s.projectFile = str(j, "projectFile");
             if (j.HasMember("python"))
                 s.pythonChoice = str(j, "python");
@@ -678,20 +689,34 @@ std::string effective_pack_tool(const State &s)
     std::error_code error;
     return fs::is_regular_file(bundled, error) ? path_text(bundled, false) : std::string{};
 }
-void settings(State &s)
+/* Puts the shell's own keys into the settings file. Keys owned by other readers (runtime settings, "environment"
+   switches, Python tools) survive every save, and a file that already says the same is not written again. */
+void merge_settings(const J &own, const std::vector<const char *> &owned)
 {
+    std::scoped_lock lock(rsr::user_settings_mutex);
+    const auto file = rsr::workspace_root() / "universal-settings.json";
+    std::string before;
     J d;
-    {
-        const auto existing = rsr::workspace_root() / "universal-settings.json";
-        if (fs::exists(existing))
-            d.Parse(read(existing).c_str());
-    }
-    // Keys owned by other readers (runtime settings, "environment" switches, Python tools) survive every save.
+    if (fs::exists(file))
+        d.Parse((before = read(file)).c_str());
     if (d.HasParseError() || !d.IsObject())
         d.SetObject();
-    for (const char *owned :
-         {"python", "projectFile", "dependencies", "shell", "milesFolders", "studioRecent", "squirrelWorkspace"})
-        d.RemoveMember(owned);
+    for (const char *name : owned)
+        if (const auto at = d.FindMember(name); at != d.MemberEnd())
+            d.EraseMember(at); // keeps the order of the others
+    auto &a = d.GetAllocator();
+    for (auto it = own.MemberBegin(); it != own.MemberEnd(); ++it)
+        d.AddMember(V(it->name, a), V(it->value, a), a);
+    if (const auto text = json(d); text != before)
+        write(file, text);
+}
+/* Saves what the settings are now, on a thread of its own: writing safely waits for the disk, which can take seconds
+   while jobs keep it busy. Saves run in the order they were asked for. */
+std::shared_future<void> save_settings(State &s)
+{
+    J d(rapidjson::kObjectType);
+    std::vector<const char *> owned{"python",       "projectFile",  "dependencies",    "shell",
+                                    "milesFolders", "studioRecent", "squirrelWorkspace"};
     auto &a = d.GetAllocator();
     if (!s.pythonChoice.empty())
         d.AddMember("python", V(s.pythonChoice.c_str(), a), a);
@@ -715,9 +740,37 @@ void settings(State &s)
     d.AddMember("milesFolders", folders, a);
     if (auto it = s.values.find("studio/shared/@recent"); it != s.values.end())
         d.AddMember("studioRecent", V(it->second.c_str(), a), a);
+    if (!map_editor_process) // ReBuild's process shows no catalog page: what it knows of them is from its start
+    {
+        V actions(rapidjson::kObjectType), studio(rapidjson::kObjectType);
+        for (const auto &route : kCatalogRoutes)
+            if (const auto last = s.pageAction.find(route.page); route.pageTool && last != s.pageAction.end())
+                if (const int tool = catalog_tool_index(s, route.tool);
+                    last->second >= 0 && last->second < catalog_action_count(s, tool))
+                    actions.AddMember(V(route.tool, a),
+                                      V(str(s.catalog["tools"][tool]["actions"][last->second], "id").c_str(), a), a);
+        for (const auto &[k, v] : s.values)
+            if (k.starts_with("studio/") && k != "studio/shared/@recent" && !v.empty())
+                studio.AddMember(V(k.c_str(), a), V(v.c_str(), a), a);
+        owned.insert(owned.end(), {"pageActions", "studioValues"});
+        d.AddMember("pageActions", actions, a);
+        d.AddMember("studioValues", studio, a);
+    }
     if (auto it = s.values.find("squirrel_re/workspace"); it != s.values.end())
         d.AddMember("squirrelWorkspace", V(it->second.c_str(), a), a);
-    write(rsr::workspace_root() / "universal-settings.json", json(d));
+    s.settingsSave = std::async(std::launch::async, [before = std::move(s.settingsSave), own = std::move(d),
+                                                     owned = std::move(owned)]() mutable {
+                         if (before.valid())
+                             before.wait();
+                         before = {};
+                         merge_settings(own, owned);
+                     }).share();
+    return s.settingsSave;
+}
+void settings(State &s)
+{
+    save_settings(s);
+    std::exchange(s.settingsSave, {}).get(); // the caller reports a failure
 }
 namespace systems
 {
@@ -740,7 +793,7 @@ std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, 
         job.system = systems::snapshot(s, s.tool, s.action);
     if (recordInProject)
     {
-        settings(s);
+        job.settings = save_settings(s);
         job.projectFile = s.projectFile;
     }
     bool converts = true;
@@ -781,6 +834,15 @@ std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, 
 }
 void tick(State &s)
 {
+    if (s.settingsSave.valid() && s.settingsSave.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        try
+        {
+            std::exchange(s.settingsSave, {}).get();
+        }
+        catch (const std::exception &error)
+        {
+            s.error = error.what();
+        }
     {
         std::scoped_lock lock(s.mutex);
         for (const auto &result : s.preparedCompletions)
@@ -844,11 +906,13 @@ void tick(State &s)
     }
     auto python = s.python;
     s.worker = std::thread([&s, args = std::move(args), python, page, looks,
-                            projectFile = std::move(projectFile), run, now] {
+                            projectFile = std::move(projectFile), run, now, saved = std::move(item.settings)] {
         int code = 2;
         std::string report;
         try
         {
+            if (saved.valid())
+                saved.get(); // the command reads the settings file
             code = process(args, python, &report, &s, projectFile);
         }
         catch (const std::exception &e)
@@ -1462,17 +1526,22 @@ void select_page_tool(State &s, int page, int action)
     s.tool = tool;
     s.action = actions ? std::clamp(action, 0, actions - 1) : 0;
 }
+/* Every page of a catalog tool opens with the action it showed last. */
+void remember_page_action(State &s)
+{
+    if (const int tool = page_tool_index(s, s.page); tool >= 0 && s.tool == tool)
+        s.pageAction[s.page] = s.action;
+}
 void open_report_lane(State &s, int page)
 {
     if (!report_lane_page(page))
         return;
-    if (report_lane_page(s.page) && s.page != page && s.tool == page_tool_index(s, s.page))
-        s.reportLaneAction[s.page] = s.action;
+    remember_page_action(s);
     s.workspace = true;
     s.open = true;
     s.focus = true;
     if (s.page != page || s.tool != page_tool_index(s, page))
-        select_page_tool(s, page, s.reportLaneAction[page]);
+        select_page_tool(s, page, s.pageAction[page]);
     s.page = page;
     s.reportLane = page;
 }
@@ -1480,6 +1549,7 @@ void open_report_lane(State &s, int page)
    Ribbon or pinned module tabs, the all-modules grid with pins, module switching.
    The ribbon caches brand textures per device, size and theme. */
 constexpr int ReSearchPage = -1;
+constexpr int ProjectRecordPage = -12; // records of made files; no page shows these jobs
 /* What becomes of files dropped on a module's page. */
 enum class Drops
 {
@@ -1657,9 +1727,10 @@ void shader_set_uber_tab(State &s, bool uber)
     const int page = uber ? BuffersPage : ShadersPage;
     if (s.page != page)
     {
+        remember_page_action(s);
         s.page = page;
         s.action = 0;
-        select_page_tool(s, page, 0);
+        select_page_tool(s, page, s.pageAction[page]);
     }
 }
 /* Switches the workspace to a module (ribbon, tabs, grid, palette, module header dropdowns, ReBuild menu). */
@@ -1681,7 +1752,7 @@ void switch_module(State &s, ui::Module m)
     s.open = true;
     s.focus = true;
     if (page_catalog_tool(e.page) && (s.page != e.page || s.tool != page_tool_index(s, e.page)))
-        select_page_tool(s, e.page, 0);
+        select_page_tool(s, e.page, ui::tutorial::running() ? 0 : s.pageAction[e.page]);
     s.page = e.page;
 }
 /* Project maps, pipelines and handoffs open a catalog tool in the workspace that hosts it. */
@@ -1714,14 +1785,7 @@ bool shell_pinned(const State &s, ui::Module m)
 }
 void shell_save(State &s)
 {
-    try
-    {
-        settings(s);
-    }
-    catch (const std::exception &error)
-    {
-        s.error = error.what();
-    }
+    save_settings(s); // tick reports a failure
 }
 void shell_set_pin(State &s, ui::Module m, bool on)
 {
@@ -3339,7 +3403,7 @@ void universal_record_outputs(const std::string &module, const std::string &acti
     write(path, encoded);
     const auto project = captured_project.empty() ? s.projectFile : captured_project;
     enqueue(s, {"project", "--file", project, "record", "--request", path_text(path, false)});
-    s.queue.back().page = -12;
+    s.queue.back().page = ProjectRecordPage;
     s.queue.back().projectFile = project;
 }
 namespace
@@ -3530,6 +3594,39 @@ bool universal_editor_timer(UINT_PTR timer)
         poll_closing();
     return true;
 }
+/* Closing cancels the jobs that run and wait, so it asks first. Jobs that only read a file are not counted. */
+static bool jobs_confirm_close(HWND owner)
+{
+    auto &s = state();
+    tick(s); // a job that ended since the last frame is no longer open
+    auto jobs = job_queue::open_jobs(s);
+    /* Builds with a worker of their own. ReBuild's run in its own process, which asks for itself. */
+    if (PackingOriginal::building())
+        jobs.push_back({PackingPage, 1});
+    if (map_editor_process)
+        if (const auto builds = std::size_t(map_compile_running()) + std::size_t(map_mod_package_running()))
+            jobs.push_back({MapEditorPage, builds});
+    std::size_t running = 0, waiting = 0;
+    std::string modules;
+    for (const auto &job : jobs)
+    {
+        running += job.running;
+        waiting += job.waiting;
+        const std::string name = kShellModules[int(page_module(job.page == ProjectRecordPage ? int(ProjectPage) : job.page))].label;
+        modules += (modules.empty() ? "" : ", ") + name + " " + std::to_string(job.running + job.waiting);
+    }
+    if (!running && !waiting)
+        return true;
+    const auto count = [](std::size_t n) { return std::to_string(n) + (n == 1 ? " job" : " jobs"); };
+    std::string text = running ? count(running) + (running == 1 ? " is running" : " are running") : std::string();
+    if (waiting)
+        text += (running ? " and " + std::to_string(waiting) : count(waiting)) +
+                (waiting == 1 ? " is waiting" : " are waiting");
+    text += ": " + modules + ".\n\nCancel " + (running + waiting == 1 ? "it" : "them") +
+            " and close? Finished results stay.";
+    return rsr::dialogs::message(owner, path_utf8(text).c_str(), L"Jobs are not finished", MB_YESNO | MB_ICONQUESTION) ==
+           IDYES;
+}
 /* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
    and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
@@ -3538,10 +3635,12 @@ bool universal_request_editor_close(HWND owner)
     ui::tutorial::stop(); // puts the user's own work back in the modules, so that they are asked about it
     /* ReBuild asks in its own window, so every other module comes first. */
     const bool closing = closeQuestions.pass(
-               std::size(kShellModules),
+               std::size(kShellModules) + 1,
                [owner](std::size_t i) {
-                   const auto ask = kShellModules[i].unsaved.ask;
-                   if (ask == request_embedded_editor_close)
+                   if (!i)
+                       return jobs_confirm_close(owner);
+                   const auto ask = kShellModules[i - 1].unsaved.ask;
+                   if (ask == request_embedded_editor_close) // in ReBuild's own process the open map is asked about here
                        return !map_editor_process || map_editor_confirm_close(owner);
                    return !ask || ask(owner);
                },
@@ -3554,6 +3653,11 @@ bool universal_request_editor_close(HWND owner)
 void universal_persist_for_exit()
 {
     ui::tutorial::stop(); // puts back what a running tutorial changed while the modules are still alive
+    if (auto &s = state(); s.loaded && !map_editor_process)
+    {
+        remember_page_action(s);
+        save_settings(s).wait();
+    }
     EfctEditorWorkspace::finish_saves();
     PackingOriginal::shutdown();
     universal_internal::studio_remove_scratch();
@@ -4276,6 +4380,8 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
                 AtlasWorkspace::collect(device);
             EfctEditorWorkspace::collect(s);
             tick(s);
+            if (!ui::tutorial::running())
+                remember_page_action(s);
             project_poll(s);
         }
         ui::ModuleAccent accent(current_module(s));

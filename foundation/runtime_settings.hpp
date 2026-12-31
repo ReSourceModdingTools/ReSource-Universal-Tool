@@ -1,6 +1,7 @@
 #pragma once
 // Lightweight declarations of the runtime settings store (implemented in settings.cpp); no core.hpp dependency.
 #include <filesystem>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -8,6 +9,8 @@
 
 namespace rsr
 {
+// Held from reading universal-settings.json to replacing it, so 2 savers never drop each other's keys.
+inline std::mutex user_settings_mutex;
 // Runtime settings store: universal-settings.json (path overridable by RUT_SETTINGS) layered over
 // the shipped defaults/schema foundation/profiles/universal-settings-defaults.json. Read once per process,
 // the same layering universal_worker.settings() applies for the Python side.

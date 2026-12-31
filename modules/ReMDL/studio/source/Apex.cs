@@ -81,7 +81,8 @@ static partial class StudioCompiler
             throw new FormatException("An Apex static prop requires one rigid bone and has no animation clips.");
         byte[] vg = ApexVertexGroup(allMeshes.ToArray(), distances.ToArray(), min, max, asset.Bones.Length,
             !asset.StaticProp, extendedWeights);
-        byte[]? phy = asset.Collision is null ? null : EncodeApexCollision(asset.Collision, asset.Bones);
+        byte[]? phy = asset.Collision is null ? null : EncodeApexCollision(asset.Collision, asset.Bones,
+            asset.Metadata?.Surface ?? "default");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(vg);
         if (phy is not null)

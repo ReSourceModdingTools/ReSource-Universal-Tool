@@ -21,5 +21,4 @@ def build(job):
     npc_mods.add_types(job.game, folder)
     routes = npc_mods.port(job, folder, PACK, looks=LOOKS)
     npc_mods.route_settings(job.game, folder, routes)
-    npc_mods.source_behaviors(job.game, folder, npc_mods.ported_types(folder, routes), npc_mods.source_texts(job), job.report)
     npc_mods.sounds(job, folder, PACK, stock=['ai/_ai_stalker.gnut', 'ai/_ai_suicide_spectres.gnut'])

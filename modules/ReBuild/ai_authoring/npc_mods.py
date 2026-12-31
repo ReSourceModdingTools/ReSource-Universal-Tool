@@ -454,16 +454,6 @@ def route_settings(game, folder, routes):
     return done
 
 
-def ported_types(folder, routes):
-    """File names of the NPC types in the mod folder that name a ported model: the user's types route_settings pointed
-    at one, and the types of the mod itself, which stand beside the user's."""
-    ported, out = {route.casefold() for route in routes.values()}, Path(folder) / 'overrides'
-    return list(dict.fromkeys(
-        path.name for found in ai_data.data_folders(out, SETTINGS['folder'])
-        for path in sorted(found.glob('*' + SETTINGS['suffix']))
-        if any(route in kv.read_config(path)[0].casefold() for route in ported)))
-
-
 def source_texts(job):
     """read(route): the text of a file of the source game of a mod with 1 source, None when the game has no such file."""
     import rut_paths

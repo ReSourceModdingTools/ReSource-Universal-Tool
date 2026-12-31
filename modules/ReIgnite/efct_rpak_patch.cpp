@@ -714,13 +714,13 @@ int efct_encode_check(const fs::path &source)
 // ---- self-test ----------------------------------------------------------------------------
 namespace
 {
-EfctOperator test_operator(std::string name, std::uint32_t value)
+EfctOperator test_operator(std::string_view name, int group, std::uint32_t value)
 {
-    EfctOperator op;
-    op.name = std::move(name);
-    op.prefix.assign(0x60, 0);
-    op.payload.assign(8, 0);
-    std::memcpy(op.payload.data(), &value, 4);
+    const auto *schema = Schema::get().find(name, group);
+    if (!schema || schema->default_payload.size() < sizeof(value))
+        throw Error("The effect operator list has no " + std::string(name) + " with a value to test");
+    auto op = make_operator(*schema);
+    std::memcpy(op.payload.data(), &value, sizeof(value));
     return op;
 }
 EfctDefinition test_definition(U guid, std::string name)
@@ -739,8 +739,8 @@ EfctDefinition test_definition(U guid, std::string name)
         e.header[8] = static_cast<std::uint8_t>(guid);
         e.header[9] = static_cast<std::uint8_t>(i + 1);
         e.header[200] = 0x5a;
-        e.groups[0].push_back(test_operator("Alpha Fade In Random", 0x11 + i));
-        e.groups[2].push_back(test_operator("Render Sprites", 0x22));
+        e.groups[0].push_back(test_operator("Lifetime Random", 0, 0x11 + i));
+        e.groups[2].push_back(test_operator("render_animated_sprites", 2, 0x22));
         d.elements.push_back(std::move(e));
     }
     d.elements[0].children.push_back({0.5f, 0, 1}); // parent first, as shipped (element 0 spawns element 1)
@@ -817,7 +817,7 @@ void test_efct_rpak_patch()
     // in the table, so both are written with the child first.
     auto edited = parsed;
     edited.elements[0].maximum_particles = 77;
-    edited.elements[1].groups[1].push_back(test_operator("Movement Basic", 0x33));
+    edited.elements[1].groups[1].push_back(test_operator("Movement Basic", 1, 0x33));
     auto extra = test_definition(0x5555666677778888ULL, "effects/test/added");
     const std::vector<EfctDefinition> definitions{edited, extra};
     RpakSaveResult result;

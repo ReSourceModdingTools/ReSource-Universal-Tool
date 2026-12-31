@@ -44,6 +44,18 @@ class Normalize(unittest.TestCase):
                 self.assertIn('m.rrig', names)
                 self.assertFalse([name for name in names if name.startswith('.')], 'only the results are in the folder')
 
+    def test_a_model_as_the_rig_is_not_written_as_a_rig(self):
+        apex = run('compile', '--target', 'apex-s3', '--out', self.folder / 'apex', self.folder / 'm.qc')
+        self.assertEqual(apex.returncode, 0, apex.stderr)
+        rig = next((self.folder / 'apex').rglob('*.rmdl'))
+        first = self.folder / 'first'
+        universal_studio_native.main(['--out', str(first), str(self.model)])
+        out = self.folder / 'n'
+        universal_studio_native.main(['--rig', str(rig), '--out', str(out), str(next(first.glob('*.rseq')))])
+        self.assertTrue(list(out.glob('*.rseq')))
+        self.assertFalse(list(out.glob('*.rrig')))
+        self.assertEqual(json.loads(next(out.glob('*.json')).read_text())['rig'], str(rig))
+
     def test_a_failed_write_leaves_no_folder(self):
         out = self.folder / 'n'
         with mock.patch.object(Path, 'write_bytes', side_effect=OSError('disk full')), self.assertRaises(OSError):

@@ -1103,6 +1103,18 @@ void reset_scene_camera(HWND window, const std::shared_ptr<const SceneEffectPrep
     s.cameraReset();
     InvalidateRect(window, nullptr, FALSE);
 }
+void frame_scene_sphere(HWND window, std::array<double, 3> middle, double radius)
+{
+    using namespace DirectX;
+    auto &s = scene_detail::get(window);
+    XMFLOAT3 p;
+    XMStoreFloat3(&p, XMVector3TransformCoord(XMVectorSet(float(middle[0]), float(middle[1]), float(middle[2]), 1),
+                                              scene_detail::SourceToPreview()));
+    const float half = float(radius / std::sqrt(3.)); // the box whose corners lie on the sphere
+    s.fitBounds({p.x - half, p.y - half, p.z - half}, {p.x + half, p.y + half, p.z + half}, 0);
+    s.cameraReset();
+    InvalidateRect(window, nullptr, FALSE);
+}
 void set_scene_camera(HWND window, SceneCameraMode mode)
 {
     scene_detail::get(window).cameraMode(mode);

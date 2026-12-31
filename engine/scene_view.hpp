@@ -249,6 +249,8 @@ struct SceneEffectModelInfo
 SceneEffectModelInfo scene_effect_model(HWND view, const std::string &model);
 void reset_scene_camera(HWND view, const std::shared_ptr<const SceneEffectPreparation> &prepared = {});
 void set_scene_camera(HWND view, SceneCameraMode mode);
+// The opening camera, around a Source-space point and as far away as shows this radius. Keeps the camera mode.
+void frame_scene_sphere(HWND view, std::array<double, 3> middle, double radius);
 // Free-roam camera at a Source-space origin looking along Source angles (pitch, yaw, roll degrees). fov_degrees: Source
 // FOV (horizontal at 4:3), 0 = preview default. Roll and FOV hold until the user looks or moves, frames or resets the
 // camera.

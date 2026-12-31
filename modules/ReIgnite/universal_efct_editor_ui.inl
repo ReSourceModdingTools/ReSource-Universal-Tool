@@ -21,6 +21,7 @@ struct CompileOut
     PackageSet packages;
     std::uint64_t guid = 0;
     EffectPeak peak;
+    std::optional<EffectShot> shot;
     std::shared_ptr<const SceneEffectPreparation> scene;
 };
 struct LoadOut
@@ -111,6 +112,7 @@ struct Ui
     std::shared_ptr<const EfctProgram> program;
     PackageSet compiledPackages; // what the program was compiled with
     EffectPeak peak;
+    std::optional<EffectShot> shot;
     bool playing = true, loop = true;
     float speed = 1;
     double manualTime = 0;
@@ -1041,6 +1043,7 @@ void collect_save()
     }
     s.openPatchResult = true;
 }
+void fit_camera();
 void collect(const State &st)
 {
     auto &s = ui();
@@ -1120,6 +1123,7 @@ void collect(const State &st)
             s.program = out.result.program;
             s.compiledPackages = out.packages;
             s.peak = out.peak;
+            s.shot = out.shot;
             s.prepared = out.scene;
             s.runtime = out.result.runtime;
             s.blocker = out.error.empty() ? out.result.blocker : out.error;
@@ -1152,7 +1156,7 @@ void collect(const State &st)
                             set_scene_loop(s.scene, s.loop);
                             if (s.sceneGuid != out.guid)
                             {
-                                reset_scene_camera(s.scene, out.scene);
+                                fit_camera();
                                 s.sceneGuid = out.guid;
                             }
                         }
@@ -1194,6 +1198,7 @@ void collect(const State &st)
                     if (o.result.program)
                     {
                         o.peak = effect_peak(*o.result.program);
+                        o.shot = effect_shot(*o.result.program, o.peak.time, 0);
                         // The scene view reports what it cannot show; without a preparation it does this work itself.
                         if (device)
                             o.scene = prepare_scene_effect(device, o.result.program, set, *set, frame, previous);
@@ -1796,8 +1801,13 @@ void toggle_loop()
 void fit_camera()
 {
     auto &s = ui();
-    if (preview_runs())
-        reset_scene_camera(s.scene);
+    if (!preview_runs())
+        return;
+    // Where the light of the effect is; the scene's own fit reaches for the furthest particle.
+    if (s.shot)
+        frame_scene_sphere(s.scene, s.shot->middle, s.shot->radius);
+    else
+        reset_scene_camera(s.scene, s.prepared);
 }
 void camera_mode(SceneCameraMode mode)
 {

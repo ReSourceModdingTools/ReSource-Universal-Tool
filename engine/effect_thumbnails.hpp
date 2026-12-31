@@ -26,7 +26,7 @@ EffectPeak effect_peak(const EfctProgram &program);
 struct EffectShot
 {
     std::array<double, 3> middle{};
-    double distance = 0;
+    double distance = 0, radius = 0; // the radius fills the picture from that distance
     float pitch = 0, yaw = 35;
     float lens = 1; // so many times further away with as much narrower a view: the same picture from afar
 };

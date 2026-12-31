@@ -88,7 +88,8 @@ std::optional<EffectShot> effect_shot(const EfctProgram &program, double time, f
     for (const auto &p : sample.particles)
         for (std::size_t i = 0; i < 3; ++i)
             spread += light(p) * (p.center[i] - out.middle[i]) * (p.center[i] - out.middle[i]);
-    out.distance = (std::sqrt(spread / total) * 1.5 + radius / total * .75) / std::sin(std::atan(kHalf));
+    out.radius = std::sqrt(spread / total) * 1.5 + radius / total * .75;
+    out.distance = out.radius / std::sin(std::atan(kHalf));
     if (!std::isfinite(out.distance) || out.distance <= 0)
         return std::nullopt;
     return out;

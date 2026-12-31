@@ -27,6 +27,7 @@ struct CompileOut
     PackageSet packages;
     std::uint64_t guid = 0;
     Peak peak;
+    std::shared_ptr<const SceneEffectPreparation> scene;
 };
 struct LoadOut
 {
@@ -105,6 +106,8 @@ struct Ui
     bool sceneFailed = false, sceneReady = false;
     std::uint64_t sceneGuid = 0;
     std::future<CompileOut> compiler;
+    ID3D11Device *device = nullptr; // of the window, lives as long as it
+    std::shared_ptr<const SceneEffectPreparation> prepared; // materials of the last compile, for the next one
     std::uint64_t generation = 0;
     double compileDue = 0;
     bool compilePending = false;
@@ -380,6 +383,7 @@ void shutdown()
         DestroyWindow(s.scene);
         s.scene = nullptr;
     }
+    s.prepared.reset();
     studio_shutdown();
 }
 
@@ -1218,6 +1222,7 @@ void collect(const State &st)
             s.program = out.result.program;
             s.compiledPackages = out.packages;
             s.peak = out.peak;
+            s.prepared = out.scene;
             s.runtime = out.result.runtime;
             s.blocker = out.error.empty() ? out.result.blocker : out.error;
             s.partial = s.program && !s.blocker.empty();
@@ -1231,7 +1236,7 @@ void collect(const State &st)
                         out.packages, s.program);
                     try
                     {
-                        auto status = set_scene_effect(s.scene, s.program, owner, *out.packages, out.guid);
+                        auto status = set_scene_effect(s.scene, s.program, owner, *out.packages, out.guid, out.scene);
                         s.sceneReady = status.ready;
                         if (!status.blocker.empty())
                         {
@@ -1247,7 +1252,7 @@ void collect(const State &st)
                             set_scene_loop(s.scene, s.loop);
                             if (s.sceneGuid != out.guid)
                             {
-                                reset_scene_camera(s.scene);
+                                reset_scene_camera(s.scene, out.scene);
                                 s.sceneGuid = out.guid;
                             }
                         }
@@ -1276,7 +1281,8 @@ void collect(const State &st)
             s.compiledSet = set.get();
             const auto generation = ++s.generation;
             const auto guid = def.guid;
-            s.compiler = std::async(std::launch::async, [def = std::move(def), set, generation, guid] {
+            s.compiler = std::async(std::launch::async, [def = std::move(def), set, generation, guid, device = s.device, previous = s.prepared,
+                                                          frame = s.sceneGuid != guid] {
                 CompileOut o;
                 o.generation = generation;
                 o.packages = set;
@@ -1286,7 +1292,12 @@ void collect(const State &st)
                 {
                     o.result = compile_efct(def, *set);
                     if (o.result.program)
+                    {
                         o.peak = effect_peak(*o.result.program);
+                        // The scene view reports what it cannot show; without a preparation it does this work itself.
+                        if (device)
+                            o.scene = prepare_scene_effect(device, o.result.program, set, *set, frame, previous);
+                    }
                 }
                 catch (const std::exception &e)
                 {
@@ -3128,6 +3139,7 @@ void tutorial_frame()
 }
 void draw(const State &st, ID3D11Device *device)
 {
+    ui().device = device;
     kit::MetricsScope scope;
     auto &m = scope.values();
     const float u = m.scale;
@@ -3435,6 +3447,7 @@ void render_page_png(const char *png)
                     io.AddMouseButtonEvent(0, false);
             }
         }
+        s.device = device.Get();
         collect(st);
         const bool settled = !busy() && !s.compilePending && s.compiled;
         // Fly check: switch to free roam once the effect is live and drive the same canvas input the viewport sends.

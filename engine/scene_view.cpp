@@ -96,7 +96,8 @@ static std::string placeholder_note(const std::vector<std::string> &missing)
     return out + " - placeholder";
 }
 SceneStatus set_scene_effect(HWND window, std::shared_ptr<const EfctProgram> program, std::shared_ptr<const void> owner,
-                             std::span<const Package> packages, std::uint64_t guid)
+                             std::span<const Package> packages, std::uint64_t guid,
+                             const std::shared_ptr<const SceneEffectPreparation> &prepared)
 {
     auto &s = scene_detail::get(window);
     s.effectModels.clear();
@@ -127,8 +128,14 @@ SceneStatus set_scene_effect(HWND window, std::shared_ptr<const EfctProgram> pro
             s.library.reset();
             s.owner = std::move(owner);
             s.packages = packages;
-            s.library = std::make_unique<EfctMaterialLibrary>(packages, s.device.Get());
-            ++s.status.library_builds;
+            if (prepared && prepared->device == s.device.Get() && prepared->packages.data() == packages.data() &&
+                prepared->packages.size() == packages.size())
+                s.library = prepared->library;
+            else
+            {
+                s.library = std::make_shared<EfctMaterialLibrary>(packages, s.device.Get());
+                ++s.status.library_builds;
+            }
         }
         std::vector<std::string> missing;
         s.info = efct_program_info(*program);
@@ -149,8 +156,7 @@ SceneStatus set_scene_effect(HWND window, std::shared_ptr<const EfctProgram> pro
         s.status.source_guid = guid;
         s.status.material_layers = s.bindings.size();
         s.status.time = 0;
-        s.status.window = s.info.indefinite ? std::min(10., double(s.info.window_limit))
-                                            : std::min(s.info.duration, double(s.info.window_limit));
+        s.status.window = effect_window(s.info);
         if (!std::isfinite(s.status.window) || s.status.window <= 0)
             throw Error("Scene has no admitted playback window");
         s.status.playing = true;
@@ -218,8 +224,7 @@ SceneStatus set_scene_effect_prepared(HWND window, std::shared_ptr<const EfctPro
         s.seed = 0;
         s.program = std::move(program);
         s.status.material_layers = s.bindings.size();
-        s.status.window = s.info.indefinite ? std::min(10., double(s.info.window_limit))
-                                            : std::min(s.info.duration, double(s.info.window_limit));
+        s.status.window = effect_window(s.info);
         if (!std::isfinite(s.status.window) || s.status.window <= 0)
             throw Error("Prepared effect has no admitted playback window");
         s.status.playing = true;
@@ -1055,10 +1060,11 @@ void set_scene_seed(HWND window, std::uint32_t seed)
     s.epoch();
     InvalidateRect(window, nullptr, FALSE);
 }
-void reset_scene_camera(HWND window)
+void reset_scene_camera(HWND window, const std::shared_ptr<const SceneEffectPreparation> &prepared)
 {
     auto &s = scene_detail::get(window);
-    s.fitEffect();
+    const bool known = prepared && prepared->framing && prepared->program == s.program && s.status.time <= 0;
+    s.fitEffect(known ? &*prepared->framing : nullptr);
     s.cameraReset();
     InvalidateRect(window, nullptr, FALSE);
 }

@@ -224,6 +224,7 @@ struct StillRequest
     std::uint64_t guid = 0;
     double time = 0;
     bool grid = false;
+    std::shared_ptr<const SceneEffectPreparation> prepared;
 };
 // Points the camera at what the effect shows at a time: the middle of its light, as wide as most of it reaches.
 // The scene's own fit covers the furthest particle of the whole effect, which leaves the burst small.
@@ -457,7 +458,8 @@ void studio_frame(ID3D11Device *device)
         try
         {
             set_scene_orientation_helpers(q.view, q.active->grid, false);
-            set_scene_effect(q.view, q.active->program, q.active->owner, *q.active->owner, q.active->guid);
+            set_scene_effect(q.view, q.active->program, q.active->owner, *q.active->owner, q.active->guid,
+                             q.active->prepared);
             set_scene_playing(q.view, false);
             frame_effect(q.view, *q.active->program, q.active->time, q.active->grid ? 16.f : 8.f);
             seek_scene_view(q.view, q.active->time);
@@ -819,7 +821,8 @@ void request_document_still()
 {
     auto &s = ui();
     if (s.program && s.compiledPackages && s.peak.particles && current())
-        request_still({document_key(s.sel.doc), s.program, s.compiledPackages, current()->def.guid, s.peak.time, false});
+        request_still({document_key(s.sel.doc), s.program, s.compiledPackages, current()->def.guid, s.peak.time, false,
+                       s.prepared});
 }
 Picture document_picture()
 {

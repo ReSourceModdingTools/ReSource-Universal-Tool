@@ -17,6 +17,7 @@ import porting_core  # noqa: E402
 import port_resolution  # noqa: E402
 from model_material_capabilities import drawn_by_the_game  # noqa: E402
 from weapons import material_twins  # noqa: E402
+from weapons.source_files import SourceFiles  # noqa: E402
 
 SPRITE = '"Sprite"\n{{\n"$basetexture" "{}"\n"$additive" "1"\n}}\n'
 
@@ -156,6 +157,21 @@ class Connected(unittest.TestCase):
             made = porting_core.material_name(name)
             self.assertNotEqual(made, name)
             self.assertTrue(ASSET_NAME.fullmatch(made))
+
+    def test_a_file_without_a_folder_is_unpacked(self):
+        def export(arguments):
+            files = arguments[-1]
+            for name in ('Lists.txt', 'scripts/a.txt', 'export-list.json'):
+                (files / name).parent.mkdir(parents=True, exist_ok=True)
+                (files / name).write_text(name, encoding='utf-8')
+
+        tools = mock.Mock(_json=export)
+        tools.list = lambda archives: [{'package': 'game.vpk', 'name': name} for name in ('Lists.txt', 'scripts/a.txt')]
+        source = mock.Mock(data={'label': 'Some Game'}, archives=lambda: [Path('game.vpk')])
+        work = self.root / 'work'
+        found = SourceFiles(tools, source, work).unpack(['lists.txt', 'scripts/a.txt'])
+        self.assertTrue(all(path.is_file() for path in found.values()))
+        self.assertFalse((work / 'export-list.json').exists())
 
     def test_a_template_brings_its_texture_animation(self):
         export, files = self.root / 'export', {}

@@ -148,8 +148,8 @@ def labels(job, files):
 def cloak_look(job, tools, source, folder):
     """The look of Titanfall 2's cloak in the shaders of the user's Season 3, for the players that wear this cloak."""
     work, post = job.work / 'cloak', source_cloak.POST
-    ours = scene.shader(tools, source.root.glob(source.data['model_archives']), work / 'source', post)
-    stock_post = scene.shader(tools, (job.game / 'vpk').glob('*client_*_dir.vpk'), work / 'target', post)
+    ours = scene.shader(tools, source.archives(), work / 'source', post)
+    stock_post = scene.shader(tools, sorted((job.game / 'vpk').glob('*client_*_dir.vpk')), work / 'target', post)
     made = folder / 'overrides' / post
     made.parent.mkdir(parents=True, exist_ok=True)
     source_cloak.build_post(ours, stock_post, made, edits('cloak.json'))
@@ -198,11 +198,11 @@ def build_roster(job, shared, platforms, port):
         work = job.work / 'classes' / platform
         work.mkdir(parents=True, exist_ok=True)
         classes = pilot_classes.build(rows, pilot_models, tools=tools, stock=job.game / 'paks' / platform / 'common.rpak',
-                                      server=source.root / 'server.dll', work=work)
+                                      server=source.file('server.dll'), work=work)
         tf2port.stage_paks([*pilot_paks, *(effect_paks if platform == CLIENT else ()), classes], shared, platform)
     # The visor glows by the colour of the player and gets its glare from the bloom, which keeps a saturated colour in Titanfall 2.
     scene.bloom(types.SimpleNamespace(tools=tools, source=source), job.game, job.work / 'bloom', shared)
-    colors = source_entity_colors.entity_colors(source.root / 'bin/x64_retail/client.dll', job.game / 'r5apex.exe')
+    colors = source_entity_colors.entity_colors(source.file('bin/x64_retail/client.dll'), job.game / 'r5apex.exe')
     roster_scripts(shared, ROSTER_ID, pilot_models.values(), {**colors, **source_bloom.SETTINGS})
 
 

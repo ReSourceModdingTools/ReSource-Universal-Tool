@@ -41,6 +41,7 @@ import package_listings
 import rut_job_log
 import rut_paths
 import rut_scratch
+import source_folders
 import universal_redeploy as redeploy
 from universal_mod_archives import opened
 from universal_mod_files import mod_vdf
@@ -173,7 +174,7 @@ class Tools:
         """Files of 1 archive, decoded, below folder. 1 run reads them all, on every core."""
         if Path(package).is_dir():  # Files of a folder are read where they are.
             paths = [Path(package) / n for n in names]
-            if lacking := [n for n, path in zip(names, paths) if not path.is_file()]:
+            if lacking := [n for n, path in zip(names, paths) if not path.is_file() or not source_folders.within(path, package)]:
                 raise RuntimeError(f'{", ".join(lacking)} is not in {package}')
             return paths
         self._json(['export', package, *(a for n in names for a in ('--name-exact', n)), '--model-format', 'native', '--no-auto-dependencies', '--out', folder])
@@ -214,9 +215,7 @@ def loose_files(folder, *filters):
     if unknown := {flag for flag, _ in wanted} - {'--match', '--type'}:
         raise ValueError(f'A folder cannot be listed with {", ".join(sorted(unknown))}')
     folder, rows = Path(folder), []
-    for path in sorted(folder.rglob('*')):
-        if not path.is_file():
-            continue
+    for path in sorted(source_folders.files_below(folder)):
         name, kind = path.relative_to(folder).as_posix(), path.suffix[1:].casefold()
         plain = name.casefold()
         # A pattern with * or ? describes the whole name, any other text a part of it.
@@ -259,82 +258,192 @@ def _steam_install(source_id):
         sys.path.pop(0)
 
 
-def is_loose(source, folder):
-    """True for a folder that holds the unpacked files of the game and not the game itself."""
-    names = source.get('loose_content', ())
-    return bool(names) and all((Path(folder) / n).is_dir() for n in names)
-
-
-def find_source(profile, source_id, chosen=None):
-    """The install folder of the source game, or None. A folder counts only when it holds the game and its content."""
-    source = profile['sources'][source_id]
-    source_id = source.get('id', source_id)
+def source_games(profile):
+    """{source id: its executable, label and discovery}, with the games that are no source: a folder can be one of those."""
     games = json.loads((ROOT / profile['game_profiles']).read_text(encoding='utf-8-sig'))
-    game = source.get('game') or games['games'][source_id]
+    return {**games['games'], **{row['id']: row['game'] for row in profile['sources'].values() if row.get('game')}}, games['discovery']
 
-    def valid(folder):
-        return is_loose(source, folder) or (folder / game['executable']).is_file() and any((folder / c).is_dir() for c in source['content'])
 
-    if chosen:
-        if not valid(Path(chosen)):
-            raise ValueError(f'{source["label"]} is not in {chosen}')
-        return Path(os.path.abspath(chosen))
+def installed_source(profile, source_id):
+    """The folder that the store or the installer of the game names, or None."""
+    source, (games, stores) = profile['sources'][source_id], source_games(profile)
+    game = games[source['id']]
+    discovery = game.get('discovery', {})
 
     def candidates():
-        if steam := _steam_install(source_id):
+        if steam := _steam_install(source['id']):
             yield steam
-        discovery = game.get('discovery', {})
-        yield from map(Path, _registry_values(discovery, games['discovery']['registryHives']))
-        for store in games['discovery']['storeRoots']:
+        yield from map(Path, _registry_values(discovery, stores['registryHives']))
+        for store in stores['storeRoots']:
             if base := os.environ.get(store['env']):
                 for name in discovery.get('folderNames', ()):
                     yield Path(base) / store['path'] / name
 
-    return next((Path(os.path.abspath(c)) for c in candidates() if valid(c)), None)
+    return next((Path(os.path.abspath(c)) for c in candidates()
+                 if (c / game['executable']).is_file() and any((c / n).is_dir() for n in source['content'])), None)
+
+
+def find_source(profile, source_id, chosen=None):
+    """The folder of the source game, or None. With others it is a source_folders.GameFolder.
+
+    chosen, 1 folder or several, is used as it is. Without it these are the folders of the settings and then the install.
+    """
+    source, (games, _) = profile['sources'][source_id], source_games(profile)
+    source_id = source.get('id', source_id)
+    found = []
+    for folder in [chosen] if isinstance(chosen, (str, Path)) else chosen or source_folders.saved(source_id):
+        folder = Path(os.path.abspath(folder))
+        if problem := source_folders.refusal(source_id, profile['sources'], games, folder):
+            if chosen:
+                raise ValueError(problem)
+            say(f'A folder that was chosen for {source["label"]} is left out. {problem}')
+        else:
+            found.append(folder)
+    if not chosen and (install := installed_source(profile, source_id)) and install not in found:
+        found.append(install)
+    return source_folders.GameFolder(*found) if len(found) > 1 else found[0] if found else None
+
+
+def source_parts(root):
+    """What each folder of a source game holds: root is what find_source gave, or 1 folder of someone."""
+    profile = load_profile()
+    return [source_folders.Part(profile['sources'][profile['default_source']], None, folder) for folder in source_folders.folders(root)]
+
+
+def packed_model_version(tools, part):
+    """The version of a model in the packed files of a folder, or None when they have no model of their own version."""
+    for archive in part.archives:
+        name = next((row['name'] for row in tools.list([archive], '--type', 'mdl')), None)
+        if name:
+            with rut_scratch.TemporaryDirectory() as work:
+                return source_folders.header_version(tools.extract(archive, name, work))
+    return None
+
+
+def source_report(tools, profile, folder=None):
+    """What the settings show: every source game with its folders, and whether folder can be chosen for it."""
+    games, rows = source_games(profile)[0], []
+    version = None
+    if folder:
+        folder = Path(os.path.abspath(folder))
+    for key, data in profile['sources'].items():
+        source_id, places = data.get('id', key), []
+        if any(row['id'] == source_id for row in rows):
+            continue  # another way to read the same game
+        chosen, install = [Path(os.path.abspath(f)) for f in source_folders.saved(source_id)], installed_source(profile, key)
+        for place in dict.fromkeys([*chosen, *([install] if install else ())]):
+            part = source_folders.Part(data, games[source_id].get('executable'), place)
+            places.append({'folder': str(place), 'chosen': place in chosen, 'kinds': part.kinds(),
+                           'problem': source_folders.refusal(key, profile['sources'], games, place, part=part)})
+        row = {'id': source_id, 'label': data['label'], 'folders': places, 'expected': source_folders.expected(data)}
+        if folder:
+            part = source_folders.Part(data, games[source_id].get('executable'), folder)
+            if version is None and part.archives and not part.installed and part.model_version() is None:
+                version = packed_model_version(tools, part)
+            row['candidate'] = {'folder': str(folder), 'kinds': part.kinds(), 'problem': source_folders.refusal(key, profile['sources'], games, folder, version, part)}
+        rows.append(row)
+    return {'ok': True, 'schema': RESULT_SCHEMA, 'sources': rows}
 
 
 class Source:
-    """Lookups in one source install. The full index is made only when a recorded location does not answer."""
+    """Lookups in the folders of one source game. The full index is made only when a recorded location does not answer.
+
+    root is the folder that counts most, and folders are all of them. loose: the game is 1 folder of unpacked files and nothing else.
+    """
 
     def __init__(self, tools, profile, source_id, root):
         self.tools, self.root, self.id, self.data = tools, Path(root), source_id, profile['sources'][source_id]
-        self.loose = is_loose(self.data, self.root)
+        self.folders = source_folders.folders(root)
+        self.loose = len(self.parts) == 1 and len(self.parts[0].bases) == 1 and not self.parts[0].packages
+        if self.loose:
+            self.root, = self.parts[0].bases
         self._cache = self._models = None
         self._surfaces, self._making_surfaces = {}, threading.Lock()
         self._holders, self._contents, self._loose, self._newest = {}, {}, None, {}
         self._reading = threading.Lock()
         self._skins, self._reading_skins = None, threading.Lock()
+        self._companions, self._reading_companions = None, threading.Lock()
         self._cockpits, self._reading_cockpits = None, threading.Lock()
         self._files, self._store = {}, None  # (archive, name): (file, SHA-256), and the folder that holds the files
         self._once, self._lock, self._pool = threading.Lock(), threading.Lock(), ThreadPoolExecutor(max_workers=os.cpu_count())
         self.unreadable = []
 
+    @functools.cached_property
+    def parts(self):
+        """What each folder holds, the one that counts most first."""
+        return [source_folders.Part(self.data, None, folder) for folder in self.folders]
+
+    @functools.cached_property
+    def paths(self):
+        """What the lookups take: a folder where there is one, with others when the game has several."""
+        return source_folders.GameFolder(*self.folders) if len(self.folders) > 1 else self.root
+
+    def file(self, name):
+        """A file of the installed game by its place there: a package, or a program that is read as data."""
+        for part in self.parts:
+            plain = PurePosixPath(name).name
+            for path in (part.folder / name, part.folder / plain, *(p for p in part.packages if p.name.casefold() == plain.casefold())):
+                if path.is_file() and source_folders.within(path, part.folder):
+                    return path
+        raise ValueError(f'{PurePosixPath(name).name} of {self.data["label"]} is needed. It comes with the installed game: choose the folder of that too')
+
+    def package(self, stem, suffix='.rpak'):
+        """The latest revision of an RPAK or of a file beside it, for example ui -> ui(11).rpak, from the first folder that has one."""
+        for part in self.parts:
+            beside = part.paks if suffix == '.rpak' else [p for folder in dict.fromkeys(p.parent for p in part.paks) for p in folder.glob('*' + suffix)]
+            if found := [p for p in beside if self.revision(p)[0] == stem.casefold()]:
+                return max(found, key=lambda p: (self.revision(p)[1], str(p).casefold()))
+        raise ValueError(f'{stem}{suffix} is not in {" or ".join(map(str, self.folders))}. {self.data["label"]} keeps it in {" or ".join(self.data["content"])}')
+
     def _index(self):
         with self._once:  # units ask at the same time, and the index is made once
             if self._cache is None:
                 say(f'Reading the {self.data["label"]} packages. The first time takes a minute or more.')
-                folders = [self.root / c for c in self.data['content'] if (self.root / c).is_dir()]
+                folders = [folder for part in self.parts for folder in part.indexed]
                 self._cache, self.unreadable = self.tools.index('source', folders)
             return self._cache
 
     def archives(self):
-        """The archives with the loose files of the game, those of the whole game first. An unpacked game is 1 archive: its folder."""
-        if self.loose:
-            return [self.root]
+        """What holds the loose files of the game, that which counts most first: folder by folder, its unpacked files, its archives
+        for the whole game, those of 1 map. A folder with unpacked files is 1 archive."""
         shared = self.data.get('shared_archives', ())
-        return sorted(self.root.glob(self.data['model_archives']), key=lambda a: (not any(re.search(p, a.name) for p in shared), a.name.casefold()))
+        return [a for part in self.parts for a in (
+            *part.bases, *sorted(part.archives, key=lambda a: (not any(re.search(p, a.name) for p in shared), a.name.casefold())))]
+
+    @functools.cached_property
+    def _places(self):
+        """{archive: (what counts first of it: its folder, unpacked or packed, place in archives())}"""
+        group = {_same_file(a): (at, a not in part.bases) for at, part in enumerate(self.parts) for a in (*part.bases, *part.archives)}
+        return {_same_file(a): (group[_same_file(a)], at) for at, a in enumerate(self.archives())}
 
     def rel(self, package):
-        return Path(package).relative_to(self.root).as_posix()
+        """The name of a package or an unpacked folder, without the place of the game on this PC. resolve() is the way back."""
+        for at, folder in enumerate(self.folders if not self.loose else (self.root,)):
+            if Path(package).is_relative_to(folder):
+                return f'{at}:' * bool(at) + Path(package).relative_to(folder).as_posix()
+        raise ValueError(f'{package} is in no folder of {self.data["label"]}')
+
+    def resolve(self, name):
+        """The path that rel() gave this name."""
+        at, _, rest = name.rpartition(':')
+        folders = self.folders if not self.loose else (self.root,)
+        return folders[int(at)] / rest if at.isdigit() and int(at) < len(folders) else folders[0] / rest
 
     def holders(self, guids):
         """{guid: [package]} from the index."""
-        if self.loose:
+        if not any(part.packages for part in self.parts):
             return {g: [] for g in guids}
         if lacking := sorted(set(guids) - self._holders.keys()):
             found = self.tools.locate(self._index(), guids=lacking)
-            self._holders.update({g: sorted({str(c['package']) for c in rows}) for g, rows in found.items()})
+            self._holders.update({g: self._first({str(c['package']) for c in rows}) for g, rows in found.items()})
         return {g: self._holders[g] for g in guids}
+
+    def _first(self, packages):
+        """Those of these packages that lie in the first folder with any: a copy in a later folder is the same asset again."""
+        for part in self.parts:
+            if found := sorted(p for p in packages if len(self.parts) == 1 or Path(p).is_relative_to(part.folder)):
+                return found
+        return []
 
     def superseded(self, package):
         """Whether a later revision of the package lies beside it. The game loads only the last one."""
@@ -376,21 +485,29 @@ class Source:
                         self._loose.setdefault(found, []).append((row['package'], row['name']))
         first, last = (part.replace('\\', '/').casefold() for part in self.data[kind])
         holders = self._loose.get(first + name.replace('\\', '/').casefold().removeprefix(first).removesuffix(last) + last, ())
-        return next((h for h in holders if _same_file(h[0]) == _same_file(archive)), min(holders, default=None))
+        return min(holders, default=None, key=lambda h: (self._places[_same_file(h[0])][0], _same_file(h[0]) != _same_file(archive), h))
 
-    def loose_archives(self, archive, name):
-        """Archives a loose material needs: its own and those of its textures, which can be in another one. None if it is no loose file."""
-        if not (holder := self.loose_file('loose_material', archive, name)):
+    def loose_rows(self, archive, name):
+        """[(archive, name)] of what a loose material needs: its own file, its textures and the materials it names, each of which
+        can be in another archive. None if it is no loose file."""
+        if not (first := self.loose_file('loose_material', archive, name)):
             return None
         _porter_modules()
         from port_materials import material_texture_references
-        (path, _), = self.files([holder])
-        try:
-            names = material_texture_references(Path(path).read_text(encoding='utf-8-sig', errors='replace'))
-        except ValueError:
-            names = ()  # the porter reads this material too and says what is wrong with it
-        textures = (self.loose_file('loose_texture', archive, t) for t in names)
-        return {holder[0], *(t[0] for t in textures if t)}
+        rows, ending = [first], self.data['loose_material'][1]
+        for holder in rows:
+            if not holder[1].casefold().endswith(ending):
+                continue
+            (path, _), = self.files([holder])
+            text = Path(path).read_text(encoding='utf-8-sig', errors='replace')
+            try:
+                names = material_texture_references(text)
+            except ValueError:
+                names = ()  # the porter reads this material too and says what is wrong with it
+            named = [self.loose_file('loose_texture', archive, t) for t in names]
+            named += [self.loose_file('loose_material', archive, m) for m in re.findall(rf'(?i)"([^"\n]+{re.escape(ending)})"', text)]
+            rows += [row for row in dict.fromkeys(named) if row and row not in rows]
+        return rows
 
     def contents(self, packages):
         """{package: {guid: dependencies}}, read from the packages themselves, all in 1 run: revisions share their base."""
@@ -470,10 +587,26 @@ class Source:
         for name in names:
             name = name.replace('\\', '/').casefold()
             rows = [r for r in listed.get(porter_stem(PurePosixPath(name).stem), ()) if r[1].replace('\\', '/').casefold() == name]
-            found.append(min(rows, default=None, key=lambda r: (
-                not any(re.search(p, Path(r[0]).name) for p in self.data.get('shared_archives', ())), str(r[0]).casefold())))
+            found.append(min(rows, default=None, key=lambda r: self._places[_same_file(r[0])]))
         known = iter(self.files([row for row in found if row]))
         return [row and (*row, next(known)[1]) for row in found]
+
+    def companions(self, row):
+        """[(archive, name)] of the files that a packed model keeps beside it, from its own archive where that has them."""
+        (path, _), = self.files([row])
+        _porter_modules()
+        from resource_model.companions import EMBEDDED, SUFFIXES
+        if (source_folders.header_version(path) or EMBEDDED) >= EMBEDDED:
+            return []
+        with self._reading_companions:
+            if self._companions is None:
+                found = {}
+                for kind in dict.fromkeys(s.rpartition('.')[2] for s in SUFFIXES):
+                    for other in self.tools.list(self.archives(), '--type', kind):
+                        found.setdefault(other['name'].replace('\\', '/').casefold(), []).append((other['package'], other['name']))
+                self._companions = found
+        stem, own = str(PurePosixPath(row[1].replace('\\', '/')).with_suffix('')).casefold(), _same_file(row[0])
+        return [min(rows, key=lambda r: (_same_file(r[0]) != own, self._places[_same_file(r[0])])) for s in SUFFIXES if (rows := self._companions.get(stem + s))]
 
     def runtime_skins(self):
         """{model file name: entry} of the skins that the game adds to its models. Empty for a game without such a list."""
@@ -503,15 +636,12 @@ class Source:
                 self._cockpits = set()
                 if rule := self.data.get('cockpits'):
                     folder, key = rule
-                    archives, first = sorted(self.root.glob(self.data['model_archives'])), {}
-                    # The archives of the whole game come before those of 1 map.
-                    archives.sort(key=lambda a: not any(re.search(p, a.name) for p in self.data.get('shared_archives', ())))
+                    archives, first = self.archives(), {}
                     rank = {_same_file(a): at for at, a in enumerate(archives)}
                     rows = self.tools.list(archives, '--match', folder) if archives else ()
                     for row in sorted(rows, key=lambda r: rank[_same_file(r['package'])]):
                         first.setdefault(row['name'].replace('\\', '/').casefold(), (row['package'], row['name']))
-                    # A game can also be there as unpacked files.
-                    paths = [path for path, _ in self.files(first.values())] + [p for p in (self.root / folder).rglob('*') if p.is_file()]
+                    paths = [path for path, _ in self.files(first.values())]
                     line = re.compile(rf'^\s*"?{re.escape(key)}"?\s+"([^"\r\n]+)"', re.I | re.M)
                     for path in paths:
                         self._cockpits.update(re.sub(r'[\\/]+', '/', m).casefold() for m in line.findall(Path(path).read_text(encoding='utf-8', errors='replace')))
@@ -541,9 +671,12 @@ class Source:
         key = str(folder)
         if key not in self._surfaces and (name := self.data.get('surfaces')):
             def extract(names):
-                if self.loose:
-                    return [shutil.copyfile(self.root / n, _made(Path(folder) / n)) for n in names if (self.root / n).is_file()]
-                return [self.tools.extract(rows[0]['package'], n, folder) for n, rows in self.tools.locate(self._index(), names=names).items() if rows]
+                loose = {n: base / n for part in reversed(self.parts) for base in part.bases for n in names if (base / n).is_file()}
+                packed = [n for n in names if n not in loose] if any(part.packages for part in self.parts) else []
+                found = self.tools.locate(self._index(), names=packed) if packed else {}
+                made = {n: shutil.copyfile(path, _made(Path(folder) / n)) for n, path in loose.items()}
+                made |= {n: self.tools.extract(rows[0]['package'], n, folder) for n, rows in found.items() if rows}
+                return [made[n] for n in names if n in made]
             if listed := extract([name]):
                 extract([n.replace('\\', '/').casefold() for n in re.findall(self.data['surface_file'], listed[0].read_text(encoding='utf-8-sig'))])
                 _porter_modules()
@@ -763,7 +896,7 @@ class Port:
         found = [u for u in models if 'file' in u]
         for unit, lacking in zip(found, self.include([(u['file'], self.source.root if self.source.loose else self.work / 'models' / u['file'].relative_to(self.work / 'models').parts[0]) for u in found])):
             if lacking:
-                unit['reason'] = f'{lacking}, which holds its animations, is not in this {label} install'
+                unit['reason'] = f'{lacking}, which holds its animations, is not in the {label} files that RUT was given'
         self.place_skins([u for u in found if 'reason' not in u])
         return units
 
@@ -783,14 +916,22 @@ class Port:
         """Give a file of the source its place in the work folder, without a second copy where the drive allows it."""
         if self.source.loose:  # It stays where it is, with its companions and materials beside it, and is never written or linked.
             return self.source.files([found[:2]])[0][0]
-        if not target.is_file():
+        self.bring([found[:2], *self.source.companions(found[:2])], target.parents[len(Path(found[1]).parts) - 1])
+        return target
+
+    def bring(self, rows, folder):
+        """Put files of the source below folder. One that RUT took out of an archive needs no second copy; an unpacked one is never linked."""
+        for (archive, name), (path, _) in zip(rows, self.source.files(rows)):
+            target = folder / name
+            if target.is_file():
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            (path, _), = self.source.files([found[:2]])
             try:
+                if Path(archive).is_dir():
+                    raise OSError
                 os.link(path, target)
             except OSError:
                 shutil.copyfile(path, target)
-        return target
 
     def include(self, models):
         """Put the models that hold the animations of these (file, folder) beside them, under the paths they name them by.
@@ -828,15 +969,16 @@ class Port:
                 if packages is not None:
                     break
         if packages is None:
-            gone = [g for g, where in self.source.holders(named).items() if not where]
+            where = self.source.holders(named)
+            gone = sorted(m for m in unit['materials'] if not where[name_guid(m)])
             label = self.source.data['label']
-            return {**unit, 'reason': f'{len(gone)} of its materials are not in this {label} install' if gone else f'RUT found no set of {label} packages that holds each of its materials exactly once'}
+            return {**unit, 'reason': f'{len(gone)} of its materials are not in the {label} files that RUT was given: {", ".join(gone)}. The game keeps them in its .rpak files' if gone else f'RUT found no set of {label} packages that holds each of its materials exactly once'}
         return {**unit, 'packages': sorted(map(self.source.rel, packages)), 'absent': sorted(absent)}
 
     def recorded(self, unit, named, absent):
         """The packages the author's PC used, when this install has them and they still answer. Needs no index."""
-        paths = [self.source.root / p for p in unit.get('packages', ())]
-        if not all(p.is_file() and inside(p, self.source.root) and not self.source.superseded(p) for p in paths) or (named and not paths):
+        paths = [self.source.resolve(p) for p in unit.get('packages', ())]
+        if not all(p.is_file() and any(inside(p, folder) for folder in self.source.folders) and not self.source.superseded(p) for p in paths) or (named and not paths):
             return None
         tables = self.source.contents(list(map(str, paths)))
         if any(sum(g in t for t in tables.values()) != 1 for g in named):
@@ -866,8 +1008,11 @@ class Port:
             out, loose = [], set()
             for name in materials:
                 found = next((n for n in names[name] if known[n]), None)
-                if not found and (holders := self.source.loose_archives(archive, name)):
-                    loose.update(map(self.source.rel, holders))
+                if not found and (holders := self.source.loose_rows(archive, name)):
+                    # The porter reads archives itself. Unpacked files go beside the model, where it looks for them.
+                    loose.update(self.source.rel(a) for a, _ in holders if not Path(a).is_dir())
+                    if not self.source.loose:
+                        self.bring([row for row in holders if Path(row[0]).is_dir()], self.work / 'models' / Path(path).relative_to(self.work / 'models').parts[0])
                     continue
                 out.append(found or names[name][0])
             own = rows[_same_file(path)]
@@ -877,7 +1022,7 @@ class Port:
     def run(self, units, mode, pack, name, number=0, extra=()):
         out, options = self.work / f'run{number}', self.profile['port']
         request = {'schema': 'resource-port-selection-v1', 'source_reader': 'resource-retriever', 'files': [str(u['file']) for u in units if u['type'] == 'mdl_'],
-                   'packages': [str(self.source.root / p) for p in sorted({p for u in units for p in u['packages']})],
+                   'packages': [str(self.source.resolve(p)) for p in sorted({p for u in units for p in u['packages']})],
                    'assets': [{'guid': name_guid(u['source']), 'name': u['source'], 'type': 'matl', 'container_type': 'RPAK'} for u in units if u['type'] == 'matl']}
         path = self.work / f'run{number}.json'
         path.write_text(json.dumps(request), encoding='utf-8')
@@ -885,7 +1030,7 @@ class Port:
                 '--material-policy', options['material_policy'], '--deduplicate', '--no-sounds', '--work-cache', self.cache]
         # The archives of a model also hold the loose materials that are in no RPAK.
         archives = {a for u in units if u['type'] == 'mdl_' for a in (u['archive'], *u.get('loose', ()))}
-        for package in [*request['packages'], *sorted(str(self.source.root / a) for a in archives if not self.source.loose)]:
+        for package in [*request['packages'], *sorted(str(path) for path in map(self.source.resolve, archives) if path.is_file())]:
             args += ['--source-package', package]
         for package in self.targets:
             args += ['--target-package', package]
@@ -906,7 +1051,7 @@ class Port:
             for group in groups:
                 packages = {p for u in (*group['units'], unit) for p in u['packages']}
                 named = {name_guid(m) for u in (*group['units'], unit) for m in u['materials']}
-                tables = self.source.contents([str(self.source.root / p) for p in sorted(packages)]).values()
+                tables = self.source.contents([str(self.source.resolve(p)) for p in sorted(packages)]).values()
                 draws = unit.get('draws', {})
                 if any(kind != draws.get(m, kind) for u in group['units'] for m, kind in u.get('draws', {}).items()):
                     continue
@@ -1251,7 +1396,7 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
     names = list(names)
     for name, found in zip(names, source.named_models(names)):
         if not found:
-            raise ValueError(f'{name} is not in this {label} install')
+            raise ValueError(f'{name} is not in the {label} files that RUT was given')
         units.append({'type': 'mdl_', 'name': name, 'source': found[1], 'archive': source.rel(found[0]), 'sha256': found[2], 'materials': None})
     if addition:
         units, old = addition.new_units(profile, units), len(units)
@@ -1651,7 +1796,7 @@ def parser():
     def add(name, text, *, mod):
         q = sub.add_parser(name, help=text)
         q.add_argument('--mod', required=mod, help='Mod folder, or for check and port also its source-content.json')
-        q.add_argument('--source-root', help='TF|2 folder (default: found from Steam, the registry and the store folders)')
+        q.add_argument('--source-root', action='append', help='Folder with TF|2: the installed game, its packed files or its unpacked ones. Can be given several times, the first counts most (default: the folders of the settings, then the install that Steam, the registry or a store folder names)')
         q.add_argument('--game', help='Season 3 game folder (default: the one ReDeploy uses)')
         q.add_argument('--profile', help='JSON deep-merged over modules/ReDeploy/profiles/tf2port/source-content.json')
         q.add_argument('--work', help='Folder for temporary files (default: the system one)')
@@ -1659,6 +1804,8 @@ def parser():
         return q
 
     add('locate', 'Print the TF|2 install RUT would use', mod=False)
+    q = add('sources', 'List the source games with the folders RUT uses for each, and what is in them', mod=False)
+    q.add_argument('--folder', help='Also tell for which of the games this folder can be chosen')
     q = add('derive', 'List the TF|2 assets a mod needs, read from its paks', mod=False)
     q.add_argument('--requirements', help='JSON {"assets": [{"type": "model or material", "name": ...}]} of names a map uses but does not carry')
     q = add('share', 'Write a copy of a mod without its TF|2 content, with the list of what it needs', mod=True)
@@ -1685,6 +1832,8 @@ def run(opts, tools=None):
         if opts.game or getattr(opts, 'install', False) or getattr(opts, 'dry_run', False):
             raise
         game = None
+    if opts.action == 'sources':
+        return source_report(tools, profile, opts.folder)
     if opts.action == 'locate':
         root = find_source(profile, source_id, opts.source_root)
         return {'ok': root is not None, 'schema': RESULT_SCHEMA, 'source': source_id, 'source_root': str(root) if root else None}

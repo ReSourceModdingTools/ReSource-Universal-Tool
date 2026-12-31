@@ -482,7 +482,8 @@ def _target_manifest(recipe):
 
 
 def _source_manifest(recipe, root, host, scratch):
-    bases = [Path(recipe[key]) for key in ('source_install', 'source_scripts', 'source_materials') if recipe.get(key)]
+    named = [recipe[key] for key in ('source_install', 'source_scripts', 'source_materials') if recipe.get(key)]
+    bases = [Path(p) for value in named for p in ([value] if isinstance(value, (str, Path)) else value)]
     bases.extend([root / 'troot', root / 'model-export'])
     archives = []
     supplied = []
@@ -502,7 +503,7 @@ def _source_manifest(recipe, root, host, scratch):
         manifest = surface_manifest(base, 'source')
         if manifest:
             return manifest
-        archives.extend(sorted((base / 'vpk').glob('*client_frontend.bsp.pak000_dir.vpk')))
+        archives.extend(p for folder in (base / 'vpk', base) for p in sorted(folder.glob('*client_frontend.bsp.pak000_dir.vpk')))
 
     # ReSearch exports only the surface scripts, preserving the manifest's relative paths.
     candidates = [p for p in dict.fromkeys(archives + supplied) if p.is_file()]

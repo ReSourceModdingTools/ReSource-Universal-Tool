@@ -66,8 +66,8 @@ def values_of(text):
     return {n.key.value: n.value.value for n in nodes[0].children if n.value is not None}
 
 
-def constants(root, names):
-    text = '\n'.join(decode((root / 'scripts/vscripts' / f).read_bytes()) for f in ('_consts.nut', '_settings.nut'))
+def constants(old, names):
+    text = '\n'.join(old('scripts/vscripts/' + f) for f in ('_consts.nut', '_settings.nut'))
     return {name: re.search(CONSTANT.format(name), text)[1] for name in names}
 
 
@@ -80,10 +80,10 @@ def icon_name(material):
     return f'{ICON_PACK}/{material.casefold()}'
 
 
-def picture(root, material):
+def picture(old_files, material):
     """(width, height, RGBA pixels) of a HUD material. One that adds its light to the view is as solid as it is bright."""
-    values = port_materials.parse_vmt(decode((root / f'materials/vgui/{material}.vmt').read_bytes()))['values']
-    texture = root / 'materials' / (re.sub(r'[\\/]+', '/', values['$basetexture']) + '.vtf')
+    values = port_materials.parse_vmt(old_files.text(f'materials/vgui/{material}.vmt'))['values']
+    (texture,) = old_files.unpack([f'materials/{values["$basetexture"]}.vtf']).values()
     info = port_vtf_atlas.inspect_vtf_frames(texture)
     with texture.open('rb') as stream:
         stream.seek(info['mip_offsets'][0])
@@ -152,28 +152,28 @@ def core(text, known):
 
 
 def build(job):
-    old_root, root, folder = Path(job.sources['tf1']), Path(job.sources['tf2']), job.output / FOLDER
+    folder = job.output / FOLDER
     for mod in (BODIES, WEAPONS, GAMEPLAY):
         if not (job.game / 'mods' / mod).is_dir():
             raise ValueError(f'Install the mod {mod} first')
     profile, tools = tf2port.load_profile(), tf2port.Tools()
-    files = SourceFiles(tools, tf2port.Source(tools, profile, 'tf2', root), job.work / 'files')
-
-    def old(route):
-        return decode((old_root / route).read_bytes())
+    source = tf2port.Source(tools, profile, 'tf2', job.sources['tf2'])
+    files = SourceFiles(tools, source, job.work / 'files')
+    old_files = SourceFiles(tools, tf2port.Source(tools, profile, 'tf1', job.sources['tf1']), job.work / 'old-files')
+    old = old_files.text
 
     def installed(mod, route):
         return decode((job.game / 'mods' / mod / 'overrides' / route).read_bytes())
 
     routes = json.loads((job.game / 'mods' / BODIES / 'models.json').read_text(encoding='utf-8'))
-    known = constants(old_root, ('TITAN_SHIELD_HEALTH', 'TITAN_DOOMED_HEALTH', 'TITAN_CORE_CHARGE_TIME', 'TITAN_CORE_ACTIVE_TIME', 'TITAN_CORE_BUILD_TIME'))
+    known = constants(old, ('TITAN_SHIELD_HEALTH', 'TITAN_DOOMED_HEALTH', 'TITAN_CORE_CHARGE_TIME', 'TITAN_CORE_ACTIVE_TIME', 'TITAN_CORE_BUILD_TIME'))
     rows = [titan_class(chassis, old, files.text, known) for chassis in PRIMARY]
     script = old(HUD_SCRIPT)
     icons = {row['id']: icons_of(row['chassis'], script) for row in rows}
     for row in rows:
         row['settings']['global'].update({key: icon_name(material) for key, material in icons[row['id']].items()})
     materials = sorted({material for named in icons.values() for material in named.values()})
-    pictures = rui_universal_port.pack_pictures({icon_name(m): picture(old_root, m) for m in materials}, job.work / 'icons', ICON_PACK)
+    pictures = rui_universal_port.pack_pictures({icon_name(m): picture(old_files, m) for m in materials}, job.work / 'icons', ICON_PACK)
     models = sorted({routes[m] for row in rows for m in drawn(row, routes, job.report)})
     label = titan_mods.labels(job, files)
     for row in rows:
@@ -207,5 +207,5 @@ def build(job):
 
     write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, loadouts, models))
     job.report(f'Making {len(rows)} Titan classes of Titanfall 1')
-    titan_mods.add_classes(job, folder, rows, routes, root=root, tools=tools, profile=profile, mods=(BODIES, WEAPONS, GAMEPLAY),
+    titan_mods.add_classes(job, folder, rows, routes, source=source, tools=tools, profile=profile, mods=(BODIES, WEAPONS, GAMEPLAY),
                            drawn=pictures, name=PACK)

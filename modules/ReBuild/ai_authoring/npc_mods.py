@@ -138,25 +138,29 @@ def only_new(job, folder, given, routes):
     job.report(f'{len(routes)} new models, {len(new)} NPC types: ' + ', '.join(sorted(p.stem for p in new)))
 
 
-def drawn_models(root):
-    """Every model of an unpacked game that has a mesh and is not only the animations of other models."""
+def drawn_models(root, files=None):
+    """Every model of a game that has a mesh and is not only the animations of other models. root, files: as for source_set.SourceSet."""
     from port_models import included_routes
 
+    if files:
+        there = files.unpack(sorted(n for n in files.names if n.startswith('models/') and n.endswith('.mdl')))
+        libraries = {re.sub(r'[\\/]+', '/', name).casefold() for p in there.values() for name in included_routes(p.read_bytes())}
+        return [n for n in there if n not in libraries and any(n.removesuffix('.mdl') + s in files.names for s in ('.vvd', '.dx11.vtx'))]
     files = {p.relative_to(root).as_posix().casefold(): p for p in sorted((Path(root) / 'models').rglob('*.mdl'))}
     libraries = {re.sub(r'[\\/]+', '/', name).casefold() for p in files.values() for name in included_routes(p.read_bytes())}
     return [name for name, p in files.items() if name not in libraries and any(p.with_suffix(s).is_file() for s in ('.vvd', '.dx11.vtx'))]
 
 
-def planned_models(root, plan, mods, drawn=None):
+def planned_models(root, plan, mods, drawn=None, files=None):
     """The models a plan of port_with_counterparts names: extra, and those of the game below its folders that no mod of
     not_in brings and leave_out does not name. mods: the folder of the bundled mods."""
     names = list(plan.get('extra', []))
     if starts := plan.get('below'):
-        drawn = drawn or drawn_models(root)
+        drawn = drawn or drawn_models(root, files)
         gone = {name.casefold() for name in plan.get('leave_out', {})}
         for mod in plan.get('not_in', []):
             other = json.loads((Path(mods) / mod / 'edits/models.json').read_text(encoding='utf-8'))
-            gone.update(name.casefold() for name in [*marked_models(Path(mods) / mod), *planned_models(root, other, mods, drawn)])
+            gone.update(name.casefold() for name in [*marked_models(Path(mods) / mod), *planned_models(root, other, mods, drawn, files)])
         names += [name for name in drawn if name.startswith(tuple(starts)) and name not in gone]
     return list(dict.fromkeys(names))
 
@@ -185,22 +189,37 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
     rut_paths.bootstrap()
     from port_models import included_routes
     from source_set import SourceSet
+    from weapons.source_files import SourceFiles
     import rut_scratch
     import texture_recolor
     import universal_tf2port as tf2port
 
-    plan, root, work = json.loads(Path(plan_file).read_text(encoding='utf-8')), Path(job.sources[game]), Path(job.work)
-    extra, starts = planned_models(root, plan, Path(plan_file).parents[2]), plan.get('counterparts', {})
+    plan, work = json.loads(Path(plan_file).read_text(encoding='utf-8')), Path(job.work)
+    tools, profile = tf2port.Tools(), tf2port.load_profile()
+    own = tf2port.Source(tools, profile, game, job.sources[game])
+    # A game that is 1 unpacked folder is read where it is. Of any other, the files that are needed are unpacked.
+    files = None if own.loose else SourceFiles(tools, own, work / 'game')
+    root = files.work if files else own.root
+    extra, starts = planned_models(root, plan, Path(plan_file).parents[2], files=files), plan.get('counterparts', {})
     for name, why in plan.get('leave_out', {}).items():
         job.report(f'{name} is left out: {why}')
     names = list(dict.fromkeys([*marked_models(folder), *extra]))
-    made = SourceSet(root, work / 'set')
+    made = SourceSet(root, work / 'set', files)
     made.add_models(names)
     for rules in plan.get('looks', []):
-        looks = work / 'looks' / Path(rules).stem
-        texture_recolor.recolor(root, Path(texture_recolor.__file__).with_name('recolor_rules') / rules, None, looks)
+        looks, rules = work / 'looks' / Path(rules).stem, Path(texture_recolor.__file__).with_name('recolor_rules') / rules
+        look_root = root
+        if files:
+            named = json.loads(rules.read_text(encoding='utf-8'))
+            wanted = SourceSet(root, work / 'look-set' / rules.stem, files)
+            wanted.add_models(named['models'])
+            wanted.add_materials()
+            wanted.add_material_files([*named['materials'], *(row['base'] for row in named['materials'].values() if 'base' in row),
+                                       *(row['material'] for row in named.get('swatches', {}).values())])
+            look_root = wanted.folder
+        texture_recolor.recolor(look_root, rules, None, looks)
         made.lay_over(looks)
-    source = tf2port.Source(tf2port.Tools(), tf2port.load_profile(), other, job.sources[other])
+    source = tf2port.Source(tools, profile, other, job.sources[other])
     for name in names:
         start = _longest_start(starts, name)
         if 'clips_below' not in plan or not included_routes((made.folder / name).read_bytes()):
@@ -214,9 +233,12 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
     made.add_animations()
     for name in made.add_materials():
         job.report(f'No material file for {name}')
-    made.add_files(path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*')))
+    made.add_files(sorted(n for n in files.names if n.startswith('scripts/surfaceproperties')) if files
+                   else [path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*'))])
     routes = port(job, folder, pack, extra, source=(game, made.folder), particles=source)
-    rut_scratch.remove(made.folder)
+    for folder in (made.folder, work / 'game', work / 'look-set'):
+        if folder.exists():
+            rut_scratch.remove(folder)
     return routes
 
 
@@ -275,20 +297,15 @@ def heard_impacts(text, source, present, event_key):
     return ''.join([*out, text[at:]]), changes
 
 
-def _shared_tables(game, source_root):
+def _shared_tables(game, files):
     """(file name, text, text of the source game) of every impact table that both games have."""
-    import port_sounds
-    import rut_scratch
-
     mine = {}
     for folder in ai_data.data_folders(game, IMPACTS):
         for path in folder.glob('*.txt'):
             mine.setdefault(path.name.casefold(), path)
-    with rut_scratch.TemporaryDirectory() as work:
-        port_sounds._native(['export', *sorted((Path(source_root) / 'vpk').glob('*_dir.vpk')), '--match', f'*{IMPACTS}/*', '--out', work])
-        for path in sorted(Path(work).rglob('*.txt')):
-            if own := mine.pop(path.name.casefold(), None):
-                yield own.name, *(p.read_bytes().decode('utf-8', 'surrogateescape') for p in (own, path))
+    for path in files.unpack(sorted(n for n in files.names if n.startswith(IMPACTS + '/') and n.endswith('.txt'))).values():
+        if own := mine.pop(path.name.casefold(), None):
+            yield own.name, *(p.read_bytes().decode('utf-8', 'surrogateescape') for p in (own, path))
 
 
 def impact_sounds(job, folder):
@@ -304,8 +321,7 @@ def impact_sounds(job, folder):
     own = {name.casefold() for name in port_sounds.own_banks(ship)}
     banks = [path for path in ship.glob('*.mbnk') if path.stem.casefold() in own]
     present = {sound_names.event_key(event) for _, event in miles_inventory(rut_paths.HOST, banks)}
-    root = next(iter(_only(job.sources).values()))
-    for name, text, source in _shared_tables(job.game, root):
+    for name, text, source in _shared_tables(job.game, _source_files(job)):
         new, changes = heard_impacts(text, source, present, sound_names.event_key)
         if changes:
             target = Path(folder) / 'overrides' / IMPACTS / name
@@ -454,8 +470,8 @@ def route_settings(game, folder, routes):
     return done
 
 
-def source_texts(job):
-    """read(route): the text of a file of the source game of a mod with 1 source, None when the game has no such file."""
+def _source_files(job):
+    """The SourceFiles of a mod with 1 source game."""
     import rut_paths
 
     rut_paths.bootstrap()
@@ -466,7 +482,12 @@ def source_texts(job):
 
     source_id, root = next(iter(_only(job.sources).items()))
     tools = tf2port.Tools()
-    files = SourceFiles(tools, tf2port.Source(tools, tf2port.load_profile(), source_id, root), job.work / 'files')
+    return SourceFiles(tools, tf2port.Source(tools, tf2port.load_profile(), source_id, root), job.work / 'files')
+
+
+def source_texts(job):
+    """read(route): the text of a file of the source game of a mod with 1 source, None when the game has no such file."""
+    files = _source_files(job)
     return lambda route: files.text(route) if route.casefold() in files.names else None
 
 

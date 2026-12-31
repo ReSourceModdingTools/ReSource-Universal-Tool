@@ -150,7 +150,7 @@ def native_materials(names, work, name, *, tools, source, profile, game):
     for asset in sorted(set(names)):
         packages = next(iter(source.holders({tf2port.name_guid(asset)}).values()), [])
         if not packages:
-            raise ValueError(f'{asset} is not in this {source.data["label"]} install')
+            raise ValueError(f'{asset} is not in the {source.data["label"]} files that RUT was given')
         units.append({'type': 'matl', 'name': asset, 'source': asset, 'archive': source.rel(packages[0]), 'sha256': None, 'materials': [asset]})
     Path(work).mkdir(parents=True, exist_ok=True)
     port = tf2port.Port(tools, source, profile, tf2port.templates(profile, game, ()), work)

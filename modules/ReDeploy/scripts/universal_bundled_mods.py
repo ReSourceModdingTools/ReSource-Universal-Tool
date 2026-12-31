@@ -503,7 +503,7 @@ def main(args):
         q = sub.add_parser(name, help=text)
         q.add_argument('--game', help='Game folder (default: the one ReDeploy uses)')
         if name != 'remove':
-            q.add_argument('--source', action='append', default=[], metavar='GAME=FOLDER', help='Folder of a source game RUT does not find')
+            q.add_argument('--source', action='append', default=[], metavar='GAME=FOLDER', help='Folder of a source game: its install, its packed files or its unpacked files. Give it again for another folder of the same game; the first one counts most')
         if name == 'install':
             q.add_argument('ids', nargs='+')
             redeploy.add_other_mods(q)
@@ -513,7 +513,9 @@ def main(args):
             q.add_argument('id')
     opts = p.parse_args(args)
     try:
-        chosen = dict(s.split('=', 1) for s in getattr(opts, 'source', []))
+        chosen = {}
+        for name, folder in (s.split('=', 1) for s in getattr(opts, 'source', None) or []):
+            chosen.setdefault(name, []).append(folder)
         if opts.action == 'list':
             value = listing(opts.game, chosen)
         elif opts.action == 'install':

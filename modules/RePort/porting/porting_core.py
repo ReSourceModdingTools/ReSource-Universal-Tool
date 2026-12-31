@@ -2040,6 +2040,7 @@ def _collision_surfaces(rows, options, folder, selected=()):
     if not any(row.get('physics_bytes') for row in models):
         return
     import port_sounds
+    from source_folders import folders
     import tfc_route
 
     ship = port_sounds.target_ship([])
@@ -2061,7 +2062,7 @@ def _collision_surfaces(rows, options, folder, selected=()):
         key = root if own else None
         if key not in made:
             install = None if own else port_sounds.source_install([])[0]
-            recipe = {'source_surface_manifest': str(own)} if own else {'source_install': str(install)}
+            recipe = {'source_surface_manifest': str(own)} if own else {'source_install': [*map(str, folders(install))] if len(folders(install)) > 1 else str(install)}
             made[key] = (
                 tfc_route.model_source_surfaces(recipe, folder / f'source_{len(made)}', host_executable())
                 if own or install else None

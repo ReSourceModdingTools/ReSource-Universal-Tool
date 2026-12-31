@@ -77,7 +77,7 @@ def port(names, pack, *, props=(), tools, source, profile, game, work, change=No
     modes = profile['port']['collision']
     for at, (name, found) in enumerate(zip([*names, *props], source.named_models([*names, *props]))):
         if not found:
-            raise ValueError(f'{name} is not in this {label} install')
+            raise ValueError(f'{name} is not in the {label} files that RUT was given')
         units.append({'type': 'mdl_', 'name': name, 'source': found[1], 'archive': source.rel(found[0]), 'sha256': found[2],
                       'materials': None, **({'collision': 'omit', 'tried': modes} if at < len(names) else {'collision': modes[0]})})
     report(f'Converting {len(units)} models from {label}')

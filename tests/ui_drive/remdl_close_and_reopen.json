@@ -1,0 +1,28 @@
+{
+  "about": "ReMDL: closing while jobs run asks first, No keeps them, and a new start has the task, file and options of the last one",
+  "steps": [
+    {"copy": {"from": "${script}/../../app/tutorials/examples/remdl", "to": "${out}/source"}},
+    {"module": "ReMDL"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": {"id": "remdl.card.compile"}},
+    {"type": {"into": {"id": "remdl.field.input"}, "text": "${out}/source/crate_full.qc"}},
+    {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/compiled"}},
+    {"click": {"id": "remdl.run"}},
+    {"click": {"id": "remdl.run"}},
+    {"click": {"id": "remdl.run"}},
+    {"close": true},
+    {"answer": {"button": "No", "title": "Jobs are not finished", "text": "Finished results stay"}},
+    {"wait": {"file": "${out}/compiled/**/*mdl", "at_least_bytes": 1000}, "timeout": 60},
+    {"wait": {"gone": {"id": "kit.button.Cancel"}}, "timeout": 60},
+    {"module": "RePort"},
+    {"module": "ReMDL"},
+    {"expect": {"value": {"of": {"id": "remdl.field.input"}, "is": "${out}/source/crate_full.qc"}}},
+    {"close": true},
+    {"wait": {"closed": true}},
+    {"open": true},
+    {"module": "ReMDL"},
+    {"expect": {"value": {"of": {"id": "remdl.field.input"}, "is": "${out}/source/crate_full.qc"}}, "timeout": 10, "picture": "reopened"},
+    {"expect": {"value": {"of": {"id": "remdl.field.out"}, "is": "${out}/compiled"}}},
+    {"close": true}
+  ]
+}

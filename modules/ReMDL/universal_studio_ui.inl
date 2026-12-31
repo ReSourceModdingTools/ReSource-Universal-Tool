@@ -670,7 +670,11 @@ struct StudioPageUi
 };
 StudioPageUi &studio_page()
 {
-    static StudioPageUi value;
+    static StudioPageUi value = [] {
+        StudioPageUi page;
+        page.custom = studio_ui_local(state(), "shared", "custom") == "true"; // the task of the last start
+        return page;
+    }();
     return value;
 }
 // ---- tutorials: example files, panels and views a step asks for, and what the steps wait on.
@@ -882,6 +886,17 @@ const StudioProfileUi &studio_custom_profile()
 {
     return studioProfilesUi[std::size(studioProfilesUi) - 1];
 }
+// The catalog action of every task. Another module can open a file here before this page was ever shown.
+void studio_find_actions(StudioPageUi &v, const V &actions)
+{
+    if (v.profileAction.size() == std::size(studioProfilesUi))
+        return;
+    v.profileAction.assign(std::size(studioProfilesUi), -1);
+    for (size_t i = 0; i < std::size(studioProfilesUi); ++i)
+        for (unsigned a = 0; a < actions.Size(); ++a)
+            if (str(actions[a], "id") == studioProfilesUi[i].command)
+                v.profileAction[i] = int(a);
+}
 void studio_select_profile(State &s, StudioPageUi &v, size_t index)
 {
     const auto &p = studioProfilesUi[index];
@@ -902,6 +917,7 @@ void studio_select_profile(State &s, StudioPageUi &v, size_t index)
 void studio_open_path(State &s, StudioPageUi &v, const V &actions, const std::string &path,
                       const char *preferred = nullptr)
 {
+    studio_find_actions(v, actions);
     const int kind = studio_file_kind(path);
     const char *want = preferred;
     // Keep the chosen task when it reads this file; else take the first that does, those that need no name first.
@@ -1714,7 +1730,6 @@ void studio_header(State &s, StudioPageUi &v, const V &actions, const StudioProf
     RSR_TUT_TARGET("remdl.module");
     module_context_menu(s, sui::Module::ReMDL);
     ImGui::SameLine(0, 12 * z);
-    ImGui::SetCursorPosY((row - m.control_h) * .5f);
     if (sui::header_menu_begin("File"))
     {
         if (ImGui::MenuItem("Open file..."))
@@ -3178,14 +3193,7 @@ void studio_tool_layout(State &s)
     studio_register_keys(v);
     sui::palette::set_context("remdl");
     ::rsr::keys::set_scope("remdl", true);
-    if (v.profileAction.size() != std::size(studioProfilesUi))
-    {
-        v.profileAction.assign(std::size(studioProfilesUi), -1);
-        for (size_t i = 0; i < std::size(studioProfilesUi); ++i)
-            for (unsigned a = 0; a < actions.Size(); ++a)
-                if (str(actions[a], "id") == studioProfilesUi[i].command)
-                    v.profileAction[i] = int(a);
-    }
+    studio_find_actions(v, actions);
     /* Drops: the shared manifest already put the file into this task's input;
        switch task when the file kind needs another one. */
     {
@@ -3229,6 +3237,7 @@ void studio_tool_layout(State &s)
         studio_build_fields(s, v, *profile, action);
         v.cacheAction = s.action;
         v.cacheCustom = v.custom;
+        studio_ui_local(s, "shared", "custom") = v.custom ? "true" : "";
         v.commandTime = -100;
     }
     v.cacheValues = s.values.size();

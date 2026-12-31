@@ -604,6 +604,17 @@ void load(State &s)
             }
             if (j.HasMember("studioRecent") && j["studioRecent"].IsString())
                 s.values["studio/shared/@recent"] = j["studioRecent"].GetString();
+            // The last action of every page, and the file and options of ReMDL's tasks.
+            if (j.HasMember("pageActions") && j["pageActions"].IsObject())
+                for (const auto &route : kCatalogRoutes)
+                    if (const int tool = route.pageTool ? catalog_tool_index(s, route.tool) : -1; tool >= 0)
+                        for (int i = 0; i < catalog_action_count(s, tool); ++i)
+                            if (str(s.catalog["tools"][tool]["actions"][i], "id") == str(j["pageActions"], route.tool))
+                                s.pageAction[route.page] = i;
+            if (j.HasMember("studioValues") && j["studioValues"].IsObject())
+                for (auto entry = j["studioValues"].MemberBegin(); entry != j["studioValues"].MemberEnd(); ++entry)
+                    if (entry->value.IsString())
+                        s.values[entry->name.GetString()] = entry->value.GetString();
             s.projectFile = str(j, "projectFile");
             if (j.HasMember("python"))
                 s.pythonChoice = str(j, "python");
@@ -712,6 +723,23 @@ void settings(State &s)
     d.AddMember("milesFolders", folders, a);
     if (auto it = s.values.find("studio/shared/@recent"); it != s.values.end())
         d.AddMember("studioRecent", V(it->second.c_str(), a), a);
+    if (!map_editor_process) // ReBuild's process shows no catalog page: what it knows of them is from its start
+    {
+        V actions(rapidjson::kObjectType), studio(rapidjson::kObjectType);
+        for (const auto &route : kCatalogRoutes)
+            if (const auto last = s.pageAction.find(route.page); route.pageTool && last != s.pageAction.end())
+                if (const int tool = catalog_tool_index(s, route.tool);
+                    last->second >= 0 && last->second < catalog_action_count(s, tool))
+                    actions.AddMember(V(route.tool, a),
+                                      V(str(s.catalog["tools"][tool]["actions"][last->second], "id").c_str(), a), a);
+        for (const auto &[k, v] : s.values)
+            if (k.starts_with("studio/") && k != "studio/shared/@recent" && !v.empty())
+                studio.AddMember(V(k.c_str(), a), V(v.c_str(), a), a);
+        d.RemoveMember("pageActions");
+        d.RemoveMember("studioValues");
+        d.AddMember("pageActions", actions, a);
+        d.AddMember("studioValues", studio, a);
+    }
     if (auto it = s.values.find("squirrel_re/workspace"); it != s.values.end())
         d.AddMember("squirrelWorkspace", V(it->second.c_str(), a), a);
     write(rsr::workspace_root() / "universal-settings.json", json(d));
@@ -1459,17 +1487,22 @@ void select_page_tool(State &s, int page, int action)
     s.tool = tool;
     s.action = actions ? std::clamp(action, 0, actions - 1) : 0;
 }
+/* Every page of a catalog tool opens with the action it showed last. */
+void remember_page_action(State &s)
+{
+    if (const int tool = page_tool_index(s, s.page); tool >= 0 && s.tool == tool)
+        s.pageAction[s.page] = s.action;
+}
 void open_report_lane(State &s, int page)
 {
     if (!report_lane_page(page))
         return;
-    if (report_lane_page(s.page) && s.page != page && s.tool == page_tool_index(s, s.page))
-        s.reportLaneAction[s.page] = s.action;
+    remember_page_action(s);
     s.workspace = true;
     s.open = true;
     s.focus = true;
     if (s.page != page || s.tool != page_tool_index(s, page))
-        select_page_tool(s, page, s.reportLaneAction[page]);
+        select_page_tool(s, page, s.pageAction[page]);
     s.page = page;
     s.reportLane = page;
 }
@@ -1655,9 +1688,10 @@ void shader_set_uber_tab(State &s, bool uber)
     const int page = uber ? BuffersPage : ShadersPage;
     if (s.page != page)
     {
+        remember_page_action(s);
         s.page = page;
         s.action = 0;
-        select_page_tool(s, page, 0);
+        select_page_tool(s, page, s.pageAction[page]);
     }
 }
 /* Switches the workspace to a module (ribbon, tabs, grid, palette, module header dropdowns, ReBuild menu). */
@@ -1679,7 +1713,7 @@ void switch_module(State &s, ui::Module m)
     s.open = true;
     s.focus = true;
     if (page_catalog_tool(e.page) && (s.page != e.page || s.tool != page_tool_index(s, e.page)))
-        select_page_tool(s, e.page, 0);
+        select_page_tool(s, e.page, ui::tutorial::running() ? 0 : s.pageAction[e.page]);
     s.page = e.page;
 }
 /* Project maps, pipelines and handoffs open a catalog tool in the workspace that hosts it. */
@@ -3503,6 +3537,11 @@ void universal_internal::universal_closing_declined()
 void universal_persist_for_exit()
 {
     ui::tutorial::stop(); // puts back what a running tutorial changed while the modules are still alive
+    if (auto &s = state(); s.loaded && !map_editor_process)
+    {
+        remember_page_action(s);
+        shell_save(s);
+    }
     EfctEditorWorkspace::finish_saves();
     PackingOriginal::shutdown();
     universal_internal::studio_remove_scratch();
@@ -4220,6 +4259,8 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
                 AtlasWorkspace::collect(device);
             EfctEditorWorkspace::collect(s);
             tick(s);
+            if (!ui::tutorial::running())
+                remember_page_action(s);
             project_poll(s);
         }
         ui::ModuleAccent accent(current_module(s));

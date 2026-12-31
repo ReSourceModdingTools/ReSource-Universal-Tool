@@ -191,9 +191,9 @@ struct State
     bool open = true, loaded = false, focus = true, workspace = true;
     int focusFrames = 0;
     int tool = 0, action = 0, page = HomePage;
-    /* Merge 2026-12-19: RePort remembers its last lane and each lane's catalog action. */
+    /* RePort remembers its last lane, every page of a catalog tool its last action, also for the next start. */
     int reportLane = PortingPage;
-    std::map<int, int> reportLaneAction;
+    std::map<int, int> pageAction;
     J catalog;
     std::map<std::string, std::string> values, deps;
     std::string pythonChoice; // the Python chosen in Settings; empty while RUT finds one itself

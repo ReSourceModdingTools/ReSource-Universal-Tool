@@ -199,9 +199,9 @@ def an_unsaved_list_is_asked_about(desk):
         drop(files[:1]), READY, save_as(other), {'keys': 'Ctrl+N'}, {'wait': {'gone': '1 asset, '}},
         drop(files[1:]), READY, {'wait': {'text': '2 assets, '}},
         {'keys': 'Ctrl+N'}, {'answer': {'button': 'Cancel', **ask}}, {'expect': {'text': '2 assets, '}},
-        *menu('Package', 'Open list...'), {'answer': {'path': slashed(other)}},
+        {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(other)}},
         {'answer': {'button': 'Cancel', **ask}}, {'expect': {'text': '2 assets, '}},
-        *menu('Package', 'Open list...'), {'answer': {'path': slashed(other)}}, {'answer': {'button': 'Yes', **ask}},
+        {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(other)}}, {'answer': {'button': 'Yes', **ask}},
         {'answer': {'path': slashed(kept)}}, {'wait': {'file': slashed(kept)}}, {'wait': {'gone': '2 assets, '}}, READY,
         {'wait': {'text': '1 asset, '}},
         drop(files[1:2]), READY, {'wait': {'text': '2 assets, '}},
@@ -234,7 +234,7 @@ def a_list_with_a_lost_file_is_kept(desk):
     Path(files[0]).unlink()
     desk.drive(
         {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': {'text': '2 assets, '}},
-        {'wait': 2}, {'wait': {'disabled': 'Build RPAK'}, 'picture': 'problem'},
+        {'wait': {'disabled': 'Build RPAK'}, 'picture': 'problem'},
         {'keys': 'Ctrl+S'}, {'answer': {'path': slashed(again)}}, {'wait': {'file': slashed(again)}},
     )  # fmt: skip
     assert entries(again) == entries(path)
@@ -438,7 +438,7 @@ def damaged_lists(desk):
         path = desk.folder / f'{name}.json'
         path.write_bytes(content)
         shutil.rmtree(desk.workspace, ignore_errors=True)
-        desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(first)}}, READY, {'wait': {'text': '2 assets, '}}, *menu('Package', 'Open list...'),
+        desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(first)}}, READY, {'wait': {'text': '2 assets, '}}, {'keys': 'Ctrl+O'},
                    {'answer': {'path': slashed(path)}}, {'wait': 3}, {'picture': name}, {'close': True}, {'wait': {'closed': True}, 'timeout': 30})  # fmt: skip
         state = saved(desk.workspace / 'projects/packing-native/session.json')
         print('   ', name, len(state['entries']), '|', state.get('status', '')[:160], '|', str(state.get('errors'))[:160])

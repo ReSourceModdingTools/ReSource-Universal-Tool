@@ -2183,11 +2183,28 @@ void pk_register_palette()
         false, nullptr, pal::Kind::Panel);
     add("guide", "RePackage guide", "help how to", pui::Icon::Info, [] { pk().guideOpen = true; }, false);
 }
+void (*waitingKey)() = nullptr; /* pressed while the list was still being read or checked */
+/* A key pressed in the short time after an edit or an opened list counts as soon as that is done. A build is long, and a
+   dialog minutes after the key would surprise, so there the key is refused in words. */
+void pk_key_command(void (*command)())
+{
+    if (!worker)
+        command();
+    else if (workerAction != "build")
+        waitingKey = command;
+    else
+        pui::notify(pui::NotifyKind::Info, "The package is being built", "This key works again when the build is done");
+}
 void pk_keys()
 {
     auto &io = ImGui::GetIO();
     if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+    {
+        waitingKey = nullptr;
         return;
+    }
+    if (!worker && waitingKey)
+        std::exchange(waitingKey, nullptr)();
     if (io.WantTextInput)
     {
         /* A field writes every letter into the list at once, so these work from inside it. The text of the Advanced
@@ -2205,15 +2222,15 @@ void pk_keys()
     if (io.KeyCtrl && !io.KeyShift && !io.KeyAlt)
     {
         if (press(ImGuiKey_B))
-            pk_build();
+            pk_key_command(&pk_build);
         else if (press(ImGuiKey_N))
-            pk_new();
+            pk_key_command(&pk_new);
         else if (press(ImGuiKey_O))
-            pk_open();
+            pk_key_command(&pk_open);
         else if (press(ImGuiKey_S))
-            pk_save();
+            pk_key_command(&pk_save);
         else if (press(ImGuiKey_A))
-            pk_select_all();
+            pk_key_command(&pk_select_all);
     }
     else if (!io.KeyCtrl && !io.KeyAlt)
     {
@@ -2222,7 +2239,7 @@ void pk_keys()
         else if (press(ImGuiKey_Escape))
             pk_clear();
         else if (press(ImGuiKey_Delete))
-            pk_remove();
+            pk_key_command(&pk_remove);
     }
 }
 

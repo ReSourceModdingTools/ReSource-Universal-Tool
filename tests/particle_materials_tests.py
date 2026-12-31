@@ -15,6 +15,7 @@ import import_refract_vmt as refract
 from import_spline_vmt import basic_spline_profile, spline_uber
 from import_tf2_material import billboard_profile, describe_material_source
 from pcf_to_efct import compile_header, load_root_profile
+from particle_atlas_sheet import convert_sheet, create_atlas_sheet
 from particle_vmt import card_channels, drawn_as, parse_spritecard, read_particle_vmt
 from research_argv import command
 
@@ -130,6 +131,31 @@ class Forms(Materials):
             self.assertFalse(card_channels(from_alpha, True, True)['COLOR_FROM_ALPHA'])
             self.assertTrue(card_channels(from_alpha, True, False)['ALPHA_IN_RED'])
             self.assertEqual({'COLOR_FROM_ALPHA': from_alpha, 'ALPHA_IN_RED': False}, card_channels(from_alpha, False, True))
+
+
+def sheet_vtf(times, cells):
+    """An 8x4 A8 VTF 7.5 with 1 sequence: the frame of cell 0 is the left half, that of cell 1 the right."""
+    frames = b''.join(
+        struct.pack('<17f', time, (4 * cell + 0.5) / 8, 0.5 / 4, (4 * cell + 3.5) / 8, 3.5 / 4, *[0.0] * 12)
+        for time, cell in zip(times, cells)
+    )
+    sheet = struct.pack('<IIIf', 0, 1, len(times), sum(times)) + frames
+    sheet = struct.pack('<3I', len(sheet) + 8, 1, 1) + sheet
+    data = bytearray(96) + sheet + bytes(range(32))
+    struct.pack_into('<4sIIIHHIH', data, 0, b'VTF\0', 7, 5, 96, 8, 4, 0, 1)
+    struct.pack_into('<IB', data, 52, 8, 1)
+    struct.pack_into('<HxxxI', data, 63, 1, 2)
+    struct.pack_into('<3sBI3sBI', data, 80, b'\x10\0\0', 0, 96, b'\x30\0\0', 0, 96 + len(sheet))
+    return bytes(data)
+
+
+class Sheets(unittest.TestCase):
+    def test_a_frame_shown_longer_is_repeated_in_both_layouts(self):
+        for times, slots in (((1, 1), [0, 1]), ((2, 2), [0, 1]), ((1, 3), [0, 1, 1, 1]), ((0.5, 0.75), [0, 0, 1, 1, 1])):
+            for make in (convert_sheet, create_atlas_sheet):
+                txan = make(sheet_vtf(times, (0, 1)))[1]
+                start, count, span, _, _ = struct.unpack_from('<HHfHH', txan, 16)
+                self.assertEqual((start, count, span, list(txan[28:])), (0, len(slots), sum(times), slots), (times, make))
 
 
 class Refusals(Materials):

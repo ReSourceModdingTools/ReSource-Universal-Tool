@@ -2,9 +2,23 @@
 
 import math
 import struct
+from fractions import Fraction
 
 
-def create_sheet(data, *, formats=(8, 13, 15), allow_loop=False, allow_uniform_timing=False):
+def held_slots(times, duration):
+    """How many slots each frame of a sequence takes: a TXAN stores no time per frame, a longer one is repeated."""
+    if not all(math.isfinite(time) and time > 0 for time in times):
+        raise ValueError("A frame of the VTF sheet has no time.")
+    if struct.unpack("<f", struct.pack("<f", sum(times)))[0] != duration:
+        raise ValueError("The times of the frames do not add up to the length of their VTF sheet sequence.")
+    parts = [Fraction(time) for time in times]
+    scale = math.lcm(*(part.denominator for part in parts))
+    whole = [int(part * scale) for part in parts]
+    unit = math.gcd(*whole)
+    return [time // unit for time in whole]
+
+
+def create_sheet(data, *, formats=(8, 13, 15), allow_loop=False, allow_timing=False):
     # Bytes per block and block width, with original A8 sampled as linear R8.
     formats = {
         key: layout for key, layout in {8: (61, 1, 1), 13: (72, 8, 4), 15: (78, 16, 4)}.items() if key in formats
@@ -51,28 +65,26 @@ def create_sheet(data, *, formats=(8, 13, 15), allow_loop=False, allow_uniform_t
             observed_id != sequence_id
             or sequence_flags not in ((0, 1) if allow_loop else (1,))
             or not frames
-            or (not allow_uniform_timing and duration != frames)
+            or (not allow_timing and duration != frames)
             or not math.isfinite(duration)
             or not duration > 0
             or offset + 68 * frames > end
         ):
             raise ValueError("Expected dense VTF sequence IDs, verified flags, and unit-duration frames.")
         sequence = []
-        frame_time = None
+        times = []
         for _ in range(frames):
             frame, left, top, right, bottom, *extra = struct.unpack_from("<17f", data, offset)
             offset += 68
             coords = (left * width, top * height, right * width, bottom * height)
             if (
-                (not allow_uniform_timing and frame != 1)
+                (not allow_timing and frame != 1)
                 or not math.isfinite(frame)
-                or not 0 < frame <= duration
-                or (frame_time is not None and frame != frame_time)
                 or any(extra)
                 or not all(math.isfinite(item) for item in coords)
             ):
                 raise ValueError("Expected one finite rectangle per VTF sheet frame.")
-            frame_time = frame
+            times.append(frame)
             x, y, x2, y2 = (math.floor(coords[0]), math.floor(coords[1]), math.ceil(coords[2]), math.ceil(coords[3]))
             insets = (coords[0] - x, coords[1] - y, x2 - coords[2], y2 - coords[3])
             if inset is None:
@@ -93,8 +105,7 @@ def create_sheet(data, *, formats=(8, 13, 15), allow_loop=False, allow_uniform_t
             if (x, y) not in cells:
                 cells.append((x, y))
             sequence.append(cells.index((x, y)))
-        if allow_uniform_timing and struct.unpack('<f', struct.pack('<f', frame_time * frames))[0] != duration:
-            raise ValueError('Sheet duration differs from uniform frame timing')
+        sequence = [cell for cell, held in zip(sequence, held_slots(times, duration)) for _ in range(held)]
         sequences.append((sequence_flags, sequence, duration))
     if offset != end or not 0 < len(cells) <= 255:
         raise ValueError("The VTF sheet size or DDS layer count is unsupported.")

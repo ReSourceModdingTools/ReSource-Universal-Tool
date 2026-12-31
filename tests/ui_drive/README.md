@@ -159,4 +159,4 @@ Minimise, maximise and resize by the window frame (use `size`), look inside the 
 
 ## Tests
 
-`self/` needs no game: `resource_universal.exe ui-drive-self-test` runs every script there; the ones ending in `_fails` must fail. The scripts beside this file need the games and pick their files by kind and size.
+`self/` needs no game: `resource_universal.exe ui-drive-self-test` runs every script there; the ones ending in `_fails` must fail. The scripts beside this file need the games and pick their files by kind and size. `self/unsaved_*` change something in 1 module and close RUT with every answer; `files/` holds the small files made for them.

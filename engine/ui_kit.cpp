@@ -2544,6 +2544,8 @@ bool thumb_card(const char *id, const ThumbCard &card, ImVec2 size)
     ImGui::ItemSize(bb);
     bool hovered = false, held = false;
     const bool pressed = behave(bb, window->GetID(id), &hovered, &held);
+    [[maybe_unused]] ImGuiContext &g = *ImGui::GetCurrentContext();
+    IMGUI_TEST_ENGINE_ITEM_INFO(window->GetID(id), id, g.LastItemData.StatusFlags);
     auto *d = window->DrawList;
     const ImRect tile(p, {p.x + size.x, p.y + size.y - cap_h});
     const auto &brand = brand_tok();

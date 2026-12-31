@@ -291,12 +291,10 @@ void rack(Ui &u, State &s_, ImVec2 size)
     RSR_TUT_TARGET_WINDOW("replug.rack");
     const ImVec2 o = ImGui::GetWindowPos(), end{o.x + size.x, o.y + size.y};
     gradient(box(o, end), o, end, 165, {{0, raw(replug::rgb(0x5c6367))}, {1, raw(replug::rgb(0x474d52))}});
-    const auto saira = type(Face::Saira, 26), fine = type(Face::Body, 16);
+    const auto fine = type(Face::Body, 16);
     const auto state = loader_of(p);
-    text(saira, {o.x + pad, o.y}, head, plate::kWhite, txt("pluginsTitle"));
-    const float left = o.x + pad + width(saira, txt("pluginsTitle")) + 24 * s;
     const auto note = txt(state == Loader::Missing ? "pluginsOff" : "pluginsNote");
-    fit(fine, {std::max(left, end.x - pad - width(fine, note)), o.y}, head, end.x - pad + 1, col("beamNote"), note);
+    fit(fine, {o.x + pad, o.y}, head, end.x - pad + 1, col("beamNote"), note);
 
     ImGui::SetCursorScreenPos({o.x, o.y + head});
     ImGui::BeginChild("##redeploy-plugin-list", {size.x, std::max(1.f, size.y - head)}, 0, ImGuiWindowFlags_NoBackground);

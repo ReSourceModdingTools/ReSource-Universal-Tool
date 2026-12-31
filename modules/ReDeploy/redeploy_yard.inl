@@ -337,9 +337,7 @@ void beam(Ui &u, float W)
     beam_fill(o, {o.x + W, o.y + h});
     float x = o.x + pad;
     const float end = o.x + W - pad;
-    const auto saira = type(Face::Saira, 26), body = type(Face::Body, 19), fine = type(Face::Body, 16);
-    text(saira, {x, o.y}, line, plate::kWhite, txt("modsTitle"));
-    x += width(saira, txt("modsTitle")) + 14 * s;
+    const auto body = type(Face::Body, 19), fine = type(Face::Body, 16);
     if (const auto name = filter_name(u); !name.empty())
     {
         text(body, {x, o.y}, line, col("beamText"), name);

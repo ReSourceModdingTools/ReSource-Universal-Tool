@@ -178,7 +178,8 @@ enum WorkspacePage : int
     ReLocalizePage = 25,
     ReArmoryPage = 26,
     RePlugPage = 27,
-    LastWorkspacePage = RePlugPage, // clamps of saved or requested page ids
+    ModBrowserPage = 28,
+    LastWorkspacePage = ModBrowserPage, // clamps of saved or requested page ids
 };
 
 static_assert(ui::kModuleCount <= 32, "shell pins hold one bit per module");
@@ -316,7 +317,7 @@ std::string pick(bool folder = false, bool save = false);
 void tip(const char *s);
 const std::string &python_in_use();
 int process(const std::vector<std::string> &args, const std::string &python, std::string *output, State *owner,
-            const std::string &projectFile = {}, bool mergeStderr = false);
+            const std::string &projectFile = {}, bool mergeStderr = false, const std::string *input = nullptr);
 std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, bool recordInProject = true);
 void switch_module(State &s, ui::Module m);
 std::string json(const V &v);
@@ -556,6 +557,15 @@ bool loading();
 void shutdown();
 void capture_sample(State &s);
 } // namespace rearmory
+#endif
+#ifndef RUT_UNIVERSAL_TU_MODBROWSER
+// universal_mod_browser.cpp: mod_browser_ui.inl.
+namespace mod_browser
+{
+void draw(State &s);
+bool confirm_close(HWND owner);
+bool loading();
+} // namespace mod_browser
 #endif
 #ifndef RUT_UNIVERSAL_TU_RELOCALIZE
 // universal_relocalize.cpp: relocalize_ui.inl.

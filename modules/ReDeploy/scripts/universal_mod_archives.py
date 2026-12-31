@@ -1,4 +1,4 @@
-"""Mods and plugins inside a .zip. A path may lead through an archive: C:/Downloads/pack.zip/Some.Mod names the folder Some.Mod in it.
+"""Mods and plugins inside an archive (.zip, .7z, .rar and the other kinds of rut_compressed.py). A path may lead through an archive: C:/Downloads/pack.zip/Some.Mod names the folder Some.Mod in it.
 
 The archive is unpacked for 1 run of the worker and the unpacked files are deleted when that run ends, however it ends.
 """
@@ -6,20 +6,18 @@ The archive is unpacked for 1 run of the worker and the unpacked files are delet
 from contextlib import contextmanager
 import os
 from pathlib import Path
-import zipfile
-import zlib
 
+import rut_compressed
 import rut_paths
-from rut_archive import unpack
 from rut_scratch import TemporaryDirectory
 
 
 def split(source):
-    """(archive, path inside it) of a path that is or leads through a .zip, else None."""
+    """(archive, path inside it) of a path that is or leads through an archive, else None."""
     source = Path(os.path.abspath(source))
     for path in (source, *source.parents):
         if path.exists():
-            return (path, source.relative_to(path)) if path.is_file() and zipfile.is_zipfile(path) else None
+            return (path, source.relative_to(path)) if path.is_file() and rut_compressed.readable(path) else None
     return None
 
 
@@ -34,11 +32,7 @@ def opened(source):
     with TemporaryDirectory(prefix='archive-', dir=rut_paths.WORKSPACE) as work:
         folder = Path(work) / (archive.stem.strip(' .') or 'mod')  # a mod that is not in a folder is named like its archive
         prefix = inside.as_posix().casefold()
-        try:
-            with zipfile.ZipFile(archive) as z:
-                unpack(z, folder, lambda name: prefix == '.' or name.casefold() == prefix or name.casefold().startswith(prefix + '/'))
-        except (zipfile.BadZipFile, zlib.error, EOFError, FileExistsError, RuntimeError) as exc:  # RuntimeError: a password, or a way of packing Python cannot read
-            raise ValueError(f'{archive.name} could not be unpacked: {exc}') from exc
+        rut_compressed.extract(archive, folder, lambda name: prefix == '.' or name.casefold() == prefix or name.casefold().startswith(prefix + '/'))
         if not (folder / inside).exists():
             raise ValueError(f'{archive.name} does not have {inside.as_posix()}')
         yield folder / inside

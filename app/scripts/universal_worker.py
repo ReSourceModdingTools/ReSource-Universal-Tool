@@ -1126,6 +1126,11 @@ def _run(tool, args, project_path):
         import universal_bundled_mods
 
         return universal_bundled_mods.main(args)
+    if tool == 'mods':
+        # Mod browser: finds mods on the web, installs them through ReDeploy and publishes the user's own.
+        import universal_mod_browser
+
+        return universal_mod_browser.main(args)
     if tool == 'redeploy':
         # Installed mod manager: reads the game install, journals its own mods.vdf edits; no project artifacts.
         import universal_redeploy

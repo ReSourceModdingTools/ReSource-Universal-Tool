@@ -907,7 +907,7 @@ void take_drops(Ui &u, State &s)
         }
         else if (lower(path_text(fs::u8path(p).extension(), false)) == ".dll")
             files.push_back(p);
-        else if (lower(path_text(fs::u8path(p).extension(), false)) == ".zip")
+        else if (rsr::archive_extension(wide(lower(path_text(fs::u8path(p).extension(), false)))))
         {
             if (u.hasScan)
                 queue_install(u, s, p);

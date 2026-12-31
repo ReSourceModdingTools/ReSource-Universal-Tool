@@ -26,6 +26,7 @@ This page is written by `app/tools/manual_lists.py` from the code that reads the
 | [materials](#materials) | Material conversion | the program |
 | [menu-lighting](#menu-lighting) | Menu Scene Lighting | the program |
 | [models](#models) | Model conversion | the program |
+| [mods](#mods) | Mods from Thunderstore and from compressed archives: browse, download, install, update, remove, check, build and publish. | the program |
 | [native-analysis](#native-analysis) | ReSource Native Analysis: reproducible, read-only PE64 investigation batches. | the program |
 | [native-audit](#native-audit) | Read-only, hash-bound batch native disassembly and feature-gap audit. | the program |
 | [packing](#packing) | Asset Packing | the program |
@@ -122,7 +123,7 @@ Module groups: [--project FILE] GROUP [ARGUMENTS] (GROUP --help for usage)
   project pipeline maps audio research porting models studio shaders materials material-buffer shader-native
   shader-design atlas particles packing rui rui-project conversion-batch catalog native-analysis 
   menu-lighting runtime-diagnostics source-bloom source-customization camos
-  redeploy plugins relocalize rearmory cleanup sequence interact efct-edit source-exposure
+  redeploy plugins mods relocalize rearmory cleanup sequence interact efct-edit source-exposure
 Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is forensic data, not conversion-ready.
 ```
 
@@ -270,6 +271,27 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | Action | What it does | Values | In the window |
 |---|---|---|---|
 | `models` | Original ReSource model bundle converter (development) | `SOURCE` [`--output`] [`--asset-name`] [`--normal-tangent-profile packed, float32`] [`--omit-physics`] [`--input-season 3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28`] [`--bones`] [`--external`] [`--material-map`] [`--rig-only`] [`--inspect-geometry`] [`--inspect-convex-precision`] [`--plan`] [`--additional-source`] [`--library-map`] [`--adapt-slide`] [`--validate`] [`--verify-sources`] [`--project`] [`--output-map`] [`--source-profile source, apex8, apex10, apex12.1`] [`--modern-model-batch`] [`--model-vg`] [`--modern-rig-season 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28`] [`--native-rig-profile apex-s3-arig4`] [`--native-rig-rson`] [`--native-asset-manifest`] [`--native-sequence-root`] [`--native-sequence-map`] [`--inspect-rig-contract`] [`--rig-contract-asset-version 4, 5, 6, 7`] [`--inspect-model-contract`] [`--external-model-contract`] [`--rig-sequence-order`] [`--external-rig-contract`] [`--rig-sequence-root`] [`--rig-sequence-map`] [`--allow-unresolved-rig-sequences`] [`--rig-position-error`] [`--rig-angle-error`] [`--animation-data`] [`--cache-dir`] [`--rest-rig`] [`--datapoint-basis preserve, legacy-root-z-minus90`] [`--compression-error`] [`--event-policy preserve, omit-prop-script-window`] [`--window-settings`] [`--datapoint-mode reject, sampled`] [`--native-physics`] [`--collision-map`] [`--collision-maps`] [`--surface-manifest`] [`--surface-cache`] [`--source-surface-manifest`] [`--source-surface-cache`] [`--cache-surfaces apex-s3, titanfall2`] [`--refresh-cache`] [`--inspect-surface-cache`] [`--resolve-tf2-surface-ids`] [`--collision-tolerance`] [`--inspect-physics apex-s3-phy20-id1, valve-phy16-id0-vphy256`] [`--convert-physics`] [`--physics-units metres, inches`] [`--physics-basis`] [`--convert-geometry apex-v12.1-vg2`] [`--bone-remap`] [`--mesh-metadata`] [`--metadata-source`] [`--metadata-profile zeroed-shared-vg-mesh48, s3-texture-streaming-mesh48`] [`--geometry-weight-profile packed-three, packed-extended`] [`--workers`] [`--executor process, thread, serial`] [`--target-season 3, 21`] [`--section-mode preserve, sampled`] [`--datapoint-profile converter, template`] [`--datapoint-tail reject, logical, padded`] [`--datapoint-movement dense, sparse-hold`] [`--inspect`] [`--preserve-compatible-physics`] [`--hierarchy-mode reject, valve2013-full-weight-sampled, valve2013-ramp-sampled`] [`--hierarchy-position-error`] [`--hierarchy-angle-error`] | RePort: Models |
+
+## mods
+
+| Action | What it does | Values |
+|---|---|---|
+| `mods list` |  | [`--game`] [`--search`] [`--category`] [`--section`] [`--sort updated, new, downloads, likes, name`] [`--adult`] [`--deprecated`] |
+| `mods categories` |  |  |
+| `mods pictures` |  | `WANTED` |
+| `mods readme` |  | `PACKAGE` |
+| `mods changelog` |  | `PACKAGE` |
+| `mods versions` |  | `PACKAGE` |
+| `mods install` |  | [`--game`] `WANTED` [`--plugins`] [`--ask-plugins`] [`--game-files`] [`--other-mods update, keep`] [`--take-over`] |
+| `mods installed` |  | [`--game`] [`--offline`] |
+| `mods update` |  | [`--game`] [`WANTED`] [`--plugins`] [`--ask-plugins`] [`--game-files`] [`--other-mods update, keep`] [`--take-over`] |
+| `mods remove` |  | [`--game`] `WANTED` [`--force`] |
+| `mods check` |  | `ARCHIVE` [`--team`] |
+| `mods build` |  | `--output` [`--replace`] `MODS` [`--icon`] [`--readme`] [`--name`] [`--version`] [`--description`] [`--changelog`] [`--changes`] [`--website`] [`--needs`] |
+| `mods publish` |  | `MODS` [`--icon`] [`--readme`] [`--name`] [`--version`] [`--description`] [`--changelog`] [`--changes`] [`--website`] [`--needs`] `--team` [`--category`] [`--adult`] [`--dry-run`] |
+| `mods token` |  | `WHAT: save, state, forget` |
+| `mods about` |  | `MOD` |
+| `mods release` |  |  |
 
 ## native-analysis
 

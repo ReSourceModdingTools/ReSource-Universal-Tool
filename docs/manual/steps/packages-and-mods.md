@@ -1,6 +1,6 @@
 # Packages, mods and plugins
 
-RePackage builds RPAK files, ReDeploy installs and checks mods and game plugins.
+RePackage builds RPAK files, ReDeploy installs and checks mods and game plugins, and Mod browser finds, installs and publishes mods.
 
 Labels of buttons and panels are the ones RUT shows. For the numbers and names behind these jobs, see the [contents](../README.md).
 
@@ -29,6 +29,9 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReDeploy: load order and missing plugins](#redeploy-load-order-and-missing-plugins)
 - [ReDeploy: install and undo plugins](#redeploy-install-and-undo-plugins)
 - [ReDeploy: build and set up plugins](#redeploy-build-and-set-up-plugins)
+- [Mod browser: find and install a mod](#mod-browser-find-and-install-a-mod)
+- [Mod browser: look after your mods](#mod-browser-look-after-your-mods)
+- [Mod browser: publish your own mod](#mod-browser-publish-your-own-mod)
 
 ## RePackage: around the window
 
@@ -324,3 +327,32 @@ For the plugins whose source comes with RUT, such as ReSource Graphics Debug and
 2. **Install.** Once it is built, the same line has Install. Close the game first.
 3. **Build again.** Select the installed plugin and press Build again. When RUT has another build than the game, "Install RUT's build" puts it into the game.
 4. **Settings.** Select the plugin. Its settings are under its details, and each change is saved at once. If there are none yet, start the game once with the plugin. The game reads the settings when it starts, so change them while the game is closed.
+
+## Mod browser: find and install a mod
+
+1. **Look around.** Browse shows every mod of the community. Pick a section or tick categories on the left, or type a word in "Search mods". The button beside the search box sorts them, and the 2 buttons after it make the pictures large or small.
+2. **Read about a mod.** Click its picture. The page shows what it does, the mods it needs and every version. Click a version to read what changed in it.
+3. **Install it.** Click "Install". The button shows how far it is. RUT downloads the mod, unpacks it and installs it together with every mod it needs. Click the button again while it downloads to cancel. To get an older version, click "Install" beside that version.
+4. **A mod with a plugin.** A plugin is a program that runs inside the game, so RUT asks first. "Install without the plugin" leaves it out.
+5. **A mod you already have as an archive.** Click "Install from a file", or drop the archive on the page. ZIP, 7Z, RAR and TAR all work, and you never unpack anything yourself.
+
+Close the game before you install, update or remove a mod.
+
+## Mod browser: look after your mods
+
+1. **See what you have.** Click "Installed". It also shows mods that did not come from the browser. "Show" on the left keeps only the ones that are on, off or have an update.
+2. **Turn a mod off.** Click its switch. The mod stays on your PC and the game does not load it.
+3. **Update.** "Update" is on every mod that has a newer version. "Update all" takes them all.
+4. **Remove.** Click "Remove" or the bin. If another mod needs it, RUT asks first.
+
+These are the same mods ReDeploy shows, so conflicts, checks and the history are there.
+
+## Mod browser: publish your own mod
+
+1. **Choose the mod folder.** Click "Publish", then "Mod folder", and choose the folder that has the `mod.vdf` file in it. RUT fills in the name, the version and the description.
+2. **Choose a picture.** Any picture works. RUT makes it square and the right size. "Preview" shows your mod as others will see it.
+3. **Fill in the rest.** Pick the categories, write what changed in this version and add the mods yours needs.
+4. **Save the token of your team.** Make a team on the mod site, open its Service Accounts page, add an account and copy its token. Type the team name in "Team", paste the token and click "Save". You do this once. Windows keeps the token encrypted for your account.
+5. **Publish.** Click "Publish". RUT packs the mod and sends it. A version can be published only once, so raise "Version" for the next one.
+
+"Save as archive" makes the same archive on your PC without sending it.

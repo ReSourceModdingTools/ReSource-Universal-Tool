@@ -1,6 +1,7 @@
 // ReDeploy page, compiled as its own translation unit.
 #define RUT_UNIVERSAL_TU_REDEPLOY
 #include "app/universal_internal.hpp"
+#include "foundation/archive_types.hpp"
 #include "foundation/keybindings.hpp"
 #include "app/universal_redirect.hpp"
 #include "app/universal_efct_editor.hpp"

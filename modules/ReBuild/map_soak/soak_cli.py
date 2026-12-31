@@ -13,16 +13,17 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import rut_paths
+import rut_scratch
 
 rut_paths.bootstrap()
 
 import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_rpak_only as rpak_only  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 
 from . import soak_game, soak_map, soak_report, soak_script  # noqa: E402
 
@@ -216,7 +217,8 @@ def undo(state):
 
 
 def _install(state, state_path, game, source, folder):
-    result = redeploy.install(game, source, folder=folder, enable=True)
+    with keeping(True):  # the run undoes it
+        result = redeploy.install(game, source, folder=folder, enable=True)
     if not result['ok']:
         raise ValueError('; '.join(e['message'] for e in result['errors']))
     state['installs'].append(
@@ -328,7 +330,7 @@ def run(opts):
     if out.exists() and any(out.iterdir()):
         raise ValueError('Choose an empty output folder: ' + str(out))
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='rut-soak-') as temporary:
+    with rut_scratch.TemporaryDirectory(prefix='rut-soak-') as temporary:
         data, route, items, files = make_plan(game, root, name, profile, temporary)
         plan = {
             'schema': 'resource-map-soak-plan-v1',

@@ -184,6 +184,7 @@ class NamesOfAssets(unittest.TestCase):
 
         source = object.__new__(build.tf2port.Source)
         source._making_surfaces = threading.Lock()
+        source.parts = [types.SimpleNamespace(bases=[], packages=['p'])]
         source._surfaces, source.loose, source.data = {}, False, {'surfaces': 'scripts/list.txt', 'surface_file': 'x^'}
         source.tools = types.SimpleNamespace(extract=extract, locate=lambda index, names: {n: [{'package': 'p'}] for n in names})
         source._index = lambda: None

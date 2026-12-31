@@ -350,6 +350,13 @@ RSR_TUTORIAL("settings.paths", "settings", "Game and tool paths", "What each pat
         .target("settings.path.Game folder")
         .missing(kOnPaths);
 
+    t.step("Source games",
+           "RUT ports assets from your own files of older games. It finds an installed game by itself. Press Add folder to choose "
+           "another folder with the game, its packed files or its unpacked files. The folder at the top counts first.")
+        .open("settings.page", "Paths")
+        .target("settings.path.Titanfall 2")
+        .missing(kOnPaths);
+
     t.step("How to set a path",
            "Click the folder icon at the right of a field and choose the file or folder. You can also paste a path into "
            "the field. The label changes to \"Found\" when the path is right.")

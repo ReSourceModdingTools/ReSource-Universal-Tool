@@ -33,7 +33,7 @@ def room(game, target, source_id, work, name, report, others=()):
     """Port the room and the other models of the menu. Returns ({platform: pak}, {model: its route in the game})."""
     shutil.rmtree(work, ignore_errors=True)
     routes = tf2port.port_models(
-        [ENVIRONMENT, *others], work / 'mod', name, game=target, source_root=game.source.root, source_id=source_id, work=work / 'port', tools=game.tools, report=report,
+        [ENVIRONMENT, *others], work / 'mod', name, game=target, source_root=game.source.paths, source_id=source_id, work=work / 'port', tools=game.tools, report=report,
     )
     return {p.parent.name: p for p in (work / 'mod/paks').rglob('*.rpak')}, routes
 

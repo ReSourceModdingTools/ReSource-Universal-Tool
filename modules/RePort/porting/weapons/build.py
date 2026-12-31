@@ -62,31 +62,19 @@ class ContractTools(tf2port.Tools):
         return super().porter([*args, '--runtime-proxy-contract', self.contract] if args[0] == 'port' else args)
 
 
-def newest(folder, stem, suffix):
-    """The latest revision of a package: name(11).rpak beside name.rpak."""
-    found = {}
-    for path in folder.glob(stem + '*.rpak'):
-        revision = re.search(suffix, path.stem)
-        if (path.stem[: revision.start()] if revision else path.stem) == stem:
-            found[int(revision[1]) if revision else 0] = path
-    if not found:
-        raise ValueError(f'{stem}.rpak is not in {folder}')
-    return found[max(found)]
-
-
 class Games:
     """Both games, with the lists that every weapon mod needs. Each list is made 1 time."""
 
     def __init__(self, game, source_id, root, work, report=print):
-        self.game, self.source_id, self.root, self.work, self.report = Path(game), source_id, Path(root), Path(work), report
+        self.game, self.source_id, self.work, self.report = Path(game), source_id, Path(work), report
         self.profile, self.tools = tf2port.load_profile(), tf2port.Tools()
-        self.source = tf2port.Source(self.tools, self.profile, source_id, self.root)
+        self.source = tf2port.Source(self.tools, self.profile, source_id, root)
+        self.root = self.source.paths
         self.files = SourceFiles(self.tools, self.source, self.work / 'files')
         self.platforms = [p for p in self.profile['port']['platforms'] if (self.game / 'paks' / p / 'common.rpak').is_file()]
         if CLIENT not in self.platforms:
             raise ValueError(f'{self.game} has no common.rpak')
-        folder = self.root / 'r2/paks' / CLIENT
-        self.ui, *resources = (newest(folder, stem, self.source.data['patch_suffix']) for stem in ('ui', 'common', 'common_mp', 'ui_mp'))
+        self.ui, *resources = map(self.source.package, ('ui', 'common', 'common_mp', 'ui_mp'))
         report(f'Reading {self.source.data["label"]} and Season 3')
         own = self.game / 'paks' / CLIENT
         with ThreadPoolExecutor() as pool:  # each list waits for programs of its own

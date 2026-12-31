@@ -18,6 +18,8 @@ inline std::mutex user_settings_mutex;
 std::optional<double> runtime_setting_number(std::string_view key);
 // Number setting with the caller's documented fallback when neither file defines it.
 double runtime_setting(std::string_view key, double fallback);
+// Switch setting; the fallback also for a value that is not true or false, as the workers read it.
+bool runtime_setting_flag(std::string_view key, bool fallback);
 // Diagnostic switches (RSR_*): the environment variable overrides, else the store's
 // "environment" object. Same contract as std::getenv (nullptr when unset; stable pointer).
 const char *env_setting(const char *name);

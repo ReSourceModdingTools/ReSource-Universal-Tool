@@ -13,10 +13,8 @@ sys.path when universal_shader_worker dispatches here.
 from hashlib import sha256
 import json
 from pathlib import Path
-import shutil
 import struct
 import subprocess
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 FAMILIES = (Path(__file__).resolve().parents[3] / 'engine/res/designer/shader_families')
@@ -94,8 +92,9 @@ def resolve_reference(reference, work, host=None):
     _porting_path()
     from research_adapter import extract
     from shader_contract import source_path
+    from rut_scratch import make
 
-    output = Path(tempfile.mkdtemp(prefix='reference-', dir=work))
+    output = make('reference-', work)
     output.rmdir()  # extract() requires a fresh directory it creates itself
     root = extract(_host(host), _reference_packages(reference, host), [_guid(reference['guid'])], output)
     path = Path(source_path(root, {'shaderSet': f"0x{_guid(reference['guid']):016X}"}))
@@ -187,13 +186,10 @@ def _write_new(path, report):
 def design_reflect(request, host=None):
     output = Path(request['output'])
     output.unlink(missing_ok=True)
-    from rut_scratch import own
+    from rut_scratch import TemporaryDirectory
 
-    work = Path(own(tempfile.mkdtemp(prefix='rut-design-reflect-')))
-    try:
-        report = reflect(resolve_reference(request['reference'], work, host))
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    with TemporaryDirectory(prefix='rut-design-reflect-') as work:
+        report = reflect(resolve_reference(request['reference'], Path(work), host))
     report['reference'] = request['reference']  # path or {rpak, guid}, as design-build accepts it
     _write_new(output, report)
     return report

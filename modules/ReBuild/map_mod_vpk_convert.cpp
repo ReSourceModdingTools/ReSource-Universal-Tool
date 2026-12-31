@@ -8,6 +8,7 @@
 #include "foundation/map_naming.hpp"
 #include "foundation/map_pak_lists.hpp"
 #include "foundation/map_vpk_source.hpp"
+#include "foundation/runtime_settings.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "foundation/map_mod_rpak_only.hpp"
 #include <algorithm>
@@ -897,6 +898,54 @@ bool repair_map_mod(const Path &mod, MapModRepairResult &out, std::string &error
                           repair(folder, result, dry, changes, map_paks);
                       });
 }
+namespace
+{
+// A file of the backup that is neither still in the mod nor as the receipt lists it: RUT did not make it.
+std::optional<std::string> file_of_others(const Path &mod, const Path &backup)
+{
+    const auto receipt = read_receipt(backup);
+    check(receipt.has_value(), "The backup has no receipt");
+    for (const auto &entry : fs::recursive_directory_iterator(backup))
+    {
+        if (entry.is_directory())
+            continue;
+        const auto relative = entry.path().lexically_relative(backup);
+        if (relative == path_utf8(MapModReceipt::file))
+            continue;
+        std::error_code missing;
+        if (fs::equivalent(entry.path(), mod / relative, missing))
+            continue;
+        const auto route = path_text(relative);
+        const auto row = receipt->files.find(lower(route));
+        if (row == receipt->files.end() || row->second.bytes != entry.file_size() ||
+            row->second.sha != sha256_hex(file_view(entry.path())->span()))
+            return route;
+    }
+    return {};
+}
+// The earlier mod stays only when the user keeps backups of installs, or when it holds a file RUT did not make.
+void settle_backup(const Path &mod, Path &backup, std::vector<std::string> &warnings)
+{
+    if (backup.empty() || runtime_setting_flag("keepInstallBackups", false))
+        return;
+    try
+    {
+        if (const auto other = file_of_others(mod, backup))
+        {
+            warnings.push_back("The backup is kept because RUT did not make this file in it: " + *other);
+            return;
+        }
+        fs::remove_all(backup);
+        std::error_code not_empty;
+        fs::remove(backup.parent_path(), not_empty);
+        backup.clear();
+    }
+    catch (const std::exception &problem)
+    {
+        warnings.push_back("The backup could not be deleted: " + path_text(backup) + ": " + problem.what());
+    }
+}
+}
 int run_map_mod_repair(std::span<const std::string> args)
 {
     try
@@ -918,6 +967,8 @@ int run_map_mod_repair(std::span<const std::string> args)
                     continue;
                 }
                 good = repair_map_mod(folder, result, error, selection.dry_run, selection.map_paks);
+                if (good)
+                    settle_backup(folder, result.backup_directory, result.warnings);
             }
             catch (const std::exception &problem)
             {
@@ -968,6 +1019,8 @@ int run_map_mod_vpk_convert(std::span<const std::string> args)
                     continue;
                 }
                 good = convert_map_mod_vpks(folder, result, error, dry_run);
+                if (good)
+                    settle_backup(folder, result.backup_directory, result.warnings);
             }
             catch (const std::exception &problem)
             {

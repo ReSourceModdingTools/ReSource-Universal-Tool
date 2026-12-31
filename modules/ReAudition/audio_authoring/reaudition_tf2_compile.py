@@ -5,7 +5,7 @@ Event directory and action streams are rebuilt with their original references.
 """
 
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 from dataclasses import replace
 import json, shutil, struct, math, wave
 import audio_profiles  # noqa: F401  (finds the shared scripts)

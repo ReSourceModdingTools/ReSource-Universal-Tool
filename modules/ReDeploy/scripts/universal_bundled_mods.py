@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 from dataclasses import dataclass, field  # noqa: E402
 from typing import Callable  # noqa: E402
@@ -30,7 +31,6 @@ import contextlib  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
 import shutil  # noqa: E402
-import tempfile  # noqa: E402
 
 sys.path.append(str(rut_paths.ROOT / 'modules/ReAudition/audio_authoring'))
 import rut_job_log  # noqa: E402
@@ -169,6 +169,15 @@ def _undone(game, transaction):
     return bool(by) and not _undone(game, by)
 
 
+def _can_change(game, transaction):
+    """True when a transaction is undone, or it or what undid it last can still be rolled back."""
+    if _undone(game, transaction):
+        return True
+    while by := (_journal(game, transaction) or {}).get('rolled_back_by'):
+        transaction = by
+    return redeploy.BACKUPS.can_undo(game, transaction)
+
+
 def _standing(game, row):
     """The row that counts: the one from before every change that ReDeploy rolled back since."""
     while row and row.get('transaction') and _undone(game, row['transaction']):
@@ -187,12 +196,12 @@ def _record(game, ident, row, transaction):
     rows = _rows(game)
     before = _standing(game, rows.get(ident))
     row = row or {'removed': True}
-    if transaction and _journal(game, transaction):
+    if transaction and _can_change(game, transaction):
         row = {**row, 'transaction': transaction, 'before': before}
     link = row
     while link.get('before'):  # a change whose backup is gone cannot be undone, so what was before it is not needed
         link['before'] = link = dict(link['before'])
-        if not (link.get('transaction') and _journal(game, link['transaction'])):
+        if not (link.get('transaction') and _can_change(game, link['transaction'])):
             link.pop('before', None)
             link.pop('transaction', None)
     if row.get('removed') and 'transaction' not in row:
@@ -244,7 +253,7 @@ def listing(game, chosen=None):
     mods, categories = catalog()
     state, receipt = _state(game), _receipt(game)
     found = _sources({s for m in mods.values() for s in m['sources']}, chosen)
-    labels = {k: v['label'] for k, v in tf2port.load_profile()['sources'].items()}
+    games = tf2port.load_profile()['sources']
     rows = []
     for ident, mod in mods.items():
         chain = [i for i in resolve(mods, [ident]) if i == ident or not _installed(mods[i], state)]
@@ -255,7 +264,7 @@ def listing(game, chosen=None):
             'installed': _installed(mod, state), 'installed_by_rut': ident in receipt,
             'available': not missing, 'missing': missing,
             'also': [mods[i]['label'] for i in chain if i != ident],
-            'sources': [{'id': s, 'label': labels[s], 'found': found[s] is not None} for s in sources],
+            'sources': [{'id': s, 'game': games[s].get('id', s), 'label': games[s]['label'], 'found': found[s] is not None} for s in sources],
         })
     return {'ok': True, 'game': str(game), 'categories': categories, 'mods': rows}
 
@@ -439,7 +448,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
         mod, key = mods[ident], addition or ident
         report(f"{mod['label']}")
         with rut_job_log.item('mod', mod['label'], text=f'{at + 1} of {len(order)}'), \
-             tempfile.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
+             rut_scratch.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
             with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
                 output = make(mod, game, sources, Path(folder), report, addition) if mod['mods'] else None
             if output:
@@ -516,7 +525,7 @@ def main(args):
         q = sub.add_parser(name, help=text)
         q.add_argument('--game', help='Game folder (default: the one ReDeploy uses)')
         if name != 'remove':
-            q.add_argument('--source', action='append', default=[], metavar='GAME=FOLDER', help='Folder of a source game RUT does not find')
+            q.add_argument('--source', action='append', default=[], metavar='GAME=FOLDER', help='Folder of a source game: its install, its packed files or its unpacked files. Give it again for another folder of the same game; the first one counts most')
         if name == 'install':
             q.add_argument('ids', nargs='+')
             redeploy.add_other_mods(q)
@@ -526,7 +535,9 @@ def main(args):
             q.add_argument('id')
     opts = p.parse_args(args)
     try:
-        chosen = dict(s.split('=', 1) for s in getattr(opts, 'source', []))
+        chosen = {}
+        for name, folder in (s.split('=', 1) for s in getattr(opts, 'source', None) or []):
+            chosen.setdefault(name, []).append(folder)
         if opts.action == 'list':
             value = listing(opts.game, chosen)
         elif opts.action == 'install':

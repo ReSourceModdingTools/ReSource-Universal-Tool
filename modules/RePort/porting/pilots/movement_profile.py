@@ -43,14 +43,15 @@ def extract_sets(tools, source):
     """Reader for the .set files of the user's Titanfall 2: read(name, folder) -> text. read.names are their names."""
     rows = {}
     for package in source.archives():
-        if source.loose or any(p in package.name for p in source.data.get('shared_archives', ())):
-            rows.update({r['name'].replace('\\', '/').casefold(): (package, r['name']) for r in tools.list([package], '--match', SETS)})
+        if package.is_dir() or any(p in package.name for p in source.data.get('shared_archives', ())):
+            for r in tools.list([package], '--match', SETS):
+                rows.setdefault(r['name'].replace('\\', '/').casefold(), (package, r['name']))
     kept = {}
 
     def read(name, folder):
         key = SETS + name.casefold()
         if key not in rows:
-            raise ValueError(f'{name} is not in this {source.data["label"]} install')
+            raise ValueError(f'{name} is not in the {source.data["label"]} files that RUT was given')
         if key not in kept:
             kept[key] = tools.extract(*rows[key], Path(folder)).read_text(encoding='utf-8-sig')
         return kept[key]

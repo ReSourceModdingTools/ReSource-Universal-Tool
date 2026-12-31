@@ -66,7 +66,7 @@ def converted_effects(job, tools, profile, source, files, names):
     document, final = effect_identity.of_mod(document, files, materials, models)
     effect_identity.rename_folder(job.output / FOLDER, final)
     bound, paks = assets.effect_materials(materials, files, work / 'materials', name=name, tools=tools, source=source, profile=profile, game=job.game)
-    routes = tf2port.port_models(sorted(models), work / 'models', name + '_models', game=job.game, source_root=source.root,
+    routes = tf2port.port_models(sorted(models), work / 'models', name + '_models', game=job.game, source_root=source.paths,
                                  work=work / 'model-work', tools=tools, source=source, report=job.report) if models else {}
     if models:
         paks.append(work / 'models/paks' / lacking.CLIENT / (name + '_models.rpak'))
@@ -154,7 +154,7 @@ def build(job):
     broken = {**routes, **titan_mods.converted_models(job, tools, profile, source, titan_damage.gibs(damage), BODIES)}
     write(folder / DAMAGE, titan_damage.script(damage, titan_damage.bodies(rows, damage), broken))
     dome = titan_mods.converted_models(job, tools, profile, source, [DOME], WEAPONS)[DOME]
-    common = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
+    common = source.package('common')
     properties = titan_npcs.with_passives(table(tools, common, 'titan_properties', job.work / 'table'),
                                           table(tools, common, 'default_titan_loadouts', job.work / 'defaults'))
     kits = [row['passive'] for row in table(tools, common, 'titan_passives', job.work / 'passives') if row['type'] == KIT]
@@ -173,4 +173,4 @@ def build(job):
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     drawn = converted_effects(job, tools, profile, source, files, sorted({DOME_EFFECT, *script_effects(folder), *landings}))
     # The 2 mods this one is made for count even while the user has them switched off.
-    titan_mods.add_classes(job, folder, rows, routes, root=root, tools=tools, profile=profile, mods=(BODIES, WEAPONS), drawn=drawn)
+    titan_mods.add_classes(job, folder, rows, routes, source=source, tools=tools, profile=profile, mods=(BODIES, WEAPONS), drawn=drawn)

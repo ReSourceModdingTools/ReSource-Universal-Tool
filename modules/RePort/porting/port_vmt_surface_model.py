@@ -266,7 +266,8 @@ def _source_shaders():
             f'{profile["sources"][rule["shader_source"]]["label"]} is not installed. '
             'Its lit shaders are needed for this material.'
         )
-    package, program = game / rule['shader_package'], host_executable()
+    held = sources.Source(sources.Tools(), profile, rule['shader_source'], game)
+    package, program = held.file(rule['shader_package']), host_executable()
     guids = sorted({guid for pair in rule['shaders'].values() for guid in pair})
 
     def read():

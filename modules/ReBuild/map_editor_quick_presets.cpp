@@ -349,8 +349,8 @@ bool parse(std::string_view json, const fs::path &file, std::vector<Preset> &out
             {
                 Member one;
                 one.name = m.IsObject() ? member(m, "name") : std::string{};
-                auto body = m.IsObject() ? m.FindMember("entity") : m.MemberEnd();
-                if (!m.IsObject() || body == m.MemberEnd() || !parse_object(body->value, one.keyvalues, error))
+                const auto *body = m.IsObject() && m.HasMember("entity") ? &m["entity"] : nullptr;
+                if (!body || !parse_object(*body, one.keyvalues, error))
                 {
                     error = path_text(file) + ": " + (error.empty() ? "invalid entities row" : error);
                     return false;

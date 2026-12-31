@@ -963,7 +963,7 @@ fs::path find_codec(const fs::path &bank, const std::string &abi)
         {
             const auto candidate = folder / sub / "binkawin64.dll";
             std::error_code error;
-            if (fs::is_regular_file(candidate, error) && !error)
+            if (fs::is_regular_file(candidate, error) && !error && map::may_run_code_from(candidate))
                 try
                 {
                     if (bink_problem(candidate, abi).empty())
@@ -1005,7 +1005,7 @@ AudioClip decode_miles_legacy_source(std::span<const std::uint8_t> bytes, const 
             }
     if (codec.empty())
         fail(
-            "No TF|2 binkawin64.dll found near the bank; keep the bank inside the game folder or choose that DLL in Settings > Audio");
+            "No TF|2 binkawin64.dll found in the installed game of this bank. Choose that DLL in Settings > Paths > Miles decoder");
     return decode_streamed(codec, bytes, name);
 }
 bool auto_configure_audio_codec(const fs::path &bank)

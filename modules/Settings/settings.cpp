@@ -483,6 +483,7 @@ namespace
 struct RuntimeStore
 {
     std::map<std::string, double, std::less<>> numbers;
+    std::map<std::string, bool, std::less<>> flags;
     std::map<std::string, std::string, std::less<>> invalid;     // key -> reason, raised on access
     std::map<std::string, std::string, std::less<>> environment; // RSR_* diagnostic switches
 };
@@ -593,6 +594,8 @@ const RuntimeStore &runtime_store()
                     if (entry["default"].IsNumber())
                         out.numbers[std::string(it->name.GetString(), it->name.GetStringLength())] =
                             entry["default"].GetDouble();
+                    else if (entry["default"].IsBool())
+                        out.flags[std::string(it->name.GetString(), it->name.GetStringLength())] = entry["default"].GetBool();
                 }
             if (defaults.HasMember("environment"))
                 apply_environment(out, defaults["environment"]);
@@ -609,6 +612,8 @@ const RuntimeStore &runtime_store()
                     apply_environment(out, it->value);
                     continue;
                 }
+                if (it->value.IsBool())
+                    out.flags[key] = it->value.GetBool();
                 if (it->value.IsNumber())
                 {
                     out.numbers[key] = it->value.GetDouble();
@@ -647,6 +652,12 @@ std::optional<double> runtime_setting_number(std::string_view key)
 double runtime_setting(std::string_view key, double fallback)
 {
     return runtime_setting_number(key).value_or(fallback);
+}
+bool runtime_setting_flag(std::string_view key, bool fallback)
+{
+    const auto &flags = runtime_store().flags;
+    const auto it = flags.find(key);
+    return it == flags.end() ? fallback : it->second;
 }
 const char *env_setting(const char *name)
 {

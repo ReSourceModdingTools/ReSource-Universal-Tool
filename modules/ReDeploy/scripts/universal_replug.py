@@ -34,6 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import argparse
@@ -44,10 +45,10 @@ from pathlib import Path, PureWindowsPath
 import importlib.util
 import subprocess
 import sys
-import tempfile
 import uuid
 
-from universal_transactions import Store, sha256 as _sha
+from rut_pack import Packed, pack
+from universal_transactions import BACKUP_HELP, Store, asked, sha256 as _sha
 
 ROOT = Path(__file__).resolve().parents[3]
 STATE = '.resource-universal-plugins'
@@ -393,7 +394,7 @@ def _update_installer(layout, txn, taken, moved):
     files = [dict(f, Target=moved.get(_installer_key(f), f['Target'])) for f in files]
     if files != value.get('Files', []):
         body = json.dumps(dict(value, Files=files), indent=2, ensure_ascii=False) + '\n'
-        txn.change(layout.rel(record), body.encode('utf-8'))
+        txn.change(layout.rel(record), body.encode('utf-8'), edited=True)
 
 
 def _use(*folders):
@@ -440,7 +441,7 @@ def _check_plugin(layout, source):
 
 def _write_receipt(txn, plugins):
     body = json.dumps(dict(schema=SCHEMA, plugins=plugins), indent=2, ensure_ascii=False) + '\n'
-    txn.change(f'{STATE}/installed.json', body.encode('utf-8') if plugins else None)
+    txn.change(f'{STATE}/installed.json', body.encode('utf-8') if plugins else None, edited=True)
 
 
 def _write_listing(layout, txn, add=(), drop=()):
@@ -460,7 +461,7 @@ def _write_listing(layout, txn, add=(), drop=()):
     lines += [name + ending for name in add if name not in first]
     body = mark + ''.join(lines) if lines else ''
     if body != text:
-        txn.change(layout.rel(layout.listing), body.encode('utf-8') if body else None)
+        txn.change(layout.rel(layout.listing), body.encode('utf-8') if body else None, edited=True)
 
 
 def _files_with(folder, names):
@@ -487,7 +488,7 @@ def _move(layout, txn, moves, owned, listed):
     for path, new in moves.items():
         if not new.is_file():
             txn.change(layout.rel(new), source=path)
-        txn.change(layout.rel(path))
+        txn.change(layout.rel(path), edited=True)
     paths = {layout.rel(path).lower(): layout.rel(new) for path, new in moves.items()}
     for plugin in owned.values():
         if plugin['path'].lower() in paths:
@@ -689,9 +690,12 @@ def _put(layout, txn, target, source, row):
     """Install a file. What it replaces is kept once: when RUT has no record of the file yet."""
     original = row['original'] if row else None
     if not row and target.is_file():
-        original = dict(sha256=_sha(target), file=uuid.uuid4().hex)
-        txn.change(f"{STATE}/original/{original['file']}", source=target)
-    txn.change(layout.rel(target), source=source)
+        digest = _sha(target)
+        with rut_scratch.TemporaryDirectory(prefix='plugins-', dir=rut_paths.WORKSPACE) as work:
+            copy = pack(target, Path(work) / uuid.uuid4().hex, digest, os.cpu_count()).path
+            original = dict(sha256=digest, file=copy.name)
+            txn.change(f"{STATE}/original/{copy.name}", source=copy)
+    txn.change(layout.rel(target), source=source, edited=not row)
     return original
 
 
@@ -713,9 +717,9 @@ def _put_data(layout, txn, data, rows):
 def _take_out(layout, txn, row):
     """Delete an installed file, or put back the one it replaced."""
     if row['original']:
-        backup = f"{STATE}/original/{row['original']['file']}"
-        txn.change(row['path'], source=layout.root / backup)
-        txn.change(backup)
+        backup = _original(layout, row)
+        txn.change(row['path'], source=backup)
+        txn.change(layout.rel(getattr(backup, 'path', backup)))
     else:
         txn.change(row['path'])
 
@@ -731,7 +735,7 @@ def install(game, sources):
     before = layout
     if any(layout.is_loader(name) for name in names):
         layout = Layout(game, loader_comes=True)
-    with tempfile.TemporaryDirectory(prefix='plugins-', dir=rut_paths.WORKSPACE) as work:
+    with rut_scratch.TemporaryDirectory(prefix='plugins-', dir=rut_paths.WORKSPACE) as work:
         return _install(before, layout, sources, work)
 
 
@@ -815,11 +819,22 @@ def _install(before, layout, sources, work):
     )
 
 
+def _original(layout, row):
+    """The file that an installed one replaced: compressed, or a plain copy of an older RUT."""
+    path = layout.root / STATE / 'original' / row['original']['file']
+    return Packed(path, row['original']['sha256']) if path.suffix else path
+
+
 def _backup_problem(layout, row):
     if row['original']:
-        backup = layout.root / STATE / 'original' / row['original']['file']
-        if not backup.is_file() or _sha(backup) != row['original']['sha256']:
-            return f'The file it replaced is missing from {layout.rel(backup.parent)}.'
+        backup = _original(layout, row)
+        try:
+            if isinstance(backup, Packed):
+                backup.write()
+            elif _sha(backup) != row['original']['sha256']:
+                raise ValueError
+        except (OSError, ValueError):
+            return f'The file it replaced is missing from {STATE}/original, or damaged.'
     return None
 
 
@@ -1007,6 +1022,10 @@ def rollback(game, transaction):
     return dict(ok=True, **value, voices=voices, restart_required=True)
 
 
+def restore(game, transaction):
+    return dict(ok=True, **HISTORY.restore(Layout(game).root, transaction, _game_closed), restart_required=True)
+
+
 def parser():
     result = argparse.ArgumentParser(prog='universal_worker.py plugins', description='RePlug: native plugins of a game')
     actions = result.add_subparsers(dest='action', required=True)
@@ -1016,15 +1035,19 @@ def parser():
         ('remove', 'Remove plugins RUT installed and put back the files they replaced', 'Plugin DLL name'),
         ('history', 'Plugin changes that can be rolled back', None),
         ('rollback', 'Undo a plugin change', None),
+        ('restore', 'Put back the files RUT did not write that a change without a backup replaced', None),
+        ('delete-backup', 'Delete the backup of a plugin change', None),
+        ('compress-backups', 'Compress the backups that are not yet, and delete those that nothing can use any more', None),
         ('voices', 'Add the voice lines of installed plugins from Titanfall 2', 'Plugin DLL name'),
         ('build', 'Compile plugins that come with RUT as source, without installing them', 'Plugin DLL name'),
         ('settings', 'Change the settings a plugin keeps in the game', 'Plugin DLL name, then key=number'),
     ):
         action = actions.add_parser(name, help=text)
         action.add_argument('--game', required=True, help='Installed game folder')
+        action.add_argument('--backup', choices=('on', 'off'), help=BACKUP_HELP)
         if extra:
             action.add_argument('plugins', nargs='+', help=extra)
-        if name == 'rollback':
+        if name in ('rollback', 'restore', 'delete-backup'):
             action.add_argument('--transaction', required=True)
         if name == 'voices':
             action.add_argument('--source', help='Titanfall 2 folder, when RUT does not find it')
@@ -1038,24 +1061,31 @@ def parser():
 def main(args):
     opts = parser().parse_args(args)
     try:
-        if opts.action == 'install':
-            from universal_mod_archives import opened_plugins
-            from universal_redeploy import SETTINGS_FILE
+        with asked(opts.backup):
+            if opts.action == 'install':
+                from universal_mod_archives import opened_plugins
+                from universal_redeploy import SETTINGS_FILE
 
-            with opened_plugins(opts.plugins, SETTINGS_FILE) as files:
-                value = install(opts.game, files)
-        elif opts.action == 'remove':
-            value = remove(opts.game, opts.plugins)
-        elif opts.action == 'voices':
-            value = voices(opts.game, opts.plugins, opts.source)
-        elif opts.action == 'build':
-            value = build(opts.game, opts.plugins, vars(opts))
-        elif opts.action == 'settings':
-            value = set_settings(opts.game, opts.plugins[0], opts.plugins[1:])
-        elif opts.action == 'rollback':
-            value = rollback(opts.game, opts.transaction)
-        else:
-            value = (listing if opts.action == 'list' else history)(opts.game)
+                with opened_plugins(opts.plugins, SETTINGS_FILE) as files:
+                    value = install(opts.game, files)
+            elif opts.action == 'remove':
+                value = remove(opts.game, opts.plugins)
+            elif opts.action == 'voices':
+                value = voices(opts.game, opts.plugins, opts.source)
+            elif opts.action == 'build':
+                value = build(opts.game, opts.plugins, vars(opts))
+            elif opts.action == 'settings':
+                value = set_settings(opts.game, opts.plugins[0], opts.plugins[1:])
+            elif opts.action == 'rollback':
+                value = rollback(opts.game, opts.transaction)
+            elif opts.action == 'restore':
+                value = restore(opts.game, opts.transaction)
+            elif opts.action == 'delete-backup':
+                value = dict(ok=True, **HISTORY.delete_backup(Layout(opts.game).root, opts.transaction))
+            elif opts.action == 'compress-backups':
+                value = dict(ok=True, **HISTORY.compress_backups(Layout(opts.game).root))
+            else:
+                value = (listing if opts.action == 'list' else history)(opts.game)
     except (ValueError, OSError, RuntimeError) as error:
         row = dict(message=str(error))
         if isinstance(error, Refused):

@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from miles_audio_cli import DEFAULT_SHIP
 from miles_v40_pack import build_project, checked_name, pcm_info, project_buses

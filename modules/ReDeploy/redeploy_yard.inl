@@ -1656,7 +1656,8 @@ void heading(Pen &pen, const std::string &t);
 struct Event
 {
     std::string id, title, created, state, error; // state: a key of historyStates
-    bool plugin = false, canRoll = false;
+    bool plugin = false, canRoll = false, canRestore = false;
+    replug::Backup backup;
 };
 std::vector<Event> events(const Ui &u)
 {
@@ -1664,16 +1665,19 @@ std::vector<Event> events(const Ui &u)
     if (const V *list = u.hasHist ? member(u.hist, "transactions") : nullptr; list && list->IsArray())
         for (const auto &tx : list->GetArray())
         {
-            const V *back = member(tx, "rolled_back_by"), *can = member(tx, "can_rollback");
+            const V *back = member(tx, "rolled_back_by");
             out.push_back({text_of(member(tx, "id")),
                            fmt(txt("historyTitle"), {{"action", label_of("historyActions", text_of(member(tx, "action")))},
                                                      {"target", text_of(member(tx, "target"))}}),
                            text_of(member(tx, "created")),
-                           back && back->IsString() ? "rolledBack" : text_of(member(tx, "state")), text_of(member(tx, "error")),
-                           false, can && can->IsBool() && can->GetBool()});
+                           back && back->IsString()          ? "rolledBack"
+                           : replug::flag(tx, "no_backup") ? "noBackup"
+                                                           : text_of(member(tx, "state")),
+                           text_of(member(tx, "error")), false, replug::flag(tx, "can_rollback"),
+                           replug::flag(tx, "can_restore"), replug::read_backup(tx)});
         }
     for (const auto &c : replug::view().changes)
-        out.push_back({c.id, c.title, c.created, c.status, {}, true, c.canRollBack});
+        out.push_back({c.id, c.title, c.created, c.status, {}, true, c.canRollBack, c.canRestore, c.backup});
     std::stable_sort(out.begin(), out.end(), [](const Event &a, const Event &b) { return a.created > b.created; });
     return out;
 }
@@ -1716,8 +1720,9 @@ void history(Ui &u, State &s_, Pen &pen)
             pen.p.y += 32 * s;
         }
         const auto time = cut == std::string::npos ? std::string() : e.created.substr(cut + 1, 5);
-        const auto roll = txt("rollBack"), tag = e.canRoll ? std::string() : label_of("historyStates", e.state);
-        const float rightW = e.canRoll ? button_width(roll, false) : tag.empty() ? 0 : width(fine, tag);
+        const bool acts = e.canRoll || e.canRestore;
+        const auto roll = txt(e.canRoll ? "rollBack" : "putBack"), tag = acts ? std::string() : label_of("historyStates", e.state);
+        const float rightW = acts ? button_width(roll, false) : tag.empty() ? 0 : width(fine, tag);
         const float room = std::max(60 * s, pen.w - rightW - (rightW > 0 ? 14 * s : 0));
         const int lines = std::clamp(int(wrap(body, e.title, room, true).size()), 1, 2);
         const float textH = 23 * s * float(lines) + 20 * s, h = std::max(textH + 14 * s, 50 * s);
@@ -1727,20 +1732,54 @@ void history(Ui &u, State &s_, Pen &pen)
             ImGui::PushID(e.id.c_str());
             const float y = p.y + (h - textH) * .5f;
             flow(body, {p.x, y}, 23 * s, room, e.canRoll ? ui::tok().text : col("small"), e.title, 2, true);
-            text_within(fine, {p.x, y + 23 * s * float(lines)}, 20 * s, p.x + room, col("small"), time);
+            const float under = y + 23 * s * float(lines);
+            const auto when = e.backup.bytes > 0 ? fmt(txt(e.canRoll ? "historyBackup" : "historyOriginals"),
+                                                       {{"time", time}, {"size", size_text(e.backup.bytes)}})
+                                                 : time;
+            text_within(fine, {p.x, under}, 20 * s, p.x + room, col("small"), when);
+            if (e.backup.bytes > 0 && !e.backup.needed)
+            {
+                // Asked twice: what it deletes cannot be made again.
+                const bool sure = u.deleting == e.id;
+                const auto label = txt(sure ? "deleteSure" : "deleteShort");
+                const float x = p.x + width(fine, when) + 14 * s, end = std::min(p.x + room, x + width(fine, label));
+                if (end > x)
+                {
+                    const bool hit = area("##delete", {x, under}, {end, under + 20 * s}, !locked(u));
+                    const bool over = ImGui::IsItemHovered();
+                    tip(txt(e.canRoll ? "deleteBackupTip" : "deleteOriginalsTip").c_str());
+                    text_within(fine, {x, under}, 20 * s, end, sure ? tone_part("err", "text") : over ? ui::tok().text : col("small"), label);
+                    if (hit && sure)
+                    {
+                        u.deleting.clear();
+                        const auto doing = fmt(txt("running"), {{"action", txt("deleteBackup")}, {"target", e.title}});
+                        if (e.plugin)
+                            replug::change(replug::view(), s_, {"delete-backup", "--transaction", e.id}, doing);
+                        else
+                            start_cmd(u, s_, {"redeploy", "delete-backup", "--transaction", e.id}, doing);
+                    }
+                    else if (hit)
+                        u.deleting = e.id;
+                    else if (sure && !over && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                        u.deleting.clear();
+                }
+            }
             if (!e.error.empty() && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, {p.x + room, p.y + h}))
                 ImGui::SetTooltip("%s", e.error.c_str());
-            if (e.canRoll)
+            if (acts)
             {
                 if (button("##rollback", roll, {p.x + pen.w - rightW, p.y + (h - 36 * s) * .5f}, quiet(), !locked(u)))
                 {
+                    const std::string action = e.canRoll ? "rollback" : "restore";
                     const auto label = fmt(txt("running"), {{"action", roll}, {"target", e.title}});
                     if (e.plugin)
-                        replug::change(replug::view(), s_, {"rollback", "--transaction", e.id}, label);
+                        replug::change(replug::view(), s_, {action, "--transaction", e.id}, label);
                     else
-                        start_cmd(u, s_, {"redeploy", "rollback", "--transaction", e.id}, label);
+                        start_cmd(u, s_, {"redeploy", action, "--transaction", e.id}, label);
                 }
-                if (e.plugin)
+                if (!e.canRoll)
+                    tip(txt("putBackTip").c_str());
+                else if (e.plugin)
                     RSR_TUT_TARGET("replug.rollback");
                 else
                     RSR_TUT_TARGET("redeploy.rollback");
@@ -1749,6 +1788,8 @@ void history(Ui &u, State &s_, Pen &pen)
             {
                 const auto tone = tone_of("historyStates", e.state);
                 text(fine, {p.x + pen.w - rightW, p.y}, h, tone == "neutral" ? col("small") : tone_part(tone, "text"), tag);
+                if (e.state == "noBackup" && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect({p.x + room, p.y}, {p.x + pen.w, p.y + h}))
+                    ImGui::SetTooltip("%s", txt("noBackupTip").c_str());
             }
             fill({p.x, p.y + h - hair()}, {p.x + pen.w, p.y + h}, col("rule"));
             ImGui::PopID();

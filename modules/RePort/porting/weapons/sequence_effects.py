@@ -103,7 +103,7 @@ class SequenceEffects:
         routes = {name.casefold(): route for name, route in routes.items()}
         if absent := sorted(m for m in self.models if m.casefold() not in routes):
             pack, source = self.name + '_effect_models', self.port['source']
-            made = tf2port.port_models(absent, self.work / 'models', pack, game=self.port['game'], source_root=source.root,
+            made = tf2port.port_models(absent, self.work / 'models', pack, game=self.port['game'], source_root=source.paths,
                                        work=self.work / 'model-work', change=self.link, tools=self.port['tools'], source=source,
                                        report=self.report)
             routes.update({name.casefold(): route for name, route in made.items()})

@@ -105,7 +105,7 @@ READY_TEXT = re.compile(r'"(?:readymessage|readyhint)"\s*"(#[^"\n]+)"', re.I)
 
 
 def earn_data(tools, source, game, parts, work):
-    common = rui_hud.newest(Path(source.root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
+    common = source.package('common')
     objects, rewards = (table(tools, common, name, work / name) for name in ('earn_meter_mp', 'burn_meter_rewards'))
     words = {}
     for path in rui_hud.source_folder(tools, source, 'resource/r1_english.txt', work / 'texts').values():
@@ -293,7 +293,7 @@ def build(job):
     widgets, arguments, sizes, aliases, key_routes = (parts[k] for k in ('widgets', 'arguments', 'sizes', 'image_aliases', 'key_routes'))
 
     job.report('Writing the scripts of the HUD')
-    ui = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'ui', source.data['patch_suffix'])
+    ui = source.package('ui')
     weapons = rui_hud.source_folder(tools, source, 'scripts/weapons/', job.work / 'weapons')
     icons = hud_icons(weapons)
     restarted = rui_lifetime.restarted_sources(
@@ -311,7 +311,7 @@ def build(job):
         'cl_resource_titanfall_keycaps': client_keys,
         'ui_resource_titanfall_keycaps': ui_keys,
         'cl_resource_titan_data': titan_data(
-            tools, source, rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix']), weapons, aliases, job.work / 'titans'),
+            tools, source, source.package('common'), weapons, aliases, job.work / 'titans'),
         'sh_resource_tf2_earn_data': earn_data(tools, source, job.game, parts, job.work / 'earn'),
     }.items():
         (scripts / (name + '.gnut')).write_text(text, encoding='utf-8', newline='\n')

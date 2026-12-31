@@ -196,18 +196,19 @@ Why mods conflict and how to solve it.
 3. **Override file.** Click the Override file row. An Override file replaces a file of the game. These follow a priority, not the load order.
 4. **Other kinds.** Duplicate id means that 2 mods use the same id. Same pak name means that 2 mods contain a package with the same name.
 5. **Solve it.** Resolve conflict asks which mod wins each file that 2 mods change. Pick a mod and apply it, or switch off the mod you need less. The Override file conflict then disappears.
-6. **Why the other row stays.** The File conflict row is still there, because the game can still find search path files of a mod that is switched off. To take them out completely, select the mod and click Remove. Roll back brings it back.
+6. **Why the other row stays.** The File conflict row is still there, because the game can still find search path files of a mod that is switched off. To take them out completely, select the mod and click Remove.
 7. **When you need both.** To use 2 conflicting mods together, their files have to be merged into 1 mod. The Mods column tells you which ones to look at.
 
 ## ReDeploy: undo with history
 
 How backups and Roll back work.
 
-1. **Every change is kept.** Before each change, ReDeploy copies the files it will touch into a backup folder. Changes to mods and to plugins are in the same list. More has a line that opens each backup folder.
-2. **Roll it back.** Click Roll back. Roll back undoes 1 change. ReDeploy refuses if the files have changed again since then, so that newer work is not lost. In that case, undo the newer change first.
-3. **After the undo.** The change now says Rolled back. The undo is a change too, so it is also in the list.
-4. **If something goes wrong.** Messages appear at the top of the right side, and Dismiss closes them. The usual cause is that the game is still running. Close it and try again.
-5. **Install a mod.** Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts a mod folder, or an export folder that contains a mods folder. For a downloaded .zip press Plugin or .zip file. You can also drop a folder or a .zip on this page. ReDeploy shows the mods in a .zip one after another. It first shows which files would change. Nothing is written until you press Install.
+1. **Every change is listed.** Changes to mods and to plugins are in the same list. To be able to undo them, switch on "Keep a backup of each install" in More or in Settings. It is off at first, because backups take space. Without a backup the old files are deleted once the change has worked. Files that RUT did not make are always kept, and "Put back" in the list returns them.
+2. **Space.** Backups are compressed. The list shows the size of each one, and "Delete" beside it frees the space. "Compress backups" in More compresses those of older versions of RUT.
+3. **Roll it back.** Click Roll back. Roll back undoes 1 change that has a backup. ReDeploy refuses if the files have changed again since then, so that newer work is not lost. In that case, undo the newer change first.
+4. **After the undo.** The change now says Rolled back. The undo is a change too, so it is also in the list.
+5. **If something goes wrong.** Messages appear at the top of the right side, and Dismiss closes them. The usual cause is that the game is still running. Close it and try again.
+6. **Install a mod.** Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts a mod folder, or an export folder that contains a mods folder. For a downloaded .zip press Plugin or .zip file. You can also drop a folder or a .zip on this page. ReDeploy shows the mods in a .zip one after another. It first shows which files would change. Nothing is written until you press Install.
 
 ## ReDeploy: install and undo plugins
 

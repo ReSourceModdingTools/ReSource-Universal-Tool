@@ -179,19 +179,20 @@ def build(source_vcs, target_vcs, output_dir):
 
 
 def shader(tools, archives, folder, name=BLOOM):
-    """A shader file of one game."""
+    """A shader file of one game. archives: the one that counts first comes first."""
     if not (folder / name).is_file():
-        # The front end archive is loaded for every level.
-        found = [r['package'] for r in tools.list(sorted(archives), '--match', name) if r['name'] == name]
+        found = [r['package'] for r in tools.list(archives, '--match', name) if r['name'] == name]
         if not found:
             raise ValueError(f'{name} is in none of the archives')
+        if Path(found[0]).is_dir():
+            return tools.extract(found[0], name, folder)
         tools._json(['export', found[0], '--match', name, '--no-auto-dependencies', '--out', folder])
     return folder / name
 
 
 def target_archives(game):
     """The client archives of a Season 3 install."""
-    return list((Path(game) / 'vpk').glob('*client_*_dir.vpk'))
+    return sorted((Path(game) / 'vpk').glob('*client_*_dir.vpk'))
 
 
 def add_games(action):

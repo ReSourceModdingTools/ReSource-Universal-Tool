@@ -1,12 +1,5 @@
 /* Mods that come with RUT (modules/ReDeploy/bundled): the worker lists, installs and removes them. Part of
    redeploy_ui.inl; drawn by redeploy_bundled_yard.inl. */
-std::vector<std::string> with_sources(const Ui &u, const V *sources, std::vector<std::string> a)
-{
-    if (!u.tf2Root.empty() && sources && sources->IsObject())
-        for (auto x = sources->MemberBegin(); x != sources->MemberEnd(); ++x)
-            a.insert(a.end(), {"--source", std::string(x->name.GetString()) + "=" + u.tf2Root});
-    return a;
-}
 /* Installs or removes 1 bundled mod with what it needs. It is not stopped half way: each step is journaled. */
 void run_bundled(Ui &u, State &s, std::vector<std::string> a, std::string id, std::string label);
 void start_bundled(Ui &u, State &s, const V &mod, bool install)
@@ -15,8 +8,6 @@ void start_bundled(Ui &u, State &s, const V &mod, bool install)
         return;
     const auto id = text_of(member(mod, "id"));
     std::vector<std::string> a{"bundled", install ? "install" : "remove", id};
-    if (install)
-        a = with_sources(u, member(u.tf2, "sources"), std::move(a));
     run_bundled(u, s, std::move(a), id, fmt(txt(install ? "bundledInstalling" : "bundledRemoving"), {{"mod", text_of(member(mod, "label"))}}));
 }
 void run_bundled(Ui &u, State &s, std::vector<std::string> a, std::string id, std::string label)
@@ -113,6 +104,70 @@ std::string bundled_notes(const J &d)
                 out += (out.empty() ? "" : " ") + notes;
     return out;
 }
+/* The first source game this mod needs and RUT did not find. */
+const V *bundled_source_missing(const V &mod)
+{
+    if (const V *all = member(mod, "sources"); all && all->IsArray())
+        for (const auto &x : all->GetArray())
+            if (const V *f = member(x, "found"); !f || !f->IsBool() || !f->GetBool())
+                return &x;
+    return nullptr;
+}
+/* Asks for a folder of the game; what `name` names is installed once the folder was checked. */
+void ask_source(Ui &u, const std::string &game, const std::string &name, bool voices)
+{
+    source_games::choose(game);
+    u.waiting = source_games::checking(game) ? Waiting{game, name, voices} : Waiting{};
+}
+/* Goes on with the install that asked for a folder, or asks for the next game it needs. */
+void poll_waiting(Ui &u, State &s)
+{
+    const auto w = u.waiting;
+    auto &p = replug::view();
+    if (w.name.empty() || source_games::checking(w.game))
+        return;
+    if (!source_games::problem(w.game).empty() || (!w.voices && !u.bundled)) // refused, the row says why; or the list was closed
+    {
+        u.waiting = {};
+        return;
+    }
+    if (!source_games::read() || u.sourcesRev != source_games::revision() || busy(u) || (w.voices ? p.listJob.valid() || p.again : u.bundlesJob.valid() || u.bundlesFor != u.scanRev))
+        return;
+    u.waiting = {};
+    if (locked(u))
+        return;
+    if (w.voices)
+    {
+        for (const auto &b : p.game.bundled)
+            if (!b.files.empty() && b.files[0] == w.name && b.hasSource)
+                replug::change(p, s, {"voices", w.name}, fmt(txt("voicesAdding"), {{"plugin", b.label}}));
+        return;
+    }
+    if (const V *all = u.hasBundles ? member(u.bundles, "mods") : nullptr; all && all->IsArray())
+        for (const auto &mod : all->GetArray())
+            if (text_of(member(mod, "id")) == w.name)
+            {
+                const V *source = bundled_source_missing(mod);
+                if (!source)
+                    start_bundled(u, s, mod, true);
+                else if (const auto next = text_of(member(*source, "game")); next != w.game) // the same one again: it was cancelled
+                    ask_source(u, next, w.name, false);
+                return;
+            }
+}
+/* What was read with the old folders of the source games is read again. */
+void poll_sources(Ui &u, State &s)
+{
+    if (!source_games::read() || u.sourcesRev == source_games::revision())
+        return;
+    if (std::exchange(u.sourcesRev, source_games::revision()))
+    {
+        u.bundlesFor = 0;
+        replug::read_plugins(replug::view(), s);
+        if (u.offer.step == Step::Checking || u.offer.step == Step::Ready)
+            offer_check(u, s);
+    }
+}
 /* The list follows the game folder: it is read again after each scan while it is shown. */
 void poll_bundled(Ui &u, State &s)
 {
@@ -124,18 +179,10 @@ void poll_bundled(Ui &u, State &s)
         if (u.hasBundles)
             u.bundles.Swap(d);
     }
-    if (!u.bundled || !u.hasScan || u.bundlesJob.valid() || u.scanJob.valid() || busy(u) || u.bundlesFor == u.scanRev)
+    poll_sources(u, s);
+    poll_waiting(u, s);
+    if (!u.bundled || !source_games::read() || !u.hasScan || u.bundlesJob.valid() || u.scanJob.valid() || busy(u) || u.bundlesFor == u.scanRev)
         return;
     u.bundlesFor = u.scanRev;
-    auto a = with_sources(u, member(u.tf2, "sources"), {"bundled", "list"});
-    u.bundlesJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, std::move(a))] { return run(python, a); });
-}
-/* The first source game this mod needs and RUT did not find. */
-const V *bundled_source_missing(const V &mod)
-{
-    if (const V *all = member(mod, "sources"); all && all->IsArray())
-        for (const auto &x : all->GetArray())
-            if (const V *f = member(x, "found"); !f || !f->IsBool() || !f->GetBool())
-                return &x;
-    return nullptr;
+    u.bundlesJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, {"bundled", "list"})] { return run(python, a); });
 }

@@ -77,7 +77,7 @@ def miles_inventory(native, files):
     from modules.RePort.porting.research_argv import command
 
     with (
-        tempfile.TemporaryDirectory() as work,
+        rut_scratch.TemporaryDirectory() as work,
         tempfile.TemporaryFile('w+', encoding='utf-8-sig', newline='') as out,
         tempfile.TemporaryFile() as errors,
     ):

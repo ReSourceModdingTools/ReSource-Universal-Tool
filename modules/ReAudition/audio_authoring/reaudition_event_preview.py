@@ -5,7 +5,7 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 from threading import Thread
 import time
 

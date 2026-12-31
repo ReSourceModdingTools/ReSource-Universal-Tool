@@ -350,13 +350,13 @@ class LooseMaterials(unittest.TestCase):
 
             source = tf2port.Source.__new__(tf2port.Source)
             source.loose = False
-            source.root, source.tools, source._loose = Path(temp), types.SimpleNamespace(list=listed), None
+            source.root, source.folders, source.tools, source._loose = Path(temp), (Path(temp),), types.SimpleNamespace(list=listed), None
             source.files = lambda rows: [(text, '')]
-            source.data = {'loose_material': ['materials/', '.vmt'], 'loose_texture': ['materials/', '.vtf'], 'model_archives': 'vpk/*_dir.vpk'}
+            source.data = {'content': ['vpk'], 'loose_material': ['materials/', '.vmt'], 'loose_texture': ['materials/', '.vtf'], 'model_archives': 'vpk/*_dir.vpk'}
             self.assertEqual(source.loose_file('loose_material', own, 'A')[0], str(own))
             self.assertEqual(source.loose_file('loose_material', own, 'debug\\b')[0], str(other))
-            self.assertEqual(source.loose_archives(own, 'debug\\b'), {str(other), str(third)})
-            self.assertIsNone(source.loose_archives(own, 'c'))
+            self.assertEqual(source.loose_rows(own, 'debug\\b'), [(str(other), 'materials/debug/b.vmt'), (str(third), 'materials/effects/line.vtf')])
+            self.assertIsNone(source.loose_rows(own, 'c'))
 
 
 class Bundles(unittest.TestCase):
@@ -472,13 +472,15 @@ class Bundles(unittest.TestCase):
         self.assertEqual(new, 'void function Go( entity a )\r\n{\r\n\tStop( a )\r\n\r\n\tRun( a )\r\n}\r\n')
 
     def test_the_latest_revision_of_a_package_is_used(self):
-        sys.path[:0] = [str(ROOT / 'modules/ReInterface/rui')]
-        import rui_hud
+        import universal_tf2port as tf2port
 
         with tempfile.TemporaryDirectory() as temp:
             for name in ('ui.rpak', 'ui(2).rpak', 'ui(11).rpak', 'ui_mp(20).rpak'):
                 (Path(temp) / name).touch()
-            self.assertEqual(rui_hud.newest(Path(temp), 'ui', r'\((\d+)\)$').name, 'ui(11).rpak')
+            source = tf2port.Source(None, tf2port.load_profile(), 'tf2', temp)
+            self.assertEqual(source.package('ui').name, 'ui(11).rpak')
+            with self.assertRaisesRegex(ValueError, 'common.rpak is not in'):
+                source.package('common')
 
 
 class EffectMaterials(unittest.TestCase):

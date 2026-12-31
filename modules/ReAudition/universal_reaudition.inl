@@ -392,12 +392,14 @@ struct Page
     std::future<std::vector<FoundBank>> scanning;
     std::vector<FoundBank> foundBanks;
     bool scanStarted = false;
+    unsigned scanRevision = 0; // of the folders chosen for the source games
 
     void pollDiscovery()
     {
-        if (!scanStarted)
+        if (!scanStarted || (scanRevision != source_games::revision() && !scanning.valid()))
         {
             scanStarted = true;
+            scanRevision = source_games::revision();
             scanning = std::async(std::launch::async, [folders = state().milesFolders] {
                 return rsr::job_log::run("audio", "find audio banks", nullptr, [&] { return discoverBanks(folders); });
             });

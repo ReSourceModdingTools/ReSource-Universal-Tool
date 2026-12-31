@@ -486,7 +486,7 @@ class Groups(unittest.TestCase):
             key = {c: tf2port.name_guid(c) for c in 'abcd'}
             held = {str(paths[n]): {key[c]: () for c in tables[n]} for n in tables}
             source = tf2port.Source.__new__(tf2port.Source)
-            source.root, source.data, source.loose = Path(folder), {'patch_suffix': r'\((\d+)\)$', 'label': 'x'}, False
+            source.root, source.folders, source.data, source.loose = Path(folder), (Path(folder),), {'patch_suffix': r'\((\d+)\)$', 'label': 'x'}, False
             source._newest, source._reading = {}, threading.Lock()
             source.holders = lambda guids: {g: [p for p in held if g in held[p]] for g in guids}
             source.contents = lambda some: {p: held[p] for p in some}
@@ -522,7 +522,7 @@ class Counterparts(unittest.TestCase):
                 mock.patch.object(source_set.SourceSet, 'animate_like') as like,
                 mock.patch.object(source_set.SourceSet, 'animate_own', return_value={}) as own,
                 mock.patch.object(source_set.SourceSet, 'add_materials', return_value=[]),
-                mock.patch.object(universal_tf2port, 'Source'),
+                mock.patch.object(universal_tf2port, 'Source', side_effect=lambda tools, profile, ident, root: mock.Mock(root=Path(root), loose=True)),
                 mock.patch.object(universal_tf2port, 'Tools'),
             ):
                 npc_mods.port_with_counterparts(job, base, 'pack', plan, 'one', 'two')

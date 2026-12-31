@@ -8,11 +8,11 @@ is read from the native callbacks, not from a list of names.
 import os
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 VOLATILE = {'rax', 'rcx', 'rdx', 'r8', 'r9', 'r10', 'r11'}
 INSTRUCTION = re.compile(r'\s*[0-9a-fx]+:\s+[0-9a-f]+\s+(\w+)\s*(.*)')
@@ -56,7 +56,7 @@ def _listings(wanted):
             keys.append((path, name))
     if not jobs:
         return {}
-    with tempfile.TemporaryDirectory(prefix='resource-rui-lifetime-') as scratch:
+    with rut_scratch.TemporaryDirectory(prefix='resource-rui-lifetime-') as scratch:
         rows = isolated_decode(jobs, Path(scratch), wheel_default(), os.cpu_count() or 1)
         return {key: (Path(scratch) / row['assembly']).read_text(encoding='ascii') for key, row in zip(keys, rows, strict=True)}
 

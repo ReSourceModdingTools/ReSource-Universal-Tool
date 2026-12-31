@@ -364,6 +364,14 @@ def inspect_capture(args):
 PICTURES = ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff')
 
 
+def read_finished(path):
+    """The text of a file that another program moves into place, or None while it is not there or still held."""
+    try:
+        return path.read_text(encoding='utf-8')
+    except (FileNotFoundError, PermissionError):
+        return None
+
+
 def screenshot(args):
     """Ask the running game for 1 picture or a series, and wait until they are saved."""
     root, plugins = game_layout(args.game, args.game_root)
@@ -393,7 +401,7 @@ def screenshot(args):
     # The time limit is for silence: every new picture starts it again.
     result, seen, limit = out / 'screenshots.json', -1, args.timeout + args.interval_ms / 1000
     last = time.monotonic()
-    while not result.is_file():
+    while (text := read_finished(result)) is None:
         now = len(list(out.glob('*.png'))) if out.exists() else -1
         if now != seen:
             seen, last = now, time.monotonic()
@@ -408,7 +416,7 @@ def screenshot(args):
                 )
             raise RuntimeError(f'The game stopped after {max(seen, 0)} of {args.count} pictures; see {base / "status.txt"}')
         time.sleep(0.02)
-    done = json.loads(result.read_text(encoding='utf-8'))
+    done = json.loads(text)
     if done['error']:
         raise RuntimeError(f"The pictures could not be saved: {done['error']}")
     return emit(

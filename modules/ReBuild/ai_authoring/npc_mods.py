@@ -238,6 +238,9 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
         job.report(f'No material file for {name}')
     made.add_files(sorted(n for n in files.names if n.startswith('scripts/surfaceproperties')) if files
                    else [path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*'))])
+    if settings := own.data.get('cockpits'):  # the player settings tell the port which models are cockpits
+        made.add_files(sorted(n for n in files.names if n.casefold().startswith(settings[0])) if files
+                       else [path.relative_to(root).as_posix() for path in sorted((root / settings[0]).rglob('*')) if path.is_file()])
     routes = port(job, folder, pack, extra, source=(game, made.folder), particles=source)
     for folder in (made.folder, work / 'game', work / 'look-set'):
         if folder.exists():

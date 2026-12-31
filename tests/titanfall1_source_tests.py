@@ -536,16 +536,19 @@ class Counterparts(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 data = model(['m'])
                 path.write_bytes(data if 'gib' in name else set_includes(data, ['models/own.mdl']))
+            seen, setting = [], 'scripts/players/mp/one.set'
+            (base / 'game' / setting).parent.mkdir(parents=True)
+            (base / 'game' / setting).write_text('key "models/r/a/one.mdl"')
             plan = base / 'plan.json'
             plan.write_text(json.dumps({'counterparts': {'models/r/': 'far', 'models/r/a/': 'near'}, 'clips_below': 'p', 'extra': names}))
             job = mock.Mock(sources={'one': base / 'game', 'two': base}, work=base / 'work')
             with (
                 mock.patch.object(npc_mods, 'marked_models', return_value=[]),
-                mock.patch.object(npc_mods, 'port', return_value={}) as port,
+                mock.patch.object(npc_mods, 'port', side_effect=lambda *_, source, **kwargs: seen.append((source[1] / setting).is_file())) as port,
                 mock.patch.object(source_set.SourceSet, 'animate_like') as like,
                 mock.patch.object(source_set.SourceSet, 'animate_own', return_value={}) as own,
                 mock.patch.object(source_set.SourceSet, 'add_materials', return_value=[]),
-                mock.patch.object(universal_tf2port, 'Source', side_effect=lambda tools, profile, ident, root: mock.Mock(root=Path(root), loose=True)),
+                mock.patch.object(universal_tf2port, 'Source', side_effect=lambda tools, profile, ident, root: mock.Mock(root=Path(root), loose=True, data={'cockpits': ['scripts/players/', 'key']})),
                 mock.patch.object(universal_tf2port, 'Tools'),
             ):
                 npc_mods.port_with_counterparts(job, base, 'pack', plan, 'one', 'two')
@@ -553,6 +556,7 @@ class Counterparts(unittest.TestCase):
             self.assertEqual([call.args[0] for call in own.call_args_list], [names[3]])
             self.assertIs(own.call_args.kwargs['other'], like.call_args.args[2])
             self.assertEqual(port.call_args.kwargs['source'][0], 'one')
+            self.assertEqual(seen, [True])  # they tell the port which models are cockpits
 
 
 class PackingTools(unittest.TestCase):

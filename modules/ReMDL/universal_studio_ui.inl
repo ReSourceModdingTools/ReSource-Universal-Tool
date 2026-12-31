@@ -577,6 +577,7 @@ struct StudioRun
 {
     std::shared_ptr<State::JobRun> job;
     std::string label, output;
+    std::vector<std::pair<std::string, std::string>> names; // command option, its name in the settings
     bool custom = false, started = false, cancelled = false;
 };
 enum class StudioOutcome
@@ -959,6 +960,13 @@ void studio_new_qc(State &s, StudioPageUi &v)
             break;
         }
 }
+// The name a setting has in the window.
+const char *studio_field_label(const StudioPageUi &v, const StudioFieldUi &u)
+{
+    return v.collisionSection && u.key == "bvh"               ? "Per-poly collision (BVH)"
+           : v.collisionSection && u.key == "collision-proxy" ? "Player collision (hull)"
+                                                              : u.label.c_str();
+}
 // Stops this page's own commands. Commands of other pages in the shared queue go on.
 void studio_cancel(State &s, StudioPageUi &v)
 {
@@ -985,6 +993,9 @@ void studio_run(State &s, StudioPageUi &v, const StudioProfileUi &p, const V &ac
         s.error.clear();
         run.custom = v.custom;
         run.label = v.custom ? "Custom CLI" : p.label;
+        if (!v.custom)
+            for (const auto &field : v.fields)
+                run.names.emplace_back("--" + field.key, studio_field_label(v, field));
         if (!v.custom && v.input && !v.input->empty())
             studio_push_recent(s, v, studio_source_path(s, *v.input), p.label);
         run.job = enqueue(s, std::move(args));
@@ -1141,6 +1152,31 @@ size_t studio_clear_unfinished(const fs::path &folder, unsigned long long since)
     }
     return removed;
 }
+// Command options in a message, by the names the settings have.
+std::string studio_named_options(const std::string &text, const std::vector<std::pair<std::string, std::string>> &names)
+{
+    std::string out;
+    for (size_t at = 0; at < text.size();)
+    {
+        const bool starts = text.compare(at, 2, "--") == 0 &&
+                            (at == 0 || !(std::isalnum(static_cast<unsigned char>(text[at - 1])) || text[at - 1] == '-'));
+        size_t end = at + 2;
+        while (starts && end < text.size() &&
+               (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '-'))
+            ++end;
+        const auto name = !starts ? names.end() : std::find_if(names.begin(), names.end(), [&](const auto &one) {
+            return text.compare(at, end - at, one.first) == 0;
+        });
+        if (name == names.end())
+        {
+            out += text[at++];
+            continue;
+        }
+        out += '"' + name->second + '"';
+        at = end;
+    }
+    return out;
+}
 // The reason ReMDL gave for a failed run: its "ReMDL:" line, else the last line it printed.
 std::string studio_failure(const std::string &report)
 {
@@ -1186,7 +1222,7 @@ void studio_finish_run(StudioPageUi &v, const StudioRun &run)
     else if (run.job->code != 0)
     {
         v.outcome = StudioOutcome::failed;
-        const auto reason = studio_failure(run.job->report);
+        const auto reason = studio_named_options(studio_failure(run.job->report), run.names);
         v.summary = run.label + " failed" + (reason.empty() ? "" : ": " + reason);
     }
     else

@@ -420,9 +420,7 @@ void studio_field_row(State &s, StudioPageUi &v, const StudioProfileUi &profile,
 {
     const auto &m = sui::met();
     const bool collision = v.collisionSection && studio_collision_field(u);
-    const char *label = collision && u.key == "bvh"               ? "Per-poly collision (BVH)"
-                        : collision && u.key == "collision-proxy" ? "Player collision (hull)"
-                                                                  : u.label.c_str();
+    const char *label = studio_field_label(v, u);
     const std::string id = std::string("##") + label;
     ImGui::PushID(u.key.c_str());
     if (u.boolean)

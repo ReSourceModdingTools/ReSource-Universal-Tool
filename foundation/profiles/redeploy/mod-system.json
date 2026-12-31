@@ -118,6 +118,17 @@
       "enabled": true, "severity": "error", "load_states": ["enabled"], "winner": "none", "on_disable": "warn"
     }
   },
+  "asset_texts": {
+    "_doc": "How the texts of a mod name an asset of a pak (replaced_names.py). forms: per asset type, name = pattern of the name in the pak, text = what a script or setting says. files: endings of the texts that are read.",
+    "forms": {
+      "efct": [{"name": "(.+)", "text": "{}"}],
+      "mdl_": [{"name": "(.+)", "text": "{}"}],
+      "stgs": [{"name": "(.+)", "text": "{}"}],
+      "ui": [{"name": "(.+)", "text": "ui/{}.rpak"}, {"name": "(.+)", "text": "ui/{}"}],
+      "matl": [{"name": "material/(.+)\\.rpak", "text": "{}"}, {"name": "material/(.+)_[a-z]+\\.rpak", "text": "{}"}]
+    },
+    "files": [".txt", ".nut", ".gnut", ".res", ".menu", ".kv", ".ent"]
+  },
   "producer_manifest": {
     "_doc": "Producer reports at a mod or export root: JSON objects naming a kind; their file rows give declared ownership.",
     "glob": "*.json",

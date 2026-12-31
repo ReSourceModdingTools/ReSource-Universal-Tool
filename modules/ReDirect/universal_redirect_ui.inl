@@ -568,6 +568,31 @@ void restore(Ui &u, std::vector<std::string> &from, std::vector<std::string> &to
 }
 
 // ---------------------------------------------------------------- worker
+bool ask_other_mods(State &s, const V &question, const wchar_t *title, std::vector<std::string> &answer)
+{
+    const V *lines = member(question, "lines");
+    const auto count = lines && lines->IsArray() ? lines->Size() : 0;
+    const auto head = text_of(member(question, "head"));
+    s.log += head + "\n";
+    // Half of the screen for the list, with 2 rows for each line because a long one wraps.
+    const auto fit = std::max(1, GetSystemMetrics(SM_CYFULLSCREEN) / (GetSystemMetrics(SM_CYMENU) * 4));
+    std::string text = head + "\n\n";
+    for (rapidjson::SizeType i = 0; i < count; ++i)
+    {
+        const auto line = text_of(&(*lines)[i]) + "\n";
+        s.log += line;
+        if (int(i) < fit)
+            text += line;
+    }
+    if (int(count) > fit)
+        text += "and " + std::to_string(count - fit) + " more, listed in the log\n";
+    text += "\n" + text_of(member(question, "ask"));
+    const int pressed = dialogs::message(GetActiveWindow(), wide(text).c_str(), title, MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (pressed != IDYES && pressed != IDNO)
+        return false;
+    answer = {text_of(member(question, "option")), text_of(member(question, pressed == IDYES ? "yes" : "no"))};
+    return true;
+}
 Run run(const std::string &python, std::vector<std::string> args)
 {
     Run r;

@@ -18,12 +18,18 @@ GROUPS = ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'const
 DIGITS = 8
 QUOTED = re.compile(r'"([^"\n]+/[^"/\n]+)"')
 MADE = re.compile(rf'_[0-9a-f]{{{DIGITS}}}$')
+ANYWHERE = re.compile(rf'_[0-9a-f]{{{DIGITS}}}(?![0-9A-Za-z])')
 TEXTS = ('.txt', '.nut', '.gnut')
 
 
 def prefix(source):
     """What the names of everything from this source game begin with."""
     return f'resource/{source.id}'
+
+
+def undigested(name):
+    """The name of a converted asset of any kind without its digest, which can be in a folder or before the ending of a material type."""
+    return ANYWHERE.sub('', name)
 
 
 def digest(*parts):

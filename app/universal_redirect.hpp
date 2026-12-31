@@ -229,6 +229,9 @@ bool parse_object(J &d, const std::string &text);
 bool read3(const V *v, double out[3]);
 // Worker.
 Run run(const std::string &python, std::vector<std::string> args);
+/* An install stopped because mods RUT did not make use names it replaces (replaced_names.py): asks what to do with them.
+   answer: what to add to the same command. False: Cancel. All lines go to the log, as many as fit are in the box. */
+bool ask_other_mods(State &s, const V &question, const wchar_t *title, std::vector<std::string> &answer);
 template <class T> bool ready(const std::shared_future<T> &f)
 {
     return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;

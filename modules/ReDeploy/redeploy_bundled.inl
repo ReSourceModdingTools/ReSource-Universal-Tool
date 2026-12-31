@@ -8,6 +8,7 @@ std::vector<std::string> with_sources(const Ui &u, const V *sources, std::vector
     return a;
 }
 /* Installs or removes 1 bundled mod with what it needs. It is not stopped half way: each step is journaled. */
+void run_bundled(Ui &u, State &s, std::vector<std::string> a, std::string id, std::string label);
 void start_bundled(Ui &u, State &s, const V &mod, bool install)
 {
     if (busy(u))
@@ -16,8 +17,17 @@ void start_bundled(Ui &u, State &s, const V &mod, bool install)
     std::vector<std::string> a{"bundled", install ? "install" : "remove", id};
     if (install)
         a = with_sources(u, member(u.tf2, "sources"), std::move(a));
-    u.bundling = id;
-    u.cmdText = fmt(txt(install ? "bundledInstalling" : "bundledRemoving"), {{"mod", text_of(member(mod, "label"))}});
+    run_bundled(u, s, std::move(a), id, fmt(txt(install ? "bundledInstalling" : "bundledRemoving"), {{"mod", text_of(member(mod, "label"))}}));
+}
+void run_bundled(Ui &u, State &s, std::vector<std::string> a, std::string id, std::string label)
+{
+    u.cmdAgain = [&u, &s, a, id, label](const std::vector<std::string> &more) {
+        auto again = a;
+        again.insert(again.end(), more.begin(), more.end());
+        run_bundled(u, s, std::move(again), id, label);
+    };
+    u.bundling = std::move(id);
+    u.cmdText = std::move(label);
     u.notice.clear();
     u.bundleOwner = std::make_shared<State>();
     u.bundleStart = std::chrono::steady_clock::now();

@@ -701,6 +701,19 @@ def _loaded_paks(root, paks):
     return [pak for pak in out if pak.is_file()]
 
 
+def game_paks(game):
+    """The paks of the game itself, each in its newest version."""
+    out = []
+    for folder in sorted(p for p in (game / PAKS_DIR).iterdir() if p.is_dir()) if (game / PAKS_DIR).is_dir() else ():
+        # name(01).rpak is a patch of name.rpak: the last one stands for the whole chain.
+        chains = {}
+        for pak in (p for p in folder.iterdir() if p.suffix.casefold() == PAKS['suffix'].casefold()):
+            stem, revision = re.fullmatch(r'(.*?)(?:\((\d+)\))?', pak.stem).groups()
+            chains.setdefault(stem.casefold(), []).append((int(revision or 0), pak))
+        out += [max(chain)[1] for _, chain in sorted(chains.items())]
+    return out
+
+
 def shared_images(game, added=(), without=()):
     """Image names in more than 1 atlas, over the paks enabled mods load and the paks of the game. Reads only.
 
@@ -727,13 +740,7 @@ def shared_images(game, added=(), without=()):
             for pak in _loaded_paks(game / MODS_DIR / mod['folder'], mod['paks'])] + fresh
     of_mods = {str(pak.resolve()) for pak in paks}
     new = {str(pak.resolve()) for pak in fresh} if added else of_mods
-    for folder in sorted(p for p in (game / PAKS_DIR).iterdir() if p.is_dir()):
-        # name(01).rpak is a patch of name.rpak: the last one stands for the whole chain.
-        chains = {}
-        for pak in (p for p in folder.iterdir() if p.suffix.casefold() == PAKS['suffix'].casefold()):
-            stem, revision = re.fullmatch(r'(.*?)(?:\((\d+)\))?', pak.stem).groups()
-            chains.setdefault(stem.casefold(), []).append((int(revision or 0), pak))
-        paks += [max(chain)[1] for _, chain in sorted(chains.items())]
+    paks += game_paks(game)
     paks = list(dict.fromkeys(paks))
     rows = assets(paks)
     drawn = {row['package'] for row in rows if row['type'] == 'uimg'}
@@ -1434,14 +1441,20 @@ def install_plan(game, source, *, folder=None, replace=False):
     }
 
 
-def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=()):
+def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=(), other_mods=None):
     """Copy a mod or overlay folder into the game as one transaction, then enable its mods.
 
     enable: True, False, or 'keep': a mod that is installed and turned off stays off, every other one is enabled.
-    without: folders of installed mods that the caller replaces next.
+    without: folders or ids of installed mods that the caller replaces next.
+    other_mods: what happens to mods RUT did not make that use a name this install replaces: 'update' or 'keep'. Without it such an
+    install stops with a replaced_names.Question before it changes anything.
     """
-    game = _home(game)
-    off = {m['id'].casefold() for m in scan(game)['mods'] if m['valid'] and m['load_state'] == 'disabled'} if enable == 'keep' else set()
+    import replaced_names
+
+    game, installed = _home(game), scan(game)['mods']
+    off = {m['id'].casefold() for m in installed if m['valid'] and m['load_state'] == 'disabled'} if enable == 'keep' else set()
+    left = {name.casefold() for name in without}
+    without = [m['folder'] for m in installed if left & {m['folder'].casefold(), m['id'].casefold()}]
     plan = install_plan(game, source, folder=folder, replace=replace)
     writes = plan.pop('_writes')
     enable = INSTALL['enable'] if enable is None else enable
@@ -1454,8 +1467,14 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         added = {mod['folder']: mod['source'] for mod in turned_on}
         check_images(game, added, without)
         check_effect_names(game, added, without)
+    names = replaced_names.find(game, {mod['folder']: mod['source'] for mod in plan['mods']}, without)
+    plan.update(replaced_names=names, updated_mods=[])
     if dry_run:
+        plan['collisions'] += [{'kind': 'replaced_name', 'blocking': False, 'path': f'{MODS_DIR}/{row["mod"]}/{row["file"]}', 'message': text}
+                               for row in names for text in replaced_names.lines([row])]
         return plan
+    if other_mods is None and any(not row['made_by_rut'] for row in names):
+        raise replaced_names.Question(names)
     _game_closed(game)
     project = _project_hash(game)
     with _begin(game, 'install', ', '.join(m['id'] for m in plan['mods'])) as txn:
@@ -1463,6 +1482,8 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
             txn.change(rel, None)
         for src, rel in writes:
             txn.change(rel, source=src)
+        if other_mods == 'update':
+            plan['updated_mods'] = replaced_names.update(game, txn, names)
         path = game / MODS_DIR / STATUS_LIST
         raw = path.read_bytes() if path.is_file() else None
         text = _text(path) if raw is not None else None
@@ -1480,7 +1501,11 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     for mod in plan['mods']:
         row = rows.get(mod['folder'].casefold(), {})
         mod.update(load_state=row.get('load_state'), skip_reason=row.get('skip_reason'))
-    plan['warnings'] = [text for m in plan['mods'] for text in _needs_text(rows.get(m['folder'].casefold(), {}))]
+    plan['warnings'] = plan.get('warnings', []) + [text for m in plan['mods'] for text in _needs_text(rows.get(m['folder'].casefold(), {}))]
+    if plan['updated_mods']:
+        plan['warnings'].append('Names changed in ' + ', '.join(sorted({row['mod'] for row in plan['updated_mods']})) + '. Undo of this install puts them back.')
+    done = {id(row) for row in plan['updated_mods']}
+    plan['warnings'] += replaced_names.lines([row for row in names if id(row) not in done])
     plan['conflicts'] = [c for c in state['conflicts'] if folders & {f.casefold() for f in c['mods']}]
     return plan
 
@@ -1488,6 +1513,16 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
 # ---------------------------------------------------------------- CLI
 
 READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate', 'images')
+
+
+def add_other_mods(command):
+    command.add_argument('--other-mods', choices=('update', 'keep'), help='Mods RUT did not make that use a name this install replaces: change the '
+                         'name in them (backed up, rollback puts it back), or leave them. Without it the install lists them and stops')
+
+
+def failed(exc):
+    """The answer of a worker that stopped. An install that waits for the user's word says so in question."""
+    return {'ok': False, 'errors': [{'message': str(exc)}], **({'question': exc.value} if hasattr(exc, 'value') and isinstance(exc.value, dict) else {})}
 
 
 def parser():
@@ -1522,6 +1557,7 @@ def parser():
     q.add_argument('--source', required=True, help='Folder holding the mod settings file, or an export folder with a mods folder')
     q.add_argument('--folder', help='Target folder name under mods (single mod folder only; default: the source folder name)')
     q.add_argument('--replace', action='store_true', help='Update an installed mod folder and overwrite differing files (all backed up)')
+    add_other_mods(q)
     q.add_argument('--no-enable', dest='enable', action='store_false', default=None, help='Copy only; leave the status list untouched')
     q.add_argument('--dry-run', action='store_true', help='Report the plan and collisions without writing')
     q = add('merge', 'Rebuild the generated mod that combines files several enabled mods override')
@@ -1556,7 +1592,8 @@ def run(opts):
     if opts.action == 'rollback':
         return rollback(game, opts.transaction)
     if opts.action == 'install':
-        return install(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run)
+        return install(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
+                       other_mods=opts.other_mods)
     if opts.action == 'merge':
         return merge(game, dry_run=opts.dry_run)
     raise ValueError('Unknown action ' + opts.action)
@@ -1567,7 +1604,7 @@ def main(args):
     try:
         result = run(opts)
     except (ValueError, OSError, RuntimeError) as exc:
-        result = {'ok': False, 'errors': [{'message': str(exc)}]}
+        result = failed(exc)
     print(json.dumps(result, ensure_ascii=True))
     return 0 if result.get('ok') else 1
 

@@ -110,11 +110,11 @@ def _made_by_rut(mod, ids):
     return bool(mod['producers']) or mod['id'].casefold() in ids
 
 
-def find(game, added, without=(), listed=None):
+def find(game, added, without=(), listed=None, assets_only=False):
     """Every place in another installed mod that names what this install takes away. Reads only.
 
     added: {folder below mods: path of the new version, or None when it is not made yet}. without: folders of mods that are made again
-    next. listed: lists the assets of paks. A row has mod, id, enabled, made_by_rut, file, line (None in a package), kind, old, new.
+    next. listed: lists the assets of paks. assets_only: the paks the new version does not have stay installed. A row has mod, id, enabled, made_by_rut, file, line (None in a package), kind, old, new.
     """
     import package_listings
     import universal_bundled_mods as bundled
@@ -132,11 +132,18 @@ def find(game, added, without=(), listed=None):
     if not old or not others:
         return []
 
+    def loaded(mod):
+        return redeploy._loaded_paks(home / mod['folder'], mod['paks'])
+
     def held(mod):
-        return listed(redeploy._loaded_paks(home / mod['folder'], mod['paks']))
+        return listed(loaded(mod))
+
+    def stays(mod):
+        root = added[mod['folder'].casefold()]
+        return [pak for pak in loaded(mod) if root and not (Path(root) / pak.relative_to(home / mod['folder'])).is_file()] if assets_only else []
 
     new = {folder: listed(redeploy._loaded_paks(Path(root), redeploy._paks(game, Path(root), ())[0])) for folder, root in added.items() if root}
-    there = _named(row for rows in new.values() for row in rows)
+    there = _named(row for rows in new.values() for row in rows) | _named(row for mod in old for row in listed(stays(mod)))
     gone, holders = {}, {}
     for mod in old:
         for row in held(mod):

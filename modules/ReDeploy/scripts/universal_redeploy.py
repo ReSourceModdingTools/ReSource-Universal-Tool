@@ -1593,7 +1593,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         added = {mod['folder']: mod['source'] for mod in turned_on}
         check_images(game, added, without)
         check_effect_names(game, added, without)
-    names = replaced_names.find(game, {mod['folder']: mod['source'] for mod in plan['mods']}, without)
+    names = replaced_names.find(game, {mod['folder']: mod['source'] for mod in plan['mods']}, without, assets_only=assets_only)
     plan.update(replaced_names=names, updated_mods=[])
     if dry_run:
         plan['collisions'] += [{'kind': 'replaced_name', 'blocking': False, 'path': f'{MODS_DIR}/{row["mod"]}/{row["file"]}', 'message': text}

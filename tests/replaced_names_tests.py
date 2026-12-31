@@ -85,6 +85,17 @@ class Found(Case):
                     (self.game / redeploy.PAKS_DIR / 'Win64/common.rpak').write_text(json.dumps([{'type': 'efct', 'name': OLD}]))
                 self.assertEqual(self.find(source), [])
 
+    def test_an_update_of_the_assets_alone_takes_nothing_from_the_paks_that_stay(self):
+        source = self.sets()
+        self.mod('User', texts={'scripts/weapons/w.txt': WEAPON})
+        self.assertEqual(self.find(source, assets_only=True), [('User', 3, OLD, NEW)])
+        for name in ('a.rpak', redeploy.PAKS['preload_list']):
+            path = source / 'paks/Win64' / name
+            path.with_name(name.replace('a.rpak', 'b.rpak')).write_text(path.read_text().replace('a.rpak', 'b.rpak'))
+        (source / 'paks/Win64/a.rpak').unlink()
+        self.assertEqual(self.find(source, assets_only=True), [])
+        self.assertEqual(self.find(source), [('User', 3, OLD, NEW)])
+
     def test_the_ways_a_text_names_other_kinds(self):
         self.assertEqual(replaced_names.written('ui', 'resource_a'), ['ui/resource_a.rpak', 'ui/resource_a'])
         self.assertEqual(replaced_names.written('matl', 'material/a/b_rgdu.rpak'), ['a/b_rgdu', 'a/b'])

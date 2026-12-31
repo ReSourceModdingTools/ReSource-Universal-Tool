@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <numbers>
 #include <utility>
 
@@ -57,9 +58,43 @@ class RowText
             writer_.Null();
         return *this;
     }
-    RowText& whole(int value)
+    // Every digit a number of the physics has, so a fall can be calculated again from the row.
+    RowText& exact(float value)
     {
-        writer_.Int(value);
+        char digits[24];
+        const int size = std::snprintf(digits, sizeof(digits), "%.9g", double(value));
+        if (std::isfinite(value) && size > 0)
+            writer_.RawValue(digits, static_cast<rapidjson::SizeType>(size), rapidjson::kNumberType);
+        else
+            writer_.Null();
+        return *this;
+    }
+    RowText& exact(const Vec3& value)
+    {
+        return open_list().exact(value.x).exact(value.y).exact(value.z).close_list();
+    }
+    RowText& exact(const Turn& value)
+    {
+        return open_list().exact(value.w).exact(value.x).exact(value.y).exact(value.z).close_list();
+    }
+    RowText& exact(const std::vector<float>& values)
+    {
+        open_list();
+        for (const float value : values)
+            exact(value);
+        return close_list();
+    }
+    RowText& bytes(const std::string& value)
+    {
+        constexpr char kDigits[] = "0123456789abcdef";
+        std::string out;
+        for (const unsigned char byte : value)
+            (out += kDigits[byte >> 4]) += kDigits[byte & 15];
+        return text(out);
+    }
+    RowText& whole(std::int64_t value)
+    {
+        writer_.Int64(value);
         return *this;
     }
     RowText& yes(bool value)
@@ -112,7 +147,18 @@ bool read_ragdoll_log_settings(std::string_view text_in, RagdollLogSettings& out
         return false;
     RagdollLogSettings read;
     bool good = read_numbers(document, {{"samples_per_second", &read.samples_per_second, NumberRule::above_zero}},
-                             {"format", "about", "enabled", "folder"}, "ragdoll log", problems);
+                             {"format", "about", "enabled", "folder", "every_step", "step_seconds",
+                              "later_steps_per_second", "later_seconds"},
+                             "ragdoll log", problems);
+    flag(document, "every_step", read.every_step);
+    if (read.every_step)
+        good = read_numbers(document,
+                            {{"step_seconds", &read.step_seconds, NumberRule::above_zero},
+                             {"later_steps_per_second", &read.later_steps_per_second, NumberRule::above_zero},
+                             {"later_seconds", &read.later_seconds, NumberRule::not_negative}},
+                            {"format", "about", "enabled", "folder", "samples_per_second", "every_step"}, "ragdoll log",
+                            problems) &&
+               good;
     if (!text(document, "folder", read.folder) || read.folder.empty())
     {
         problems.push_back("ragdoll log: \"folder\" is missing");
@@ -299,6 +345,117 @@ void RagdollLog::sample(Key ragdoll, double now, const std::vector<RagdollMoment
             out.close_list();
         }
         out.close();
+    }
+    out.close_list().add_to(rows_);
+}
+
+Vec3 added_force(const StepBody& body, const Vec3& gravity)
+{
+    const float weight = body.mass * body.gravity_share;
+    return {body.force.x - body.steady_force.x - weight * gravity.x,
+            body.force.y - body.steady_force.y - weight * gravity.y,
+            body.force.z - body.steady_force.z - weight * gravity.z};
+}
+
+Vec3 added_torque(const StepBody& body)
+{
+    // The game takes the turn that a spinning body gives itself off, spin x (inertia * spin).
+    const Vec3& w = body.before.spin;
+    const Vec3 own = turned(inverse(body.before.turn), w);
+    const auto row = [&](int i) {
+        return body.inertia[4 * i] * own.x + body.inertia[4 * i + 1] * own.y + body.inertia[4 * i + 2] * own.z;
+    };
+    const Vec3 l = turned(body.before.turn, {row(0), row(1), row(2)});
+    return {body.torque.x - body.steady_torque.x + (w.y * l.z - w.z * l.y),
+            body.torque.y - body.steady_torque.y + (w.z * l.x - w.x * l.z),
+            body.torque.z - body.steady_torque.z + (w.x * l.y - w.y * l.x)};
+}
+
+bool RagdollLog::step_due(Key ragdoll, float length)
+{
+    const auto found = live_.find(ragdoll);
+    if (found == live_.end() || !settings_.every_step)
+        return false;
+    Row& row = found->second;
+    ++row.steps;
+    row.fallen += length;
+    const double at = row.fallen - length; // when this step begins
+    if (at < settings_.step_seconds)
+        return true;
+    if (at > settings_.later_seconds || at < row.next_step)
+        return false;
+    row.next_step = at + 1 / settings_.later_steps_per_second;
+    return true;
+}
+
+bool RagdollLog::first_step(Key ragdoll) const
+{
+    const auto row = live_.find(ragdoll);
+    return row != live_.end() && row->second.steps_written == 0;
+}
+
+void RagdollLog::step(Key ragdoll, const RagdollStep& step)
+{
+    const auto found = live_.find(ragdoll);
+    if (found == live_.end())
+        return;
+    Row& row = found->second;
+    if (row.steps_written++ == 0)
+    {
+        row.clock = step.clock;
+        row.limits.resize(row.parts.size());
+    }
+    RowText out("step", row.id);
+    out.name("step").whole(row.steps).name("s").exact(float(row.fallen - step.length));
+    out.name("clock").exact(float(step.clock - row.clock)).name("frames").whole(step.frames);
+    out.name("length").exact(step.length).name("erp").exact(step.erp).name("cfm").exact(step.cfm);
+    out.name("rounds").whole(step.rounds).name("gravity").exact(step.gravity);
+    const auto body = [&](const StepBody& b) {
+        out.name("at").exact(b.before.at).name("turn").exact(b.before.turn);
+        out.name("speed_before").exact(b.before.velocity).name("spin_before").exact(b.before.spin);
+        out.name("speed").exact(b.velocity).name("spin").exact(b.spin);
+        out.name("force").exact(added_force(b, step.gravity)).name("torque").exact(added_torque(b));
+        out.name("flags").whole(b.flags).name("tunnel").whole(b.tunnel);
+    };
+    out.name("parts").open_list();
+    for (std::size_t i = 0; i < std::min(step.parts.size(), row.parts.size()); ++i)
+    {
+        const StepPart& part = step.parts[i];
+        out.open();
+        body(part.body);
+        out.name("held").exact(part.held).name("limited").exact(part.limited).name("pushed").open_list();
+        for (const int state : part.pushed)
+            out.whole(state);
+        out.close_list();
+        if (part.limits != row.limits[i])
+        {
+            out.name("limits").open_list();
+            for (const std::vector<float>& axis : part.limits)
+                out.exact(axis);
+            out.close_list();
+            row.limits[i] = part.limits;
+        }
+        for (const auto& [name, bytes] : {std::pair{"body_bytes", &part.body_bytes}, {"joint_bytes", &part.joint_bytes},
+                                          {"limiter_bytes", &part.limiter_bytes}})
+            if (!bytes->empty())
+                out.name(name).bytes(*bytes);
+        out.close();
+    }
+    out.close_list().name("contacts").open_list();
+    for (const StepContact& contact : step.contacts)
+    {
+        out.open().name("part").whole(contact.part);
+        if (contact.with == StepContact::With::part)
+            out.name("other").whole(contact.other_part);
+        else if (contact.with == StepContact::With::body)
+        {
+            out.name("body").open();
+            body(contact.other);
+            out.name("mass").exact(contact.other.mass).close();
+        }
+        out.name("at").exact(contact.at).name("normal").exact(contact.normal).name("depth").exact(contact.depth);
+        out.name("turned_round").yes(contact.turned_round).name("mode").whole(contact.mode);
+        out.name("surface").exact(contact.surface).name("held").exact(contact.held).close();
     }
     out.close_list().add_to(rows_);
 }

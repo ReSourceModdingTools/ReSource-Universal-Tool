@@ -301,7 +301,8 @@
    "hooks": [
     "ragdoll_start",
     "ragdoll_update",
-    "ragdoll_remove"
+    "ragdoll_remove",
+    "physics_step"
    ]
   }
  ]

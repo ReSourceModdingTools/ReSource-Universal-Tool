@@ -13,6 +13,8 @@
    "sizes": {
     "ragdoll_part": "0x28",
     "physics_axis": "0x10",
+    "physics_body": "0x280",
+    "physics_rows": "0x10",
     "physics_stop": "0x2c",
     "clip_event": "0x110",
     "clip_modifier": "0x8",
@@ -42,6 +44,10 @@
     "weapon_info_row": "0x18"
    },
    "sites": {
+    "physics_step": {
+     "rva": "0xaa2150",
+     "bytes": "48 8b c4 48 89 68 18 48 89 70 20 57 48 83 ec 60 33 ed 48 8b f9 8b f5 39"
+    },
     "ragdoll_start": {
      "rva": "0x7432b0",
      "bytes": "48 89 5c 24 18 48 89 74 24 20 48 89 54 24 10 55 57 41 55 41 56 41"
@@ -691,6 +697,42 @@
      ]
     },
     "physics_body": {
+     "tunnel": [
+      "0x50",
+      4
+     ],
+     "gravity_share": [
+      "0xf0",
+      4
+     ],
+     "inertia": [
+      "0x120",
+      48
+     ],
+     "force": [
+      "0x1d0",
+      12
+     ],
+     "torque": [
+      "0x1e0",
+      12
+     ],
+     "steady_force": [
+      "0x1f0",
+      12
+     ],
+     "steady_torque": [
+      "0x200",
+      12
+     ],
+     "velocity_before": [
+      "0x220",
+      12
+     ],
+     "spin_before": [
+      "0x230",
+      12
+     ],
      "flags": [
       "0x40",
       4
@@ -721,6 +763,14 @@
      ]
     },
     "physics_joint": {
+     "flags": [
+      "0x30",
+      4
+     ],
+     "held": [
+      "0x78",
+      32
+     ],
      "kind": [
       "0x28",
       8
@@ -743,9 +793,81 @@
      ]
     },
     "physics_joint_kind": {
+     "size": [
+      "0x0",
+      4
+     ],
      "type": [
       "0x20",
       4
+     ]
+    },
+    "physics_island": {
+     "body_count": [
+      "0x0",
+      4
+     ],
+     "joint_count": [
+      "0x4",
+      4
+     ],
+     "contact_count": [
+      "0x8",
+      4
+     ],
+     "bodies": [
+      "0x10",
+      8
+     ],
+     "joints": [
+      "0x18",
+      8
+     ],
+     "erp": [
+      "0x78",
+      4
+     ],
+     "cfm": [
+      "0x7c",
+      4
+     ],
+     "length": [
+      "0x80",
+      4
+     ],
+     "gravity": [
+      "0x88",
+      12
+     ],
+     "rows": [
+      "0x28",
+      8
+     ],
+     "rounds": [
+      "0xa0",
+      4
+     ]
+    },
+    "physics_contact": {
+     "point": [
+      "0xd0",
+      12
+     ],
+     "normal": [
+      "0xe0",
+      12
+     ],
+     "depth": [
+      "0xf0",
+      4
+     ],
+     "mode": [
+      "0x100",
+      4
+     ],
+     "surface": [
+      "0x104",
+      40
      ]
     },
     "physics_joint_node": {
@@ -2608,6 +2730,9 @@
      "ball": 1,
      "hinge": 3,
      "motor": 9
+    },
+    "physics_joint_flag": {
+     "turned_round": 2
     },
     "physics_body_flag": {
      "asleep": 4

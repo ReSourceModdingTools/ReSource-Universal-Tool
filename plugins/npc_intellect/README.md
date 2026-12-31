@@ -130,7 +130,8 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
 - `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.
 - `ragdoll-log.json`: only when the game was started with `-dev`: a file in `platform/logs/ragdolls` with every body that
   falls. 1 JSON object per line: `start` (bones, limits in degrees), `sample` (angles, degrees over a limit, `apart` in
-  game units, speeds) and 1 `summary` per body (worst joint at rest, `fall_*` for the whole fall, seconds until rest).
+  game units, speeds) and 1 `summary` per body (worst joint at rest, `fall_*` for the whole fall, seconds until rest). `every_step`, off by default,
+  adds a `step` row for each step of the physics at the start of a fall: bodies, forces, limits and contacts.
 - `script-bridge.json`: which VM may do what, tasks handed to script, map keys.
 
 Unknown keys are reported in the log with file and key. A file with a mistake is not used and the log names the

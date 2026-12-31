@@ -1124,6 +1124,7 @@ void porting_ui(State &s)
     }
     std::snprintf(view.portLabel, sizeof view.portLabel,
                   view.rows.Empty() || ready != view.rows.Size() ? "Port" // a count only of what a click would port
+                  : view.builtConverted >= view.rows.Size()      ? "Port again"
                   : view.rows.Size() == 1                        ? "Port 1 asset"
                                                                  : "Port %u assets",
                   view.rows.Size());

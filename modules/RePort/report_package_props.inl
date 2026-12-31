@@ -496,7 +496,7 @@
                      : last && porting ? stage::RowState::Working
                                         : stage::RowState::Done);
             }
-            if (view.run.steps.empty())
+            if (view.run.steps.empty() && view.run.ended == 0)
                 line("Starting", "", stage::RowState::Working);
             ImGui::Dummy({0, m.space_s});
         }
@@ -520,7 +520,9 @@
                         runs.push_back(&run);
                 }
             std::reverse(runs.begin(), runs.end());
-            stage::heading("Earlier runs", std::to_string(runs.size()));
+            // With only the run above there is no earlier one to list.
+            if (!runs.empty() || !view.run.started)
+                stage::heading("Earlier runs", std::to_string(runs.size()));
             ImGuiListClipper clip;
             clip.Begin(int(runs.size()));
             while (clip.Step())
@@ -532,7 +534,7 @@
                          : run.code || !run.note.empty()   ? stage::RowState::Blocked
                                                            : stage::RowState::Done);
                 }
-            if (runs.empty())
+            if (runs.empty() && !view.run.started)
                 ImGui::TextDisabled("No runs yet.");
         }
         RSR_TUT_TARGET_RECT("report.history", historyAt, ImVec2(historyAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));

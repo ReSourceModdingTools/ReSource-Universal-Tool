@@ -956,8 +956,9 @@ internal sealed partial class StudioWindow : Form
             string[] additionalOptional = profile.Command switch
             {
                 "compile" or "append" =>
-                    ["Workers", "Generate collision", "Collision padding", "Collision SMD", "Apex BVH recipe"],
-                "decompile" => ["Workers", "VG companion", "PHY companion", "Options"],
+                    ["Generate collision", "Collision padding", "Collision SMD", "Apex BVH recipe",
+                     "Season 3 surface list"],
+                "decompile" => ["VG companion", "PHY companion", "Options"],
                 "collision-export" => ["PHY companion"],
                 "collision-simplify" => ["Name", "VG companion", "Hull shape", "Padding"],
                 "bvh-mixed-create" => ["Bound bone", "Maximum error"],
@@ -972,6 +973,8 @@ internal sealed partial class StudioWindow : Form
                 _ => []
             };
             var optionalLabels = additionalOptional.Append("Working folder").ToHashSet();
+            if (profile.Jobs)
+                optionalLabels.Add("Workers");
             if (profile.Output)
                 optionalLabels.Add("Output folder");
             if (profile.Command != "custom")

@@ -50,6 +50,7 @@ struct PortView
     std::string summary = "Add files or a folder to begin";
     size_t awaiting = 0;
     bool inspecting = false, valid = false, dependencyBlocked = false;
+    std::string inspectError; // why the last inspection gave no rows; the added files are still in the selection
     // ui3 view cache: rebuilt only when rows, filter, mode or converted paths change.
     std::vector<PortItem> items;
     std::vector<int> attentionList, readyList;
@@ -542,6 +543,7 @@ void porting_ui(State &s)
         view.start = false;
         view.selected.clear();
         view.dependencyBlocked = false;
+        view.inspectError.clear();
         view.dependencies.SetArray();
         ++view.rowsRevision;
         if (!hasSources())
@@ -597,6 +599,10 @@ void porting_ui(State &s)
             }
             view.summary = view.valid ? "Review the queue, then press Port."
                                       : "Inspection stopped. Review the log and resolve its notes.";
+            if (!view.valid)
+                view.inspectError = parsed && result.HasMember("error") ? porting_cell(result, "error")
+                                    : "The inspection ended early with exit code " + std::to_string(s.result.load()) +
+                                          ". The log has its last lines.";
         }
         else
         {
@@ -759,6 +765,7 @@ void porting_ui(State &s)
         view.selected.clear();
         view.valid = false;
         view.dependencyBlocked = false;
+        view.inspectError.clear();
         view.summary = "Choose files, a folder, or send an asset from ReSource ReSearch.";
         ++view.rowsRevision;
     };
@@ -815,6 +822,8 @@ void porting_ui(State &s)
     };
     auto cancelPort = [&]() {
         cancel_jobs(s, PortingPage);
+        if (view.inspecting)
+            view.inspectError = "The inspection was cancelled. The added files are still in the queue.";
         view.awaiting = 0;
         view.inspecting = false;
         view.valid = false;
@@ -978,6 +987,7 @@ void porting_ui(State &s)
         }
         ui::tutorial::on_exit([rows, dependencies, converted, selection = selectionText, selected = view.selected,
                                detail = view.detail, summary = view.summary, valid = view.valid,
+                               inspectError = view.inspectError,
                                blocked = view.dependencyBlocked, filter = std::string(view.filter),
                                mode = view.filterMode, focusKey = view.focusKey, waiting = view.awaiting != 0] {
             auto &s = state();
@@ -990,6 +1000,7 @@ void porting_ui(State &s)
             view.detail = detail;
             view.summary = summary;
             view.valid = valid;
+            view.inspectError = inspectError;
             view.dependencyBlocked = blocked;
             std::snprintf(view.filter, sizeof view.filter, "%s", filter.c_str());
             view.filterMode = mode;

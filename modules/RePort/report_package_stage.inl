@@ -14,22 +14,39 @@ if (view.items.empty() && !view.inspecting && !view.logDock)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {24 * m.scale, 20 * m.scale});
     ImGui::BeginChild("report-empty", {width, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
     ImGui::PopStyleVar();
-    stage::heading("Port assets to Apex Season 3", {}, 26);
-    ImGui::TextWrapped("Add TF|2 models, materials, textures or a whole folder. RePort checks every asset before you press "
-                       "Port.");
-    ImGui::Dummy({0, m.space_s});
-    const bool inlineButtons = ImGui::GetContentRegionAvail().x >=
-                               ImGui::CalcTextSize("Add filesAdd folderReSearch request").x + 6 * m.space_l + 2 * m.space_s;
-    if (ui::primary_button("Add files"))
-        runCommand(PortAddFiles);
-    if (inlineButtons)
+    if (!view.inspectError.empty())
+    {
+        stage::heading("The files were not inspected", {}, 26);
+        ImGui::TextWrapped("%s", view.inspectError.c_str());
+        ImGui::Dummy({0, m.space_s});
+        if (ui::primary_button("Reinspect"))
+            runCommand(PortReinspect);
         ImGui::SameLine(0, m.space_s);
-    if (ui::secondary_button("Add folder"))
-        runCommand(PortAddFolder);
-    if (inlineButtons)
+        if (ui::secondary_button("Open log"))
+            runCommand(PortToggleLog);
         ImGui::SameLine(0, m.space_s);
-    if (ui::secondary_button("ReSearch request"))
-        runCommand(PortReSearch);
+        if (ui::secondary_button("Clear queue"))
+            runCommand(PortClear);
+    }
+    else
+    {
+        stage::heading("Port assets to Apex Season 3", {}, 26);
+        ImGui::TextWrapped("Add TF|2 models, materials, textures or a whole folder. RePort checks every asset before you press "
+                           "Port.");
+        ImGui::Dummy({0, m.space_s});
+        const bool inlineButtons = ImGui::GetContentRegionAvail().x >=
+                                   ImGui::CalcTextSize("Add filesAdd folderReSearch request").x + 6 * m.space_l + 2 * m.space_s;
+        if (ui::primary_button("Add files"))
+            runCommand(PortAddFiles);
+        if (inlineButtons)
+            ImGui::SameLine(0, m.space_s);
+        if (ui::secondary_button("Add folder"))
+            runCommand(PortAddFolder);
+        if (inlineButtons)
+            ImGui::SameLine(0, m.space_s);
+        if (ui::secondary_button("ReSearch request"))
+            runCommand(PortReSearch);
+    }
     ImGui::Dummy({0, m.space_s});
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();

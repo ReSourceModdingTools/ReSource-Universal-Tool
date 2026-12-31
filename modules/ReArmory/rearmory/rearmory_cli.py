@@ -204,7 +204,10 @@ def main(argv=None):
     try:
         result = run(args)
     except (ValueError, OSError, KeyError, json.JSONDecodeError) as error:
-        print(json.dumps(dict(schema="resource-rearmory-error-v1", status="error", error=str(error)), indent=2))
+        failure = dict(schema="resource-rearmory-error-v1", status="error", error=str(error))
+        if isinstance(error, rearmory.ReadOnlyWeapon):
+            failure["read_only"] = True
+        print(json.dumps(failure, indent=2))
         return 1
     print(json.dumps(result, indent=2))
     return 0

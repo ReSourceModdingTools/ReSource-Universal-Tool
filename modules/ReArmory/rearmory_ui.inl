@@ -40,6 +40,7 @@ struct Job
 {
     Kind kind;
     std::string label, extra;
+    std::vector<std::string> args;
     unsigned seq = 0;
     double started = 0; /* ImGui time the job started, for the elapsed time while it runs */
     std::future<Run> f;
@@ -108,6 +109,8 @@ struct Ui
     std::vector<std::string> log, applied;
     std::string selMod;
     std::vector<Job> jobs;
+    std::vector<std::string> forCopy; /* the change that waits for a copy of a game weapon, and its label */
+    std::string forCopyLabel;
     std::map<Kind, unsigned> seq;
     int target = 0, page = 0, lowerTab = 0, viewIdx = 0; /* Page, SettingsTab */
     bool gameShaders = true, bloom = true, capture = false;
@@ -354,7 +357,7 @@ void read_cfg(Ui &u)
     }
     catch (const std::exception &e)
     {
-        u.cfgError = "ReArmory view file " + path_text(view_file(), false) + ": " + e.what();
+        u.cfgError = "Part of ReArmory cannot be read: " + path_text(view_file(), false) + ", " + e.what() + ". Install RUT again.";
     }
 }
 void note_log(Ui &u, const std::string &text)
@@ -516,14 +519,14 @@ std::string result(const Run &r, J &d)
     const auto at = r.out.rfind("\n{");
     const std::string tail = at == std::string::npos ? r.out : r.out.substr(at + 1);
     if (!parse_object(d, tail) && !parse_object(d, r.out))
-        return "The step stopped without a result. Try again";
+        return "it stopped without a result. Try again.";
     if (text_of(member(d, "status")) == "error")
     {
         auto e = text_of(member(d, "error"));
-        return e.empty() ? std::string("failed") : e;
+        return e.empty() ? std::string("it did not work, and no reason was given. Try again.") : e;
     }
     if (auto *o = member(d, "ok"); o && o->IsBool() && !o->GetBool())
-        return "blocked";
+        return "it was stopped. The reasons are listed on the page.";
     return {};
 }
 /* Every asset name in RUT's asset locator index (the game packages ReSearch indexed), written once per locator
@@ -567,6 +570,7 @@ void start(Ui &u, State &s, Kind k, const std::string &label, std::vector<std::s
     j.kind = k;
     j.label = label;
     j.extra = extra;
+    j.args = args;
     j.seq = ++u.seq[k];
     j.started = ImGui::GetTime();
     j.f = std::async(std::launch::async, [python = s.python, args = std::move(args), prepare = std::move(prepare)]() mutable {
@@ -870,6 +874,38 @@ void edit(Ui &u, State &s, const char *op, const std::string &path, const std::s
 {
     edit_ops(u, s, "Edit " + path, {{op, path, value ? std::optional<std::string>(*value) : std::nullopt}});
 }
+bool flag(const V &d, const char *k)
+{
+    auto *o = member(d, k);
+    return o && o->IsBool() && o->GetBool();
+}
+/* Copies a weapon file into a project of its own in the workspace, under a new name when 1 is given. */
+void import_weapon(Ui &u, State &s, const std::string &config, const std::string &name = {})
+{
+    const auto file = path_utf8(config);
+    const auto stem = name.empty() ? path_text(file.stem(), false) : name;
+    auto folder = path_utf8(u.folder) / path_utf8(stem);
+    for (int n = 2; path_exists(folder); ++n)
+        folder = path_utf8(u.folder) / path_utf8(stem + "_" + std::to_string(n));
+    std::vector<std::string> a{"rearmory", "import", config, "--project", path_text(folder, false), "--folder",
+                               path_text(file.parent_path(), false), "--weapon", stem};
+    if (auto prof = text_of(cf(u, "import_source_profile")); !prof.empty())
+        a.insert(a.end(), {"--source-profile", prof});
+    start(u, s, Kind::Create, "Import " + stem, std::move(a));
+}
+/* A change to a weapon of the game goes into a copy in the workspace: the copy is made first, then the same change is
+   written there and the copy opens (finish: Create, then Edit). */
+bool change_in_copy(Ui &u, State &s, const Job &j, const V &result)
+{
+    std::error_code ec;
+    if (j.kind != Kind::Edit || !flag(result, "read_only") || !u.forCopy.empty() || u.folder.empty() || j.args.size() < 3 ||
+        !fs::is_regular_file(path_utf8(j.args[2]), ec))
+        return false;
+    u.forCopy = j.args;
+    u.forCopyLabel = j.label;
+    import_weapon(u, s, j.args[2]);
+    return true;
+}
 /* Puts back the weapon file as it was when the project was made. */
 void revert_all(Ui &u, State &s)
 {
@@ -957,11 +993,6 @@ void start_install(Ui &u, State &s)
     const auto dir = path_text(fresh(u, "install"), false);
     start(u, s, Kind::InstallExport, "Install to game", {"rearmory", "export", u.project, "--output", dir}, dir);
 }
-bool flag(const V &d, const char *k)
-{
-    auto *o = member(d, k);
-    return o && o->IsBool() && o->GetBool();
-}
 bool blocking(const V &d)
 {
     if (auto *c = rows(d, "collisions"))
@@ -1000,7 +1031,7 @@ void finish(Ui &u, State &s, Job &j, J &d)
                 u.code.reload = true;
             }
             else if (text != u.fileText && text != u.sentText)
-                u.notice = "The weapon file changed while its text was edited here. Saving the text replaces that change";
+                u.notice = "The weapon file was changed elsewhere while you typed. Save keeps your text and drops that change.";
             u.fileText = text;
             u.textDirty = u.text != text;
         }
@@ -1041,6 +1072,16 @@ void finish(Ui &u, State &s, Job &j, J &d)
         refresh(u, s); // the weapon's own checks use the tables
         break;
     case Kind::Edit:
+        if (!j.extra.empty())
+        {
+            /* the change went into a new copy of the weapon: that copy opens */
+            u.textDirty = false;
+            open_project(u, s, j.extra);
+            u.noticeOk = "This weapon belongs to the game, so ReArmory made a copy in your workspace. Your change is in "
+                         "the copy, which is open now.";
+            refresh_workspace(u, s);
+            break;
+        }
         if (j.label == kSaveText)
             u.textDirty = u.text != u.sentText; // text typed since then is still unsaved
         u.tableStale = true;
@@ -1050,6 +1091,14 @@ void finish(Ui &u, State &s, Job &j, J &d)
         break;
     case Kind::Create:
         refresh_workspace(u, s);
+        if (!u.forCopy.empty())
+        {
+            auto args = std::exchange(u.forCopy, {});
+            const auto project = text_of(member(d, "project"));
+            args[2] = project;
+            start(u, s, Kind::Edit, u.forCopyLabel, std::move(args), project);
+            break;
+        }
         open_project(u, s, text_of(member(d, "project")));
         RSR_TUT_EVENT("rearmory.created");
         break;
@@ -1085,7 +1134,7 @@ void finish(Ui &u, State &s, Job &j, J &d)
         if (flag(d, "ok"))
         {
             u.hasInstall = u.hasReplace = u.installConfirm = false;
-            u.noticeOk = "Installed to the game";
+            u.noticeOk = "Installed to the game. It is there at the next start of the game.";
         }
         else if (const V *question = member(d, "question"))
         {
@@ -1134,6 +1183,10 @@ void collect(Ui &u, State &s, const std::function<bool(const Job &)> &wanted)
             finish(u, s, j, d);
             continue;
         }
+        if (change_in_copy(u, s, j, d))
+            continue;
+        if (j.kind == Kind::Create)
+            u.forCopy.clear();
         if (j.seq == u.seq[j.kind])
             u.notice = j.label + ": " + err;
         note_log(u, j.label + " failed: " + err);
@@ -2133,7 +2186,7 @@ Picture model_picture(Ui &u, State &s, const std::string &project, const std::ve
     }
     out.missing = !out.tex && !waiting;
     if (out.missing && out.why.empty())
-        out.why = "This weapon names no model file";
+        out.why = "This weapon has no model";
     return out;
 }
 /* The picture of one model reference in a box; hover shows the reference or why it has no render. Returns true when
@@ -3231,7 +3284,7 @@ void validation(Ui &u, ImVec2 size)
         plate::text(body, {at.x + px, at.y + py}, line, C(u, "dim"), "Checking");
     else if (u.hasDoc)
         flow(body, {at.x + px, at.y + py}, w - 2 * px, line, C(u, "dim"),
-             "Validate checks references, bases, engine keys and mods");
+             "Nothing checked yet. Choose Validate in the File menu to look for missing files and unknown settings.");
     ImGui::EndChild();
 }
 /* ---- weapon tables: the files the engine reads beside the weapon file (`rearmory table`, weapon_tables.json) ---- */
@@ -3588,11 +3641,11 @@ void table_bar(Ui &u, State &s, float w, bool editable)
             table_edit(u, s, {{"op", "remove"}, {"record", u.tableRecord}, {"key", text_of(member(*hit, "key"))}});
         u.tableRow.clear();
     }
-    tip(editable ? "Remove the selected row" : "Open a weapon project to edit its tables");
+    tip(editable ? u.tableRow.empty() ? "Click a row first" : "Remove the selected row" : "This weapon belongs to the game. Import it from the File menu to change its tables");
     /* right group */
     auto *found = rows(u.table, "findings");
     const int n = found ? int(found->Size()) : 0;
-    const std::string problems = n == 1 ? "1 finding##table" : std::to_string(n) + " findings##table";
+    const std::string problems = (n == 1 ? "1 problem" : std::to_string(n) + " problems") + std::string("##table");
     const auto *file = obj(member(u.table, "file"));
     const bool own = file && text_of(member(*file, "origin")) == "project";
     const float right = button_w(u, problems, compact) + button_w(u, "Use game file##table", compact) +
@@ -3782,7 +3835,7 @@ void browse_button(Ui &u, const std::string &id, const std::string &key, const s
                            }).share();
     }
     RSR_TUT_TARGET_N("rearmory.browse.", key);
-    tip(!ext.empty() || event ? std::string() : "No indexed asset type or sound event matches this value");
+    tip(!ext.empty() || event ? std::string() : "There is no list for this value. Type it");
 }
 void browse_list(Ui &u, State &s, const std::string &key, const std::string &value, float w)
 {
@@ -3799,7 +3852,7 @@ void browse_list(Ui &u, State &s, const std::string &key, const std::string &val
     const auto names = ext.empty() ? u.names.end() : u.names.find(ext);
     const bool reading = !ext.empty() && (names == u.names.end() || !ready(names->second));
     if (reading)
-        line_text(u, "small", C(u, "dim"), "Reading the ReSearch asset index", line);
+        line_text(u, "small", C(u, "dim"), "Reading the list of game files", line);
     else
     {
         /* the matches are gathered once per filter, not once per frame */
@@ -4367,11 +4420,20 @@ void name_row(Ui &u, State &s, const char *hint, const char *pad = "head_pad")
     RSR_TUT_STRING("rearmory.name", &u.name);
     ImGui::SetCursorScreenPos({p.x + px, p.y + h + gap});
     const float half = (w - gap) * .5f;
-    if ((button(u, "Create", !u.name.empty(), {"primary", true, false, half}) || enter) && !u.name.empty())
+    /* spaces and dashes become _; the game reads no other signs in these names */
+    const bool valid = !u.name.empty() && std::all_of(u.name.begin(), u.name.end(), [](unsigned char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ' ' || c == '-';
+    });
+    const bool create = button(u, "Create", valid, {"primary", true, false, half});
+    tip(valid ? std::string() : u.name.empty() ? "Type a name first" : "Use letters, digits and _ only");
+    if ((create || enter) && valid)
     {
+        std::replace_if(u.name.begin(), u.name.end(), [](char c) { return c == ' ' || c == '-'; }, '_');
         const auto dir = path_text(path_utf8(u.folder) / path_utf8(u.name), false);
         if (u.naming == 1)
             start(u, s, Kind::Create, "New weapon", {"rearmory", "new", "--project", dir, "--weapon", u.name});
+        else if (std::error_code ec; u.naming == 2 && fs::is_regular_file(path_utf8(u.project), ec))
+            import_weapon(u, s, u.project, u.name); // a weapon of the game is a file, not a project
         else if (u.naming == 2)
             start(u, s, Kind::Create, "Duplicate", {"rearmory", "duplicate", u.project, "--to", dir, "--weapon", u.name});
         else if (u.naming == 3)
@@ -4459,6 +4521,7 @@ void weapons_list(Ui &u, State &s, float w, float h)
             ++same[weapon_title(x)];
         ImGui::Dummy({0, ring});
         std::string wanted;
+        bool any = false;
         for (unsigned i = 0; i < list->Size(); ++i)
         {
             const auto &x = (*list)[i];
@@ -4467,6 +4530,7 @@ void weapons_list(Ui &u, State &s, float w, float h)
             const auto title = weapon_title(x);
             if (!f.empty() && lower(title + " " + weapon).find(f) == std::string::npos)
                 continue;
+            any = true;
             const auto err = text_of(member(x, "error"));
             const bool sel = project == u.project;
             ImGui::PushID(int(i));
@@ -4516,6 +4580,15 @@ void weapons_list(Ui &u, State &s, float w, float h)
             ImGui::Dummy({full, 0});
             ImGui::PopID();
         }
+        if (!any)
+        {
+            /* no gun hangs here: say what to do */
+            const ImVec2 at{ImGui::GetCursorScreenPos().x + left, ImGui::GetCursorScreenPos().y + gap};
+            flow(note, at, ImGui::GetContentRegionAvail().x - 2 * left, smallLine, C(u, "dim"),
+                 !f.empty()                      ? "No weapon has this in its name."
+                 : job_of(u, Kind::Workspace)    ? "Looking for weapons."
+                                                 : "No weapons here yet. Click New, or import 1 from the File menu.");
+        }
         /* opened after the loop: opening changes the lists the loop reads */
         if (!wanted.empty())
             open_project(u, s, wanted);
@@ -4541,6 +4614,7 @@ void gun_wall(Ui &u, State &s, float w, float h)
         u.focusName = u.naming != 0;
     }
     RSR_TUT_CONTROL("rearmory.list_new");
+    tip(u.folder.empty() ? "Open a workspace folder first" : "New weapon");
     ImGui::SetCursorScreenPos({o.x, o.y + L(u, "heading_top") + L(u, "heading_line") + L(u, "heading_bottom")});
     ImGui::Dummy({0, 0});
     if (u.naming == 1 || u.naming == 2)
@@ -5074,7 +5148,7 @@ void weapon_aside(Ui &u, State &s, float w, float h)
         }
     }
     else
-        line_text(u, "edit_label", C(u, "dim"), "This weapon has no mods", L(u, "mod_row_h"));
+        line_text(u, "edit_label", C(u, "dim"), "No mods yet. New adds 1.", L(u, "mod_row_h"));
     RSR_TUT_TARGET_RECT("rearmory.mods", modsAt, ImVec2(o.x + full, ImGui::GetCursorScreenPos().y));
     const float editTop = ImGui::GetCursorScreenPos().y;
     at(section("Edit weapon"));
@@ -5233,10 +5307,11 @@ void file_menu(Ui &u, State &s)
     if (menu_row(u, "New weapon", w, !u.folder.empty()))
         name(1);
     RSR_TUT_CONTROL("rearmory.new");
-    tip(u.folder.empty() ? "Open a workspace folder first" : "New weapon project in this workspace");
+    tip(u.folder.empty() ? "Open a workspace folder first" : "Start an empty weapon in this workspace");
     if (menu_row(u, "Duplicate weapon", w, !u.project.empty()))
         name(2);
     RSR_TUT_CONTROL("rearmory.duplicate");
+    tip(u.project.empty() ? "Open a weapon first" : "Copy the open weapon under a new name");
     if (menu_row(u, "Open", w))
         if (auto folder = pick(true);
             !folder.empty() &&
@@ -5263,28 +5338,21 @@ void file_menu(Ui &u, State &s)
     if (menu_row(u, "Import TF|2 weapon", w, !u.folder.empty()))
         if (auto cfg = found ? u.project : pick(false); !cfg.empty())
         {
-            const auto stem = path_text(path_utf8(cfg).stem(), false);
-            std::vector<std::string> a{"rearmory", "import", cfg, "--project",
-                                       path_text(path_utf8(u.folder) / path_utf8(stem), false), "--folder",
-                                       path_text(path_utf8(cfg).parent_path(), false)};
-            if (auto prof = text_of(cf(u, "import_source_profile")); !prof.empty())
-            {
-                a.push_back("--source-profile");
-                a.push_back(prof);
-            }
-            start(u, s, Kind::Create, "Import " + stem, std::move(a));
+            import_weapon(u, s, cfg);
         }
     RSR_TUT_TARGET("rearmory.import");
-    tip(found ? "Copy the open weapon into a project in this workspace to edit it" : std::string());
+    tip(u.folder.empty() ? "Open a workspace folder first"
+        : found          ? "Copy the open weapon into this workspace to edit it"
+                         : "Choose a weapon file of TF|2. It is copied into this workspace");
     if (menu_row(u, "Sources", w))
         u.openMenu = "sources";
     RSR_TUT_CONTROL("rearmory.sources");
     {
         std::string t = "Folders searched for existing weapon files";
         if (auto *e = u.hasWs ? rows(u.ws, "package_errors") : nullptr; e && !e->Empty())
-            t += "\n" + std::to_string(e->Size()) + " packages could not be read";
+            t += "\n" + std::to_string(e->Size()) + " game packages could not be read";
         if (auto *e = text_problems(u); e && !e->Empty())
-            t += "\n" + std::to_string(e->Size()) + " language text sources could not be read";
+            t += "\n" + std::to_string(e->Size()) + " language files could not be read, so some names may be missing";
         tip(t);
     }
     if (menu_row(u, "Validate", w, !u.project.empty() && !running(u, Kind::Validate)))
@@ -5294,6 +5362,7 @@ void file_menu(Ui &u, State &s)
         refresh(u, s);
     }
     RSR_TUT_CONTROL("rearmory.validate");
+    tip(u.project.empty() ? "Open a weapon first" : "Look for missing files, unknown settings and mods that do nothing");
     if (auto *t = arr(cf(u, "targets")); t && !t->Empty())
     {
         const ImVec2 a = ImGui::GetCursorScreenPos();
@@ -5419,13 +5488,15 @@ void module_bar(Ui &u, State &s)
     if (button(u, "Install to game", !u.project.empty() && !installing(u) && game, install))
         start_install(u, s);
     RSR_TUT_TARGET("rearmory.install");
-    tip(game ? "Shows what changes in the game first, then installs" : "Set the game folder in Settings");
+    tip(u.project.empty() ? "Open a weapon first"
+        : game            ? "Shows what changes in the game first, then installs"
+                          : "Set the game folder in Settings first");
     ImGui::SameLine();
     if (button(u, "Save as mod", !u.project.empty() && !running(u, Kind::Export), primary))
         if (auto out = pick(true); !out.empty())
             start(u, s, Kind::Export, "Save as mod", {"rearmory", "export", u.project, "--output", out}, out);
     RSR_TUT_TARGET("rearmory.export");
-    tip("Save into a new, empty folder");
+    tip(u.project.empty() ? "Open a weapon first" : "Save the weapon as a mod into a new, empty folder");
     ImGui::PopStyleVar();
     ImGui::EndChild();
 }
@@ -5487,7 +5558,7 @@ void install_strip(Ui &u, State &s)
         put(count, C(u, "strip_count"), std::to_string(file_count(files, "copy")), half);
         put(body, C(u, "text"), "files to copy", gap);
         put(count, C(u, "strip_count"), std::to_string(file_count(files, "identical")), half);
-        put(body, C(u, "text"), "identical", gap);
+        put(body, C(u, "text"), "already the same", gap);
         if (auto *m = rows(t, "mods"))
             for (auto &mod : m->GetArray())
             {
@@ -5502,7 +5573,7 @@ void install_strip(Ui &u, State &s)
             for (auto &err : e->GetArray())
                 say(C(u, "err"), vtext(&err));
         if (!canInstall && running(u, Kind::InstallDryReplace))
-            say(C(u, "dim"), "Checking whether replacing the installed copy clears this");
+            say(C(u, "dim"), "Checking whether replacing the installed copy solves this");
         if (canReplace)
         {
             const V *rf = obj(member(u.installReplace, "files"));
@@ -5573,7 +5644,7 @@ void status_bar(Ui &u)
     else if (!u.hasValid)
     {
         colour = C(u, "faint");
-        words = open_title(u) + " could not be checked";
+        words = open_title(u) + " was not checked yet";
     }
     else
     {
@@ -5847,7 +5918,7 @@ void bench(Ui &u, State &s, float cw, float h)
         radial_backdrop(u, "view", p, {p.x + cw, p.y + rest});
         const Job *load = job_of(u, Kind::Load), *scan = job_of(u, Kind::Workspace);
         const auto t = T(u, "message");
-        const std::string m = "Pick a weapon, or create or import one";
+        const std::string m = "Pick a weapon on the left, or make a new one";
         const float px = L(u, "message_pad_x"), py = L(u, "message_pad_y"), line = L(u, "message_line");
         /* the words stand on a dark plate over the painted bench */
         const float bw = load || scan ? std::min(cw, rest) : std::min(cw, plate::width(t, m) + 2 * px),

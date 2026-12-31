@@ -315,19 +315,49 @@ std::string package_key(const fs::path &path)
     return lower(path_text(ec ? path : absolute));
 }
 }
+std::string staged_changes(const PatchDocument &doc)
+{
+    std::string text;
+    const auto &fields = doc.fields();
+    for (std::size_t i = 0; i < fields.size(); ++i)
+        if (fields[i].changed)
+            text += std::to_string(i) + ' ' + std::to_string(fields[i].text.size()) + ' ' + fields[i].text;
+    return text;
+}
 bool unsaved(const App &a)
 {
     for (const auto &[path, doc] : a.documents)
-        if (doc->change_count() || doc->has_invalid_drafts())
+    {
+        if (doc->has_invalid_drafts())
             return true;
+        const auto saved = a.saved_changes.find(path);
+        if (doc->change_count() && (saved == a.saved_changes.end() || saved->second != staged_changes(*doc)))
+            return true;
+    }
     return false;
 }
 bool research_confirm_close(HWND owner)
 {
-    const auto *a = reinterpret_cast<App *>(GetWindowLongPtrW(owner, GWLP_USERDATA));
-    return !a || !unsaved(*a) ||
-           rsr::dialogs::message(owner, L"Discard staged package changes and close?", L"ReSearch", MB_YESNO | MB_ICONQUESTION) ==
-               IDYES;
+    auto *a = reinterpret_cast<App *>(GetWindowLongPtrW(owner, GWLP_USERDATA));
+    if (!a || !unsaved(*a))
+        return true;
+    const int answer = rsr::dialogs::message(owner, L"The changed packages are not saved. Save patched copies first?",
+                                             L"ReSearch", MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer != IDYES)
+        return answer == IDNO;
+    return universal_close_later(owner, [a, started = false]() mutable {
+        if (a->busy)
+            return CloseAnswer::Waiting;
+        if (!std::exchange(started, true))
+        {
+            a->closing_save = true;
+            save(*a, false);
+            if (a->busy)
+                return CloseAnswer::Waiting;
+        }
+        a->closing_save = false;
+        return unsaved(*a) ? CloseAnswer::Stopped : CloseAnswer::Done;
+    });
 }
 void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
 {

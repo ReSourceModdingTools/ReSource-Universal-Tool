@@ -120,7 +120,7 @@ class Merge(unittest.TestCase):
         import porting_core
 
         run = self.top / 'run'
-        kept = ['report.json', 'assets/a.dds', 'job_0000/assets/conversion.json', 'job_0000/model-conversion.json',
+        kept = ['report.json', 'assets/a.dds', 'provenance/project-0000.json', 'job_0000/assets/conversion.json', 'job_0000/model-conversion.json',
                 'source_inputs/batch/models/a.mdl', 'source_inputs/batch/models/a.vvd', 'source_inputs/batch/models/a.dx11.vtx',
                 'source_inputs/batch/.port-reports/source-evidence.json']
         gone = ['job_0001/assets/a.dds', 'source_cache/x/a.dds', 'target_cache/a.dds', 'export_1/a.bin', 'source_inputs/batch/materials/a.dds']

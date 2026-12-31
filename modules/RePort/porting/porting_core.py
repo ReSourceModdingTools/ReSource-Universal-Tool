@@ -1434,9 +1434,11 @@ def leave_for_merge(run, active):
     from resource_model.companions import companion_files
 
     run, sources = Path(run), Path(run) / 'source_inputs'
-    kept = {run / 'assets', sources, *(run / f'job_{index:04d}' for index, row in enumerate(active) if row['action'] == 'Convert model')}
-    for folder in [path for path in run.iterdir() if path.is_dir() and path not in kept]:
-        rut_scratch.remove(folder)
+    made = [*(run / f'job_{index:04d}' for index, row in enumerate(active) if row['action'] != 'Convert model'),
+            *(run / name for name in ('source_cache', 'target_cache', 'camo-source-assets')), *run.glob('export_*')]
+    for folder in made:
+        if folder.is_dir():
+            rut_scratch.remove(folder)
     files = [path for path in sources.rglob('*') if path.is_file()]
     models = {path for model in files if model.suffix.lower() == '.mdl' for path in (model, *companion_files(model))}
     for path in files:

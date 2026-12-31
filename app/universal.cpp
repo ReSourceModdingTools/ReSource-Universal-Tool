@@ -447,6 +447,9 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
         argv.push_back(L"--project");
         argv.push_back(wide(projectFile));
     }
+    // A run of the queue is in the job list however short it is, unless it only looks or keeps the project's records.
+    if (owner && owner->current.run && !owner->current.looks && !args.empty() && args.front() != "project")
+        argv.push_back(L"--queued");
     for (auto &a : args)
         argv.push_back(wide(a));
     std::wstring cmd;
@@ -1034,6 +1037,9 @@ void select_action(State &s, unsigned nextIndex)
         auto k = str(f, "key");
         // Systems outputs are separate destinations. A palette input is a list, not a model.
         if (s.page == GameSystemsPage && (k == "output" || k == "out" || k == "source" || k == "component"))
+            continue;
+        // The files go with you to the next task; the name of what the last one made does not.
+        if (k == "name")
             continue;
         if (known && s.values.contains(previous + k) && !s.values.contains(next + k))
             s.values[next + k] = s.values[previous + k];

@@ -39,7 +39,8 @@ static partial class StudioCompiler
                 remdl decompile --out DIR [--jobs N] [--vg FILE] [--phy FILE] [--modelname PATH] [--definebone]
                     [--mesh-only] [--no-collision] [--no-bvh] input.mdl|input.rmdl
                 Use --outputs rmdl,rrig,rseq on compile/append to select any combination of native outputs.
-                Add --animation-assets to compile/append with apex-s3 or both to also emit RRIG and RSEQ companions.
+                Add --animation-assets to compile/append with apex-s3 or both to also emit the RRIG and RSEQ companions
+                of a model that is not a $staticprop.
                 remdl compile-rig --out DIR [--jobs N] input.qc
                 remdl compile-animation --out DIR [--jobs N] input.qc
                 remdl decompile-animation --out DIR --rig input.rrig input.rseq
@@ -367,10 +368,12 @@ static partial class StudioCompiler
                 }));
                 files = selectedFiles;
             }
-            if (options.ContainsKey("--animation-assets") && !files.ContainsKey(".rrig"))
+            // Only what the model has: no rig with $staticprop, no sequences without $sequence.
+            if (options.ContainsKey("--animation-assets") && !asset.StaticProp && !files.ContainsKey(".rrig"))
             {
                 var combined = files.ToDictionary(item => item.Key, item => item.Value);
-                foreach (var item in EmitApexAnimationSources(name, asset, false)) combined.Add(item.Key, item.Value);
+                foreach (var item in EmitApexAnimationSources(name, asset, asset.Clips.Length == 0))
+                    combined.Add(item.Key, item.Value);
                 files = combined;
             }
             if (emitModel && options.ContainsKey("--collision-proxy") && asset.Collision is not null)

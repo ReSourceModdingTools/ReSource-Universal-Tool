@@ -228,7 +228,7 @@ CompanionDocument inspect_companion(const Package &p, const Asset &a)
         throw Error("Not a recognized companion asset");
     Reader r(p, a);
     CompanionDocument out;
-    out.name = a.name.empty() ? a.type + "/" + hex64(a.guid) : a.name;
+    out.name = a.name.empty() ? a.type + "/0x" + hex64(a.guid) : a.name;
     std::string details;
     if (a.type == "txls")
     {
@@ -435,7 +435,7 @@ ExportResult export_companion(const Package &p, const Asset &a)
     Reader r(p, a);
     ExportResult out;
     out.warnings = std::move(doc.warnings);
-    const auto stem = a.type + "/" + hex64(a.guid);
+    const auto stem = a.type + "/0x" + hex64(a.guid);
     if (a.type == "txan")
     {
         const auto count = r.v.u32(r.h + 16);

@@ -14,7 +14,8 @@ static partial class StudioCompiler
         DecodeApexBodyGroups(mdl, vg, bones).SelectMany(body => body.Options)
             .SelectMany(option => option.Corners).ToArray();
 
-    private static StudioBodyGroup[] DecodeApexBodyGroups(ModelInput mdl, ModelInput vg, StudioBone[] bones)
+    private static StudioBodyGroup[] DecodeApexBodyGroups(ModelInput mdl, ModelInput vg, StudioBone[] bones,
+        int lod = 0)
     {
         const int modelHeaderSize = 0x224;
         const int vgHeaderSize = 224;
@@ -47,10 +48,10 @@ static partial class StudioCompiler
         bool extended = (mdl.I32(0x9c) & 0x4000) != 0;
         if (lods.Length == 0)
             throw new InvalidDataException("Apex Season 3 VG contains no LODs.");
-        int lodMeshCount = lods.U16(2);
+        int lodMeshCount = lods.U16(vgLodSize * lod + 2);
         if (lodMeshCount == 0)
             throw new InvalidDataException("Apex Season 3 VG LOD contains no meshes.");
-        ModelInput lodMeshes = meshes.Slice(lods.U16(0) * vgMeshSize, lodMeshCount * vgMeshSize);
+        ModelInput lodMeshes = meshes.Slice(lods.U16(vgLodSize * lod) * vgMeshSize, lodMeshCount * vgMeshSize);
 
         StudioMaterialInfo[] materials = DecodeApexMaterialInfo(mdl) ?? [];
         var (skinWidth, families, skinStart) = ReadApexSkinTable(mdl, materials.Length);
@@ -120,15 +121,19 @@ static partial class StudioCompiler
         }
 
         if (seenMeshes.Count != lodMeshCount)
-            throw new InvalidDataException("RMDL mesh mapping does not cover the companion VG's LOD0.");
-        if (totalCorners == 0)
+            throw new InvalidDataException($"RMDL mesh mapping does not cover LOD {lod} of the companion VG.");
+        if (totalCorners == 0 && lod == 0)
             throw new InvalidDataException("Apex Season 3 model contains no LOD0 triangles.");
-        if (lods.Length > vgLodSize)
-            Console.Error.WriteLine("Apex Season 3 export uses LOD0.");
-        if ((usedLayoutFlags & (ApexOtherUvFormats | ApexVertexColor)) != 0)
+        if (lod == 0 && (usedLayoutFlags & (ApexOtherUvFormats | ApexVertexColor)) != 0)
             Console.Error.WriteLine(
                 "Apex Season 3 export preserves primary UVs. SMD omits additional UVs and vertex colors.");
         return bodies;
+    }
+
+    private static float[] ApexLodDistances(ModelInput vg)
+    {
+        ModelInput lods = ApexVgSection(vg, 112, 8);
+        return Enumerable.Range(0, lods.Length / 8).Select(i => lods.F32(8 * i + 4)).ToArray();
     }
 
     private static ModelInput ApexVgSection(ModelInput vg, int offset, int stride)

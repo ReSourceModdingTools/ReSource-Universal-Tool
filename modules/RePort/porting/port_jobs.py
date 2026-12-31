@@ -102,6 +102,8 @@ class JobKeys:
             data['model'] = {
                 k: v for k, v in self.options.items() if k.startswith('model_') or k == 'animation_projects'
             }
+            if row.get('_surfaces'):
+                data['surfaces'] = {name: _sha(path) for name, path in row['_surfaces'].items()}
             if self.external is None:
                 from resource_model.surface_catalog import load_surface_catalog
 

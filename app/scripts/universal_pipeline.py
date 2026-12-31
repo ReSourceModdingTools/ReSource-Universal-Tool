@@ -891,7 +891,7 @@ class WorkerLifetime:
                 pass
 
 
-def execute(job, host, project, timeout, cancel=None):
+def execute(job, host, project, timeout, cancel=None, cache_mode='auto'):
     output = path(job['output'])
     args = job['args']
     indices = [i for i, a in enumerate(args) if a in OUTPUTS]
@@ -937,6 +937,8 @@ def execute(job, host, project, timeout, cancel=None):
     with log.open('wb') as stream:
         environment = os.environ.copy()
         environment['RESOURCE_UNIVERSAL_CPU_HINT'] = str(job.get('cpu_hint', 1))
+        if cache_mode != 'auto':  # the job itself looks for an earlier result too
+            environment['RESOURCE_STAGE_CACHE'] = cache_mode
         child = subprocess.Popen(
             [
                 sys.executable,
@@ -1075,7 +1077,7 @@ def run(plan, project, host, *, workers='auto', timeout=None, runner=None, cache
             )
             job['output'] = str(destination)
             job['args'] = [str(destination) if a == old else a for a in job['args']]
-        result = (runner or (lambda item: execute(item, host, project, timeout, cancel)))(job)
+        result = (runner or (lambda item: execute(item, host, project, timeout, cancel, cache_mode)))(job)
         result.setdefault('cache', 'rerun')
         if result.get('exit') == 0:
             with graph.query(project) as view:

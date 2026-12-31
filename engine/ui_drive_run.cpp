@@ -430,7 +430,7 @@ class Run
         else
         {
             if (!process || !alive())
-                throw Fail("RUT is not running");
+                throw Fail(process ? ended() : "RUT is not running");
             try
             {
                 talk(text_at(step, "in") == "editor", step, result, timeout);

@@ -444,7 +444,8 @@ void studio_qc_pane(State &s, const V &action, ImVec2 size)
         {
             auto &document = studio_qc_document(path);
             ImGui::PushID(path.c_str());
-            auto label = path_text(path_utf8(path).filename()) + (document.dirty ? " *" : "");
+            // The part after ### is the tab's ID: it stays the same when the mark of unsaved edits comes and goes.
+            const auto label = path_text(path_utf8(path).filename()) + (document.dirty ? " *" : "") + "###document";
             if (ImGui::BeginTabItem(label.c_str(), nullptr,
                                     workflow.openDocument == path ? ImGuiTabItemFlags_SetSelected : 0))
             {

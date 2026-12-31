@@ -114,6 +114,8 @@ void edited()
 {
     ++projectRevision;
     validationDue = seconds() + 0.25;
+    if (state.IsObject() && state.HasMember("contents"))
+        state["contents"].SetString(""); /* of the list before this edit; the check that is due finds the new one */
 }
 /* RePackage UI: structRev changes when entries, inspection or package data change (rebuilds derived views). */
 std::vector<std::string> pendingAdd; /* adds that arrived while the engine was busy (drops, ReSearch Pack) */
@@ -1954,13 +1956,13 @@ void pk_save()
     if (!p.empty())
         run("save", {}, p[0]);
 }
-/* An edit that was not checked yet counts: "contents" does not hold it. */
+/* "contents" is empty from an edit until its check, also in the session of the next start, so that counts. */
 bool pk_unsaved()
 {
     const auto saved = get(state, "savedContents");
     if (saved.empty()) /* never saved or opened */
         return state.HasMember("entries") && state["entries"].IsArray() && !state["entries"].Empty();
-    return validationProcess || validationDue >= 0 || saved != get(state, "contents");
+    return saved != get(state, "contents");
 }
 /* Every way to replace the list comes through here. True when it may go now; after Save it goes on by itself. */
 bool pk_leave_list(const std::string &action, const std::string &path)
@@ -2066,6 +2068,7 @@ void pk_sync_session()
             auto &a = state.GetAllocator();
             state.RemoveMember("savedContents");
             state.AddMember("savedContents", Value(mark.c_str(), a), a);
+            write(stateFile, json(state)); /* the program wrote the session without it */
         }
     }
     if (workerAction == "open" || workerAction == "new")
@@ -2183,8 +2186,19 @@ void pk_register_palette()
 void pk_keys()
 {
     auto &io = ImGui::GetIO();
-    if (io.WantTextInput || !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+    if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
         return;
+    if (io.WantTextInput)
+    {
+        /* A field writes every letter into the list at once, so these work from inside it. The text of the Advanced
+           page is only taken over by its own button. */
+        const bool command = io.KeyCtrl && !io.KeyShift && !io.KeyAlt &&
+                             (ImGui::IsKeyPressed(ImGuiKey_B, false) || ImGui::IsKeyPressed(ImGuiKey_N, false) ||
+                              ImGui::IsKeyPressed(ImGuiKey_O, false) || ImGui::IsKeyPressed(ImGuiKey_S, false));
+        if (!command || pk().rightTab == 1)
+            return;
+        ImGui::ClearActiveID();
+    }
     auto press = [](ImGuiKey k) {
         return ImGui::IsKeyPressed(k, false);
     };
@@ -3178,6 +3192,8 @@ void draw_embedded(const fs::path &base)
             state.AddMember("version", 8, a);
         if (!state.HasMember("keepDevOnly"))
             state.AddMember("keepDevOnly", true, a);
+        if (!state["entries"].Empty() && get(state, "contents").empty())
+            validationDue = seconds(); /* RUT was closed before the last edit was checked */
         initialized = true;
     }
     if (captureRequested && !captureQueued)

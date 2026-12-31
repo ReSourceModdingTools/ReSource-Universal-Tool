@@ -329,7 +329,7 @@ ModelPreview parse_component_model(std::span<const std::uint8_t> bytes, const Tf
         return external;
     };
     const auto vvdBytes = payload(432, 448, companions.vvd, ".vvd");
-    const auto vtxBytes = payload(428, 444, companions.vtx, ".vtx/.dx90.vtx");
+    const auto vtxBytes = payload(428, 444, companions.vtx, ".vtx (.dx11.vtx, .dx90.vtx)");
     View v{vvdBytes}, x{vtxBytes};
     v.require(0, 64);
     x.require(0, 36);
@@ -659,9 +659,8 @@ ModelPreview preview_tf2_model(const Package &p, const Asset &a, Bytes *source_o
     Bytes vtx, vvd, vvc;
     if (tf1 || !v.u32(444))
     {
-        vtx = extract_member(p, name + ".dx90.vtx");
-        if (vtx.empty())
-            vtx = extract_member(p, name + ".vtx");
+        for (std::size_t i = 0; vtx.empty() && i < kStripFileSuffixes.size(); ++i)
+            vtx = extract_member(p, name + std::string(kStripFileSuffixes[i]));
     }
     if (tf1 || !v.u32(448))
         vvd = extract_member(p, name + ".vvd");
@@ -682,7 +681,7 @@ ModelPreview preview_tf2_model_file(const fs::path &path)
         v.require(0, 460);
     auto stem = path;
     stem.replace_extension();
-    auto companion = [&](std::wstring_view extension) {
+    auto companion = [&](std::string_view extension) {
         auto candidate = stem;
         candidate += extension;
         if (!fs::is_regular_file(candidate))
@@ -692,14 +691,13 @@ ModelPreview preview_tf2_model_file(const fs::path &path)
     Bytes vtx, vvd, vvc;
     if (tf1 || !v.u32(444))
     {
-        vtx = companion(L".dx90.vtx");
-        if (vtx.empty())
-            vtx = companion(L".vtx");
+        for (std::size_t i = 0; vtx.empty() && i < kStripFileSuffixes.size(); ++i)
+            vtx = companion(kStripFileSuffixes[i]);
     }
     if (tf1 || !v.u32(448))
-        vvd = companion(L".vvd");
+        vvd = companion(".vvd");
     if ((v.u32(tf1 ? 152 : 156) & 0x3000000) && (tf1 || !v.u32(452)))
-        vvc = companion(L".vvc");
+        vvc = companion(".vvc");
     return parse_tf2_model_preview(mdl, {vtx, vvd, vvc});
 }
 }

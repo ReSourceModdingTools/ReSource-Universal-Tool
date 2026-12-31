@@ -273,8 +273,8 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
                 # A face point may move by one budget while its decoded
                 # distance to the source support stays within one budget.
                 # A bevel has no target face, so never project across it.
-                limit = budget * (2 if i < face_count else 1)
-                if j not in referenced or cut > limit * lengths[i]:
+                allowed = budget * (2 if i < face_count else 1)
+                if j not in referenced or cut > allowed * lengths[i]:
                     raise CollisionError(
                         'Collision section face/bevel plane cuts the reconstructed convex hull within source precision'
                     )

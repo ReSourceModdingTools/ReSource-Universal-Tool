@@ -709,7 +709,9 @@ struct ModelGpu
     }
     void initialize(ID3D11Device *device, const ModelPreview &model)
     {
-        if ((model.vertices.empty() && model.bones.empty()) || model.vertices.size() > kGpuReferenceLimit ||
+        if (model.vertices.empty() && model.bones.empty())
+            throw Error("There is nothing to show. The model has no mesh and no bones");
+        if (model.vertices.size() > kGpuReferenceLimit ||
             model.indices.size() > kGpuReferenceLimit ||
             (!model.vertices.empty() && (model.indices.empty() || model.submeshes.empty())) ||
             model.bones.size() > kGpuReferenceLimit)

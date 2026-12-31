@@ -652,8 +652,8 @@ RSR_TUTORIAL("rearmory.preview", "rearmory", "The model view", "Look at the weap
         .target("rearmory.bloom")
         .missing("Click View at the top right of the model view. Bloom is in the menu.");
     weapon_step(t, "Take the model to ReMDL",
-                "Open in ReMDL opens the model file in the model module, where you can change it. It works when "
-                "the model is a loose file, as it is here. It is dim for models inside game packages.")
+                "Open in ReMDL opens the model file in the model module, where you can change it. A model "
+                "inside the game packages is copied out first, and ReMDL opens the copy.")
         .open("rearmory.show", "page=weapon;menu=view")
         .target("rearmory.open_remdl")
         .missing("Click View at the top right of the model view. Open in ReMDL is in the menu.");

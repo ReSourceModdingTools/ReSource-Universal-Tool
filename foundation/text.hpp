@@ -17,6 +17,12 @@ enum class TextKind
     literal,
     directive
 };
+// How unquoted words are read: script code, or KeyValues, where the first word of a line names a value or a block.
+enum class TextSyntax
+{
+    script,
+    keyvalues
+};
 struct TextSpan
 {
     std::size_t begin = 0, end = 0;
@@ -24,6 +30,6 @@ struct TextSpan
 };
 // Offsets use wchar_t units, matching Windows RichEdit UTF-16 positions.
 // A lexical preview utility, not a source compiler or JSON validator.
-std::vector<TextSpan> highlight_text(std::wstring_view text);
+std::vector<TextSpan> highlight_text(std::wstring_view text, TextSyntax syntax = TextSyntax::script);
 void test_text();
 }

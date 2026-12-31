@@ -10,9 +10,10 @@ void need(bool condition, const char *text)
     if (!condition)
         throw Error(std::string("Text lexer: ") + text);
 }
-void exact(std::wstring_view source, const std::vector<std::pair<std::wstring_view, TextKind>> &expected)
+void exact(std::wstring_view source, const std::vector<std::pair<std::wstring_view, TextKind>> &expected,
+           TextSyntax syntax = TextSyntax::script)
 {
-    const auto spans = highlight_text(source);
+    const auto spans = highlight_text(source, syntax);
     need(spans.size() == expected.size(), "span count");
     std::size_t end = 0;
     for (std::size_t i = 0; i < spans.size(); ++i)
@@ -28,6 +29,20 @@ void exact(std::wstring_view source, const std::vector<std::pair<std::wstring_vi
 }
 void test_text()
 {
+    exact(L"#base \"a.txt\"\nWeaponData\n{\n\t// Info\n\tfire_mode offhand\n\tregen 1.5\n\t\"name\" \"#X\"\n\tMods { a { \"b\" \"*2\" } }\n}",
+          {{L"#base \"a.txt\"", TextKind::directive},
+           {L"WeaponData", TextKind::type},
+           {L"// Info", TextKind::comment},
+           {L"fire_mode", TextKind::property},
+           {L"regen", TextKind::property},
+           {L"1.5", TextKind::number},
+           {L"\"name\"", TextKind::property},
+           {L"\"#X\"", TextKind::string},
+           {L"Mods", TextKind::type},
+           {L"a", TextKind::type},
+           {L"\"b\"", TextKind::property},
+           {L"\"*2\"", TextKind::string}},
+          TextSyntax::keyvalues);
     using K = TextKind;
     exact(L"global function Test( int count = 12 ) { return true }", {{L"global", K::keyword},
                                                                       {L"function", K::keyword},

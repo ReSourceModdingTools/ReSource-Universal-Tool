@@ -1,4 +1,5 @@
 #pragma once
+#include "foundation/text.hpp"
 #include "imgui.h"
 #include <cstddef>
 #include <string>
@@ -17,6 +18,7 @@ struct CodeSpan
 struct CodeCache
 {
     std::string source;
+    TextSyntax syntax = TextSyntax::script;
     std::vector<std::size_t> lines;
     std::vector<CodeSpan> spans;
 };
@@ -59,6 +61,7 @@ struct CodeAssistState
 };
 struct CodeEditor
 {
+    TextSyntax syntax = TextSyntax::script; // what the text is, for its colours
     CodeCache cache;
     std::vector<CodeMark> marks; // sorted or not; drawn when visible
     std::vector<CodeLineMark> line_marks;

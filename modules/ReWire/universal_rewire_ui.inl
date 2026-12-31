@@ -1201,6 +1201,7 @@ void editor_pane(Ui &u, State &s, float h)
     refs::mark_notes(*d);
     mark_lines(u, *d); // last, so a compile error keeps its colour
     e.assist = refs::assist_for(*d);
+    e.syntax = refs::language_of(d->doc.path) == "keyvalues" ? TextSyntax::keyvalues : TextSyntax::script;
     ImGui::PushID(path_text(d->doc.path, false).c_str());
     RSR_TUT_TARGET_RECT("rewire.editor", ImGui::GetCursorScreenPos(),
                         ImVec2(ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x,

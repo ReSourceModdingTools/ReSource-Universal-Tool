@@ -1180,7 +1180,7 @@ def _tint_vtf(path, tint, cancel=None):
     header[:4] = b'DDS '
     struct.pack_into('<7I', header, 4, 124, 0x2100F, info['height'], info['width'], info['width'] * 4, 0, info['mips'])
     struct.pack_into('<II4s', header, 76, 32, 4, b'DX10')
-    struct.pack_into('<I', header, 108, 0x401008)
+    struct.pack_into('<I', header, 108, 0x401008 if info['mips'] > 1 else 0x1000)
     struct.pack_into('<5I', header, 128, 29, 3, 0, 1, 0)
     return bytes(header) + b''.join(reversed(levels))
 

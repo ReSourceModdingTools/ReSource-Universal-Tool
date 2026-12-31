@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
 import rut_job_log  # noqa: E402
+from vtf_mips import drawn_mips  # noqa: E402
 
 
 from pathlib import Path
@@ -1071,7 +1072,8 @@ TEXTURE_SLICES = 0xFF  # a Season 3 texture stores its slice count in 1 byte
 
 
 def inspect_vtf(path):
-    """The images of a VTF: frames x faces images per mip, each depth slices deep; sizes are those of 1 image."""
+    """The images of a VTF: frames x faces images per mip, each depth slices deep; sizes are those of 1 image.
+    Only the mips the game draws are given."""
     with Path(path).open('rb') as stream:
         h = stream.read(96)
     if len(h) < 65 or h[:4] != b'VTF\0':
@@ -1137,6 +1139,8 @@ def inspect_vtf(path):
         raise ValueError('VTF image data is truncated or overlaps the header.')
     if depth > 1 and fmt in VTF_BLOCKS and VTF_BLOCKS[fmt][0] in {b'ATI1', b'ATI2'}:
         raise ValueError('Season 3 has no volume texture in this block compressed format; nothing was converted.')
+    drawn = drawn_mips(flags, mips)
+    offset += sum(sizes[drawn:]) * frames * faces  # a VTF stores its mips smallest first
     return dict(
         version=f'{major}.{minor}',
         width=width,
@@ -1146,9 +1150,9 @@ def inspect_vtf(path):
         faces=faces,
         cube=cube,
         fmt=fmt,
-        mips=mips,
+        mips=drawn,
         offset=offset,
-        sizes=sizes,
+        sizes=sizes[:drawn],
     )
 
 

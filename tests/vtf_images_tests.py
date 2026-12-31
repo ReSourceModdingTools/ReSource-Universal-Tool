@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts')]
 import porting_core  # noqa: E402
 from port_vtf_atlas import _decode_bc_python  # noqa: E402
+from vtf_mips import NOMIP  # noqa: E402
+
+sys.path.append(str(ROOT / 'modules/RePort/porting/shader_tool/converter-prototype'))
+from import_spline_vmt import vtf_to_dds  # noqa: E402
 
 PIXEL_BYTES = {0: 4, 1: 4, 2: 3, 3: 3, 8: 1, 12: 4, 24: 8}
 BLOCK_BYTES = {13: 8, 14: 16, 15: 16, 20: 8, 34: 16, 35: 8}
@@ -23,13 +27,13 @@ def extent(fmt, width, height):
     return width * height * PIXEL_BYTES[fmt]
 
 
-def vtf(fmt, width, height, mips, frames=1, cube=False, depth=1, faces=None, minor=5, first=0, tail=b''):
+def vtf(fmt, width, height, mips, frames=1, cube=False, depth=1, faces=None, minor=5, first=0, tail=b'', flags=0):
     """A VTF whose every byte differs from its neighbours, and its images as {(frame, face, slice, mip): bytes}."""
     header = {0: 64, 1: 64, 2: 80}.get(minor, 88)
     head = bytearray(header)
     head[:4] = b'VTF\0'
     struct.pack_into('<III', head, 4, 7, minor, header)
-    struct.pack_into('<HHIHH', head, 16, width, height, 0x4000 if cube else 0, frames, first)
+    struct.pack_into('<HHIHH', head, 16, width, height, flags | (0x4000 if cube else 0), frames, first)
     struct.pack_into('<I', head, 52, fmt)
     head[56] = mips
     struct.pack_into('<IBB', head, 57, 0xFFFFFFFF, 0, 0)
@@ -82,7 +86,8 @@ def compare(case, source, images, folder):
                         seen.add((frame, face, z, mip))
         case.assertEqual(at, len(data), source)
         found.append(dds)
-    case.assertEqual(seen, {key for key in images if key[1] < 6})
+    case.assertEqual(seen, {key for key in images if key[1] < 6 and key[3] < info['mips']})
+    case.assertEqual(info['mips'], 1 if source.read_bytes()[21] & 1 else max(key[3] for key in images) + 1)
     return found
 
 
@@ -130,6 +135,16 @@ class VtfImages(unittest.TestCase):
         self.assertIn('RGBA8', note)
         found, _ = self.check(0, 4, 4, 3, depth=4, frames=3)
         self.assertEqual(len(found), 3)
+
+    def test_a_texture_the_game_draws_without_mips_gets_none(self):
+        """NOMIP: a color ramp with mips is read from the small ones where the brightness jumps, in blocks of pixels."""
+        for make in (dict(), dict(frames=3), dict(cube=True), dict(cube=True, faces=7, minor=4), dict(depth=4)):
+            (dds, *_), _ = self.check(0, 16, 16, 5, flags=NOMIP, **make)
+            self.assertEqual(dds.mips, 1)
+        data, images = vtf(13, 256, 16, 9, flags=NOMIP)
+        dds = vtf_to_dds(data)
+        self.assertEqual((struct.unpack_from('<I', dds, 28)[0], dds[148:]), (1, images[0, 0, 0, 0]))
+        self.assertEqual(struct.unpack_from('<I', vtf_to_dds(vtf(13, 256, 16, 9)[0]), 28)[0], 9)
 
     def test_a_cut_file_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:

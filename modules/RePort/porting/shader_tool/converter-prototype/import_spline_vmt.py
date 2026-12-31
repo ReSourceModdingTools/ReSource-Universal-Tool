@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
 from rut_scratch import TemporaryDirectory  # noqa: E402
+from vtf_mips import drawn_mips  # noqa: E402
 
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_vmt import base_texture_reference, card_channels, parse_spritecard, texture_transform
@@ -237,7 +238,7 @@ def original_texture(vmt, relative):
 
 @rut_job_log.tracked('texture', name=lambda data, name='VTF', **k: name, note=lambda data, *a, **k: rut_job_log.dds(data))
 def vtf_to_dds(data, *, alpha_as_red=False, name='VTF'):
-    """Rewrap original static mip payloads in the target texture encoding. name: what the job log calls it."""
+    """Rewrap the original static mip payloads the game draws in the target texture encoding. name: what the job log calls it."""
     if len(data) < 63 or data[:4] != b"VTF\0":
         raise ValueError("Expected a bounded VTF header.")
     major, minor = struct.unpack_from('<II', data, 4)
@@ -318,8 +319,10 @@ def vtf_to_dds(data, *, alpha_as_red=False, name='VTF'):
             mip = bytes(rgba)
         smallest_first.append(mip)
         position += size
+    mip_count = drawn_mips(flags, mip_count)
+    smallest_first = smallest_first[-mip_count:]
 
-    # DDS DX10, Texture2D, one layer. Preserve alpha and all mip bytes.
+    # DDS DX10, Texture2D, one layer. Preserve alpha and all bytes of the drawn mips.
     mip_flags = 0x20000 if mip_count > 1 else 0
     mip_caps = 0x400008 if mip_count > 1 else 0
     image_flags = 0x81007 if block_bytes else 0x100F

@@ -255,7 +255,7 @@ class Catalog(unittest.TestCase):
 class SharedBank(unittest.TestCase):
     """2 mods can bring 1 sound bank. The later one may replace it only when it has every sound of the earlier one."""
 
-    def claims(self, installed, new):
+    def claims(self, installed, new, receipt=None, again=False, stock=()):
         with tempfile.TemporaryDirectory() as folder:
             game, output = Path(folder, 'game'), Path(folder, 'output')
             for root, events in ((game, installed), (output, new)):
@@ -264,8 +264,9 @@ class SharedBank(unittest.TestCase):
                 for name in ('shared_audio.mbnk', 'shared_audio.mbnk_digest', 'shared_audio_stream.mstr'):
                     (ship / name).write_text(' '.join(events))
             read = lambda bank: set(Path(bank).read_text().split()) if Path(bank).is_file() else set()
-            with mock.patch.object(bundled.mod_banks, 'replaced_events', read):
-                return bundled._claims(game, 'any', output, {})
+            with mock.patch.object(bundled.mod_banks, 'replaced_events', read), \
+                    mock.patch.object(bundled.mod_banks, 'stock_banks', lambda game: list(stock)):
+                return bundled._claims(game, 'any', output, receipt or {}, again)
 
     def test_a_bank_that_keeps_every_event_replaces_the_installed_one(self):
         self.assertEqual(3, len(self.claims(['a', 'b'], ['a', 'b', 'c'])))
@@ -273,6 +274,16 @@ class SharedBank(unittest.TestCase):
     def test_a_bank_that_loses_an_event_is_refused(self):
         with self.assertRaises(ValueError):
             self.claims(['a', 'b'], ['b', 'c'])
+
+    def test_a_bank_from_before_the_records_is_the_installed_mods_own(self):
+        self.assertEqual(3, len(self.claims(['a', 'b'], ['b', 'c'], again=True)))
+
+    def test_a_bank_of_the_game_or_of_another_mod_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.claims(['a', 'b'], ['b', 'c'], again=True, stock=['shared_audio'])
+        other = {'other': {'files': {'audio/ship/shared_audio.mbnk': 'x'}}}
+        with self.assertRaises(ValueError):
+            self.claims(['a', 'b'], ['b', 'c'], again=True, receipt=other)
 
 
 class ProjectHistory(unittest.TestCase):

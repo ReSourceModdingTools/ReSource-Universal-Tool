@@ -6,6 +6,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [Prompts: around the window](#prompts-around-the-window)
 - [Prompts: make your first prompt](#prompts-make-your-first-prompt)
 - [Prompts: prompts, hold and actions](#prompts-prompts-hold-and-actions)
 - [Prompts: try it in the preview](#prompts-try-it-in-the-preview)
@@ -14,6 +15,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [Prompts: find and fix problems](#prompts-find-and-fix-problems)
 - [Prompts: save, make the mod and install](#prompts-save-make-the-mod-and-install)
 - [Prompts: the Flow view](#prompts-the-flow-view)
+- [ReDirect: around the window](#redirect-around-the-window)
 - [ReDirect: place things in the scene](#redirect-place-things-in-the-scene)
 - [ReDirect: tracks and clips](#redirect-tracks-and-clips)
 - [ReDirect: timing and markers](#redirect-timing-and-markers)
@@ -21,6 +23,21 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReDirect: models and animations](#redirect-models-and-animations)
 - [ReDirect: camera, sound and effects](#redirect-camera-sound-and-effects)
 - [ReDirect: check, save and install](#redirect-check-save-and-install)
+
+## Prompts: around the window
+
+What the "Prompts" tab makes and what each part shows.
+
+1. **What an interactable is.** An interactable is an object in a map that a player can use, such as a door, a switch or a console. When the player walks up to it, a short text shows a key and what it does. Pressing that key makes something happen. The text is called the prompt.
+2. **What the Prompts tab makes.** Here you write the prompt, choose the key press and choose what happens. RUT then writes the script files for you. A script is a text file with instructions the game runs. The result is a mod for Apex Season 3, which is a folder of added files that the game loads. ReConnect is the old name of this tab.
+3. **The list.** Every object with a prompt has a row here. The keys at the right end show how it is used, for example E for a press and Hold E for a hold. Click a row to load its settings and its picture.
+4. **The picture.** The black area shows the prompt as the player would see it, drawn with the game's own screen layout. That layout is read from your game files. If no game folder is set in Settings, a message appears here instead.
+5. **The controls under the picture.** Use these to try the prompt without starting the game: a use key, an alternate key and how far away the player stands. See [try it in the preview](#prompts-try-it-in-the-preview).
+6. **The settings panel.** All settings of the selected prompt are here, on 3 tabs. Action sets what the player reads and what happens. Who can use it sets who, how close and how often. Placement sets which object it belongs to.
+7. **The generated scripts.** Show scripts opens the text that RUT writes for you. It updates shortly after each change. You never have to edit it, but you can read it or copy a part.
+8. **Checks and the Event log.** RUT tests your work after every change. The line at the bottom shows the first problem, and a click on it goes to the prompt that has it. More opens the Event log: every problem, then what you did and what happened in the picture, newest first.
+9. **2 views of the same work.** Stage shows a large picture with the settings beside it. Flow shows each key press as a row of connected steps. Both edit the same document, so use the one you prefer.
+10. **The top bar.** File holds everything about the document: new, open, save, validate and the mod's name. Widget and Game RUI are the other 2 tabs of ReInterface. Install to game and Save as mod are on the right.
 
 ## Prompts: make your first prompt
 
@@ -157,6 +174,22 @@ See and edit each key press as a row of steps.
 8. **The other settings.** Who can use it is under the step, with the settings you need most. Placement and the rest are in the Stage view.
 9. **Checks in Flow.** A step with a problem has a red or orange edge. The bottom line shows the first problem.
 10. **Back to Stage.** Click Stage. You can switch views at any time without losing anything.
+
+## ReDirect: around the window
+
+The view, the timeline and the settings of a scene.
+
+1. **What ReDirect makes.** A scripted scene is a short piece of action planned in advance: a crate slides, someone speaks, the camera moves. You plan it on a timeline, as in a video editor. RUT then turns it into a mod, which is a folder of files the game can load.
+2. **The view.** This is the scene in 3D. An object without a model is shown as a box with its name and an arrow for the direction it faces. Click an object to select it.
+3. **The timeline.** Time runs from left to right. Each row is a track, the list of things 1 object does. Each block on a row is a clip, which is 1 action with a start and a length.
+4. **The playhead.** The vertical line is the playhead. It marks the moment shown in the view. Click on the ruler to see any other moment of the scene.
+5. **Play the scene.** Click the play button. Play runs the scene from the playhead. The same button pauses it, and the playhead stays where it stopped.
+6. **The side panel.** The panel on the right shows what is selected and its settings. It also shows Add, the list of problems and the mod settings when you open them.
+7. **Scene settings.** Open the File menu and choose Scene settings. With nothing selected, the panel shows the settings of the whole scene. Clicking empty space in the view also takes you there.
+8. **Length and start.** Duration (seconds) is how long the scene lasts. Frames per second is how finely each second is divided. Starts decides what begins the scene: a mod script, the map loading, someone entering a trigger volume, or a player spawning.
+9. **The status.** Click the status to see the list of problems. The status tells you whether anything is wrong with the scene. Ready means no errors were found.
+10. **Help while you work.** Rest the mouse on a button to read what it does. The File menu shows the keyboard shortcuts for many actions. Right-click a clip or a track name to see what you can do with it.
+11. **Start your own scene.** ReDirect opens with an empty scene. New scene in the File menu starts another one, New scene on a map shows a map behind it, so you can place things where they belong, and Open loads one you saved. Open a map adds a map to the scene you have open. Both map choices need a map file.
 
 ## ReDirect: place things in the scene
 

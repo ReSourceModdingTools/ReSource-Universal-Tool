@@ -10,10 +10,12 @@ Step by step, for each part of RUT:
 
 | Page | What you can do |
 |---|---|
+| [First start and the main window](steps/getting-started.md) | Start RUT, and find modules, commands and the job log |
 | [Making maps](steps/maps.md) | Build, light and test a map in ReBuild |
 | [Finding and exporting](steps/find-and-export.md) | Find an asset and take it out |
 | [Porting](steps/porting.md) | Bring assets from other games to Season 3 |
 | [Packages and mods](steps/packages-and-mods.md) | Make RPAKs, and install mods |
+| [Mods that come with RUT](steps/bundled-mods.md) | Install the mods made from Titanfall 1 and Titanfall 2 |
 | [Models](steps/models.md) | Models and animations |
 | [Materials](steps/materials.md) | Materials and textures |
 | [Effects](steps/effects.md) | Particle effects |
@@ -23,6 +25,7 @@ Step by step, for each part of RUT:
 | [Interactions and scenes](steps/interactions-and-scenes.md) | Buttons, events and scripted scenes |
 | [Projects and settings](steps/projects-and-settings.md) | Projects, folders and options |
 | [Finding out what is wrong](steps/diagnostics.md) | Look into a crash or an error |
+| [Command line](command-line.md) | Run RUT without its window, and write networking scripts with ReSync |
 
 [Controls and shortcuts](controls.md) has every key, in RUT and in the game.
 
@@ -54,6 +57,8 @@ Step by step, for each part of RUT:
 | [Callback functions](lists/callback-functions.md) | Functions that tell you when something happens |
 | [Constants](lists/constants.md) | Fixed names and their numbers |
 | [Playlist settings](lists/playlist-settings.md) | Every setting of a playlist |
+| [Commands](lists/commands.md) | Every command of RUT with its options |
+| [Mods that come with RUT](lists/bundled-mods.md) | What each mod does and needs |
 
 ## NPC Intellect
 

@@ -6,10 +6,12 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [ReWire: open, edit and save scripts](#rewire-open-edit-and-save-scripts)
 - [ReWire: find and replace in 1 script](#rewire-find-and-replace-in-1-script)
 - [ReWire: search a whole folder](#rewire-search-a-whole-folder)
 - [ReWire: check scripts with Compile](#rewire-check-scripts-with-compile)
 - [ReWire: unsaved work and changed files](#rewire-unsaved-work-and-changed-files)
+- [ReArmory: around the window](#rearmory-around-the-window)
 - [ReArmory: weapons and workspaces](#rearmory-weapons-and-workspaces)
 - [ReArmory: weapon values](#rearmory-weapon-values)
 - [ReArmory: mods and attachments](#rearmory-mods-and-attachments)
@@ -17,6 +19,32 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReArmory: the model view](#rearmory-the-model-view)
 - [ReArmory: models and sounds](#rearmory-models-and-sounds)
 - [ReArmory: check, export and install](#rearmory-check-export-and-install)
+
+## ReWire: open, edit and save scripts
+
+Open a folder, change a script and save it.
+
+1. **What ReWire is.** ReWire edits game scripts. A script is a plain text file with instructions the game follows, such as what happens when a player scores. By changing scripts, a mod can change the rules of the game. A mod is a folder of changed or added files.
+2. **The script language.** The scripts are written in a language called Squirrel. Script files end in .nut or .gnut. Files ending in .rson are also text: they are lists the game reads, for example of the scripts to load. ReWire opens all 3.
+3. **Open a script folder.** ReWire works on 1 folder at a time, usually the folder of your mod. Open folder lets you choose it, and ReWire remembers it for next time.
+4. **The open folder.** The name of the open folder is shown here. Rest the mouse on it to see its full location on your computer.
+5. **The file list.** This list shows every script in the open folder and its subfolders. Folders whose names start with a dot are left out. Click a folder to open or close it.
+6. **Open a script.** Click a file name to open the script.
+7. **The editor.** This is the script. Colours tell comments, language words, numbers and quoted text apart, which makes mistakes easier to spot. They are only a reading aid and are not saved in the file.
+8. **Line numbers.** Every line has a number on its left. Error messages name a line, so the numbers help you find the right place. Lines that start with 2 slashes are comments, which are notes for people that the game skips.
+9. **Read a function.** A function is a named group of instructions. The lines between its curly braces run when a script calls it by name. The word global makes a function usable from other scripts.
+10. **Change something.** Click in the code and type, as in any text editor. Nothing is written to the file yet.
+11. **Editing keys.** Drag the mouse to select text. Ctrl+C copies, Ctrl+X cuts, Ctrl+V pastes and Ctrl+A selects everything. Ctrl+Z undoes what you typed and Ctrl+Y redoes it. The Tab key inserts a tab, which scripts use to line up code.
+12. **Spot unsaved files.** A star after a name in the file list means that the file has unsaved changes. Its tab above the editor is marked too.
+13. **Save the script.** Click Save. Save writes the script you are viewing to its file and replaces the old text. Ctrl+S does the same.
+14. **Open a second script.** You can have many scripts open at once. Each one gets its own tab above the editor.
+15. **Switch between tabs.** Click a tab to go to that script. Drag tabs to change their order. Rest the mouse on a tab to see where the file is.
+16. **The tab menu.** Right-click any tab. Right-click a tab for more choices: Close this tab, Close other tabs, Close all tabs to left and Close all tabs to right. Ctrl+W closes the tab you are viewing. If a file has unsaved changes, ReWire asks before closing it.
+17. **Save every script.** Click Save all. Save all writes every open script that has unsaved changes and belongs to the open folder. Use it after changing several files. Ctrl+Shift+S does the same.
+18. **Find a file by name.** A real mod can have hundreds of scripts. Type part of a name in Filter files to show only the files that match. Empty the box to see everything again.
+19. **Show other files.** Tick All files. The list normally shows only script files. Tick All files to see everything in the folder. Files that are not text cannot be opened here.
+20. **Refresh the list.** Click Refresh. If you add or remove files outside RUT, for example in Windows Explorer, click Refresh to read the folder again. This does not change your files or your open tabs.
+21. **Resize the areas.** Drag the thin bar between the file list and the editor to change their widths. The bar under the editor changes the height of the Problems area.
 
 ## ReWire: find and replace in 1 script
 
@@ -83,6 +111,21 @@ What ReWire asks before text could be lost, and what each answer does.
 6. **Choose which copy to keep.** Click Load from disk or Keep mine and save. Keep mine and save writes your text over the file, so the other program's change is lost. Load from disk reads the file again and drops your unsaved text. Choose the one that keeps the right copy.
 7. **Closing RUT.** If scripts in the open folder have unsaved changes when you close RUT, a window asks whether to save them. Save writes them to the files, Discard closes without saving, and Keep editing keeps RUT open.
 8. **Files outside the folder.** An open script that is not inside the open folder is read-only, and ReWire says so above the code. This happens when you open another folder while tabs are still open. To edit the script, open the folder it belongs to.
+
+## ReArmory: around the window
+
+Open a weapon, change a value and see what it does.
+
+1. **What ReArmory is for.** Every weapon in the game has a text file that defines how it behaves: damage, magazine size, fire rate and much more. ReArmory opens that file and shows it as fields, bars and a model. When you change a value, the whole page updates.
+2. **The workspace.** Weapons are kept in a workspace, a plain folder with 1 folder inside for each weapon.
+3. **The weapon list.** Each row is a weapon in the workspace. Click a row to open it. If you set a game folder in Settings, weapons from the game can be listed here too.
+4. **The model.** The middle shows the model that the weapon file names. Drag to turn it and use the wheel to zoom.
+5. **The values.** Edit weapon holds the values people change most. Drag a slider or type a number. Typing can go beyond the ends of the slider. These are the base values, before any attachment is added.
+6. **Change a value.** Magazine size, for example, is the number of shots before a reload. A change is saved to the weapon file when you press Enter or leave the field.
+7. **See what changed.** The stat panel turns the values into bars. It also calculates numbers that are not in the file, such as DPS, the damage per second. It is the quickest way to notice that a weapon has become too strong.
+8. **Try an attachment.** A mod is a set of changes that the game applies on top of the base values, such as a bigger magazine. Tick one and watch the stat panel. This is only a preview and does not change the file.
+9. **Check for mistakes.** Click Validate. Validate reads the whole weapon and looks for problems, such as a mod that does nothing. ReArmory does this each time a weapon opens or changes, and the bottom line shows the result. Validate in the File menu shows the details. A warning is worth checking. An error should be fixed before you go on.
+10. **Turn it into a mod.** Save as mod writes a folder that the game can load as a mod. It asks for a new, empty folder.
 
 ## ReArmory: weapons and workspaces
 

@@ -6,12 +6,34 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [ReIgnite: around the window](#reignite-around-the-window)
 - [Build your first effect](#build-your-first-effect)
 - [Elements and child links](#elements-and-child-links)
 - [Operators in detail](#operators-in-detail)
 - [Materials and packages](#materials-and-packages)
 - [Judge it in the preview](#judge-it-in-the-preview)
 - [Check and save](#check-and-save)
+
+## ReIgnite: around the window
+
+Open an effect, select an element and play it.
+
+1. **What ReIgnite is for.** ReIgnite edits particle effects. A particle is usually 1 small picture, such as a spark or a puff of smoke. An effect draws many of them together to make fire, dust, water or magic.
+2. **How effects are stored.** The game keeps an effect as an asset, 1 item the game can load. Assets are bundled in a package, a file that ends in .rpak. ReIgnite can also save an effect as JSON, a text file that is easy to keep and share.
+3. **Open an effect.** The File menu opens effects from a package, from packages that are already loaded, or from JSON.
+4. **The preview.** The middle of the screen plays your effect. The bar at the bottom counts the particles that are alive right now. The preview updates after every edit.
+5. **Preview notes.** When no loaded package has the picture of a material, ReIgnite draws a soft glow instead and counts that as a preview note in the bar at the bottom. The motion, size and timing you see still come from the effect.
+6. **Elements.** Elements lists everything inside the effect in the order it starts, with the start time at the right. An element is 1 layer of the effect.
+7. **Select an element.** Select an element to see and change its settings. The selected row is orange.
+8. **Settings.** The right side shows the settings of the selected item. For an element these are the ones you change most: how many particles, how they look and how they move.
+9. **Find any setting.** The search looks through every setting of every operator in the effect. Click a result to go to it.
+10. **The effect itself.** Click the name of the effect. The name at the top opens the settings of the whole effect. Name is what the effect is called. The asset ID is the number the game uses to find it. To replace an effect of the game, keep that number.
+11. **All operators.** An operator is 1 rule for the particles, such as how long they live or how they fall. This page lists every operator of the selected element, sorted by group. All operators, at the bottom of an element's settings, opens it.
+12. **Play and pause.** Click the pause button. The row under the preview controls time, as in a video player.
+13. **Start it again.** Click the play button. A paused effect stays at the same moment, so you can study it closely.
+14. **Only the preview.** Click the button. The button at the right end of these tools hides everything but the preview, which is good for judging the result.
+15. **Back to editing.** Click it again, or choose Layout Edit in the View menu. The same button shows the panels again. The View menu shows and hides each of them.
+16. **The status bar.** This bar shows how many particles are alive, how many errors, warnings and preview notes there are, and what ReIgnite did last. Click the notes to read them.
 
 ## Build your first effect
 

@@ -6,6 +6,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [ReMDL: around the window](#remdl-around-the-window)
 - [Your first recipe](#your-first-recipe)
 - [Compile a model](#compile-a-model)
 - [Read and edit a QC](#read-and-edit-a-qc)
@@ -18,6 +19,28 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [Take a model apart](#take-a-model-apart)
 - [Look inside a file](#look-inside-a-file)
 - [Advanced collision tools](#advanced-collision-tools)
+- [The log, help and typed commands](#the-log-help-and-typed-commands)
+- [The menus and shortcuts of ReMDL](#the-menus-and-shortcuts-of-remdl)
+
+## ReMDL: around the window
+
+What each part of ReMDL is for.
+
+1. **Files in, model out.** You start with source files. An SMD or DMX file holds the triangles, the bones or the movement. A QC file is a short text recipe that lists which of those files belong to 1 model. ReMDL reads the recipe and writes a finished model file that the game can load. This is called compiling.
+2. **The welcome screen.** "Drop a model to start" appears when no file is open. "Open file" lets you choose a file. "New QC" takes you to the task that writes a first recipe for you. "RECENT" lists files you opened before, so you can reopen them with 1 click.
+3. **Drop a file.** You can drag a file from a Windows folder onto ReMDL. When you see "Drop to open in ReMDL", release the mouse button. ReMDL opens the file and picks a task that suits it.
+4. **The preview.** This large area shows your model in 3D once a file is open. You can turn it, zoom in and check it before you compile anything.
+5. **Preview tools.** These 4 buttons control the preview. The first 2 choose how the camera moves. The third lets you click bones, the joints that move parts of a model. The last one brings the whole model back into view if you lose it.
+6. **Preview options.** This row changes how the model is shown, for example with a floor grid or as a wireframe. It only affects the view, not the model itself.
+7. **The commands.** Everything ReMDL can do is in this list. Click a command, fill in its boxes on the right, then press the button at the top right.
+8. **More commands.** Click More commands. "Model" builds and unpacks models. "Physics" makes collision, the simple shape a game uses to decide what the model bumps into, and ragdolls. "Validate" only reads files. "More commands" shows the rest, such as the tasks that write parts of a recipe and "Custom CLI" for typed commands.
+9. **Choose a task.** Hold the mouse over a command to read what it does. "Compile model" is the one you will use most.
+10. **The QC source panel.** Click Edit QC, or press T. You can read and edit the recipe here, without another program. Open the panel with "Edit QC" in the settings on the right, or press T.
+11. **The summary bar.** After a task runs, this line tells you in plain words whether it worked, how long it took and whether there were warnings. Before the first run it says "No runs yet".
+12. **The log.** Click Show log. The log holds every message from the last run. If something fails, the reason is here. Click "Show log" to open it.
+13. **The status bar.** The bottom line shows whether ReMDL is "Ready" or "Running", and how long the last run took. If it says "ReMDL program missing", no task can run until that program is found.
+14. **Resize the areas.** Drag the thin lines between areas to make them wider or taller. This only changes the layout, not your model.
+15. **More room for the model.** Press Ctrl Space to hide the side areas and see only the preview. Press it again to bring them back.
 
 ## Your first recipe
 
@@ -203,3 +226,36 @@ Export and fine tune collision data.
 5. **Create mixed BVH recipe.** Choose your file in Packed positions file. Apex can store collision points exactly, called float, or as smaller rounded values, called packed. This task writes a recipe that uses both. "Float positions" is the mesh that must stay exact and "Packed positions file" is the mesh that may be rounded.
 6. **How much rounding.** "Largest position error" is the largest rounding error you accept, in model units. The normal value is 0.01. "Bone" picks the bone that the shapes follow.
 7. **Run and use it.** Press the run button. Press the button to write the recipe. Then choose it in "BVH file" under "Compile model".
+
+## The log, help and typed commands
+
+Read messages, look up an option and run any ReMDL command.
+
+1. **Read the log.** The log shows every message from the last run. Warnings and errors have their own colours. A warning means the task went on, but something may be wrong. An error means it failed.
+2. **Follow.** Click Follow. With "Follow" on, the log scrolls down as new lines arrive. Turn it off to read older lines while a task runs.
+3. **Keep the messages.** "Copy output" puts the text on the clipboard so you can paste it into a message. "Save output" writes it to a file you choose. "Clear log" empties the view.
+4. **Built in help.** Click CLI help. Switch to "CLI help". It lists every command and explains each option. "CLI help" in the settings on the right opens the same page for the task you are on.
+5. **Start with the basics.** Click CLI basics. The list on the left holds the commands. "CLI basics" shows the first one to learn, remdl --help. Click any other name to see an example and its options.
+6. **Find an option.** Choose a command on the left, then type a word in "Find an option" and press Enter.
+7. **Extra options.** "Extra CLI options" in a task adds typed options to that run. Use it only for options that do not have a box of their own.
+8. **Custom CLI.** Click Custom CLI. This runs any ReMDL command that you type. It starts with --help, which prints the list of commands and changes nothing.
+9. **Type the command.** "Arguments" holds what you would type after remdl. Put quotation marks around a path that contains spaces.
+10. **Run your command.** Press "Run ReMDL". The result appears in the log. Be careful: some commands write files.
+
+## The menus and shortcuts of ReMDL
+
+What is in each menu.
+
+1. **The File menu.** Click File. "Open file..." opens a model or source file. ReMDL keeps the current task if it can read the file, else it picks one that can. "Recent" reopens earlier files with the task you used.
+2. **Results in the File menu.** "Open output folder" shows the files of the last task. It stays grey until a task has made some. "Copy output" and "Save output..." keep the messages from the log, for example to ask someone for help.
+3. **Change how RUT looks.** "Appearance settings" in the "File" menu leaves ReMDL and opens the RUT settings.
+4. **The Task menu.** Click Task. This menu lists every task, in groups. You can also run or cancel the current task here.
+5. **The View menu.** Click View. Show or hide each area here. If you cannot find a panel, look in this menu first.
+6. **Hide the settings.** Click View, then Properties. "Properties" is the settings area on the right. The boxes keep what you filled in while it is hidden.
+7. **Show the command.** Click View, then Command line. "Command line" shows the command behind the current task. It does the same as "Show command" in the settings.
+8. **Only the preview.** Click View, then Maximize viewport. "Maximize viewport" hides the side areas so that the preview gets all the room. It does the same as Ctrl Space. Choose it again to bring the areas back.
+9. **Follow a long run.** Click View, then Follow running output. "Follow running output" keeps the newest log line in view while a task runs. It is the same setting as "Follow" in the log.
+10. **The Help menu.** Click Help. "Command palette" finds any action by name. Press F3 or Ctrl F to open it at any time, type a few letters and press Enter.
+11. **Switch modules.** The name at the top left opens the other modules in RUT. In the "View" menu, "All modules" shows them all at once, and "ReSource Home" goes to the start page.
+12. **If ReMDL is missing.** RUT comes with its own ReMDL program. If this bar says "ReMDL program missing", install RUT again. You can also choose a remdl.exe with the button that appears here, or with "Choose another remdl.exe..." in the "File" menu.
+13. **Keyboard shortcuts.** Ctrl Enter runs the task and Escape stops it. T shows or hides the QC, and N the settings. Ctrl Space gives the preview all the room. O orbits, F flies, B inspects bones, and Home frames the model. These are the default keys.

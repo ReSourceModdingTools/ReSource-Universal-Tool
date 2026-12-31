@@ -6,6 +6,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [RePort: around the window](#report-around-the-window)
 - [RePort: build and tidy a queue](#report-build-and-tidy-a-queue)
 - [RePort: fix missing dependencies](#report-fix-missing-dependencies)
 - [RePort: choose how things are converted](#report-choose-how-things-are-converted)
@@ -16,12 +17,31 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [RePort: materials lane: batches and supported conversions](#report-materials-lane-batches-and-supported-conversions)
 - [RePort: shaders lane: make a job list](#report-shaders-lane-make-a-job-list)
 - [RePort: shaders lane: preview, convert and results](#report-shaders-lane-preview-convert-and-results)
-- [RePort: deliver a whole map](#report-deliver-a-whole-map)
+- [RePort: convert and deliver a whole map](#report-convert-and-deliver-a-whole-map)
+- [Converter: around the window](#converter-around-the-window)
 - [Converter: prepare a list of models](#converter-prepare-a-list-of-models)
 - [Converter: convert 1 model](#converter-convert-1-model)
 - [Converter: options and the command line](#converter-options-and-the-command-line)
 - [Converter: convert a whole list](#converter-convert-a-whole-list)
 - [Converter: logs and failed runs](#converter-logs-and-failed-runs)
+
+## RePort: around the window
+
+The lanes, the queue and the 5 tabs.
+
+1. **What RePort does.** RePort moves assets from Titanfall 2 to Apex Legends Season 3. An asset is 1 piece of a game, such as a 3D model, a picture or a sound effect. The 2 games store assets differently, so a Titanfall 2 file does not work in Season 3 until it is converted. RePort converts it and checks the result.
+2. **The 4 lanes.** These 4 buttons are called lanes, and each lane does 1 kind of job. "Packages" ports a mixed list of assets together, and is the best start when you are not sure. "Models" converts 3D models with full control. "Materials" converts surface descriptions. "Shaders" converts the programs that run on the graphics card to draw those surfaces. RePort remembers the lane you used last.
+3. **The queue.** The "Queue" on the left is the list of assets you want to port. RePort never changes these files on your disk. Removing a row only takes it off the list and does not delete the file.
+4. **Add files.** Drag files or folders onto this area, or click it to pick files.
+5. **RePort inspects it.** RePort opens each file to check what it is and whether it can be ported. This check only reads the file. "Ready" on the row means RePort knows how to convert it.
+6. **The preview.** The middle shows the asset you selected. The left label shows the format it comes from. The right label shows what it becomes: "Apex Season 3" with "RPAK v8". An RPAK is the package file Apex loads its assets from, and v8 is the version Season 3 uses.
+7. **The facts.** The "Asset" tab lists the facts about the selected asset. The line under the name says whether RePort can port it. "Source" and "Target" are the old and new formats, "Conversion" is what RePort will do, and "Size" and "From" describe the file.
+8. **What it depends on.** Many assets need others. A model needs materials, and a material needs pictures. "Dependencies" shows these links, so nothing is left behind.
+9. **Uses and texture.** The same tab shows the asset's picture under "Texture" and every part it needs under "Uses". A red card is a missing part. Click it to locate the file.
+10. **The port plan.** "Port plan" repeats the package name, folder and settings that will be used for this asset. The pencil next to the title opens the settings.
+11. **The 5 tabs.** The right side has 5 tabs. "Asset" describes the selected asset. "Port settings" controls how things are converted, and "Output" sets where the result goes. "Sources" lists the game packages RePort may search, and "History" shows what happened in earlier runs.
+12. **The log.** Click Log to open it. The log is a written record of what RePort did. When something fails, look here for the reason.
+13. **The Port button.** This button starts the port. It stays grey until every row is "Ready" and a package name and output folder are set. Rest the mouse on it to read what is still missing.
 
 ## RePort: build and tidy a queue
 
@@ -189,6 +209,21 @@ From a map of the installed TF|2 to a mod for Season 3. The blocks are at the to
 5. **Update an installed mod.** With "Update an installed mod" on, RUT replaces a mod that is already installed. It makes no backup, so copy the mod first if you want to keep it. Close the game before you do this.
 6. **Build the mod.** "Build the Season 3 mod" writes the new mod. "Build and replace the installed mod" also puts it in place of the old one. Press these only when you are ready.
 7. **The light of a menu map.** "TF|2 menu light for a Season 3 map" gives the light of the TF|2 menu to a Season 3 menu map. Export both maps with ReSearch first, then choose their folders. RUT finds the other files beside the Season 3 map.
+
+## Converter: around the window
+
+The "Models" lane of RePort, with every option for 3D models.
+
+1. **What the Converter does.** This page converts 3D models. It takes a model from Titanfall 2, another Source game or a later Apex season, and makes a version that Apex Legends Season 3 can use. It is the "Models" lane of RePort. Use it when you want full control over 1 model or a list of models.
+2. **The model list.** "Models" holds the models you want to convert. Adding a file here does not start a conversion or change the file.
+3. **The preview area.** The middle shows the model you selected. Before you add one, it says "Drop models here to convert them". You can drop files or folders right here.
+4. **Add models.** Drop files or folders onto the middle. MDL is the model format of the Source engine, which Titanfall 2 is built on.
+5. **The Add menu.** "Files..." lets you pick 1 or more files. "Folder..." adds a whole folder. They do the same as the plus and the folder button of the list.
+6. **From and to.** The left label is the format you start with. The right label is what you will get: "Apex Season 3", "Model". The model gets the RMDL format of Apex.
+7. **What will change.** "What will change" sums up your choices. It lists what is still missing and every option you changed. "Default conversion" means that you have changed nothing.
+8. **The settings on the right.** Click the Options tab. "Essentials" holds the few settings you always need. "Options" holds the rest, sorted by topic. "Command line" shows the exact command RUT will run.
+9. **2 buttons that convert.** "Convert this model" at the top converts the model you selected. The button under the list, for example "Convert the list, 1 model", converts everything in the list.
+10. **The status row.** The bottom row shows whether RUT is working, how many jobs are waiting and how many are finished. "Last job failed" appears when the last one did not work.
 
 ## Converter: prepare a list of models
 

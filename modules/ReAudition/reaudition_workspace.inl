@@ -1402,7 +1402,7 @@ void workspace()
         m.space_m = 5;
         m.space_s = 6;
         m.icon_button = 26;
-        m.control_h = 28;
+        m.control_h = std::max(28.f, std::ceil(GetFontSize() * 1.25f) + 4 * m.scale); // the text with its tails
         m.row_h = 32;
         const auto &t = ui::tok();
         PushStyleVar(ImGuiStyleVar_FramePadding, {5, 3});
@@ -1593,6 +1593,8 @@ void workspace()
                        ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
             PopStyleColor();
             auto bar = GetWindowPos();
+            const float control = m.control_h;
+            m.control_h = 28; // the bar has a fixed height
             if (eqLayout)
             {
                 PopStyleVar();
@@ -1876,8 +1878,8 @@ void workspace()
             {
                 PopStyleVar();
                 m.icon_button = 26;
-                m.control_h = 28;
             }
+            m.control_h = control;
             EndChild();
             if (eqLayout)
                 SetCursorPosY(GetCursorPosY() - 3);

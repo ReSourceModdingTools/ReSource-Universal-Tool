@@ -1591,9 +1591,7 @@ bool segmented(const char *id, int *value, const char *const *labels, int count,
     const auto &t = T();
     const auto &m = M();
     ImGui::PushID(id);
-    const float fs = ImGui::GetFontSize(), inset = 2 * m.scale;
-    // At least as high as its text with the tails of its letters.
-    const float h = std::max(m.control_h, std::ceil(fs * 1.25f) + 2 * inset);
+    const float fs = ImGui::GetFontSize(), h = m.control_h, inset = 2 * m.scale;
     // Segment width is recomputed per pass: any segment count, no fixed-size scratch, no per-frame allocation.
     auto segment_width = [&](int i) {
         const bool has_icon = icons && icons[i] != Icon::None;

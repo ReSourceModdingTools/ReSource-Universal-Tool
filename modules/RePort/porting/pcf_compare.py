@@ -92,8 +92,11 @@ def compare_one(job):
         result['serializationDifferences'].append(
             {'scope': 'children', 'actual': source_children, 'expected': native_children}
         )
-    if native.get('fallback'):
-        result['serializationDifferences'].append({'scope': 'fallback', 'actual': '', 'expected': native['fallback']})
+    fallback = system['attributes'].get('fallback replacement definition', {}).get('value', '') or ''
+    if fallback != native.get('fallback', ''):
+        result['serializationDifferences'].append(
+            {'scope': 'fallback', 'actual': fallback, 'expected': native.get('fallback', '')}
+        )
     for group in GROUPS:
         targets = native.get(group, [])
         queues = defaultdict(deque)

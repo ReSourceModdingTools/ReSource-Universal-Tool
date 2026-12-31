@@ -596,6 +596,22 @@ std::vector<ExpandedImage> expanded_images()
     }
     return out;
 }
+std::string rpak_head_problem(std::span<const std::uint8_t> head)
+{
+    if (head.empty())
+        return "The file is empty";
+    const View h{head};
+    if (h.size() < 4 || h.u32(0) != 0x6b615052)
+        return "This is not an RPak: it does not start with RPak";
+    if (h.size() < 6)
+        return "The RPak is cut off in its header";
+    const auto version = h.u16(4);
+    if (version < 6 || version > 8)
+        return "RPak version " + std::to_string(version) + " is not supported, RUT reads 6, 7 and 8";
+    if (h.size() < (version == 8 ? 128U : 88U))
+        return "The RPak is cut off in its header";
+    return {};
+}
 Package open_rpak(const fs::path &path)
 {
     const auto trace_start = std::chrono::steady_clock::now();
@@ -607,6 +623,8 @@ Package open_rpak(const fs::path &path)
                         " ms");
     };
     const auto head = read_range(path, 0, std::min<std::uint64_t>(128, fs::file_size(path)));
+    if (const auto problem = rpak_head_problem(head); !problem.empty())
+        throw Error(problem);
     if (const View h{head}; h.size() >= 128 && h.u32(0) == 0x6b615052 && h.u16(4) == 8 && !h.u16(80) &&
                             (h.u16(6) & 0x8300))
     {

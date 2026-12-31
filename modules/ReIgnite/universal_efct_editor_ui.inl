@@ -27,6 +27,7 @@ struct CompileOut
     PackageSet packages;
     std::uint64_t guid = 0;
     Peak peak;
+    std::shared_ptr<const SceneEffectPreparation> scene;
 };
 struct LoadOut
 {
@@ -105,6 +106,8 @@ struct Ui
     bool sceneFailed = false, sceneReady = false;
     std::uint64_t sceneGuid = 0;
     std::future<CompileOut> compiler;
+    ID3D11Device *device = nullptr; // of the window, lives as long as it
+    std::shared_ptr<const SceneEffectPreparation> prepared; // materials of the last compile, for the next one
     std::uint64_t generation = 0;
     double compileDue = 0;
     bool compilePending = false;
@@ -380,6 +383,7 @@ void shutdown()
         DestroyWindow(s.scene);
         s.scene = nullptr;
     }
+    s.prepared.reset();
     studio_shutdown();
 }
 
@@ -1136,6 +1140,7 @@ void collect_save()
     {
         s.patchResult.reset();
         s.patchError = e.what();
+        s.status = "Not saved";
     }
     s.openPatchResult = true;
 }
@@ -1218,6 +1223,7 @@ void collect(const State &st)
             s.program = out.result.program;
             s.compiledPackages = out.packages;
             s.peak = out.peak;
+            s.prepared = out.scene;
             s.runtime = out.result.runtime;
             s.blocker = out.error.empty() ? out.result.blocker : out.error;
             s.partial = s.program && !s.blocker.empty();
@@ -1231,7 +1237,7 @@ void collect(const State &st)
                         out.packages, s.program);
                     try
                     {
-                        auto status = set_scene_effect(s.scene, s.program, owner, *out.packages, out.guid);
+                        auto status = set_scene_effect(s.scene, s.program, owner, *out.packages, out.guid, out.scene);
                         s.sceneReady = status.ready;
                         if (!status.blocker.empty())
                         {
@@ -1247,7 +1253,7 @@ void collect(const State &st)
                             set_scene_loop(s.scene, s.loop);
                             if (s.sceneGuid != out.guid)
                             {
-                                reset_scene_camera(s.scene);
+                                reset_scene_camera(s.scene, out.scene);
                                 s.sceneGuid = out.guid;
                             }
                         }
@@ -1276,7 +1282,8 @@ void collect(const State &st)
             s.compiledSet = set.get();
             const auto generation = ++s.generation;
             const auto guid = def.guid;
-            s.compiler = std::async(std::launch::async, [def = std::move(def), set, generation, guid] {
+            s.compiler = std::async(std::launch::async, [def = std::move(def), set, generation, guid, device = s.device, previous = s.prepared,
+                                                          frame = s.sceneGuid != guid] {
                 CompileOut o;
                 o.generation = generation;
                 o.packages = set;
@@ -1286,7 +1293,12 @@ void collect(const State &st)
                 {
                     o.result = compile_efct(def, *set);
                     if (o.result.program)
+                    {
                         o.peak = effect_peak(*o.result.program);
+                        // The scene view reports what it cannot show; without a preparation it does this work itself.
+                        if (device)
+                            o.scene = prepare_scene_effect(device, o.result.program, set, *set, frame, previous);
+                    }
                 }
                 catch (const std::exception &e)
                 {
@@ -1324,6 +1336,7 @@ void save_json(bool ask)
             return;
         path = picked[0];
     }
+    forget_error();
     try
     {
         settle_edit();
@@ -1354,6 +1367,7 @@ void save_rpak(bool ask)
             return;
         path = picked[0];
     }
+    forget_error();
     try
     {
         settle_edit();
@@ -1431,6 +1445,7 @@ void start_patch(fs::path source, fs::path out, bool overwrite)
     options.keep_backup = s.patchBackup;
     options.add_missing = s.patchAddMissing;
     s.saverStarted = ImGui::GetTime();
+    forget_error();
     s.status = "Saving into " + path_text(source.filename()) + "...";
     s.saver = std::async(std::launch::async,
                          [source = std::move(source), out = std::move(out), options, defs = std::move(defs)] {
@@ -1886,6 +1901,36 @@ bool has_own_packages()
     auto &s = ui();
     return s.packages && !s.packages->empty();
 }
+void duplicate_effect(int d)
+{
+    auto &s = ui();
+    Doc copy;
+    copy.source = s.docs[std::size_t(d)].source;
+    copy.def = ee::duplicate_effect(s.docs[std::size_t(d)].def, all_definitions());
+    s.history.add(std::span(&copy, 1), "Duplicate effect");
+    s.docs.push_back(std::move(copy));
+    ++s.revision;
+}
+void remove_effect(int d)
+{
+    auto &s = ui();
+    s.docs.erase(s.docs.begin() + d);
+    s.history.remove(std::size_t(d), "Remove effect");
+    s.sel = {std::min(d, int(s.docs.size()) - 1)};
+    clamp_selection();
+    s.issuesDirty = true;
+    s.sceneGuid = 0;
+    ++s.revision;
+    schedule_compile();
+}
+bool has_effect()
+{
+    return current() != nullptr;
+}
+bool has_other_effect()
+{
+    return current() && ui().docs.size() > 1;
+}
 const std::vector<Command> &commands()
 {
     static const std::vector<Command> list = [] {
@@ -1919,6 +1964,8 @@ const std::vector<Command> &commands()
         c.push_back({"Edit", "Delete selection", nullptr, [](const State &) { delete_selected(); }, has_element});
         c.push_back({"Edit", "Move element up", nullptr, [](const State &) { move_selected(-1); }, has_element});
         c.push_back({"Edit", "Move element down", nullptr, [](const State &) { move_selected(1); }, has_element});
+        c.push_back({"Edit", "Duplicate effect", nullptr, [](const State &) { duplicate_effect(ui().sel.doc); }, has_effect});
+        c.push_back({"Edit", "Remove effect", nullptr, [](const State &) { remove_effect(ui().sel.doc); }, has_other_effect});
         c.push_back({"Add", "Element", nullptr, [](const State &) { add_element(); }, has_doc});
         c.push_back({"Add", "Operator", "efct.add_operator",
                      [](const State &) {
@@ -2287,26 +2334,12 @@ void apply_row_edit(const RowEdit &m)
         commit(d, "Add element");
         break;
     }
-    case 9: {
-        Doc copy;
-        copy.source = s.docs[std::size_t(d)].source;
-        copy.def = ee::duplicate_effect(def, all_definitions());
-        s.history.add(std::span(&copy, 1), "Duplicate effect");
-        s.docs.push_back(std::move(copy));
-        ++s.revision;
+    case 9:
+        duplicate_effect(d);
         break;
-    }
-    case 10: {
-        s.docs.erase(s.docs.begin() + d);
-        s.history.remove(std::size_t(d), "Remove effect");
-        s.sel = {std::min(d, int(s.docs.size()) - 1)};
-        clamp_selection();
-        s.issuesDirty = true;
-        s.sceneGuid = 0;
-        ++s.revision;
-        schedule_compile();
+    case 10:
+        remove_effect(d);
         break;
-    }
     case 11:
         add_child_link(d, m.e);
         break;
@@ -3128,6 +3161,7 @@ void tutorial_frame()
 }
 void draw(const State &st, ID3D11Device *device)
 {
+    ui().device = device;
     kit::MetricsScope scope;
     auto &m = scope.values();
     const float u = m.scale;
@@ -3244,7 +3278,11 @@ void draw(const State &st, ID3D11Device *device)
         {
             ImGui::BeginChild(docked ? "efct-task" : "efct-inspector", {sides.second, bodyH}, 0, still);
             aside_background();
-            docked ? dock_panel(st) : inspector(st);
+            // The preview is drawn first and its buttons can close the panel in this frame.
+            if (!s.dock.empty())
+                dock_panel(st);
+            else if (!start && s.showProperties)
+                inspector(st);
             ImGui::EndChild();
         }
     }
@@ -3435,6 +3473,7 @@ void render_page_png(const char *png)
                     io.AddMouseButtonEvent(0, false);
             }
         }
+        s.device = device.Get();
         collect(st);
         const bool settled = !busy() && !s.compilePending && s.compiled;
         // Fly check: switch to free roam once the effect is live and drive the same canvas input the viewport sends.

@@ -1870,6 +1870,9 @@ void dock_panel(const State &st)
     else if (title == "Preview look")
         look_sheet();
     else
+    {
+        ImGui::Dummy({});
         s.dock.clear();
+    }
     ImGui::PopID();
 }

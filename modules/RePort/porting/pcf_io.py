@@ -6,6 +6,7 @@ Element identities, typed attributes and links are retained without defaults.
 
 from dataclasses import dataclass
 import math
+import re
 from pathlib import Path
 import struct
 import uuid
@@ -118,8 +119,16 @@ def _elements(data):
     """The reader behind the element table, and the elements without their attributes."""
     r = Reader(data)
     header = b'<!-- dmx encoding binary 5 format pcf 2 -->\n\0'
-    if r.take(len(header)).tobytes() != header:
-        raise ValueError('Only observed DMX binary5 / PCF2 is admitted')
+    if not data:
+        raise ValueError('The file is empty')
+    if not r.raw.startswith(header):
+        found = re.match(rb'<!-- dmx encoding (\w+ \d+) format (\w+ \d+) -->', r.raw)
+        raise ValueError(
+            'This file is DMX %s, format %s. RUT reads binary 5, format pcf 2' % tuple(x.decode() for x in found.groups())
+            if found
+            else 'This is not a PCF: it has no DMX header'
+        )
+    r.take(len(header))
     r.strings = [r.string() for _ in range(r.integer())]
     r.elements = r.integer(28)
     if not r.elements:

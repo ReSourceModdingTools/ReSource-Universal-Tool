@@ -3,6 +3,7 @@
 // so map-editor header edits no longer recompile it; wmain stays in main.cpp.
 #include "engine/ui_kit.hpp"
 #include "foundation/close_questions.hpp"
+#include "foundation/steady_space.hpp"
 #include "foundation/load_trace.hpp"
 #include "foundation/local_folder.hpp"
 #include "foundation/map_vpk_source.hpp"
@@ -1135,6 +1136,7 @@ void self_test()
     check_family("rpak-chain", test_rpak_chain);
     check_family("process-lock", test_process_lock);
     check_family("close-questions", test_close_questions);
+    check_family("steady-space", test_steady_space);
     check_family("stream-dedup", test_stream_dedup);
     check_family("scratch-cleanup", test_scratch);
     check_family("vpk", test_vpk);

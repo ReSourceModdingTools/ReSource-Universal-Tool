@@ -655,6 +655,8 @@ struct StudioPageUi
     int sequence = -1;
     std::future<StudioPreviewLoad> sequencePending;
     std::string sequenceError;
+    // The MDL whose own sequences were asked for, and the model a running request belongs to when it is that one.
+    std::string sequencesRead, sequencesOf;
     std::shared_ptr<const AnimationClip> clip;
     double time = 0;
     float speed = 1;
@@ -1376,6 +1378,8 @@ StudioPreviewLoad studio_source_preview(const std::string &source, const std::st
     }
     if (!out.model) // a source without a mesh is a rig with its animations
         out.model = std::move(rig);
+    if (!out.model && animation && studio_ends_with(source, ".mdl"))
+        return out; // an MDL without sequences
     if (!out.model)
         throw Error(animation ? "No rig was produced for this animation source."
                               : "No render model was produced for this source.");
@@ -1500,10 +1504,18 @@ void studio_update_preview(State &s, StudioPageUi &v)
     }
     if (v.sequencePending.valid() && v.sequencePending.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
+        const std::string of = std::exchange(v.sequencesOf, {});
         try
         {
             auto load = v.sequencePending.get();
             v.sequenceError.clear();
+            if (!of.empty())
+            {
+                // The model's own sequences are listed and wait for a click. Another model may be open by now.
+                if (of == v.previewPath)
+                    v.sequences = std::move(load.sequences);
+                return;
+            }
             const size_t first = v.sequences.size();
             for (auto &sequence : load.sequences)
                 v.sequences.push_back(std::move(sequence));
@@ -1514,6 +1526,8 @@ void studio_update_preview(State &s, StudioPageUi &v)
         }
         catch (const std::exception &e)
         {
+            if (!of.empty() && of != v.previewPath)
+                return;
             v.sequenceError = e.what();
             s.error = e.what();
         }
@@ -1546,6 +1560,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
             v.modelError.clear();
             v.sceneModel = false;
             v.sequences.clear();
+            v.sequencesRead.clear();
             v.sequence = -1;
             if (v.scene)
                 clear_scene_view(v.scene);
@@ -1564,6 +1579,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
         v.modelError.clear();
         v.sceneModel = false;
         v.sequences.clear();
+        v.sequencesRead.clear();
         v.sequence = -1;
         if (v.scene)
             clear_scene_view(v.scene);

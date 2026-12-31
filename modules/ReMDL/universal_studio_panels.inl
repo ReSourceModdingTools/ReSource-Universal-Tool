@@ -350,8 +350,19 @@ void studio_sequences_section(State &s, StudioPageUi &v)
         studio_dim_text("Open a model to play its animations.");
         return;
     }
+    // An MDL holds its sequences itself; they are read when this view first shows the model.
+    if (v.sequences.empty() && !v.sequencePending.valid() && v.sequencesRead != v.previewPath &&
+        studio_ends_with(v.previewPath, ".mdl"))
+    {
+        v.sequencesRead = v.sequencesOf = v.previewPath;
+        v.sequenceError.clear();
+        v.sequencePending = std::async(std::launch::async, [file = v.previewPath, python = s.python] {
+            return studio_source_preview(file, python, true);
+        });
+    }
     if (v.sequences.empty())
-        studio_dim_text("This model names no animations. Open one from a file.");
+        studio_dim_text(v.sequencesOf.empty() ? "This model names no animations. Open one from a file."
+                                              : "Reading the sequences of this model.");
     studio_list("sequences", int(v.sequences.size()), 7, -1, [&](int i) {
         const auto &entry = v.sequences[size_t(i)].entry;
         const std::string name = entry.info.name.empty() ? entry.path.stem().string() : entry.info.name;
@@ -367,7 +378,7 @@ void studio_sequences_section(State &s, StudioPageUi &v)
                               {half * 1.2f, 36 * m.scale}, !loading))
         studio_open_animation(s, v);
     RSR_TUT_TARGET("remdl.sequence_open");
-    ImGui::SetItemTooltip("RSEQ, or SMD, DMX or QC animation source");
+    ImGui::SetItemTooltip("RSEQ or MDL, or SMD, DMX or QC animation source");
     ImGui::SameLine(0, m.space_s);
     if (sui::secondary_button("Bind pose", sui::Icon::None, {-FLT_MIN, 36 * m.scale}, v.clip != nullptr))
     {

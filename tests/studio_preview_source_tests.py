@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from studio_break_tests import ROOT  # noqa: E402
+from studio_break_tests import ROOT, only, remdl  # noqa: E402
 
 EXAMPLES = ROOT / 'app/tutorials/examples/remdl'
 
@@ -51,6 +51,16 @@ class PreviewSource(unittest.TestCase):
             code, text, made = built(source)
             self.assertEqual(code, 0, text)
             self.assertLessEqual({'.rrig', '.rseq'}, made)
+
+    def test_an_mdl_gives_the_sequences_it_holds(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, wanted in (('arm', {'.rrig', '.rseq'}), ('crate_plain', set())):
+                out = Path(folder) / name
+                done = remdl('compile', '--target', 'tf2', '--out', out, EXAMPLES / f'{name}.qc')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                code, text, made = built(only(out, '.mdl'), '--animation')
+                self.assertEqual(code, 0, text)
+                self.assertEqual(made & {'.rrig', '.rseq'}, wanted)
 
 
 if __name__ == '__main__':

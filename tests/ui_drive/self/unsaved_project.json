@@ -1,5 +1,5 @@
 {
-  "about": "Project: closing with changed workflow options. Cancel keeps them, Yes writes the file, No leaves the file alone",
+  "about": "Project: closing with changed workflow options. Keep editing keeps them, Save writes the file, Discard leaves the file alone",
   "size": [1600, 900],
   "steps": [
     {"copy": {"from": "${script}/../files/workflow.json", "to": "${out}/workflow.json"}},
@@ -14,11 +14,11 @@
     {"wait": 0.5},
     {"type": {"into": {"kind": "field", "label": "##workflow-editor"}, "text": "{\"schema\": \"resource-workflow-v1\", \"outputRoot\": \"kept_batch\", \"stages\": []}"}},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "Project"}},
+    {"answer": {"button": "Keep editing", "title": "Project"}},
     {"wait": 0.5},
     {"expect": {"module": "Project"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "Project"}},
+    {"answer": {"button": "Save", "title": "Project"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/workflow.json", "contains": "kept_batch"}},
     {"open": true},
@@ -33,7 +33,7 @@
     {"wait": 0.5},
     {"type": {"into": {"kind": "field", "label": "##workflow-editor"}, "text": "{\"schema\": \"resource-workflow-v1\", \"outputRoot\": \"dropped_batch\", \"stages\": []}"}},
     {"close": true},
-    {"answer": {"button": "No", "title": "Project"}},
+    {"answer": {"button": "Discard", "title": "Project"}},
     {"wait": {"closed": true}},
     {"expect": {"file": "${out}/workflow.json", "contains": "kept_batch"}}
   ]

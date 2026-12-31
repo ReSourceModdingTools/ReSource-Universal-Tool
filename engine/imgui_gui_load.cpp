@@ -285,8 +285,8 @@ bool research_confirm_close(HWND owner)
     auto *a = reinterpret_cast<App *>(GetWindowLongPtrW(owner, GWLP_USERDATA));
     if (!a || !unsaved(*a))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The changes in your packages are not saved. Save patched copies first?",
-                                             L"ReSearch", MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The changes in your packages are not saved. Save patched copies first?",
+                                                 L"ReSearch");
     if (answer != IDYES)
         return answer == IDNO;
     return universal_close_later(owner, [a, started = false]() mutable {

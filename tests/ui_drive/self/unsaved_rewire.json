@@ -1,5 +1,5 @@
 {
-  "about": "ReWire: closing with a changed script. Cancel keeps it open and changed, Yes writes it, No leaves the file alone",
+  "about": "ReWire: closing with a changed script. Keep editing keeps it open and changed, Save writes it, Discard leaves the file alone",
   "size": [1600, 900],
   "steps": [
     {"copy": {"from": "${script}/../../../app/tutorials/examples/rewire/scripts", "to": "${out}/w/scripts"}},
@@ -12,12 +12,12 @@
     {"wait": 1},
     {"type": {"into": {"id": "rewire.editor"}, "text": "// kept text", "replace": false}},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReWire"}},
+    {"answer": {"button": "Keep editing", "title": "ReWire"}},
     {"wait": 0.5},
     {"expect": {"module": "ReWire"}},
     {"expect": {"text": "// kept text"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReWire"}},
+    {"answer": {"button": "Save", "title": "ReWire"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/w/scripts/vscripts/practice_score.nut", "contains": "// kept text"}},
     {"open": true},
@@ -28,7 +28,7 @@
     {"wait": 1},
     {"type": {"into": {"id": "rewire.editor"}, "text": "// dropped text", "replace": false}},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReWire"}},
+    {"answer": {"button": "Discard", "title": "ReWire"}},
     {"wait": {"closed": true}},
     {"expect": {"file": "${out}/w/scripts/vscripts/practice_score.nut", "contains": "// kept text"}}
   ]

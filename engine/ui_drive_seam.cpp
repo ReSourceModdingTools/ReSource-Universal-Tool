@@ -3,6 +3,7 @@
 // makes goes through the import table of this program, so 1 place covers every dialog of every module, also new ones.
 #include "engine/ui_drive_internal.hpp"
 #include <audiopolicy.h>
+#include <commctrl.h>
 #include <commdlg.h>
 #include <condition_variable>
 #include <filesystem>
@@ -14,6 +15,10 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+namespace rsr::dialogs
+{
+extern decltype(&TaskDialogIndirect) task_dialog; // engine/dialogs.cpp
+}
 namespace rsr::ui_drive
 {
 std::wstring wide(std::string_view text)
@@ -227,6 +232,23 @@ int WINAPI message_box(HWND, LPCWSTR text, LPCWSTR title, UINT type)
     }
     ask(d);
     return d->button;
+}
+// The same with named buttons.
+HRESULT WINAPI message_with_labels(const TASKDIALOGCONFIG *c, int *button, int *, BOOL *)
+{
+    auto d = std::make_shared<Dialog>();
+    d->kind = Dialog::Message;
+    d->title = c->pszWindowTitle ? narrow(c->pszWindowTitle) : "";
+    d->message = c->pszContent ? narrow(c->pszContent) : "";
+    for (UINT i = 0; i < c->cButtons; ++i)
+    {
+        std::wstring label = c->pButtons[i].pszButtonText;
+        std::erase(label, L'&'); // marks the letter that presses it
+        d->buttons.emplace_back(narrow(label), c->pButtons[i].nButtonID);
+    }
+    ask(d);
+    *button = d->button;
+    return S_OK;
 }
 
 // ---- the common item dialog (IFileOpenDialog, IFileSaveDialog)
@@ -492,6 +514,7 @@ void install()
 {
     ui_thread = GetCurrentThreadId();
     real_create = &CoCreateInstance;
+    rsr::dialogs::task_dialog = &message_with_labels;
     const std::map<std::string_view, void *> own{
         {"GetOpenFileNameW", address(&get_open)},        {"GetSaveFileNameW", address(&get_save)},
         {"SHBrowseForFolderW", address(&browse_folder)}, {"MessageBoxW", address(&message_box)},
@@ -609,7 +632,7 @@ void answer(const Value &spec, Json &json)
         std::string offered;
         for (const auto &b : d->buttons)
         {
-            if (!_stricmp(b.first.c_str(), wanted.c_str()))
+            if (cancel ? b.second == IDCANCEL : !_stricmp(b.first.c_str(), wanted.c_str()))
                 button = b.second;
             offered += (offered.empty() ? "" : ", ") + b.first;
         }

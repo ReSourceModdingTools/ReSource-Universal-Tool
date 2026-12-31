@@ -1,5 +1,5 @@
 {
-  "about": "Closing RUT with an unsaved shader and an unsaved widget: Cancel and a cancelled file dialog keep RUT open, Yes writes the file, and each module asks once",
+  "about": "Closing RUT with an unsaved shader and an unsaved widget: keeping on editing and a cancelled file dialog keep RUT open, saving writes the file, and each module asks once",
   "size": [1600, 900],
   "steps": [
     {"module": "ReShader"},
@@ -14,18 +14,18 @@
     {"wait": {"text": "unsaved"}, "timeout": 30},
 
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReShader"}},
+    {"answer": {"button": "Keep editing", "title": "ReShader"}},
     {"wait": 1},
     {"expect": {"module": "ReShader"}},
 
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReShader"}},
+    {"answer": {"button": "Save", "title": "ReShader"}},
     {"answer": {"cancel": true}},
     {"wait": 1},
     {"expect": {"module": "ReShader"}},
 
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReShader"}},
+    {"answer": {"button": "Save", "title": "ReShader"}},
     {"answer": {"path": "${out}/shader.json"}},
     {"answer": {"button": "Cancel", "title": "ReInterface"}},
     {"wait": {"file": "${out}/shader.json"}},

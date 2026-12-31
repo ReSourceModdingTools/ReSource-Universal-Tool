@@ -1,5 +1,5 @@
 {
-  "about": "ReMDL: closing while jobs run asks first, No keeps them, and a new start has the task, file and options of the last one",
+  "about": "ReMDL: closing while jobs run asks first, Keep open keeps them, and a new start has the task, file and options of the last one",
   "steps": [
     {"copy": {"from": "${script}/../../app/tutorials/examples/remdl", "to": "${out}/source"}},
     {"module": "ReMDL"},
@@ -11,7 +11,7 @@
     {"click": {"id": "remdl.run"}},
     {"click": {"id": "remdl.run"}},
     {"close": true},
-    {"answer": {"button": "No", "title": "Jobs are not finished", "text": "Finished results stay"}},
+    {"answer": {"button": "Keep open", "title": "Jobs are not finished", "text": "Finished results stay"}},
     {"wait": {"file": "${out}/compiled/**/*mdl", "at_least_bytes": 1000}, "timeout": 60},
     {"wait": {"gone": {"id": "kit.button.Cancel"}}, "timeout": 60},
     {"module": "RePort"},

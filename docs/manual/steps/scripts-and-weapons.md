@@ -81,7 +81,7 @@ What ReWire asks before text could be lost, and what each answer does.
 4. **Choose an answer.** Click Keep open. Save and close writes your changes to the file. Discard closes the script and drops your changes for good. Keep open returns to editing. For now, choose Keep open.
 5. **When another program changes the file.** A script can also change outside RUT, for example in another editor. If you have no unsaved changes, ReWire loads the new text by itself. If you do, it asks.
 6. **Choose which copy to keep.** Click Load from disk or Keep mine and save. Keep mine and save writes your text over the file, so the other program's change is lost. Load from disk reads the file again and drops your unsaved text. Choose the one that keeps the right copy.
-7. **Closing RUT.** If scripts in the open folder have unsaved changes when you close RUT, a window asks whether to save them. Yes saves them, No closes without saving, and Cancel keeps RUT open.
+7. **Closing RUT.** If scripts in the open folder have unsaved changes when you close RUT, a window asks whether to save them. Save writes them to the files, Discard closes without saving, and Keep editing keeps RUT open.
 8. **Files outside the folder.** An open script that is not inside the open folder is read-only, and ReWire says so above the code. This happens when you open another folder while tabs are still open. To edit the script, open the folder it belongs to.
 
 ## ReArmory: weapons and workspaces

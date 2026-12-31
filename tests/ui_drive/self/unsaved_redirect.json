@@ -1,5 +1,5 @@
 {
-  "about": "ReDirect: closing with a new scene. An untouched one closes without a question; after an edit Cancel and a cancelled file dialog keep it, Yes writes it, No drops it",
+  "about": "ReDirect: closing with a new scene. An untouched one closes without a question; after an edit Keep editing and a cancelled file dialog keep it, Save writes it, Discard drops it",
   "size": [1600, 900],
   "steps": [
     {"module": "ReDirect"},
@@ -15,17 +15,17 @@
     {"type": {"into": {"kind": "field", "label": "##n", "nth": 1}, "text": "24", "enter": true}},
     {"wait": 1},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReDirect"}},
+    {"answer": {"button": "Keep editing", "title": "ReDirect"}},
     {"wait": 0.5},
     {"expect": {"module": "ReDirect"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReDirect"}},
+    {"answer": {"button": "Save", "title": "ReDirect"}},
     {"answer": {"cancel": true}},
     {"wait": 0.5},
     {"expect": {"module": "ReDirect"}},
     {"expect": {"text": "Unsaved scene"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReDirect"}},
+    {"answer": {"button": "Save", "title": "ReDirect"}},
     {"answer": {"path": "${out}/kept.rutseq.json"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/kept.rutseq.json", "contains": "24"}},
@@ -39,7 +39,7 @@
     {"type": {"into": {"kind": "field", "label": "##n", "nth": 1}, "text": "25", "enter": true}},
     {"wait": 1},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReDirect"}},
+    {"answer": {"button": "Discard", "title": "ReDirect"}},
     {"wait": {"closed": true}},
     {"expect": {"file": "${out}/kept.rutseq.json", "contains": "24"}}
   ]

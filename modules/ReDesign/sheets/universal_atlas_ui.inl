@@ -1124,11 +1124,11 @@ bool confirm_close(HWND owner)
             found = i;
     if (found < 0)
         return true;
-    const int answer = rsr::dialogs::message(owner,
-                                             (L"The sheet " + wide(sheet_name(s, found)) +
-                                              L" is not saved as it is now. Save it first?")
+    const int answer = rsr::dialogs::ask_unsaved(owner,
+                                                 (L"The sheet " + wide(sheet_name(s, found)) +
+                                                 L" is not saved as it is now. Save it first?")
                                                  .c_str(),
-                                             L"ReDesign", MB_YESNOCANCEL | MB_ICONQUESTION);
+                                                 L"ReDesign");
     if (answer == IDNO)
         return true;
     if (answer == IDYES)

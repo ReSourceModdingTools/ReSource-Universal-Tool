@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <initializer_list>
 #include <vector>
 // The 1 way RUT opens a Windows message box or a file or folder dialog. Take these instead of the Windows calls:
 // "ui-drive" answers every one of them from its script, and tests/dialog_calls_tests.py finds a direct call.
@@ -13,7 +14,13 @@ struct IFileDialog;
 namespace rsr::dialogs
 {
 // MessageBoxW: the same flags, and the same IDYES, IDNO, IDCANCEL or IDOK back.
-int message(HWND__ *owner, const wchar_t *text, const wchar_t *title, unsigned flags);
+// Labels name the buttons after what they do, in the order the flags give them ("&Save": S presses it); the answers
+// stay those of the flags.
+int message(HWND__ *owner, const wchar_t *text, const wchar_t *title, unsigned flags,
+            std::initializer_list<const wchar_t *> labels = {});
+// Asks what happens to unsaved work before it is closed or replaced: IDYES to save it, IDNO to discard it, IDCANCEL to
+// keep editing.
+int ask_unsaved(HWND__ *owner, const wchar_t *text, const wchar_t *title);
 // How many message boxes were opened so far.
 unsigned messages();
 // GetOpenFileNameW and GetSaveFileNameW: nonzero when the person chose a file.

@@ -859,8 +859,8 @@ bool shader_design_confirm_clear(State &s, ShaderDesigner &d)
 {
     if (!shader_design_unsaved(d))
         return true;
-    const int answer = rsr::dialogs::message(GetActiveWindow(), L"The shader has unsaved changes. Save them first?", L"ReShader",
-                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(GetActiveWindow(), L"The shader has unsaved changes. Save them first?",
+                                                 L"ReShader");
     if (answer == IDYES)
         return shader_design_save(s, d, false);
     return answer == IDNO;

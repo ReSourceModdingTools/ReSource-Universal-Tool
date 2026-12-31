@@ -3625,8 +3625,8 @@ bool universal_internal::sequence_confirm_close(HWND owner)
     auto &u = skit::view();
     if (!u.open || !u.dirty)
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The scene has unsaved changes. Save them before closing?",
-                                   L"ReDirect", MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The scene has unsaved changes. Save them first?",
+                                                 L"ReDirect");
     if (answer == IDNO)
         return true;
     if (answer == IDYES && skit::save(u, false) && !u.dirty)
@@ -3727,11 +3727,11 @@ static bool jobs_confirm_close(HWND owner)
                 (waiting == 1 ? " is waiting" : " are waiting");
     text += ": " + modules + ".\n\nCancel " + (running + waiting == 1 ? "it" : "them") +
             " and close? Finished results stay.";
-    return rsr::dialogs::message(owner, path_utf8(text).c_str(), L"Jobs are not finished", MB_YESNO | MB_ICONQUESTION) ==
-           IDYES;
+    return rsr::dialogs::message(owner, path_utf8(text).c_str(), L"Jobs are not finished", MB_YESNO | MB_ICONQUESTION,
+                                 {L"&Close", L"&Keep open"}) == IDYES;
 }
-/* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
-   and returns false to keep RUT open. */
+/* Every module that can hold unsaved work has 1 function here. It asks with rsr::dialogs::ask_unsaved
+   (Save, Discard, Keep editing) and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
 {
     tell_host_of_closing(owner, true);

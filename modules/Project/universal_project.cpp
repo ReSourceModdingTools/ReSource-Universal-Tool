@@ -2661,8 +2661,8 @@ bool project_workflow_leave(State &s, HWND owner)
 {
     if (!project_workflow_unsaved(s))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The workflow options have unsaved changes. Save them first?", L"Project",
-                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The workflow options have unsaved changes. Save them first?",
+                                                 L"Project");
     if (answer == IDYES)
         project_workflow_save(s);
     return answer == IDYES || answer == IDNO;

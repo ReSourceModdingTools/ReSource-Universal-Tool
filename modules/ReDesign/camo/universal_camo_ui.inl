@@ -68,8 +68,8 @@ bool confirm_close(HWND owner)
     const auto &design = u.lesson ? std::get<0>(*u.lesson) : u.design;
     if (design.empty() || write_camo_design(design, {}) == u.saved)
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The camo design has unsaved changes. Save them first?", L"ReDesign",
-                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The camo design has unsaved changes. Save them first?",
+                                                 L"ReDesign");
     if (answer == IDNO || (answer == IDYES && save_design(u, design)))
         return true;
     s.page = RePaintPage;

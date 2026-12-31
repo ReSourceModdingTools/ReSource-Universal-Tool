@@ -79,7 +79,7 @@ void unload(App &a, bool all, std::optional<std::size_t> package, bool confirm)
         return;
     if (confirm && unsaved(a) &&
         rsr::dialogs::message(a.window, L"The changes in these packages are not saved. Unload them and lose the changes?", L"Unsaved changes",
-                    MB_YESNO | MB_ICONQUESTION) != IDYES)
+                    MB_YESNO | MB_ICONQUESTION, {L"&Unload", L"&Keep"}) != IDYES)
         return;
     std::set<std::size_t> removed;
     if (package)

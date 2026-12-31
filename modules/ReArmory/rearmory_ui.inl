@@ -903,8 +903,8 @@ void settle_edits(Ui &u, State &s)
             j.f.wait();
     collect(u, s, edits);
 }
-/* Asked before typed text would be replaced: Yes saves it, No drops it. False: the text stays and nothing else may
-   happen (Cancel, or it could not be saved, which the page says). */
+/* Asked before typed text would be replaced: it can be saved or discarded. False: the text stays and nothing else may
+   happen (Keep editing, or it could not be saved, which the page says). */
 bool leave_text(Ui &u, State &s, const char *question)
 {
     if (!u.textDirty)
@@ -912,8 +912,7 @@ bool leave_text(Ui &u, State &s, const char *question)
     settle_edits(u, s);
     if (u.textDirty && !tutorial_project(u))
     {
-        const int answer = rsr::dialogs::message(GetActiveWindow(), wide(question).c_str(), L"ReArmory",
-                                                 MB_YESNOCANCEL | MB_ICONQUESTION);
+        const int answer = rsr::dialogs::ask_unsaved(GetActiveWindow(), wide(question).c_str(), L"ReArmory");
         if (answer != IDYES && answer != IDNO)
             return false;
         if (answer == IDYES)

@@ -317,6 +317,8 @@ internal static partial class RenderAssets
                 throw new InvalidDataException("DXBC chunks overlap.");
         if (stage is < 0 or > 5)
             throw new InvalidDataException("DXBC shader stage is absent or unsupported.");
+        if (!DxbcChecksum.Fits(code))
+            throw new InvalidDataException("A shader in the MSW file is damaged: its content does not fit its checksum.");
         return stage;
     }
 

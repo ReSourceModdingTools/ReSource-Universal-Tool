@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import math
 import random
 import shutil
 import struct
@@ -464,7 +465,7 @@ def skin_names(exe, root):
         struct.pack_into("<2i", studio, 208, 2, texture)
         struct.pack_into("<3i", studio, 224, 3, count, table)
         (assets / f"{name}.rmdl").write_bytes(studio)
-        (assets / f"{name}.vg").write_bytes(struct.pack("<4s3I", b"0tVG", 1, 0, 4096) + name.encode() * 700 + bytes(4096))
+        (assets / f"{name}.vg").write_bytes(struct.pack("<4s3I", b"0tVG", 1, 0, 4096) + bytes(208) + name.encode() * 700 + bytes(4096))
     document = {
         "name": "skins", "version": 8, "assetsDir": "assets", "outputDir": "built", "keepClientOnly": True,
         "streamFileMandatory": "paks/Win64/skins.starpak",
@@ -819,6 +820,127 @@ def compressed_content(exe, root):
         assert sizes[name, 3] <= most, (name, sizes[name, 3])
 
 
+def model_files(meshes, bones=4, checksum=0x51, palette=(0, 1), most=None):
+    """A studio header, a VG and a PHY of 1 model. meshes: how many vertices each mesh has."""
+    studio = bytearray(548)
+    struct.pack_into("<4s2I", studio, 0, b"IDST", 54, checksum)
+    struct.pack_into("<i", studio, 160, bones)
+    struct.pack_into("<2i", studio, 236, 1, 548)
+    studio += struct.pack("<4i", 0, 1, 1, 16)
+    model = bytearray(136)
+    struct.pack_into("<2i", model, 76, len(meshes), 136)
+    studio += model
+    for count in most or meshes:
+        mesh = bytearray(92)
+        struct.pack_into("<i", mesh, 52, count)
+        studio += mesh
+    struct.pack_into("<I", studio, 80, len(studio))
+    bones_at = 224
+    meshes_at = bones_at + 8
+    lod_at = meshes_at + 72 * len(meshes)
+    group = bytearray(224)
+    struct.pack_into("<4s3I", group, 0, b"0tVG", 1, 0, 4096)
+    struct.pack_into("<2q", group, 16, bones_at, len(palette))
+    struct.pack_into("<2q", group, 32, meshes_at, len(meshes))
+    struct.pack_into("<2q", group, 112, lod_at, 1)
+    group += bytes(palette).ljust(8, b"\0")
+    for count in meshes:
+        mesh = bytearray(72)
+        struct.pack_into("<i", mesh, 16, count)
+        group += mesh
+    group += struct.pack("<2Hf", 0, len(meshes), 0)
+    group += bytes(4096 + 224 - len(group))
+    return bytes(studio), bytes(group), struct.pack("<4i", 20, 1, 1, checksum) + bytes(64)
+
+
+def files_of_another_model(exe, root):
+    """A VG or PHY that is not of its model is named. The studio header says what fits."""
+    assets = root / "assets"
+    assets.mkdir()
+    studio, group, physics = model_files([10, 20])
+    manifest = root / "build.json"
+    document = {
+        "name": "other", "version": 8, "assetsDir": "assets", "outputDir": "built", "keepClientOnly": True,
+        "streamFileMandatory": "paks/Win64/other.starpak", "files": [{"_type": "mdl_", "_path": "one.rmdl"}],
+    }
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+
+    def build(success, **files):
+        for extension, content in {"rmdl": studio, "vg": group, "phy": physics, **files}.items():
+            (assets / f"one.{extension}").write_bytes(content)
+        return invoke(exe, manifest, success=success)
+
+    assert "note:" not in build(True).stdout
+    outside = bytearray(group)
+    struct.pack_into("<q", outside, 32, 1 << 40)
+    for other, reason in (
+        (model_files([10])[1], "it has 1 meshes and the model has 2"),
+        (model_files([10, 21])[1], "mesh 1 has 21 vertices and the model has 20"),
+        (model_files([10, 20], palette=(0, 4))[1], "it uses bone 4 and the model has 4"),
+        (bytes(outside), "has a table outside the file"),
+    ):
+        error = build(False, vg=other).stderr
+        assert reason in error and "one.vg" in error, error
+    assert "is not a PHY file" in build(False, phy=bytes(80)).stderr
+    said = build(True, phy=model_files([10, 20], checksum=0x52)[2]).stdout
+    assert "note: one.phy was made for another version of its model" in said, said
+
+
+def compiled_shader(code):
+    """A pixel shader container around `code`, with the checksum Direct3D compares."""
+    chunk = b"SHEX" + struct.pack("<3I", len(code) + 8, 0x50, len(code) // 4 + 2) + code
+    body = struct.pack("<4I", 1, 36 + len(chunk), 1, 36) + chunk
+    turns = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
+    bits, size = len(body) * 8, len(body) % 64
+    rest = body[: len(body) - size]
+    tail = body[len(body) - size :]
+    if size >= 56:
+        rest += (tail + b"\x80").ljust(64, b"\0")
+        tail = b""
+        rest += struct.pack("<I", bits).ljust(60, b"\0")
+    else:
+        rest += (struct.pack("<I", bits) + tail + b"\x80").ljust(60, b"\0")
+    rest += struct.pack("<I", bits >> 2 | 1)
+    state = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476]
+    for block in range(0, len(rest), 64):
+        words = struct.unpack_from("<16I", rest, block)
+        a, b, c, d = state
+        for i in range(64):
+            value, word = (
+                (b & c | ~b & d, i), (d & b | ~d & c, 5 * i + 1), (b ^ c ^ d, 3 * i + 5), (c ^ (b | ~d & 0xFFFFFFFF), 7 * i)
+            )[i // 16]
+            value = (value + a + int(abs(math.sin(i + 1)) * 2**32) + words[word % 16]) & 0xFFFFFFFF
+            turn = turns[i // 16 * 4 + i % 4]
+            a, d, c, b = d, c, b, (b + (value << turn | value >> 32 - turn)) & 0xFFFFFFFF
+        state = [(x + y) & 0xFFFFFFFF for x, y in zip(state, (a, b, c, d))]
+    return b"DXBC" + struct.pack("<4I", *state) + body
+
+
+def damaged_shader(exe, root):
+    """1 wrong byte in the code of a shader is found: Direct3D would refuse it in the game."""
+    assets = root / "assets"
+    assets.mkdir()
+    manifest = root / "build.json"
+    document = {
+        "name": "shader", "version": 8, "assetsDir": "assets", "outputDir": "built", "keepClientOnly": True,
+        "files": [{"_type": "shdr", "_path": "one.rpak"}],
+    }
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+
+    def build(code, success):
+        head = b"MSW\3\0" + bytes([1, 0, 0, 0, 0, 0, 0, 1]) + bytes(8)
+        (assets / "one.msw").write_bytes(head + struct.pack("<2I16x", len(code), 24) + code)
+        return invoke(exe, manifest, success=success)
+
+    # The last block of the checksum is laid out by how much of it is left.
+    for size in (4, 16, 24, 32, 64):
+        code = compiled_shader(bytes(range(size)))
+        build(code, True)
+        broken = bytearray(code)
+        broken[-1] ^= 1
+        assert "does not fit its checksum" in build(bytes(broken), False).stderr
+
+
 def main():
     parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
     parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
@@ -887,7 +1009,11 @@ def main():
         renamed_source(args.executable, Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         material_without_family(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, a read-only package, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        files_of_another_model(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        damaged_shader(args.executable, Path(directory))
+    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, a read-only package, images without an area, stream files, a stopped build, repeat build, files of another model, damaged shaders, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":

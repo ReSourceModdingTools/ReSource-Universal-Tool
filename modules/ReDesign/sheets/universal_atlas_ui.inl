@@ -472,7 +472,7 @@ std::string save_folder(const Ui &s, const fs::path &folder)
 {
     const auto own = own_folder(s);
     std::error_code ec;
-    return !own.empty() && fs::equivalent(folder, path_utf8(own), ec) ? own : redesign_free_folder(folder);
+    return !own.empty() && fs::equivalent(folder, path_utf8(own), ec) ? own : free_folder(folder);
 }
 void start_export()
 {
@@ -3283,7 +3283,7 @@ void tutorial_requests(Ui &s, bool &maximized)
     if (const char *arg = RSR_TUT_REQUEST("atlas.output"); on_sheet(arg))
     {
         /* a new folder every time, always inside the tutorial workspace; nothing is written here */
-        s.output = redesign_free_folder(rsr::ui::tutorial::workspace() / "atlas" / "out" / path_utf8(s.name));
+        s.output = free_folder(rsr::ui::tutorial::workspace() / "atlas" / "out" / path_utf8(s.name));
     }
 }
 void tutorial_states(const Ui &s, bool maximized)

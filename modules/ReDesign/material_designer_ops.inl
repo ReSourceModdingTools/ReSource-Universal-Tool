@@ -235,9 +235,8 @@ struct MdSaveTarget
         before = {{&package, package}, {&output, output}};
         if (package.empty())
             package = name;
-        output = redesign_free_folder(output.empty()
-                                          ? rsr::workspace_root() / "projects" / "materials" / path_utf8(name)
-                                          : path_utf8(output));
+        output = free_folder(output.empty() ? rsr::workspace_root() / "projects" / "materials" / path_utf8(name)
+                                            : path_utf8(output));
     }
     ~MdSaveTarget()
     {

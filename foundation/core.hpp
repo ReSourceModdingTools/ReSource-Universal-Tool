@@ -89,6 +89,8 @@ fs::path checked_relative(std::string_view name);
 fs::path streaming_companion(const fs::path &package, std::string_view declared);
 fs::path path_utf8(std::string_view name);
 std::string path_text(const fs::path &path, bool generic = true);
+// A folder that is not there yet: `folder` itself, else the same name with the next free number (_2, _3 and so on).
+std::string free_folder(const fs::path &folder);
 struct Range
 {
     std::uint64_t offset = 0, size = 0;

@@ -884,10 +884,8 @@ void import_weapon(Ui &u, State &s, const std::string &config, const std::string
 {
     const auto file = path_utf8(config);
     const auto stem = name.empty() ? path_text(file.stem(), false) : name;
-    auto folder = path_utf8(u.folder) / path_utf8(stem);
-    for (int n = 2; path_exists(folder); ++n)
-        folder = path_utf8(u.folder) / path_utf8(stem + "_" + std::to_string(n));
-    std::vector<std::string> a{"rearmory", "import", config, "--project", path_text(folder, false), "--folder",
+    const auto folder = free_folder(path_utf8(u.folder) / path_utf8(stem));
+    std::vector<std::string> a{"rearmory", "import", config, "--project", folder, "--folder",
                                path_text(file.parent_path(), false), "--weapon", stem};
     if (auto prof = text_of(cf(u, "import_source_profile")); !prof.empty())
         a.insert(a.end(), {"--source-profile", prof});

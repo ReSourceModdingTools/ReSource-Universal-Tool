@@ -3,6 +3,7 @@
 // component owns an isolated D3D context pipeline; collection admission is separate.
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include <engine/shader_compile_cache.hpp>
 #include <wrl/client.h>
 #include <array>
 #include <span>
@@ -86,9 +87,9 @@ class QueryPass
     QueryPass(ID3D11Device *d, ID3D11DeviceContext *c) : device(d), context(c)
     {
         ComPtr<ID3DBlob> v, p, error;
-        Check(D3DCompile(Shader, sizeof(Shader) - 1, nullptr, nullptr, nullptr, "VS", "vs_5_0",
+        Check(rsr::compile_shader_cached(Shader, sizeof(Shader) - 1, "effect pixel visibility", nullptr, nullptr, "VS", "vs_5_0",
                          D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &v, &error));
-        Check(D3DCompile(Shader, sizeof(Shader) - 1, nullptr, nullptr, nullptr, "PS", "ps_5_0",
+        Check(rsr::compile_shader_cached(Shader, sizeof(Shader) - 1, "effect pixel visibility", nullptr, nullptr, "PS", "ps_5_0",
                          D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &p, &error));
         Check(d->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &vs));
         Check(d->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, &ps));

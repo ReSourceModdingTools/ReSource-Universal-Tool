@@ -1200,6 +1200,7 @@ std::shared_ptr<const SceneEffectPreparation> prepare_scene_effect(
 {
     if (!device || !program || !owner)
         throw Error("Preparing an effect needs a device, a program and the owner of its packages");
+    EfctPreviewDraw::Renderer::PrepareShaders();
     auto out = std::make_shared<SceneEffectPreparation>();
     out->owner = std::move(owner);
     out->packages = packages;

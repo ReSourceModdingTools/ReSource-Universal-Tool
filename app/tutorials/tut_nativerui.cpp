@@ -551,13 +551,13 @@ RSR_TUTORIAL("nativerui.images", "nativerui", "Add and animate image layers",
         .focus("nativerui.binding")
         .missing("Click Image layers in the parts list on the left, then Set an image input... on the right.");
     t.step("Use your own picture",
-           "\"Use my own picture...\" asks for your picture and a folder, makes the picture ready for the game there "
-           "and fills in its name for you. It must still be packed in RePackage before the game can use it.")
+           "\"Use my own picture...\" asks for your picture and fills in its name for you. When you save or build the "
+           "RUI, the picture is packed for the game and put beside it.")
         .need("nativerui.practice_open", "This step uses the practice project.")
         .open("nativerui.operation", "add-input")
         .target("nativerui.binding.export")
         .focus("nativerui.binding")
-        .action("Press Next, or click the button and choose a folder.")
+        .action("Press Next, or click the button and choose a picture.")
         .missing("Click Image layers in the parts list on the left, then Set an image input... on the right.");
     t.step("Type the name",
            "If the picture is already in the game, type its name in \"Picture name in the game\". It is not a file on "

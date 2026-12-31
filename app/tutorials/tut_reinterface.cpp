@@ -203,8 +203,8 @@ RSR_TUTORIAL("reinterface.first_widget", "reinterface", "Build your first widget
     load_step(t, BLANK, "reinterface.blank_open", "Start with an empty widget",
               "To start a widget of your own later, open \"File\" and choose \"New widget\". This tutorial uses an "
               "empty widget in the practice folder, so nothing you make here mixes with your own files. If you have "
-              "unsaved work, the tool asks first. \"Discard changes\" throws that work away and \"Keep editing\" "
-              "returns to it.");
+              "unsaved work, the tool asks first. \"Save\" keeps that work, \"Discard\" throws it away and "
+              "\"Keep editing\" returns to it.");
     blank_step(t, "Name it",
                "Click \"Canvas\" at the top of the list to see the settings of the whole widget. The canvas is the "
                "area your widget is drawn on. \"Width\" and \"Height\" are in pixels, the dots that make up a screen. "
@@ -961,13 +961,13 @@ RSR_TUTORIAL("reinterface.files", "reinterface", "Open and check files",
               "You can also drop the file on this page.");
     practice_step(t, "Unsaved changes",
                      "If you open or start another widget before you save, the \"Unsaved project\" window asks "
-                     "\"Discard unsaved changes to this project?\" Discarding throws your changes away.")
+                     "whether to save them first. If saving fails, your widget stays open.")
         .open("reinterface.show_unsaved")
         .target("reinterface.unsaved_window")
         .missing("The window appears when you open a file while the widget has unsaved changes.");
     practice_step(t, "Keep your work",
-                     "\"Keep editing\" closes the window and nothing is lost. You can then save from the File menu. "
-                     "\"Discard changes\" cannot be undone, so press it only when you are sure.")
+                     "\"Keep editing\" closes the window and nothing is lost. \"Save\" writes the widget and then goes on. "
+                     "\"Discard\" cannot be undone, so press it only when you are sure.")
         .open("reinterface.show_unsaved")
         .target("reinterface.unsaved.keep")
         .focus("reinterface.unsaved.discard")

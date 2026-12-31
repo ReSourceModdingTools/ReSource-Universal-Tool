@@ -54,7 +54,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 Start with an empty widget, add a panel and text, then save.
 
-1. **Start with an empty widget.** To start a widget of your own later, open "File" and choose "New widget". If you have unsaved work, the tool asks first. "Discard changes" throws that work away and "Keep editing" returns to it.
+1. **Start with an empty widget.** To start a widget of your own later, open "File" and choose "New widget". If you have unsaved work, the tool asks first. "Save" keeps that work, "Discard" throws it away and "Keep editing" returns to it.
 2. **Name it.** Type My first widget in Name, then click outside the box. Click "Canvas" at the top of the list to see the settings of the whole widget. The canvas is the area your widget is drawn on. "Width" and "Height" are in pixels, the dots that make up a screen. 1920 by 1080 is a common screen size.
 3. **Pick a background.** Type #18222C in Background, then click outside the box. "Background" is the colour behind your layers. It is written as # and 6 digits or letters from A to F: the first 2 are red, the next 2 are green and the last 2 are blue. You can also click the colour box to pick a colour.
 4. **Add a shape.** Click + beside Layers and choose Shape. The + button beside "Layers" adds a new layer. A shape is a plain coloured box. It appears on the canvas already selected. This one will be the panel behind your text.
@@ -154,8 +154,8 @@ Make layers move, blink and react to values with your own formulas.
 Open saved widgets and read reports.
 
 1. **Open a saved widget.** "Open..." in the "File" menu opens a widget project, which is a small text file that ends in .json. You can also drop the file on this page.
-2. **Unsaved changes.** If you open or start another widget before you save, the "Unsaved project" window asks "Discard unsaved changes to this project? Discarding throws your changes away.
-3. **Keep your work.** Click Keep editing. "Keep editing" closes the window and nothing is lost. You can then save from the File menu. "Discard changes" cannot be undone, so press it only when you are sure.
+2. **Unsaved changes.** If you open or start another widget before you save, the "Unsaved project" window asks whether to save them first. If saving fails, your widget stays open.
+3. **Keep your work.** Click Keep editing. "Keep editing" closes the window and nothing is lost. "Save" writes the widget and then goes on. "Discard" cannot be undone, so press it only when you are sure.
 4. **The Tools menu.** Click Tools. "Tools" holds commands that work on files. "Inspect" reads a file and describes it. "Convert" turns 1 kind of file into another. "Batch" processes many files at once.
 5. **Read a layout export.** Choose Open RSX Layout Export... and pick your file. "Open RSX Layout Export..." reads a text file made by RSX, a program that looks inside game files. The file lists the arguments of 1 interface piece.
 6. **Read the report.** Read the report, then click Close. The report opens in its own window and lists what the tool found. "Copy report" copies the text to the clipboard so you can paste it elsewhere. "Close" closes the window.
@@ -210,7 +210,7 @@ Put your own picture on a widget, animate it and let a script control it.
 11. **Use the value.** Type opacity = `show_bar` * pulse(time) in Expressions. "Expressions" connects a property to a formula, 1 per line. With the line below, the picture fades in and out, and is visible only while `show_bar` is 1. An expression replaces the keyframes of that property.
 12. **Use an input the widget already has.** Click Bind image input... Some widgets have an image input, a place the game fills with a picture. For these, the "Bind image input..." button appears. It gives the input a starting picture of your own.
 13. **Choose the input.** A widget can have several inputs. "Image input" lists them as slots, with the location where each one is stored. "Arguments" shows the same slots with their names.
-14. **Make an atlas.** Click the button and choose a folder. The game reads pictures from an atlas, which is 1 big picture that holds many small ones. "Export atlas for local image..." asks for your picture and a folder, writes an atlas recipe there and fills in the path for you. The recipe must still be packed before the game can use it.
+14. **Use your own picture.** Click the button and choose a picture. The game reads pictures from an atlas, which is 1 big picture that holds many small ones. "Use my own picture..." asks for your picture and fills in its name for you. When you save or build the RUI, the picture is packed for the game and put beside it.
 15. **Type the path.** If the picture is already in an atlas, type its name in "Atlas image path". This is the name inside the game, not a file on your disk. "Apply Image" stays grey while the box is empty.
 16. **Apply or cancel.** Click Apply Image. "Apply Image" stores the picture as the default in your project. It does not write a game file, so build the widget to see it in the game. "Cancel" closes the window without a change.
 17. **Build a widget with image layers.** Build a widget that has image layers with "UI RPAK bundle..." in the "Build" menu. "Recompile RPAK..." is grey while there are image layers.

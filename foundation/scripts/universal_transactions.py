@@ -95,23 +95,6 @@ def write_atomic(path, data):
     _replace(path, lambda temp: temp.write_bytes(data))
 
 
-def _hold(stream):
-    """Lock an open file until it is closed. The system also closes it when the program is stopped. False: another program holds it."""
-    stream.seek(0)
-    try:
-        if os.name == 'nt':
-            import msvcrt
-
-            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return False
-    return True
-
-
 class Transaction:
     """Journaled change of game files with byte-exact backups in a store's folder.
 
@@ -133,7 +116,7 @@ class Transaction:
     def __enter__(self):
         (self.folder / self.store.before).mkdir(parents=True)
         self.held = (self.folder / self.store.lock).open('w+b')
-        _hold(self.held)
+        rut_scratch.hold(self.held)
         self._save()
         return self
 
@@ -273,7 +256,7 @@ class Store:
     def _held(self, folder):
         """Hold a transaction that has ended. False: another program is at it."""
         with (folder / self.lock).open('a+b') as stream:
-            yield _hold(stream)
+            yield rut_scratch.hold(stream)
 
     def _ours(self, game, until=None):
         """(path, hash) of every file RUT wrote in the transactions before the one with the id until, without the files of
@@ -485,7 +468,7 @@ class Store:
     def _running(self, folder):
         try:
             with (folder / self.lock).open('r+b') as stream:
-                return not _hold(stream)
+                return not rut_scratch.hold(stream)
         except FileNotFoundError:
             return False  # made before transactions were held
 

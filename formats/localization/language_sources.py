@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 
 import rut_paths
 import rut_scratch
@@ -341,7 +342,30 @@ def _rpak_text(packages, folder_of, progress):
 def _package_text(packages, reader, progress):
     """{cached file: language} of every package, reading only packages whose state is new."""
     store = _cache_folder() / f'packages-{_version()}.json'
-    known, out, pending, states, problems = _load_json(store), {}, [], {}, []
+    out, problems, pending, states = _known_text(packages, _load_json(store))
+    if pending:
+        # Workers that start together miss the same packages: 1 of them reads, the others take what it found.
+        failures, asked = store.with_name('failed-' + store.name), time.time()
+        with rut_scratch.alone(store.with_suffix('.lock')):
+            out, problems, pending, states = _known_text(packages, _load_json(store))
+            failed = _load_json(failures)
+            for package in [p for p in pending if p in failed]:
+                state, line, tried = failed[package]
+                if state == states[package] and tried > asked:  # tried while this one waited
+                    problems.append(line)
+                    pending.remove(package)
+            if pending:
+                known = _read_text(pending, states, store, reader, progress, out, problems)
+                lines = {line.split(': ', 1)[0]: line for line in problems}
+                now = {p: [states[p], lines[p], time.time()] for p in pending if known.get(p, [None])[0] != states[p] and p in lines}
+                if now or failed:
+                    _save_json(failures, now)
+    return out, problems
+
+
+def _known_text(packages, known):
+    """({cached file: language}, problems, packages to read, their states)."""
+    out, problems, pending, states = {}, [], [], {}
     for package in packages:
         try:
             states[package] = _state(package)
@@ -353,17 +377,20 @@ def _package_text(packages, reader, progress):
             out.update(old[1])
         else:
             pending.append(package)
-    if pending:
-        folder_of = lambda package: _cache_folder() / _digest(package, *states[package])  # noqa: E731
-        found, failed = reader(pending, folder_of, progress)
-        problems += failed
-        known = _load_json(store)
-        for package, (kept, whole) in found.items():
-            out.update(kept)
-            if whole:
-                known[package] = [states[package], kept]
-        _save_json(store, known)
-    return out, problems
+    return out, problems, pending, states
+
+
+def _read_text(pending, states, store, reader, progress, out, problems):
+    folder_of = lambda package: _cache_folder() / _digest(package, *states[package])  # noqa: E731
+    found, failed = reader(pending, folder_of, progress)
+    problems += failed
+    known = _load_json(store)
+    for package, (kept, whole) in found.items():
+        out.update(kept)
+        if whole:
+            known[package] = [states[package], kept]
+    _save_json(store, known)
+    return known
 
 
 def _pending(packages):

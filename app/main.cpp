@@ -1644,6 +1644,9 @@ static int run_command(int argc, wchar_t **argv)
             if (!package_s3 && !build_request.package.particle_residency_contract.empty())
                 throw rsr::Error("--residency-contract requires --s3-mod");
             std::shared_ptr<const std::vector<rsr::Package>> candidate_providers;
+            // What unchanged parts of this map made last time, in the folder that the build panel uses too.
+            const auto kept = rsr::map::baked_cache::folder_of(args[3]);
+            job_options.keep = kept;
             if (!package_s3 && args[0] == "map-compile-candidate")
             {
                 // Explicit providers are optional: complete_document_providers adds what the installed game holds.
@@ -1652,7 +1655,7 @@ static int run_command(int argc, wchar_t **argv)
                 candidate_providers = providers;
                 job_options.particle_precache = rsr::map::make_candidate_particle_precache_callback(providers);
                 if (isolate_assets)
-                    job_options.asset_isolation = rsr::map::make_candidate_asset_isolation_callback(providers);
+                    job_options.asset_isolation = rsr::map::make_candidate_asset_isolation_callback(providers, kept);
             }
             if (!build_request.package.curated_assets.empty() && !package_s3)
                 throw rsr::Error("--mod-asset requires --s3-mod");
@@ -1662,8 +1665,7 @@ static int run_command(int argc, wchar_t **argv)
             {
                 baked_options.workers = job_options.workers;
                 baked_options.memory_budget = job_options.parallel_memory_budget;
-                // The last bakes of this map are kept in the workspace, where the build panel keeps them too.
-                baked_options.cache = rsr::map::baked_cache::folder_of(args[3]);
+                baked_options.cache = kept;
                 job_options.baked_lighting = rsr::map::make_candidate_baked_lighting_callback(baked_options);
             }
             if (gpu_preview)
@@ -1690,7 +1692,7 @@ static int run_command(int argc, wchar_t **argv)
                     auto model = e.property("model");
                     return !model.empty() && model.front() != '*';
                 }))
-                job_options.asset_isolation = rsr::map::make_candidate_asset_isolation_callback(candidate_providers);
+                job_options.asset_isolation = rsr::map::make_candidate_asset_isolation_callback(candidate_providers, kept);
             if (args[0] == "map-compile-candidate")
             {
                 if (!rsr::map::collect_ai_navigation(document, nav_options, generate_ai_graph, error))

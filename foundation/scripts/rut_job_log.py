@@ -58,10 +58,10 @@ _local = threading.local()
 _step = {'name': '', 'total': None, 'at': 0}
 
 _ITEM = re.compile(r'(?P<kind>[^"]*?)(?: (?P<n>\d+)/(?P<total>\d+))? "(?P<name>[^"]*)"(?: (?P<rest>.*))?$', re.S)
+_SECRETS = '(?:password|passwd|secret|token|api[-_]?key|authorization|credential)'
+_SECRET = re.compile('(?i)' + _SECRETS)
 _NAMED = re.compile(
-    r'(?i)((?:--?[\w-]*{0}[\w-]*\s+|[\w-]*{0}[\w-]*["\']?\s*[=:]\s*)["\']?)((?:bearer |basic )?[^\s"\',;]+)'.format(
-        '(?:password|passwd|secret|token|api[-_]?key|authorization|credential)'
-    )
+    r'(?i)((?:--?[\w-]*{0}[\w-]*\s+|[\w-]*{0}[\w-]*["\']?\s*[=:]\s*)["\']?)((?:bearer |basic )?[^\s"\',;]+)'.format(_SECRETS)
 )
 _LOGIN = re.compile(r'(\w+://[^/\s:@]+:)[^/\s@]+(@)')
 
@@ -71,7 +71,8 @@ def _clean(text):
     text = str(text)
     if '://' in text:
         text = _LOGIN.sub(r'\1***\2', text)
-    return _NAMED.sub(r'\1***', text)
+    # The full pattern is slow on long lines, and almost none names a secret.
+    return _NAMED.sub(r'\1***', text) if _SECRET.search(text) else text
 
 
 def folder():

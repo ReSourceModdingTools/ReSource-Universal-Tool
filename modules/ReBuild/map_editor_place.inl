@@ -219,7 +219,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
              focus_prop_tab(st, PropTab::Triggers);
          },
          SI::None, true},
-        {6, "Zipline", "Cable to ride. The build regenerates its rest path\nTest the ride in game", [](State &st) { place_page(st, 1); }, SI::None, true},
+        {6, "Zipline", "Cable to ride. Click its start, then its end", [](State &st) { place_page(st, 1); }, SI::None, true},
         {2, "Presets", "Saved and ready made presets of models, brushes or both",
          [](State &st) {
              brush_presets::open(st);
@@ -235,7 +235,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
          },
          SI::Sculpt, true},
         {12, "Terrain tile", "Adds a ground sheet you can then sculpt", [](State &st) { add_terrain(st); }, SI::Layer},
-        {7, "Water volume", "Box of water. The build adds no water reflections or probes",
+        {7, "Water volume", "Box of water. Pick a water material, then drag on the ground\nThe build adds no water reflections",
          [](State &st) {
              activate_authoring(st, AuthoringMode::Water);
              focus_prop_tab(st, PropTab::Authoring);
@@ -245,7 +245,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
          [](State &st) {
              place_page(st, 4);
          }},
-        {1, "Particles", "Effects such as smoke or sparks\nLoad the EFCT before building",
+        {1, "Particles", "Effects such as smoke or sparks\nPick one, then click where it plays. Its EFCT must be loaded when you build",
          [](State &st) {
              activate_authoring(st, AuthoringMode::Particles);
              focus_prop_tab(st, PropTab::Authoring);

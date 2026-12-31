@@ -1,7 +1,7 @@
 // Included inside the gameplay UI anonymous namespace.
 bool gameplay_fields(Editor &editor, ZiplineGameplayState &d, const MapZiplinePanelState &host)
 {
-    if (editor.selection().empty() || !ImGui::TreeNode("Selected entity keyvalues"))
+    if (editor.selection().empty() || !ImGui::TreeNode("All keys of the selection"))
         return false;
     bool changed = false;
     for (auto id : editor.selection())
@@ -28,7 +28,7 @@ bool gameplay_fields(Editor &editor, ZiplineGameplayState &d, const MapZiplinePa
         }
         const bool active = d.edit_id == id && d.edit_revision == editor.revision();
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##key", active ? d.edit_key.c_str() : "Choose key"))
+        if (ImGui::BeginCombo("##key", active ? d.edit_key.c_str() : "Choose a key"))
         {
             for (const auto &key : keys)
             {
@@ -49,16 +49,16 @@ bool gameplay_fields(Editor &editor, ZiplineGameplayState &d, const MapZiplinePa
             continue;
         const auto &key = d.edit_key;
         if (key == "onMovingGeo")
-            ImGui::TextWrapped("Presence of this key counts even with value 0. Remove to clear.");
+            ImGui::TextWrapped("This key counts even with value 0. Remove it to turn it off.");
         if (key == "link_guid" || (endpoint && key == "link_to_guid_0"))
         {
-            ImGui::TextWrapped("Edit linked identities together in the source.");
+            ImGui::TextWrapped("This links the 2 parts and is set by ReBuild.");
             continue;
         }
         if (std::count_if(e.properties.begin(), e.properties.end(), [&](const auto &row) { return row.first == key; }) >
             1)
         {
-            ImGui::TextWrapped("Repeated output. Use the entity output editor.");
+            ImGui::TextWrapped("This key is there more than once. Edit it under Outputs in Properties.");
             continue;
         }
         bool picker = false, picked = false;

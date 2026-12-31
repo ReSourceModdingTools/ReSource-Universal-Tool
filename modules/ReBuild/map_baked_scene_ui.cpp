@@ -85,11 +85,11 @@ struct MapBakedScenePanelState::Impl
         if (job->scene && !job->cancel.load())
         {
             pending = std::move(job->scene);
-            status = "Source decoded. Preparing the GPU snapshot...";
+            status = "Read. Sending it to the graphics card...";
         }
         else
-            status = job->cancel.load() ? "Load cancelled; previous compiled scene retained."
-                                        : "Compiled scene refused: " + job->error;
+            status = job->cancel.load() ? "Cancelled. The map loaded before stays."
+                                        : "This compiled map cannot be shown: " + job->error;
         job.reset();
     }
     void load()
@@ -113,12 +113,12 @@ struct MapBakedScenePanelState::Impl
             }
             catch (...)
             {
-                next->error = "Unexpected compiled scene decode failure";
+                next->error = "the file could not be read";
             }
             next->done.store(true, std::memory_order_release);
         });
         job = std::move(next);
-        status = "Loading and validating the compiled BSP in one bounded background job...";
+        status = "Reading the compiled map...";
     }
     void prepare(ID3D11Device *requested)
     {
@@ -141,12 +141,12 @@ struct MapBakedScenePanelState::Impl
             canvas->set_scene(pending);
             scene = std::move(pending);
             frame();
-            status = "Compiled scene ready. Enable the read-only central preview to inspect its actual bake.";
+            status = "Ready. Turn on Show compiled map to see its baked lighting in the 3D view.";
         }
         catch (const std::exception &e)
         {
             pending.reset();
-            status = "GPU source replacement refused; previous scene retained: " + std::string(e.what());
+            status = "The graphics card could not take the map, the one loaded before stays: " + std::string(e.what());
         }
     }
 };
@@ -167,18 +167,26 @@ void draw_map_baked_scene_panel(ID3D11Device *device, MapBakedScenePanelState &s
     auto &s = *state.impl;
     Id id;
     s.prepare(device);
-    ImGui::SeparatorText("Compiled scene");
+    ImGui::SeparatorText("Compiled map");
+    bool load = false;
     ImGui::BeginDisabled(bool(s.job));
-    ImGui::TextUnformatted("Baked BSP source");
+    ImGui::TextUnformatted("BSP file");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##baked-scene-source", &s.path);
-    if (ImGui::Button("Browse compiled BSP...", {-1, 0}))
+    if (ImGui::Button("Choose a BSP...", {-1, 0}))
     {
         const auto path = browse();
         if (!path.empty())
+        {
             s.path = path_text(path);
+            load = true;
+        }
     }
-    const bool load = ImGui::Button("Load compiled scene", {-1, 0});
+    ImGui::BeginDisabled(s.path.empty());
+    load |= ImGui::Button("Load", {-1, 0});
+    ImGui::EndDisabled();
+    if (s.path.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Choose a BSP first");
     ImGui::EndDisabled();
     if (load)
         try
@@ -189,24 +197,24 @@ void draw_map_baked_scene_panel(ID3D11Device *device, MapBakedScenePanelState &s
         {
             s.status = e.what();
         }
-    if (s.job && ImGui::Button("Cancel scene load", {-1, 0}))
+    if (s.job && ImGui::Button("Cancel", {-1, 0}))
         s.job->cancel = true;
     if (!s.status.empty())
         ImGui::TextWrapped("%s", s.status.c_str());
     if (!s.scene)
         return;
     ImGui::BeginDisabled(!s.canvas || !can_activate);
-    if (ImGui::Checkbox("Show compiled scene", &s.active))
+    if (ImGui::Checkbox("Show compiled map", &s.active))
         s.flying = false;
     ImGui::EndDisabled();
     if (!can_activate)
-        ImGui::TextWrapped("Finish the current edit first");
-    ImGui::TextUnformatted("Exposure (stops)");
+        ImGui::TextWrapped("Finish what you are drawing or moving first");
+    ImGui::TextUnformatted("Brightness (stops)");
     ImGui::SetNextItemWidth(-1);
     ImGui::SliderFloat("##compiled-exposure", &s.exposure, -8, 8, "%+.2f");
     ImGui::Checkbox("Tone map", &s.tonemap);
     ImGui::Checkbox("Lighting only", &s.irradiance);
-    if (ImGui::Button("Frame compiled scene", {-1, 0}))
+    if (ImGui::Button("Frame the compiled map", {-1, 0}))
         s.frame();
 }
 bool draw_map_baked_scene_viewport(ID3D11Device *device, MapBakedScenePanelState &state, float width, float height)
@@ -274,16 +282,16 @@ bool draw_map_baked_scene_viewport(ID3D11Device *device, MapBakedScenePanelState
         draw->AddRectFilled({origin.x + 6, origin.y + 6}, {origin.x + width - 6, origin.y + 56},
                             IM_COL32(17, 25, 32, 220));
         draw->AddText({origin.x + 12, origin.y + 10}, IM_COL32(127, 225, 199, 255),
-                      "READ-ONLY COMPILED BAKE | Actual secondary UVs + HDR irradiance");
+                      "Compiled map with its baked lighting. It cannot be edited here.");
         draw->AddText({origin.x + 12, origin.y + 31}, IM_COL32(208, 220, 229, 255),
-                      "RMB + WASD: fly | Q/E: up/down | F: frame | Esc: return to editing");
+                      "Right mouse + WASD to fly    Q/E up and down    F to frame    Esc to go back to your map");
         draw->PopClipRect();
     }
     catch (const std::exception &e)
     {
         s.status = e.what();
-        ImGui::TextWrapped("Compiled preview unavailable: %s", s.status.c_str());
-        if (ImGui::Button("Return to editable map"))
+        ImGui::TextWrapped("The compiled map cannot be shown: %s", s.status.c_str());
+        if (ImGui::Button("Back to your map"))
         {
             s.active = false;
             s.flying = false;

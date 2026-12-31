@@ -72,7 +72,7 @@ void merge_overlapping_terrain(State &s)
     for (const auto &problem : report.problems)
         problems += " " + problem + ".";
     if (!merged)
-        s.status = "Merge overlapping terrain: " + error;
+        s.status = "Overlapping terrain cannot be merged: " + error;
     else if (!report.merged_triangles)
         s.status = report.overlapping_triangles ? "Overlapping terrain kept:" + problems
                                                 : std::string("No overlapping terrain found.");
@@ -81,11 +81,11 @@ void merge_overlapping_terrain(State &s)
         s.paint_layer = 0;
         changed(s);
         s.status = "Merged " + std::to_string(report.merged_triangles) +
-                   " overlapping terrain triangles into material blends on the terrain below (" +
-                   std::to_string(report.removed_meshes) + " emptied layers removed). Undo restores them." + problems;
+                   " overlapping triangles into material blends on the terrain below (" +
+                   std::to_string(report.removed_meshes) + " empty layers removed)." + problems;
     }
     else
-        s.status = "Merge overlapping terrain: " + error;
+        s.status = "Overlapping terrain cannot be merged: " + error;
 }
 // Point entities place with the cursor hologram, never at a fixed or camera position.
 void place_player_start(State &s)

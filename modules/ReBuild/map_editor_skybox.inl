@@ -454,7 +454,7 @@ void capture(State &s)
     const Entity *camera = find_entity(s, w.camera);
     if (!camera)
     {
-        w.status = "No sky_camera to capture";
+        w.status = "This map has no sky to save. Click a sky above or Add empty sky first";
         return;
     }
     SkyPreset p;
@@ -673,7 +673,7 @@ bool apply_map_sky_document(Editor &editor, const SkyPreset &p, std::string &err
     const std::size_t added = 2 + p.sky_props.size();
     if (next.next_id > max_object_id || added > max_next_id - next.next_id)
     {
-        error = "Object ID limit reached";
+        error = "The map has no free object numbers left";
         return false;
     }
     auto find = [&](const char *kind) -> std::size_t {
@@ -788,7 +788,7 @@ void create_camera(State &s)
         return;
     }
     changed(s);
-    w.status = "sky_camera created";
+    w.status = "Empty sky added";
 }
 const char *source_text(const SkyboxWorkflow &w)
 {
@@ -797,11 +797,11 @@ const char *source_text(const SkyboxWorkflow &w)
     case SkyContentSource::Region:
         return "Saved sky region of this map";
     case SkyContentSource::Cells:
-        return "BSP sky cell of this map";
+        return "Sky of the imported map";
     case SkyContentSource::Connected:
-        return "Props around the sky_camera";
+        return "Props around the sky camera";
     default:
-        return "No skybox content found";
+        return "No sky scene found";
     }
 }
 void tip(const char *text)
@@ -1021,7 +1021,8 @@ void panel(State &s, ID3D11Device *device)
         ImGui::BeginDisabled(!w.cameras);
         if (ImGui::Button("Save", {-1, 0}))
             capture(s);
-        tip("Save this map's sky scene, sky camera and sun to the sky list");
+        tip(w.cameras ? "Save this map's sky scene, sky camera and sun to the sky list"
+                      : "This map has no sky camera. Click a sky above or Add empty sky first");
         ImGui::EndDisabled();
     }
     if (pu::section("Sky scene", pu::view, false))
@@ -1036,7 +1037,8 @@ void panel(State &s, ID3D11Device *device)
                 w.status = error;
         }
         ImGui::EndDisabled();
-        tip("Make the selected objects this map's sky scene");
+        tip(s.editor.selection().empty() ? "Select the objects of the sky first"
+                                         : "Make the selected objects this map's sky scene");
         ImGui::SameLine();
         ImGui::BeginDisabled(s.editor.document().projected_sky.objects.empty());
         if (ImGui::Button("Reset", {half, 0}))

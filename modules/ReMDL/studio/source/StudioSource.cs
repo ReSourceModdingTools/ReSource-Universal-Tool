@@ -652,7 +652,7 @@ static partial class StudioCompiler
         var asset = new StudioAsset(mergedBones, allCorners, clips.ToArray(), staticProp, ikChains,
             transitions,
             collisionMesh is null ? null : (ragdollCollision && !staticProp
-                ? ReadRagdollSmd(collisionMesh, collisionOptions, mergedBones, staticProp)
+                ? ReadRagdollSmd(collisionMesh, collisionOptions, mergedBones, staticProp, metadata)
                 : ReadCollisionSmd(collisionMesh, mergedBones, collisionOptions, staticProp))
                 with { TextBlocks = collisionText },
             groups, skinGroup, materialPaths.Count == 0 ? null : materialPaths.ToArray(),
@@ -747,6 +747,7 @@ static partial class StudioCompiler
     {
         float mass = 1;
         bool concave = false;
+        var solid = new StudioRagdollSolid(0, Surface: "");
         for (int next = 0; next < options.Length;)
         {
             string option = options[next++].ToLowerInvariant();
@@ -758,7 +759,12 @@ static partial class StudioCompiler
                 case "$mass" when values.Length == 1: mass = Number(values[0]); break;
                 case "$concave" or "$concaveperjoint" when values.Length == 0: concave = true; break;
                 case "$maxconvexpieces" or "$remove2d" or "$assumeworldspace": break;
-                case "$mass": throw new FormatException("$mass needs 1 value.");
+                case "$inertia" when values.Length == 1: solid = solid with { Inertia = Number(values[0]) }; break;
+                case "$damping" when values.Length == 1: solid = solid with { Damping = Number(values[0]) }; break;
+                case "$rotdamping" when values.Length == 1: solid = solid with { RotDamping = Number(values[0]) }; break;
+                case "$surfaceprop" when values.Length == 1: solid = solid with { Surface = values[0] }; break;
+                case "$mass" or "$inertia" or "$damping" or "$rotdamping" or "$surfaceprop":
+                    throw new FormatException($"{option} needs 1 value.");
                 default:
                     Note($"collision option {option} has no counterpart in a solid without joints and is not used.");
                     break;
@@ -772,7 +778,7 @@ static partial class StudioCompiler
             .Select(piece => ConvexCollisionHull(piece, 0)).OfType<StudioCollisionHull>().ToArray();
         if (hulls.Length == 0)
             Note($"{Path.GetFileName(path)} has no shape with a volume. The model gets no collision.");
-        return new StudioCollision(hulls, mass);
+        return new StudioCollision(hulls, mass) { Solid = solid };
     }
 
     private static Dictionary<string, float> ParseWeightEntries(string[] fields, int first)

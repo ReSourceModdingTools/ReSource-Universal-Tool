@@ -5,6 +5,7 @@ remdl.exe."""
 
 from pathlib import Path
 import os
+import re
 import struct
 import subprocess
 import tempfile
@@ -135,6 +136,25 @@ class ShippedModels(unittest.TestCase):
                         if step == 0:
                             model = self.build(qc=self.decompile(model)[0], target=target, out='second')
                     self.assertEqual(seen[0].split(b'"volume"')[0], seen[1].split(b'"volume"')[0])
+
+    def test_solid_properties_stay(self):
+        mesh = (self.folder / 'mesh.smd').read_text()
+        for lines, wanted in (('$surfaceprop "metal"\n$collisionmodel "mesh.smd" { $mass 5 }\n', ('metal', 1, 0, 0)),
+                              ('$surfaceprop "metal"\n$collisionmodel "mesh.smd" { $mass 5 $surfaceprop "wood" $inertia 10 '
+                               '$damping 0.5 $rotdamping 2 }\n', ('wood', 10, .5, 2))):
+            for target in ('tf2', 'apex-s3'):
+                with self.subTest(wanted=wanted, target=target), tempfile.TemporaryDirectory() as folder:
+                    self.folder = Path(folder)
+                    (self.folder / 'mesh.smd').write_text(mesh)
+                    model = self.build(lines, target)
+                    for step in range(2):
+                        data = b''.join(path.read_bytes() for path in model.parent.glob('m.*'))
+                        text = data[data.index(b'solid {'):].split(b'}')[0].decode()
+                        got = dict(re.findall(r'"([^"]*)" "([^"]*)"', text))
+                        self.assertEqual((got['surfaceprop'], *(float(got[key]) for key in ('inertia', 'damping', 'rotdamping'))),
+                                         wanted, step)
+                        if step == 0:
+                            model = self.build(qc=self.decompile(model)[0], target=target, out='second')
 
     def test_one_material_in_two_slots(self):
         model = self.build()

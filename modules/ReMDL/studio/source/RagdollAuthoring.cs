@@ -4,7 +4,8 @@ using System.Text;
 static partial class StudioCompiler
 {
     private static StudioCollision ReadRagdollSmd(
-        string sourcePath, string[] options, StudioBone[] bones, bool staticProp)
+        string sourcePath, string[] options, StudioBone[] bones, bool staticProp,
+        QcModelMetadata? metadata = null)
     {
         if (staticProp)
             throw new FormatException("$collisionjoints requires an animated or rigged model.");
@@ -22,7 +23,7 @@ static partial class StudioCompiler
         }
 
         float mass = 1, inertia = 1, damping = 0, rotationDamping = 0;
-        string surface = "default";
+        string? surface = null;
         int? requestedRoot = null;
         int[]? order = null;
         bool noSelfCollisions = false;
@@ -192,7 +193,8 @@ static partial class StudioCompiler
             solidProperties.TryGetValue((bone, command), out float value) ? value : null;
         var solids = order.Select(bone => new StudioRagdollSolid(bone, Property(bone, "$jointmass"),
             Property(bone, "$jointinertia") ?? inertia, Property(bone, "$jointdamping") ?? damping,
-            Property(bone, "$jointrotdamping") ?? rotationDamping, surfaces.GetValueOrDefault(bone) ?? surface,
+            Property(bone, "$jointrotdamping") ?? rotationDamping, surfaces.GetValueOrDefault(bone) ?? surface
+                ?? metadata?.Surfaces.GetValueOrDefault(bones[bone].Name, metadata.Surface) ?? "default",
             // As in the PHY text, a solid that names itself as its parent hangs on nothing.
             bone == root ? null : !parents.TryGetValue(bone, out int parent) || !physical.Contains(parent)
                 ? PhysicalParent(bone) ?? root : parent == bone ? null : parent,

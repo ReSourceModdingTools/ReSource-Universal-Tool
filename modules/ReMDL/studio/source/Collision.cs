@@ -4,7 +4,11 @@ using System.Text;
 
 sealed record StudioCollisionHull(Vector3[] Vertices, int[] Indices, int Bone = 0);
 sealed record StudioCollision(StudioCollisionHull[] Hulls, float Mass = 1f, StudioRagdoll? Ragdoll = null,
-    CollisionTextBlock[]? TextBlocks = null);
+    CollisionTextBlock[]? TextBlocks = null)
+{
+    /// <summary>How a solid without joints moves and sounds. An empty surface is the one of the model.</summary>
+    public StudioRagdollSolid Solid { get; init; } = new(0, Surface: "");
+}
 
 static partial class StudioCompiler
 {
@@ -31,7 +35,7 @@ static partial class StudioCompiler
         if (body.U64(8) != (ulong)solidCount || body.U64(24) != (ulong)body.Length)
             throw new FormatException("Invalid Apex physics solid table header.");
         int solids = PhyOffset(body, 0, solidCount * PhySolidSize);
-        var (mass, ragdoll, blocks) = ReadRagdollProperties(PhyProperties(phy, properties), bones, solidCount);
+        var (mass, ragdoll, single, blocks) = ReadRagdollProperties(PhyProperties(phy, properties), bones, solidCount);
         if (ragdoll is null && solidCount != 1)
             throw new FormatException("Multi-solid Apex PHY has no ragdoll properties.");
         if (ragdoll is not null && ragdoll.Solids.Length != solidCount)
@@ -54,7 +58,7 @@ static partial class StudioCompiler
         if (badEdges)
             Console.Error.WriteLine($"{Path.GetFileName(phy.Path)} has a damaged edge list. "
                 + "The hulls are read from their faces, and Compile writes new edges.");
-        return new StudioCollision(output.ToArray(), mass, ragdoll, blocks);
+        return new StudioCollision(output.ToArray(), mass, ragdoll, blocks) { Solid = single };
     }
 
     private static StudioCollisionHull DecodeApexHull(ModelInput body, int hull, int bone, Matrix4x4 toModel,
@@ -124,7 +128,8 @@ static partial class StudioCompiler
     private sealed record ApexCollisionSolidShape(ApexCollisionShape[] Hulls, float Volume, Vector3 Center,
         Vector3 Min, Vector3 Max, Vector3 InertiaX, Vector3 InertiaY, Vector3 InertiaZ);
 
-    private static byte[] EncodeApexCollision(StudioCollision collision, StudioBone[]? bones = null)
+    private static byte[] EncodeApexCollision(StudioCollision collision, StudioBone[]? bones = null,
+        string surface = "default")
     {
         ValidateCollisionMass(collision.Mass);
         if (collision.Hulls.Length < 1)
@@ -171,11 +176,7 @@ static partial class StudioCompiler
         if (collision.Ragdoll is not null)
             text = WriteRagdollProperties(collision, bones!, shapes.Select(shape => shape.Volume).ToArray());
         else
-            text = string.Create(CultureInfo.InvariantCulture,
-                $"solid {{\n\"index\" \"0\"\n\"name\" \"collision\"\n\"mass\" \"{collision.Mass:R}\"\n" +
-                $"\"surfaceprop\" \"default\"\n\"damping\" \"0\"\n\"rotdamping\" \"0\"\n\"inertia\" \"1\"\n" +
-                $"\"volume\" \"{shapes[0].Volume:R}\"\n}}\neditparams {{\n\"rootname\" \"\"\n" +
-                $"\"totalmass\" \"{collision.Mass:R}\"\n\"concave\" \"{(shapes[0].Hulls.Length > 1 ? 1 : 0)}\"\n}}\n");
+            text = WriteSolidProperties(collision, surface, shapes[0].Volume, apex: true);
         text += WriteCollisionText(collision.TextBlocks, apex: true);
         byte[] body = new byte[properties + Encoding.UTF8.GetByteCount(text) + 1];
         void Int(int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(at, 4), value);

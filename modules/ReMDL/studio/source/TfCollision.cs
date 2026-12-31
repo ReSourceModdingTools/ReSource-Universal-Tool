@@ -13,7 +13,7 @@ static partial class StudioCompiler
     private static Vector3 TfIvpPoint(Vector3 point) => new Vector3(point.X, -point.Z, point.Y) * TfInchToMeter;
     private static Vector3 TfModelPoint(Vector3 point) => new Vector3(point.X, point.Z, -point.Y) / TfInchToMeter;
 
-    private static byte[] EncodeTfCollision(StudioCollision model, StudioBone[] bones)
+    private static byte[] EncodeTfCollision(StudioCollision model, StudioBone[] bones, string surface = "default")
     {
         if (!float.IsFinite(model.Mass) || model.Mass <= 0)
             throw new FormatException("TF|2 collision mass must be finite and positive.");
@@ -53,23 +53,7 @@ static partial class StudioCompiler
             volumes[i] = TfWriteCollisionSolid(phy, ordered[i], bones, articulated);
         string blocks = WriteCollisionText(model.TextBlocks, apex: false);
         phy.String((articulated ? WriteRagdollProperties(model, bones, volumes)
-            : FormattableString.Invariant(
-            $$"""
-solid {
-"index" "0"
-"name" "collision"
-"mass" "{{model.Mass:R}}"
-"surfaceprop" "default"
-"damping" "0"
-"rotdamping" "0"
-"inertia" "1"
-"volume" "{{volumes[0]:R}}"
-}
-editparams {
-"rootname" ""
-"totalmass" "{{model.Mass:R}}"
-{{(model.Hulls.Length > 1 ? "\"concave\" \"1\"\n" : "")}}}
-""") + (blocks.Length != 0 ? "\n" : "")) + blocks);
+            : WriteSolidProperties(model, surface, volumes[0], apex: false) + (blocks.Length != 0 ? "\n" : "")) + blocks);
         return phy.ToArray();
     }
 
@@ -390,8 +374,8 @@ editparams {
 
         phy.Check(solidOffset, 1);
         string settings = phy.Text(solidOffset);
-        var (mass, ragdoll, blocks) = ReadRagdollProperties(settings, bones, solidCount, nativeBones);
-        return new StudioCollision(hulls.ToArray(), mass, ragdoll, blocks);
+        var (mass, ragdoll, single, blocks) = ReadRagdollProperties(settings, bones, solidCount, nativeBones);
+        return new StudioCollision(hulls.ToArray(), mass, ragdoll, blocks) { Solid = single };
     }
 
     private static StudioCollisionHull TfDecodeCollisionHull(ModelInput compact, int ledge, Matrix4x4[] world,

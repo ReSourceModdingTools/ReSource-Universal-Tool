@@ -1182,7 +1182,7 @@ def research_changes_a_package(desk):
     row = lambda guid: {'contains': f'0x{guid:016x}', 'kind': 'widget', 'nth': 0}  # noqa: E731
     save = lambda how: {'click': {'label': how}}  # noqa: E731
     copy, next_file, over = 'Save patched copy...', 'Save next patch file...', 'Overwrite original (with backup)...'
-    ended = {'answer': {'button': 'No', 'title': 'Patched RPak saved'}}
+    ended = {'answer': {'button': 'No', 'title': 'Package saved'}}
     source = [{'module': 'ReSearch'}, {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(game.pack)}}, {'wait': {'text': '5 assets'}}]
     # The same package with other pictures.
     donor = desk.folder / 'donor'

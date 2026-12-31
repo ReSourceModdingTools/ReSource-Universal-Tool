@@ -127,16 +127,22 @@ struct SkinRow
 struct BodyRow
 {
     std::string id;
-    std::vector<std::string> models; // a part of the name of the model somebody has
+    std::vector<std::string> models; // a part of the name of the model somebody has. Empty: only a look, it names nobody
     std::vector<std::string> skins;  // he wears 1 of these. Empty: any
     std::string role;
     std::map<std::string, double, std::less<>> abilities; // besides those of the role
     bool gives_way = false; // to a body that joins his role, unless he was asked to keep it
-    // Which men of the role can get this body when they are drawn. Without a type nobody gets it here.
+    // Which men of the role can get this body when they are drawn. Without a type or names nobody gets it here.
     std::string type;                // of NPC, whose model it is
+    std::vector<std::string> names;  // or the models themselves, the first the level has
     std::vector<std::string> beside; // a part of the name of the model they have, which also tells their side
     double share = 0;                // of them, against the shares of the other bodies and 1 who keep theirs
     bool replaces = false;           // nobody keeps his own while the level has this one
+    double from = 0;                 // seniority. Who has it wears this and no longer those from lower on
+    bool joins() const
+    {
+        return !type.empty() || !names.empty();
+    }
 };
 
 // How somebody with the ability goes unseen from one place to the next.
@@ -283,6 +289,8 @@ class OutfitBook
     bool decided(Handle who) const;
     // He got the body: he can do what its row says.
     void has_body(Handle who, const BodyRow& row);
+    // He has another rank now, and the role chance gave him is not for it. draw() gives him one that is.
+    bool outranks(Handle who, double rank) const;
     // The weapon could not be given to him: he has his own.
     void keeps_weapon(Handle who);
     // The second weapon is on his back now, with what it is for.
@@ -324,6 +332,8 @@ class OutfitBook
     {
         SquadId squad = kNoSquad;
         bool dressed = false;
+        bool named = false; // somebody asked for his role, or his body names it: his rank changes nothing about it
+        double rank = 0;    // as he was drawn
         Outfit outfit;
         std::vector<std::string> second_purposes;
         std::map<std::string, double, std::less<>> abilities; // of his body

@@ -425,6 +425,11 @@
     "joins": { "type": "npc_soldier_tf1_militia_grunt_captain", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_militia_anti_titan", "models": ["mcor_grunt_anti_titan"], "role": "demolitionist",
     "joins": { "type": "npc_soldier_tf1_militia_grunt_anti_titan", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
+  // Only looks: whoever spawns with 1 of these 2 bodies in these colors is a Rifleman or a Comms Specialist.
+  { "id": "tf1_militia_shotgunner", "role": "shotgunner",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
+  { "id": "tf1_militia_medic", "role": "medic",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt_captain", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_imc_marksman", "models": ["imc_pilot_male_dm"], "role": "sniper", "abilities": { "cloak": 1 },
     "joins": { "type": "npc_soldier_tf1_imc_pilot_marksman", "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_militia_marksman", "models": ["mcor_pilot_male_dm"], "role": "sniper", "abilities": { "cloak": 1 },

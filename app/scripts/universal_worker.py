@@ -1021,14 +1021,14 @@ def _run(tool, args, project_path):
             or any(folder.iterdir())
         ):
             raise ValueError('Expected an empty private ReMDL preview directory')
-        native = animation and source.suffix.lower() == '.mdl'
+        native = animation and source.suffix.lower() in ('.mdl', '.rmdl')
         if not source.is_file() or not native and source.suffix.lower() not in ('.qc', '.smd', '.dmx'):
             raise ValueError('Select a QC, SMD or DMX source')
         from universal_studio_artifacts import run_studio
         from universal_studio_surfaces import with_list
 
         if native:
-            # An MDL holds its sequences itself. The viewport plays RSEQ, so they take the way of a port.
+            # An MDL or RMDL can hold its sequences itself. The viewport plays RSEQ, so they take the way of a port.
             code = run_studio(
                 remdl_executable(),
                 ['decompile', '--no-collision', '--no-bvh', '--out', str(folder / 'source'), str(source)],

@@ -655,7 +655,7 @@ struct StudioPageUi
     int sequence = -1;
     std::future<StudioPreviewLoad> sequencePending;
     std::string sequenceError;
-    // The MDL whose own sequences were asked for, and the model a running request belongs to when it is that one.
+    // The model whose own sequences were asked for, and the model a running request belongs to when it is that one.
     std::string sequencesRead, sequencesOf;
     std::shared_ptr<const AnimationClip> clip;
     double time = 0;
@@ -1378,8 +1378,8 @@ StudioPreviewLoad studio_source_preview(const std::string &source, const std::st
     }
     if (!out.model) // a source without a mesh is a rig with its animations
         out.model = std::move(rig);
-    if (!out.model && animation && studio_ends_with(source, ".mdl"))
-        return out; // an MDL without sequences
+    if (!out.model && animation && (studio_ends_with(source, ".mdl") || studio_ends_with(source, ".rmdl")))
+        return out; // a model without sequences of its own
     if (!out.model)
         throw Error(animation ? "No rig was produced for this animation source."
                               : "No render model was produced for this source.");

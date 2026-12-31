@@ -52,15 +52,17 @@ class PreviewSource(unittest.TestCase):
             self.assertEqual(code, 0, text)
             self.assertLessEqual({'.rrig', '.rseq'}, made)
 
-    def test_an_mdl_gives_the_sequences_it_holds(self):
+    def test_a_model_gives_the_sequences_it_holds(self):
         with tempfile.TemporaryDirectory() as folder:
-            for name, wanted in (('arm', {'.rrig', '.rseq'}), ('crate_plain', set())):
-                out = Path(folder) / name
-                done = remdl('compile', '--target', 'tf2', '--out', out, EXAMPLES / f'{name}.qc')
-                self.assertEqual(done.returncode, 0, done.stderr)
-                code, text, made = built(only(out, '.mdl'), '--animation')
-                self.assertEqual(code, 0, text)
-                self.assertEqual(made & {'.rrig', '.rseq'}, wanted)
+            for target, kind in (('tf2', '.mdl'), ('apex-s3', '.rmdl')):
+                for name, wanted in (('arm', {'.rrig', '.rseq'}), ('crate_plain', set())):
+                    with self.subTest(target=target, name=name):
+                        out = Path(folder) / target / name
+                        done = remdl('compile', '--target', target, '--out', out, EXAMPLES / f'{name}.qc')
+                        self.assertEqual(done.returncode, 0, done.stderr)
+                        code, text, made = built(only(out, kind), '--animation')
+                        self.assertEqual(code, 0, text)
+                        self.assertEqual(made & {'.rrig', '.rseq'}, wanted)
 
 
 if __name__ == '__main__':

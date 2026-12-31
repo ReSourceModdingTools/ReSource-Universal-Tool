@@ -1,5 +1,5 @@
 {
-  "_doc": "below: starts of the model names of the game that this mod brings. counterparts: start of a model name and the Titanfall 2 body whose animation models those bodies get.",
+  "_doc": "below: starts of the model names of the game that this mod brings. counterparts: start of a model name and the Titanfall 2 body whose animation models those bodies get. driven: the hatch bones of the Titanfall 1 chassis, and the bones that turn the hatches in the Titanfall 2 clips.",
   "below": [
     "models/titans/",
     "models/gibs/titan_gibs/",
@@ -10,5 +10,13 @@
   "counterparts": {
     "models/titans/": "models/titans/medium/titan_medium_ajax.mdl"
   },
-  "clips_below": "tf1"
+  "clips_below": "tf1",
+  "driven": {
+    "def_c_hatchTop": ["def_embark_hatch_high"],
+    "def_c_hatchBot": ["def_embark_hatch_low"],
+    "def_c_hatchHead": ["def_embark_hatch_top"],
+    "def_c_hatchTop_og": ["def_embark_hatch_high", "def_embark_hatch_top"],
+    "def_stryder_c_hatchTop": ["def_embark_hatch_high", "def_embark_hatch_top"],
+    "def_stryder_c_hatchBot": ["def_embark_hatch_low", "def_embark_hatch_top"]
+  }
 }

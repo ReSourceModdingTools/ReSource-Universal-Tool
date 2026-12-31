@@ -69,6 +69,7 @@ class SourceSet:
 
     def __init__(self, root, folder, files=None):
         self.root, self.folder, self.files = Path(root), Path(folder), files
+        self._alike = {}  # {counterpart: the bodies that took its animations}
         self.folder.mkdir(parents=True, exist_ok=True)
 
     def _game(self, name):
@@ -196,8 +197,49 @@ class SourceSet:
             for extra in companion_files(self._game(name)):
                 shutil.copyfile(extra, target.with_name(extra.name))
             added[copy] = len(own)
+        self._alike.setdefault(counterpart, []).append(_plain(body))
         path.write_bytes(set_includes(path.read_bytes(), [*libraries, *added]))
         return added
+
+    def drive_bones(self, driven, other):
+        """Move the bones that only the bodies of this game have in the clips they took from their counterparts, after animate_like.
+
+        driven: {bone: [the bones of the counterpart that do its work]}. How it turns comes from the clips of this game.
+        Returns {counterpart: the bones that were given to its animation models}.
+        """
+        from port_models import included_routes
+        from resource_model.driven_bones import DrivenBone, Library, axes_of, drive_bones, turned_clips
+
+        given = {}
+        for counterpart, bodies in self._alike.items():
+            names = list(map(_plain, included_routes(_other_file(other, counterpart).read_bytes())))
+            taken = {name: Library(_other_file(other, name).read_bytes()) for name in names}
+            drivers = list(dict.fromkeys(bone for row in driven.values() for bone in row))
+            axes, clips = axes_of(taken.values(), drivers), turned_clips(taken.values(), drivers)
+            own, bones, seen = {}, {}, set()
+            for body in bodies:
+                data = self._game(body).read_bytes()
+                drawn, model = drawn_bones(data), Library(data)
+                routes = tuple(map(_plain, included_routes(data)))
+                for bone, by in driven.items():
+                    if bone.casefold() not in drawn:
+                        continue
+                    record = model.data[model.bone(bone) + 4 : model.bone(bone) + 76]
+                    if (bone, record, routes) in seen:
+                        continue
+                    seen.add((bone, record, routes))
+                    if bone in bones:
+                        raise ValueError(f'{bone} of {body} is another bone than that of a body with the same animations')
+                    for name in routes:
+                        if name not in own:
+                            path = self._game(name)
+                            frames = path.with_suffix('.ani')
+                            own[name] = Library(path.read_bytes(), frames.read_bytes() if frames.is_file() else None)
+                    bones[bone] = DrivenBone(bone, by, model, [own[name] for name in routes], clips)
+            for name, library in taken.items():
+                (self.folder / name).write_bytes(drive_bones(library.data, list(bones.values()), axes))
+            given[counterpart] = sorted(bone for bone, row in bones.items() if row.range)
+        return given
 
     def lacks(self, body, like, other):
         """The activities that like, a body of other (a universal_tf2port.Source), has clips for and body has none for."""

@@ -287,9 +287,14 @@ internal static class Program
         IReadOnlyList<AssetInput> inputs = manifest.Plan();
         if (manifest.ShowDebugInfo)
             Console.WriteLine($"RPak v{manifest.Version} | {manifest.OutputPath} | {inputs.Count} source entries");
+        // The code of a Titanfall 2 RUI is in a DLL with the name of the pack. The game looks for it when the pack says so.
+        bool hasUi = inputs.Any(input => input.Type == "ui");
+        string library = Path.ChangeExtension(manifest.OutputPath, ".dll");
+        if (hasUi && !File.Exists(library))
+            Console.WriteLine($"note: The game needs {Path.GetFileName(library)} beside this pack. It has the code of the ui assets");
         var builder = new PakBuilder(manifest.Version)
         {
-            HasDynamicLibrary = manifest.HasDynamicLibrary,
+            HasDynamicLibrary = manifest.HasDynamicLibrary || hasUi,
             StreamCache = manifest.StreamCachePath is string cache
                 ? StarMap.Load(cache, manifest.StreamCacheFilter) : null
         };

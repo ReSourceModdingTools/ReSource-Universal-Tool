@@ -18,7 +18,7 @@ from random import Random
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/RePackage/repackage/source'))
-from smoke_test import Image  # noqa: E402
+from smoke_test import Image, compiled_shader, model_files  # noqa: E402
 
 EXAMPLES = ROOT / 'app/tutorials/examples/repackage'
 CASES = {}
@@ -860,6 +860,108 @@ def the_case_is_empty_when_nothing_matches(desk):
     desk.drive(drop(files), READY, {'click': 'Case'}, {'wait': 0.5}, {'picture': 'all'}, find('nothing is named so'), {'picture': 'none'},
                {'click': 'Table'}, {'wait': 0.5}, {'click': 'Case'}, {'wait': 0.5}, find('t0001'), {'picture': 'one'}, desk.names('case'), save_as(path))  # fmt: skip
     assert len(saved(path)['files']) == 4
+
+
+def ruip(transforms=2):
+    """A Titanfall 2 RUI as ReSearch exports it: text defaults, 1 argument, 1 style, all 3 kinds of render job, a curve."""
+    texts = b'first\0second\0'
+    values = struct.pack('<2Q4f', 0, 6, 1, 2, 3, 4)
+    program = bytes([1, 1, 0, 0, 3, 1, *range(10)])
+    parts = {
+        8: b'case\0',
+        72: b'label\0',
+        80: struct.pack('<9H', *range(1, 10)),
+        88: struct.pack('<2B3H', 1, 0, 0, 0, 0x1234),
+        96: bytes(range(52)),
+        104: b''.join(struct.pack('<H', kind) + bytes([kind + 1]) * (size - 2) for kind, size in enumerate((18, 42, 26))),
+        112: struct.pack('<I2H', 2, 1, 1) + struct.pack('<6f', *range(6)),
+        120: program,
+        128: values,
+        136: texts,
+        144: struct.pack('<2H', 0, 8),
+    }
+    head = bytearray(160)
+    struct.pack_into('<4s2H', head, 0, b'RUIP', 1, 30)
+    struct.pack_into('<4f', head, 16, 128, 64, 1 / 128, 1 / 64)
+    struct.pack_into('<11H', head, 32, len(values), len(values) + 8, 1, 3 + transforms, 3, 1, 1, 1, len(program), 5, 2)
+    struct.pack_into('<3I', head, 56, 6, len(parts[104]), len(parts[112]))
+    struct.pack_into('<Q', head, 152, len(texts))
+    body = b''
+    for field, data in parts.items():
+        struct.pack_into('<Q', head, field, 160 + len(body))
+        body += data
+    return bytes(head) + body
+
+
+@case
+def titanfall_2_widgets(desk):
+    """F32 G32 H14"""
+    source = ruip()
+    path = desk.put('ui/case.ruip', source)
+    kept = desk.folder / 'ui.json'
+    desk.drive(drop([path]), {'click': 'TF|2'}, READY, desk.names('widget'), save_as(kept), {'click': 'Build RPAK'}, BUILT, {'picture': 'built'})
+    assert entries(kept) == [('ui', 'ui/case.rpak')]
+    told = saved(desk.workspace / 'projects/packing-native/session.json')['messages']
+    assert any('widget.dll beside this pack' in m for m in told), told
+    pack = desk.out / 'widget.rpak'
+    assert struct.unpack_from('<2H', pack.read_bytes(), 4) == (7, 1), 'the pack says that it has a DLL'
+    out = desk.folder / 'again'
+    subprocess.run([str(desk.exe), 'export', str(pack), '--all', '--out', str(out)], check=True, capture_output=True)
+    (again,) = [p.read_bytes() for p in out.rglob('*.ruip')]
+    # The transform program is the last table of its page there, so zeros may follow it.
+    size = struct.unpack_from('<H', source, 48)[0]
+    more = struct.unpack_from('<H', again, 48)[0] - size
+    at = struct.unpack_from('<Q', again, 120)[0] + size
+    assert 0 <= more < 16 and again[at : at + more] == bytes(more)
+    again = bytearray(again[:at] + again[at + more :])
+    struct.pack_into('<H', again, 48, size)
+    for field in (128, 136, 144):
+        struct.pack_into('<Q', again, field, struct.unpack_from('<Q', again, field)[0] - more)
+    assert bytes(again) == source
+    for field, value, said in ((6, 39, 'version 30'), (44, 3, 'argument-slot'), (56, 1 << 20, 'argument names')):
+        broken = bytearray(source)
+        struct.pack_into('<I' if value > 65535 else '<H', broken, field, value)
+        desk.put('ui/case.ruip', bytes(broken))
+        error = work(desk, saved(kept), 'failed')
+        assert said in error and 'ui/case' in error, error[-500:]
+    print('   ', work(desk, {**saved(kept), 'version': 8}, 'check')[:400])
+
+
+@case
+def files_that_do_not_belong_together(desk):
+    """J10 J14"""
+    studio, group, physics = model_files([10, 20])
+    model = desk.put('mdl/one.rmdl', studio)
+    desk.put('mdl/one.phy', physics)
+    data = listing(desk, [{'_type': 'mdl_', '_path': 'mdl/one.rmdl'}], streamFileMandatory='paks/Win64/case.starpak')
+    for other, end, said in (
+        (group, 'done', ''),
+        (model_files([10])[1], 'failed', 'it has 1 meshes and the model has 2'),
+        (model_files([10, 21])[1], 'failed', 'mesh 1 has 21 vertices and the model has 20'),
+        (model_files([10, 20], palette=(0, 9))[1], 'failed', 'it uses bone 9 and the model has 4'),
+    ):
+        Path(model).with_suffix('.vg').write_bytes(other)
+        told = work(desk, data, end)
+        assert said in told and ('one.vg' in told or not said) and 'made for another version' not in told, told[-600:]
+    Path(model).with_suffix('.vg').write_bytes(group)
+    desk.put('mdl/one.phy', bytes(80))
+    assert 'is not a PHY file' in work(desk, data, 'failed')
+    desk.put('mdl/one.phy', model_files([10, 20], checksum=0x52)[2])
+    assert 'one.phy was made for another version of its model' in work(desk, data)
+
+
+@case
+def a_damaged_shader(desk):
+    """F28"""
+    code = bytearray(compiled_shader(bytes(range(32))))
+    head = b'MSW\3\0' + bytes([1, 0, 0, 0, 0, 0, 0, 1]) + bytes(8) + struct.pack('<2I16x', len(code), 24)
+    data = listing(desk, [{'_type': 'shdr', '_path': 'shader/one.rpak'}])
+    desk.put('shader/one.msw', head + bytes(code))
+    work(desk, data)
+    code[-1] ^= 1
+    desk.put('shader/one.msw', head + bytes(code))
+    told = work(desk, data, 'failed')
+    assert 'does not fit its checksum' in told and 'shader/one' in told, told[-600:]
 
 
 def main():

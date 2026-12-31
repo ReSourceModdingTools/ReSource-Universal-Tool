@@ -96,7 +96,6 @@ internal sealed class AssetInput(BuildManifest manifest, JsonElement entry)
     internal bool KeepDevOnly => manifest.KeepDevOnly;
     internal bool KeepClientOnly => manifest.KeepClientOnly;
     internal bool KeepServerOnly => manifest.KeepServerOnly;
-    internal bool HasDynamicLibrary => manifest.HasDynamicLibrary;
     // The file that the asset is made from, when it has another name than the asset. The files next to it follow it.
     private string? Source => Entry.OptionalString("$source")?.Replace('\\', '/');
     internal string Resolve(string packageRelativePath)

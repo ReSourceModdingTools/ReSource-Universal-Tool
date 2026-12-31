@@ -1007,14 +1007,6 @@ def problems(state, *, map_io=map, view=None):
             errors.append(tag + 'The atlas has no picture or no list of images. Export it again in ReSearch')
         if e['_type'] == 'Ptch' and not isinstance(e['fields'].get('entries'), list):
             errors.append(tag + 'The patch list has no entries')
-        missing = [k for k in rule(e['_type'], 'requires_extra', []) if not state.get('extra', {}).get(k)]
-        if missing:
-            errors.append(
-                tag
-                + 'This type needs '
-                + ', '.join(missing)
-                + ' in the package list. Open a list that has it'
-            )
         try:
             expected = entry_source(state, e, paths)
         except ValueError as ex:

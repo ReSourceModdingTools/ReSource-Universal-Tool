@@ -118,7 +118,8 @@ def inspect_surface(parsed):
         'glueFlags': hex(glue),
         'blendStates': BLEND['add' if add else 'blend' if transparent else 'opaque'],
         'blendStateMask': '0x5' if transparent else '0x4',
-        'depthStencilFlags': '0x7' if transparent or decal else '0x17',
+        # A window leaves the depth of the scene alone, or nothing drawn after it would show behind it.
+        'depthStencilFlags': '0x7' if transparent or decal or 'scene' in wanted else '0x17',
         'rasterizerFlags': hex((2 if two_sided else 6) | (0x10 if decal else 0)),
         'color': _color(values, '$color'),
         'emissive': _color(values, '$selfillumtint') if 'emissive' in wanted else (0.0, 0.0, 0.0),

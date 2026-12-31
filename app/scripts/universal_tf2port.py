@@ -23,6 +23,7 @@ import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import filecmp
 import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -720,9 +721,10 @@ class Run:
 class Port:
     """Port units with the existing porter: 1 run for units that share packages and collision mode, then 1 merged pak."""
 
-    def __init__(self, tools, source, profile, targets, work, surfaces=None, change=None, whole=False):
+    def __init__(self, tools, source, profile, targets, work, surfaces=None, change=None, whole=False, outside=False):
         self.tools, self.source, self.profile, self.targets, self.work, self.surfaces = tools, source, profile, targets, Path(work), surfaces
         self.runs, self.change, self.whole, self.checked = 0, change, whole, False
+        self.outside = outside  # the pak may need assets of other mods, which change left out
         self.cache = self.work / 'cache'  # what a run converted, for the runs that take its place when it cannot be used
         self.archives = {}  # model file: the archive it came from
         self.rank = lambda p: (source.revision(p)[1], str(p).casefold())
@@ -991,7 +993,7 @@ class Port:
         return self.work / f'merged{self.runs}'
 
     def merge(self, folder, manifests, name, *options):
-        return self.tools.porter(['merge', *manifests, '--output', folder, '--name', name, '--link', *options])
+        return self.tools.porter(['merge', *manifests, '--output', folder, '--name', name, '--link', *(['--allow-external'] if self.outside else []), *options])
 
     def extra(self, run, earlier):
         """More porter options for a run, or None while it has to wait for one of the earlier runs."""
@@ -1203,13 +1205,15 @@ def finished_routes(tools, profile, pak, units):
 
 
 def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None, camos=True,
-                drawn=None, report=lambda text: None):
+                drawn=None, addition=None, report=lambda text: None):
     """Port models known by their source path into 1 pak of the mod folder, for clients and servers.
 
     Returns {source path: route in the game}. change(manifests) returns the manifests to pack. It leaves the converted files as
     they are, because the project records them, and gives a changed copy its own folder. drawn(routes) returns more paks that only a client loads,
     after the models. source is a Source that already read things. A model that cannot be ported is an
     error: a mod that names it would crash or show the error model. work is this port's own folder and is removed at the end.
+    addition: an Installed. Only what it does not have is ported, and the routes are those of the new models: none when nothing
+    is new. The routes of the others are in addition.routes.
     """
     profile, tools = load_profile(), tools or Tools()
     source = source or Source(tools, profile, source_id or profile['default_source'], source_root)
@@ -1219,10 +1223,17 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
         if not found:
             raise ValueError(f'{name} is not in this {label} install')
         units.append({'type': 'mdl_', 'name': name, 'source': found[1], 'archive': source.rel(found[0]), 'sha256': found[2], 'materials': None})
+    if addition:
+        units, old = addition.new_units(profile, units), len(units)
+        report(f'{old - len(units)} of {old} models are installed already')
+        if not units:
+            return {}
+        steps = [step for step in (change, lambda manifests: addition.leave_out(manifests, report)) if step]
+        change = lambda manifests: functools.reduce(lambda found, step: step(found), steps, manifests)  # noqa: E731
     try:
         report(f'Converting {len(units)} models from {label}')
         Path(work).mkdir(parents=True, exist_ok=True)
-        pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True).port(units, pack)
+        pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True, outside=addition is not None).port(units, pack)
         if blocked or not pak:
             raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
         routes = finished_routes(tools, profile, pak, ported)
@@ -1363,21 +1374,68 @@ def read_manifest(path, profile):
     return data
 
 
-def installed_guids(tools, game):
-    """GUIDs of the paks of the enabled mods. Stock paks cannot hold ported content: its GUIDs were free there."""
-    found, unread = set(), []
+def installed_assets(tools, game, without=()):
+    """{GUID: asset} of the paks of the enabled mods. Stock paks cannot hold ported content: its GUIDs were free there.
+    without: folders of mods that do not count."""
+    without = {name.casefold() for name in without}
+    found, unread = {}, []
     for mod in redeploy.scan(game)['mods']:
-        if mod['load_state'] not in redeploy.PAKS['resident_load_states']:
+        if mod['load_state'] not in redeploy.PAKS['resident_load_states'] or mod['folder'].casefold() in without:
             continue
         root = Path(game) / redeploy.MODS_DIR / mod['folder']
         listed = pak_lists(root)
         for pak in mod_paks(root):
             if pak.name.casefold() in listed:
                 try:
-                    found |= made(tools, pak).keys()
+                    found.update(made(tools, pak))
                 except (RuntimeError, OSError) as exc:
                     unread.append({'pak': f'{mod["folder"]}/{pak.name}', 'message': str(exc)})
     return found, unread
+
+
+def installed_guids(tools, game, without=()):
+    """The GUIDs of installed_assets."""
+    found, unread = installed_assets(tools, game, without)
+    return set(found), unread
+
+
+class Installed:
+    """What the enabled mods of a game have, for the mod in the folder named own, which only adds to them. An asset is there when its GUID is.
+
+    The route of a model and of its animations holds the start of the hash of its source, so another source is another asset.
+    A material or an image has the route of its source: the installed one keeps its look, and the new models wear it too.
+    """
+
+    def __init__(self, tools, game, own):
+        self.assets, unread = installed_assets(tools, game, [own])
+        if unread:
+            raise ValueError('RUT cannot tell what is installed: ' + '; '.join(f'{row["pak"]}: {row["message"]}' for row in unread))
+        self.models = [a['name'] for a in self.assets.values() if a['type'] == 'mdl_']
+        self.routes = {}  # {source path: route} of the models new_units found here
+
+    def new_units(self, profile, units):
+        found = {u['name']: ported_routes(profile, self.models, u['source'], u['sha256']) for u in units}
+        self.routes.update((name, routes[0]) for name, routes in found.items() if routes)
+        return [u for u in units if not found[u['name']]]
+
+    def leave_out(self, manifests, report=lambda text: None):
+        """The manifests without the assets that are installed: a change step of port_models. The files stay where they are."""
+        _porter_modules()
+        from port_packages import _entry_guid
+
+        result, left = [], set()
+        for manifest in map(Path, manifests):
+            build = json.loads(manifest.read_text(encoding='utf-8'))
+            guids = [guid_key(f'{_entry_guid(entry):x}') for entry in build['files']]
+            if there := self.assets.keys() & guids:
+                left |= there
+                build['files'] = [entry for entry, guid in zip(build['files'], guids) if guid not in there]
+                manifest = manifest.with_name(manifest.stem + '_new.json')
+                manifest.write_text(json.dumps(build, indent=2) + '\n', encoding='utf-8')
+            if build['files']:
+                result.append(manifest)
+        report(f'{len(left)} assets come from the installed mods')
+        return result
 
 
 def load_order(folder):

@@ -311,7 +311,7 @@ class PortRetries(unittest.TestCase):
     def port(self, bad, count=64, whole=False, modes=('map', 'omit')):
         port = bundled.tf2port.Port.__new__(bundled.tf2port.Port)
         port.profile, port.change, port.whole, port.runs = {'port': {'collision': list(modes)}}, None, whole, 0
-        port.checked = False
+        port.checked = port.outside = False
         port.source = mock.Mock(cockpits=lambda: set())
         port.tools = mock.Mock(porter=mock.Mock(return_value={'status': 'complete', 'rpak': 'merged.rpak'}))
         port.work, port.cache = Path('work'), Path('work/cache')

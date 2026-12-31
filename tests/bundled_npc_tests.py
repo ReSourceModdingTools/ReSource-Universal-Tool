@@ -76,6 +76,25 @@ class Types(Folder):
         with self.assertRaisesRegex(ValueError, '0 rows'):
             npc_mods.edit_types(self.game, self.mod, edits)
 
+    def test_a_model_of_another_installed_mod_stays_with_its_types(self):
+        """2 mods with their own version of 1 model are variants: the later one does not take the types of the first."""
+        import universal_tf2port as tf2port
+
+        asked = []
+
+        def installed(tools, game, without=()):
+            asked.append(list(without))
+            return {tf2port.name_guid('models/a/one.rmdl')}, []
+
+        self.enterContext(mock.patch.object(tf2port, 'Tools'))
+        self.enterContext(mock.patch.object(tf2port, 'installed_guids', installed))
+        edits = self.write(self.top / 'e.json', json.dumps({'npc_one.txt': [
+            {'key': 'DefaultModelName', 'value': '@models/b/two.mdl@'}, {'key': 'Health', 'value': '50', 'when': '[$mp]'}]}))
+        npc_mods.edit_types(self.game, self.mod, edits)
+        self.assertEqual((self.own / 'npc_one.txt').read_text(), TYPE.replace('"20"', '"50"'))
+        self.assertEqual(npc_mods.route_settings(self.game, self.mod, {'models/a/one.mdl': 'mdl/ports/one.rmdl'}), [])
+        self.assertEqual(asked, [['Mod'], ['Mod']])
+
     def test_routes_reach_settings_and_marks(self):
         routes = {'models/a/one.mdl': 'mdl/ports/one.rmdl'}
         self.assertEqual(npc_mods.route_settings(self.game, self.mod, routes), ['npc_one.txt'])
@@ -86,6 +105,38 @@ class Types(Folder):
             npc_mods.fill_routes(self.mod, {})
         npc_mods.fill_routes(self.mod, routes)
         self.assertEqual(script.read_text(), 'const asset A = $"mdl/ports/one.rmdl"\n')
+
+    def test_an_addition_brings_only_the_types_of_new_models_under_new_names(self):
+        import universal_tf2port as tf2port
+
+        self.write(self.mod / 'mod.vdf', '"Mod"\n{\n\t"id"\t\t"Soldiers"\n\t"name"\t\t"Soldiers of old"\n}\n')
+        self.write(self.mod / 'scripts/vscripts/a.gnut', 'the installed mod has this\n')
+        body = '#base "npc_one.txt"\n\n%s\n{\n\tDefaultModelName "@models/%s.mdl@"\n\tDefaultModelName_IMC "@models/old.mdl@"\n}\n'
+        for name, model in (('npc_new', 'new'), ('npc_old', 'old')):
+            self.write(self.own / f'{name}.txt', body % (name, model))
+        self.write(self.game / self.settings / 'npc_new.txt', TYPE)
+        packed = []
+
+        def port_models(names, folder, pack, *, addition, **_):
+            packed.append(pack)
+            self.write(Path(folder) / 'paks/Win64' / f'{pack}.rpak', '')
+            addition.routes['models/old.mdl'] = 'mdl/old.rmdl'
+            return {'models/new.mdl': 'mdl/new.rmdl'}
+
+        job = SimpleNamespace(game=self.game, work=self.top / 'work', sources={'one': self.top}, report=lambda text: None,
+                              addition='MoreSoldiers', own_name=lambda name: name + '_more')
+        with mock.patch.multiple(tf2port, Tools=mock.DEFAULT, Source=mock.DEFAULT, port_models=port_models,
+                                 installed_assets=lambda *_: ({}, [])), mock.patch.object(npc_mods, '_effects', lambda *_: None):
+            npc_mods.port(job, self.mod, 'pack')
+        self.assertEqual(packed, ['pack_more'])
+        self.assertEqual(sorted(p.name for p in self.own.iterdir()), ['classes.txt', 'npc_new_2.txt'])
+        self.assertEqual((self.own / 'npc_new_2.txt').read_text(),
+                         (body % ('npc_new_2', 'new')).replace('@models/new.mdl@', 'mdl/new.rmdl').replace('@models/old.mdl@', 'mdl/old.rmdl'))
+        self.assertIn('npc_new_2.txt', ai_data.index_names([self.mod / 'overrides']))
+        self.assertFalse((self.mod / 'scripts/vscripts/a.gnut').exists())
+        settings = (self.mod / 'mod.vdf').read_text()
+        self.assertIn('"MoreSoldiers"', settings)
+        self.assertIn('"Soldiers of old, more variants"', settings)
 
 
 class PortSteps(Folder):
@@ -113,7 +164,8 @@ class PortSteps(Folder):
 
         files = lambda tools, source, work: SimpleNamespace(names=source.routes)  # noqa: E731
         own, other = SimpleNamespace(routes=routes_of_source), routes_of_other and SimpleNamespace(routes=routes_of_other)
-        job = SimpleNamespace(game=self.game, work=self.top / 'work', sources={'one': self.top}, report=lambda text: None)
+        job = SimpleNamespace(game=self.game, work=self.top / 'work', sources={'one': self.top}, report=lambda text: None,
+                              addition=None, own_name=lambda name: name)
         self.write(self.mod / 'scripts/vscripts/a.gnut', '$"@models/a.mdl@"\n')
         with mock.patch.multiple(tf2port, Tools=mock.DEFAULT, Source=lambda *_: own, port_models=port_models), \
                 mock.patch.object(sequence_effects, 'SequenceEffects', Effects), mock.patch.object(source_files, 'SourceFiles', files):
@@ -132,6 +184,24 @@ class PortSteps(Folder):
         self.assertEqual((made[0][1]['source'], made[0][1]['animated']), (other, own))
         made, calls, *_ = self.ported({'models/a.mdl': 0})
         self.assertEqual((made, calls['drawn'], calls['change'](['m'])), ([], None, ['m+first']))
+
+    def test_what_is_installed_is_left_out_by_id(self):
+        import universal_tf2port as tf2port
+
+        profile, sha = tf2port.load_profile(), 'ab' * 32
+        route = next(r for n in range(4, 17) if tf2port.ported_routes(profile, [r := f'mdl/ports/one_{sha[:n]}/one.rmdl'], 'models/one.mdl', sha))
+        units = [{'name': n, 'source': n, 'sha256': h} for n, h in (('models/one.mdl', sha), ('models/two.mdl', sha), ('models/a/one.mdl', 'cd' * 32))]
+        assets = {tf2port.name_guid(route): {'type': 'mdl_', 'name': route}}
+        with mock.patch.object(tf2port, 'installed_assets', lambda *_: (assets, [])):
+            there = tf2port.Installed(None, None, 'Own')
+        self.assertEqual([u['name'] for u in there.new_units(profile, units)], ['models/two.mdl', 'models/a/one.mdl'])
+        self.assertEqual(there.routes, {'models/one.mdl': route})
+        files = [{'_type': 'mdl_', '_path': name} for name in (route, 'mdl/ports/two.rmdl')]
+        manifest = self.write(self.top / 'm.json', json.dumps({'files': files}))
+        old = self.write(self.top / 'o.json', json.dumps({'files': files[:1]}))
+        (new,) = there.leave_out([manifest, old])
+        self.assertEqual(json.loads(new.read_text())['files'], files[1:])
+        self.assertEqual(json.loads(manifest.read_text())['files'], files)
 
 
 class PluginWeapons(unittest.TestCase):

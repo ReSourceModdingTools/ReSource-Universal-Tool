@@ -260,6 +260,15 @@ def _validate_payload(payload):
             raise SurfaceCacheError('Invalid TF2 upgrade input-cache hash/size')
 
 
+def surface_identity(path):
+    """What a surface cache says. A job writes it again from files in a new folder, and where they were changes nothing."""
+    catalog = load_surface_cache(path)
+    said = {k: catalog[k] for k in ('profile', 'engine_profile', 'id_policy', 'surfaces', 'material_definitions', 'surface_order', 'name_matching')}
+    history = [[row['name'], row['properties'], Path(row['source_path']).name] for row in catalog['definition_history']]
+    inputs = [[Path(row['path']).name, row['sha256']] for row in catalog['provenance']['source_inputs']]
+    return _sha(_canonical([said, history, inputs]))
+
+
 def load_surface_cache(path, *, expected_engine=None):
     """Verify only the cache file; never stat/read any original game path."""
     if expected_engine is not None and expected_engine not in ENGINES:

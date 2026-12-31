@@ -43,6 +43,7 @@ import replaced_names  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
+from universal_cleanup import cache_session  # noqa: E402
 from universal_transactions import inside, sha256, write_atomic  # noqa: E402
 
 FOLDER = rut_paths.ROOT / 'modules/ReDeploy/bundled'
@@ -296,7 +297,8 @@ def make(mod, game, sources, work, report, addition=None):
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
     job = Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report, addition)
-    with job.finished(mod):
+    # Each program of the build trims the kept work when it ends, but not while this lease is held.
+    with cache_session(rut_paths.WORKSPACE / 'cache/source-content'), job.finished(mod):
         if mod['recipe']:
             recipe.build(job)
         if addition:

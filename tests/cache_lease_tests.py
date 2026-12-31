@@ -1,5 +1,6 @@
 """A busy cleanup database must delay a cache lease, never take the cache away."""
 
+import json
 import os
 import sqlite3
 import subprocess
@@ -8,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +45,21 @@ class CacheLease(unittest.TestCase):
             finally:
                 cleanup.store, cleanup.config = before
 
+    def test_nothing_is_trimmed_before_the_install_ends(self):
+        key, receipt = 'a' * 64, {'schema': 'resource-work-cache-v1', 'namespace': 'jobs'}
+        with tempfile.TemporaryDirectory() as folder:
+            root, jobs = Path(folder).resolve() / 'cache', Path(folder).resolve() / 'cache/jobs'
+            jobs.mkdir(parents=True)
+            (jobs / f'{key}.bin').write_bytes(bytes(3000))
+            (jobs / f'{key}.json').write_text(json.dumps({'key': key, 'identity': receipt}))
+            settings = {'enabled': True, 'cache_gib': 1000 / 1024**3}
+            with mock.patch.object(cleanup, 'store', lambda: Path(folder) / 'store'), mock.patch.object(cleanup, 'config', lambda: settings):
+                with cleanup.cache_session(root):  # the install
+                    with cleanup.cache_session(root):  # 1 of its programs
+                        pass
+                    self.assertTrue((jobs / f'{key}.bin').exists())
+                self.assertFalse((jobs / f'{key}.bin').exists())
+
 
 class TaggedFolders(unittest.TestCase):
     def test_oldest_files_go_and_untagged_folders_stay(self):
@@ -56,12 +73,18 @@ class TaggedFolders(unittest.TestCase):
                     file.write_bytes(bytes(100))
                     os.utime(file, (1000 - age, 1000 - age))
             (root / 'pictures' / cleanup.CACHE_TAG).write_text(cleanup.CACHE_TAG_TEXT)
-            self.assertEqual(cleanup.trim_tagged(root, 250), 200)
+            self.assertEqual(cleanup.trim_tagged(root, lambda folder, held: 250), 200)
             self.assertEqual(sorted(p.name for p in (root / 'pictures').glob('*.png')), ['0.png', '1.png'])
             self.assertTrue((root / 'pictures/inner/kept').exists())
             self.assertEqual(len(list((root / 'other').glob('*.png'))), 4)
-            self.assertEqual(cleanup.trim_tagged(root, 250), 0)
-            self.assertEqual(cleanup.trim_tagged(root / 'missing', 250), 0)
+            self.assertEqual(cleanup.trim_tagged(root, lambda folder, held: 250), 0)
+            self.assertEqual(cleanup.trim_tagged(root / 'missing', lambda folder, held: 250), 0)
+
+    def test_a_cache_may_fill_the_disk_up_to_the_space_that_stays_free(self):
+        disk = mock.Mock(free=30 * 1024**3)
+        with mock.patch.object(cleanup.shutil, 'disk_usage', return_value=disk):
+            self.assertEqual(cleanup.cache_limit({'cache_gib': None, 'min_free_gib': 20}, '.', 5 * 1024**3), 15 * 1024**3)
+            self.assertEqual(cleanup.cache_limit({'cache_gib': 1, 'min_free_gib': 20}, '.', 5 * 1024**3), 1024**3)
 
 
 class FileLock(unittest.TestCase):

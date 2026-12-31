@@ -13,6 +13,7 @@ import struct
 import subprocess
 
 import rut_paths
+import universal_tf2port as tf2port
 
 PACKER = rut_paths.ROOT / 'modules/RePackage/repackage/bin/RePackage.exe'
 PLAYER_LAYOUT = 'settings_layout/settings_player_layout.rpak'
@@ -52,7 +53,7 @@ def export(tools, package, matches, folder):
     """{asset name: document} of the settings and layouts whose name holds one of the matches."""
     folder = Path(folder)
     if not folder.exists():
-        done = tools._json(['export', package, *(a for m in matches for a in ('--match', m)), '--no-auto-dependencies', '--out', folder])
+        done = tf2port.export_data(tools, package, [a for m in matches for a in ('--match', m)], folder)
         if not done.get('passed'):
             raise ValueError(done.get('error') or f'{done.get("blocked", 0)} settings of {Path(package).name} could not be exported')
     files = [json.loads(p.read_text(encoding='utf-8')) for p in sorted(folder.rglob('*.structured.json'))]

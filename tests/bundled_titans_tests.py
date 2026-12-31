@@ -259,8 +259,10 @@ void function ClTitanAtlas_Init( asset titan_model )
 
         class Tools:
             def list(self, paks):
-                return {'bodies.rpak': [{'guid': '0x1', 'dependencies': []}],
-                        'classes.rpak': [{'guid': '0x2', 'dependencies': ['0x1', '0x2', '0x9']}]}[Path(paks[0]).name]
+                rows = {'bodies.rpak': {'guid': '0x1', 'dependencies': []}, 'classes.rpak': {'guid': '0x2', 'dependencies': ['0x1', '0x2', '0x9']}}
+                return [{**rows[Path(pak).name], 'package': str(pak)} for pak in paks]
+
+            listed = list
 
         with tempfile.TemporaryDirectory() as folder:
             pak = Path(folder) / 'mods/Titans/paks/Win64/bodies.rpak'
@@ -274,14 +276,13 @@ void function ClTitanAtlas_Init( asset titan_model )
         import universal_tf2port as tf2port
 
         class Tools:
-            rows = {'bodies': ['0x1'], 'classes': ['0x2', '0x1'], 'user': ['0x3', '0x2'], 'stock': ['0x4', '0x1']}
+            rows = {'bodies': ['0x1'], 'classes': ['0x2', '0x1'], 'user': ['0x3', '0x2'], 'stock': ['0x4', '0x1'], 'common': ['0x1']}
 
             def list(self, paks):
-                guid, *needs = self.rows[Path(paks[0]).stem]
-                return [{'guid': guid, 'dependencies': needs}]
+                rows = [(pak, *self.rows[Path(pak).stem]) for pak in paks]
+                return [{'guid': guid, 'dependencies': needs, 'package': str(pak)} for pak, guid, *needs in rows]
 
-            def listed(self, paks):
-                return [{'guid': '0x1'}] if paks else []
+            listed = list
 
         def mod(root, name, pak):
             folder = Path(root) / 'mods' / name

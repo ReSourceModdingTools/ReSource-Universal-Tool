@@ -46,10 +46,12 @@ class RpakView:
         require(cursor <= len(data), 'Package metadata exceeds file length.')
         self.pages = []
         self.page_descriptors = []
-        for i in range(pages):
-            segment, alignment, size = self.read('3I', page_table + i * 12)
-            require(segment < segments and cursor + size <= len(data), 'Invalid package page.')
-            segment_flags, segment_alignment = self.read('2I', segment_table + segment * 16)
+        segment_rows = list(struct.iter_unpack('<2I8x', data[segment_table:page_table]))
+        length = len(data)
+        for segment, alignment, size in struct.iter_unpack('<3I', data[page_table : page_table + pages * 12]):
+            if segment >= segments or cursor + size > length:
+                raise ValueError('Invalid package page.')
+            segment_flags, segment_alignment = segment_rows[segment]
             self.pages.append((cursor, size))
             self.page_descriptors.append(
                 dict(segment_flags=segment_flags, segment_alignment=segment_alignment, page_alignment=alignment)
@@ -57,16 +59,12 @@ class RpakView:
             cursor += size
         require(cursor == len(data), 'Package pages do not cover the file.')
         self.assets = {}
-        for i in range(assets):
-            at = asset_table + 80 * i
-            guid = self.read('Q', at)[0]
-            require(guid not in self.assets, 'Duplicate asset GUID.')
+        rows = struct.iter_unpack('<Q60xIB3x4s', data[asset_table : asset_table + 80 * assets])
+        for at, (guid, header_size, version, kind) in enumerate(rows):
             self.assets[guid] = dict(
-                entry=at,
-                type=data[at + 76 : at + 80].decode('ascii', 'replace'),
-                version=data[at + 72],
-                header_size=self.read('I', at + 68)[0],
+                entry=asset_table + 80 * at, type=kind.decode('ascii', 'replace'), version=version, header_size=header_size,
             )
+        require(len(self.assets) == assets, 'Duplicate asset GUID.')
 
     @staticmethod
     def _normalize_rebuild(data):

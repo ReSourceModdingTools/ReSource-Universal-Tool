@@ -54,9 +54,8 @@ def _past_memory(data):
         place.append(_aligned(free[slab], alignment))
         free[slab] = place[-1] + length
     out = []
-    for row in range(at, at + ASSET * assets, ASSET):
-        if data[row + 76 : row + 80] != b'mdl_' or data[row + 72] != 10:
-            continue
+    rows = struct.iter_unpack('<72xB3x4s', data[at : at + ASSET * assets])
+    for row in (at + ASSET * i for i, kind in enumerate(rows) if kind == (10, b'mdl_')):
         page, offset = read('II', row + 16)
         header = start[page] + offset
         page, offset = read('II', header + 0x30)

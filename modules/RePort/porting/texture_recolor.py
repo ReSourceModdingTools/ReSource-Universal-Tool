@@ -1312,7 +1312,7 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
     used(rule.get('base', name))
     # Which swatches and marks a material uses follows from its rules; those of the look are bound as a whole.
     look = {key: value for key, value in rules['variants'][variant].items() if key != 'materials'}
-    choices = [c if isinstance(c, dict) else {'swatch': c} for c in look['palette'].values()]
+    choices = [c if isinstance(c, dict) else {'swatch': c} for c in look['palette'].values() if c]  # a part without a choice keeps its colors
     swatches = {c['swatch']: rules['swatches'][c['swatch']] for c in choices if 'swatch' in c}
     for swatch in swatches.values():
         for place in swatch if isinstance(swatch, list) else [swatch]:

@@ -736,6 +736,30 @@ def a_picture_is_exported(desk):
 
 
 @case
+def texture_bytes_without_a_name_stay(desk):
+    """B6: what the header keeps after its mip counts comes back through a DDS with its settings."""
+    kept = list(range(3, 16))
+    folder, name = desk.assets / 'texture/case', desk.put('texture/case/kept.dds', dds(64, 64, mips=7))
+    Path(name).with_suffix('.json').write_text(json.dumps({'mipInfo': kept}))
+    packs = []
+    for turn in ('first', 'second'):
+        desk.drive(drop([folder.parents[1]]), READY, desk.names(turn), built(desk, turn))
+        pack = (desk.out / f'{turn}.rpak').read_bytes()
+        assert bytes(kept) in pack, turn
+        packs.append(pack[pack.index(bytes(kept)) - 35 :][:48])
+        out = desk.folder / f'read-{turn}'
+        done = subprocess.run([str(desk.exe), 'export', str(desk.out / f'{turn}.rpak'), '--all', '--texture-format', 'dds', '--out', str(out)],
+                              capture_output=True, text=True)
+        assert not done.returncode, done.stderr[-600:]
+        made = [p for p in out.rglob('*.dds')]
+        assert len(made) == 1 and json.loads(made[0].with_suffix('.json').read_text())['mipInfo'] == kept
+        shutil.rmtree(folder.parents[1])
+        shutil.copytree(out, folder.parents[1])
+        shutil.rmtree(desk.workspace, ignore_errors=True)
+    assert packs[0][16:] == packs[1][16:], 'the header changed'
+
+
+@case
 def the_packer_ends_by_itself(desk):
     """K5"""
     files = [desk.put(f'texture/case/big{i}.dds', dds(2048, 2048, seed=i)) for i in range(4)]

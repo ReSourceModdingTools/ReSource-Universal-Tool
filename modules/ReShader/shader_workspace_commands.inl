@@ -194,6 +194,7 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         shader_save_material(s, w, true);
         break;
     case ShaderCmd::Validate: {
+        shader_check_sources(s, w);
         auto req = shader_material_request(s, w, false);
         shader_request(s, "validate", req);
         break;

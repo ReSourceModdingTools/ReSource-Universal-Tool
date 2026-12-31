@@ -23,7 +23,7 @@ FAMILIES = (Path(__file__).resolve().parents[3] / 'engine/res/designer/shader_fa
 
 
 def _host(host):
-    return (Path(__file__).resolve().parents[3] / 'build/resource_universal.exe')
+    return Path(host or Path(__file__).resolve().parents[3] / 'build/resource_universal.exe')
 
 
 def _run_host(host, args):
@@ -40,36 +40,46 @@ def _guid(value):
     return int(str(value), 0) if isinstance(value, str) else int(value)
 
 
+def _owning_packages(packages, guids, types, host):
+    """The given packages, then those that hold what is asked for and is not in them: the assets and, for the given
+    asset types, all they use. The first asset names the owner when no package is given.
+    """
+    packages = [Path(p) for p in packages if Path(p).is_file()]
+    ids = [part for guid in guids for part in ('--guid', f'{guid:016X}')]
+    result = _run_host(host, ['locate', *packages, *ids, '--expand-types', types])
+    if result.returncode:
+        if packages:
+            return packages  # no game to search; the packages may hold everything themselves
+        raise ValueError(f'{guids[0]:016X} could not be looked up: {result.stderr.strip()}')
+    found = {
+        int(row['query'], 16): [Path(c['package']) for c in row['candidates']]
+        for row in json.loads(result.stdout)['queries']
+    }
+    if not packages and not found.get(guids[0]):
+        raise ValueError(f'{guids[0]:016X} is in no package of the game.')
+    for candidates in [found.pop(guids[0], []), *found.values()]:
+        if candidates and not any(p in packages for p in candidates):
+            packages.append(candidates[0])
+    return packages
+
+
 def _reference_packages(reference, host):
     """The packages of a {rpak, guid} reference: its own first, then those of the shader stages it does not hold.
 
     A design from another installation is found again by its GUID.
     """
-    package, guid = Path(reference['rpak']), _guid(reference['guid'])
-    known = package.is_file()
-    result = _run_host(
-        host, ['locate', *([package] if known else []), '--guid', f'{guid:016X}', '--expand-types', 'shds']
-    )
-    if result.returncode:
-        if known:
-            return [package]  # no game to search; the package may hold everything itself
-        raise ValueError(f'Reference shaderset {guid:016X} could not be looked up: {result.stderr.strip()}')
-    found = {
-        int(row['query'], 16): [Path(c['package']) for c in row['candidates']]
-        for row in json.loads(result.stdout)['queries']
-    }
-    owners = found.pop(guid, [])
-    if not known:
-        if not owners:
-            raise ValueError(
-                f"Reference shaderset {guid:016X} is in no package of the game ({reference['rpak']} is not there)."
-            )
-        package = owners[0]
-    packages = [package]
-    for candidates in found.values():
-        if candidates and not any(p in packages for p in candidates):
-            packages.append(candidates[0])
-    return packages
+    try:
+        return _owning_packages([reference['rpak']], [_guid(reference['guid'])], 'shds', host)
+    except ValueError as error:
+        raise ValueError(f"Reference shaderset {error} {reference['rpak']} is not there.") from None
+
+
+def _porting_path():
+    import sys
+
+    porting = str(Path(__file__).resolve().parents[3] / 'modules/RePort/porting')
+    if porting not in sys.path:
+        sys.path.insert(0, porting)
 
 
 def resolve_reference(reference, work, host=None):
@@ -81,11 +91,7 @@ def resolve_reference(reference, work, host=None):
         return path
     if not isinstance(reference, dict) or not reference.get('rpak') or reference.get('guid') is None:
         raise ValueError('Reference must be a shaderset path or {"rpak", "guid"}.')
-    import sys
-
-    porting = str(Path(__file__).resolve().parents[3] / 'modules/RePort/porting')
-    if porting not in sys.path:
-        sys.path.insert(0, porting)
+    _porting_path()
     from research_adapter import extract
     from shader_contract import source_path
 
@@ -96,6 +102,57 @@ def resolve_reference(reference, work, host=None):
     if not path.is_file():
         raise ValueError('The shader set of the game material could not be read from the game files.')
     return path
+
+
+def complete_material(request, work, host):
+    """Fill what a material request leaves to its game material, from the game files.
+
+    `reference` is {packages, guid} of that material. It gives the shader set, the parameters and the textures that are
+    named by GUID; a file the request already has is kept.
+    """
+    textures = [row for row in request.get('textures', []) if not row.get('dds') and row.get('guid')]
+    missing = [name for name in ('shader', 'uber') if not request.get(name)]
+    if not textures and not missing:
+        return request
+    reference = request.get('reference')
+    if not isinstance(reference, dict) or not reference.get('packages') or reference.get('guid') is None:
+        raise ValueError('Choose the shader set (.msw) and the parameter file (.uber), or a game material.')
+    _porting_path()
+    from port_packages import load_source_evidence
+    from research_adapter import extract
+    from shader_contract import source_path
+
+    guid = _guid(reference['guid'])
+    wanted = {guid, *(_guid(row['guid']) for row in textures)}
+    # The material comes first: it names the packages when those of the request are not there.
+    guids = [guid, *sorted(wanted - {guid})]
+    packages = _owning_packages(reference['packages'], guids, 'matl,shds', host)
+    root = extract(host, packages, guids, Path(work) / 'game-material')
+    files = {}
+    for path, asset in load_source_evidence(root).items():
+        files.setdefault(_guid(asset['guid']), Path(path))
+
+    def exported(value, suffix, what):
+        # The parameters are beside the material and have no line of their own in the evidence.
+        path = files[value].with_suffix(suffix) if value in files else None
+        if path is None or not path.is_file():
+            raise ValueError(f'{what} could not be read from the game files.')
+        return path
+
+    result = dict(request)
+    if 'shader' in missing:
+        data = json.loads(exported(guid, '.json', 'The game material').read_text(encoding='utf-8-sig'))
+        result['shader'] = str(source_path(root, data))
+        result['game_slots'] = [int(slot) for slot in data.get('$textures') or ()]
+    if 'uber' in missing:
+        result['uber'] = str(exported(guid, '.uber', 'The parameters of the game material'))
+    result['textures'] = [
+        dict(row, dds=str(exported(_guid(row['guid']), '.dds', f"The game texture of slot {row['slot']}")))
+        if row in textures
+        else row
+        for row in request.get('textures', [])
+    ]
+    return result
 
 
 def _stage(layout, name):

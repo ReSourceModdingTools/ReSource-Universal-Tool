@@ -1899,7 +1899,7 @@ void material_creator_ui(State &s)
                               {ui::Icon::Code, "Advanced and log"}};
         int missing = 0;
         for (auto &t : w.textures)
-            if (t.enabled && t.status == "Required" && t.dds.empty())
+            if (t.enabled && t.status == "Required" && t.dds.empty() && !t.guid)
                 ++missing;
         if (missing)
         {

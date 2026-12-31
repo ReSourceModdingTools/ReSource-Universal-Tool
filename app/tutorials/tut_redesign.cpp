@@ -499,8 +499,9 @@ RSR_TUTORIAL("redesign.names", "redesign", "Name the material and choose its sha
         .on_state("redesign.output_set")
         .request("redesign.set", "output=practice_project");
     t.step("Where the shader comes from",
-           "\"Game\" keeps the shader of the reference, which is named on the line below. \"File\" uses a shader file "
-           "of your own. \"Designed\" uses one made in ReShader, the shader module.")
+           "\"Game\" keeps the shader, parameters and textures of the game material, which is named on the line below. RUT "
+           "reads them from the game files, so there is nothing to export first. \"File\" uses a shader file of your own. "
+           "\"Designed\" uses one made in ReShader, the shader module.")
         .open("redesign.prepare", "design;tab=material;kind=game")
         .target("kit.segmented.shader-kind")
         .focus("redesign.settings")

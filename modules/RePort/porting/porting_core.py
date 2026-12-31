@@ -1381,6 +1381,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     )
     if cache is not None:
         (run / 'dependency-deduplication.json').write_text(json.dumps(cache.summary(), indent=2) + '\n')
+        rut_scratch.remove(cache.workspace)  # what was found in it is in the shared folder now
     model_results = {}
     prepared = scan(
         [shared], target, dependencies, emit, cancel, evidence=evidence, options=options, model_results=model_results
@@ -1425,6 +1426,22 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         elif row.get('missing_dependencies'):
             row['status'] = 'Missing dependencies'
     return prepared
+
+
+def leave_for_merge(run, active):
+    """Delete what a finished run made on the way. The merge and what changes the project before it use the project itself
+    and the source models, and another run can take the animations of a converted model."""
+    from resource_model.companions import companion_files
+
+    run, sources = Path(run), Path(run) / 'source_inputs'
+    kept = {run / 'assets', sources, *(run / f'job_{index:04d}' for index, row in enumerate(active) if row['action'] == 'Convert model')}
+    for folder in [path for path in run.iterdir() if path.is_dir() and path not in kept]:
+        rut_scratch.remove(folder)
+    files = [path for path in sources.rglob('*') if path.is_file()]
+    models = {path for model in files if model.suffix.lower() == '.mdl' for path in (model, *companion_files(model))}
+    for path in files:
+        if path not in models and path.parent.name != '.port-reports':
+            rut_scratch.delete(path)
 
 
 def stage_native(rows, destination, package_name, emit, warnings=None, allow_external=False):
@@ -2837,6 +2854,11 @@ def run_port(rows, options, emit=None, cancel=None):
         scope.close()
         log.close()
         (run / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        if options.get('merged_later') and report.get('status') == 'complete':
+            try:
+                leave_for_merge(run, active)
+            except OSError as error:  # another program reads a file: the folder goes with the work folder of the merge
+                rut_job_log.warn(f'Working files of {run} could not be deleted yet: {error}')
         try:
             universal_cleanup.finish(retention, report.get('status') == 'complete')
         except (OSError, universal_cleanup.sqlite3.Error):

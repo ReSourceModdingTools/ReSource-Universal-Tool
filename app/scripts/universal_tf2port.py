@@ -687,8 +687,8 @@ def side_by_side(work, items):
 class Run:
     """Units that the porter converts together."""
 
-    def __init__(self, units, mode, pack, number):
-        self.units, self.mode, self.pack, self.number, self.result = units, mode, pack, number, None
+    def __init__(self, units, mode, pack, number, folder):
+        self.units, self.mode, self.pack, self.number, self.folder, self.result = units, mode, pack, number, folder, None
 
 
 class Port:
@@ -697,6 +697,7 @@ class Port:
     def __init__(self, tools, source, profile, targets, work, surfaces=None, change=None, whole=False):
         self.tools, self.source, self.profile, self.targets, self.work, self.surfaces = tools, source, profile, targets, Path(work), surfaces
         self.runs, self.change, self.whole, self.checked = 0, change, whole, False
+        self.cache = self.work / 'cache'  # what a run converted, for the runs that take its place when it cannot be used
         self.archives = {}  # model file: the archive it came from
         patch = re.compile(source.data['patch_suffix'])
         self.rank = lambda p: (int(m[1]) if (m := patch.search(Path(p).stem)) else 0, str(p).casefold())
@@ -847,7 +848,7 @@ class Port:
         path = self.work / f'run{number}.json'
         path.write_text(json.dumps(request), encoding='utf-8')
         args = ['port', '--request', path, '--output', out, '--name', name, '--target', self.source.data['target'], '--physics', mode,
-                '--material-policy', options['material_policy'], '--deduplicate', '--no-sounds', '--work-cache', self.work / 'cache']
+                '--material-policy', options['material_policy'], '--deduplicate', '--no-sounds', '--work-cache', self.cache]
         # The archives of a model also hold the loose materials that are in no RPAK.
         archives = {a for u in units if u['type'] == 'mdl_' for a in (u['archive'], *u.get('loose', ()))}
         for package in [*request['packages'], *sorted(str(self.source.root / a) for a in archives if not self.source.loose)]:
@@ -918,15 +919,21 @@ class Port:
                 return None, [], blocked
             ported = [{**u, 'collision': 'omit'} if u.get('sha256') in r.result['visual_only'] else u for r in runs for u in r.units]
             if len(runs) == 1 and runs[0].result.get('rpak'):
+                self.drop(self.cache)
                 return Path(runs[0].result['rpak']), ported, blocked
             for run in runs:
                 self.keep_whole(run)
             manifests = [Path(r.result['manifest']) for r in runs]
             if self.change:
                 manifests = self.change(manifests)
-            merged = self.merge(self.new_folder(), manifests, name, '--pack')
+            folder = self.new_folder()
+            merged = self.merge(folder, manifests, name, '--pack')
             if merged.get('status') == 'complete':
+                for run in runs:
+                    self.drop(run.folder)
+                self.drop(self.cache)
                 return Path(merged['rpak']), ported, blocked
+            self.drop(folder)
             reason = porter_reason(merged)
             say(f'The {len(runs)} converted parts cannot be packed together: {reason}')
             if self.checked or not self.find_unpackable(runs, blocked, name):
@@ -941,7 +948,15 @@ class Port:
 
     def new_run(self, units, mode, pack=False):
         self.runs += 1
-        return Run(units, mode, pack, self.runs)
+        return Run(units, mode, pack, self.runs, self.work / f'run{self.runs}')
+
+    def drop(self, folder):
+        """Delete a folder of this port that nothing reads any more. Together they are many times the size of the result."""
+        try:
+            if folder.is_dir():
+                rut_scratch.remove(folder)
+        except OSError as error:  # another program reads a file: it goes with the work folder at the end
+            say(f'{folder} could not be deleted yet: {error}')
 
     def new_folder(self):
         self.runs += 1
@@ -985,6 +1000,7 @@ class Port:
         if result.get('status') == 'complete':
             run.result = result
             return
+        self.drop(run.folder)
         members, retry = run.units, []
         if len(members) > 1:
             # A run stops at its first problem. Halves find it in few runs, and what converts stays converted.
@@ -1008,9 +1024,11 @@ class Port:
             while waiting or started:
                 while waiting and pool.fits():
                     run = waiting.pop(0)
-                    started[pool.submit(self.merge, self.new_folder(), [run.result['manifest']], name)] = run
+                    folder = self.new_folder()
+                    started[pool.submit(self.merge, folder, [run.result['manifest']], name)] = run, folder
                 for future in wait(started, timeout=1 if waiting else None, return_when=FIRST_COMPLETED).done:
-                    run, result = started.pop(future), future.result()
+                    (run, folder), result = started.pop(future), future.result()
+                    self.drop(folder)
                     if result.get('status') != 'complete':
                         at_fault = True
                         self.settle(runs, run, result, blocked)
@@ -1173,18 +1191,21 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
         if not found:
             raise ValueError(f'{name} is not in this {label} install')
         units.append({'type': 'mdl_', 'name': name, 'source': found[1], 'archive': source.rel(found[0]), 'sha256': found[2], 'materials': None})
-    report(f'Converting {len(units)} models from {label}')
-    Path(work).mkdir(parents=True, exist_ok=True)
-    pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True).port(units, pack)
-    if blocked or not pak:
-        raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
-    routes = finished_routes(tools, profile, pak, ported)
-    more = drawn(routes) if drawn else []
-    for platform in profile['port']['platforms']:
-        # A dedicated server draws nothing, but it places the models and tests against them.
-        stage_paks([pak, *more] if platform == profile['port']['drawing_platform'] else [pak], folder, platform, game=game if more else None, report=report)
-    rut_scratch.remove(work)  # the converted files are many times the size of the pak, and a mod can port models more than once
-    return routes
+    try:
+        report(f'Converting {len(units)} models from {label}')
+        Path(work).mkdir(parents=True, exist_ok=True)
+        pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True).port(units, pack)
+        if blocked or not pak:
+            raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
+        routes = finished_routes(tools, profile, pak, ported)
+        more = drawn(routes) if drawn else []
+        for platform in profile['port']['platforms']:
+            # A dedicated server draws nothing, but it places the models and tests against them.
+            stage_paks([pak, *more] if platform == profile['port']['drawing_platform'] else [pak], folder, platform, game=game if more else None, report=report)
+        return routes
+    finally:
+        if Path(work).is_dir():
+            rut_scratch.remove(work)  # the converted files are many times the size of the pak, and a mod can port models more than once
 
 
 def pack_name(mod_id, source_id):

@@ -304,6 +304,27 @@ def validate_dxbc(data):
             raise ValueError('Truncated DXBC chunk.')
 
 
+def _dds_identity(digest, size):
+    return _identity('dds', {'complete_dds_sha256': digest, 'bytes': size, 'texture_options': {}})
+
+
+def shared_dds_of(root, path):
+    """The shared texture of this cache that a staged file is a link to, for stage_shared_dds, or None. Its route holds the digest."""
+    path = Path(path)
+    if path.suffix.lower() != '.dds':
+        return None
+    size = path.stat().st_size
+    owned = Path(root) / 'dds' / (_dds_identity(path.stem, size)[1] + '.bin')
+    return {'sha256': path.stem, 'bytes': size} if owned.is_file() and os.path.samefile(owned, path) else None
+
+
+def restage_shared_dds(root, planned, target):
+    """Give a stored project its shared texture back. An error when the cache no longer has it."""
+    owned = Path(root) / 'dds' / (_dds_identity(planned['sha256'], planned['bytes'])[1] + '.bin')
+    stage_shared_dds({**planned, 'owned': owned}, target)
+    os.utime(owned.with_suffix('.json'))  # used now: cleanup removes what went unused the longest first
+
+
 def shared_dds(source):
     """Preassign a complete-DDS identity and own immutable cache copy.
 
@@ -329,8 +350,7 @@ def shared_dds(source):
     # verify the entire cache blob against both this digest and its receipt.
     digest = hashlib.sha256(data).hexdigest()
     size = len(data)
-    descriptor = {'complete_dds_sha256': digest, 'bytes': size, 'texture_options': {}}
-    identity, key = _identity('dds', descriptor)
+    identity, key = _dds_identity(digest, size)
     _cached_payload(root, identity, key, None, verified=(data, digest))
     owned = root / 'dds' / (key + '.bin')
     return {'route': 'texture/resource_shared/' + digest + '.rpak', 'owned': owned, 'sha256': digest, 'bytes': size}

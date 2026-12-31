@@ -235,6 +235,9 @@ void draw_icon(ImDrawList *draw, Icon icon, ImVec2 center, float size, ImU32 col
 // Single-line path field. While it is not being edited, a path wider than the field is shown with its middle elided
 // (root and file or folder name stay readable) instead of being clipped. Flags are ImGuiInputTextFlags.
 bool path_input(const char *id, const char *hint, std::string *value, int flags = 0);
+// The text of path_input: a path no wider than width in the current font, with its middle elided. The whole path is
+// wider than width.
+std::string elide_path(const std::string &path, float width);
 // Text at pos in colour; ends with an ellipsis at max_x instead of clipping mid-glyph (current font).
 void text_fit(ImDrawList *draw, ImVec2 pos, float max_x, ImU32 color, const char *text, const char *text_end = nullptr);
 // Greedy wrap of text into lines no wider than width in the current font: breaks at a space, then a name separator

@@ -15,6 +15,7 @@
 
 #include "formats/map_entity_output.hpp"
 
+#include "map_property_sheet.hpp"
 #include "map_world_index.hpp"
 
 #include "foundation/rb_entity_schema_s3.hpp"
@@ -3574,7 +3575,6 @@ namespace s3_editor
 {
 
 bool palette(State &s, int category, const char *filter);
-bool details(State &s, const Entity &e);
 } // namespace s3_editor
 
 void place_script_entity(State &s);
@@ -3622,7 +3622,30 @@ namespace brush_resize
 inline void inspector_fields(State &s);
 } // namespace brush_resize
 
-void inspector(State &s, bool materials = true);
+// Move by an amount, snap, delete, clip, rotate and scale the selection, and its bounds.
+void geometry_tools(State &s);
+void goto_entity_panel(State &s);
+bool entity_partition(State &s, const Entity &e); // true when the map changed
+namespace color_grade_ui
+{
+void close_drag(State &s); // ends a drag whose control is gone
+}
+namespace property_ui // map_editor_property_sheet.inl
+{
+// What the last frame showed, for the UI self-test.
+struct Drawn
+{
+    int frame{};
+    ObjectId entity{};
+    std::vector<std::size_t> rows; // index in Entity::properties of every property that has its place in the panel
+    bool add{};                    // Add property was drawn, outside every fold
+};
+Drawn &drawn();
+// Everything about the selection. filter: text of the search field. True when it changed the map.
+bool panel(State &s, ID3D11Device *device, const char *filter);
+// Whether the selection has a property that the search field finds.
+bool matches(State &s, const char *filter);
+} // namespace property_ui
 ImVec2 ortho_axes(Vec3 p, int axis);
 ImVec2 ortho_project(Vec3 p, int axis, ImVec2 center, float scale, ImVec2 origin, ImVec2 size);
 bool triangle_contains(ImVec2 p, ImVec2 a, ImVec2 b, ImVec2 c);
@@ -5569,6 +5592,12 @@ bool skin_field(const std::string &owner, const std::string &model, const std::s
 // else only its end. Returns the edited component, or -1.
 int number_row(const char *id, const char *label, std::span<const char *const> letters, double *values, float speed,
                double low, const char *format, bool live, const char *tooltip = nullptr, bool axis_colors = true);
+// The number fields alone, in the rest of the line and in the ID of the caller. digits: most decimals shown; the field
+// opens with the full value when it is typed. unit follows the number. idle: text shown instead of the numbers until a
+// field is used ("Mixed").
+int number_cells(std::span<const char *const> letters, double *values, float speed, double low, int digits, bool live,
+                 const char *tooltip = nullptr, bool axis_colors = true, const char *unit = "",
+                 const char *idle = nullptr);
 // What an entity key names: from the entity schema's key roles, else from what the loaded packages call its value.
 enum class ValueKind
 {
@@ -6762,12 +6791,6 @@ using PropEdit = std::pair<std::string, std::string>;
 std::string model_place_class(const State &s);
 std::vector<std::string> model_place_classes();
 void model_placement_control(State &s);
-namespace fx_fields
-{
-
-using Type = S3FieldType;
-} // namespace fx_fields
-
 const char *tool_title(const State &s);
 void tool_body(State &s, ID3D11Device *device);
 void tools_panel(State &s, ID3D11Device *device);

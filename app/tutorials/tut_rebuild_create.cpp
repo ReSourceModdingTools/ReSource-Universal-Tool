@@ -251,8 +251,8 @@ RSR_TUTORIAL("rebuild.create.props", "rebuild", "Props and the asset browser", "
              "turns it to face you. Collide stops you from placing it inside something else.")
         .target("rebuild.editor.header").missing("The options row is at the top edge of the 3D view.");
     map_step(t, "Change it later",
-             "With the prop selected, Object shows its class, scale and properties. Add property adds a setting. Behavior "
-             "and links connects the prop to other objects.")
+             "With the prop selected, Object shows its class, model, position, rotation and scale, then all its "
+             "properties. Click the class at the top to change it. Add property adds a property.")
         .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").missing(in_props);
     map_step(t, "Everything in 1 list",
              "Assets shows materials, models and particles together. Use it when you do not know which kind of asset "
@@ -286,16 +286,16 @@ RSR_TUTORIAL("rebuild.create.entities", "rebuild", "Entities and the player star
              "Position is where the entity is and Rotation is which way it faces. Type a new value and press Enter to "
              "apply it.")
         .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").missing(in_props);
-    map_step(t, "All settings",
-             "This list shows what the game knows about the class. Keys are its settings, inputs are commands it "
-             "accepts and outputs are events it sends to other entities.")
-        .open("rebuild.create.show_properties", "Object").target("rebuild.create.schema").action("Open All settings.")
-        .missing("Click the player start in the view to select it. All settings is in the Object tab of Properties.")
-        .on_click().press("rebuild.create.schema");
-    map_step(t, "Change a key",
-             "Choose Settings (keys), find a key with Filter and click it. Type a value and click Apply. Remove deletes the key "
-             "from the entity, so the game uses its default.")
-        .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").action("Set any key and click Apply.")
+    map_step(t, "Add a property",
+             "Properties lists everything that is set on the entity. Add property shows every property its class takes, "
+             "with what it does and its default. You can also type a name of your own.")
+        .open("rebuild.create.show_properties", "Object").target("rebuild.property.add").action("Click Add property.")
+        .missing("Click the player start in the view to select it. Add property is in the Object tab of Properties.")
+        .on_click().press("rebuild.property.add");
+    map_step(t, "Change a property",
+             "Choose a property, set its value and click Add. It is then in the list, where you can change it at any time. "
+             "Right-click its name to remove it, so the game uses its default.")
+        .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").action("Add or change any property.")
         .missing(in_props).on_state("rebuild.create.map_edited").request("rebuild.create.change", "key");
     map_step(t, "Clear the search", "Clear the search so that Place shows the whole list again.")
         .open("rebuild.create.show", "place").target("rebuild.create.place.search").action("Clear the search box.").missing(in_place)
@@ -401,7 +401,7 @@ RSR_TUTORIAL("rebuild.create.effects", "rebuild", "Water, decals, vegetation and
              "size. Start active plays it from the start of the map. The effect must be loaded before you build.")
         .open("rebuild.create.show_tool", "particles").target("rebuild.editor.panel.place").focus("rebuild.editor.viewport").missing(in_place);
     map_step(t, "Change an effect",
-             "With a placed effect selected, the effect row in Object replaces it and EFCT preview plays it. EFCT is "
+             "With a placed effect selected, the effect row in Object replaces it and Effect preview plays it. EFCT is "
              "the file type of game effects. You can make your own in ReIgnite.")
         .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").missing(in_props);
     map_step(t, "Back to Select", "Leave the brush so that your next click only selects.")
@@ -490,7 +490,7 @@ RSR_TUTORIAL("rebuild.create.scripts", "rebuild", "Map scripts", "Attach scripts
              "the editor. Nothing is written to disk until you save the map. ReWire teaches you to write scripts.")
         .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").missing(in_props);
     map_step(t, "Scripts on 1 entity",
-             "With 1 entity selected, the Script group attaches a new or existing script to that entity only. Detach "
+             "With 1 entity selected, the Script section attaches a new or existing script to that entity only. Detach "
              "removes it again.")
         .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").missing(in_props);
 }

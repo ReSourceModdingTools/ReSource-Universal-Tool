@@ -176,7 +176,7 @@ Find models and place them in the map.
 5. **Size and model settings.** Open Placement to set the scale, angle, size and skin before you place the model. A skin is an alternative set of materials. Bodygroups are parts that can be switched. The same box edits the model once it is placed.
 6. **Place a prop.** Click a tile, then click in the view. Hold Shift to place several. You can also drag a tile into the view.
 7. **Placement options.** These options appear while you place. Snap to objects lines a prop up with its neighbours. Align to view turns it to face you. Collide stops you from placing it inside something else.
-8. **Change it later.** With the prop selected, Object shows its class, scale and properties. Add property adds a setting. Behavior and links connects the prop to other objects.
+8. **Change it later.** With the prop selected, Object shows its class, model, position, rotation and scale, then all its properties. Click the class at the top to change it. Add property adds a property.
 9. **Everything in 1 list.** Assets shows materials, models and particles together. Use it when you do not know which kind of asset you need.
 
 ## Entities and the player start
@@ -188,8 +188,8 @@ Add objects that do something.
 3. **Pick it.** Click the player start in the list. Click it under All entities, and its marker follows your cursor.
 4. **Place it.** Click on a floor. Place it on top of a floor. Press R to turn it, so the player faces the right way at the start.
 5. **Read its settings.** Position is where the entity is and Rotation is which way it faces. Type a new value and press Enter to apply it.
-6. **Season 3 schema.** Open Season 3 schema. This list shows what the game knows about the class. Keys are its settings, inputs are commands it accepts and outputs are events it sends to other entities.
-7. **Change a key.** Set any key and click Apply. Choose Keys, find a key with Filter and click it. Type a value and click Apply. Remove deletes the key from the entity, so the game uses its default.
+6. **Add a property.** Click Add property. Properties lists everything that is set on the entity. Add property shows every property its class takes, with what it does and its default. You can also type a name of your own.
+7. **Change a property.** Add or change any property. Choose a property, set its value and click Add. It is then in the list, where you can change it at any time. Right-click its name to remove it, so the game uses its default.
 8. **Clear the search.** Clear the search box. Clear the search so that Place shows the whole list again.
 
 ## Lights and spawn points
@@ -228,7 +228,7 @@ Add detail and life to the map.
 5. **Vegetation.** Vegetation paints the models you pick wherever you drag. Use it for grass, trees and rocks. It is in Props under Prop tools and presets, and it needs models from a game or a package.
 6. **Control the brush.** Spacing (u) is the smallest gap between plants, and Density is how many are placed in an area. Scale sets the smallest and largest random size, so they do not all look the same.
 7. **Particles.** Particles places effects such as smoke or sparks. Pick an effect, then click in the view. Scale sets its size. Start active plays it from the start of the map. The effect must be loaded before you build.
-8. **Change an effect.** With a placed effect selected, the effect row in Object replaces it and EFCT preview plays it. EFCT is the file type of game effects. You can make your own in ReIgnite.
+8. **Change an effect.** With a placed effect selected, the effect row in Object replaces it and Effect preview plays it. EFCT is the file type of game effects. You can make your own in ReIgnite.
 
 ## Sky
 
@@ -260,7 +260,7 @@ Attach scripts to the map.
 1. **Select nothing.** Click empty space in the view. A script is a text file with code that the game runs. The map's own scripts are shown when nothing is selected.
 2. **Add a level script.** Click an Add button under Map scripts. A level script belongs to this map and starts with it. The Add buttons create one for the server, which runs the game rules, the client, which runs on each player's PC, or both. The script is stored in the map, so undo removes it.
 3. **Edit it.** Click a script in the list to edit its text. Save script puts the text into the map, and Close leaves the editor. Nothing is written to disk until you save the map. ReWire teaches you to write scripts.
-4. **Scripts on 1 entity.** With 1 entity selected, the Script group attaches a new or existing script to that entity only. Detach removes it again.
+4. **Scripts on 1 entity.** With 1 entity selected, the Script section attaches a new or existing script to that entity only. Detach removes it again.
 
 ## Notes
 

@@ -8,8 +8,7 @@ void place_environment(State &s, const char *name, std::initializer_list<std::pa
     }
 }
 
-// Keys observed in ResourceTF2MenuLighting/maps/*_env.ent. Only user-entered
-// values are committed. Unlisted properties remain editable, in original order.
+// What the preview does with an environment entity, and the forms of its class. Its keys are in the list of Properties.
 bool environment_details(State &s, const Entity &e)
 {
     color_grade_ui::close_drag(s);
@@ -20,8 +19,6 @@ bool environment_details(State &s, const Entity &e)
         name == "light_probe_volume" || name == "info_lightprobe" || name.starts_with("info_lightprobe_");
     if (!local && !fog && !probe && name != "light_environment" && name != "env_sun" && name != "color_correction" &&
         name != "env_cubemap")
-        return false;
-    if (!panel_ui::group("Properties"))
         return false;
     ImGui::PushID(std::to_string(e.id).c_str());
     if (local)
@@ -87,92 +84,6 @@ bool environment_details(State &s, const Entity &e)
             inspector_note("Fog heights equal", "Fog heights coincide. Preview uses a zero-width band.");
     }
 
-    bool edited = false;
-    auto field = [&](const std::string &key, std::string value) {
-        if (edited)
-            return;
-        ImGui::PushID(key.c_str());
-        inspector_label(key.c_str());
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputText("##environment-value", &value, ImGuiInputTextFlags_EnterReturnsTrue))
-        {
-            edited = s.editor.set_entity_property(e.id, key, value);
-            if (edited)
-                changed(s);
-        }
-        ImGui::PopID();
-    };
-    for (const auto &[key, value] : e.properties)
-    {
-        if (key == "classname" || key == "origin" || key == "angles" || key == "model" || key == "skin" ||
-            key == "solid" || key == "fadedist" || key.starts_with("_resource_"))
-            continue;
-        field(key, value);
-        if (edited)
-            break; // The commit can replace e.
-    }
-    if (!edited && ImGui::TreeNode("Add keyvalue"))
-    {
-        auto missing = [&](std::initializer_list<const char *> keys) {
-            for (const auto *key : keys)
-            {
-                if (edited)
-                    break;
-                if (std::none_of(e.properties.begin(), e.properties.end(),
-                                 [&](const auto &pair) { return pair.first == key; }))
-                    field(key, {});
-            }
-        };
-        missing({"targetname"});
-        if (local || name == "light_environment")
-            missing({"_light", "_lightHDR"});
-        if (local)
-            missing({"_distance", "_zero_percent_distance", "_fifty_percent_distance", "_pbr_falloff",
-                     "_emitter_radius", "_half_bright_fraction"});
-        if (name == "light_spot")
-            missing({"_inner_cone", "_cone", "_exponent", "pitch"});
-        if (name == "light_environment")
-            missing({"_ambient", "_ambientHDR", "pitch"});
-        if (name == "sky_camera")
-            missing({"scale", "skyscale", "useworldfog"});
-        if (fog)
-            missing({"fogenable", "fogdensity", "fogcolor", "fogcolorstrength", "fogdircolor", "fogdircolorstrength",
-                     "fogdirhalfangle", "fogangles", "use_angles", "fogdistoffset", "foghalfdistbottom",
-                     "foghalfdisttop", "fogzbottom", "fogztop", "HDRColorScale"});
-        if (name == "env_fog_controller")
-            missing({"forceontosky", "minfadetime", "vl_color", "vl_distFalloff", "vl_intensity", "vl_scatter",
-                     "vl_in_shadow_scatter"});
-        if (name == "color_correction")
-            missing({"filename", "minfalloff", "maxfalloff", "maxweight", "StartDisabled", "enabled", "exclusive",
-                     "fadeInDuration", "fadeOutDuration"});
-        if (!edited)
-        {
-            // Keep unknown engine and script keys verbatim. Split only once so
-            // paths, values containing '=' and leading spaces survive unchanged.
-            std::string entry;
-            ImGui::SetNextItemWidth(-1);
-            if (ImGui::InputTextWithHint("##extra-environment-key", "key=value", &entry,
-                                         ImGuiInputTextFlags_EnterReturnsTrue))
-            {
-                const auto at = entry.find('=');
-                const auto key = entry.substr(0, at);
-                if (at == std::string::npos || !at || at + 1 == entry.size() || key.starts_with("_resource_"))
-                    s.status = "Enter a nonempty entity key and value.";
-                else if (std::any_of(e.properties.begin(), e.properties.end(),
-                                     [&](const auto &pair) { return pair.first == key; }))
-                    s.status = "This key already exists. Edit its value above.";
-                else
-                {
-                    edited = s.editor.set_entity_property(e.id, key, entry.substr(at + 1));
-                    if (edited)
-                        changed(s);
-                    else
-                        s.status = "The editor rejected this key or value.";
-                }
-            }
-        }
-        ImGui::TreePop();
-    }
     ImGui::PopID();
-    return edited;
+    return false;
 }

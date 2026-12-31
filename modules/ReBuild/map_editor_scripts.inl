@@ -123,7 +123,8 @@ inline bool entity_section(State &s, const Entity &e)
 {
     namespace ms = rsr::map::map_scripts;
     auto &u = ui_of(s);
-    panel_ui::group("Script");
+    if (!rsr::ui::section_header("Script", -1, !e.property(ms::script_key).empty()))
+        return false;
     ImGui::PushID("entity-script");
     const auto id = e.id;
     const auto classname = e.property("classname");
@@ -170,7 +171,7 @@ inline bool entity_section(State &s, const Entity &e)
         {
             for (const auto *b : catalog->for_entity(e))
                 ImGui::TextDisabled("Used by %s, %s", b->file.c_str(), b->function.c_str());
-            if (ImGui::TreeNode("Names game scripts look for"))
+            if (rsr::ui::section_header("Names game scripts look for", -1, false))
             {
                 ImGui::SetNextItemWidth(-1);
                 ImGui::InputTextWithHint("##filter", "Search", &u.filter);
@@ -197,7 +198,6 @@ inline bool entity_section(State &s, const Entity &e)
                             break;
                     }
                 ImGui::EndChild();
-                ImGui::TreePop();
             }
         }
     if (!edited)

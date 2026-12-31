@@ -26,6 +26,9 @@ struct Tool
     Mode mode{};
     ObjectId last{};  // point the next click continues from
     ObjectId whose{}; // post or point a soldier is picked for
+    std::vector<path_tools::ListRow> rows; // posts and patrol paths of the map
+    int tab{};       // part of the NPC pane that is open
+    ObjectId seen{}; // selection the open part was chosen for
     std::optional<Vec3> pressed; // where the post being placed stands while the mouse turns it
 };
 Tool &tool()
@@ -48,6 +51,19 @@ void refresh(const State &s)
     t.points.clear();
     for (const auto &p : t.layout.paths)
         t.points.insert(p.ids.begin(), p.ids.end());
+    t.rows.clear();
+    const auto add = [&](ObjectId id, const std::string &kind, const std::string &detail, const std::string &owner, int path) {
+        const auto *e = gt::entity(s.editor.document(), id);
+        const auto name = e ? e->property("targetname") : std::string();
+        t.rows.push_back({id, name.empty() ? kind + " " + std::to_string(id) : name,
+                          detail + (owner.empty() ? "for anyone" : "for " + owner), path});
+    };
+    for (const auto &p : t.layout.posts)
+        add(p.id, "Guard post", "", p.owner, -1);
+    for (std::size_t i = 0; i < t.layout.paths.size(); ++i)
+        if (const auto &p = t.layout.paths[i]; !p.ids.empty())
+            add(p.ids.front(), "Patrol path", std::to_string(p.ids.size()) + (p.ids.size() == 1 ? " point, " : " points, "),
+                p.owner, int(i));
 }
 void stop(State &s)
 {
@@ -83,9 +99,7 @@ void owner_row(State &s, ObjectId id, const std::string &owner)
                        : known == t.owners.end() ? owner + " (not on this map)"
                                                    : owner;
     std::optional<std::string> picked;
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("For");
-    ImGui::SameLine();
+    kit::prop_label("For");
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::BeginCombo("##duty-for", shown.c_str()))
     {
@@ -110,77 +124,125 @@ void owner_row(State &s, ObjectId id, const std::string &owner)
     }
     if (picked && *picked != owner)
         assign(s, id, *picked);
-    if (ImGui::Button("Pick a soldier in the view", {-FLT_MIN, 0}))
+    if (kit::secondary_button("Pick a soldier in the view", kit::Icon::Person, {-FLT_MIN, 0}))
     {
         begin(s, Mode::Soldier, "Click the soldier it is for. Esc cancels.");
         t.whose = id;
     }
 }
-void panel(State &s, bool can_edit)
+// Every frame of the NPC pane, whichever part is open: posts and paths stay visible and clickable in the viewport.
+void track(State &s)
 {
     auto &t = tool();
     t.frame = ImGui::GetFrameCount();
     refresh(s);
     if (!gt::tools().npc_armed.empty() && t.mode != Mode::None)
         stop(s);
-    kit::section_title("Guard duty");
-    ImGui::BeginDisabled(!can_edit);
+}
+void panel(State &s, bool can_edit)
+{
+    auto &t = tool();
     if (t.mode != Mode::None)
     {
-        tk::hint(t.mode == Mode::Post      ? "Click where the soldier stands. Drag to turn him."
-                 : t.mode == Mode::Path    ? "Click to add points. Click the first point to close the path."
-                 : t.mode == Mode::Insert  ? "Click on the path where the new point goes."
-                                             : "Click the soldier it is for.");
-        if (ImGui::Button(t.mode == Mode::Path ? "Finish path" : t.mode == Mode::Post ? "Done" : "Cancel", {-FLT_MIN, 0}))
+        kit::section_title(t.mode == Mode::Post      ? "Place guard posts"
+                           : t.mode == Mode::Path    ? "Draw the patrol path"
+                           : t.mode == Mode::Insert  ? "Insert a point"
+                                                       : "Pick a soldier");
+        kit::hint_box(t.mode == Mode::Post      ? "Click in the viewport where the soldier stands. Drag to turn him. Esc finishes."
+                      : t.mode == Mode::Path    ? "Click in the viewport to add points. Click the first point to close the path. Esc finishes."
+                      : t.mode == Mode::Insert  ? "Click on the path in the viewport where the new point goes. Esc cancels."
+                                                  : "Click the soldier it is for in the viewport. Esc cancels.",
+                      kit::Tone::Accent, kit::Icon::Target);
+        const bool places = t.mode == Mode::Post || t.mode == Mode::Path;
+        if (kit::primary_button(t.mode == Mode::Path ? "Finish path" : t.mode == Mode::Post ? "Done" : "Cancel",
+                                places ? kit::Icon::Check : kit::Icon::Close, {-FLT_MIN, 0}))
             stop(s);
     }
     else
     {
         const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f;
-        if (ImGui::Button("Guard post", {half, 0}))
-            begin(s, Mode::Post, "Click where the soldier stands. Drag to turn him. Esc finishes.");
-        tk::tip("1 soldier stands guard here and faces the way it points");
-        ImGui::SameLine();
-        if (ImGui::Button("Patrol path", {-FLT_MIN, 0}))
-            draw_path(s, 0);
-        tk::tip("Soldiers walk from point to point");
         const auto id = gt::selected_entity(s);
         // Copies: an edit below replaces the document, and the next frame reads it again.
         const auto *post = id ? t.layout.post(id) : nullptr;
         const auto place = id ? t.layout.find(id) : std::nullopt;
         if (post)
         {
-            tk::hint("Guard post. 1 soldier stands here and faces the arrow.");
+            kit::section_title("Guard post");
+            tk::hint("1 soldier stands here and faces the arrow.");
+            ImGui::BeginDisabled(!can_edit);
             owner_row(s, id, post->owner);
+            ImGui::EndDisabled();
         }
         else if (place)
         {
             const auto path = t.layout.paths[place->path];
-            tk::hint(("Patrol path, point " + std::to_string(place->index + 1) + " of " + std::to_string(path.ids.size()) +
+            kit::section_title("Patrol path");
+            tk::hint(("Point " + std::to_string(place->index + 1) + " of " + std::to_string(path.ids.size()) +
                       (path.loop ? ". They walk round it." : ". They walk to the end and back."))
                          .c_str());
+            ImGui::BeginDisabled(!can_edit);
             owner_row(s, id, path.owner);
-            if (!path.loop && ImGui::Button("Add points", {half, 0}))
+            if (!path.loop && kit::secondary_button("Add points", kit::Icon::Plus, {half, 0}, can_edit))
                 draw_path(s, path.ids.back());
             if (!path.loop)
                 ImGui::SameLine();
-            ImGui::BeginDisabled(path.ids.size() < 2);
-            if (ImGui::Button("Insert a point", {-FLT_MIN, 0}))
+            const bool several = can_edit && path.ids.size() >= 2;
+            if (kit::secondary_button("Insert a point", kit::Icon::Target, {-FLT_MIN, 0}, several))
                 begin(s, Mode::Insert, "Click on the path where the new point goes. Esc cancels.");
-            if (ImGui::Button(path.loop ? "Open" : "Close", {half, 0}))
+            if (kit::secondary_button(path.loop ? "Open" : "Close", kit::Icon::Link, {half, 0}, several))
                 gt::edit(s, [&](Document &d) {
                     return duty::link(d, path.ids.back(), path.loop ? ObjectId{} : path.ids.front());
                 });
             tk::tip(path.loop ? "They turn round at the last point" : "The last point leads back to the first");
             ImGui::SameLine();
-            ImGui::BeginDisabled(path.loop && *path.loop);
-            if (ImGui::Button("Reverse", {-FLT_MIN, 0}))
+            if (kit::secondary_button("Reverse", kit::Icon::Refresh, {-FLT_MIN, 0}, several && !(path.loop && *path.loop)))
                 gt::edit(s, [&](Document &d) { return duty::reverse(d, path.ids.front()); });
             ImGui::EndDisabled();
-            ImGui::EndDisabled();
         }
+        kit::section_title(post || place ? "Add another" : "Give soldiers something to guard");
+        tk::hint("A guard post is a place where 1 soldier stands. A patrol path is a route soldiers walk from point to point.");
+        if (kit::secondary_button("Guard post", kit::Icon::Person, {half, 0}, can_edit))
+            begin(s, Mode::Post, "Click where the soldier stands. Drag to turn him. Esc finishes.");
+        tk::tip("1 soldier stands guard here and faces the way it points");
+        ImGui::SameLine();
+        if (kit::secondary_button("Patrol path", kit::Icon::Edit, {-FLT_MIN, 0}, can_edit))
+            draw_path(s, 0);
+        tk::tip("Soldiers walk from point to point");
     }
-    ImGui::EndDisabled();
+    if (t.revision != s.editor.revision())
+        return; // an edit above; the next frame lists the new state
+    const auto id = gt::selected_entity(s);
+    const auto place = id ? t.layout.find(id) : std::nullopt;
+    path_tools::list_rows(
+        s, "Guard duty in this map", t.rows,
+        [&](const path_tools::ListRow &row) { return row.id == id || (place && row.path == int(place->path)); }, "None yet.");
+}
+// The parts of the NPC pane: what is placed, what soldiers do there, and what counts for the whole map.
+int pane_part(State &s)
+{
+    auto &t = tool();
+    if (const auto id = gt::selected_entity(s); id != t.seen)
+    {
+        t.seen = id;
+        if (id && (t.layout.post(id) || t.layout.find(id)))
+            t.tab = 1;
+        else if (id && gt::node(id))
+            t.tab = 0;
+    }
+    if (t.mode != Mode::None)
+        t.tab = 1;
+    const char *const parts[] = {"Place", "Guard duty", "Whole map"};
+    const char *const tips[] = {"NPCs and the points they use", "Guard posts and patrol paths",
+                                "Cover for every wall, and the behavior files of the NPCs"};
+    if (kit::segmented("##npc-part", &t.tab, parts, 3, nullptr, tips, ImGui::GetContentRegionAvail().x))
+    {
+        // Another part does not keep a tool armed that it does not show.
+        if (t.mode != Mode::None)
+            stop(s);
+        gt::tools().npc_armed.clear();
+        gt::tools().pick = gt::Pick::None;
+    }
+    return t.tab;
 }
 // A post: a ring with an arrow the way the soldier faces, on the ground whatever the camera does.
 void draw_post(const State &s, Vec3 at, double yaw, ImU32 color, float width, ImDrawList *draw, ImVec2 origin, ImVec2 size)

@@ -1,4 +1,5 @@
 #include "modules/ReBuild/map_prop_scatter_ui.hpp"
+#include "engine/ui_kit.hpp"
 #include "imgui.h"
 #include "modules/ReBuild/map_number_fields.hpp"
 #include "misc/cpp/imgui_stdlib.h"
@@ -20,8 +21,8 @@ void help(const char *text)
 }
 bool number(const char *label, double &value)
 {
-    ImGui::SetNextItemWidth(-1);
-    ImGui::TextUnformatted(label);
+    rsr::ui::prop_label(label);
+    ImGui::SetNextItemWidth(-FLT_MIN);
     return ImGui::InputDouble((std::string("##") + label).c_str(), &value, 0, 0, "%.3f");
 }
 }

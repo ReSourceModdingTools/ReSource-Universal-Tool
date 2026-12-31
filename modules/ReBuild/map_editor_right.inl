@@ -644,8 +644,8 @@ void terrain_panel(State &s)
 }
 void authoring_double(const char *label, const char *id, double &value, float speed, double minimum, double maximum)
 {
-    ImGui::TextUnformatted(label);
-    ImGui::SetNextItemWidth(-1);
+    rsr::ui::prop_label(label);
+    ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::DragScalar(id, ImGuiDataType_Double, &value, speed, &minimum, &maximum, "%.2f",
                       ImGuiSliderFlags_AlwaysClamp);
 }
@@ -2188,11 +2188,20 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
     }
     if (s.authoring_page == 3)
     {
-        guard_tools::panel(s, can_edit);
-        gameplay_tools::npc_panel(s, device, can_edit);
-        if (const auto id = gameplay_tools::selected_entity(s))
-            draw_ai_senses_panel(s, id);
-        ai_data::panel(s, can_edit);
+        gameplay_tools::npc_track(s);
+        guard_tools::track(s);
+        switch (guard_tools::pane_part(s))
+        {
+        case 0:
+            gameplay_tools::npc_panel(s, device, can_edit);
+            break;
+        case 1:
+            guard_tools::panel(s, can_edit);
+            break;
+        default:
+            gameplay_tools::cover_panel(s, can_edit);
+            ai_data::panel(s, can_edit);
+        }
         return;
     }
     if (s.authoring_page == path_tools::page)

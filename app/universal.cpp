@@ -1149,6 +1149,38 @@ std::string choice_name(const V &field, const std::string &value)
         return label;
     return value;
 }
+std::string field_default(const V &f)
+{
+    if (!f.HasMember("default"))
+        return {};
+    auto &d = f["default"];
+    if (d.IsString())
+        return d.GetString();
+    if (d.IsBool())
+        return d.GetBool() ? "true" : "false";
+    if (d.IsNumber())
+        return json(d);
+    return {};
+}
+// What an empty field uses: the default its tool declares, or what the tool works out by itself.
+std::string automatic_name(const V &f)
+{
+    auto value = field_default(f);
+    if (value.empty())
+        value = str(f, "defaultTarget");
+    if (value.empty())
+        return flag(f, "required") ? "Choose one" : "The tool decides";
+    if (str(f, "kind") == "boolean")
+        value = value == "true" ? "On" : "Off";
+    else
+        value = choice_name(f, value);
+    return "Standard: " + value;
+}
+std::string empty_hint(const V &f)
+{
+    const auto value = field_default(f);
+    return !value.empty() ? "Empty: " + value + " is used" : flag(f, "required") ? "Required" : "Optional";
+}
 void fixed_version_selector(const char *label, const char *version, const char *help)
 {
     ImGui::AlignTextToFramePadding();
@@ -1178,6 +1210,7 @@ void command_field(State &s, const V &f)
     ImGui::TextUnformatted(label.c_str());
     tip(str(f, "help").c_str());
     auto kind = str(f, "kind");
+    const auto automatic = automatic_name(f);
     const bool numeric = f.HasMember("default") && f["default"].IsNumber() || fieldKey.ends_with("workers") ||
                          fieldKey.ends_with("tolerance");
     const bool browsable = f.HasMember("gui_browse")
@@ -1192,14 +1225,14 @@ void command_field(State &s, const V &f)
             optional |= std::string(o.GetString()).starts_with("--no-");
         if (optional)
         {
-            const char *label = v.empty() ? "Automatic" : v == "true" ? "Enabled" : "Disabled";
+            const char *label = v.empty() ? automatic.c_str() : v == "true" ? "On" : "Off";
             if (ImGui::BeginCombo("##boolean", label))
             {
-                if (ImGui::Selectable("Automatic"))
+                if (ImGui::Selectable(automatic.c_str()))
                     v.clear();
-                if (ImGui::Selectable("Enabled"))
+                if (ImGui::Selectable("On"))
                     v = "true";
-                if (ImGui::Selectable("Disabled"))
+                if (ImGui::Selectable("Off"))
                     v = "false";
                 ImGui::EndCombo();
             }
@@ -1213,9 +1246,9 @@ void command_field(State &s, const V &f)
     }
     else if (kind == "choice")
     {
-        if (ImGui::BeginCombo("##value", v.empty() ? "Automatic" : choice_name(f, v).c_str()))
+        if (ImGui::BeginCombo("##value", (v.empty() ? automatic : choice_name(f, v)).c_str()))
         {
-            if (ImGui::Selectable("Automatic"))
+            if (ImGui::Selectable(automatic.c_str()))
                 v.clear();
             for (auto &c : f["choices"].GetArray())
                 if (ImGui::Selectable(choice_name(f, c.GetString()).c_str(), v == c.GetString()))
@@ -1225,7 +1258,7 @@ void command_field(State &s, const V &f)
     }
     else
     {
-        ImGui::InputText("##value", &v);
+        ImGui::InputTextWithHint("##value", empty_hint(f).c_str(), &v);
         tip(str(f, "help").c_str());
         if (browsable)
         {
@@ -2856,19 +2889,6 @@ const char *field_label(const V &f)
     const char *l = field_text(f, "label");
     return *l ? l : k;
 }
-std::string field_default(const V &f)
-{
-    if (!f.HasMember("default"))
-        return {};
-    auto &d = f["default"];
-    if (d.IsString())
-        return d.GetString();
-    if (d.IsBool())
-        return d.GetBool() ? "true" : "false";
-    if (d.IsNumber())
-        return json(d);
-    return {};
-}
 const char *catalogHint = nullptr;
 /* One property row: dim label column (own line when long), then a control that fills the row. */
 void property_field(State &s, const V &f)
@@ -2906,6 +2926,7 @@ void property_field(State &s, const V &f)
             int state = v.empty() ? 0 : v == "true" ? 1 : 2;
             if (ui::segmented("##tri", &state, tri, 3))
                 v = state == 0 ? std::string{} : state == 1 ? "true" : "false";
+            ui::item_tooltip(automatic_name(f).c_str());
         }
         else
         {
@@ -2918,9 +2939,10 @@ void property_field(State &s, const V &f)
     else if (!std::strcmp(kind, "choice"))
     {
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::BeginCombo("##value", v.empty() ? "Automatic" : choice_name(f, v).c_str()))
+        const auto automatic = automatic_name(f);
+        if (ImGui::BeginCombo("##value", (v.empty() ? automatic : choice_name(f, v)).c_str()))
         {
-            if (ImGui::Selectable("Automatic", v.empty()))
+            if (ImGui::Selectable(automatic.c_str(), v.empty()))
                 v.clear();
             for (auto &c : f["choices"].GetArray())
                 if (ImGui::Selectable(choice_name(f, c.GetString()).c_str(), v == c.GetString()))
@@ -2940,7 +2962,7 @@ void property_field(State &s, const V &f)
         const int buttons = browsable ? 2 + (v.empty() ? 0 : 1) : 0;
         const float browse_w = buttons * (ui::met().icon_button + ImGui::GetStyle().ItemSpacing.x);
         ImGui::SetNextItemWidth(browsable ? -browse_w : -FLT_MIN);
-        ImGui::InputText("##value", &v);
+        ImGui::InputTextWithHint("##value", empty_hint(f).c_str(), &v);
         if (browsable)
         {
             /* Kit icons (the emoji browse glyphs do not exist in the kit font): file, folder, and clear when set. */

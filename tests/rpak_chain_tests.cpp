@@ -219,6 +219,12 @@ void test_rpak_chain()
         // A family's files are held while 1 of its packages is still to be read, and not after the last.
         const std::vector<fs::path> packages{base_path, temp.path / "other.rpak", top_path};
         check(package_memory_cost(base_path) == base.size(), "a plain package holds its own size");
+        const std::vector<fs::path> several{"a/common.rpak",   "a/common(02).rpak", "a/common(11).rpak", "a/common(9).rpak",
+                                            "b/common.rpak",   "a/Common_mp.rpak",  "a/common_mp(03).rpak",
+                                            "a/name (x).rpak", "a/name.rpak"};
+        check(newest_patches(several) == std::vector<fs::path>{"a/common(11).rpak", "b/common.rpak", "a/common_mp(03).rpak",
+                                                              "a/name (x).rpak", "a/name.rpak"},
+              "only the newest patch of each package is opened");
         check(package_memory_cost(top_path) == (base.size() + top.size()) * 3, "a patch holds its whole family");
         ChainDecodeCache family(1024 * 1024, packages);
         ChainDecodeScope family_scope(family);

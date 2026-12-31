@@ -115,7 +115,9 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
     if (!p.storage)
         throw Error("EFCT package storage is absent");
     if (p.format != "rpak" || p.version != 8 || a.type != "efct" || a.version != 2 || a.header.size != 16)
-        throw Error("EFCT inspection requires S3 RPak8 EFCT2 with its declared 16-byte header");
+        throw Error("Not a Season 3 effect (" + p.format + " " + std::to_string(p.version) + ", " + a.type + " " +
+                    std::to_string(a.version) + ", header " + std::to_string(a.header.size) +
+                    " bytes): it needs rpak 8, efct 2 and a header of 16 bytes");
     Reader r(p);
     r.view.require(a.header.offset, 16);
     if (r.view.u64(a.header.offset + 8) != 1)

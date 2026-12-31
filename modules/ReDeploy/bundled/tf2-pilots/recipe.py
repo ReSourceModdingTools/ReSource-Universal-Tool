@@ -18,6 +18,8 @@ for folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInter
         sys.path.insert(0, str(rut_paths.ROOT / folder))
 
 import ai_settings  # noqa: E402
+import effect_identity  # noqa: E402
+import effect_registration  # noqa: E402
 import mod_banks  # noqa: E402
 import npc_mods  # noqa: E402
 import port_sounds  # noqa: E402
@@ -39,8 +41,8 @@ from weapons.source_files import SourceFiles  # noqa: E402
 
 ROSTER, ABILITIES = 'mods/ReSourcePilotRoster', 'mods/ResourcePilotAbilities'
 ROSTER_ID = 'ReSource.TitanfallPilotRoster'
-NAMESPACE = 'resource/tf2/abilities'
-PILOT_EFFECTS = 'resource/tf2/pilots'
+NAMESPACE = 'resource/tf2/abilities'  # of the converted effects in the texts, until they get their final names
+EFFECT_LIST = 'scripts/vscripts/sh_resource_pilot_ability_effects.gnut'
 CLIENT = 'Win64'
 ENGLISH = 'resource/r1_english.txt'
 EXECUTIONS = 'scripts/vscripts/melee/sh_melee_synced_human.gnut'  # names the props and sounds of the pilots' executions
@@ -114,6 +116,15 @@ def season3_texts(job, files, asset=lambda value: value):
     return out
 
 
+def write_effect_list(folder, effects):
+    """The script with the effects that the scripts of the finished mod folder start by name."""
+    contents = {p.relative_to(folder).as_posix(): texts.decode(p.read_bytes())[0] for p in folder.rglob('*') if p.suffix in effect_identity.TEXTS}
+    function = 'ResourcePilotAbilities_GetEffects'
+    lines = ['// Made by ReSource Universal Tool from what the scripts of this mod start.', f'global function {function}', '',
+             *effect_registration.asset_list(function, effect_registration.by_mod(contents, effects))]
+    (folder / EFFECT_LIST).write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+
+
 def color_files(files, folder, work):
     """Write the colour tables of Titanfall 2, which work after its tone curve, as tables that work before the one of Season 3."""
     for at, (route, name) in enumerate(COLORS.items()):
@@ -176,7 +187,7 @@ def build_roster(job, shared, platforms, port):
     pilot_models, pilot_paks = {}, []
     kinds = {pack: sorted({r[kind] for r in rows}) for kind, pack in (('arms', 'tf2_pilot_hands'), ('body', 'tf2_pilot_world_models'))}
     started = SequenceEffects([m for models in kinds.values() for m in models], SourceFiles(tools, source, job.work / 'files'),
-                              namespace=PILOT_EFFECTS, name='tf2_pilots', work=job.work / 'pilot_effects', report=job.report, **port)
+                              name='tf2_pilots', work=job.work / 'pilot_effects', report=job.report, **port)
     for pack, models in kinds.items():
         pak, found = character_models.port(models, pack, work=job.work / pack, change=started.link, report=job.report, **port)
         pilot_paks.append(pak)
@@ -253,6 +264,8 @@ def build(job):
         path = folder / place
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(texts.encode(text, encoding))
+    effect_identity.rename_folder(folder, started.final)
+    write_effect_list(folder, started.final.values())
     npc_mods.add_types(job.game, folder)
     damage_numbers.add(job.game, folder)
 

@@ -48,6 +48,33 @@ class LargeInput(unittest.TestCase):
                 universal_studio_native.main(['--out', str(out), *rig, model])
                 self.assertEqual(len(list(out.glob('*.rseq'))), SEQUENCES)
 
+    def test_collision_of_many_pieces_without_a_total_mass(self):
+        pieces = 300
+        (self.root / 'box.smd').write_text(box())
+        lines = box().splitlines()
+        head, corners = lines[: lines.index('triangles') + 1], lines[lines.index('triangles') + 1 : -1]
+        for piece in range(pieces):
+            for line in corners:
+                values = line.split()
+                head.append(' '.join((values[0], str(float(values[1]) + 1000 * piece), *values[2:])) if values[1:] else line)
+        (self.root / 'pieces.smd').write_text('\n'.join([*head, 'end', '']))
+        (self.root / 'box.qc').write_text(
+            '$modelname "test/box.mdl"\n$staticprop\n$cdmaterials "test"\n$body "body" "box.smd"\n'
+            '$sequence "idle" "box.smd"\n$collisionmodel "pieces.smd" {\n$mass 10\n$concave\n}\n'
+        )
+        result = remdl('compile', '--target', 'apex-s3', '--out', self.root / 'built', self.root / 'box.qc')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        physics = only(self.root / 'built', '.phy')
+        data = physics.read_bytes()
+        self.assertEqual(data.count(b'"totalmass" "10"'), 1)
+        # Respawn's compiler writes a total of 0 when the source sets none.
+        physics.write_bytes(data.replace(b'"totalmass" "10"', b'"totalmass" "00"'))
+        result = remdl('decompile', '--out', self.root / 'back', only(self.root / 'built', '.rmdl'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('$mass 10', only(self.root / 'back', '.qc').read_text())
+        names = set(next((self.root / 'back').glob('*.collision.smd')).read_text().split('\n'))
+        self.assertEqual(sum(name.startswith('collision_') for name in names), pieces)
+
     def test_every_written_file_is_listed(self):
         count = 10050
         script = self.root / 'write.py'

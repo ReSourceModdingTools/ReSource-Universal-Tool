@@ -23,7 +23,7 @@ sealed record StudioClip(string Name, float Fps, bool Loop, StudioPose[][] Frame
     StudioIkLock[]? IkLocks = null, StudioSequenceTransition? Transition = null,
     StudioSequenceActivity? Activity = null, StudioActivityModifier[]? Modifiers = null,
     StudioAnimEvent[]? Events = null, float[]? BoneWeights = null, float FadeIn = .2f, float FadeOut = .2f,
-    StudioAutoLayer[]? Layers = null, NativeSequenceFeatures? Native = null);
+    StudioAutoLayer[]? Layers = null, NativeSequenceFeatures? Native = null, bool NoSequence = false);
 sealed record StudioAsset(StudioBone[] Bones, Corner[] Corners, StudioClip[] Clips, bool StaticProp = false,
     StudioIkChain[]? IkChains = null, StudioTransitions? Transitions = null, StudioCollision? Collision = null,
     StudioBodyGroup[]? BodyGroups = null, StudioSkinGroup? SkinGroup = null, string[]? MaterialPaths = null,
@@ -455,7 +455,7 @@ static partial class StudioCompiler
                 family.Select(material => materialRenames.GetValueOrDefault(material) ?? material).ToArray())
                 .ToArray() };
         skinGroup = NormalizeSkinGroup(skinGroup, allCorners, skinNames);
-        ResolveMetadata(metadata, mergedBones, attachments);
+        ResolveMetadata(metadata, mergedBones);
         var resolvedWeights = weightLists.ToDictionary(item => item.Key,
             item => ResolveBoneWeights(item.Value, mergedBones), StringComparer.OrdinalIgnoreCase);
         float[]? defaultBoneWeights = defaultWeights is null ? null
@@ -631,6 +631,7 @@ static partial class StudioCompiler
                 new NativeRigFeatures(jiggles.Select(f => ParseJiggle(f, asset.Bones)).ToArray()));
         if (nativeRigFile is not null)
             asset = ApplyNativeRig(asset, ReadAnimationOptions<NativeRigFeatures>(nativeRigFile));
+        asset = ResolveIllumination(metadata, asset);
         foreach (var input in appends)
             asset = AppendToAsset(asset, input, jobs, appendStack, false);
         if (asset.Bones.Length > MaxBones)

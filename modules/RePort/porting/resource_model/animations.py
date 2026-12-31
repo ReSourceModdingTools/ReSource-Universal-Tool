@@ -1820,8 +1820,10 @@ def parse_rseq(
     r = Reader(data)
     r.slice(base, 208)
     seq = _metadata(r, base, bones, 7)
-    n = _count(r.i32(base + 56), r)
-    refs = r.unpack("<" + "i" * n, base + r.i32(base + 60))
+    n = blend_grid_size(data, base)
+    refs = r.unpack("<" + "i" * n, base + r.i32(base + 60)) if n else ()
+    if not r.i32(base + 56) and all(not ref or not r.i32(base + ref + 16) for ref in refs):
+        refs = ()  # a sequence without an animation: its descriptor has 0 frames
     unique = {}
     for relative in refs:
         p = base + relative
@@ -2040,6 +2042,16 @@ def convert_embedded_model_sequences(
     return result
 
 
+def blend_grid_size(data, base=0):
+    """Entries in the blend grid of a sequence. Models store 0 as the count of their bind pose sequence, the
+    game reads the grid by its width and height."""
+    r = Reader(data)
+    count, grid = r.unpack('<2i', base + 56)
+    if not count and grid:
+        count = _count(r.i32(base + 68)) * _count(r.i32(base + 72))
+    return _count(count, r)
+
+
 @rut_job_log.tracked('animation', name=lambda seq, **k: seq.name, note=lambda r, *a, **k: f'{len(r)} bytes')
 def write_rseq(seq, *, output_season=3, maximum_bytes=FILE_BYTES):
     """Allocate independently sized records, then resolve all relative references."""
@@ -2151,8 +2163,12 @@ def write_rseq(seq, *, output_season=3, maximum_bytes=FILE_BYTES):
                     record.tail,
                     record.end,
                 )
-    blend_table = append(bytes(4 * len(seq.blends)))
+    grid = seq.scalars.get(68, 0) * seq.scalars.get(72, 0)
+    blend_table = append(bytes(4 * (len(seq.blends) or grid)))
     pack("ii", 56, len(seq.blends), blend_table)
+    if not seq.blends and grid:
+        # The game reads the grid by its width and height, so it needs a descriptor with 0 frames there.
+        pack(f"{grid}i", blend_table, *[append(bytes(52))] * grid)
     positions = []
     for anim in seq.animations:
         if anim.frames < 1 or anim.fps <= 0 or not math.isfinite(anim.fps):

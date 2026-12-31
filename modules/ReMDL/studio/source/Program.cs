@@ -29,15 +29,18 @@ static partial class StudioCompiler
                 remdl append --target tf2|apex-s3|both --out DIR [--jobs N]
                     [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
-                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc -- SOURCES...
+                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json]
+                    [--surface-list surfaceproperties_manifest.txt] input.qc -- SOURCES...
                 remdl compile --target tf2|apex-s3|both --out DIR [--jobs N]
                     [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
-                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json] input.qc
+                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json]
+                    [--surface-list surfaceproperties_manifest.txt] input.qc
                 remdl decompile --out DIR [--jobs N] [--vg FILE] [--phy FILE] [--modelname PATH] [--definebone]
                     [--mesh-only] [--no-collision] [--no-bvh] input.mdl|input.rmdl
                 Use --outputs rmdl,rrig,rseq on compile/append to select any combination of native outputs.
-                Add --animation-assets to compile/append with apex-s3 or both to also emit RRIG and RSEQ companions.
+                Add --animation-assets to compile/append with apex-s3 or both to also emit the RRIG and RSEQ companions
+                of a model that is not a $staticprop.
                 remdl compile-rig --out DIR [--jobs N] input.qc
                 remdl compile-animation --out DIR [--jobs N] input.qc
                 remdl decompile-animation --out DIR --rig input.rrig input.rseq
@@ -102,7 +105,8 @@ static partial class StudioCompiler
             string[] accepted = mode switch
             {
                 "compile" or "append" => ["--target", "--out", "--jobs", "--bvh", "--bvh-file",
-                    "--collision-proxy", "--collision-padding", "--collision-file", "--animation-assets", "--outputs"],
+                    "--collision-proxy", "--collision-padding", "--collision-file", "--surface-list",
+                    "--animation-assets", "--outputs"],
                 "decompile" => ["--out", "--vg", "--modelname", "--definebone", "--jobs", "--mesh-only", "--phy",
                     "--no-collision", "--no-bvh"],
                 "decompile-animation" => ["--out", "--rig"],
@@ -335,6 +339,11 @@ static partial class StudioCompiler
                         throw new FormatException("--bvh bones applies only to Apex Season 3 output.");
                     asset = bvhMode == "bones" ? AddBoneCollision(asset) : GenerateApexBvh(asset, bvhMode);
                 }
+                if (target != "tf2" && asset.EmbeddedBvh is { } collision)
+                    asset = asset with
+                    {
+                        EmbeddedBvh = ResolveSurfaces(collision, options.GetValueOrDefault("--surface-list"))
+                    };
             }
             IReadOnlyDictionary<string, byte[]> files = emitModel
                 ? Emit(target, name, asset, jobs, autoAnimationAssets: selectedOutputs is null)
@@ -359,10 +368,12 @@ static partial class StudioCompiler
                 }));
                 files = selectedFiles;
             }
-            if (options.ContainsKey("--animation-assets") && !files.ContainsKey(".rrig"))
+            // Only what the model has: no rig with $staticprop, no sequences without $sequence.
+            if (options.ContainsKey("--animation-assets") && !asset.StaticProp && !files.ContainsKey(".rrig"))
             {
                 var combined = files.ToDictionary(item => item.Key, item => item.Value);
-                foreach (var item in EmitApexAnimationSources(name, asset, false)) combined.Add(item.Key, item.Value);
+                foreach (var item in EmitApexAnimationSources(name, asset, asset.Clips.Length == 0))
+                    combined.Add(item.Key, item.Value);
                 files = combined;
             }
             if (emitModel && options.ContainsKey("--collision-proxy") && asset.Collision is not null)

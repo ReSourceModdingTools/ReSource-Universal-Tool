@@ -22,6 +22,7 @@ import sys
 import time
 
 import rut_job_log
+import universal_stage_files as stage_files
 
 OUTPUT_OPTIONS = {'--output', '--out', '-o'}
 CONTROL_OPTIONS = {'--report', '--report-dir', '--report_dir', '--state'}
@@ -190,6 +191,10 @@ def command_paths(tool, args):
         for key in ('source_bsp', 'inventory', 'material_bindings', 'model_bindings', 'bootstrap'):
             if isinstance(control.get(key), str) and Path(control[key]).is_file():
                 inputs.append(Path(control[key]).resolve())
+    if tool == 'studio':
+        import universal_studio_surfaces
+
+        inputs.extend(universal_studio_surfaces.inputs(args))
     # Native workspaces use a control request rather than repeating all paths.
     if tool == 'shader-native' and len(args) == 2:
         control = read_control(args[1]) or {}
@@ -562,11 +567,17 @@ def invoke(project_path, tool, args, dispatch):
     if cached:
         original = cached.pop('result', None)
         rut_job_log.info(
-            f'Nothing was made: the result of an earlier run of the same job is used again (project job {cached.get("reused_job_id")}).'
+            'Nothing was made: '
+            + ('the files of an earlier run of the same job were put into this folder' if cached.get('placed') else 'the result of an earlier run of the same job is used again')
+            + f' (project job {cached.get("reused_job_id")}).'
         )
-        print(json.dumps(dict(original or dict(schema='resource-stage-cache-result-v1'), **cached)), flush=True)
+        # A job without an option for its output says itself where it went.
+        cached = {key: value for key, value in cached.items() if value is not None or key not in (original or {})}
+        print(json.dumps({**(original or dict(schema='resource-stage-cache-result-v1')), **cached}), flush=True)
         return 0
     sources = source_contents(tool, args)
+    listed = not recipe_conversion(tool, args)
+    earlier = stage_files.before(outputs, project) if listed else {}
     job = api.start_job(project, tool, action, [tool, *args], input_paths=inputs, output_paths=outputs)
     observed = ObservedOutput(sys.stdout)
     code = 1
@@ -642,5 +653,6 @@ def invoke(project_path, tool, args, dispatch):
     if code == 0:
         for root, files in source_contents(tool, (), reported_folders(destinations, report)).items():
             sources.setdefault(root, files)
-        record_successful_job(project, job, recipe, report, sources)
+        files = stage_files.made([str(p) for p in outputs], earlier, project) if listed else None
+        record_successful_job(project, job, recipe, report, sources, files)
     return code

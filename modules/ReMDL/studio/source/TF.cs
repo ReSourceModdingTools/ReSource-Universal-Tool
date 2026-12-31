@@ -350,7 +350,7 @@ static partial class StudioCompiler
                 ? mdl.String(prop) : surface;
             mdl.Int(bone + 0xc8, boneSurface - bone);
         }
-        mdl.Int(hitboxSet, surface - hitboxSet);
+        mdl.Int(hitboxSet, mdl.String("default") - hitboxSet);
         for (int i = 0; i < materials.Paths.Length; i++)
             mdl.Int(searchFolders + 4 * i, mdl.String(materials.Paths[i]));
         for (int i = 0; i < materials.Names.Length; i++)

@@ -364,7 +364,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
             if output:
                 # An older mod that this run updates later does not count: a part can move from 1 mod to another.
                 value = redeploy.install(
-                    game, output, replace=True, voices=False, without=[m for i in order[at + 1:] for m in mods[i]['mods']])
+                    game, output, replace=True, enable='keep', voices=False,
+                    without=[m for i in order[at + 1:] for m in mods[i]['mods']])
                 for clash in value['collisions']:
                     if clash['kind'] == 'sound_files':
                         report('Warning: ' + clash['message'])

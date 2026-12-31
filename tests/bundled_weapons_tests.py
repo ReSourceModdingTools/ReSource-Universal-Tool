@@ -360,9 +360,9 @@ class SequenceEffectNames(unittest.TestCase):
         rows = {'edits': [{'changes': [{'source': 'P_Swipe'}]}], 'unresolved': ['P_Gone']}
         with mock.patch.object(sequence_effects, 'changed_copy', lambda path, suffix: path), \
                 mock.patch.object(sequence_effects, 'relink_project', lambda path, aliases: rows):
-            self.assertEqual(sequence_effects.linked(['a'], ['P_Swipe'], {'p_swipe'}, 'ns'), ([Path('a')], {'P_Gone'}))
+            self.assertEqual(sequence_effects.linked(['a'], ['P_Swipe'], {'ns/p_swipe': 'ns/P_Swipe_12345678'}, 'ns'), ([Path('a')], {'P_Gone'}))
             with self.assertRaises(ValueError):
-                sequence_effects.linked(['a'], ['P_Swipe'], set(), 'ns')
+                sequence_effects.linked(['a'], ['P_Swipe'], {}, 'ns')
 
 
 class Script(unittest.TestCase):
@@ -370,16 +370,17 @@ class Script(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             mod = types.SimpleNamespace(
                 spec={'asset_script': {'prefix': 'X', 'file': 'a.nut', 'constants': {'GUN': 'models/gun.mdl'}}},
-                routes={'models/gun.mdl': 'mdl/ports/gun.rmdl'}, document={'effects': [{'name': 'ns/P_Muzzle'}]}, folder=Path(folder),
+                routes={'models/gun.mdl': 'mdl/ports/gun.rmdl'}, document={'effects': [{'name': 'ns/P_Muzzle'}, {'name': 'ns/P_Child'}]}, folder=Path(folder),
                 guns={'mp_weapon_gun': 'mp_weapon_resource_tf2_gun'}, class_file=lambda route, name: 'scripts/weapons/mp_weapon_resource_tf2_gun.txt')
-            text = build.Mod.asset_script(mod)['a.nut'][0]
+            text = build.Mod.asset_script(mod, {'b.nut': 'StartParticleEffectInWorld( $"ns/P_Muzzle" )', 'a.nut': '$"ns/P_Child"'})['a.nut'][0]
         self.assertIn('global const string GUN = "mdl/ports/gun.rmdl"', text)
         self.assertIn('$"ns/P_Muzzle"', text)
+        self.assertNotIn('P_Child', text)
         self.assertRegex(text, r'array<string> function X_GetWeapons\(\)\n\{\n\treturn \[\n\t\t"mp_weapon_resource_tf2_gun"')
 
     def test_the_script_has_every_list_also_without_weapon_files(self):
         mod = types.SimpleNamespace(spec={'asset_script': {'prefix': 'X', 'file': 'a.nut'}}, routes={}, document={'effects': []}, guns={})
-        text = build.Mod.asset_script(mod)['a.nut'][0]
+        text = build.Mod.asset_script(mod, {})['a.nut'][0]
         for kind in ('Models', 'Effects', 'Weapons'):
             self.assertIn(f'global function X_Get{kind}\n', text)
         self.assertIn('array<string> function X_GetWeapons()\n{\n\treturn []\n}', text)
@@ -389,7 +390,7 @@ class Script(unittest.TestCase):
         mod = types.SimpleNamespace(spec={'asset_script': {'prefix': 'X', 'file': 'a.nut'}, 'classes': {'files': ['overrides/scripts/weapons/x_{weapon}.txt', build.CLASS_FILE]}},
                                     routes={}, document={'effects': []}, guns={'mp_weapon_gun': 'mp_weapon_resource_tf2_gun'})
         mod.class_file = types.MethodType(build.Mod.class_file, mod)
-        text = build.Mod.asset_script(mod)['a.nut'][0]
+        text = build.Mod.asset_script(mod, {})['a.nut'][0]
         self.assertIn('return [\n\t\t"mp_weapon_resource_tf2_gun",\n\t\t"x_gun"\n\t]', text)
 
 
@@ -675,7 +676,8 @@ class Classes(unittest.TestCase):
         self.assertEqual([*made['mods'][1]['burn_mod_gun_resource_suppressed'][1]], ['is_burn_mod'])
 
     def test_each_gun_is_made_by_1_folder(self):
-        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), stock_widgets=(), label=str, own_springs={})
+        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), stock_widgets=(), label=str, own_springs={},
+                                      source=types.SimpleNamespace(id='tf2'))
         rest = build.Mod(games, {'name': 'n', 'namespace': 'n', 'classes': {}}, 'f', taken={'b'})
         own = build.Mod(games, {'name': 'm', 'namespace': 'm', 'classes': {'guns': ['b']}}, 'f', taken={'b'})
         self.assertEqual((rest.guns, own.guns), ({'a': 'x_a'}, {'b': 'x_b'}))
@@ -696,6 +698,7 @@ class Classes(unittest.TestCase):
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
         guns = {'mp_weapon_defender': 'mp_weapon_resource_tf2_defender'}
         games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, stock_widgets=(), label=str, files=shown,
+                                      source=types.SimpleNamespace(id='tf2'),
                                       replaced_settings=lambda place: {}, own_springs={})
         spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
         return build.Mod(games, spec, 'f')

@@ -7,6 +7,7 @@
 #include "formats/animation_preview.hpp"
 #include "formats/map_model_thumbnails.hpp"
 #include "formats/material_texture_slots.hpp"
+#include "formats/rpak_chain.hpp"
 #include "formats/tf2_model_preview.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/map_parallel.hpp"

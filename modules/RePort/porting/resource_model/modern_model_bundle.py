@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 from .binary import FormatError
@@ -9,7 +10,7 @@ from .bundle import asset_path
 from .format_profiles import limit
 from .input_files import read_input, decode_control
 from .concurrency import resolve_execution
-from .modern_model import PROFILE, convert_model12_1, preflight_model12_1_resources
+from .modern_model import PROFILE, as_layout12_1, convert_model12_1, preflight_model12_1_resources
 from .model_contracts import verify_external_model_contract
 
 
@@ -32,6 +33,7 @@ def convert_modern_model_bundle(
     compression_error=None,
     surface_mapping=None,
     surface_mapping_file=None,
+    omit_included_models=False,
 ):
     from .animations import validate_codec_controls
 
@@ -61,6 +63,13 @@ def convert_modern_model_bundle(
         raise FormatError('Modern model input is larger than its int32 offsets reach')
     admission = resolve_execution(1, 'serial', 1, expanded_work_bytes=8 * sum(sizes))
     buffers = [read_input(path, maximum=size) for path, size in zip(paths, sizes)]
+    inputs = {str(path): hashlib.sha256(raw).hexdigest() for path, raw in zip(paths, buffers)}
+    unchanged = list(buffers)
+    buffers[0], left_out = as_layout12_1(buffers[0])
+    if omit_included_models and struct.unpack_from('<i', buffers[0], 324)[0] == -1:
+        # The names of these models are in the archive the model came from, not in the model.
+        buffers[0] = buffers[0][:324] + bytes(8) + buffers[0][332:]
+        left_out['included_models'] = True
     external_raw = buffers[2] if external is not None else None
     physics_raw = buffers[2 + (external is not None)] if native_physics is not None else None
     forecast = preflight_model12_1_resources(buffers[0], vg_bytes=len(buffers[1]))
@@ -73,7 +82,6 @@ def convert_modern_model_bundle(
         + 8 * len(external_raw or b'')
         + 40 * len(physics_raw or b''),
     )
-    inputs = {str(path): hashlib.sha256(raw).hexdigest() for path, raw in zip(paths, buffers)}
     controls = []
     for path, kind in (
         (material_map_file, 'materials'),
@@ -114,6 +122,7 @@ def convert_modern_model_bundle(
         compression_error=compression_error,
         surface_mapping=surface_mapping,
     )
+    report['left_out'] = left_out
     outputs = {name: native, name[:-5] + '.vg': geometry}
     if report['physics'] is not None:
         details = report['physics']
@@ -155,7 +164,7 @@ def convert_modern_model_bundle(
             'sequences': external_model_contract['sequences'],
         }
         verify_external_model_contract(external_model_contract)
-    for path, raw in [*zip(paths, buffers), *controls]:
+    for path, raw in [*zip(paths, unchanged), *controls]:
         if read_input(path, maximum=len(raw)) != raw:
             raise FormatError('Modern model input/control changed during conversion')
     outputs['conversion.json'] = (json.dumps(receipt, indent=2) + '\n').encode()

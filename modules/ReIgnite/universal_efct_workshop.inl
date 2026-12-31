@@ -112,23 +112,27 @@ void header_bar(const State &st)
             redo();
         curved_arrow({x + box * .5f, y + box * .5f}, 10 * u, false, faded(kText, can_redo()));
         x += box + 12 * u;
-        // Layout switch, centred in the window while there is room for it.
+        // Layout switch, centred in the window while there is room for it. View, Layout has the same choices.
         float widths[3], all = 4 * u;
         for (int i = 0; i < 3; ++i)
             all += widths[i] = width(body(), kPresetNames[i]) + 32 * u;
-        float px = std::max(x, bar.x + (total - all) * .5f);
-        fill({px, y - 2 * u}, {px + all, y + box + 2 * u}, rgb(0x17191d), 6 * u);
-        RSR_TUT_TARGET_RECT("reignite.layouts", ImVec2(px, y - 2 * u), ImVec2(px + all, y + box + 2 * u));
-        px += 2 * u;
-        const int preset = current_preset();
-        for (int i = 0; i < 3; ++i)
+        const float last = right - 14 * u - all;
+        float px = std::max(x, std::min(last, bar.x + (total - all) * .5f));
+        if (last >= x)
         {
-            ButtonLook look = preset == i ? ButtonLook{kAccent, kHover, kOnAccent, Face::Semi} : kBareButton;
-            if (push(kPresetNames[i], kPresetNames[i], {px, y}, {widths[i], box}, look))
-                set_preset(i);
-            px += widths[i];
+            fill({px, y - 2 * u}, {px + all, y + box + 2 * u}, rgb(0x17191d), 6 * u);
+            RSR_TUT_TARGET_RECT("reignite.layouts", ImVec2(px, y - 2 * u), ImVec2(px + all, y + box + 2 * u));
+            px += 2 * u;
+            const int preset = current_preset();
+            for (int i = 0; i < 3; ++i)
+            {
+                ButtonLook look = preset == i ? ButtonLook{kAccent, kHover, kOnAccent, Face::Semi} : kBareButton;
+                if (push(kPresetNames[i], kPresetNames[i], {px, y}, {widths[i], box}, look))
+                    set_preset(i);
+                px += widths[i];
+            }
+            x = px + 16 * u;
         }
-        x = px + 16 * u;
     }
     auto place = [&](const std::string &label, ImU32 color, Face face, float px, const std::string &hint, const char *id) {
         const auto t = type(face, px);
@@ -537,10 +541,14 @@ float tool_width(const Tool &t)
 {
     return t.kind == 2 ? 9 * sc() : t.kind == 1 ? check_width(t.label) + 4 * sc() : width(body(), t.label) + 24 * sc();
 }
-// Glass strips of tools; a strip that is too wide continues on the next line. Returns the area it used.
-ImRect tool_strip(const std::vector<Tool> &tools, ImVec2 corner, float maxW, bool bottom)
+constexpr float kStripRow = 48;
+// Glass strips of tools; a strip that is too wide continues on the next line, as far as there are lines. What does not
+// fit stays in the menus. Returns the area it used.
+ImRect tool_strip(const std::vector<Tool> &tools, ImVec2 corner, float maxW, int lines, bool bottom)
 {
     const float u = sc(), h = 36 * u;
+    if (lines < 1)
+        return {corner, corner};
     std::vector<std::pair<std::size_t, float>> rows; // end, width
     float w = 8 * u;
     for (std::size_t i = 0; i < tools.size(); ++i)
@@ -554,7 +562,9 @@ ImRect tool_strip(const std::vector<Tool> &tools, ImVec2 corner, float maxW, boo
         w += next;
     }
     rows.push_back({tools.size(), w});
-    float y = bottom ? corner.y - float(rows.size()) * (h + 12 * u) + 4 * u : corner.y;
+    if (rows.size() > std::size_t(lines))
+        rows.resize(std::size_t(lines));
+    float y = bottom ? corner.y - float(rows.size()) * kStripRow * u + 4 * u : corner.y;
     ImRect used(corner.x, y, corner.x, y);
     std::size_t i = 0;
     for (const auto &[end, rowW] : rows)
@@ -581,7 +591,7 @@ ImRect tool_strip(const std::vector<Tool> &tools, ImVec2 corner, float maxW, boo
             }
             x += tw;
         }
-        y += h + 12 * u;
+        y += kStripRow * u;
     }
     return used;
 }
@@ -657,7 +667,10 @@ void stage_overlays(const ImRect &canvas, const SceneStatus &status)
              scene_projection_flags(s.scene, first, frame, game, true);
          }}};
     const float full = canvas.GetWidth() - 2 * in - 44 * u;
-    const auto topUsed = tool_strip(top, {canvas.Min.x + in, canvas.Min.y + in}, std::max(150 * u, std::min(full, tagLeft - canvas.Min.x - 2 * in)), false);
+    // Both strips share the height; the lower one always keeps a line.
+    const int lines = int((canvas.GetHeight() - in) / (kStripRow * u));
+    const auto topUsed = tool_strip(top, {canvas.Min.x + in, canvas.Min.y + in}, std::max(150 * u, std::min(full, tagLeft - canvas.Min.x - 2 * in)), lines - 1, false);
+    const int topLines = int(std::ceil(topUsed.GetHeight() / (kStripRow * u)));
     RSR_TUT_TARGET_RECT("reignite.camera", topUsed.Min, topUsed.Max);
     std::vector<Tool> scene;
     for (const auto &[id, label, key] : std::initializer_list<std::tuple<const char *, const char *, const char *>>{
@@ -669,7 +682,7 @@ void stage_overlays(const ImRect &canvas, const SceneStatus &status)
              {"Weapon view", "Weapon view", "efct.weapon_view"}})
         scene.push_back({id, label, key ? rsr::keys::hint(id, key) : std::string(id), 0, s.dock == id && !s.maximized, true,
                          [id] { toggle_dock(id); }});
-    const auto sceneUsed = tool_strip(scene, {canvas.Min.x + in, canvas.Max.y - in}, full, true);
+    const auto sceneUsed = tool_strip(scene, {canvas.Min.x + in, canvas.Max.y - in}, full, lines - topLines, true);
     RSR_TUT_TARGET_RECT("reignite.tools", sceneUsed.Min, sceneUsed.Max);
     // Maximize, in the free corner.
     const ImVec2 a{canvas.Max.x - in - 36 * u, canvas.Max.y - in - 36 * u};
@@ -688,9 +701,43 @@ struct BenchBox
     const char *id, *label;
     float w;
 };
+constexpr BenchBox kBenchBoxes[] = {{"speed", "Speed", 122}, {"seed", "Seed", 118}, {"camera", "Camera", 126}, {"window", "Window", 138}};
+struct BenchPlan
+{
+    bool own = false;          // the preview options have their own line
+    int perLine = 4;           // options on 1 line
+    float scale = 1, wide = 0; // share of their usual width, or the width they all have on 2 lines
+    float height = 0;
+};
+BenchPlan bench_plan(float w)
+{
+    const float u = sc(), room = w - 48 * u, gaps = 24 * u;
+    BenchPlan plan;
+    plan.own = w < 980 * u;
+    float need = 0;
+    for (const auto &b : kBenchBoxes)
+        need += b.w * u;
+    if (plan.own && need + gaps > room)
+    {
+        plan.scale = (room - gaps) / need;
+        const float value = width(body(18), "0.000 s");
+        for (const auto &b : kBenchBoxes)
+            if (b.w * u * plan.scale < width(body(15), b.label) + 24 * u + value)
+                plan.perLine = 2;
+        if (plan.perLine == 2)
+            plan.wide = std::max(1.f, (room - 8 * u) * .5f);
+    }
+    plan.height = (plan.own ? 191 : 145) * u + (plan.perLine == 2 ? 44 * u : 0);
+    return plan;
+}
 float bench_height(float width)
 {
-    return (width < 980 * sc() ? 191.f : 145.f) * sc();
+    return bench_plan(width).height;
+}
+// Least height of the preview with its bench: a line of tools above and below, and nothing of the bench cut off.
+float viewport_least(float width)
+{
+    return bench_height(width) + (12 + 2 * kStripRow) * sc();
 }
 void bench(const SceneStatus &status, float height)
 {
@@ -726,24 +773,34 @@ void bench(const SceneStatus &status, float height)
     const auto big = type(Face::Stencil, 38);
     const float clockW = width(big, "0.000");
     text(big, {x, y}, 44 * u, kWhite, clock);
-    text(body(17), {x + std::max(clockW, width(big, clock)) + 10 * u, y + 6 * u}, 34 * u, kBone,
-         "s of " + format("%.3f", ready ? status.window : 0.) + " s");
-    x += std::max(clockW, width(big, clock)) + 10 * u + width(body(17), "s of 0.000 s") + 20 * u;
+    const auto length = "s of " + format("%.3f", ready ? status.window : 0.) + " s";
+    x += std::max(clockW, width(big, clock)) + 10 * u;
+    text_within(body(17), {x, y + 6 * u}, 34 * u, right, kBone, length);
+    x += width(body(17), length) + 20 * u;
     // Preview options at the right, on their own line when the bench is narrow.
-    const BenchBox boxes[] = {{"speed", "Speed", 122}, {"seed", "Seed", 118}, {"camera", "Camera", 126}, {"window", "Window", 138}};
+    const auto plan = bench_plan(w);
+    const auto &boxes = kBenchBoxes;
     float need = 0;
     for (const auto &b : boxes)
         need += (b.w + 8) * u;
     float by = y + 4 * u;
-    if (w < 980 * u)
+    if (plan.own)
         by += 46 * u;
-    float bx = w < 980 * u ? left : std::max(x, right - need + 8 * u);
-    const float optionsLeft = bx + 130 * u;
+    float bx = plan.own ? left : std::max(x, right - need + 8 * u);
+    const float optionsTop = by;
+    ImRect optionsUsed(right, by, left, by + 36 * u); // all but the speed
     auto options = s.scene ? scene_effect_options(s.scene) : SceneEffectOptions{};
     bool changed = false;
     for (const auto &b : boxes)
     {
-        const ImVec2 a{bx, by}, e{bx + b.w * u, by + 36 * u};
+        if (&b == boxes + plan.perLine)
+        {
+            bx = left;
+            by += 44 * u;
+        }
+        const ImVec2 a{bx, by}, e{bx + (plan.wide > 0 ? plan.wide : b.w * u * plan.scale), by + 36 * u};
+        if (&b != boxes)
+            optionsUsed.Add(ImRect(a, e));
         fill(a, e, kInk, 5 * u);
         const float lw = width(body(15), b.label);
         text(body(15), {a.x + 10 * u, a.y}, 36 * u, kDim, b.label);
@@ -798,10 +855,10 @@ void bench(const SceneStatus &status, float height)
     }
     if (changed && s.scene)
         set_scene_effect_options(s.scene, options);
-    RSR_TUT_TARGET_RECT("reignite.view_options", ImVec2(optionsLeft, by), ImVec2(bx - 8 * u, by + 36 * u));
+    RSR_TUT_TARGET_RECT("reignite.view_options", ImVec2(optionsUsed.Min.x, optionsTop), optionsUsed.Max);
 
     // Ruler.
-    const float ry = by + 44 * u + (w < 980 * u ? 0 : 4 * u), rh = 32 * u;
+    const float ry = by + 44 * u + (plan.own ? 0 : 4 * u), rh = 32 * u;
     const double window = std::max(1e-3, ready ? status.window : 1.);
     const auto at = [&](double t) { return left + float(t / window) * (right - left); };
     gradient(plate_shape({left, ry}, {right, ry + rh}, 0), {left, ry}, {right, ry + rh}, 180, {{0, 0xdfe2e2}, {1, 0xa9afb2}});
@@ -1142,18 +1199,25 @@ void stack_area(const State &st)
     {
         ButtonLook plus = kPlainButton;
         plus.icon = kit::Icon::Plus;
+        const float elementW = push_width("Add element", plus), operatorW = push_width("Add operator", plus);
+        // Beside the tabs the words give way before the buttons cover them; the plus keeps its tooltip.
+        const bool words = r - operatorW - (whole ? elementW + 8 * u : 0) >= x;
         if (whole)
         {
-            const float w = push_width("Add element", plus);
+            const float w = words ? elementW : 34 * u;
             r -= w;
-            if (push("add-element", "Add element", {r, y + 6 * u}, {w, 34 * u}, plus))
+            if (push("add-element", words ? "Add element" : "", {r, y + 6 * u}, {w, 34 * u}, plus))
                 add_element();
+            if (!words)
+                tip("Add element");
             r -= 8 * u;
         }
-        const float w = push_width("Add operator", plus);
+        const float w = words ? operatorW : 34 * u;
         r -= w;
-        if (push("add-operator", "Add operator", {r, y + 6 * u}, {w, 34 * u}, plus, !d->def.elements.empty()))
+        if (push("add-operator", words ? "Add operator" : "", {r, y + 6 * u}, {w, 34 * u}, plus, !d->def.elements.empty()))
             open_add_operator(s.sel.doc, std::max(0, s.sel.element), s.sel.group);
+        if (!words)
+            tip("Add operator");
         RSR_TUT_TARGET("reignite.stack.add_operator");
     }
     if (d && s.stackTab != StackLog)
@@ -1257,6 +1321,22 @@ void footer(const State &st)
         item("state", "Preview ready", kOk, kOk, "");
     else
         item("state", "Preview failed", kErr, kErr, s.blocker);
+    if (!s.error.empty())
+    {
+        // The reason itself, cut to the room there is; the counts after it give way.
+        const auto reason = "Error: " + s.error.substr(0, s.error.find('\n'));
+        const float iw = std::min(width(t, reason) + 18 * u, packagesLeft - 16 * u - x);
+        if (iw > 60 * u)
+        {
+            const bool hit = area("error", {x, p.y}, {x + iw, p.y + h});
+            dl()->AddCircleFilled({x + 5 * u, p.y + h * .5f}, 4.5f * u, kErr);
+            text_within(t, {x + 18 * u, p.y}, h, x + iw + u, hovered() ? kWhite : kErr, reason);
+            tip((s.error + "\nClick to clear").c_str());
+            x += iw + 20 * u;
+            if (hit)
+                s.error.clear();
+        }
+    }
     if (has_doc())
     {
         if (item("errors", counted(s.issueCounts[2], "error", "errors"), s.issueCounts[2] ? kErr : kDim, 0, "Open Issues", true))
@@ -1267,8 +1347,6 @@ void footer(const State &st)
         if (item("issues", "Issues", kHot, 0, "Open Issues", true))
             focus_issues();
     }
-    if (!s.error.empty() && item("error", "Error", kErr, kErr, s.error + "\nClick to clear", true))
-        s.error.clear();
     if (!plain_help().error.empty())
         item("help", "Help is missing", kErr, 0, "Install RUT again. " + plain_help().error);
     if (!s.schemaError.empty())

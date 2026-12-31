@@ -167,7 +167,7 @@ def check(games, mods, scripts, sounds):
     have = Have((tf2port.guid_key(row['guid']) for row in rows if row.get('guid')),
                 {**games.stock_images, **(atlas_catalog(icons, games.work / 'images/made') if icons else {})}, tables, scripts.public,
                 (row['name'] for row in rows if row['type'] == 'matl'))
-    source_has = Source(games.files.names, games.effects, {mod.names.namespace for mod in mods}, games.source_functions)
+    source_has = Source(games.files.names, games.effects, {name for mod in mods for name in (mod.names.namespace, mod.names.begin)}, games.source_functions)
     errors, notes = find(contents, have, source_has, games.replaced_text)
     brought = Have(tf2port.guid_key(row['guid']) for row in rows if row.get('guid') and Path(row['package']) not in stock)
     errors += other_widgets({r: t for mod in mods if mod.spec.get('images') == 'own' for r, t in contents.items()

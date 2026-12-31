@@ -155,6 +155,7 @@ def field(action):
         and action.nargs > 1
         or isinstance(action, argparse._AppendAction),
         repeat=isinstance(action, argparse._AppendAction),
+        file=action.type is Path and action.dest != 'out',
         group_size=action.nargs if isinstance(action.nargs, int) else 1,
         default=default,
     )
@@ -224,6 +225,19 @@ def studio_actions():
         values = parts[1].split('|') if len(parts) == 2 and parts[0] == flag else []
         if len(values) > 1 and all(re.fullmatch(r'[a-z0-9][a-z0-9_-]*', x) for x in values):
             choices_by_flag[flag] = values
+    # A value that ends in a file type is a file on disk; PATH.mdl is a name inside the game.
+    files = {
+        flag
+        for flag, usage, _ in references
+        if any(re.fullmatch(r'(?!PATH\b)\w+\.\w+|FILE', value) for value in usage.partition(' ')[2].split('|'))
+    }
+    # Letter words such as BVH are written the way the reference writes them.
+    capitals = set(re.findall(r'\b[A-Z]{2,}\b', ' '.join(help_by_flag.values())))
+
+    def words(flag):
+        text = ' '.join(word.upper() if word.upper() in capitals else word for word in flag[2:].split('-'))
+        return text[0].upper() + text[1:]
+
     result = []
     # An option whose usage names no value is an on/off switch.
     toggles = {flag for flag, usage, _ in references if usage == flag}
@@ -242,7 +256,9 @@ def studio_actions():
                 dict(
                     key=flag[2:],
                     label=(
-                        'RRIG + RSEQ companions' if flag == '--animation-assets' else flag[2:].replace('-', ' ').title()
+                        'RRIG + RSEQ companions'
+                        if flag == '--animation-assets'
+                        else words(flag)
                     ),
                     options=[flag],
                     required=flag == '--out',
@@ -252,6 +268,7 @@ def studio_actions():
                     choices=choices,
                     multiple=False,
                     repeat=False,
+                    file=flag in files,
                     default=None,
                 )
             )
@@ -872,10 +889,6 @@ def _dispatch(tool, args, project_path=None):
     if tool == 'material-buffer':
         return material_buffer(args)
     if tool == 'studio':
-        if args and args[0] == 'normalize-animation':
-            import universal_studio_native
-
-            return universal_studio_native.main(args[1:])
         exe = remdl_executable()
         working = None
         for option in ('--universal-cli', '--universal-working'):
@@ -891,6 +904,11 @@ def _dispatch(tool, args, project_path=None):
                         raise ValueError('ReMDL working folder does not exist: ' + str(path))
                     working = path
                 del args[index : index + 2]
+        if args and args[0] == 'normalize-animation':
+            import universal_studio_native
+
+            with contextlib.chdir(working or '.'):
+                return universal_studio_native.main(args[1:])
         index = studio_input(args) if args else None
         if index is not None and working is None:
             source = Path(args[index]).expanduser()
@@ -909,7 +927,9 @@ def _dispatch(tool, args, project_path=None):
                 return universal_studio_source.decompile(
                     lambda arguments, folder: run_studio(exe, arguments, working=folder), args, index, kind, working
                 )
-        return run_studio(exe, args, working=working)
+        from universal_studio_surfaces import with_list
+
+        return run_studio(exe, with_list(args), working=working)
     if tool == 'porting':
         import porting_cli
 
@@ -948,8 +968,12 @@ def main(argv=None):
     project_path = None
     # These globals must precede the module. Backend --project options (for
     # example model dependency-first conversion) retain their own semantics.
-    while args and (args[0] in ('--host', '--project') or args[0].startswith('--project=')):
+    queued = False
+    while args and (args[0] in ('--host', '--project', '--queued') or args[0].startswith('--project=')):
         option = args.pop(0)
+        if option == '--queued':  # A run the user started in the window. The window's own requests come without it.
+            queued = True
+            continue
         if option.startswith('--project='):
             project_path = Path(option.split('=', 1)[1]).expanduser().resolve()
             continue
@@ -973,7 +997,7 @@ def main(argv=None):
         return 0
     tool, args = args[0], args[1:]
     tool = {'research': 'retriever', 'reconnect': 'interact'}.get(tool, tool)  # renamed modules, stable ids
-    with rut_job_log.job(tool, args) as job:
+    with rut_job_log.job(tool, args, listed=queued) as job:
         job['code'] = _run(tool, args, project_path)
     return job['code']
 
@@ -1000,20 +1024,20 @@ def _run(tool, args, project_path):
         if not source.is_file() or source.suffix.lower() not in ('.qc', '.smd', '.dmx'):
             raise ValueError('Select a QC, SMD or DMX source')
         from universal_studio_artifacts import run_studio
+        from universal_studio_surfaces import with_list
 
         return run_studio(
             remdl_executable(),
-            # RSEQ too, so the viewport can play the source's SMD/DMX sequences.
-            [
+            # The companions let the viewport play the source's SMD/DMX sequences; a $staticprop has none.
+            with_list([
                 'compile',
                 '--target',
                 'apex-s3',
-                '--outputs',
-                'rrig,rseq' if animation else 'rmdl,rseq',
+                *(['--outputs', 'rrig,rseq'] if animation else ['--animation-assets']),
                 '--out',
                 str(folder),
                 str(source),
-            ],
+            ]),
             working=source.parent,
         )
     if tool == 'cleanup':

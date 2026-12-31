@@ -2319,6 +2319,10 @@ void refresh_issues()
         {
             s.issues.push_back({2, -1, -1, -1, std::string("validate failed: ") + e.what()});
         }
+        for (const auto &other : s.docs)
+            if (&other != d && d->def.guid && other.def.guid == d->def.guid)
+                s.issues.push_back({2, -1, -1, -1,
+                                    other.def.name + " has the same asset ID, so they cannot be saved together. Set another one on the Effect tab under Advanced"});
         for (auto &is : s.issues)
         {
             std::string where;
@@ -2399,7 +2403,7 @@ void viewport(ID3D11Device *device)
         }
     }
     const ImVec2 room = ImGui::GetContentRegionAvail();
-    const float benchH = std::min(bench_height(room.x), room.y * .5f);
+    const float benchH = std::min(bench_height(room.x), std::max(1.f, room.y - 1));
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImVec2 size{std::max(1.f, room.x), std::max(1.f, room.y - benchH)};
     const ImRect canvas(origin, {origin.x + size.x, origin.y + size.y});
@@ -2534,7 +2538,10 @@ void track_log()
     {
         s.seenError = s.error;
         if (!s.error.empty())
+        {
             stamp(s.error, true);
+            kit::notify(kit::NotifyKind::Err, "ReIgnite could not do this", s.error.c_str());
+        }
     }
     if (s.documentPath != s.namedFor)
     {
@@ -3179,10 +3186,12 @@ void draw(const State &st, ID3D11Device *device)
     else
     {
         ImGui::BeginChild("efct-centre", {sides.rest, bodyH}, 0, still);
-        // The stack fits its content until its divider is dragged; the preview keeps at least half of the room.
-        const float preferred = std::min(stack_content_height(sides.rest), bodyH * .5f);
+        // The stack fits its content until its divider is dragged; the preview keeps at least half of the room that
+        // the bench leaves.
+        const float least = viewport_least(sides.rest);
+        const float preferred = std::min(stack_content_height(sides.rest), (bodyH - bench_height(sides.rest)) * .5f);
         const auto rows = kit::pane_sides(ImGui::GetCursorScreenPos(), {sides.rest, bodyH}, {},
-                                          {showS ? "efct.stack" : nullptr, preferred, 76 * u}, 76 * u, split, true);
+                                          {showS ? "efct.stack" : nullptr, preferred, 76 * u}, least, split, true);
         ImGui::BeginChild("efct-viewport", {sides.rest, rows.rest}, 0, still);
         viewport(device);
         ImGui::EndChild();

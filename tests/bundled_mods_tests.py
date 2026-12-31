@@ -206,6 +206,18 @@ class Catalog(unittest.TestCase):
         self.write(plugins / profile['pluginListing'], dll + '\n')
         self.assertEqual(needs(redeploy.scan(self.game)['mods'][0]['issues']), [])
 
+    def test_an_update_leaves_a_mod_off_that_was_turned_off(self):
+        self.add('BaseMod')
+        status = lambda: redeploy.scan(self.game)['mods'][0]['load_state']  # noqa: E731
+        bundled.install(self.game, ['basemod'])
+        self.assertEqual(status(), 'enabled')
+        redeploy.set_enabled(self.game, 'BaseMod', False)
+        bundled.install(self.game, ['basemod'], update=True)
+        self.assertEqual(status(), 'disabled')
+        redeploy.set_enabled(self.game, 'BaseMod', True)
+        bundled.install(self.game, ['basemod'], update=True)
+        self.assertEqual(status(), 'enabled')
+
     def test_game_files_are_not_replaced(self):
         self.add('BaseMod')
         self.write(self.mods / 'basemod/payload/cfg/game.cfg', 'mod')

@@ -23,7 +23,7 @@ using Quat = std::array<float, 4>;
 }
 // S3 RSEQ (ASEQ version 7) fields, as read by formats/sequence.cpp.
 constexpr unsigned sequence_version = 7;
-constexpr U sequence_label = 4, sequence_flags = 12, blend_count = 56, blend_table = 60, bone_weights = 156;
+constexpr U sequence_name_offset = 4, sequence_flags = 12, blend_count = 56, blend_table = 60, bone_weights = 156;
 constexpr U animation_flags = 12, animation_frames = 16, animation_data = 32, section_table = 44, section_frames = 48;
 constexpr unsigned flag_delta = 4, flag_bone_data = 0x20000, flag_datapoint = 0x200000;
 constexpr unsigned channel_position = 1, channel_rotation = 2, channel_any = 7;
@@ -473,7 +473,7 @@ Bytes repair_sequence_root(std::span<const std::uint8_t> rseq, unsigned bones, u
     }
     if (!label.empty())
     {
-        put_offset(out, sequence_label, 0, out.size());
+        put_offset(out, sequence_name_offset, 0, out.size());
         out.insert(out.end(), label.begin(), label.end());
         out.push_back(0);
     }
@@ -579,7 +579,7 @@ void test_sequence_root_repair()
         const auto source = sequence(stored, moving);
         const auto fixed = repair_sequence_root(source, 2, 0, upright, label);
         const auto before = load_animation(source, rig), after = load_animation(fixed, rig);
-        check(View{fixed}.cstring(View{fixed}.u32(sequence_label)) == label, "the label is not replaced");
+        check(View{fixed}.cstring(View{fixed}.u32(sequence_name_offset)) == label, "the label is not replaced");
         for (unsigned frame = 0; frame < 5; ++frame)
         {
             const auto a = sample_animation(*before, frame / 30.0, false), b = sample_animation(*after, frame / 30.0, false);

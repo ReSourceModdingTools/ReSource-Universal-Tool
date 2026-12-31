@@ -18,6 +18,13 @@ struct ChainStreamReference
     std::size_t handle = 0;
     bool optional = false;
 };
+// Bytes of the pages, counted from page 0, that lie in a file of the chain as they are. What no range names was
+// written into the patch file itself.
+struct ChainRange
+{
+    std::uint64_t place = 0, count = 0, offset = 0; // offset: in the unpacked file
+    std::size_t file = 0;                           // in RpakChain::inputs
+};
 struct RpakChain
 {
     Bytes image; // owned normalized standalone image, never runtime-relocated
@@ -27,6 +34,7 @@ struct RpakChain
     std::vector<std::string> mandatory_streams, optional_streams;
     std::vector<ChainStreamReference> streams; // preserves handles and duplicate references
     std::string normalized_sha256;
+    std::vector<ChainRange> ranges; // by place
     std::size_t operations = 0, source_consumed = 0, replacement_consumed = 0;
 };
 // Shared only by the readers of 1 scan. Each file is read, hashed and unpacked once; one that is replaced, with
@@ -54,6 +62,9 @@ struct ChainDecodeScope
 };
 // A package and its numbered patches are 1 family: name.rpak, name(01).rpak, ... patch: the number, 0 without one.
 std::wstring package_family(const fs::path &path, unsigned long *patch = nullptr);
+// A file the package names: beside it, or where the game looks when a mod does not bring it, in the same folder of the
+// game that holds the mod.
+fs::path beside_package(const fs::path &package, const fs::path &name);
 // The newest patch of each family, in the order given. It holds the whole package as the game loads it; the older ones
 // are the same package again, before its later patches.
 std::vector<fs::path> newest_patches(std::span<const fs::path> packages);
@@ -64,6 +75,19 @@ std::uint64_t package_memory_cost(const fs::path &path);
 std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &top);
 // Accepts native v7/v8 patch sources; produces a normalized v8 logical image.
 RpakChain reconstruct_rpak_chain(const fs::path &top_path, Bytes top_bytes = {});
+// The same for any package: a chain by its numbered file, or 1 package without patches.
+RpakChain open_rpak_family(const fs::path &path);
+// The next file of the chain: image, a changed normalized image of base, as name(NN).rpak. It holds only what is new,
+// written for the version of base, and needs the files it names beside it, unchanged.
+struct NextPatch
+{
+    Bytes file;
+    std::string name;
+    unsigned long number = 0;
+    std::uint64_t written = 0;    // bytes of page data in it
+    std::vector<fs::path> needs;  // the files of the chain it reads
+};
+NextPatch next_rpak_patch(const RpakChain &base, std::span<const std::uint8_t> image);
 void verify_rpak_chain_sources(const RpakChain &chain);
 // Serialize the normalized image in its original engine container version.
 Bytes serialize_flattened_rpak_chain(const RpakChain &chain);

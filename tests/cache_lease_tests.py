@@ -1,5 +1,6 @@
 """A busy cleanup database must delay a cache lease, never take the cache away."""
 
+import json
 import os
 import sqlite3
 import subprocess
@@ -8,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +44,21 @@ class CacheLease(unittest.TestCase):
                 holder.join()
             finally:
                 cleanup.store, cleanup.config = before
+
+    def test_nothing_is_trimmed_before_the_install_ends(self):
+        key, receipt = 'a' * 64, {'schema': 'resource-work-cache-v1', 'namespace': 'jobs'}
+        with tempfile.TemporaryDirectory() as folder:
+            root, jobs = Path(folder).resolve() / 'cache', Path(folder).resolve() / 'cache/jobs'
+            jobs.mkdir(parents=True)
+            (jobs / f'{key}.bin').write_bytes(bytes(3000))
+            (jobs / f'{key}.json').write_text(json.dumps({'key': key, 'identity': receipt}))
+            settings = {'enabled': True, 'cache_gib': 1000 / 1024**3}
+            with mock.patch.object(cleanup, 'store', lambda: Path(folder) / 'store'), mock.patch.object(cleanup, 'config', lambda: settings):
+                with cleanup.cache_session(root):  # the install
+                    with cleanup.cache_session(root):  # 1 of its programs
+                        pass
+                    self.assertTrue((jobs / f'{key}.bin').exists())
+                self.assertFalse((jobs / f'{key}.bin').exists())
 
 
 class TaggedFolders(unittest.TestCase):

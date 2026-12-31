@@ -42,6 +42,7 @@ import rut_job_log
 import rut_paths
 import rut_scratch
 import source_folders
+from universal_cleanup import cache_session
 import universal_redeploy as redeploy
 from universal_mod_archives import opened
 from universal_mod_files import mod_vdf
@@ -1894,7 +1895,7 @@ def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=
         redeploy._game_closed(Path(game))
     mod_id = manifest['mod'] + profile['local_id_suffix']
     name = pack_name(manifest['mod'], manifest['source'])
-    with rut_scratch.TemporaryDirectory(dir=work) as folder:
+    with cache_session(tools.cache), rut_scratch.TemporaryDirectory(dir=work) as folder:  # nothing kept is trimmed before the end
         pak, ported, blocked = Port(tools, Source(tools, profile, manifest['source'], root), profile, targets, folder, surfaces).port(manifest['units'], name)
         stage('check')
         content = made(tools, pak)

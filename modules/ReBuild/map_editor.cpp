@@ -188,6 +188,7 @@ void draw_map_editor(ID3D11Device *device)
             stream_frame_begin(loading_screen.blocks_input());
             map_assets_poll(device, stream_left_ms(0));
             preset_pool::mount_missing_models(s.editor.load_generation());
+            preset_pool::mount_missing_effects(s.editor.load_generation());
         }
         auto assets_revision = map_assets_geometry_revision();
         const bool assets_idle = map_assets_pending() == 0;

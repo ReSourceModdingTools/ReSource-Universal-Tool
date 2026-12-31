@@ -448,19 +448,16 @@ bool value_field(State &s, const std::string &owner, std::string_view classname,
                                          : value;
         if (effect ? picker_row("##value", shown, value, open,
                                 [&](float edge, bool &has) {
-                                    if (value.empty() || !device)
-                                        return ImTextureRef{};
-                                    const auto tile =
-                                        map_particle_tile(device, value, unsigned(edge), unsigned(edge), false);
-                                    has = tile.image != nullptr;
-                                    return ImTextureRef(reinterpret_cast<ImTextureID>(tile.image));
+                                    const auto picture = tk::effect_picture(value, edge);
+                                    has = picture.thumb.ready;
+                                    return picture.thumb.texture;
                                 })
                    : picker_row("##value", shown, {}, open, {}))
             open_picker() = open ? std::string{} : name;
         if (open && effect)
         {
             refresh_authoring_catalog(s);
-            changed = tk::effect_browser("effects", value, s.effect_catalog, device);
+            changed = tk::effect_browser("effects", value, effect_sources(s), device);
         }
         else if (open)
         {

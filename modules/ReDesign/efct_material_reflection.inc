@@ -3,7 +3,14 @@ struct SpriteCardConstants {
  float overbrightFactor=1,alphaTestRef=0,depthFeatherScale=0,additiveBlendWeight=0;
  bool depthFeatherUsed=false;
 };
-// Reflect named, scalar fields from the loaded shader's actual CBufSpriteCard.
+// The names a shader gives its constants: Respawn's, and those of RUT's own ports of Titanfall 2 sprite and spline
+// cards (converter-prototype/*-card-pixel.hlsl), which leave out what they do not use.
+struct SpriteCardNames {const char *buffer,*overbright,*alphaTest,*depthFeather,*additiveWeight;bool complete;};
+inline constexpr SpriteCardNames kSpriteCardNames[]={
+ {"CBufSpriteCard","c_overbrightFactor","c_alphaTestRef","c_depthFeatherScale","c_additiveBlendWeight",true},
+ {"Material","overbright","cutoff","depthFeatherRcp","additiveWeight",false},
+ {"Material","brightness","alphaCutoff","depthFeather","addSelf",false}};
+// Reflect named, scalar fields from the loaded shader's actual material constants.
 // The Microsoft decoder takes a bounded blob; no unchecked RDEF-pointer walk is added.
 // This decodes these constants only, not every native particle shader branch.
 inline SpriteCardConstants ReadSpriteCardConstants(const void* bytecode,size_t bytecodeSize,const void* uber,size_t uberSize,bool trail=false){
@@ -11,9 +18,15 @@ inline SpriteCardConstants ReadSpriteCardConstants(const void* bytecode,size_t b
  if(!uber||uberSize==0||uberSize>1024*1024)throw std::runtime_error("Particle material constants are absent or excessive");
  Microsoft::WRL::ComPtr<ID3D11ShaderReflection> reflection;
  if(FAILED(D3DReflect(bytecode,bytecodeSize,__uuidof(ID3D11ShaderReflection),reinterpret_cast<void**>(reflection.GetAddressOf())))||!reflection)throw std::runtime_error("Particle shader reflection is unavailable");
- auto* buffer=reflection->GetConstantBufferByName("CBufSpriteCard");D3D11_SHADER_BUFFER_DESC bufferDesc{};
- if(!buffer||FAILED(buffer->GetDesc(&bufferDesc))||!bufferDesc.Name||std::string_view(bufferDesc.Name)!="CBufSpriteCard"||bufferDesc.Type!=D3D_CT_CBUFFER||bufferDesc.Size==0||bufferDesc.Size>uberSize)throw std::runtime_error("Particle material requires a complete reflected CBufSpriteCard");
+ ID3D11ShaderReflectionConstantBuffer* buffer=nullptr;D3D11_SHADER_BUFFER_DESC bufferDesc{};const SpriteCardNames* names=nullptr;
+ const auto known=[&](const char* name){D3D11_SHADER_VARIABLE_DESC desc{};auto* variable=buffer->GetVariableByName(name);return variable&&SUCCEEDED(variable->GetDesc(&desc))&&desc.Name&&std::string_view(desc.Name)==name;};
+ for(const auto& candidate:kSpriteCardNames){
+  buffer=reflection->GetConstantBufferByName(candidate.buffer);bufferDesc={};
+  if(buffer&&SUCCEEDED(buffer->GetDesc(&bufferDesc))&&bufferDesc.Name&&std::string_view(bufferDesc.Name)==candidate.buffer&&bufferDesc.Type==D3D_CT_CBUFFER&&bufferDesc.Size&&bufferDesc.Size<=uberSize&&(candidate.complete||known(candidate.overbright))){names=&candidate;break;}
+ }
+ if(!names)throw std::runtime_error("Particle material requires a complete reflected CBufSpriteCard");
  const auto scalar=[&](const char* name,float inactiveValue,bool* used=nullptr){
+  if(!names->complete&&!known(name))return inactiveValue;
   auto* variable=buffer->GetVariableByName(name);D3D11_SHADER_VARIABLE_DESC desc{};D3D11_SHADER_TYPE_DESC type{};
   if(!variable||FAILED(variable->GetDesc(&desc))||!desc.Name||std::string_view(desc.Name)!=name||!variable->GetType()||FAILED(variable->GetType()->GetDesc(&type))||type.Class!=D3D_SVC_SCALAR||type.Type!=D3D_SVT_FLOAT||type.Rows!=1||type.Columns!=1||type.Elements!=0||type.Members!=0||desc.Size!=sizeof(float))throw std::runtime_error(std::string("Unsupported particle material scalar schema: ")+name);
   if(desc.StartOffset%sizeof(float)!=0||desc.StartOffset>bufferDesc.Size||sizeof(float)>bufferDesc.Size-desc.StartOffset||desc.StartOffset>uberSize||sizeof(float)>uberSize-desc.StartOffset)throw std::runtime_error(std::string("Particle material scalar exceeds its reflected buffer: ")+name);
@@ -26,7 +39,7 @@ inline SpriteCardConstants ReadSpriteCardConstants(const void* bytecode,size_t b
   if(!std::isfinite(value)||value<0||value>1000000.f)throw std::runtime_error(std::string("Invalid or excessive particle material scalar: ")+name);
   return value;
  };
- SpriteCardConstants out;out.overbrightFactor=scalar("c_overbrightFactor",1);out.alphaTestRef=scalar("c_alphaTestRef",0);out.depthFeatherScale=scalar("c_depthFeatherScale",0,&out.depthFeatherUsed);if(trail)out.additiveBlendWeight=scalar("c_additiveBlendWeight",0);return out;
+ SpriteCardConstants out;out.overbrightFactor=scalar(names->overbright,1);out.alphaTestRef=scalar(names->alphaTest,0);out.depthFeatherScale=scalar(names->depthFeather,0,&out.depthFeatherUsed);if(trail)out.additiveBlendWeight=scalar(names->additiveWeight,0);return out;
 }
 // Modern VS material constants use the actual reflected CBufSpriteCard schema.
 inline EfctSpriteModern::Params ReadModernSpriteParams(const void* bytes,size_t size,const void* uber,size_t uberSize){

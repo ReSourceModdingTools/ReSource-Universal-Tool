@@ -29,6 +29,11 @@ struct EfctRenderOptions
     // Particle layers whose material is unresolved draw as additive glow_texture
     // placeholders instead of rejecting the frame (scene preview only).
     bool placeholder_materials = false;
+    // Such layers are left out instead: a picture of the effect shows only what is really it.
+    bool skip_unresolved_materials = false;
+    // Effects that need a host: where it puts every control point after the first (beam ends, colours, scales), and how
+    // fast the first one travels (trails, drips). Source XYZ, units and units per second.
+    std::array<float, 3> other_points{}, velocity{};
     // Viewer camera for screen-space operators (Remap World CP to Screen CP). Matrices
     // map Source XYZ world points, row-major with column vectors: out = M * (p,1).
     bool has_view = false;

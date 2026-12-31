@@ -140,6 +140,82 @@ void mount_missing_models(std::uint64_t load_generation)
     if (!paths.empty())
         universal_add_map_providers({paths.begin(), paths.end()});
 }
+// The same for effects: the packages an effect draws from (its own, its materials, textures and models) are looked up on
+// a thread of their own, because the asset index and the packages are read for it.
+struct MissingEffects
+{
+    std::uint64_t load_generation = 0;
+    std::set<std::string> tried;
+    std::size_t waiting = 0;
+    std::future<std::vector<std::string>> job;
+};
+MissingEffects &missing_effects()
+{
+    static MissingEffects m;
+    return m;
+}
+std::size_t missing_effects_waiting() { return missing_effects().waiting; }
+void mount_missing_effects(std::uint64_t load_generation)
+{
+    auto &m = missing_effects();
+    const bool replaced = m.load_generation != load_generation;
+    if (replaced)
+    {
+        m.load_generation = load_generation;
+        m.tried.clear();
+    }
+    if (m.job.valid())
+    {
+        if (m.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        m.waiting = 0;
+        try
+        {
+            if (auto paths = m.job.get(); !paths.empty())
+                universal_add_map_providers(std::move(paths));
+        }
+        catch (const std::exception &e)
+        {
+            rsr::load_trace(std::string("editor: packages of the missing effects: ") + e.what());
+        }
+        return;
+    }
+    if (universal_map_packages_pending() || map_assets_progress().indexing)
+        return;
+    std::vector<std::string> wanted;
+    for (const auto &name : map_assets_missing_particles())
+        if (!m.tried.contains(rsr::lower(name)))
+            wanted.push_back(name);
+    if (wanted.empty())
+        return;
+    std::string why;
+    const auto index = installed_asset_index(&why);
+    if (!index && why.empty())
+        return; // still being read
+    for (const auto &name : wanted)
+        m.tried.insert(rsr::lower(name));
+    if (!index)
+        return;
+    m.waiting = wanted.size();
+    m.job = std::async(std::launch::async, [index, wanted = std::move(wanted), loaded = map_assets_packages()] {
+        // The names as the packages spell them.
+        auto names = wanted;
+        index->each_holder(wanted, [&](std::size_t n, const fs::path &, std::string_view asset, std::string_view type) {
+            if (type == "efct")
+                names[n] = asset;
+        });
+        std::set<fs::path> have;
+        if (loaded)
+            for (const auto &p : *loaded)
+                have.insert(p.path);
+        std::vector<std::string> paths;
+        const auto complete = ::rsr::map::complete_effect_providers(names, loaded);
+        for (const auto &p : *complete)
+            if (have.insert(p.path).second)
+                paths.push_back(path_text(p.path, false));
+        return paths;
+    });
+}
 bool ensure_game_catalog()
 {
     const auto loading = [] {

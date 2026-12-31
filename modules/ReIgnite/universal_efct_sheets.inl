@@ -1202,14 +1202,18 @@ void open_sheet(const State &st)
                 if (!on && hovered())
                     fill(plate_shape(a, b, 12 * u), rgb(0xffffff, 90));
                 fill(a, {a.x + 104 * u, b.y}, kStage);
-                if (!draw_picture(material_picture(set, glance.material), a, {a.x + 104 * u, b.y}, glance.tint))
+                // The effect itself; the sprite of its first element when it shows nothing on its own.
+                const auto still = kit::effect_picture(asset.name, 104 * u, package.path);
+                const Picture seen{still.thumb.texture, still.thumb.ready, still.pending, 1, 1};
+                if (!draw_picture(seen, a, {a.x + 104 * u, b.y}) && !still.pending &&
+                    !draw_picture(material_picture(set, glance.material), a, {a.x + 104 * u, b.y}, glance.tint))
                     kit::draw_icon(dl(), kit::Icon::Bolt, {a.x + 52 * u, a.y + 36 * u}, 26 * u, kDim);
                 text_within(semi(18), {a.x + 116 * u, a.y + 12 * u}, 24 * u, b.x - 14 * u, on ? kOnAccent : kInk,
                             asset.name.empty() ? hex64(asset.guid) : asset.name);
                 text_within(body(16), {a.x + 116 * u, a.y + 37 * u}, 20 * u, b.x - 8 * u, on ? kOnAccentDim : kInkDim,
                             counted(glance.elements, "element", "elements") + ", " + path_text(package.path.filename()));
                 if (hovered())
-                    ImGui::SetTooltip("%s", asset.name.c_str());
+                    ImGui::SetTooltip("%s%s%s", asset.name.c_str(), still.reason.empty() ? "" : "\n", still.reason.c_str());
                 ImGui::PopID();
             }
         clip.End();

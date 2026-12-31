@@ -90,6 +90,20 @@ SceneReadback State::draw(bool capture)
         auto *hdr = post.SceneRTV();
         context->OMSetRenderTargets(1, &hdr, depth.readOnlyView.Get());
         context->ClearRenderTargetView(hdr, background);
+        if (still && still->checks)
+        {
+            ComPtr<ID3D11DeviceContext1> context1;
+            hr(context.As(&context1), "Scene backdrop needs Direct3D 11.1");
+            std::vector<D3D11_RECT> squares;
+            const auto edge = [&](unsigned i) { return LONG(std::uint64_t(status.height) * i / still->checks); };
+            const unsigned across = unsigned(std::uint64_t(status.width) * still->checks / status.height) + 1;
+            for (unsigned y = 0; y < still->checks; ++y)
+                for (unsigned x = y % 2; x < across; x += 2)
+                    if (edge(x) < LONG(status.width))
+                        squares.push_back({edge(x), edge(y), std::min(edge(x + 1), LONG(status.width)), edge(y + 1)});
+            const float bright[4]{background[0] * 16, background[1] * 16, background[2] * 16, background[3]};
+            context1->ClearView(hdr, bright, squares.data(), UINT(squares.size()));
+        }
         D3D11_VIEWPORT viewport{0, 0, float(status.width), float(status.height), 0, 1};
         context->RSSetViewports(1, &viewport);
         updateEye();
@@ -362,12 +376,18 @@ SceneReadback State::draw(bool capture)
             effectEvaluation = std::chrono::steady_clock::now();
             ++status.effect_evaluations;
             EfctRenderOptions renderOptions;
-            renderOptions.placeholder_materials = true;
+            renderOptions.placeholder_materials = !still;
+            renderOptions.skip_unresolved_materials = bool(still);
+            if (still)
+            {
+                renderOptions.other_points = still->other_points;
+                renderOptions.velocity = still->velocity;
+            }
             renderOptions.time = status.time;
             renderOptions.seed = seed;
             renderOptions.lighting = particleLighting;
             renderOptions.size = sizeScale;
-            renderOptions.brightness = brightness;
+            renderOptions.brightness = still ? brightness * still->brightness : brightness;
             renderOptions.tint = visualizationTint;
             renderOptions.source_revision = status.source_guid;
             renderOptions.visibility_epoch = status.visibility_epoch;
@@ -413,6 +433,7 @@ SceneReadback State::draw(bool capture)
             XMStoreFloat3(&u, up);
             const EfctPreviewGeometry::Basis basis{{r.x, r.y, r.z}, {u.x, u.y, u.z}};
             const EfctPreviewDraw::DepthInput depthInput{depth.srv.Get(), projection._33, projection._43};
+            renderer.assumeVisible = bool(still);
             renderer.Draw(device.Get(), context.Get(), frame.snapshot, basis, matrix, true, &depthInput, &status.eye,
                           &alternate, &status.forward, frameSeconds);
         }

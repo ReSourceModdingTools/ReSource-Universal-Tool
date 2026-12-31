@@ -196,7 +196,7 @@ struct State
     std::priority_queue<Job, std::deque<Job>> jobs;
     std::vector<std::thread> threads;
     bool stop = false, paused = false;
-    ComPtr<ID3D11Device> device;
+    ComPtr<IDXGIAdapter> adapter; // not the device: the streamer outlives the devices that use it
     Bytes64 limit = 0;
     Bytes64 publish_cap = 0;
     std::mutex pm;

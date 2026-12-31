@@ -484,6 +484,8 @@ inline void install(ID3D11Device *device)
 
 #include "engine/shader_compile_cache.hpp"
 
+#include "engine/effect_thumbnails.hpp"
+
 #include "engine/texture_streaming.hpp"
 
 #include "map_parallel.hpp"
@@ -4898,29 +4900,45 @@ inline ID3D11Device *&panel_device()
     static ID3D11Device *device{};
     return device;
 }
-// Live tile: plays while hovered (or when always_play), otherwise holds a still frame.
+// The installed game's copy of the effect; one that only a package loaded by hand has is shown from there.
+inline kit::EffectPicture effect_picture(const std::string &name, float side)
+{
+    return kit::effect_picture(name, side,
+                               kit::effect_installed(name) ? fs::path{} : path_utf8(map_assets_particle_package(name)));
+}
+// The shared picture of the effect, or in words why there is none. It plays when always_play is set, or once the mouse
+// rests on it, as soon as the loaded packages have what it takes; until then the picture stays.
 inline bool effect_tile(ID3D11Device *device, const std::string &name, float width, float height, bool selected,
                         bool always_play)
 {
-    const auto start = ImGui::GetCursorScreenPos();
-    const bool hovered = ImGui::IsMouseHoveringRect(start, {start.x + width, start.y + height}) &&
-                         ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
-    auto tile = ImGui::IsRectVisible({width, height})
-                    ? map_particle_tile(device, name, unsigned(width), unsigned(height), always_play || hovered)
-                    : MapParticleTile{};
+    static ImGuiID resting = 0; // the card the mouse rests on
+    const auto id = ImGui::GetID(name.c_str());
     kit::ThumbCard card;
-    card.texture = ImTextureRef(reinterpret_cast<ImTextureID>(tile.image));
-    card.has_texture = tile.image != nullptr;
-    card.icon = kit::Icon::Sun;
-    card.caption = nullptr;
+    kit::EffectPicture picture;
     card.selected = selected;
-    card.tone = tile.blocker.empty() ? kit::Tone::Neutral : kit::Tone::Err;
+    if (ImGui::IsRectVisible({width, height}))
+    {
+        picture = effect_picture(name, std::max(width, height));
+        kit::apply_effect_picture(card, picture);
+        if (always_play || (resting == id && !map_assets_particle_package(name).empty()))
+            if (const auto live = map_particle_tile(device, name, unsigned(width), unsigned(height), true); live.image)
+            {
+                card.texture = ImTextureRef(reinterpret_cast<ImTextureID>(live.image));
+                card.has_texture = true;
+                card.aspect = 0;
+            }
+    }
     const bool clicked = kit::thumb_card(name.c_str(), card, {width, height});
-    tip(tile.blocker.empty() ? name.c_str() : (name + "\n" + tile.blocker).c_str());
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        resting = id;
+    else if (resting == id)
+        resting = 0;
+    tip(card.has_texture || picture.reason.empty() ? name.c_str() : (name + "\n" + picture.reason).c_str());
     return clicked;
 }
-// Search, the chosen effect as a big live tile, and a grid of live tiles. Only a listed effect is ever chosen while
-// typing: Enter takes the exact name or the only match. A name no loaded package has needs its own button. sources is the union the caller wants to offer.
+// Search, the chosen effect as a big live tile, and a grid of pictures. Only a listed effect is ever chosen while
+// typing: Enter takes the exact name or the only match. A name that is not listed needs its own button. sources is the
+// union the caller wants to offer; its address changes with its contents.
 inline bool effect_browser(const char *id, std::string &effect, std::span<const std::string> sources,
                            ID3D11Device *device)
 {
@@ -4932,33 +4950,47 @@ inline bool effect_browser(const char *id, std::string &effect, std::span<const 
     const bool enter = ImGui::InputTextWithHint("##search", "Search effects", &filter,
                                                 ImGuiInputTextFlags_EnterReturnsTrue);
     tip("Type any part of a name. Enter takes the effect when the name is exact or only 1 matches.");
-    std::vector<std::size_t> shown;
-    std::size_t exact = sources.size();
-    for (std::size_t index = 0; index < sources.size(); ++index)
-        if (contains_ci(sources[index], filter))
-        {
-            shown.push_back(index);
-            if (sources[index].size() == filter.size())
-                exact = index; // same length and contained: the same name
-        }
+    // The names that match, made again only when the list or the search changes.
+    struct Matches
+    {
+        const std::string *data = nullptr;
+        std::size_t size = 0;
+        std::string filter;
+        std::vector<std::string> names;
+        std::size_t exact = 0;
+    };
+    static Matches matches;
+    if (matches.data != sources.data() || matches.size != sources.size() || matches.filter != filter)
+    {
+        Matches next{sources.data(), sources.size(), filter, {}, SIZE_MAX};
+        for (const auto &name : sources)
+            if (contains_ci(name, filter))
+            {
+                if (name.size() == filter.size())
+                    next.exact = next.names.size(); // same length and contained: the same name
+                next.names.push_back(name);
+            }
+        matches = std::move(next);
+    }
+    const auto &shown = matches.names;
     if (enter && !filter.empty())
-        if (const auto take = exact < sources.size() ? exact : shown.size() == 1 ? shown[0] : sources.size();
-            take < sources.size() && effect != sources[take])
+        if (const auto take = matches.exact < shown.size() ? matches.exact : shown.size() == 1 ? 0 : shown.size();
+            take < shown.size() && effect != shown[take])
         {
-            effect = sources[take];
+            effect = shown[take];
             changed = true;
         }
     if (!filter.empty() && !sources.empty())
     {
         if (shown.empty())
         {
-            hint("No loaded effect has this in its name.");
+            hint("No effect has this in its name.");
             if (kit::secondary_button("Use this name anyway", kit::Icon::Check, {-FLT_MIN, 0}))
             {
                 effect = filter;
                 changed = true;
             }
-            tip("For an effect whose package is not loaded here. The game needs that package to play it.");
+            tip("For an effect this PC does not have. The game needs its package to play it.");
         }
         else
             hint((std::to_string(shown.size()) + (shown.size() == 1 ? " effect" : " effects")).c_str());
@@ -4966,13 +4998,11 @@ inline bool effect_browser(const char *id, std::string &effect, std::span<const 
     const float width = ImGui::GetContentRegionAvail().x;
     if (!effect.empty())
     {
-        if (std::find(sources.begin(), sources.end(), effect) != sources.end())
-            effect_tile(device, effect, width, width * .5625f, true, true);
-        else
-            hint("Not in the loaded packages, so there is no preview.");
+        effect_tile(device, effect, width, width * .5625f, true, true);
         ImGui::TextUnformatted(leaf(effect).c_str());
         tip(effect.c_str());
     }
+    kit::effect_pictures_ahead(shown); // the rest of the list, while nothing on screen waits
     if (sources.empty())
     {
         if (!preset_pool::loading_status("effects"))
@@ -4993,7 +5023,7 @@ inline bool effect_browser(const char *id, std::string &effect, std::span<const 
                     const std::size_t at = std::size_t(row) * columns + c;
                     if (at >= shown.size())
                         break;
-                    const auto &name = sources[shown[at]];
+                    const auto &name = shown[at];
                     if (c)
                         ImGui::SameLine();
                     ImGui::PushID(int(at));
@@ -5531,6 +5561,7 @@ inline void remember_place_class(State &s)
 void model_placement_control(State &s);
 std::string model_place_class(const State &s);
 void refresh_authoring_catalog(State &s); // map_editor_right.inl
+std::span<const std::string> effect_sources(const State &s); // map_editor_right.inl
 // A colour in the map and where it is.
 struct MapColour
 {
@@ -5632,6 +5663,8 @@ std::vector<fs::path> library_packages();
 bool library_indexing(std::size_t &done, std::size_t &total);
 void mount_missing_models(std::uint64_t load_generation);
 std::size_t missing_models_waiting();
+void mount_missing_effects(std::uint64_t load_generation);
+std::size_t missing_effects_waiting();
 const std::string &missing_models_failure();
 bool loading_status(const char *what);
 namespace tk = tool_kit;

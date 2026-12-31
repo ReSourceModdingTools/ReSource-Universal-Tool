@@ -113,6 +113,8 @@ inline EfctPreviewDraw::SnapshotBatch Build(std::vector<EfctPreviewGeometry::Spr
     batch.rgbaTexture = material.texture->GetSRV();
     if (material.rampTexture)
         batch.colorRamp = material.rampTexture->GetSRV();
+    if constexpr (requires { material.rampChannels; })
+        batch.rampChannels = material.rampChannels;
     batch.overbrightFactor = material.overbrightFactor;
     batch.alphaTestRef = material.alphaTestRef;
     batch.depthFeatherScale = material.depthFeatherScale;
@@ -191,6 +193,8 @@ inline EfctPreviewDraw::SnapshotBatch BuildTrail(std::vector<EfctTrailGeometry::
     batch.rgbaTexture = material.texture->GetSRV();
     if (material.rampTexture)
         batch.colorRamp = material.rampTexture->GetSRV();
+    if constexpr (requires { material.rampChannels; })
+        batch.rampChannels = material.rampChannels;
     batch.overbrightFactor = material.overbrightFactor;
     batch.alphaTestRef = material.alphaTestRef;
     batch.depthFeatherScale = material.depthFeatherScale;

@@ -226,6 +226,23 @@ void seek_scene_view(HWND view, double seconds);
 void set_scene_effect_efficiency(HWND view, const SceneEffectEfficiency &settings);
 void set_scene_effect_visibility(HWND view, SceneEffectVisibility visibility);
 void set_scene_seed(HWND view, std::uint32_t seed);
+// For single pictures of an effect: particles whose material cannot be drawn are left out instead of standing in as
+// plain glows, and glows that fade in over several frames are there at once.
+struct SceneStill
+{
+    std::array<float, 3> other_points{}, velocity{}; // EfctRenderOptions
+    float brightness = 1;                            // of the particles, not of the backdrop
+    unsigned checks = 0; // squares of a chequered backdrop from top to bottom, for effects that bend what is behind them
+};
+void set_scene_still(HWND view, const SceneStill &still);
+// A model the open effect draws, loaded when it was not yet: how far it reaches from its origin, or why it is not drawn.
+struct SceneEffectModelInfo
+{
+    float radius = 0;
+    bool found = false; // in the packages the effect was opened with
+    std::string error;
+};
+SceneEffectModelInfo scene_effect_model(HWND view, const std::string &model);
 void reset_scene_camera(HWND view, const std::shared_ptr<const SceneEffectPreparation> &prepared = {});
 void set_scene_camera(HWND view, SceneCameraMode mode);
 // Free-roam camera at a Source-space origin looking along Source angles (pitch, yaw, roll degrees). fov_degrees: Source

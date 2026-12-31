@@ -124,6 +124,50 @@ unsigned semantic_slot(std::span<const uint8_t> code, const char *semantic, bool
         throw Error("EFCT unsupported texture resource shape");
     return d.BindPoint;
 }
+// RUT's own ports of Titanfall 2 sprite cards name the same textures more briefly.
+const char *albedo_semantic(std::span<const uint8_t> pixel)
+{
+    return semantic_slot(pixel, "albedoTexture", true) == UINT_MAX && semantic_slot(pixel, "albedo", true) != UINT_MAX
+               ? "albedo"
+               : "albedoTexture";
+}
+const char *ramp_semantic(std::span<const uint8_t> pixel)
+{
+    return semantic_slot(pixel, "colorRampTexture", true) == UINT_MAX ? "colorRamp" : "colorRampTexture";
+}
+// How the shader samples its albedo: the number of channels it takes, and whether no other sheet is drawn with it.
+struct AlbedoUse
+{
+    unsigned channels = 1;
+    bool alone = true;
+};
+AlbedoUse albedo_use(std::span<const uint8_t> pixel, unsigned slot)
+{
+    ComPtr<ID3DBlob> text;
+    if (FAILED(D3DDisassemble(pixel.data(), pixel.size(), 0, nullptr, &text)))
+        throw Error("EFCT pixel disassembly failed");
+    const std::string_view all(static_cast<const char *>(text->GetBufferPointer()), text->GetBufferSize());
+    const std::string source = ", t" + std::to_string(slot) + ".";
+    AlbedoUse out;
+    for (std::size_t at = 0; at < all.size();)
+    {
+        const auto end = std::min(all.find('\n', at), all.size());
+        const auto line = all.substr(at, end - at);
+        at = end + 1;
+        // sample_indexable(texture2darray)(float,float,float,float) r1.xyz, r0.zwxz, t0.xywz, s1
+        const auto comma = line.find(", ");
+        if (line.find("sample_") == line.npos || comma == line.npos)
+            continue;
+        if (line.find(source) == line.npos)
+        {
+            out.alone = out.alone && line.find("texture2darray") == line.npos;
+            continue;
+        }
+        if (const auto dot = line.rfind('.', comma); dot != line.npos)
+            out.channels = std::max(out.channels, unsigned(comma - dot - 1));
+    }
+    return out;
+}
 bool array_semantic(std::span<const uint8_t> code, const char *name)
 {
     ComPtr<ID3D11ShaderReflection> r;
@@ -213,6 +257,7 @@ void EfctMaterialBinding::bind(EfctPreviewDraw::SnapshotBatch &batch) const
     batch.refraction = implementation->facade.refraction;
     batch.rgbaTexture = implementation->texture.view;
     batch.colorRamp = implementation->ramp.view;
+    batch.rampChannels = implementation->facade.rampChannels;
     batch.blend = v.blend;
     batch.family = v.family;
     batch.modernSprite = v.modernSprite;
@@ -453,7 +498,7 @@ std::optional<EfctMaterialPicture> efct_material_picture(std::span<const Package
             const auto slots = (last.offset - first.offset) / 8;
             pointer(p, h + 96, slots * 8);
             // The sprite sheet; a refracting material has no sheet, its normal map is the shape it draws.
-            for (const char *semantic : {"albedoTexture", "normalTexture"})
+            for (const char *semantic : {albedo_semantic(pixel), "normalTexture"})
             {
                 const auto slot = semantic_slot(pixel, semantic, true);
                 if (slot == UINT_MAX || slot >= slots)
@@ -582,24 +627,35 @@ EfctMaterialBinding EfctMaterialLibrary::resolve(std::string_view reference, Efc
                                                      kind == EfctMaterialKind::Trail);
             if (kind == EfctMaterialKind::Trail)
             {
-                auto program = EfctTrailMaterialContract::Validate(pixel.data(), pixel.size());
+                std::optional<EfctTrailMaterialContract::Program> program;
+                try
+                {
+                    program = EfctTrailMaterialContract::Validate(pixel.data(), pixel.size());
+                }
+                catch (const std::runtime_error &)
+                {
+                }
                 if (!alpha)
                     throw Error("EFCT unsupported trail target alpha equation");
-                if (EfctTrailMaterialContract::Depth(program) != constants.depthFeatherUsed)
-                    throw Error("EFCT trail depth contract mismatch");
-                density = EfctTrailMaterialContract::Density(program);
-                b.trailTargetAlphaMaxRgb = EfctTrailMaterialContract::MaxRgbAlpha(program);
+                // As with sprites, an unknown complete PS keeps the basic appearance its reflected constants give.
+                if (program)
+                {
+                    if (EfctTrailMaterialContract::Depth(*program) != constants.depthFeatherUsed)
+                        throw Error("EFCT trail depth contract mismatch");
+                    density = EfctTrailMaterialContract::Density(*program);
+                    b.trailTargetAlphaMaxRgb = EfctTrailMaterialContract::MaxRgbAlpha(*program);
+                    if (EfctTrailMaterialContract::Uv(*program))
+                        b.uvAffine = ReadSpriteUvAffine(pixel.data(), pixel.size(), uber.data(), uber.size());
+                }
                 b.trailDepthFeatherUsed = constants.depthFeatherUsed;
                 b.trailAdditiveBlendWeight = constants.additiveBlendWeight;
-                if (EfctTrailMaterialContract::Uv(program))
-                    b.uvAffine = ReadSpriteUvAffine(pixel.data(), pixel.size(), uber.data(), uber.size());
                 f.nativeTrailTargetAlpha = true;
                 f.nativeTrailModeProgram =
                     EfctTrailVertexContract::NeutralWidths(vertex.data(), vertex.size(), uber.data(), uber.size());
                 f.nativeTrailModernRoute =
                     v.u8(h + 243) == 4; // same route byte as the modern sprite packer (render context bit 0)
                 // The established layer gate requires this proof only for modern trail modes.
-                out.native_pixel_program = true;
+                out.native_pixel_program = program.has_value();
             }
             else
             {
@@ -644,21 +700,31 @@ EfctMaterialBinding EfctMaterialLibrary::resolve(std::string_view reference, Efc
             b.alphaTestRef = constants.alphaTestRef;
             b.depthFeatherScale = constants.depthFeatherScale;
             out.depth_feather_used = constants.depthFeatherUsed;
-            auto albedo = load("albedoTexture", false);
+            auto albedo = load(albedo_semantic(pixel), false);
             value->texture = std::move(albedo.first);
             out.texture_guid = albedo.second;
-            auto ramp = load("colorRampTexture", true);
+            auto ramp = load(ramp_semantic(pixel), true);
             value->ramp = std::move(ramp.first);
-            // The original basic sprite adapter authenticates reflected ramp semantics even
-            // when no complete modern PS contract is available. Trail programs stay exact.
-            if (kind == EfctMaterialKind::Sprite && !out.native_pixel_program)
+            // The original basic adapter authenticates reflected ramp semantics even when no complete modern PS
+            // contract is available.
+            if (!out.native_pixel_program)
                 density = bool(value->ramp.view);
+            if (!out.native_pixel_program)
+            {
+                const auto use = albedo_use(pixel, semantic_slot(pixel, albedo_semantic(pixel)));
+                f.rampChannels = use.channels;
+                if (!b.uvAffine && use.alone)
+                    try
+                    {
+                        b.uvAffine = ReadSpriteUvAffine(pixel.data(), pixel.size(), uber.data(), uber.size());
+                    }
+                    catch (const std::runtime_error &)
+                    {
+                        // this shader does not move its texture
+                    }
+            }
             if (density != (value->ramp.view != nullptr))
                 throw Error("EFCT density/ramp shader contract mismatch");
-            if (density && value->texture.format != DXGI_FORMAT_R8_UNORM)
-                throw Error("EFCT density albedo requires R8_UNORM");
-            if (!density && value->texture.format == DXGI_FORMAT_R8_UNORM)
-                throw Error("EFCT scalar albedo interpretation not admitted");
             f.arraySlices = value->texture.slices;
             if (v.u16(h + 240) > f.arraySlices)
                 throw Error("EFCT material frame count exceeds albedo array slices");

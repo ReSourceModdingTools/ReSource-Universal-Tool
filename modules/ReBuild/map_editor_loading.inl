@@ -46,6 +46,9 @@ BackgroundLoading background_loading(const State &s)
                 (scanning && total ? ", " + std::to_string(done) + " / " + std::to_string(total) + " searched" : ""),
             mix(mix(wanted, done), total), scanning ? ratio(done, total) : -1.f);
     }
+    if (const auto wanted = preset_pool::missing_effects_waiting())
+        add("Missing effects",
+            "Finding packages for " + compact(wanted) + (wanted == 1 ? " effect" : " effects"), wanted, -1.f);
     if (std::size_t done = 0, total = 0; reference_map_progress(s.editor, done, total))
         add("Map items", "Placing map items " + std::to_string(done) + " / " + std::to_string(total), mix(done, total),
             ratio(done, total));

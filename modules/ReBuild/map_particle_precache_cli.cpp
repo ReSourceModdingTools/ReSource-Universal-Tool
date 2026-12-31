@@ -20,6 +20,7 @@
 #include <unordered_set>
 #include "formats/asset_locator.hpp"
 #include "formats/map_asset_isolation_pipeline.hpp"
+#include "foundation/map_pak_lists.hpp"
 #include "foundation/map_vpk_source.hpp"
 namespace rsr::map
 {
@@ -90,32 +91,13 @@ DocumentProvidersHold::~DocumentProvidersHold()
     if (!--memo.holds)
         released.swap(memo.held);
 }
-std::shared_ptr<const std::vector<Package>> complete_document_providers(
-    const Document &document, std::shared_ptr<const std::vector<Package>> packages, std::string *notice)
+namespace
 {
-    if (notice)
-        notice->clear();
-    if (!packages)
-        packages = std::make_shared<const std::vector<Package>>();
-    const auto roots = document_asset_roots(document);
-    if (roots.guids.empty() && roots.effects.empty() && roots.surface_types.empty())
-        return packages;
-    // The precache and isolation stages of one compile share the result.
-    auto &memo = providers_memo();
-    std::lock_guard memo_lock(memo.mutex);
-    struct Deliver // on every way out; destroyed before the lock
-    {
-        std::string &pending, *to;
-        ~Deliver()
-        {
-            if (to)
-                to->swap(pending);
-        }
-    } deliver{memo.notice, notice};
-    if (memo.base.lock() == packages && memo.roots.guids == roots.guids && memo.roots.effects == roots.effects &&
-        memo.roots.surface_types == roots.surface_types)
-        if (auto known = memo.result.lock())
-            return known;
+// open_now: packages somebody holds open; those among the providers are not opened again.
+std::shared_ptr<const std::vector<Package>> complete_asset_roots(
+    const MapDocumentAssetRoots &roots, std::shared_ptr<const std::vector<Package>> packages,
+    const std::shared_ptr<const std::vector<Package>> &open_now)
+{
     std::deque<Package> added; // stable addresses: the index below points into these packages
     std::set<std::string> loaded, failed;
     ProviderFiles files;
@@ -218,7 +200,8 @@ std::shared_ptr<const std::vector<Package>> complete_document_providers(
             if (!locator)
                 throw Error(why);
         }
-        // Candidate providers per missing item; the game's own client package folder is preferred.
+        // Candidate providers per missing item; the game's own client package folder is preferred, and a dedicated
+        // server's packages, which leave out what only a client draws, come last.
         auto lookup = [&](std::vector<std::vector<fs::path>> &items) {
             items.clear();
             std::size_t unresolved = 0;
@@ -242,7 +225,7 @@ std::shared_ptr<const std::vector<Package>> complete_document_providers(
                         if (!candidates.empty())
                             break;
                     }
-                std::vector<fs::path> all, client_only;
+                std::vector<fs::path> all, drawable, client_only;
                 for (const auto &c : candidates)
                 {
                     if (c.source.format != "rpak")
@@ -251,12 +234,16 @@ std::shared_ptr<const std::vector<Package>> complete_document_providers(
                     if (loaded.contains(key) || failed.contains(key))
                         continue;
                     all.push_back(c.source.package);
+                    if (!dedicated_server_package(c.source.package))
+                        drawable.push_back(c.source.package);
                     if (!client_key.empty() && files.key(c.source.package.parent_path()) == client_key)
                         client_only.push_back(c.source.package);
                 }
                 if (all.empty())
                     ++unresolved;
-                items.push_back(client_only.empty() ? std::move(all) : std::move(client_only));
+                items.push_back(!client_only.empty() ? std::move(client_only)
+                                : !drawable.empty()  ? std::move(drawable)
+                                                     : std::move(all));
             }
             return unresolved;
         };
@@ -303,11 +290,10 @@ std::shared_ptr<const std::vector<Package>> complete_document_providers(
         if (chosen.empty())
             break; // the rest is not in the installed game; the compile stages report it
         std::vector<std::optional<Package>> opened(chosen.size());
-        // Packages the last lookup opened are still open, with the same contents.
+        // Packages that are still open, with the same contents.
         std::unordered_map<std::string, const Package *> open;
-        const auto last = memo.result.lock();
-        if (last)
-            for (const auto &p : *last)
+        if (open_now)
+            for (const auto &p : *open_now)
                 open.emplace(files.key(p.path), &p);
         map_parallel_for(chosen.size(), {}, [&](std::size_t i) {
             try
@@ -345,6 +331,45 @@ std::shared_ptr<const std::vector<Package>> complete_document_providers(
             combined->push_back(std::move(p));
         result = std::move(combined);
     }
+    return result;
+}
+}
+std::shared_ptr<const std::vector<Package>> complete_effect_providers(
+    std::span<const std::string> effects, std::shared_ptr<const std::vector<Package>> packages)
+{
+    if (!packages)
+        packages = std::make_shared<const std::vector<Package>>();
+    MapDocumentAssetRoots roots;
+    roots.effects.assign(effects.begin(), effects.end());
+    return roots.effects.empty() ? packages : complete_asset_roots(roots, packages, {});
+}
+std::shared_ptr<const std::vector<Package>> complete_document_providers(
+    const Document &document, std::shared_ptr<const std::vector<Package>> packages, std::string *notice)
+{
+    if (notice)
+        notice->clear();
+    if (!packages)
+        packages = std::make_shared<const std::vector<Package>>();
+    const auto roots = document_asset_roots(document);
+    if (roots.guids.empty() && roots.effects.empty() && roots.surface_types.empty())
+        return packages;
+    // The precache and isolation stages of one compile share the result.
+    auto &memo = providers_memo();
+    std::lock_guard memo_lock(memo.mutex);
+    struct Deliver // on every way out; destroyed before the lock
+    {
+        std::string &pending, *to;
+        ~Deliver()
+        {
+            if (to)
+                to->swap(pending);
+        }
+    } deliver{memo.notice, notice};
+    if (memo.base.lock() == packages && memo.roots.guids == roots.guids && memo.roots.effects == roots.effects &&
+        memo.roots.surface_types == roots.surface_types)
+        if (auto known = memo.result.lock())
+            return known;
+    auto result = complete_asset_roots(roots, packages, memo.result.lock());
     memo.base = packages;
     memo.roots = roots;
     memo.result = result;

@@ -13,7 +13,7 @@ void draw_map_particle_preview(ID3D11Device *, std::string_view exact_name);
 void clear_map_particle_preview();
 // Effect-grid tile through the same EFCT scene renderer. Tiles drawn this frame or the
 // previous one stay alive; all others are released, so the pool always matches the visible grid.
-// playing animates; otherwise the tile holds one still frame from the middle of the effect window.
+// playing animates; otherwise the tile holds the moment at which the effect is at its fullest.
 struct MapParticleTile
 {
     ID3D11ShaderResourceView *image{};

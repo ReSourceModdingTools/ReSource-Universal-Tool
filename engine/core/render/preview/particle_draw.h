@@ -51,6 +51,7 @@ struct SnapshotBatch
     std::vector<Sprite> sprites;                  // caller-proven/render-world snapshot, never simulated here
     ComPtr<ID3D11ShaderResourceView> rgbaTexture; // owned reference; caller proves suitable RGBA semantic
     ComPtr<ID3D11ShaderResourceView> colorRamp;   // optional scalar-density material ramp
+    unsigned rampChannels = 1; // EfctMaterialFacade
     Blend blend = Blend::PremultipliedOver;
     bool nativeSortedAlpha2 = false;
     EfctSortedAlpha::Bounds collectionBounds;
@@ -233,7 +234,10 @@ float4 ps_main(Pixel input):SV_Target{
  [branch] if(renderFlags.z>0.5)texel=lerp(frameTexture.Sample(rgbaSampler,float3(uv,input.frames.x)),
    frameTexture.Sample(rgbaSampler,float3(uv,input.frames.y)),input.frames.z);
  else texel=rgbaTexture.Sample(rgbaSampler,uv);
- [branch] if(renderFlags.w>0.5){float density=texel.r;
+ // Every game sprite and trail shader reads a texture of 1 channel as both its brightness and its alpha.
+ if(renderFlags.w>2.5)texel=float4(colorRampTexture.Sample(rgbaSampler,texel.rg).rgb,renderFlags.w>3.5?texel.a:texel.r);
+ else if(renderFlags.w>1.5)texel=texel.rrrr;
+ else [branch] if(renderFlags.w>0.5){float density=texel.r;
  texel=float4(colorRampTexture.Sample(rgbaSampler,float2(density,density)).rgb,density);}
  float fade=1;
  if(renderFlags.y>0.5 && (materialParams.z>0 || trailParams.x>1.5 || depthParams.z>0.5)){
@@ -380,7 +384,7 @@ class Renderer
     ComPtr<ID3D11Buffer> constants, vb, clipVb, ib, refractionCamera, refractionModel;
     EfctRefraction::SceneColor opaqueScene;
     size_t vertexCapacity = 0, clipVertexCapacity = 0, indexCapacity = 0;
-    ComPtr<ID3D11SamplerState> sampler, refractionClamp, refractionWrap;
+    ComPtr<ID3D11SamplerState> sampler, refractionClamp, refractionWrap, repeatSampler;
     ComPtr<ID3D11BlendState> overBlend, addBlend, trailBlend, trailOverBlend, refractionBlend;
     ComPtr<ID3D11DepthStencilState> depth, noDepth;
     ComPtr<ID3D11RasterizerState> raster;
@@ -581,6 +585,11 @@ class Renderer
             sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
             sd.MaxLOD = D3D11_FLOAT32_MAX;
             Hr(device->CreateSamplerState(&sd, &sampler), "Cannot create sprite sampler");
+            // Particle materials name native sampler 29, which repeats: a texture that is mirrored, turned or moved
+            // leaves 0 to 1.
+            sd.AddressU = sd.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+            Hr(device->CreateSamplerState(&sd, &repeatSampler), "Cannot create repeating sprite sampler");
+            sd.AddressU = sd.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
             // Exact native selector policy: standalone viewer cap0/filter enabled.
             sd.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
             sd.MaxAnisotropy = 0;
@@ -628,6 +637,8 @@ class Renderer
     }
     // Caller supplies the current target/viewport, cleared reverse-Z depth0, row-vector
     // view*projection matrix and explicitly chosen HDR mode. No camera/targets are changed.
+    // For a single picture: glows that fade in while nothing hides them are drawn fully faded in, without a query.
+    bool assumeVisible = false;
     void Draw(ID3D11Device *device, ID3D11DeviceContext *context, const Snapshot &snapshot, const Basis &camera,
               const DirectX::XMFLOAT4X4 &viewProjection, bool hdr, const DepthInput *depthInput = nullptr,
               const EfctPreviewGeometry::Vec3 *cameraEye = nullptr,
@@ -669,7 +680,9 @@ class Renderer
             return batch.commonView && EfctSpriteCommonView::NeedsQuery(*batch.commonView);
         });
         std::vector<std::optional<float>> queryResults(snapshot.batches.size());
-        if (needsQuery)
+        if (needsQuery && assumeVisible)
+            std::fill(queryResults.begin(), queryResults.end(), 1.f);
+        else if (needsQuery)
         {
             if (!depthInput || !cameraEye || viewportCount != 1 || !std::isfinite(frameSeconds) || frameSeconds < 0 ||
                 !snapshot.visibilityEpoch)
@@ -1117,7 +1130,9 @@ class Renderer
                 D3D11_SHADER_RESOURCE_VIEW_DESC rangeTexture{};
                 range.batch->rgbaTexture->GetDesc(&rangeTexture);
                 data.flags[2] = rangeTexture.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY ? 1.f : 0.f;
-                data.flags[3] = range.batch->colorRamp ? 1.f : 0.f;
+                const bool oneChannel =
+                    rangeTexture.Format == DXGI_FORMAT_R8_UNORM || rangeTexture.Format == DXGI_FORMAT_BC4_UNORM;
+                data.flags[3] = range.batch->colorRamp ? (range.batch->rampChannels > 1 ? 1.f + range.batch->rampChannels : 1.f) : oneChannel ? 2.f : 0.f;
                 data.material[0] = range.batch->overbrightFactor;
                 data.material[1] = range.batch->alphaTestRef;
                 data.material[2] = range.batch->depthFeatherScale;
@@ -1158,6 +1173,8 @@ class Renderer
                 context->PSSetShaderResources(2, 1, &imageArray);
                 auto ramp = range.batch->colorRamp.Get();
                 context->PSSetShaderResources(3, 1, &ramp);
+                auto rangeSampler = range.batch->uvAffine ? repeatSampler.Get() : textureSampler;
+                context->PSSetSamplers(0, 1, &rangeSampler);
                 context->OMSetBlendState(
                     (range.batch->family == Family::Trail || range.batch->spriteNativePixelProgram)
                         ? (range.batch->blend == Blend::PremultipliedOver ? trailOverBlend.Get() : trailBlend.Get())

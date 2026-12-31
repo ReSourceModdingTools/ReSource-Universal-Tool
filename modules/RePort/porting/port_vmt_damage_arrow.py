@@ -36,7 +36,7 @@ def inspect_damage_arrow(parsed):
     parameters.update(bound_damage_arrow=True, bound_proxy_writes=WRITE_ALPHA_AND_TINT)
     parameters['proxy_order'] = ['entityscript', 'entityscript'] + parameters['proxy_order']
     parameters['warnings'].append(
-        'Damage arrow opacity and tint require the active draw callback values. Unbound draws are discarded.'
+        'The opacity and the colour of the damage arrow come from the running game. It is drawn only while the game sends them.'
     )
     binding = {
         'opacity': CALLBACKS[0][0],

@@ -109,6 +109,9 @@ std::shared_ptr<const AnimationClip> load_animation(std::span<const Package> loa
                                                     const ModelPreview &, unsigned blend = 0);
 ModelPreview preview_rig(const Package &, const Asset &);
 const AnimationInfo &animation_info(const AnimationClip &);
+// The frames that the game can show and when it shows each: a clip of 0 frames per second stays on its first one.
+unsigned shown_frames(const AnimationInfo &);
+double shown_frame_time(const AnimationInfo &, std::size_t frame);
 bool animation_same_source_rig(const AnimationClip &, const AnimationClip &);
 AnimationPose animation_reference_pose(const AnimationClip &);
 std::vector<AnimationEvent> animation_events(const AnimationClip &);

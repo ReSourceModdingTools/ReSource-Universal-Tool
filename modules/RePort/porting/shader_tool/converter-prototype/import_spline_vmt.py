@@ -113,6 +113,8 @@ class SplineProfile:
 
 def basic_spline_profile(profile):
     """The strip that a trail or rope draws with a Basic material. A strip has no particle lighting."""
+    if profile.linear:
+        raise ValueError("A Sprite without sRGB reading has no conversion as a trail or rope.")
     if not profile.translucent:
         route = SPLINE_HOT_ROUTE
     else:

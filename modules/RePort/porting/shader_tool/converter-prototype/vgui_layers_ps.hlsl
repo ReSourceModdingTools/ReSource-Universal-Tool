@@ -101,6 +101,15 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
     sincos(LAYER2_ROTATION, sine, cosine);
     float2 overlayUV = float2(center.x * cosine - center.y * sine, center.x * sine + center.y * cosine);
     overlayUV += 0.5 + float2(LAYER2_TRANSLATE_U, LAYER2_TRANSLATE_V);
+#elif TURNING_PANEL
+    RESOURCE_PROXY_PROGRAM
+    float2 overlayUV = uv;
+    float2 center = uv - 0.5;
+    float sine, cosine;
+    sincos(LAYER1_ROTATION, sine, cosine);
+    uv = float2(center.x * cosine - center.y * sine, center.x * sine + center.y * cosine) + 0.5;
+#elif SINGLE_PANEL
+    float2 overlayUV = uv;
 #elif ADDITIVE_OVERLAY
     float phase = 6.283185307179586 * time / BASE_ROTATION_PERIOD;
     float degrees = lerp(BASE_ROTATION_MIN, BASE_ROTATION_MAX, 0.5 + 0.5 * sin(phase));
@@ -171,6 +180,9 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
     float alpha = layers.a * noise * modelAlpha;
 #else
     float alpha = layers.a * modulation.a * modelAlpha;
+#endif
+#ifdef ALPHA_TEST
+    clip(alpha - ALPHA_TEST);
 #endif
     return float4(rgb * alpha, alpha);
 }

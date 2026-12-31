@@ -530,10 +530,10 @@ def inspect_selection(inputs, request, target, deps, emit, cancel, options=None)
 
 
 def require_ready(rows):
-    blocked = [row for row in rows if str(row.get('status', '')).lower() != 'ready']
     if not rows:
         raise ValueError('No assets were found.')
-    if blocked:
+    blocked = [row for row in rows if str(row.get('status', '')).lower() != 'ready']
+    if len(blocked) == len(rows):  # otherwise the port lists these with their reason and makes the others
         raise ValueError(
             'Preflight blocked porting:\n'
             + '\n'.join(str(row.get('path', '?')) + ': ' + str(row.get('note') or row.get('status')) for row in blocked)
@@ -599,7 +599,7 @@ def capabilities():
             'noise_target': '$color',
             'numeric_parameters_only': True,
             'uniform_noise': 'Deterministic temporal GPU noise; original per-bind RNG is not reproduced.',
-            'texture_frames': 'All mip0 frames in a padded single-mip atlas; lower mip extents validated.',
+            'texture_frames': 'All frames with all mips, 1 texture array layer per frame.',
         },
         'conversion_scope': {
             'models': 'Source48/49/52/53 model, rig and animation structures through original in-process native '
@@ -901,9 +901,13 @@ def execute(args, emit, cancel):
     inputs, request, target = inputs_and_target(args)
     options = selection_options(args)
     rows = inspect_selection(inputs, request, target, deps, emit, cancel, options)
+    import port_resolution
+    port_resolution.mark_packaged_dependencies(rows, options.get('source_packages', []), deps['rsx'], emit, cancel)
+    if installed := port_resolution.installed_source_packages(rows):
+        # What the chosen files and packages lack is taken from the game that they come from.
+        options['source_packages'] = list(dict.fromkeys([*options.get('source_packages', []), *installed]))
+        port_resolution.mark_packaged_dependencies(rows, options['source_packages'], deps['rsx'], emit, cancel)
     if args.command in {'inspect', 'plan'}:
-        import port_resolution
-        port_resolution.mark_packaged_dependencies(rows, options.get('source_packages', []), deps['rsx'], emit, cancel)
         for row in rows:
             if str(row.get('status', '')).lower() != 'ready':
                 missing = ', '.join(map(str, row.get('missing_dependencies') or []))
@@ -1025,7 +1029,7 @@ def main(argv=None):
                     flush=True,
                 )
         if getattr(args, 'events', False) and event.get('kind') in {'progress', 'stage', 'asset', 'asset-converted'}:
-            line = {key: event[key] for key in ('kind', 'value', 'stage', 'count', 'id', 'path', 'outputs') if key in event}
+            line = {key: event[key] for key in ('kind', 'value', 'stage', 'count', 'id', 'path', 'outputs', 'reason') if key in event}
             if 'status' in event:
                 line['state'] = event['status']
             line['time'] = round(time.time(), 3)
@@ -1036,6 +1040,11 @@ def main(argv=None):
     try:
         result, code = execute(args, emit, cancel)
         core.check_cancel(cancel)
+        if args.command == 'port' and result.get('failed'):
+            print(
+                'Not every asset was ported:\n' + '\n'.join(f"{item['path']}: {item['reason']}" for item in result['failed']),
+                file=sys.stderr,
+            )
         if dependency_errors:
             result['dependency_errors'] = dependency_errors
         print_result(result, args.json)

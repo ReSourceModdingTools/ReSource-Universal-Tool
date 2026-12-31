@@ -1,4 +1,4 @@
-"""Import verified flat TF|2 Basic particle VMTs into Season 3 PTCU."""
+"""Import verified flat TF|2 Basic and Sprite VMTs into Season 3 PTCU."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 import struct
 from rut_scratch import TemporaryDirectory
 
+from import_refract_vmt import refract_dds
 from import_spline_vmt import original_texture, vtf_to_dds
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_vmt import base_texture_reference, read_particle_vmt, texture_transform
@@ -25,6 +26,11 @@ ADDITIVE_BLEND = ["0xF0138086", "0x138286", "0xF0008286", "0x0", "0xF0138086", "
 ALPHA_BLEND = ["0xF0138286", "0xF0138286", "0xF0008286", "0xF0000000", "0xF0138286", "0x0", "0x80500002", "0x0"]
 
 
+BASIC_SHADERS = ("basic", "sprite")
+# Render modes of the source engine that a Sprite can ask for. A Sprite without one gets it from the code that draws it, as a glow.
+SPRITE_TRANSLUCENT, SPRITE_ADDITIVE = ("1", "2", "4"), ("3", "5", "9")
+
+
 @dataclass(frozen=True)
 class BasicProfile:
     reference: PurePosixPath
@@ -33,6 +39,7 @@ class BasicProfile:
     vertex_alpha: bool = True
     opacity: float = 1
     transform: tuple[tuple[float, ...], tuple[float, float]] | None = None
+    linear: bool = False
 
     @property
     def fog(self):
@@ -47,8 +54,28 @@ class BasicProfile:
         return self.route in (BASIC_ALPHA, BASIC_FOG)
 
 
+def sprite_profile(values):
+    """A Sprite is an unlit card of 1 texture with the color and opacity of what draws it."""
+    values = values.copy()
+    reference = base_texture_reference(values.pop("$basetexture", ""))
+    values.pop("$spriteorientation", None)  # What draws the card turns it.
+    origin = values.pop("$spriteorigin", "[.5 .5]").strip("[] ").split()
+    mode, brightness, linear = values.pop("$spriterendermode", "3"), float(values.pop("$hdrcolorscale", "1")), values.pop("$nosrgb", "0")
+    if values:
+        raise ValueError("Unsupported Sprite settings: " + ", ".join(sorted(values)))
+    if [float(n) for n in origin] != [0.5, 0.5]:
+        raise ValueError("A Sprite with its origin away from its middle has no conversion.")
+    if mode not in SPRITE_TRANSLUCENT + SPRITE_ADDITIVE:
+        raise ValueError(f"A Sprite with the render mode {mode} has no conversion.")
+    if not math.isfinite(brightness) or brightness < 0 or linear not in ("0", "1"):
+        raise ValueError("A Sprite needs a brightness of 0 or more, and 0 or 1 as $nosrgb.")
+    return BasicProfile(reference, BASIC_ALPHA if mode in SPRITE_TRANSLUCENT else BASIC_UNLIT, brightness, linear=linear == "1")
+
+
 def basic_profile(vmt, *, parsed=None):
     shader, values = read_particle_vmt(vmt) if parsed is None else parsed
+    if shader == "sprite":
+        return sprite_profile(values)
     if shader != "basic":
         raise ValueError("Choose a flat TF|2 Basic particle VMT.")
     parameters = values.copy()
@@ -96,8 +123,7 @@ def basic_uber(profile):
     struct.pack_into("<3f", buffer, 64, 0.001, 0.9, 10)
     for offset in (88, 112):
         struct.pack_into("<f", buffer, offset, -0.0)
-    if profile.route == BASIC_UV:
-        struct.pack_into("<f", buffer, 36, profile.brightness)
+    struct.pack_into("<f", buffer, 36, profile.brightness)
     if profile.transform is not None:
         rows, offset = profile.transform
         struct.pack_into("<6f", buffer, 80, *rows, *offset)
@@ -164,11 +190,13 @@ def import_basic_vmt(vmt, destination, package_name, material_name, *, parsed=No
 
         original = source.read_bytes()
         animated = has_sheet(original)
+        if animated and profile.linear:
+            raise ValueError("A Sprite without sRGB reading and with animation frames has no conversion.")
         atlas_rects = ()
         if animated:
             image, txan, atlas_rects = convert_sheet(original, name=source)
         else:
-            image = vtf_to_dds(original, name=source)
+            image = refract_dds(original) if profile.linear else vtf_to_dds(original, name=source)
         dds.write_bytes(image)
         wrapper = basic_shaderset(folder, profile, atlas_rects)
         if animated:

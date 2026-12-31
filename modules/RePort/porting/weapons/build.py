@@ -161,8 +161,7 @@ class Games:
     @cached_property
     def stock_materials(self):
         """The rows of the materials that the game has loaded for every map."""
-        paks = sorted({p for kind in lacking.ALWAYS for p in (self.game / 'paks' / CLIENT).glob(kind)})
-        return [row for row in self.tools.listed(paks) if row['type'] == 'matl' and row['name']]
+        return material_twins.stock(self.tools, self.game)
 
     @cached_property
     def stock_widgets(self):

@@ -279,8 +279,11 @@ class _Proof:
                 return
             visited.add(p)
             if p.suffix.casefold() == '.vmt':
-                from port_materials import vmt_references, vmt_material_references
+                from port_materials import shown_vmt, vmt_references, vmt_material_references
 
+                if (shown := shown_vmt(p, root)) != p:
+                    material(shown)
+                    return
                 text = p.read_text(encoding='utf-8-sig')
                 refs = vmt_references(text)
                 linked = vmt_material_references(text)

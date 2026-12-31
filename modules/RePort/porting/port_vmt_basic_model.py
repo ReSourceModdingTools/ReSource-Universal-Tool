@@ -298,7 +298,7 @@ def convert_basic(
     from rut_scratch import TemporaryDirectory
 
     source = Path(source)
-    parsed = port_materials.parse_vmt(source.read_text(encoding='utf-8-sig'))
+    parsed = port_materials.parse_vmt(port_materials.shown_text(source, source_root))
     profile = inspect_basic(parsed, policy)
     texture = port_materials._texture_path(source, parsed['values']['$basetexture'], source_root)
     if 'scroll' in profile:

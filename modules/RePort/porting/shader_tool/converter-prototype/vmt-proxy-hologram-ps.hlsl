@@ -1,7 +1,15 @@
 // Authored proxy translation, using the established Season 3 SKNP output ABI.
 // Experimental multiply-layer composition; no TF|2 pixel-parity claim.
+#if SECONDARY_LAYERS
+Texture2DArray<float4> artwork : register(t0);
+#else
 Texture2D<float4> artwork : register(t0);
+#endif
+#if ATLAS_LAYERS
+Texture2DArray<float4> noiseAtlas : register(t8);
+#else
 Texture2D<float4> noiseAtlas : register(t8);
+#endif
 #if PROXY_DEPTH_EDGE
 Texture2D<float4> sceneDepth : register(t73);
 #endif
@@ -120,7 +128,21 @@ float temporalNoise(float time,uint salt) {
     return float(seed&0x00ffffffu)/16777216.0;
 }
 float4 sampleArtwork(float2 uv, float time) {
-#if SECONDARY_ATLAS
+#if SECONDARY_LAYERS
+    // 1 layer per frame, with its mips. The sampler repeats; a clamped axis stays half a texel inside.
+#if !SECONDARY_WRAP_S
+    uv.x=clamp(uv.x,0.5/SECONDARY_TEXELS_U,1-0.5/SECONDARY_TEXELS_U);
+#endif
+#if !SECONDARY_WRAP_T
+    uv.y=clamp(uv.y,0.5/SECONDARY_TEXELS_V,1-0.5/SECONDARY_TEXELS_V);
+#endif
+#if SECONDARY_ANIMATION
+    float layer=fmod(floor(time*SECONDARY_FPS),SECONDARY_FRAMES);
+#else
+    float layer=0;
+#endif
+    return artwork.Sample(materialSampler,float3(uv,layer));
+#elif SECONDARY_ATLAS
 #if SECONDARY_WRAP_S
     uv.x=frac(uv.x);
 #else
@@ -237,8 +259,8 @@ Output main(Input input) {
 #else
     uv.y=saturate(unwrapped.y);
 #endif
-#if ATLAS_STILL
-    // A single frame without gutters keeps its mips and repeats through the sampler; a clamped axis stays half a texel inside.
+#if ATLAS_STILL || ATLAS_LAYERS
+    // A frame without gutters keeps its mips and repeats through the sampler; a clamped axis stays half a texel inside.
 #if WRAP_S
     uv.x=unwrapped.x;
 #else
@@ -249,7 +271,11 @@ Output main(Input input) {
 #else
     uv.y=clamp(unwrapped.y,0.5/FRAME_TEXELS_V,1-0.5/FRAME_TEXELS_V);
 #endif
+#if ATLAS_LAYERS
+    float4 noise=noiseAtlas.Sample(materialSampler,float3(uv,fmod(floor(time*PROXY_FPS),ATLAS_FRAMES)));
+#else
     float4 noise=noiseAtlas.Sample(materialSampler,uv);
+#endif
 #else
     uint frame=uint(fmod(floor(time*PROXY_FPS),ATLAS_FRAMES));
     float2 cell=float2(frame%uint(ATLAS_COLUMNS),frame/uint(ATLAS_COLUMNS));

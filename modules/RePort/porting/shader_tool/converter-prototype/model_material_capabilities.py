@@ -88,8 +88,22 @@ def validate_model_shader_abi(report):
     )
 
 
+def drawn_by_the_game(material):
+    """Whether the game itself pairs this material with its shader set, as its own asset header (version 15, +88) says.
+
+    Season 3 has such programs without a variant for instances: cloak, and ropes, which take every draw from t61.
+    """
+    header, shader = material.get('nativeHeaderHex'), material.get('shaderSet')
+    if material.get('version') != 15 or not header or not shader:
+        return False
+    try:
+        return int.from_bytes(bytes.fromhex(header)[88:96], 'little') == int(str(shader), 16)
+    except ValueError:  # the shader set of a made material can be a path
+        return False
+
+
 def validate_model_material_capabilities(material, shader):
-    if str(material.get('shaderType', '')).lower() not in MODEL_FAMILIES:
+    if str(material.get('shaderType', '')).lower() not in MODEL_FAMILIES or drawn_by_the_game(material):
         return None
     shader = Path(shader)
     if not shader.is_file():

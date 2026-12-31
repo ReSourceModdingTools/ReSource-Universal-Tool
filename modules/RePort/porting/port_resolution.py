@@ -335,6 +335,32 @@ def _packed_materials(inventory, wanted):
     return candidates
 
 
+def installed_source_games(work='.'):
+    """The loose files in the archives of each source game on this PC. What is taken out of them lies below work."""
+    import universal_tf2port as tf2port
+    from weapons.source_files import SourceFiles
+
+    tools, profile = tf2port.Tools(), tf2port.load_profile()
+    for ident in dict.fromkeys(row['id'] for row in profile['sources'].values()):
+        if root := tf2port.find_source(profile, ident):
+            source = tf2port.Source(tools, profile, ident, root)
+            if not source.loose:
+                yield SourceFiles(tools, source, Path(work, ident))
+
+
+def installed_source_packages(rows):
+    """The archives of the source games on this PC that hold a file which these rows still miss."""
+    routes = {route['file'] for row in rows if row.get('missing_dependencies') for route in (row.get('_packaged_routes') or {}).values()}
+    if not routes:
+        return []
+    found = {}
+    for game in installed_source_games():
+        found.update({route: game.names[route][0] for route in routes - found.keys() if route in game.names})
+        if not routes - found.keys():
+            break
+    return sorted(set(found.values()))
+
+
 def mark_packaged_dependencies(rows, packages, rsx_exe, emit=None, cancel=None):
     """Take what the source packages hold off the missing list of each inspected row.
 
@@ -373,9 +399,9 @@ def mark_packaged_dependencies(rows, packages, rsx_exe, emit=None, cancel=None):
             continue
         row['missing_dependencies'] = [issue for issue in row['missing_dependencies'] if issue not in packaged]
         row['packaged_dependencies'] = sorted(packaged.values(), key=lambda item: item['name'])
-        count = len(packaged)
+        count, held = len(packaged), sorted({Path(item['package']).name for item in packaged.values()})
         row['note'] = row['note'].split(' Missing references: ')[0] + (
-            f' {count} {"file comes" if count == 1 else "files come"} from the source packages.')
+            f' {count} {"file comes" if count == 1 else "files come"} from {", ".join(held)}.')
         if row['missing_dependencies']:
             row['note'] += ' Missing references: ' + ', '.join(row['missing_dependencies'])
 
@@ -390,7 +416,7 @@ def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=
     for source in port_packages.tree_files(root):
         if source.suffix.casefold() != '.vmt':
             continue
-        for reference in port_materials.material_texture_references(source.read_text(encoding='utf-8-sig')):
+        for reference in port_materials.material_texture_references(port_materials.shown_text(source, root)):
             route = vmt_texture_route(reference)
             # As the converters look: below a materials folder or the root, never by the end of a name alone.
             available = local_textures[0].get(route.removeprefix('materials/')) or _local_lookup(local_textures, {route})

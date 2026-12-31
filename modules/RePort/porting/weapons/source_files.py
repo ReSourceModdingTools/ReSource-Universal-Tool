@@ -54,7 +54,8 @@ class SourceFiles:
                 with rut_scratch.TemporaryDirectory(prefix='export-', dir=self.work) as folder:
                     files = Path(folder) / 'files'
                     self.tools._json(['export', batch[0], *batch[1], '--no-auto-dependencies', '--out', files])
-                    for path in [p for p in files.rglob('*') if p.is_file() and p.parent != files]:
+                    # Beside the asset folders are the lists of the export, and the files that have no folder in the archive.
+                    for path in [p for p in files.rglob('*') if p.is_file() and (p.parent != files or p.name.casefold() in wanted)]:
                         target = self.work / path.relative_to(files)
                         target.parent.mkdir(parents=True, exist_ok=True)
                         rut_scratch.replace(path, target)

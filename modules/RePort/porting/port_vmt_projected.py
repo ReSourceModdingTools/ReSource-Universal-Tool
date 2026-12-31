@@ -11,8 +11,8 @@ from port_vmt_visual_math import BASE_SINKS, VisualMath
 CONTRACT = "rgdu-projected-impact-v1"
 PROFILE = "rgdu-projected-impact"
 WARNING = (
-    "Offline projected RGDU shader and texture contract. The projection host "
-    "must supply the scale, lifetime, fade and second pass. Live registration is unverified."
+    "This mark is projected onto a surface. Its size, its lifetime, its fade and its second pass "
+    "come from the decal that uses it. Not checked in the game."
 )
 COMPOSITION_NOTE = "Uses compatible unlit layer multiplication and additive scene blending."
 FLAGS = {
@@ -126,14 +126,14 @@ def convert_projected(source, destination, package_name, material_name, source_r
     from import_spline_vmt import vtf_to_dds
     from import_wld_decal import TARGET_BLEND, ZERO_LINKS
     from material_creator import save_project
-    from port_materials import _cancel, _texture_path, parse_vmt
+    from port_materials import _cancel, _texture_path, parse_vmt, shown_text
     from port_packages import asset_path_guid
     from port_vmt_visual_math import shader_defines
     from port_vtf_atlas import inspect_vtf_frames
     from windows_shader_compiler import compile_hlsl
 
     raw = source.read_bytes()
-    parsed = parse_vmt(raw.decode("utf-8-sig"))
+    parsed = parse_vmt(shown_text(source, source_root))
     params = inspect_projected(parsed)
     textures = {}
     source_textures = {}

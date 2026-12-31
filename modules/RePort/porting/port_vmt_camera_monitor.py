@@ -9,8 +9,8 @@ from port_vmt_visual_math import OPERATORS, references
 CONTRACT = "sknp-camera-monitor-v1"
 COOKIE = "RCT1"
 WARNING = (
-    "The camera monitor needs its resolved render-target SRV and valid draw marker. "
-    "The generated draw discards pixels if the render target is unavailable."
+    "This screen shows the picture of a camera in the running game. "
+    "It is not drawn while the game has no picture for it."
 )
 EDITOR_FIELDS = {"%tooltexture", "$mappingwidth", "$mappingheight"}
 DEAD_FIELDS = {
@@ -122,7 +122,7 @@ def convert_camera_monitor(source, destination, package_name, material_name, sou
     from port_vmt_proxies import write_wrapper
     from port_vtf_atlas import inspect_vtf_frames
 
-    parsed = materials.parse_vmt(source.read_text(encoding="utf-8-sig"))
+    parsed = materials.parse_vmt(materials.shown_text(source, source_root))
     params = inspect_camera_monitor(parsed)
     texture = materials._texture_path(source, parsed["values"]["$texture2"], source_root)
     info = inspect_vtf_frames(texture)

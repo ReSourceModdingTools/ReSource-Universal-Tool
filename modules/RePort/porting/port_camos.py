@@ -89,12 +89,11 @@ def _list_file(roots, explicit):
     if len(candidates) > 1:
         bodies = {hashlib.sha256(path.read_bytes()).digest() for path in candidates}
         if len(bodies) > 1:
-            raise ValueError('Multiple source camo registries; select --camo-list explicitly')
+            raise ValueError('The added files hold more than 1 camo list: ' + ', '.join(map(str, candidates)) + '. Keep only the one of this model.')
     if not candidates:
         raise FileNotFoundError(
-            'Camo-enabled models require their ordered source camo registry and DDS dependencies. Include '
-            'camo_skins.json/camo-list.json in the source exports, or select --camo-list. Camo order is never '
-            'guessed from filenames.'
+            'This model uses camos, and the list with their order is missing. Add the camo_skins.json or '
+            'camo-list.json of its game together with the camo textures.'
         )
     return candidates[0]
 

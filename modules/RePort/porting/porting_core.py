@@ -206,7 +206,7 @@ def material_name(relative):
     parts = []
     for raw in relative.replace('\\', '/').split('/'):
         value = re.sub('[^a-z0-9_]', '_', raw.casefold())
-        if not value or not value[0].isalpha():
+        if not value or not value[0].isalnum():
             value = 'asset_' + value
         if value != raw.casefold():
             value += '_' + hashlib.sha256(raw.encode()).hexdigest()[:8]
@@ -335,8 +335,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             return row
         if ext == '.vmt':
             import port_materials
-            profile = port_materials.inspect_material(
+            profile = port_materials.inspect_material_use(
                 path,
+                owned=bool(options.get('vmt_owned') or options.get('vmt_draw_family')),
                 source_root=root or infer_root(path),
                 policy=options.get('material_policy', 'compatible'),
                 draw_family=options.get('vmt_draw_family'),
@@ -371,7 +372,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
                     if not options.get('target_packages'):
                         row.update(
                             status='Needs dependency',
-                            note=row['note'] + ' Select the S3 common_early.rpak VGUI template.',
+                            _ready_note=row['note'],
+                            note=row['note'] + ' It is made from a panel material of Season 3. Set the Season 3 game folder, or add its '
+                                'common_early.rpak to the target packages.',
                         )
                     return row
                 if profile['profile'] == 'opaque-rigid-two-layer':
@@ -437,6 +440,7 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
                     action='Convert hologram',
                     status='Ready',
                     note=' '.join(profile.get('notes', [])),
+                    _vmt_draw_family=profile.get('draw_family') or 'sknp',
                 )
                 if profile.get('profile') in BASIC_MODEL_PROFILES:
                     row['source_version'] = 'Basic / model surface'
@@ -875,8 +879,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             families, colors = model_material_families[key], model_material_colors[key]
             family = next(iter(families)) if len(families) == 1 and families <= {'rgdp', 'rgdc', 'sknp'} else None
             color_stream = next(iter(colors)) if len(colors) == 1 else None
-            if (family, color_stream) != (own.get('vmt_draw_family'), own.get('vmt_vertex_color_stream')):
-                return [{**own, 'vmt_draw_family': family, 'vmt_vertex_color_stream': color_stream}]
+            if not own.get('vmt_owned') or (family, color_stream) != (own.get('vmt_draw_family'), own.get('vmt_vertex_color_stream')):
+                return [{**own, 'vmt_owned': True, 'vmt_draw_family': family, 'vmt_vertex_color_stream': color_stream}]
         elif ext == '.json' and len(model_material_families[key]) == 1:
             (family,) = model_material_families[key]
             if family in ('rgdc', 'sknp'):
@@ -969,6 +973,13 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
                 item['note'] += ' Missing references: ' + ', '.join(missing)
     from port_dependencies import classify_material_shader_context
     rows = classify_material_shader_context(rows, evidence=evidence)
+    if (options or {}).get('material_policy', 'compatible') == 'compatible' and not (options or {}).get('source_materials_only'):
+        from weapons.material_twins import use_game_materials
+        use_game_materials(rows)
+        for row in rows:
+            families = model_material_families.get(row['path'].casefold(), ()) if row['status'] == 'Unsupported' else ()
+            if len(families) == 1 and row['path'].casefold().endswith('.vmt'):
+                use_placeholder(row, *families)
     event(emit, f'Inspected {len(rows)} files. Review the queue before starting.')
     return rows
 
@@ -1299,6 +1310,25 @@ def convert_map_material(original, source, root, job, package, name, family, nor
     return 'Basic', f"No additional {original['shaderType']} to {family} shader route."
 
 
+def use_placeholder(row, family):
+    """A material without a conversion does not stop the model that uses it: the model shows a visible pattern in its place."""
+    row.update(
+        type='Material (VMT)',
+        target_version=f'Material v15 ({family.upper()})',
+        action='Placeholder material',
+        status='Ready',
+        _placeholder_reason=row['note'],
+        note='The model shows a pink and black pattern in the place of this material. ' + row['note'],
+        _fallback_materials=[(material_route_key(Path(row['path']).relative_to(row['_root']), ('.vmt',)), family)],
+    )
+
+
+def fallback_warning(row, route, family):
+    if reason := row.get('_placeholder_reason'):
+        return f'{route}: {reason} The model shows a pink and black pattern in its place.'
+    return f'{route}: no source material provider. Using the visible Basic {family} placeholder.'
+
+
 def apply_map_material_fallback(row, found, absent):
     """Only forgive direct slots absent from both local and packaged sources."""
     removed = set()
@@ -1311,7 +1341,20 @@ def apply_map_material_fallback(row, found, absent):
         row['missing_dependencies'] = [item for item in row['missing_dependencies'] if item not in removed]
 
 
-def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel, reads):
+def material_texture(row, reference, roots):
+    """(file, its asset folder) of a texture that a VMT names: from its own asset folder, else from the others."""
+    from port_materials import _texture_path
+    for root in dict.fromkeys((Path(row['_root']), *roots)):
+        try:
+            source = _texture_path(Path(row['path']), reference, root)
+        except ValueError:
+            continue
+        # It also looks beside the VMT, which can be in none of these folders.
+        return source, root if source.is_relative_to(root.resolve()) else infer_root(source)
+    return None
+
+
+def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel, reads, refusals):
     """Unify selected loose exports, then batch-fetch only absent dependencies."""
     import port_models, port_materials, port_resolution, port_packages
     models = [r for r in rows if r['action'] == 'Convert model']
@@ -1357,10 +1400,14 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         check_cancel(cancel)
         source = Path(row['path'])
         root = Path(row['_root'])
-        if fingerprint(source) != row.get('fingerprint'):
-            raise ValueError('Source changed; inspect again: ' + str(source))
         owners = row.get('_origin_ids') or [row['id']]
-        staged = copy(source, root, owners)
+        try:
+            if fingerprint(source) != row.get('fingerprint'):
+                raise ValueError('Source changed; inspect again: ' + str(source))
+            staged = copy(source, root, owners)
+        except Exception as error:
+            refusals.refuse(row, error)
+            continue
         selection_ids.setdefault(str(staged), set()).update(owners)
         if row['action'] == 'Convert model':
             model_paths.append(staged)
@@ -1370,6 +1417,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
             if identity not in root_evidence:
                 root_evidence[identity] = port_packages.load_source_evidence(root)
     discovery_cache = {}
+    models = refusals.wanted(models)
     for row, local in _discover_models(models, options, cancel, discovery_cache=discovery_cache):
         owner = row.get('_origin_ids') or [row['id']]
         for file in local['files']:
@@ -1386,17 +1434,13 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     for row in materials:
         if Path(row['path']).suffix.casefold() != '.vmt':
             continue
-        for reference in port_materials.material_texture_references(Path(row['path']).read_text(encoding='utf-8-sig')):
+        shown = port_materials.shown_vmt(row['path'], row['_root'])
+        if shown != Path(row['path']):
+            copy(shown, Path(row['_root']), row.get('_origin_ids') or [row['id']])
+        for reference in port_materials.material_texture_references(shown.read_text(encoding='utf-8-sig')):
             relative = Path(reference.replace('\\', '/')).with_suffix('.vtf').as_posix().casefold()
-            # _texture_path also checks the VMT's own materials ancestor.
-            # Keep the first root for that fallback, then exact providers in order.
-            for root in dict.fromkeys((texture_roots[0], *texture_providers.get(relative, ()))):
-                try:
-                    source = port_materials._texture_path(Path(row['path']), reference, root)
-                except ValueError:
-                    continue
-                copy(source, root, row.get('_origin_ids') or [row['id']])
-                break
+            if found := material_texture(row, reference, (*texture_roots[:1], *texture_providers.get(relative, ()))):
+                copy(*found, row.get('_origin_ids') or [row['id']])
     # Relocate each unique local export receipt only once after local discovery.
     for identity, items in root_evidence.items():
         root = Path(identity)
@@ -1452,7 +1496,9 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         found = model_results.get(str(source.resolve()))
         if found is None:  # The scan refused the staged copy: its row says why.
             notes = [row['note'] for row in prepared if row['path'] == str(source.resolve())]
-            raise ValueError(f'{model["path"]}: ' + ('; '.join(filter(None, notes)) or 'not found among the staged files'))
+            prepared = [row for row in prepared if row['path'] != str(source.resolve())]
+            refusals.refuse(model, ValueError('; '.join(filter(None, notes)) or 'not found among the staged files'))
+            continue
         direct_materials.update(real_name(file) for file in found['direct_materials'])
         owners = model.get('_origin_ids') or [model['id']]
         for file in [str(source), *found['files']]:
@@ -1497,7 +1543,32 @@ def leave_for_merge(run, active):
             rut_scratch.delete(path)
 
 
-def stage_native(rows, destination, package_name, emit, warnings=None, allow_external=False):
+def _unresolved(warning):
+    if warning.startswith(('Unresolved ', 'External GUID reference:')) and not re.fullmatch(
+        r'External GUID reference: 0x0+', warning
+    ):
+        return 'Unresolved dependency: ' + warning + '. Supply the asset or explicitly allow external dependencies.'
+    return None
+
+
+def _refused_natives(files, state, listed, allow_external):
+    """The files that cannot be packed, each with its reason."""
+    import manifest_core
+
+    refused = {}
+    if state['messages'] or manifest_core.problems(state):
+        for file in files:
+            alone = listed([file])
+            if reasons := [*alone['messages'], *manifest_core.problems(alone)]:
+                refused[file] = '\n'.join(reasons)
+    for entry in state['entries'] if not allow_external else ():
+        if reasons := list(filter(None, map(_unresolved, entry['warnings']))):
+            refused.setdefault(Path(entry['source']), '\n'.join(reasons))
+    return {file: refused[file] for file in files if file in refused}
+
+
+def stage_native(rows, destination, package_name, emit, warnings=None, allow_external=False, refuse=None):
+    """refuse(path, error) is told of each file that cannot be packed; without it the first one ends the staging."""
 
     import manifest_core
     projects = []
@@ -1506,10 +1577,24 @@ def stage_native(rows, destination, package_name, emit, warnings=None, allow_ext
         groups.setdefault(row['_root'], []).append(Path(row['path']))
     source_guids = {str(Path(r['path']).resolve()): r['_source_guid'] for r in rows if r.get('_source_guid')}
     for index, (root, files) in enumerate(groups.items()):
-        state = manifest_core.initial()
-        state.update(name=package_name, assetsDir=root, outputDir=str(destination / 'output'))
-        manifest_core.add(state, [str(p) for p in files])
-        manifest_core.discover(state)
+        def listed(files):
+            state = manifest_core.initial()
+            state.update(name=package_name, assetsDir=root, outputDir=str(destination / 'output'))
+            manifest_core.add(state, [str(p) for p in files])
+            manifest_core.discover(state)
+            return state
+
+        state = listed(files)
+        # What a refused file leaves unresolved in another one is found by the next look.
+        while refuse and (refused := _refused_natives(files, state, listed, allow_external)):
+            for file, reason in refused.items():
+                refuse(file, ValueError(reason))
+            files = [file for file in files if file not in refused]
+            if not files:
+                break
+            state = listed(files)
+        if not files:
+            continue
         for entry in state['entries']:
             if str(Path(entry['source']).resolve()) in source_guids:
                 entry['fields']['$guid'] = source_guids[str(Path(entry['source']).resolve())]
@@ -1531,16 +1616,8 @@ def stage_native(rows, destination, package_name, emit, warnings=None, allow_ext
                 if side.is_file():
                     safe_copy(side, root, stage)
             for warning in entry['warnings']:
-                if (
-                    not allow_external
-                    and (warning.startswith('Unresolved ') or warning.startswith('External GUID reference:'))
-                    and not re.fullmatch(r'External GUID reference: 0x0+', warning)
-                ):
-                    raise ValueError(
-                        'Unresolved dependency: '
-                        + warning
-                        + '. Supply the asset or explicitly allow external dependencies.'
-                    )
+                if not allow_external and (reason := _unresolved(warning)):
+                    raise ValueError(reason)
                 event(emit, warning)
                 if warnings is not None:
                     warnings.append(warning)
@@ -1768,6 +1845,7 @@ def _convert_material_row(index, row, job, options):
             source,
             row['_root'],
             options.get('material_policy', 'compatible'),
+            draw_family=row.get('_vmt_draw_family'),
             runtime_proxy_contract=row.get('_runtime_proxy_contract'),
         )
         if profile.get('profile') in BASIC_MODEL_PROFILES:
@@ -1791,6 +1869,7 @@ def _convert_material_row(index, row, job, options):
                 policy=options.get('material_policy', 'compatible'),
                 emit=emit,
                 cancel=cancel,
+                draw_family=row.get('_vmt_draw_family') or 'sknp',
                 runtime_proxy_contract=row.get('_runtime_proxy_contract'),
             )
             if port_materials.APPROXIMATION not in report['warnings']:
@@ -1798,17 +1877,23 @@ def _convert_material_row(index, row, job, options):
         append_material_receipt_warnings(report, job / 'material-conversion.json')
     elif row['action'] == 'Use target equivalent':
         import port_materials
-        original = json.loads(source.read_text(encoding='utf-8-sig'))
+        original = row.get('_target_name') or json.loads(source.read_text(encoding='utf-8-sig'))['name']
         template = row['_resolved_target']
-        port_materials.stage_target_material(template, job, f'port_material_{index}', emit=emit, cancel=cancel)
-        selected_route = (
-            Path(template['material_json']).relative_to(template['assets_root']).with_suffix('.rpak').as_posix()
+        port_materials.stage_target_material(
+            template, job, f'port_material_{index}', rename=row.get('_target_rename'), emit=emit, cancel=cancel
         )
-        report['warnings'].append(
-            'Used the explicitly selected target packages’ equivalent material for '
-            + original['name']
-            + '; original material appearance may differ.'
-        )
+        selected = Path(template['material_json']).relative_to(template['assets_root'])
+        if renamed := row.get('_target_rename'):
+            selected = port_materials.renamed_material(selected, renamed)
+        selected_route = selected.with_suffix('.rpak').as_posix()
+        if row.get('_source_material'):
+            body = json.loads((job / 'assets' / selected).read_text(encoding='utf-8-sig'))
+            if tuple(row['_source_size']) != (body['width'], body['height']):
+                raise ValueError(f'{source.name} shows only a part of {row["_source_material"]}. Only a whole image can be converted.')
+        else:
+            report['warnings'].append(
+                f'{original}: the Season 3 version of this material is used, which can look different.'
+            )
     elif row.get('_vmt_profile') == 'rgdu-projected-impact':
         from port_vmt_projected import convert_projected
         convert_projected(source, job, f'port_material_{index}', relative, Path(row['_root']), cancel=cancel)
@@ -1992,7 +2077,7 @@ def _model_worker(index, row, job, policy, cache):
         return port_models.convert_model(Path(row['path']), job, converted_before=row.get('converted_before', ()), **{**policy, **row.get('surfaces', {})})
 
 
-def _model_batch(active, run, options, keys, emit, cancel, finished=None):
+def _model_batch(active, run, options, keys, emit, cancel, finished=None, refuse=None):
     # Map props normally form hundreds of independent, single-model projects.
     # A process grant above one can serve independent single-model projects.
     # Each child still runs the original serial converter, never a nested pool.
@@ -2020,8 +2105,14 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
         with path.open('rb') as stream:
             if stream.read(8) not in (struct.pack('<4sI', b'IDST', v) for v in (48, 49, 52, 53)):
                 continue
-        libraries = resolve_libraries(path, absent=[])
-        key = keys.key(row, index, libraries=libraries)
+        try:
+            libraries = resolve_libraries(path, absent=[])
+            key = keys.key(row, index, libraries=libraries)
+        except Exception as error:
+            if not refuse:
+                raise
+            refuse(index, error)
+            continue
         if libraries:
             animated.append((index, row, key, sorted(set(libraries.values()))))
         else:
@@ -2032,7 +2123,7 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
     def batch(tasks):
         if len(tasks) < 4:
             return {}
-        return _project_batch(tasks, single, keys, emit, cancel, _model_worker, 'models', worker_limit=requested, finished=finished)
+        return _project_batch(tasks, single, keys, emit, cancel, _model_worker, 'models', worker_limit=requested, finished=finished, refuse=refuse)
 
     results = batch(tasks)
     # The first model in order that needs a library converts it, with every worker. The models after it only read
@@ -2059,7 +2150,13 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
                 **{**policy, **row.get('_surfaces', {})},
             )
 
-        results[index] = project(keys.cache, key, job, produce)
+        try:
+            results[index] = project(keys.cache, key, job, produce)
+        except Exception as error:
+            if not refuse:
+                raise
+            refuse(index, error)
+            continue  # the next model that needs these libraries converts them
         if finished:
             finished(index)
         owners.update((path, index) for path in libraries if path not in owners)
@@ -2080,17 +2177,22 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
     return results
 
 
-def _material_batch(active, run, options, keys, emit, cancel, finished=None):
+def _material_batch(active, run, options, keys, emit, cancel, finished=None, refuse=None):
     from port_jobs import MATERIALS
     tasks = []
     for index, row in enumerate(active):
         if row['action'] not in MATERIALS:
             continue
         check_cancel(cancel)
-        size = Path(row['path']).stat().st_size + sum(t['bytes'] for t in row.get('_preflight_texture_bindings', []))
-        tasks.append((index, row, run / f'job_{index:04d}', keys.key(row, index), size))
+        try:
+            size = Path(row['path']).stat().st_size + sum(t['bytes'] for t in row.get('_preflight_texture_bindings', []))
+            tasks.append((index, row, run / f'job_{index:04d}', keys.key(row, index), size))
+        except Exception as error:
+            if not refuse:
+                raise
+            refuse(index, error)
     policy = {'material_policy': options.get('material_policy', 'compatible')}
-    return _project_batch(tasks, policy, keys, emit, cancel, _material_worker, 'materials', finished=finished)
+    return _project_batch(tasks, policy, keys, emit, cancel, _material_worker, 'materials', finished=finished, refuse=refuse)
 
 
 def _source_roots(active):
@@ -2125,7 +2227,8 @@ def _in_background(scope, cancel, work):
     return pool.submit(copy_context().run, work, Stop()).result
 
 
-def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_limit=None, finished=None):
+def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_limit=None, finished=None, refuse=None):
+    """refuse(index, error) is told of each task that fails and the others go on; without it the first one ends the batch."""
     from port_jobs import project, material_groups, project_workers
     results = {}
     for workers, group in material_groups(tasks, worker_limit=worker_limit):
@@ -2157,7 +2260,13 @@ def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_l
                 try:
                     for done in futures.as_completed(pending):
                         check_cancel(cancel)
-                        results[pending[done]] = done.result()
+                        try:
+                            results[pending[done]] = done.result()
+                        except Exception as error:
+                            if not refuse:
+                                raise
+                            refuse(pending[done], error)
+                            continue
                         if finished:
                             finished(pending[done])
                         if len(results) % 25 == 0 or len(results) == len(tasks):
@@ -2205,10 +2314,18 @@ def _relink_bundle(task, links_by_frame, allow_external):
 
 
 def _relink_partition(tasks, links_by_frame, allow_external):
-    return [(index, _relink_bundle(task, links_by_frame, allow_external)) for index, task, _ in tasks]
+    """The result of each model, or the error that it ended with."""
+    results = []
+    for index, task, _ in tasks:
+        try:
+            results.append((index, _relink_bundle(task, links_by_frame, allow_external)))
+        except Exception as error:
+            results.append((index, error))
+    return results
 
 
-def _relink_models(models, material_links, frame_material_links, options, report, emit, cancel):
+def _relink_models(models, material_links, frame_material_links, options, report, emit, cancel, refuse=None):
+    """refuse(place, error) is told of each model that cannot be linked; without it the first one ends the port."""
     if not models:
         return
     import port_models
@@ -2248,9 +2365,9 @@ def _relink_models(models, material_links, frame_material_links, options, report
     results = {}
     for workers, group in material_groups(tasks, worker_limit=limit):
         if workers == 1:
-            for index, task, _ in group:
+            for item in group:
                 check_cancel(cancel)
-                results[index] = _relink_bundle(task, links_by_frame, allow_external)
+                results.update(_relink_partition([item], links_by_frame, allow_external))
             continue
         # Balance whole bundles by size. Serialize the validated mapping once
         # per partition rather than hundreds of times for individual props.
@@ -2270,6 +2387,11 @@ def _relink_models(models, material_links, frame_material_links, options, report
                 for future in pending:
                     future.cancel()
     for index, (source, _) in enumerate(models):
+        if isinstance(error := results.get(index), Exception):
+            if not refuse:
+                raise error
+            refuse(index, error)
+            continue
         for linked in results.get(index, ()):
             report.setdefault('material_links', []).append(linked)
             if linked.get('unresolved'):
@@ -2289,10 +2411,10 @@ def run_port(rows, options, emit=None, cancel=None):
         raise ValueError('Unsupported target.')
     if not rows:
         raise ValueError('Choose assets first.')
-    from port_dependencies import ensure_dependencies_ready
-    ensure_dependencies_ready([r for r in rows if str(r.get('status', '')).lower() != 'ready'], options, emit)
-    if any(str(r.get('status', '')).lower() != 'ready' for r in rows):
-        raise ValueError('Remove unsupported rows or resolve their dependencies before porting.')
+    from port_refusals import Refusals
+    refusals = Refusals(rows, emit, cancel)
+    rows = refusals.ready(rows)
+    refusals.none_left(options, emit)
     name = options.get('package_name', 'ported_assets')
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}', name):
         raise ValueError(
@@ -2358,8 +2480,8 @@ def run_port(rows, options, emit=None, cancel=None):
         if options.get('model_backend') != 'serial':
             start_workers(len(rows), WORKER_MODULES)
         emit({'kind': 'stage', 'stage': 'inspect', 'count': len(rows)})
-        for row in rows:
-            check_cancel(cancel)
+
+        def take_in(row):
             work = 'export and inspect' if '_request' in row else 'check'
             with rut_job_log.item('input', row['path'], counted=True, text=work):
                 if '_request' in row:
@@ -2412,27 +2534,31 @@ def run_port(rows, options, emit=None, cancel=None):
                             'Export contains unsupported conversion inputs:\n'
                             + '\n'.join(r['path'] + ': ' + r['note'] for r in bad)
                         )
-                    expanded.extend(found)
-                else:
-                    if fingerprint(Path(row['path'])) != row.get('fingerprint'):
-                        raise ValueError('Source changed since inspection; inspect again: ' + row['path'])
-                    expanded.append(row)
+                    for made in found:
+                        made['_origin_ids'] = [row['id']]
+                    return found
+                if fingerprint(Path(row['path'])) != row.get('fingerprint'):
+                    raise ValueError('Source changed since inspection; inspect again: ' + row['path'])
+                return [row]
+
+        for row in rows:
+            check_cancel(cancel)
+            try:
+                expanded.extend(take_in(row))
+            except Exception as error:
+                refusals.refuse(row, error)
+        refusals.none_left(options, emit)
         emit({'kind': 'stage', 'stage': 'dependencies', 'count': len(expanded)})
         expanded = prepare_model_dependencies(
-            expanded, run, target, dependencies, options, emit, cancel, reads
+            expanded, run, target, dependencies, options, emit, cancel, reads, refusals
         )
+        expanded = refusals.ready(refusals.wanted(expanded))
+        refusals.none_left(options, emit)
         for row in expanded:
-            for route, family in row.get('_fallback_materials', []):
+            for route, family in row.get('_fallback_materials', []) if row['action'] != 'Placeholder material' else ():
                 warning = f"{row['path']} missing material {route} in supplied sources. Using Basic {family} defaults."
                 report['warnings'].append(warning)
                 event(emit, 'Warning: ' + warning)
-        ensure_dependencies_ready(expanded, options, emit)
-        bad = [row for row in expanded if row['status'] != 'Ready']
-        if bad:
-            raise ValueError(
-                'Resolved source dependencies need unsupported conversions:\n'
-                + '\n'.join(row['path'] + ': ' + row['note'] for row in bad)
-            )
         # Re-check every source, and retain ReSource ReSearch source-version evidence only when
         # explicitly provided by the selected package, never from the filename.
         from port_preflight import deduplicate_conversion_rows
@@ -2443,19 +2569,25 @@ def run_port(rows, options, emit=None, cancel=None):
         event(emit, 'Pre-conversion deduplication plan is complete; beginning only the retained jobs.')
         if not active:
             raise ValueError('The selection contains companions only; select their owning assets.')
-        missing = [str(value) for row in active for value in row.get('missing_dependencies', [])]
-        if missing:
-            raise ValueError(
-                'Required material dependencies are missing. Supply them under the selected asset root, or explicitly '
-                'allow external dependencies:\n'
-                + '\n'.join(missing)
-            )
+        # 1 job stands for its duplicates, so what stops it stops all of them.
+        kept, belongs = {row['id']: row for row in active}, {row['id']: row for row in expanded}
+        for alias in preflight.get('duplicate_rows', []):
+            keeper, double = kept.get(alias['to_id']), belongs.get(alias['from_id'])
+            if keeper and double:
+                keeper['_origin_ids'] = sorted({
+                    *(keeper.get('_origin_ids') or [keeper['id']]), *(double.get('_origin_ids') or [double['id']])
+                })
         planned_dds = _plan_shared_dds(active, cancel) if scoped_cache else []
         preflight['planned_dds_assets'] = planned_dds
         (run / 'preflight-deduplication.json').write_text(json.dumps(preflight, indent=2) + '\n')
         for alias in preflight.get('duplicate_rows', []):
             if alias.get('from_id'):
                 emit({'kind': 'asset', 'id': alias['from_id'], 'status': 'Shared'})
+        if any(row.get('_source_material') for row in active):
+            from weapons.material_twins import convert_source_materials
+            convert_source_materials(active, run / 'source_materials', refusals.refuse)
+            active = refusals.wanted(active)
+            refusals.none_left(options, emit)
         # Resolve required target templates before any model/material converter.
         target_failures = []
         import port_materials
@@ -2465,6 +2597,9 @@ def run_port(rows, options, emit=None, cancel=None):
                 if row.get('_vmt_profile') == 'rgdu-vgui-two-layer':
                     requests.append((row, 'rgdu', row['_vgui_template'], None))
                 elif row['action'] == 'Use target equivalent':
+                    if row.get('_target_name'):
+                        requests.append((row, row['_target_family'], row['_target_name'], None))
+                        continue
                     original = json.loads(Path(row['path']).read_text(encoding='utf-8-sig'))
                     family = row.get('_owner_family')
                     if not family:
@@ -2482,8 +2617,13 @@ def run_port(rows, options, emit=None, cancel=None):
                     )
                 )
         if requests:
+            packages = {*options.get('target_packages', [])}
+            if held := {row['_target_guid']: row['_target_package'] for row, *_ in requests if row.get('_target_package')}:
+                from weapons.material_twins import installed
+
+                packages.update(installed().with_dependencies(sorted({*held.values()}), held))
             parameters = (
-                options.get('target_packages', []),
+                sorted(packages),
                 dependencies.get('rsx'),
                 run / 'target_cache',
                 emit,
@@ -2492,7 +2632,11 @@ def run_port(rows, options, emit=None, cancel=None):
             try:
                 report_data = port_materials._report(*parameters)
                 index = port_materials.prepare_templates(
-                    {(family, material_name) for _, family, material_name, _ in requests}, report_data, emit, cancel
+                    {(family, material_name) for _, family, material_name, _ in requests},
+                    report_data,
+                    dependencies.get('rsx'),
+                    emit,
+                    cancel,
                 )
             except (OSError, ValueError, RuntimeError, KeyError) as error:
                 for row in [r[0] for r in requests]:
@@ -2527,7 +2671,9 @@ def run_port(rows, options, emit=None, cancel=None):
                     missing_dependencies=['Required target material/shader template: ' + str(error)],
                 )
                 target_failures.append(blocked)
-        ensure_dependencies_ready(target_failures, options, emit)
+        refusals.ready(target_failures)
+        active = refusals.wanted(active)
+        refusals.none_left(options, emit)
         projects = []
         native = []
         converted_models = []
@@ -2625,17 +2771,21 @@ def run_port(rows, options, emit=None, cancel=None):
             emit({'kind': 'progress', 'value': 5 + 65 * len(completed) / len(active)})
         emit({'kind': 'stage', 'stage': 'convert', 'count': len(active)})
         _collision_surfaces(active, options, run / 'surfaces', rows)
+
+        def refuse(index, error):
+            refusals.refuse(active[index], error)
+
         # A model needs no converted material: its material links are written after both batches.
         models = _in_background(
-            scope, cancel, lambda stop: _model_batch(active, run, options, keys, emit, stop, finished)
+            scope, cancel, lambda stop: _model_batch(active, run, options, keys, emit, stop, finished, refuse)
         )
-        materials = _material_batch(active, run, options, keys, emit, cancel, finished)
+        materials = _material_batch(active, run, options, keys, emit, cancel, finished, refuse)
         model_results = models()
-        fallbacks = {}
+        fallbacks, placeholders = {}, []
         # Source hashes are independent streaming reads; hash them concurrently.
         source_digests = list(_ordered_io(lambda row: port_packages._sha256(row['path']), active, cancel=cancel))
-        for index, row in enumerate(active):
-            check_cancel(cancel)
+
+        def assemble(index, row):
             source = Path(row['path'])
             job = run / f'job_{index:04d}'
             source_digest = source_digests[index]
@@ -2661,7 +2811,7 @@ def run_port(rows, options, emit=None, cancel=None):
                     if family not in fallbacks:
                         from port_vmt_basic_model import missing_model_material
                         manifest, fallbacks[family] = missing_model_material(run, family)
-                        projects.append(manifest)
+                        placeholders.append(manifest)
                     link = fallbacks[family]
                 else:
                     manifest = job / 'build.json'
@@ -2706,6 +2856,8 @@ def run_port(rows, options, emit=None, cancel=None):
                 register_material_links(
                     aliases, link, row.get('_source_guid'), frame=row.get('_material_frame_encoding', 'packed')
                 )
+            elif row['action'] == 'Placeholder material':
+                pass  # 1 placeholder serves all of a family. It is made after the last conversion.
             elif row['action'] == 'Convert shader':
                 from convert_shader import convert_shader
 
@@ -2785,30 +2937,60 @@ def run_port(rows, options, emit=None, cancel=None):
                 report['assets'][-1]['job_cache_hit'] = hit
                 report['job_cache_hits' if hit else 'job_cache_misses'] += 1
             finished(index)
+
+        kept_projects, kept_native, kept_models = [], [], []
+        for index, row in enumerate(active):
+            check_cancel(cancel)
+            if not refusals.wants(row):
+                continue
+            projects, native, before = [], [], len(converted_models)
+            try:
+                assemble(index, row)
+                if any(made['status'] != 'Ready' for made in native if made['action'] != 'Companion'):
+                    raise ValueError('A converted output failed structural inspection.')
+            except Exception as error:
+                del converted_models[before:]
+                refuse(index, error)
+                continue
+            kept_projects += [(row, made) for made in projects]
+            kept_native += [(row, made) for made in native if made['action'] != 'Companion']
+            kept_models += [(row, made) for made in converted_models[before:]]
+
+        def still_wanted(made):
+            return [(row, value) for row, value in made if refusals.wants(row)]
+
+        active = refusals.wanted(active)
+        refusals.none_left(options, emit)
         event(emit, f"job_cache_hits={report['job_cache_hits']} job_cache_misses={report['job_cache_misses']}")
-        native = [r for r in native if r['action'] != 'Companion']
-        if any(r['status'] != 'Ready' for r in native):
-            raise ValueError('A converted output failed structural inspection.')
-        if native:
-            projects.extend(
-                stage_native(native, run, name, emit, report['warnings'], options.get('allow_external', False))
-            )
-        check_cancel(cancel)
         # A null or external GUID cannot survive private map isolation. Share
         # a real Basic material within each compatible vertex family.
         for row in active:
             for route, family in row.get('_fallback_materials', []):
                 from port_vmt_basic_model import missing_model_material
-                warning = f'{route}: no source material provider. Using the visible Basic {family} placeholder.'
+                warning = fallback_warning(row, route, family)
                 report['warnings'].append(warning)
                 report.setdefault('material_fallbacks', []).append(dict(material=route, family=family, reason=warning))
                 event(emit, 'Warning: ' + warning)
                 if family not in fallbacks:
                     manifest, link = missing_model_material(run, family)
-                    projects.append(manifest)
+                    placeholders.append(manifest)
                     fallbacks[family] = link
                 register_material_links([route], fallbacks[family])
-        _relink_models(converted_models, material_links, frame_material_links, options, report, emit, cancel)
+        kept_models = still_wanted(kept_models)
+        _relink_models(
+            [made for _, made in kept_models], material_links, frame_material_links, options, report, emit, cancel,
+            lambda place, error: refusals.refuse(kept_models[place][0], error),
+        )
+        kept_native = still_wanted(kept_native)
+        belongs = {Path(made['path']): row for row, made in kept_native}
+        natives = stage_native(
+            [made for _, made in kept_native], run, name, emit, report['warnings'], options.get('allow_external', False),
+            lambda path, error: refusals.refuse(belongs[path], error),
+        )
+        check_cancel(cancel)
+        active = refusals.wanted(active)
+        refusals.none_left(options, emit)
+        projects = [made for _, made in still_wanted(kept_projects)] + natives + placeholders
         # Which of 2 identical textures stays depends on what else is here. A merge of several projects decides that once for
         # all of them: when each decided for itself, 1 material could name another texture in each project.
         manifest, data = merge_projects(
@@ -2923,7 +3105,13 @@ def run_port(rows, options, emit=None, cancel=None):
                     report['warnings'].append(text)
                 else:
                     event(emit, text)
-        report.update(status='complete', validation='passed', manifest=str(manifest), asset_count=len(data['files']))
+        report.update(
+            status='partial' if refusals.failed else 'complete',
+            validation='passed',
+            manifest=str(manifest),
+            asset_count=len(data['files']),
+            failed=list(refusals.failed.values()),
+        )
         report['warnings'] = list(dict.fromkeys(report['warnings']))
         for warning in report['warnings']:
             event(emit, 'Warning: ' + warning)
@@ -2932,6 +3120,10 @@ def run_port(rows, options, emit=None, cancel=None):
             'Port complete. '
             + ('RPAK validation passed.' if options.get('pack') else 'Loose assets and build manifest validated.'),
         )
+        if refusals.failed:
+            event(emit, f'{refusals.left()} of {len(refusals.paths)} assets ported. Not ported:')
+            for item in refusals.failed.values():
+                event(emit, f'{item["path"]}: {item["reason"]}')
         emit({'kind': 'progress', 'value': 100})
         return report
     except Exception as error:

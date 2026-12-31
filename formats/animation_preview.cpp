@@ -158,6 +158,13 @@ unsigned sequence_weight_bones(View v, unsigned rig_bones)
         return rig_bones;
     return unsigned(std::min<U>(modifiers ? span : room, UINT32_MAX));
 }
+// A rate of 0 is a still: the game takes a duration of 0 for it and never moves its cycle on (Studio_Duration, 1401d6100).
+void set_clip_timing(AnimationInfo &info, const char *fault)
+{
+    if (info.fps < 0 || info.fps > 10000 || !info.frames || info.frames > 1000000)
+        bad(fault);
+    info.duration = info.fps > 0 ? (info.frames - 1) / double(info.fps) : 0;
+}
 Descriptor describe(View v, unsigned blend, unsigned rig_bones = 0)
 {
     v.require(0, 208);
@@ -189,9 +196,7 @@ Descriptor describe(View v, unsigned blend, unsigned rig_bones = 0)
     d.flags = v.u32(d.anim + 12);
     d.info.animation_flags = d.flags;
     d.info.frames = v.u32(d.anim + 16);
-    if (d.info.fps <= 0 || d.info.fps > 10000 || !d.info.frames || d.info.frames > 1000000)
-        bad("invalid frame count or rate");
-    d.info.duration = (d.info.frames - 1) / double(d.info.fps);
+    set_clip_timing(d.info, "invalid frame count or rate");
     d.info.delta = (d.flags & 4) != 0;
     d.movement_count = v.u32(d.anim + 20);
     if (d.movement_count)
@@ -250,9 +255,7 @@ Descriptor describe_studio(View v, unsigned sequence, unsigned blend)
     d.info.animation_flags = d.flags;
     d.info.frames = v.u32(d.anim + 16);
     d.info.delta = (d.flags & 4) != 0;
-    if (d.info.fps <= 0 || d.info.fps > 10000 || !d.info.frames || d.info.frames > 1000000)
-        bad("invalid embedded animation frame count/rate");
-    d.info.duration = (d.info.frames - 1) / double(d.info.fps);
+    set_clip_timing(d.info, "invalid embedded animation frame count/rate");
     d.movement_count = v.u32(d.anim + 20);
     if (d.movement_count)
     {
@@ -442,9 +445,7 @@ Descriptor describe_profiled(const SequenceBuffers &data, unsigned blend)
         d.flags = v.u32(d.anim + 4);
         d.info.animation_flags = d.flags;
         d.info.frames = v.u32(d.anim + 8);
-        if (d.info.fps <= 0 || d.info.fps > 10000 || !d.info.frames || d.info.frames > 1000000)
-            bad("compact native frame count/rate exceeds profile");
-        d.info.duration = (d.info.frames - 1) / double(d.info.fps);
+        set_clip_timing(d.info, "compact native frame count/rate exceeds profile");
         d.info.delta = (d.flags & 4) != 0;
         if ((d.flags & 0x40000) && v.u16(d.anim + 14))
             d.movement = compact_relative(v, d.anim, d.anim + 14);
@@ -554,6 +555,16 @@ std::vector<std::string> animation_flag_names(std::uint32_t flags)
             out.emplace_back(text);
         }
     return out;
+}
+unsigned shown_frames(const AnimationInfo &info)
+{
+    if (!info.frames || !std::isfinite(info.fps) || info.fps < 0)
+        bad("invalid frame count or rate");
+    return info.fps > 0 ? info.frames : 1;
+}
+double shown_frame_time(const AnimationInfo &info, std::size_t frame)
+{
+    return info.fps > 0 ? double(frame) / info.fps : 0;
 }
 const AnimationInfo &animation_info(const AnimationClip &clip)
 {

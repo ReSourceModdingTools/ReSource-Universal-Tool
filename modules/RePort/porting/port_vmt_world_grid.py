@@ -9,6 +9,7 @@ import sys
 from rut_scratch import TemporaryDirectory
 
 from port_materials import (
+    shown_text,
     D3D11_CULL_BACK,
     D3D11_CULL_NONE,
     _cancel,
@@ -107,7 +108,7 @@ def convert_world_grid(
 
     source, destination = Path(source).resolve(), Path(destination).resolve()
     material_name = _safe_name(material_name)
-    parsed = parse_vmt(source.read_text(encoding='utf-8-sig'))
+    parsed = parse_vmt(shown_text(source, source_root))
     parameters = inspect_world_grid(parsed)
     base = _texture_path(source, parsed['values']['$basetexture'], source_root)
     secondary = _texture_path(source, parsed['values']['$texture2'], source_root)

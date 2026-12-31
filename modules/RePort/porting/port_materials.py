@@ -49,9 +49,8 @@ TEXTURE_KEYS = {
     '$flowmap',
 }
 APPROXIMATION = (
-    'Generated VMT proxy shader: AnimatedTexture and TextureScroll use source parameters and original textures. '
-    'UniformNoise uses deterministic temporal GPU noise instead of the original per-bind random stream; '
-    'the S3 layer rendering remains a compatible approximation.'
+    'A new shader is made for this material. AnimatedTexture and TextureScroll use the values and the textures of the source. '
+    'UniformNoise flickers with a fixed random pattern, not with the same random numbers as in the source game.'
 )
 
 
@@ -210,7 +209,7 @@ def inspect_material(
     from port_vmt_declared import declared
 
     try:
-        parsed = parse_vmt(Path(path).read_text(encoding='utf-8-sig'))
+        parsed = parse_vmt(shown_text(path, source_root))
     except (OSError, ValueError, UnicodeError) as error:
         return {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': [], 'error': str(error)}
     context = {'draw_family': draw_family, 'vertex_color_stream': vertex_color_stream}
@@ -229,6 +228,146 @@ def inspect_material(
         if second['error'] != result['error']:
             result['error'] += ' As declared: ' + second['error']
     return result
+
+
+# What a material can be made for, as the window says it.
+USES = {
+    'sknp': 'models with a skeleton',
+    'rgdp': 'models without a skeleton',
+    'rgdc': 'models without a skeleton that have full vertex colors',
+    'rgdu': 'flat panels and marks',
+}
+
+
+def _live_inputs(parsed):
+    """The runtime inputs that this material's own proxies and textures ask for, in the order to try them."""
+    from port_vmt_bound_proxies import PROXY_NAMES
+    from port_vmt_camera_monitor import CONTRACT as CAMERA, uses_camera_target
+    from port_vmt_damage_arrow import CONTRACT as DAMAGE_ARROW, is_damage_arrow
+    from port_vmt_projected import CONTRACT as PROJECTED, is_projected_candidate
+    from port_vmt_vgui import SCRIPT_UV_CONTRACT
+
+    names = {proxy['name'].casefold() for proxy in parsed['proxies']}
+    found = [CAMERA] if uses_camera_target(parsed) else []
+    found += [DAMAGE_ARROW] if is_damage_arrow(parsed) else []
+    found += [PROJECTED] if is_projected_candidate(parsed) else []
+    found += [SCRIPT_UV_CONTRACT] if 'scriptmodify' in names else []
+    return found + [contract for contract, inputs in PROXY_NAMES.items() if inputs & names]
+
+
+def subrect(path):
+    """(material, x, y, width, height) that a Subrect cuts out of another material, or None for all other materials."""
+    try:
+        parsed = parse_vmt(Path(path).read_text(encoding='utf-8-sig'))
+        if parsed['shader'] != 'subrect':
+            return None
+        values = parsed['values']
+        place = [int(float(n)) for key in ('$pos', '$size') for n in values[key].split()]
+        return (re.sub(r'[\\/]+', '/', values['$material']).casefold(), *place) if len(place) == 4 else None
+    except (OSError, KeyError, ValueError, UnicodeError):
+        return None
+
+
+def shown_vmt(path, source_root=None):
+    """The VMT that says what this one draws: the page beside it for a Subrect that shows all of the page, else itself."""
+    cut = subrect(path)
+    if not cut or cut[1:3] != (0, 0):
+        return Path(path)
+    try:
+        page = _source_file(path, cut[0], '.vmt', source_root)
+        base = parse_vmt(page.read_text(encoding='utf-8-sig'))['values']['$basetexture']
+    except (OSError, KeyError, ValueError, UnicodeError):
+        return Path(path)
+    try:
+        size = _vtf_size(_source_file(path, base, '.vtf', source_root))
+    except (OSError, ValueError):
+        return page  # Its image is still in a package. The conversion comes back here with it.
+    return page if size == cut[3:] else Path(path)
+
+
+def beside(path, material):
+    """The VMT of this name in the source files that this VMT is part of, or None."""
+    try:
+        return _source_file(path, material, '.vmt')
+    except ValueError:
+        return None
+
+
+def mark_note(path):
+    """What the port of a mark cannot hold: the game finds no value of its own in a material from a package."""
+    try:
+        values = parse_vmt(Path(path).read_text(encoding='utf-8-sig'))['values']
+        scale, change = (float(values.get(key, 0)) for key in ('$decalscale', '$decalscalevariation'))
+    except (OSError, ValueError, UnicodeError):
+        return ''
+    if not scale:
+        return ''
+    return (f'Its size as a mark (scale {scale:g}' + (f', changing by {change:g}' if change else '')
+            + ') is no part of a Season 3 material. Set it where the mark is placed.')
+
+
+def _vtf_size(path):
+    with open(path, 'rb') as file:
+        return struct.unpack_from('<HH', file.read(20), 16)
+
+
+def shown_text(path, source_root=None, errors='strict'):
+    """The text of the VMT that says what this one draws."""
+    return shown_vmt(path, source_root).read_text(encoding='utf-8-sig', errors=errors)
+
+
+def inspect_material_use(path, source_root=None, policy='compatible', *, owned=True, **context):
+    """inspect_material() for a port that does not say what draws the material or which live inputs it has.
+
+    The material is tried as given first. Without an owner (owned=False) it is then tried for each kind of geometry that a
+    converter writes, and last with the live inputs that it names itself.
+    """
+    shown = shown_vmt(path, source_root)
+    if shown != Path(path):
+        for family in () if owned else ('rgdu', 'rgdp'):  # A Subrect is a mark, and a mark has no skeleton.
+            result = inspect_material(shown, source_root, policy, **{**context, 'draw_family': family})
+            if result['supported']:
+                result = _for_use(result, family, owned)
+                break
+        else:
+            result = inspect_material_use(shown, source_root, policy, owned=owned, **context)
+        result['notes'] = [f'It shows all of {shown.name}, whose image it takes.', *filter(None, [mark_note(path)]), *result['notes']]
+        return result
+    result = inspect_material(path, source_root, policy, **context)
+    if result['supported'] or policy != 'compatible' or context.get('runtime_proxy_contract') or 'parsed' not in result:
+        return result
+    given = context.get('draw_family')
+    families = [given]
+    if not owned:
+        families = list(USES)
+        parts = [part.casefold() for part in Path(path).parts]
+        if 'materials' in parts and 'vgui' in parts[parts.index('materials') + 1:][:1]:
+            families.sort(key='rgdu'.__ne__)  # The game looks up the materials of its panels below materials/vgui.
+    live = _live_inputs(result['parsed'])
+    for family in families:
+        for contract in (None, *live) if family == 'rgdu' else (None,):
+            if (family, contract) == (given, None):
+                continue
+            found = inspect_material(path, source_root, policy, **{**context, 'draw_family': family, 'runtime_proxy_contract': contract})
+            if found['supported']:
+                return _for_use(found, family, owned)
+    for contract in live:
+        found = inspect_material(path, source_root, policy, **{**context, 'runtime_proxy_contract': contract})
+        if found['supported']:
+            return _for_use(found, given, owned)
+    return result
+
+
+def _for_use(found, family, owned):
+    found['draw_family'] = found.get('draw_family') or family or 'sknp'
+    notes = []
+    if not owned:
+        notes.append(f'No added file uses this material, so it is made for {USES[found["draw_family"]]}. '
+                     'For another use, add the model that uses it.')
+    if found.get('runtime_proxy_contract'):
+        notes.append('Some of its values come from the running game. It is drawn only while they are sent to it.')
+    found['notes'] = [*notes, *found['notes']]
+    return found
 
 
 def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime_proxy_contract):
@@ -254,7 +393,7 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
         if uses_camera_target(parsed):
             _check(
                 runtime_proxy_contract == CONTRACT and draw_family in {None, 'sknp'},
-                'Camera monitor requires an SKNP draw and --runtime-proxy-contract sknp-camera-monitor-v1.',
+                'This screen shows a live camera image, which only a model with a skeleton can have here.',
             )
             _check(policy == 'compatible', 'Strict material policy requires exact native camera rendering.')
             parameters = inspect_camera_monitor(parsed)
@@ -272,7 +411,7 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
             from port_vmt_projected import COMPOSITION_NOTE, PROFILE, WARNING, inspect_projected, is_projected_candidate
 
             if is_projected_candidate(parsed):
-                _check(draw_family in {None, 'rgdu'}, 'The projected impact contract requires RGDU.')
+                _check(draw_family in {None, 'rgdu'}, 'An impact mark is projected onto surfaces and cannot be the material of a model.')
                 _check(policy == 'compatible', 'Strict material policy requires original projected pixel equivalence.')
                 parameters = inspect_projected(parsed)
                 result.update(
@@ -290,9 +429,9 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
         if is_damage_arrow(parsed):
             _check(
                 runtime_proxy_contract == damage_arrow_contract,
-                'Damage arrow callbacks require --runtime-proxy-contract sknp-damage-arrow-v1.',
+                'The color and opacity of this material come from the running game.',
             )
-            _check(draw_family in {None, 'sknp'}, 'Damage arrow animations require SKNP.')
+            _check(draw_family in {None, 'sknp'}, 'The damage arrow is converted only for a model with a skeleton.')
             _check(policy == 'compatible', 'Strict material policy requires native damage arrow pixel behavior.')
             parameters, binding = inspect_damage_arrow(parsed)
             result.update(
@@ -313,9 +452,9 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
             from dataclasses import asdict
 
             _check(runtime_proxy_contract in PROXY_NAMES, 'Unknown runtime proxy contract.')
-            _check(draw_family in {None, 'sknp'}, 'The runtime proxy contract requires SKNP.')
+            _check(draw_family in {None, 'sknp'}, 'Values from the running game reach only a model with a skeleton.')
             _check(policy == 'compatible', 'Strict material policy requires the native source pixel behavior.')
-            _check(recipe_matches('bound-proxies', parsed), 'The runtime proxy contract requires UnlitTwoTexture.')
+            _check(recipe_matches('bound-proxies', parsed), 'Values from the running game reach only an UnlitTwoTexture material.')
             parameters, binding = inspect_bound_proxies(parsed, runtime_proxy_contract)
             profile = (
                 'skinned-mesh-decal-proxy' if parameters.get('bound_lstar_heat') else 'generated-vmt-proxy-hologram'
@@ -333,8 +472,28 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
             return result
         from port_vmt_surface_model import PROFILE as LIT_SURFACE, SHADERS as LIT_SHADERS, inspect_surface
 
+        from port_vmt_vgui import is_panel_image
+
+        if draw_family == 'rgdu' and (is_panel_image(parsed) or parsed['shader'] not in {'basic', *LIT_SHADERS}):
+            from port_vmt_vgui import APPROXIMATION as VGUI_APPROXIMATION, IMAGE_NOTE, SCRIPT_UV_CONTRACT, inspect_vgui
+
+            _check(policy == 'compatible', 'Strict material policy requires original VGUI composite pixel equivalence.')
+            parameters = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
+            result.update(
+                supported=True,
+                profile='rgdu-vgui-two-layer',
+                parameters=parameters,
+                draw_family=draw_family,
+                notes=[IMAGE_NOTE if is_panel_image(parsed) else VGUI_APPROXIMATION],
+                required_texture_refs=_references(parsed),
+                template='vgui/damageindicator_3d' if parsed['values'].get('$additive') == '1' else 'vgui/btn_bg_over',
+            )
+            if isinstance(parameters, dict) and parameters.get('SCRIPT_UV'):
+                result['runtime_proxy_contract'] = SCRIPT_UV_CONTRACT
+            return result
         if parsed['shader'] in LIT_SHADERS:
             _check(policy == 'compatible', 'Strict material policy requires the original lit pixel behavior.')
+            _check(draw_family in {None, 'sknp', 'rgdp', 'rgdc'}, 'A lit material needs a model here, not a flat panel.')
             surface = inspect_surface(parsed)
             result.update(
                 supported=True,
@@ -358,23 +517,6 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
                 draw_family=draw_family or 'sknp',
                 required_texture_refs=_references(parsed),
             )
-            return result
-        if draw_family == 'rgdu':
-            from port_vmt_vgui import APPROXIMATION as VGUI_APPROXIMATION, SCRIPT_UV_CONTRACT, inspect_vgui
-
-            _check(policy == 'compatible', 'Strict material policy requires original VGUI composite pixel equivalence.')
-            parameters = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
-            result.update(
-                supported=True,
-                profile='rgdu-vgui-two-layer',
-                parameters=parameters,
-                draw_family=draw_family,
-                notes=[VGUI_APPROXIMATION],
-                required_texture_refs=_references(parsed),
-                template='vgui/damageindicator_3d' if parsed['values'].get('$additive') == '1' else 'vgui/btn_bg_over',
-            )
-            if isinstance(parameters, dict) and parameters.get('SCRIPT_UV'):
-                result['runtime_proxy_contract'] = SCRIPT_UV_CONTRACT
             return result
         if draw_family == 'wldu':
             from port_vmt_world_grid import WARNING, inspect_world_grid
@@ -505,10 +647,14 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
 
 
 def _texture_path(source, reference, source_root=None):
+    return _source_file(source, reference, '.vtf', source_root)
+
+
+def _source_file(source, reference, suffix, source_root=None):
     raw = reference.replace('\\', '/')
     path = PurePosixPath(raw)
     _check(raw and not path.is_absolute() and ':' not in raw and '..' not in path.parts, 'Unsafe VMT texture path.')
-    relative = Path(*path.parts).with_suffix('.vtf')
+    relative = Path(*path.parts).with_suffix(suffix)
     roots = []
     if source_root:
         roots.append(Path(source_root).resolve())
@@ -531,7 +677,7 @@ def missing_textures(source, source_root, chosen=()):
     chosen: the texture files that are selected with it, in any folder.
     """
     missing = {}
-    for reference in material_texture_references(Path(source).read_text(encoding='utf-8-sig', errors='surrogateescape')):
+    for reference in material_texture_references(shown_text(source, source_root, 'surrogateescape')):
         if reference.casefold().startswith('_rt_') or reference.casefold() == 'env_cubemap' or engine_texture(reference):
             continue
         try:
@@ -741,24 +887,23 @@ def _target_index(rows):
     return index
 
 
-def prepare_templates(requests, report, emit, cancel):
+def prepare_templates(requests, report, rsx_exe, emit, cancel):
     """Index the report once and stage the union before ranking candidates."""
     import port_packages
 
     rows, packages, cache = report
     index = _target_index(rows)
-    if hasattr(port_packages, 'extract_template_graphs'):
-        candidates = []
-        for family, name in requests:
-            candidates.extend(index.get((family, _canonical_material(name)), ()))
-        selections = {}
-        for row in candidates:
-            guid = int(str(row['guid']), 0)
-            export = cache / f'export_{guid:016x}'
-            if not export.exists():
-                selections[guid] = export
-        if selections:
-            port_packages.extract_template_graphs(packages, selections, emit, cancel)
+    candidates = []
+    for family, name in requests:
+        candidates.extend(index.get((family, _canonical_material(name)), ()))
+    selections = {}
+    for row in candidates:
+        guid = int(str(row['guid']), 0)
+        export = cache / f'export_{guid:016x}'
+        if not export.exists():
+            selections[guid] = export
+    if selections:
+        port_packages.extract_template_graphs(rsx_exe, packages, selections, emit, cancel)
     return index
 
 
@@ -812,6 +957,10 @@ def _report_by_guid(path, size, modified):
     return {int(str(row['guid']), 0): row for row in report['materials']}
 
 
+# What a Season 3 material can use, with the asset version of the game. txan holds the frames of an animated texture.
+NATIVE_GRAPH_VERSIONS = {'matl': 15, 'txtr': 8, 'shds': 11, 'shdr': 12, 'txan': 1}
+
+
 def _copy_native_graph(target_template, assets, exclude=(), cancel=None):
     """Copy proven native assets and retain GUID identity in exported JSON refs."""
     import port_packages
@@ -861,11 +1010,9 @@ def _copy_native_graph(target_template, assets, exclude=(), cancel=None):
         guid = int(str(metadata['guid']), 0)
         if guid in exclude:
             continue
-        _check(metadata['type'] in {'matl', 'txtr', 'shds', 'shdr'}, 'Unexpected native template dependency type.')
-        _check(
-            metadata['version'] == {'matl': 15, 'txtr': 8, 'shds': 11, 'shdr': 12}[metadata['type']],
-            'A native template dependency is not a matching S3 asset version.',
-        )
+        wanted = NATIVE_GRAPH_VERSIONS.get(metadata['type'])
+        _check(wanted is not None, f"The material uses an asset of the type {metadata['type']}, which has no place in a material.")
+        _check(metadata['version'] == wanted, 'A native template dependency is not a matching S3 asset version.')
         target = assets / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(file, target)
@@ -926,8 +1073,8 @@ def _write_build(destination, package_name, entries):
 
 
 @rut_job_log.tracked('material')
-def stage_target_material(target_template, destination, package_name, *, emit=None, cancel=None):
-    """Explicit compatible-policy target equivalent, with all exported deps."""
+def stage_target_material(target_template, destination, package_name, *, rename=None, emit=None, cancel=None):
+    """Explicit compatible-policy target equivalent, with all exported deps. rename: the name it gets instead of its own."""
     destination = Path(destination).resolve()
     _check(not destination.exists(), 'Choose a fresh native material output directory.')
     (destination / 'assets').mkdir(parents=True)
@@ -944,7 +1091,30 @@ def stage_target_material(target_template, destination, package_name, *, emit=No
     (destination / 'material-conversion.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
     if emit:
         emit({'kind': 'log', 'message': receipt['warning'], 'verbose': False})
+    if rename:
+        _rename_material(destination / 'assets', entries, template.relative_to(target_template['assets_root']), rename)
     return _write_build(destination, package_name, entries)
+
+
+def renamed_material(old, name):
+    """The file of a staged material under another name. The shader family stays the end of its file name."""
+    return Path('material', name + old.stem[old.stem.rindex('_'):] + old.suffix)
+
+
+def _rename_material(assets, entries, old, name):
+    """Give a staged material another name. Its GUID follows from the name."""
+    new = renamed_material(old, name)
+    (assets / new).parent.mkdir(parents=True, exist_ok=True)
+    body = json.loads((assets / old).read_text(encoding='utf-8-sig'))
+    (assets / old).unlink()
+    (assets / new).write_text(json.dumps({**body, 'name': name}, indent=2) + '\n', encoding='utf-8', newline='\n')
+    if (assets / old.with_suffix('.uber')).is_file():
+        (assets / old.with_suffix('.uber')).replace(assets / new.with_suffix('.uber'))
+    route = old.with_suffix('.rpak').as_posix()
+    for entry in entries:
+        if entry['_path'] == route:
+            entry.pop('$guid')
+            entry['_path'] = new.with_suffix('.rpak').as_posix()
 
 
 def _export_root(material):
@@ -1117,7 +1287,7 @@ def convert_material(
     atlas_route = 'texture/' + material_name + '_proxy_frames.rpak'
     # Native UnlitTwoTexture loads both layers with gamma-read flag 0x80000.
     # Keep encoded pixels intact and let the sRGB view decode before filtering.
-    # Only frames need an atlas, which has no smaller mips. 1 frame is bound as it is, with all of them.
+    # Frames become the layers of a texture array. 1 frame is bound as it is. Both keep all mips.
     noise_output = (assets / atlas_route).with_suffix('.dds')
     noise_info = inspect_vtf_frames(noise_texture)
     if noise_info['frames'] > 1:

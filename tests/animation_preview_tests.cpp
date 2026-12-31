@@ -1,4 +1,6 @@
 #include "formats/animation_preview.hpp"
+#include "formats/cast_export.hpp"
+#include "formats/rmax_export.hpp"
 #include <bit>
 #include <cmath>
 #include <iostream>
@@ -90,6 +92,37 @@ void test_animation_preview()
         check(std::abs(model.vertices[0].position[0] - 9) < 1e-5, "bind inverse skinning");
         check(std::abs(sample_animation(*clip, 1.25, true).local[0].position[0] - 8) < 1e-5, "loop clock");
         check(std::abs(sample_animation(*clip, 4, false).local[0].position[0] - 23) < 1e-5, "end clamp");
+    }
+    {
+        auto bytes = fixture();
+        f32(bytes, 224, 0);
+        auto clip = load_animation(bytes, skeleton);
+        check(animation_info(*clip).duration == 0, "a still of 0 frames per second lasts no time");
+        const auto first = sample_animation(*clip, 0, true).local[0].position;
+        check(sample_animation(*clip, 3, true).local[0].position == first &&
+                  sample_animation(*clip, 3, false).local[0].position == first,
+              "a still keeps its first frame");
+        BlenderTransferAsset still{"still", std::make_shared<ModelPreview>(skeleton), std::move(clip)};
+        auto moving = still;
+        moving.animation = load_animation(fixture(), skeleton);
+        const auto bytes_of = [](const ExportResult &result) { return result.files.at(0).bytes; };
+        const auto smd = bytes_of(export_blender_smd(still));
+        const std::string text(smd.begin(), smd.end());
+        check(text.find("time 0\n") != text.npos && text.find("time 1\n") == text.npos, "SMD holds the frame of a still");
+        check(bytes_of(export_blender_cast(still)).size() < bytes_of(export_blender_cast(moving)).size() &&
+                  bytes_of(export_blender_rmax(still)).size() < bytes_of(export_blender_rmax(moving)).size(),
+              "CAST and RMAX hold the frame of a still");
+        f32(bytes, 224, -1);
+        bool rejected = false;
+        try
+        {
+            load_animation(bytes, skeleton);
+        }
+        catch (const Error &)
+        {
+            rejected = true;
+        }
+        check(rejected, "a negative frame rate is refused");
     }
     {
         auto bytes = fixture();

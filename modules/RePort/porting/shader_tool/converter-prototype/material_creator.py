@@ -16,7 +16,7 @@ import dds_header
 from convert_reflection import inspect
 from shader_contract import binding_chunks
 
-ASSET_NAME = re.compile(r"[a-z][a-z0-9_]*(?:/[a-z][a-z0-9_]*)*\Z")
+ASSET_NAME = re.compile(r"[a-z0-9][a-z0-9_]*(?:/[a-z0-9][a-z0-9_]*)*\Z")  # Season 3 has names that start with a digit, too.
 GUID_NAME = re.compile(r"0x[0-9a-fA-F]{16}\Z")
 PACKAGE_NAME = re.compile(r"[a-z][a-z0-9_]{0,47}\Z")
 

@@ -299,7 +299,7 @@ def lift(source, folder, source_root, draw_family):
     import port_materials
 
     source, folder = Path(source), Path(folder)
-    parsed = port_materials.parse_vmt(source.read_text(encoding='utf-8-sig', errors='surrogateescape'))
+    parsed = port_materials.parse_vmt(port_materials.shown_text(source, source_root, 'surrogateescape'))
     profile = inspect_surface(parsed)
     family, shader = ('skn', 0) if draw_family == 'sknp' else ('fix', 1)
     guid = profile['shaders'][shader]

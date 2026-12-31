@@ -22,8 +22,8 @@ PROXY_NAMES = {
     CHARGE_RUNTIME_CONTRACT: frozenset({"weaponchargefraction"}),
 }
 RUNTIME_NOTE = (
-    "Compiled runtime proxy contract only. This SKNP material drops draws "
-    "until the caller binds verified per-draw samples. Live renderer binding is unverified."
+    "Values of this material come from the running game (the sight or the charge of the weapon). "
+    "It is drawn only while the game sends them. Not checked in the game."
 )
 
 
@@ -81,9 +81,9 @@ def inspect_bound_proxies(parsed, contract=RUNTIME_CONTRACT):
         output = fields.get("resultvar", "").casefold()
         if name in {"holosight", "weaponchargefraction", "lstarheatfraction"}:
             if name not in PROXY_NAMES[contract]:
-                raise ValueError("Alpha writer does not match the selected runtime proxy contract")
+                raise ValueError("The opacity of this material comes from another value of the running game than its model sends.")
             if alpha is not None or set(fields) != {"resultvar"} or output != "$alpha":
-                raise ValueError("Expected a single bound alpha writer")
+                raise ValueError("More than 1 value of the running game sets the opacity of this material.")
             alpha = name
         elif name == "holosightoffset":
             if (
@@ -141,7 +141,7 @@ def inspect_bound_proxies(parsed, contract=RUNTIME_CONTRACT):
             or remaining[0]["name"].casefold() != "texturescroll"
             or remaining[0]["values"].get("texturescrollvar", "").casefold() != "$texture2transform"
         ):
-            raise ValueError("L-STAR heat requires an additive SKNP model decal and its source scroll")
+            raise ValueError("The heat glow of the L-STAR is converted only for an additive layer with its scrolling texture.")
         params["bound_lstar_heat"] = True
     params["bound_proxy_writes"] = WRITE_ALPHA | (WRITE_TRANSLATION if offset else 0)
     return params, Binding(alpha, *(offset or (None, None)))

@@ -24,16 +24,16 @@ from vmt_recipe_registry import matches as recipe_matches
 HERE = Path(__file__).resolve().parent
 SHADERS = HERE / 'shader_tool' / 'converter-prototype'
 NOISE_WARNING = (
-    'UniformNoise is evaluated as deterministic temporal GPU noise at 60 Hz; '
-    'the source engine per-bind random-number sequence is not reproduced.'
+    'UniformNoise flickers with a fixed random pattern at 60 Hz, '
+    'not with the same random numbers as in the source game.'
 )
 GAUSSIAN_WARNING = (
-    'GaussianNoise uses deterministic 60 Hz Box-Muller sampling. '
-    'The source engine per-bind random-number sequence is not reproduced.'
+    'GaussianNoise flickers with a fixed random pattern at 60 Hz, '
+    'not with the same random numbers as in the source game.'
 )
 COMPOSITION_WARNING = (
-    'AnimatedTexture frame selection and TextureScroll parameters are translated; '
-    'the Respawn screen-square and layer compositing interpretation remains experimental.'
+    'The frames of AnimatedTexture and the speed of TextureScroll are taken over. '
+    'How the layers are mixed on the screen is close to the source game, not measured to be the same.'
 )
 
 
@@ -518,7 +518,7 @@ def inspect_proxies(
                 value = fields.get(field, default)
                 if value.startswith('$'):
                     if value.casefold() in program_variables:
-                        raise ValueError('Runtime-written TextureScroll controls require an explicit input contract.')
+                        raise ValueError('The running game sets the speed of a scrolling texture of this material.')
                     if value.casefold() not in values:
                         raise ValueError('TextureScroll references an undeclared variable: ' + value)
                     value = values[value.casefold()]
@@ -600,12 +600,12 @@ def inspect_proxies(
                 if fields['scriptfuncname'] == 'VMTCallback_HeatSinkGlow':
                     if draw_family != 'rgdp' or runtime_proxy_contract != 'beacon-heat-phase-v1':
                         raise ValueError(
-                            'Beacon heat-sink opacity requires RGDP and --runtime-proxy-contract beacon-heat-phase-v1.'
+                            'The glow of this heat sink comes from the running game, and is converted only for a model without a skeleton.'
                         )
                     visual.set_runtime_writer('$alpha')
                     result['heatsink_phase_input'] = True
                     result['warnings'].append(
-                        'Heat-sink opacity requires the replicated Beacon phase in PS b13. Unbound draws are discarded.'
+                        'The glow of the heat sink follows the Beacon of the running game. It is drawn only while the game sends that value.'
                     )
                     continue
             elif name == 'holosight':
@@ -688,7 +688,8 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
     columns = integer('columns', 1)
     rows = integer('rows', 1)
     frames = integer('frame_count', atlas_info.get('frames', 1))
-    if frames > columns * rows:
+    layered = bool(atlas_info.get('layers'))
+    if not layered and frames > columns * rows:
         raise ValueError('Atlas frames exceed its cells.')
     width = integer('atlas_width', columns)
     height = integer('atlas_height', rows)
@@ -721,7 +722,8 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
         'TINT_B': params['tint'][2],
         'ATLAS_COLUMNS': columns,
         'ATLAS_FRAMES': frames,
-        'ATLAS_STILL': int(frames == 1 and (frame_w, frame_h) == (width, height)),
+        'ATLAS_LAYERS': int(layered),
+        'ATLAS_STILL': int(not layered and frames == 1 and (frame_w, frame_h) == (width, height)),
         'FRAME_TEXELS_U': frame_w,
         'FRAME_TEXELS_V': frame_h,
         'FRAME_U': frame_w / width,
@@ -754,7 +756,7 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
         if (
             len(origin2) != 2
             or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in origin2)
-            or frames2 > cols * rows2
+            or not atlas_info.get('layers') and frames2 > cols * rows2
             or cols * cw > sw
             or rows2 * ch > sh
             or origin2[0] + fw > cw
@@ -762,6 +764,9 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
         ):
             raise ValueError('Invalid secondary atlas bounds.')
         defines.update(
+            SECONDARY_LAYERS=int(bool(atlas_info.get('layers'))),
+            SECONDARY_TEXELS_U=fw,
+            SECONDARY_TEXELS_V=fh,
             SECONDARY_ORIGIN_U=origin2[0] / sw,
             SECONDARY_ORIGIN_V=origin2[1] / sh,
             SECONDARY_FRAME_U=fw / sw,

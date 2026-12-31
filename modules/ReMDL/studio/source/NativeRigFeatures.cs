@@ -332,7 +332,9 @@ static partial class StudioCompiler
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < attachments.Length; i++)
         {
-            var attachment = attachments[i]; ValidateBoneName(attachment.Name);
+            var attachment = attachments[i];
+            // Shipped models have attachments without a name; this file, unlike a QC line, can hold them.
+            if (attachment.Name.Length != 0) ValidateBoneName(attachment.Name);
             // A repeated name is valid native data. The game takes the first one, and the rest keep their numbers.
             names.Add(attachment.Name);
             int bone = Array.FindIndex(asset.Bones,

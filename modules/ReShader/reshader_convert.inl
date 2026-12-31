@@ -34,11 +34,11 @@ ReShaderConverted reshader_converted(const ShaderJobView &v)
 {
     ReShaderConverted out;
     if (v.manifest.empty())
-        throw Error("The conversion report names no material for " + v.id + ". Convert it again.");
+        throw Error("RUT found no converted material for " + v.id + ". Convert it again.");
     J project;
     project.Parse(read(path_utf8(v.manifest)).c_str());
     if (project.HasParseError() || !project.IsObject() || !project.HasMember("files") || !project["files"].IsArray())
-        throw Error("Not a conversion project: " + v.manifest);
+        throw Error("The converted files cannot be read. Convert again. " + v.manifest);
     const auto assets = path_utf8(v.manifest).parent_path() / path_utf8(str(project, "assetsDir"));
     const auto file = [&](const std::string &route, const char *extension) {
         return path_text((assets / path_utf8(route)).replace_extension(extension), false);
@@ -50,11 +50,11 @@ ReShaderConverted reshader_converted(const ShaderJobView &v)
             break;
         }
     if (out.material.empty())
-        throw Error("The conversion of " + v.id + " has no material.");
+        throw Error("The conversion of " + v.id + " has no material. Convert it again, or see the log.");
     J material;
     material.Parse(read(path_utf8(out.material)).c_str());
     if (material.HasParseError() || !material.IsObject())
-        throw Error("Not a material: " + out.material);
+        throw Error("The converted material cannot be read. Convert again. " + out.material);
     out.type = str(material, "shaderType");
     const auto guid = str(material, "shaderSet");
     for (const auto &row : project["files"].GetArray())
@@ -71,7 +71,7 @@ void reshader_convert_use(State &s, ShaderWorkspace &w, const ShaderJobView &v)
 {
     const auto made = reshader_converted(v);
     if (made.shaderset.empty())
-        throw Error("The conversion of " + v.id + " has no shader set.");
+        throw Error("The conversion of " + v.id + " has no shader set. Convert it again, or see the log.");
     J report(rapidjson::kObjectType);
     auto &a = report.GetAllocator();
     shader_string(report, a, "shaderset", made.shaderset);
@@ -97,7 +97,7 @@ void reshader_convert_open(State &s, ShaderDesigner &d, ShaderWorkspace &w, cons
 {
     const auto made = reshader_converted(v);
     if (made.shaderset.empty())
-        throw Error("The conversion of " + v.id + " has no shader set.");
+        throw Error("The conversion of " + v.id + " has no shader set. Convert it again, or see the log.");
     const auto &families = sd::library().families;
     const auto family = std::find_if(families.begin(), families.end(),
                                      [&](const auto &f) { return lower(f.material_type) == lower(made.type); });

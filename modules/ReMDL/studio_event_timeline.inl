@@ -167,7 +167,7 @@ void studio_timeline_load(StudioEventTimeline &t, const std::string &path)
         doc.Parse<rapidjson::kParseCommentsFlag | rapidjson::kParseTrailingCommasFlag>(
             reinterpret_cast<const char *>(bytes.data()), bytes.size());
         if (doc.HasParseError() || !doc.IsArray())
-            throw Error("The events file is not a JSON list of events.");
+            throw Error("This file does not hold animation events. Choose a JSON file that is a list of events.");
         t.events.Swap(doc);
         studio_timeline_pair(t);
     }
@@ -198,7 +198,7 @@ void studio_timeline_save(StudioEventTimeline &t)
     if (!ec)
         fs::rename(draft, target, ec);
     if (ec)
-        t.error = "Could not save the events file: " + ec.message();
+        t.error = "The events file could not be saved. Check that it is not write-protected or open elsewhere. " + ec.message();
     else
         t.error.clear();
     t.stamp = fs::last_write_time(target, ec);
@@ -237,7 +237,7 @@ void studio_timeline_settings(StudioEventTimeline &t, const std::string &folder)
     }
     std::ranges::sort(t.settings, {}, &StudioWindowSetting::name);
     if (t.settings.empty())
-        t.error = "This folder has no exported animation window settings.";
+        t.error = "This folder has no animation window settings. Export them in ReSearch, then choose that folder.";
 }
 void studio_timeline_time(StudioEventTimeline &t, rapidjson::SizeType index, double value)
 {
@@ -376,7 +376,7 @@ void studio_event_timeline(const std::string &path)
         if (rsr::browse_icon(true))
             if (auto folder = pick(true); !folder.empty())
                 studio_timeline_settings(t, folder);
-        tip("Folder with settings exported by ReSearch");
+        tip("Choose the folder with the settings you exported in ReSearch");
         auto key = [](std::string_view s) {
             std::string k = lower(std::string(s));
             std::ranges::replace(k, '\\', '/');
@@ -411,9 +411,10 @@ void studio_event_timeline(const std::string &path)
             auto spaced = [](const std::string &s) { return s.empty() || s.find_first_of(" \t\r\n") != std::string::npos; };
             const auto options = w.name + " " + w.identifier + " " + w.settings;
             if (spaced(w.name) || spaced(w.identifier) || w.settings.empty())
-                t.error = "A window needs a name and an identifier without spaces, and a settings asset.";
+                t.error = "Not saved. Window and Identifier need text without spaces, and Settings cannot be empty.";
             else if (options.size() > 255)
-                t.error = "Event options hold 255 bytes, this window needs " + std::to_string(options.size()) + ".";
+                t.error = "Not saved. Window, Identifier and Settings together are " + std::to_string(options.size() - 255) +
+                          " letters too long. Shorten 1 of them.";
             else
             {
                 auto &pool = t.events.GetAllocator();

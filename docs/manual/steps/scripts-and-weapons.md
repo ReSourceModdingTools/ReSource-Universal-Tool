@@ -98,7 +98,7 @@ Find, create, copy and import weapons.
 8. **Create it.** Click Create. Cancel closes the field without creating anything.
 9. **Copy a weapon.** Click File, then Duplicate weapon. It copies the open weapon under a new name. This is the best way to start, because a working weapon already has the values the game needs.
 10. **Name the copy or cancel.** Click Cancel. Type a name and click Create to make the copy. You do not need one now, so click Cancel.
-11. **Import a TF|2 weapon.** Import TF|2 weapon in the File menu copies a weapon file into your workspace as a project. The original is not changed. If the open weapon came from a source folder, it copies that weapon and does not ask for a file.
+11. **Import a TF|2 weapon.** Import TF|2 weapon in the File menu copies a weapon file into your workspace. The original is not changed. You can also just change a weapon of the game: ReArmory then makes the copy for you and opens it. If the open weapon came from a source folder, it copies that weapon and does not ask for a file.
 
 ## ReArmory: weapon values
 

@@ -302,9 +302,10 @@ RSR_TUTORIAL("rearmory.weapons", "rearmory", "Weapons and workspaces", "Find, cr
         .on_click()
         .press("rearmory.name_cancel");
     weapon_step(t, "Import a TF|2 weapon",
-                "Import TF|2 weapon copies a weapon file into your workspace as a project. The original is not "
-                "changed. If the open weapon came from a source folder, it copies that weapon and does not ask for "
-                "a file. A real weapon file has many more values than this example.")
+                "Import TF|2 weapon copies a weapon file into your workspace. The original is not changed. If the "
+                "open weapon came from a source folder, it copies that weapon and does not ask for a file. You can "
+                "also just change a weapon of the game: ReArmory then makes the copy for you and opens it. A real "
+                "weapon file has many more values than this example.")
         .open("rearmory.show", "menu=file")
         .target("rearmory.import")
         .missing("Click File at the top left of ReArmory. Import TF|2 weapon is a row of the menu.")

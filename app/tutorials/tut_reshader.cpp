@@ -962,17 +962,17 @@ RSR_TUTORIAL("reshader.read_code", "reshader", "Read the code", "What the Code p
         .open("reshader.tab", "compile")
         .target("reshader.code")
         .missing(CODE_MISSING);
-    finished_step(t, "ABI report",
-                  "ABI is short for application binary interface: the inputs that the game passes to a shader, such as "
-                  "textures and buffers, and the slot of each. This report shows whether your shader matches the one of "
-                  "the game material.")
+    finished_step(t, "Game check",
+                  "The game passes textures and buffers to a shader, each in its own slot. This page shows whether "
+                  "your shader reads them from the same slots as the one of the game material. Programmers call this "
+                  "the ABI, short for application binary interface.")
         .open("reshader.tab", "compile")
-        .target("kit.segment.bottom-tabs.ABI report")
+        .target("kit.segment.bottom-tabs.Game check")
         .focus("reshader.code")
         .missing("The tabs are in Shader details, on the Code panel.")
-        .action("Click ABI report.")
+        .action("Click Game check.")
         .on_state("reshader.tab_abi")
-        .press("kit.segment.bottom-tabs.ABI report");
+        .press("kit.segment.bottom-tabs.Game check");
     finished_step(t, "Uber layout",
                   "The uber buffer is a constant buffer, a block of numbers that a material passes to its shader. This "
                   "table has 1 row for each value in it.")
@@ -1095,12 +1095,13 @@ RSR_TUTORIAL("reshader.build", "reshader", "Compile and check a shader",
         .target("reshader.code")
         .focus("reshader.status")
         .missing(CODE_MISSING);
-    reference_step(t, "The ABI report",
-                   "The report shows how each input of your shader is matched with the shader of the game material. If "
-                   "something does not match, compiling stops, because the game could show wrong colours or crash.")
+    reference_step(t, "The Game check",
+                   "The first line says whether the game can use your shader. Below it, the report shows how each "
+                   "input is matched with the shader of the game material. If something does not match, compiling "
+                   "stops, because the game could show wrong colours or crash.")
         .open("reshader.tab", "abi")
         .target("reshader.code")
-        .missing("The report is in Shader details, on the tab ABI report.");
+        .missing("The check is in Shader details, on the tab Game check.");
 }
 
 // ------------------------------------------------------------------------------------------------------------ export

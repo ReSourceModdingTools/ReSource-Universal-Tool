@@ -123,6 +123,10 @@ def revert(source):
     return dict(schema="resource-rearmory-edit-v1", status="complete", config=str(config), output=str(config), changes=diff_texts(before, read_config(config)[0])["changes"])
 
 
+class ReadOnlyWeapon(ValueError):
+    """The weapon belongs to the game or an installed mod; the page makes a copy of it and edits that."""
+
+
 def assert_safe_target(path):
     """Refuse writes inside an installed mod or a game install (any ancestor)."""
     target = Path(path).expanduser().resolve()
@@ -130,13 +134,13 @@ def assert_safe_target(path):
         if not folder.is_dir():
             continue
         if any((folder / marker).is_file() for marker in WRITE_GUARD["installed_mod_markers"]):
-            raise ValueError("ReArmory never writes inside an installed mod: " + str(folder))
+            raise ReadOnlyWeapon("This belongs to an installed mod, which ReArmory does not change. Use a folder outside it: " + str(folder))
         if any((folder / marker).is_file() for marker in WRITE_GUARD["read_only_markers"]):
-            raise ValueError("This weapon is a read-only copy from a game package; import it into a project to edit it: " + str(folder))
+            raise ReadOnlyWeapon("This weapon was read from a game package, which ReArmory does not change. Import it first: " + str(folder))
         if any((folder / name).is_dir() for name in WRITE_GUARD["game_install_folders"]) and any(
             any(folder.glob(pattern)) for pattern in WRITE_GUARD["game_install_files"]
         ):
-            raise ValueError("ReArmory never writes inside a game install: " + str(folder))
+            raise ReadOnlyWeapon("This belongs to an installed game, which ReArmory does not change. Use a folder outside it: " + str(folder))
     return target
 
 
@@ -302,7 +306,7 @@ def effective_tree(path, folders, seen=()):
     """Merged WeaponData tree of a config and its resolved #base chain, with origins."""
     resolved = Path(path).resolve()
     if resolved in seen:
-        raise ValueError("Cyclic weapon #base chain at " + str(path))
+        raise ValueError("These weapon files are based on each other in a circle, so none can be read: " + str(path))
     text, _ = read_config(resolved)
     weapon = parse_weapon_config(text).weapon
     tree = _tree(weapon.children, str(resolved))
@@ -724,14 +728,14 @@ def validate(source, folders=None, roots=None, indexes=None, scripts=None, engin
             else:
                 row["status"] = "unverified"
         if row["status"] == "missing":
-            findings.append(dict(level="error", id=row["id"], message=f"{row['key']} {row['value']} is not in the target assets"))
+            findings.append(dict(level="error", id=row["id"], message=f"{row['key']} {row['value']} was not found in the game's files"))
         results.append(row)
     summary = {}
     for row in results:
         summary[row["status"]] = summary.get(row["status"], 0) + 1
     problems = [b for b in document["bases"] if not b["resolved"]]
     findings += [dict(level="error", id=CONFIG["base_directive"], message=f"{CONFIG['base_directive']} {b['name']} is not found") for b in problems]
-    findings += [dict(level="warning", id=k, message=f"{k.split('/')[-1]} is not read by the target engine") for k in document.get("unknown_keys", [])]
+    findings += [dict(level="warning", id=k, message=f"{k.split('/')[-1]} is unknown to the game, which ignores it") for k in document.get("unknown_keys", [])]
     bad_ops = 0
     for mod in document["mods"]:
         if not mod["overrides"]:
@@ -739,15 +743,15 @@ def validate(source, folders=None, roots=None, indexes=None, scripts=None, engin
         for row in mod["overrides"]:
             if row.get("type") == "mod_op" and "result" not in row:
                 bad_ops += 1
-                findings.append(dict(level="warning", id=f"{ROOT_BLOCK}/{MODS_BLOCK}/{mod['name']}/{row['key']}", message=f"Mod {mod['name']} applies {row['raw']} to {row['key']}, which has no numeric base value"))
+                findings.append(dict(level="warning", id=f"{ROOT_BLOCK}/{MODS_BLOCK}/{mod['name']}/{row['key']}", message=f"Mod {mod['name']} applies {row['raw']} to {row['key']}, but the weapon sets no number there"))
     if Path(source).is_dir():
         game = next((r for r in roots if any(r.glob("*.exe"))), None)
         findings += [dict(level=f["level"], id="tables", message=f["message"]) for f in _tables().project_findings(source, game)]
     found = summary.get("found", 0)
     if found:
-        findings.append(dict(level="ok", id="references", message=f"{found} references resolve"))
+        findings.append(dict(level="ok", id="references", message=f"All {found} files and names this weapon uses were found"))
     if document["mods"] and not bad_ops:
-        findings.append(dict(level="ok", id="mods", message="Mod overrides use valid operators"))
+        findings.append(dict(level="ok", id="mods", message="All mods can be applied"))
     result = dict(
         schema="resource-rearmory-validation-v1",
         status="complete",
@@ -936,7 +940,7 @@ def import_weapon(config, project, folders=None, scripts=None, namespace=None, w
     folders = list(folders or []) or [config.parent]
     project = assert_safe_target(project)
     if project.exists() and any(project.iterdir()):
-        raise ValueError("Choose a new or empty ReArmory project folder.")
+        raise ValueError("The workspace already has files in a folder of this name. Choose another name: " + str(project))
     parse_weapon_config(read_config(config)[0])
     weapon = weapon or config.stem
     namespace = namespace or _namespace(weapon)
@@ -1069,7 +1073,7 @@ def evaluate(expression, values, defaults=None):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _CALLS and not node.keywords:
             args = [visit(a) for a in node.args]
             return None if any(a is None for a in args) else _CALLS[node.func.id](args)
-        raise ValueError("Unsupported stat expression: " + expression)
+        raise ValueError("A stat formula in stat_profiles.json cannot be read: " + expression)
 
     return visit(ast.parse(expression, mode="eval")), missing
 
@@ -1262,13 +1266,13 @@ def _manifest(weapon, namespace, source_profile, imported_from=None):
 def _fresh_project(project):
     project = assert_safe_target(project)
     if project.exists() and any(project.iterdir()):
-        raise ValueError("Choose a new or empty ReArmory project folder.")
+        raise ValueError("The workspace already has files in a folder of this name. Choose another name: " + str(project))
     return project
 
 
 def new_project(project, weapon, namespace=None):
     if not re.fullmatch(_WEAPON_NAME, weapon):
-        raise ValueError("Weapon names contain letters, digits and underscores.")
+        raise ValueError("A weapon name takes letters, digits and underscores only.")
     project = _fresh_project(project)
     (project / PROJECT["config_folder"]).mkdir(parents=True)
     write_config(project / _config_route(weapon), ROOT_BLOCK + "\n{\n}\n", False)
@@ -1279,7 +1283,7 @@ def new_project(project, weapon, namespace=None):
 
 def duplicate_project(project, to, weapon, namespace=None):
     if not re.fullmatch(_WEAPON_NAME, weapon):
-        raise ValueError("Weapon names contain letters, digits and underscores.")
+        raise ValueError("A weapon name takes letters, digits and underscores only.")
     source = Path(project).resolve()
     manifest = project_info(source)["manifest"]
     target = _fresh_project(to)

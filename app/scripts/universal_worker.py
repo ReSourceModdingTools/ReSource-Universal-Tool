@@ -272,11 +272,7 @@ def studio_actions():
             fields.append(
                 dict(
                     key=flag[2:],
-                    label=(
-                        'RRIG + RSEQ companions'
-                        if flag == '--animation-assets'
-                        else words(flag)
-                    ),
+                    label=words(flag),
                     options=[flag],
                     required=flag == '--out',
                     positional=False,
@@ -322,6 +318,21 @@ def studio_actions():
         id='normalize-animation', label='Models / Normalize native animations', command=['normalize-animation']
     )
     result.append(native)
+    # The window's words are data (modules/ReMDL/studio/option-words.json); the command line's text goes to CLI help.
+    named = json.loads((rut_paths.ROOT / 'modules/ReMDL/studio/option-words.json').read_text(encoding='utf-8'))
+    for action in result:
+        own = named['commands'].get(action['id'], {})
+        action['description'] = own.get('description', action.get('description', ''))
+        for field in action['fields']:
+            if not field['options']:
+                continue
+            field['reference'] = field['help']
+            option = field['options'][0].removeprefix('--')
+            text = {**named['fields'].get(option, {}), **own.get('fields', {}).get(option, {})}
+            field['label'] = text.get('label', field['label'])
+            field['help'] = text.get('help', field['help'])
+            if choices := text.get('choices'):
+                field['choice_labels'] = choices
     return result
 
 

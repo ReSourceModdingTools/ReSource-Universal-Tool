@@ -1,7 +1,6 @@
-// RUT designed-surface ABI (merge 2026-12-19, research/merge-20261219/SPEC.md section 2, owner P5).
-// Shared by every family skeleton (game pixel shader) and the P9 preview wrapper (engine/res/designer/rut_preview_surface.hlsl).
-// The composer (modules/ReShader/shader_composer.cpp) reads the RutSurface/RutSurfaceInput members and the rut_blend_* modes
-// from this file, so adding a member or a blend mode here is all that is needed to expose it.
+// What an effect gives the material: every family shader and the preview include this file.
+// ReShader reads the members of RutSurface and RutSurfaceInput and the rut_blend_* modes from here, so a new member or
+// blend mode shows up by itself.
 #ifndef RUT_SURFACE_HLSLI
 #define RUT_SURFACE_HLSLI 1
 

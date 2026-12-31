@@ -105,7 +105,7 @@ std::string &studio_ui_local(State &s, const char *command, const char *field)
 {
     return s.values[std::string("studio/") + command + "/@" + field];
 }
-// The reference is read from the shipped original rather than replacing its examples with generated help.
+// The page explains a setting in its own words. CLI help keeps the text of the command line.
 std::string studio_ui_reference()
 {
     try
@@ -114,27 +114,13 @@ std::string studio_ui_reference()
     }
     catch (const std::exception &)
     {
-        return "ReMDL CLI reference is unavailable in this distribution. "
-               "Run Custom CLI with --help for the executable's reference.";
+        return "This copy of RUT comes without the ReMDL reference. Choose Custom CLI and run --help to see it.";
     }
 }
 std::string studio_ui_help(const V &f)
 {
-    static const std::string reference = studio_ui_reference();
-    auto option = "--" + str(f, "key");
-    auto start = reference.find("[\"" + option + "\"] = new(\"");
-    if (start != std::string::npos)
-    {
-        auto description = reference.find("\", \"", start);
-        if (description != std::string::npos)
-        {
-            description += 4;
-            auto end = reference.find("\")", description);
-            if (end != std::string::npos)
-                return reference.substr(description, end - description);
-        }
-    }
-    return str(f, "help");
+    auto reference = str(f, "reference");
+    return reference.empty() ? str(f, "help") : reference;
 }
 std::vector<std::string> studio_ui_reference_literals(const std::string &line)
 {
@@ -223,20 +209,20 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
     {
         auto words = split(extra);
         if (words.empty())
-            throw Error("Enter a ReMDL subcommand or --help.");
+            throw Error("Arguments is empty. Type a ReMDL command, or --help to see them all.");
         result.insert(result.end(), words.begin(), words.end());
         return result;
     }
     auto *input = studio_ui_field(action, "input");
     if (!input || value(s, *input).empty())
-        throw Error("Select an input file.");
+        throw Error("No file is open. Click Open and choose the file for this command.");
     if (!preview && (std::string_view(p.command) == "compile" || std::string_view(p.command) == "append"))
         studio_save_compile_documents(s, action);
     if (p.named && !p.nameOptional)
     {
         auto *name = studio_ui_field(action, "name");
         if (!name || value(s, *name).empty())
-            throw Error("Specify a QC fragment name.");
+            throw Error("The new file has no name. Fill in Name.");
     }
     for (auto required : {"rig", "packed"})
         if ((std::string(p.command) == "decompile-animation" && std::string(required) == "rig") ||
@@ -244,8 +230,9 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
         {
             auto *field = studio_ui_field(action, required);
             if (!field || value(s, *field).empty())
-                throw Error(std::string("Select ") +
-                            (std::string(required) == "rig" ? "the matching RRIG." : "the packed-position source."));
+                throw Error(std::string(required) == "rig"
+                                ? "An RSEQ holds no bones. Choose the RRIG it was made for in Rig (RRIG)."
+                                : "The second mesh is missing. Choose it in Packed positions file.");
         }
     if (auto *jobs = studio_ui_field(action, "jobs"); jobs && !value(s, *jobs).empty())
     {
@@ -254,9 +241,14 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
         int workers = 0;
         const auto parsed = std::from_chars(text.data(), text.data() + text.size(), workers);
         if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || workers < 1)
-            throw Error("Workers must be a positive whole number.");
+            throw Error("CPU cores must be a whole number from 1 up. Leave it empty to use all cores.");
     }
     result.push_back(p.command);
+    // A compile brings its own earlier files up to date; other files in the way send it to a new folder. A program the
+    // user chose need not know the option.
+    if (const std::string_view command = p.command;
+        p.executable && cli.empty() && (command.starts_with("compile") || command == "append"))
+        result.push_back("--update");
     for (auto &f : action["fields"].GetArray())
     {
         if (flag(f, "positional"))
@@ -315,7 +307,7 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
                     all = false;
             }
             if (outputs.empty())
-                throw Error("Select at least one output: " + names + ".");
+                throw Error("No file type is switched on. Switch on at least 1 of these: " + names + ".");
             // With nothing switched off, 1 compile makes the model, its rig and its animations as the source needs them.
             if (!all)
             {
@@ -326,14 +318,14 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
     }
     auto options = split(extra);
     if (std::find(options.begin(), options.end(), "--") != options.end())
-        throw Error("Enter values after -- in the trailing arguments field.");
+        throw Error("Remove -- from Extra CLI options. What follows it has its own box.");
     result.insert(result.end(), options.begin(), options.end());
     result.push_back(value(s, *input));
     if (std::string_view(p.command) == "compile" || std::string_view(p.command) == "append")
     {
         const auto &sources = studio_workflow().appended;
         if (sources.empty() && std::string_view(p.command) == "append")
-            throw Error("Add at least one source to append.");
+            throw Error("There is nothing to add yet. Click Add files and choose the meshes, QC files or models to add.");
         if (!sources.empty())
         {
             result.push_back("--");
@@ -713,8 +705,8 @@ void studio_register_keys(StudioPageUi &v)
     auto add = [](const char *id, const char *label, std::vector<std::string> chords, unsigned flags) {
         k::register_action(k::Action{id, label, "ReMDL", "remdl", std::move(chords), flags});
     };
-    add("remdl.run", "Run the selected ReMDL task", {"Ctrl+Enter"}, 0);
-    add("remdl.cancel", "Cancel the running ReMDL command", {"Escape"}, typing | k::Reserved);
+    add("remdl.run", "Run the chosen command", {"Ctrl+Enter"}, 0);
+    add("remdl.cancel", "Cancel the running command", {"Escape"}, typing | k::Reserved);
     add("remdl.qc_panel", "Show or hide the QC source panel", {"T"}, typing);
     add("remdl.properties", "Show or hide the ReMDL properties", {"N"}, typing);
     add("remdl.log", "Show or hide the ReMDL log", {}, 0);
@@ -733,7 +725,7 @@ void studio_register_keys(StudioPageUi &v)
     add("remdl.clear_log", "Clear the ReMDL log", {}, 0);
     add("remdl.copy_log", "Copy the ReMDL log", {}, 0);
     add("remdl.save_log", "Save the ReMDL log", {}, 0);
-    add("remdl.choose_cli", "Choose the ReMDL executable", {}, 0);
+    add("remdl.choose_cli", "Choose another remdl.exe", {}, 0);
     add("remdl.appearance", "ReMDL appearance settings", {}, 0);
     for (const auto &p : studioProfilesUi)
     {
@@ -812,7 +804,7 @@ void studio_build_fields(State &s, StudioPageUi &v, const StudioProfileUi &p, co
     v.fields.clear();
     v.optional = 0;
     v.input = v.target = nullptr;
-    v.description = v.custom ? "Run a ReMDL subcommand with your own arguments." : str(action, "description");
+    v.description = v.custom ? "Runs ReMDL with a command line you type yourself." : str(action, "description");
     v.extra = &studio_ui_local(s, p.command, "extra");
     v.tail = p.tail ? &studio_ui_local(s, p.command, "tail") : nullptr;
     v.working = &studio_ui_local(s, "shared", "working");
@@ -856,7 +848,7 @@ void studio_build_fields(State &s, StudioPageUi &v, const StudioProfileUi &p, co
         StudioFieldUi u;
         u.field = &f;
         u.key = name;
-        u.help = studio_ui_help(f);
+        u.help = str(f, "help");
         u.text = &value(s, f);
         if (name == "input")
             v.input = u.text;
@@ -978,13 +970,6 @@ void studio_new_qc(State &s, StudioPageUi &v)
             break;
         }
 }
-// The name a setting has in the window.
-const char *studio_field_label(const StudioPageUi &v, const StudioFieldUi &u)
-{
-    return v.collisionSection && u.key == "bvh"               ? "Per-poly collision (BVH)"
-           : v.collisionSection && u.key == "collision-proxy" ? "Player collision (hull)"
-                                                              : u.label.c_str();
-}
 // Stops this page's own commands. Commands of other pages in the shared queue go on.
 void studio_cancel(State &s, StudioPageUi &v)
 {
@@ -1013,7 +998,7 @@ void studio_run(State &s, StudioPageUi &v, const StudioProfileUi &p, const V &ac
         run.label = v.custom ? "Custom CLI" : p.label;
         if (!v.custom)
             for (const auto &field : v.fields)
-                run.names.emplace_back("--" + field.key, studio_field_label(v, field));
+                run.names.emplace_back("--" + field.key, field.label);
         if (!v.custom && v.input && !v.input->empty())
             studio_push_recent(s, v, studio_source_path(s, *v.input), p.label);
         run.job = enqueue(s, std::move(args));
@@ -1139,23 +1124,32 @@ unsigned long long studio_created(const fs::path &path)
     WIN32_FILE_ATTRIBUTE_DATA data{};
     return GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) ? studio_ticks(data.ftCreationTime) : 0;
 }
-/* ReMDL writes every file of a run as <name>.<32 hex digits>.tmp and moves the whole set into place at the end; when
-   that fails it takes the set back. A stopped process cannot, so its unfinished files, and files of the same name it
-   had already moved, are removed here. Without unfinished files the set was complete and stays. */
+/* ReMDL writes every file of a run as <name>.<32 hex digits>.tmp and moves the whole set into place at the end; the
+   files it replaces wait as <name>.<32 hex digits>.old. When that fails it takes the set back. A stopped process
+   cannot, so its unfinished files, and files of the same name it had already moved, are removed here and the replaced
+   ones return. Without unfinished files the set was complete and stays. */
 size_t studio_clear_unfinished(const fs::path &folder, unsigned long long since)
 {
-    const auto unfinished = [](const fs::path &path) {
+    const auto marked = [](const fs::path &path, const wchar_t *type) {
         const auto id = path.stem().extension().wstring();
-        return _wcsicmp(path.extension().c_str(), L".tmp") == 0 && id.size() == 33 &&
+        return _wcsicmp(path.extension().c_str(), type) == 0 && id.size() == 33 &&
                std::all_of(id.begin() + 1, id.end(), [](wchar_t c) { return iswxdigit(c) != 0; });
     };
-    std::vector<fs::path> made, leftovers;
+    const auto unfinished = [&](const fs::path &path) { return marked(path, L".tmp"); };
+    std::vector<fs::path> made, leftovers, replaced;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
          !ec && it != end; it.increment(ec))
     {
         std::error_code fileError;
-        if (!it->is_regular_file(fileError) || studio_created(it->path()) < since)
+        if (!it->is_regular_file(fileError))
+            continue;
+        if (marked(it->path(), L".old"))
+        {
+            replaced.push_back(it->path());
+            continue;
+        }
+        if (studio_created(it->path()) < since)
             continue;
         (unfinished(it->path()) ? leftovers : made).push_back(it->path());
     }
@@ -1168,7 +1162,48 @@ size_t studio_clear_unfinished(const fs::path &folder, unsigned long long since)
                 removed += fs::remove(file, ec);
         removed += fs::remove(path, ec);
     }
+    for (const auto &path : replaced)
+    {
+        const auto same_run = [&](const fs::path &other) {
+            return other.parent_path() == path.parent_path() && other.stem().extension() == path.stem().extension();
+        };
+        if (std::any_of(leftovers.begin(), leftovers.end(), same_run))
+            fs::rename(path, path.parent_path() / path.stem().stem(), ec);
+        else
+            fs::remove(path, ec);
+    }
     return removed;
+}
+/* The folders 1 --out can lead to: itself, then the same name with _2, _3 and so on (Program.cs WriteOutputs). */
+fs::path studio_output_base(const std::string &out)
+{
+    auto base = path_utf8(out).lexically_normal();
+    return base.has_filename() ? base : base.parent_path();
+}
+size_t studio_clear_run(const fs::path &base, unsigned long long since)
+{
+    std::error_code ec;
+    auto folder = base;
+    size_t removed = 0;
+    for (int n = 2; fs::is_directory(folder, ec); ++n)
+    {
+        removed += studio_clear_unfinished(folder, since);
+        folder = base;
+        folder += "_" + std::to_string(n);
+    }
+    return removed;
+}
+// Where the files of a run are: the folder beside or equal to `out` that holds the 1st of them.
+std::string studio_written_folder(const std::string &out, const std::vector<std::string> &files)
+{
+    if (out.empty() || files.empty())
+        return out;
+    const auto base = studio_output_base(out);
+    std::error_code ec;
+    for (auto folder = path_utf8(files.front()).parent_path(); folder.has_relative_path(); folder = folder.parent_path())
+        if (fs::equivalent(folder, base, ec) || fs::equivalent(folder.parent_path(), base.parent_path(), ec))
+            return path_text(folder, false);
+    return out;
 }
 // Command options in a message, by the names the settings have.
 std::string studio_named_options(const std::string &text, const std::vector<std::pair<std::string, std::string>> &names)
@@ -1232,9 +1267,9 @@ void studio_finish_run(StudioPageUi &v, const StudioRun &run)
         v.outcome = StudioOutcome::cancelled;
         v.summary = run.label + " cancelled";
         if (run.started && !run.output.empty())
-            v.clearing = std::async(std::launch::async, [folder = path_utf8(run.output), since = run.job->began,
+            v.clearing = std::async(std::launch::async, [base = studio_output_base(run.output), since = run.job->began,
                                                          before = std::move(v.clearing)]() mutable {
-                return (before.valid() ? before.get() : 0) + studio_clear_unfinished(folder, since);
+                return (before.valid() ? before.get() : 0) + studio_clear_run(base, since);
             });
     }
     else if (run.job->code != 0)
@@ -1246,9 +1281,9 @@ void studio_finish_run(StudioPageUi &v, const StudioRun &run)
     else
     {
         v.outcome = StudioOutcome::succeeded;
-        v.lastOutput = run.output;
         studio_workflow().runOutputs.clear();
         studio_collect_artifacts(run.job->artifacts);
+        v.lastOutput = studio_written_folder(run.output, studio_workflow().runOutputs);
         studio_scan_outputs(v, run.custom);
         if (!v.outputModel.empty())
             v.previewPath.clear();
@@ -1373,7 +1408,8 @@ StudioPreviewLoad studio_source_preview(const std::string &source, const std::st
     std::string report;
     const int code = process(args, python, &report, nullptr);
     if (code != 0)
-        throw Error(report.empty() ? "ReMDL could not build the source preview." : report.substr(0, 1200));
+        throw Error(report.empty() ? "The preview could not be built. Compile this file to see the reason in the log."
+                                   : report.substr(0, 1200));
     StudioPreviewLoad out;
     std::shared_ptr<const ModelPreview> rig;
     for (const auto &entry : fs::recursive_directory_iterator(folder))
@@ -1392,8 +1428,10 @@ StudioPreviewLoad studio_source_preview(const std::string &source, const std::st
     if (!out.model && animation && (studio_ends_with(source, ".mdl") || studio_ends_with(source, ".rmdl")))
         return out; // a model without sequences of its own
     if (!out.model)
-        throw Error(animation ? "No rig was produced for this animation source."
-                              : "No render model was produced for this source.");
+        throw Error(animation ? "This animation file has no bones to show. Check that it is an animation for a model "
+                                "with bones."
+                              : "This file has no mesh to show. Check that it has triangles, or that its QC names a "
+                                "mesh.");
     out.sequences = studio_find_sequences(folder, out.model, scratch);
     return out;
 }
@@ -1531,7 +1569,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
             for (auto &sequence : load.sequences)
                 v.sequences.push_back(std::move(sequence));
             if (v.sequences.size() == first)
-                v.sequenceError = "The animation source produced no sequences.";
+                v.sequenceError = "This file has no sequences. Choose a file with an animation.";
             else
                 studio_play_sequence(s, v, int(first));
         }
@@ -1603,7 +1641,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
             std::async(std::launch::async, [path = v.previewPath, python = s.python, compiled]() -> StudioPreviewLoad {
                 std::error_code ec;
                 if (!fs::is_regular_file(path_utf8(path), ec))
-                    throw Error("File unavailable: " + path);
+                    throw Error("This file is not there any more. It was moved, renamed or deleted: " + path);
                 if (studio_source_model(path))
                     return studio_source_preview(path, python);
                 const auto file = path_utf8(path);
@@ -1708,6 +1746,7 @@ float studio_header_height(const StudioPageUi &v)
 {
     return studio_header_row() * (v.headerWrap ? 2 : 1);
 }
+void studio_refresh_command(State &s, StudioPageUi &v, const StudioProfileUi &p, const V &action);
 void studio_header(State &s, StudioPageUi &v, const V &actions, const StudioProfileUi &p, const V &action)
 {
     const auto &m = sui::met();
@@ -1766,7 +1805,7 @@ void studio_header(State &s, StudioPageUi &v, const V &actions, const StudioProf
             }
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Choose ReMDL executable..."))
+        if (ImGui::MenuItem("Choose another remdl.exe..."))
         {
             auto selected = pick();
             if (!selected.empty())
@@ -1890,11 +1929,22 @@ void studio_header(State &s, StudioPageUi &v, const V &actions, const StudioProf
         studio_open_dialog(s, v, actions);
     ImGui::SetItemTooltip("Open a file");
     ImGui::SameLine(0, m.space_s);
-    if (sui::primary_button(run.c_str(), sui::Icon::Play, {button(run.c_str()), m.control_h}))
+    if (const double now = ImGui::GetTime(); now - v.commandTime > .25)
+    {
+        v.commandTime = now;
+        studio_refresh_command(s, v, p, action);
+    }
+    if (sui::primary_button(run.c_str(), sui::Icon::Play, {button(run.c_str()), m.control_h}, v.commandError.empty()))
         studio_run(s, v, p, action);
     RSR_TUT_TARGET("remdl.run");
     keys = ::rsr::keys::label("remdl.run");
-    ImGui::SetItemTooltip("%s  %s", v.custom ? "Run the command in Arguments" : "Run this task", keys.c_str());
+    if (!v.commandError.empty())
+    {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", v.commandError.c_str());
+    }
+    else
+        ImGui::SetItemTooltip("%s  %s", v.custom ? "Run the command in Arguments" : v.description.c_str(), keys.c_str());
     RSR_TUT_TARGET_WINDOW("remdl.menubar");
     ImGui::EndChild();
     if (next != sui::Module::ReMDL)
@@ -2223,7 +2273,7 @@ void studio_viewport(State &s, StudioPageUi &v, const V &actions, float height)
         if (!v.model && !welcome)
         {
             sui::push_font_small();
-            const char *hint = "Drop .qc, .smd or .rmdl anywhere";
+            const char *hint = "Drop a QC, SMD, DMX, MDL or RMDL anywhere";
             const ImVec2 ts = ImGui::CalcTextSize(hint);
             const ImVec2 a(origin.x + m.space_m, origin.y + size.y - ts.y - m.space_s * 2 - m.space_m);
             d->AddRectFilled(a, {a.x + ts.x + m.space_m * 2, a.y + ts.y + m.space_s * 2}, sui::with_alpha(t.panel, .9f),
@@ -2604,21 +2654,25 @@ void studio_status_bar(State &s, StudioPageUi &v, float height)
     {
         ImGui::SameLine(0, m.space_l);
         ImGui::PushStyleColor(ImGuiCol_Text, t.warn);
-        ImGui::TextUnformatted("ReMDL program missing. Choose it on the right.");
+        ImGui::TextUnformatted("ReMDL program missing. Install RUT again, or choose remdl.exe on the right.");
         ImGui::PopStyleColor();
         ImGui::SetItemTooltip("%s", cli.empty() ? "modules/ReMDL/studio/bin/remdl.exe" : cli.c_str());
     }
-    ImGui::SetCursorPos({right - ImGui::GetFrameHeight(), std::max(0.f, (height - ImGui::GetFrameHeight()) * .5f)});
-    if (rsr::browse_icon(false, "studio-cli", "Choose ReMDL executable"))
+    // RUT brings its own program. The File menu can choose another one at any time.
+    if (!v.cliKnown || !cli.empty())
     {
-        auto selected = pick();
-        if (!selected.empty())
+        ImGui::SetCursorPos({right - ImGui::GetFrameHeight(), std::max(0.f, (height - ImGui::GetFrameHeight()) * .5f)});
+        if (rsr::browse_icon(false, "studio-cli", "Choose another remdl.exe"))
         {
-            cli = selected;
-            v.cliChecked = -100;
+            auto selected = pick();
+            if (!selected.empty())
+            {
+                cli = selected;
+                v.cliChecked = -100;
+            }
         }
+        RSR_TUT_TARGET("remdl.status_browse");
     }
-    RSR_TUT_TARGET("remdl.status_browse");
     ImGui::PopStyleVar();
     sui::pop_font();
     RSR_TUT_TARGET_WINDOW("remdl.status");

@@ -20,16 +20,16 @@ void shader_apply_reference(ShaderWorkspace &w, const std::string &text, const s
     J sample;
     sample.Parse(text.c_str());
     if (sample.HasParseError() || !sample.IsObject())
-        throw Error("Invalid material reference");
+        throw Error("This is not a material file. Choose the JSON file of a material.");
     if (sample.HasMember("shaderType") && str(sample, "shaderType") != family)
-        throw Error("Reference material type does not match the selected type");
+        throw Error("This material has another type. Choose its type first, then open it again.");
     J state;
     state.SetObject();
     auto &a = state.GetAllocator();
     for (auto key : shader_reference_state_keys)
     {
         if (!sample.HasMember(key))
-            throw Error(std::string("Reference is missing ") + key);
+            throw Error(std::string("This file is not a full material. It has no ") + key);
         V v;
         v.CopyFrom(sample[key], a);
         state.AddMember(V(key, a), v, a);
@@ -106,6 +106,26 @@ void shader_render_reference(ShaderWorkspace &w, const fs::path &path, const std
     shader_apply_reference(w, read(path), family, path_text(path.filename(), false));
 }
 void shader_load_library(State &s, ShaderWorkspace &w, int index, bool adopt = true);
+ShaderLibraryItem *shader_current_reference(ShaderWorkspace &w); // material_designer_ui.inl
+std::string shader_guid_text(std::uint64_t guid);                 // material_designer_ui.inl
+std::string md_shader_kind(State &s, ShaderWorkspace &w);
+// Only a game material has a shader set and parameters RUT can find; for a file or a designed shader they are chosen.
+void shader_check_sources(State &s, ShaderWorkspace &w)
+{
+    if (w.materialTab == 1)
+        return;
+    const bool game = md_shader_kind(s, w) == "game";
+    for (const char *name : {"shaderset", "uber"})
+    {
+        if (!shader_field(s, name) || !shader_value(s, name).empty() || game && shader_current_reference(w))
+            continue;
+        if (game)
+            throw Error("Choose a game material in the list first. Its shader and parameters are used.");
+        throw Error(std::string("Choose the ") +
+                    (name[0] == 's' ? "shader set (.msw)" : "parameter file (.uber) of this shader") +
+                    " under Shader first.");
+    }
+}
 J shader_material_request(State &s, ShaderWorkspace &w, bool pack)
 {
     J req;
@@ -123,21 +143,34 @@ J shader_material_request(State &s, ShaderWorkspace &w, bool pack)
         shader_string(req, a, p.first, p.second);
     req.AddMember("pack", pack, a);
     req.AddMember("clip", w.fields["particle-clip"] == "true", a);
+    const auto *reference = w.materialTab == 1 ? nullptr : shader_current_reference(w);
     V textures(rapidjson::kArrayType);
     for (auto &t : w.textures)
-        if (t.enabled && !t.dds.empty())
+        if (t.enabled && (!t.dds.empty() || reference && t.guid))
         {
             V row(rapidjson::kObjectType);
             row.AddMember("slot", t.slot, a);
             shader_string(row, a, "role", t.role);
-            shader_string(row, a, "dds", t.dds);
+            if (t.dds.empty())
+                shader_string(row, a, "guid", shader_guid_text(t.guid));
+            else
+                shader_string(row, a, "dds", t.dds);
             textures.PushBack(row, a);
         }
     req.AddMember("textures", textures, a);
+    if (reference)
+    {
+        V game(rapidjson::kObjectType), packages(rapidjson::kArrayType);
+        shader_string(game, a, "guid", shader_guid_text(reference->guid));
+        for (const auto &package : reference->packs)
+            packages.PushBack(V(path_text(package, false).c_str(), a), a);
+        game.AddMember("packages", packages, a);
+        req.AddMember("reference", game, a);
+    }
     J state;
     state.Parse(w.renderState.c_str());
     if (state.HasParseError() || !state.IsObject())
-        throw Error("Render state must be a JSON object");
+        throw Error("The text of the render states has a mistake. Correct it, or use Reset to the game material.");
     V stateCopy;
     stateCopy.CopyFrom(state, a);
     req.AddMember("state", stateCopy, a);
@@ -148,7 +181,7 @@ J shader_material_request(State &s, ShaderWorkspace &w, bool pack)
         J n;
         n.Parse(text.empty() ? "1" : text.c_str());
         if (n.HasParseError() || !n.IsNumber())
-            throw Error("Tint channels must be numbers");
+            throw Error("The tint needs 4 numbers.");
         tint.PushBack(n.GetDouble(), a);
     }
     req.AddMember("tint", tint, a);
@@ -218,40 +251,41 @@ void shader_assign_texture(State &s, ShaderWorkspace &w, const std::string &path
         w.slot = int(w.textures.size()) - 1;
     }
 }
-// Save and Save and pack run the create/particle/opaque paths with the slot files as they are.
+/* Fills in for 1 save what the person left empty: the package takes the name of the material, the folder is a new one
+   in RUT's projects. A folder that has a project already is never written again, so the next save goes beside it. */
+struct MdSaveTarget
+{
+    std::vector<std::pair<std::string *, std::string>> before;
+    explicit MdSaveTarget(State &s)
+    {
+        if (!shader_field(s, "material") || !shader_field(s, "package") || !shader_field(s, "output"))
+            return;
+        const auto &material = shader_value(s, "material");
+        const auto name = material.substr(material.find_last_of("/\\") + 1);
+        if (name.empty())
+            throw Error("Give the material a name first.");
+        auto &package = shader_value(s, "package"), &output = shader_value(s, "output");
+        before = {{&package, package}, {&output, output}};
+        if (package.empty())
+            package = name;
+        output = free_folder(output.empty() ? rsr::workspace_root() / "projects" / "materials" / path_utf8(name)
+                                            : path_utf8(output));
+    }
+    ~MdSaveTarget()
+    {
+        for (auto &[field, text] : before)
+            *field = text;
+    }
+};
+/* Save and Pack into RPAKs. The worker takes whatever still belongs to the chosen game material from the game files:
+   its shader set, its parameters and the textures nobody replaced. */
 void shader_save_material(State &s, ShaderWorkspace &w, bool pack)
 {
-    const int tab = w.materialTab;
-    if (tab == 0)
-    {
-        auto state = rsr::workspace_root() / "projects" / ("material-state-" + std::to_string(GetTickCount64()) + ".json");
-        J parsed;
-        parsed.Parse(w.renderState.c_str());
-        if (parsed.HasParseError() || !parsed.IsObject())
-            throw Error("Invalid render-state JSON");
-        write(state, w.renderState);
-        shader_value(s, "state") = path_text(state, false);
-        std::string textures;
-        for (auto &t : w.textures)
-            if (t.enabled && !t.dds.empty())
-            {
-                if (!textures.empty())
-                    textures += ' ';
-                textures += std::to_string(t.slot) + " \"" + t.role + "\" \"" + t.dds + "\"";
-            }
-        shader_value(s, "texture") = textures;
-    }
-    if (tab == 0 || tab == 3)
-    {
-        shader_value(s, "pack") = pack ? "true" : "false";
-        shader_value(s, "repak") = pack ? effective_pack_tool(s) : "";
-        enqueue(s, arguments(s));
-    }
-    else
-    {
-        auto req = shader_material_request(s, w, pack);
-        shader_request(s, tab == 1 ? "particle" : "opaque", req);
-    }
+    static const char *const actions[] = {"create", "particle", "opaque"};
+    shader_check_sources(s, w);
+    const MdSaveTarget target(s);
+    shader_request(s, actions[std::clamp(w.materialTab, 0, int(std::size(actions)) - 1)],
+                   shader_material_request(s, w, pack));
 }
 /* ---------------------------------------------------------------- material designer (P8): documents */
 struct MaterialDesigner
@@ -265,8 +299,6 @@ MaterialDesigner &material_designer()
     return d;
 }
 /* ---------------------------------------------------------------- material design document (resource-material-design-v1) */
-ShaderLibraryItem *shader_current_reference(ShaderWorkspace &w); // material_designer_ui.inl
-std::string shader_guid_text(std::uint64_t guid);                 // material_designer_ui.inl
 const char *const md_flow_ids[] = {"material", "particle", "opaque"};
 std::string md_shader_kind(State &s, ShaderWorkspace &w)
 {
@@ -539,7 +571,7 @@ void md_run_command(State &s, ShaderWorkspace &w)
             J doc;
             doc.Parse(read(path_utf8(picked)).c_str());
             if (doc.HasParseError() || !doc.IsObject() || str(doc, "schema") != "resource-material-design-v1")
-                throw Error("Not a material design file");
+                throw Error("This is not a design. Choose a file that was saved with Save design.");
             if (md_confirm_leave(s, w, GetActiveWindow()))
                 md_load_design(s, w, doc);
         }

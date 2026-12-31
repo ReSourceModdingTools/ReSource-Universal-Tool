@@ -1,5 +1,6 @@
 """The options remdl.exe accepts, its --help, the reference and the window's fields agree. Needs a built remdl.exe."""
 
+import json
 from pathlib import Path
 import re
 import sys
@@ -36,9 +37,27 @@ class Options(unittest.TestCase):
             for flag, field in fields.items():
                 with self.subTest(command=command, flag=flag):
                     self.assertIn(flag, self.reference)
-                    self.assertNotIn('See the ReMDL CLI reference', field['help'])
+                    self.assertNotIn('See the ReMDL CLI reference', field['reference'])
                     text = ''.join(re.findall(r'"([^"]*)"', self.reference[flag].split('",', 1)[1]))
-                    self.assertEqual(field['help'], text)
+                    self.assertEqual(field['reference'], text)
+
+    def test_every_option_and_value_has_its_words(self):
+        words = json.loads((ROOT / 'modules/ReMDL/studio/option-words.json').read_text(encoding='utf-8'))
+        flags = {flag for fields in self.actions.values() for flag in fields}
+        for command, own in words['commands'].items():
+            self.assertTrue(own['description'])
+            if command != 'normalize-animation':
+                self.assertLessEqual({'--' + x for x in own.get('fields', {})}, set(self.actions[command]))
+        self.assertLessEqual(set(self.actions), set(words['commands']))
+        for flag in flags:
+            with self.subTest(flag=flag):
+                self.assertTrue(words['fields'][flag[2:]]['label'])
+                self.assertTrue(words['fields'][flag[2:]]['help'])
+        for command, fields in self.actions.items():
+            for flag, field in fields.items():
+                with self.subTest(command=command, flag=flag):
+                    if field['choices'] and flag != '--target':
+                        self.assertEqual(set(field['choice_labels']), set(field['choices']))
 
     def test_named_values_become_a_list(self):
         for command, fields in self.actions.items():

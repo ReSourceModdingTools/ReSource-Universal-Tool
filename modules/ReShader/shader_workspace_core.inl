@@ -334,7 +334,7 @@ std::string &shader_value(State &s, const char *name)
 {
     auto f = shader_field(s, name);
     if (!f)
-        throw Error(std::string("Missing shader field: ") + name);
+        throw Error(std::string("Part of RUT is missing. Install RUT again. Missing setting: ") + name);
     return value(s, *f);
 }
 std::string shader_request(State &s, const char *action, const V &request)
@@ -831,7 +831,7 @@ void shader_uber_fields(ShaderWorkspace &w, bool compact)
     if (!shader_has_fields(w))
     {
         ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
-        ImGui::TextWrapped("Load the reflected fields to edit this buffer.");
+        ImGui::TextWrapped("Load the parameters to change them.");
         ImGui::PopStyleColor();
         return;
     }
@@ -932,7 +932,7 @@ void shader_uber_summary(ShaderWorkspace &w)
     const unsigned bytes =
         w.uberDoc.HasMember("bytes") && w.uberDoc["bytes"].IsUint() ? w.uberDoc["bytes"].GetUint() : 0u;
     char text[64];
-    std::snprintf(text, sizeof(text), "%u fields", w.uberDoc["fields"].Size());
+    std::snprintf(text, sizeof(text), "%u parameters", w.uberDoc["fields"].Size());
     ui::chip(text);
     ImGui::SameLine();
     std::snprintf(text, sizeof(text), "%u bytes", bytes);
@@ -940,7 +940,7 @@ void shader_uber_summary(ShaderWorkspace &w)
     if (w.edits.IsObject() && w.edits.MemberCount())
     {
         ImGui::SameLine();
-        std::snprintf(text, sizeof(text), "%u edited", w.edits.MemberCount());
+        std::snprintf(text, sizeof(text), "%u changed", w.edits.MemberCount());
         ui::chip(text, ui::Tone::Accent, true);
     }
 }
@@ -1014,7 +1014,7 @@ void shader_load_uber(State &s, ShaderWorkspace &w, const std::string &shader, c
         if (!buffer.empty() || tool != BuffersPage)
             shader_value(s, "buffer") = buffer;
         if (shader_value(s, "shader").empty())
-            throw Error("Choose an S3 shader set first.");
+            throw Error("Choose the shader set (.msw) first.");
         shader_value(s, "values").clear();
         w.fieldsShader = shader_value(s, "shader");
         w.fieldsBuffer = shader_value(s, "buffer");

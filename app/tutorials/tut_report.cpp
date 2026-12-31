@@ -1301,7 +1301,7 @@ RSR_TUTORIAL("report.shader_convert", "report", "Shaders lane: preview, convert 
         .on_state("report.shaders.tab_packing")
         .press("kit.proptab.props.Batch");
     shader_step(t, "Check the packed result",
-           "\"Verify with ReSource ReSearch\" opens the packed RPAK again and compares it with what was converted. It "
+           "\"Verify with ReSource ReSearch\" opens the packed RPAKs again and checks that every asset can be read. It "
            "only works while \"Pack into RPAKs\" is on. \"RePackage path\" is the location of the packing tool.")
         .open("report.show", "shaders/packing")
         .target("report.shaders.verify_packed")

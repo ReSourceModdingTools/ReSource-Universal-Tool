@@ -119,7 +119,7 @@ void reshader_job_tab(State &, ShaderWorkspace &w)
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip(
-            "Opens the packed RPAK again after packing and compares it with what was converted.");
+            "Opens the packed RPAKs again in ReSearch and checks that every asset can be read");
     [[maybe_unused]] const ImVec2 advancedAt = ImGui::GetCursorScreenPos();
     if (std::exchange(g_shaderTutorialAdvanced, false))
         ImGui::GetStateStorage()->SetBool(ImGui::GetID("job-advanced"), true);
@@ -189,13 +189,13 @@ void reshader_job_tab(State &, ShaderWorkspace &w)
     if (ui::secondary_button("Inspect", ui::Icon::Info, {88 * m.scale, m.control_h}))
         w.cmd = ShaderCmd::InspectJob;
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Inspect the source contract of this job's shader set");
+        ImGui::SetTooltip("Shows what this shader needs from its material and whether RUT can convert it");
     ImGui::SameLine();
     if (ui::primary_button("Convert this job", ui::Icon::Play, {-FLT_MIN, m.control_h},
                            w.jobError.empty() && !w.runPhase))
         w.cmd = ShaderCmd::RunJob;
-    if (w.runPhase && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("A conversion is running");
+    if ((w.runPhase || !w.jobError.empty()) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", w.runPhase ? "A conversion is running" : w.jobError.c_str());
     ImGui::Dummy({0, m.space_s});
     [[maybe_unused]] const ImVec2 resultAt = ImGui::GetCursorScreenPos();
     stage::heading("Result");
@@ -250,7 +250,7 @@ void reshader_job_tab(State &, ShaderWorkspace &w)
     stage::heading("Parameters");
     if (shader_has_fields(w))
     {
-        ImGui::Text("%u fields", w.uberDoc["fields"].Size());
+        ImGui::Text("%u parameters", w.uberDoc["fields"].Size());
         if (w.uberDoc.HasMember("bytes") && w.uberDoc["bytes"].IsUint())
         {
             char bytes[32];
@@ -259,10 +259,10 @@ void reshader_job_tab(State &, ShaderWorkspace &w)
             ImGui::TextDisabled("%s", bytes);
         }
         if (w.edits.IsObject() && w.edits.MemberCount())
-            ImGui::TextDisabled("%u edited", w.edits.MemberCount());
+            ImGui::TextDisabled("%u changed", w.edits.MemberCount());
     }
     else
-        ImGui::TextDisabled("No reflected fields loaded");
+        ImGui::TextDisabled("Not read yet. Edit parameters reads them.");
     if (ui::secondary_button("Edit parameters", ui::Icon::Buffers, {-FLT_MIN, 0}))
         w.cmd = ShaderCmd::OpenUber;
 }
@@ -276,15 +276,15 @@ void reshader_packing_tab(State &s, ShaderWorkspace &w)
     ImGui::Checkbox("Verify with ReSource ReSearch", &w.verify);
     RSR_TUT_TARGET("report.shaders.verify_packed");
     ImGui::EndDisabled();
-    tip("Opens the packed RPAK again after packing and compares it with what was converted. Needs Pack into RPAKs.");
+    tip("Opens the packed RPAKs again and checks that every asset can be read. Needs Pack into RPAKs.");
     const bool found = !pack_tool_seen(s).empty();
     ui::prop_label("RePackage");
     ui::chip(found ? "Found" : "Missing", found ? ui::Tone::Ok : ui::Tone::Warn, true,
-             "RePackage path, shared with Settings, Paths");
+             "The program that packs RPAKs. The path is the one in Settings, Paths.");
     if (ui::more_options("repackage-path", 1, "RePackage path"))
     {
         ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - m.space_s);
-        if (ImGui::InputText("##repackage", &s.deps["repackage"]))
+        ImGui::InputText("##repackage", &s.deps["repackage"]);
         ImGui::SameLine(0, m.space_s);
         if (rsr::browse_icon(false))
         {
@@ -303,13 +303,13 @@ void reshader_packing_tab(State &s, ShaderWorkspace &w)
     if (!shader_valid_id(w.run))
     {
         ImGui::PushStyleColor(ImGuiCol_Text, t.warn);
-        ImGui::TextWrapped("Use a lowercase letter first and at most 12 letters, digits or underscores.");
+        ImGui::TextWrapped("Use up to 12 lower case letters, digits or _, starting with a letter.");
         ImGui::PopStyleColor();
     }
     shader_input("Folder for the run (new)", w.output, true, true);
     RSR_TUT_TARGET("report.shaders.run_output");
     ImGui::PushStyleColor(ImGuiCol_Text, t.faint);
-    ImGui::TextUnformatted(w.output.empty() ? "Empty: auto run folder" : "Must be a new folder");
+    ImGui::TextUnformatted(w.output.empty() ? "Leave empty and RUT makes a folder for each run" : "The folder must not exist yet");
     ImGui::PopStyleColor();
     ui::prop_label("Job list");
     ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
@@ -732,8 +732,8 @@ ReShaderCrossing reshader_crossing(ShaderWorkspace &w, const ShaderJobView *v, b
     crossing.empty = !v              ? "Drop materials or shadersets to create jobs"
                      : v->state == 3 ? "Conversion failed"
                      : v->state == 1 ? "Converting"
-                     : v->state == 2 ? "The converter reported no textures to preview"
-                     : !after        ? "The job names no textures to preview"
+                     : v->state == 2 ? "This result has no textures to show"
+                     : !after        ? "This source has no textures to show"
                                      : "Not converted yet";
     const auto shown = stage::crossing("shader", crossing, w.camera, a, b);
     reportSettling |= shown.pending;
@@ -805,7 +805,8 @@ void reshader_lane_centre(State &s, ShaderWorkspace &w, const stage::LaneSize &s
     if (bench.button("uber", "Edit parameters", true, "Open the Parameters tab of ReShader"))
         w.pendingSpace = 1;
     RSR_TUT_TARGET("report.shaders.edit_uber");
-    if (bench.button("inspect", "Inspect", v != nullptr, "Inspect the source contract of this job's shader set"))
+    if (bench.button("inspect", "Inspect", v != nullptr, "Shows what this shader needs from its material and whether "
+                                                         "RUT can convert it"))
         w.cmd = ShaderCmd::InspectJob;
     RSR_TUT_TARGET("report.shaders.inspect");
     if (w.runPhase || !w.runError.empty())
@@ -855,7 +856,7 @@ void reshader_lane_body(State &s, ShaderWorkspace &w)
     tail.primary_label = w.runPhase ? "Cancel" : primary.c_str();
     tail.primary_icon = w.runPhase ? ui::Icon::Stop : ui::Icon::Play;
     tail.primary_enabled = w.runPhase || !w.views.empty();
-    tail.primary_tooltip = w.runPhase ? "Cancel this lane's jobs" : w.views.empty() ? "Add a job first" : "Convert every job";
+    tail.primary_tooltip = w.runPhase ? "Stop the conversion" : w.views.empty() ? "Add a job first" : "Convert every job";
     int used = 0;
     if (!report_header(s, [&] { reshader_menus(w); }, tail, &used))
         return;
@@ -935,7 +936,8 @@ void reshader_layout(State &s)
         int used = 0;
         if (!report_header(s, [] {}, {}, &used))
             return;
-        ui::empty_state("reshader-missing", ui::Icon::Error, "Catalog tool missing", "catalog.json has no shaders tool",
+        ui::empty_state("reshader-missing", ui::Icon::Error, "Part of RUT is missing", "Install RUT again to convert "
+                                                                                     "shaders.",
                         nullptr, 0);
         return;
     }

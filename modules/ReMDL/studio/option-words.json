@@ -1,0 +1,119 @@
+{
+  "schema": "resource-studio-words-v1",
+  "meaning": "What the ReMDL page calls each remdl.exe option and says about it. universal_worker.py puts these words into the catalog. An entry under a command's own fields wins over the shared one. The command line text itself stays in source/StudioGui/CliReference.cs.",
+  "fields": {
+    "target": {"label": "Target", "help": "The game the model is for."},
+    "out": {"label": "Output", "help": "The folder for the finished files. Empty makes a remdl-output folder beside your file."},
+    "jobs": {"label": "CPU cores", "help": "How many cores to use. Empty uses as many as your memory allows."},
+    "outputs": {"label": "Files to make", "help": "Which files to write. An RMDL always comes with its VG."},
+    "animation-assets": {"label": "RRIG and RSEQ files", "help": "Also makes the RRIG and 1 RSEQ for each sequence in the QC. Apex Season 3 only."},
+    "bvh": {
+      "label": "Per-poly collision (BVH)",
+      "help": "Collision that bullets and traces hit. Apex Season 3 only. Pick this or a BVH file, not both.",
+      "choices": {"render": "From the visible mesh", "collision": "From the collision mesh", "bones": "Moves with the bones"}
+    },
+    "bvh-file": {"label": "BVH file", "help": "Uses a finished BVH (.bvh.json or .bvh-recipe.json). Apex Season 3 only. Leave Per-poly collision empty when you use this."},
+    "collision-proxy": {
+      "label": "Player collision (hull)",
+      "help": "Makes 1 simple hull around the whole model for players and physics. For static props. Pick this or a collision mesh file, not both.",
+      "choices": {"box": "Box", "kdop18": "18-sided hull", "kdop26": "26-sided hull, closest fit"}
+    },
+    "collision-padding": {"label": "Hull padding", "help": "Makes the hull larger by this many units on every side. Empty means 0. Needs a Player collision choice."},
+    "collision-file": {"label": "Collision mesh file", "help": "An SMD to use as collision, for example one from Simplify collision mesh. For static props whose QC has no collision yet."},
+    "surface-list": {"label": "Surface types file", "help": "The game's list of surface types, such as metal or wood (surfaceproperties_manifest.txt). Empty uses the one of your game."},
+    "vg": {"label": "Vertex file (VG)", "help": "The .vg file that belongs to the RMDL. Empty uses the one beside the RMDL."},
+    "phy": {"label": "Physics file (PHY)", "help": "The .phy file that belongs to the RMDL. Empty uses the one beside the RMDL."},
+    "modelname": {"label": "Model path in the game", "help": "Where the game finds the model, such as props/example.mdl. Empty takes the name from your file."},
+    "definebone": {"label": "Write bone definitions", "help": "Writes every bone into the QC as a $definebone line."},
+    "mesh-only": {"label": "Mesh only, no animations", "help": "Leaves the animations out. Collision has its own switches."},
+    "no-collision": {"label": "Leave out collision", "help": "Does not write the player and physics collision."},
+    "no-bvh": {"label": "Leave out per-poly collision (BVH)", "help": "Does not write the BVH of an Apex model."},
+    "rig": {"label": "Rig (RRIG)", "help": "The RRIG with the bones this animation was made for."},
+    "name": {"label": "Name", "help": "The name of the new file, without a folder or ending."},
+    "shape": {
+      "label": "Hull shape",
+      "help": "A box is the simplest. More sides follow the model more closely. Default is the 18-sided hull.",
+      "choices": {"box": "Box", "kdop18": "18-sided hull", "kdop26": "26-sided hull, closest fit"}
+    },
+    "padding": {"label": "Hull padding", "help": "Makes the hull larger by this many units on every side. Empty means 0."},
+    "packed": {"label": "Packed positions file", "help": "The mesh whose positions are stored in the small, packed form."},
+    "bone": {"label": "Bone", "help": "The bone this collision moves with."},
+    "max-error": {"label": "Largest position error", "help": "How far a packed position may be off, in units. Empty means 0.01."},
+    "json": {"label": "As JSON instead of a mesh", "help": "Writes the BVH as JSON you can edit and compile again. Off writes a mesh."},
+    "collision": {"label": "Collision mesh file", "help": "A second, simpler mesh the game uses for collision."},
+    "mass": {"label": "Mass", "help": "The weight for physics. Empty means 1. Needs a collision mesh file."},
+    "fps": {"label": "Frame rate", "help": "Frames per second. Empty means 30."},
+    "loop": {"label": "Loop", "help": "Starts over at the end."},
+    "weightlist": {"label": "Weight list", "help": "The name of a $weightlist in the model's QC. It sets how strongly each bone follows this sequence."},
+    "activity": {"label": "Activity", "help": "What the game uses this sequence for, such as ACT_IDLE."},
+    "activity-weight": {"label": "Activity weight", "help": "How often the game picks this sequence when several have the same activity. Empty means 1. Needs an activity."},
+    "activity-id": {"label": "Activity ID", "help": "The game's own number for the activity. Only needed to keep the number of an extracted sequence."},
+    "delta": {"label": "Additive (delta)", "help": "The sequence is added on top of others. If your frames are full poses, also choose a reference pose to subtract."},
+    "predelta": {"label": "Additive before the base pose (predelta)", "help": "Like Additive (delta), but added before the pose below it."},
+    "subtract": {"label": "Reference pose to subtract", "help": "Subtracts this pose from every frame, so only the difference is left."},
+    "subtract-frame": {"label": "Reference frame", "help": "The frame of the reference pose to subtract. Empty means 0."},
+    "fadein": {"label": "Fade in (seconds)", "help": "How long the blend from the previous sequence takes."},
+    "fadeout": {"label": "Fade out (seconds)", "help": "How long the blend into the next sequence takes."},
+    "frames-start": {"label": "First frame", "help": "The first frame to use. Event times count from here."},
+    "frames-end": {"label": "Last frame", "help": "The last frame to use."},
+    "reverse": {"label": "Play backwards", "help": "Turns the chosen frames around."},
+    "events": {"label": "Animation events file", "help": "A JSON file with events, such as footsteps and sounds. Choose 1 to edit it on a timeline here."},
+    "modifiers": {"label": "Activity modifiers file", "help": "A JSON list of activity modifiers. Each has a name and negated."},
+    "blend": {"label": "Blend file", "help": "A JSON file that blends several animations by pose parameter: width, sources, x and optional y. File paths start at the JSON file's folder."},
+    "pose-parameters": {"label": "Pose parameters file", "help": "A JSON list of pose parameters. Each has a name, start, end and loop."},
+    "layers": {"label": "Layers file", "help": "A JSON list of sequences to play on top. Each has sequence, start, peak, tail and end from 0 to 1, or in the range of its pose parameter."},
+    "native": {"label": "Exported sequence settings file", "help": "The JSON file that Extract animations writes beside each animation. It keeps IK, movement and weights as they were."},
+    "snap": {"label": "Start without blending", "help": "Switches to this sequence at once."},
+    "autoplay": {"label": "Always playing", "help": "Plays on top of every other sequence."},
+    "hidden": {"label": "Hidden from lists", "help": "Leaves the sequence out of selection lists."},
+    "realtime": {"label": "Timed by the clock", "help": "The position comes from the game's clock, not from when the sequence started."},
+    "cycle-pose": {"label": "Position from pose parameter", "help": "The name of a pose parameter that sets the position in place of time."},
+    "datapoint-mode": {
+      "label": "Datapoint tracks",
+      "help": "Datapoint tracks are a storage form Season 3 does not have.",
+      "choices": {"reject": "Stop and report them", "sampled": "Convert them frame by frame"}
+    },
+    "hierarchy-mode": {
+      "label": "Retained bone hierarchies",
+      "help": "Some animations move bones under a different parent. Season 3 needs that worked into the frames.",
+      "choices": {
+        "reject": "Stop and report them",
+        "valve2013-full-weight-sampled": "Convert those at full weight",
+        "valve2013-ramp-sampled": "Convert those that fade in and out"
+      }
+    }
+  },
+  "commands": {
+    "compile": {"description": "Builds a model for the game from a QC, SMD or DMX."},
+    "compile-rig": {"description": "Builds a Season 3 rig (RRIG) from a QC and its SMD files."},
+    "compile-animation": {"description": "Builds Season 3 sequences (RSEQ) and their rig (RRIG) from a QC and its SMD files."},
+    "append": {"description": "Builds a model with more meshes, rigs or animations added to its QC."},
+    "decompile": {"description": "Turns a game model into a QC with meshes, animations and collision you can edit."},
+    "decompile-animation": {"description": "Turns a Season 3 sequence (RSEQ) into an SMD. Needs the rig it was made for."},
+    "normalize-animation": {
+      "description": "Rewrites animations in the form Season 3 plays, with their events and settings.",
+      "fields": {"rig": {"help": "The RRIG of this animation, or the RMDL that has its bones. An RSEQ always needs it."}}
+    },
+    "collision-export": {"description": "Writes a model's collision as a mesh you can edit."},
+    "collision-simplify": {"description": "Makes 1 simple hull around a model or mesh to use as collision."},
+    "bvh-mixed-create": {"description": "Makes 1 BVH recipe from 2 meshes, 1 with exact and 1 with packed positions. Compile model takes it as BVH file."},
+    "bvh-export": {"description": "Writes the per-poly collision (BVH) of an RMDL as a mesh or JSON."},
+    "bvh-inspect": {"description": "Shows what is in the per-poly collision (BVH) of an RMDL."},
+    "ragdoll-create": {
+      "description": "Makes joints and physics bodies from a mesh with bones, as a QCI for your QC.",
+      "fields": {"rig": {"help": "A separate RRIG to take the bones from. Empty uses the bones of your file."}}
+    },
+    "qc": {"description": "Writes a QC for a mesh, ready to compile."},
+    "sequence-create": {"description": "Makes a sequence from an animation, as a QCI for your QC."},
+    "weightlist-create": {"description": "Makes a weight list: how strongly each bone follows a sequence."},
+    "bodygroup-create": {"description": "Makes a bodygroup from meshes that can be switched, as a QCI for your QC."},
+    "texturegroup-create": {"description": "Makes a texture group (skins) from a JSON list, as a QCI for your QC."},
+    "materials-create": {"description": "Makes the material lines for your QC from a JSON list."},
+    "model-metadata": {"description": "Lists the bodygroups, materials, bones and collision of a model."},
+    "sequence-metadata": {
+      "description": "Lists the events, weights and settings of the sequences in a file.",
+      "fields": {"rig": {"help": "The RRIG of this RSEQ. Needed to show bone names."}}
+    },
+    "-definebones": {"description": "Lists every bone as a $definebone line for a QC."}
+  }
+}

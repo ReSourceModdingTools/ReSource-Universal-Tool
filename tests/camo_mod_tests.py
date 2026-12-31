@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import camo_native_tests as native  # noqa: E402  finds the porter and has a model with materials and shaders
@@ -133,6 +134,39 @@ class CamoMod(native.Port):
         with self.assertRaisesRegex(ValueError, 'other files'):
             camo_mod.build_mod(self.design(1), out)
         self.assertEqual((out / 'mine.txt').read_text(), 'mine')
+
+    def older(self, **fields):
+        out = self.top / 'mod'
+        out.mkdir()
+        (out / camo_mod.REPORT).write_text('{}')
+        (out / 'mod.vdf').write_text(camo_mod.mod_files.mod_vdf(
+            {'name': 'Camos', 'id': 'test.camos', 'description': 'Camos', 'version': '1.0.0', 'author': 'Unknown', **fields}))
+        (out / 'old.txt').write_text('old')
+        return out
+
+    def build(self, out, project):
+        with mock.patch.object(camo_mod, 'project', project), mock.patch.object(camo_mod, 'Library'):
+            return camo_mod.build_mod(self.design(1), out)
+
+    def test_the_mod_of_another_author_is_never_replaced(self):
+        out = self.older(author='A "friend"')
+        with self.assertRaisesRegex(ValueError, 'of A "friend"'):
+            self.build(out, None)
+        self.assertEqual((out / 'old.txt').read_text(), 'old')
+
+    def test_the_same_mod_is_replaced_only_by_a_finished_one(self):
+        out = self.older()
+
+        def fails(*_):
+            raise ValueError('no picture')
+
+        with self.assertRaisesRegex(ValueError, 'no picture'):
+            self.build(out, fails)
+        self.assertEqual((out / 'old.txt').read_text(), 'old')
+        self.build(out, lambda *_: (None, {}, {}))
+        self.assertFalse((out / 'old.txt').exists())
+        self.assertTrue((out / 'mod.vdf').is_file())
+        self.assertEqual([p.name for p in self.top.iterdir() if p.name.startswith('mod')], ['mod'])
 
 
 # The tests of the base class run in their own file.

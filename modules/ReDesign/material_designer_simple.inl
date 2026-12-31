@@ -68,13 +68,10 @@ void redesign_render_states(ShaderWorkspace &w)
         ImGui::TextUnformatted(said);
     }
 }
-/* Material, package and folder have to be known before anything is written; asked once, then kept. */
+/* Only the name has to be known before anything is written; MdSaveTarget finds the package and the folder. */
 bool redesign_target_known(State &s)
 {
-    for (const char *name : {"material", "package", "output"})
-        if (shader_field(s, name) && shader_value(s, name).empty())
-            return false;
-    return true;
+    return !shader_field(s, "material") || !shader_value(s, "material").empty();
 }
 void redesign_save(State &s, ShaderWorkspace &w, bool pack)
 {
@@ -99,6 +96,10 @@ void redesign_popups(State &s, ShaderWorkspace &w)
     {
         for (const char *name : {"material", "package", "output"})
             shader_option(s, name);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Without a package, it gets the name of the material. Without a folder, or when the folder "
+                            "is there already, RUT makes a new one.");
+        ImGui::PopTextWrapPos();
         const float width = look::share(2);
         if (ui::primary_button(v.pack ? "Pack into RPAKs" : "Save", ui::Icon::RePackage, {width, 0},
                                redesign_target_known(s)))
@@ -106,6 +107,7 @@ void redesign_popups(State &s, ShaderWorkspace &w)
             w.cmd = v.pack ? ShaderCmd::SavePack : ShaderCmd::SaveProject;
             ImGui::CloseCurrentPopup();
         }
+        redesign_tip(redesign_target_known(s), "Give the material a name first");
         ImGui::SameLine();
         if (ui::secondary_button("Cancel", ui::Icon::None, {width, 0}) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             ImGui::CloseCurrentPopup();
@@ -149,7 +151,7 @@ int redesign_simple_header(State &s, ShaderWorkspace &w)
             w.fields["md-command"] = "open-design";
         if (ImGui::MenuItem("Save design..."))
             w.fields["md-command"] = "save-design";
-        if (ImGui::MenuItem("Load material JSON...", nullptr, false, flow == 0))
+        if (ImGui::MenuItem("Open material file...", nullptr, false, flow == 0))
             w.cmd = ShaderCmd::LoadMaterial;
         ImGui::Separator();
         static const char *const flows[] = {"Material", "Particle", "Opaque"};
@@ -221,7 +223,7 @@ void redesign_simple_list(ShaderWorkspace &w, ImVec2 size)
     }
     ImGui::BeginChild("rows");
     if (shown.empty() && !w.library_items.empty())
-        ImGui::TextUnformatted("No material has this name");
+        ImGui::TextUnformatted("No material has this name. Clear the search to see all of them.");
     constexpr float high = 76;
     const float gap = 8 * m.scale;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, gap});
@@ -501,7 +503,7 @@ std::string redesign_texture_size(ShaderWorkspace &w, const std::vector<DesignSl
             }
             catch (const std::exception &)
             {
-                return "Not readable"; // View large says why
+                return "Cannot be read"; // View large says why
             }
         }
         else
@@ -538,9 +540,12 @@ void redesign_simple_settings(State &s, ShaderWorkspace &w, const std::vector<De
         ImGui::SameLine();
         if (ui::secondary_button("View large", ui::Icon::None, {width, 0}, any))
             v.large = true;
+        redesign_tip(any, "This slot has no texture yet");
         ImGui::SameLine();
         if (ui::secondary_button("Clear", ui::Icon::None, {width, 0}, own))
             slot.path->clear();
+        redesign_tip(own, any ? "This is the texture of the game" : "This slot has no texture yet",
+                     "Takes your texture out. Your file stays");
         ImGui::Dummy({0, m.space_xs});
     }
     if (const auto *ref = tab == 0 ? shader_current_reference(w) : nullptr)
@@ -557,8 +562,10 @@ void redesign_simple_settings(State &s, ShaderWorkspace &w, const std::vector<De
         if (shader_has_fields(w))
             shader_uber_fields(w, true);
         const float width = look::share(2);
-        if (ui::secondary_button("Load parameters", ui::Icon::None, {width, 0}))
+        const bool canLoad = shader_field(s, "shaderset") && !shader_value(s, "shaderset").empty();
+        if (ui::secondary_button("Load parameters", ui::Icon::None, {width, 0}, canLoad))
             w.cmd = ShaderCmd::LoadUber;
+        redesign_tip(canLoad, "Choose File above and its shader set (.msw) first");
         ImGui::SameLine();
         if (ui::secondary_button("Edit parameters", ui::Icon::None, {width, 0}))
             w.cmd = ShaderCmd::EditUber;
@@ -573,6 +580,8 @@ void redesign_simple_settings(State &s, ShaderWorkspace &w, const std::vector<De
         std::any_of(w.textures.begin(), w.textures.end(), [](const auto &tex) { return !tex.dds.empty(); });
     if (ui::secondary_button("Revert all", ui::Icon::Refresh, {width, 0}, tab != 1 && changed))
         v.openRevert = true;
+    redesign_tip(tab != 1 && changed, tab == 1 ? "A particle material does not start from a game material"
+                                               : "Nothing has been changed yet");
     ImGui::SameLine();
     if (ui::secondary_button("More settings", ui::Icon::None, {width, 0}))
         v.details = true;

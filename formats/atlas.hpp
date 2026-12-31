@@ -15,6 +15,12 @@ constexpr unsigned atlas_ui_capacity(bool expanded)
 {
     return expanded ? 32768 : 8192;
 }
+// The plugin that raises it, as in its plugin.json (plugins/s3-atlas-limit).
+struct UiImageLimitPlugin
+{
+    static constexpr const char *label = "UI Image Limit";
+    static constexpr const char *file = "resource_s3_atlas_limit.dll";
+};
 struct AtlasOptions
 {
     AtlasMode mode = AtlasMode::ui;

@@ -121,15 +121,20 @@ def write_tree(root, files):
     return written
 
 
-def read_mod_id(mod_vdf_path):
-    """The "id" value of an existing mod.vdf (None when absent or unreadable)."""
+def read_mod_value(mod_vdf_path, key):
+    """The value of a top-level key of an existing mod.vdf (None when absent or unreadable)."""
     try:
         raw = Path(mod_vdf_path).read_bytes()
     except OSError:
         return None
     text = raw.decode('utf-16') if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else raw.decode('utf-8', 'replace')
-    match = re.search(r'"id"\s+"([^"]*)"', text, re.I)
-    return match.group(1) if match else None
+    match = re.search(rf'"{re.escape(key)}"\s+"((?:[^"\\]|\\.)*)"', text, re.I)
+    return re.sub(r'\\(.)', lambda m: '\n' if m[1] == 'n' else m[1], match[1]) if match else None
+
+
+def read_mod_id(mod_vdf_path):
+    """The "id" value of an existing mod.vdf (None when absent or unreadable)."""
+    return read_mod_value(mod_vdf_path, 'id')
 
 
 def mod_status(game_root, mod_id):

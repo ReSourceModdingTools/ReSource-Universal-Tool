@@ -396,8 +396,8 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .request("remdl.prepare", "out=remdl/first-recipe");
 
     t.step("The model name",
-           "\"Modelname\" is under \"More settings\". It is the path the game uses to find the model, for example "
-           "props/my_crate.mdl. If you leave it blank, the name comes from your file.")
+           "\"Model path in the game\" is under \"More settings\". It is the path the game uses to find the model, "
+           "for example props/my_crate.mdl. If you leave it blank, the name comes from your file.")
         .open("remdl.prepare", MESH ";more=1;field.modelname=")
         .target("remdl.field.modelname")
         .focus("remdl.props")
@@ -407,9 +407,9 @@ RSR_TUTORIAL("remdl.recipe", "remdl", "Your first recipe", "Turn a plain mesh fi
         .request("remdl.prepare", "type.modelname=props/my_crate.mdl");
 
     t.step("Other recipe options",
-           "\"Collision\" takes a second, simpler SMD that the game uses for collisions. \"Mass\" is the weight, and "
-           "it only works together with \"Collision\". \"Definebone\" writes the bones into the recipe as text. For a "
-           "crate you can leave all 3 alone.")
+           "\"Collision mesh file\" takes a second, simpler SMD that the game uses for collisions. \"Mass\" is the "
+           "weight, and it only works together with that file. \"Write bone definitions\" writes the bones into the "
+           "recipe as text. For a crate you can leave all 3 alone.")
         .open("remdl.prepare", MESH ";more=1")
         .target("remdl.field.collision")
         .focus("remdl.field.mass")
@@ -512,8 +512,9 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
                  "chosen.");
 
     t.step("Output folder",
-           "Type a folder name, or leave \"Output\" blank to use remdl-output beside your recipe. ReMDL never replaces "
-           "an old result. To build again, use a new folder name or move the old files first.")
+           "Type a folder name, or leave \"Output\" blank to use remdl-output beside your recipe. When you "
+           "compile the same recipe again, its files there are brought up to date. Files of anything else, and files you "
+           "changed yourself, stay: the result then goes into a new folder with the next free number.")
         .open("remdl.prepare", APEX ";out=")
         .target("remdl.field.out")
         .focus("remdl.props")
@@ -523,9 +524,9 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
         .request("remdl.prepare", "out=remdl/crate-build-1");
 
     t.step("Optional settings",
-           "\"Jobs\" is the number of processor threads to use. The default suits most computers. \"Working folder\" "
-           "is the folder that relative file paths start from, normally the folder of your input. You rarely need to "
-           "change either.")
+           "\"CPU cores\" is how many cores to use. Leave it empty to use as many as your memory allows. \"Working "
+           "folder\" is the folder that relative file paths start from, normally the folder of your input. You "
+           "rarely need to change either.")
         .open("remdl.prepare", APEX ";more=1")
         .target("remdl.field.jobs")
         .focus("remdl.local.working")
@@ -595,9 +596,8 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
                  "files.");
 
     t.step("If it fails",
-           "Start with the first error, not the last, because later errors are often caused by it. A common one is "
-           "\"Output already exists\". It means the folder holds an older build, so choose a new \"Output\" name. "
-           "Another is a file name in the recipe that does not match a real file.")
+           "Start with the first error, not the last, because later errors are often caused by it. A common one is a "
+           "file name in the recipe that does not match a real file. The result of your last good compile stays as it is.")
         .open("remdl.prepare", "props=1;maximized=0;log=1;dock=0")
         .target("remdl.log")
         .focus("remdl.props")
@@ -1130,7 +1130,7 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .press("remdl.card.compile-animation");
 
     t.step("Fill in and run",
-           "\"QC file\" is your recipe and \"Output\" is a new folder. Press the button to build. The RRIG and RSEQ "
+           "\"QC file\" is your recipe and \"Output\" is the folder for the result. Press the button to build. The RRIG and RSEQ "
            "files then appear in the output list.")
         .open("remdl.prepare", MOVE ";out?=remdl/arm-anim-1")
         .target("remdl.run")
@@ -1151,8 +1151,8 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .press("remdl.card.compile-rig");
 
     t.step("Get an animation back",
-           "\"Extract animations\" turns an RSEQ back into source files you can edit. It also needs the matching RRIG "
-           "in \"Rig\", because an RSEQ alone does not describe the bones.")
+           "\"Extract animations\" turns an RSEQ back into source files you can edit. It also needs the matching "
+           "RRIG in \"Rig (RRIG)\", because an RSEQ alone does not describe the bones.")
         .open("remdl.prepare", "task=decompile-animation;input=;field.rig=;" PANELS)
         .target("remdl.field.input")
         .focus("remdl.field.rig")
@@ -1292,16 +1292,16 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .request("remdl.prepare", "input=remdl/arm_idle.smd;field.name=idle");
 
     t.step("Timing and looping",
-           "\"Fps\" is the speed in frames per second. \"Loop\" repeats the animation endlessly. \"Fadein\" and "
-           "\"Fadeout\" set how many seconds it takes to blend with the animation before and after, so the change is "
-           "not abrupt.")
+           "\"Frame rate\" is the speed in frames per second. \"Loop\" repeats the animation endlessly. \"Fade in "
+           "(seconds)\" and \"Fade out (seconds)\" set how long it takes to blend with the animation before and "
+           "after, so the change is not abrupt.")
         .open("remdl.prepare", "task=sequence-create;input=remdl/arm_idle.smd;field.name=idle;" PANELS
               ";more=1;field.fps=;field.loop=")
         .target("remdl.field.fps")
         .focus("remdl.field.loop")
         .focus("remdl.field.fadein")
         .focus("remdl.field.fadeout")
-        .action("Type 24 in Fps, then press Enter.")
+        .action("Type 24 in Frame rate, then press Enter.")
         .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_fps")
         .request("remdl.prepare", "type.fps=24;field.loop=true");
@@ -1316,10 +1316,10 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("The advanced boxes",
-           "\"Delta\" and \"Subtract\" are for movement added on top of another animation. \"Frames start\" and "
-           "\"Frames end\" use only part of the file. \"Reverse\" plays it backwards. \"Events\", \"Blend\", "
-           "\"Layers\" and \"Pose parameters\" take files with extra data. Leave them blank unless you know you need "
-           "them.")
+           "\"Additive (delta)\" and \"Reference pose to subtract\" are for movement added on top of another "
+           "animation. \"First frame\" and \"Last frame\" use only part of the file. \"Play backwards\" turns it "
+           "around. The boxes that end in \"file\" take files with extra data. Leave them blank unless you know you "
+           "need them.")
         .open("remdl.prepare", "task=sequence-create;input=remdl/arm_idle.smd;field.name=idle;" PANELS ";more=1")
         .target("remdl.field.delta")
         .focus("remdl.field.subtract")
@@ -1455,12 +1455,12 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .request("remdl.prepare", "input=remdl/crate.smd");
 
     t.step("Choose the shape",
-           "\"box\" has 6 sides and is the simplest. \"kdop18\" has up to 18 flat sides and \"kdop26\" up to 26, so "
-           "they fit round shapes better. \"Padding\" makes the shape a little larger than the model.")
+           "\"Box\" has 6 sides and is the simplest. The other 2 have up to 18 and up to 26 flat sides, so they fit "
+           "round shapes better. \"Hull padding\" makes the shape a little larger than the model.")
         .open("remdl.prepare", "task=collision-simplify;input=remdl/crate.smd;field.shape=;" PANELS ";more=1")
         .target("remdl.field.shape")
         .focus("remdl.field.padding")
-        .action("Choose box in Shape.")
+        .action("Choose Box in Hull shape.")
         .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_shape")
         .request("remdl.prepare", "type.shape=box");
@@ -1478,22 +1478,22 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
 
     t.step("Do it while compiling",
            "\"Compile model\" can make the shape itself. \"Player collision (hull)\" picks the kind of shape and "
-           "\"Collision padding\" its extra size. \"Collision file\" uses your own SMD instead. Choose the hull or the "
-           "file, not both. This is for a $staticprop with 1 bone and no collision of its own.")
+           "\"Hull padding\" its extra size. \"Collision mesh file\" uses your own SMD instead. Choose the hull or "
+           "the file, not both. This is for a $staticprop with 1 bone and no collision of its own.")
         .open("remdl.prepare", "task=compile;" "input=remdl/crate_plain.qc;" "field.collision-proxy=;"
               "field.collision-file=;" PANELS ";more=1")
         .target("remdl.field.collision-proxy")
         .focus("remdl.field.collision-padding")
         .focus("remdl.field.collision-file")
-        .action("Choose box in Player collision (hull).")
+        .action("Choose Box in Player collision (hull).")
         .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_proxy")
         .request("remdl.prepare", "type.collision-proxy=box");
 
     t.step("BVH for Apex",
-           "A BVH sorts triangles into a tree, so that Apex can find exact hits quickly, such as those of bullets. In "
-           "\"Per-poly collision (BVH)\", render builds it from the visible mesh and collision from the simple shape. "
-           "\"BVH file\" uses one you made before. Fill in only 1 of these 2 boxes.")
+           "A BVH sorts triangles into a tree, so that Apex can find exact hits quickly, such as those of bullets. "
+           "In \"Per-poly collision (BVH)\", you choose whether it comes from the visible mesh or from the simple "
+           "shape. \"BVH file\" uses one you made before. Fill in only 1 of these 2 boxes.")
         .open("remdl.prepare", "task=compile;input=remdl/crate_plain.qc;" PANELS ";more=1")
         .target("remdl.field.bvh")
         .focus("remdl.field.bvh-file")
@@ -1509,7 +1509,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
 
     t.step("Create ragdoll",
            "The input is an SMD with 1 closed shape for each bone. Every point must follow only 1 bone. \"Name\" is "
-           "the name of the new recipe piece. \"Rig\" is only needed if the bones come from another file.")
+           "the name of the new recipe piece. \"Rig (RRIG)\" is only needed if the bones come from another file.")
         .open("remdl.prepare", "task=ragdoll-create;input=;field.name=;" PANELS)
         .target("remdl.field.input")
         .focus("remdl.field.name")
@@ -1579,17 +1579,17 @@ RSR_TUTORIAL("remdl.decompile", "remdl", "Take a model apart", "Turn a finished 
         .request("remdl.prepare", "input=remdl-built/crate.rmdl");
 
     t.step("Keep the VG close",
-           "An RMDL needs its VG file for the triangles. If the VG is beside it with the same name, ReMDL finds it. If "
-           "it is elsewhere, choose it in \"VG\".")
+           "An RMDL needs its VG file for the triangles. If the VG is beside it with the same name, ReMDL finds it. "
+           "If it is elsewhere, choose it in \"Vertex file (VG)\".")
         .open("remdl.prepare", "task=decompile;input=remdl-built/crate.rmdl;" PANELS ";more=1")
         .target("remdl.field.vg")
         .focus("remdl.props")
         .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("What to leave out",
-           "\"Mesh only\" writes just the shapes. \"No collision\" and \"No BVH\" skip the collision data. \"Phy\" "
-           "picks a separate collision file. \"Modelname\" sets a new name in the recipe. \"Definebone\" writes the "
-           "bones as text.")
+           "\"Mesh only, no animations\" writes just the shapes. The 2 switches that start with \"Leave out\" skip "
+           "the collision data. \"Physics file (PHY)\" picks a separate collision file. \"Model path in the game\" "
+           "sets a new name in the recipe. \"Write bone definitions\" writes the bones as text.")
         .open("remdl.prepare", "task=decompile;input=remdl-built/crate.rmdl;" PANELS ";more=1")
         .target("remdl.field.mesh-only")
         .focus("remdl.field.no-collision")
@@ -1674,8 +1674,8 @@ RSR_TUTORIAL("remdl.inspect", "remdl", "Look inside a file", "Read the details o
         .request("remdl.prepare", "input=remdl-built/crate.rmdl");
 
     t.step("Sequence metadata",
-           "This lists information about the animations in an MDL, RMDL or RSEQ. For an RSEQ, \"Rig\" takes the "
-           "matching RRIG so that the bones can be read.")
+           "This lists information about the animations in an MDL, RMDL or RSEQ. For an RSEQ, \"Rig (RRIG)\" takes "
+           "the matching RRIG so that the bones can be read.")
         .open("remdl.prepare", "task=sequence-metadata;input=;field.rig=;" PANELS)
         .target("remdl.field.input")
         .focus("remdl.field.rig")
@@ -1704,8 +1704,8 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .missing("The commands are in the list on the left.");
 
     t.step("Export collision",
-           "This takes the collision shapes out of a model and saves them as files you can edit. \"Phy\" lets you "
-           "choose a separate PHY file.")
+           "This takes the collision shapes out of a model and saves them as files you can edit. \"Physics file "
+           "(PHY)\" lets you choose a separate PHY file.")
         .open("remdl.prepare", "task=collision-export;input=;" PANELS ";more=1")
         .target("remdl.field.input")
         .focus("remdl.props")
@@ -1727,8 +1727,8 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .request("remdl.prepare", "input=remdl-built/crate.rmdl");
 
     t.step("Export BVH",
-           "This saves the BVH to files. Turn on \"JSON\" for a text version that you can read, and use again in \"BVH "
-           "file\" when you compile.")
+           "This saves the BVH to files. Turn on \"As JSON instead of a mesh\" for a text version that you can read, "
+           "and use again in \"BVH file\" when you compile.")
         .open("remdl.prepare", "task=bvh-export;input=;field.json=;" PANELS ";more=1")
         .target("remdl.field.input")
         .focus("remdl.props")
@@ -1740,22 +1740,22 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
 
     t.step("Create mixed BVH recipe",
            "Apex can store collision points exactly, called float, or as smaller rounded values, called packed. This "
-           "task writes a recipe that uses both. \"Float positions\" is the mesh that must stay exact and \"Packed\" "
-           "is the mesh that may be rounded.")
+           "task writes a recipe that uses both. \"Float positions\" is the mesh that must stay exact and \"Packed "
+           "positions file\" is the mesh that may be rounded.")
         .open("remdl.prepare", "task=bvh-mixed-create;" "input=remdl/crate.smd;" "path.packed=;"
               "field.name=crate_mixed;" PANELS)
         .target("remdl.field.packed")
         .focus("remdl.field.input")
         .focus("remdl.field.name")
-        .action("Choose the file below in Packed.")
+        .action("Choose the file below in Packed positions file.")
         .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .path("remdl/crate_lid.smd")
         .on_state("remdl.has_packed")
         .request("remdl.prepare", "path.packed=remdl/crate_lid.smd");
 
     t.step("How much rounding",
-           "\"Max error\" is the largest rounding error you accept, in model units. The normal value is 0.01. \"Bone\" "
-           "picks the bone that the shapes follow.")
+           "\"Largest position error\" is the largest rounding error you accept, in model units. The normal value is "
+           "0.01. \"Bone\" picks the bone that the shapes follow.")
         .open("remdl.prepare", "task=bvh-mixed-create;" "input=remdl/crate.smd;" "path.packed=remdl/crate_lid.smd;"
               "field.name=crate_mixed;" PANELS ";more=1")
         .target("remdl.field.max-error")
@@ -2018,13 +2018,13 @@ RSR_TUTORIAL("remdl.menus", "remdl", "Menus, recent files and shortcuts",
         .missing("The module name is at the top left of ReMDL.");
 
     t.step("If ReMDL is missing",
-           "RUT comes with its own ReMDL program. If the status bar says \"ReMDL program missing\", click this button "
-           "and choose remdl.exe. \"Choose ReMDL executable...\" in the \"File\" menu does the same.")
+           "RUT comes with its own ReMDL program. If this bar says \"ReMDL program missing\", install RUT again. You "
+           "can also choose a remdl.exe with the button that appears here, or with \"Choose another remdl.exe...\" in "
+           "the \"File\" menu.")
         .open("remdl.prepare", CRATE)
-        .target("remdl.status_browse")
-        .focus("remdl.status")
+        .target("remdl.status")
         .focus("kit.header_menu.File")
-        .missing("The button is at the right end of the status bar.");
+        .missing("The status bar is at the bottom of ReMDL.");
 
     t.step("Keyboard shortcuts",
            "Ctrl Enter runs the task and Escape stops it. T shows or hides the QC, and N the settings. Ctrl Space "

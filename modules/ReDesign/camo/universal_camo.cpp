@@ -7,6 +7,7 @@
 #include "app/universal_efct_editor.hpp"
 #include "formats/asset_locator.hpp"
 #include "formats/contextual_export.hpp"
+#include "formats/map_compile_panel.hpp"
 #include "formats/material.hpp"
 #include "formats/material_texture_slots.hpp"
 #include "formats/scratch.hpp"
@@ -19,6 +20,7 @@ namespace rsr
 namespace universal_internal
 {
 #include "foundation/plate_ui.inl"
+#include "modules/ReDesign/redesign_common.inl"
 #include "modules/ReDesign/redesign_look.inl"
 #include "modules/ReDesign/redesign_tabs.inl"
 #include "universal_camo_data.inl"

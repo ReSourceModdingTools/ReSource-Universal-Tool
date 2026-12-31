@@ -213,9 +213,9 @@ void process_conversion_drops(State &s)
         {
             if (!saved.HasMember("workspace") || !saved["workspace"].IsInt() ||
                 prepared_manifest_page(saved["workspace"].GetInt()) != s.page)
-                throw Error("Open this manifest in its original converter workspace");
+                throw Error("This list was saved in another part of RePort. Open it there.");
             if (!saved.HasMember("assets") || !saved["assets"].IsArray())
-                throw Error("Invalid conversion staging manifest");
+                throw Error("This saved list is damaged, so it cannot be opened. Add the files again.");
             files.clear();
             for (auto &item : saved["assets"].GetArray())
             {
@@ -250,7 +250,7 @@ void process_conversion_drops(State &s)
     if (s.page == RuiEditorPage)
     {
         if (files.size() != 1)
-            throw Error("Drop one RUI layout export, JSON project, or RPAK");
+            throw Error("Drop 1 file at a time: an RPAK, a JSON project or a RUI layout export.");
         const auto extension = lower(path_text(path_utf8(files.front()).extension()));
         if (extension == ".rpak")
         {
@@ -264,7 +264,8 @@ void process_conversion_drops(State &s)
         else if (is_rui_image_file(extension))
             s.values["rui/native/@dropped-image"] = files.front();
         else
-            throw Error("Drop an image, RSX layout export (.cpp or .txt), JSON project, or RPAK.");
+            throw Error("ReInterface cannot open this file. Drop an image, an RPAK, a JSON project or a layout "
+                        "export from RSX (.cpp or .txt).");
         return;
     }
     /* Designers take their own drops (designs, references, HLSL, textures, materials). */
@@ -328,7 +329,7 @@ void run_prepared_batch(State &s)
     {
         auto &rows = s.prepared[s.page];
         if (rows.empty())
-            throw Error("Add assets first");
+            throw Error("The list is empty. Add files first.");
         for (auto &row : rows)
             prepared_check(s, row);
         const auto pendingCount = std::count_if(rows.begin(), rows.end(), [](const auto &row) {
@@ -386,7 +387,7 @@ void run_prepared_batch(State &s)
                     if (command == candidate.command)
                         profile = &candidate;
                 if (!profile)
-                    throw Error("Choose a ReMDL operation first");
+                    throw Error("No command is chosen. Pick 1 in ReMDL first.");
                 s.values["studio/shared/@cli"].clear();
                 s.values["studio/shared/@working"].clear();
                 args = studio_ui_invocation(s, *profile, action);
@@ -396,7 +397,7 @@ void run_prepared_batch(State &s)
             for (const auto &arg : args)
                 if (arg == "--plan" || arg == "--validate" || arg.starts_with("--inspect") || arg == "inspect" ||
                     arg == "jobs" || arg == "validate-batch")
-                    throw Error("Choose a conversion operation before running the prepared batch");
+                    throw Error("The chosen command only checks files and writes none. Pick 1 that converts.");
             V job(rapidjson::kObjectType);
             job.AddMember("id", row.id, allocator);
             job.AddMember("page", s.page, allocator);
@@ -412,7 +413,7 @@ void run_prepared_batch(State &s)
             jobs.PushBack(job, allocator);
         }
         if (jobs.Empty())
-            throw Error("All prepared assets are already converted");
+            throw Error("Everything in the list is converted. To do 1 again, right-click it and choose Convert again.");
         plan.AddMember("jobs", jobs, allocator);
         auto path = rsr::workspace_root() / "projects" / ("conversion-batch-" + std::to_string(GetTickCount64()) + ".json");
         write(path, json(plan));
@@ -545,14 +546,16 @@ void prepared_menu_items(State &s)
         prepared_remove_selected(s);
     if (ImGui::MenuItem("Clear list", nullptr, false, !busy && !rows.empty()))
         prepared_clear(s);
-    if (ImGui::MenuItem("Prepare again", nullptr, false, !busy && hasSel))
+    if (ImGui::MenuItem("Convert again", nullptr, false, !busy && hasSel))
         prepared_again(s);
-    if (ImGui::MenuItem("Save manifest...", nullptr, false, !rows.empty()))
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Marks it as not converted yet. Convert all then makes it once more");
+    if (ImGui::MenuItem("Save list...", nullptr, false, !rows.empty()))
         prepared_save(s);
     RSR_TUT_TARGET("converter.prepared.save");
-    if (ImGui::MenuItem("Convert prepared", nullptr, false, !busy && !rows.empty()))
+    if (ImGui::MenuItem("Convert all", nullptr, false, !busy && !rows.empty()))
         prepared_convert(s);
-    if (ImGui::MenuItem("Cancel batch", nullptr, false, busy))
+    if (ImGui::MenuItem("Stop", nullptr, false, busy))
         prepared_cancel(s);
 }
 void prepared_register_palette()
@@ -571,15 +574,15 @@ void prepared_register_palette()
         ui::Icon icon;
     };
     static const Def defs[] = {
-        {"prepared.add-files", "Add files to prepared list", "stage queue import", &prepared_add_files, ui::Icon::Plus},
-        {"prepared.add-folder", "Add folder to prepared list", "stage queue import directory", &prepared_add_folder,
+        {"prepared.add-files", "Add files to the list", "stage queue import", &prepared_add_files, ui::Icon::Plus},
+        {"prepared.add-folder", "Add folder to the list", "stage queue import directory", &prepared_add_folder,
          ui::Icon::Folder},
-        {"prepared.remove", "Remove selected prepared asset", "delete", &prepared_remove_selected, ui::Icon::Trash},
-        {"prepared.clear", "Clear prepared list", "empty reset", &prepared_clear, ui::Icon::Close},
-        {"prepared.again", "Prepare selected asset again", "reset state retry", &prepared_again, ui::Icon::Refresh},
-        {"prepared.save", "Save conversion manifest", "export json", &prepared_save, ui::Icon::Download},
-        {"prepared.convert", "Convert prepared assets", "batch run start", &prepared_convert, ui::Icon::Play},
-        {"prepared.cancel", "Cancel prepared batch", "stop abort", &prepared_cancel, ui::Icon::Stop},
+        {"prepared.remove", "Remove selected from the list", "delete", &prepared_remove_selected, ui::Icon::Trash},
+        {"prepared.clear", "Clear list", "empty reset", &prepared_clear, ui::Icon::Close},
+        {"prepared.again", "Convert selected again", "reset state retry", &prepared_again, ui::Icon::Refresh},
+        {"prepared.save", "Save conversion list", "manifest export json", &prepared_save, ui::Icon::Download},
+        {"prepared.convert", "Convert all in the list", "batch run start", &prepared_convert, ui::Icon::Play},
+        {"prepared.cancel", "Stop converting the list", "stop abort cancel batch", &prepared_cancel, ui::Icon::Stop},
     };
     for (const auto &def : defs)
     {
@@ -744,14 +747,14 @@ void conversion_manifest(State &s)
         ImGui::SameLine(0, m.space_s);
         ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - 3 * m.icon_button - 2 * m.space_xs));
         ImGui::BeginDisabled(busy);
-        if (ui::icon_button("manifest-files", ui::Icon::Plus, "Add input files"))
+        if (ui::icon_button("manifest-files", ui::Icon::Plus, "Add files"))
             prepared_add_files(s);
         ImGui::SameLine(0, m.space_xs);
-        if (ui::icon_button("manifest-folder", ui::Icon::Folder, "Add input folder"))
+        if (ui::icon_button("manifest-folder", ui::Icon::Folder, "Add folder"))
             prepared_add_folder(s);
         ImGui::EndDisabled();
         ImGui::SameLine(0, m.space_xs);
-        if (ui::icon_button("manifest-menu", ui::Icon::More, "Batch actions"))
+        if (ui::icon_button("manifest-menu", ui::Icon::More, "More for this list"))
             ImGui::OpenPopup("prepared-menu");
         if (RSR_TUT_DO("converter.prepared.menu"))
             ImGui::OpenPopup("prepared-menu");
@@ -759,7 +762,7 @@ void conversion_manifest(State &s)
         {
             prepared_menu_items(s);
             ImGui::Dummy({0, m.space_s});
-            brand_section("BATCH OUTPUT");
+            brand_section("RESULTS OF THE LIST");
             auto &output = s.values["manifest/output/" + std::to_string(s.page)];
             ui::prop_label("Folder");
             ImGui::SetNextItemWidth(260 * m.scale);
@@ -779,9 +782,7 @@ void conversion_manifest(State &s)
             ImGui::SetNextItemWidth(120 * m.scale);
             ImGui::InputText("##workers", &workers);
             RSR_TUT_TARGET("converter.prepared.workers");
-            tip("auto or 1 to 64. Bounded by CPU cores and available RAM. "
-                "Shader and material GPU stages use at most two simultaneous jobs. "
-                "Every asset gets a separate output path and process boundary.");
+            tip("How many files to convert at the same time. auto fits it to your cores and free memory.");
             ImGui::EndPopup();
         }
         RSR_TUT_STATE("converter.prepared.menu_shown", ImGui::IsPopupOpen("prepared-menu"));
@@ -797,7 +798,7 @@ void conversion_manifest(State &s)
     {
         ImGui::Dummy({0, m.space_s});
         ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextWrapped("No assets yet: drop files here");
+        ImGui::TextWrapped("Drop files here, or click + to add some.");
         ImGui::PopStyleColor();
     }
     auto drawRows = [&](const std::vector<int> &list) {
@@ -846,7 +847,7 @@ void conversion_manifest(State &s)
                 RSR_TUT_CONTROL_N("converter.prepared.row.", view.names[i]);
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
                     ImGui::SetTooltip("%s\n%s", row.path.c_str(),
-                                      row.output.empty() ? "Output: use tool settings" : row.output.c_str());
+                                      row.output.empty() ? "No output yet" : row.output.c_str());
                 if (ImGui::BeginPopupContextItem("row-menu"))
                 {
                     s.preparedSelection[s.page] = i;
@@ -857,7 +858,7 @@ void conversion_manifest(State &s)
                         ImGui::PopID();
                         return;
                     }
-                    if (ImGui::MenuItem("Prepare again", nullptr, false, !busy))
+                    if (ImGui::MenuItem("Convert again", nullptr, false, !busy))
                         prepared_again(s);
                     ImGui::EndPopup();
                 }
@@ -890,7 +891,7 @@ void conversion_manifest(State &s)
     ImGui::Dummy({0, m.space_xs});
     if (busy)
     {
-        if (ui::secondary_button("Cancel batch", ui::Icon::Stop, {-1, 0}))
+        if (ui::secondary_button("Stop", ui::Icon::Stop, {-1, 0}))
             prepared_cancel(s);
     }
     else

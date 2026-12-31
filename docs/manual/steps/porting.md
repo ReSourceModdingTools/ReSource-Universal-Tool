@@ -169,7 +169,7 @@ Compare, convert and read what happened.
 4. **Pack and Verify.** "Pack into RPAKs" builds RPAK files that the game can load. "Verify" opens the packed result again to check it. Both need the RePackage tool. The Batch page shows whether RUT found it.
 5. **Convert this job.** "Convert this job" runs only the selected job. "Run all" at the top right, or Ctrl and Enter, runs the whole batch. Do not press them now.
 6. **Run settings.** Click the Batch tab. These settings apply to the whole batch. "Run settings" in the "Batch" menu opens the same tab.
-7. **Check the packed result.** "Verify with ReSource ReSearch" opens the packed RPAK again and compares it with what was converted. It only works while "Pack into RPAKs" is on. "RePackage path" is the location of the packing tool.
+7. **Check the packed result.** "Verify with ReSource ReSearch" opens the packed RPAKs again and checks that every asset can be read. It only works while "Pack into RPAKs" is on. "RePackage path" is the location of the packing tool.
 8. **Name the run.** Under "Batch run", "Run name" is a short name for this run. Start with a small letter and use at most 12 small letters, digits or underscores.
 9. **Where the run goes.** "Folder for the run (new)" must be a folder that does not exist yet, so an old run is never overwritten. If you leave it empty, RUT makes a folder for you.
 10. **Which list is this?** "Job list" shows the file name of the job list, or "Unsaved batch". "Save batch as" writes the list to a new file, and "Open batch" loads another list.

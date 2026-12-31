@@ -40,7 +40,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [Atlas: the UI image limit](#atlas-the-ui-image-limit)
 - [Atlas: work on several sheets](#atlas-work-on-several-sheets)
 - [Atlas: when a build fails](#atlas-when-a-build-fails)
-- [Export the finished atlas](#export-the-finished-atlas)
+- [Save the finished sheet](#save-the-finished-sheet)
 - [ReLocalize: files and languages](#relocalize-files-and-languages)
 - [ReLocalize: find the rows that need work](#relocalize-find-the-rows-that-need-work)
 - [ReLocalize: change a text](#relocalize-change-a-text)
@@ -415,19 +415,19 @@ Which files work, how to add them and how to remove them.
 
 ## Your first icon atlas
 
-Turn 6 separate pictures into a checked atlas, ready to export.
+Turn 6 separate pictures into a checked atlas, ready to save.
 
 1. **Add the icons.** Every atlas starts with images.
-2. **Name the sheet.** Type a name such as `my_icons`. "Export name", under "SHEET", becomes the name of the files you export. Use only letters, numbers, underscores and hyphens, up to 64 characters. Spaces are not allowed.
-3. **Choose the purpose.** "Purpose" decides which game files are written on export. "UI images" is right for icons and menu pictures, and a new sheet starts with it.
+2. **Name the sheet.** Type a name such as `my_icons`. "Name", under "SHEET", becomes the name of the files that are saved. It can have up to 64 letters, numbers, underscores and hyphens. A space becomes an underscore.
+3. **Choose the texture profile.** "Texture profile" decides which game files are written when you save. "UI images" is right for icons and menu pictures, and a new sheet starts with it.
 4. **Leave the size on Automatic.** With "Automatic", the sheet starts at 64 x 64 pixels and doubles until everything fits. This is the right choice for most sheets.
 5. **Build.** Click "Build preview". The build reads your images, packs them and shows them on the canvas. No file is written.
 6. **Check the result.** Every icon should be here, whole and sharp. The packer never turns, trims or resizes your images.
 7. **Check the numbers.** Below the canvas you see the number of frames and the "UV" size of the selected icon. UV gives a position or size as a fraction of the sheet, from 0 to 1. Games use UV instead of pixels.
-8. **Check the names.** "Image identity" is the name the game uses to find this image, so choose it with care. It starts as the file name without its extension.
+8. **Check the names.** "Image name" is the name the game uses to find this image, so choose it with care. It starts as the file name without its extension.
 9. **Change a name.** Type a new name, for example `menu_arrow`. Only the name inside the atlas changes. Your file keeps its name.
-10. **Changed means build again.** Click "Build preview". After a change, the status says "Changed" and the canvas is marked "Settings changed". The canvas still shows the last build, and export stays locked until you build again.
-11. **Ready to export.** The status says "Atlas ready" and this button now says "Export atlas". It asks for a folder and then writes files, so leave it for now.
+10. **Changed means build again.** Click "Build preview". After a change, the status says "Changed" and the canvas is marked "Settings changed". The canvas still shows the last build, and saving stays locked until you build again.
+11. **Ready to save.** The status says "Ready" and this button now says "Save sheet". It asks for a folder and then writes files, so leave it for now. "Save the finished sheet" below shows what it writes.
 
 ## Move around the atlas canvas
 
@@ -439,7 +439,7 @@ Select, zoom, pan and switch the helper lines.
 4. **Zoom.** Hold Ctrl and turn the mouse wheel over the canvas. Zoom in to see the sheet more closely. Small ruler marks appear around it.
 5. **Pan.** Hold the middle mouse button and drag. Panning moves the sheet without changing the zoom.
 6. **Fit again.** Click the zoom label. This label shows the zoom level. Click it to centre the sheet and return to 100%.
-7. **Checkerboard.** Click the grid button to turn the pattern off. "Checkerboard" draws a dark pattern behind the sheet, so you can see which parts are transparent. It only affects the view and is never exported.
+7. **Checkerboard.** Click the grid button to turn the pattern off. "Checkerboard" draws a dark pattern behind the sheet, so you can see which parts are transparent. It only affects the view and is never saved.
 8. **Image bounds.** Click the button to turn the lines off. "Image bounds" draws a thin line around every image. This helps when images have large transparent areas.
 9. **Padding and extrude overlay.** Click the button to turn the overlay off. This shows the space reserved around each image. Zoom in if you cannot see the lines.
 10. **The same switches in a list.** Click "View". "View" lists these switches by name, plus "Flipbook", "Texture inspector" and "Zoom to fit".
@@ -462,7 +462,7 @@ Use folders, tags, search and renaming on many images at once.
 8. **Name the folder.** Type a name, then click "Group". The panel "GROUP INTO FOLDER" asks for a name. Folders only organise your list. They do not change the packed sheet or the names in the game.
 9. **Drag into a folder.** Drag an image onto the row of your new folder. You can also drag a frame and drop it on a folder row.
 10. **The Folder field.** Click the button beside "Folder". "Folder" does the same from a list. "Auto" returns to automatic grouping and "New folder..." makes a new one.
-11. **Tags.** Click the label beside "Tag". A tag is a coloured mark for your own use, for example red for frames that need work. It is not exported.
+11. **Tags.** Click the label beside "Tag". A tag is a coloured mark for your own use, for example red for frames that need work. It is not saved.
 12. **Pick a colour.** Click the red dot. If several frames are selected, all of them get the colour. The mark appears in the corner of each frame.
 13. **Filter by tag.** Click the filter button beside "FRAMES". The filter shows only frames with the colours you tick.
 14. **Show 1 colour.** Tick "Red". Tick more colours to combine them. "Untagged" shows frames without a tag.
@@ -493,7 +493,7 @@ Keep neighbouring images from leaking into each other.
 4. **Build with the new values.** Click "Build preview". The next build applies the new padding and extrude.
 5. **Read the overlay.** When you zoom in, a grey line marks the edge of the padding and a coloured line shows how far the extrude reaches. Where an icon touches its own border, its edge colour is repeated outside it.
 6. **Which values to use.** A new sheet starts with 4 for both. More padding is safer for images that are shown much smaller, but it takes up space on the sheet.
-7. **sRGB.** "sRGB" marks the texture as colours stored for a screen, which are converted to linear values when the texture is read. Keep it on for pictures and icons. Turn it off, which means linear, for textures that hold data instead of colours, such as masks.
+7. **sRGB.** "Uncompressed (sRGB)" marks the texture as colours stored for a screen, which are converted to linear values when the texture is read. Keep it on for pictures and icons. Turn it off, which means linear, for textures that hold data instead of colours, such as masks.
 
 ## Atlas: sheet size and efficiency
 
@@ -504,26 +504,26 @@ Use automatic, fixed and custom sizes, and waste less space.
 3. **Fixed sizes.** You can set a fixed square size here. If the images do not fit, the build stops and tells you. "Custom and maximum..." opens the full settings.
 4. **Sheet size.** Click the button beside "Sheet size". The "Sheet" tab has the same choice. Click the button to see all sizes.
 5. **Maximum.** "Maximum" is the largest size "Automatic" may grow to. The upper limit is 16384, the largest texture the graphics system accepts. Lower it if you want the build to stop instead of making a very large sheet.
-6. **Use a rectangle.** Tick "Custom rectangular dimensions". A sheet does not have to be square.
+6. **Use a rectangle.** Tick "Custom width and height". A sheet does not have to be square.
 7. **Type width and height.** Enter 2 numbers, for example 256 and 128. "Width, height" takes 2 numbers in pixels. 256 x 128 is half the area of the previous sheet.
 8. **Build and compare.** Click "Build preview". Watch "Efficiency" while you build.
 9. **Better use of space.** The same icons now fill about 57% of the sheet. A custom size never grows by itself. If you add images later, you may have to enter a larger one.
-10. **Back to automatic.** Untick "Custom rectangular dimensions". Without the tick, the module chooses the size again.
+10. **Back to automatic.** Untick "Custom width and height". Without the tick, the module chooses the size again.
 
 ## Atlas: make a particle flipbook
 
 Turn 8 pictures into an animation and set its speed and looping.
 
 1. **What a flipbook is.** Like the corner of a paper flipbook, it shows frames in quick succession so that they look like movement. Particles in the game use this for sparks, fire and smoke.
-2. **Open the purpose.** Click the purpose button. The purpose tells the module what kind of atlas to make.
-3. **Choose Particle flipbook.** Click "Particle flipbook". This choice adds settings for time and looping.
+2. **Open the texture profile.** Click the texture profile button. The texture profile tells the module what kind of atlas to make.
+3. **Choose Flipbook.** Click "Flipbook". This choice adds settings for time and looping.
 4. **The rules.** All frames of a flipbook must have the same width and height, and 1 flipbook holds at most 256 frames. If your frames differ in size, place them on canvases of equal size in an image editor first.
 5. **Build.** Click "Build preview". This packs the frames. You can play them afterwards.
 6. **Play.** Click the play button. Click this button or press Shift+Space to play the flipbook.
 7. **Speed.** Click "24 fps". The letters fps mean frames per second. A higher number makes the animation look smoother and end sooner.
 8. **Exact time.** "Duration" under "SEQUENCE" on the "Sheet" tab sets the length of the whole sequence in seconds. "Duration" on the "Frame" tab shows the time for 1 frame. Changing one changes the other.
 9. **Loop.** Click "Loop" to switch it. "Loop" starts again after the last frame. Turn it off for something that happens once, such as an explosion. The preview then stops on the last frame.
-10. **No build needed.** Changes to time and looping do not need a new build. They are used the next time you export.
+10. **No build needed.** Changes to time and looping do not need a new build. They are used the next time you save.
 11. **Scrub.** Drag along the strip. Scrubbing means moving through the frames by hand.
 12. **Onion skin.** Click "Onion skin". "Onion skin" shows the previous frame faintly behind the current one, so you can judge how far things move.
 13. **What the game gets.** For a flipbook, the game texture stores every frame as its own layer. A small animation file holds the order, time and looping. The packed sheet you see here is also saved as a PNG picture for your own use.
@@ -546,11 +546,11 @@ Zoom to single pixels, check transparency and compare frames.
 
 How many UI images the game can hold, and how to stay below the limit.
 
-1. **A shared limit.** The game keeps a list, called the registry, of every UI image that is loaded. In Season 3 it has room for 8192 entries, shared by all atlases loaded at the same time.
-2. **Open Registry.** Click "Registry". Most small projects never need to change these settings.
-3. **Other loaded UI images.** Enter 100. Enter how many UI images other atlases already use. The build then stops if yours would not fit.
-4. **The expanded registry.** "Target expanded registry (requires DLL)" raises the limit to 32768. A DLL is an extra program file that the game must load. Tick this only if everyone who uses your mod also has that plugin.
-5. **Development mode.** The line "Development mode: required" is a reminder, not a switch. The atlas only works while the game runs in development mode.
+1. **A shared limit.** The game keeps a list of every UI image that is loaded. In Season 3 it has room for 8192 entries, shared by all atlases loaded at the same time.
+2. **Open UI image limit.** Click "UI image limit". Most small projects never need to change these settings.
+3. **Used by other sheets.** Enter 100. Enter how many UI images other atlases already use. The build then stops if yours would not fit.
+4. **A higher limit.** "Limit raised by a plugin" allows 32768 UI images. The plugin is part of the mod Asset Limit Expansion. RUT ticks this by itself when a sheet does not fit without it and your game has the plugin. You can still change it. Everyone who uses your mod then needs that plugin too.
+5. **Development mode.** The line "Works in development mode only" is a reminder, not a switch. The atlas only works while the game runs in development mode.
 
 ## Atlas: work on several sheets
 
@@ -564,7 +564,7 @@ Keep icons and flipbooks separate, switch between them and delete one.
 6. **Go back to the icons.** Your icons are still there. Nothing is lost when you switch.
 7. **Delete a sheet.** Click "Delete sheet". It only opens the question. "Delete sheet" removes the current sheet after asking you to confirm. When only 1 sheet is left, the button says "Clear sheet" and empties it.
 8. **Confirm or cancel.** Click "Cancel" to keep the sheet. Check the name before you confirm. Your source images on disk are never touched, but the sheet and its settings would be gone.
-9. **Sheets are not saved.** Sheets exist only while the program is open. Export any sheet you want to keep.
+9. **Sheets are not saved.** Sheets exist only while the program is open. Save every sheet you want to keep.
 
 ## Atlas: when a build fails
 
@@ -574,35 +574,35 @@ Make a build fail on purpose 3 times and repair it.
 2. **2 images with the same name.** Another folder has a second file called `icon_star.png`. Add it to the sheet.
 3. **Build it.** Click "Build preview". This build will fail.
 4. **Read the log.** Click the status label. The status says "Failed". The log explains why.
-5. **The reason.** The message says "duplicate/colliding image identity" and names the image. The game finds images by name, so 2 images cannot share 1 name.
-6. **Dismiss the message.** Click "Dismiss error". "Dismiss error" clears the message and the "Failed" status. It does not repair anything, so the next build fails again until you fix the cause.
+5. **The reason.** The message says "2 images have the name" and names the image. The game finds images by name, so 2 images cannot share 1 name.
+6. **Dismiss the message.** Click "Clear the message". "Clear the message" removes the message and the "Failed" status. It does not repair anything, so the next build fails again until you fix the cause.
 7. **Repair it.** Type another name, for example `icon_star_b`. The second star is selected. It needs its own name.
 8. **Build again.** Click "Build preview". Every name is now used only once.
 9. **A sheet that is too small.** Click "128 x 128". Next, choose a size that is too small for these icons.
 10. **Build the small sheet.** Click "Build preview". The build stops, because a fixed size never grows.
-11. **Give it room.** Click "Automatic". The log says "images do not fit". The automatic size solves this.
+11. **Give it room.** Click "Automatic". The log says "the images do not fit". The automatic size solves this.
 12. **Build the automatic sheet.** Click "Build preview". The sheet grows until everything fits.
 13. **Frames of different sizes.** The last problem is in a flipbook. A new sheet gets the spark frames plus 1 frame that is larger.
-14. **Build the mixed frames.** Click "Build preview". The message will say that the frames "must have identical dimensions".
+14. **Build the mixed frames.** Click "Build preview". The message will say that the frames "must have the same size".
 15. **Take the odd frame out.** Click `spark_big` in the frames list and press the Delete key. Remove the larger frame here. In your own work, you could also resize the picture in an image editor.
 16. **Build the repaired flipbook.** Click "Build preview". All frames have the same size again.
-17. **Files that change.** The module checks your image files when you build and again when you export. If you edit an image in between, the export stops and asks for a new build, so an outdated picture never ends up in your export.
+17. **Files that change.** The module checks your image files when you build and again when you save. If you edit an image in between, saving stops and asks for a new build, so an outdated picture never ends up in your sheet.
 
-## Export the finished atlas
+## Save the finished sheet
 
-Choose a folder, understand every file and write the atlas.
+Choose a folder, understand every file and save the sheet.
 
-1. **Before you export.** Export uses the last preview, so it must be up to date. If you see "Settings changed: rebuild the preview", click the "Build preview" button below it.
-2. **Pick a folder.** "New output folder", under "EXPORT", sets where the files go. Type a path, or use the button beside it to choose a parent folder.
-3. **Use a new folder every time.** Files with the same name in that folder are replaced, and a second export into the same folder also ends with an error. Give every export its own new folder.
-4. **Files for you.** The list under "WRITES" shows what will be written. The PNG file is the sheet as a normal picture. The file ending in .atlas.json lists every rectangle in readable text.
+1. **Before you save.** The preview is what is saved, so it must be up to date. If you see "The sheet changed. Build the preview, then save", click the "Build preview" button below it.
+2. **Pick a folder.** "Folder", under "SAVE", sets where the files go. Type a path, or use the button beside it to choose a parent folder.
+3. **Each sheet has its own folder.** When you save the same sheet again, the files in its folder are brought up to date. A folder of anything else is never changed: the sheet then goes into a new folder with a number at the end.
+4. **Files for you.** The list under "FILES" shows what will be written. The PNG file is the sheet as a normal picture. The file ending in .atlas.json lists every rectangle in readable text.
 5. **Files for the game.** The DDS file is the texture. The file in `ui_image/atlases` tells the game where each image is. A flipbook gets a file ending in .txan instead, with order, time and looping. The file build.json contains the packing instructions.
 6. **The evidence file.** The last file, .atlas-source-evidence.json, lists the full path of every source image and its SHA-256, a fingerprint of the file contents. It records which images the atlas was made from. The paths show folder names from your PC, so check the file before you share the folder.
-7. **Export.** Check the folder, then click "Export atlas + packing manifest". This button writes the files.
-8. **The result.** The card at the top of this tab shows how the last job went. "Atlas exported" means that the files were written and your source images were checked once more.
-9. **Find the last export.** "LAST EXPORT" at the bottom of this tab shows the folder of your last export. Use it to find the files again.
-10. **The quick way.** "Export atlas" at the top does the same in 1 step. It asks for a parent folder and immediately writes to a new folder named after the sheet.
-11. **What comes next.** The game loads its content from RPAK files, which are packages of many assets. Open the exported build.json in RePackage to turn your atlas into an RPAK. To see it in the game, you also need the game itself.
+7. **Save.** Check the folder, then click "Save sheet". This button writes the files.
+8. **The result.** The card at the top of this tab shows how the last job went. "The sheet is saved" means that the files were written and your source images were checked once more.
+9. **Find the last saved sheet.** "LAST SAVED" at the bottom of this tab shows the folder of the last save. Use it to find the files again.
+10. **The quick way.** "Save sheet" at the top does the same in 1 step. A new sheet asks where to save and gets a folder with its name. A sheet that has a folder is saved there.
+11. **What comes next.** The game loads its content from RPAK files, which are packages of many assets. Open the saved build.json in RePackage to turn your atlas into an RPAK. To see it in the game, you also need the game itself.
 
 ## ReLocalize: files and languages
 

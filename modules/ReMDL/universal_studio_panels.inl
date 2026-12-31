@@ -90,7 +90,7 @@ template <class Row> void studio_list(const char *id, int count, int rows, int f
     ImGui::EndChild();
 }
 
-// Selects a command from the list; the open file goes with it when the command reads it and has no file yet.
+// Selects a command from the list; the open file goes with it when the command reads it.
 void studio_pick_command(State &s, StudioPageUi &v, const V &actions, size_t index)
 {
     const std::string current = v.custom || !v.input ? std::string{} : *v.input;
@@ -99,7 +99,7 @@ void studio_pick_command(State &s, StudioPageUi &v, const V &actions, size_t ind
         return;
     const auto &action = actions[s.action];
     if (const auto *field = studio_ui_field(action, "input");
-        field && value(s, *field).empty() && studio_accepts(action, current))
+        field && studio_accepts(action, current))
         value(s, *field) = current;
 }
 bool studio_command_row(const char *label, const char *detail, sui::Icon icon, bool selected)
@@ -206,7 +206,7 @@ void studio_commands(State &s, StudioPageUi &v, const V &actions, const StudioPr
                     (tab != custom && v.profileAction[i] < 0))
                     continue;
                 if (!named)
-                    group(tab == custom ? "Your own" : studioTabNames[tab], false);
+                    group(tab == custom ? "Command line" : studioTabNames[tab], false);
                 if (v.showMore)
                     ImGui::SetScrollHereY(0);
                 v.showMore = false;
@@ -411,7 +411,7 @@ void studio_materials_section(StudioPageUi &v)
     if (v.shading == SceneShading::Textured && status.model_textured < status.model_materials)
     {
         char text[160];
-        std::snprintf(text, sizeof text, "%zu of %zu found. Load the game packages in ReSearch for the rest.",
+        std::snprintf(text, sizeof text, "%zu of %zu found. Open the game's packages in ReSearch to see the rest.",
                       status.model_textured, status.model_materials);
         studio_dim_text(text);
     }
@@ -431,7 +431,7 @@ void studio_field_row(State &s, StudioPageUi &v, const StudioProfileUi &profile,
 {
     const auto &m = sui::met();
     const bool collision = v.collisionSection && studio_collision_field(u);
-    const char *label = studio_field_label(v, u);
+    const char *label = u.label.c_str();
     const std::string id = std::string("##") + label;
     ImGui::PushID(u.key.c_str());
     if (u.boolean)
@@ -458,12 +458,13 @@ void studio_field_row(State &s, StudioPageUi &v, const StudioProfileUi &profile,
     if (u.choice)
     {
         const char *empty = collision ? "From the QC" : "Default";
-        if (ImGui::BeginCombo(id.c_str(), text.empty() ? empty : text.c_str()))
+        const auto chosen = text.empty() ? std::string(empty) : choice_name(*u.field, text);
+        if (ImGui::BeginCombo(id.c_str(), chosen.c_str()))
         {
             if (ImGui::Selectable(empty, text.empty()))
                 text.clear();
             for (auto &choice : (*u.field)["choices"].GetArray())
-                if (ImGui::Selectable(choice.GetString(), text == choice.GetString()))
+                if (ImGui::Selectable(choice_name(*u.field, choice.GetString()).c_str(), text == choice.GetString()))
                     text = choice.GetString();
             ImGui::EndCombo();
         }
@@ -629,16 +630,10 @@ void studio_collision_section(State &s, StudioPageUi &v, const StudioProfileUi &
         if (studio_collision_field(u))
             studio_field_row(s, v, p, u);
 }
-void studio_command_box(State &s, StudioPageUi &v, const StudioProfileUi &p, const V &action)
+void studio_command_box(StudioPageUi &v)
 {
     const auto &m = sui::met();
     const auto &t = sui::tok();
-    const double now = ImGui::GetTime();
-    if (now - v.commandTime > .25)
-    {
-        v.commandTime = now;
-        studio_refresh_command(s, v, p, action);
-    }
     ImGui::Dummy({0, m.space_xs});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, t.bg);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {m.space_m, m.space_s});
@@ -814,10 +809,10 @@ void studio_properties(State &s, StudioPageUi &v, const V &actions, const Studio
         if (!v.custom)
         {
             sui::prop_label("Extra CLI options");
-            studio_ui_local_control(*v.extra, "extra", "Additional switches");
+            studio_ui_local_control(*v.extra, "extra", "Options for remdl.exe, such as --jobs 4");
         }
         sui::prop_label("Working folder");
-        studio_ui_local_control(*v.working, "working", "Input folder by default", true);
+        studio_ui_local_control(*v.working, "working", "The folder of your file", true);
     }
     ImGui::PopID();
     if (v.collisionSection && !v.collisionTask)
@@ -844,7 +839,7 @@ void studio_properties(State &s, StudioPageUi &v, const V &actions, const Studio
     }
     sui::pop_font();
     if (v.showCommand)
-        studio_command_box(s, v, p, action);
+        studio_command_box(v);
     if (!s.error.empty())
         sui::hint_box(s.error.c_str(), sui::Tone::Err, sui::Icon::Error);
     studio_outputs_section(v);

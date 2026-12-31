@@ -12,6 +12,7 @@ import json
 import re
 import sys
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -367,12 +368,7 @@ def main(args, host=None):
         Path(path).write_text(json.dumps(result, indent=2), encoding='utf-8')
         print(json.dumps(result))
         return 0 if result['all_succeeded'] else 1
-    from material_creator import (
-        create_opaque_project,
-        pack_project,
-        validate_custom_material,
-        texture_slot_requirements,
-    )
+    from material_creator import texture_slot_requirements
 
     if action == 'slots':
         print(
@@ -401,6 +397,22 @@ def main(args, host=None):
 
         print(json.dumps({'routes': SUPPORTED_MATERIAL_ROUTES}))
         return 0
+    if action in ('validate', 'create', 'opaque'):
+        from rut_scratch import own
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'modules/ReShader/designer'))
+        from shader_design import complete_material
+
+        with tempfile.TemporaryDirectory(prefix='rut-material-') as work:
+            own(work)
+            return material_request(action, complete_material(request, work, host))
+    return material_request(action, request)
+
+
+def material_request(action, request):
+    """Check, make or pack 1 material of the designer."""
+    from material_creator import create_custom_project, create_opaque_project, pack_project, validate_custom_material
+
     slots = {int(row['slot']): (row['role'], Path(row['dds'])) for row in request.get('textures', []) if row.get('dds')}
     if action == 'validate':
         validate_custom_material(
@@ -411,6 +423,7 @@ def main(args, host=None):
             Path(request['uber']),
             slots,
             request['state'],
+            request.get('game_slots'),
         )
         print(json.dumps({'valid': True}))
         return 0
@@ -425,6 +438,18 @@ def main(args, host=None):
             tint=tuple(request['tint']),
             fog=request.get('fog', 'height'),
             clip=request.get('clip', False),
+        )
+    elif action == 'create':
+        manifest = create_custom_project(
+            Path(request['output']),
+            request['package'],
+            request['material'],
+            request['type'],
+            Path(request['shader']),
+            Path(request['uber']),
+            slots,
+            request['state'],
+            request.get('game_slots'),
         )
     elif action == 'opaque':
         manifest = create_opaque_project(

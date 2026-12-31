@@ -33,27 +33,27 @@ RSR_TUTORIAL_EXAMPLE("redesign/practice_design.json", make_practice_design);
 RSR_TUTORIAL_LESSON("redesign.slots_known", "Read the slots from the shader")
 {
     t.step("Ask the shader for its slots",
-           "ReDesign does not know yet which slots this shader needs. \"Reflect slots from shader\" reads the shader "
+           "ReDesign does not know yet which slots this shader needs. \"Read slots from shader\" reads the shader "
            "file and lists them. It does not change the file.")
         .open("redesign.prepare", "design;tab=textures")
-        .target("kit.button.Reflect slots from shader")
+        .target("kit.button.Read slots from shader")
         .focus("redesign.settings")
-        .action("Click \"Reflect slots from shader\" and wait a moment.")
+        .action("Click \"Read slots from shader\" and wait a moment.")
         .missing("Press N to show the settings, then click the \"Textures\" tab.")
         .on_state("redesign.slots_known")
         .request("redesign.set", "command=reflect")
         .wait_state("redesign.slots_known");
 }
-RSR_TUTORIAL_LESSON("redesign.fields_loaded", "Load the uber buffer fields")
+RSR_TUTORIAL_LESSON("redesign.fields_loaded", "Load the parameters")
 {
     t.step("Load the fields",
-           "This step needs the settings of the practice shader. The refresh icon beside \"Uber buffer\" reads their "
+           "This step needs the settings of the practice shader. The refresh icon beside \"Parameters\" reads their "
            "names and values from the \"Shaderset\" and \"Uber\" files.")
         .open("redesign.prepare", "design;tab=material")
-        .target("kit.section.Uber buffer")
+        .target("kit.section.Parameters")
         .focus("redesign.settings")
         .action("Click the refresh icon and wait a moment.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.fields_loaded")
         .request("redesign.set", "command=uber")
         .wait_state("redesign.fields_loaded");
@@ -120,8 +120,8 @@ RSR_TUTORIAL("redesign.start", "redesign", "Start here: a tour of ReDesign",
         .on_state("redesign.slot_chosen")
         .press("redesign.card.1");
     t.step("Settings",
-           "The settings have 4 tabs: \"Material and uber buffer\", \"Render state\", \"Textures\" and \"Advanced and "
-           "log\". Hover over an icon to read its name.")
+           "The settings have 4 tabs: \"Material and parameters\", \"Render states\", \"Textures\" and \"Advanced "
+           "and log\". Hover over an icon to read its name.")
         .open("redesign.prepare", "design;tab=material")
         .target("kit.proptab.##tabs.Textures")
         .focus("redesign.settings")
@@ -141,8 +141,8 @@ RSR_TUTORIAL("redesign.start", "redesign", "Start here: a tour of ReDesign",
         .on_state("redesign.flow_particle")
         .press("kit.segment.workflow.Particle");
     t.step("Check and save",
-           "\"Validate\" looks for mistakes without making a project. \"Save and pack\" makes the project and then an "
-           "RPAK, the package file the game loads. You do not need to click either one now.")
+           "\"Validate\" looks for mistakes without making a project. \"Pack into RPAKs\" makes the project and then "
+           "an RPAK, the package file the game loads. You do not need to click either one now.")
         .open("redesign.prepare", "design;flow=material;output=practice_tour")
         .target("kit.header.primary")
         .focus("kit.button.Validate")
@@ -178,7 +178,7 @@ RSR_TUTORIAL("redesign.references", "redesign", "Start from a reference",
         .open("redesign.prepare", "design;tab=material")
         .target("redesign.field.type")
         .focus("redesign.library")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.");
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.");
     t.step("Clear the filter",
            "An active filter hides rows, so a material can seem to be missing. Clear the text to see the whole list "
            "again.")
@@ -197,9 +197,9 @@ RSR_TUTORIAL("redesign.references", "redesign", "Start from a reference",
         .target("redesign.library")
         .missing("Press T to show the reference list on the left.");
     t.step("Load from a file",
-           "The folder icon, \"Load material JSON\", loads a reference from a JSON file. JSON is plain text that "
-           "stores named values. You can choose the file yourself in the file window, or let us load the practice file "
-           "for you.")
+           "The folder icon, \"Open material file\", loads a reference from a JSON file. JSON is plain text that "
+           "stores named values. You can choose the file yourself in the file window, or let us load the practice "
+           "file for you.")
         .open("redesign.prepare", "design;library=1;type=ptcu;reference_name=")
         .target("kit.section.Materials")
         .focus("redesign.library")
@@ -209,25 +209,25 @@ RSR_TUTORIAL("redesign.references", "redesign", "Start from a reference",
         .on_state("redesign.reference_loaded")
         .request("redesign.set", "reference;fresh");
     t.step("Load from the settings",
-           "The \"Render state\" tab also has a \"Load material JSON\" button. It opens the same file window, which "
-           "helps when the reference list is hidden or says \"No references: load a material JSON\".")
+           "The \"Render states\" tab also has a \"Open material file\" button. It opens the same file window, which "
+           "helps when the reference list is hidden or says \"No material has this name\".")
         .open("redesign.prepare", "design;tab=state;type=ptcu;reference_name=")
-        .target("kit.button.Load material JSON")
+        .target("kit.button.Open material file")
         .focus("redesign.settings")
-        .action("Click \"Do it for me\", or click \"Load material JSON\" and choose the file below.")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.")
+        .action("Click \"Do it for me\", or click \"Open material file\" and choose the file below.")
+        .missing("Press N to show the settings, then click the \"Render states\" tab.")
         .path("redesign/tutorial_reference.json")
         .on_state("redesign.reference_loaded")
         .request("redesign.set", "reference;fresh");
     t.step("Load from the menu",
-           "\"Load material JSON...\" in the \"Material\" menu does the same. It works even when both side panels are "
-           "hidden.")
+           "\"Open material file...\" in the \"Material\" menu does the same. It works even when both side panels "
+           "are hidden.")
         .open("redesign.prepare", "design;type=ptcu;reference_name=")
         .target("redesign.menu.load_material")
         .focus("kit.header_menu.Material")
         .focus("redesign.settings")
-        .action("Click \"Do it for me\", or click \"Load material JSON...\" and choose the file below.")
-        .missing("Click \"Material\" at the top left, then look for \"Load material JSON...\".")
+        .action("Click \"Do it for me\", or click \"Open material file...\" and choose the file below.")
+        .missing("Click \"Material\" at the top left, then look for \"Open material file...\".")
         .path("redesign/tutorial_reference.json")
         .on_state("redesign.reference_loaded")
         .request("redesign.set", "reference;fresh");
@@ -235,20 +235,20 @@ RSR_TUTORIAL("redesign.references", "redesign", "Start from a reference",
            "The settings now hold the values from the reference. You can edit them freely, because the reference file "
            "itself never changes.")
         .open("redesign.prepare", "reference;tab=material")
-        .target("kit.proptab.##tabs.Render state")
+        .target("kit.proptab.##tabs.Render states")
         .focus("redesign.settings")
-        .action("Click the \"Render state\" tab.")
+        .action("Click the \"Render states\" tab.")
         .missing("Press N to show the settings on the right.")
         .on_state("redesign.tab_state")
         .request("redesign.set", "tab=state");
     t.step("Go back to the reference",
-           "We changed 1 practice value so there is something to undo. \"Reset to reference\" returns the drawing "
-           "settings to the loaded values. It does not touch names or textures.")
+           "We changed 1 practice value so there is something to undo. \"Reset to the game material\" returns the "
+           "render states to the loaded values. It does not touch names or textures.")
         .open("redesign.prepare", "reference;tab=state;surface=metal")
-        .target("kit.button.Reset to reference")
+        .target("kit.button.Reset to the game material")
         .focus("redesign.settings")
-        .action("Click \"Reset to reference\".")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.")
+        .action("Click \"Reset to the game material\".")
+        .missing("Press N to show the settings, then click the \"Render states\" tab.")
         .on_state("redesign.state_reset")
         .request("redesign.set", "command=reset");
 }
@@ -320,13 +320,13 @@ RSR_TUTORIAL("redesign.slots", "redesign", "Fill texture slots",
         .on_state("redesign.slot_added")
         .press("redesign.strip.add");
     t.step("Ask the shader",
-           "\"Reflect slots from shader\" lists the slots the shader uses. To reflect a shader means to read from its "
-           "compiled file what it expects. The practice shader is already chosen, so this also removes the extra slot.")
+           "\"Read slots from shader\" lists the slots the shader uses. They come from its compiled file. The "
+           "practice shader is already chosen, so this also removes the extra slot.")
         .open("redesign.prepare", "design;fresh;spare")
         .target("redesign.strip.reflect")
         .focus("redesign.strip")
-        .action("Click \"Reflect slots from shader\" and wait a moment.")
-        .missing("\"Reflect slots from shader\" is above the slots when the window is wide enough. It is also in the "
+        .action("Click \"Read slots from shader\" and wait a moment.")
+        .missing("\"Read slots from shader\" is above the slots when the window is wide enough. It is also in the "
                  "\"Textures\" menu.")
         .on_state("redesign.slots_known")
         .request("redesign.set", "command=reflect")
@@ -446,7 +446,7 @@ RSR_TUTORIAL("redesign.preview", "redesign", "Use the preview",
         .missing("The preview is in the middle of ReDesign.");
     t.step("The name chip",
            "This small label shows the material name, or \"Unnamed material\" when it has none. Click it to jump to "
-           "the \"Render state\" tab. The label beside it counts the textures.")
+           "the \"Render states\" tab. The label beside it counts the textures.")
         .open("redesign.prepare", "design;tab=material")
         .target("redesign.name_chip")
         .focus("redesign.preview")
@@ -466,7 +466,7 @@ RSR_TUTORIAL("redesign.names", "redesign", "Name the material and choose its sha
         .open("redesign.prepare", "design;fresh;tab=material")
         .target("redesign.field.type")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.");
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.");
     t.step("Material name",
            "\"Material\" is the name the game uses. Use lowercase letters, numbers and underscores, and start with a "
            "letter. You may use / to make groups.")
@@ -474,7 +474,7 @@ RSR_TUTORIAL("redesign.names", "redesign", "Name the material and choose its sha
         .target("redesign.field.material")
         .focus("redesign.settings")
         .action("Type a name in \"Material\", such as tutorial/practice_plate, then press Tab.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.named")
         .request("redesign.set", "material=tutorial/practice_plate");
     t.step("Package name",
@@ -484,7 +484,7 @@ RSR_TUTORIAL("redesign.names", "redesign", "Name the material and choose its sha
         .target("redesign.field.package")
         .focus("redesign.settings")
         .action("Type a name in \"Package\", such as tutorial_pack, then press Tab.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.packaged")
         .request("redesign.set", "package=tutorial_pack");
     t.step("Output location",
@@ -494,18 +494,19 @@ RSR_TUTORIAL("redesign.names", "redesign", "Name the material and choose its sha
         .target("redesign.field.output")
         .focus("redesign.settings")
         .action("Click \"Do it for me\" to use the folder below.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .path("redesign/practice_project")
         .on_state("redesign.output_set")
         .request("redesign.set", "output=practice_project");
     t.step("Where the shader comes from",
-           "\"Game\" keeps the shader of the reference, which is named on the line below. \"File\" uses a shader file "
-           "of your own. \"Designed\" uses one made in ReShader, the shader module.")
+           "\"Game\" keeps the shader, parameters and textures of the game material, which is named on the line below. RUT "
+           "reads them from the game files, so there is nothing to export first. \"File\" uses a shader file of your own. "
+           "\"Designed\" uses one made in ReShader, the shader module.")
         .open("redesign.prepare", "design;tab=material;kind=game")
         .target("kit.segmented.shader-kind")
         .focus("redesign.settings")
         .action("Click \"File\".")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.kind_file")
         .press("kit.segment.shader-kind.File");
     t.step("Shaderset",
@@ -516,68 +517,67 @@ RSR_TUTORIAL("redesign.names", "redesign", "Name the material and choose its sha
         .target("redesign.field.shaderset")
         .focus("redesign.settings")
         .action("Click \"Do it for me\", or paste the path below in \"Shaderset\".")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab. Click \"File\" "
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab. Click \"File\" "
                  "beside \"Shader\".")
         .path("redesign/0xC81A227831DAE215.msw")
         .on_state("redesign.shaderset_set")
         .request("redesign.set", "shaderset=0xC81A227831DAE215.msw");
     t.step("Uber file",
-           "\"Uber\" is the file with the shader's settings, such as tint and brightness, known as the uber buffer. It "
+           "\"Uber\" is the file with the shader's settings, such as tint and brightness. It "
            "must match the shaderset, because the shader reads each setting from a fixed place.")
         .open("redesign.prepare", "design;tab=material;kind=file;uber=")
         .target("redesign.field.uber")
         .focus("redesign.settings")
         .action("Click \"Do it for me\", or paste the path below in \"Uber\".")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .path("redesign/practice.uber")
         .on_state("redesign.uber_set")
         .request("redesign.set", "uber=practice.uber");
     t.step("Make your own shader",
-           "\"Designed\" shows this button. It opens ReShader, where you can build a shader. Once you have made "
-           "one, the button says \"Edit in shader designer\". That module has its own tutorials, so stay here for "
-           "now.")
+           "\"Designed\" shows this button. It opens ReShader, where you can build a shader. Once you have made one, "
+           "the button says \"Edit in ReShader\". ReShader has its own tutorials, so stay here for now.")
         .open("redesign.prepare", "design;tab=material;kind=design")
         .target("kit.button.Design a shader")
         .focus("redesign.settings")
         .missing("Click \"Designed\" beside \"Shader\" to see this button.");
 }
-RSR_TUTORIAL("redesign.uber", "redesign", "Change the uber buffer",
+RSR_TUTORIAL("redesign.uber", "redesign", "Change the parameters",
              "Load a shader's settings and try new values.")
 {
     t.examples("redesign").unsaved("redesign.unsaved");
     t.step("Settings of the shader",
-           "A shader has named values you can change without rewriting it. The uber buffer stores them. A small change "
-           "here can alter the colour, glow or strength.")
+           "A shader has named values you can change without rewriting it. They are its parameters, stored in an "
+           ".uber file. A small change here can alter the colour, glow or strength.")
         .open("redesign.prepare", "design;fresh;tab=material")
         .target("redesign.uber")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.");
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.");
     t.step("Load the fields",
            "ReDesign reads the names and values from your \"Shaderset\" and \"Uber\" files. Loading them again "
            "discards any changes you made to the fields.")
         .open("redesign.prepare", "design;fresh;tab=material")
-        .target("kit.section.Uber buffer")
+        .target("kit.section.Parameters")
         .focus("redesign.settings")
-        .action("Click the refresh icon, \"Load reflected fields\", beside \"Uber buffer\" and wait a moment.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .action("Click the refresh icon, \"Load parameters\", beside \"Parameters\" and wait a moment.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.fields_loaded")
         .request("redesign.set", "command=uber")
         .wait_state("redesign.fields_loaded");
     t.step("Change a value",
            "Drag a number, tick a box or pick a colour. Longer lists of numbers are typed as text. Press Enter to keep "
            "them. The names depend on the shader.")
-        .need("redesign.fields_loaded", "The fields of the uber buffer must be loaded first.")
+        .need("redesign.fields_loaded", "The parameters must be loaded first.")
         .open("redesign.prepare", "design;tab=material")
         .target("redesign.uber")
         .focus("redesign.settings")
         .focus("redesign.preview")
         .action("Click the colour box beside \"c_albedoTint\" and pick a colour.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.field_changed")
         .request("redesign.set", "field=c_albedoTint:0.4, 0.8, 1");
     t.step("Watch the preview",
            "Changes to the albedo tint and gloss values also show in the preview. Other values may show no change there.")
-        .need("redesign.fields_loaded", "The fields of the uber buffer must be loaded first.")
+        .need("redesign.fields_loaded", "The parameters must be loaded first.")
         .open("redesign.prepare", "design;tab=material")
         .target("redesign.preview")
         .focus("redesign.settings")
@@ -589,16 +589,16 @@ RSR_TUTORIAL("redesign.uber", "redesign", "Change the uber buffer",
         .open("redesign.prepare", "design;tab=material")
         .target("redesign.field.uber")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.");
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.");
     t.step("Show more fields",
            "Only the first 6 fields are shown at first. The practice shader has 8, so a link under the list shows the "
            "rest.")
-        .need("redesign.fields_loaded", "The fields of the uber buffer must be loaded first.")
+        .need("redesign.fields_loaded", "The parameters must be loaded first.")
         .open("redesign.prepare", "design;tab=material;fields=few")
         .target("redesign.uber")
         .focus("redesign.settings")
         .action("Click \"More fields 2\" under the list.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.all_fields")
         .request("redesign.set", "fields=all");
     t.step("The full buffer editor",
@@ -607,9 +607,9 @@ RSR_TUTORIAL("redesign.uber", "redesign", "Change the uber buffer",
         .open("redesign.prepare", "design;tab=material")
         .target("kit.button.Edit parameters")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.");
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.");
 }
-RSR_TUTORIAL("redesign.state", "redesign", "Render state",
+RSR_TUTORIAL("redesign.state", "redesign", "Render states",
              "Understand the drawing rules and change them safely.")
 {
     t.examples("redesign").unsaved("redesign.unsaved");
@@ -619,14 +619,13 @@ RSR_TUTORIAL("redesign.state", "redesign", "Render state",
         .open("redesign.prepare", "reference;fresh;tab=state;json=1")
         .target("redesign.settings")
         .missing("Press N to show the settings on the right.");
-    t.step("Choose a reference here",
-           "\"Native library\" lists references of the current type, which is a quick way to try another working set. "
-           "\"Choose a reference\" means none is picked yet. \"No local library: load a game material\" means there "
-           "are none to list.")
+    t.step("Choose a game material here",
+           "\"Game materials\" lists the materials of the game that have the current type, which is a quick way to "
+           "try another working set. \"Choose a material\" means none is picked yet.")
         .open("redesign.prepare", "reference;tab=state")
         .target("redesign.state.library")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.");
+        .missing("Press N to show the settings, then click the \"Render states\" tab.");
     t.step("The advanced text",
            "This box shows every rule as JSON. \"blendStates\" has 8 values that control how colours mix with what "
            "is behind. \"depthStencilFlags\" controls what hides what. \"rasterizerFlags\" controls which sides are "
@@ -634,14 +633,14 @@ RSR_TUTORIAL("redesign.state", "redesign", "Render state",
         .open("redesign.prepare", "reference;tab=state;json=1")
         .target("redesign.state.json")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Render state\" tab. Tick \"Show advanced JSON\".");
+        .missing("Press N to show the settings, then click the \"Render states\" tab. Tick \"Show as text (JSON)\".");
     t.step("The simple list",
            "The same values can be shown as a list, where you cannot break the text by missing a comma.")
         .open("redesign.prepare", "reference;tab=state;json=1")
         .target("redesign.state.advanced")
         .focus("redesign.settings")
-        .action("Clear \"Show advanced JSON\".")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.")
+        .action("Clear \"Show as text (JSON)\".")
+        .missing("Press N to show the settings, then click the \"Render states\" tab.")
         .on_state("redesign.simple_list")
         .request("redesign.set", "json=0");
     t.step("Change 1 value",
@@ -651,50 +650,50 @@ RSR_TUTORIAL("redesign.state", "redesign", "Render state",
         .target("redesign.state.list")
         .focus("redesign.settings")
         .action("Change the text beside \"surfaceProp\" to metal.")
-        .missing("Press N to show the settings, then click the \"Render state\" tab. Clear \"Show advanced JSON\".")
+        .missing("Press N to show the settings, then click the \"Render states\" tab. Clear \"Show as text (JSON)\".")
         .on_state("redesign.state_changed")
         .request("redesign.set", "surface=metal");
     t.step("A larger window",
-           "The pop-out icon opens the same settings in a larger window named \"Advanced render state\". Close that "
-           "window when you are done.")
+           "The pop-out icon opens the same settings in a larger window named \"Render states as text (JSON)\". "
+           "Close that window when you are done.")
         .open("redesign.prepare", "reference;tab=state;popout=0")
         .target("kit.icon_button.popout")
         .focus("redesign.settings")
         .focus("redesign.popout")
         .action("Click the pop-out icon.")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.")
+        .missing("Press N to show the settings, then click the \"Render states\" tab.")
         .on_state("redesign.popout_open")
         .request("redesign.set", "popout=1");
     t.step("The same window from the menu",
-           "\"Open pop-out editor window\" in the \"Material\" menu opens the same larger window. Use it when the "
+           "\"Open in a larger window\" in the \"Material\" menu opens the same larger window. Use it when the "
            "settings are hidden.")
         .open("redesign.prepare", "reference;popout=0")
         .target("redesign.menu.popout")
         .focus("kit.header_menu.Material")
         .focus("redesign.popout")
-        .action("Click \"Material\", then click \"Open pop-out editor window\".")
-        .missing("Click \"Material\" at the top left, then look for \"Open pop-out editor window\".")
+        .action("Click \"Material\", then click \"Open in a larger window\".")
+        .missing("Click \"Material\" at the top left, then look for \"Open in a larger window\".")
         .on_state("redesign.popout_open")
         .press("kit.header_menu.Material")
         .press("redesign.menu.popout");
     t.step("A third place for the text",
-           "The \"Advanced and log\" tab holds the same text under \"Render state JSON\". Click the heading to fold or "
-           "unfold it. All 3 places edit the same rules, so a change in one shows in the others.")
+           "The \"Advanced and log\" tab holds the same text under \"Render states as text (JSON)\". Click the "
+           "heading to fold or unfold it. All 3 places edit the same rules, so a change in one shows in the others.")
         .open("redesign.prepare", "reference;popout=0;tab=log")
-        .target("kit.section.Render state JSON")
+        .target("kit.section.Render states as text (JSON)")
         .focus("redesign.settings")
-        .action("Click \"Render state JSON\".")
+        .action("Click \"Render states as text (JSON)\".")
         .missing("Press N to show the settings, then click the \"Advanced and log\" tab.")
-        .on_click("kit.section.Render state JSON")
-        .press("kit.section.Render state JSON");
+        .on_click("kit.section.Render states as text (JSON)")
+        .press("kit.section.Render states as text (JSON)");
     t.step("Undo your changes",
            "1 click returns all the rules to the loaded reference values. This is the safest fix when a material looks "
            "wrong.")
         .open("redesign.prepare", "reference;tab=state;popout=0;surface=metal")
-        .target("kit.button.Reset to reference")
+        .target("kit.button.Reset to the game material")
         .focus("redesign.settings")
-        .action("Click \"Reset to reference\".")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.")
+        .action("Click \"Reset to the game material\".")
+        .missing("Press N to show the settings, then click the \"Render states\" tab.")
         .on_state("redesign.state_reset")
         .request("redesign.set", "command=reset");
 }
@@ -794,16 +793,17 @@ RSR_TUTORIAL("redesign.particle", "redesign", "Make a particle material from sta
         .focus("redesign.field.package")
         .focus("redesign.settings")
         .action("Fill in both names, or click \"Do it for me\".")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.both_names")
         .request("redesign.set", "material=tutorial/practice_glow;package=tutorial_glow");
     t.step("Choose a new folder",
-           "\"Output location\" must be a folder that does not exist yet. We can fill in one inside the tutorial folder.")
+           "\"Output location\" is the folder for the project. When you leave it empty, RUT makes a new one. We can "
+           "fill in one inside the tutorial folder.")
         .open("redesign.prepare", "particle;tab=material;output=")
         .target("redesign.field.output")
         .focus("redesign.settings")
         .action("Click \"Do it for me\" to use the folder below.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .path("redesign/practice_glow")
         .on_state("redesign.output_set")
         .request("redesign.set", "output=practice_glow");
@@ -827,7 +827,7 @@ RSR_TUTORIAL("redesign.particle", "redesign", "Make a particle material from sta
         .focus("redesign.settings")
         .focus("redesign.preview")
         .action("Change a tint value and watch the preview.")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .on_state("redesign.tinted")
         .request("redesign.set", "tint=1,0.55,0.15,1");
     t.step("Fog",
@@ -835,22 +835,22 @@ RSR_TUTORIAL("redesign.particle", "redesign", "Make a particle material from sta
         .open("redesign.prepare", "particle;tab=state")
         .target("kit.segmented.fog")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.");
+        .missing("Press N to show the settings, then click the \"Render states\" tab.");
     t.step("Clip distance",
            "\"Clip distance\" makes a vertex shader that lets the game cut the particle off at a clipping plane, a "
            "flat boundary set by the game. Leave it off unless you need it.")
         .open("redesign.prepare", "particle;tab=state")
         .target("redesign.clip")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.");
-    t.step("Save and pack",
+        .missing("Press N to show the settings, then click the \"Render states\" tab.");
+    t.step("Pack into RPAKs",
            "This button makes the project folder, then asks RePackage, the tool that builds game packages, to make the "
            "RPAK. The folder is inside the tutorial workspace, so your own files are safe.")
         .need("redesign.particle_ready", "The practice particle is not filled in yet.")
         .open("redesign.prepare", "particle;tab=log")
         .target("kit.header.primary")
         .focus("redesign.settings")
-        .action("Click \"Save and pack\" and wait for the RPAK, or skip this step.")
+        .action("Click \"Pack into RPAKs\" and wait for the RPAK, or skip this step.")
         .missing("It is in the top bar of ReDesign. Make the window wider if you cannot see it.")
         .on_state("redesign.packed");
     t.step("Your result",
@@ -895,7 +895,7 @@ RSR_TUTORIAL("redesign.opaque", "redesign", "Opaque materials",
         .open("redesign.prepare", "opaque;tab=material;kind=file")
         .target("redesign.field.shaderset")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab. Click \"File\" "
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab. Click \"File\" "
                  "beside \"Shader\".");
     t.step("Extra passes",
            "A pass is 1 round of drawing. The game can draw a model again, for example for shadows or depth. These "
@@ -903,15 +903,15 @@ RSR_TUTORIAL("redesign.opaque", "redesign", "Opaque materials",
         .open("redesign.prepare", "opaque;tab=state")
         .target("redesign.passes")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.");
+        .missing("Press N to show the settings, then click the \"Render states\" tab.");
     t.step("What each pass is for",
            "\"Depth shadow\", \"Variance shadow map\" and \"Tight shadow\" are used for shadows. \"Depth prepass\" "
            "stores how far away things are before colour is drawn. \"Color pass\" draws the normal view. Click "
-           "\"External pass GUIDs (optional)\" to fold or unfold this list.")
+           "\"External passes (optional)\" to fold or unfold this list.")
         .open("redesign.prepare", "opaque;tab=state")
         .target("redesign.passes")
         .focus("redesign.settings")
-        .missing("Press N to show the settings, then click the \"Render state\" tab.");
+        .missing("Press N to show the settings, then click the \"Render states\" tab.");
     t.step("How to fill a pass",
            "Each field takes a GUID with 16 digits, such as 0x0123456789ABCDEF. It identifies the material to use for "
            "that pass.")
@@ -919,19 +919,19 @@ RSR_TUTORIAL("redesign.opaque", "redesign", "Opaque materials",
         .target("redesign.passes")
         .focus("redesign.settings")
         .action("Type a practice GUID in \"Depth shadow\", or click \"Do it for me\".")
-        .missing("Press N to show the settings, then click the \"Render state\" tab. Open \"External pass GUIDs "
+        .missing("Press N to show the settings, then click the \"Render states\" tab. Open \"External passes "
                  "(optional)\".")
         .on_state("redesign.pass_set")
         .request("redesign.set", "pass0=0x0123456789ABCDEF");
     t.step("Finish",
-           "Fill in the names and the folder as in the other workflows, then use \"Save and pack\". ReDesign refuses "
-           "a texture list that does not match the shader. There is nothing to save in this practice.")
+           "Fill in the names and the folder as in the other workflows, then use \"Pack into RPAKs\". ReDesign "
+           "refuses a texture list that does not match the shader. There is nothing to save in this practice.")
         .open("redesign.prepare", "opaque;tab=material;pass0=;output=practice_opaque")
         .target("kit.header.primary")
         .focus("redesign.settings")
         .missing("It is in the top bar of ReDesign. Make the window wider if you cannot see it.");
 }
-RSR_TUTORIAL("redesign.save", "redesign", "Validate, save and pack",
+RSR_TUTORIAL("redesign.save", "redesign", "Validate, save and pack into RPAKs",
              "Check a material, save its project and build the package.")
 {
     t.examples("redesign").unsaved("redesign.unsaved");
@@ -961,8 +961,8 @@ RSR_TUTORIAL("redesign.save", "redesign", "Validate, save and pack",
         .missing("This part appears after a job such as \"Validate\" has finished. Scroll down in the \"Advanced "
                  "and log\" tab.");
     t.step("Open the Material menu",
-           "\"Save project...\" in this menu makes the project without an RPAK. Use it when you want to check or edit "
-           "the files first.")
+           "\"Save\" in this menu makes the project without an RPAK. Use it when you want to check or edit the files "
+           "first.")
         .open("redesign.prepare", "design;output=practice_project")
         .target("kit.header_menu.Material")
         .action("Click \"Material\".")
@@ -975,29 +975,29 @@ RSR_TUTORIAL("redesign.save", "redesign", "Validate, save and pack",
         .open("redesign.prepare", "design;output=practice_project")
         .target("redesign.menu.save_project")
         .focus("kit.header_menu.Material")
-        .action("Click \"Save project...\" and wait a moment, or skip this step.")
-        .missing("Click \"Material\" at the top left, then look for \"Save project...\".")
+        .action("Click \"Save\" and wait a moment, or skip this step.")
+        .missing("Click \"Material\" at the top left, then look for \"Save\".")
         .path("redesign/practice_project")
         .on_state("redesign.saved");
     t.step("If the folder exists",
-           "Each save needs a new folder, which protects your earlier project. To save again, you first change "
-           "\"Output location\".")
+           "Each save goes into a new folder, which protects your earlier project. When the folder is there already, "
+           "RUT adds a number to its name. You can also change \"Output location\" yourself.")
         .open("redesign.prepare", "design;tab=material;output=practice_project")
         .target("redesign.field.output")
         .focus("redesign.settings")
         .action("Type a new folder name, or click \"Do it for me\".")
-        .missing("Press N to show the settings, then click the \"Material and uber buffer\" tab.")
+        .missing("Press N to show the settings, then click the \"Material and parameters\" tab.")
         .path("redesign/practice_project_2")
         .on_state("redesign.output_changed")
         .request("redesign.set", "output=practice_project_2");
-    t.step("Save and pack",
-           "\"Save and pack\" makes the project and the RPAK. The new RPAK goes in the project's \"output\" folder. It "
-           "is not installed in the game for you.")
+    t.step("Pack into RPAKs",
+           "\"Pack into RPAKs\" makes the project and the RPAK. The new RPAK goes in the project's \"output\" "
+           "folder. It is not installed in the game for you.")
         .open("redesign.prepare", "design;tab=log;output=practice_project_2")
         .target("kit.header.primary")
         .focus("redesign.settings")
-        .action("Click \"Save and pack\" and wait for the RPAK, or skip this step.")
-        .missing("It is in the top bar of ReDesign, and also in the \"Material\" menu as \"Save and pack...\".")
+        .action("Click \"Pack into RPAKs\" and wait for the RPAK, or skip this step.")
+        .missing("It is in the top bar of ReDesign, and also in the \"Material\" menu as \"Pack into RPAKs\".")
         .path("redesign/practice_project_2")
         .on_state("redesign.packed");
     t.step("RePackage",
@@ -1091,14 +1091,15 @@ RSR_TUTORIAL("redesign.tools", "redesign", "Menus, log and shortcuts",
         .on_state("redesign.tab_textures")
         .press("kit.header_menu.Textures")
         .press("redesign.menu.texture_list");
-    t.step("The Buffer menu",
-           "\"Load uber fields\" reads the shader's settings. \"Edit parameters\" opens the Parameters tab of ReShader.")
+    t.step("The Parameters menu",
+           "\"Load parameters\" reads the shader's settings. \"Edit parameters\" opens the Parameters tab of "
+           "ReShader.")
         .open("redesign.prepare", "design")
-        .target("kit.header_menu.Buffer")
-        .action("Click \"Buffer\" to look.")
-        .missing("\"Buffer\" is in the menu row at the top left of ReDesign.")
-        .on_click("kit.header_menu.Buffer")
-        .press("kit.header_menu.Buffer");
+        .target("kit.header_menu.Parameters")
+        .action("Click \"Parameters\" to look.")
+        .missing("\"Parameters\" is in the menu row at the top left of ReDesign.")
+        .on_click("kit.header_menu.Parameters")
+        .press("kit.header_menu.Parameters");
     t.step("Make more room",
            "Press T to hide or show the reference list, and N to hide or show the settings. The \"View\" menu has the "
            "same commands.")

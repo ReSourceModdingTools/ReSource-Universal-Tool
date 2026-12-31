@@ -379,8 +379,12 @@ MATERIAL_STATE_FIELDS = (
 )
 
 
-def validate_custom_material(name, material_name, family, shaderset, constants, slots, state):
-    """Check authoring inputs without writing project files."""
+def validate_custom_material(name, material_name, family, shaderset, constants, slots, state, game_slots=None):
+    """Check authoring inputs without writing project files.
+
+    game_slots are the texture slots that the game material of this shader set fills. The engine binds the others itself
+    (a refraction reads the finished picture, for example), so no file is asked for them.
+    """
     if family not in S3_MATERIAL_TYPES:
         raise ValueError("Select one of the ten Season 3 material types.")
     required = set(MATERIAL_STATE_FIELDS)
@@ -425,7 +429,11 @@ def validate_custom_material(name, material_name, family, shaderset, constants, 
                 start = entry["file_offset"]
                 binding_chunks(binary[start : start + entry["bytes"]])
     requirements = texture_slot_requirements(shaderset, wrapper)
-    missing = [str(slot) for slot, status in requirements.items() if status == "Required" and slot not in slots]
+    missing = [
+        str(slot)
+        for slot, status in requirements.items()
+        if status == "Required" and slot not in slots and (game_slots is None or slot in game_slots)
+    ]
     if missing:
         raise ValueError(f"Assign DDS files to required texture slots {', '.join(missing)}.")
     material.update({"$textures": roles, "$textureTypes": roles})
@@ -435,10 +443,12 @@ def validate_custom_material(name, material_name, family, shaderset, constants, 
     return material, buffer, textures, requirements
 
 
-def create_custom_project(destination, name, material_name, family, shaderset, constants, slots, state):
+def create_custom_project(
+    destination, name, material_name, family, shaderset, constants, slots, state, game_slots=None
+):
     """Export a user-authored material for any S3 type accepted by RePak."""
     material, buffer, textures, _ = validate_custom_material(
-        name, material_name, family, shaderset, constants, slots, state
+        name, material_name, family, shaderset, constants, slots, state, game_slots
     )
     return save_project(destination, name, material_name, material, buffer, shaderset, textures)
 

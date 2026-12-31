@@ -304,6 +304,17 @@ std::string path_text(const fs::path &path, bool generic)
     const auto text = generic ? path.generic_u8string() : path.u8string();
     return {reinterpret_cast<const char *>(text.data()), text.size()};
 }
+std::string free_folder(const fs::path &folder)
+{
+    std::error_code ec;
+    auto free = folder;
+    for (int n = 2; fs::exists(free, ec); ++n)
+    {
+        free = folder;
+        free += "_" + std::to_string(n);
+    }
+    return path_text(free, false);
+}
 fs::path streaming_companion(const fs::path &package, std::string_view declared)
 {
     const auto relative = checked_relative(declared);

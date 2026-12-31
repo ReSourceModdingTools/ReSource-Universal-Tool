@@ -81,6 +81,7 @@ struct Ui
     std::string rename;
     bool openRename = false, openSave = false;
     std::string saveFolder, saveId, lastMod;
+    bool choseFolder = false;
     bool ownId = false; // the id was typed, so it no longer follows the author and the name
     std::future<Prepared> preparing;
     fs::path scratch; // of the job that runs
@@ -504,7 +505,8 @@ const std::vector<MaskRow> *mask_rows(Ui &u, const CamoModel &model, const Model
                            MaskRow row{guid};
                            row.standard = standard;
                            const auto name = library->materials.find(guid);
-                           row.name = name == library->materials.end() ? "Unknown material" : short_name(name->second);
+                           row.name =
+                               name == library->materials.end() ? "Material without a name" : short_name(name->second);
                            try
                            {
                                if (const auto [package, asset] = find(guid); asset)

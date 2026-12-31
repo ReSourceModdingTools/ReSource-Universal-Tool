@@ -2,6 +2,7 @@
 // Included inside rsr::universal_internal (universal_shader.cpp); order matters (definitions precede uses, no forward declarations).
 #include "shader_workspace_core.inl"
 #include "report_shaders_ops.inl"
+#include "modules/ReDesign/redesign_common.inl"
 #include "modules/ReDesign/material_designer_ops.inl"
 #include "shader_workspace_commands.inl"
 #include "reshader_look.inl"

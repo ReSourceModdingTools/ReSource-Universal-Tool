@@ -181,7 +181,10 @@ void header(State &s, Ui &u)
     tail.primary_label = "Save as mod";
     tail.primary_icon = kit::Icon::Upload;
     tail.primary_enabled = !u.design.empty() && !making_mod(u) && !u.lesson;
-    tail.primary_tooltip = "Makes a mod with your camos and the camo of each model";
+    tail.primary_tooltip = u.lesson            ? "Leave the tutorial first"
+                           : making_mod(u)     ? "The mod is being saved"
+                           : u.design.empty() ? "Give a model a camo or add your own camo first"
+                                               : "Makes a mod with your camos and the camo of each model";
     if (kit::area_header_end(tail) & kit::HeaderPrimaryClicked)
         begin_save(u);
     if (next != kit::Module::RePaint)
@@ -242,8 +245,10 @@ void model_list(Ui &u, ImVec2 size)
     ImGui::BeginChild("rows");
     if (rows.empty())
         ImGui::TextWrapped("%s", !library                                    ? "The models are still being read"
-                                 : u.show == InThisMod && u.design.worn.empty() ? "No model has a camo yet"
-                                                                                : "No model has this name");
+                                 : u.show == InThisMod && u.design.worn.empty()
+                                       ? "No model has a camo yet. Choose a model under With camos, click a camo and then "
+                                         "Set as this model's camo"
+                                       : "No model has this name. Clear the search to see all");
     constexpr float high = 76;
     const float gap = 8 * m.scale;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, gap});
@@ -360,6 +365,8 @@ void bench(State &s, Ui &u, ImVec2 size)
     look::heading("Camos", "Click a camo to try it on", true);
     kit::search_field("##camo-search", u.findCamo, int(sizeof u.findCamo), "Search camos");
     ImGui::BeginChild("cards");
+    if (shown.empty() && u.findCamo[0] && u.library.library)
+        ImGui::TextUnformatted("No camo has this name. Clear the search to see all");
     const float gap = 14 * m.scale, high = 116 * m.scale, room = ImGui::GetContentRegionAvail().x;
     const int across = std::max(1, int((room + gap) / (170 * m.scale + gap)));
     const float wide = std::floor((room - gap * float(across - 1)) / float(across));
@@ -482,6 +489,7 @@ void own_section(State &s, Ui &u, std::size_t index)
         store(s, u);
         return;
     }
+    redesign_tip(index > 0, "It is the first of your camos");
     ImGui::SameLine();
     if (kit::secondary_button("Move later", kit::Icon::None, {w, 0}, index + 1 < patterns.size()))
     {
@@ -489,6 +497,7 @@ void own_section(State &s, Ui &u, std::size_t index)
         store(s, u);
         return;
     }
+    redesign_tip(index + 1 < patterns.size(), "It is the last of your camos");
     if (kit::secondary_button("Remove", kit::Icon::None, {w, 0}))
     {
         u.before = u.design;
@@ -609,7 +618,8 @@ void inspector(State &s, Ui &u, const CamoModel *model, ImVec2 size)
         RSR_TUT_CONTROL("camo.set");
         ImGui::TextDisabled("%s", !model              ? "Choose a model first"
                                   : u.tried.empty()   ? "Choose a camo first"
-                                  : pattern && !masked ? kNoMask
+                                  : !pattern           ? "This camo is not in the installed game"
+                                  : !masked            ? kNoMask
                                                        : "The model keeps its look when no camo is chosen");
     }
     ImGui::EndChild();
@@ -620,7 +630,12 @@ void save_popup(State &s, Ui &u)
 {
     constexpr const char *title = "Save as mod";
     if (std::exchange(u.openSave, false))
+    {
+        // Until a folder is chosen it is the mods folder of the game, where the mod works at once.
+        if (!u.choseFolder)
+            u.saveFolder = path_text(map_live_mods_folder(map_live_test_settings()), false);
         ImGui::OpenPopup(title);
+    }
     const auto &m = kit::met();
     ImGui::SetNextWindowSize({520 * m.scale, 0});
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings))
@@ -637,6 +652,7 @@ void save_popup(State &s, Ui &u)
     look::field("Mod ID", 320);
     if (ImGui::InputText("##id", &u.saveId))
         u.ownId = changed = !u.saveId.empty();
+    tip("Made from the author and the name until you type your own");
     if (!u.ownId)
         u.saveId = camo_mod_id(u.design.author, u.design.name);
     if (changed)
@@ -648,7 +664,10 @@ void save_popup(State &s, Ui &u)
     const auto folder = u.saveFolder.empty() ? std::string("Choose folder") : path_text(path_utf8(u.saveFolder).filename(), false);
     if (kit::secondary_button((folder + "##folder").c_str(), kit::Icon::Folder, {-1, 0}))
         if (const auto chosen = pick(true); !chosen.empty())
+        {
             u.saveFolder = chosen;
+            u.choseFolder = true;
+        }
     if (!u.saveFolder.empty())
         tip(u.saveFolder.c_str());
     const auto game = map::watched_game_folder();
@@ -660,11 +679,11 @@ void save_popup(State &s, Ui &u)
     else if (!u.design.worn.empty() && game.empty())
         why = map::game_folder_missing_text();
     else if (!u.design.worn.empty() && !u.library.library)
-        why = "The models are still being read";
+        why = "The models are still being read. Wait a moment";
     else if (u.saveFolder.empty())
-        why = "Choose a folder";
+        why = "Choose the folder to save in";
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", why.empty() ? "The mod goes into a new folder with its ID as name. An older one from here is replaced."
+    ImGui::TextDisabled("%s", why.empty() ? "The mod goes into a new folder with its ID as name. Your older one is replaced, other mods stay."
                                           : why.c_str());
     ImGui::PopTextWrapPos();
     const float w = look::share(2);

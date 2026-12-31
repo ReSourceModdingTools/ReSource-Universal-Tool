@@ -175,7 +175,7 @@ void reshader_effect_buttons(ShaderDesigner &d, const char *filter)
         look::advance(start, {room, lines * (high + 6 * s)});
     }
     if (lib.features.empty())
-        ImGui::TextWrapped("No effects found in engine/res/designer/shader_features.");
+        ImGui::TextWrapped("The effects of RUT are missing. Install RUT again.");
     else if (groups.empty())
         ImGui::TextUnformatted("No effect matches the search.");
     for (const auto &e : lib.errors)
@@ -518,7 +518,8 @@ void reshader_effect_settings(ShaderDesigner &d, ShaderDesignLayer &l, float lab
     const auto *f = shader_design_feature(l.feature);
     if (!f)
     {
-        ImGui::TextWrapped("The library has no effect %s. Remove it, or add its file and reload the effects.",
+        ImGui::TextWrapped("This shader uses the effect %s, which RUT does not have here. Remove it, or add its file "
+                           "and use File, Reload effects.",
                            l.feature.c_str());
         return;
     }
@@ -665,7 +666,7 @@ std::vector<ReShaderCheck> reshader_checks(const ShaderDesigner &d, const Materi
     std::vector<ReShaderCheck> out;
     const auto first = [](const std::string &text) { return text.substr(0, text.find('\n')); };
     if (!shader_design_name_valid(d.name))
-        out.push_back({look::kRed, "The name must start with a lower case letter", {}});
+        out.push_back({look::kRed, "The name needs a lower case letter first, then lower case letters, digits or _", {}});
     const auto *c = d.composed.get();
     if (c && !c->errors.empty())
         out.push_back({look::kRed, first(c->errors.front()), c->errors.front(), 1});
@@ -716,7 +717,7 @@ void reshader_lines(const std::vector<std::string> &lines, ImU32 color)
         ImGui::TextWrapped("%s", l.c_str());
     ImGui::PopStyleColor();
 }
-/* What the shader is built on, then the full compile output, ABI report and uber layout. */
+/* What the shader is built on, then the full compile output, game check and uber layout. */
 void reshader_details(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPreviewRequest &req, ImVec2 size)
 {
     namespace look = reshader_look;
@@ -740,12 +741,12 @@ void reshader_details(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPrevi
             RSR_TUT_CONTROL_N("reshader.family_option.", f.id.c_str());
         }
         if (lib.families.empty())
-            ImGui::TextDisabled("No families in engine/res/designer/shader_families");
+            ImGui::TextDisabled("The shader families of RUT are missing. Install RUT again.");
         ImGui::EndCombo();
     }
     RSR_TUT_CONTROL("reshader.family");
     if (ImGui::IsItemHovered() && family)
-        ImGui::SetTooltip("Material type %s", family->material_type.c_str());
+        ImGui::SetTooltip("For materials of the type %s", family->material_type.c_str());
     look::label("Game material", labelW);
     if (ImGui::Button(((d.referenceLabel.empty() ? std::string("Choose") : d.referenceLabel) + "##reference").c_str(),
                       {-FLT_MIN, 32 * s}))
@@ -770,7 +771,7 @@ void reshader_details(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPrevi
         ImGui::EndPopup();
     }
     int tab = std::clamp(d.bottomTab, 1, 3) - 1;
-    static const char *const tabs[] = {"Compile output", "ABI report", "Uber layout"};
+    static const char *const tabs[] = {"Compile output", "Game check", "Uber layout"};
     ui::segmented("bottom-tabs", &tab, tabs, 3);
     d.bottomTab = tab + 1;
     if (tab == 0)
@@ -778,18 +779,20 @@ void reshader_details(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPrevi
         if (c && !c->errors.empty())
             reshader_lines(c->errors, look::kRed);
         if (const auto error = d.program ? material_preview_program_error(req) : std::string(); !error.empty())
-            reshader_lines({"Preview compile: " + error}, look::kRed);
+            reshader_lines({"The preview does not compile: " + error}, look::kRed);
         if (!d.buildError.empty())
             reshader_lines({d.buildError}, look::kRed);
         if (!d.buildReport.empty())
         {
             J doc;
             doc.Parse(d.buildReport.c_str());
-            for (const char *key : {"shaderset", "pixel", "vertex", "manifest", "rpak"})
+            for (const auto &[key, label] : {std::pair{"shaderset", "Shader set"}, std::pair{"pixel", "Pixel shader"},
+                                             std::pair{"vertex", "Vertex shader"}, std::pair{"manifest", "File list"},
+                                             std::pair{"rpak", "RPAK"}})
                 if (!str(doc, key).empty())
                 {
                     ImGui::PushID(key);
-                    ui::prop_label(key);
+                    ui::prop_label(label);
                     if (ui::link_button(shader_file_name(str(doc, key)), ui::Icon::Folder))
                         shader_open(str(doc, key), true);
                     ImGui::PopID();
@@ -800,7 +803,8 @@ void reshader_details(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPrevi
     else if (tab == 1)
     {
         if (d.referenceJson.empty())
-            reshader_lines({"Start from a game material. The shader is checked against the ABI of its shader set."},
+            reshader_lines({"Choose a game material above. Each compile then checks that the game can use this "
+                            "shader in its place."},
                            look::kSideDim);
         else if (!d.abiError.empty())
             reshader_lines({d.abiError}, look::kRed);
@@ -809,21 +813,40 @@ void reshader_details(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPrevi
         J doc;
         if (!d.buildReport.empty())
             doc.Parse(d.buildReport.c_str());
-        if (!d.buildReport.empty() && !doc.HasParseError() && doc.HasMember("abi_plan"))
+        if (!d.buildReport.empty() && !doc.HasParseError() && !str(doc, "abi_plan").empty())
         {
-            static std::string cache, cacheFor;
+            static std::string cache, cacheFor, verdict;
+            static bool fits = false;
             if (cacheFor != d.buildReport)
             {
                 cacheFor = d.buildReport;
-                cache = reshader_pretty(doc["abi_plan"]);
+                fits = false;
+                cache.clear();
+                try
+                {
+                    J plan;
+                    plan.Parse(read(path_utf8(str(doc, "abi_plan"))).c_str());
+                    if (!plan.HasParseError() && plan.IsObject())
+                    {
+                        cache = reshader_pretty(plan);
+                        fits = plan.HasMember("mapping_complete") && plan["mapping_complete"].IsTrue();
+                    }
+                    verdict = fits ? "The game can use this shader: every input matches the game material."
+                                   : "Some inputs do not match the game material. They are listed under blockers.";
+                }
+                catch (const std::exception &e)
+                {
+                    verdict = std::string("The check could not be read. Compile again. ") + e.what();
+                }
             }
+            reshader_lines({verdict}, fits ? look::kGreen : look::kRed);
             reshader_text("##abi-plan", cache, ImGui::GetContentRegionAvail());
         }
         else if (!d.abiJson.empty())
-            reshader_lines({"The report shows after the next compile."}, look::kSideDim);
+            reshader_lines({"The check shows after the next compile."}, look::kSideDim);
     }
     else if (!c || c->uber.empty())
-        ImGui::TextDisabled("No constant buffer fields.");
+        ImGui::TextDisabled("This shader has no values in memory yet. Add an effect first.");
     else if (ImGui::BeginTable("uber", 5, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH,
                                ImGui::GetContentRegionAvail()))
     {
@@ -884,8 +907,10 @@ void reshader_code_side(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPre
     ImGui::EndDisabled();
     RSR_TUT_TARGET("reshader.menu.compile");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip(d.referenceJson.empty() ? "Start from a game material to compile for the game"
-                                                  : "Compile (Ctrl Enter). It also compiles after each change.");
+        ImGui::SetTooltip("%s", d.referenceJson.empty()          ? "Start from a game material to compile for the game"
+                                : d.jobActive                    ? "Working. Wait for it to finish"
+                                : !shader_design_composed_ok(d)  ? shader_design_blocked(d)
+                                                                 : "Compile (Ctrl Enter). It also compiles after each change.");
     ImGui::SetCursorScreenPos({p.x, y + 44 * s});
     const auto checks = reshader_checks(d, req);
     const float line = 28 * s, foot = checks.size() * line + 56 * s;
@@ -895,7 +920,8 @@ void reshader_code_side(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPre
     else if (d.hlslCache.empty())
     {
         ImGui::BeginChild("no-code", size);
-        ImGui::TextWrapped(d.layers.empty() ? "Add an effect to make code." : "No code yet.");
+        ImGui::TextWrapped(d.layers.empty() ? "Add an effect to make code." : "The code is being made, or an error "
+                                                                              "below stops it.");
         ImGui::EndChild();
     }
     else
@@ -923,13 +949,18 @@ void reshader_code_side(ShaderDesigner &d, ShaderWorkspace &w, const MaterialPre
     if (look::tool("details", ui::Icon::Info, "Shader details", q, details ? look::kOn : look::kDark, info))
         d.bottomTab = details ? 0 : 1;
     RSR_TUT_CONTROL("reshader.details");
+    const char *blocked = shader_design_blocked(d);
     ImGui::BeginDisabled(!shader_design_exportable(d));
     if (look::tool("export", ui::Icon::Download, "Export files", {right - files - pack - 8 * s, q.y}, look::kDark, files))
         d.cmd = ShaderDesignCmd::Export;
     RSR_TUT_TARGET("reshader.export");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", *blocked ? blocked : "Save the shader set and its files into a folder you choose");
     if (look::tool("pack", ui::Icon::RePackage, "Pack into RPAKs", {right - pack, q.y}, look::kDark, pack))
         d.cmd = ShaderDesignCmd::Pack;
     RSR_TUT_TARGET("reshader.menu.pack");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", *blocked ? blocked : "Compile, then build RPAK files that the game can load");
     ImGui::EndDisabled();
 }
 
@@ -949,7 +980,7 @@ void reshader_material_preview(ShaderDesigner &d, ShaderWorkspace &w, const Mate
     }
     else
         shader_stage_label(ImGui::GetWindowDrawList(), bb.GetCenter(),
-                           sd::library().families.empty() ? "No shader families found in engine/res/designer"
+                           sd::library().families.empty() ? "Part of RUT is missing. Install RUT again."
                            : d.layers.empty()             ? "Add an effect to start"
                            : d.pending.valid()            ? "Compiling the preview"
                                                           : "Connect an effect to a material output to see it");
@@ -1014,7 +1045,7 @@ ReShaderNote reshader_material_note(const ShaderDesigner &d)
     if (d.jobActive)
         return {d.jobKind == "reflect" ? "Reading the game shader" : "Compiling for the game", look::kAccent};
     if (!shader_design_name_valid(d.name))
-        return {"The name must start with a lower case letter", look::kRed};
+        return {"The name needs a lower case letter first, then lower case letters, digits or _", look::kRed};
     if (d.composed && d.composedRev == d.rev && !d.composed->errors.empty())
         return {d.composed->errors.front().substr(0, d.composed->errors.front().find('\n')), look::kRed};
     for (const auto *error : {&d.abiError, &d.buildError})

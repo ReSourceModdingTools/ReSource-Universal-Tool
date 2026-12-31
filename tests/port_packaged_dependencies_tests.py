@@ -66,6 +66,17 @@ class Packaged(unittest.TestCase):
         row = self.marked('some.rpak', 'some.vpk', rpak=[('matl', 'material/unit/other_sknp.rpak', '0x12')])
         self.assertEqual(row, self.row())
 
+    def test_a_patch_that_lists_its_base_again_is_no_second_material(self):
+        again = [('matl', 'material/unit/paint_sknp.rpak', '0x12')] * 2
+        self.assertEqual(self.marked('some.rpak', rpak=again)['missing_dependencies'], [WALL])
+        self.assertEqual(
+            port_resolution._packed_materials(
+                [{'type': 'matl', 'asset_name': again[0][1], 'guid': '0x12', 'file_name': f} for f in ('a.rpak', 'a(01).rpak')],
+                {'unit/paint_sknp'},
+            ),
+            {'unit/paint_sknp': {0x12: 'a(01).rpak'}},
+        )
+
     def test_an_unclear_material_stays_missing(self):
         twice = [('matl', 'material/unit/paint_sknp.rpak', guid) for guid in ('0x12', '0x13')]
         self.assertEqual(self.marked('some.rpak', rpak=twice), self.row())

@@ -315,7 +315,10 @@ def _vpk_exports(reader, selected, providers, inventory, work, cache, emit, canc
 
 
 def _packed_materials(inventory, wanted):
-    """The materials of a package listing that have one of these keys: key -> {(guid, package file, name)}."""
+    """The materials of a package listing that have one of these keys: key -> {guid: package file}.
+
+    A patch package lists the assets of its base again, so 1 GUID in several packages is 1 material.
+    """
     candidates = {}
     for row in inventory:
         if row["type"].casefold() != "matl":
@@ -327,7 +330,7 @@ def _packed_materials(inventory, wanted):
             continue
         if key in wanted:
             _check(0 < guid <= 0xFFFFFFFFFFFFFFFF, "Invalid material GUID in ReSource ReSearch inventory")
-            candidates.setdefault(key, set()).add((guid, row["file_name"], row["asset_name"]))
+            candidates.setdefault(key, {})[guid] = row["file_name"]
     return candidates
 
 
@@ -354,8 +357,8 @@ def mark_packaged_dependencies(rows, packages, rsx_exe, emit=None, cancel=None):
             inventory = _inventory(rsx_exe, some, work=Path(temporary), stem='listed', cache=cache, emit=emit, cancel=cancel)
             if suffix == '.rpak':
                 for key, found in _packed_materials(inventory, materials).items():
-                    if len({guid for guid, _, _ in found}) == 1:
-                        holders['material', key] = min(package for _, package, _ in found)
+                    if len(found) == 1:
+                        ((_, holders['material', key]),) = found.items()
             else:
                 for item in inventory:
                     if (name := item['asset_name'].replace('\\', '/').casefold()) in files:
@@ -656,12 +659,12 @@ def resolve_vpk_materials(
     candidates = _packed_materials(inventory, requested)
     chosen, missing = {}, []
     for key in requested:
-        matches = candidates.get(key, set())
+        matches = candidates.get(key, {})
         _check(len(matches) <= 1, "Ambiguous packed material route: material/" + key + ".rpak")
         if not matches:
             missing.append("material/" + key + ".rpak")
         else:
-            guid, _, _ = next(iter(matches))
+            guid = next(iter(matches))
             chosen[guid] = key
     evidence, exported = dict(local_evidence), set()
     if _bulk and chosen:

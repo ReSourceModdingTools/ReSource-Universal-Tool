@@ -11,6 +11,7 @@ import signal
 import sys
 import threading
 import time
+import traceback
 import uuid
 
 import rut_job_log
@@ -1045,6 +1046,11 @@ def main(argv=None):
     except (ValueError, OSError, RuntimeError) as error:
         code = 130 if cancel.is_set() else 3 if isinstance(error, ValueError) else 4
         result = {'status': 'cancelled' if code == 130 else 'failed', 'error': str(error)}
+    except Exception as error:
+        # No check of a file or a format raises these: the code itself is wrong, so other settings must not hide it.
+        traceback.print_exc()
+        code = 5
+        result = {'status': 'failed', 'fault': True, 'error': f'RePort has a fault: {type(error).__name__}: {error}'}
     finally:
         signal.signal(signal.SIGINT, previous)
     if dependency_errors:

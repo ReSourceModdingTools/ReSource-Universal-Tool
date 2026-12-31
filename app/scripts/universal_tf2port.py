@@ -201,7 +201,7 @@ class Tools:
         try:
             data = json.loads(text[text.index('{'):])
         except ValueError:
-            data = {'status': 'failed', 'error': last or f'The porter stopped with code {done.returncode}'}
+            data = {'status': 'failed', 'fault': True, 'error': last or f'The porter stopped with code {done.returncode}'}
         return data
 
 
@@ -986,6 +986,11 @@ class Port:
             run.result = result
             return
         members, retry = run.units, []
+        if result.get('fault'):
+            # Only a model that cannot be carried as it is gets another try. Without this, a fault in RUT would end as a good
+            # port that lacks the collision of every model.
+            names = ', '.join(u['name'] for u in members[:3]) + (f' and {len(members) - 3} more' if len(members) > 3 else '')
+            raise RuntimeError(f'{names}: {porter_reason(result)}')
         if len(members) > 1:
             # A run stops at its first problem. Halves find it in few runs, and what converts stays converted.
             half = len(members) // 2

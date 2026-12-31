@@ -11,7 +11,7 @@
     {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/refused"}},
     {"type": {"into": {"id": "remdl.field.collision-padding"}, "text": "-1"}},
     {"click": {"id": "remdl.run"}},
-    {"wait": {"text": "requires \"Player collision (hull)\""}, "timeout": 60, "picture": "refused"},
+    {"wait": {"text": "\"Collision padding\" requires"}, "timeout": 60, "picture": "refused"},
     {"expect": {"no_file": "${out}/refused/**/*mdl"}},
     {"type": {"into": {"id": "remdl.field.collision-padding"}, "text": ""}},
     {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/compiled"}},

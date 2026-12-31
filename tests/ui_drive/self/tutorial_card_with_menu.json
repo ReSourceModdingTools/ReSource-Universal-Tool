@@ -20,7 +20,7 @@
     {"wait": {"text": "2 of 8"}, "timeout": 3},
     {"expect": {"text": "Reset all tutorial progress"}, "name": "the menu is still open"},
     {"wait": 0.5},
-    {"click": "Skip step", "name": "and works again"},
+    {"click": "Next", "name": "and works again"},
     {"wait": {"text": "3 of 8"}, "timeout": 3}
   ]
 }

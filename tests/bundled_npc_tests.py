@@ -128,6 +128,10 @@ class Types(Folder):
         routes = {'models/a/one.mdl': 'mdl/ports/one.rmdl'}
         self.assertEqual(npc_mods.route_settings(self.game, self.mod, routes), ['npc_one.txt'])
         self.assertIn('"mdl/ports/one.rmdl"', (self.own / 'npc_one.txt').read_text())
+        # A type of the mod itself with a ported body counts too, one without does not.
+        self.write(self.own / 'npc_port.txt', '#base "npc_one.txt"\nnpc_port\n{\n\tDefaultModelName "MDL/ports/one.rmdl"\n}\n')
+        self.write(self.own / 'npc_other.txt', '#base "npc_one.txt"\nnpc_other\n{\n\tHealth "5"\n}\n')
+        self.assertEqual(npc_mods.ported_types(self.mod, routes), ['npc_one.txt', 'npc_port.txt'])
         script = self.write(self.mod / 'scripts/vscripts/a.gnut', 'const asset A = $"@models/a/one.mdl@"\n')
         self.assertEqual(npc_mods.marked_models(self.mod), ['models/a/one.mdl'])
         with self.assertRaisesRegex(ValueError, 'not ported'):

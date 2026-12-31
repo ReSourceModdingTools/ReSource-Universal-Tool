@@ -23,6 +23,7 @@ rut_paths.bootstrap()
 import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_rpak_only as rpak_only  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 
 from . import soak_game, soak_map, soak_report, soak_script  # noqa: E402
 
@@ -216,7 +217,8 @@ def undo(state):
 
 
 def _install(state, state_path, game, source, folder):
-    result = redeploy.install(game, source, folder=folder, enable=True)
+    with keeping(True):  # the run undoes it
+        result = redeploy.install(game, source, folder=folder, enable=True)
     if not result['ok']:
         raise ValueError('; '.join(e['message'] for e in result['errors']))
     state['installs'].append(

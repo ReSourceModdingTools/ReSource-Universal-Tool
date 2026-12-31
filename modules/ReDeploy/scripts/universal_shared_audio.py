@@ -164,4 +164,4 @@ def write(game, txn, value):
         if data != project.read_bytes():
             txn.change(mod_banks.PROJECT, source=grown)
         row = {**value['row'], 'files': _hashes(made, value['name']), 'renamed': report['kept_under_new_name']}
-        txn.change(value['receipt'], (json.dumps(row, indent=2) + '\n').encode())
+        txn.change(value['receipt'], (json.dumps(row, indent=2) + '\n').encode(), edited=True)

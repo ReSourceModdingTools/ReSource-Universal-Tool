@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import universal_mod_merge as modmerge  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 from weapon_config import parse_keyvalues  # noqa: E402
 
 BASE = 'classes\n{\n\timport\t"a.txt"\n\timport\t"b.txt" // keep\n}\n'
@@ -102,6 +103,7 @@ class Install(unittest.TestCase):
         return {p.relative_to(self.game).as_posix(): p.read_bytes() for p in self.game.rglob('*')
                 if p.is_file() and 'RUT-backups' not in p.parts}
 
+    @keeping(True)
     def test_round_trip(self):
         merged = self.game / 'mods/ReSourceMergedOverrides'
         self.mod('ModOne', 5, {'scripts/w.txt': WEAPON.replace('"10"', '"20"'), 'scripts/new.txt': 'x { a 1 }'})

@@ -169,6 +169,15 @@ def _undone(game, transaction):
     return bool(by) and not _undone(game, by)
 
 
+def _can_change(game, transaction):
+    """True when a transaction is undone, or it or what undid it last can still be rolled back."""
+    if _undone(game, transaction):
+        return True
+    while by := (_journal(game, transaction) or {}).get('rolled_back_by'):
+        transaction = by
+    return redeploy.BACKUPS.can_undo(game, transaction)
+
+
 def _standing(game, row):
     """The row that counts: the one from before every change that ReDeploy rolled back since."""
     while row and row.get('transaction') and _undone(game, row['transaction']):
@@ -187,12 +196,12 @@ def _record(game, ident, row, transaction):
     rows = _rows(game)
     before = _standing(game, rows.get(ident))
     row = row or {'removed': True}
-    if transaction and _journal(game, transaction):
+    if transaction and _can_change(game, transaction):
         row = {**row, 'transaction': transaction, 'before': before}
     link = row
     while link.get('before'):  # a change whose backup is gone cannot be undone, so what was before it is not needed
         link['before'] = link = dict(link['before'])
-        if not (link.get('transaction') and _journal(game, link['transaction'])):
+        if not (link.get('transaction') and _can_change(game, link['transaction'])):
             link.pop('before', None)
             link.pop('transaction', None)
     if row.get('removed') and 'transaction' not in row:

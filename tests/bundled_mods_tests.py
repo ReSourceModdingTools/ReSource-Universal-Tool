@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import universal_bundled_mods as bundled  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 
 RECIPE = '''
 def build(job):
@@ -205,6 +206,7 @@ class Catalog(unittest.TestCase):
         self.assertEqual((done.returncode, left), (0, []), done.stderr)
         self.assertTrue((self.game / 'mods/Good/mod.vdf').is_file())
 
+    @keeping(True)
     def test_a_rollback_takes_the_list_of_installed_mods_along(self):
         def files():
             return {ident: set(row['files']) for ident, row in bundled._receipt(self.game).items()}

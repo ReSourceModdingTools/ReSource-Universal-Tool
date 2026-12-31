@@ -35,11 +35,7 @@ def folders(root):
 
 
 def _setting():
-    path = Path(os.environ.get('RUT_SETTINGS', rut_paths.WORKSPACE / 'universal-settings.json'))
-    try:
-        return json.loads(path.read_text(encoding='utf-8-sig')).get(SETTING) or {}
-    except FileNotFoundError:
-        return {}
+    return rut_paths.user_settings().get(SETTING) or {}
 
 
 def saved(source_id):

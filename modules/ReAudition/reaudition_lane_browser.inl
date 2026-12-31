@@ -26,14 +26,25 @@ void laneBrowser()
     const float full = width + GetStyle().WindowPadding.x * 2;
     d->AddRectFilled(root, {root.x + full, root.y + 2}, gold);
     float x = start.x + (console ? 6 : 4);
-    float slot = std::floor((width - (console ? 12 : 8)) / 4);
+    const float room = width - (console ? 12 : 8);
+    const char *titles[] = {"Audio", "Events", "Buses", console ? "Library" : "Banks"};
+    // Equal tabs while the longest name fits in one; narrower than that, each is as wide as its name needs.
+    float slot = std::floor(room / 4), longest = 0, names = 0;
+    for (const char *title : titles)
+    {
+        longest = std::max(longest, CalcTextSize(title).x);
+        names += CalcTextSize(title).x;
+    }
+    const bool equal = longest <= slot;
     d->AddRectFilled({x, start.y + 1}, {x + slot * 4, start.y + 25}, dark, 5);
     for (int j = 0; j < 4; ++j)
     {
-        const char *titles[] = {"Audio", "Events", "Buses", console ? "Library" : "Banks"};
         const Icon icons[] = {Icon::Wave, Icon::Play, Icon::Sliders, Icon::Project};
         auto title = titles[j];
-        ImVec2 pos{x + j * slot, start.y + 2};
+        if (!equal)
+            slot = std::max(1.f, CalcTextSize(title).x + (room - names) / 4);
+        ImVec2 pos{x, start.y + 2};
+        x += slot;
         SetCursorScreenPos(pos);
         if (InvisibleButton(title, {slot, 22}))
         {

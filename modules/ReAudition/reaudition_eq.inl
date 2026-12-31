@@ -1402,12 +1402,13 @@ void eqBusBrowser()
     float total = 0;
     for (auto label : names)
         total += CalcTextSize(label).x;
+    const float room = (width - 10 - total) / 4; // the icons go first when the names need the width
     SetCursorScreenPos({p.x + 5, p.y + 4});
     for (int i = 0; i < 4; ++i)
     {
         if (i)
             SameLine(0, 0);
-        if (eqChoice(names[i], i == left, CalcTextSize(names[i]).x + (width - 10 - total) / 4, icons[i]))
+        if (eqChoice(names[i], i == left, std::max(1.f, CalcTextSize(names[i]).x + room), room > 17 ? icons[i] : Icon::None))
         {
             left = i;
             search.clear();

@@ -3,6 +3,7 @@
 RUT_TEST_GAME (Season 3) and RUT_TEST_TF2 name installed games for the test against real banks; both are only read.
 """
 
+import math
 import os
 import struct
 import sys
@@ -119,6 +120,124 @@ class VoiceClass(unittest.TestCase):
         self.assertEqual(mix.route_layout(1, 0, []), (1, 0))
 
 
+def decibels(gain):
+    return 20 * math.log10(gain) if gain > 0 else mix.SILENCE
+
+
+def compiled(row, axes=None):
+    """(Play, its expressions) of a v13 Play whose routes and voice class have their targets."""
+    from miles_v13_import import compile_play
+
+    names, expressions = {}, bytearray()
+    play, _ = compile_play(row, lambda name: names.setdefault(name, len(names)), expressions, 0, set(), bytearray(), axes or {})
+    return play, expressions
+
+
+def knots_of(raw):
+    """(all but the controller and the levels, the levels) of an expression."""
+    count, raw = raw[0], bytearray(raw)
+    raw[4:8] = b'\0' * 4
+    places = [8 + 4 * count + 20 * k + 4 * end for k in range(count) for end in (0, 1)] or [8, 12]
+    levels = [f32(raw, at) for at in places]
+    for at in places:
+        raw[at : at + 4] = b'\0' * 4
+    return bytes(raw), levels
+
+
+def added_level(play, expressions):
+    """The dB that the layer of a v40 Play adds to its volume; a curve or a range counts with its farthest value from 0."""
+    layer = 4 * u16(play, 0x74)
+    if u16(play, layer + 4) & 1:
+        ref = u32(play, layer + 8)
+        return max(knots_of(expressions[ref : ref + 8 + (24 * expressions[ref] or 8)])[1], key=abs)
+    return f32(play, layer + 8)
+
+
+def heard(old, play, expressions, buses, axes):
+    """{'level': [dB too loud, per route], 'falloff': same?, 'bus': same?} of a converted Play against its v13 one."""
+    from miles_v40_occlusion import partial_occlusion
+
+    def curve(ref):
+        return expressions[ref : ref + 8 + (24 * expressions[ref] or 8)]
+
+    def original(value):
+        return partial_occlusion(bytes.fromhex(value['bytes']), axes.get((value['controller'] or '').casefold()))
+
+    def apart(a, b):
+        a, b = knots_of(a), knots_of(b)
+        return max((x - y for x, y in zip(a[1], b[1])), key=abs) if a[0] == b[0] else math.inf
+
+    prefix, curves = bytes.fromhex(old['prefix']), old['expressions']
+    level = added_level(play, expressions) + decibels(f32(play, 0x10)) - decibels(f32(prefix, 0x18))
+    if u32(play, 0x7C) & 1:
+        level += apart(curve(u32(play, 0x3C)), original(curves['0x5c']))
+    else:
+        level += f32(play, 0x3C) - f32(prefix, 0x5C)
+    levels, places, at = [], True, 4 * u16(play, 0x6E)
+    for route in old['routes']:
+        flags, target = u16(play, at + 2), u32(play, at + 4)
+        own = buses.names[route['bus']]
+        dry = buses.source.reverb(own) or buses.target.reverb(target)
+        ways = 0.0 if dry else buses.target.level(target) - buses.source.level(own)
+        if flags & 0x8000:
+            ways += apart(curve(u32(play, at + 8)), original(route['expression']))
+        elif route['gain'] or f32(play, at + 8):
+            ways += decibels(f32(play, at + 8)) - decibels(route['gain'])
+        else:  # shut in both, on every bus
+            ways = -level
+        levels.append(level + ways)
+        places &= buses.place(route['bus']) in (None, target)
+        at += 16 + 8 * (flags & 0xFFF)
+    falloff = True
+    for source, to in (('0x24', 0x1C), ('0x28', 0x20), ('0x2c', 0x24), ('0x30', 0x28)):
+        ref, value = u32(play, to), curves.get(source)
+        falloff &= ref == NONE if value is None else ref != NONE and curve(ref)[:4] + curve(ref)[8:] == original(value)[:4] + original(value)[8:]
+    return dict(level=levels, falloff=falloff, bus=places)
+
+
+def whole_bank(source, buses, axes):
+    """(event, v13 Play, v40 Play, its expressions) of every Play that the writer can carry."""
+    from miles_v13_import import unsupported
+
+    for name in sorted(source.events):
+        event = source.event(name)
+        if unsupported(source, event):
+            continue
+        plays = [a for a in event['actions'] if 'routes' in a]
+        for i, row in enumerate(plays):
+            row['targetVoiceClass'] = buses.voice(row['routes'][0]['bus'], mix.fades_out(row), name, i, len(plays)) or 0
+            for route in row['routes']:
+                target = buses.place(route['bus'])
+                route['targetBus'] = 0 if target is None else target
+                route['lift'] = buses.lift(route['bus'], route['targetBus'])
+            yield name, row, *compiled(row, axes)
+
+
+class LayerVolume(unittest.TestCase):
+    """v13 0x50 is the LFE level of a sample. As the volume of a Season 3 layer it made sounds up to 24 dB louder or mute."""
+
+    def play(self, level=0.0, spread=0.0, curve=None):
+        prefix = bytearray(0x8C)
+        struct.pack_into('<3f', prefix, 0x18, 1, 1, 1)
+        struct.pack_into('<f', prefix, 0x14, spread)
+        struct.pack_into('<f', prefix, 0x50, level)
+        struct.pack_into('<f', prefix, 0x5C, -6)
+        struct.pack_into('<I', prefix, 0x74, NONE)
+        struct.pack_into('<I', prefix, 0x88, 2 if curve else 0)
+        return dict(prefix=prefix.hex(), selector=dict(kind='source', name='a', weight=100), filters=[], targetVoiceClass=1,
+                    expressions={'0x50': dict(controller='Speed', bytes=curve.hex())} if curve else {},
+                    routes=[dict(kind=2, flags=0, bus='x', pairs=[], targetBus=1, gain=1.0)])
+
+    def test_an_lfe_level_is_no_volume(self):
+        ranged = struct.pack('<BBHIff', 0, 0, 1, NONE, -3, 9)
+        for case in (dict(level=24.0), dict(level=-96.0), dict(spread=2.5), dict(level=5.0, curve=ranged)):
+            with self.subTest(case):
+                play, expressions = compiled(self.play(**case))
+                self.assertEqual(added_level(play, expressions), 0)
+                self.assertEqual(f32(play, 0x3C), -6)
+                self.assertEqual(bytes(expressions), b'')
+
+
 def plain(voice):
     """A voice class without where its bank keeps the name of the controller (+4 of an expression)."""
     if isinstance(voice, tuple):
@@ -168,6 +287,68 @@ class RealBanks(unittest.TestCase):
                 for kind, _, target in mix.routes_of(new):
                     self.assertTrue(kind and target < buses, name)
 
+    def games(self):
+        from miles_v13_import import LegacyBank
+        from miles_v40_occlusion import occlusion_axes
+
+        ship, bank = Path(GAME) / 'audio/ship', Path(TF2) / 'r2/sound/general.mbnk'
+        buses = mix.bus_map(bank, ship / 'general.mbnk', ship / 'audio.mprj')
+        return LegacyBank(bank), buses, occlusion_axes((ship / 'audio.mprj').read_bytes()), (ship / 'general.mbnk').read_bytes()
+
+    def test_every_sound_is_as_loud_as_its_original(self):
+        source, buses, axes, _ = self.games()
+        wrong, count = {}, 0
+        for name, old, play, expressions in whole_bank(source, buses, axes):
+            got, count = heard(old, play, expressions, buses, axes), count + 1
+            if not got['falloff'] or not got['bus'] or any(abs(level) > 0.01 for level in got['level']):
+                wrong.setdefault(name, got)
+        self.assertTrue(count)
+        self.assertEqual(wrong, {})
+
+    def test_every_field_is_the_one_respawn_moved_it_to(self):
+        """What the writer puts into a Play of an event that both games have is what Respawn's own bank has there."""
+        from bank_states import event_records, records
+        from miles_v40_occlusion import text
+
+        source, buses, axes, bank = self.games()
+        own = {text(bank, u32(bank, 0x80) + ref).casefold(): [raw[at : at + size] for at, kind, size in records(raw) if not kind]
+               for ref, raw in event_records(bank)}
+        ours = {}
+        for name, _, play, _ in whole_bank(source, buses, axes):
+            if name.casefold() in own:
+                ours.setdefault(name.casefold(), []).append(play)
+        fields = {}
+        for name, plays in ours.items():
+            if len(plays) != len(own[name]):
+                continue
+            for new, stock in zip(plays, own[name]):
+                parts = [(0, 0x60), *((4 * u16(new, at), size) for at, size in ((0x72, 0x7C), (0x74, 0x10)))]
+                others = [0, *(4 * u16(stock, at) for at in (0x72, 0x74))]
+                for part, ((start, size), other) in enumerate(zip(parts, others)):
+                    for at in range(8, size, 4):
+                        if new[start + at : start + at + 4] not in (b'\0' * 4, b'\xff' * 4):
+                            there = stock[other + at : other + at + 4] not in (b'\0' * 4, b'\xff' * 4)
+                            fields.setdefault((part, hex(at)), []).append(there)
+        self.assertTrue(fields)
+        self.assertEqual({field: len(seen) for field, seen in fields.items() if not any(seen)}, {})
+
+    def test_the_volume_of_an_authored_layer_is_a_volume(self):
+        from reaudition_tf2_compile import compile_bank
+        from miles_v13_import import LegacyBank, sources_of
+
+        bank = Path(TF2) / 'r2/sound/general.mbnk'
+        project = next(p for p in bank.parent.glob('*.mprj'))
+        source = LegacyBank(bank)
+        used = next(a for a in source.event(min(source.events))['actions'] if 'routes' in a)
+        name, target = next(sources_of(used['selector']))['name'], used['routes'][0]['bus']
+        action = dict(bus=target, gain_db=-2, layers=[dict(source=name, gain_db=-6)])
+        spec = dict(sources={name: ''}, events={'rut_authored': dict(actions=[action])})
+        with tempfile.TemporaryDirectory(dir=rut_paths.WORKSPACE) as folder:
+            (made := Path(folder) / 'general.mbnk').write_bytes(compile_bank(project, bank, spec, Path(folder))[0])
+            row = LegacyBank(made).event('rut_authored')['actions'][0]
+        prefix = bytes.fromhex(row['prefix'])
+        self.assertEqual(f32(prefix, 0x50), 0)
+        self.assertAlmostEqual(f32(prefix, 0x5C) + decibels(f32(prefix, 0x18)), -8, places=4)
 
 if __name__ == '__main__':
     unittest.main()

@@ -1324,6 +1324,15 @@ def newer_than_installed(pak, mod):
                 stream.write(struct.pack('<q', max(there) + 1))
 
 
+def stream_beside(pak, ref):
+    """The stream file a pak brings: beside it or, when it was staged before, in the platform folder its path names. Else None."""
+    ref = Path(ref)
+    places = [pak.parent / ref.name]
+    if ref.as_posix().casefold().startswith(f'{redeploy.MODS_DIR}/'.casefold()):
+        places.append(pak.parent.parent / ref.parent.name / ref.name)
+    return next((path for path in places if path.is_file()), None)
+
+
 def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
@@ -1338,12 +1347,12 @@ def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=Non
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:
         # the packer streams what the game already has from the game's own files
-        streams = {s.name for s in (pak.parent / Path(s['ref']).name for s in redeploy.rpak_info(pak).get('streams', ())) if s.is_file()}
+        streams = {s.name: s for row in redeploy.rpak_info(pak).get('streams', ()) if (s := stream_beside(pak, row['ref']))}
         home = next((d for d in sorted(target.parent.iterdir()) if d != target and not any(
-            not (d / s).is_file() or not filecmp.cmp(pak.parent / s, d / s, shallow=False) for s in streams)), target)
-        for stream in streams:
+            not (d / s).is_file() or not filecmp.cmp(path, d / s, shallow=False) for s, path in streams.items())), target)
+        for stream, path in streams.items():
             if home == target:
-                shutil.copyfile(pak.parent / stream, target / stream)
+                shutil.copyfile(path, target / stream)
             else:
                 (target / stream).unlink(missing_ok=True)
         place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'

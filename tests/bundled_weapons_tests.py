@@ -125,7 +125,7 @@ class Settings(unittest.TestCase):
         row = {'from': 'gun', 'copy': ['viewmodel', 'playermodel', 'Mods/fast/fire_rate'], 'set': {'damage': '20'}, 'remove': ['absent']}
         text = configs.own_file(OWN, tree(), row, lambda key, value: value)
         found, before = values(text), values(OWN)
-        self.assertEqual({k for k in found if found[k] != before[k]}, {'viewmodel', 'playermodel', 'damage', 'mods/fast/fire_rate'})
+        self.assertEqual({k for k in found if found[k] != before.get(k)}, {'viewmodel', 'playermodel', 'bone_merge_world_model', 'damage', 'mods/fast/fire_rate'})
         self.assertEqual((found['damage'], found['mods/fast/fire_rate'], found['mine']), ('20', '9', '1'))
         self.assertIn('// my own note', text)
 
@@ -653,6 +653,35 @@ class Classes(unittest.TestCase):
         settings = weapon_config.scalar_settings(made)
         self.assertEqual({settings[name] for name in weapon_config.S3_NEAR_BLUR}, {'0'})
         self.assertNotIn('"9"', made)
+
+    def test_the_weapon_in_the_world_is_held_by_the_bones_of_its_owner(self):
+        # Titanfall 2 merges them unless the weapon is in the attachment of a hand, Season 3 only when the weapon asks for it.
+        def held(more=''):
+            return self.made('WeaponData\n{\n"playermodel" "models/w_gun.mdl"\n%s}\n' % more).get(weapon_config.BONE_MERGE, ['', None])[1]
+
+        self.assertEqual(held(), '1')
+        self.assertEqual(held('"projectile_adjust_to_hand" "0"\n'), '1')
+        self.assertIsNone(held('"projectile_adjust_to_hand" "1"\n'))
+        self.assertEqual(held('"bone_merge_world_model" "0"\n'), '0')
+        self.assertNotIn(weapon_config.BONE_MERGE, self.made('WeaponData\n{\n"damage" "5"\n}\n'))
+        based = '#base "other.txt"\nWeaponData\n{\n"playermodel" "a"\n}\n'
+        self.assertEqual(weapon_config.adapt_s3_world_model(based), based)
+
+        def own(more):
+            row = {'from': 'gun', 'copy': ['viewmodel', 'playermodel']}
+            return values(configs.own_file(OWN, tree() | more, row, lambda key, value: value))[weapon_config.BONE_MERGE]
+
+        self.assertEqual(own({}), '1')
+        self.assertEqual(own({'projectile_adjust_to_hand': ['projectile_adjust_to_hand', '1']}), '0')
+
+    def test_a_finished_weapon_that_nothing_holds_is_told(self):
+        ours = 'mdl/ports/w_gun.rmdl'
+        loose = lambda **more: configs.loose_world_model({k: [k, v] for k, v in {'playermodel': ours, **more}.items()}, lambda m: m == ours)  # noqa: E731
+        self.assertTrue(loose())
+        self.assertTrue(loose(bone_merge_world_model='0'))
+        self.assertFalse(loose(bone_merge_world_model='1'))
+        self.assertFalse(loose(projectile_adjust_to_hand='1'))
+        self.assertFalse(loose(playermodel='mdl/w_stock.rmdl'))
 
     def test_a_weapon_without_a_projectile_fires_bullets(self):
         # Season 3 fires a projectile when a weapon does not say, and ends the match when there is no model for it.

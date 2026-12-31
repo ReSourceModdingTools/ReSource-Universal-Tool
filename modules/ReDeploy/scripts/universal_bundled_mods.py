@@ -373,8 +373,19 @@ def _bank_file(path, banks):
     return any(path.stem == bank or path.name.startswith(bank + '_') for bank in banks)
 
 
-def _claims(game, ident, output, receipt):
-    """{route: sha256} of what output puts outside mod folders. A file there that is not this mod's own is refused."""
+def _unrecorded_banks(game, output, receipt):
+    """The sound banks of output that an installed mod brought before installs were written down: the game does not list them
+    as its own and no other mod has them on record."""
+    ship = output / mod_banks.SHIP
+    listed = {name.casefold() for name in mod_banks.stock_banks(game)}
+    recorded = {route.casefold() for row in receipt.values() for route in row.get('files', {})}
+    return [bank.stem for bank in sorted(ship.glob('*.mbnk'))
+            if bank.stem.casefold() not in listed and f'{mod_banks.SHIP}/{bank.name}'.casefold() not in recorded]
+
+
+def _claims(game, ident, output, receipt, again=False):
+    """{route: sha256} of what output puts outside mod folders. A file there that is not this mod's own is refused.
+    again: the mod is installed already, so a bank nobody has on record is its own."""
     prefix = redeploy.MODS_DIR.casefold() + '/'
     own = receipt.get(ident, {}).get('files', {})
     out, kept = {}, None
@@ -392,6 +403,8 @@ def _claims(game, ident, output, receipt):
         if there.is_file() and sha256(there) not in (out[route], own.get(route)):
             if kept is None:
                 kept = _kept_banks(game, output)
+                if again and ident not in receipt:
+                    kept += _unrecorded_banks(game, output, receipt)
             if path.parent == output / mod_banks.SHIP and _bank_file(path, kept):
                 continue
             raise ValueError(f'{route} is already in the game and is not from this mod')
@@ -442,7 +455,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                 _check_slots(game, output)
                 for old, name in tf2port.order_folders(tf2port.Tools(), game, output).items():
                     report(f'{old} goes into the folder {name}, so that it loads after the mods it needs')
-            files = _claims(game, key, output, receipt) if output else {}
+            files = _claims(game, key, output, receipt, _installed(mod, state)) if output else {}
             row = {'id': key, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
             for name in mod['plugins']:
                 info = _state(game)['plugins'][name]

@@ -4,7 +4,7 @@ Only the trusted application host is executed; manifests contain argument data.
 
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import argparse, ctypes, json, os, subprocess, threading, time
+import argparse, ctypes, json, os, subprocess, sys, threading, time
 
 ALLOWED = {'models', 'studio', 'shaders', 'materials', 'material-buffer', 'rui', 'shader-design'}
 
@@ -128,7 +128,11 @@ def main(args, host, project_path=None):
         event(job, code)
         return dict(id=job['id'], source=job['source'], output=job['output'], exit=code)
 
-    with ThreadPoolExecutor(max_workers=count, thread_name_prefix='resource-convert') as pool:
+    if (porting := str(Path(__file__).resolve().parents[2] / 'modules/RePort/porting')) not in sys.path:
+        sys.path.append(porting)
+    from resource_model.concurrency import ProgramPool
+
+    with ProgramPool(count) as pool:
         results = [f.result() for f in as_completed([pool.submit(run, j) for j in jobs])]
     report = dict(
         schema='resource-conversion-batch-report-v1',

@@ -12,6 +12,10 @@ import struct
 
 from resource_model.identity import asset_guid
 from studio_skins import mesh_slots
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 FLAG = 0x40000  # glue flag: the game puts the camo of the entity in SLOT of this material
 SLOT = 8
@@ -231,7 +235,7 @@ def _replace(target, data):
     """A staged file can be shared with the project it came from, so it is replaced and never written into."""
     fresh = target.with_name(target.name + '.new')
     fresh.write_bytes(data)
-    fresh.replace(target)
+    rut_scratch.replace(fresh, target)
 
 
 def _shader_slots():

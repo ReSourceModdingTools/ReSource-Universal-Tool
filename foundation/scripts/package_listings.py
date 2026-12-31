@@ -12,6 +12,7 @@ import re
 import tempfile
 
 import rut_paths
+import rut_scratch
 
 SCHEMA = 'resource-package-listing-v1'
 FIELDS = ('type', 'guid', 'name', 'dependencies')
@@ -49,7 +50,7 @@ def _keep(file, identity, rows):
         try:
             with os.fdopen(handle, 'w', encoding='utf-8') as out:
                 out.write(json.dumps({'schema': SCHEMA, 'identity': identity, 'rows': rows}, separators=(',', ':')))
-            os.replace(name, file)
+            rut_scratch.replace(name, file)
         except BaseException:
             os.unlink(name)
             raise

@@ -893,6 +893,11 @@ void tick(State &s)
         s.reportCodes[job.page] = job_queue::kCancelled;
         s.history.push_back({job.args.front(), job_queue::kCancelled, job.looks});
         ++s.completed;
+        if (job.run)
+        {
+            job.run->code = job_queue::kCancelled;
+            job.run->state = State::JobRun::Finished;
+        }
     });
     if (s.queue.empty() || (!map_editor_process && rsr::ui::hibernate::rebuild_active()))
         return; /* host: no new jobs while ReBuild is active; ReBuild's own process keeps its project records */

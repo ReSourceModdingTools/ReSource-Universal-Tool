@@ -34,7 +34,8 @@ struct ReportMapJob
             return;
         const bool part = partial && run->code == 2 && !run->report.empty();
         made = run->code == 0 || part;
-        text = part ? partial : made ? done : "It stopped. The log says why.";
+        text = part ? partial : made ? done
+               : run->code == job_queue::kCancelled ? "Cancelled." : "It stopped. The log says why.";
         run.reset();
     }
     void show() const

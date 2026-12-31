@@ -267,7 +267,7 @@ struct State
     std::optional<SystemsRun> activeSystem;
     std::map<std::string, std::pair<SystemsRun, int>> systemResults;
     // 1 queued command, for the page that asked for it. The other members are valid once state is Finished; a run
-    // whose job is cancelled or gone from the queue while it is still Waiting never starts.
+    // cancelled before its turn never starts and finishes with job_queue::kCancelled.
     struct JobRun
     {
         enum

@@ -1444,6 +1444,11 @@ void collect_pcf()
     if (!s.pcfRun || s.pcfRun->state != State::JobRun::Finished || s.loader.valid())
         return;
     const auto run = std::exchange(s.pcfRun, nullptr);
+    if (run->code == job_queue::kCancelled)
+    {
+        s.status = "Cancelled";
+        return;
+    }
     J d;
     const auto at = run->report.rfind("{\"package\"");
     if (run->code == 0 && at != std::string::npos)

@@ -244,7 +244,7 @@ def listing(game, chosen=None):
     mods, categories = catalog()
     state, receipt = _state(game), _receipt(game)
     found = _sources({s for m in mods.values() for s in m['sources']}, chosen)
-    labels = {k: v['label'] for k, v in tf2port.load_profile()['sources'].items()}
+    games = tf2port.load_profile()['sources']
     rows = []
     for ident, mod in mods.items():
         chain = [i for i in resolve(mods, [ident]) if i == ident or not _installed(mods[i], state)]
@@ -255,7 +255,7 @@ def listing(game, chosen=None):
             'installed': _installed(mod, state), 'installed_by_rut': ident in receipt,
             'available': not missing, 'missing': missing,
             'also': [mods[i]['label'] for i in chain if i != ident],
-            'sources': [{'id': s, 'label': labels[s], 'found': found[s] is not None} for s in sources],
+            'sources': [{'id': s, 'game': games[s].get('id', s), 'label': games[s]['label'], 'found': found[s] is not None} for s in sources],
         })
     return {'ok': True, 'game': str(game), 'categories': categories, 'mods': rows}
 

@@ -1,0 +1,29 @@
+{
+  "about": "Folders of the source games: a wrong folder is refused with a reason, a good one is kept in Settings and seen by ReDeploy",
+  "steps": [
+    {"copy": {"from": "${script}/source_games.json", "to": "${out}/unpacked/scripts/example.txt"}},
+    {"copy": {"from": "${script}/source_games.json", "to": "${out}/wrong/example.txt"}},
+    {"module": "Settings"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": {"id": "settings.category.Paths"}},
+    {"wait": {"widget": {"id": "settings.path.Titanfall"}}, "timeout": 60},
+    {"dialogs": true},
+    {"click": {"text": "Add folder", "nth": -1}},
+    {"answer": {"path": "${out}/wrong"}},
+    {"wait": {"text": "Titanfall is not in"}, "timeout": 60, "picture": "refused"},
+    {"click": {"text": "Add folder", "nth": -1}},
+    {"answer": {"path": "${out}/unpacked"}},
+    {"wait": {"text": "Unpacked", "no_text": "Titanfall is not in"}, "timeout": 60, "picture": "chosen"},
+    {"close": true},
+    {"open": true},
+    {"module": "Settings"},
+    {"click": {"id": "settings.category.Paths"}},
+    {"wait": {"text": "Unpacked"}, "timeout": 60},
+    {"module": "ReDeploy"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"wait": {"no_text": "Scanning"}, "timeout": 300},
+    {"click": "Add"},
+    {"wait": {"widget": {"id": "redeploy.source.tf1"}}, "timeout": 120, "picture": "redeploy"},
+    {"close": true}
+  ]
+}

@@ -113,7 +113,7 @@ class Folders(unittest.TestCase):
     def test_several_folders_are_saved_and_joined_with_the_install(self):
         self.write('a/materials/one.vmt')
         self.write('b/materials/one.vmt')
-        settings = self.write('settings.json', json.dumps({'dependencies': {'source/tf2': f'{self.top / "b"}|{self.top / "gone"}|{self.top / "a"}'}}))
+        settings = self.write('settings.json', json.dumps({'sourceGames': {'tf2': [str(self.top / n) for n in ('b', 'gone', 'a')]}}))
         with mock.patch.dict(os.environ, RUT_SETTINGS=str(settings)), mock.patch.object(tf2port, 'installed_source', return_value=self.top / 'game'):
             found = tf2port.find_source(PROFILE, 'tf2')
         self.assertEqual(source_folders.folders(found), (self.top / 'b', self.top / 'a', self.top / 'game'))

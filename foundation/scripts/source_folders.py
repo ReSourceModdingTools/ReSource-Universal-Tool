@@ -14,8 +14,7 @@ import struct
 
 import rut_paths
 
-SETTING = 'source/{}'  # in the "dependencies" of universal-settings.json
-SEPARATOR = '|'  # between folders in the setting; no path of Windows can have it
+SETTING = 'sourceGames'  # in universal-settings.json: {source id: [folder, ...]}
 RPAK, BANK = '.rpak', '.mbnk'
 
 
@@ -35,14 +34,22 @@ def folders(root):
     return (Path(root), *getattr(root, 'others', ()))
 
 
-def saved(source_id):
-    """The folders that were chosen in the settings of RUT for this game."""
+def _setting():
     path = Path(os.environ.get('RUT_SETTINGS', rut_paths.WORKSPACE / 'universal-settings.json'))
     try:
-        chosen = json.loads(path.read_text(encoding='utf-8-sig')).get('dependencies') or {}
+        return json.loads(path.read_text(encoding='utf-8-sig')).get(SETTING) or {}
     except FileNotFoundError:
-        return []
-    return [f for f in chosen.get(SETTING.format(source_id), '').split(SEPARATOR) if f.strip()]
+        return {}
+
+
+def saved(source_id):
+    """The folders that were chosen in the settings of RUT for this game."""
+    return [f for f in _setting().get(source_id) or () if f.strip()]
+
+
+def saved_all():
+    """The folders that were chosen for any game."""
+    return [f for source_id in _setting() for f in saved(source_id)]
 
 
 def within(path, folder):

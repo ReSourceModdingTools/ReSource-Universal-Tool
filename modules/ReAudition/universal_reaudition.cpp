@@ -3,6 +3,8 @@
 #include "foundation/dialogs.hpp"
 #include "app/universal_internal.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/map_vpk_source.hpp"
+#include "foundation/source_games.hpp"
 #include "app/universal_redirect.hpp"
 #include "app/universal_efct_editor.hpp"
 #include "foundation/spawn.hpp"

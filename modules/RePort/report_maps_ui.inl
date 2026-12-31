@@ -47,14 +47,14 @@ struct ReportMapJob
             ShellExecuteW(nullptr, L"open", path_utf8(output).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 };
-/* The maps of the installed TF|2, read by the worker once for each folder. */
+/* The maps of the installed TF|2, read by the worker again after the folders of the source games changed. */
 struct ReportInstalledMaps
 {
-    std::string asked, game, error;
+    std::string source, game, error; // source: the id of the game in rsr::source_games
     std::vector<std::string> maps;
     std::future<skit::Run> job;
-    bool read = false;
-    void load(const State &s, const std::string &folder)
+    unsigned revision = 0;
+    void load(const State &s)
     {
         if (job.valid())
         {
@@ -70,41 +70,49 @@ struct ReportInstalledMaps
                 error = "The list of maps could not be read. Start RUT again, or choose the TF|2 folder.";
             else
             {
+                source = str(d, "source");
                 game = str(d, "game");
                 error = str(d, "error");
                 for (auto &map : d["maps"].GetArray())
                     maps.push_back(map.GetString());
             }
         }
-        if (read && asked == folder)
+        if (!source_games::read() || std::exchange(revision, source_games::revision()) == source_games::revision())
             return;
-        read = true;
-        asked = folder;
-        std::vector<std::string> args{"maps", "installed-maps"};
-        if (!folder.empty())
-            args.insert(args.end(), {"--source-game", folder});
-        job = std::async(std::launch::async, [python = s.python, args = std::move(args)] { return skit::run(python, args); });
+        job = std::async(std::launch::async, [python = s.python] { return skit::run(python, {"maps", "installed-maps"}); });
     }
 };
 void report_convert_map(State &s, bool active)
 {
     static ReportMapJob job;
     static ReportInstalledMaps installed;
-    static std::string source, map, script, output;
+    static std::string map, script, output;
     static bool prepare = false;
     job.poll("Done. The converted map is in the folder.",
              "Converted, but some parts of the map are missing. The log lists them. Check it before you build the mod.");
     if (!ImGui::CollapsingHeader("Convert an installed TF|2 map"))
         return;
     ImGui::PushID("installed-map");
-    if (source.empty())
-        if (const auto it = s.values.find("redeploy/tf2"); it != s.values.end())
-            source = it->second; // the folder chosen in ReDeploy
-    installed.load(s, source);
+    installed.load(s);
     const auto target = skit::game_root(s);
-    const bool reading = installed.job.valid();
+    const bool reading = installed.job.valid() || !source_games::read();
     ImGui::BeginDisabled(active || job.busy());
-    report_map_path("TF|2 folder", source, true, installed.game.empty() ? "The folder of the game" : installed.game.c_str());
+    {
+        const auto &m = ui::met();
+        const bool checking = source_games::checking(installed.source);
+        ImGui::PushID("game");
+        ui::prop_label("TF|2 folder");
+        ImGui::SetNextItemWidth(-m.icon_button - m.space_s);
+        ImGui::InputTextWithHint("##path", checking ? "Checking the folder..." : "The folder of the game", &installed.game, ImGuiInputTextFlags_ReadOnly);
+        ImGui::SameLine(0, m.space_s);
+        ImGui::BeginDisabled(reading || checking || installed.source.empty());
+        if (rsr::browse_icon(true))
+            source_games::choose(installed.source);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+        if (const auto &problem = source_games::problem(installed.source); !problem.empty())
+            ImGui::TextWrapped("%s", problem.c_str());
+    }
     ui::prop_label("Map");
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##map", reading ? "Reading the maps..." : map.empty() ? "Choose a map" : map.c_str()))

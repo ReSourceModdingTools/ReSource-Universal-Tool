@@ -591,19 +591,22 @@ void plugin_ticket(Ui &u, State &s_, const replug::Plugin &x, Pen &pen)
     pen.p.y += 10 * s;
     if (const auto *with = bundled_with(p, x.name); lacks_voices(with))
     {
-        const auto label = with->hasSource ? txt("voicesAdd") : fmt(txt("bundledSource"), {{"source", tf2_label(u)}});
+        const auto game = tf2_text(u, "default_source");
+        const auto *source = source_games::find(game);
+        const bool checking = source_games::checking(game);
+        const auto label = with->hasSource ? txt("voicesAdd") : checking ? txt("sourceChecking") : fmt(txt("bundledSource"), {{"source", source ? source->label : tf2_label(u)}});
         pen.line(fine, 21 * s, col("small"), txt("voicesAbout"));
         pen.p.y += 6 * s;
-        if (wide_button("##voices", label, pen.p, pen.w, primary(), !locked(u)))
+        if (wide_button("##voices", label, pen.p, pen.w, primary(), !locked(u) && (with->hasSource || !checking)))
         {
-            std::vector<std::string> a{"voices", with->files[0]};
-            const auto folder = with->hasSource ? std::string() : pick(true);
-            if (!folder.empty())
-                a.insert(a.end(), {"--source", folder});
-            if (with->hasSource || !folder.empty())
-                replug::change(p, s_, std::move(a), fmt(txt("voicesAdding"), {{"plugin", title}}));
+            if (with->hasSource)
+                replug::change(p, s_, {"voices", with->files[0]}, fmt(txt("voicesAdding"), {{"plugin", title}}));
+            else
+                ask_source(u, game, with->files[0], true);
         }
         pen.p.y += 44 * s;
+        if (const auto &problem = source_games::problem(game); !with->hasSource && !problem.empty())
+            pen.line(fine, 21 * s, col("reason"), problem);
     }
     if (const auto *with = bundled_with(p, x.name))
     {
@@ -814,6 +817,8 @@ void add_mod_row(Ui &u, State &s_, const V &mod, Pen &pen)
     const auto id = text_of(member(mod, "id"));
     const bool installed = flag(mod, "installed"), available = flag(mod, "available"), stopped = count(member(mod, "missing")) > 0;
     const V *source = installed ? nullptr : bundled_source_missing(mod);
+    const auto sourceGame = source ? text_of(member(*source, "game")) : std::string();
+    const bool checking = source && source_games::checking(sourceGame);
     const auto sourceName = source ? text_of(member(*source, "label")) : std::string();
     auto about = bundled_body(mod);
     if (const auto also = join(member(mod, "also"), ", "); !installed && !stopped && !also.empty())
@@ -821,14 +826,16 @@ void add_mod_row(Ui &u, State &s_, const V &mod, Pen &pen)
     if (!installed && !stopped && flag(mod, "required"))
         about += (about.empty() ? "" : " ") + txt("bundledRequired") + ".";
     const bool act = !installed || flag(mod, "installed_by_rut");
-    const auto label = !act ? txt("bundledInstalled") : installed ? txt("bundledRemove") : source ? fmt(txt("bundledSource"), {{"source", sourceName}}) : txt("bundledInstall");
+    const auto label = !act ? txt("bundledInstalled") : installed ? txt("bundledRemove") : checking ? txt("sourceChecking") : source ? fmt(txt("bundledSource"), {{"source", sourceName}}) : txt("bundledInstall");
     ImGui::PushID(id.c_str());
     const bool hit = add_row(pen, text_of(member(mod, "label")), txt("kindMod"), about, stopped ? col("reason") : col("small"), label, act,
-                             !locked(u) && (installed || available));
+                             !locked(u) && !checking && (installed || available));
     RSR_TUT_TARGET_N("redeploy.bundled.", id);
     if (source)
         tip(fmt(txt("bundledSourceTip"), {{"source", sourceName}}).c_str());
     ImGui::PopID();
+    if (source && !source_games::problem(sourceGame).empty())
+        pen.line(type(Face::Body, 16), 21 * s, col("reason"), source_games::problem(sourceGame));
     if (u.bundling == id)
     {
         const auto progress = bundled_progress(u);
@@ -840,14 +847,40 @@ void add_mod_row(Ui &u, State &s_, const V &mod, Pen &pen)
     if (!hit)
         return;
     if (source)
+        ask_source(u, sourceGame, id, false); // the install starts by itself once the folder was checked
+    else
+        start_bundled(u, s_, mod, !installed);
+}
+/* The games the mods are made from: what was found, and a button to choose a folder. */
+void add_source_rows(Pen &pen)
+{
+    const float s = sc();
+    const auto fine = type(Face::Body, 16);
+    heading(pen, txt("sourcesTitle"));
+    if (!source_games::read() && source_games::list().empty())
+        pen.line(fine, 24 * s, col("small"), txt("sourcesReading"));
+    if (!source_games::error().empty())
+        pen.line(fine, 24 * s, col("reason"), source_games::error());
+    for (const auto &game : source_games::list())
     {
-        const auto folder = pick(true);
-        if (folder.empty())
-            return;
-        u.tf2Root = folder;
-        s_.values["redeploy/tf2"] = folder;
+        const auto *used = source_games::used(&game);
+        const auto *shown = used ? used : game.folders.empty() ? nullptr : &game.folders[0];
+        const bool checking = source_games::checking(game.id);
+        auto about = shown ? shown->path : game.expected;
+        if (shown && !shown->problem.empty())
+            about += "\n" + shown->problem;
+        if (game.folders.size() > 1)
+            about += "\n" + fmt(txt("sourceMore"), {{"n", std::to_string(game.folders.size() - 1)}});
+        ImGui::PushID(game.id.c_str());
+        const bool hit = add_row(pen, game.label, checking ? txt("sourceChecking") : used ? source_games::kinds(*used) : txt("sourceNotFound"), about,
+                                 shown && !used ? col("reason") : col("small"), txt(checking ? "sourceCancel" : "sourceAdd"), true, true);
+        RSR_TUT_TARGET_N("redeploy.source.", game.id);
+        ImGui::PopID();
+        if (const auto &problem = source_games::problem(game.id); !problem.empty())
+            pen.line(fine, 21 * s, col("reason"), problem);
+        if (hit)
+            checking ? source_games::cancel() : source_games::choose(game.id);
     }
-    start_bundled(u, s_, mod, !installed);
 }
 void add_list(Ui &u, State &s_, Pen &pen)
 {
@@ -923,7 +956,11 @@ void add_list(Ui &u, State &s_, Pen &pen)
         pen.line(fine, 30 * s, faint, txt("bundledNone"));
     pen.p.y += 10 * s;
     if (u.addKind != 2)
-        pen.line(fine, 21 * s, faint, fmt(txt("addSource"), {{"source", tf2_label(u)}}));
+    {
+        pen.p.y += 6 * s;
+        add_source_rows(pen);
+        pen.line(fine, 21 * s, faint, txt("addSource"));
+    }
     pen.p.y += 16 * s;
     heading(pen, txt("addOther"));
     const float half = (pen.w - 12 * s) * .5f;

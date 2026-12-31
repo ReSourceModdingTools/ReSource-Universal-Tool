@@ -95,7 +95,8 @@ void universal_find_game_install();
 int universal_setup(const std::vector<std::string> &args);
 // Asks for the game folder when none is saved and none is found on this PC. Drawn before the next window is placed.
 void universal_game_folder_prompt();
-std::vector<std::string> universal_game_candidates();
+// chosen: also the folders the user chose for the source games.
+std::vector<std::string> universal_game_candidates(bool chosen = true);
 void universal_queue_map_providers(std::vector<std::string> paths);
 // nullopt: nothing queued; a (possibly empty) list: mount exactly these providers (replace unless appending).
 std::optional<std::vector<std::string>> universal_take_map_providers();

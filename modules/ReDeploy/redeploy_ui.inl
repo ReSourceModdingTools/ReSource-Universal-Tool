@@ -111,11 +111,18 @@ struct Choice
     std::vector<std::string> others;
     std::set<std::string> files;
 };
+/* What is installed once the folder that was asked for has been checked. */
+struct Waiting
+{
+    std::string game, name; // game: its id in rsr::source_games; name: of the bundled mod or the plugin file
+    bool voices = false;
+};
 struct Ui
 {
     J prof;
     J tf2;               // modules/ReDeploy/profiles/tf2port/source-content.json
-    std::string tf2Root; // folder chosen by the user; empty: found by the worker
+    Waiting waiting;
+    unsigned sourcesRev = 0; // of rsr::source_games, for what is shown
     Offer offer;
     std::set<std::string> needing, localContent; // installed folders with a TF|2 content list, and made from one
     std::vector<std::unique_ptr<Task>> leaving; // given up, still ending
@@ -1257,8 +1264,6 @@ void draw(State &s)
             u.game = it->second;
         else if (auto old = s.values.find("replug/game"); old != s.values.end())
             u.game = old->second;
-        if (auto it = s.values.find("redeploy/tf2"); it != s.values.end())
-            u.tf2Root = it->second;
         if (auto it = s.values.find(kPageTab); it != s.values.end() && it->second == "plugins")
             u.plugins = true;
     }

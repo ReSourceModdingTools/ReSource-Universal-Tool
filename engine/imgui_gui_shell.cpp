@@ -1,5 +1,6 @@
 // ReSearch frontend translation unit split from imgui_gui.cpp; shared types in imgui_gui_shared.hpp.
 #include "imgui_gui_shared.hpp"
+#include "foundation/source_games.hpp"
 namespace rsr::ui
 {
 /* S3 notifications: fixed ring of the last 100 notices (toasts and the bell's center). Strings are
@@ -1851,6 +1852,75 @@ int path_state(const std::string &value, bool optional)
     }
     return optional ? PathOptional : PathMissing;
 }
+void pref_section(const char *title);
+/* The folders the files of each source game are read from. The first folder that has a file counts. */
+void source_games_section()
+{
+    const auto &m = ui::met();
+    pref_section("Source games");
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("RUT ports assets from your own files of these games. A folder can be the installed game, its packed files or its "
+                        "unpacked files. Your folders come before the installed game, in this order. Files are only read.");
+    ImGui::PopTextWrapPos();
+    if (!source_games::error().empty())
+        ImGui::TextWrapped("%s", source_games::error().c_str());
+    else if (!source_games::read() && source_games::list().empty())
+        ImGui::TextDisabled("Looking at the folders...");
+    for (const auto &game : source_games::list())
+    {
+        ImGui::PushID(game.id.c_str());
+        const bool checking = source_games::checking(game.id);
+        bool first = true;
+        for (const auto &folder : game.folders)
+        {
+            ImGui::PushID(folder.path.c_str());
+            const auto kinds = folder.problem.empty() ? source_games::kinds(folder) : std::string("Not used");
+            const float chip = std::max(92 * m.scale, ImGui::CalcTextSize(kinds.c_str()).x + m.space_m * 2);
+            ui::prop_label(first ? game.label.c_str() : "");
+            ImGui::SetNextItemWidth(-chip - m.icon_button * 2 - m.space_s * 3);
+            auto path = folder.path;
+            ImGui::InputText("##v", &path, ImGuiInputTextFlags_ReadOnly);
+            if (first)
+                RSR_TUT_TARGET_N("settings.path.", game.label);
+            ui::item_tooltip(folder.chosen ? "Chosen by you" : "Found by RUT");
+            ImGui::SameLine(0, m.space_xs);
+            ImGui::BeginDisabled(!folder.chosen || first || !source_games::read());
+            if (ui::icon_button("up", ui::Icon::ChevronUp, "Use this folder before the one above"))
+                source_games::raise(game.id, folder.path);
+            ImGui::EndDisabled();
+            ImGui::SameLine(0, m.space_xs);
+            ImGui::BeginDisabled(!folder.chosen || !source_games::read());
+            if (ui::icon_button("remove", ui::Icon::Close, "Stop using this folder. Its files stay."))
+                source_games::remove(game.id, folder.path);
+            ImGui::EndDisabled();
+            ImGui::SameLine(0, m.space_s);
+            ui::chip(kinds.c_str(), folder.problem.empty() ? ui::Tone::Ok : ui::Tone::Err, false, folder.problem.empty() ? nullptr : folder.problem.c_str());
+            ImGui::PopID();
+            first = false;
+        }
+        ui::prop_label(first ? game.label.c_str() : "");
+        if (checking)
+        {
+            ImGui::TextDisabled("Checking the folder...");
+            ImGui::SameLine(0, m.space_m);
+            if (ui::link_button("Cancel"))
+                source_games::cancel();
+        }
+        else if (ui::link_button("Add folder", ui::Icon::Folder))
+            source_games::choose(game.id);
+        if (first)
+            RSR_TUT_TARGET_N("settings.path.", game.label);
+        if (const auto &problem = source_games::problem(game.id); !problem.empty())
+            ImGui::TextWrapped("%s", problem.c_str());
+        else if (!source_games::used(&game))
+        {
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("Not found. %s", game.expected.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::PopID();
+    }
+}
 void pref_section(const char *title)
 {
     ImGui::Dummy({0, ui::met().space_xs});
@@ -1980,6 +2050,7 @@ void pref_category_body(App &a, int category)
             row("Game folder", host->dep("gamePaks"), true, sh.path_state[game_slot],
                 "The folder Apex Season 3 is installed in. RUT finds it itself when it can. Packages, textures and "
                 "materials of the game are read from here.");
+            source_games_section();
             pref_section("External programs");
             row("Python", host->python, false, sh.path_state[python_slot],
                 "Leave empty to let RUT choose. It uses the Python it ships with, or one installed on this PC.",

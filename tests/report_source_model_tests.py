@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts')]
 from resource_model.animations import AnimationError, _compressed_ik_sample_count  # noqa: E402
+from resource_model.binary import FormatError, Reader  # noqa: E402
 from resource_model.geometry import GeometryError, parse_vtx  # noqa: E402
 from resource_model.material_search import model_material_names  # noqa: E402
 from resource_model.rigs import RigError, _turned_box, check_metadata, parse_skeleton  # noqa: E402
@@ -175,6 +176,18 @@ class TextureMetadata(unittest.TestCase):
                 file.write_text(text, encoding='utf-8')
                 with self.subTest(text):
                     self.assertEqual(porting_core.inspect_one(file, 'apex-s3')['status'], status)
+
+
+class Readers(unittest.TestCase):
+    def test_a_reader_of_a_view_copies_it_only_for_text(self):
+        data = bytes(range(1, 65)) + b'name\0' + bytes(64)
+        for source, start in ((data, 0), (bytearray(data), 0), (memoryview(data)[32:], 32)):
+            reader = Reader(source)
+            self.assertNotIn('_bytes', vars(reader))
+            self.assertEqual(reader.unpack('<H', 2), struct.unpack_from('<H', data, start + 2))
+            self.assertEqual(reader.cstring(64 - start), 'name')
+            with self.assertRaises(FormatError):
+                reader.unpack('I', reader.size - 3)
 
 
 if __name__ == '__main__':

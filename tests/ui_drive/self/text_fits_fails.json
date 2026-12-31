@@ -1,0 +1,10 @@
+{
+  "about": "Must fail: text far larger than the controls made for it does not fit",
+  "steps": [
+    {"module": "ReAudition"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"size": [1024, 900]},
+    {"text_scale": 4},
+    {"expect": {"text_fits": true}, "timeout": 2}
+  ]
+}

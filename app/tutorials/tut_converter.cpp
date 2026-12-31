@@ -360,8 +360,8 @@ RSR_TUTORIAL("converter.start", "converter", "Start here", "What the Converter d
         .focus("converter.prepared.convert")
         .missing("Convert this model is at the top right of the lane. The other button is under the list on the left.");
     t.step("The status row",
-           "The bottom row shows whether RUT is working, how many jobs are waiting and how the last job ended. \"Last "
-           "exit 0\" means it worked. Any other number means it failed.")
+           "The bottom row shows whether RUT is working, how many jobs are waiting and how many are finished. \"Last job "
+           "failed\" appears when the last one did not work.")
         .open("report.show", "models/essentials")
         .target("converter.status")
         .missing("The status row is at the bottom of the lane.");

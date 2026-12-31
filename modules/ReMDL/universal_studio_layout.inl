@@ -80,28 +80,7 @@ void studio_sequence(StudioPageUi &v)
     if (!v.playing && !v.poseDirty)
         return;
     v.poseDirty = false;
-    auto pose = sample_animation(*v.clip, v.time, false);
-    if (v.motion)
-    {
-        const auto origin = sample_animation_origin(*v.clip, v.time, false);
-        if (origin.present)
-        {
-            const float yaw = origin.yaw_degrees * std::numbers::pi_v<float> / 180.f, c = std::cos(yaw),
-                        s = std::sin(yaw);
-            for (auto &matrix : pose.skinning)
-            {
-                for (int col = 0; col < 4; ++col)
-                {
-                    const float x = matrix[col], y = matrix[col + 4];
-                    matrix[col] = c * x - s * y;
-                    matrix[col + 4] = s * x + c * y;
-                }
-                for (int i = 0; i < 3; ++i)
-                    matrix[4 * i + 3] += origin.position[i];
-            }
-        }
-    }
-    set_scene_model_pose(v.scene, pose.skinning);
+    set_scene_model_pose(v.scene, sample_animation(*v.clip, v.time, false, v.motion).skinning);
 }
 
 // Target segments, then the native outputs the chosen target can emit (both lists come from the catalog).

@@ -1224,18 +1224,21 @@ void apply_origin(const AnimationClip &clip, unsigned frame, std::vector<Animati
     const float angle = movement.yaw_degrees * float(std::numbers::pi) / 360, c = std::cos(angle), s = std::sin(angle);
     root.rotation = normalized({c * q[0] - s * q[1], c * q[1] + s * q[0], c * q[2] + s * q[3], c * q[3] - s * q[2]});
 }
-std::vector<AnimationTransform> frame_pose(const AnimationClip &clip, unsigned frame)
+// The pose of 1 frame. Without movement the root stays where the frame itself puts it.
+std::vector<AnimationTransform> frame_pose(const AnimationClip &clip, unsigned frame, bool movement = true)
 {
     if (clip.desc.profile == 52)
     {
         auto out = tf1_frame(clip, frame);
-        apply_origin(clip, frame, out);
+        if (movement)
+            apply_origin(clip, frame, out);
         return out;
     }
     if (clip.desc.profile == 53)
     {
         auto out = studio_frame(clip, frame);
-        apply_origin(clip, frame, out);
+        if (movement)
+            apply_origin(clip, frame, out);
         return out;
     }
     auto v = View{clip.bytes};
@@ -1246,7 +1249,8 @@ std::vector<AnimationTransform> frame_pose(const AnimationClip &clip, unsigned f
                                    : AnimationTransform{bone.position, bone.scale, bone.rotation});
     if (!(d.flags & 0x20000))
     {
-        apply_origin(clip, frame, out);
+        if (movement)
+            apply_origin(clip, frame, out);
         return out;
     }
     const bool dp = (d.flags & 0x200000) != 0;
@@ -1358,7 +1362,8 @@ std::vector<AnimationTransform> frame_pose(const AnimationClip &clip, unsigned f
             bind.push_back({bone.position, bone.scale, bone.rotation});
         auto output = sample_datapoint_block(v.bytes.subspan(std::size_t(block)), bind, section_frames,
                                              float(local_frame), d.info.delta, d.flag_width);
-        apply_origin(clip, frame, output);
+        if (movement)
+            apply_origin(clip, frame, output);
         return output;
     }
     const auto bones = clip.skeleton.size();
@@ -1439,7 +1444,8 @@ std::vector<AnimationTransform> frame_pose(const AnimationClip &clip, unsigned f
             bad("component fields cross bone record");
         record = end;
     }
-    apply_origin(clip, frame, out);
+    if (movement)
+        apply_origin(clip, frame, out);
     return out;
 }
 }
@@ -1582,7 +1588,7 @@ std::array<float, 4> weighted_delta(std::array<float, 4> q, float weight)
     q[3] = std::cos(angle * weight);
     return normalized(q);
 }
-AnimationPose local_sample(const AnimationClip &clip, double seconds, bool loop)
+AnimationPose local_sample(const AnimationClip &clip, double seconds, bool loop, bool movement)
 {
     if (!std::isfinite(seconds) || seconds < 0)
         bad("sample time must be finite and nonnegative");
@@ -1594,7 +1600,7 @@ AnimationPose local_sample(const AnimationClip &clip, double seconds, bool loop)
     const auto alpha = static_cast<float>(frame - first);
     AnimationPose out;
     out.time = time;
-    out.local = frame_pose(clip, first);
+    out.local = frame_pose(clip, first, movement);
     // The second frame only contributes when it differs and has nonzero weight.
     if (second == first || alpha == 0)
     {
@@ -1602,7 +1608,7 @@ AnimationPose local_sample(const AnimationClip &clip, double seconds, bool loop)
             transform.rotation = normalized(transform.rotation);
         return out;
     }
-    const auto next = frame_pose(clip, second);
+    const auto next = frame_pose(clip, second, movement);
     for (std::size_t i = 0; i < out.local.size(); ++i)
     {
         for (unsigned a = 0; a < 3; ++a)
@@ -1614,9 +1620,9 @@ AnimationPose local_sample(const AnimationClip &clip, double seconds, bool loop)
     }
     return out;
 }
-AnimationPose mapped_sample(const AnimationClip &clip, double seconds, bool loop)
+AnimationPose mapped_sample(const AnimationClip &clip, double seconds, bool loop, bool movement)
 {
-    auto source = local_sample(clip, seconds, loop);
+    auto source = local_sample(clip, seconds, loop, movement);
     AnimationPose target;
     target.time = source.time;
     target.local.reserve(clip.target.size());
@@ -1670,7 +1676,7 @@ AnimationPose compose_world(const AnimationClip &clip, AnimationPose out)
 }
 }
 AnimationPose sample_animation_additive(const AnimationClip &clip, double seconds, const AnimationPose &base,
-                                        float user_weight, bool loop)
+                                        float user_weight, bool loop, bool movement)
 {
     if (!clip.desc.info.delta)
         bad("selected clip is not additive");
@@ -1678,7 +1684,7 @@ AnimationPose sample_animation_additive(const AnimationClip &clip, double second
         bad("additive base skeleton differs");
     if (!std::isfinite(user_weight))
         bad("nonfinite additive weight");
-    auto delta = mapped_sample(clip, seconds, loop);
+    auto delta = mapped_sample(clip, seconds, loop, movement);
     auto out = base;
     out.time = delta.time;
     user_weight = std::clamp(user_weight, 0.f, 1.f);
@@ -1722,12 +1728,12 @@ AnimationPose animation_reference_pose(const AnimationClip &clip)
     }
     return compose_world(clip, std::move(pose));
 }
-AnimationPose sample_animation(const AnimationClip &clip, double seconds, bool loop)
+AnimationPose sample_animation(const AnimationClip &clip, double seconds, bool loop, bool movement)
 {
     if (!clip.desc.info.delta)
-        return compose_world(clip, mapped_sample(clip, seconds, loop));
+        return compose_world(clip, mapped_sample(clip, seconds, loop, movement));
     auto base = animation_reference_pose(clip);
-    return sample_animation_additive(clip, seconds, base, 1, loop);
+    return sample_animation_additive(clip, seconds, base, 1, loop, movement);
 }
 AnimationBlendGrid animation_blend_grid(const AnimationClip &clip)
 {

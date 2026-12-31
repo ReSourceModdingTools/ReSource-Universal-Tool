@@ -1777,11 +1777,6 @@ def convert_model(
         # The map batch may include malformed decorative hulls. Never relax
         # catalog integrity, explicit mappings or an explicit preserve request.
         try:
-            if collision_mapping is None:
-                # The hulls' own stored error is the least allowance that can represent them.
-                from resource_model.collision import source53_plane_error
-
-                collision_tolerance = max(collision_tolerance, source53_plane_error(Path(source).read_bytes()))
             return convert_model(
                 source,
                 destination,
@@ -1825,6 +1820,11 @@ def convert_model(
         )
         result['warnings'].append(f'{Path(source).name} was ported without its collision: {problem}')
         return result
+    if physics_mode == 'preserve' and collision_mapping is None:
+        # The hulls' own stored error is the least allowance that can represent them.
+        from resource_model.collision import source53_plane_error
+
+        collision_tolerance = max(collision_tolerance, source53_plane_error(Path(source).read_bytes()))
     # Use the same explicit hull budget in preflight and in the native writer.
     # Otherwise map mode drops reconcilable hulls before planning ever runs.
     budget = 0.0

@@ -283,7 +283,11 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             # Automatic maps perform the full hull inspection in the per-model worker.
             mode = options.get('physics_mode', 'omit')
             info = port_models.inspect_model(
-                path, root=root or infer_root(path), physics_mode='omit' if mode == 'map' else mode
+                path,
+                root=root or infer_root(path),
+                physics_mode='omit' if mode == 'map' else mode,
+                # A port allows what the hulls themselves are off; the reader still refuses a broken hull.
+                collision_tolerance=sys.float_info.max,
             )
             row.update(
                 type='Model (MDL)',

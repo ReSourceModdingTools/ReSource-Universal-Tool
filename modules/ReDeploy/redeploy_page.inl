@@ -69,6 +69,7 @@ void header(Ui &u, State &s_)
                 if (ImGui::MenuItem(fmt(txt("menuFilter"), {{"filter", lower(label)}}).c_str(), nullptr, u.filter == i, u.hasScan))
                 {
                     u.filter = i;
+                    u.plugins = false;
                     u.list.held.clear();
                 }
                 RSR_TUT_CONTROL_N("redeploy.filter.", label);
@@ -80,6 +81,7 @@ void header(Ui &u, State &s_)
                 ImGui::MenuItem(text_of(member((*tabs)[i], "label")).c_str(), nullptr, u.sheet && u.tab == i, u.hasScan))
             {
                 u.sheet = true;
+                u.plugins = false;
                 u.tab = i;
             }
         if (ImGui::MenuItem(label_of_tab("sideTabs", "cost").c_str(), nullptr, u.cost, u.hasScan))
@@ -252,7 +254,6 @@ void plugin_card(Ui &u, const replug::Plugin &x, ImVec2 a, ImVec2 b, bool powere
     if (area("##plugin", a, b))
     {
         p.selected = x.name;
-        u.plugin = true;
         u.bundled = replug::scaffold().open = false;
     }
     RSR_TUT_CONTROL_N("replug.plugin.", x.name);
@@ -278,7 +279,7 @@ void plugin_card(Ui &u, const replug::Plugin &x, ImVec2 a, ImVec2 b, bool powere
     replug::pins({a.x + pad, b.y - 16 * s}, {b.x - pad, b.y - 4 * s}, col("gold"));
     if (!powered)
         fill(shape, replug::rgb(0x474d52, 150));
-    if (u.plugin && p.selected == x.name)
+    if (p.selected == x.name)
         dl()->AddPolyline(shape.data(), int(shape.size()), plate::kWhite, ImDrawFlags_Closed, 3 * s);
 }
 void rack(Ui &u, State &s_, ImVec2 size)
@@ -302,11 +303,6 @@ void rack(Ui &u, State &s_, ImVec2 size)
     const ImVec2 q = ImGui::GetCursorScreenPos();
     const float w = std::max(1.f, ImGui::GetContentRegionAvail().x - 2 * pad), x0 = q.x + pad;
     float y = q.y + 4 * s;
-    if (u.goTo == "plugins")
-    {
-        u.goTo.clear();
-        p.reveal = true;
-    }
     if (!p.hasList)
         y += flow(type(Face::Body, 18), {x0, y}, 26 * s, w, plate::kWhite, p.listError.empty() ? txt("scanning") : p.listError);
     else
@@ -449,6 +445,7 @@ void choice_part(Ui &u, State &s_, Pen &pen)
     if (button("##decide-files", txt("decideShow"), pen.p, quiet()))
     {
         u.sheet = true;
+        u.plugins = false;
         if (const V *tabs = pm("detailTabs"); tabs && tabs->IsArray())
             for (int i = 0; i < int(tabs->Size()); ++i)
                 if (text_of(member((*tabs)[i], "key")) == "all")
@@ -459,11 +456,33 @@ void choice_part(Ui &u, State &s_, Pen &pen)
     pen.rule(16, 16);
 }
 
+// ---------------------------------------------------------------- what needs attention
+size_t skipped_mods(const Ui &u)
+{
+    size_t n = 0;
+    if (const V *all = mods(u))
+        for (const auto &m : all->GetArray())
+            n += action_of(text_of(member(m, "load_state"))).empty();
+    return n;
+}
+size_t troubled_plugins(const replug::Ui &p)
+{
+    size_t n = 0;
+    for (const auto &x : p.game.plugins)
+        n += !plugin_trouble(x).empty();
+    return n;
+}
+/* Installed plugins stay off because nothing starts them. */
+bool loader_needed(const replug::Ui &p)
+{
+    return loader_of(p) == Loader::Missing && !p.game.plugins.empty();
+}
+
 // ---------------------------------------------------------------- the right column
 void loader_part(Ui &u, State &s_, Pen &pen)
 {
     const auto &p = replug::view();
-    if (loader_of(p) != Loader::Missing || p.game.plugins.empty())
+    if (!loader_needed(p))
         return;
     const float s = sc();
     heading(pen, txt("fixOne"));
@@ -632,9 +651,9 @@ void side(Ui &u, State &s_, ImVec2 size)
         };
         loader_part(u, s_, pen);
         choice_part(u, s_, pen);
-        const V *mod = find_mod(u, u.selected);
-        const auto *plugin = replug::selected(replug::view());
-        if (plugin && (u.plugin || !mod))
+        const V *mod = u.plugins ? nullptr : find_mod(u, u.selected);
+        const auto *plugin = u.plugins ? replug::selected(replug::view()) : nullptr;
+        if (plugin)
         {
             plugin_ticket(u, s_, *plugin, pen);
             pen.rule(12, 16);
@@ -824,12 +843,7 @@ void status_bar(Ui &u, State &s_)
     fill(o, {o.x + W, o.y + h}, t.raised);
     fill(o, {o.x + W, o.y + hair()}, t.line);
     settle(u, s_);
-    size_t trouble = 0;
-    if (const V *all = mods(u))
-        for (const auto &m : all->GetArray())
-            trouble += action_of(text_of(member(m, "load_state"))).empty();
-    for (const auto &x : p.game.plugins)
-        trouble += !plugin_trouble(x).empty();
+    const size_t trouble = skipped_mods(u) + troubled_plugins(p);
     ImU32 dot = col("gold");
     std::string label;
     const auto progress = bundled_progress(u);
@@ -853,7 +867,7 @@ void status_bar(Ui &u, State &s_)
         label = txt("statusClose");
     else if (const size_t n = u.choices.size())
         label = n == 1 ? txt("decideOne") : fmt(txt("decideMany"), {{"n", std::to_string(n)}});
-    else if (loader_of(p) == Loader::Missing && !p.game.plugins.empty())
+    else if (loader_needed(p))
         label = txt("loaderMissing");
     else if (!u.scanError.empty() || !p.listError.empty())
         label = txt(u.scanError.empty() ? "statusPlugins" : "failedTitle");
@@ -877,6 +891,49 @@ void status_bar(Ui &u, State &s_)
     fit(fine, {o.x + 38 * s, o.y}, h, right, t.text, label);
     ImGui::EndChild();
 }
+/* The number on a tab counts what needs attention there; without any there is no number. */
+void page_tabs(Ui &u, float w)
+{
+    const auto &p = replug::view();
+    const auto modsTitle = txt("modsTitle"), pluginsTitle = txt("pluginsTitle");
+    const char *labels[]{modsTitle.c_str(), pluginsTitle.c_str()};
+    auto badge = [](size_t n) { return n ? int(n) : -1; };
+    const int badges[]{badge(u.choices.size() + skipped_mods(u)), badge(troubled_plugins(p) + loader_needed(p))};
+    int active = u.plugins;
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos({o.x + px("deckPadX") - ui::met().space_m, o.y}); // the first label stands over the titles
+    if (ui::text_tabs("redeploy.page", labels, badges, 2, &active))
+        u.plugins = active == 1;
+    const float bottom = ImGui::GetCursorScreenPos().y;
+    fill({o.x, bottom - hair()}, {o.x + w, bottom}, ui::tok().line);
+    ImGui::SetCursorScreenPos({o.x, bottom});
+}
+/* The containers fill the tab. A plan, an offer or the file sheet opens below them, because it belongs to the bay or
+   the container above it. */
+void mods_part(Ui &u, State &s_, ImVec2 size)
+{
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const bool below = u.install.open || offering(u) || (u.sheet && u.hasScan);
+    const float edge = 4 * sc();
+    const float deckH = below ? ui::pane_sides(o, size, {"redeploy.deck", px("deckHeight"), px("deckLeast")}, {}, px("lowerLeast"), edge, true).first
+                              : size.y;
+    const V *all = mods(u);
+    if (!all || (all->Empty() && !u.install.open && !offering(u) && !ui::drag_active()))
+    {
+        ImGui::BeginChild("##redeploy-empty", {size.x, deckH}, 0, ImGuiWindowFlags_NoBackground);
+        empty_yard(u, s_);
+        ImGui::EndChild();
+    }
+    else
+        deck(u, s_, {size.x, deckH});
+    if (!below)
+        return;
+    const float top = o.y + deckH;
+    fill({o.x, top}, {o.x + size.x, top + edge}, col("deckEdge"));
+    fill({o.x, top + edge}, {o.x + size.x, o.y + size.y}, col("lower"));
+    ImGui::SetCursorScreenPos({o.x, top + edge});
+    waybill(u, {size.x, std::max(1.f, size.y - deckH - edge)});
+}
 void page(Ui &u, State &s_)
 {
     if (px("containerWidth") < 1 || px("containerHeight") < 1)
@@ -884,28 +941,16 @@ void page(Ui &u, State &s_)
     settle(u, s_);
     const ImVec2 size = ImGui::GetContentRegionAvail(), o = ImGui::GetCursorScreenPos();
     const auto columns = ui::pane_sides(o, size, {}, {"redeploy.side", px("sideWidth"), px("sideLeast")}, px("waybillLeast"));
-    const float w = std::max(1.f, size.x - columns.second), edge = 4 * sc();
-    const auto rows = ui::pane_sides(o, {w, size.y}, {"redeploy.deck", px("deckHeight"), px("deckLeast")}, {}, px("lowerLeast"), edge, true);
-    const V *all = mods(u);
-    if (!all || (all->Empty() && !u.install.open && !offering(u) && !ui::drag_active()))
-    {
-        ImGui::BeginChild("##redeploy-empty", {w, rows.first}, 0, ImGuiWindowFlags_NoBackground);
-        empty_yard(u, s_);
-        ImGui::EndChild();
-    }
+    const float w = std::max(1.f, size.x - columns.second);
+    ImGui::BeginChild("##redeploy-part", {w, size.y}, 0,
+                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    page_tabs(u, w);
+    const ImVec2 rest{w, std::max(1.f, o.y + size.y - ImGui::GetCursorScreenPos().y)};
+    if (u.plugins)
+        rack(u, s_, rest);
     else
-        deck(u, s_, {w, rows.first});
-    const float top = o.y + rows.first;
-    fill({o.x, top}, {o.x + w, top + edge}, col("deckEdge"));
-    ImGui::SetCursorScreenPos({o.x, top + edge});
-    const ImVec2 low{w, std::max(1.f, size.y - rows.first - edge)};
-    if (u.install.open || offering(u) || (u.sheet && u.hasScan))
-    {
-        fill({o.x, top + edge}, {o.x + w, o.y + size.y}, col("lower"));
-        waybill(u, low);
-    }
-    else
-        rack(u, s_, low);
+        mods_part(u, s_, rest);
+    ImGui::EndChild();
     ImGui::SetCursorScreenPos({o.x + w, o.y});
     side(u, s_, {std::max(1.f, size.x - w), size.y});
 }

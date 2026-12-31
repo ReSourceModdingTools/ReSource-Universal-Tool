@@ -1,0 +1,21 @@
+{
+  "about": "ReDeploy: Mods and Plugins are 2 tabs, each fills the page, and what is on the Mods tab leads back to it",
+  "size": [1600, 900],
+  "steps": [
+    {"module": "ReDeploy"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"wait": {"no_text": "Scanning"}, "timeout": 300},
+    {"wait": {"gone": {"id": "replug.rack"}}, "picture": "mods"},
+    {"click": {"id": "kit.text_tab.redeploy.page.Plugins"}},
+    {"wait": {"widget": {"id": "replug.rack"}}},
+    {"wait": 0.5, "picture": "plugins"},
+    {"click": {"id": "redeploy.menu.more"}},
+    {"click": {"id": "redeploy.filter.All"}},
+    {"wait": {"gone": {"id": "replug.rack"}}},
+    {"click": {"id": "kit.text_tab.redeploy.page.Plugins"}},
+    {"wait": {"widget": {"id": "replug.rack"}}},
+    {"click": {"id": "kit.text_tab.redeploy.page.Mods"}},
+    {"wait": {"gone": {"id": "replug.rack"}}, "picture": "mods_again"},
+    {"close": true}
+  ]
+}

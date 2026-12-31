@@ -86,11 +86,11 @@ RSR_TUTORIAL("redeploy.start", "redeploy", "Start here", "See which mods are in 
               "shows its condition: Clean, its conflicts, Disabled or Skipped.")
         .open("redeploy.show", "filter=0;query=")
         .target("redeploy.list")
-        .missing("The mods are the containers under Mods, at the top of ReDeploy.");
+        .missing("The mods are the containers on the Mods tab.");
     game_step(t, "Pick a mod", "Click a container to see the details of that mod. Try practice.quiet_crates.")
         .open("redeploy.show", "filter=0;query=")
         .target("redeploy.mod." QUIET)
-        .missing("practice.quiet_crates is a container under Mods. Press Show all and clear the filter if it is "
+        .missing("practice.quiet_crates is a container on the Mods tab. Press Show all and clear the filter if it is "
                  "hidden.")
         .action("Click practice.quiet_crates.")
         .on_click()
@@ -136,7 +136,7 @@ RSR_TUTORIAL("redeploy.list", "redeploy", "Finding your way", "Folder, filters, 
 {
     begin(t);
     game_step(t, "The game folder",
-              "This is the folder ReDeploy works with. Its mods and its plugins are on this page.")
+              "This is the folder ReDeploy works with. Its mods and its plugins are on the 2 tabs of this page.")
         .target("redeploy.game")
         .missing("Game folder is in the bar at the top of ReDeploy.");
     game_step(t, "Browse",
@@ -190,12 +190,13 @@ RSR_TUTORIAL("redeploy.list", "redeploy", "Finding your way", "Folder, filters, 
               "file, the one that loads first wins. A note above the containers repeats this.")
         .open("redeploy.show", "filter=0;query=")
         .target("redeploy.list")
-        .missing("The mods are the containers under Mods, at the top of ReDeploy.");
+        .missing("The mods are the containers on the Mods tab.");
     game_step(t, "With the keyboard",
               "Click a container, then use the arrow keys to move between containers. Space switches the selected mod "
               "on or off right away, so press it with care in your real game.")
+        .open("redeploy.show", "filter=0;query=")
         .target("redeploy.list")
-        .missing("The mods are the containers under Mods, at the top of ReDeploy.");
+        .missing("The mods are the containers on the Mods tab.");
     game_step(t, "Rescan the folder", "If you change something in the folder yourself, press F5 or open File and click Rescan "
                                "to read it again.")
         .target("redeploy.menu.file")
@@ -221,7 +222,7 @@ RSR_TUTORIAL("redeploy.details", "redeploy", "Looking inside a mod", "Details, f
     game_step(t, "Select Big Crates", "This tutorial looks at 1 mod in detail.")
         .open("redeploy.show", "filter=0;query=")
         .target("redeploy.mod." BIG)
-        .missing("practice.big_crates is a container under Mods.")
+        .missing("practice.big_crates is a container on the Mods tab.")
         .action("Click practice.big_crates.")
         .on_click()
         .press("redeploy.mod." BIG);

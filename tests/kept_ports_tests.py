@@ -141,5 +141,39 @@ class Texts(unittest.TestCase):
             self.assertEqual(asked, [['scripts/a.txt', 'scripts/b.txt']])
 
 
+class Versions(unittest.TestCase):
+    def test_a_kept_version_is_that_of_the_code(self):
+        from code_version import code_version
+
+        with tempfile.TemporaryDirectory() as folder:
+            code, kept = Path(folder) / 'code.py', Path(folder) / 'kept'
+            code.write_text('def made():\n    return 1\n')
+            first = code_version([(code, 'made')], [code])
+            self.assertEqual(first, code_version([(code, 'made')], [code], kept))
+            with mock.patch('code_version.reached', side_effect=AssertionError('The code was read again.')):
+                self.assertEqual(first, code_version([(code, 'made')], [code], kept))
+            code.write_text('def made():\n    return 2\n')
+            changed = code_version([(code, 'made')], [code], kept)
+            self.assertNotEqual(first, changed)
+            self.assertEqual(changed, code_version([(code, 'made')], [code]))
+
+
+class Surfaces(unittest.TestCase):
+    def test_where_the_files_of_a_surface_list_were_changes_nothing(self):
+        from resource_model import surface_cache
+
+        def identity(folder, content='1', sound='metal'):
+            keys = 'profile', 'engine_profile', 'id_policy', 'surfaces', 'material_definitions', 'surface_order', 'name_matching'
+            file = f'{folder}/scripts/surfaceproperties.txt'
+            catalog = dict.fromkeys(keys, '') | {'definition_history': [{'name': 'metal', 'properties': [sound], 'source_path': file}],
+                                                 'provenance': {'source_inputs': [{'path': file, 'sha256': content}]}}
+            with mock.patch.object(surface_cache, 'load_surface_cache', return_value=catalog):
+                return surface_cache.surface_identity('list.json')
+
+        self.assertEqual(identity('C:/first'), identity('C:/second'))
+        self.assertNotEqual(identity('C:/first'), identity('C:/first', content='2'))
+        self.assertNotEqual(identity('C:/first'), identity('C:/first', sound='wood'))
+
+
 if __name__ == '__main__':
     unittest.main()

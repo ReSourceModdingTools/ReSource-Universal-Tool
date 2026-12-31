@@ -548,6 +548,16 @@ class Run
                 throw Fail(error);
         }
     }
+    static bool asks(const Json &reply, Json &result)
+    {
+        const auto *open = member(reply, "dialogs");
+        if (!open || !open->IsArray() || !open->Size())
+            return false;
+        Value copy;
+        copy.CopyFrom(*open, result.GetAllocator());
+        put(result, "asks", std::move(copy), result);
+        return true;
+    }
     void close(double timeout, Json &result)
     {
         if (!process || !alive())
@@ -573,12 +583,20 @@ class Run
                 throw;
             }
             // A person is asked first; the next step answers.
-            if (const auto *open = member(dialogs, "dialogs"); open && open->IsArray() && open->Size())
-            {
-                Value copy;
-                copy.CopyFrom(*open, result.GetAllocator());
-                put(result, "asks", std::move(copy), result);
+            if (asks(dialogs, result))
                 return;
+            // The editor asks about its map in its own process, and may end while it is spoken to.
+            if (reachable(true))
+            {
+                try
+                {
+                    talk(true, ask, dialogs, 5);
+                    if (asks(dialogs, result))
+                        return;
+                }
+                catch (const Fail &)
+                {
+                }
             }
             if (Clock::now() > end)
                 throw Fail("RUT is still open");
@@ -627,6 +645,20 @@ class Run
             throw Fail(ended());
         if (lost)
             throw Fail("the window closed during the step");
+        return false;
+    }
+    // Whether a process is at the other end now; talk() waits for one.
+    bool reachable(bool editor)
+    {
+        Line &l = lines[editor];
+        if (PeekNamedPipe(l.pipe.h, nullptr, 0, nullptr, nullptr, nullptr))
+            return true;
+        if (l.connected)
+        {
+            DisconnectNamedPipe(l.pipe.h);
+            l.connected = false;
+            l.rest.clear();
+        }
         return false;
     }
     void talk(bool editor, const Value &step, Json &reply, double timeout)

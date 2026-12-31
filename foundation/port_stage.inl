@@ -320,10 +320,12 @@ inline bool plan_row(const char *id, ImVec2 p, float w, const PlanRow &row)
     plate::bone({la, lb.x > la.x ? ImVec2{lb.x, la.y} : la, {lb.x - slant, lb.y}, {la.x, lb.y}}, la, lb);
     fill(la, {la.x + 6 * sc(), lb.y}, kOrange);
     const auto strong = type(Face::Semi, 17), body = type(Face::Body, 16), mono = type(Face::Mono, 16);
-    const float kindEnd = la.x + std::max(150 * sc(), left * .32f), fromW = width(mono, row.from);
-    text_within(strong, {la.x + 18 * sc(), la.y}, h, kindEnd - 6 * sc(), kInk, row.kind);
-    text_within(body, {kindEnd, la.y}, h, lb.x - slant - fromW - 30 * sc(), kInkDim, row.detail);
-    text(mono, {lb.x - slant - fromW - 14 * sc(), la.y}, h, kInk, row.from);
+    const float kindX = la.x + 18 * sc(), kindEnd = la.x + std::max(150 * sc(), left * .32f), fromEnd = lb.x - slant - 14 * sc();
+    // The format never covers the kind: a long one starts after it and is shortened.
+    const float fromX = std::max(fromEnd - width(mono, row.from), kindX + width(strong, row.kind) + 16 * sc());
+    text_within(strong, {kindX, la.y}, h, kindEnd - 6 * sc(), kInk, row.kind);
+    text_within(body, {kindEnd, la.y}, h, fromX - 16 * sc(), kInkDim, row.detail);
+    text_within(mono, {fromX, la.y}, h, fromEnd, kInk, row.from);
     arrow({p.x + left + (middle - slant) * .5f - 2 * sc(), p.y + h * .5f}, row.blocked ? rgb(0xffb4a8) : plate::kWhite);
     const Points target{{ra.x + slant, ra.y}, {rb.x, ra.y}, rb, {ra.x, rb.y}};
     if (row.blocked)

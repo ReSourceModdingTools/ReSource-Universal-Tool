@@ -237,6 +237,8 @@ void port_rebuild(PortView &view, State &s)
                     : item.icon == ui::Icon::Sequence || item.icon == ui::Icon::Graph ? 3
                     : item.icon == ui::Icon::ReIgnite                                   ? 4
                                                                                         : 5;
+        if (row.HasMember("part_file") && row["part_file"].IsBool() && row["part_file"].GetBool())
+            item.kind = 5; // Counted and named as a file, not as 1 more model
         std::error_code ec;
         const auto itemPath = path_utf8(item.path);
         const bool regular = !item.path.empty() && fs::is_regular_file(itemPath, ec);

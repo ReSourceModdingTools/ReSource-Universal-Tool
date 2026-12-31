@@ -247,6 +247,19 @@ def infer_root(path):
     return root
 
 
+def companion_format(path):
+    """Kind of a file that belongs to a model or shader, with the version its header states."""
+    path = Path(path)
+    kind = path.suffix.lstrip('.').upper()
+    with path.open('rb') as handle:
+        head = handle.read(8)
+    if len(head) == 8 and head[:4] in (b'IDSV', b'IDCV'):
+        return f'{kind} v{struct.unpack_from("<i", head, 4)[0]}'
+    if kind == 'VTX' and len(head) >= 4:
+        return f'{kind} v{struct.unpack_from("<i", head)[0]}'
+    return kind
+
+
 def inspect_one(path, target, dependencies=None, root=None, evidence=None, options=None):
 
     import asset_inspection
@@ -258,8 +271,8 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
         'path': str(path),
         '_root': str(root or infer_root(path)),
         'type': path.suffix.lstrip('.').upper() or 'Unknown',
-        'source_version': 'Not stored / unknown',
-        'target_version': '—',
+        'source_version': 'Unknown',
+        'target_version': '',
         'action': 'Unsupported',
         'status': 'Unsupported',
         'note': '',
@@ -270,6 +283,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
     try:
         if ext in COMPANIONS:
             row.update(
+                part_file=True,
+                source_version=companion_format(path),
+                target_version='Part of its asset',
                 action='Companion',
                 status='Ready',
                 note='Retained with its owning asset; not packed as a separate asset.',

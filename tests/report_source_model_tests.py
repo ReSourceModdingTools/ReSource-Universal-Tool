@@ -124,5 +124,27 @@ class AnimationFiles(unittest.TestCase):
                     includes.convert_animation_library(files[0], Path(folder, 'none'), {}, 'ports/list_1')
 
 
+class PartFiles(unittest.TestCase):
+    def test_a_part_of_a_model_names_its_own_format(self):
+        """Shown in the conversion plan. It is counted as a file, not as 1 more model."""
+        import porting_core
+
+        data = {
+            'a.vvd': (b'IDSV' + (4).to_bytes(4, 'little'), 'VVD v4'),
+            'a.vvc': (b'IDCV' + (1).to_bytes(4, 'little'), 'VVC v1'),
+            'a.dx11.vtx': ((7).to_bytes(4, 'little') + bytes(8), 'VTX v7'),
+            'a.phy': (bytes(16), 'PHY'),
+            'empty.vvd': (b'', 'VVD'),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            for name, (content, version) in data.items():
+                file = Path(folder, name)
+                file.write_bytes(content)
+                with self.subTest(name):
+                    row = porting_core.inspect_one(file, 'apex-s3')
+                    self.assertEqual((row['source_version'], row['part_file']), (version, True))
+                    self.assertTrue(row['target_version'])
+
+
 if __name__ == '__main__':
     unittest.main()

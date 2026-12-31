@@ -1136,16 +1136,16 @@ void leave_prompt(Ui &u)
         ImGui::OpenPopup(id);
     if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         return;
-    ImGui::TextUnformatted("This scene has changes that are not saved.");
+    ImGui::TextUnformatted("The scene has unsaved changes. Save them first?");
     const int what = u.leaveAsk;
     int go = 0;
     if (ui::primary_button("Save"))
         go = save(u, false) ? 1 : 0;
     ImGui::SameLine();
-    if (ui::secondary_button("Don't save"))
+    if (ui::secondary_button("Discard"))
         go = 1;
     ImGui::SameLine();
-    if (ui::secondary_button("Cancel"))
+    if (ui::secondary_button("Keep editing"))
         go = -1;
     if (go)
     {

@@ -1,4 +1,5 @@
 #pragma once
+#include <filesystem>
 #include <set>
 #include "formats/map_asset_isolation.hpp"
 #include "formats/map_bsp_job.hpp"
@@ -71,7 +72,8 @@ bool isolate_document_assets(const Document &, std::string_view map_name, std::s
                              MapDocumentAssetIsolation &, std::string &error, const std::atomic_bool *cancel = nullptr,
                              bool bind_terrain_blends = true, const std::set<ObjectId> *keep_static = nullptr,
                              std::vector<CubemapProjection> cubemap_projections = {});
+// keep: the folder that keeps the packed assets of the map for its next build (map_baked_cache.hpp); empty keeps nothing.
 bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
-    std::shared_ptr<const std::vector<Package>> packages);
+    std::shared_ptr<const std::vector<Package>> packages, std::filesystem::path keep = {});
 int run_map_asset_isolation(std::span<const std::string> args);
 }

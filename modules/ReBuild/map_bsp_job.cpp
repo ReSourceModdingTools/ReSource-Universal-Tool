@@ -1131,13 +1131,19 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         if (!reserved)
             throw std::runtime_error("Cannot reserve owned map file staging directory");
         begin_stage("SkyRegionPreflight");
+        std::vector<PhaseTiming> preflight_phases, event_phases;
+        PhaseClock preflight{preflight_phases};
         // Scenes get the installed models of their characters in this build only; the project keeps its text.
         std::vector<std::pair<ObjectId, std::string>> scene_warnings;
-        const auto cast =
-            with_scene_models(project, installed_scene_models(job_options.cancel, std::string(mp_name)), scene_warnings);
+        // The catalog of the game's scripts reads nothing of the map, so it is made while the scenes get their models.
+        auto script_catalog = std::async(std::launch::async, [] { return map_scripts::shipped_catalog(); });
+        auto scene_models = installed_scene_models(job_options.cancel, std::string(mp_name));
+        preflight.mark("installed scene models");
+        const auto cast = with_scene_models(project, scene_models, scene_warnings);
         for (auto &[object, text] : scene_warnings)
             alert(std::move(text), object);
         const Document &document = cast ? *cast : project;
+        preflight.mark("scene casting");
         SkyStaticCompilePlan sky;
         std::vector<std::pair<ObjectId, std::string>> sky_warnings;
         if (!prepare_projected_sky_static_compile(document, sky, error, &sky_warnings))
@@ -1150,12 +1156,18 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         for (auto &[object, text] : sky_warnings)
             alert(std::move(text), object);
         sky_warnings.clear();
+        preflight.mark("projected sky");
         const auto zone_files = audio_zones::compile(document, mp_name);
+        preflight.mark("audio zones");
         // The map's own scripts (scripts/levels/<map>.rson, shipped layout); empty for maps without any.
         std::vector<std::pair<ObjectId, std::string>> script_warnings;
-        auto script_files = map_scripts::compile(document, mp_name, map_scripts::shipped_catalog().get(), &script_warnings);
+        const auto catalog = script_catalog.get();
+        preflight.mark("catalog of the game's scripts");
+        auto script_files = map_scripts::compile(document, mp_name, catalog.get(), &script_warnings);
         for (auto &[object, text] : script_warnings)
             alert(std::move(text), object);
+        preflight.mark("map scripts");
+        result.stage_phases.emplace_back("SkyRegionPreflight", std::move(preflight_phases));
         // Side jobs: work that reads only what no later stage changes, and writes only its own output, runs beside the
         // stages that do not read that output, as NavMesh does. Its report lines stay where the serial order had them:
         // the place is noted when the job starts, and every line added while a SerialOrder lives moves to that place,
@@ -1242,8 +1254,12 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
             const rsr::job_log::Bind bound(place);
             const rsr::job_log::Item task("task", "EventNames", false, false);
             const Stopwatch watch{Clock::now(), event_names_ms};
-            event_names = collect_event_names(document, script_files, installed_npc_models(&events_cancel, std::string(mp_name)),
-                                              unread_events, &events_cancel);
+            PhaseClock clock{event_phases};
+            const auto npc_models = installed_npc_models(&events_cancel, std::string(mp_name));
+            clock.mark("installed characters");
+            event_names = collect_event_names(document, script_files, npc_models, unread_events, &events_cancel,
+                                              job_options.keep);
+            clock.mark("animation event names");
         });
         begin_stage("Snapshot");
         std::string snapshot;
@@ -1434,6 +1450,7 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
             auto finished = std::move(event_names_job);
             rsr::job_log::result_of(finished);
             result.concurrent_stage_timings.emplace_back("EventNames", event_names_ms);
+            result.stage_phases.emplace_back("EventNames", std::move(event_phases));
             result.warnings.insert(result.warnings.end(), unread_events.begin(), unread_events.end());
             Entity named = world != document.entities.end() ? *world : Entity{};
             bool renamed = map_scripts::store_event_names(named, event_names);
@@ -1912,6 +1929,8 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
             begin_stage("BakedLighting");
             if (!job_options.baked_lighting(scene, image, geometry, baked_output, error, job_options.cancel))
                 throw std::runtime_error(error.empty() ? "Native lighting bake failed" : error);
+            if (!baked_output.phases.empty())
+                result.stage_phases.emplace_back("BakedLighting", std::move(baked_output.phases));
             result.baked_lighting = true;
             // Probes and brush entities take the light the world's surfaces send on from the same solve.
             scene.surface_light = baked_output.surface_light;
@@ -1977,6 +1996,8 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
             if (!baked_output.bake_probes(scene, static_props, image, result.lighting_probes, error,
                                           job_options.cancel))
                 throw std::runtime_error(error.empty() ? "Native probe bake failed" : error);
+            if (baked_output.probe_phases && !baked_output.probe_phases->empty())
+                result.stage_phases.emplace_back("LightProbes", std::move(*baked_output.probe_phases));
             if (baked_output.probe_notes)
                 result.warnings.insert(result.warnings.end(), baked_output.probe_notes->begin(),
                                        baked_output.probe_notes->end());

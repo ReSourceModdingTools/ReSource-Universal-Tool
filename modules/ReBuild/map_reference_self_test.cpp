@@ -630,6 +630,7 @@ int run_map_reference_self_test(const std::string &save_path)
         reference_map_poll(editor);
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    clock.part("author reference map");
     report = last_reference_map_report();
     for (const auto &item : report.items)
         t.check("author " + item.name, item.ok, item.reason);
@@ -837,7 +838,7 @@ int run_map_reference_self_test(const std::string &save_path)
                 std::to_string(report.surfaces.size()) + " surfaces");
     }
 
-    clock.part("author reference map");
+    clock.part("checks of the reference map");
     // Project round trip: serialize, parse, re-serialize must be byte-identical.
     const Document &source = editor.document();
     std::string saved, resaved;

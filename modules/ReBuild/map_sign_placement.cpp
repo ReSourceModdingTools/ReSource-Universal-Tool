@@ -12,11 +12,18 @@ bool apart(double low_a, double high_a, double low_b, double high_b)
 {
     return high_a <= low_b + touching || high_b <= low_a + touching;
 }
+// Every sign asks this of all the land of a map, so it ends at the first side that decides and calls nothing.
+bool clear_of(const ScatterSurfaceTriangle &t, double x0, double y0, double x1, double y1)
+{
+    const auto beside = [](double a, double b, double c, double low, double high) {
+        return std::max(std::max(a, b), c) <= low + touching || high <= std::min(std::min(a, b), c) + touching;
+    };
+    return beside(t.a.x, t.b.x, t.c.x, x0, x1) || beside(t.a.y, t.b.y, t.c.y, y0, y1);
+}
 // Highest point of the part of a triangle inside the square.
 std::optional<double> top_inside(const ScatterSurfaceTriangle &t, double x0, double y0, double x1, double y1)
 {
-    if (apart(std::min({t.a.x, t.b.x, t.c.x}), std::max({t.a.x, t.b.x, t.c.x}), x0, x1) ||
-        apart(std::min({t.a.y, t.b.y, t.c.y}), std::max({t.a.y, t.b.y, t.c.y}), y0, y1))
+    if (clear_of(t, x0, y0, x1, y1))
         return {};
     std::vector<Vec3> shape{t.a, t.b, t.c};
     const auto cut = [&](auto inside) { // `inside`: signed distance to an edge of the square, positive in it
@@ -49,8 +56,7 @@ SignScene near_part(const SignScene &all, double x0, double y0, double x1, doubl
         if (!apart(b.low.x, b.high.x, x0, x1) && !apart(b.low.y, b.high.y, y0, y1))
             out.solid.push_back(b);
     for (const auto &t : all.land)
-        if (!apart(std::min({t.a.x, t.b.x, t.c.x}), std::max({t.a.x, t.b.x, t.c.x}), x0, x1) &&
-            !apart(std::min({t.a.y, t.b.y, t.c.y}), std::max({t.a.y, t.b.y, t.c.y}), y0, y1))
+        if (!clear_of(t, x0, y0, x1, y1))
             out.land.push_back(t);
     return out;
 }

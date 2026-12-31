@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -50,20 +51,49 @@ fs::path settings_file()
 {
     return rsr::workspace_root() / "universal-settings.json";
 }
-rapidjson::Document read_settings()
+// The settings as they are on disk now. The game folder is asked for many times a frame, so the file is only read again
+// when its size or time changed.
+std::shared_ptr<const rapidjson::Document> read_settings()
 {
-    rapidjson::Document j;
-    if (std::ifstream f(settings_file(), std::ios::binary); f)
+    struct Revision
     {
-        const std::string text{std::istreambuf_iterator<char>(f), {}};
-        j.Parse(text.c_str());
+        fs::path file;
+        std::uint64_t size = 0, written = 0;
+        bool operator==(const Revision &) const = default;
+    };
+    static std::mutex mutex;
+    static Revision known;
+    static std::shared_ptr<const rapidjson::Document> kept;
+    Revision now{settings_file()};
+    WIN32_FILE_ATTRIBUTE_DATA facts{};
+    const bool there = GetFileAttributesExW(now.file.c_str(), GetFileExInfoStandard, &facts);
+    if (there)
+    {
+        now.size = std::uint64_t(facts.nFileSizeHigh) << 32 | facts.nFileSizeLow;
+        now.written = std::uint64_t(facts.ftLastWriteTime.dwHighDateTime) << 32 | facts.ftLastWriteTime.dwLowDateTime;
+        std::lock_guard lock(mutex);
+        if (kept && known == now)
+            return kept;
     }
-    return j;
+    auto read = std::make_shared<rapidjson::Document>();
+    std::ifstream f(now.file, std::ios::binary);
+    if (!f)
+        return read;
+    const std::string text{std::istreambuf_iterator<char>(f), {}};
+    read->Parse(text.c_str());
+    if (there && text.size() == now.size)
+    {
+        std::lock_guard lock(mutex);
+        known = std::move(now);
+        kept = read;
+    }
+    return read;
 }
 std::map<std::string, std::string> dependencies()
 {
     std::map<std::string, std::string> deps;
-    const auto j = read_settings();
+    const auto settings = read_settings();
+    const auto &j = *settings;
     if (j.IsObject() && j.HasMember("dependencies") && j["dependencies"].IsObject())
         for (auto it = j["dependencies"].MemberBegin(); it != j["dependencies"].MemberEnd(); ++it)
             if (it->value.IsString())
@@ -372,7 +402,8 @@ std::filesystem::path environment_game_folder()
 std::vector<fs::path> chosen_source_folders()
 {
     std::vector<fs::path> folders;
-    const auto j = read_settings();
+    const auto settings = read_settings();
+    const auto &j = *settings;
     if (!j.IsObject())
         return folders;
     if (const auto games = j.FindMember("sourceGames"); games != j.MemberEnd() && games->value.IsObject())

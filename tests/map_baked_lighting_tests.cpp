@@ -446,6 +446,29 @@ void test_map_baked_bounce()
             }
         }
         {
+            // The light probes of a build are taken back the same way, and baked again when a lit model moved.
+            const auto probes = [&](const bsp::CandidateBakedLightingCallback &bakes, const Vec3 &model) {
+                auto built = build(bakes, world, base, geometry);
+                auto lit = lit_by(built);
+                lit.lit_models.push_back({model, model, {Vec3{8, 0, 0}, Vec3{0, 8, 0}, Vec3{0, 0, 8}}});
+                std::size_t count = 0;
+                need(built.output.bake_probes(lit, {}, built.image, count, error, nullptr), error);
+                need(count == lit.world_triangles.size() + 1, "The probes of a kept bake have another count");
+                return built;
+            };
+            const auto taken = [](const Built &built) { return built.output.probe_phases->size() == 1; };
+            const auto cached = make_candidate_baked_lighting_callback(keeping);
+            const auto unkept = probes(baking, {32, 0, 32}), first = probes(cached, {32, 0, 32}),
+                       second = probes(cached, {32, 0, 32}), moved = probes(cached, {40, 0, 32});
+            need(!taken(first) && taken(second) && !taken(moved), "Light probes were kept or baked at the wrong time");
+            need(encoded(first.image) == encoded(unkept.image) && encoded(second.image) == encoded(unkept.image),
+                 "Kept light probes differ from baked ones");
+            need(encoded(moved.image) == encoded(probes(baking, {40, 0, 32}).image) &&
+                     moved.output.probe_notes->back().find("lit models") != std::string::npos,
+                 "Probes of a moved model were not baked again, or the build did not say why");
+            std::filesystem::remove(folder / "probes.rutkept");
+        }
+        {
             // How a bake is run is not what it makes: other workers and another budget take the kept bake back.
             auto otherwise = keeping;
             otherwise.workers = 1;

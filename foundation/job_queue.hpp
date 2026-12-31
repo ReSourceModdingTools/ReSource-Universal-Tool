@@ -102,6 +102,26 @@ template <class S> bool active(const S &s, int page)
            std::any_of(s.queue.begin(), s.queue.end(),
                        [&](const auto &job) { return job.page == page && !job.cancelled; });
 }
+// The jobs of 1 page that would make something and have not ended.
+struct Open
+{
+    int page = 0;
+    std::size_t running = 0, waiting = 0;
+};
+template <class S> std::vector<Open> open_jobs(const S &s)
+{
+    std::vector<Open> out;
+    const auto at = [&](int page) -> Open & {
+        const auto found = std::find_if(out.begin(), out.end(), [&](const Open &o) { return o.page == page; });
+        return found == out.end() ? out.emplace_back(Open{page}) : *found;
+    };
+    if (s.running && !s.cancel && !s.current.looks)
+        ++at(s.current.page).running;
+    for (const auto &job : s.queue)
+        if (!job.cancelled && !job.looks)
+            ++at(job.page).waiting;
+    return out;
+}
 // The page whose job runs, or is next.
 template <class S> int current_page(const S &s, int none)
 {

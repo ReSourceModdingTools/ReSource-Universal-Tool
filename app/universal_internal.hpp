@@ -495,6 +495,7 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
 void poll();
 void capture_sample(State &);
 bool capture_loading();
+bool building(); // a package is being built
 bool confirm_close(HWND owner);
 void shutdown();
 } // namespace PackingOriginal

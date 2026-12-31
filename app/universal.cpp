@@ -1477,6 +1477,7 @@ void open_report_lane(State &s, int page)
    Ribbon or pinned module tabs, the all-modules grid with pins, module switching.
    The ribbon caches brand textures per device, size and theme. */
 constexpr int ReSearchPage = -1;
+constexpr int ProjectRecordPage = -12; // records of made files; no page shows these jobs
 /* What becomes of files dropped on a module's page. */
 enum class Drops
 {
@@ -3316,7 +3317,7 @@ void universal_record_outputs(const std::string &module, const std::string &acti
     write(path, encoded);
     const auto project = captured_project.empty() ? s.projectFile : captured_project;
     enqueue(s, {"project", "--file", project, "record", "--request", path_text(path, false)});
-    s.queue.back().page = -12;
+    s.queue.back().page = ProjectRecordPage;
     s.queue.back().projectFile = project;
 }
 namespace
@@ -3444,6 +3445,39 @@ bool universal_internal::sequence_confirm_close(HWND owner)
     return skit::save(u, false) && !u.dirty;
 }
 static CloseQuestions closeQuestions;
+/* Closing cancels the jobs that run and wait, so it asks first. Jobs that only read a file are not counted. */
+static bool jobs_confirm_close(HWND owner)
+{
+    auto &s = state();
+    tick(s); // a job that ended since the last frame is no longer open
+    auto jobs = job_queue::open_jobs(s);
+    /* Builds with a worker of their own. ReBuild's run in its own process, which asks for itself. */
+    if (PackingOriginal::building())
+        jobs.push_back({PackingPage, 1});
+    if (map_editor_process)
+        if (const auto builds = std::size_t(map_compile_running()) + std::size_t(map_mod_package_running()))
+            jobs.push_back({MapEditorPage, builds});
+    std::size_t running = 0, waiting = 0;
+    std::string modules;
+    for (const auto &job : jobs)
+    {
+        running += job.running;
+        waiting += job.waiting;
+        const std::string name = kShellModules[int(page_module(job.page == ProjectRecordPage ? int(ProjectPage) : job.page))].label;
+        modules += (modules.empty() ? "" : ", ") + name + " " + std::to_string(job.running + job.waiting);
+    }
+    if (!running && !waiting)
+        return true;
+    const auto count = [](std::size_t n) { return std::to_string(n) + (n == 1 ? " job" : " jobs"); };
+    std::string text = running ? count(running) + (running == 1 ? " is running" : " are running") : std::string();
+    if (waiting)
+        text += (running ? " and " + std::to_string(waiting) : count(waiting)) +
+                (waiting == 1 ? " is waiting" : " are waiting");
+    text += ": " + modules + ".\n\nCancel " + (running + waiting == 1 ? "it" : "them") +
+            " and close? Finished results stay.";
+    return rsr::dialogs::message(owner, path_utf8(text).c_str(), L"Jobs are not finished", MB_YESNO | MB_ICONQUESTION) ==
+           IDYES;
+}
 /* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
    and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
@@ -3452,9 +3486,11 @@ bool universal_request_editor_close(HWND owner)
     poll_embedded_editor_close(); // an answer of ReBuild that ended the closing before this one
     /* ReBuild asks in its own window: it answers later by closing RUT again, so every other module comes first. */
     return closeQuestions.pass(
-               std::size(kShellModules),
+               std::size(kShellModules) + 1,
                [owner](std::size_t i) {
-                   const auto ask = kShellModules[i].unsaved.ask;
+                   if (!i)
+                       return jobs_confirm_close(owner);
+                   const auto ask = kShellModules[i - 1].unsaved.ask;
                    return !ask || ask == request_embedded_editor_close || ask(owner);
                },
                rsr::dialogs::messages) &&

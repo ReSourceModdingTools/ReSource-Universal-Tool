@@ -2352,6 +2352,11 @@ void studio_summary_bar(StudioPageUi &v, float height)
     sui::icon(sui::Icon::Log, t.dim);
     ImGui::SameLine(0, m.space_s);
     ImGui::AlignTextToFramePadding();
+    const char *logLabel = v.logDock ? "Hide log" : "Show log";
+    const float w = (v.lastOutput.empty() || !v.jobs.empty()
+                         ? 0
+                         : ImGui::CalcTextSize("Open output").x + ImGui::GetFontSize() * .7f + m.space_xs + m.space_l) +
+                    ImGui::CalcTextSize(logLabel).x + ImGui::GetFontSize() * .7f + m.space_xs;
     char text[96];
     if (!v.jobs.empty())
     {
@@ -2365,9 +2370,16 @@ void studio_summary_bar(StudioPageUi &v, float height)
     }
     else
     {
-        ImGui::PushStyleColor(ImGuiCol_Text, v.outcome == StudioOutcome::failed ? t.err : t.text);
-        ImGui::TextUnformatted(v.summary.c_str());
-        ImGui::PopStyleColor();
+        // The text ends where the time, the warnings and the links begin; the tip has all of it.
+        float after = w + m.space_m * 2 + ImGui::CalcTextSize("0000.0 s").x;
+        if (v.warnings > 0)
+            after += m.space_m * 3 + ImGui::CalcTextSize("0000 warnings").x;
+        const ImVec2 full = ImGui::CalcTextSize(v.summary.c_str());
+        const float width = std::clamp(ImGui::GetContentRegionAvail().x - after, 1.f, std::max(1.f, full.x));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        sui::text_fit(ImGui::GetWindowDrawList(), {at.x, at.y + ImGui::GetStyle().FramePadding.y}, at.x + width,
+                      ImGui::GetColorU32(v.outcome == StudioOutcome::failed ? t.err : t.text), v.summary.c_str());
+        ImGui::Dummy({width, ImGui::GetFrameHeight()});
         ImGui::SetItemTooltip("%s", v.summary.c_str());
         if (v.warnings > 0)
         {
@@ -2385,11 +2397,6 @@ void studio_summary_bar(StudioPageUi &v, float height)
         ImGui::TextUnformatted(text);
         ImGui::PopStyleColor();
     }
-    const char *logLabel = v.logDock ? "Hide log" : "Show log";
-    const float w = (v.lastOutput.empty() || !v.jobs.empty()
-                         ? 0
-                         : ImGui::CalcTextSize("Open output").x + ImGui::GetFontSize() * .7f + m.space_xs + m.space_l) +
-                    ImGui::CalcTextSize(logLabel).x + ImGui::GetFontSize() * .7f + m.space_xs;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + m.space_m, ImGui::GetWindowContentRegionMax().x - w));
     if (!v.lastOutput.empty() && v.jobs.empty())
     {

@@ -4,6 +4,7 @@
 """
 
 import json
+import msvcrt
 import os
 import shutil
 import struct
@@ -11,7 +12,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from random import Random
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/RePackage/repackage/source'))
@@ -40,13 +43,10 @@ def slashed(path):
 
 
 def dds(width, height, mips=1, seed=0):
-    """A picture without compression, every mip filled with a pattern of its own."""
+    """A picture without compression; no 2 parts of it are equal."""
     words = [124, 0x2100F, height, width, width * 4, 0, mips] + [0] * 11
     words += [32, 0x41, 0, 32, 0xFF, 0xFF00, 0xFF0000, 0xFF000000, 0x1000, 0, 0, 0, 0]
-    body = b''.join(
-        struct.pack('<I', (seed * 7919 + i * 65537 + 1) & 0xFFFFFFFF) * (max(1, width >> i) * max(1, height >> i))
-        for i in range(mips)
-    )
+    body = Random(seed).randbytes(4 * sum(max(1, width >> i) * max(1, height >> i) for i in range(mips)))
     return b'DDS ' + struct.pack('<31I', *words) + body
 
 
@@ -100,6 +100,48 @@ class Desk:
         )
         assert not done.returncode, done.stderr[-500:]
         return json.loads(done.stdout)
+
+
+def listing(desk, files, name='case', version=8, **more):
+    """A package list, as a person or another program writes it. `files` are paths in the asset folder or entries."""
+    types = {'.dds': 'txtr', '.csv': 'dtbl', '.rpak': 'matl'}
+    files = [f if isinstance(f, dict) else os.path.relpath(f, desk.assets) for f in files]
+    rows = [f if isinstance(f, dict) else {'_type': types[Path(f).suffix], '_path': str(Path(f).with_suffix('.rpak')).replace('\\', '/')} for f in files]
+    data = {'name': name, 'version': version, 'keepDevOnly': True, 'assetsDir': slashed(desk.assets), 'outputDir': slashed(desk.out)}
+    return {**data, 'files': rows, **more}
+
+
+def work(desk, data, end='done', *steps):
+    """Open a list in a fresh window and build it. `end`: done, failed, or check when Build has to stay off.
+    Returns what RUT said about it."""
+    path = desk.folder / 'work.json'
+    path.write_bytes(data if isinstance(data, bytes) else json.dumps(data).encode())
+    shutil.rmtree(desk.workspace, ignore_errors=True)
+    opened = [{'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1.5}]
+    if end == 'check':
+        steps = [{'wait': 3}, {'wait': {'disabled': 'Build RPAK'}}, {'picture': 'problem'}, *steps]
+    else:
+        steps = [READY, {'click': 'Build RPAK'}, {'wait': {'job': {'tool': 'packing', 'state': end}}, 'timeout': 600}, *steps]
+    desk.drive(opened, *steps, {'close': True}, {'wait': {'closed': True}, 'timeout': 30})
+    state = saved(desk.workspace / 'projects/packing-native/session.json')
+    logs = ''.join(p.read_text(encoding='utf-8', errors='replace') for p in desk.workspace.rglob('job.log'))
+    return '\n'.join([state.get('status', ''), *state.get('errors', []), *map(str, state.get('messages', [])), logs])
+
+
+def pictures(desk, name):
+    """The pixels of every texture in a pack, read by ReSearch."""
+    out = desk.folder / f'read-{time.time_ns()}'
+    done = subprocess.run([str(desk.exe), 'export', str(desk.out / f'{name}.rpak'), '--all', '--texture-format', 'dds', '--out', str(out)], capture_output=True, text=True)
+    assert not done.returncode, done.stderr[-600:]
+    found = [p.read_bytes() for p in out.rglob('*.dds')]
+    shutil.rmtree(out)
+    return found
+
+
+def whole(desk, name, *sources):
+    """Every source picture is in the pack with all its pixels."""
+    bodies = [b[148 if b[84:88] == b'DX10' else 128 :] for b in pictures(desk, name)]
+    assert sorted(bodies) == sorted(Path(s).read_bytes()[128:] for s in sources), [len(b) for b in bodies]
 
 
 def drop(files, on='Add files'):
@@ -281,6 +323,210 @@ def the_same_list_makes_the_same_pack(desk):
     assert results[0] == results[1], 'the number of workers changes the pack'
 
 
+@case
+def compression_levels(desk):
+    """E6 E7 E8"""
+    table = 'title,value\n' + ''.join(f'row {i},{i * i}\n' for i in range(20000)) + 'string,int\n'
+    files = [desk.put('datatable/big.csv', table.encode()), desk.put('texture/large.dds', dds(512, 512, 10)), *desk.textures(3)]
+    sizes, plain = {}, None
+    for level in (0, 1, 3, 19, 22, -5, -1):
+        work(desk, listing(desk, files, compressLevel=level, createdTime='2026-01-01T00:00:00Z'))
+        data = (desk.out / 'case.rpak').read_bytes()
+        sizes[level] = len(data)
+        out = desk.folder / f'level{level}'
+        done = subprocess.run([str(desk.exe), 'export', str(desk.out / 'case.rpak'), '--all', '--out', str(out)], capture_output=True, text=True)
+        assert not done.returncode, done.stderr[-600:]
+        content = {p.name: p.read_bytes() for p in out.rglob('*') if p.is_file() and p.name != 'resource-export.json'}
+        plain = plain or content
+        assert content == plain and len(content) >= 5, level
+        shutil.rmtree(out)
+    assert all(size < sizes[0] / 2 for level, size in sizes.items() if level), sizes
+    assert sizes[22] <= sizes[3] * 1.05, sizes
+    for level in (-6, 23, 'high'):
+        said = work(desk, listing(desk, files, compressLevel=level), 'failed')
+        assert 'compressLevel' in said or 'compression' in said.lower(), said[-600:]
+
+
+@case
+def compression_for_titanfall_2(desk):
+    """E9"""
+    files = desk.textures(3)
+    said = work(desk, listing(desk, files, version=7, compressLevel=3), 'done')
+    whole(desk, 'case', *files)
+    print('   ', len((desk.out / 'case.rpak').read_bytes()), said.strip().splitlines()[-1][:200])
+
+
+@case
+def streams(desk):
+    """E10 E11 E12 E13 E14 E15 E16 E17 E18"""
+    large, small = desk.put('texture/large.dds', dds(2048, 2048, 12)), desk.put('texture/small.dds', dds(1024, 1024, 11, seed=1))
+    twin = desk.put('texture/twin.dds', Path(large).read_bytes())
+    main, high = desk.out / 'case.starpak', desk.out / 'case.opt.starpak'
+    names = {'streamFileMandatory': 'paks/Win64/case.starpak', 'streamFileOptional': 'paks/Win64/case.opt.starpak'}
+    for version in (7, 8):
+        shutil.rmtree(desk.out, ignore_errors=True)
+        work(desk, listing(desk, [large, small], version=version, **names))
+        whole(desk, 'case', large, small)
+        assert main.stat().st_size > 256 * 256 * 4, (version, main.stat().st_size)
+    assert high.stat().st_size > 2048 * 2048 * 4, 'the largest mip is not in the high resolution file'
+    work(desk, listing(desk, [large, twin], **names))
+    whole(desk, 'case', large, twin)
+    assert high.stat().st_size < 2 * 2048 * 2048 * 4, 'equal pictures are stored twice'
+    entry = {'_type': 'txtr', '_path': 'texture/large.rpak', '$disableStreaming': True}
+    work(desk, listing(desk, [entry], **names))
+    whole(desk, 'case', large)
+    assert not main.exists() and not high.exists(), 'stream files of the build before are left: ' + str(list(desk.out.iterdir()))
+    work(desk, listing(desk, [large], 'none'))
+    whole(desk, 'none', large)
+    own = {'streamFileMandatory': 'paks/Win64/own_a.starpak', 'streamFileOptional': 'paks/Win64/own_b.starpak'}
+    shutil.rmtree(desk.out)
+    work(desk, listing(desk, [large], **own))
+    assert {p.name for p in desk.out.glob('*.starpak')} == {'own_a.starpak', 'own_b.starpak'}, list(desk.out.iterdir())
+    whole(desk, 'case', large)
+
+
+@case
+def own_identity(desk):
+    """E20"""
+    files = desk.textures(2)
+    work(desk, listing(desk, [{'_type': 'txtr', '_path': 'texture/case/t0000.rpak', '$guid': '0x1122334455667788'}, files[1]]))
+    assert '0x1122334455667788' in json.dumps(desk.listed('case')).lower()
+    twins = [{'_type': 'txtr', '_path': f'texture/case/t000{i}.rpak', '$guid': '0x1122334455667788'} for i in range(2)]
+    said = work(desk, listing(desk, twins), 'check')  # C11
+    assert 'guid' in said.lower() or 'same' in said.lower(), said
+
+
+@case
+def names_that_clash_by_case(desk):
+    """C12"""
+    desk.textures(1)
+    rows = [{'_type': 'txtr', '_path': p} for p in ('texture/case/t0000.rpak', 'Texture\\Case\\T0000.rpak')]
+    said = work(desk, listing(desk, rows), 'check')
+    print('   ', said.strip()[:200])
+
+
+@case
+def package_names(desk):
+    """C15"""
+    files = desk.textures(1)
+    for name in ('a', 'n' * 120):
+        work(desk, listing(desk, files, name))
+        whole(desk, name, *files)
+    for name in ('n' * 121, 'CON', 'größe', 'a.b', '', 'a/b', '..'):
+        said = work(desk, listing(desk, files, name), 'check')
+        assert 'name' in said.lower(), (name, said)
+
+
+@case
+def damaged_lists(desk):
+    """J13"""
+    files = desk.textures(2)
+    good = listing(desk, files)
+    text = json.dumps(good)
+    work(desk, b'\xef\xbb\xbf' + text.encode())
+    whole(desk, 'case', *files)
+    broken = {
+        'cut': text[: len(text) // 2].encode(), 'empty': b'', 'utf16': text.encode('utf-16'), 'list': b'[]', 'number': b'1',
+        'files': json.dumps({**good, 'files': 'x'}).encode(), 'null': json.dumps({**good, 'files': [None]}).encode(),
+        'type': json.dumps({**good, 'files': [{'_type': 5, '_path': 7}]}).encode(),
+        'twice': text.replace('"name": "case"', '"name": "a", "name": "case"').encode(),
+        'version': json.dumps({**good, 'version': '8'}).encode(),
+    }  # fmt: skip
+    first = desk.folder / 'good.json'
+    first.write_text(text, encoding='utf-8')
+    for name, content in broken.items():
+        path = desk.folder / f'{name}.json'
+        path.write_bytes(content)
+        shutil.rmtree(desk.workspace, ignore_errors=True)
+        desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(first)}}, READY, {'wait': {'text': '2 assets, '}}, {'wait': 1}, {'keys': 'Ctrl+O'},
+                   {'answer': {'path': slashed(path)}}, {'wait': 1.5}, {'picture': name}, {'close': True}, {'wait': {'closed': True}, 'timeout': 30})  # fmt: skip
+        state = saved(desk.workspace / 'projects/packing-native/session.json')
+        print('   ', name, len(state['entries']), '|', state.get('status', '')[:160], '|', str(state.get('errors'))[:160])
+
+
+@case
+def long_and_foreign_source_paths(desk):
+    """J16"""
+    files = [desk.put('texture/' + '/'.join(['a folder with a long name'] * 9) + f'/{"x" * 40}.dds', dds(4, 4, seed=1)), desk.put('texture/größe 名前/ü.dds', dds(4, 4, seed=2))]
+    assert len(files[0]) > 260
+    desk.drive(drop(files), {'wait': 1}, READY, desk.names('long'), {'click': 'Build RPAK'}, BUILT)
+    whole(desk, 'long', *files)
+
+
+@case
+def failed_build_keeps_the_old_pack(desk):
+    """K6 J15"""
+    files = [desk.put('texture/large.dds', dds(1024, 1024, 11)), *desk.textures(2)]
+    names = {'streamFileMandatory': 'paks/Win64/case.starpak'}
+    work(desk, listing(desk, files, **names))
+    before = {p.name: p.read_bytes() for p in desk.out.iterdir()}
+    whole_file = Path(files[0]).read_bytes()
+    Path(files[0]).write_bytes(whole_file[: len(whole_file) // 2])
+    said = work(desk, listing(desk, files, **names), 'check')
+    assert 'large' in said, said[-600:]
+    assert {p.name: p.read_bytes() for p in desk.out.iterdir()} == before
+    Path(files[0]).write_bytes(whole_file)
+    with open(files[1], 'rb+') as held:
+        msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1000)
+        said = work(desk, listing(desk, files, **names), 'failed')
+        held.seek(0)
+        msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, 1000)
+    print('   ', said.strip().splitlines()[0][:300])
+    assert {p.name: p.read_bytes() for p in desk.out.iterdir()} == before
+    old = desk.out / 'case.rpak'
+    os.chmod(old, 0o444)
+    said = work(desk, listing(desk, files, **names), 'failed')  # K8
+    os.chmod(old, 0o666)
+    print('   ', said.strip().splitlines()[0][:300])
+    assert {p.name: p.read_bytes() for p in desk.out.iterdir()} == before
+
+
+@case
+def two_windows_build_at_once(desk):
+    """K9 K10"""
+    files = desk.textures(300)
+    other = Desk(desk.exe, desk.folder / 'other')
+    with ThreadPoolExecutor(2) as pool:
+        for name in ('case', 'second'):
+            other.assets, other.out = desk.assets, desk.out
+            jobs = [pool.submit(work, d, listing(desk, files, n, compressLevel=19)) for d, n in ((desk, 'case'), (other, name))]
+            ends = [job.exception() for job in jobs]
+            print('   ', name, [str(e)[:300] for e in ends if e])
+            assert not all(ends)
+            for made in {'case', name}:
+                whole(desk, made, *files)
+
+
+@case
+def stopping_a_build(desk):
+    """K3 K4"""
+    rng = Random(4)
+    lines = [f'{rng.getrandbits(64):x},{i}' for i in range(60000)]
+    files = [desk.put(f'datatable/t{k}.csv', ('a,b\n' + '\n'.join(lines[k:]) + '\nstring,int\n').encode()) for k in range(60)]
+    work(desk, listing(desk, files[:1]))
+    before = {p.name: p.read_bytes() for p in desk.out.iterdir()}
+    path = desk.folder / 'slow.json'
+    path.write_text(json.dumps(listing(desk, files, compressLevel=22)), encoding='utf-8')
+    for stop in ([*menu('Package', 'Cancel build'), {'wait': {'job': {'tool': 'packing', 'state': 'cancelled'}}}, READY, {'picture': 'cancelled'}],
+                 [{'close': True}, {'wait': {'closed': True}, 'timeout': 30}]):  # fmt: skip
+        shutil.rmtree(desk.workspace)
+        desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1}, READY, {'click': 'Build RPAK'}, {'wait': 1}, stop)
+        time.sleep(3)
+        assert {p.name: p.read_bytes() for p in desk.out.iterdir()} == before, list(desk.out.iterdir())
+        running = subprocess.run(['wmic', 'process', 'where', "name='RePackage.exe'", 'get', 'CommandLine'], capture_output=True, text=True).stdout if shutil.which('wmic') else ''
+        assert desk.folder.name not in running, running
+
+
+@case
+def thousands_of_assets(desk):
+    """K1"""
+    files = [desk.put(f'texture/many/s{i // 100:03}/t{i:05}.dds', dds(4, 4, seed=i)) for i in range(5000)]
+    report = desk.drive(drop([desk.assets / 'texture']), {'wait': {'text': '5000 assets, '}, 'timeout': 300}, READY, desk.names('many'),
+                        {'wheel': {'on': [800, 500], 'up': -30}}, {'picture': 'scrolled'}, {'click': 'Build RPAK'}, BUILT)  # fmt: skip
+    whole(desk, 'many', *files)
+    print('   ', [(s['step'], s['ms']) for s in report['steps'] if s['ms'] > 1500][:8] if 'steps' in report else list(report))
+
+
 def main():
     exe = Path(sys.argv[1]).resolve(strict=True)
     chosen = sys.argv[2:] or list(CASES)
@@ -291,9 +537,9 @@ def main():
         try:
             CASES[name](Desk(exe, folder))
             print(f'PASS {name} ({CASES[name].__doc__}) {time.time() - started:.1f} s', flush=True)
-        except AssertionError as error:
+        except Exception as error:  # noqa: BLE001 the other cases still run
             failed += 1
-            print(f'FAIL {name} ({CASES[name].__doc__}): {str(error)[:1500]}', flush=True)
+            print(f'FAIL {name} ({CASES[name].__doc__}): {type(error).__name__} {str(error)[:1500]}', flush=True)
             if os.environ.get('KEEP_FAILED'):
                 print('  kept', folder, flush=True)
                 continue

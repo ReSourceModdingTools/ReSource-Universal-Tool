@@ -132,6 +132,13 @@ class QcSources(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn('lopp is neither an option nor a file', done.stderr)
 
+    def test_an_animation_no_sequence_uses_is_named(self):
+        text = BODY + '$animation "a" "walk.smd"\n$animation "b" "run.smd"\n$sequence "s" "a"\n'
+        for target in ('tf2', 'apex-s3'):
+            said = self.compile(text, target)[1]
+            self.assertIn('No $sequence uses b.', said)
+            self.assertNotIn('uses a', said)
+
     def test_a_layer_of_the_same_model_keeps_its_name(self):
         text = BODY + '$sequence "top" "walk.smd"\n$sequence "idle" "walk.smd" addlayer "top"\n'
         out, _ = self.compile(text, 'apex-s3')

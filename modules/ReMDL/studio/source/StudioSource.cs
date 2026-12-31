@@ -209,6 +209,7 @@ static partial class StudioCompiler
         var metadata = new QcModelMetadata();
         var levels = new List<LodSource>();
         var sequenceLines = new List<QcLine>();
+        var animationLines = new List<QcLine>();
         var ikInputs = new List<IkInput>();
         var transitionNodes = new List<string>();
         var apexRows = new Dictionary<string, StudioTransitionEdge[]>(StringComparer.OrdinalIgnoreCase);
@@ -319,6 +320,7 @@ static partial class StudioCompiler
                     if (animations.ContainsKey(fields[1]))
                         Note($"$animation {fields[1]} is stated more than once. The last one is used.");
                     animations[fields[1]] = ParseSequence(statement, animations);
+                    animationLines.Add(statement);
                     break;
                 case "$weightlist" when fields.Length >= 2:
                     ValidateBoneName(fields[1]);
@@ -434,6 +436,12 @@ static partial class StudioCompiler
                 throw new FormatException($"{line.Path}({line.Rows[0]}): {error.Message}", error);
             }
         }
+        // The game reaches an animation through a sequence only. An animation another one is made from is in use too.
+        var used = sequenceLines.Concat(animationLines).SelectMany(line => line.Fields.Skip(2))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var loose = animations.Keys.Where(name => !used.Contains(name)).ToArray();
+        if (loose.Length != 0)
+            Note($"No $sequence uses {string.Join(", ", loose)}. The model does not get {(loose.Length == 1 ? "this animation" : "these animations")}.");
         attachments.AddRange(attachmentLines.Select(ParseAttachment));
         if (attachments.Count > 1)
         {

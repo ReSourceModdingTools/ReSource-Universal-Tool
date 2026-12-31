@@ -60,9 +60,9 @@ RSR_TUTORIAL("home.start", "home", "Start here: find your way around", "What RUT
         .type("kit.search.##home-search", "");
 
     t.step("Quick actions",
-           "These 4 buttons are shortcuts to common starting points. \"Browse packages\" opens ReSearch, \"New project\" "
-           "opens Project, \"Open map\" opens ReBuild and \"Port assets\" opens RePort. They only open the page. Nothing "
-           "is created until you choose something there.")
+           "These 4 buttons start common work at once. \"Open packages\" asks for the game files to look into and opens "
+           "them in ReSearch. \"New project\" asks where to save a new project. \"Open map\" opens ReBuild and \"Port "
+           "assets\" opens RePort. Cancel in a file window changes nothing.")
         .target("home.quick")
         .missing(kOnHome);
 
@@ -157,15 +157,15 @@ RSR_TUTORIAL("home.page", "home", "The Home page in detail", "Search, quick acti
         .on_edit()
         .type("kit.search.##home-search", "");
 
-    t.step("Browse packages",
-           "Game files are stored in packages, such as RPAK and VPK files. \"Browse packages\" opens ReSearch, where "
-           "you can open packages and look inside them.")
+    t.step("Open packages",
+           "Game files are stored in packages, such as RPAK and VPK files. \"Open packages\" goes to ReSearch and asks "
+           "which packages to open, so that you can look inside them.")
         .target("home.quick")
         .missing(kOnHome);
 
     t.step("New project",
-           "\"New project\" opens the Project page. A project keeps track of your files and the tools that made them. "
-           "To create one, choose \"New project...\" in the Project menu on that page.")
+           "\"New project\" goes to the Project page and asks for a name and a folder. A project keeps track of your "
+           "files and the tools that made them.")
         .target("home.quick")
         .missing(kOnHome);
 
@@ -179,7 +179,7 @@ RSR_TUTORIAL("home.page", "home", "The Home page in detail", "Search, quick acti
            "RECENT shows the project file you used last and its folder. Click the row to open that project on the "
            "Project page.")
         .target("home.recent")
-        .missing("The row under RECENT appears once RUT has a project file. There is none yet.");
+        .missing("The row under RECENT appears once your project is saved. There is none yet.");
 
     t.step("Module cards",
            "MODULES shows a card for each module. The coloured edge is the module's own colour, which you also see on "

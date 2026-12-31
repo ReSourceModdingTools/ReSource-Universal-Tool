@@ -4,6 +4,7 @@
 // view follows them without being told. A thread of its own reads and filters them, only while a view is on
 // screen, so a frame costs the lines it shows however long the log is.
 #include <cstdint>
+#include <map>
 #include <string>
 
 namespace rsr::ui::job_log
@@ -23,5 +24,7 @@ bool news(); // one of them runs, or failed since its log was last open: worth a
 void draw(const char *id, const std::string *output = nullptr, const Colors &colors = {});
 // 1 line with the state of the job. True when it was clicked to open the log.
 bool strip(const char *id, float height);
+// What people call the tools and their actions. Logs hold ids: "studio" and "studio compile".
+void names(std::map<std::string, std::string> tools, std::map<std::string, std::string> actions);
 void select(const std::string &job); // folder name below logs; empty follows the newest
 }

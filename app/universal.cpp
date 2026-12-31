@@ -123,7 +123,7 @@ fs::path executable()
     wchar_t p[32768];
     auto n = GetModuleFileNameW(nullptr, p, 32768);
     if (!n || n == 32768)
-        throw Error("Cannot locate Universal executable");
+        throw Error("RUT could not find its own program file. Start it again from its folder.");
     return p;
 }
 fs::path root()
@@ -465,7 +465,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
     if (!CreatePipe(&rd, &wr, &sa, 0))
-        throw Error("Cannot create worker output pipe");
+        throw Error("Windows could not start another program for this job. Close some programs and try again.");
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
     STARTUPINFOW si{sizeof(si)};
     si.dwFlags = STARTF_USESTDHANDLES;
@@ -493,7 +493,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
         CloseHandle(wr);
         if (job)
             CloseHandle(job);
-        throw Error("Cannot create worker lifetime boundary");
+        throw Error("Windows could not start another program for this job. Close some programs and try again.");
     }
     if (!spawn_process(nullptr, cmd.data(), CREATE_NO_WINDOW, home.c_str(), si, pi, job))
     {
@@ -575,6 +575,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
         sweep_scratch(); // a cancelled or crashed tool could not remove its own folders
     return int(code);
 }
+void name_jobs(const V &catalog); // beside the module table
 void load(State &s)
 {
     // A source checkout can run the native packer without the optional command catalog.
@@ -585,6 +586,7 @@ void load(State &s)
     if (s.catalog.HasParseError() || !s.catalog.IsObject() || !s.catalog.HasMember("tools") ||
         !s.catalog["tools"].IsArray())
         throw Error("The list of commands (build/catalog.json) is damaged. Install RUT again.");
+    name_jobs(s.catalog);
     auto p = rsr::workspace_root() / "universal-settings.json";
     if (fs::exists(p))
     {
@@ -1207,10 +1209,10 @@ void command_field(State &s, const V &f)
             optional |= std::string(o.GetString()).starts_with("--no-");
         if (optional)
         {
-            const char *label = v.empty() ? "Backend default" : v == "true" ? "Enabled" : "Disabled";
+            const char *label = v.empty() ? "Automatic" : v == "true" ? "Enabled" : "Disabled";
             if (ImGui::BeginCombo("##boolean", label))
             {
-                if (ImGui::Selectable("Backend default"))
+                if (ImGui::Selectable("Automatic"))
                     v.clear();
                 if (ImGui::Selectable("Enabled"))
                     v = "true";
@@ -1228,9 +1230,9 @@ void command_field(State &s, const V &f)
     }
     else if (kind == "choice")
     {
-        if (ImGui::BeginCombo("##value", v.empty() ? "Use backend default" : choice_name(f, v).c_str()))
+        if (ImGui::BeginCombo("##value", v.empty() ? "Automatic" : choice_name(f, v).c_str()))
         {
-            if (ImGui::Selectable("Use default"))
+            if (ImGui::Selectable("Automatic"))
                 v.clear();
             for (auto &c : f["choices"].GetArray())
                 if (ImGui::Selectable(choice_name(f, c.GetString()).c_str(), v == c.GetString()))
@@ -1365,7 +1367,7 @@ void project(State &s, bool save)
         d.Parse(read(path_utf8(p)).c_str());
         if (d.HasParseError() || str(d, "schema") != "resource-universal-project-v1" || !d.HasMember("values") ||
             !d["values"].IsObject())
-            throw Error("Invalid Universal project");
+            throw Error("This file is not a RUT project.");
         const int tools = int(s.catalog["tools"].Size());
         if (tools && d.HasMember("tool") && d["tool"].IsInt())
             s.tool = std::clamp(d["tool"].GetInt(), 0, tools - 1);
@@ -1410,18 +1412,18 @@ void results(State &s)
     J d;
     if (!report(s, d))
         return;
-    if (ImGui::CollapsingHeader("Last result / selected asset inventory", ImGuiTreeNodeFlags_DefaultOpen))
+    if (ImGui::CollapsingHeader("Last result", ImGuiTreeNodeFlags_DefaultOpen))
     {
         if (d.HasMember("rows") && d["rows"].IsArray())
         {
-            ImGui::Text("%u assets inspected", d["rows"].Size());
+            ImGui::Text(d["rows"].Size() == 1 ? "%u asset" : "%u assets", d["rows"].Size());
             if (ImGui::BeginTable("inventory", 6,
                                   ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Borders |
                                       ImGuiTableFlags_RowBg,
                                   {0, 180}))
             {
                 for (auto title :
-                     {"Asset / source", "Type", "Source version", "Target version", "Conversion", "Status"})
+                     {"Asset", "Type", "From version", "To version", "Conversion", "Status"})
                     ImGui::TableSetupColumn(title);
                 ImGui::TableHeadersRow();
                 for (auto &row : d["rows"].GetArray())
@@ -1660,16 +1662,16 @@ const char *shell_module_brand(ui::Module m)
 {
     return kShellModules[std::clamp(int(m), 0, ui::kModuleCount - 1)].brand;
 }
+// Brand ids saved before the module renames (pins, legacy pin layout, job names) keep resolving.
+constexpr std::pair<std::string_view, std::string_view> kRenamedBrands[] = {
+    {/*kRenamed*/ "retriever", "research"}, {/*kRenamed*/ "reefct", "reignite"},
+    {/*kRenamed*/ "rebuilder", "rebuild"},  {/*kRenamed*/ "reverberate", "reaudition"},
+    {/*kRenamed*/ "sequence", "redirect"},  {/*kRenamed*/ "squirrel", "rewire"},
+    {/*kRenamed*/ "interact", "reinterface"}, {/*kRenamed*/ "reconnect", "reinterface"},
+    {"nativerui", "reinterface"},           {/*kRenamed*/ "replug", "redeploy"},
+    {"repaint", "redesign"},                {"atlas", "redesign"}};
 int shell_module_by_brand(std::string_view brand)
 {
-    // Brand ids saved before the module renames (pins, legacy pin layout) keep resolving.
-    static constexpr std::pair<std::string_view, std::string_view> kRenamedBrands[] = {
-        {/*kRenamed*/ "retriever", "research"}, {/*kRenamed*/ "reefct", "reignite"},
-        {/*kRenamed*/ "rebuilder", "rebuild"},  {/*kRenamed*/ "reverberate", "reaudition"},
-        {/*kRenamed*/ "sequence", "redirect"},  {/*kRenamed*/ "squirrel", "rewire"},
-        {/*kRenamed*/ "interact", "reinterface"}, {/*kRenamed*/ "reconnect", "reinterface"},
-        {"nativerui", "reinterface"},           {/*kRenamed*/ "replug", "redeploy"},
-        {"repaint", "redesign"},                {"atlas", "redesign"}};
     for (const auto &[legacy, current] : kRenamedBrands)
         if (brand == legacy)
             brand = current;
@@ -1717,6 +1719,28 @@ ui::Module page_module(int page)
         if (e.page == page)
             return e.module;
     return ui::Module::Settings;
+}
+/* The Job log shows a job by the module and the operation that started it, as they are named in the window. */
+void name_jobs(const V &catalog)
+{
+    std::map<std::string, std::string> tools, actions;
+    for (auto &tool : catalog["tools"].GetArray())
+    {
+        const std::string id = str(tool, "id");
+        tools[id] = str(tool, "label");
+        if (tool.HasMember("actions") && tool["actions"].IsArray())
+            for (auto &action : tool["actions"].GetArray())
+                actions[id + " " + str(action, "id")] = action_name(action);
+    }
+    for (const auto &route : kCatalogRoutes)
+        if (route.pageTool)
+            tools[route.tool] = kShellModules[int(page_module(route.page))].label;
+    for (const auto &entry : kShellModules)
+        tools[entry.brand] = entry.label;
+    for (const auto &[legacy, current] : kRenamedBrands)
+        if (const int module = shell_module_by_brand(current); module >= 0)
+            tools.try_emplace(std::string(legacy), kShellModules[module].label);
+    ui::job_log::names(std::move(tools), std::move(actions));
 }
 Drops page_drops(int page)
 {
@@ -2387,6 +2411,23 @@ void shell_shortcuts(State &s)
             switch_module(s, ui::Module(i));
     }
 }
+/* A quick action of Home: the module it opens, then the command the module registers once its page is drawn. */
+struct HomeCommand
+{
+    ui::Module module{};
+    std::string id; // palette entry; empty = nothing waits
+} homeCommand;
+void home_run(State &s, ui::Module module, const char *command)
+{
+    switch_module(s, module);
+    homeCommand = {module, command};
+}
+void poll_home_command(State &s)
+{
+    if (!homeCommand.id.empty() &&
+        (current_module(s) != homeCommand.module || rsr::ui::palette::run(homeCommand.id)))
+        homeCommand.id.clear();
+}
 /* Home launcher (ui3 S2, mockup_shell_c): heading, one search field, quick actions, recent project, module cards. */
 void home_page(State &s)
 {
@@ -2412,11 +2453,12 @@ void home_page(State &s)
         const char *label;
         ui::Icon icon;
         ui::Module module;
+        const char *command; // runs in the module once it is open; empty = the page itself is the start
     };
-    static const Quick quick[] = {{"Browse packages", ui::Icon::Folder, ui::Module::ReSearch},
-                                  {"New project", ui::Icon::Plus, ui::Module::Project},
-                                  {"Open map", ui::Icon::ReBuild, ui::Module::ReBuild},
-                                  {"Port assets", ui::Icon::RePort, ui::Module::RePort}};
+    static const Quick quick[] = {{"Open packages", ui::Icon::Folder, ui::Module::ReSearch, ""},
+                                  {"New project", ui::Icon::Plus, ui::Module::Project, "project.new"},
+                                  {"Open map", ui::Icon::ReBuild, ui::Module::ReBuild, ""},
+                                  {"Port assets", ui::Icon::RePort, ui::Module::RePort, ""}};
     const float qw = (width - m.gutter * 3) / 4;
     const ImVec2 quickTop = ImGui::GetCursorScreenPos();
     for (int i = 0; i < 4; ++i)
@@ -2425,20 +2467,29 @@ void home_page(State &s)
             ImGui::SameLine(0, m.gutter);
         ImGui::PushID(i);
         if (ui::secondary_button(quick[i].label, quick[i].icon, {qw, m.button_h + m.space_s}))
-            switch_module(s, quick[i].module);
+        {
+            home_run(s, quick[i].module, quick[i].command);
+            if (quick[i].module == ui::Module::ReSearch)
+                rsr::keys::trigger("research.open");
+        }
         ImGui::PopID();
     }
     RSR_TUT_TARGET_RECT("home.quick", quickTop, ImVec2(quickTop.x + width, ImGui::GetItemRectMax().y));
     ImGui::Dummy({0, m.space_l});
     ui::section_title("RECENT");
-    if (!s.projectFile.empty())
+    static std::string cachedProject, cachedName;
+    static bool projectExists = false;
+    static double looked = 0;
+    if (cachedProject != s.projectFile || ImGui::GetTime() - looked > 1)
     {
-        static std::string cachedProject, cachedName;
-        if (cachedProject != s.projectFile)
-        {
-            cachedProject = s.projectFile;
-            cachedName = path_text(path_utf8(s.projectFile).filename(), false);
-        }
+        looked = ImGui::GetTime();
+        cachedProject = s.projectFile;
+        cachedName = path_text(path_utf8(s.projectFile).filename(), false);
+        std::error_code missing;
+        projectExists = !cachedProject.empty() && fs::is_regular_file(path_utf8(cachedProject), missing);
+    }
+    if (projectExists)
+    {
         ui::ThumbRow row;
         row.icon = ui::Icon::Project;
         row.icon_color = ui::module_color(ui::Module::Project);
@@ -2451,7 +2502,9 @@ void home_page(State &s)
             switch_module(s, ui::Module::Project);
         RSR_TUT_TARGET_RECT("home.recent", recentTop, ImVec2(recentTop.x + width, ImGui::GetItemRectMax().y));
     }
-    RSR_TUT_STATE("home.recent.shown", !s.projectFile.empty());
+    else
+        ImGui::TextDisabled("Nothing here yet. The project you work on appears here once it is saved.");
+    RSR_TUT_STATE("home.recent.shown", projectExists);
     ImGui::Dummy({0, m.space_l});
     ui::section_title("MODULES");
     const int columns = std::max(1, int(width / (260 * m.scale)));
@@ -2513,6 +2566,12 @@ void home_page(State &s)
     }
     if (shown)
         RSR_TUT_TARGET_RECT("home.modules", cardsTop, ImVec2(cardsTop.x + width, ImGui::GetItemRectMax().y));
+    else
+    {
+        ImGui::TextDisabled("No module matches. Commands, settings and loaded assets have their own search.");
+        if (ui::secondary_button("Search everything", ui::Icon::Search) || enter)
+            rsr::ui::palette::open(query);
+    }
     if (enter && first >= 0)
         switch_module(s, ui::Module(first));
     ImGui::Dummy({0, m.space_l});
@@ -2755,8 +2814,8 @@ void job_status_row(State &s)
     {
         const int code = s.result.load();
         ImGui::SameLine(0, m.space_s);
-        std::snprintf(text, sizeof text, "Last exit %d##exit", code);
-        ui::chip(text, code ? ui::Tone::Err : ui::Tone::Dim, code != 0);
+        if (code)
+            ui::chip("Last job failed", ui::Tone::Err, true, "The Job log says what failed and why.");
     }
     ImGui::SameLine(0, m.space_l);
     if (ui::icon_button("##cancel-job", ui::Icon::Stop, "Cancel job", false, ui::Tone::Neutral))
@@ -2860,7 +2919,7 @@ void property_field(State &s, const V &f)
     {
         if (field_tristate(f))
         {
-            static const char *const tri[] = {"Default", "On", "Off"};
+            static const char *const tri[] = {"Automatic", "On", "Off"};
             int state = v.empty() ? 0 : v == "true" ? 1 : 2;
             if (ui::segmented("##tri", &state, tri, 3))
                 v = state == 0 ? std::string{} : state == 1 ? "true" : "false";
@@ -2876,9 +2935,9 @@ void property_field(State &s, const V &f)
     else if (!std::strcmp(kind, "choice"))
     {
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::BeginCombo("##value", v.empty() ? "Use default" : choice_name(f, v).c_str()))
+        if (ImGui::BeginCombo("##value", v.empty() ? "Automatic" : choice_name(f, v).c_str()))
         {
-            if (ImGui::Selectable("Use default", v.empty()))
+            if (ImGui::Selectable("Automatic", v.empty()))
                 v.clear();
             for (auto &c : f["choices"].GetArray())
                 if (ImGui::Selectable(choice_name(f, c.GetString()).c_str(), v == c.GetString()))
@@ -3128,7 +3187,7 @@ bool universal_drop_files(const std::vector<std::string> &paths)
             if (paths.size() != 1)
                 throw Error("Open one map at a time.");
             if (map_editor_session().dirty())
-                throw Error("Save the current map before opening another project artifact.");
+                throw Error("Save the current map before you open another one.");
             auto path = path_utf8(paths.front());
             std::string error;
             if (!map_editor_load_path(path, error))
@@ -3143,7 +3202,8 @@ bool universal_drop_files(const std::vector<std::string> &paths)
     if (page_drops(s.page) == Drops::None)
     {
         const std::string name = s.page == HomePage ? "Home" : kShellModules[int(page_module(s.page))].label;
-        ui::notify(ui::NotifyKind::Warn, (name + " takes no dropped files").c_str(), "Nothing was opened.");
+        ui::notify(ui::NotifyKind::Warn, (name + " takes no dropped files").c_str(),
+                   "Nothing was opened. Drop packages on ReSearch, or open the module that uses these files first.");
         return true;
     }
     auto &pending = s.dropped[s.page];
@@ -3515,7 +3575,8 @@ void map_module_tick(State &s)
             }
             catch (const std::exception &error)
             {
-                s.projectNotice = std::string("Map build saved; project registration failed: ") + error.what();
+                s.projectNotice = std::string("The map was compiled, but it could not be added to the project: ") +
+                                  error.what();
             }
         }
     if (!waiting.empty() && !records.busy())
@@ -3529,7 +3590,8 @@ void map_module_tick(State &s)
                     if (!fs::is_regular_file(project) ||
                         sha256_hex(read_file(project)) != complete.source_project_fingerprint)
                     {
-                        out.push_back({"Project changed during the build: outputs not registered"});
+                        out.push_back({"The map was compiled, but not added to the project, because the map was "
+                                       "changed while it compiled. Compile it again to add it."});
                         continue;
                     }
                     MapBuildRecord record;
@@ -3550,7 +3612,8 @@ void map_module_tick(State &s)
                 }
                 catch (const std::exception &error)
                 {
-                    out.push_back({std::string("Map build saved; project registration failed: ") + error.what()});
+                    out.push_back({std::string("The map was compiled, but it could not be added to the project: ") +
+                                   error.what()});
                 }
             return out;
         });
@@ -4249,6 +4312,7 @@ void universal_navigation()
             register_shell_commands();
         }
     }
+    poll_home_command(s);
     /* Headless capture hooks: RSR_GUI_CAPTURE_SHELL_TABS shows the tabs switcher (not saved),
        RSR_GUI_CAPTURE_MODULE_GRID opens the grid. */
     static int captureShell = -1;
@@ -4484,8 +4548,8 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
                     s.focusFrames = 0;
                 }
                 if (!s.error.empty())
-                    ImGui::OpenPopup("Map workspace message");
-                if (ImGui::BeginPopupModal("Map workspace message", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+                    ImGui::OpenPopup("ReBuild could not do that");
+                if (ImGui::BeginPopupModal("ReBuild could not do that", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
                 {
                     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 500);
                     ImGui::TextUnformatted(s.error.c_str());

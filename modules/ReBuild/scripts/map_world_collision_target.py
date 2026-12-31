@@ -707,21 +707,18 @@ def _component_batch(task):
 def _components(scene, surfaces, mapping, function, jobs):
     """Keep immutable source tables shared, write results in input order."""
     from map_world_collision_scene import SourceCollisionScene
-    from universal_resources import pool_workers
+    from universal_resources import WorkerPool, pool_workers
     import os
 
     count = len(scene.bindings)
     workers = 1
     if type(scene) is SourceCollisionScene and count >= 128 and os.getenv('RESOURCE_UNIVERSAL_CPU_LIMIT'):
         workers = pool_workers(None, count, worker_mib=192)
-        if os.name == 'nt':
-            workers = min(workers, 61)  # Windows ProcessPoolExecutor limit.
     if workers == 1:
         for job in jobs:
             yield function(scene, surfaces, mapping, job)
         return
 
-    from concurrent.futures import ProcessPoolExecutor
     from collections import deque
     from itertools import islice
     from multiprocessing.shared_memory import SharedMemory
@@ -737,7 +734,7 @@ def _components(scene, surfaces, mapping, function, jobs):
             memory.buf[start:end] = scene.tables[key]
         batch = max(1, min(32, count // (workers * 8)))
         print(f'[RUT] BSP collision {function.__name__}: {workers} workers, batch {batch}', file=sys.stderr, flush=True)
-        with ProcessPoolExecutor(
+        with WorkerPool(
             workers, initializer=_init_collision_batch, initargs=(memory.name, offsets, surfaces, mapping)
         ) as pool:
             pending = deque()

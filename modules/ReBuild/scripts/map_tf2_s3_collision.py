@@ -20,9 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
-from concurrent.futures import ProcessPoolExecutor
 from contextlib import nullcontext
-from universal_resources import pool_workers
+from universal_resources import WorkerPool, pool_workers
 import hashlib
 import math
 import struct
@@ -325,8 +324,8 @@ def _convert(scene, target, mapping, name_offsets, surfaces, instances=None, *, 
     # must follow the original binding order, including interleaved tricolls.
     models = (scene.bindings, *inline)
     count = sum(binding.kind == 0 for bindings in models for binding in bindings)
-    workers = min(61, pool_workers(None, (count + 31) // 32, worker_mib=96))
-    with ProcessPoolExecutor(workers) if workers > 1 else nullcontext() as pool:
+    workers = pool_workers(None, (count + 31) // 32, worker_mib=96)
+    with WorkerPool(workers) if workers > 1 else nullcontext() as pool:
         brushes = _brushes(scene, models, mapping, pool)
         for ordinal, bindings in enumerate(models):
             items = []

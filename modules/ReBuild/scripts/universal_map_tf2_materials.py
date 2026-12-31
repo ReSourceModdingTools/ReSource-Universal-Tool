@@ -27,10 +27,10 @@ import argparse
 import hashlib
 import ntpath
 import os
-from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache
-from universal_resources import pool_workers
+from universal_resources import WorkerPool, pool_workers
 import json
 import re
 import shutil
@@ -381,7 +381,7 @@ def _batch(tasks, cache, package, errors):
         # Small VMT authoring jobs only validate and stage existing wrappers.
         # Avoid spawning a pool for them. WLD import also compiles shaders.
         inline = workers == 1 or (len(group) <= 32 and all('source' not in task[2] for task in group))
-        with nullcontext() if inline else ProcessPoolExecutor(max_workers=workers) as pool:
+        with nullcontext() if inline else WorkerPool(workers) as pool:
 
             def dispatch(task):
                 name, raw, args, job, key, _ = task

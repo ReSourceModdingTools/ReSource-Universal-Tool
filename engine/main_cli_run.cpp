@@ -474,6 +474,7 @@ Options parse(const std::vector<std::string> &args)
         "texture",     "material-report", "efct-report", "efct-export", "efct-probe", "efct-new",     "efct-pack",
         "efct-unpack", "efct-templates",  "patch",       "flatten",     "index",      "locate",       "help",       "water-materials",
         "water-library", "wrap-pak",      "dedupe-streams", "animation-roots", "material-references"};
+    bool asked_help = args[0] == "help";
     if (commands.contains(args[0]))
         o.command = args[at++];
     else if (args[0] == "--version")
@@ -490,7 +491,10 @@ Options parse(const std::vector<std::string> &args)
             return args[at];
         };
         if (a == "--help" || a == "-h")
+        {
             o.command = "help";
+            asked_help = true;
+        }
         else if (a == "-nogui" || a == "-exportfullpaths")
         {
             o.legacy_cli = true;
@@ -827,6 +831,9 @@ Options parse(const std::vector<std::string> &args)
         capacity = std::min(capacity, unsigned(limit));
     }
     o.threads = std::min(o.threads, capacity);
+    // Files without anything to do with them: a mistyped command, or 1 that this build does not have.
+    if (o.command == "help" && !asked_help && !o.inputs.empty())
+        throw Error("Unknown command: " + o.inputs.front() + ". Use help for the list");
     return o;
 }
 std::string selected_model_format(const Options &o, const Asset &asset)

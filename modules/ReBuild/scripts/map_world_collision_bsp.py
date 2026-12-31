@@ -221,7 +221,7 @@ def _relocate_components(infos, nodes, quantum):
     # All source and target scales are powers of two. Use the same outward
     # floor/ceil convention as top-level, brush and instance nodes.
     import os
-    from universal_resources import pool_workers
+    from universal_resources import WorkerPool, pool_workers
 
     total = sum(info['node_count'] for info in infos if 'nodes' in info)
 
@@ -264,13 +264,10 @@ def _relocate_components(infos, nodes, quantum):
         for chunk in chunks():
             write(_relocate_chunk(chunk))
         return
-    from concurrent.futures import ProcessPoolExecutor
     from collections import deque
 
-    if os.name == 'nt':
-        workers = min(workers, 61)  # Windows ProcessPoolExecutor limit.
     print(f'[RUT] BSP collision node relocation: {workers} workers, {total} nodes', file=sys.stderr, flush=True)
-    with ProcessPoolExecutor(max_workers=workers) as pool:
+    with WorkerPool(workers) as pool:
         pending = deque()
         for chunk in chunks():
             pending.append(pool.submit(_relocate_chunk, chunk))

@@ -243,16 +243,13 @@ def source_exposure(rows, partitions):
 
 
 def assemble(root, profile):
-    from concurrent.futures import ProcessPoolExecutor
     from contextlib import nullcontext
     import os
-    from universal_resources import pool_workers, cpu_budget
+    from universal_resources import WorkerPool, pool_workers, cpu_budget
 
     # Workers start lazily only when an oversized trigger needs subdivision.
     workers = pool_workers(cpu_budget(), 4096, worker_mib=128)
-    if os.name == 'nt':
-        workers = min(workers, 61)  # Windows ProcessPoolExecutor wait limit
-    with ProcessPoolExecutor(workers) if workers > 1 else nullcontext() as pool:
+    with WorkerPool(workers) if workers > 1 else nullcontext() as pool:
         return _assemble(root, profile, pool)
 
 

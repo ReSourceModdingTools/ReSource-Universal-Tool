@@ -13,7 +13,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 import os
 import time
 from pcf_to_efct import convert
@@ -66,12 +66,12 @@ def census(document, *, namespace, workers=0, executor='auto'):
     sources = document['documents']
     if not isinstance(sources, list) or not sources:
         raise ValueError('Census needs at least one source document')
-    from universal_resources import pool_workers
+    from universal_resources import WorkerPool, pool_workers
 
     start = time.perf_counter()
     count = pool_workers(workers, len(sources))
     mode = 'thread' if executor == 'auto' else executor
-    pool = ThreadPoolExecutor if mode == 'thread' else ProcessPoolExecutor
+    pool = ThreadPoolExecutor if mode == 'thread' else WorkerPool
     with pool(max_workers=count) as active:
         results = list(active.map(partial(inspect_document, namespace=namespace), sources))
     systems = [e for file in results for e in file['systems']]

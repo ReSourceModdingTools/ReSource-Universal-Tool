@@ -14,7 +14,9 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_paths
 import rut_scratch
 from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
+from types import SimpleNamespace
 import ctypes, json, os, time, uuid
 
 MIB = 1024**2
@@ -112,6 +114,114 @@ def pool_workers(requested, jobs, *, worker_mib=256):
     if inherited_ram:
         available = min(available, integer(inherited_ram, ((1 << 64) - 1) // MIB, 'Inherited RAM limit', 1) * MIB)
     return max(1, min(desired, admitted, jobs, max(1, available // (worker_mib * MIB))))
+
+
+class WorkerLifetime:
+    """Closing a timed-out/cancelled worker also terminates its descendants."""
+
+    def __init__(self, child, memory_mib=0):
+        self.child = child
+        self.handle = None
+        if os.name != 'nt':
+            return
+        import ctypes
+        from ctypes import wintypes as w
+
+        class Basic(ctypes.Structure):
+            _fields_ = [
+                ('processTime', ctypes.c_longlong),
+                ('jobTime', ctypes.c_longlong),
+                ('flags', w.DWORD),
+                ('minimum', ctypes.c_size_t),
+                ('maximum', ctypes.c_size_t),
+                ('active', w.DWORD),
+                ('affinity', ctypes.c_size_t),
+                ('priority', w.DWORD),
+                ('scheduling', w.DWORD),
+            ]
+
+        class IO(ctypes.Structure):
+            _fields_ = [('counter' + str(i), ctypes.c_ulonglong) for i in range(6)]
+
+        class Limits(ctypes.Structure):
+            _fields_ = [
+                ('basic', Basic),
+                ('io', IO),
+                ('processMemory', ctypes.c_size_t),
+                ('jobMemory', ctypes.c_size_t),
+                ('peakProcess', ctypes.c_size_t),
+                ('peakJob', ctypes.c_size_t),
+            ]
+
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.kernel = k
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, w.LPCWSTR]
+        k.CreateJobObjectW.restype = w.HANDLE
+        k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+        k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+        k.CloseHandle.argtypes = [w.HANDLE]
+        handle = k.CreateJobObjectW(None, None)
+        limits = Limits()
+        limits.basic.flags = 0x2000
+        if memory_mib:
+            limits.basic.flags |= 0x200
+            limits.jobMemory = memory_mib * 1024 * 1024
+        if (
+            not handle
+            or not k.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+            or not k.AssignProcessToJobObject(handle, int(child._handle))
+        ):
+            if handle:
+                k.CloseHandle(handle)
+            child.kill()
+            child.wait()
+            raise OSError('Cannot establish workflow worker lifetime boundary')
+        self.handle = handle
+
+    def close(self):
+        if self.handle:
+            self.kernel.CloseHandle(self.handle)
+            self.handle = None
+        elif os.name != 'nt':
+            import signal
+
+            try:
+                os.killpg(self.child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+class WorkerPool(ProcessPoolExecutor):
+    """The process pool of every RUT script: no worker outlives the program that made the pool.
+
+    Windows leaves the children of a stopped program running, and a waiting worker holds its own queue open, so it never
+    learns that nobody is left. Each worker therefore watches its parent, and takes all it started along when it ends.
+    """
+
+    def __init__(self, max_workers, *, initializer=None, initargs=(), **options):
+        if os.name == 'nt':
+            max_workers = min(max_workers, 61)  # the most processes that a pool can wait for on Windows
+        super().__init__(max_workers, initializer=_begin_worker, initargs=(initializer, initargs), **options)
+
+
+def _begin_worker(initializer, initargs):
+    from multiprocessing import connection, parent_process
+    import threading
+
+    global _own_lifetime
+    if os.name == 'nt':
+        nothing = lambda: None
+        # -1 is this process itself. The handle closes with it, and Windows then ends what it started.
+        _own_lifetime = WorkerLifetime(SimpleNamespace(_handle=-1, kill=nothing, wait=nothing))
+    parent = parent_process()
+
+    def watch():
+        connection.wait([parent.sentinel])
+        os._exit(1)
+
+    threading.Thread(target=watch, daemon=True, name='parent').start()
+    if initializer:
+        initializer(*initargs)
 
 
 def _process(pid):

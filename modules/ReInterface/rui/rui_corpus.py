@@ -8,7 +8,7 @@ its arguments, its fonts and all its images arrive. A reason starts with its kin
 
 import argparse
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -28,6 +28,7 @@ from rui_retail_converter import HOME, atlas_catalog, run_json, sprite_source  #
 from rui_retail_layout import convert_layout  # noqa: E402
 from rui_pack import recompile_project  # noqa: E402
 from rui_unpack import extract_native, native_catalog, native_index, open_native_package, write_native_project  # noqa: E402
+from universal_resources import WorkerPool, pool_workers  # noqa: E402
 
 DECODER = HOME / 'build/resource_universal.exe'
 STYLE_BYTES, STYLE_FACE = 52, 30  # classic v30
@@ -117,13 +118,13 @@ def run(source, game, out, workers=None):
     faces = {}  # the place of every font that the game can get
     for path in fonts:
         faces = {**face_slots(path, stock), **faces}
-    workers, jobs = workers or os.cpu_count(), []
+    workers, jobs = pool_workers(workers, len(found)), []
     for path in sorted(programs):
         names = sorted(name for name, owner in found.items() if owner == path)
         # Neighbours in the list are alike and take the same time, so every job gets names from the whole list.
         parts = min(len(names), workers)
         jobs += [(str(path), names[i::parts], str(out / 'work'), programs[path], faces) for i in range(parts)]
-    with ProcessPoolExecutor(workers) as pool:
+    with WorkerPool(workers) as pool:
         rows = sorted((row for part in pool.map(convert_some, jobs) for row in part), key=lambda row: row[0])
     images = atlas_catalog(packages(source, 'uimg'), out / 'images/tf2')
     result, dynamic = {}, {}

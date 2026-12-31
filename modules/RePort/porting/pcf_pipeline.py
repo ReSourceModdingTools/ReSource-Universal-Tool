@@ -14,7 +14,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import argparse
 import contextlib
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
@@ -103,17 +103,13 @@ def parse_batch(paths, *, workers=0, executor='auto'):
     began = time.perf_counter()
     inputs = collect_inputs(paths)
     total = sum(p.stat().st_size for p in inputs)
-    from universal_resources import pool_workers
+    from universal_resources import WorkerPool, pool_workers
 
     count = pool_workers(workers, len(inputs))
     mode = (
         ('process' if total >= 8 * 1024 * 1024 and len(inputs) >= 16 else 'thread') if executor == 'auto' else executor
     )
-    pool_type = ProcessPoolExecutor if mode == 'process' else ThreadPoolExecutor
-    if mode == 'process' and os.name == 'nt':
-        from concurrent.futures.process import _MAX_WINDOWS_WORKERS
-
-        count = min(count, _MAX_WINDOWS_WORKERS)
+    pool_type = WorkerPool if mode == 'process' else ThreadPoolExecutor
     with pool_type(max_workers=count) as pool:
         rows = list(pool.map(inspect_one, map(str, inputs)))
     failures = [{'source': r['path'], 'stage': 'pcf-parse', 'reason': r['error']} for r in rows if not r['passed']]

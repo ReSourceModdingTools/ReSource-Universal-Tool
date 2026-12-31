@@ -4,11 +4,13 @@ import importlib
 import os
 import threading
 import time
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import process as _process
 from contextlib import contextmanager
 from contextvars import ContextVar
 from multiprocessing import get_context
+
+from universal_resources import WorkerPool
 
 _BATCH = ContextVar('model_conversion_batch', default=None)
 
@@ -304,7 +306,7 @@ class ProgramPool(ThreadPoolExecutor):
             self._running -= 1
 
 
-class MeasuredPool(ProcessPoolExecutor):
+class MeasuredPool(WorkerPool):
     """Every core works; only memory that is really short holds a job back.
 
     Nothing is guessed from input sizes. The workers' own measured use says what 1 more job can

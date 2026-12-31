@@ -14,7 +14,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 from collections import Counter, defaultdict, deque
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -220,12 +220,12 @@ def compare(document, reference, *, workers=0, executor='auto'):
                 ops[k]['attributes'].get('child', {}).get('value', {}).get('element') for k in child_ids if k in ops
             )
             jobs.append((system, {k: ops[k] for k in ids if k in ops}, index.get(key), profile, children.get(key, [])))
-    from universal_resources import pool_workers
+    from universal_resources import WorkerPool, pool_workers
 
     count = pool_workers(workers, max(len(jobs), 1))
     # Tiny schema/byte comparisons favor threads over Windows process startup.
     mode = 'thread' if executor == 'auto' else executor
-    pool = ThreadPoolExecutor if mode == 'thread' else ProcessPoolExecutor
+    pool = ThreadPoolExecutor if mode == 'thread' else WorkerPool
     with pool(max_workers=count) as active:
         results = list(active.map(compare_one, jobs))
     # Root serialization equality alone is insufficient for composed effects.

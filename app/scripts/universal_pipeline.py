@@ -22,6 +22,7 @@ import universal_stage_files as stage_files
 import universal_project_wires as wiring
 from rut_paths import HOST, ROOT, SCRIPTS
 import rut_scratch
+from universal_resources import WorkerLifetime
 from universal_batch import worker_limit
 
 SCHEMA = 'resource-workflow-v1'
@@ -815,81 +816,6 @@ def output_suffix(stage, kind):
     if stage['tool'] == 'particles':
         return '.rpak' if stage.get('action', 'pack' if kind == 'compiled-effects' else '') == 'pack' else '.json'
     return '.json' if stage['tool'] == 'rui-project' else '.uber' if stage['tool'] == 'material-buffer' else ''
-
-
-class WorkerLifetime:
-    """Closing a timed-out/cancelled worker also terminates its descendants."""
-
-    def __init__(self, child, memory_mib=0):
-        self.child = child
-        self.handle = None
-        if os.name != 'nt':
-            return
-        import ctypes
-        from ctypes import wintypes as w
-
-        class Basic(ctypes.Structure):
-            _fields_ = [
-                ('processTime', ctypes.c_longlong),
-                ('jobTime', ctypes.c_longlong),
-                ('flags', w.DWORD),
-                ('minimum', ctypes.c_size_t),
-                ('maximum', ctypes.c_size_t),
-                ('active', w.DWORD),
-                ('affinity', ctypes.c_size_t),
-                ('priority', w.DWORD),
-                ('scheduling', w.DWORD),
-            ]
-
-        class IO(ctypes.Structure):
-            _fields_ = [('counter' + str(i), ctypes.c_ulonglong) for i in range(6)]
-
-        class Limits(ctypes.Structure):
-            _fields_ = [
-                ('basic', Basic),
-                ('io', IO),
-                ('processMemory', ctypes.c_size_t),
-                ('jobMemory', ctypes.c_size_t),
-                ('peakProcess', ctypes.c_size_t),
-                ('peakJob', ctypes.c_size_t),
-            ]
-
-        k = ctypes.WinDLL('kernel32', use_last_error=True)
-        self.kernel = k
-        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, w.LPCWSTR]
-        k.CreateJobObjectW.restype = w.HANDLE
-        k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
-        k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
-        k.CloseHandle.argtypes = [w.HANDLE]
-        handle = k.CreateJobObjectW(None, None)
-        limits = Limits()
-        limits.basic.flags = 0x2000
-        if memory_mib:
-            limits.basic.flags |= 0x200
-            limits.jobMemory = memory_mib * 1024 * 1024
-        if (
-            not handle
-            or not k.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits))
-            or not k.AssignProcessToJobObject(handle, int(child._handle))
-        ):
-            if handle:
-                k.CloseHandle(handle)
-            child.kill()
-            child.wait()
-            raise OSError('Cannot establish workflow worker lifetime boundary')
-        self.handle = handle
-
-    def close(self):
-        if self.handle:
-            self.kernel.CloseHandle(self.handle)
-            self.handle = None
-        elif os.name != 'nt':
-            import signal
-
-            try:
-                os.killpg(self.child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
 
 def execute(job, host, project, timeout, cancel=None, cache_mode='auto'):

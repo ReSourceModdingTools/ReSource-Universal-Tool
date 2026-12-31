@@ -339,7 +339,8 @@ static partial class StudioCompiler
             names.Add(attachment.Name);
             int bone = Array.FindIndex(asset.Bones,
                 item => item.Name.Equals(attachment.Bone, StringComparison.OrdinalIgnoreCase));
-            if (bone < 0) throw new FormatException("Attachment references an absent bone.");
+            if (bone < 0) throw new FormatException(
+                $"$attachment {attachment.Name} is on bone {attachment.Bone}, which the model does not have.");
             NativeArray(attachment.Matrix, 12); int row = table + stride * i;
             integer(row, text(attachment.Name) - row); integer(row + 4, attachment.Flags); integer(row + 8, bone);
             for (int j = 0; j < 12; j++) scalar(row + 12 + j * 4, attachment.Matrix[j]);

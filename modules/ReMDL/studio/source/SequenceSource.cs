@@ -423,6 +423,9 @@ static partial class StudioCompiler
                         for (; (count < 0 || count > 0) && OnLine(); count--) i++;
                         break;
                     }
+                    if (!File.Exists(clip))
+                        throw new FormatException(
+                            $"{owner}: {fields[i]} is neither an option nor a file. The file would be {clip}.");
                     paths.Add(clip);
                     sources.Add(null);
                     break;

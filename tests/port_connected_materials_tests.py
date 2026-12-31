@@ -136,8 +136,9 @@ class Connected(unittest.TestCase):
         return found.get('parameters') if found['supported'] else None
 
     def test_an_image_of_a_panel_keeps_its_opacity_and_cutoff(self):
-        self.assertEqual(self.panel(), {'SINGLE_PANEL': 1, 'opacity': 1})
-        self.assertEqual(self.panel('"$alpha" "0"'), {'SINGLE_PANEL': 1, 'opacity': 0})
+        plain = {'PANEL_LAYERS': 1, 'SINGLE_PANEL': 1, 'opacity': 1}
+        self.assertEqual(self.panel(), plain)
+        self.assertEqual(self.panel('"$alpha" "0"'), {**plain, 'opacity': 0})
         self.assertEqual(self.panel('"$alphatest" "1"', '"$alphatestreference" "0.1"')['ALPHA_TEST'], 0.1)
         self.assertIsNone(self.panel('"$additive" "1"', '"$bumpmap" "vgui/other"'))
 
@@ -145,9 +146,28 @@ class Connected(unittest.TestCase):
         turn = '"TextureTransform"\n{\n"rotateVar" "$angle"\n"%s" "$mark"\n"resultVar" "$basetexturetransform"\n}\n'
         steps = '"$angle" "0"\n"Proxies"\n{\n"LinearRamp"\n{\n"rate" "90"\n"initialValue" "0"\n"resultVar" "$angle"\n}\n%s}'
         found = self.panel(steps % turn.replace('"%s" "$mark"\n', ''))
-        self.assertEqual(found['TURNING_PANEL'], 1)
-        self.assertTrue(found['visual_program'])
+        self.assertEqual(found['MOVED_0'], 1)
+        self.assertIn('LAYER1_ROTATION', found['visual_program']['outputs'])
         self.assertIsNone(self.panel(steps % (turn % 'translateVar')))
+
+    def test_a_panel_draws_every_blend_and_tint_of_its_material(self):
+        def found(shader, *lines):
+            text = f'"{shader}"\n{{\n"$basetexture" "vgui/mark"\n' + '\n'.join(lines) + '\n}\n'
+            return port_materials.inspect_material(self.vmt('vgui/mark', text), self.root, draw_family='rgdu')
+
+        light = found('Basic', '"$additive" "1"', '"$vertexcolor" "1"', '"$vertexalpha" "1"', '"$surfaceprop" "default"')
+        self.assertEqual(light['template'], 'vgui/damageindicator_3d')
+        self.assertEqual(light['parameters'], {'PANEL_LAYERS': 1, 'SINGLE_PANEL': 1, 'opacity': 1})
+        plain = found('Basic', '"$translucent" "1"', '"$additive" "0"', '"$color" "[2 1 1]"')
+        self.assertEqual(plain['template'], 'vgui/btn_bg_over')
+        self.assertEqual({key: plain['parameters'].get(key) for key in ('NO_VERTEX_COLOR', 'NO_VERTEX_ALPHA', 'tint', 'SOLID')},
+                         {'NO_VERTEX_COLOR': 1, 'NO_VERTEX_ALPHA': 1, 'tint': [2, 1, 1], 'SOLID': None})
+        self.assertEqual(found('Basic', '"$alphatest" "1"')['parameters']['SOLID'], 1)
+        strip = found('UnlitTwoTexture', '"$texture2" "dev/noise"', '"$additive" "1"', '"$speed" "-2"', '"Proxies"\n{',
+                      '"AnimatedTexture"\n{\n"animatedTextureVar" "$texture2"\n"animatedTextureFrameNumVar" "$frame2"\n"animatedTextureFrameRate" "30"\n}',
+                      '"TextureScroll"\n{\n"textureScrollVar" "$basetexturetransform"\n"textureScrollRate" "$speed"\n"textureScrollAngle" "0"\n}\n}')
+        self.assertEqual((strip['parameters']['FRAME_RATE_1'], strip['parameters']['MOVED_0']), (30, 1))
+        self.assertEqual(strip['parameters']['visual_program']['instructions'][0], ('linearramp', [-2, 0]))
 
     def test_a_texture_comes_from_the_game_of_its_material(self):
         first, second = self.root / 'first', self.root / 'second'

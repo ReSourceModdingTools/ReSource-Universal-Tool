@@ -474,8 +474,8 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
 
         from port_vmt_vgui import is_panel_image
 
-        if draw_family == 'rgdu' and (is_panel_image(parsed) or parsed['shader'] not in {'basic', *LIT_SHADERS}):
-            from port_vmt_vgui import APPROXIMATION as VGUI_APPROXIMATION, IMAGE_NOTE, SCRIPT_UV_CONTRACT, inspect_vgui
+        if draw_family == 'rgdu' and (is_panel_image(parsed) or parsed['shader'] not in LIT_SHADERS):
+            from port_vmt_vgui import APPROXIMATION as VGUI_APPROXIMATION, IMAGE_NOTE, SCRIPT_UV_CONTRACT, inspect_vgui, is_additive
 
             _check(policy == 'compatible', 'Strict material policy requires original VGUI composite pixel equivalence.')
             parameters = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
@@ -486,7 +486,7 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
                 draw_family=draw_family,
                 notes=[IMAGE_NOTE if is_panel_image(parsed) else VGUI_APPROXIMATION],
                 required_texture_refs=_references(parsed),
-                template='vgui/damageindicator_3d' if parsed['values'].get('$additive') == '1' else 'vgui/btn_bg_over',
+                template='vgui/damageindicator_3d' if is_additive(parsed) else 'vgui/btn_bg_over',
             )
             if isinstance(parameters, dict) and parameters.get('SCRIPT_UV'):
                 result['runtime_proxy_contract'] = SCRIPT_UV_CONTRACT

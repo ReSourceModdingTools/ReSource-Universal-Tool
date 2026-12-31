@@ -110,6 +110,7 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 {"jobs": {"tool": "port", "log": 40}}
 {"dialogs": true}
 {"threads": true}
+{"file_calls": true}
 {"clipboard": "text that Ctrl+V pastes"}
 {"size": [1280, 720]}
 {"picture": "result"}
@@ -135,6 +136,7 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 | `run` | RUT's own command line with the workspace of the run, to judge a result. `exit`: the expected code |
 | `close` | the close button. When RUT asks something first, the next step answers it and `{"wait": {"closed": true}}` waits for the end |
 | `threads` | how many threads RUT has now and which code each of them runs |
+| `file_calls` | the first one starts the count. Each later one lists the functions of RUT's window thread that waited for a file or folder since the one before, in about milliseconds. A page that stands still must list nothing |
 | `dialogs` | the open dialogs, and the files, folders and links RUT gave to Windows to open. They are noted, never opened |
 
 ## Dialogs in RUT's code

@@ -1663,6 +1663,7 @@ void module_step(const Value &v)
     throw Fail("no module is called '" + name + "': " + all);
 }
 void tell_threads(Value &to, Json &json);
+void tell_file_calls(Value &to, Json &json);
 void do_step(const Value &step, Json &json)
 {
     const auto has = [&](const char *key) { return member(step, key); };
@@ -1791,6 +1792,8 @@ void do_step(const Value &step, Json &json)
         put(json, "dialogs", std::move(v2), json);
         put(json, "opened", std::move(o), json);
     }
+    else if (has("file_calls"))
+        tell_file_calls(json, json);
     else if (has("threads"))
         tell_threads(json, json);
     else if (const auto *picture = has("picture"))
@@ -1821,6 +1824,24 @@ std::mutex stall_lock; // also: 1 user of dbghelp at a time
 std::vector<Stall> stalls;
 HANDLE shell_thread = nullptr;
 
+// Where the window thread was seen waiting for a file or folder, by RUT's own functions, since the last file_calls step.
+std::map<std::vector<DWORD64>, unsigned> file_waits; // stall_lock held
+std::atomic<bool> watch_files{false};
+bool waits_for_file(const std::vector<DWORD64> &pcs)
+{
+    // The system call is the innermost function; its name tells what it waits for.
+    static std::map<DWORD64, bool> known;
+    if (pcs.empty())
+        return false;
+    const auto [it, fresh] = known.try_emplace(pcs.front(), false);
+    if (fresh)
+    {
+        const auto name = stack_sample::place(pcs.front()).name;
+        for (const auto *part : {"File", "Directory", "Section"})
+            it->second |= (name.starts_with("Zw") || name.starts_with("Nt")) && name.find(part) != std::string::npos;
+    }
+    return it->second;
+}
 void watch_window()
 {
     std::vector<DWORD64> pcs;
@@ -1850,7 +1871,14 @@ void watch_window()
     };
     for (;;)
     {
-        std::this_thread::sleep_for(kLook);
+        std::this_thread::sleep_for(watch_files ? std::chrono::milliseconds(1) : kLook);
+        if (watch_files)
+        {
+            stack_sample::take(shell_thread, pcs);
+            const std::lock_guard hold(stall_lock);
+            if (waits_for_file(pcs))
+                ++file_waits[pcs];
+        }
         unsigned long long now;
         {
             const std::lock_guard hold(lock);
@@ -1905,6 +1933,29 @@ void tell_stalls(Value &to, Json &json)
     stalls.clear();
 }
 // Every thread of RUT, counted by the code it runs.
+void tell_file_calls(Value &to, Json &json)
+{
+    const std::lock_guard hold(stall_lock);
+    if (!watch_files)
+        stack_sample::load_names();
+    watch_files = true;
+    std::map<std::string, unsigned> by_code;
+    for (const auto &[pcs, n] : file_waits)
+    {
+        std::string ours;
+        int named = 0;
+        for (const auto pc : pcs)
+            if (const auto p = stack_sample::place(pc); p.ours && !p.name.starts_with("std::") &&
+                                                        !p.name.starts_with("__std") && named++ < 5)
+                ours += (ours.empty() ? "" : " < ") + p.name;
+        by_code[ours] += n;
+    }
+    file_waits.clear();
+    Value by(rapidjson::kObjectType);
+    for (const auto &[what, n] : by_code)
+        by.AddMember(Value(what.c_str(), json.GetAllocator()), Value(n), json.GetAllocator());
+    put(to, "file_calls_ms", std::move(by), json);
+}
 void tell_threads(Value &to, Json &json)
 {
     const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);

@@ -31,6 +31,12 @@ def number(value):
     return value if isinstance(value, int) else int(value, 0)
 
 
+def has_texture(metadata, slot):
+    """A texture is named by its route or by its number; 0 is none."""
+    value = (metadata.get('$textures') or {}).get(str(slot)) or 0
+    return value.endswith('.rpak') or bool(number(value)) if isinstance(value, str) else bool(value)
+
+
 def camo_slot(metadata):
     """The texture slot the game puts a camo in: the material's detail texture. Its number differs per shader type."""
     slots = [int(slot) for slot, role in (metadata.get('$textureTypes') or {}).items() if role == 'detailTexture']
@@ -363,7 +369,7 @@ def check(entries, assets):
                 shaders[shader] = shader_slots.pixel_textures(files['shds'][shader][1]).get(SLOT)
             if not shaders[shader] or not shaders[shader][1]:
                 problems.append(f'{data.get("name")}: slot {SLOT} of the shader is not a plain texture')
-            elif not number((data.get('$textures') or {}).get(str(SLOT)) or 0):
+            elif not has_texture(data, SLOT):
                 problems.append(f'{data.get("name")}: no texture of its own in slot {SLOT}, for no camo')
     for route, source in files['txls'].values():
         if route.startswith(LISTS):

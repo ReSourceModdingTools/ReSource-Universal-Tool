@@ -2,7 +2,12 @@
 
 import math
 import struct
+import sys
 from fractions import Fraction
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+from vtf_mips import drawn_mips  # noqa: E402
 
 
 def held_slots(times, duration):
@@ -127,7 +132,7 @@ def create_sheet(data, *, formats=(8, 13, 15), allow_loop=False, allow_timing=Fa
         offset += size
     offsets.reverse()
     # Stop before a source block would contain multiple cells.
-    dds_mips = min(mip_count, min(tile_width, tile_height).bit_length() - (block_width.bit_length() - 1))
+    dds_mips = min(drawn_mips(flags, mip_count), min(tile_width, tile_height).bit_length() - (block_width.bit_length() - 1))
     mip_flags = 0x20000 if dds_mips > 1 else 0
     mip_caps = 0x400008 if dds_mips > 1 else 0
     image_flags = 0x81007 if block_width == 4 else 0x100F

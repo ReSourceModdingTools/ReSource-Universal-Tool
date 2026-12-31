@@ -18,6 +18,7 @@ from pcf_to_efct import compile_header, load_root_profile
 from particle_atlas_sheet import convert_sheet, create_atlas_sheet
 from particle_vmt import card_channels, drawn_as, parse_spritecard, read_particle_vmt
 from research_argv import command
+from vtf_mips import NOMIP
 
 
 class Materials(unittest.TestCase):
@@ -159,7 +160,7 @@ class Forms(Materials):
             self.assertEqual({'COLOR_FROM_ALPHA': from_alpha, 'ALPHA_IN_RED': False}, card_channels(from_alpha, False, True))
 
 
-def sheet_vtf(times, cells):
+def sheet_vtf(times, cells, mips=1, flags=0):
     """An 8x4 A8 VTF 7.5 with 1 sequence: the frame of cell 0 is the left half, that of cell 1 the right."""
     frames = b''.join(
         struct.pack('<17f', time, (4 * cell + 0.5) / 8, 0.5 / 4, (4 * cell + 3.5) / 8, 3.5 / 4, *[0.0] * 12)
@@ -167,9 +168,9 @@ def sheet_vtf(times, cells):
     )
     sheet = struct.pack('<IIIf', 0, 1, len(times), sum(times)) + frames
     sheet = struct.pack('<3I', len(sheet) + 8, 1, 1) + sheet
-    data = bytearray(96) + sheet + bytes(range(32))
-    struct.pack_into('<4sIIIHHIH', data, 0, b'VTF\0', 7, 5, 96, 8, 4, 0, 1)
-    struct.pack_into('<IB', data, 52, 8, 1)
+    data = bytearray(96) + sheet + bytes(sum((8 >> i) * (4 >> i) for i in range(1, mips))) + bytes(range(32))
+    struct.pack_into('<4sIIIHHIH', data, 0, b'VTF\0', 7, 5, 96, 8, 4, flags, 1)
+    struct.pack_into('<IB', data, 52, 8, mips)
     struct.pack_into('<HxxxI', data, 63, 1, 2)
     struct.pack_into('<3sBI3sBI', data, 80, b'\x10\0\0', 0, 96, b'\x30\0\0', 0, 96 + len(sheet))
     return bytes(data)
@@ -182,6 +183,14 @@ class Sheets(unittest.TestCase):
                 txan = make(sheet_vtf(times, (0, 1)))[1]
                 start, count, span, _, _ = struct.unpack_from('<HHfHH', txan, 16)
                 self.assertEqual((start, count, span, list(txan[28:])), (0, len(slots), sum(times), slots), (times, make))
+
+    def test_a_sheet_the_game_draws_without_mips_gets_none(self):
+        for make, pixels in ((convert_sheet, 32), (create_atlas_sheet, 64)):
+            for flags, mips in ((0, 3), (NOMIP, 1)):
+                dds = make(sheet_vtf((1, 1), (0, 1), 3, flags))[0]
+                self.assertEqual(struct.unpack_from('<I', dds, 28)[0], mips)
+                if flags:
+                    self.assertEqual(len(dds) - 148, pixels)
 
 
 class Refusals(Materials):

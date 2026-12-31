@@ -12,6 +12,7 @@ sys.path[:0] = [str(p) for p in (ROOT / 'tests', ROOT / 'app/scripts', ROOT / 'f
 
 import port_vtf_atlas  # noqa: E402
 from vtf_images_tests import vtf  # noqa: E402
+from vtf_mips import NOMIP  # noqa: E402
 
 PARAMETERS = dict(
     animation_fps=10, scroll_rate=0, scroll_angle=0, scroll_scale=1, noise_min=1, noise_max=1, layer_alpha=(1, 1),
@@ -40,6 +41,11 @@ class Layers(unittest.TestCase):
             self.assertEqual(struct.unpack_from('<5I', dds, 128), (dxgi, 3, 0, 3, 0))
             self.assertEqual(struct.unpack_from('<I', dds, 28)[0], 5)
             self.assertEqual(dds[148:], b''.join(images[frame, 0, 0, mip] for frame in range(3) for mip in range(5)))
+
+    def test_a_texture_the_game_draws_without_mips_keeps_the_largest(self):
+        layout, dds, images = self.build(13, 16, 8, 5, frames=3, flags=NOMIP)
+        self.assertEqual((layout['atlas_mip_count'], struct.unpack_from('<I', dds, 28)[0]), (1, 1))
+        self.assertEqual(dds[148:], b''.join(images[frame, 0, 0, 0] for frame in range(3)))
 
     def test_a_size_without_whole_blocks_is_decoded(self):
         layout, dds, _ = self.build(13, 6, 6, 3, frames=2)

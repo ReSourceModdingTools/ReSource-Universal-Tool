@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+from vtf_mips import drawn_mips  # noqa: E402
 from particle_sheet import create_sheet, held_slots  # noqa: E402
 
 FORMATS = {8: (61, 1, 1), 13: (72, 8, 4), 15: (78, 16, 4)}
@@ -134,7 +135,8 @@ def _atlas_sheet(data, *, layered):
     for size in reversed(sizes):
         levels.append(data[offset : offset + size])
         offset += size
-    pixels = b''.join(reversed(levels))
+    mips = drawn_mips(flags, mips)
+    pixels = b''.join(reversed(levels[-mips:]))
     image_flags = 0x81007 if block_width == 4 else 0x100F
     pitch = sizes[0] if block_width == 4 else width
     mip_flags = 0x20000 if mips > 1 else 0

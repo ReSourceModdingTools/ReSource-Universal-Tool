@@ -192,6 +192,11 @@ class Port(unittest.TestCase):
         self.assertEqual((len(report['patterns']), report['models']), (5, [{'model': 'mdl/gun.rmdl', 'camoRows': [1]}]))
         port_camos.check(data['files'], data['assetsDir'])
 
+    def test_a_texture_is_named_by_its_route_or_its_number(self):
+        for value, there in (('texture/resource_shared/26.rpak', True), ('0x26', True), (38, True), ('0x0', False), (0, False), (None, False)):
+            self.assertEqual(port_camos.has_texture({'$textures': {'8': value}}, 8), there, value)
+        self.assertFalse(port_camos.has_texture({}, 8))
+
     def test_a_package_with_a_wrong_camo_is_refused(self):
         out, data, _ = self.port('five', 5)
         with self.assertRaisesRegex(ValueError, 'is not in the package'):

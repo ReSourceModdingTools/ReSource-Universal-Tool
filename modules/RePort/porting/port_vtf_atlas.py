@@ -22,6 +22,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
 import rut_scratch  # noqa: E402
+from vtf_mips import drawn_mips  # noqa: E402
 
 # D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION: the largest 2D texture edge the target
 # renderer (D3D11, feature level 11) can create. Frames and atlases are bounded by
@@ -153,6 +154,7 @@ def inspect_vtf_frames(source):
         offsets[mip] = cursor
         cursor += sizes[mip] * frames
     _check(cursor == image_end, "VTF frame/mip accounting differs from the resource extent.")
+    drawn = drawn_mips(flags, mips)
     return {
         "source": str(source),
         "source_bytes": size,
@@ -165,9 +167,9 @@ def inspect_vtf_frames(source):
         "flags": flags,
         "frames": frames,
         "first_frame": first_frame,
-        "mips": mips,
-        "mip_offsets": offsets,
-        "frame_bytes": sizes,
+        "mips": drawn,
+        "mip_offsets": offsets[:drawn],
+        "frame_bytes": sizes[:drawn],
         "image_offset": image_offset,
         "image_bytes": image_bytes,
         "wrap_s": not bool(flags & 4),

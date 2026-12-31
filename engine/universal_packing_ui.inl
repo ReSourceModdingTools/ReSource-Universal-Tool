@@ -3218,7 +3218,7 @@ void draw_embedded(const fs::path &base)
 /* The manifest itself is kept between runs; files that are still being added are not in it yet. */
 bool confirm_close(HWND owner)
 {
-    if (!initialized || (pendingAdd.empty() && (!worker || workerAction == "build")) ||
+    if (!initialized || (pendingAdd.empty() && (!worker || workerAction != "add")) ||
         rsr::dialogs::message(owner, L"Files are still being added to the package. Close without them?", L"RePackage",
                               MB_YESNO | MB_ICONQUESTION) == IDYES)
         return true;
@@ -3239,6 +3239,8 @@ void shutdown()
         WaitForSingleObject(worker, 2000);
         ::rsr::ui::job_log::ended(workerId, ::rsr::ui::job_log::kCancelled);
     }
+    if (worker && workerAction == "save")
+        WaitForSingleObject(worker, 5000);
     pk_end(worker, workerJob);
     pk_end(validationProcess, validationJob);
 }

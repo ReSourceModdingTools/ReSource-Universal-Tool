@@ -3278,7 +3278,11 @@ void draw(const State &st, ID3D11Device *device)
         {
             ImGui::BeginChild(docked ? "efct-task" : "efct-inspector", {sides.second, bodyH}, 0, still);
             aside_background();
-            docked ? dock_panel(st) : inspector(st);
+            // The preview is drawn first and its buttons can close the panel in this frame.
+            if (!s.dock.empty())
+                dock_panel(st);
+            else if (!start && s.showProperties)
+                inspector(st);
             ImGui::EndChild();
         }
     }

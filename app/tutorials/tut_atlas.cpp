@@ -42,7 +42,7 @@ RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Sheets tab of ReDesign", "
         .missing(kInBar);
 
     t.step("The empty page",
-           "With no images loaded, the middle shows \"Pack a texture atlas\". \"Add images\" lets you pick files. "
+           "With no images loaded, the middle shows \"Put images on 1 sheet\". \"Add images\" lets you pick files. "
            "\"Add folder\" takes every supported image in a folder and its subfolders. You can also drop images or "
            "folders anywhere on this page.")
         .target("atlas.empty")
@@ -114,8 +114,8 @@ RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Sheets tab of ReDesign", "
         .on_state("atlas.built");
 
     t.step("The atlas canvas",
-           "The area labelled \"Atlas canvas\" shows the packed sheet, with a separate place for each icon. Move the "
-           "mouse over an icon to read its name, size and position.")
+           "The area labelled \"Sheet\" shows the packed sheet, with a separate place for each icon. Move the mouse "
+           "over an icon to read its name, size and position.")
         .need("atlas.icons_ready", kNeedIconsBuilt)
         .target("atlas.canvas")
         .missing(kInCanvas);
@@ -130,8 +130,8 @@ RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Sheets tab of ReDesign", "
         .missing(kInPreview);
 
     t.step("The status",
-           "This small label shows the state of the sheet, for example \"Not built\", \"Packing\", \"Atlas ready\", "
-           "\"Changed\" or \"Failed\". Click it to open the \"Atlas log\" with the full message.")
+           "This small label shows the state of the sheet, for example \"Not built\", \"Packing\", \"Ready\", "
+           "\"Changed\" or \"Failed\". Click it to open the \"Log\" with the full message.")
         .open("atlas.show", "none")
         .target("atlas.status")
         .focus("atlas.properties")
@@ -1350,13 +1350,13 @@ RSR_TUTORIAL("atlas.fix", "atlas", "When a build fails", "Make a build fail on p
         .missing(kInPanel);
 
     t.step("Dismiss the message",
-           "\"Dismiss error\" clears the message and the \"Failed\" status. It does not repair anything, so the next "
+           "\"Clear the message\" removes the message and the \"Failed\" status. It does not repair anything, so the next "
            "build fails again until you fix the cause.")
         .open("atlas.show", "log")
         .target("atlas.log.dismiss")
         .focus("atlas.panel")
-        .action("Click \"Dismiss error\".")
-        .missing("\"Dismiss error\" is in the Atlas log. It is only shown while there is an error.")
+        .action("Click \"Clear the message\".")
+        .missing("\"Clear the message\" is in the log. It is only shown while there is an error.")
         .on_state("atlas.no_error")
         .press("atlas.log.dismiss");
 

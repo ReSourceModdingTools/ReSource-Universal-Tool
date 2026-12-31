@@ -575,7 +575,7 @@ Make a build fail on purpose 3 times and repair it.
 3. **Build it.** Click "Build preview". This build will fail.
 4. **Read the log.** Click the status label. The status says "Failed". The log explains why.
 5. **The reason.** The message says "2 images have the name" and names the image. The game finds images by name, so 2 images cannot share 1 name.
-6. **Dismiss the message.** Click "Dismiss error". "Dismiss error" clears the message and the "Failed" status. It does not repair anything, so the next build fails again until you fix the cause.
+6. **Dismiss the message.** Click "Clear the message". "Clear the message" removes the message and the "Failed" status. It does not repair anything, so the next build fails again until you fix the cause.
 7. **Repair it.** Type another name, for example `icon_star_b`. The second star is selected. It needs its own name.
 8. **Build again.** Click "Build preview". Every name is now used only once.
 9. **A sheet that is too small.** Click "128 x 128". Next, choose a size that is too small for these icons.

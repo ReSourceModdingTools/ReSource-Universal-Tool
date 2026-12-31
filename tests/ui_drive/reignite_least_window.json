@@ -1,5 +1,5 @@
 {
-  "about": "ReIgnite in the smallest window RUT allows, module ribbon collapsed: the preview tools, and the bench are reached",
+  "about": "ReIgnite in the smallest window RUT allows, module ribbon collapsed: the preview tools, the time row and each of the 3 panes are reached",
   "steps": [
     {"find": {"files": "${game}/paks/Win64/*.rpak", "pick": "smallest", "holds": "efct", "as": "pack"}},
     {"module": "ReIgnite"},
@@ -18,12 +18,23 @@
     {"wait": {"enabled": {"id": "reignite.button.play"}}},
     {"size": [640, 400]},
     {"click": {"tip": "Collapse module ribbon"}},
-    {"click": {"id": "reignite.button.fly"}},
-    {"click": {"id": "reignite.button.orbit"}},
-    {"click": {"id": "kit.header_menu.View"}},
+    {"click": {"id": "kit.header_menu.Menu"}},
+    {"click": {"label": "View"}},
+    {"click": {"label": "Fly camera"}},
+    {"click": {"id": "kit.header_menu.Menu"}},
+    {"click": {"label": "View"}},
+    {"click": {"label": "Orbit camera"}},
+    {"click": {"id": "kit.header_menu.Menu"}},
+    {"click": {"label": "View"}},
     {"click": {"label": "Fit camera"}},
-    {"click": {"id": "reignite.button.play"}, "picture": "bench"},
-    {"click": {"id": "reignite.button.fly"}, "picture": "tools"},
+    {"click": {"id": "reignite.button.play"}, "picture": "preview"},
+    {"click": {"id": "reignite.pane.Elements"}, "picture": "elements"},
+    {"click": {"id": "reignite.pane.Settings"}},
+    {"click": {"id": "reignite.go.operators"}, "picture": "operators"},
+    {"click": {"id": "reignite.pane.Preview"}},
+    {"click": {"id": "reignite.button.Look"}},
+    {"wait": {"widget": {"id": "reignite.button.close"}}, "name": "a panel brings its pane to the front", "picture": "look"},
+    {"click": {"id": "reignite.button.close"}},
     {"close": true}
   ]
 }

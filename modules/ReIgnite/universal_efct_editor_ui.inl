@@ -2498,6 +2498,7 @@ void pane_tabs(float h)
         ImGui::PushID("pane");
         if (area(names[i], a, b))
             s.tightPane = i;
+        RSR_TUT_TARGET_N("reignite.pane.", names[i]);
         ImGui::PopID();
         const bool on = s.tightPane == i, over = hovered();
         if (on || over)

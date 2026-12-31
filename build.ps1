@@ -340,6 +340,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Command catalog generation failed.' }
 if ($SelfTest) {
     & python -B (Join-Path $PSScriptRoot 'tests/dialog_calls_tests.py')
     if ($LASTEXITCODE -ne 0) { throw 'A Windows dialog is opened outside foundation/dialogs.hpp.' }
+    & python -B (Join-Path $PSScriptRoot 'tests/reignite_operator_layout_tests.py')
+    if ($LASTEXITCODE -ne 0) { throw 'A ReIgnite operator has no group or friendly name data that fits the format.' }
     & python -B (Join-Path $PSScriptRoot 'tests/package_edit_tests.py') (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Changing a finished package failed its test.' }
     & python -B (Join-Path $PSScriptRoot 'tests/package_save_tests.py') $OutputExe (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')

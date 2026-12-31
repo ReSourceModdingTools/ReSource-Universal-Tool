@@ -16,6 +16,7 @@ import ai_data  # noqa: E402
 import npc_mods  # noqa: E402
 import port_camos  # noqa: E402
 import rui_hud  # noqa: E402
+import runtime_skins  # noqa: E402
 import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
 import titan_impacts  # noqa: E402
@@ -102,9 +103,9 @@ def voice_lines(job, tools, root, common, rows):
 
 
 def nose_arts(entries, routes):
-    """[(converted model, how many nose arts it has)] from the list of the source game with the skins of its models."""
-    counts = {route: len(entries.get(PurePosixPath(model.replace('\\', '/')).name.casefold(), {}).get('decals') or ()) for model, route in routes.items()}
-    return sorted((route, count) for route, count in counts.items() if count)
+    """[(converted model, the skin mods of its nose arts)] from the list of the source game with the skins of its models."""
+    mods = {route: runtime_skins.decal_mods(entries.get(PurePosixPath(model.replace('\\', '/')).name.casefold(), {})) for model, route in routes.items()}
+    return sorted((route, names) for route, names in mods.items() if names)
 
 
 def npc_types(job, folder, files, classes, routes, label, landing):

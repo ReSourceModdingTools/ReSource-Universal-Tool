@@ -391,9 +391,9 @@ class OlderGame(unittest.TestCase):
             self.assertIn(line, text)
         self.assertIn('row.title = "#old_one"', text)
 
-    def test_the_data_script_knows_how_many_nose_arts_a_model_has(self):
-        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], [('mdl/a.rmdl', 30)])
-        self.assertIn('int function ResourceTF2TitanData_NoseArts( asset model )\n{\n\tif ( model == $"mdl/a.rmdl" )\n\t\treturn 30\n\treturn 0\n}', text)
+    def test_the_data_script_knows_names_the_nose_arts_of_a_model(self):
+        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], [('mdl/a.rmdl', ['v00/a', 'v01/a'])])
+        self.assertIn('array<string> function ResourceTF2TitanData_NoseArts( asset model )\n{\n\tif ( model == $"mdl/a.rmdl" )\n\t\treturn [ "v00/a", "v01/a" ]\n\treturn []\n}', text)
 
     def test_the_impact_tables_of_a_landing_are_loaded(self):
         text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], impacts=['resource/tf2/landing_a'])

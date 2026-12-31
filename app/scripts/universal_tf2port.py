@@ -1258,9 +1258,15 @@ def check_effects(paks, game=None, report=lambda text: None):
 
 
 def check_loading(paks, game=None, report=lambda text: None):
-    """Refuse paks, in load order, that crash the game (effects, see check_effects) or hang it when it closes (image names)."""
+    """Refuse paks, in load order, that crash the game (effects, see check_effects) or hang it: when it closes (image names)
+    or while it loads (skin mods)."""
     rows = check_effects(paks, game, report)
     from atlas_names import check
+    from port_packages import doubled_skin_mods
+
+    if doubled := doubled_skin_mods(paks):
+        raise ValueError('These materials replace the same one for the same skin mod, which hangs the game: ' + ', '.join(
+            f'0x{material:016x} in {pak.name} and 0x{other:016x} in {first.name}' for pak, material, first, other in doubled))
 
     check([p for p in paks if any(row['type'] == 'uimg' for row in Tools().list([p]))], rut_paths.HOST)
     return rows

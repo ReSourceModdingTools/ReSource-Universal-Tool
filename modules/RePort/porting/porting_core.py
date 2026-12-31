@@ -1599,6 +1599,10 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
         'streamFileOptional': f'paks/Win64/{name}.opt.starpak',
         'files': sorted(deduplicated, key=lambda e: manifest_core.ORDER.get(e['_type'], 999)),
     }
+    if decals := [row for data, _ in prepared for row in data.get('decals', ())]:
+        import runtime_skins
+
+        runtime_skins.link_decals(result, decals)
     path = destination / 'build.json'
     path.write_text(json.dumps(result, indent=2), encoding='utf-8')
     if camo_lists:
@@ -2694,7 +2698,13 @@ def run_port(rows, options, emit=None, cancel=None):
         import model_states
         import runtime_skins
 
-        runtime_skins.link_decals(data, [row for linked in report.get('material_links', ()) for row in linked.get('decals', ())])
+        decals = [row for linked in report.get('material_links', ()) for row in linked.get('decals', ())]
+        if decals and options.get('merged_later'):
+            # Another project of the merge can hold the same material with no model that wears it as a decal.
+            data['decals'] = decals
+            manifest.write_text(json.dumps(data, indent=2), encoding='utf-8')
+        else:
+            runtime_skins.link_decals(data, decals)
         report['weak_spot_models'] = model_states.add(run, manifest, data)
         report['camos'] = port_camos.convert_graph(
             manifest,

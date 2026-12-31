@@ -391,7 +391,10 @@ std::vector<Cell> element_cells(int d, int e, bool name)
                          auto &el = field();
                          if (drag_text("##max", grouped(std::size_t(el.maximum_particles)), at, w, 25 * sc(), saira(21), kInk,
                                        [&](const char *id) {
-                                           return ImGui::DragScalar(id, ImGuiDataType_U32, &el.maximum_particles, 1.f);
+                                           // A signed 32-bit number in the file, so -1 is refused and not a count of 4 billion.
+                                           const std::int32_t least = 0, most = std::numeric_limits<std::int32_t>::max();
+                                           return ImGui::DragScalar(id, ImGuiDataType_S32, &el.maximum_particles, 1.f, &least,
+                                                                    &most, nullptr, ImGuiSliderFlags_AlwaysClamp);
                                        }))
                              live_change("Edit Max particles");
                          done("Max particles");
@@ -1470,6 +1473,7 @@ void add_operator_sheet()
     input("##filter", "Search operators", &s.paletteFilter, {left, at.y}, w, ImGui::IsWindowAppearing(), true);
     RSR_TUT_TARGET("reignite.palette_filter");
     float y = at.y + 44 * u;
+    const auto found = [&s](const ee::OperatorSchema &o) { return s.paletteFilter.empty() || matches(o.name, s.paletteFilter); };
     if (sc_)
     {
         const float tw = (w - 12 * u) / 3;
@@ -1484,7 +1488,8 @@ void add_operator_sheet()
             ImGui::PopID();
             fill(a, b, on ? kGroupColors[g] : hovered() ? rgb(0x383c44) : kField);
             fill(a, {b.x, a.y + 6 * u}, kGroupColors[g]);
-            const auto count = grouped(sc_->in_group(g).size());
+            const auto of_group = sc_->in_group(g);
+            const auto count = grouped(std::size_t(std::ranges::count_if(of_group, [&](const auto *o) { return found(*o); })));
             text_within(on ? semi(17) : body(17), {a.x + 10 * u, a.y + 6 * u}, 46 * u, b.x - 14 * u - width(saira(17), count),
                         on ? kInk : kText, ee::kGroupNames[g]);
             text_right(saira(17), b.x - 10 * u, a.y + 6 * u, 46 * u, on ? kInk : kText, count);
@@ -1498,14 +1503,16 @@ void add_operator_sheet()
         RSR_TUT_TARGET_WINDOW("reignite.palette_list");
         if (!sc_)
             c->note("Operator settings are missing", "Install RUT again. " + s.schemaError, kErr);
+        std::size_t listed = 0;
         for (int g : displayGroups)
         {
             if (!sc_ || (s.paletteGroup >= 0 && s.paletteGroup != g))
                 continue;
             for (const auto *o : sc_->in_group(g))
             {
-                if (!s.paletteFilter.empty() && !matches(o->name, s.paletteFilter))
+                if (!found(*o))
                     continue;
+                ++listed;
                 const ImVec2 a = c->p, b{a.x + c->w, a.y + 36 * u};
                 if (!ImGui::IsRectVisible(a, b))
                 {
@@ -1545,6 +1552,8 @@ void add_operator_sheet()
                 ImGui::PopID();
             }
         }
+        if (sc_ && !listed)
+            c->lines("No operator found.");
     }
     const std::string add = "Add to " + el.name;
     const int hit = action_bar({{add.c_str(), chosen != nullptr, true}, {"Close"}});

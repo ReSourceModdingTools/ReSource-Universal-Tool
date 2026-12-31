@@ -1063,7 +1063,9 @@ std::vector<Issue> validate(const EfctDefinition &d)
         const auto maximum = e.maximum_particles, initial = e.initial_particles;
         if (!maximum)
             out.push_back({2, ei, -1, -1, "Max particles is 0. Set it to 1 or more"});
-        if (maximum > 5000 && maximum <= 0x7fffffffu)
+        else if (maximum > 0x7fffffffu)
+            out.push_back({2, ei, -1, -1, "Max particles is fewer than 0. Set it to 1 or more"});
+        else if (maximum > 5000)
             out.push_back({1, ei, -1, -1, "The game uses at most 5000 particles for each element"});
         if (initial > 0x7fffffffu)
             out.push_back({2, ei, -1, -1, "The particles at the start are fewer than 0. Set them to 0 or more"});

@@ -410,6 +410,16 @@ void test_efct_edit()
           "initial particles header view");
     for (const auto &issue : validate(d))
         check(issue.severity < 2, "validate: " + issue.text);
+    for (const auto &[count, severity] : {std::pair{0u, 2}, {0xffffffffu, 2}, {5001u, 1}, {5000u, 0}})
+    {
+        auto counted = d;
+        counted.elements[0].maximum_particles = count;
+        int most = 0;
+        for (const auto &issue : validate(counted))
+            if (issue.element == 0 && issue.text.find("particles") != std::string::npos && issue.severity > most)
+                most = issue.severity;
+        check(most == severity, "issue for the max particles " + std::to_string(count));
+    }
     test_history(d);
     test_child_target();
     test_duplicate();

@@ -1332,6 +1332,11 @@ std::vector<std::string> misfits(const Screen &s, const std::vector<Item> &moved
             ImRect both = a.rect;
             if (a.window != b.window || a.text == b.text || !both.Overlaps(b.rect))
                 continue;
+            // A match drawn again in another colour, on its own letters.
+            ImRect whole = a.rect;
+            whole.Expand(1.5f);
+            if (whole.Contains(b.rect) && std::abs(a.rect.Min.y - b.rect.Min.y) < 1.5f && contains_text(a.text, b.text))
+                continue;
             both.ClipWith(b.rect);
             if (both.GetWidth() > 3 && both.GetHeight() > .35f * std::min(a.rect.GetHeight(), b.rect.GetHeight()))
                 out.push_back("'" + a.text + "' and '" + b.text + "' are drawn over each other" + place(b));

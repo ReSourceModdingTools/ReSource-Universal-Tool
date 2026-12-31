@@ -1065,6 +1065,9 @@ ID3D11ShaderResourceView *hero_canvas(ID3D11Device *device, unsigned width, unsi
     }
     try
     {
+        // It burns again once hardly any light is left, not after a dark stage.
+        if (const auto dark = q.showcase->shown.front().peak.dark; dark > 0 && scene_view_status(q.hero).time > dark)
+            restart_scene_view(q.hero);
         return render_scene_canvas(q.hero, width, height);
     }
     catch (const std::exception &e)

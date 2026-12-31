@@ -39,9 +39,14 @@ EffectPeak effect_peak(const EfctProgram &program)
 {
     EffectPeak out;
     std::vector<std::pair<double, std::size_t>> counts;
+    std::vector<double> lights;
     for (const double t : efct_sample_times(program))
     {
-        counts.push_back({t, sample_efct(program, t).particles.size()});
+        const auto sample = sample_efct(program, t);
+        counts.push_back({t, sample.particles.size()});
+        lights.push_back(0);
+        for (const auto &p : sample.particles)
+            lights.back() += light(p);
         if (counts.back().second > out.particles)
         {
             out.particles = counts.back().second;
@@ -55,6 +60,11 @@ EffectPeak effect_peak(const EfctProgram &program)
             out.first = std::min(out.first, t);
             out.last = std::max(out.last, t);
         }
+    const double most = lights.empty() ? 0 : *std::max_element(lights.begin(), lights.end());
+    out.dark = out.last;
+    for (std::size_t i = 0; i < counts.size(); ++i)
+        if (lights[i] > 0 && lights[i] * 10 >= most)
+            out.dark = std::max(out.last, counts[i].first);
     return out;
 }
 std::optional<EffectShot> effect_shot(const EfctProgram &program, double time, float pitch)

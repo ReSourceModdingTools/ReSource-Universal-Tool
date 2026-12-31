@@ -13,7 +13,7 @@
     {"type": {"into": "Search effects", "text": "explosion"}, "in": "editor"},
     {"wait": 1, "in": "editor"},
     {"wait": {"no_text": "Loading..."}, "in": "editor", "timeout": 20, "picture": "searched cards"},
-    {"wheel": {"on": "Search effects", "down": 6}, "in": "editor"},
+    {"wheel": {"on": {"id": "##search", "within": {"id": "rebuild.editor.panel.place"}}, "down": 6}, "in": "editor"},
     {"wait": 1, "in": "editor"},
     {"wait": {"no_text": "Loading..."}, "in": "editor", "timeout": 20, "picture": "scrolled cards"}
   ]

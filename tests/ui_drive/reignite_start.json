@@ -1,0 +1,22 @@
+{
+  "about": "ReIgnite: the start page shows a picture on the stage and on every card, on the first start and, at once, on the second",
+  "size": [1920, 1080],
+  "steps": [
+    {"module": "ReIgnite"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"wait": {"pictured": {"id": "reignite.reel.0"}}, "timeout": 30, "name": "first start: the first card", "picture": "first_card"},
+    {"wait": {"pictured": {"id": "reignite.stage", "at_least": 0.02}}, "timeout": 30, "name": "first start: the stage", "picture": "first_stage"},
+    {"wait": {"pictured": [{"id": "reignite.stage", "at_least": 0.02}, {"id": "reignite.reel.0"}, {"id": "reignite.reel.1"}, {"id": "reignite.reel.2"}, {"id": "reignite.reel.3"}, {"id": "reignite.reel.4"}, {"id": "reignite.reel.5"}]}, "timeout": 60, "name": "first start: everything", "picture": "first_all"},
+    {"wait": {"file": "${workspace}/**/effect-pictures/*.txt", "contains": "start page"}, "timeout": 60, "name": "the pictures are kept"},
+    {"wait": 1, "picture": "first_later"},
+    {"close": true},
+    {"open": {}},
+    {"module": "ReIgnite"},
+    {"wait": {"pictured": [{"id": "reignite.stage", "at_least": 0.02}, {"id": "reignite.reel.0"}, {"id": "reignite.reel.1"}, {"id": "reignite.reel.2"}, {"id": "reignite.reel.3"}, {"id": "reignite.reel.4"}, {"id": "reignite.reel.5"}]}, "timeout": 5, "name": "second start: everything", "picture": "second_all"},
+    {"wait": {"no_text": "Lighting an effect"}, "timeout": 5},
+    {"wait": 5, "picture": "second_later"},
+    {"click": {"id": "reignite.stage"}},
+    {"wait": {"enabled": {"id": "reignite.button.play"}}, "timeout": 60, "name": "the effect on the stage opens", "picture": "opened"},
+    {"close": true}
+  ]
+}

@@ -18,6 +18,7 @@ namespace rsr
 struct EffectPeak
 {
     double time = 0, first = 0, last = 0;
+    double dark = 0; // the last moment with a tenth of its brightest light, not before `last`
     std::size_t particles = 0;
 };
 EffectPeak effect_peak(const EfctProgram &program);

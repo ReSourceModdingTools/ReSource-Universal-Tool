@@ -17,6 +17,7 @@
 #include "formats/map_model_thumbnails.hpp"
 #include "rapidjson/document.h"
 #include "foundation/resource_pool.hpp"
+#include "foundation/process_lock.hpp"
 #include <wrl/client.h>
 #include "formats/atlas.hpp"
 #include "engine/scene_view.hpp"
@@ -278,6 +279,7 @@ namespace rsr { void list_rui_images(const std::filesystem::path &folder, std::o
 // Every command's own files are closed by the time it returns; flushing covers the standard streams.
 int wmain(int argc, wchar_t **argv)
 {
+    rsr::prepare_process_lock();
     const int result = run_command(argc, argv);
     rsr::job_log::close();
     std::cout.flush();

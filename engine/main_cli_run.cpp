@@ -17,6 +17,7 @@
 #include "engine/model_material.hpp"
 #include "rapidjson/document.h"
 #include "foundation/resource_pool.hpp"
+#include "foundation/process_lock.hpp"
 #include <wrl/client.h>
 #include "formats/atlas.hpp"
 #include "modules/ReDesign/camo/camo_design.hpp"
@@ -1118,6 +1119,7 @@ void self_test()
     };
     check_family("rpak", test_rpak);
     check_family("rpak-chain", test_rpak_chain);
+    check_family("process-lock", test_process_lock);
     check_family("close-questions", test_close_questions);
     check_family("stream-dedup", test_stream_dedup);
     check_family("scratch-cleanup", test_scratch);

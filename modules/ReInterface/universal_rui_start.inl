@@ -1550,8 +1550,11 @@ inline void draw_script(const Drawing &d, Pictures &)
     draw_parts(d, {{{"Decompile", ui::Icon::Download}, {"Recompile", ui::Icon::Upload}, {"Validate", ui::Icon::Check}}});
 }
 
+constexpr std::size_t kCards = 6;
+constexpr float kCardRow = 276; // from 1 row of cards to the next
+
 /* What ReInterface does, on a strip with tick marks. */
-inline Choice reel(ImVec2 a, ImVec2 b, Pictures &pictures, bool enabled)
+inline Choice reel(ImVec2 a, ImVec2 b, std::size_t columns, Pictures &pictures, bool enabled)
 {
     const float s = sc();
     Choice choice = Choice::None;
@@ -1570,7 +1573,7 @@ inline Choice reel(ImVec2 a, ImVec2 b, Pictures &pictures, bool enabled)
         Choice choice;
         void (*picture)(const Drawing &, Pictures &);
     };
-    const Card cards[] = {
+    const Card cards[kCards] = {
         {"Open any game RUI", "Browse, decompile, edit and recompile RUI from TF|2 and Apex Season 3.",
          Choice::BrowseGame, draw_browse},
         {"Make your own", "Stack shapes, text and images, and feed them named live values.", Choice::NewWidget,
@@ -1583,11 +1586,12 @@ inline Choice reel(ImVec2 a, ImVec2 b, Pictures &pictures, bool enabled)
          draw_port},
         {"Script and batch", "Compile C++ callbacks, export scripts, and rebuild whole packages.", Choice::Tools,
          draw_script}};
-    const float gap = 12 * s, count = float(std::size(cards)), w = (b.x - a.x - gap * (count + 1)) / count;
-    float x = a.x + gap;
-    for (const auto &card : cards)
+    const float gap = 12 * s, count = float(columns), w = (b.x - a.x - gap * (count + 1)) / count;
+    for (std::size_t i = 0; i < std::size(cards); ++i)
     {
-        const ImVec2 p{x, a.y + 42 * s}, q{x + w, p.y + 264 * s};
+        const auto &card = cards[i];
+        const ImVec2 p{a.x + gap + (w + gap) * float(i % columns), a.y + 42 * s + kCardRow * s * float(i / columns)},
+            q{p.x + w, p.y + 264 * s};
         const float strip = p.y + 144 * s;
         if (area(card.title, p, q, enabled))
             choice = card.choice;
@@ -1604,38 +1608,56 @@ inline Choice reel(ImVec2 a, ImVec2 b, Pictures &pictures, bool enabled)
             text(body, {p.x + 14 * s, y}, 23 * s, rgb(0xf3f4f4), line);
             y += 23 * s;
         }
-        x += w + gap;
     }
     return choice;
 }
 
 /* Fills the window it is called in. The layout is 1920 x 864; it shrinks to fit until its text would be too small to
-   read, then it scrolls. */
+   read. A narrower window then gets its lines wrapped and its cards in more rows, and scrolls down. */
 inline Choice page(Pictures &pictures, bool enabled)
 {
     const ImVec2 o = ImGui::GetCursorScreenPos(), room = ImGui::GetContentRegionAvail();
     const TextScale fit(std::clamp(std::min(room.x / (1920 * sc()), room.y / (864 * sc())), .7f, 1.f));
     const float s = sc();
-    const ImVec2 end{o.x + std::floor(std::max(room.x, 1920 * s)), o.y + std::floor(std::max(room.y, 864 * s))};
-    const float split = end.y - 348 * s;
+    const float left = o.x + 700 * s, right = o.x + std::floor(room.x) - 12 * s;
+    std::size_t columns = kCards; // as many cards side by side as fill whole rows and keep their width
+    while (columns > 1 && (kCards % columns || room.x < float(columns) * 300 * s))
+        --columns;
+    const float under = kCardRow * s * float(kCards / columns - 1);
+    const auto title = type(Face::Saira, 38), body = type(Face::Body, 19);
+    const float across = right - left - 96 * s;
+    const auto titles = wrap(title, "Build interfaces on screen and in the 3D world", across);
+    std::vector<std::string> lines;
+    for (const char *line : {"Lay an interface flat on the screen, or put it in the world on a plane or a sphere and "
+                             "attach it to an entity.",
+                             "Make a new one, or open any RUI from TF|2 or Apex Season 3, edit its layout, images, "
+                             "values and motion, and build it back."})
+        for (const auto &part : wrap(body, line, across))
+            lines.push_back(part);
+    const float head = 28 * s + 44 * s * float(titles.size()) + 26 * s * float(lines.size());
+    const float high = 740 * s + head + under;
+    const ImVec2 end{o.x + std::floor(room.x), o.y + std::floor(std::max(room.y, high))};
+    const float split = end.y - 348 * s - under;
     steel(o, {end.x, split});
     const float spare = std::max(0.f, split - o.y - 516 * s);
     Choice choice = stack({o.x + 32 * s, o.y + 56 * s + spare * .5f}, enabled);
-    const float left = o.x + 700 * s, right = end.x - 12 * s;
     ui::draw_module_icon(dl(), ui::Module::ReInterface, {left + 40 * s, o.y + 56 * s}, 80 * s, kCyan);
-    text_within(type(Face::Saira, 38), {left + 96 * s, o.y + 14 * s}, 44 * s, right, kWhite,
-                "Build interfaces on screen and in the 3D world");
-    const auto body = type(Face::Body, 19);
-    text_within(body, {left + 96 * s, o.y + 60 * s}, 26 * s, right, rgb(0xf3f4f4),
-                "Lay an interface flat on the screen, or put it in the world on a plane or a sphere and attach it to "
-                "an entity.");
-    text_within(body, {left + 96 * s, o.y + 86 * s}, 26 * s, right, rgb(0xf3f4f4),
-                "Make a new one, or open any RUI from TF|2 or Apex Season 3, edit its layout, images, values and "
-                "motion, and build it back.");
-    if (const auto placed = scene({left, o.y + 124 * s}, {right, split - 12 * s}, pictures, enabled);
+    float y = o.y + 14 * s;
+    for (const auto &line : titles)
+    {
+        text(title, {left + 96 * s, y}, 44 * s, kWhite, line);
+        y += 44 * s;
+    }
+    y += 2 * s;
+    for (const auto &line : lines)
+    {
+        text(body, {left + 96 * s, y}, 26 * s, rgb(0xf3f4f4), line);
+        y += 26 * s;
+    }
+    if (const auto placed = scene({left, o.y + head}, {right, split - 12 * s}, pictures, enabled);
         placed != Choice::None)
         choice = placed;
-    if (const auto picked = reel({o.x, split}, end, pictures, enabled); picked != Choice::None)
+    if (const auto picked = reel({o.x, split}, end, columns, pictures, enabled); picked != Choice::None)
         choice = picked;
     ImGui::SetCursorScreenPos(o);
     ImGui::Dummy({end.x - o.x, end.y - o.y});

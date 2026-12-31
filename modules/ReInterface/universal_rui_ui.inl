@@ -5662,8 +5662,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             using rui_start::Choice;
             v.startPictures.poll(device, s.python);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-            ImGui::BeginChild("start", {0, -ImGui::GetFrameHeightWithSpacing() - 6.f}, ImGuiChildFlags_None,
-                              ImGuiWindowFlags_HorizontalScrollbar);
+            ImGui::BeginChild("start", {0, -ImGui::GetFrameHeightWithSpacing() - 6.f});
             ImGui::PopStyleVar();
             const auto choice = rui_start::page(v.startPictures, !busy);
             ImGui::EndChild();

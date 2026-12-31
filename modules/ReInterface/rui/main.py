@@ -686,15 +686,16 @@ def main():
     convert = commands.add_parser(
         'convert-retail', help='Convert retail v30 layouts and callbacks to S3 v39 without widget-specific rules'
     )
-    convert.add_argument('path', type=Path, help='Retail TF|2 RUI RPAK')
+    convert.add_argument('path', metavar='FILE.rpak', type=Path, help='Retail TF|2 RUI RPAK')
     convert.add_argument(
         '--target',
+        metavar='FILE.rpak',
         type=Path,
         action='append',
         default=[],
         help='Installed S3 package to search for existing image resources',
     )
-    convert.add_argument('--callback', type=Path, help='Matching retail callback DLL; detected beside the source RPAK')
+    convert.add_argument('--callback', metavar='FILE.dll', type=Path, help='Matching retail callback DLL; detected beside the source RPAK')
     convert.add_argument(
         '--mode',
         choices=('universal', 'counterpart'),
@@ -719,47 +720,48 @@ def main():
         help='A widget that a model shows, such as the screen of a weapon; repeat for more',
     )
     convert.add_argument(
-        '--resource', type=Path, action='append', default=[], help='Additional retail image-atlas package'
+        '--resource', metavar='FILE.rpak', type=Path, action='append', default=[], help='Additional retail image-atlas package'
     )
     convert.add_argument(
-        '--target-resource', type=Path, action='append', default=[], help='Additional installed S3 atlas package'
+        '--target-resource', metavar='FILE.rpak', type=Path, action='append', default=[], help='Additional installed S3 atlas package'
     )
     convert.add_argument('--name', default='resource_retail_rui', help='Output package prefix')
-    convert.add_argument('-o', '--output', type=Path, required=True, help='New unpacked mod output folder')
+    convert.add_argument('-o', '--output', metavar='FOLDER', type=Path, required=True, help='New unpacked mod output folder')
     rsx = commands.add_parser('inspect', help='Inspect an RSX RUI layout export (.txt or .cpp)')
-    rsx.add_argument('path', type=Path)
+    rsx.add_argument('path', metavar='FILE.txt|FILE.cpp', type=Path)
     jobs = commands.add_parser('jobs', help='Check raw Season 3 v39 render-job records')
-    jobs.add_argument('path', type=Path)
+    jobs.add_argument('path', metavar='FILE', type=Path)
     jobs.add_argument('--count', type=int)
     unpack = commands.add_parser('decompile', help='Extract a classic Season 3 v39 RUI layout')
-    unpack.add_argument('path', type=Path)
-    unpack.add_argument('-o', '--output', required=True, type=Path)
+    unpack.add_argument('path', metavar='FILE.rpak', type=Path)
+    unpack.add_argument('-o', '--output', metavar='FOLDER', required=True, type=Path)
     # The worker names the decoder of the running RUT; only a direct command line needs these options.
-    unpack.add_argument('--decoder', type=Path, help=argparse.SUPPRESS)
+    unpack.add_argument('--decoder', metavar='FILE.exe', type=Path, help=argparse.SUPPRESS)
     unpack.add_argument(
-        '--reference-text', dest='rsx_text', type=Path, help='Optional independent RUI layout text argument comparison'
+        '--reference-text', metavar='FILE', dest='rsx_text', type=Path, help='Optional independent RUI layout text argument comparison'
     )
-    unpack.add_argument('--rsx-text', dest='rsx_text', type=Path, help=argparse.SUPPRESS)
+    unpack.add_argument('--rsx-text', metavar='FILE', dest='rsx_text', type=Path, help=argparse.SUPPRESS)
     unpack.add_argument('--asset', help='Native RUI name or GUID (omit for the first widget in the package)')
     widgets = commands.add_parser('list', help='List classic v39 widget names and GUIDs in an RPAK')
-    widgets.add_argument('path', type=Path)
-    widgets.add_argument('--decoder', type=Path, help=argparse.SUPPRESS)
+    widgets.add_argument('path', metavar='FILE.rpak', type=Path)
+    widgets.add_argument('--decoder', metavar='FILE.exe', type=Path, help=argparse.SUPPRESS)
     script = commands.add_parser('export-script', help='Export S3 VScript for the native project placement')
-    script.add_argument('path', type=Path, help='Native control.json')
-    script.add_argument('-o', '--output', type=Path, required=True, help='New .gnut file')
+    script.add_argument('path', metavar='FILE.json', type=Path, help='Native control.json')
+    script.add_argument('-o', '--output', metavar='NEW_FILE.gnut', type=Path, required=True, help='New .gnut file')
     callback_template = commands.add_parser(
         'export-callback-template', help='Export an S3 native C++ callback template'
     )
-    callback_template.add_argument('-o', '--output', type=Path, required=True, help='New .cpp file')
+    callback_template.add_argument('-o', '--output', metavar='NEW_FILE.cpp', type=Path, required=True, help='New .cpp file')
     pack = commands.add_parser('recompile', help='Rebuild the extracted native control as an RPAK')
-    pack.add_argument('path', type=Path, help='Native control.json')
-    pack.add_argument('-o', '--output', required=True, type=Path)
+    pack.add_argument('path', metavar='FILE.json', type=Path, help='Native control.json')
+    pack.add_argument('-o', '--output', metavar='NEW_FILE.rpak', required=True, type=Path)
     pack.add_argument('--image-defaults-json', help='JSON map of native image argument offsets to atlas paths')
     bundle = commands.add_parser('bundle', help='Build a Season 3 UI RPAK with its custom dependencies')
-    bundle.add_argument('path', type=Path, help='Native control.json or compiled Season 3 UI RPAK')
-    bundle.add_argument('-o', '--output', type=Path, required=True, help='New bundle directory')
+    bundle.add_argument('path', metavar='FILE.json|FILE.rpak', type=Path, help='Native control.json or compiled Season 3 UI RPAK')
+    bundle.add_argument('-o', '--output', metavar='FOLDER', type=Path, required=True, help='New bundle directory')
     bundle.add_argument(
         '--dependency',
+        metavar='FILE.rpak',
         type=Path,
         action='append',
         default=[],
@@ -767,6 +769,7 @@ def main():
     )
     bundle.add_argument(
         '--callback',
+        metavar='FILE.dll',
         type=Path,
         help='Optional callback DLL for the compiled package or original widget. Detected beside its RPAK.',
     )
@@ -774,10 +777,11 @@ def main():
         '--private-name', help='Clone the layout under a new asset name and forward its original callbacks.'
     )
     bundle.add_argument(
-        '--callback-source', type=Path, help='Compile authored C++ instead of forwarding an existing DLL.'
+        '--callback-source', metavar='FILE.cpp', type=Path, help='Compile authored C++ instead of forwarding an existing DLL.'
     )
     bundle.add_argument(
         '--image',
+        metavar='FILE.png',
         type=Path,
         action='append',
         default=[],
@@ -805,23 +809,23 @@ def main():
     bundle.add_argument(
         '--animate-first-image', action='store_true', help='Preview preset motion on the first positioned native image.'
     )
-    bundle.add_argument('--image-layer-draft', type=Path, help=argparse.SUPPRESS)
+    bundle.add_argument('--image-layer-draft', metavar='FILE.json', type=Path, help=argparse.SUPPRESS)
     for name, help_text in (
         ('decompile-batch', 'Extract every classic v39 asset in a package'),
         ('recompile-batch', 'Rebuild each extracted project as a separate RPAK'),
         ('validate-batch', 'Rebuild and compare every classic v39 asset offline'),
     ):
         batch = commands.add_parser(name, help=help_text)
-        batch.add_argument('path', type=Path)
+        batch.add_argument('path', metavar='FOLDER' if name == 'recompile-batch' else 'FILE.rpak', type=Path)
         batch.add_argument('--workers', type=int, help='Worker threads (default: available logical cores)')
         if name != 'validate-batch':
-            batch.add_argument('-o', '--output', required=True, type=Path)
+            batch.add_argument('-o', '--output', metavar='FOLDER', required=True, type=Path)
         if name != 'recompile-batch':
-            batch.add_argument('--decoder', type=Path, help=argparse.SUPPRESS)
+            batch.add_argument('--decoder', metavar='FILE.exe', type=Path, help=argparse.SUPPRESS)
     preview_bindings = commands.add_parser(
         'preview-bindings', help='Resolve resources for an existing classic v39 control.json'
     )
-    preview_bindings.add_argument('path', type=Path)
+    preview_bindings.add_argument('path', metavar='FILE.json', type=Path)
     preview_bindings.add_argument('--arguments-json')
     preview_bindings.add_argument('--no-numeric-samples', action='store_true')
     preview_bindings.add_argument('--sample-numbers-json', help=argparse.SUPPRESS)
@@ -831,10 +835,10 @@ def main():
     preview_live = commands.add_parser(
         'preview-live', help='Capture typed state from the visible native RUI in a running local game'
     )
-    preview_live.add_argument('path', type=Path)
+    preview_live.add_argument('path', metavar='FILE.json', type=Path)
     preview_live.add_argument('--pid', type=int)
     preview_live.add_argument(
-        '--scene', type=Path, help='Optional game-side scene image captured before composing the RUI'
+        '--scene', metavar='FILE', type=Path, help='Optional game-side scene image captured before composing the RUI'
     )
     args = parser.parse_args()
     if args.command:

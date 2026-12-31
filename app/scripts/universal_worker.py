@@ -133,6 +133,21 @@ def capture_parser(entry):
     return result[0]
 
 
+def path_kind(metavar):
+    """Kind and file types of a path, from the way a command line names its value:
+    FILE or FILE.json|FILE.vpk, FOLDER or DIR, NEW_FILE.json for a file it makes, PATH for a file or a folder.
+    Any other name is a plain value: PATH.mdl, for example, is a name inside the game."""
+    if not isinstance(metavar, str):
+        return 'value', []
+    if metavar in ('FOLDER', 'DIR', 'PATH'):
+        return 'path' if metavar == 'PATH' else 'folder', []
+    names = [name.partition('.') for name in metavar.split('|')]
+    for kind, word in (('file', 'FILE'), ('save', 'NEW_FILE')):
+        if all(name == word for name, _, _ in names):
+            return kind, [extension for _, _, extension in names if extension]
+    return 'value', []
+
+
 def field(action):
     if action.dest in ('help', 'rsx', argparse.SUPPRESS):
         return None
@@ -141,6 +156,7 @@ def field(action):
         default = None
     options = list(action.option_strings)
     name = action.dest.replace('_', ' ').capitalize()
+    kind, extensions = path_kind(action.metavar)
     return dict(
         key=action.dest,
         label=name,
@@ -148,14 +164,15 @@ def field(action):
         required=bool(action.required or (not options and action.nargs not in ('*', '?'))),
         positional=not options,
         help=action.help or name,
-        kind=('boolean' if action.nargs == 0 else 'choice' if action.choices else 'value'),
+        kind='boolean' if action.nargs == 0 else 'choice' if action.choices else kind,
+        extensions=extensions,
         choices=[str(x) for x in action.choices] if action.choices else [],
         multiple=action.nargs in ('*', '+')
         or isinstance(action.nargs, int)
         and action.nargs > 1
         or isinstance(action, argparse._AppendAction),
         repeat=isinstance(action, argparse._AppendAction),
-        file=action.type is Path and action.dest != 'out',
+        file=kind == 'file',
         group_size=action.nargs if isinstance(action.nargs, int) else 1,
         default=default,
     )
@@ -225,11 +242,10 @@ def studio_actions():
         values = parts[1].split('|') if len(parts) == 2 and parts[0] == flag else []
         if len(values) > 1 and all(re.fullmatch(r'[a-z0-9][a-z0-9_-]*', x) for x in values):
             choices_by_flag[flag] = values
-    # A value that ends in a file type is a file on disk; PATH.mdl is a name inside the game.
-    files = {
-        flag
+    # What a value is on disk; a file named for its use (HULL.smd) is written like FILE.smd.
+    paths = {
+        flag: path_kind(re.sub(r'(?<![\w.])(?!PATH\b)\w+(?=\.\w)', 'FILE', usage.partition(' ')[2]))
         for flag, usage, _ in references
-        if any(re.fullmatch(r'(?!PATH\b)\w+\.\w+|FILE', value) for value in usage.partition(' ')[2].split('|'))
     }
     # Letter words such as BVH are written the way the reference writes them.
     capitals = set(re.findall(r'\b[A-Z]{2,}\b', ' '.join(help_by_flag.values())))
@@ -252,6 +268,7 @@ def studio_actions():
         fields = []
         for flag in flags:
             choices = choices_by_flag.get(flag, [])
+            path, extensions = paths.get(flag, ('value', []))
             fields.append(
                 dict(
                     key=flag[2:],
@@ -264,11 +281,12 @@ def studio_actions():
                     required=flag == '--out',
                     positional=False,
                     help=help_by_flag.get(flag, f'{label}: {flag}. See the ReMDL CLI reference for this field.'),
-                    kind='boolean' if flag in toggles else 'choice' if choices else 'value',
+                    kind='boolean' if flag in toggles else 'choice' if choices else path,
+                    extensions=extensions,
                     choices=choices,
                     multiple=False,
                     repeat=False,
-                    file=flag in files,
+                    file=path == 'file',
                     default=None,
                 )
             )
@@ -286,7 +304,8 @@ def studio_actions():
                 required=True,
                 positional=True,
                 help=f'{summary} Accepted input: {pattern}',
-                kind='value',
+                kind='file',
+                extensions=re.findall(r'\*\.(\w+)', pattern),
                 choices=[],
                 multiple=False,
                 repeat=False,
@@ -356,9 +375,6 @@ def organize_model_fields(actions):
         ),
     ]
     mapping = {key: name for name, _, keys in sections for key in keys.split()}
-    scalar = set(
-        'asset_name input_season bones rig_contract_asset_version rig_position_error rig_angle_error compression_error physics_basis workers collision_tolerance hierarchy_position_error hierarchy_angle_error'.split()
-    )
     labels = {
         'bones': 'Skeleton bone count',
         'external': 'External animation section',
@@ -377,9 +393,6 @@ def organize_model_fields(actions):
                 'Inputs and output'
                 if key in ('source', 'output', 'source_profile', 'input_season', 'target_season')
                 else mapping.get(key, 'Other options')
-            )
-            field['gui_browse'] = (
-                field['kind'] == 'value' and key not in scalar and not isinstance(field.get('default'), (int, float))
             )
             if key in labels:
                 field['label'] = labels[key]
@@ -403,8 +416,6 @@ def organize_model_fields(actions):
                 field['choices'] = [str(n) for n in (3, *range(7, 29))]
                 field['choice_labels'] = {str(n): 'Apex Legends (R5) - Season ' + str(n) for n in (3, *range(7, 29))}
                 field['help'] += '; required for loose RSEQ files, leave default for studio models.'
-            if field['key'] in ('source_profile', 'input_season', 'target_season'):
-                field['gui_browse'] = False
         if any(field['section'] == 'Other options' for field in action['fields']):
             action['field_sections'].append(dict(label='Other options', description='Additional backend options.'))
 
@@ -429,9 +440,9 @@ def shader_design_parser():
     commands.add_parser('features', description='List the shader features in the designer library.')
     commands.add_parser('families', description='List the shader families in the designer library.')
     compose = commands.add_parser('compose', description='Compose HLSL and the Uber layout from a shader design.')
-    compose.add_argument('source', type=Path, help='resource-shader-design-v1 JSON')
-    compose.add_argument('-o', '--output', type=Path, required=True, help='New output folder')
-    compose.add_argument('--reference-abi', type=Path, help='shader-native abi JSON of the reference shaderset')
+    compose.add_argument('source', metavar='FILE.json', type=Path, help='resource-shader-design-v1 JSON')
+    compose.add_argument('-o', '--output', metavar='FOLDER', type=Path, required=True, help='New output folder')
+    compose.add_argument('--reference-abi', metavar='FILE.json', type=Path, help='shader-native abi JSON of the reference shaderset')
     return parser
 
 
@@ -604,8 +615,8 @@ def packing(args):
     manifest_core = load_script((rut_paths.ROOT / 'modules/RePackage/packing/manifest_core.py'), 'rut_packing_manifest')
     parser = argparse.ArgumentParser(description='Original Asset Packing Tool backend')
     parser.add_argument('action', choices=['new', 'add', 'open', 'save', 'discover', 'validate', 'build'])
-    parser.add_argument('--state', required=True, type=Path)
-    parser.add_argument('--request', type=Path)
+    parser.add_argument('--state', metavar='NEW_FILE.json', required=True, type=Path)
+    parser.add_argument('--request', metavar='FILE.json', type=Path)
     opts = parser.parse_args(args)
     if opts.state.exists() and opts.state.stat().st_size > 32 * 1024 * 1024:
         raise ValueError('Packing state exceeds 32 MiB.')
@@ -626,8 +637,8 @@ def rui_project(args):
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['new', 'inspect', 'validate', 'preview'])
     parser.add_argument('--input', type=Path)
-    parser.add_argument('--output', type=Path)
-    parser.add_argument('--values', type=Path, help='Original widget editor argument preview overrides')
+    parser.add_argument('--output', metavar='NEW_FILE.json', type=Path)
+    parser.add_argument('--values', metavar='FILE.json', type=Path, help='Original widget editor argument preview overrides')
     opts = parser.parse_args(args)
     project = api.new_project() if opts.action == 'new' else api.load_project(opts.input)
     api.validate_project(project)
@@ -668,10 +679,10 @@ def material_buffer(args):
     from uber_editor import read_schema, decode_field, encode_field
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('shader', type=Path, help='S3 shaderset exposing the material buffer layout')
-    parser.add_argument('--buffer', type=Path, help='Existing Uber buffer; omitted creates a zero-filled buffer')
-    parser.add_argument('--values', type=Path, help='JSON object mapping reflected field names to edited values')
-    parser.add_argument('--output', type=Path, help='Fresh output Uber buffer')
+    parser.add_argument('shader', metavar='FILE.msw', type=Path, help='S3 shaderset exposing the material buffer layout')
+    parser.add_argument('--buffer', metavar='FILE.uber', type=Path, help='Existing Uber buffer; omitted creates a zero-filled buffer')
+    parser.add_argument('--values', metavar='FILE.json', type=Path, help='JSON object mapping reflected field names to edited values')
+    parser.add_argument('--output', metavar='NEW_FILE.uber', type=Path, help='Fresh output Uber buffer')
     opts = parser.parse_args(args)
     size, fields = read_schema(opts.shader)
     data = bytearray(opts.buffer.read_bytes()) if opts.buffer else bytearray((size + 15) // 16 * 16)

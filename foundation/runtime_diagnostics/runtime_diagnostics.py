@@ -475,42 +475,42 @@ def build_parser():
     b = commands.add_parser('build', help='Compile retained sources without installing')
     b.add_argument('--component', choices=[*COMPONENTS, 'all'], default='all')
     for key in ('sdk-source', 'msvc-root', 'windows-sdk-root', 'windows-sdk-version', 'out'):
-        b.add_argument('--' + key)
+        b.add_argument('--' + key, metavar=None if key.endswith('version') else 'FOLDER')
     b.set_defaults(handler=build)
     i = commands.add_parser('install', help='Explicitly install built DLLs; never launch or stop a game')
     i.add_argument('--component', choices=[*COMPONENTS, 'all'], default='all')
     i.add_argument('--game', choices=list(GAMES), required=True)
-    i.add_argument('--game-root', required=True)
-    i.add_argument('--build-dir')
+    i.add_argument('--game-root', metavar='FOLDER', required=True)
+    i.add_argument('--build-dir', metavar='FOLDER')
     i.set_defaults(handler=install)
     for action in ('inspect', 'report'):
         c = commands.add_parser(
             action, help='Read a capture locally' + (' and generate a report' if action == 'report' else '')
         )
-        c.add_argument('capture')
+        c.add_argument('capture', metavar='FOLDER')
         c.set_defaults(handler=inspect_capture)
     s = commands.add_parser('settings', help='Read or update persisted game capture settings')
     s.add_argument('--game', choices=list(GAMES), required=True)
-    s.add_argument('--game-root', required=True)
+    s.add_argument('--game-root', metavar='FOLDER', required=True)
     s.add_argument('--component', choices=['graphics', 'cpu'], default='graphics')
     s.add_argument('--set', dest='values', action='append')
     s.set_defaults(handler=settings)
     st = commands.add_parser('status', help='Compare staged and installed DLL hashes without touching a process')
     st.add_argument('--game', choices=list(GAMES), required=True)
-    st.add_argument('--game-root', required=True)
+    st.add_argument('--game-root', metavar='FOLDER', required=True)
     st.set_defaults(handler=status)
     sa = commands.add_parser(
         'sdk-accessor', help='Inspect or export the authoritative tracker pool SDK source repair; never edits the SDK'
     )
-    sa.add_argument('--sdk-source', required=True)
+    sa.add_argument('--sdk-source', metavar='FOLDER', required=True)
     sa.add_argument(
         '--expected-sha256', help='Explicitly reviewed current source identity for a structurally checked patch'
     )
-    sa.add_argument('--output')
+    sa.add_argument('--output', metavar='NEW_FILE.cpp')
     sa.set_defaults(handler=sdk_accessor)
     c = commands.add_parser('configure', help='Persist local build dependency paths')
     for key in ('sdk-source', 'msvc-root', 'windows-sdk-root', 'windows-sdk-version'):
-        c.add_argument('--' + key)
+        c.add_argument('--' + key, metavar=None if key.endswith('version') else 'FOLDER')
 
     def save(a):
         data = config()

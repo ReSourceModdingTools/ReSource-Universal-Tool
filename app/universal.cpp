@@ -77,6 +77,7 @@
 #include <mutex>
 #include <thread>
 #include <atomic>
+#include <span>
 #include <sstream>
 #include <optional>
 #include <future>
@@ -1193,6 +1194,48 @@ void fixed_version_selector(const char *label, const char *version, const char *
     }
     tip(help);
 }
+/* The dialogs that fit a field, from the kind that its task declares (path_kind in universal_worker.py):
+   true asks for a folder, false for a file. A plain value has none. */
+std::span<const bool> field_dialogs(const V &f)
+{
+    static constexpr bool both[] = {false, true};
+    const std::string kind = str(f, "kind");
+    if (kind == "file" || kind == "save")
+        return std::span(both).first(1);
+    if (kind == "folder")
+        return std::span(both).last(1);
+    return kind == "path" ? std::span<const bool>(both) : std::span<const bool>{};
+}
+/* Asks for the path of a field; a field that takes several gets it added, in quotes. */
+void browse_field(const V &f, std::string &v, bool folder)
+{
+    std::wstring names, patterns, extension;
+    if (!folder && f.HasMember("extensions"))
+        for (auto &e : f["extensions"].GetArray())
+        {
+            const std::wstring name = fs::path(e.GetString()).wstring();
+            if (extension.empty())
+                extension = name;
+            names += (names.empty() ? L"" : L", ") + name;
+            patterns += (patterns.empty() ? L"*." : L";*.") + name;
+        }
+    std::wstring types;
+    if (!names.empty())
+        for (const std::wstring &part : {names + L" files", patterns, std::wstring(L"Every file"), std::wstring(L"*.*")})
+            types.append(part).push_back(L'\0');
+    const auto chosen = rsr::dialogs::choose_one({.title = folder ? L"Select folder" : nullptr,
+                                                  .types = types.empty() ? nullptr : types.c_str(),
+                                                  .extension = extension.empty() ? nullptr : extension.c_str(),
+                                                  .folder = folder,
+                                                  .save = str(f, "kind") == "save"});
+    if (chosen.empty())
+        return;
+    const auto p = path_text(chosen, false);
+    if (!flag(f, "multiple"))
+        v = p;
+    else
+        (v += v.empty() ? "" : " ") += '"' + p + '"';
+}
 void command_field(State &s, const V &f)
 {
     auto fieldKey = str(f, "key");
@@ -1211,13 +1254,8 @@ void command_field(State &s, const V &f)
     tip(str(f, "help").c_str());
     auto kind = str(f, "kind");
     const auto automatic = automatic_name(f);
-    const bool numeric = f.HasMember("default") && f["default"].IsNumber() || fieldKey.ends_with("workers") ||
-                         fieldKey.ends_with("tolerance");
-    const bool browsable = f.HasMember("gui_browse")
-                               ? flag(f, "gui_browse")
-                               : !numeric && fieldKey != "material" && fieldKey != "package" && fieldKey != "name" &&
-                                     fieldKey != "asset_name" && fieldKey != "run" && fieldKey != "run_id";
-    ImGui::SetNextItemWidth(browsable ? -100.f : -1.f);
+    const auto dialogs = field_dialogs(f);
+    ImGui::SetNextItemWidth(dialogs.empty() ? -1.f : -50.f * float(dialogs.size()));
     if (kind == "boolean")
     {
         bool optional = false;
@@ -1260,40 +1298,11 @@ void command_field(State &s, const V &f)
     {
         ImGui::InputTextWithHint("##value", empty_hint(f).c_str(), &v);
         tip(str(f, "help").c_str());
-        if (browsable)
+        for (const bool folder : dialogs)
         {
             ImGui::SameLine();
-            if (rsr::browse_icon(false))
-            {
-                auto p = pick();
-                if (!p.empty())
-                {
-                    if (flag(f, "multiple"))
-                    {
-                        if (!v.empty())
-                            v += ' ';
-                        v += '"' + p + '"';
-                    }
-                    else
-                        v = p;
-                }
-            }
-            ImGui::SameLine();
-            if (rsr::browse_icon(true))
-            {
-                auto p = pick(true);
-                if (!p.empty())
-                {
-                    if (flag(f, "multiple"))
-                    {
-                        if (!v.empty())
-                            v += ' ';
-                        v += '"' + p + '"';
-                    }
-                    else
-                        v = p;
-                }
-            }
+            if (rsr::browse_icon(folder))
+                browse_field(f, v, folder);
         }
     }
     ImGui::PopID();
@@ -2952,40 +2961,24 @@ void property_field(State &s, const V &f)
     }
     else
     {
-        const std::string_view k(fieldKey);
-        const bool numeric =
-            (f.HasMember("default") && f["default"].IsNumber()) || k.ends_with("workers") || k.ends_with("tolerance");
-        const bool browsable = f.HasMember("gui_browse")
-                                   ? flag(f, "gui_browse")
-                                   : !numeric && k != "material" && k != "package" && k != "name" &&
-                                         k != "asset_name" && k != "run" && k != "run_id";
-        const int buttons = browsable ? 2 + (v.empty() ? 0 : 1) : 0;
+        const auto dialogs = field_dialogs(f);
+        const bool browsable = !dialogs.empty();
+        const int buttons = browsable ? int(dialogs.size()) + (v.empty() ? 0 : 1) : 0;
         const float browse_w = buttons * (ui::met().icon_button + ImGui::GetStyle().ItemSpacing.x);
         ImGui::SetNextItemWidth(browsable ? -browse_w : -FLT_MIN);
         ImGui::InputTextWithHint("##value", empty_hint(f).c_str(), &v);
         if (browsable)
         {
             /* Kit icons (the emoji browse glyphs do not exist in the kit font): file, folder, and clear when set. */
-            for (const bool folder : {false, true})
+            for (const bool folder : dialogs)
             {
                 ImGui::SameLine();
                 if (ui::icon_button(folder ? "##browse-folder" : "##browse-file",
                                     folder ? ui::Icon::Folder : ui::Icon::File,
-                                    folder ? "Choose a folder" : "Choose a file"))
-                {
-                    auto p = pick(folder);
-                    if (!p.empty())
-                    {
-                        if (flag(f, "multiple"))
-                        {
-                            if (!v.empty())
-                                v += ' ';
-                            v += '"' + p + '"';
-                        }
-                        else
-                            v = p;
-                    }
-                }
+                                    folder ? "Choose a folder"
+                                    : !std::strcmp(kind, "save") ? "Choose where to save the file"
+                                                                 : "Choose a file"))
+                    browse_field(f, v, folder);
             }
             if (!v.empty())
             {

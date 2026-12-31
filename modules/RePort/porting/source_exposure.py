@@ -114,7 +114,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_subparsers(dest='action', required=True).add_parser('build')
     for flag in ('--source-dir', '--target-dir', '--output-dir'):
-        action.add_argument(flag, type=Path, required=True)
+        action.add_argument(flag, metavar='FOLDER', type=Path, required=True)
     args = parser.parse_args(argv)
     print(json.dumps(build(args.source_dir, args.target_dir, args.output_dir), indent=2))
 

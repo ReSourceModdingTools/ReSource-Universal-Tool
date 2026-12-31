@@ -180,9 +180,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='action', required=True)
     a = sub.add_parser('build')
-    a.add_argument('--source-vcs', type=Path, required=True)
-    a.add_argument('--target-vcs', type=Path, required=True)
-    a.add_argument('--output-dir', type=Path, required=True)
+    a.add_argument('--source-vcs', metavar='FILE.vcs', type=Path, required=True)
+    a.add_argument('--target-vcs', metavar='FILE.vcs', type=Path, required=True)
+    a.add_argument('--output-dir', metavar='FOLDER', type=Path, required=True)
     args = p.parse_args(argv)
     print(json.dumps(build(args.source_vcs, args.target_vcs, args.output_dir), indent=2))
 

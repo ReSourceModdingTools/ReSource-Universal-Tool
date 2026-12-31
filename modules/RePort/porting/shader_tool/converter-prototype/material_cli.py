@@ -18,21 +18,21 @@ def main():
     batch = commands.add_parser(
         'batch', help='Convert explicit primary materials; retain successful projects for resuming'
     )
-    batch.add_argument('--request', type=Path, required=True)
-    batch.add_argument('--output', type=Path, required=True)
+    batch.add_argument('--request', metavar='FILE.json', type=Path, required=True)
+    batch.add_argument('--output', metavar='FOLDER', type=Path, required=True)
     batch.add_argument('--workers', type=int, default=os.cpu_count() or 1)
     creator = commands.add_parser("create", help="Author a material from a shaderset, Uber buffer, and render state")
     converter = commands.add_parser("convert", help="Convert a TF|2 material JSON or VMT with its original textures")
     for command in (creator, converter):
-        command.add_argument("-o", "--output", type=Path, required=True, help="New project directory for the export")
+        command.add_argument("-o", "--output", metavar='FOLDER', type=Path, required=True, help="New project directory for the export")
         command.add_argument("--package", required=True, help="RPAK base name")
         command.add_argument("--material", required=True, help="Material asset name")
         command.add_argument("--pack", action="store_true", help="Also build an RPAK in the project's output directory")
-        command.add_argument("--repak", type=Path, help="Local RePak executable for --pack (defaults to PATH lookup)")
+        command.add_argument("--repak", metavar='FILE.exe', type=Path, help="Local RePak executable for --pack (defaults to PATH lookup)")
     creator.add_argument("--type", choices=S3_MATERIAL_TYPES, required=True, help="Season 3 material type")
-    creator.add_argument("--shaderset", type=Path, required=True, help="Season 3 .msw file")
-    creator.add_argument("--uber", type=Path, required=True, help="Matching .uber file")
-    creator.add_argument("--state", type=Path, required=True, help="Render-state JSON from the Advanced JSON editor")
+    creator.add_argument("--shaderset", metavar='FILE.msw', type=Path, required=True, help="Season 3 .msw file")
+    creator.add_argument("--uber", metavar='FILE.uber', type=Path, required=True, help="Matching .uber file")
+    creator.add_argument("--state", metavar='FILE.json', type=Path, required=True, help="Render-state JSON from the Advanced JSON editor")
     creator.add_argument(
         "--texture",
         action="append",
@@ -41,7 +41,7 @@ def main():
         metavar=("SLOT", "ROLE", "DDS"),
         help="Assign a DDS to a texture slot. Repeat for each slot.",
     )
-    converter.add_argument("source", type=Path, help="TF|2 material JSON or VMT")
+    converter.add_argument("source", metavar='FILE.json|FILE.vmt', type=Path, help="TF|2 material JSON or VMT")
     converter.add_argument(
         '--normal-tangent-profile',
         choices=('packed', 'float32'),
@@ -56,7 +56,7 @@ def main():
     )
     converter.add_argument("--fog", choices=("height", "vector"), default="height", help="GEN particle fog mode")
     converter.add_argument("--clip", action="store_true", help="Enable GEN particle clip distance")
-    converter.add_argument("--albedo", type=Path, help="Replace the original albedo where the conversion permits it")
+    converter.add_argument("--albedo", metavar='FILE', type=Path, help="Replace the original albedo where the conversion permits it")
     args = parser.parse_args()
     if args.command == 'batch':
         request = json.loads(args.request.read_text(encoding='utf-8-sig'))

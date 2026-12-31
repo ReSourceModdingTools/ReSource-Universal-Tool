@@ -23,6 +23,7 @@
 #include "formats/atlas.hpp"
 #include "modules/ReBuild/map_geometry_transform_ui.hpp"
 #include "modules/ReDesign/camo/camo_design.hpp"
+#include "modules/RePort/recolor_kernels.hpp"
 #include "engine/scene_view.hpp"
 #include "foundation/universal.hpp"
 #include "formats/contextual_export.hpp"
@@ -1767,6 +1768,9 @@ int run(Options o)
 
     if (o.command == "texture")
     {
+        // texture recolor-kernels: requests of recolor_native.py on standard input until it ends.
+        if (o.inputs.size() == 1 && o.inputs[0] == "recolor-kernels")
+            return rsr::recolor::serve();
         // texture decode-bc bc1|bc2|bc3 WIDTH HEIGHT BLOCKS.bin --out NEW_FILE.rgba [--threads N]
         // Raw BC blocks of one surface to tightly packed RGBA8 (same bytes as port_vtf_atlas.decode_frame).
         if (!o.inputs.empty() && o.inputs[0] == "decode-bc")

@@ -4,6 +4,7 @@ This module uses differential geometry, not a transcription of engine code.
 The histogram convention is explicit; integration requires its native profile.
 """
 
+from itertools import chain
 import math
 import struct
 
@@ -13,11 +14,11 @@ class TextureDensityError(ValueError):
 
 
 def _dot(a, b):
-    return math.fsum(x * y for x, y in zip(a, b))
+    return math.fsum((a[0] * b[0], a[1] * b[1], a[2] * b[2]))
 
 
 def _sub(a, b):
-    return tuple(x - y for x, y in zip(a, b))
+    return a[0] - b[0], a[1] - b[1], a[2] - b[2]
 
 
 def _cross(a, b):
@@ -53,11 +54,10 @@ def triangle_density_histogram(positions, uvs, indices, *, bin_origin):
     if len(positions) != len(uvs) or len(indices) % 3 or len(positions) > 65536:
         raise TextureDensityError('Density positions/UVs/triangle indices disagree')
     for rows, width in ((positions, 3), (uvs, 2)):
-        if any(
-            len(row) != width or any(type(v) not in (int, float) or not math.isfinite(v) for v in row) for row in rows
-        ):
+        values = list(chain.from_iterable(rows))
+        if set(map(len, rows)) - {width} or set(map(type, values)) - {int, float} or not all(map(math.isfinite, values)):
             raise TextureDensityError('Density inputs require finite position3/UV2 values')
-    if any(type(index) is not int or not 0 <= index < len(positions) for index in indices):
+    if indices and (set(map(type, indices)) != {int} or min(indices) < 0 or max(indices) >= len(positions)):
         raise TextureDensityError('Density triangle references an absent vertex')
     bins = [_AreaSum() for _ in range(32)]
     areas = _AreaSum()
@@ -66,7 +66,7 @@ def triangle_density_histogram(positions, uvs, indices, *, bin_origin):
     clamped = [0, 0]
     for at in range(0, len(indices), 3):
         ia, ib, ic = indices[at : at + 3]
-        a, b, c = [positions[i] for i in (ia, ib, ic)]
+        a, b, c = positions[ia], positions[ib], positions[ic]
         edge = _sub(b, a)
         other = _sub(c, a)
         normal = _cross(edge, other)
@@ -79,12 +79,13 @@ def triangle_density_histogram(positions, uvs, indices, *, bin_origin):
             raise TextureDensityError('Density triangle area exceeds finite arithmetic')
         areas.add(area)
         # Dual tangent vectors solve the two edge directional-derivative equations.
-        dual_edge = _cross(other, normal)
-        dual_other = _cross(normal, edge)
-        for axis in range(2):
-            du = uvs[ib][axis] - uvs[ia][axis]
-            dv = uvs[ic][axis] - uvs[ia][axis]
-            gradient = tuple((du * x + dv * y) / normal2 for x, y in zip(dual_edge, dual_other))
+        x0, x1, x2 = _cross(other, normal)
+        y0, y1, y2 = _cross(normal, edge)
+        ua, ub, uc = uvs[ia], uvs[ib], uvs[ic]
+        for axis in (0, 1):
+            du = ub[axis] - ua[axis]
+            dv = uc[axis] - ua[axis]
+            gradient = (du * x0 + dv * y0) / normal2, (du * x1 + dv * y1) / normal2, (du * x2 + dv * y2) / normal2
             norm2 = _dot(gradient, gradient)
             if norm2 == 0:
                 constant[axis] += 1

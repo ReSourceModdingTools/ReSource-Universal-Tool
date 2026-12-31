@@ -344,9 +344,9 @@ void navmesh_panel(State &s, ID3D11Device *device = nullptr)
             set.nav_slope = float(slope);
         std::uint32_t memory = std::uint32_t(set.nav_memory_mib);
         if (tk::count("Memory", "##memory", memory, 4, std::uint32_t(map::navmesh_min_memory >> 20),
-                      std::uint32_t(map::navmesh_max_memory >> 20), "Working memory in MiB"))
+                      std::uint32_t(map::navmesh_max_memory >> 20), "Most memory generating may use, in MiB"))
             set.nav_memory_mib = int(memory);
-        tk::toggle("Use GPU", set.nav_gpu, "Classify slopes on the graphics card; falls back to the CPU");
+        tk::toggle("Use GPU", set.nav_gpu, "Work out slopes on the graphics card; without one the CPU does it");
         const std::uint32_t smallest = 1u << unsigned(map::NavHull::Small);
         ImGui::BeginDisabled(!(set.nav_hulls & smallest));
         tk::toggle("Find jumps", set.discover_jumps, "Find jumps, climbs and drops for the smallest NPC size");
@@ -463,8 +463,8 @@ void mod_settings(const State &s, bool busy)
         {
         }
     }
-    tk::tip("Extra RPAK and STARPAK files for the mod; cancel the picker to clear");
-    kit::prop_label("Particles");
+    tk::tip("RPAK and STARPAK files to add to the mod; cancel the picker to clear");
+    kit::prop_label("Particles in game");
     if (kit::secondary_button(mod.contract.empty()
                                   ? "None##contract"
                                   : (path_text(mod.contract.filename(), false) + "##contract").c_str(),
@@ -473,14 +473,15 @@ void mod_settings(const State &s, bool busy)
         try
         {
             auto picked =
-                map_choose_paths(false, false, L"Choose a particle residency contract", L"Contract", L"*.json");
+                map_choose_paths(false, false, L"Choose a list of particle effects the game already loads", L"Particle list", L"*.json");
             mod.contract = picked.empty() ? std::filesystem::path{} : picked.front();
         }
         catch (const std::exception &)
         {
         }
     }
-    tk::tip("Optional list of particle effects the game already loads");
+    tk::tip("A list (JSON) of particle effects the game already loads, so that the mod does not pack them again; "
+            "cancel the picker to clear");
     ImGui::EndDisabled();
 }
 // Document surfaces (brush faces, water volumes, terrain layers) whose material the compiler's world lookup cannot
@@ -529,7 +530,7 @@ void bake_options(MapBuildSettings &set)
     }
     if (set.bake_lighting)
         tk::value("Light detail", "##luxel", set.luxel_size, .5, 4, 128, "%.0f units",
-                  "Lightmap texel size; smaller is sharper and slower");
+                  "Size of 1 lightmap pixel; smaller is sharper and slower");
     tk::toggle("Include NavMesh", set.navmesh, "Build where NPCs can walk; sizes are in the NavMesh tool");
     if (tk::toggle("AI node graph", set.ai_graph, "Bake the graph NPCs use to find cover") && set.ai_graph)
     {
@@ -541,7 +542,7 @@ void bake_extras(MapBuildSettings &set)
 {
     if (set.bake_lighting)
     {
-        tk::value("Ambient", "##ambient", set.ambient, .005, 0, 1, "%.3f", "Light added everywhere");
+        tk::value("Ambient", "##ambient", set.ambient, .005, 0, 1, "%.3f", "Light added everywhere, so that shadows are not black");
         kit::prop_label("Cubemaps");
         if (kit::secondary_button(set.cube_samples.empty()
                                       ? "None##cube"
@@ -706,10 +707,10 @@ void build_tab(State &s)
     {
         ImGui::BeginDisabled(status.busy);
         const auto limit = std::min(map::map_worker_hard_limit, map::map_available_cpus());
-        tk::count("Workers", "##workers", set.workers, .1f, 0, limit, "CPU threads; 0 picks automatically");
+        tk::count("CPU threads", "##workers", set.workers, .1f, 0, limit, "0 lets RUT pick for this computer");
         std::uint32_t scratch = std::uint32_t(set.scratch_mib);
         if (tk::count("Memory", "##scratch", scratch, 1, std::uint32_t(map::map_parallel_min_memory >> 20),
-                      std::uint32_t(map::map_parallel_max_memory >> 20), "Working memory per stage in MiB"))
+                      std::uint32_t(map::map_parallel_max_memory >> 20), "Most memory each build step may use, in MiB"))
             set.scratch_mib = int(scratch);
         bake_extras(set);
         if (map_build_preview_available())

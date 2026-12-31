@@ -68,7 +68,7 @@ std::vector<std::filesystem::path> map_choose_paths(bool folder, bool multiple, 
     DWORD flags = FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST) |
                   (multiple ? FOS_ALLOWMULTISELECT : 0);
     if (FAILED(raw->SetOptions(flags)) || FAILED(raw->SetTitle(title)))
-        throw Error("Cannot configure the file picker");
+        throw Error("Cannot open the file picker");
     if (!folder && filter)
     {
         COMDLG_FILTERSPEC spec{filter_name ? filter_name : filter, filter};
@@ -78,10 +78,10 @@ std::vector<std::filesystem::path> map_choose_paths(bool folder, bool multiple, 
     if (status == HRESULT_FROM_WIN32(ERROR_CANCELLED))
         return {};
     if (FAILED(status))
-        throw Error("File picker failed");
+        throw Error("The file picker closed with an error. Try again");
     IShellItemArray *items{};
     if (FAILED(raw->GetResults(&items)))
-        throw Error("Cannot read the picked paths");
+        throw Error("Windows did not say which files were chosen. Try again");
     struct ReleaseItems
     {
         IShellItemArray *p;
@@ -89,18 +89,18 @@ std::vector<std::filesystem::path> map_choose_paths(bool folder, bool multiple, 
     } release_items{items};
     DWORD count{};
     if (FAILED(items->GetCount(&count)))
-        throw Error("Cannot read the picked paths");
+        throw Error("Windows did not say which files were chosen. Try again");
     std::vector<std::filesystem::path> output;
     for (DWORD i = 0; i < count; ++i)
     {
         IShellItem *item{};
         if (FAILED(items->GetItemAt(i, &item)))
-            throw Error("Cannot read a picked path");
+            throw Error("Windows did not say which files were chosen. Try again");
         PWSTR path{};
         auto result = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
         item->Release();
         if (FAILED(result))
-            throw Error("Cannot resolve a picked path");
+            throw Error("This item is not a file or folder on a drive. Choose another one");
         output.emplace_back(path);
         CoTaskMemFree(path);
     }
@@ -205,9 +205,9 @@ MapModPackageStatus map_mod_package_status()
         status.output = c.result.output_directory;
         status.log = c.result.warnings;
         if (!c.result.backup_directory.empty())
-            status.log.push_back("Backup: " + path_text(c.result.backup_directory, false));
+            status.log.push_back("The mod that was there before is kept in: " + path_text(c.result.backup_directory, false));
         if (!c.result.retained_staging.empty())
-            status.log.push_back("Staging: " + path_text(c.result.retained_staging, false));
+            status.log.push_back("Files kept from the failed mod: " + path_text(c.result.retained_staging, false));
     }
     return status;
 }

@@ -1,11 +1,15 @@
 """Particle operators of Titanfall 2 in the layout of Season 3. The expected bytes are those of Season 3's own copies of the same effects."""
 
+import contextlib
+import io
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'modules/RePort/porting'))
+import pcf_pipeline  # noqa: E402
 from pcf_compare import compare_one  # noqa: E402
 from pcf_io import loads  # noqa: E402
 from pcf_operator_codecs import UnsupportedOperator, compile_operator  # noqa: E402
@@ -71,6 +75,14 @@ class SourceParticles(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, text):
                 loads(data)
+
+    def test_a_port_of_an_unreadable_file_names_the_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, 'broken.pcf')
+            source.write_bytes(b'not a particle file')
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, 'source.json says which'):
+                pcf_pipeline.main(['port', '--input', str(source), '--out', str(Path(folder, 'out'))])
+            self.assertIn('broken.pcf', Path(folder, 'out/source.json').read_text(encoding='utf-8'))
 
     def test_compare_reads_the_replacement_of_the_source(self):
         profile = load_root_profile()

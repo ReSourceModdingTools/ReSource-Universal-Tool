@@ -12,12 +12,15 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 import argparse
+import contextlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import re
 import time
 from pcf_io import loads, Reference
 
@@ -237,6 +240,12 @@ def parser():
     action.add_argument('--bundle', metavar='FILE.json', required=True)
     action.add_argument('--readiness', metavar='FILE.json', required=True)
     action.add_argument('--out', metavar='NEW_FILE.json', required=True)
+    action = sub.add_parser('port', help='Convert PCFs to 1 checked S3 RPAK: every step from the PCF to the package')
+    action.add_argument('--input', metavar='PATH', action='append', required=True, help='PCF file or directory; repeat for batches')
+    action.add_argument('--out', metavar='FOLDER', required=True, help='New folder for the RPAK and the reports of the steps')
+    action.add_argument('--system', action='append', help='Only this particle system; repeat for more')
+    action.add_argument('--namespace', help='Private output namespace (default: ports/<name of the first input>)')
+    action.add_argument('--workers', type=int, default=0, help='0 uses the available CPU and memory budget')
     action = sub.add_parser('compare', help='Compare PCF serialization with native EFCT records in parallel')
     action.add_argument('--manifest', metavar='FILE.json', required=True, help='Typed PCF interchange JSON')
     action.add_argument('--reference', metavar='FILE.json', required=True, help='Native efct-export JSON')
@@ -250,8 +259,6 @@ def _namespace(args):
     """Explicit --namespace, else ports/<sanitized manifest stem>."""
     if getattr(args, 'namespace', None):
         return args.namespace
-    import re
-
     return 'ports/' + (re.sub('[^a-z0-9_]', '_', Path(args.manifest).stem.casefold()).strip('_') or 'effects')
 
 
@@ -261,11 +268,43 @@ def explain(rows):
         print(f'{name}: {reason}', file=sys.stderr)
 
 
+def port(args, out):
+    """The steps from PCFs to a package, each with its own report in 1 folder. Effects that cannot be converted are named
+    and left out; the rest is packed."""
+    out.mkdir(parents=True)
+    name = re.sub('[^a-z0-9_]', '_', Path(args.input[0]).stem.casefold()).strip('_') or 'effects'
+    source, compiled, package = out / 'source.json', out / 'effects.json', out / f'{name}.rpak'
+    workers = ['--workers', str(args.workers)]
+
+    def step(*command):
+        """1 action of this tool; its answer goes to its report, the log keeps the reasons."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            return main([str(part) for part in command])
+
+    if step('inspect', *(part for path in args.input for part in ('--input', path)), '--out', source, *workers):
+        raise ValueError(f'Some PCF files could not be read. {source} says which and why.')
+    namespace = args.namespace or f'ports/{name}'
+    step('census', '--manifest', source, '--out', out / 'coverage.json', *workers)
+    step('convert', '--manifest', source, '--out', compiled, '--namespace', namespace,
+         *(part for system in args.system or () for part in ('--system', system)))
+    converted = json.loads(compiled.read_text(encoding='utf-8'))
+    blocked = [effect['name'] for effect in converted['blockedEffects']]
+    if not converted['effects']:
+        raise ValueError(f'None of the {len(blocked)} effects can be converted. The lines above say why.')
+    step('dependencies', '--manifest', compiled, '--out', out / 'dependencies.json')
+    if step('pack', '--manifest', compiled, '--out', package):
+        raise ValueError(f'The package did not pass its check. {package}.validation.json says why.')
+    print(json.dumps(dict(package=str(package), effects=len(converted['effects']), blocked=blocked, folder=str(out))))
+    return 0
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     out = Path(args.out).expanduser().resolve()
     if out.exists():
         raise ValueError('Use a new interchange path; existing manifests are immutable')
+    if args.action == 'port':
+        return port(args, out)
     if args.action == 'source-map':
         from source_map_particles import prepare
 
@@ -328,7 +367,6 @@ def main(argv=None):
     if args.action == 'native-fields':
         from pcf_native_metadata import plan_fields, extract_fields
         from native_feature_audit import audit
-        import re
 
         if not re.fullmatch('[0-9a-fA-F]{64}', args.sha256):
             raise ValueError('Expected SHA256 hex digest')

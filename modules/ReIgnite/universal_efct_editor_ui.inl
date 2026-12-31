@@ -65,6 +65,7 @@ struct Ui
     std::string templateError;
     PackageSet packages; // own set; falls back to ReSearch's loaded set when null
     std::future<LoadOut> loader;
+    std::shared_ptr<State::JobRun> pcfRun; // converts PCF files to a package that opens when it is done
     bool loadCommon = true;
     double compileMs = 0;
     bool commonLoaded = false;
@@ -1418,7 +1419,51 @@ void open_json()
     if (!picked.empty())
         open_json_file(picked[0]);
 }
-// Files dropped on the page open like the ones picked under File: any number of RPaks, or 1 effect JSON.
+// PCF files of TF|2 become 1 Season 3 package in a new folder of the workspace, and that package opens.
+void convert_pcf(std::vector<fs::path> paths)
+{
+    auto &s = ui();
+    if (paths.empty() || s.pcfRun)
+        return;
+    const auto folder = workspace_root() / "projects" / "effects";
+    const auto name = path_text(paths[0].stem());
+    std::error_code ec;
+    auto out = folder / path_utf8(name);
+    for (int i = 2; fs::exists(out, ec); ++i)
+        out = folder / path_utf8(name + "_" + std::to_string(i));
+    std::vector<std::string> args{"particles", "port", "--out", path_text(out)};
+    for (const auto &path : paths)
+        args.insert(args.end(), {"--input", path_text(path)});
+    s.error.clear();
+    s.status = "Converting " + counted(paths.size(), "PCF", "PCFs") + "...";
+    s.pcfRun = enqueue(state(), std::move(args));
+}
+void collect_pcf()
+{
+    auto &s = ui();
+    if (!s.pcfRun || s.pcfRun->state != State::JobRun::Finished || s.loader.valid())
+        return;
+    const auto run = std::exchange(s.pcfRun, nullptr);
+    J d;
+    const auto at = run->report.rfind("{\"package\"");
+    if (run->code == 0 && at != std::string::npos)
+        d.Parse<rapidjson::kParseStopWhenDoneFlag>(run->report.c_str() + at);
+    if (run->code || at == std::string::npos || d.HasParseError() || !d.IsObject() || !d.HasMember("package"))
+    {
+        s.status.clear();
+        s.error = "The PCF was not converted. The log says why.";
+        return;
+    }
+    if (const auto left = d.HasMember("blocked") && d["blocked"].IsArray() ? d["blocked"].Size() : 0)
+        kit::notify(kit::NotifyKind::Info, (counted(left, "effect was", "effects were") + " left out").c_str(),
+                    "Season 3 cannot do everything they use. The log says what.");
+    start_load({path_utf8(str(d, "package"))}, s.packages);
+}
+void open_pcf_dialog()
+{
+    convert_pcf(file_dialog(false, L"Open TF|2 particle files", L"Particles (*.pcf)\0*.pcf\0All files\0*.*\0\0", L"pcf", true));
+}
+// Files dropped on the page open like the ones picked under File: any number of RPaks or PCFs, or 1 effect JSON.
 void take_drops()
 {
     auto &s = ui();
@@ -1433,10 +1478,12 @@ void take_drops()
     };
     if (all(L".rpak"))
         start_load(std::move(paths), s.packages);
+    else if (all(L".pcf"))
+        convert_pcf(std::move(paths));
     else if (paths.size() == 1 && all(L".json"))
         open_json_file(paths[0]);
     else
-        s.error = "ReIgnite opens RPaks, or 1 effect JSON at a time. Nothing was opened.";
+        s.error = "ReIgnite opens RPaks, PCFs, or 1 effect JSON at a time. Nothing was opened.";
 }
 // ---- ReIgnite layout: commands, palette, menubar and command bar (ui2 E2) --------------------------
 const char *const kPresetNames[] = {"Edit", "Stack", "Preview"};
@@ -1846,6 +1893,8 @@ const std::vector<Command> &commands()
                          ui().openNewPopup = true;
                      }});
         c.push_back({"File", "Open RPak", nullptr, [](const State &) { open_rpak_dialog(); }, not_loading});
+        c.push_back({"File", "Open PCF of TF|2", nullptr, [](const State &) { open_pcf_dialog(); },
+                     [] { return not_loading() && !ui().pcfRun; }});
         c.push_back({"File", "Open from loaded packages", nullptr, [](const State &st) {
                          open_loaded(st);
                      }});
@@ -3092,6 +3141,7 @@ void draw(const State &st, ID3D11Device *device)
     auto &s = ui();
     schema();
     take_drops();
+    collect_pcf();
     resolve_handoff(st);
     g_paletteState = &st;
     register_palette();

@@ -4,6 +4,7 @@
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "app/universal_efct_editor.hpp"
+#include "app/universal_redirect.hpp"
 #include "engine/material_preview.hpp"
 #include "engine/scene_view.hpp"
 #include "engine/ui_thumbnails.hpp"
@@ -24,6 +25,7 @@ namespace rsr
 namespace universal_internal
 {
 #include "foundation/plate_ui.inl"
+#include "foundation/weapon_list.inl"
 #include "universal_efct_editor_ui.inl"
 } // namespace universal_internal
 } // namespace rsr

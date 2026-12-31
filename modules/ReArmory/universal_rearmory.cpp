@@ -12,6 +12,7 @@ namespace rsr
 namespace universal_internal
 {
 #include "foundation/plate_ui.inl"
+#include "foundation/weapon_list.inl"
 #include "rearmory_ui.inl"
 } // namespace universal_internal
 } // namespace rsr

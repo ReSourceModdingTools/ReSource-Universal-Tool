@@ -1124,6 +1124,9 @@ struct State
     std::span<const Package> packages;
     std::shared_ptr<EfctMaterialLibrary> library;
     std::unique_ptr<ModelMaterialLibrary> modelLibrary;
+    // Packages of actors that are not from the packages above, and their materials.
+    std::shared_ptr<const std::vector<Package>> actorPackages;
+    std::unique_ptr<ModelMaterialLibrary> actorLibrary;
     std::vector<EfctMaterialBinding> bindings;
     std::shared_ptr<const EfctProgram> program;
     EfctProgramInfo info;

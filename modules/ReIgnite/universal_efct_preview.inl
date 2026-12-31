@@ -1,6 +1,13 @@
 // Control points and the weapon of the preview. Neither is part of the effect.
 
 // ---- weapon ----------------------------------------------------------------------------------------------------------
+// The list is what ReArmory's weapon reader finds in the game and in the mods of the open packages (weapon_list.inl).
+struct Weapon
+{
+    std::string file, name, id, from, root, key; // from: the mod or game it is in; key: lower case for the search
+    std::vector<std::string> models;             // by view of the view settings; empty where it sets none
+    std::vector<std::string> pictures;           // all its models, the best one for a picture first
+};
 struct Held
 {
     struct Model
@@ -9,12 +16,33 @@ struct Held
         const Asset *asset = nullptr;
         std::string name, key; // shown, and lower case for the search
     };
-    PackageSet set; // what the list was made from
+    struct Load
+    {
+        std::shared_future<weapons::ModelLoad> job;
+        std::optional<MaterialPreviewRequest> picture;
+    };
+    PackageSet set; // what the lists are made from
+    std::string game, filter;
+    // weapons
+    std::vector<std::string> mods, args; // folders of the mods the packages are in; args of the last scan
+    std::vector<Weapon> weapons;
+    std::map<std::string, int> names; // how many have the name, and the name with the file name
+    std::size_t rows = 0;             // of the snapshot, with those that have no model
+    weapons::Scan scan;
+    std::future<skit::Run> scanning;
+    std::string scanError;
+    std::map<std::string, Load> loads; // by weapon folder and model name
+    int frame = -2, started = -1;      // last frame the panel was drawn in, and a picture's model was asked for in
+    // every model of the packages
+    bool others = false;
     std::vector<Model> models;
-    std::string filter;
+    PackageSet listed; // what `models` is from
+    // the one in the scene
+    std::optional<Weapon> weapon;
+    int view = 0;
     PackageSet from; // keeps the packages of the shown model
     std::uint64_t guid = 0;
-    std::future<std::shared_ptr<const ModelPreview>> job;
+    std::shared_future<weapons::ModelLoad> job;
     std::shared_ptr<const ModelPreview> model;
     std::string at, error;
 };
@@ -73,7 +101,7 @@ void place_weapon()
         if (h.model)
         {
             const std::shared_ptr<const ModelPreview> models[]{h.model};
-            set_scene_actors(s.scene, models, s.sceneOwner, *s.compiledPackages);
+            set_scene_actors(s.scene, models, s.sceneOwner, *s.compiledPackages, h.from);
             set_scene_actor_pose(s.scene, 0, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, {}, true);
         }
         else
@@ -86,161 +114,7 @@ void place_weapon()
     }
     apply_points();
 }
-void take_weapon()
-{
-    auto &h = held();
-    h.guid = 0;
-    h.model.reset();
-    h.from.reset();
-    h.error.clear();
-    place_weapon();
-}
-void hold_weapon(const Held::Model &m)
-{
-    auto &h = held();
-    h.guid = m.asset->guid;
-    h.from = h.set;
-    h.error.clear();
-    h.job = std::async(std::launch::async, [set = h.set, package = m.package, asset = m.asset] {
-        return std::shared_ptr<const ModelPreview>(std::make_shared<ModelPreview>(preview_model(*package, *asset)));
-    });
-}
-void poll_weapon()
-{
-    auto &h = held();
-    if (!h.job.valid() || h.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-        return;
-    try
-    {
-        h.model = h.job.get();
-        // The place the game's weapons play their fire effects at, when the model has it.
-        const auto &places = h.model->attachments;
-        const auto &usual = settings_layout().weaponPlace;
-        const bool kept = std::ranges::any_of(places, [&](const auto &a) { return a.name == h.at; });
-        if (!kept)
-            h.at = std::ranges::any_of(places, [&](const auto &a) { return a.name == usual; }) ? usual
-                   : places.empty()                                                            ? std::string()
-                                                                                               : places.front().name;
-        place_weapon();
-    }
-    catch (const std::exception &e)
-    {
-        h.guid = 0;
-        h.error = e.what();
-    }
-}
-void weapon_tiles(Column &c)
-{
-    auto &h = held();
-    const float u = sc(), gap = 8 * u;
-    const auto q = lower(h.filter);
-    std::vector<const Held::Model *> shown;
-    for (const auto &m : h.models)
-        if (q.empty() || m.key.find(q) != std::string::npos)
-            shown.push_back(&m);
-    if (h.models.empty())
-        c.lines("The loaded packages have no models. Open one with weapons in File, Packages.");
-    else if (shown.empty())
-        c.lines("No model has this name.");
-    const int columns = std::max(1, int((c.w + gap) / (150 * u)));
-    const float w = (c.w - gap * float(columns - 1)) / float(columns), picture = w * .62f, tall = picture + 30 * u;
-    const int rows = (int(shown.size()) + columns - 1) / columns;
-    ImGui::SetCursorScreenPos(c.p);
-    ImGui::BeginChild("models", {c.w + 12 * u, std::min(float(rows), 3.4f) * (tall + gap)}, 0, ImGuiWindowFlags_NoBackground);
-    ImGuiListClipper clip;
-    clip.Begin(rows, tall + gap);
-    while (clip.Step())
-        for (int row = clip.DisplayStart; row < clip.DisplayEnd; ++row)
-        {
-            const ImVec2 line = ImGui::GetCursorScreenPos();
-            for (int k = 0; k < columns && row * columns + k < int(shown.size()); ++k)
-            {
-                const auto &m = *shown[std::size_t(row * columns + k)];
-                const ImVec2 a{line.x + float(k) * (w + gap), line.y}, b{a.x + w, a.y + tall};
-                ImGui::PushID(m.asset);
-                if (area(m.name.c_str(), a, b))
-                    hold_weapon(m);
-                const bool on = h.guid == m.asset->guid, over = hovered();
-                fill(a, b, on ? kSelected : over ? kRowHover : kField, 5 * u);
-                MaterialPreviewRequest request;
-                request.package_set = h.set;
-                request.model_package = m.package;
-                request.model_asset = m.asset;
-                request.transparent = true;
-                const auto thumb = material_preview_thumb(request, unsigned(std::ceil(w)));
-                if (thumb.ready)
-                {
-                    const float cut = (1 - picture / w) * .5f;
-                    dl()->AddImage(thumb.texture, a, {b.x, a.y + picture}, {0, cut}, {1, 1 - cut});
-                }
-                if (on)
-                    dl()->AddRect(a, b, kAccent, 5 * u, 0, 2 * u);
-                text_within(body(16), {a.x + 8 * u, a.y + picture}, 28 * u, b.x - 8 * u, kText, m.name);
-                tip(m.asset->name.c_str());
-                ImGui::PopID();
-            }
-            ImGui::SetCursorScreenPos({line.x, line.y + tall + gap});
-            ImGui::Dummy({});
-        }
-    clip.End();
-    ImGui::EndChild();
-    c.p.y += std::min(float(rows), 3.4f) * (tall + gap) + 8 * u;
-}
-void weapon_sheet(const State &st)
-{
-    auto &s = ui();
-    auto &h = held();
-    if (const auto set = active_packages(st); h.set != set)
-    {
-        h.set = set;
-        h.models.clear();
-        for (const auto &p : *set)
-            for (const auto &a : p.assets)
-                if (a.type == "mdl_")
-                    h.models.push_back({&p, &a, path_text(path_utf8(a.name).stem()), lower(a.name)});
-        std::ranges::sort(h.models, {}, &Held::Model::name);
-    }
-    {
-        Sheet c;
-        if (!s.scene)
-            c->lines("The preview is not running.");
-        else
-        {
-            input("##weapons", "Search weapons and other models", &h.filter, c->p, c->w, false, true);
-            c->space(46);
-            weapon_tiles(*c);
-            if (h.job.valid())
-                c->lines("Loading the model");
-            if (!h.error.empty())
-                c->note("The model could not be shown", h.error, kErr);
-            if (h.model)
-            {
-                std::vector<Cell> cells(1);
-                cells[0].label = "Plays at";
-                cells[0].tooltip = [] { tip("The place on the model that carries control point 0"); };
-                cells[0].draw = [&](ImVec2 at, float w) {
-                    value_list("##place", h.at.empty() ? "The model has no places" : h.at, at, w, [&] {
-                        for (const auto &a : h.model->attachments)
-                            if (ImGui::Selectable(a.name.c_str(), a.name == h.at))
-                            {
-                                h.at = a.name;
-                                apply_points();
-                            }
-                    });
-                };
-                plate_cells(*c, cells);
-            }
-            FieldStyle style(32, 17);
-            raw_block(*c, [&] {
-                ImGui::PushItemWidth(c->w * .55f);
-                scene_viewmodel_tool_options(s.scene);
-                ImGui::PopItemWidth();
-            });
-        }
-    }
-    if (action_bar({{"Take the weapon away", h.model != nullptr, false}}) == 0)
-        take_weapon();
-}
+#include "universal_efct_weapons.inl"
 
 // ---- control points --------------------------------------------------------------------------------------------------
 // The points an operator reads, by the settings that hold a point's number.

@@ -580,7 +580,8 @@ void set_scene_companion_pose(HWND window, std::span<const PreviewMatrix> skinni
     s.companionGpu->pose(s.context.Get(), *s.companion, skinning);
 }
 void set_scene_actors(HWND window, std::span<const std::shared_ptr<const ModelPreview>> models,
-                      std::shared_ptr<const void> owner, std::span<const Package> packages)
+                      std::shared_ptr<const void> owner, std::span<const Package> packages,
+                      std::shared_ptr<const std::vector<Package>> actorPackages)
 {
     auto &s = scene_detail::get(window);
     try
@@ -600,8 +601,19 @@ void set_scene_actors(HWND window, std::span<const std::shared_ptr<const ModelPr
             s.owner = std::move(owner);
             s.packages = packages;
         }
-        if (!s.modelLibrary)
+        if (models.empty() || (actorPackages && actorPackages->data() == packages.data()))
+            actorPackages.reset();
+        if (s.actorPackages != actorPackages)
+        {
+            s.actors.clear(); // their materials are read from the packages that go
+            s.actorLibrary.reset();
+            s.actorPackages = actorPackages;
+        }
+        if (s.actorPackages && !s.actorLibrary)
+            s.actorLibrary = std::make_unique<ModelMaterialLibrary>(*s.actorPackages, s.device.Get());
+        if (!s.actorPackages && !s.modelLibrary)
             s.modelLibrary = std::make_unique<ModelMaterialLibrary>(packages, s.device.Get());
+        auto &library = s.actorPackages ? *s.actorLibrary : *s.modelLibrary;
         std::vector<scene_detail::State::Actor> actors;
         std::size_t materials = 0, textured = 0;
         std::string firstMaterialBlocker;
@@ -637,8 +649,8 @@ void set_scene_actors(HWND window, std::span<const std::shared_ptr<const ModelPr
             for (const auto &material : actor.model->materials)
             {
                 auto binding = material.guid
-                                   ? s.modelLibrary->resolve(material.guid)
-                                   : s.modelLibrary->resolve_vpk(material.name, actor.model->material_search_paths);
+                                   ? library.resolve(material.guid)
+                                   : library.resolve_vpk(material.name, actor.model->material_search_paths);
                 if (binding)
                     ++textured;
                 else if (firstMaterialBlocker.empty())

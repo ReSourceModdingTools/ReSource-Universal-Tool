@@ -19,6 +19,11 @@ using skit::Run;
 using skit::run;
 using skit::text_of;
 using ui::Tone;
+using weapons::extension;
+using weapons::ModelLoad;
+using weapons::path_exists;
+using weapons::thumb_request;
+using weapons::weapon_title;
 
 enum class Kind
 {
@@ -50,15 +55,6 @@ struct ArmsLoad
     std::shared_ptr<const ModelPreview> model;
     std::shared_ptr<const std::vector<Package>> packs;
     std::string error;
-};
-struct ModelLoad
-{
-    std::shared_ptr<const ModelPreview> model;
-    std::shared_ptr<const std::vector<Package>> packs;
-    std::uint64_t guid = 0;
-    std::string file, error, warning;
-    std::vector<PreviewMatrix> pose; // reference pose from the model's default sequence; empty is the bind pose
-    std::shared_ptr<const AnimationClip> poseClip; // that sequence, so first-person arms take the same reference pose
 };
 struct ModelFile
 {
@@ -98,12 +94,9 @@ struct Ui
     bool cfgRead = false, hasWs = false, hasDoc = false, hasStats = false, hasValid = false, hasInstall = false,
          hasReplace = false, installConfirm = false;
     fs::file_time_type cfgTime{};
-    /* workspace scan files (refresh_workspace): the scan's snapshot (last result for the same arguments, then the rows
-       found so far) and its phase and count; wsShown = snapshot the shown list came from */
-    fs::path wsSnapshot, wsProgress, wsShown;
-    fs::file_time_type wsSnapTime{}, wsProgTime{};
-    std::string wsPhase;
-    double wsDone = 0, wsTotal = 0;
+    /* the workspace scan (refresh_workspace); wsShown = snapshot the shown list came from */
+    weapons::Scan scan;
+    fs::path wsShown;
     double cfgChecked = -100;
     std::string cfgError, folder, project, notice, noticeOk, installDir;
     std::vector<std::string> log, applied;
@@ -326,11 +319,6 @@ fs::path game_path(const State &s, const std::string &rel)
     if (g.empty() || rel.empty())
         return {};
     return path_utf8(g) / path_utf8(rel);
-}
-bool path_exists(const fs::path &p)
-{
-    std::error_code ec;
-    return !p.empty() && fs::exists(p, ec);
 }
 fs::path view_file()
 {
@@ -653,7 +641,6 @@ void set_setting_lines(const Ui &u, State &s, const char *key, const std::vector
     settings(s);
 }
 void open_project(Ui &u, State &s, const std::string &project);
-std::string weapon_title(const V &x);
 void take_table(Ui &u, J &d);
 /* Shows a workspace result; the first weapon opens when nothing is open yet. */
 void take_workspace(Ui &u, State &s, J &d, const fs::path &from)
@@ -680,93 +667,25 @@ void take_workspace(Ui &u, State &s, J &d, const fs::path &from)
             open_project(u, s, text_of(member((*w)[0], "project")));
 }
 /* The scan's snapshot when it changed since the last look: on refresh the last result for the same arguments, while
-   the scan runs the rows found so far. A partial snapshot never replaces a longer list from the same snapshot file. */
+   the scan runs the rows found so far. */
 void load_snapshot(Ui &u, State &s)
 {
-    std::error_code ec;
-    const auto t = fs::last_write_time(u.wsSnapshot, ec);
-    if (u.wsSnapshot.empty() || ec || t == u.wsSnapTime)
-        return;
-    /* the scan may be replacing the file at this moment: the next poll reads it */
-    std::string body;
     J d;
-    if (!try_read(u.wsSnapshot, body) || !parse_object(d, body) || !rows(d, "weapons"))
-        return;
-    u.wsSnapTime = t;
-    if (u.hasWs && u.wsShown == u.wsSnapshot && text_of(member(d, "status")) != "complete")
-        if (auto *shown = rows(u.ws, "weapons"); shown && shown->Size() >= rows(d, "weapons")->Size())
-            return;
-    take_workspace(u, s, d, u.wsSnapshot);
-}
-/* Phase and count of the running workspace scan, from its progress file. */
-void read_scan_progress(Ui &u)
-{
-    std::error_code ec;
-    const auto t = fs::last_write_time(u.wsProgress, ec);
-    if (u.wsProgress.empty() || ec || t == u.wsProgTime)
-        return;
-    std::string body;
-    J p;
-    if (!try_read(u.wsProgress, body) || !parse_object(p, body))
-        return;
-    u.wsProgTime = t;
-    u.wsPhase = text_of(member(p, "phase"));
-    auto number = [&](const char *k) {
-        const V *v = member(p, k);
-        return v && v->IsNumber() ? v->GetDouble() : 0.0;
-    };
-    u.wsDone = number("done");
-    u.wsTotal = number("total");
-}
-/* "Checking files 1200 / 213248"; empty before the scan's first update. */
-std::string scan_text(const Ui &u)
-{
-    if (u.wsPhase.empty())
-        return {};
-    std::string t = u.wsPhase;
-    if (u.wsTotal > 0)
-        t += " " + std::to_string((long long)u.wsDone) + " / " + std::to_string((long long)u.wsTotal);
-    else if (u.wsDone > 0)
-        t += " " + std::to_string((long long)u.wsDone);
-    return t;
+    auto *shown = u.hasWs && u.wsShown == u.scan.snapshot ? rows(u.ws, "weapons") : nullptr;
+    if (weapons::read_snapshot(u.scan, d, shown ? shown->Size() : 0))
+        take_workspace(u, s, d, u.scan.snapshot);
 }
 void refresh_workspace(Ui &u, State &s)
 {
     if (u.folder.empty())
         return;
-    std::vector<std::string> a{"rearmory", "workspace", u.folder};
-    if (const auto game = game_root_text(s); !game.empty())
-        add_path(a, "--localization", path_utf8(game));
-    /* existing weapon files are found in the game folder and every source folder the user added */
-    for (const auto &src : source_folders(u, s))
-        add_path(a, "--source", path_utf8(src));
-    /* installed games found automatically that the user removed from Sources */
-    for (const auto &x : setting_lines(u, s, "excluded_sources_setting"))
-    {
-        a.push_back("--exclude");
-        a.push_back(x);
-    }
-    /* The scan keeps a snapshot and a progress file per argument set: the last result shows at once, rows found by
-       the new scan stream in (poll), and the splash names the phase and count. */
-    std::string key;
-    for (const auto &x : a)
-        key += x + '\n';
-    const auto dir = rsr::workspace_root() / "cache" / "rearmory";
-    const auto stem = "workspace-" + std::to_string(std::hash<std::string>{}(key));
-    u.wsSnapshot = dir / (stem + ".json");
-    u.wsProgress = dir / (stem + ".progress.json");
-    u.wsSnapTime = u.wsProgTime = {};
-    u.wsPhase.clear();
-    u.wsDone = u.wsTotal = 0;
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    fs::remove(u.wsProgress, ec);
+    /* existing weapon files are found in the game folder and every source folder the user added; excluded: installed
+       games found automatically that the user removed from Sources */
+    auto a = weapons::scan_args(u.folder, game_root_text(s), source_folders(u, s),
+                                setting_lines(u, s, "excluded_sources_setting"));
+    weapons::begin_scan(u.scan, a);
     load_snapshot(u, s);
-    for (const auto &[flag, file] : {std::pair{"--progress", u.wsProgress}, std::pair{"--snapshot", u.wsSnapshot}})
-    {
-        a.push_back(flag);
-        a.push_back(path_text(file, false));
-    }
+    weapons::add_scan_files(u.scan, a);
     start(u, s, Kind::Workspace, "Workspace", std::move(a));
 }
 void refresh(Ui &u, State &s)
@@ -1010,10 +929,10 @@ void finish(Ui &u, State &s, Job &j, J &d)
         {
             /* the snapshot now holds this same result */
             std::error_code ec;
-            if (const auto t = fs::last_write_time(u.wsSnapshot, ec); !ec)
-                u.wsSnapTime = t;
+            if (const auto t = fs::last_write_time(u.scan.snapshot, ec); !ec)
+                u.scan.snapshotTime = t;
         }
-        take_workspace(u, s, d, u.wsSnapshot);
+        take_workspace(u, s, d, u.scan.snapshot);
         break;
     case Kind::Load: {
         if (stale)
@@ -1195,7 +1114,7 @@ void poll(Ui &u, State &s)
     if (job_of(u, Kind::Workspace))
     {
         load_snapshot(u, s);
-        read_scan_progress(u);
+        weapons::read_progress(u.scan);
     }
     /* Futures of superseded loads finish in the background; dropping them early would block the UI thread. */
     auto sweep = [](auto &v) { v.erase(std::remove_if(v.begin(), v.end(), [](auto &f) { return ready(f); }), v.end()); };
@@ -1320,8 +1239,8 @@ void busy_panel(const Ui &u, const Job &j, const std::string &label, float w, fl
         secs >= 60 ? std::to_string(secs / 60) + " min " + std::to_string(secs % 60) + " s" : std::to_string(secs) + " s";
     /* the workspace scan names its phase and count, and the ring fills when the phase has a total */
     const bool scan = j.kind == Kind::Workspace;
-    const std::string detail = scan ? scan_text(u) : std::string();
-    const float fraction = scan && u.wsTotal > 0 ? float(std::clamp(u.wsDone / u.wsTotal, 0.0, 1.0)) : -1.f;
+    const std::string detail = scan ? weapons::scan_text(u.scan) : std::string();
+    const float fraction = scan && u.scan.total > 0 ? float(std::clamp(u.scan.done / u.scan.total, 0.0, 1.0)) : -1.f;
     const auto name = T(u, "button_strong"), compact = T(u, "small"), mono = T(u, "mono_small");
     const auto names = plate::wrap(name, label, w), details = plate::wrap(compact, detail, w);
     const float gap = name.size * .5f, block = ring + gap + name.size * float(names.size()) +
@@ -1733,14 +1652,6 @@ const V *text_problems(const Ui &u)
     const auto *found = u.hasWs ? member(u.ws, "localization") : nullptr;
     return found ? rows(*found, "problems") : nullptr;
 }
-/* The weapon's name; its id when no language text has the name. */
-std::string weapon_title(const V &x)
-{
-    for (const char *k : {"display_name", "weapon"})
-        if (auto t = text_of(member(x, k)); !t.empty())
-            return t;
-    return path_text(path_utf8(text_of(member(x, "project"))).filename(), false);
-}
 /* The workspace row of the open weapon. */
 const V *open_row(const Ui &u)
 {
@@ -1885,57 +1796,15 @@ std::shared_future<ModelLoad> load_model(Ui &u, const State &s, const std::strin
 {
     /* No default-clip pose here: thumbnails pose package models through ReSearch's request, and the viewport shows
        the model first and applies its pose when load_pose finishes. */
-    fs::path file;
-    for (const auto &base : {project, game_root_text(s)})
-        if (!base.empty())
-            if (auto p = path_utf8(base) / path_utf8(ref); path_exists(p) && fs::is_regular_file(p))
-            {
-                file = p;
-                break;
-            }
+    const auto file = weapons::model_file(ref, {project, game_root_text(s)});
     auto base = s.ruiPackages ? s.ruiPackages : std::make_shared<const std::vector<Package>>();
     const auto key = !file.empty() ? path_text(file, false)
                                    : std::to_string(std::uintptr_t(s.ruiPackages.get())) + "\n" + skit::asset_key(ref);
     if (auto it = u.loads.find(key); it != u.loads.end())
         return it->second;
     return u.loads[key] = std::async(std::launch::async, [ref, file, base] {
-        ModelLoad m;
-        rsr::job_log::Job log("rearmory", "open " + ref);
-        using clock = std::chrono::steady_clock;
-        const auto t0 = clock::now();
-        auto t1 = t0;
-        const auto ms = [](clock::time_point a, clock::time_point b) {
-            return long(std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count());
-        };
-        try
-        {
-            auto a = skit::load_actor_model(ref, file, base);
-            t1 = clock::now();
-            if (!a.model)
-            {
-                m.error = a.error.empty() ? ref + " was not found as a file or in the game packages" : a.error;
-                log.fail(m.error);
-                return m;
-            }
-            m.model = a.model;
-            m.file = file.empty() ? ref : path_text(file, false);
-            m.guid = a.guid;
-            if (a.guid)
-            {
-                auto set = skit::package_closure(base, {a.guid});
-                m.packs = set.packages;
-                m.warning = set.error;
-            }
-        }
-        catch (const std::exception &e)
-        {
-            m.error = ref + ": " + e.what();
-            log.fail(e.what());
-        }
-        std::fprintf(stderr, "[rearmory] model %s: model %ld ms, closure %ld ms\n", ref.c_str(), ms(t0, t1),
-                     ms(t1, clock::now()));
-        return m;
-    });
+               return weapons::load_model("rearmory", ref, file, base);
+           }).share();
 }
 /* The model's reference pose from its default sequence (the first single-frame, else the first non-additive one). */
 std::future<PoseLoad> load_pose(const ModelLoad &m)
@@ -1964,27 +1833,9 @@ std::future<PoseLoad> load_pose(const ModelLoad &m)
         return r;
     });
 }
-/* ReSearch's model thumbnail (material_preview_thumb): LOD 0 with every submesh's own game material through the
-   native game-shader path, ReSearch's sun, sky, shadow, bloom and framing. A model from the game packages goes in as
-   its package asset (ReSearch's request, reference pose included); a loose file as the parsed model with its
-   package closure for the materials. Models load one start per frame off the UI thread; null with the plain reason
-   while none is ready. */
-MaterialPreviewRequest thumb_request(const ModelLoad &m)
-{
-    MaterialPreviewRequest r;
-    r.package_set = m.packs;
-    if (m.packs && m.guid)
-        for (const auto &p : *m.packs)
-            for (const auto &a : p.assets)
-                if (a.guid == m.guid && a.type == "mdl_")
-                {
-                    r.model_package = &p;
-                    r.model_asset = &a;
-                    return r;
-                }
-    r.model = m.model;
-    return r;
-}
+/* Thumbnails are ReSearch's (weapons::thumb_request, material_preview_thumb): LOD 0 with every submesh's own game
+   material through the native game-shader path. Models load one start per frame off the UI thread; null with the plain
+   reason while none is ready. */
 enum class ThumbState
 {
     Ready,
@@ -3737,21 +3588,9 @@ bool ref_error(const Ui &u, const std::string &id)
                 return true;
     return false;
 }
-std::string extension(const std::string &v)
-{
-    const auto dot = v.find_last_of('.');
-    const auto slash = v.find_last_of("/\\");
-    return dot == std::string::npos || (slash != std::string::npos && dot < slash) ? std::string()
-                                                                                  : lower(v.substr(dot));
-}
 bool is_model(const Ui &u, const std::string &v)
 {
-    const auto e = extension(v);
-    if (auto *m = arr(cf(u, "model_extensions")); m && !e.empty())
-        for (auto &x : m->GetArray())
-            if (lower(text_of(&x)) == e)
-                return true;
-    return false;
+    return weapons::is_model(u.cfg, v);
 }
 void ensure_bank(Ui &u, State &s)
 {
@@ -4453,34 +4292,6 @@ void name_row(Ui &u, State &s, const char *hint, const char *pad = "head_pad")
     ImGui::SetCursorScreenPos({p.x, p.y + 2 * h + gap});
     ImGui::Dummy({0, L(u, "search_pad_bottom")});
 }
-/* The weapon's thumbnail models in preference order: the configured view keys it sets (views in the view json), then
-   every other model file it references, any key; values set only inside a mod come last. The references are the
-   row's `effective_paths` (after the #base chain, rearmory.effective_paths) when the workspace has them, else the
-   file's own `paths`. model_picture draws the first one with a visible mesh. */
-std::vector<std::string> weapon_model_refs(const Ui &u, const V &x)
-{
-    std::vector<std::string> r;
-    auto *paths = arr(member(x, "effective_paths"));
-    if (!paths)
-        paths = arr(member(x, "paths"));
-    if (!paths)
-        return r;
-    auto add = [&](auto &&want, bool modded) {
-        for (auto &p : paths->GetArray())
-            if (const auto v = text_of(member(p, "value"));
-                !v.empty() && is_model(u, v) && (member(p, "mod") != nullptr) == modded &&
-                want(text_of(member(p, "key"))) && std::find(r.begin(), r.end(), v) == r.end())
-                r.push_back(v);
-    };
-    for (bool modded : {false, true})
-    {
-        if (auto *v = arr(cf(u, "views")))
-            for (auto &view : v->GetArray())
-                add([&](const std::string &k) { return lower(k) == lower(text_of(member(view, "key"))); }, modded);
-        add([](const std::string &) { return true; }, modded);
-    }
-    return r;
-}
 /* One weapon label's text wrapped to width: name, weapon id, source, each in its own type. Cached per row until the
    width, the scale or the text changes. */
 const Ui::RowText &row_text(Ui &u, const std::string &project, const std::string &title, const std::string &weapon,
@@ -4548,7 +4359,7 @@ void weapons_list(Ui &u, State &s, float w, float h)
             Picture pic;
             const ImVec2 room{ww - 2 * inset, picture - 2 * inset};
             if (ImGui::IsRectVisible(a, b))
-                pic = model_picture(u, s, project, weapon_model_refs(u, x), room);
+                pic = model_picture(u, s, project, weapons::weapon_model_refs(u.cfg, x), room);
             tip(weapon + "\n" + (err.empty() ? origin_text(u, x) : err) +
                 (pic.tex || pic.why.empty() ? std::string() : "\n" + pic.why));
             wall_picture(u, pic, {a.x + inset, a.y + inset}, {m.x - inset, m.y - inset});
@@ -4625,7 +4436,7 @@ void gun_wall(Ui &u, State &s, float w, float h)
     const auto t = T(u, "small");
     const float px = L(u, "scan_pad_x"), py = L(u, "scan_pad_y"), line = L(u, "item_source_line");
     if (u.hasWs && rows(u.ws, "weapons") && job_of(u, Kind::Workspace))
-        if (const auto text = scan_text(u); !text.empty())
+        if (const auto text = weapons::scan_text(u.scan); !text.empty())
             scan = plate::wrap(t, "Reading the workspace: " + text, w - 2 * px, true);
     const float scanH = scan.empty() ? 0.f : 2 * py + line * float(scan.size());
     weapons_list(u, s, w, std::max(1.f, e.y - ImGui::GetCursorScreenPos().y - scanH));
@@ -5733,8 +5544,8 @@ void tutorial_keep(Ui &u, State &s)
         u.hasTable = false;
         u.tableStale = true;
         u.tableRecord.clear();
-        u.wsSnapshot.clear();
-        u.wsProgress.clear();
+        u.scan.snapshot.clear();
+        u.scan.progress.clear();
         refresh(u, s);
         refresh_workspace(u, s);
     });

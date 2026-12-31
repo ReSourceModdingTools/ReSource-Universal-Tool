@@ -164,8 +164,11 @@ void set_scene_companion_pose(HWND view, std::span<const PreviewMatrix> skinning
 // of the given snapshot. The view is a ready stage with any number of actors, 0 included (bind pose at identity until
 // posed; the camera is kept, frame with frame_scene_actors). Replaces the previous actor list; an empty list removes
 // all actors.
+// actor_packages: where the materials of these actors are, when that is not `packages`; the shown effect or model keeps
+// its own packages and materials.
 void set_scene_actors(HWND view, std::span<const std::shared_ptr<const ModelPreview>> models,
-                      std::shared_ptr<const void> snapshot_owner, std::span<const Package> packages);
+                      std::shared_ptr<const void> snapshot_owner, std::span<const Package> packages,
+                      std::shared_ptr<const std::vector<Package>> actor_packages = {});
 // world: Source 3x4 row-major actor transform. skinning: AnimationPose::skinning of that model (empty = bind pose).
 void set_scene_actor_pose(HWND view, std::size_t actor, const PreviewMatrix &world,
                           std::span<const PreviewMatrix> skinning, bool visible);

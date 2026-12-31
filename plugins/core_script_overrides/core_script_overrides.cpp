@@ -322,6 +322,22 @@ void putBeforeArchives(const fs::path &executable)
                        : "FAIL files that are also in a VPK are not overridden: hook error " + std::to_string(error));
 }
 
+// 1 mod folder that cannot be read costs only that mod its overrides: the reason goes to the log, the others still mount.
+template <class Read> void readMod(const fs::path &folder, Read &&read)
+{
+    try
+    {
+        read();
+    }
+    catch (const std::exception &error)
+    {
+        const auto name = folder.filename().wstring();
+        std::string text(name.size() * 3, '\0'); // UTF-8 takes at most 3 bytes for each of these
+        text.resize(WideCharToMultiByte(CP_UTF8, 0, name.data(), int(name.size()), text.data(), int(text.size()), nullptr, nullptr));
+        log("FAIL skipped the mod folder " + text + ", it cannot be read: " + error.what());
+    }
+}
+
 void mountEnabledMods()
 {
     const auto mods = gameRoot / "mods";
@@ -335,40 +351,40 @@ void mountEnabledMods()
     std::map<std::string, ModRoot> roots;
     std::set<std::string> duplicateIds;
     for (const auto &entry : fs::directory_iterator(mods))
-    {
-        if (!entry.is_directory() || isReparsePoint(entry.path()))
-            continue;
-        const auto root = entry.path() / "overrides";
-        if (!fs::is_directory(root))
-            continue;
-        const auto metadata = readVdf(entry.path() / "mod.vdf", "mod");
-        const auto id = metadata.find("id");
-        if (id == metadata.end())
-            continue;
-        const auto normalized = lower(id->second);
-        const auto status = statuses.find(normalized);
-        if (status == statuses.end() || status->second != "1")
-            continue;
-        int priority = 0;
-        const auto configured = metadata.find("overridepriority");
-        if (configured != metadata.end())
-        {
-            try
+        readMod(entry.path(), [&] {
+            if (!entry.is_directory() || isReparsePoint(entry.path()))
+                return;
+            const auto root = entry.path() / "overrides";
+            if (!fs::is_directory(root))
+                return;
+            const auto metadata = readVdf(entry.path() / "mod.vdf", "mod");
+            const auto id = metadata.find("id");
+            if (id == metadata.end())
+                return;
+            const auto normalized = lower(id->second);
+            const auto status = statuses.find(normalized);
+            if (status == statuses.end() || status->second != "1")
+                return;
+            int priority = 0;
+            const auto configured = metadata.find("overridepriority");
+            if (configured != metadata.end())
             {
-                size_t used = 0;
-                priority = std::stoi(configured->second, &used);
-                if (used != configured->second.size())
-                    throw std::invalid_argument("priority");
+                try
+                {
+                    size_t used = 0;
+                    priority = std::stoi(configured->second, &used);
+                    if (used != configured->second.size())
+                        throw std::invalid_argument("priority");
+                }
+                catch (...)
+                {
+                    log("Skipped invalid overridePriority: " + normalized);
+                    return;
+                }
             }
-            catch (...)
-            {
-                log("Skipped invalid overridePriority: " + normalized);
-                continue;
-            }
-        }
-        if (!roots.emplace(normalized, ModRoot{normalized, root, priority}).second)
-            duplicateIds.insert(normalized);
-    }
+            if (!roots.emplace(normalized, ModRoot{normalized, root, priority}).second)
+                duplicateIds.insert(normalized);
+        });
 
     std::vector<ModRoot> ordered;
     for (const auto &[id, mod] : roots)
@@ -386,13 +402,20 @@ void mountEnabledMods()
             log("Skipped duplicate mod ID: " + id);
             continue;
         }
-        const auto files = overrideFiles(root);
+        std::vector<std::string> files;
+        std::string folder; // stays empty when the folder cannot be read
+        readMod(root.parent_path(), [&] {
+            files = overrideFiles(root);
+            folder = root.string();
+        });
+        if (folder.empty())
+            continue;
         if (files.empty())
         {
             log("Skipped empty or invalid override directory: " + id);
             continue;
         }
-        mounted.push_back(root.string());
+        mounted.push_back(folder);
         for (const char *pathId : PathIds)
             gameFiles->AddSearchPath(mounted.back().c_str(), pathId, addToHead);
         for (const auto &path : files)

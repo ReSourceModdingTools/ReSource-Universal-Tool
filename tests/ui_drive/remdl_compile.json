@@ -1,0 +1,30 @@
+{
+  "about": "ReMDL: compile the practice crate for both games, decompile the result, and read the refusal of a wrong option",
+  "steps": [
+    {"copy": {"from": "${script}/../../app/tutorials/examples/remdl", "to": "${out}/source"}},
+    {"module": "ReMDL"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": {"id": "remdl.card.compile"}},
+    {"type": {"into": {"id": "remdl.field.input"}, "text": "${out}/source/crate_full.qc"}},
+    {"click": "Both"},
+    {"wait": {"text": "tris"}, "timeout": 60, "picture": "model"},
+    {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/refused"}},
+    {"type": {"into": {"id": "remdl.field.collision-padding"}, "text": "-1"}},
+    {"click": {"id": "remdl.run"}},
+    {"wait": {"text": "--collision-padding requires"}, "timeout": 60, "picture": "refused"},
+    {"expect": {"no_file": "${out}/refused/**/*mdl"}},
+    {"type": {"into": {"id": "remdl.field.collision-padding"}, "text": ""}},
+    {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/compiled"}},
+    {"click": {"id": "remdl.run"}},
+    {"wait": {"file": "${out}/compiled/**/*.mdl", "at_least_bytes": 1000, "as": "source_model"}, "timeout": 60},
+    {"wait": {"file": "${out}/compiled/**/*.rmdl", "at_least_bytes": 1000}, "timeout": 60},
+    {"wait": {"enabled": {"id": "remdl.run"}}, "timeout": 60, "picture": "compiled"},
+    {"click": {"id": "remdl.card.decompile"}},
+    {"type": {"into": {"id": "remdl.field.input"}, "text": "${source_model}"}},
+    {"type": {"into": {"id": "remdl.field.out"}, "text": "${out}/decompiled"}},
+    {"click": {"id": "remdl.run"}},
+    {"wait": {"file": "${out}/decompiled/**/*.qc", "contains": "$collisionmodel"}, "timeout": 60},
+    {"wait": {"file": "${out}/decompiled/**/*.collision.smd", "contains": "triangles"}, "timeout": 60, "picture": "decompiled"},
+    {"close": true}
+  ]
+}

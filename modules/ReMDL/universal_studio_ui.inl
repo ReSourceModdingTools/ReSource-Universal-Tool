@@ -1465,6 +1465,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
     // The input resolves against the working folder; it is re-resolved only when either string changes.
     static const std::string none;
     static std::string resolvedInput, resolvedWorking, resolved;
+    static double resolvedAt = 0;
     const std::string *candidate = nullptr;
     if (!v.outputModel.empty())
         candidate = &v.outputModel;
@@ -1473,6 +1474,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
         const std::string &working = v.working ? *v.working : none;
         if (resolved.empty() || resolvedInput != *v.input || resolvedWorking != working)
         {
+            resolvedAt = ImGui::GetTime();
             resolvedInput = *v.input;
             resolvedWorking = working;
             resolved = studio_source_path(s, *v.input);
@@ -1496,7 +1498,9 @@ void studio_update_preview(State &s, StudioPageUi &v)
     }
     if (*candidate != v.previewPath && !v.pending.valid())
     {
-        if (studio_source_model(*candidate) && ImGui::IsAnyItemActive())
+        // A path that is still being typed is not built at every letter; half a second without a change ends the wait,
+        // also when the caret stays in this field or goes on to the next one.
+        if (studio_source_model(*candidate) && ImGui::IsAnyItemActive() && ImGui::GetTime() - resolvedAt < .5)
             return;
         v.previewPath = *candidate;
         std::error_code ec;

@@ -85,6 +85,7 @@ struct NpcLook
     std::string schedule, state;
     std::vector<std::string> conditions;
     int task = -1;
+    int efficiency = -1; // the game's class of how often he thinks, -1: not read
     std::int64_t health = 0;
     bool alive = true;
     Vec3 at;

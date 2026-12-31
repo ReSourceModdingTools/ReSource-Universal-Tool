@@ -415,6 +415,8 @@ void game_state_tests()
         const GameStateKeeper::Change change = who.look(now, relaxed);
         if (change.drop_always_alert)
             now.always_alert = false;
+        if (change.give_always_alert)
+            now.always_alert = true;
         if (change.set_schedule)
             now.schedule = change.schedule;
         if (change.to_idle)
@@ -451,6 +453,36 @@ void game_state_tests()
     GameStateKeeper third;
     look(third, own, true);
     check(own.schedule == 9 && own.kind == Kind::alert, "knowledge: a schedule without the mark is left alone");
+
+    // The game walks an idle NPC to the place of a script's order and runs every other one there.
+    GameState sent{Kind::alert, true, kScan, false};
+    GameStateKeeper fourth;
+    look(fourth, sent, true);
+    check(sent.kind == Kind::idle && !sent.always_alert, "knowledge: the marked soldier is at ease before the order");
+    sent.ordered = true;
+    look(fourth, sent, true);
+    check(sent.kind == Kind::alert && sent.always_alert,
+          "knowledge: an order of a script finds the soldier as its spawn script made him, so he runs there");
+    look(fourth, sent, true);
+    check(sent.kind == Kind::alert && sent.always_alert, "knowledge: he stays so on the whole way");
+    sent.ordered = false;
+    look(fourth, sent, true);
+    check(sent.kind == Kind::idle && !sent.always_alert && sent.schedule == 0,
+          "knowledge: he is at ease again once he is there");
+    GameState at_ease{Kind::idle, false, 0, false};
+    GameStateKeeper fifth;
+    look(fifth, at_ease, true);
+    at_ease.ordered = true;
+    look(fifth, at_ease, true);
+    check(at_ease.kind == Kind::idle && !at_ease.always_alert,
+          "knowledge: a soldier the script spawned at ease walks to the place of its order, as the game has it");
+    GameState both{Kind::alert, true, kScan, false, true};
+    GameStateKeeper sixth;
+    look(sixth, both, true);
+    check(both.kind == Kind::alert && both.always_alert, "knowledge: who spawns with an order keeps the mark for it");
+    both.ordered = false;
+    look(sixth, both, true);
+    check(both.kind == Kind::idle && !both.always_alert, "knowledge: and is at ease after it");
 }
 
 void alert_tests()

@@ -172,7 +172,15 @@ class DebuggerModule final : public Module
         npcs_.clear();
         things_.clear();
         models_.clear();
+        controls_.clear();
         core_.level(host.time());
+    }
+
+    // A body named by "debugger.leave_alone": the game's own behavior alone moves him, and he is recorded all the same.
+    bool leaves_alone(void* npc) override
+    {
+        const std::lock_guard<std::recursive_mutex> held(own_);
+        return npc && controls_.count(read<Handle>(npc, at_.handle)) > 0;
     }
 
     void decision(Host& host, void* npc, const Snapshot& now) override
@@ -183,11 +191,18 @@ class DebuggerModule final : public Module
         (void)host;
     }
 
+    // The recording shows what the game does with an NPC the plugin leaves alone as well.
+    void seen(Host& host, void* npc, const Snapshot& now) override
+    {
+        decision(host, npc, now);
+    }
+
     void removed(void* npc) override
     {
         const std::lock_guard<std::recursive_mutex> held(own_);
         drain();
         const Handle handle = npc ? read<Handle>(npc, at_.handle) : kNoHandle;
+        controls_.erase(handle);
         if (npcs_.erase(handle) > 0)
             core_.removed(host_->time(), handle);
     }
@@ -216,6 +231,7 @@ class DebuggerModule final : public Module
     {
         std::uint32_t handle = 0, model_name = 0, origin = 0, angles = 0, health = 0, life_state = 0, task = 0,
                       activity = 0, ideal_activity = 0;
+        std::uint32_t efficiency = 0; // 0: this build's bindings do not have it
         std::uint32_t sequence = 0, cycle = 0, rate = 0, finished = 0, poses = 0;
         BlendPlaces blends;
         LayerPlaces layers;
@@ -276,6 +292,8 @@ class DebuggerModule final : public Module
         place("entity.health", 4, at_.health);
         place("entity.life_state", 1, at_.life_state);
         place("npc.task", 4, at_.task);
+        if (const Field* const field = build.field("npc.efficiency"); field && field->size == 4)
+            at_.efficiency = field->at;
         place("npc.activity", 4, at_.activity);
         place("npc.ideal_activity", 4, at_.ideal_activity);
         place("body.sequence", 4, at_.sequence);
@@ -681,6 +699,8 @@ class DebuggerModule final : public Module
             look.last_attack = mind.last_attack;
         }
         look.task = read<int>(npc, at_.task);
+        if (at_.efficiency)
+            look.efficiency = read<int>(npc, at_.efficiency);
         look.health = read<int>(npc, at_.health);
         look.alive = read<unsigned char>(npc, at_.life_state) == at_.alive;
         if (const char* const model = read<const char*>(npc, at_.model_name))
@@ -983,6 +1003,26 @@ class DebuggerModule final : public Module
         };
         if (!registry.add("debugger", std::move(mark), error))
             plugin::warn("registry: %s", error.c_str());
+        RegistryEntry alone;
+        alone.name = "debugger.leave_alone";
+        alone.about = "for a comparison in 1 game: the plugin takes nothing of this NPC over, the game's own behavior "
+                      "moves him, and the record keeps his rows. Only before his first decision, right after he spawned";
+        alone.command = true;
+        alone.params = {Param{"soldier", Value::Kind::entity, false, "who is left to the game"}};
+        alone.call = [this](const Value& args, Value&, std::string& why) {
+            const std::lock_guard<std::recursive_mutex> held(own_);
+            const Handle who = args.entity_or("soldier", kNoHandle);
+            if (who == kNoHandle || npcs_.count(who) > 0)
+            {
+                why = who == kNoHandle ? "no NPC was named" : "he has decided already, the plugin knows him";
+                return false;
+            }
+            controls_.insert(who);
+            core_.mark(host_->time(), who, "left to the game");
+            return true;
+        };
+        if (!registry.add("debugger", std::move(alone), error))
+            plugin::warn("registry: %s", error.c_str());
     }
 
     static inline SetNumberFn set_sequence_ = nullptr, set_layer_ = nullptr, set_activity_ = nullptr,
@@ -997,6 +1037,7 @@ class DebuggerModule final : public Module
 
     Host* host_ = nullptr;
     Places at_;
+    std::set<Handle> controls_; // left to the game by "debugger.leave_alone"
     DebuggerCore core_;
     std::map<Handle, Last> npcs_;
     std::set<Handle> things_; // what events were about and is no NPC and no player

@@ -1,7 +1,11 @@
 {
  "format": "npc-intellect-ragdoll-log-v1",
- "about": "A record of every body that falls on this machine, to find joints that do not hold. Written only when the game was started with -dev. folder: below the game's folder, 1 file for each start of the game. samples_per_second: how often a body is written down until it lies still.",
+ "about": "A record of every body that falls on this machine, to find joints that do not hold. Written only when the game was started with -dev. folder: below the game's folder, 1 file for each start of the game. samples_per_second: how often a body is written down until it lies still. every_step: also every step of the physics, with forces, contacts and limits, enough to calculate a fall again; read at the start of the game. step_seconds: for so long after the start of a fall. later_steps_per_second and later_seconds: so many afterwards, until then.",
  "enabled": true,
  "folder": "platform/logs/ragdolls",
- "samples_per_second": 4
+ "samples_per_second": 4,
+ "every_step": false,
+ "step_seconds": 0.6,
+ "later_steps_per_second": 4,
+ "later_seconds": 3
 }

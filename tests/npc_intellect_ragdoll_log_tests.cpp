@@ -168,7 +168,7 @@ void rows()
         out[1].pushed = {turn > 0 ? 1 : 0};
         return out;
     };
-    log.begin(&body, "mdl/a.rmdl", parts);
+    log.begin(&body, "mdl/a.rmdl", parts, {{10, 0, -20}, 7});
     check(log.due(&body, 100), "ragdoll log: the first moment is written");
     log.sample(&body, 100, posed(30, 1));
     check(!log.due(&body, 100.2) && log.due(&body, 100.25), "ragdoll log: then so many times per second");
@@ -181,6 +181,8 @@ void rows()
     check(good && read.size() == 4 && log.take_rows().empty(), "ragdoll log: every row is a JSON object of its own");
     if (!good || read.size() != 4)
         return;
+    check(read[0]["push"].Size() == 3 && read[0]["push"][2].GetDouble() == -20 && read[0]["push_bone"].GetInt() == 7,
+          "ragdoll log: the start says what push the body began with");
     std::string bone;
     text(read[0]["parts"][1], "bone", bone);
     check(bone == "knee \"left\"" && near_to(read[0]["parts"][1]["axes"][0]["limits"][1].GetDouble(), 120),
@@ -208,6 +210,83 @@ void rows()
     check(!log.known(&body) && log.take_rows().empty(), "ragdoll log: switched off it writes nothing");
 }
 
+// A fall has to be calculated again from its rows, so the steps are written with every digit.
+void steps()
+{
+    RagdollLog log;
+    RagdollLogSettings settings;
+    settings.samples_per_second = 4;
+    log.configure(settings);
+    const int body = 0;
+    std::vector<RagdollPart> parts(2);
+    parts[1] = {"knee", 0, 5, joint_of(JointKind::hinge, {limits(kZ, 0, 120)})};
+    log.begin(&body, "", parts);
+    check(!log.step_due(&body, 0.1f), "ragdoll log: steps are not written unless they are asked for");
+    log.end(&body, 0, {}, false);
+    settings.every_step = true;
+    settings.step_seconds = 0.35;
+    settings.later_steps_per_second = 2;
+    settings.later_seconds = 1.6;
+    log.configure(settings);
+    log.begin(&body, "", parts);
+    log.take_rows();
+
+    RagdollStep step;
+    step.length = 0.1f;
+    step.gravity = {0, 0, -750};
+    step.parts.resize(2);
+    StepPart& knee = step.parts[1];
+    knee.body.before.turn = kReference;
+    knee.body.before.spin = {0.1f, -2, 3};
+    knee.body.mass = 5;
+    knee.body.steady_force = {1, 0, 0};
+    knee.body.force = {8, 0, -3750};
+    knee.body.inertia = {2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 7, 0};
+    knee.body.before.at = {1234.56787f, 0, 0};
+    knee.limits = {{0, 0.5f, -1, 1}};
+    knee.body_bytes = std::string("\x01\xaf", 2);
+    // What the game adds itself, -spin x (inertia * spin), and a push of 11 about x.
+    const Vec3 w = knee.body.before.spin, own = turned(inverse(kReference), w);
+    const Vec3 l = turned(kReference, {2 * own.x, 3 * own.y, 7 * own.z});
+    knee.body.torque = {11 - (w.y * l.z - w.z * l.y), -(w.z * l.x - w.x * l.z), -(w.x * l.y - w.y * l.x)};
+    StepContact contact;
+    contact.part = 1;
+    contact.with = StepContact::With::part;
+    contact.other_part = 0;
+    contact.normal = kZ;
+    step.contacts = {contact, {}};
+    int written = 0;
+    for (int i = 0; i < 30; ++i)
+        if (log.step_due(&body, step.length))
+        {
+            check(log.first_step(&body) == (written == 0), "ragdoll log: the first step is known");
+            log.step(&body, step);
+            ++written;
+        }
+    // 0 to 0.3 each, then 0.4, 0.9 and 1.4 seconds.
+    check(written == 7, "ragdoll log: every step at first, then so many until the end");
+    bool good = true;
+    const std::vector<rapidjson::Document> read = parsed(log.take_rows(), good);
+    check(good && int(read.size()) == written, "ragdoll log: every step is a row");
+    if (!good || int(read.size()) != written)
+        return;
+    const Json& part = read[0]["parts"][1];
+    check(part["at"][0].GetFloat() == 1234.56787f, "ragdoll log: a step keeps every digit");
+    check(near_to(part["force"][0].GetDouble(), 7) && near_to(part["force"][2].GetDouble(), 0) &&
+              near_to(part["torque"][0].GetDouble(), 11, 0.001) && near_to(part["torque"][1].GetDouble(), 0, 0.001) &&
+              near_to(part["torque"][2].GetDouble(), 0, 0.001),
+          "ragdoll log: weight, own spin and steady forces are not counted as a push");
+    std::string bytes;
+    text(part, "body_bytes", bytes);
+    check(bytes == "01af", "ragdoll log: the first step has the body as the game has it");
+    check(part.HasMember("limits") && !read[1]["parts"][1].HasMember("limits"),
+          "ragdoll log: limits are written when they change");
+    const Json& contacts = read[0]["contacts"];
+    check(contacts.Size() == 2 && contacts[0]["other"].GetInt() == 0 && !contacts[1].HasMember("other") &&
+              !contacts[1].HasMember("body"),
+          "ragdoll log: a contact says what the part touches");
+}
+
 void shipped()
 {
     std::string source;
@@ -216,6 +295,7 @@ void shipped()
     check(read_file(npci_tests::profile_folder() / "ragdoll-log.json", source) &&
               read_ragdoll_log_settings(source, settings, problems) && problems.empty() && !settings.folder.empty(),
           "ragdoll log: the shipped settings load");
+    check(!settings.every_step, "ragdoll log: the steps are off in what is shipped");
 }
 
 const npci_tests::Suite kSuite("ragdoll log", [] {
@@ -223,6 +303,7 @@ const npci_tests::Suite kSuite("ragdoll log", [] {
     order_of_the_rest();
     limits_and_gaps();
     rows();
+    steps();
     shipped();
 });
 } // namespace

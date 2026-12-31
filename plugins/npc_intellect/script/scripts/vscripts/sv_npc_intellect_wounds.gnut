@@ -166,7 +166,11 @@ string function HitClass( var damageInfo )
     string ornull weapon = GetWeaponClassNameFromDamageInfo( damageInfo )
     if ( weapon == null )
         return ""
-    var text = GetWeaponInfoFileKeyField_Global( expect string( weapon ), "weaponSubClass" )
+    // A hit can name a weapon the game has no file of, the melee of a Reaper for one. Such a hit has no class.
+    string name = expect string( weapon )
+    if ( !WeaponIsPrecached( name ) )
+        return ""
+    var text = GetWeaponInfoFileKeyField_Global( name, "weaponSubClass" )
     return text == null ? "" : string( text )
 }
 

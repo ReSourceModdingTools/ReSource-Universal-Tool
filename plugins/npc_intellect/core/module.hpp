@@ -120,10 +120,14 @@ class Module
     {
     }
     // True: this NPC is not the plugin's. Asked once for each NPC before anything else of him, and 1 module is enough:
-    // then no module gets a decision or a schedule of his, and nothing of him is told or recorded.
+    // then no module gets a decision or a schedule of his, and nothing of him is told.
     virtual bool leaves_alone(void* /*npc*/)
     {
         return false;
+    }
+    // An NPC that is left alone gathered his conditions. For a module that only watches: it changes nothing of him.
+    virtual void seen(Host&, void* /*npc*/, const Snapshot&)
+    {
     }
     // After the game gathered the NPC's conditions, before it keeps or replaces the schedule.
     virtual void decision(Host&, void* /*npc*/, const Snapshot&)
@@ -211,5 +215,7 @@ Module* ropes_module();
 Module* debugger_module();
 Module* clip_names_module();
 Module* jolt_module();
+Module* part_pushes_module();
+Module* hit_part_module();
 Module* ragdoll_log_module();
 } // namespace npci

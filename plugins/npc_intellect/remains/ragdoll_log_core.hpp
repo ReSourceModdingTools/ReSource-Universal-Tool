@@ -19,6 +19,12 @@ struct RagdollLogSettings
     bool enabled = true;
     std::string folder; // below the game's folder
     double samples_per_second = 0;
+    // The steps of the physics themselves, enough to calculate a fall again outside the game. Takes effect with a start
+    // of the game, because the step is only watched when it is wanted.
+    bool every_step = false;
+    double step_seconds = 0; // every step for so long after the start of a fall, in time of the physics
+    double later_steps_per_second = 0;
+    double later_seconds = 0; // and then so many, until so long after the start
 };
 bool read_ragdoll_log_settings(std::string_view text, RagdollLogSettings& out, Problems& problems);
 
@@ -90,6 +96,66 @@ struct RagdollMoment
     std::vector<int> pushed; // for each axis what the game's own check said in the last step: 0 inside, 1 below, 2 above
 };
 
+// 1 body in 1 step of the physics, read when the step is solved and before the body is moved.
+struct StepBody
+{
+    RagdollBody before;  // where it is, how fast it was when the step began
+    Vec3 velocity, spin; // how fast it leaves the step
+    Vec3 force, torque;  // everything on it but the joints and contacts
+    Vec3 steady_force, steady_torque;
+    float mass = 0, gravity_share = 1;
+    std::array<float, 12> inertia{}; // 3 rows of 4 in the axes of the body
+    std::uint32_t flags = 0;
+    int tunnel = 0; // 1: it was put back to where it hit something
+};
+struct StepPart
+{
+    StepBody body;
+    // 1 for each row the solver has for the joint and for what limits its turn: how hard it held in this step.
+    std::vector<float> held, limited;
+    std::vector<int> pushed;                // see RagdollMoment
+    std::vector<std::vector<float>> limits; // for each axis every number of its limit
+    std::string body_bytes, joint_bytes, limiter_bytes; // as the game has them, only in the first step
+};
+struct StepContact
+{
+    int part = 0;
+    enum class With
+    {
+        world,
+        part,
+        body
+    } with = With::world;
+    int other_part = 0;
+    StepBody other; // only With::body: something else that moves
+    bool turned_round = false; // the normal points out of the part
+    Vec3 at, normal;
+    float depth = 0;
+    std::uint32_t mode = 0;
+    std::vector<float> surface; // friction, bounce and softness, in the order of the game
+    std::vector<float> held;    // along the normal and the 2 ways across it
+};
+struct RagdollStep
+{
+    double clock = 0; // seconds of real time
+    int frames = 0;   // drawn since the start of the fall
+    float length = 0, erp = 0, cfm = 0;
+    int rounds = 0; // of the solver
+    Vec3 gravity;
+    std::vector<StepPart> parts;
+    std::vector<StepContact> contacts;
+};
+// What pushes a body besides its weight, its own spin and the steady forces the game keeps on it.
+Vec3 added_force(const StepBody& body, const Vec3& gravity);
+Vec3 added_torque(const StepBody& body);
+
+// What a ragdoll began with: 0 for a body whose death clip was played first.
+struct RagdollPush
+{
+    Vec3 force;
+    int bone = -1; // the one that was hit
+};
+
 // Every ragdoll from its start until it rests or is removed. Nothing is kept of it afterwards.
 class RagdollLog
 {
@@ -100,7 +166,7 @@ class RagdollLog
     {
         settings_ = settings;
     }
-    void begin(Key ragdoll, std::string model, std::vector<RagdollPart> parts);
+    void begin(Key ragdoll, std::string model, std::vector<RagdollPart> parts, const RagdollPush& push = {});
     bool known(Key ragdoll) const
     {
         return live_.count(ragdoll) != 0;
@@ -108,6 +174,11 @@ class RagdollLog
     // Whether the next sample is wanted at this game time.
     bool due(Key ragdoll, double now) const;
     void sample(Key ragdoll, double now, const std::vector<RagdollMoment>& moments);
+    // Called for every step of the physics, also those that are not written: the time of the fall is counted here.
+    // True when this step is wanted.
+    bool step_due(Key ragdoll, float length);
+    bool first_step(Key ragdoll) const;
+    void step(Key ragdoll, const RagdollStep& step);
     // The last row of a ragdoll: it lies still, or the game removes it before that.
     void end(Key ragdoll, double now, const std::vector<RagdollMoment>& moments, bool rested);
     // Rows ready for the file, 1 JSON object each.
@@ -128,6 +199,9 @@ class RagdollLog
         std::vector<RagdollPart> parts;
         double started = 0, next = 0;
         unsigned samples = 0;
+        unsigned steps = 0, steps_written = 0;
+        double fallen = 0, next_step = 0, clock = 0; // time of the physics, and when its first step was
+        std::vector<std::vector<std::vector<float>>> limits; // as last written, for each part
         bool sound = true; // false once a number of the physics was not a number
         Worst fall_turn, fall_gap;
     };
@@ -137,7 +211,7 @@ class RagdollLog
         double gap = 0;
     };
     std::vector<Reading> measure(Row& row, const std::vector<RagdollMoment>& moments, Worst& turn, Worst& gap) const;
-    void write_start(const Row& row);
+    void write_start(const Row& row, const RagdollPush& push);
 
     RagdollLogSettings settings_;
     std::map<Key, Row> live_;

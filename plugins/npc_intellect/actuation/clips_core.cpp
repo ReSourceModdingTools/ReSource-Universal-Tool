@@ -603,11 +603,11 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               "salute_condition", "can_shoot_condition", "friend_in_way_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
                               "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "spare_actions", "priorities",
-                              "corner", "ended_clips_fade", "alert_idle", "own_behavior", "mechanical_lacks",
+                              "corner", "ended_clips_fade", "alert_idle", "own_behavior_without", "mechanical_lacks",
                               "height_point", "upright"},
                              "actuation", problems);
     good = read_priorities(document, read.priorities, problems) && good;
-    read.own_behavior = texts(document, "own_behavior");
+    read.own_behavior_without = texts(document, "own_behavior_without");
     read.upright = texts(document, "upright");
     good = wanted_text(document, "height_point", read.height_point, problems) && good;
     for (const std::string& name : texts(document, "mechanical_lacks"))

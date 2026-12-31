@@ -35,6 +35,10 @@ Each module is 1 folder. They run in the order of `profile/hooks.json`.
 - `team`: more than 1 squad. Backup, link-up, merge and split, turned machines, the director.
 - `remains`: the dead of a level: who died where, who found them, and the bodies the plugin can still pose. A soldier
   can also be left lying wounded instead of dying (`actuation.downable`).
+- `part_pushes`: a push on 1 part of a dead body, from an explosion for one, moves that part, as in Titanfall 2.
+  This game puts all of them on the hip.
+- `hit_part`: a body is pushed at the part that was hit. The game tells the client the part 1 server frame after the
+  push, too late for the ragdoll. Titanfall 2 has the same delay, so this goes beyond it.
 - `ordnance`: soldiers pick a grenade for a purpose (kill, flush, deny, screen, stun, anti_armor, scan) from what the
   level has loaded. Throws are worked out ahead, friends are kept clear, and smoke hides what is behind it from the
   soldiers' route planning.
@@ -129,8 +133,10 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
 - `jolt.json`: the first sign of a hit on the screen of the player who hosts, before the server's clip arrives.
 - `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.
 - `ragdoll-log.json`: only when the game was started with `-dev`: a file in `platform/logs/ragdolls` with every body that
-  falls. 1 JSON object per line: `start` (bones, limits in degrees), `sample` (angles, degrees over a limit, `apart` in
-  game units, speeds) and 1 `summary` per body (worst joint at rest, `fall_*` for the whole fall, seconds until rest).
+  falls. 1 JSON object per line: `start` (bones, limits in degrees, the `push` it
+  began with), `sample` (angles, degrees over a limit, `apart` in
+  game units, speeds) and 1 `summary` per body (worst joint at rest, `fall_*` for the whole fall, seconds until rest). `every_step`, off by default,
+  adds a `step` row for each step of the physics at the start of a fall: bodies, forces, limits and contacts.
 - `script-bridge.json`: which VM may do what, tasks handed to script, map keys.
 
 Unknown keys are reported in the log with file and key. A file with a mistake is not used and the log names the
@@ -149,8 +155,10 @@ mistake; a running plugin keeps its previous settings.
 4. 1 selector that takes turns between 2 schedules while the NPC attacks is an attack in its steps (a burst and the
    wait for the next one), not a flip.
 
-NPCs whose C++ class is in `own_behavior` of `actuation.json` fight by the behavior file of their type alone. The
-plugin does not take them over: no squad, no plan, no clip, no watchdog. Titans are in it, as in Titanfall 2.
+An NPC type that has one of the yes or no settings in `own_behavior_without` of `actuation.json` off fights by the
+behavior file of its type alone. The plugin does not take it over: no squad, no plan, no clip, no watchdog. The shipped
+setting is `allow_use_cover`, the game's own `allowUseCover`: soldiers, Spectres and pilots have it, Titans, Reapers,
+Stalkers, Prowlers and drones do not, as in Titanfall 2.
 
 Set `"mode": "observe"` to log and count firings without changing anything.
 

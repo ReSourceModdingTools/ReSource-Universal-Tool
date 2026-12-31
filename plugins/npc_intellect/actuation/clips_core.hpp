@@ -294,7 +294,8 @@ struct ActionRow
 struct ActuationSettings
 {
     std::vector<ActionRow> priorities; // the most important first
-    std::vector<std::string> own_behavior; // C++ classes that fight by their behavior file alone
+    // Yes or no settings of an NPC type. A type that has one of them off fights by its behavior file alone.
+    std::vector<std::string> own_behavior_without;
     Mechanics mechanical_lacks;            // what a machine does not have of a living body
     SaluteSettings salute;
     FightingLegSettings fighting;

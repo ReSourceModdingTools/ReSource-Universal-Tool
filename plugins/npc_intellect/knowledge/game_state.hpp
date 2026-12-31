@@ -18,6 +18,7 @@ struct GameState
     bool always_alert = false;
     int schedule = 0; // what he does when there is nothing else to do, 0: the game's choice
     bool enemy = false;
+    bool ordered = false; // on his way to a place a script or the game sent him to
 };
 
 class GameStateKeeper
@@ -27,6 +28,7 @@ class GameStateKeeper
     struct Change
     {
         bool drop_always_alert = false; // before the state, or the game turns idle into alert again
+        bool give_always_alert = false; // the mark his spawn script gave him, for the time of its order
         bool set_schedule = false;
         int schedule = 0;
         bool to_idle = false;
@@ -42,9 +44,27 @@ class GameStateKeeper
         if (first && now.always_alert)
         {
             out.drop_always_alert = true;
+            marked_ = true;
             searching_ = now.schedule;
         }
-        if (first || relaxed != relaxed_)
+        // The game walks an idle NPC to the place a script sends him to and runs every other one there. The script
+        // gave its order to the soldier it had spawned: with the mark he runs there as he does without the plugin,
+        // and the one it spawned at ease walks. The mark is his again until he is there.
+        bool back = false;
+        if (marked_ && now.ordered != on_order_)
+        {
+            on_order_ = now.ordered;
+            out.drop_always_alert = !on_order_ && now.always_alert;
+            out.give_always_alert = on_order_ && !now.always_alert;
+            out.to_alert = on_order_ && now.kind == GameState::Kind::idle;
+            back = !on_order_;
+        }
+        if (on_order_)
+        {
+            relaxed_ = relaxed;
+            return out;
+        }
+        if (first || back || relaxed != relaxed_)
         {
             const int wanted = relaxed ? 0 : searching_;
             if (searching_ != 0 && now.schedule != wanted && (now.schedule == 0 || now.schedule == searching_))
@@ -68,6 +88,8 @@ class GameStateKeeper
 
   private:
     bool met_ = false;
+    bool marked_ = false;   // his spawn script had marked him as always alert
+    bool on_order_ = false; // he carries out an order of a script or the game
     bool relaxed_ = true;
     bool calm_down_ = false;
     int searching_ = 0; // the schedule the game gave him together with the mark

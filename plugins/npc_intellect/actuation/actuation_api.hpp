@@ -425,8 +425,15 @@ class Actuation
     {
         return false;
     }
-    // He follows a player with the game's own behavior, or a script leads him: where he goes is not up to his squad.
+    // He follows a player with the game's own behavior, a script leads him, or he is on his way to a place a script
+    // or the game sent him to: where he goes is not up to his squad.
     virtual bool led(Handle) const
+    {
+        return false;
+    }
+    // He is on his way to a place a script or the game sent him to with the game's own order, AssaultPoint. Such an
+    // order comes before every plan from here until he is there.
+    virtual bool ordered(Handle) const
     {
         return false;
     }

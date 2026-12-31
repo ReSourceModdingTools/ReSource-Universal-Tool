@@ -19,6 +19,7 @@ for _entry in (str(ROOT / 'foundation/scripts'), str(Path(__file__).resolve().pa
 
 import ai_data  # noqa: E402
 from ai_data import kv  # noqa: E402
+from line_text import LineText  # noqa: E402
 
 MARK = re.compile(r'@(models/[^@\s"]+\.mdl)@')
 TEXTS = {'.txt', '.nut', '.gnut', '.rson', '.res', '.vdf', '.json'}
@@ -450,6 +451,94 @@ def route_settings(game, folder, routes):
             if new != text and path.name not in done:
                 kv.write_config(_settings_file(Path(folder) / 'overrides', path.name), new, bom)
                 done.append(path.name)
+    return done
+
+
+def source_texts(job):
+    """read(route): the text of a file of the source game of a mod with 1 source, None when the game has no such file."""
+    import rut_paths
+
+    rut_paths.bootstrap()
+    import universal_tf2port as tf2port
+
+    sys.path.append(str(ROOT / 'modules/RePort/porting'))
+    from weapons.source_files import SourceFiles
+
+    source_id, root = next(iter(_only(job.sources).items()))
+    tools = tf2port.Tools()
+    files = SourceFiles(tools, tf2port.Source(tools, tf2port.load_profile(), source_id, root), job.work / 'files')
+    return lambda route: files.text(route) if route.casefold() in files.names else None
+
+
+def _game_rule(name):
+    """A rule of the source game's behavior as this game writes it, None when its program has no such rule.
+    The 2 games write some of them with the class in front and some without."""
+    known, low = ai_data.folded('selectors'), name.casefold()
+    base = low.rsplit('::', 1)[-1]
+    with_class = [n for n in ai_data.names('selectors') if '::' in n and n.casefold().rsplit('::', 1)[1] == base]
+    if low in known:
+        return known[low]
+    if '::' in low:
+        return known.get(base)
+    return with_class[0] if len(with_class) == 1 else None
+
+
+def _rules(document):
+    """{(state, rule) in lower case} of a behavior."""
+    return {(state['name'].casefold(), rule['schedule'].casefold())
+            for state in ai_data.selector_rules(document)[0] for rule in state['rules']}
+
+
+def source_behaviors(game, folder, types, read, report=lambda text: None):
+    """Give NPC types whose bodies come from the source game the behavior that game made them for.
+
+    Season 3 kept the type of an NPC it never used with a rest of its rules: its Reaper has 3 of Titanfall 2's 30,
+    none to attack with and none to go where a script sends it. A behavior of the user's game that has every rule of
+    the source game's stays as it is. Otherwise the source game's rules are the behavior, written as this game names
+    them. A state or rule its program does not know is left out and reported.
+
+    types: file names of NPC types, as route_settings returns them. read(route): the text of a file of the source
+    game, None when it has none. Returns the names of the behaviors written.
+    """
+    out, behavior, key = Path(folder) / 'overrides', ai_data.BEHAVIOR, SETTINGS['selector_key'].casefold()
+    states, wanted, done = ai_data.folded('states'), set(), []
+    for name in types:
+        chain = ai_data.settings_chain([out, game], name[:-len(SETTINGS['suffix'])])
+        wanted |= {values[key][1].casefold() for _, values in chain if key in values}
+    for selector in sorted(wanted):
+        file = selector + behavior['suffix']
+        text = read(f"{behavior['folder']}/{file}")
+        if text is None:
+            continue
+        document, left_out = LineText(text.replace('\r\n', '\n'), ai_data.COMMENT), []
+        for state in ai_data.selector_rules(document)[0]:
+            known = state['name'].casefold() in states
+            if not known:
+                left_out.append(state['name'])
+            for rule in state['rules']:
+                ours = _game_rule(rule['schedule']) if known else None
+                if ours is None:
+                    left_out += [rule['schedule']] if known else []
+                    document.replace_words(rule['line'], ai_data.COMMENT + rule['text'])
+                elif ours != rule['schedule']:
+                    document.replace_words(rule['line'], ours + rule['text'][len(rule['schedule']):])
+            if not known:
+                for line in {state['line'], state['end']} - {None}:
+                    document.replace_words(line, ai_data.COMMENT + ' '.join(document.lines[line].words))
+        have = ai_data.find_file([out, game], behavior['folder'], file)
+        if have and _rules(document) <= _rules(LineText.read(have, ai_data.COMMENT)):
+            continue
+        if left_out:
+            report(f'{file}: this game does not have ' + ', '.join(dict.fromkeys(left_out)))
+        target = out / behavior['folder'] / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(document.data())
+        done.append(selector)
+    listed = {name.casefold() for name in ai_data.behavior_names([out, game])}
+    if new := [name for name in done if name not in listed]:
+        index = ai_data.required([out, game], behavior['folder'], behavior['index'])
+        lines = index.read_text(encoding='utf-8-sig').rstrip().split('\n')
+        (out / behavior['folder'] / behavior['index']).write_text('\n'.join([*lines, *new, '']), encoding='utf-8', newline='\n')
     return done
 
 

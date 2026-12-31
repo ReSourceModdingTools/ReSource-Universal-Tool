@@ -13,6 +13,8 @@
    "sizes": {
     "ragdoll_part": "0x28",
     "physics_axis": "0x10",
+    "physics_body": "0x280",
+    "physics_rows": "0x10",
     "physics_stop": "0x2c",
     "clip_event": "0x110",
     "clip_modifier": "0x8",
@@ -42,6 +44,54 @@
     "weapon_info_row": "0x18"
    },
    "sites": {
+    "client_push": {
+     "rva": "0xa6f800",
+     "bytes": "48 83 ec 48 f3 0f 10 05 ?? ?? ?? ?? 48 8b 41 08 f3 0f 10 0a f3 0f 10 52 04"
+    },
+    "client_push_at": {
+     "rva": "0xa6f8b0",
+     "bytes": "48 83 ec 48 f3 0f 10 05 ?? ?? ?? ?? 48 8b 41 08 f3 0f 10 0a f3 0f 10 52 04"
+    },
+    "client_pushes_flush": {
+     "rva": "0xa86bf0",
+     "bytes": "40 53 48 83 ec 50 48 89 6c 24 60 48 63 2d ?? ?? ?? ?? 48 89 74 24 68 33 f6"
+    },
+    "client_body_destroy": {
+     "rva": "0xaa5e90",
+     "bytes": "48 89 6c 24 20 57 48 83 ec 20 33 ed 48 89 5c 24 30 48 8b 1d ?? ?? ?? ??"
+    },
+    "client_body_wake": {
+     "rva": "0xaa6650",
+     "bytes": "48 83 ec 28 8b 51 40 4c 8b d9 f6 c2 04 74 3b 48 8b 05 ?? ?? ?? ?? 48 8b 09"
+    },
+    "server_push": {
+     "rva": "0xf51d00",
+     "bytes": "48 83 ec 48 f3 0f 10 05 ?? ?? ?? ?? 48 8b 41 08 f3 0f 10 0a f3 0f 10 52 04"
+    },
+    "server_push_at": {
+     "rva": "0xf51db0",
+     "bytes": "48 83 ec 48 f3 0f 10 05 ?? ?? ?? ?? 48 8b 41 08 f3 0f 10 0a f3 0f 10 52 04"
+    },
+    "server_pushes_flush": {
+     "rva": "0xf61830",
+     "bytes": "40 53 48 83 ec 50 48 89 6c 24 60 48 63 2d ?? ?? ?? ?? 48 89 74 24 68 33 f6"
+    },
+    "server_body_destroy": {
+     "rva": "0xf6e540",
+     "bytes": "48 89 6c 24 20 57 48 83 ec 20 33 ed 48 89 5c 24 30 48 8b 1d ?? ?? ?? ??"
+    },
+    "server_body_wake": {
+     "rva": "0xf6e6d0",
+     "bytes": "48 83 ec 28 8b 51 40 4c 8b d9 f6 c2 04 74 3b 48 8b 05 ?? ?? ?? ?? 48 8b 09"
+    },
+    "body_push_at": {
+     "rva": "0xaa6450",
+     "bytes": "48 83 ec 28 0f 28 e2 0f 29 74 24 10 f3 0f 58 a1 d4 01 00 00 0f 28 f2 0f 29 3c 24"
+    },
+    "physics_step": {
+     "rva": "0xaa2150",
+     "bytes": "48 8b c4 48 89 68 18 48 89 70 20 57 48 83 ec 60 33 ed 48 8b f9 8b f5 39"
+    },
     "ragdoll_start": {
      "rva": "0x7432b0",
      "bytes": "48 89 5c 24 18 48 89 74 24 20 48 89 54 24 10 55 57 41 55 41 56 41"
@@ -646,6 +696,10 @@
     "client_script_vm": "0xd4d9700",
     "ui_script_vm": "0xd4151f0",
     "client_entity_list": "0x1f33f58",
+    "client_animating_table": "0x22b56a0",
+    "client_physics_stepping": "0xd4dd016",
+    "server_physics_stepping": "0xd4ecf95",
+    "physics_steps_per_second": "0x15bc000",
     "client_globals_pointer": "0x171f448",
     "local_player": "0x1732b04",
     "engine_trace_server": "0xd4ec380",
@@ -685,12 +739,56 @@
      ]
     },
     "physics_object": {
+     "owner": [
+      "0x18",
+      8
+     ],
      "body": [
       "0x8",
       8
      ]
     },
     "physics_body": {
+     "awake": [
+      "0xec",
+      4
+     ],
+     "tunnel": [
+      "0x50",
+      4
+     ],
+     "gravity_share": [
+      "0xf0",
+      4
+     ],
+     "inertia": [
+      "0x120",
+      48
+     ],
+     "force": [
+      "0x1d0",
+      12
+     ],
+     "torque": [
+      "0x1e0",
+      12
+     ],
+     "steady_force": [
+      "0x1f0",
+      12
+     ],
+     "steady_torque": [
+      "0x200",
+      12
+     ],
+     "velocity_before": [
+      "0x220",
+      12
+     ],
+     "spin_before": [
+      "0x230",
+      12
+     ],
      "flags": [
       "0x40",
       4
@@ -721,6 +819,14 @@
      ]
     },
     "physics_joint": {
+     "flags": [
+      "0x30",
+      4
+     ],
+     "held": [
+      "0x78",
+      32
+     ],
      "kind": [
       "0x28",
       8
@@ -743,9 +849,81 @@
      ]
     },
     "physics_joint_kind": {
+     "size": [
+      "0x0",
+      4
+     ],
      "type": [
       "0x20",
       4
+     ]
+    },
+    "physics_island": {
+     "body_count": [
+      "0x0",
+      4
+     ],
+     "joint_count": [
+      "0x4",
+      4
+     ],
+     "contact_count": [
+      "0x8",
+      4
+     ],
+     "bodies": [
+      "0x10",
+      8
+     ],
+     "joints": [
+      "0x18",
+      8
+     ],
+     "erp": [
+      "0x78",
+      4
+     ],
+     "cfm": [
+      "0x7c",
+      4
+     ],
+     "length": [
+      "0x80",
+      4
+     ],
+     "gravity": [
+      "0x88",
+      12
+     ],
+     "rows": [
+      "0x28",
+      8
+     ],
+     "rounds": [
+      "0xa0",
+      4
+     ]
+    },
+    "physics_contact": {
+     "point": [
+      "0xd0",
+      12
+     ],
+     "normal": [
+      "0xe0",
+      12
+     ],
+     "depth": [
+      "0xf0",
+      4
+     ],
+     "mode": [
+      "0x100",
+      4
+     ],
+     "surface": [
+      "0x104",
+      40
      ]
     },
     "physics_joint_node": {
@@ -1195,6 +1373,10 @@
      ]
     },
     "entity": {
+     "main_object": [
+      "0x3b8",
+      8
+     ],
      "flags": [
       "0xd8",
       4
@@ -1322,6 +1504,10 @@
      "always_alert": [
       "0x5a97",
       1
+     ],
+     "efficiency": [
+      "0x5a88",
+      4
      ],
      "default_schedule": [
       "0x5988",
@@ -1758,6 +1944,26 @@
       4
      ]
     },
+    "received_table": {
+     "fields": [
+      "0x8",
+      8
+     ],
+     "count": [
+      "0x10",
+      4
+     ]
+    },
+    "received_field": {
+     "flags": [
+      "0x14",
+      4
+     ],
+     "name": [
+      "0x28",
+      8
+     ]
+    },
     "entity_entry": {
      "entity": [
       "0x0",
@@ -2052,6 +2258,10 @@
      "arrival_tolerance": [
       "0xac",
       4
+     ],
+     "point": [
+      "0x50",
+      12
      ]
     },
     "ai_settings": {
@@ -2081,6 +2291,10 @@
      ],
      "allow_flee": [
       "0x1917",
+      1
+     ],
+     "allow_use_cover": [
+      "0x191c",
       1
      ],
      "allow_cower": [
@@ -2245,6 +2459,10 @@
      ]
     },
     "client_entity": {
+     "main_object": [
+      "0x778",
+      8
+     ],
      "handle": [
       "0x8",
       4
@@ -2609,6 +2827,9 @@
      "hinge": 3,
      "motor": 9
     },
+    "physics_joint_flag": {
+     "turned_round": 2
+    },
     "physics_body_flag": {
      "asleep": 4
     },
@@ -2684,6 +2905,10 @@
     },
     "nav_status": {
      "success": "0x40000000"
+    },
+    "received_field": {
+     "used_early": 1,
+     "early_block": "0x10"
     },
     "handle": {
      "index_bits": 16,

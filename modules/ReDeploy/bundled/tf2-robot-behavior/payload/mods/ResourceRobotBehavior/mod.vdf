@@ -1,0 +1,8 @@
+"Mod"
+{
+    "author"      "ReSource"
+    "name"        "Titanfall 2 Robot Behavior"
+    "id"          "ResourceRobotBehavior"
+    "description" "The Reaper fights by the rules of Titanfall 2."
+    "version"     "1.0.0"
+}

@@ -295,13 +295,33 @@
    ]
   },
   {
+   "name": "part_pushes",
+   "enabled": true,
+   "hooks": [
+    "client_push",
+    "client_push_at",
+    "client_pushes_flush",
+    "client_body_destroy",
+    "server_push",
+    "server_push_at",
+    "server_pushes_flush",
+    "server_body_destroy"
+   ]
+  },
+  {
+   "name": "hit_part",
+   "enabled": true,
+   "hooks": []
+  },
+  {
    "name": "ragdoll_log",
    "enabled": true,
    "launch_argument": "-dev",
    "hooks": [
     "ragdoll_start",
     "ragdoll_update",
-    "ragdoll_remove"
+    "ragdoll_remove",
+    "physics_step"
    ]
   }
  ]

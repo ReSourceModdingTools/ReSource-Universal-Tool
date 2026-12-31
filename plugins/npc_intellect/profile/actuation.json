@@ -1,9 +1,12 @@
 {
  "format": "npc-intellect-actuation-v1",
  "about": "Moving, clips and salutes. Schedules and conditions by the game's own names. All numbers are start values.",
- // C++ classes of the game that fight by the behavior file of their type alone, as in Titanfall 2. The plugin does not
- // take them over: no squad, plan, clip, hand signal or watchdog.
- "own_behavior": ["CNPC_Titan"],
+ // NPC types that fight by the behavior file of their type alone, as in Titanfall 2: those that have one of these yes
+ // or no settings of the game's AI settings off (names as bindings.json has them under ai_settings). The plans from
+ // here are plans of cover, and the game's own data give cover only to soldiers, Spectres and pilots (allowUseCover):
+ // no Titan, Reaper, Stalker, Prowler or drone has it. The plugin does not take those over: no squad, plan, clip,
+ // hand signal or watchdog.
+ "own_behavior_without": ["allow_use_cover"],
  // What only a living body does. Whoever the game's own AI settings call mechanical has none of it: Spectres, Stalkers,
  // Reapers, Marvins, drones, Ticks and turrets take hits, burn and die the way the game shows it for them.
  // surrender, drop_weapon (hit in the arm), down (wounded on the ground, legs), dying_clip, stumble (and limp), flinch

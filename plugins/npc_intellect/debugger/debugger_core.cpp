@@ -627,7 +627,8 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
     }
     const NpcLook& old = row.look;
     if (row.looked < 0 || old.state != look.state || old.schedule != look.schedule || old.task != look.task ||
-        old.conditions != look.conditions || old.health != look.health || old.alive != look.alive)
+        old.conditions != look.conditions || old.health != look.health || old.alive != look.alive ||
+        old.efficiency != look.efficiency)
     {
         Row line(now, "mind");
         line.who(who(npc));
@@ -650,6 +651,8 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
         line.set("conditions_on", gained).set("conditions_off", lost);
         if (row.looked < 0 || old.health != look.health)
             line.set("health", static_cast<double>(look.health));
+        if (look.efficiency >= 0 && (row.looked < 0 || old.efficiency != look.efficiency))
+            line.set("efficiency", static_cast<double>(look.efficiency));
         if (old.alive != look.alive)
             line.set("alive", look.alive ? 1.0 : 0.0);
         write(line);

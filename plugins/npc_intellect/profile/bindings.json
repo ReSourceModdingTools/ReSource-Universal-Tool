@@ -1505,6 +1505,10 @@
       "0x5a97",
       1
      ],
+     "efficiency": [
+      "0x5a88",
+      4
+     ],
      "default_schedule": [
       "0x5988",
       4
@@ -2254,6 +2258,10 @@
      "arrival_tolerance": [
       "0xac",
       4
+     ],
+     "point": [
+      "0x50",
+      12
      ]
     },
     "ai_settings": {
@@ -2283,6 +2291,10 @@
      ],
      "allow_flee": [
       "0x1917",
+      1
+     ],
+     "allow_use_cover": [
+      "0x191c",
       1
      ],
      "allow_cower": [

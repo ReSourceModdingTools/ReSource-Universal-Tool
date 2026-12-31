@@ -155,8 +155,10 @@ mistake; a running plugin keeps its previous settings.
 4. 1 selector that takes turns between 2 schedules while the NPC attacks is an attack in its steps (a burst and the
    wait for the next one), not a flip.
 
-NPCs whose C++ class is in `own_behavior` of `actuation.json` fight by the behavior file of their type alone. The
-plugin does not take them over: no squad, no plan, no clip, no watchdog. Titans are in it, as in Titanfall 2.
+An NPC type that has one of the yes or no settings in `own_behavior_without` of `actuation.json` off fights by the
+behavior file of its type alone. The plugin does not take it over: no squad, no plan, no clip, no watchdog. The shipped
+setting is `allow_use_cover`, the game's own `allowUseCover`: soldiers, Spectres and pilots have it, Titans, Reapers,
+Stalkers, Prowlers and drones do not, as in Titanfall 2.
 
 Set `"mode": "observe"` to log and count firings without changing anything.
 

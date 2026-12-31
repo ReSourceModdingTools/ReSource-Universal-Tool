@@ -1,7 +1,6 @@
 // Module "actuation": the hands of every soldier in the game. This file is the only part that touches the game: it
 // reads and writes the fields the bindings name, calls the game's own functions and hands their events to the core.
 // A place in the game that cannot be trusted switches off only the part that needs it.
-#include "../core/engine_class.hpp"
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"
@@ -129,7 +128,7 @@ class ActuationModule final : public Module, public EngineHands
     bool bears_arms(Handle npc) const override;
     bool mechanical(Handle npc) const override;
     void report(const std::string& line) const override;
-    std::string native_class(Handle npc) const override;
+    bool type_flag(Handle npc, const std::string& name, bool& out) const override;
     bool body(Handle who, BodyFacts& out) const override;
     bool weapon(Handle npc, WeaponFacts& out) const override;
     bool start_leg(Handle npc, const LegRequest& leg) override;
@@ -248,7 +247,7 @@ class ActuationModule final : public Module, public EngineHands
                       next_throw = 0, next_decision = 0, engage_min = 0, engage_max = 0;
         std::uint32_t nav_type = 0, path = 0, first_waypoint = 0, goal_type = 0, path_activity = 0;
         std::uint32_t way_position = 0, way_corner = 0, way_flags = 0, way_next = 0;
-        std::uint32_t leg_arrived = 0, leg_goal = 0, leg_tolerance = 0;
+        std::uint32_t leg_arrived = 0, leg_goal = 0, leg_tolerance = 0, leg_point = 0;
         std::uint32_t clip = 0, clip_size = 0, fire_rate = 0, w_burst_min = 0, w_burst_max = 0, w_rest_min = 0,
                       w_rest_max = 0, range_max = 0, damage_near = 0, damage_far = 0, near_distance = 0,
                       far_distance = 0, w_engage_min = 0, w_engage_max = 0,
@@ -303,7 +302,6 @@ class ActuationModule final : public Module, public EngineHands
     int number_of(void* entity, std::string_view name) const;
     void read_layout(Host& host);
     void* behavior(void* npc) const;
-    mutable EngineClasses classes_;
     bool has_condition(const void* npc, int bit) const
     {
         const int held = read<unsigned char>(npc, at_.conditions + static_cast<std::size_t>(bit / 8));
@@ -642,6 +640,7 @@ bool ActuationModule::read_offsets(const Build& build)
              {"assault.arrived", 1, &o.leg_arrived},
              {"assault.has_goal", 1, &o.leg_goal},
              {"assault.arrival_tolerance", 4, &o.leg_tolerance},
+             {"assault.point", 12, &o.leg_point},
              {"weapon.clip", 4, &o.clip},
              {"weapon.clip_size", 4, &o.clip_size},
              {"weapon.fire_rate", 4, &o.fire_rate},
@@ -1352,12 +1351,6 @@ bool ActuationModule::manages(Handle who) const
     return npc && behavior(npc) && weapon_of(npc);
 }
 
-std::string ActuationModule::native_class(Handle who) const
-{
-    const void* const npc = npc_of(who);
-    return npc ? classes_.native(host_->image(), npc) : std::string();
-}
-
 bool ActuationModule::bears_arms(Handle who) const
 {
     const void* const npc = npc_of(who);
@@ -1374,6 +1367,22 @@ bool ActuationModule::bears_arms(Handle who) const
 void ActuationModule::report(const std::string& line) const
 {
     plugin::log("actuation: %s", line.c_str());
+}
+
+bool ActuationModule::type_flag(Handle who, const std::string& name, bool& out) const
+{
+    const void* const npc = who == kNoHandle ? nullptr : npc_of(who);
+    const std::string place = "ai_settings." + name;
+    const Field* const field = npc ? host_->build().field(place) : nullptr;
+    if (!field || field->size != 1 || ai_settings_stride_ == 0)
+        return false;
+    const auto* const rows =
+        read<const unsigned char*>(reinterpret_cast<const void*>(host_->image().base + ai_settings_), 0);
+    const int row = read<int>(npc, at_.settings_index);
+    if (!rows || row < 0)
+        return false;
+    out = read<unsigned char>(rows, static_cast<std::size_t>(row) * ai_settings_stride_ + field->at) != 0;
+    return true;
 }
 
 bool ActuationModule::mechanical(Handle who) const
@@ -1628,6 +1637,7 @@ bool ActuationModule::leg_facts(Handle who, LegFacts& out) const
         return false;
     out.has_goal = read<unsigned char>(assault, at_.leg_goal) != 0;
     out.arrived = read<unsigned char>(assault, at_.leg_arrived) != 0;
+    out.point = read<Vec3>(assault, at_.leg_point);
     return true;
 }
 

@@ -428,12 +428,47 @@ bool ActuationCore::at_leg_end(const LegRequest& leg, const BodyFacts& facts) co
            std::abs(facts.origin.z - leg.point.z) <= settings_.arrive_height;
 }
 
+bool ActuationCore::goal_of_another(const SoldierHands& row, const LegFacts& game) const
+{
+    const bool same = row.goal_ours && game.point.x == row.goal.x && game.point.y == row.goal.y &&
+                      game.point.z == row.goal.z;
+    return game.has_goal && !same;
+}
+
+bool ActuationCore::start_own_leg(Handle npc, SoldierHands& row, const LegRequest& leg)
+{
+    if (!hands_.start_leg(npc, leg))
+        return false;
+    // The game moves a point onto its navigation mesh, so what it kept is read back.
+    LegFacts game;
+    row.goal_ours = hands_.leg_facts(npc, game) && game.has_goal;
+    row.goal = game.point;
+    return true;
+}
+
+bool ActuationCore::end_own_leg(Handle npc, SoldierHands& row)
+{
+    // The goal a script or the game put there since then is theirs and stays.
+    LegFacts game;
+    const bool theirs = hands_.leg_facts(npc, game) && goal_of_another(row, game);
+    row.goal_ours = false;
+    return theirs || hands_.end_leg(npc);
+}
+
 void ActuationCore::step_leg(Handle npc, SoldierHands& row, const BodyFacts& facts, double now)
 {
     if (row.leg_state != LegState::waiting && row.leg_state != LegState::moving)
         return;
     LegFacts game;
     const bool told = hands_.leg_facts(npc, game);
+    if (told && goal_of_another(row, game))
+    {
+        // A script or the game sent him somewhere else meanwhile. That order is carried out, the leg is over.
+        row.goal_ours = false;
+        set_leg(npc, row, LegState::none);
+        tell("actuation.ordered", npc, "the game's goal is not the one of his leg any more", kNoHandle, &game.point);
+        return;
+    }
     if (at_leg_end(row.leg, facts) || (told && game.arrived))
     {
         set_leg(npc, row, LegState::arrived);
@@ -453,7 +488,7 @@ void ActuationCore::step_leg(Handle npc, SoldierHands& row, const BodyFacts& fac
     const double still = now - row.leg_moved;
     if (still >= settings_.leg_give_up_s)
     {
-        hands_.end_leg(npc);
+        end_own_leg(npc, row);
         set_leg(npc, row, LegState::failed);
     }
     else if (still >= settings_.leg_retry_s && !row.leg_again && row.schedule.empty())
@@ -464,7 +499,7 @@ void ActuationCore::step_leg(Handle npc, SoldierHands& row, const BodyFacts& fac
             facts.state == combat_ ? settings_.leg_fallback_combat : settings_.leg_fallback;
         LegRequest again = row.leg;
         again.urgent = true;
-        if (hands_.start_leg(npc, again) && hands_.knows_schedule(fallback))
+        if (start_own_leg(npc, row, again) && hands_.knows_schedule(fallback))
         {
             row.schedule = fallback;
             hands_.reselect(npc);
@@ -709,7 +744,14 @@ bool ActuationCore::stood_down(Handle npc) const
 bool ActuationCore::led(Handle npc) const
 {
     const SoldierHands* const row = find(npc);
-    return row && (row->led || hands_.follows_player(npc));
+    return row && (row->led || hands_.follows_player(npc) || ordered(npc));
+}
+
+bool ActuationCore::ordered(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    LegFacts game;
+    return row && hands_.leg_facts(npc, game) && !game.arrived && goal_of_another(*row, game);
 }
 
 bool ActuationCore::set_led(Handle npc, bool on)
@@ -831,7 +873,7 @@ void ActuationCore::leave_lane(Handle npc, SoldierHands& row)
         return;
     row.lane_left = row.lane_since;
     // The place his last leg led to would call him back.
-    if (row.leg_state == LegState::arrived && hands_.end_leg(npc))
+    if (row.leg_state == LegState::arrived && end_own_leg(npc, row))
         set_leg(npc, row, LegState::none);
     tell("actuation.leaves_lane", npc, {}, row.lane.who);
 }
@@ -1328,8 +1370,11 @@ bool ActuationCore::manages(Handle npc) const
 
 bool ActuationCore::own_behavior(Handle npc) const
 {
-    const std::vector<std::string>& classes = settings_.own_behavior;
-    return !classes.empty() && std::find(classes.begin(), classes.end(), hands_.native_class(npc)) != classes.end();
+    // What the game's own data say of his type, not who he is: a type whose settings cannot be read is taken over.
+    for (const std::string& name : settings_.own_behavior_without)
+        if (bool on = false; hands_.type_flag(npc, name, on) && !on)
+            return true;
+    return false;
 }
 
 bool ActuationCore::mechanical(Handle npc) const
@@ -1375,6 +1420,8 @@ bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
         return false;
     if (row->downed || row->dies)
         return refuse("he lies on the ground");
+    if (ordered(npc))
+        return refuse("a script or the game sent him somewhere, he goes there first");
     if (led(npc))
         return refuse("he follows a player");
     BodyFacts facts;
@@ -1383,7 +1430,7 @@ bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
     {
         // He stands there. A leg would only end what he does and the clip of it.
         if (row->leg_state == LegState::waiting || row->leg_state == LegState::moving)
-            hands_.end_leg(npc);
+            end_own_leg(npc, *row);
         row->leg = leg;
         row->leg_state = LegState::none;
         set_leg(npc, *row, LegState::arrived);
@@ -1393,7 +1440,7 @@ bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
     LegRequest sent = leg;
     if (known && facts.throwing)
         sent.urgent = false;
-    if (!hands_.start_leg(npc, sent))
+    if (!start_own_leg(npc, *row, sent))
         return refuse("the game did not take the point");
     row->leg = leg;
     row->leg_state = LegState::none;
@@ -1411,7 +1458,7 @@ bool ActuationCore::stop_leg(Handle npc)
     if (!row)
         return false;
     // Where he goes now is an order of whoever leads him.
-    if (!row->led && !hands_.end_leg(npc))
+    if (!row->led && !end_own_leg(npc, *row))
         return refuse("the game did not end the leg");
     set_leg(npc, *row, LegState::none);
     return true;

@@ -600,10 +600,14 @@ class KnowledgeModule final : public Module
         now.always_alert = marks && read<unsigned char>(npc, layout_.always_alert.at) != 0;
         now.schedule = marks ? read<std::int32_t>(npc, layout_.default_schedule.at) : 0;
         now.enemy = enemy != kNoHandle;
+        const Actuation* const hands = service_of<Actuation>(*host_, "actuation");
+        now.ordered = hands && hands->ordered(soldier);
         const GameStateKeeper::Change change =
             signs_[soldier].state.look(now, board_.alert_of_member(soldier).level == AlertLevel::relaxed);
         if (change.drop_always_alert)
             write<unsigned char>(npc, layout_.always_alert.at, 0);
+        if (change.give_always_alert)
+            write<unsigned char>(npc, layout_.always_alert.at, 1);
         if (change.set_schedule)
             write<std::int32_t>(npc, layout_.default_schedule.at, change.schedule);
         if (change.to_alert)

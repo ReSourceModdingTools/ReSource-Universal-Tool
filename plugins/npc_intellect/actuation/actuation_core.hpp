@@ -31,6 +31,7 @@ struct LegFacts
 {
     bool has_goal = false;
     bool arrived = false;
+    Vec3 point; // the goal as the game keeps it
 };
 
 // 1 of the game's kinds of NPC, as its AI settings name it.
@@ -51,15 +52,16 @@ class EngineHands
 {
   public:
     virtual bool manages(Handle npc) const = 0;
-    // The C++ class the game made him of, empty when it cannot be read.
-    virtual std::string native_class(Handle) const
-    {
-        return {};
-    }
     // A line for the log of the game.
     virtual void report(const std::string&) const {}
     // The AI settings of his type call him a machine.
     virtual bool mechanical(Handle) const
+    {
+        return false;
+    }
+    // A yes or no of the AI settings of his type, by the name bindings.json has for it under ai_settings. False when
+    // this build cannot read it.
+    virtual bool type_flag(Handle, const std::string&, bool&) const
     {
         return false;
     }
@@ -452,6 +454,10 @@ struct SoldierHands
     double leg_moved = 0; // ordered or seen moving last
     double leg_ordered = 0;
     bool leg_again = false; // the fallback schedule was tried
+    // The game has 1 place for a goal, and a script's AssaultPoint or the game itself writes there too. This is the
+    // goal the game kept of the last leg from here, so another one there is known as an order of someone else.
+    bool goal_ours = false;
+    Vec3 goal;
     HitFacts hit;
     bool was_hit = false;
     bool stood_down = false; // surrendered
@@ -660,6 +666,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool stand_down(Handle npc, bool on, std::string& error) override;
     bool stood_down(Handle npc) const override;
     bool led(Handle npc) const override;
+    bool ordered(Handle npc) const override;
     bool set_led(Handle npc, bool on);
     bool ride(Handle npc, const RideRequest& ride, std::string& error) override;
     bool riding(Handle npc) const override;
@@ -777,6 +784,9 @@ class ActuationCore final : public Actuation, public ClipHands
     void set_leg(Handle npc, SoldierHands& row, LegState state);
     bool at_leg_end(const LegRequest& leg, const BodyFacts& facts) const;
     void step_leg(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
+    bool goal_of_another(const SoldierHands& row, const LegFacts& game) const;
+    bool start_own_leg(Handle npc, SoldierHands& row, const LegRequest& leg);
+    bool end_own_leg(Handle npc, SoldierHands& row);
     void step_fight(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void leave_lane(Handle npc, SoldierHands& row);
     void step_lane(Handle npc, SoldierHands& row, const BodyFacts& facts, double now, bool always);

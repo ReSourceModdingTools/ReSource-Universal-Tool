@@ -87,6 +87,8 @@ struct FakeHands final : EngineHands
     bool arrived = false;
     int legs = 0;
     int legs_ended = 0;
+    Vec3 goal;                // what the game keeps as the goal
+    bool script_goal = false; // a script's AssaultPoint put it there
     int reselects = 0;
     int restored = 0;
     int throws = 0;
@@ -127,10 +129,14 @@ struct FakeHands final : EngineHands
     {
         return machine && npc == kSoldier;
     }
-    std::string made_of = "CNPC_Soldier";
-    std::string native_class(Handle) const override
+    std::map<std::string, bool> type_flags; // what the AI settings of his type say, nothing: cannot be read
+    bool type_flag(Handle, const std::string& name, bool& out) const override
     {
-        return made_of;
+        const auto found = type_flags.find(name);
+        if (found == type_flags.end())
+            return false;
+        out = found->second;
+        return true;
     }
     bool bears_arms(Handle npc) const override
     {
@@ -274,18 +280,29 @@ struct FakeHands final : EngineHands
     {
         ++legs;
         last_urgent = leg.urgent;
+        goal = leg.point;
+        script_goal = false;
         return true;
     }
     bool end_leg(Handle) override
     {
         ++legs_ended;
+        script_goal = false;
         return true;
     }
     bool leg_facts(Handle, LegFacts& out) const override
     {
-        out.has_goal = legs > legs_ended;
+        out.has_goal = script_goal || legs > legs_ended;
         out.arrived = arrived;
+        out.point = goal;
         return true;
+    }
+    // What a script's AssaultPoint does: the game's 1 goal is this place now.
+    void script_sends(const Vec3& to)
+    {
+        goal = to;
+        script_goal = true;
+        arrived = false;
     }
     bool reselect(Handle) override
     {
@@ -1239,6 +1256,34 @@ void leg_tests()
               "after that the leg has failed and is ended");
     }
     {
+        // The game has 1 goal per NPC. A script's AssaultPoint and a leg from here both write it.
+        Scene scene;
+        scene.hands.script_sends({-900, 300, 0});
+        check(scene.core.ordered(kSoldier) && scene.core.led(kSoldier), "an order of a script is seen as one");
+        check(!scene.core.move_to(kSoldier, leg) && scene.hands.legs == 0 && scene.hands.script_goal,
+              "no leg takes the place of an order of a script that is under way");
+        check(scene.core.stop_leg(kSoldier) && scene.hands.legs_ended == 0 && scene.hands.script_goal,
+              "and ending his leg does not end that order");
+        scene.hands.arrived = true;
+        check(!scene.core.ordered(kSoldier) && !scene.core.led(kSoldier) && scene.core.move_to(kSoldier, leg) &&
+                  scene.hands.legs == 1 && !scene.core.ordered(kSoldier),
+              "once he is there he takes legs again, and his own leg is no order of a script");
+    }
+    {
+        Scene scene;
+        scene.core.move_to(kSoldier, leg);
+        scene.hands.bodies[kSoldier].moving = true;
+        scene.tick();
+        scene.hands.script_sends({-900, 300, 0});
+        scene.tick();
+        check(scene.core.leg(kSoldier) == LegState::none && scene.heard("actuation.ordered") &&
+                  scene.hands.legs_ended == 0 && scene.hands.script_goal && scene.core.ordered(kSoldier),
+              "a script that sends him elsewhere on a leg is obeyed, and the leg is over without ending its order");
+        scene.run(2 * scene.data.settings.leg_give_up_s);
+        check(scene.hands.legs == 1 && scene.hands.legs_ended == 0 && scene.hands.script_goal,
+              "nothing sets the leg again or gives up on the script's way");
+    }
+    {
         Scene scene;
         scene.fight();
         scene.core.move_to(kSoldier, leg);
@@ -1908,7 +1953,8 @@ void captain_tests()
     std::string error;
     Desk dressed;
     dressed.tick();
-    for (const char* const kind : {"CNPC_Soldier", "", "CNPC_Titan"})
+    // 0: his type may shoot from cover, 1: this build cannot read it, 2: his type may not, as a Titan or a Reaper.
+    for (int kind = 0; kind < 3; ++kind)
     {
         Desk fresh;
         ActuationSettings shipped;
@@ -1917,11 +1963,12 @@ void captain_tests()
               "actuation.json loads");
         fresh.core.set_settings(shipped);
         fresh.core.forget(kSoldier);
-        fresh.hands.made_of = kind;
-        const bool alone = std::string_view(kind) == "CNPC_Titan";
+        if (kind != 1)
+            fresh.hands.type_flags["allow_use_cover"] = kind == 0;
+        const bool alone = kind == 2;
         check(fresh.core.see(kSoldier) != alone && fresh.core.manages(kSoldier) != alone &&
                   fresh.core.own_behavior(kSoldier) == alone,
-              alone ? "a Titan is left to his behavior file" : "a soldier is taken over");
+              alone ? "a type the game's data give no cover to is left to its behavior file" : "a soldier is taken over");
     }
     for (const bool machine : {false, true})
     {

@@ -379,7 +379,8 @@ namespace
 {
 // `site` names the caller's loop (see BriefLoops).
 ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
-                            const std::function<void(std::size_t)> &job, std::type_index site)
+                            const std::function<void(std::size_t)> &job, std::type_index site,
+                            const std::source_location &where)
 {
     const auto began = std::chrono::steady_clock::now();
     ParallelStats stats;
@@ -532,13 +533,11 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
     std::atomic_size_t next{first}, completed{};
     // The job log shows how far a loop is by its counter, and what its helpers do as the work of this caller.
     const auto place = rsr::job_log::here;
-    std::optional<rsr::job_log::Loop> counted;
-    if (!inherited)
-        counted.emplace(next, jobs);
     std::atomic_uint participants{first ? 1u : 0u}; // the caller counts for the jobs it ran before the helpers came
     std::atomic_bool stop{}, joined{};              // joined: a helper ran a job
     std::exception_ptr error;
     std::mutex error_mutex;
+    rsr::job_log::Times all_times; // under error_mutex too
     // Guided self-scheduling with stealing. Each claim takes half a fair share of the unclaimed jobs (at least one), so
     // large job counts stay off the shared counter. Jobs differ in cost by orders of magnitude, so a claim is not final:
     // a worker that finds nothing unclaimed takes the later half of the largest claim still waiting, and no job waits
@@ -549,8 +548,19 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
         std::mutex mutex;
         std::size_t begin{}, end{};
         bool counted{}; // its worker ran a job; only that worker reads it
+        std::atomic<std::size_t> ready{}; // jobs its workers finished, written by the one that has it
     };
     std::vector<Claim> claims(desired);
+    // A loop inside a job is part of what that job is measured by.
+    const bool measures = place.job && !inherited;
+    std::optional<rsr::job_log::Loop> counted;
+    if (measures)
+        counted.emplace(next, jobs, desired, [&claims] {
+            std::size_t ready = 0;
+            for (const auto &claim : claims)
+                ready += claim.ready.load(std::memory_order_relaxed);
+            return ready;
+        }, where);
     auto take = [&](Claim &own, std::size_t &index) {
         {
             std::lock_guard lock(own.mutex);
@@ -628,6 +638,7 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
         std::size_t done = 0, index = 0;
         unsigned slot{};
         bool seated = false, left = false;
+        rsr::job_log::Times times;
         try
         {
             const rsr::job_log::Bind bound(place);
@@ -645,6 +656,8 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
             auto &own = claims.at(slot);
             if (!helper && first)
                 own.counted = true;
+            using Clock = std::chrono::steady_clock;
+            auto since = measures ? Clock::now() : Clock::time_point{};
             while (!stop.load(std::memory_order_acquire) && !cancelled(options) && take(own, index))
             {
                 if (!own.counted)
@@ -652,6 +665,13 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
                 own.counted = true;
                 job(index);
                 ++done;
+                if (measures)
+                {
+                    const auto now = Clock::now();
+                    times.add(std::chrono::duration<double>(now - since).count(), {}, index + 1);
+                    since = now;
+                    own.ready.store(own.ready.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+                }
                 if (helper && g.contested.load(std::memory_order_relaxed) && leave(slot))
                 {
                     left = true;
@@ -667,6 +687,11 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
                 error = std::current_exception();
         }
         completed.fetch_add(done, std::memory_order_relaxed);
+        if (times.count)
+        {
+            std::lock_guard lock(error_mutex);
+            all_times.merge(times);
+        }
         if (helper && done)
             joined.store(true, std::memory_order_relaxed);
         // A helper that finds no job left gives its permit back now, not when the call ends: the jobs still running
@@ -744,6 +769,8 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
         }
         run(false);
     }
+    if (measures)
+        rsr::job_log::measured(rsr::job_log::work_name(where), all_times);
     stats.completed = first + completed.load(std::memory_order_relaxed);
     stats.workers = participants.load(std::memory_order_relaxed);
     if (error)
@@ -755,12 +782,13 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
 }
 }
 ParallelStats map_parallel_for(std::size_t jobs, const ParallelOptions &options,
-                               const std::function<void(std::size_t)> &job)
+                               const std::function<void(std::size_t)> &job, const std::source_location &where)
 {
-    return parallel_loop(jobs, options, job, job.target_type());
+    return parallel_loop(jobs, options, job, job.target_type(), where);
 }
 ParallelStats map_parallel_for_ordered(std::size_t jobs, const ParallelOptions &options,
-                                       const std::function<void(std::size_t)> &job)
+                                       const std::function<void(std::size_t)> &job,
+                                       const std::source_location &where)
 {
     if (!job)
         throw std::runtime_error("Parallel task function is missing");
@@ -782,7 +810,7 @@ ParallelStats map_parallel_for_ordered(std::size_t jobs, const ParallelOptions &
             }
         }
     };
-    const auto stats = parallel_loop(jobs, options, guarded, job.target_type());
+    const auto stats = parallel_loop(jobs, options, guarded, job.target_type(), where);
     if (const auto lowest = failed.load(std::memory_order_acquire); lowest < jobs)
         std::rethrow_exception(errors[lowest]);
     return stats;

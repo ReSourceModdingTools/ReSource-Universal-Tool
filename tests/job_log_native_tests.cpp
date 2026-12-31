@@ -7,6 +7,13 @@
 #include <string>
 #include <thread>
 #include <vector>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 
 namespace rsr
 {
@@ -148,6 +155,31 @@ int run_job_log_case(const std::string &name)
         jl::run("rebuild", "outer", {}, [] {
             jl::item("map", "m", [] { jl::run("atlas", "inner", {}, [] { jl::info("said inside"); }); }, false);
             jl::info("--token abc123 password=hunter2 https://user:pw@host/x");
+        });
+    else if (name == "beat") // work that writes no line itself
+        jl::run("rebuild", "bake", {}, [] {
+            jl::step("Light", 2);
+            map::map_parallel_for(std::size_t(map::map_available_cpus()) * 7, {}, [](std::size_t i) { rest(i ? .9 : 2.); });
+            jl::item("bank", "large", [] { toil(7); });
+        });
+    else if (name == "times")
+        jl::run("rebuild", "times", {}, [] {
+            jl::step("Read");
+            for (const char *texture : {"a", "b", "c", "slow"})
+                jl::item("texture", texture, [&] { rest(*texture == 's' ? .4 : .05); });
+            jl::step("Write");
+            map::map_parallel_for(20, {}, [](std::size_t i) { rest(i == 6 ? .3 : .02); });
+            jl::Timed part("hash", "x.rpak");
+            STARTUPINFOW start{sizeof start};
+            PROCESS_INFORMATION process{};
+            wchar_t command[] = L"cmd.exe /c exit 0";
+            if (!CreateProcessW(nullptr, command, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process))
+                throw std::runtime_error("cmd.exe did not start");
+            jl::Program program(process.dwProcessId, "cmd.exe --quiet \"C:\\some folder\\level.bsp\" more");
+            WaitForSingleObject(process.hProcess, INFINITE);
+            program.ended(0);
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
         });
     else if (name == "threads") // helpers keep the place of the job; without a job nothing is written
     {

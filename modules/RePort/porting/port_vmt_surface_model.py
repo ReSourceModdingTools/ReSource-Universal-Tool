@@ -215,8 +215,12 @@ def _constants(profile):
 
 @lru_cache(maxsize=None)
 def _source_shaders():
-    """The folder with the source game's lit shader sets, read once from its install. It lives as long as this process."""
+    """{shader set: its file} of the source game's lit shaders, read from its install.
+
+    Every worker of a port asks for them, so the shared work cache has 1 of them read the package.
+    """
     from porting_core import host_executable
+    from batch_work_cache import cached_bytes
     from rut_scratch import TemporaryDirectory
     import rut_paths
 
@@ -232,24 +236,37 @@ def _source_shaders():
             f'{profile["sources"][rule["shader_source"]]["label"]} is not installed. '
             'Its lit shaders are needed for this material.'
         )
-    folder = TemporaryDirectory(prefix='rut-lit-shaders-')
-    names = [f'shaderset/{guid}.rpak' for pair in rule['shaders'].values() for guid in pair]
-    done = subprocess.run(
-        [str(host_executable()), 'export', str(game / rule['shader_package']), '--no-auto-dependencies',
-         *(part for name in names for part in ('--name-exact', name)), '--out', str(Path(folder.name) / 'export')],
-        capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-    )
-    lacking = [n for n in names if not (Path(folder.name) / 'export' / n).with_suffix('.msw').is_file()]
-    if done.returncode or lacking:
-        raise ValueError('The lit shaders of the source game were not read: '
-                         + (', '.join(lacking) or done.stderr.decode(errors='replace')[-600:]))
-    return folder
+    package, program = game / rule['shader_package'], host_executable()
+    guids = sorted({guid for pair in rule['shaders'].values() for guid in pair})
+
+    def read():
+        names = [f'shaderset/{guid}.rpak' for guid in guids]
+        with TemporaryDirectory(prefix='rut-lit-shaders-') as folder:
+            done = subprocess.run(
+                [str(program), 'export', str(package), '--no-auto-dependencies',
+                 *(part for name in names for part in ('--name-exact', name)), '--out', str(Path(folder) / 'export')],
+                capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
+            files = {guid: Path(folder) / f'export/shaderset/{guid}.msw' for guid in guids}
+            lacking = [guid for guid, path in files.items() if not path.is_file()]
+            if done.returncode or lacking:
+                raise ValueError('The lit shaders of the source game were not read: '
+                                 + (', '.join(lacking) or done.stderr.decode(errors='replace')[-600:]))
+            data = [path.read_bytes() for path in files.values()]
+        return struct.pack(f'<{len(data)}Q', *map(len, data)) + b''.join(data)
+
+    made_from = [[str(path), path.stat().st_size, path.stat().st_mtime_ns] for path in (package, Path(program))]
+    packed = cached_bytes('lit-shader-sets', {'files': made_from, 'sets': guids}, read)
+    at, found = 8 * len(guids), {}
+    for guid, size in zip(guids, struct.unpack_from(f'<{len(guids)}Q', packed)):
+        found[guid] = packed[at : at + size]
+        at += size
+    return found
 
 
 def lift(source, folder, source_root, draw_family):
     """Write the VMT as a Titanfall 2 material export. Returns (JSON file, profile)."""
     import port_materials
-    import shutil
 
     source, folder = Path(source), Path(folder)
     parsed = port_materials.parse_vmt(source.read_text(encoding='utf-8-sig', errors='surrogateescape'))
@@ -260,7 +277,7 @@ def lift(source, folder, source_root, draw_family):
     name = source.stem
     sets = folder / 'shaderset'
     sets.mkdir(parents=True)
-    shutil.copyfile(Path(_source_shaders().name) / f'export/shaderset/{guid}.msw', sets / f'{guid}.msw')
+    (sets / f'{guid}.msw').write_bytes(_source_shaders()[guid])
     textures = {}
     (folder / 'texture').mkdir()
     for slot, data in images.items():

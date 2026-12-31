@@ -78,13 +78,35 @@ def by_folder(work, items, place):
     return results
 
 
-def _delete(path):
+def _delete_read_only(path):
+    """Delete a file whose links elsewhere stay read-only: they share the flag, so it must not be cleared for this."""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    # DELETE access, shared with everyone, an existing file, the link itself and not what it leads to
+    handle = kernel.CreateFileW(str(path), 0x10000, 7, None, 3, 0x200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        flags = wintypes.DWORD(0x1 | 0x2 | 0x10)  # delete, at once, also when read-only (FILE_DISPOSITION_INFO_EX)
+        if not kernel.SetFileInformationByHandle(handle, 21, ctypes.byref(flags), ctypes.sizeof(flags)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def delete(path):
+    """Delete 1 file, also a read-only one. Its links in other folders keep their flag."""
     try:
         os.unlink(path)
     except PermissionError:
-        # Links to 1 file share its read-only flag, so another thread may have cleared it by now: always try again.
-        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
-        os.unlink(path)
+        try:
+            _delete_read_only(path)
+        except (AttributeError, OSError):  # another system or file system
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+            os.unlink(path)
 
 
 def _files(folder):
@@ -108,7 +130,7 @@ def remove(folder):
         os.chmod(path, stat.S_IRWXU)
         again(path)
 
-    by_folder(_delete, _files(folder), str)
+    by_folder(delete, _files(folder), str)
     shutil.rmtree(folder, onexc=writable)
 
 

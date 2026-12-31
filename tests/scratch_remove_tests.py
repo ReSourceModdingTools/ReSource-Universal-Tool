@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import unittest
@@ -39,6 +40,8 @@ class Remove(unittest.TestCase):
         rut_scratch.remove(work)
         self.assertFalse(work.exists())
         self.assertEqual(shared.read_bytes(), b'x')
+        # They share 1 flag: the file it is a link to, in a cache for example, must stay protected.
+        self.assertFalse(os.stat(shared).st_mode & stat.S_IWRITE)
         os.chmod(shared, 0o666)
 
     @unittest.skipUnless(os.name == 'nt', 'folder links of Windows')

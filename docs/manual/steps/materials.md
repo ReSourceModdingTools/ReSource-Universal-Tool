@@ -47,11 +47,11 @@ Find, load and reset a reference material.
 3. **Read the types.** Every material has a 4 letter type. The first 3 letters say what it is drawn on: "rgd" for rigid models, "skn" for skinned models that bend, "wld" for the world and "ptc" for particles. The type must suit the shader and the object you use it on.
 4. **Clear the filter.** Delete the text in "Filter". An active filter hides rows, so a material can seem to be missing. Clear the text to see the whole list again.
 5. **Load from the list.** Click a row to load it. ReDesign copies its name, type, drawing settings and slot layout. Pictures you already chose for a slot stay there. The small row pictures come from the game packages, so they can be missing without a game install.
-6. **Load from a file.** The folder icon, "Load material JSON", loads a reference from a JSON file. JSON is plain text that stores named values.
-7. **Load from the settings.** The "Render state" tab also has a "Load material JSON" button. It opens the same file window, which helps when the reference list is hidden or says "No references: load a material JSON".
-8. **Load from the menu.** "Load material JSON..." in the "Material" menu does the same. It works even when both side panels are hidden.
-9. **See what changed.** Click the "Render state" tab. The settings now hold the values from the reference. You can edit them freely, because the reference file itself never changes.
-10. **Go back to the reference.** Click "Reset to reference". "Reset to reference" returns the drawing settings to the loaded values. It does not touch names or textures.
+6. **Load from a file.** The folder icon, "Open material file", loads a reference from a JSON file. JSON is plain text that stores named values.
+7. **Load from the settings.** The "Render states" tab also has a "Open material file" button. It opens the same file window, which helps when the reference list is hidden or says "No material has this name".
+8. **Load from the menu.** "Open material file..." in the "Material" menu does the same. It works even when both side panels are hidden.
+9. **See what changed.** Click the "Render states" tab. The settings now hold the values from the reference. You can edit them freely, because the reference file itself never changes.
+10. **Go back to the reference.** Click "Reset to the game material". "Reset to the game material" returns the render states to the loaded values. It does not touch names or textures.
 
 ## ReDesign: fill texture slots
 
@@ -64,7 +64,7 @@ Learn the roles and put your pictures in the right slots.
 5. **Fill many at once.** You can drop several files together. ReDesign uses the end of each file name to find the slot: "`_col`" goes to albedo, "`_nml`" to normal, "`_gls`" to gloss, "`_spc`" to specular and "`_ao`" to ao.
 6. **Slot menu.** Right-click a filled slot. "Replace texture..." picks another file. "Clear slot" empties the slot but keeps your picture file. Close the menu when you are ready.
 7. **Add a slot.** Click "Add slot". "Add slot" makes 1 more numbered slot. Add one only when the shader really has it, because "Validate" reports an extra filled slot as a mistake.
-8. **Ask the shader.** Click "Reflect slots from shader" and wait a moment. "Reflect slots from shader" lists the slots the shader uses. To reflect a shader means to read from its compiled file what it expects.
+8. **Ask the shader.** Click "Read slots from shader" and wait a moment. "Read slots from shader" lists the slots the shader uses. To reflect a shader means to read from its compiled file what it expects.
 
 ## ReDesign: inspect a texture
 
@@ -87,7 +87,7 @@ Turn, light and reset the preview, and learn its limits.
 3. **Zoom and reset.** Turn the mouse wheel over the preview. The mouse wheel zooms. Double-click to return to the starting view.
 4. **Sphere or Cube.** Click "Cube". "Sphere" shows how the surface shines on a curve. "Cube" shows the picture on flat faces.
 5. **What the preview can show.** With your own pictures, the preview uses the albedo, normal, gloss, specular and ao slots, found by role name. A game reference without your pictures can be drawn with its game shader, if its packages are available. Always check the finished material in the game too.
-6. **The name chip.** Click the material name. This small label shows the material name, or "Unnamed material" when it has none. Click it to jump to the "Render state" tab. The label beside it counts the textures.
+6. **The name chip.** Click the material name. This small label shows the material name, or "Unnamed material" when it has none. Click it to jump to the "Render states" tab. The label beside it counts the textures.
 
 ## ReDesign: name the material and choose its shader
 
@@ -100,33 +100,33 @@ Fill in the names, the folder and the shader files.
 5. **Where the shader comes from.** Click "File". "Game" keeps the shader of the reference, which is named on the line below. "File" uses a shader file of your own. "Designed" uses one made in ReShader, the shader module.
 6. **Shaderset.** A shaderset is a file ending in .msw. It holds the vertex shader, which places the surface on screen, and the pixel shader, which works out its colour. The file name is a GUID, a long number that identifies 1 asset. Do not rename the file.
 7. **Uber file.** "Uber" is the file with the shader's settings, such as tint and brightness, known as the uber buffer. It must match the shaderset, because the shader reads each setting from a fixed place.
-8. **Make your own shader.** "Designed" shows this button. It opens ReShader, where you can build a shader. Once you have made one, the button says "Edit in shader designer".
+8. **Make your own shader.** "Designed" shows this button. It opens ReShader, where you can build a shader. Once you have made one, the button says "Edit in ReShader".
 
-## ReDesign: change the uber buffer
+## ReDesign: change the parameters
 
 Load a shader's settings and try new values.
 
-1. **Settings of the shader.** A shader has named values you can change without rewriting it. The uber buffer stores them. A small change here can alter the colour, glow or strength.
-2. **Load the fields.** Click the refresh icon, "Load reflected fields", beside "Uber buffer" and wait a moment. ReDesign reads the names and values from your "Shaderset" and "Uber" files. Loading them again discards any changes you made to the fields.
+1. **Settings of the shader.** A shader has named values you can change without rewriting it. They are its parameters, stored in an .uber file. A small change here can alter the colour, glow or strength.
+2. **Load the fields.** Click the refresh icon, "Load parameters", beside "Parameters" and wait a moment. ReDesign reads the names and values from your "Shaderset" and "Uber" files. Loading them again discards any changes you made to the fields.
 3. **Change a value.** Click the colour box beside "`c_albedoTint`" and pick a colour. Drag a number, tick a box or pick a colour. Longer lists of numbers are typed as text. Press Enter to keep them. The names depend on the shader.
 4. **Watch the preview.** Changes to the albedo tint and gloss values also show in the preview. Other values may show no change there.
 5. **Keep your values.** The values you change here are only a trial. Saving the material still uses the "Uber" file as it is. To keep new values, open the Buffers module, use "Export .uber" to write a new file, and choose that file in "Uber".
 6. **Show more fields.** Click "More fields 2" under the list. Only the first 6 fields are shown at first.
 7. **The full buffer editor.** "Edit in Uber buffer" opens the Buffers module, which has more tools for working on the whole file. It leaves this page, so stay here for now.
 
-## ReDesign: render state
+## ReDesign: render states
 
 Understand the drawing rules and change them safely.
 
 1. **What render state is.** Render state is a set of rules for drawing. It decides whether a surface is solid or see-through, and whether objects in front hide it. Wrong values can make a material invisible, so start from a reference.
-2. **Choose a reference here.** "Native library" lists references of the current type, which is a quick way to try another working set. "Choose a reference" means none is picked yet. "No local library: load a game material" means there are none to list.
+2. **Choose a game material here.** "Game materials" lists the materials of the game that have the current type, which is a quick way to try another working set. "Choose a material" means none is picked yet.
 3. **The advanced text.** This box shows every rule as JSON. "blendStates" has 8 values that control how colours mix with what is behind. "depthStencilFlags" controls what hides what. "rasterizerFlags" controls which sides are drawn.
-4. **The simple list.** Clear "Show advanced JSON". The same values can be shown as a list, where you cannot break the text by missing a comma.
+4. **The simple list.** Clear "Show as text (JSON)". The same values can be shown as a list, where you cannot break the text by missing a comma.
 5. **Change 1 value.** Change the text beside "surfaceProp" to metal. "surfaceProp" names the kind of surface. If you edit a number in this list, press Enter to keep it.
-6. **A larger window.** Click the pop-out icon. The pop-out icon opens the same settings in a larger window named "Advanced render state". Close that window when you are done.
-7. **The same window from the menu.** Click "Material", then click "Open pop-out editor window". "Open pop-out editor window" in the "Material" menu opens the same larger window. Use it when the settings are hidden.
-8. **A third place for the text.** Click "Render state JSON". The "Advanced and log" tab holds the same text under "Render state JSON". Click the heading to fold or unfold it. All 3 places edit the same rules, so a change in one shows in the others.
-9. **Undo your changes.** Click "Reset to reference". 1 click returns all the rules to the loaded reference values. This is the safest fix when a material looks wrong.
+6. **A larger window.** Click the pop-out icon. The pop-out icon opens the same settings in a larger window named "Render states as text (JSON)". Close that window when you are done.
+7. **The same window from the menu.** Click "Material", then click "Open in a larger window". "Open in a larger window" in the "Material" menu opens the same larger window. Use it when the settings are hidden.
+8. **A third place for the text.** Click "Render states as text (JSON)". The "Advanced and log" tab holds the same text under "Render states as text (JSON)". Click the heading to fold or unfold it. All 3 places edit the same rules, so a change in one shows in the others.
+9. **Undo your changes.** Click "Reset to the game material". 1 click returns all the rules to the loaded reference values. This is the safest fix when a material looks wrong.
 
 ## ReDesign: the Textures tab
 
@@ -152,7 +152,7 @@ Go from 1 picture to a finished package.
 5. **Tint.** Change a tint value and watch the preview. "Tint" multiplies the colour of the picture. Values above 1 make it brighter. The last value is alpha and must be from 0 to 1.
 6. **Fog.** "Fog" chooses how fog in the map affects the particle: "height" or "vector". "height" is the default.
 7. **Clip distance.** "Clip distance" makes a vertex shader that lets the game cut the particle off at a clipping plane, a flat boundary set by the game. Leave it off unless you need it.
-8. **Save and pack.** This button makes the project folder, then asks RePackage, the tool that builds game packages, to make the RPAK.
+8. **Pack into RPAKs.** This button makes the project folder, then asks RePackage, the tool that builds game packages, to make the RPAK.
 9. **Your result.** The project folder has "assets" with the source files, "build.json" with the build list and "output" with the RPAK. If something failed, the log here says why.
 
 ## ReDesign: opaque materials
@@ -164,20 +164,20 @@ Make a solid surface for rigid models.
 3. **Before there are slots.** A new opaque material has no slots. The strip then shows 1 box named "Drop", and the space beside the preview says "No texture slots yet". The slots appear after you choose a shaderset.
 4. **Add the shader files.** Fill in "Shaderset" and "Uber". When you choose a shaderset, ReDesign reads its slots for you. A real opaque material needs a shaderset made for rigid models. That comes from the game, so we do not include one.
 5. **Extra passes.** A pass is 1 round of drawing. The game can draw a model again, for example for shadows or depth. These optional fields name the materials for those passes. Leave them empty if you do not have any.
-6. **What each pass is for.** "Depth shadow", "Variance shadow map" and "Tight shadow" are used for shadows. "Depth prepass" stores how far away things are before colour is drawn. "Color pass" draws the normal view. Click "External pass GUIDs (optional)" to fold or unfold this list.
+6. **What each pass is for.** "Depth shadow", "Variance shadow map" and "Tight shadow" are used for shadows. "Depth prepass" stores how far away things are before colour is drawn. "Color pass" draws the normal view. Click "External passes (optional)" to fold or unfold this list.
 7. **How to fill a pass.** Each field takes a GUID with 16 digits, such as 0x0123456789ABCDEF. It identifies the material to use for that pass.
-8. **Finish.** Fill in the names and the folder as in the other workflows, then use "Save and pack". ReDesign refuses a texture list that does not match the shader.
+8. **Finish.** Fill in the names and the folder as in the other workflows, then use "Pack into RPAKs". ReDesign refuses a texture list that does not match the shader.
 
-## ReDesign: validate, save and pack
+## ReDesign: validate, save and pack into RPAKs
 
 Check a material, save its project and build the package.
 
 1. **Check first.** Click "Validate" and wait a moment. "Validate" checks names, files, slots and render state without making the project. Use it before every save in the "Material" workflow.
 2. **Read the answer.** The log shows what the check found. A material that passes shows "valid": true. If not, the message names the problem, such as an empty required slot.
 3. **The last result.** "Last result / selected asset inventory" under the log shows the full answer from the last job. Click the heading to fold or unfold it.
-4. **Open the Material menu.** Click "Material". "Save project..." in this menu makes the project without an RPAK. Use it when you want to check or edit the files first.
-5. **If the folder exists.** Each save needs a new folder, which protects your earlier project. To save again, you first change "Output location".
-6. **Save and pack.** "Save and pack" makes the project and the RPAK. The new RPAK goes in the project's "output" folder. It is not installed in the game for you.
+4. **Open the Material menu.** Click "Material". "Save" in this menu makes the project without an RPAK. Use it when you want to check or edit the files first.
+5. **If the folder exists.** Each save goes into a new folder, which protects your earlier project. When the folder is there already, RUT adds a number to its name. You can also change "Output location" yourself.
+6. **Pack into RPAKs.** "Pack into RPAKs" makes the project and the RPAK. The new RPAK goes in the project's "output" folder. It is not installed in the game for you.
 7. **RePackage.** "Found" means the packing tool is ready. "Missing" means you can save but not pack.
 8. **RePackage executable.** This field holds the path of the packing tool on your computer. Other modules use the same path, so a wrong one stops packing there too. Change it only if you know where your own copy is.
 

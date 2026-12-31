@@ -59,9 +59,9 @@ void shader_load_library(State &s, ShaderWorkspace &w, int index, bool adopt)
                             job->done = true;
                             return;
                         }
-                    throw Error("The material export produced no JSON");
+                    throw Error("This material could not be read from the game files");
                 }
-            throw Error("Material not found in its package");
+            throw Error("This material is no longer in the game files. Open RUT again to read them anew");
         }
         catch (const std::exception &e)
         {
@@ -201,7 +201,7 @@ void redesign_library_status()
         }
     }
     else if (!now.failure.empty())
-        rsr::ui::hint(("No game materials: " + now.failure).c_str());
+        rsr::ui::hint(("The game materials could not be read. " + now.failure).c_str());
     else if (!now.notice.empty())
         ui::chip("Some materials could not be read", ui::Tone::Warn, true, now.notice.c_str());
 }
@@ -221,7 +221,7 @@ void redesign_library(ShaderWorkspace &w, ImVec2 size)
     ImGui::PushStyleColor(ImGuiCol_ChildBg, t.panel);
     ImGui::BeginChild("library", size, ImGuiChildFlags_AlwaysUseWindowPadding);
     RSR_TUT_TARGET_WINDOW("redesign.library");
-    if (ui::section_title("Materials", -1, ui::Icon::Folder, "Load material JSON"))
+    if (ui::section_title("Materials", -1, ui::Icon::Folder, "Open material file"))
         w.cmd = ShaderCmd::LoadMaterial;
     ui::search_field("##filter", w.filter, sizeof(w.filter), "Filter", nullptr, ImGui::GetContentRegionAvail().x);
     ImGui::Dummy({0, m.space_xs});
@@ -380,7 +380,7 @@ void redesign_slot_strip(ShaderWorkspace &w, const std::vector<DesignSlot> &slot
     if (w.materialTab == 0 && ImGui::GetWindowWidth() > 600 * m.scale)
     {
         ImGui::SameLine(0, m.space_l);
-        if (ui::link_button("Reflect slots from shader", ui::Icon::Link))
+        if (ui::link_button("Read slots from shader", ui::Icon::Link))
             w.cmd = ShaderCmd::ReflectSlots;
         RSR_TUT_TARGET("redesign.strip.reflect");
         ImGui::SameLine(0, m.space_l);
@@ -468,7 +468,7 @@ void redesign_slot_strip(ShaderWorkspace &w, const std::vector<DesignSlot> &slot
             if (ImGui::IsItemHovered())
             {
                 if (game)
-                    ImGui::SetTooltip("%s\n%s\nGame texture of the reference material. Drop a DDS to replace it",
+                    ImGui::SetTooltip("%s\n%s\nTexture of the game material. Drop a DDS to replace it",
                                       shader_game_texture_name(w, slots[i].guid).c_str(),
                                       shader_guid_text(slots[i].guid).c_str());
                 else
@@ -726,7 +726,7 @@ void redesign_centre(State &s, ShaderWorkspace &w, ImVec2 size)
         std::snprintf(text, sizeof(text), n == 1 ? "1 texture" : "%d textures", n);
         std::string info = material.empty() ? name : material;
         if (w.materialTab == 0 && !w.referenceName.empty())
-            info += "\nReference " + w.referenceName;
+            info += "\nMade from " + w.referenceName;
         if ((w.materialTab == 0 || w.materialTab == 2) && shader_field(s, "shaderset"))
         {
             const auto &set = shader_value(s, "shaderset");
@@ -821,7 +821,7 @@ void md_shader_source(State &s, ShaderWorkspace &w)
         auto *ref = shader_current_reference(w);
         ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
         ImGui::TextWrapped("%s", ref ? ("Shader of " + ref->label).c_str()
-                                     : "Shader of the reference material; choose one in the library");
+                                     : "Choose a material in the list first");
         ImGui::PopStyleColor();
     }
     else if (k == 1)
@@ -834,9 +834,9 @@ void md_shader_source(State &s, ShaderWorkspace &w)
     {
         const auto &set = shader_field(s, "shaderset") ? shader_value(s, "shaderset") : std::string{};
         ImGui::PushStyleColor(ImGuiCol_Text, ui::tok().dim);
-        ImGui::TextWrapped("%s", set.empty() ? "No designed shader yet; build one in ReShader" : set.c_str());
+        ImGui::TextWrapped("%s", set.empty() ? "You have no designed shader yet. Make one in ReShader" : set.c_str());
         ImGui::PopStyleColor();
-        if (ui::secondary_button(d.shaderDesign.empty() ? "Design a shader" : "Edit in shader designer", ui::Icon::ReShader,
+        if (ui::secondary_button(d.shaderDesign.empty() ? "Design a shader" : "Edit in ReShader", ui::Icon::ReShader,
                                  {-FLT_MIN, 0}))
             shader_designer_open(s, d.shaderDesign);
     }
@@ -906,8 +906,8 @@ void redesign_material_tab(State &s, ShaderWorkspace &w)
     {
         ImGui::Dummy({0, m.space_m});
         const MdTutMark mark;
-        if (ui::section_title("Uber buffer", shader_has_fields(w) ? int(w.uberDoc["fields"].Size()) : -1,
-                              ui::Icon::Refresh, "Load reflected fields"))
+        if (ui::section_title("Parameters", shader_has_fields(w) ? int(w.uberDoc["fields"].Size()) : -1,
+                              ui::Icon::Refresh, "Load parameters"))
             w.cmd = ShaderCmd::LoadUber;
         shader_uber_fields(w, true);
         RSR_TUT_TARGET_RECT("redesign.uber", mark.min, mark.max());
@@ -921,7 +921,7 @@ void redesign_state_tab(State &s, ShaderWorkspace &w)
     const auto &m = ui::met();
     const auto &t = ui::tok();
     const int tab = w.materialTab;
-    ui::section_title("Render state");
+    ui::section_title("Render states");
     if (tab == 0)
     {
         const auto family = shader_value(s, "type");
@@ -931,9 +931,9 @@ void redesign_state_tab(State &s, ShaderWorkspace &w)
         if (!w.library_items.empty())
         {
             const MdTutMark mark;
-            ui::prop_label("Native library");
+            ui::prop_label("Game materials");
             if (ImGui::BeginCombo("##library",
-                                  w.referenceName.empty() ? "Choose a reference" : w.referenceName.c_str()))
+                                  w.referenceName.empty() ? "Choose a material" : w.referenceName.c_str()))
             {
                 // The library is ordered by family.
                 const auto of = std::ranges::equal_range(w.library_items, family, {}, &ShaderLibraryItem::family);
@@ -956,14 +956,14 @@ void redesign_state_tab(State &s, ShaderWorkspace &w)
             }
             RSR_TUT_TARGET_RECT("redesign.state.library", mark.min, mark.max());
         }
-        if (ui::secondary_button("Load material JSON", ui::Icon::Folder))
+        if (ui::secondary_button("Open material file", ui::Icon::Folder))
             w.cmd = ShaderCmd::LoadMaterial;
-        if (ui::secondary_button("Reset to reference", ui::Icon::Refresh))
+        if (ui::secondary_button("Reset to the game material", ui::Icon::Refresh))
             w.cmd = ShaderCmd::ResetReference;
         ImGui::SameLine();
-        if (ui::icon_button("popout", ui::Icon::Maximize, "Open pop-out editor window"))
+        if (ui::icon_button("popout", ui::Icon::Maximize, "Open in a larger window"))
             w.statePopout = true;
-        ImGui::Checkbox("Show advanced JSON", &w.stateJson);
+        ImGui::Checkbox("Show as text (JSON)", &w.stateJson);
         RSR_TUT_TARGET("redesign.state.advanced");
         if (w.stateJson)
         {
@@ -978,7 +978,7 @@ void redesign_state_tab(State &s, ShaderWorkspace &w)
             J state;
             state.Parse(w.renderState.c_str());
             const MdTutMark mark;
-            if (state.IsObject() && properties(state, state.GetAllocator(), "Render state"))
+            if (state.IsObject() && properties(state, state.GetAllocator(), "Render states"))
                 w.renderState = json(state);
             RSR_TUT_TARGET_RECT("redesign.state.list", mark.min, mark.max());
         }
@@ -999,11 +999,8 @@ void redesign_state_tab(State &s, ShaderWorkspace &w)
     }
     else if (tab == 2)
     {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextUnformatted("External passes (optional)");
-        ImGui::PopStyleColor();
         const MdTutMark mark;
-        if (ui::section_header("External pass GUIDs (optional)", 5, true))
+        if (ui::section_header("External passes (optional)", 5, true))
         {
             int i = 0;
             for (auto label : {"Depth shadow", "Depth prepass", "Variance shadow map", "Tight shadow", "Color pass"})
@@ -1053,7 +1050,7 @@ void redesign_textures_tab(State &s, ShaderWorkspace &w)
     }
     if (tab == 0 || tab == 2)
     {
-        if (ui::secondary_button("Reflect slots from shader", ui::Icon::Link))
+        if (ui::secondary_button("Read slots from shader", ui::Icon::Link))
             w.cmd = ShaderCmd::ReflectSlots;
         if (ui::secondary_button("Add texture slot", ui::Icon::Plus))
             w.cmd = ShaderCmd::AddSlot;
@@ -1070,7 +1067,7 @@ void redesign_textures_tab(State &s, ShaderWorkspace &w)
             RSR_TUT_TARGET("redesign.row.use");
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Use this slot");
+            ImGui::SetTooltip(tex.status == "Required" ? "The shader needs this texture" : "Use this slot");
         ImGui::SameLine();
         ui::push_font_semibold();
         ImGui::Text("Slot %d", tex.slot);
@@ -1119,7 +1116,7 @@ void redesign_textures_tab(State &s, ShaderWorkspace &w)
         if (tex.enabled && tex.status == "Required" && tex.dds.empty() && !tex.guid)
         {
             ImGui::PushStyleColor(ImGuiCol_Text, t.warn);
-            ImGui::TextWrapped("Required texture slot %d has no DDS assigned", tex.slot);
+            ImGui::TextWrapped("The %s texture is missing. Choose a DDS file.", tex.role.c_str());
             ImGui::PopStyleColor();
         }
         ImGui::PopID();
@@ -1147,7 +1144,7 @@ void redesign_advanced_tab(State &s, ShaderWorkspace &w)
     if (tab == 0)
     {
         ImGui::Dummy({0, m.space_m});
-        if (ui::section_header("Render state JSON", -1, false))
+        if (ui::section_header("Render states as text (JSON)", -1, false))
         {
             ui::push_font_mono();
             ImGui::InputTextMultiline("##state-json", &w.renderState, {-FLT_MIN, 220});
@@ -1190,21 +1187,21 @@ int redesign_header(ShaderWorkspace &w)
     const int tab = w.materialTab;
     if (ui::header_menu_begin("Material"))
     {
-        if (ImGui::MenuItem("Load material JSON...", nullptr, false, tab == 0))
+        if (ImGui::MenuItem("Open material file...", nullptr, false, tab == 0))
             w.cmd = ShaderCmd::LoadMaterial;
         RSR_TUT_TARGET("redesign.menu.load_material");
-        if (ImGui::MenuItem("Reset to reference", nullptr, false, tab == 0))
+        if (ImGui::MenuItem("Reset to the game material", nullptr, false, tab == 0))
             w.cmd = ShaderCmd::ResetReference;
-        if (ImGui::MenuItem("Open pop-out editor window", nullptr, false, tab == 0))
+        if (ImGui::MenuItem("Open in a larger window", nullptr, false, tab == 0))
             w.statePopout = true;
         RSR_TUT_CONTROL("redesign.menu.popout");
         ImGui::Separator();
         if (ImGui::MenuItem("Validate material", nullptr, false, tab == 0))
             w.cmd = ShaderCmd::Validate;
-        if (ImGui::MenuItem("Save project..."))
+        if (ImGui::MenuItem("Save"))
             w.cmd = ShaderCmd::SaveProject;
         RSR_TUT_TARGET("redesign.menu.save_project");
-        if (ImGui::MenuItem("Save and pack..."))
+        if (ImGui::MenuItem("Pack into RPAKs"))
             w.cmd = ShaderCmd::SavePack;
         ImGui::Separator();
         if (ImGui::MenuItem("Open design..."))
@@ -1217,7 +1214,7 @@ int redesign_header(ShaderWorkspace &w)
     }
     if (ui::header_menu_begin("Textures"))
     {
-        if (ImGui::MenuItem("Reflect slots from shader", nullptr, false, tab == 0))
+        if (ImGui::MenuItem("Read slots from shader", nullptr, false, tab == 0))
             w.cmd = ShaderCmd::ReflectSlots;
         if (ImGui::MenuItem("Add texture slot", nullptr, false, tab == 0))
             w.cmd = ShaderCmd::AddSlot;
@@ -1229,9 +1226,9 @@ int redesign_header(ShaderWorkspace &w)
         RSR_TUT_CONTROL("redesign.menu.texture_list");
         ui::header_menu_end();
     }
-    if (ui::header_menu_begin("Buffer"))
+    if (ui::header_menu_begin("Parameters"))
     {
-        if (ImGui::MenuItem("Load uber fields", nullptr, false, tab == 0 || tab == 2))
+        if (ImGui::MenuItem("Load parameters", nullptr, false, tab == 0 || tab == 2))
             w.cmd = ShaderCmd::LoadUber;
         if (ImGui::MenuItem("Edit parameters", nullptr, false, tab == 0 || tab == 2))
             w.cmd = ShaderCmd::EditUber;
@@ -1268,9 +1265,9 @@ int redesign_header(ShaderWorkspace &w)
     ui::header_gap();
     ui::HeaderTail tail;
     tail.log_label = w.logLabel;
-    tail.primary_label = "Save and pack";
+    tail.primary_label = "Pack into RPAKs";
     tail.primary_icon = ui::Icon::RePackage;
-    tail.primary_tooltip = "Save the material and pack it into an RPAK with RePackage";
+    tail.primary_tooltip = "Save the material and pack it into RPAKs";
     const int r = ui::area_header_end(tail);
     if (r & ui::HeaderPrimaryClicked)
         w.cmd = ShaderCmd::SavePack;
@@ -1334,7 +1331,7 @@ bool md_own_field(const std::string &key)
             return true;
     return false;
 }
-// Catalog values this page writes: the material fields, and the buffer fields "Load reflected fields" fills in.
+// Catalog values this page writes: the material fields, and the buffer fields "Load parameters" fills in.
 bool md_own_value(const std::string &key)
 {
     return key.starts_with("materials/create/") || key.starts_with(std::string(page_catalog_tool(BuffersPage)) + "/");
@@ -1785,7 +1782,7 @@ void material_creator_ui(State &s)
     const int createAction = md_bind_catalog(s);
     if (createAction < 0)
     {
-        ImGui::TextUnformatted("Material actions unavailable");
+        ImGui::TextUnformatted("Part of RUT is missing. Install RUT again.");
         return;
     }
     shader_register_palette();
@@ -1896,8 +1893,8 @@ void material_creator_ui(State &s)
     if (w.props)
     {
         ImGui::SameLine(0, split);
-        ui::PropTab tabs[] = {{ui::Icon::Sliders, "Material and uber buffer"},
-                              {ui::Icon::Layers, "Render state"},
+        ui::PropTab tabs[] = {{ui::Icon::Sliders, "Material and parameters"},
+                              {ui::Icon::Layers, "Render states"},
                               {ui::Icon::Texture, "Textures"},
                               {ui::Icon::Code, "Advanced and log"}};
         int missing = 0;
@@ -1941,7 +1938,7 @@ void material_creator_ui(State &s)
     if (w.statePopout)
     {
         ImGui::SetNextWindowSize({620, 520}, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Advanced render state", &w.statePopout))
+        if (ImGui::Begin("Render states as text (JSON)", &w.statePopout))
         {
             RSR_TUT_TARGET_WINDOW("redesign.popout");
             ui::push_font_mono();
@@ -2012,7 +2009,7 @@ void material_designer_open_shader(State &s, const std::string &designBuildJson)
     doc.Parse(designBuildJson.c_str());
     if (doc.HasParseError() || !doc.IsObject())
     {
-        s.error = "The shader design build report is not valid JSON";
+        s.error = "The result of the shader build could not be read. Compile the shader again in ReShader.";
         return;
     }
     if (doc.HasMember("errors") && doc["errors"].IsArray() && !doc["errors"].Empty())
@@ -2026,7 +2023,7 @@ void material_designer_open_shader(State &s, const std::string &designBuildJson)
     switch_module(s, ui::Module::ReDesign);
     if (md_bind_catalog(s) < 0)
     {
-        s.error = "The materials tool is missing from the catalog";
+        s.error = "Part of RUT is missing. Install RUT again.";
         return;
     }
     auto &w = shader_workspace();
@@ -2093,13 +2090,13 @@ void material_designer_open_material(State &s, const std::string &material)
     doc.Parse(text.c_str());
     if (doc.HasParseError() || !doc.IsObject())
     {
-        s.error = "The material is not valid JSON";
+        s.error = "This is not a material file. Choose the JSON file of a material.";
         return;
     }
     switch_module(s, ui::Module::ReDesign);
     if (md_bind_catalog(s) < 0)
     {
-        s.error = "The materials tool is missing from the catalog";
+        s.error = "Part of RUT is missing. Install RUT again.";
         return;
     }
     auto &w = shader_workspace();
@@ -2113,7 +2110,9 @@ void material_designer_open_material(State &s, const std::string &material)
             return;
         }
         if (!shader_is_reference(doc))
-            throw Error((name.empty() ? std::string("The material") : name) + " has no material state to edit");
+            throw Error((name.empty() ? std::string("The material") : name) + " is not a full material, so it cannot "
+                                                                              "be edited here. Choose the JSON file "
+                                                                              "of a material.");
         md_set_flow(w, 0);
         auto family = str(doc, "shaderType");
         material_designer().savedWork.clear();

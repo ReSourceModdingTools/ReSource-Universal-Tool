@@ -211,6 +211,8 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         w.renderState = w.reference;
         break;
     case ShaderCmd::ReflectSlots: {
+        if (shader_value(s, "shaderset").empty())
+            throw Error("Choose File under Shader and its shader set (.msw) first.");
         J req;
         req.SetObject();
         shader_string(req, req.GetAllocator(), "shader", shader_value(s, "shaderset"));
@@ -352,15 +354,15 @@ void shader_register_palette()
          ui::Icon::Refresh, "load reflected uber fields buffers"},
         {"reshader.export-uber", "Save parameters", "", ui::Module::ReShader, ShaderCmd::ExportUber, 1, ui::Icon::Download,
          "export .uber buffer buffers"},
-        {"redesign.save-pack", "Save and pack material", "redesign", ui::Module::ReDesign, ShaderCmd::SavePack, -1,
-         ui::Icon::RePackage, "rpak"},
-        {"redesign.save", "Save material project", "redesign", ui::Module::ReDesign, ShaderCmd::SaveProject, -1,
+        {"redesign.save-pack", "Pack material into RPAKs", "redesign", ui::Module::ReDesign, ShaderCmd::SavePack, -1,
+         ui::Icon::RePackage, "rpak save and pack"},
+        {"redesign.save", "Save material", "redesign", ui::Module::ReDesign, ShaderCmd::SaveProject, -1,
          ui::Icon::Download, ""},
         {"redesign.validate", "Validate material", "redesign", ui::Module::ReDesign, ShaderCmd::Validate, -1,
          ui::Icon::Check, "check"},
-        {"redesign.load-json", "Load material JSON", "redesign", ui::Module::ReDesign, ShaderCmd::LoadMaterial, -1,
-         ui::Icon::Folder, "reference render state"},
-        {"redesign.reset", "Reset render state to reference", "redesign", ui::Module::ReDesign,
+        {"redesign.load-json", "Open material file", "redesign", ui::Module::ReDesign, ShaderCmd::LoadMaterial, -1,
+         ui::Icon::Folder, "load json reference render state"},
+        {"redesign.reset", "Reset render states to the game material", "redesign", ui::Module::ReDesign,
          ShaderCmd::ResetReference, -1, ui::Icon::Refresh, ""},
         {"redesign.reflect", "Read the texture slots from the shader", "redesign", ui::Module::ReDesign,
          ShaderCmd::ReflectSlots, -1, ui::Icon::Texture, "reflect slots"},

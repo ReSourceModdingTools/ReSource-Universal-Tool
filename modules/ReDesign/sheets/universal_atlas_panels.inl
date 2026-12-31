@@ -27,9 +27,9 @@ void sheet_controls(Ui &s)
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     auto *d = ImGui::GetWindowDrawList();
     kit::draw_icon(d, kit::Icon::Atlas, {a.x + 14 * m.scale, (a.y + b.y) * .5f}, 14 * m.scale, kit::tok().text);
-    d->PushClipRect(a, b, true);
-    d->AddText({a.x + 26 * m.scale, (a.y + b.y - ImGui::GetFontSize()) * .5f}, kit::tok().text, s.name.c_str());
-    d->PopClipRect();
+    kit::text_fit(d, {a.x + 26 * m.scale, (a.y + b.y - ImGui::GetFontSize()) * .5f}, b.x - m.space_xs, kit::tok().text,
+                  s.name.c_str());
+    ImGui::SetItemTooltip("%s", s.name.c_str());
     ImGui::PopStyleColor();
     panel_button(s, Panel::Purpose, particles(s) ? "Flipbook" : "UI images");
     if (s.options.custom_width)

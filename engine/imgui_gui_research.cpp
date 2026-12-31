@@ -380,9 +380,8 @@ void research_packages(App &a)
         char n[24];
         std::snprintf(n, sizeof(n), "%zu", count);
         const float nw = ImGui::CalcTextSize(n).x;
-        draw->PushClipRect(p, {p.x + w - nw - m.space_m, p.y + rowh}, true);
-        draw->AddText({p.x + m.space_xl + 4, p.y + (rowh - ImGui::GetFontSize()) * .5f}, t.text, name);
-        draw->PopClipRect();
+        ui::text_fit(draw, {p.x + m.space_xl + 4, p.y + (rowh - ImGui::GetFontSize()) * .5f}, p.x + w - nw - m.space_m,
+                     t.text, name);
         draw->AddText({p.x + w - nw - m.space_xs, p.y + (rowh - ImGui::GetFontSize()) * .5f}, t.faint, n);
         if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             ImGui::SetTooltip("%s", tooltip);

@@ -1389,7 +1389,8 @@ void ueng_live_steps(const UengLive &live)
                   pui::tone_color(tone));
         ImGui::SameLine(0, m.space_s);
         ImGui::TextUnformatted(ueng_cstr(step, "name"));
-        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), 280 * m.scale));
+        ImGui::SameLine(0, m.space_m);
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), 280 * m.scale));
         ImGui::PushStyleColor(ImGuiCol_Text, state == "failed" ? pui::tone_color(tone) : pui::tok().dim);
         ImGui::TextWrapped("%s", ueng_cstr(step, "detail"));
         ImGui::PopStyleColor();
@@ -1799,9 +1800,11 @@ void ueng_call_graph(ReEngineerUi &v)
     auto box = [&](ImVec2 at, const char *text, bool main) {
         ueng_chamfer(d, {at.x - bw * .5f, at.y - bh * .5f}, {at.x + bw * .5f, at.y + bh * .5f},
                      main ? pui::with_alpha(t.accent, .22f) : t.raised, main ? t.accent : t.line, 6 * m.scale);
-        d->PushClipRect({at.x - bw * .5f + 6, at.y - bh * .5f}, {at.x + bw * .5f - 6, at.y + bh * .5f}, true);
-        d->AddText({at.x - bw * .5f + m.space_m, at.y - ImGui::GetFontSize() * .5f}, t.text, text);
-        d->PopClipRect();
+        pui::text_fit(d, {at.x - bw * .5f + m.space_m, at.y - ImGui::GetFontSize() * .5f}, at.x + bw * .5f - m.space_m,
+                      t.text, text);
+        if (ImGui::IsWindowHovered() &&
+            ImGui::IsMouseHoveringRect({at.x - bw * .5f, at.y - bh * .5f}, {at.x + bw * .5f, at.y + bh * .5f}))
+            ImGui::SetTooltip("%s", text);
     };
     const int n = std::min<int>(int(v.refs.size()), std::max(1, int(size.y / (bh + m.space_m))));
     for (int i = 0; i < n; ++i)

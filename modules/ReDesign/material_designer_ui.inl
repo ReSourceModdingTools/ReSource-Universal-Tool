@@ -146,7 +146,7 @@ bool redesign_row(ui::ThumbRow row, const char *path, const ShaderLibraryItem *i
                        : row.status_tone == ui::Tone::Ok  ? t.ok
                                                           : t.accent;
     ui::push_font_small();
-    draw->AddText({pos.x + inset, y + textH + m.space_xs}, color, subtitle);
+    ui::text_fit(draw, {pos.x + inset, y + textH + m.space_xs}, pos.x + width - m.space_s, color, subtitle);
     ui::pop_font();
     if (hover)
     {

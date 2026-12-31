@@ -56,8 +56,8 @@ void pk_path_row(const char *label, const char *id, std::string &buf, const char
                          ImGui::GetStyle().FrameRounding);
         const auto pad = ImGui::GetStyle().FramePadding;
         char b[512];
-        d->AddText({p.x + pad.x, p.y + pad.y}, *v ? t.text : t.faint,
-                   *v ? pk_mid(v, fw - pad.x * 2, b, sizeof b) : (hint ? hint : ""));
+        pui::text_fit(d, {p.x + pad.x, p.y + pad.y}, p.x + fw - pad.x, *v ? t.text : t.faint,
+                      *v ? pk_mid(v, fw - pad.x * 2, b, sizeof b) : (hint ? hint : ""));
         if (hov && *v)
             ImGui::SetTooltip("%s", v);
     }

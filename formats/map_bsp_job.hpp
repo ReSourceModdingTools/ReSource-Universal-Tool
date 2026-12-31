@@ -129,6 +129,9 @@ struct CandidateBakedLightingOutput
         bake_probes;
     // What bake_probes has to tell the user of how it traced (why the GPU did less than it could); filled by its call.
     std::shared_ptr<std::vector<std::string>> probe_notes;
+    // Where the time of the bake went, and that of bake_probes, which its call fills.
+    std::vector<PhaseTiming> phases;
+    std::shared_ptr<std::vector<PhaseTiming>> probe_phases;
 };
 using CandidateBakedLightingCallback =
     std::function<bool(const CompileResult &, Container &, GeometryInfo &, CandidateBakedLightingOutput &,

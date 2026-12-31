@@ -1431,8 +1431,10 @@ class ProbeTracer final : public JobTracer
 // notes: what the user should know of how the probes were traced.
 void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &props, bsp::Container &image,
                  BakedLightingOptions options, std::size_t samples, std::size_t &count,
-                 std::vector<std::string> *notes = nullptr)
+                 std::vector<std::string> *notes = nullptr, std::vector<PhaseTiming> *timings = nullptr)
 {
+    std::vector<PhaseTiming> phases;
+    PhaseClock clock{phases};
     for (auto id : probe_lumps)
         need(image.lumps[id].bytes.empty(), "Cannot replace an existing probe binding");
     options.memory_budget = map_memory_budget(options.memory_budget);
@@ -1555,6 +1557,7 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
     const auto own_of = [&](std::size_t probe) {
         return of_prop(probe) ? surface->instance(props.instances[probe - triangles].entity) : SurfaceLight::none;
     };
+    clock.mark("ray scene");
     // The game finds the probe of a moving model by distance alone, so probes that do not speak for the open space
     // around them stay out of that lookup: those inside solids, and those of static props, which name their probe
     // themselves (retail maps list none of theirs either).
@@ -1644,6 +1647,7 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
         const auto checked = run_traced_jobs(total, probing, side_tracer, side_samples, side_job);
         need(!checked.cancelled && !(options.cancel && options.cancel->load()), "Probe bake cancelled");
     }
+    clock.mark("points inside solids");
     std::size_t total_placed = total; // probes there before the sun refinement
     // A map whose every probe is in a solid still needs a lookup.
     if (std::all_of(unlisted.begin(), unlisted.end(), [](auto x) { return x != 0; }))
@@ -1668,6 +1672,7 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
         if (gathered.size() > spare(total) / sizeof(ProbeBounce))
             gathered = std::vector<ProbeBounce>(); // frees it
     }
+    clock.mark("probes where the sun changes");
     std::vector<ApexProbe48> packed_probes(total);
     std::vector<Ref> refs(total);
     std::vector<Vec3> sky_ways;
@@ -1868,6 +1873,7 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
         [&](std::size_t job, std::vector<MapVisibilitySample> &list) { probe_samples(lit_probes[job], list); },
         [&](std::size_t job, const std::uint8_t *states) { sample(lit_probes[job], states, true); });
     need(!parallel.cancelled && !(options.cancel && options.cancel->load()), "Probe bake cancelled");
+    clock.mark("light of every probe");
     rsr::load_trace("LightProbes: the GPU traced " + std::to_string(gpu_report.rays) + " rays to surfaces and answered " +
                     std::to_string(gpu_report.known) + ", the CPU traced the others");
     if (notes)
@@ -1900,6 +1906,9 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
     image.lumps[Profile::tree].bytes = std::move(nodes);
     image.lumps[Profile::refs].bytes = std::move(references);
     count = total;
+    clock.mark("probe lookup");
+    if (timings)
+        *timings = std::move(phases);
 }
 
 void project_probes(bsp::Container &image)
@@ -2536,8 +2545,11 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
     error.clear();
     try
     {
+        std::vector<PhaseTiming> phases;
+        PhaseClock clock{phases};
         std::string why;
         need(bsp::validate_authored_candidate(base, why), why);
+        clock.mark("check of the map without light");
         need(scene.success && !scene.world_triangles.empty(), "Bake needs admitted compiled solid geometry");
         options.memory_budget = map_memory_budget(options.memory_budget);
         need(options.memory_budget >= map_parallel_min_memory, "Bake scratch budget must be at least 1 MiB");
@@ -2670,8 +2682,10 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
             without_area.fetch_add(degenerate, std::memory_order_relaxed);
         });
         degenerate_charts = without_area.load();
+        clock.mark("mesh charts");
         const ChartTree tree(charts, preparing);
         const auto lattices = build_lattices(charts, tree, options.luxel_size, options.cancel, preparing);
+        clock.mark("chart lattices");
         auto measured = [&](WorkChart &chart) {
             const auto &lattice = lattices[chart.lattice];
             // Chart edges on a texel line stay on it: rounding below the ray contact distance is not surface.
@@ -3202,6 +3216,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
         };
         std::vector<Baked> baked(bands.size());
         const std::size_t sources = ray_sources, first_sky = scene.lights.size() + std::size_t(scene.sun.enabled);
+        clock.mark("chart packing");
         const RayScene rays(scene, sources, workers);
         auto bake_band = [&](std::size_t job, const std::uint8_t *states) {
             const auto &band = bands[job];
@@ -3602,12 +3617,14 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 out.buried.assign(own, own_end);
             out.counts = local;
         };
+        clock.mark("ray scene");
         result.parallel = run_visibility_jobs(rays, source_rays, bands.size(), workers, band_samples, bake_band);
         need(!result.parallel.cancelled && !(options.cancel && options.cancel->load()),
              "Native lightmap bake cancelled");
         // The sky of the shared samples is done with: its bytes serve the gathers that texels share below.
         std::vector<std::atomic<std::uint8_t>>().swap(sky_state);
         sky_value.reset();
+        clock.mark("direct light");
         ParallelOptions gathering = workers;
         gathering.bytes_per_worker = map_parallel_min_memory;
         const auto step = [&](std::size_t jobs, const std::function<void(std::size_t)> &job) {
@@ -3842,9 +3859,11 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
             };
             const SurfaceLight::Color sky{scene.sun.ambient[0], scene.sun.ambient[1], scene.sun.ambient[2]};
             // Half of the smallest step the first plane stores.
+            clock.mark("surface light cells");
             surface.solve(std::move(grids), std::move(cells), direct, sky, options.luxel_size, .5 * linear(1. / 255) / 64,
                           gathering, surface_tracer);
             drop_lost_tracer();
+            clock.mark("light between surfaces");
             result.bounces = surface.bounces();
             result.bounce_cells = surface.cells() + surface.model_cells();
         };
@@ -3993,6 +4012,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 gathers_alone += traced.alone;
                 drop_lost_tracer();
             };
+            clock.mark("gather points");
             std::vector<SurfacePoint> where(corners.size());
             step((corners.size() + batch - 1) / batch, [&](std::size_t job) {
                 for (auto i = job * batch; i < std::min(corners.size(), (job + 1) * batch); ++i)
@@ -4070,6 +4090,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                     beside->second = sum;
                 return !clipped && *std::max_element(sum.color.begin(), sum.color.end()) > 4;
             };
+            clock.mark("gathers shared by texels");
             // Texels that gather their own light wait for the tracer when there is one: all of them go through it
             // together after the bands. As many wait as a quarter of the memory budget holds; the others, and all of
             // them without a tracer, gather where they are found.
@@ -4186,6 +4207,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                         out.counts.saturated += add_light(out, c, column, row, light, beside);
                     }
             });
+            clock.mark("light of every texel");
             if (!waiting_texels.empty())
             {
                 // Waiting texels that take 1 sample share its gather: each sample is asked for once.
@@ -4219,6 +4241,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                     }
                 });
             }
+            clock.mark("gathers of single texels");
             result.bounce_texels = std::accumulate(own_gathers.begin(), own_gathers.end(), std::size_t{});
         };
         // Light from other surfaces, and the sky the placed models hide, on every texel that shows. Before the fill
@@ -4235,6 +4258,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 }
                 surface = own;
             }
+            clock.mark("surface light shape");
             result.surface_light = surface;
             if (surface->solved() || surface->has_models())
             {
@@ -4324,6 +4348,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 }
             }
         });
+        clock.mark("fill of buried texels");
         result.parallel.milliseconds += fill.milliseconds;
         need(!fill.cancelled && !(options.cancel && options.cancel->load()), "Native lightmap bake cancelled");
         for (const auto &band : baked)
@@ -4441,6 +4466,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
             bytes.insert(bytes.end(), page.first.begin(), page.first.end());
             bytes.insert(bytes.end(), page.second.begin(), page.second.end());
         }
+        clock.mark("lightmap pages");
         emit_empty_realtime_atlas(next);
         emit_world_lighting(scene, next, options);
         assign_mesh_cubemaps(next);
@@ -4493,8 +4519,11 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 "No point lights were authored; native atlas pages contain the selected ambient irradiance, the sky and the light surfaces send on");
             result.alerts.push_back(result.warnings.back());
         }
+        clock.mark("world lighting");
         // The base was checked when the bake began and is the same since.
         need(validate_bake(base, next, result, why), why);
+        clock.mark("check of the lit map");
+        result.phases = std::move(phases);
         auto g = baked_geometry(geometry, result.warnings);
         output = std::move(next);
         output_geometry = std::move(g);
@@ -4922,8 +4951,11 @@ bsp::CandidateBakedLightingCallback make_candidate_baked_lighting_callback(Baked
         result.reused = reused;
         if (!note.empty())
             result.warnings.push_back(std::move(note));
+        result.phases = std::move(info.phases);
+        result.probe_phases = std::make_shared<std::vector<PhaseTiming>>();
         result.probe_notes = std::make_shared<std::vector<std::string>>();
-        result.bake_probes = [options, samples = info.samples, notes = result.probe_notes](
+        result.bake_probes = [options, samples = info.samples, notes = result.probe_notes,
+                              timings = result.probe_phases](
                                  const CompileResult &source, const bsp::StaticPropDictionary &props,
                                  bsp::Container &target, std::size_t &count, std::string &why,
                                  const std::atomic_bool *stop) {
@@ -4931,7 +4963,7 @@ bsp::CandidateBakedLightingCallback make_candidate_baked_lighting_callback(Baked
             {
                 auto settings = options;
                 settings.cancel = stop;
-                emit_probes(source, props, target, settings, samples, count, notes.get());
+                emit_probes(source, props, target, settings, samples, count, notes.get(), timings.get());
                 return true;
             }
             catch (const std::exception &e)

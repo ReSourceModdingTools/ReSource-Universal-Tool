@@ -72,6 +72,8 @@ struct Ui
     const void *compiledSet = nullptr;
     PackageSet autoCommon, merged, mergedFrom; // common.rpak auto-load for package-less documents
     std::vector<AssetRef> efctAssets;
+    std::vector<int> assetsShown; // the rows the filter leaves
+    std::optional<std::string> assetsShownFor;
     const void *efctAssetsFor = nullptr;
     std::string assetFilter;
     int assetPick = -1;
@@ -945,6 +947,7 @@ void rebuild_assets(const PackageSet &set)
         return;
     s.efctAssetsFor = set.get();
     s.efctAssets.clear();
+    s.assetsShownFor.reset();
     s.assetPick = -1;
     if (!set)
         return;

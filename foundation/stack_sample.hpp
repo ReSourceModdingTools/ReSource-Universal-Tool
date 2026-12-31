@@ -34,8 +34,7 @@ inline void take(HANDLE thread, std::vector<DWORD64> &pcs)
             else // a function without a frame: the return address is on top of the stack
             {
                 SIZE_T got = 0;
-                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(c.Rsp), &c.Rip, sizeof c.Rip, &got,
-                                       nullptr))
+                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(c.Rsp), &c.Rip, sizeof c.Rip, &got))
                     break;
                 c.Rsp += 8;
             }

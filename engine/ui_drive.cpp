@@ -1662,6 +1662,7 @@ void module_step(const Value &v)
             all += std::string(all.empty() ? "" : ", ") + ui::module_info(ui::Module(i)).name;
     throw Fail("no module is called '" + name + "': " + all);
 }
+void tell_threads(Value &to, Json &json);
 void do_step(const Value &step, Json &json)
 {
     const auto has = [&](const char *key) { return member(step, key); };

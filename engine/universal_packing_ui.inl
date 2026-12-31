@@ -263,26 +263,30 @@ std::string entryFieldsJson(int index)
     const auto &e = state["entries"][index];
     return e.HasMember("fields") ? json(e["fields"]) : std::string("{}");
 }
-void selectRow(int index, bool ctrl, bool shift)
+/* shown: the entries on the screen in their order there. A range and Select all take only those, because what is taken
+   out of the list later must be what the user saw selected. Without it every entry counts. */
+void selectRow(int index, bool ctrl, bool shift, const std::vector<int> *shown = nullptr)
 {
     ensureRowIds();
     if (index < 0 || index >= int(state["entries"].Size()))
         return;
     auto id = rowId(index);
-    int anchor = -1;
+    int anchor = -1, end = -1;
+    const auto entry = [&](int at) { return shown ? (*shown)[at] : at; };
     if (shift && selectionAnchor)
-        for (int i = 0; i < int(state["entries"].Size()); ++i)
-            if (rowId(i) == selectionAnchor)
-            {
+        for (int i = 0; i < (shown ? int(shown->size()) : int(state["entries"].Size())); ++i)
+        {
+            if (rowId(entry(i)) == selectionAnchor)
                 anchor = i;
-                break;
-            }
-    if (anchor >= 0)
+            if (entry(i) == index)
+                end = i;
+        }
+    if (anchor >= 0 && end >= 0)
     {
         if (!ctrl)
             selectedRows.clear();
-        for (int i = std::min(anchor, index); i <= std::max(anchor, index); ++i)
-            selectedRows.insert(rowId(i));
+        for (int i = std::min(anchor, end); i <= std::max(anchor, end); ++i)
+            selectedRows.insert(rowId(entry(i)));
     }
     else
     {
@@ -301,16 +305,18 @@ void selectRow(int index, bool ctrl, bool shift)
     else
         editFields.clear();
 }
-void selectAllRows()
+void selectAllRows(const std::vector<int> *shown = nullptr)
 {
+    clearSelection();
     ensureRowIds();
-    for (int i = 0; i < int(state["entries"].Size()); ++i)
-        selectedRows.insert(rowId(i));
-    if (!state["entries"].Empty())
+    const int count = shown ? int(shown->size()) : int(state["entries"].Size());
+    for (int i = 0; i < count; ++i)
+        selectedRows.insert(rowId(shown ? (*shown)[i] : i));
+    if (count)
     {
-        selected = 0;
-        selectionAnchor = rowId(0);
-        editFields = entryFieldsJson(0);
+        selected = shown ? shown->front() : 0;
+        selectionAnchor = rowId(selected);
+        editFields = entryFieldsJson(selected);
     }
 }
 void removeSelectedRows()
@@ -835,6 +841,12 @@ int selectionSelfTest()
         require(selectedRows.size() == 1 && selected == 2);
         selectAllRows();
         require(selectedRows.size() == 8);
+        const std::vector<int> shown{6, 1, 4};
+        selectAllRows(&shown);
+        require(selectedRows == std::set{rowId(1), rowId(4), rowId(6)} && selected == 6);
+        selectRow(6, false, false, &shown);
+        selectRow(1, false, true, &shown);
+        require(selectedRows == std::set{rowId(1), rowId(6)});
         clearSelection();
         require(selectedRows.empty() && selected == -1);
         selectRow(1, false, false);
@@ -1873,6 +1885,7 @@ void pk_rebuild()
 void pk_rebuild_visible()
 {
     auto &u = pk();
+    const bool narrowed = u.visibleFolder != u.folder || std::strcmp(u.visibleFilter, u.filter);
     u.visibleRev = structRev;
     u.visibleFolder = u.folder;
     std::memcpy(u.visibleFilter, u.filter, sizeof u.filter);
@@ -1899,6 +1912,16 @@ void pk_rebuild_visible()
         if (match)
             u.visible.push_back(i);
     }
+    if (narrowed && selectedRows.size() > 1) /* the asset in Properties stays, what is out of sight does not */
+    {
+        std::set<unsigned long long> kept;
+        for (const int i : u.visible)
+            if (selectedRows.contains(rowId(u.rows[i].index)))
+                kept.insert(rowId(u.rows[i].index));
+        if (selected >= 0)
+            kept.insert(rowId(selected));
+        selectedRows = std::move(kept);
+    }
     u.visibleGaps.clear();
     for (int i = 0; i < int(u.gaps.size()); ++i)
     {
@@ -1910,6 +1933,18 @@ void pk_rebuild_visible()
     }
     ++u.visibleSerial;
     std::snprintf(u.gridCount, sizeof u.gridCount, u.visible.size() == 1 ? "%d asset" : "%d assets", int(u.visible.size()));
+}
+/* The entries on the screen: the case shows them by type, the table in the order of the list. */
+std::vector<int> pk_shown_entries()
+{
+    auto &u = pk();
+    auto rows = u.visible;
+    if (u.view == 0)
+        std::stable_sort(rows.begin(), rows.end(),
+                         [&](int a, int b) { return pk_order(u.rows[a].type) < pk_order(u.rows[b].type); });
+    for (int &row : rows)
+        row = u.rows[row].index;
+    return rows;
 }
 
 /* ---- actions (header, menus, palette and keys share these) */
@@ -2034,8 +2069,10 @@ void pk_remove()
 }
 void pk_select_all()
 {
-    if (!worker)
-        selectAllRows();
+    if (worker)
+        return;
+    const auto shown = pk_shown_entries();
+    selectAllRows(&shown);
 }
 void pk_clear()
 {

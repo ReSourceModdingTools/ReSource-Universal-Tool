@@ -160,6 +160,11 @@ def entries(path):
     return sorted((e['_type'], e['_path']) for e in saved(path)['files'])
 
 
+def save_as_is(path, **more):
+    """As save_as, for a list that may have problems."""
+    return save_as(path, **more)[:-1] + [{'wait': 1.5}]
+
+
 def save_as(path, **more):
     """Save under a new name, and wait until the program that writes it has ended."""
     return [
@@ -415,6 +420,97 @@ def package_names(desk):
     for name in ('n' * 121, 'CON', 'größe', 'a.b', '', 'a/b', '..'):
         said = work(desk, listing(desk, files, name), 'check')
         assert 'name' in said.lower(), (name, said)
+
+
+@case
+def the_shown_assets_are_selected_and_removed(desk):
+    """B13 B15"""
+    files = [*desk.textures(12), *(desk.put(f'datatable/d{i}.csv', b'a\n%d\nint\n' % i) for i in range(3))]
+    path = desk.folder / 'left.json'
+    find = lambda text: {'type': {'into': {'id': '##pk-filter'}, 'text': text}}  # noqa: E731
+    plate = lambda n: {'contains': f't{n:04}', 'kind': 'widget'}  # noqa: E731
+    desk.drive(
+        drop(files), READY, find('t000'), *menu('Select', 'Select all'), *menu('Assets', 'Remove selected'), READY, find(''),
+        {'wait': {'text': 't0010'}}, save_as(path),
+    )  # fmt: skip
+    assert entries(path) == sorted([('txtr', f'texture/case/t{i:04}.rpak') for i in (10, 11)] + [('dtbl', f'datatable/d{i}.rpak') for i in range(3)])
+    assert all(Path(f).is_file() for f in files)
+    desk.drive({'click': plate(10)}, {'keys': 'Delete'}, READY, {'right_click': plate(11)}, {'click': 'Remove from package'}, READY,
+               save_as(path, overwrite=True))  # fmt: skip
+    assert entries(path) == [('dtbl', f'datatable/d{i}.rpak') for i in range(3)], entries(path)
+    desk.drive(*menu('Select', 'Select all'), {'keys': 'Delete'}, {'wait': 2}, {'expect': {'no_text': 'Error'}})
+    assert not saved(desk.workspace / 'projects/packing-native/session.json')['entries']
+
+
+@case
+def the_list_is_edited_as_text(desk):
+    """C18"""
+    path, again = desk.folder / 'text.json', desk.folder / 'again.json'
+    data = listing(desk, desk.textures(2))
+    path.write_text(json.dumps(data), encoding='utf-8')
+    session = desk.workspace / 'projects/packing-native/session.json'
+
+    def edit(text):
+        return [{'click': [1304, 287]}, {'clipboard': text},
+                {'click': [1410, 500]}, {'keys': 'Ctrl+A'}, {'keys': 'Ctrl+V'}, {'click': 'Apply'}, {'wait': 2}]  # fmt: skip
+
+    good = json.dumps({**data, 'name': 'from_text', 'files': data['files'][:1], 'compressLevel': 3}, indent=2)
+    desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1.5}, READY, {'click': 'Advanced'},
+               edit(good.replace('"files":', '"files"')), {'picture': 'broken'}, {'list': {}})  # fmt: skip
+    assert len(saved(session)['entries']) == 2 and saved(session)['name'] == 'case'
+    desk.drive({'click': 'Advanced'}, edit(good), READY, {'picture': 'applied'}, save_as(again))
+    result = saved(again)
+    assert (result['name'], result['compressLevel'], len(result['files'])) == ('from_text', 3, 1), result
+
+
+@case
+def linked_files_are_found(desk):
+    """C1 C6"""
+    shutil.copytree(EXAMPLES / 'links', desk.assets, dirs_exist_ok=True)
+    material, lost = desk.assets / 'material/tutorial/crate.json', desk.assets / 'texture/tutorial/crate_nml.dds'
+    held = lost.read_bytes()
+    lost.unlink()
+    path = desk.folder / 'linked.json'
+    desk.drive(drop([material]), {'wait': 2}, {'click': {'text': 'Find linked files', 'nth': 1}}, {'wait': 2}, {'picture': 'one-lost'}, {'list': {}}, save_as_is(path))
+    assert [e for e in entries(path) if e[0] == 'txtr'] == [('txtr', 'texture/tutorial/crate_col.rpak')], entries(path)
+    lost.write_bytes(held)
+    desk.drive({'click': {'text': 'Find linked files', 'nth': 1}}, {'wait': 2}, {'click': {'text': 'Find linked files', 'nth': 1}}, {'wait': 2}, {'picture': 'found'}, save_as_is(path, overwrite=True))
+    assert [e for e in entries(path) if e[0] == 'txtr'] == [('txtr', f'texture/tutorial/crate_{n}.rpak') for n in ('col', 'nml')], entries(path)
+
+
+@case
+def other_files_are_named(desk):
+    """B4 B17 I2 I7"""
+    files = desk.textures(2)
+    strange = [desk.put(f'other/thing{end}', b'VBSP' + bytes(60)) for end in ('.bsp', '.vtf', '.mdl', '.wav', '.png', '.vpk')]
+    path = desk.folder / 'other.json'
+    session = desk.workspace / 'projects/packing-native/session.json'
+    desk.drive(drop([desk.assets]), {'wait': 2}, {'picture': 'folder'}, save_as_is(path))
+    assert entries(path) == [('txtr', f'texture/case/t{i:04}.rpak') for i in range(2)], entries(path)
+    for one in strange:
+        desk.drive(drop([one]), {'wait': 1.5}, {'picture': Path(one).suffix[1:]})
+        state = saved(session)
+        said = ' '.join(map(str, [state.get('status'), *state.get('messages', []), *state.get('errors', [])]))
+        print('   ', Path(one).suffix, '|', said[:230])
+        assert len(state['entries']) == len(files) and 'thing' in said, said
+    desk.drive({'click': 'TF|2'}, {'wait': 2}, {'picture': 'other-game'}, {'click': 'Apex Season 3'}, READY, save_as(path, overwrite=True))
+    assert saved(path)['version'] == 8 and len(entries(path)) == 2
+
+
+@case
+def a_changed_source_is_seen(desk):
+    """B11 C13"""
+    files = desk.textures(2)
+    path = desk.folder / 'seen.json'
+    data = listing(desk, files)
+    path.write_text(json.dumps(data), encoding='utf-8')
+    desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1.5}, READY, {'expect': {'text': '4 x 4'}})  # fmt: skip
+    Path(files[0]).write_bytes(dds(64, 32))
+    desk.drive({'click': 'Check'}, {'wait': 2}, {'wait': {'text': '64 x 32'}}, {'picture': 'changed'})
+    data['files'][1]['_path'] = data['files'][0]['_path']
+    said = work(desk, data, 'check')
+    print('   ', said[:300])
+    assert 't0000' in said, said
 
 
 @case

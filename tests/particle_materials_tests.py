@@ -83,6 +83,19 @@ class Refraction(Materials):
             self.profile(**{'$notasetting': '1'})
 
 
+    def test_a_normal_map_without_a_range_holds_all_3_components(self):
+        def vtf(resources):
+            data = bytearray(80 + 8 * len(resources)) + struct.pack('<I6f', 24, 1.5, 1.25, 0, -.5, -.75, 1) + bytes(8)
+            struct.pack_into('<4sIII', data, 0, b'VTF\0', 7, 5, 80 + 8 * len(resources))
+            struct.pack_into('<I', data, 68, len(resources))
+            for i, (tag, offset) in enumerate(resources):
+                struct.pack_into('<3sBI', data, 80 + 8 * i, tag, 0, offset)
+            return bytes(data)
+
+        self.assertEqual(refract.FULL_NORMAL, refract.nmc_range(vtf([(b'\x30\0\0', 116)])))
+        self.assertEqual([1.5, 1.25, 0, -.5, -.75, 1], refract.nmc_range(vtf([(b'NMC', 96), (b'\x30\0\0', 124)])))
+
+
 class Cards(Materials):
     BASE = {'$basetexture': 'particle/sample', '$vertexcolor': '1', '$vertexalpha': '1', '$translucent': '1'}
 

@@ -621,17 +621,20 @@ void draw_loading_screen(const State &s, ID3D11Device *device)
     const float margin = std::max(16.f, size.x * .035f);
     auto *font = ImGui::GetFont();
     const float title_size = ui::met().type_body;
-    draw->AddText(font, title_size, {p0.x + margin, top}, fade(240, 240, 240, 1), ls.title.c_str());
+    ImGui::PushFont(font, title_size);
+    ui::text_fit(draw, {p0.x + margin, top}, p1.x - margin, fade(240, 240, 240, 1), ls.title.c_str());
+    ImGui::PopFont();
     const bool stalled = ls.fade_start < 0 && !ls.stalled.empty();
     const std::string stage = stalled        ? ls.stalled + " stopped progressing"
                               : bg.active    ? bg.text
                               : ls.fade_start < 0 ? "Warming up the view"
                                                   : "Ready";
     const ImVec2 stage_pos{p0.x + margin, top + title_size + line * .3f};
-    draw->AddText(stage_pos, fade(200, 205, 210, 1), stage.c_str());
+    ui::text_fit(draw, stage_pos, p1.x - margin, fade(200, 205, 210, 1), stage.c_str());
     if (!stalled && ls.fade_start < 0 && map_editor_host_load.loading && !map_editor_host_load.file.empty())
-        draw->AddText({stage_pos.x + ImGui::CalcTextSize(stage.c_str()).x + line, stage_pos.y}, fade(150, 155, 160, 1),
-                      path_text(path_utf8(map_editor_host_load.file).filename(), false).c_str());
+        ui::text_fit(draw, {stage_pos.x + ImGui::CalcTextSize(stage.c_str()).x + line, stage_pos.y}, p1.x - margin,
+                     fade(150, 155, 160, 1),
+                     path_text(path_utf8(map_editor_host_load.file).filename(), false).c_str());
     // User cancel of the wait, always available: Esc over the viewport, or the button shown once a stage stalls. The
     // screen fades and the remaining work continues in the background (status bar), so nothing is lost.
     if (ls.fade_start < 0)

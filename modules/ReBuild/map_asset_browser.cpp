@@ -668,9 +668,8 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                 const auto &full = row.tool ? tile->name : entry->name;
                 auto slash = full.find_last_of("/\\");
                 auto label = full.substr(slash == full.npos ? 0 : slash + 1);
-                ImVec4 name_clip{text_x, origin.y + 2, origin.x + width - 2, origin.y + 2 + ImGui::GetTextLineHeight()};
-                draw->AddText(nullptr, ImGui::GetFontSize(), {text_x, origin.y + 2}, IM_COL32(226, 233, 238, 255),
-                              label.c_str(), nullptr, 0, &name_clip);
+                const float text_end = origin.x + width - 2;
+                rsr::ui::text_fit(draw, {text_x, origin.y + 2}, text_end, IM_COL32(226, 233, 238, 255), label.c_str());
                 std::string status = type_name(selection.kind);
                 if (entry)
                 {
@@ -682,23 +681,15 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                               : entry->dependency_count            ? "direct providers loaded"
                                                                    : "no direct refs recorded";
                 }
-                ImVec4 status_clip{text_x, origin.y + 2 + ImGui::GetTextLineHeight(), origin.x + width - 2,
-                                   origin.y + 2 + ImGui::GetTextLineHeight() * 2};
-                draw->AddText(nullptr, ImGui::GetFontSize(), {text_x, status_clip.y},
-                              usable ? IM_COL32(146, 198, 168, 255) : IM_COL32(237, 181, 100, 255), status.c_str(),
-                              nullptr, 0, &status_clip);
+                rsr::ui::text_fit(draw, {text_x, origin.y + 2 + ImGui::GetTextLineHeight()}, text_end,
+                                  usable ? IM_COL32(146, 198, 168, 255) : IM_COL32(237, 181, 100, 255), status.c_str());
                 const auto &owner = selection.package;
                 auto owner_slash = owner.find_last_of("/\\");
                 auto owner_label = owner.substr(owner_slash == owner.npos ? 0 : owner_slash + 1);
-                ImVec4 owner_clip{
-                    text_x, status_clip.w, origin.x + width - 2,
-                    origin.y + row_height -
-                        // The owner line repeats the type line for assets whose owner is their own kind (editor tool
-                        // textures).
-                        3};
+                // The owner line repeats the type line for assets whose owner is their own kind (editor tool textures).
                 if (!owner_label.starts_with(type_name(selection.kind)))
-                    draw->AddText(nullptr, ImGui::GetFontSize(), {text_x, status_clip.w}, IM_COL32(151, 168, 181, 255),
-                                  owner_label.c_str(), nullptr, 0, &owner_clip);
+                    rsr::ui::text_fit(draw, {text_x, origin.y + 2 + ImGui::GetTextLineHeight() * 2}, text_end,
+                                      IM_COL32(151, 168, 181, 255), owner_label.c_str());
                 if (ImGui::IsItemHovered())
                 {
                     ImGui::BeginTooltip();
@@ -1208,10 +1199,8 @@ void draw_map_material_browser(std::string &selected, std::span<const std::strin
                                       IM_COL32(75, 187, 218, 255), 0, 0, 2);
                     auto label = tile.name.substr(
                         tile.name.find_last_of('/') == std::string::npos ? 0 : tile.name.find_last_of('/') + 1);
-                    ImVec4 clip{origin.x + 4, high.y + 3, origin.x + width - 4,
-                                high.y + 3 + ImGui::GetTextLineHeight() * 2};
-                    draw->AddText(nullptr, ImGui::GetFontSize(), {clip.x, clip.y}, IM_COL32(225, 232, 237, 255),
-                                  label.c_str(), nullptr, std::max(1.f, width - 8), &clip);
+                    rsr::ui::text_fit_lines(draw, {origin.x + 4, high.y + 3}, std::max(1.f, width - 8), 2,
+                                            IM_COL32(225, 232, 237, 255), label.c_str());
                     const char *badge = tile.tool          ? "Tool"
                                         : !tile.assignable ? "Preview only"
                                         : binding          ? "Texture"
@@ -1366,10 +1355,10 @@ std::optional<std::string> draw_map_model_browser(ID3D11Device *device, std::str
                                       IM_COL32(75, 187, 218, 255), 0, 0, 2);
                     auto slash = entry.name.find_last_of("/\\");
                     auto label = entry.name.substr(slash == std::string::npos ? 0 : slash + 1);
-                    ImVec4 clip_rect{origin.x + 4, high.y + 3, origin.x + width - 4, origin.y + row_height - 4};
-                    draw->AddText(nullptr, ImGui::GetFontSize(), {clip_rect.x, clip_rect.y},
-                                  IM_COL32(225, 232, 237, 255), label.c_str(), nullptr, std::max(1.f, width - 8),
-                                  &clip_rect);
+                    rsr::ui::text_fit_lines(
+                        draw, {origin.x + 4, high.y + 3}, std::max(1.f, width - 8),
+                        int((origin.y + row_height - 4 - high.y - 3) / ImGui::GetTextLineHeight() + .01f),
+                        IM_COL32(225, 232, 237, 255), label.c_str());
                     if (ImGui::IsItemHovered())
                     {
                         ImGui::BeginTooltip();

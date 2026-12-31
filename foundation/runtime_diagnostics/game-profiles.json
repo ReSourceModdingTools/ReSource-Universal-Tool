@@ -114,6 +114,19 @@
           1,
           null
         ]
+      },
+      "settingLabels": {
+        "frames": "Frames per capture",
+        "cadence": {
+          "label": "Timing",
+          "choices": [
+            "Consecutive frames",
+            "Staggered frames"
+          ]
+        },
+        "delayMs": "Delay between frames (ms)",
+        "payloadMiB": "Resource budget (MiB)",
+        "eventLimit": "Event limit"
       }
     },
     "cpu": {
@@ -172,6 +185,27 @@
           0,
           1
         ]
+      },
+      "settingLabels": {
+        "sampleIntervalMs": "Sampling interval (ms)",
+        "durationMs": "Duration (ms)",
+        "maxStackDepth": "Maximum stack depth",
+        "maxThreads": "Maximum threads",
+        "maxPayloadMiB": "Output budget (MiB)",
+        "suspendBudgetUs": "Suspend budget (us)",
+        "mode": {
+          "label": "Capture mode",
+          "choices": [
+            "Duration",
+            "Consecutive presented frames",
+            "Staggered presented frames"
+          ]
+        },
+        "frameCount": "Frame count",
+        "staggerDelayMs": "Frame delay (ms)",
+        "watchdogDelayMs": "Freeze delay (ms)",
+        "watchdogEnabled": "Capture when the game freezes",
+        "resolveLocalSymbols": "Resolve available local symbols"
       }
     },
     "capacity": {
@@ -181,7 +215,8 @@
       "listFirst": true
     },
     "_needsDoc": "needs: the components that load this one, or that it does not work without.",
-    "_settingsDoc": "Each setting is [minimum, maximum]; a null maximum means no upper bound. Minimums are validity rules (counts and periods at least 1); [0,1] and [0,2] are enum domains."
+    "_settingsDoc": "Each setting is [minimum, maximum]; a null maximum means no upper bound. Minimums are validity rules (counts and periods at least 1); [0,1] and [0,2] are enum domains.",
+    "_settingLabelsDoc": "The name RUT shows for each setting, with its choices when the number stands for one. A [0,1] setting without choices is on or off."
   },
   "discovery": {
     "storeRoots": [

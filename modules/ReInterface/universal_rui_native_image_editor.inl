@@ -60,14 +60,14 @@ struct NativeRuiImageEditor
         {
             const auto &list = project["image_layers"];
             if (!list.IsArray())
-                throw Error("Image layers must be a JSON array.");
+                throw Error("The added pictures of this project are damaged: the list cannot be read.");
             for (const auto &item : list.GetArray())
             {
                 Layer layer;
                 static_cast<Pose &>(layer) = readPose(item);
                 layer.source = directory / path_utf8(str(item, "path"));
                 if (lower(path_text(layer.source.extension())) != ".png")
-                    throw Error("Image layers require a PNG.");
+                    throw Error("Only PNG pictures can be added. Convert the picture to PNG first.");
                 layer.live = item.HasMember("live") && item["live"].IsBool() && item["live"].GetBool();
                 layer.loop = item.HasMember("loop") && item["loop"].IsBool() && item["loop"].GetBool();
                 if (item.HasMember("bindings") && item["bindings"].IsString())
@@ -83,19 +83,19 @@ struct NativeRuiImageEditor
                 if (item.HasMember("keyframes"))
                 {
                     if (!item["keyframes"].IsArray())
-                        throw Error("Keyframes must be a JSON array.");
+                        throw Error("The added pictures of this project are damaged: the keyframes cannot be read.");
                     for (const auto &entry : item["keyframes"].GetArray())
                     {
                         const auto pose = readPose(entry);
                         if (!entry.HasMember("time") || !entry["time"].IsNumber())
-                            throw Error("Keyframe time must be a number.");
+                            throw Error("The added pictures of this project are damaged: a keyframe has no time.");
                         auto seconds = entry["time"].GetFloat();
                         if (!std::isfinite(seconds) || seconds < 0.f ||
                             (!layer.keys.empty() && seconds <= layer.keys.back().time))
-                            throw Error("Keyframe times must be finite, non-negative, and increasing.");
+                            throw Error("The added pictures of this project are damaged: the keyframes are not in time order.");
                         const auto mode = str(entry, "easing");
                         if (!mode.empty() && mode != "linear" && mode != "smooth" && mode != "hold")
-                            throw Error("Unknown keyframe easing.");
+                            throw Error("The added pictures of this project are damaged: a keyframe has an unknown easing.");
                         layer.keys.push_back({seconds, pose, mode == "hold" ? 2 : mode == "smooth" ? 1 : 0});
                     }
                 }
@@ -175,7 +175,7 @@ struct NativeRuiImageEditor
             if (name.empty() || !(std::isalpha((unsigned char)name[0]) || name[0] == '_') ||
                 name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") !=
                     std::string::npos)
-                throw Error("Argument names must be identifiers such as ammo_count.");
+                throw Error("Argument names use letters, digits and _ only, such as ammo_count.");
             if (result.HasMember(name.c_str()))
                 throw Error("Argument " + name + " is declared twice.");
             V value;
@@ -441,27 +441,27 @@ struct NativeRuiImageEditor
     {
         if (!item.IsObject() || !item.HasMember("rect") || !item["rect"].IsArray() || item["rect"].Size() != 4 ||
             !item.HasMember("opacity") || !item["opacity"].IsNumber())
-            throw Error("Invalid saved image pose.");
+            throw Error("The added pictures of this project are damaged: a picture has no position.");
         Pose pose;
         for (unsigned i = 0; i < pose.rect.size(); ++i)
         {
             const auto &value = item["rect"][i];
             if (!value.IsNumber() || !std::isfinite(value.GetFloat()))
-                throw Error("Image layer bounds must be finite.");
+                throw Error("The added pictures of this project are damaged: a position is not a number.");
             pose.rect[i] = value.GetFloat();
         }
         pose.opacity = item["opacity"].GetFloat();
         if (item.HasMember("rotation"))
         {
             if (!item["rotation"].IsNumber())
-                throw Error("Image rotation must be a number.");
+                throw Error("The added pictures of this project are damaged: a rotation is not a number.");
             pose.rotation = item["rotation"].GetFloat();
         }
         const auto &b = pose.rect;
         if (!std::isfinite(pose.rotation) || !std::isfinite(pose.opacity) || pose.opacity < 0.f || pose.opacity > 1.f ||
             b[0] < 0.f || b[1] < 0.f || b[2] <= 0.f || b[3] <= 0.f || double(b[0]) + b[2] > 1.0000001 ||
             double(b[1]) + b[3] > 1.0000001)
-            throw Error("Saved image pose has invalid bounds, opacity, or rotation.");
+            throw Error("The added pictures of this project are damaged: a picture lies outside the RUI or its opacity is not between 0 and 1.");
         return pose;
     }
 
@@ -511,7 +511,7 @@ struct NativeRuiImageEditor
             {
                 const auto found = std::find(std::begin(names), std::end(names), key);
                 if (found == std::end(names))
-                    throw Error("Property " + key + " cannot be bound on a native image layer.");
+                    throw Error(key + " cannot use an expression. Use x, y, width, height, rotation or opacity.");
                 J program;
                 rui_motion::compile(source, values, program);
                 // The game runtime passes unwrapped elapsed seconds to bindings.
@@ -579,9 +579,11 @@ struct NativeRuiImageEditor
             }
         }
         ImGui::BeginDisabled(layer.rotation != 0.f);
-        if (ImGui::Checkbox("Live Squirrel controls", &layer.live))
+        if (ImGui::Checkbox("Controlled by scripts", &layer.live))
             dirty = true;
         RSR_TUT_TARGET("nativerui.image.live");
+        tip("Scripts can move, resize, turn and fade this picture while the game runs. A turned picture always "
+            "has this on.");
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Checkbox("Loop", &layer.loop))
@@ -666,12 +668,12 @@ struct NativeRuiImageEditor
         }
         RSR_TUT_TARGET("nativerui.image.delete_key");
         ImGui::EndDisabled();
-        ImGui::SeparatorText("Arguments and bindings");
+        ImGui::SeparatorText("Arguments and expressions");
         if (ImGui::InputTextMultiline("Widget arguments", &arguments, {-1, 70}))
             dirty = true;
         RSR_TUT_TARGET("nativerui.image.arguments");
         tip("One name = default per line, shared by all layers. Example: ammo = 12");
-        if (ImGui::InputTextMultiline("Layer bindings", &layer.bindings, {-1, 70}))
+        if (ImGui::InputTextMultiline("Expressions", &layer.bindings, {-1, 70}))
             dirty = true;
         RSR_TUT_TARGET("nativerui.image.bindings");
         tip("One property = expression per line. "
@@ -679,7 +681,7 @@ struct NativeRuiImageEditor
             "Operators: + - * / % ^, comparisons, && || !. "
             "Functions: sin cos tan asin acos atan atan2 sqrt abs min max clamp lerp smoothstep step pulse tri saw "
             "floor ceil round frac sign deg rad pow mod exp log select. "
-            "Bindings override keyframes. Example: opacity = show_bar * pulse(time)");
+            "Expressions override keyframes. Example: opacity = show_bar * pulse(time)");
         try
         {
             (void)argumentObject();
@@ -689,7 +691,7 @@ struct NativeRuiImageEditor
             ImGui::TextColored({1.f, .45f, .45f, 1.f}, "%s", problem.what());
         }
         if (!bindingError.empty())
-            ImGui::TextColored({1.f, .45f, .45f, 1.f}, "Binding preview: %s", bindingError.c_str());
+            ImGui::TextColored({1.f, .45f, .45f, 1.f}, "Expression error: %s", bindingError.c_str());
         if (ImGui::TreeNode("animation-keys", "Keyframes (%zu)", layer.keys.size()))
         {
             RSR_TUT_CONTROL("nativerui.image.keys");

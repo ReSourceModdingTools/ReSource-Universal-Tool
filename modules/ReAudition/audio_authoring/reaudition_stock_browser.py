@@ -24,8 +24,10 @@ class StockBankBrowser:
         self.language = tk.StringVar(value="english")
         self.query = tk.StringVar()
         self.preview_on_click = tk.BooleanVar(value=app.workspace_layout.get("stock_preview_on_click") is not False)
-        self.normalize_preview = tk.BooleanVar(value=True)
-        self.hide_silent = tk.BooleanVar(value=False)
+        self.normalize_preview = tk.BooleanVar(
+            value=app.workspace_layout.get("stock_normalize_preview") is not False
+        )
+        self.hide_silent = app.hide_silent_events
         self.selection = tk.StringVar()
         self.result = tk.StringVar(value="Open a Miles project and bank to browse their events.")
         self.page_text = tk.StringVar()
@@ -80,7 +82,7 @@ class StockBankBrowser:
         tip(click_preview, "Preview on click", "Audition an event with a single click on its row.").pack(
             side=tk.RIGHT, padx=(8, 0)
         )
-        hide_silent = ttk.Checkbutton(row, text="Hide silent events", variable=self.hide_silent, command=self.filter)
+        hide_silent = ttk.Checkbutton(row, text="Hide silent events", variable=self.hide_silent)
         tip(hide_silent, "Hide silent events", "Leave out events that cannot reach any sound source.").pack(
             side=tk.RIGHT, padx=(8, 0)
         )
@@ -273,8 +275,8 @@ class StockBankBrowser:
         self.render_page()
         if self.catalog:
             self.result.set(
-                f"{self.catalog.bank.name}  |  {len(self.matches):,} of {len(self.search_index):,} events"
-                + (f"  |  {len(hidden):,} silent hidden" if hidden else "")
+                f"{self.catalog.bank.name}   {len(self.matches):,} of {len(self.search_index):,} events"
+                + (f"   {len(hidden):,} silent hidden" if hidden else "")
             )
             if len(self.matches) == 1 and self.preview_on_click.get() and self.normalize_preview.get():
                 self.app.prefetch_stock_source(self.catalog, self.matches[0])
@@ -288,7 +290,7 @@ class StockBankBrowser:
         for index in range(start, end):
             self.events.insert("", tk.END, iid=str(index), values=(self.matches[index],))
         self.events.yview_moveto(0)
-        self.page_text.set(f"{start+1:,}–{end:,}" if end > start else "")
+        self.page_text.set(f"{start+1:,} to {end:,}" if end > start else "")
         self.previous_button.state(["!disabled" if self.page else "disabled"])
         self.next_button.state(["!disabled" if end < len(self.matches) else "disabled"])
         self.update_selection()

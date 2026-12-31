@@ -4,12 +4,12 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import shutil
 import time
 from zipfile import ZipFile, BadZipFile
 
 from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, held_dds, stage_shared_dds
 from material_creator import publish_project
+from rut_archive import unpack
 from rut_scratch import TemporaryDirectory, remove, replace
 
 
@@ -209,21 +209,8 @@ def project(cache, key, job, produce, pool=None):
                         info = json.loads(archive.read('result.json'))
                         old = info['job']
                         stage_root = stage.resolve()
-                        for member in archive.infolist():
-                            if member.filename == 'result.json':
-                                continue
-                            dest = stage / member.filename
-                            if not dest.resolve().is_relative_to(stage_root):
-                                raise ValueError('Unsafe cached project path')
-                            if member.is_dir():
-                                dest.mkdir(parents=True, exist_ok=True)
-                                continue
-                            dest.parent.mkdir(parents=True, exist_ok=True)
-                            with archive.open(member) as src, dest.open('xb') as out:
-                                if dest.suffix == '.json':
-                                    out.write(rebase(src.read(), old, str(job)))
-                                else:
-                                    shutil.copyfileobj(src, out)
+                        unpack(archive, stage, lambda name: name != 'result.json',
+                               lambda path: (lambda raw: rebase(raw, old, str(job))) if path.suffix == '.json' else None)
                         for name, held in info.get('shared', {}).items():
                             dest = stage / name
                             planned = held_dds(cache, held['sha256'], held['bytes'])

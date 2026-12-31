@@ -18,7 +18,7 @@ def inspect(path, out, hash_members=False):
 
     path = Path(path).resolve(strict=True)
     if path.stat().st_size > 1024**3:
-        raise ValueError('Artifact exceeds 1GiB inspection profile')
+        raise ValueError('The file is larger than 1 GiB, the most this check reads')
     with path.open('rb') as f:
         magic = f.read(8)
     result = dict(
@@ -229,7 +229,7 @@ def inspect(path, out, hash_members=False):
             'ELF header only. The current local Ghidra adapter admits AMD64 PE; ELF code export needs a format-specific extension.'
         )
     else:
-        raise ValueError('Unsupported artifact: admitted formats are PE/CLR, ZIP, ELF and WASM')
+        raise ValueError('This file cannot be inspected. Choose a Windows program (EXE or DLL), ZIP, ELF or WASM file.')
     result['passed'] = True
     write(out, result)
     return {k: v for k, v in result.items() if k not in ('members', 'pe', 'clr', 'sections')}

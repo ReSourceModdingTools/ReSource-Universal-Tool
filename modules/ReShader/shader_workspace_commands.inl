@@ -1,7 +1,39 @@
 // Shared workspace command dispatcher, palette, status bar and keys.
 // Merge 2026-12-19 split (research/merge-20261219/SPEC.md). Owner: P9 designer preview and workspace core. Included by universal_shader_ui.inl in a fixed order.
+/* Makes a shader pair from the 2 installed games in a new folder under the one the person chooses. */
+void shader_from_games(State &s, ShaderWorkspace &w, const char *tool, const std::string &name)
+{
+    const auto game = skit::game_root(s);
+    if (game.empty())
+    {
+        universal_settings();
+        return;
+    }
+    const auto folder = pick(true);
+    if (folder.empty())
+        return;
+    std::error_code ec;
+    fs::path out = path_utf8(folder) / path_utf8(name);
+    for (int i = 2; fs::exists(out, ec); ++i)
+        out = path_utf8(folder) / path_utf8(name + "_" + std::to_string(i));
+    w.gamesOutput = path_text(out, false);
+    std::vector<std::string> args{tool, "from-games", "--target-game", game, "--output-dir", w.gamesOutput};
+    if (const auto it = s.values.find("redeploy/tf2"); it != s.values.end() && !it->second.empty())
+        args.insert(args.end(), {"--source-game", it->second}); // the folder chosen in ReDeploy
+    w.gamesRun = enqueue(s, args);
+}
+/* Shows the new folder once its job is done; what failed is in the job log. */
+void shader_games_poll(ShaderWorkspace &w)
+{
+    if (!w.gamesRun || w.gamesRun->state != State::JobRun::Finished)
+        return;
+    if (w.gamesRun->code == 0)
+        ShellExecuteW(nullptr, L"open", path_utf8(w.gamesOutput).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    w.gamesRun.reset();
+}
 void shader_run_command(State &s, ShaderWorkspace &w)
 {
+    shader_games_poll(w);
     if (w.loadAfterExport && w.cmd == ShaderCmd::None && !shader_parameters_saving(s, w))
     {
         const auto files = *std::exchange(w.loadAfterExport, std::nullopt);
@@ -38,6 +70,12 @@ void shader_run_command(State &s, ShaderWorkspace &w)
     }
     case ShaderCmd::LoadExample:
         shader_load_batch(w, shader_home() / "example.json");
+        break;
+    case ShaderCmd::GameBloom:
+        shader_from_games(s, w, "source-bloom", "tf2_bloom");
+        break;
+    case ShaderCmd::GameExposure:
+        shader_from_games(s, w, "source-exposure", "tf2_exposure");
         break;
     case ShaderCmd::RunAll:
         shader_run_batch(s, w, w.batch, false);
@@ -346,6 +384,10 @@ void shader_register_palette()
          ui::Icon::Folder, "results", ReportShadersPage},
         {"reshader.open-report", "Open shader batch report", "reshader", ui::Module::RePort, ShaderCmd::OpenReport, 0,
          ui::Icon::File, "results json", ReportShadersPage},
+        {"reshader.game-bloom", "Make the TF|2 bloom for Season 3", "", ui::Module::ReShader, ShaderCmd::GameBloom, -1,
+         ui::Icon::ReShader, "source bloom shader game"},
+        {"reshader.game-exposure", "Make the TF|2 exposure for Season 3", "", ui::Module::ReShader,
+         ShaderCmd::GameExposure, -1, ui::Icon::ReShader, "source exposure shaders brightness adaptation game"},
         {"reshader.uber", "Parameters of a material", "", ui::Module::ReShader, ShaderCmd::None, 1, ui::Icon::Buffers,
          "buffers uber buffer material fields values"},
         {"reshader.load-uber", "Read the parameters again", "", ui::Module::ReShader, ShaderCmd::LoadUber, 1,
@@ -526,8 +568,8 @@ void shader_status_bar(State &s, ShaderWorkspace &w, float height, bool design)
     ui::text_fit(d, at, at.x + room, t.dim, pack);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(found
-                              ? "RePackage packs the converted files into RPAKs. Change its path in Preferences, Paths."
-                              : "Set the RePackage path in Preferences, Paths to pack RPAKs.");
+                              ? "RePackage packs the converted files into RPAKs. Change its path in Settings, Paths."
+                              : "Set the RePackage path in Settings, Paths to pack RPAKs.");
     ui::pop_font();
     ImGui::EndGroup();
     ImGui::SetCursorScreenPos({p.x, p.y + height});

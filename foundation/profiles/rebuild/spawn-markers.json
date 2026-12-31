@@ -88,43 +88,43 @@
  "gamemode_flags": [
   [
    "gamemode_at",
-   "1"
+   "Attrition"
   ],
   [
    "gamemode_ffa",
-   "1"
+   "Free for All"
   ],
   [
    "gamemode_fw",
-   "0"
+   "Frontier War"
   ],
   [
    "gamemode_cp",
-   "1"
+   "Amped Hardpoint"
   ],
   [
    "gamemode_ctf",
-   "1"
+   "Capture the Flag"
   ],
   [
    "gamemode_fd",
-   "1"
+   "Frontier Defense"
   ],
   [
    "gamemode_lh",
-   "1"
+   "gamemode_lh"
   ],
   [
    "gamemode_lts",
-   "1"
+   "Last Titan Standing"
   ],
   [
    "gamemode_sur",
-   "1"
+   "Survival"
   ],
   [
    "gamemode_tdm",
-   "1"
+   "Pilots vs. Pilots"
   ]
  ],
  "scripted_markers": [
@@ -408,7 +408,7 @@
  "playlist_source": "SDK v228",
  "playlists": [
   {
-   "name": "Unspecified",
+   "name": "Any playlist",
    "mode": ""
   },
   {
@@ -489,8 +489,8 @@
    "script_name": "survival_lootbin"
   }
  },
- "mode_note": "Configured mode {mode}. Runtime overrides are unknown.",
- "notes_fallback": "No verified playlist rule for this marker.",
+ "mode_note": "This playlist runs the mode {mode}.",
+ "notes_fallback": "No playlist rule is known for this point.",
  "notes": [
   {
    "evidence": "sh_onboarding.gnut default branch, GetAltSpawn and _utility.gnut",
@@ -503,13 +503,13 @@
    },
    "lines": [
     {
-     "text": "Default onboarding tries info_player_start, then a random human start, then a random human spawn. Map scripts can override this."
+     "text": "Players start at a Player start, else at a random Human start, else at a random Human spawn. Scripts of the map can change that."
     },
     {
      "when": {
       "classname": "info_spawnpoint_human"
      },
-     "text": "Random staging also uses human spawns."
+     "text": "Playlists with random spawns use these too."
     }
    ]
   },
@@ -522,7 +522,7 @@
    },
    "lines": [
     {
-     "text": "Requires NPC auto-population. The script checks Disable_Marvins and fewer than five living Marvins. Body type accepts 0 to 2."
+     "text": "A MRVN appears here when the game fills the map with NPCs, up to 5 alive at once. bodytype takes 0 to 2."
     }
    ]
   },
@@ -534,7 +534,7 @@
    },
    "lines": [
     {
-     "text": "The zipline script registers dropship points for GetZiplineSpawns. Playlist selection is unknown."
+     "text": "Ziplines from dropships use this point. Which playlists do so is not known."
     }
    ]
   },
@@ -548,7 +548,7 @@
    },
    "lines": [
     {
-     "text": "Replacement titan callbacks are commented out in the installed script. Mode support is unknown."
+     "text": "Season 3 scripts do not use Titan spawns. A mod has to use this point."
     }
    ]
   },
@@ -564,18 +564,18 @@
      "when": {
       "classname_not": "prop_dynamic"
      },
-     "text": "Chamber callback expects prop_dynamic.",
+     "text": "A respawn chamber has to be a prop_dynamic. This one does nothing.",
      "stop": true
     },
     {
      "when": {
       "flag": "removes_chambers"
      },
-     "text": "Chamber removed. Recreation requires Survival mode.",
+     "text": "This playlist removes the chamber. Only Survival keeps it.",
      "stop": true
     },
     {
-     "text": "Recreated only in Survival with survival_respawn_style set to respawn_chambers (script default)."
+     "text": "Works in Survival, while survival_respawn_style is respawn_chambers (the default)."
     }
    ]
   },
@@ -588,7 +588,7 @@
    },
    "lines": [
     {
-     "text": "Death field initialization registers prop_dynamic or prop_script depending on the map. Survey locations are randomized at Playing."
+     "text": "The game picks which survey beacons are active when the match starts."
     }
    ]
   },
@@ -604,18 +604,18 @@
      "when": {
       "classname_not": "info_target"
      },
-     "text": "Loot tick lookup requires info_target.",
+     "text": "A loot tick point has to be an info_target. This one does nothing.",
      "stop": true
     },
     {
      "when": {
       "flag": "ticks_disabled"
      },
-     "text": "Loot ticks disabled by the configured mode or loot_ticks_enabled.",
+     "text": "This playlist has loot ticks off.",
      "stop": true
     },
     {
-     "text": "Survival with loot_ticks_enabled picks up to 12 random markers and spawns ticks 50 units above them."
+     "text": "Survival picks up to 12 of these points at random and puts a loot tick 50 units above each."
     }
    ]
   },
@@ -631,11 +631,11 @@
      "when": {
       "flag": "bin_loot_disabled"
      },
-     "text": "Playlist sets lootbin_loot_enable to zero. Standard loot insertion is disabled.",
+     "text": "This playlist puts no loot in loot bins.",
      "stop": true
     },
     {
-     "text": "InitLootBinFromMap handles this marker. Contents depend on mode and playlist."
+     "text": "The game fills the bin. What is inside depends on the playlist."
     }
    ]
   },
@@ -647,7 +647,7 @@
    },
    "lines": [
     {
-     "text": "Winter Express looks up jump_tower. Forced skydive depends on the trigger_skydive volume and freefall callbacks."
+     "text": "Winter Express uses this tower. Its trigger_skydive volume sends players into the air."
     }
    ]
   }
@@ -655,7 +655,7 @@
  "key_prefix_notes": [
   {
    "prefix": "gamemode_",
-   "text": "Mode flags are source data. The installed removal script is commented out.",
+   "text": "Season 3 does not remove points by game mode. These settings only matter to scripts that read them.",
    "evidence": "GameModeRemove in _base_gametype.gnut is commented out."
   }
  ],

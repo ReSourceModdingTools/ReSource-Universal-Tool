@@ -112,12 +112,12 @@ void draw_asset_problems(const State &s)
         {
             ImGui::BeginTooltip();
             auto counts = [](const char *name, const MapAssetLoadingSummary::Counts &c) {
-                ImGui::Text("%s: %zu in catalog, %zu loaded, %zu pending", name, c.catalog, c.ready, c.pending);
+                ImGui::Text("%s: %zu to choose from, %zu loaded, %zu waiting", name, c.catalog, c.ready, c.pending);
             };
             counts("Models", summary.models);
             counts("Materials", summary.materials);
             counts("Particles", summary.particles);
-            ImGui::TextUnformatted("Catalog assets load on demand");
+            ImGui::TextUnformatted("Assets load when the map or a list needs them");
             ImGui::EndTooltip();
         }
     }
@@ -127,10 +127,10 @@ void draw_asset_problems(const State &s)
     if (!load.error.empty())
         ImGui::TextWrapped("%s", load.error.c_str());
     if (!summary.catalog_error.empty())
-        ImGui::TextWrapped("Catalog error: %s", summary.catalog_error.c_str());
+        ImGui::TextWrapped("The list of assets cannot be read: %s", summary.catalog_error.c_str());
     draw_asset_problem_rows("used", summary.errors);
     if (!summary.blocked.empty() &&
-        ImGui::TreeNode("##blocked", "%zu catalog assets unavailable", summary.blocked.size()))
+        ImGui::TreeNode("##blocked", "%zu assets that cannot be shown", summary.blocked.size()))
     {
         draw_asset_problem_rows("blocked", summary.blocked);
         ImGui::TreePop();

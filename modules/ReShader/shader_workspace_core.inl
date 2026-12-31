@@ -44,7 +44,9 @@ enum class ShaderCmd : int
     InspectSource,
     Routes,
     PickSlot,
-    LoadLibrary
+    LoadLibrary,
+    GameBloom,
+    GameExposure
 };
 /* One row of the jobs shelf, rebuilt only when the batch, a report or the busy state changes. */
 struct ShaderSurface
@@ -221,6 +223,8 @@ struct ShaderWorkspace
     std::string fieldsShader, fieldsBuffer; // the files the last read of the parameters was for
     std::string sentEdits, sentOutput; // the changed parameters as last sent to a file, and that file
     std::shared_ptr<State::JobRun> sentRun; // the job that writes it
+    std::string gamesOutput; // where the shaders made from the 2 installed games go
+    std::shared_ptr<State::JobRun> gamesRun;
     std::optional<std::pair<std::string, std::string>> loadAfterExport; // the shader and buffer to read after it
     void framePreview()
     {

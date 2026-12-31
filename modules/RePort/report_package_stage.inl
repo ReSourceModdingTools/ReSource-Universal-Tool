@@ -16,10 +16,10 @@ if (view.items.empty() && !view.inspecting && !view.logDock)
     ImGui::PopStyleVar();
     if (!view.inspectError.empty())
     {
-        stage::heading("The files were not inspected", {}, 26);
+        stage::heading("The files could not be checked", {}, 26);
         ImGui::TextWrapped("%s", view.inspectError.c_str());
         ImGui::Dummy({0, m.space_s});
-        if (ui::primary_button("Reinspect"))
+        if (ui::primary_button("Check again"))
             runCommand(PortReinspect);
         ImGui::SameLine(0, m.space_s);
         if (ui::secondary_button("Open log"))
@@ -35,7 +35,7 @@ if (view.items.empty() && !view.inspecting && !view.logDock)
                            "Port.");
         ImGui::Dummy({0, m.space_s});
         const bool inlineButtons = ImGui::GetContentRegionAvail().x >=
-                                   ImGui::CalcTextSize("Add filesAdd folderReSearch request").x + 6 * m.space_l + 2 * m.space_s;
+                                   ImGui::CalcTextSize("Add filesAdd folderAssets saved by ReSearch").x + 6 * m.space_l + 2 * m.space_s;
         if (ui::primary_button("Add files"))
             runCommand(PortAddFiles);
         if (inlineButtons)
@@ -44,7 +44,7 @@ if (view.items.empty() && !view.inspecting && !view.logDock)
             runCommand(PortAddFolder);
         if (inlineButtons)
             ImGui::SameLine(0, m.space_s);
-        if (ui::secondary_button("ReSearch request"))
+        if (ui::secondary_button("Assets saved by ReSearch"))
             runCommand(PortReSearch);
     }
     ImGui::Dummy({0, m.space_s});
@@ -78,9 +78,9 @@ else
         if (!blocked)
             return;
         const std::string why = !focus->missing.empty() ? port_count(focus->missing.size(), "file") + " missing"
-                                : focus->unsupported    ? "No verified route"
+                                : focus->unsupported    ? "RUT cannot convert this"
                                                         : focus->statusLabel;
-        stage::sign({right - stage::sign_size("Port blocked", why).x, top}, "Port blocked", why, stage::kRed);
+        stage::sign({right - stage::sign_size("Left out", why).x, top}, "Left out", why, stage::kRed);
     };
     const auto signs = [&](int shown) {
         const float y = b.y - 58 * m.scale - 16 * m.scale;
@@ -88,7 +88,7 @@ else
         {
             const std::string version = view.facts && !view.facts->format.empty() ? view.facts->format
                                         : !focus->source.empty()                  ? focus->source
-                                                                                  : "Unknown version";
+                                                                                  : "Version not known";
             // The game a file version belongs to is page data.
             auto game = report_view::words({"versions", version.c_str()});
             if (focus->research)

@@ -263,7 +263,7 @@ TransformResult evaluate(const Layout &layout, const std::map<unsigned, Transfor
     const auto semantic = [&](std::size_t offset) {
         const auto value = code.u8(offset);
         if (value >= transformWords.size())
-            throw Error("Unknown native RUI transform opcode");
+            throw Error("This RUI uses a transform rule that is not known");
         return layout.retail ? retailTransformOrder[value] : unsigned(value);
     };
 
@@ -304,7 +304,7 @@ TransformResult evaluate(const Layout &layout, const std::map<unsigned, Transfor
             continue;
         const std::size_t count = code.u8(offset++), words = transformWords[op];
         if (!count)
-            throw Error("Empty native RUI transform group");
+            throw Error(rui_damaged("a transform group is empty"));
         code.require(offset, count * words * 2);
         if (static_cast<TransformOp>(op) == TransformOp::ApplyToRange)
             for (std::size_t i = 0; i < count; ++i)
@@ -462,7 +462,7 @@ TransformResult evaluate(const Layout &layout, const std::map<unsigned, Transfor
     };
     const auto append = [&](const State &state) {
         if (states.size() >= UINT16_MAX)
-            throw Error("Too many native RUI transforms");
+            throw Error(rui_damaged("the number of transforms"));
         states.push_back(state);
     };
 

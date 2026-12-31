@@ -26,7 +26,7 @@ static void save_worker(SaveJob &job, const Document &document)
     }
     catch (const std::exception &e)
     {
-        job.error = std::string("Cannot save map: ") + e.what();
+        job.error = std::string("The map was not saved: ") + e.what();
     }
     {
         std::lock_guard lock(job.mutex);
@@ -45,14 +45,15 @@ static void save_worker(SaveJob &job, const Document &document)
                 f.close();
                 std::error_code ignored;
                 std::filesystem::remove(temp, ignored); // a partial temp file is never a usable save
-                job.error = "Cannot write map: " + filename(job.path);
+                job.error = "Windows cannot write " + filename(job.path) + ". Check the free disk space, or save under another name";
                 ok = false;
             }
         }
         if (ok && !MoveFileExW(temp.c_str(), job.path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         {
             job.error =
-                "Cannot replace map (Windows error " + std::to_string(GetLastError()) + "). Temporary file retained.";
+                "The old file could not be replaced (Windows error " + std::to_string(GetLastError()) +
+                "). Another program may be using it. Your changes are in the .resource-save file beside it";
             ok = false;
         }
     }
@@ -66,7 +67,7 @@ bool save(State &s, bool choose)
 {
     if (s.save_job)
     {
-        s.status = "A save is already in progress.";
+        s.status = "The map is already being saved.";
         return false;
     }
     auto path = choose || s.path.empty() ? choose_path(true, s.path) : s.path;
@@ -86,7 +87,7 @@ bool save(State &s, bool choose)
     }
     catch (const std::exception &e)
     {
-        s.status = std::string("Cannot start save: ") + e.what();
+        s.status = std::string("The map was not saved: ") + e.what();
         return false;
     }
     s.save_job = std::move(job);
@@ -122,7 +123,7 @@ void poll_save(State &s)
     }
     catch (const std::exception &e)
     {
-        s.status += std::string("; asset settings: ") + e.what();
+        s.status += std::string(", but its package list was not: ") + e.what();
     }
     if (after)
         perform(s, after);

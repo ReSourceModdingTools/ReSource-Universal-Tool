@@ -214,10 +214,14 @@ void point_references(const Editor &editor, MapAudioPanelState &s)
     if (s.script_job.valid())
         ImGui::TextDisabled("Scanning sources...");
     auto &found = s.script_events;
-    ImGui::TextWrapped("%zu scripts, %zu missing, %zu skipped, %zu unresolved calls", found.files, found.missing,
-                       found.skipped, found.unresolved.size());
+    ImGui::TextWrapped("%zu scripts read", found.files);
+    if (found.missing + found.skipped)
+        ImGui::TextWrapped("%zu scripts could not be read", found.missing + found.skipped);
+    if (!found.unresolved.empty())
+        ImGui::TextWrapped("%zu sounds are chosen while the game runs, so their names are not known here",
+                           found.unresolved.size());
     if ((!found.errors.empty() || !found.unresolved.empty()) &&
-        rsr::ui::section_header("Problems of the scan", int(found.errors.size() + found.unresolved.size()), false))
+        rsr::ui::section_header("Details", int(found.errors.size() + found.unresolved.size()), false))
     {
         for (auto &line : found.errors)
             ImGui::TextWrapped("%s", line.c_str());

@@ -182,7 +182,7 @@ class BankWaveform:
         self.draw()
 
     def show_pcm(self, name, result, peaks=None, *, mix=False):
-        self.clear(f"Waveform — {name}")
+        self.clear(f"Waveform: {name}")
         self.name = name
         self.pcm = result
         self.mix = mix
@@ -203,7 +203,7 @@ class BankWaveform:
         """Reuse the source editor's peaks without decoding or copying PCM again."""
         if not levels or not rate:
             return
-        self.clear(f"Waveform — {name}")
+        self.clear(f"Waveform: {name}")
         self.name, self.rate, self.duration = name, rate, duration
         self.rendered = round(duration * rate)
         self.full_waveform = True
@@ -218,7 +218,7 @@ class BankWaveform:
         self.draw()
 
     def show_envelope(self, name, result):
-        self.clear(f'Waveform — {name}')
+        self.clear(f'Waveform: {name}')
         self.name, self.rate, self.rendered = name, result.rate, result.frames
         self.duration = result.frames / result.rate
         self.bin_frames, self.points = result.bin_frames, dict(result.points)
@@ -340,7 +340,7 @@ class BankWaveform:
                 canvas.create_rectangle(
                     x0, top, x1, bottom, fill=colors['accent'], stipple='gray25', outline=colors['accent']
                 )
-                canvas.create_text((x0 + x1) / 2, top + 9, text=f'{a:.2f}–{b:.2f} s', fill=colors['accent'])
+                canvas.create_text((x0 + x1) / 2, top + 9, text=f'{a:.2f} to {b:.2f} s', fill=colors['accent'])
         self.draw_cursor()
         canvas.tag_raise("playhead")
 
@@ -716,8 +716,8 @@ class SourceWaveform:
             self.app.status.set(str(error))
             return
         format_label = "Stereo" if len(self.levels[0][1]) == 2 else "Mono"
-        suffix = "  |  Bink preview excerpt" if limited else ""
-        self.summary.set(f"{self.name}  |  {format_label}  |  {rate / 1000:g} kHz{suffix}")
+        suffix = "   Bink preview excerpt" if limited else ""
+        self.summary.set(f"{self.name}   {format_label}   {rate / 1000:g} kHz{suffix}")
         self.rate = rate
         shared = getattr(self.app, 'preview_waveform', None)
         if (

@@ -209,7 +209,7 @@ std::string reader_text(const Row &row)
         return "Only looked up by name";
     if (row.origin == "mod")
         return "Declared by a mod";
-    return row.command ? "" : row.origin == "game" ? "No reader found" : "";
+    return row.command ? "" : row.origin == "game" ? "No use of it was found in the game" : "";
 }
 
 std::string Catalog::add_table(std::string_view json)
@@ -560,7 +560,8 @@ std::vector<Hint> hints(std::string_view text, const Catalog &catalog, const Opt
         if (rows.empty())
         {
             if (catalog.game) // without the game table every name would be unknown
-                say(n, Severity::Note, name + " is not in the game, the SDK or a mod of this workspace. A plugin may add it");
+                say(n, Severity::Note, name + " is not in the game, the SDK or a mod of this folder. "
+                                              "A plugin may add it");
             continue;
         }
         const auto every = [&](std::string_view flag) {
@@ -568,13 +569,13 @@ std::vector<Hint> hints(std::string_view text, const Catalog &catalog, const Opt
         };
         if (every("DEVELOPMENTONLY"))
             say(n, Severity::Warning,
-                "The game ignores " + name + " in a cfg: it is DEVELOPMENTONLY. " +
+                "The game ignores " + name + " in a cfg, because it is marked DEVELOPMENTONLY. " +
                     (options.sdk ? "Start with -devsdk" : "The SDK with -devsdk allows it") +
                     (rows.front()->command ? "" : ", or set it from a script"));
         else if (every("HIDDEN"))
-            say(n, Severity::Warning, "The game ignores " + name + " in a cfg: it is HIDDEN");
+            say(n, Severity::Warning, "The game ignores " + name + " in a cfg, because it is marked HIDDEN");
         if (every("CHEAT"))
-            say(n, Severity::Note, name + " needs sv_cheats 1");
+            say(n, Severity::Note, name + " works only while sv_cheats is 1");
         if (rows.front()->command)
         {
             if (rows.front()->empty)

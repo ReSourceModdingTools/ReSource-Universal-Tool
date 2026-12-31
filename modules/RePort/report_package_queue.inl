@@ -148,7 +148,7 @@
                         runCommand(PortRemoveSelected);
                     if (ImGui::MenuItem("Locate missing files...", nullptr, false, !active && !item.missing.empty()))
                         runCommand(PortLocateFiles);
-                    if (ImGui::MenuItem("Reinspect", nullptr, false, !active))
+                    if (ImGui::MenuItem("Check again", nullptr, false, !active))
                         runCommand(PortReinspect);
                     ImGui::EndPopup();
                 }
@@ -158,9 +158,9 @@
     if (view.items.empty())
     {
         ImGui::Dummy({0, m.space_s});
-        ImGui::TextWrapped("%s", view.inspecting              ? "Inspecting..."
+        ImGui::TextWrapped("%s", view.inspecting              ? "Checking..."
                                  : view.inspectError.empty() ? "Nothing queued yet."
-                                                             : "The added files were not inspected.");
+                                                             : "The added files could not be checked.");
     }
     if (!view.attentionList.empty())
     {

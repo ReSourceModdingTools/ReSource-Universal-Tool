@@ -79,20 +79,20 @@ ProjectGraphRead project_graph_read(const std::string &file, const std::string &
     {
         std::string text;
         if (const int code = process({"project", "--file", file, "inspect"}, python, &text, nullptr); code != 0)
-            throw Error("Cannot read project store (exit " + std::to_string(code) + "): " + file);
+            throw Error("The project could not be read: " + file);
         graph.Parse(text.c_str());
     }
     if (graph.HasParseError() || !graph.IsObject() || str(graph, "schema") != "resource-project-v1" ||
         !graph.HasMember("artifacts") || !graph["artifacts"].IsArray() || !graph.HasMember("jobs") ||
         !graph["jobs"].IsArray())
-        throw Error("Choose a ReSource project graph");
+        throw Error("This is not a ReSource project file: " + file);
     for (auto &a : graph["artifacts"].GetArray())
         if (!a.IsObject() || str(a, "id").empty() || !a.HasMember("inputs") || !a["inputs"].IsArray() ||
             !a.HasMember("bindings") || !a["bindings"].IsArray())
-            throw Error("Invalid project artifact record");
+            throw Error("The project file is damaged: a file entry is incomplete. Restore an older copy of it.");
     for (auto &j : graph["jobs"].GetArray())
         if (!j.IsObject())
-            throw Error("Invalid project job record");
+            throw Error("The project file is damaged: a job entry is incomplete. Restore an older copy of it.");
     out.graph.Swap(graph);
     return out;
 }
@@ -242,17 +242,17 @@ std::string project_producer_label(const State &s, const V &artifact)
             if (str(job, "id") == id)
                 return project_tool_label(str(job, "module")) + " / " + str(job, "action") + " (" + str(job, "status") +
                        ")";
-    return "Unknown producer";
+    return "Made by a job that is no longer in the project";
 }
 void project_apply_binding(State &s, const V &artifact, const V &binding)
 {
     if (!binding.HasMember("page") || !binding["page"].IsInt())
-        throw Error("Project handoff has no destination");
+        throw Error("The project does not say which module opens this file");
     auto path = str(artifact, "path"), tool = str(binding, "tool"), action = str(binding, "action"),
          field = str(binding, "field");
     int page = binding["page"].GetInt();
     if (path.empty() || !fs::is_regular_file(path_utf8(path)))
-        throw Error("Project artifact is missing");
+        throw Error("The file is no longer there: " + path);
     /* Saved projects store the page a tool had then, so a catalog tool is routed by its id. */
     for (const auto &route : kCatalogRoutes)
         if (page >= 0 && route.pageTool && tool == route.tool)
@@ -260,6 +260,8 @@ void project_apply_binding(State &s, const V &artifact, const V &binding)
             page = route.page;
             break;
         }
+    if (page >= 0 && !page_exists(page))
+        throw Error("No module of this version opens this kind of file");
     if (page == -2)
     {
         s.values["workflow/inputs"] = path;
@@ -286,7 +288,7 @@ void project_apply_binding(State &s, const V &artifact, const V &binding)
         else if (page == MapEditorPage && universal_map_editor_active())
         {
             if (!universal_drop_files({path}))
-                throw Error("Map editor could not accept the project artifact");
+                throw Error("ReBuild cannot open this file: " + path);
             if (!s.error.empty())
                 throw Error(s.error);
         }
@@ -303,12 +305,12 @@ void project_apply_binding(State &s, const V &artifact, const V &binding)
         {
             const int index = catalog_tool_index(s, tool);
             if (index < 0)
-                throw Error("No workspace for this artifact binding");
+                throw Error("No module of this version opens this kind of file");
             s.tool = index;
             stage_asset(s, path, true);
             auto &actions = s.catalog["tools"][index]["actions"];
             if (actions.Empty())
-                throw Error("This tool has no actions for the artifact binding");
+                throw Error("The module has no action for this kind of file");
             /* s.action may still index the previous tool's action list when the binding names no action here */
             if (s.action < 0 || s.action >= int(actions.Size()))
                 s.action = 0;
@@ -322,7 +324,7 @@ void project_apply_binding(State &s, const V &artifact, const V &binding)
                     value(s, f) = path;
         }
         else
-            throw Error("No workspace for this artifact binding");
+            throw Error("No module of this version opens this kind of file");
     }
     s.projectNotice =
         "Prepared " + str(artifact, "name") + " in " + project_tool_label(tool) + ". Review options before running.";
@@ -354,7 +356,8 @@ void project_poll(State &s)
         if (code || result.HasParseError() || str(result, "schema") != "resource-project-binding-v1" ||
             !result.HasMember("artifact") || !result.HasMember("binding"))
         {
-            s.error = "Project handoff rejected. Refresh the project and inspect the job result.";
+            s.error = "The file could not be opened from the project. "
+                      "Refresh the project and check the result of its job.";
         }
         else
             try
@@ -418,6 +421,53 @@ bool ueng_running(State &s, const ReEngineerUi &v)
 {
     return v.testRunning || (project_busy(s) && v.runStatus == "running");
 }
+/* The state of the last run in plain words. */
+std::string ueng_run_text(const std::string &status)
+{
+    return status.empty()        ? "Not run yet"
+           : status == "complete" ? "Done"
+           : status == "partial"  ? "Finished with gaps"
+           : status == "running"  ? "Stopped early"
+                                  : status;
+}
+/* The state or stage of 1 file of a run (native_investigation.py writes them). */
+std::string ueng_module_text(const std::string &state)
+{
+    static constexpr std::pair<std::string_view, const char *> texts[] = {
+        {"complete", "Done"},
+        {"passed", "Done"},
+        {"cached", "Done earlier, reused"},
+        {"metadata_only", "Not a program Ghidra can decompile, facts only"},
+        {"failed", "Failed. The log says why."},
+        {"partial", "Finished with gaps. Run the analysis again to fill them."},
+        {"queued", "Waiting"},
+        {"pending", "Waiting"},
+        {"reuse", "Looking for earlier results"},
+        {"recover and index", "Decompiling"},
+        {"retry timed-out functions", "Trying the slow functions again"}};
+    for (const auto &[key, text] : texts)
+        if (state == key)
+            return text;
+    return state;
+}
+std::string ueng_count(std::size_t n, const char *one, const char *many)
+{
+    return std::to_string(n) + " " + (n == 1 ? one : many);
+}
+/* Why a run or a module list cannot start now; empty when it can. */
+const char *ueng_run_blocked(State &s, const ReEngineerUi &v)
+{
+    return ueng_running(s, v)                 ? "The analysis is running."
+           : project_busy(s)                  ? "Another job is running. Wait until it is done."
+           : s.values["native/input"].empty() ? "Choose a target first: click the Target card."
+           : s.values["native/output"].empty() ? "Choose an output folder in Analysis setup first."
+                                               : "";
+}
+/* Why a debugger control cannot be used now; empty when it can. */
+const char *ueng_debug_blocked(State &s, const ReEngineerUi &v)
+{
+    return s.values["native/output"].empty() || !v.debugActive ? "The debugger is not running. Start it first." : "";
+}
 void ueng_texts(State &s, ReEngineerUi &v)
 {
     auto &input = s.values["native/input"];
@@ -427,49 +477,52 @@ void ueng_texts(State &s, ReEngineerUi &v)
     if (input.empty())
     {
         v.title = "Choose a target";
-        v.detail = "Pick a binary or a folder in Setup, then run analysis.";
+        v.detail = "Click the Target card, choose a program file or a folder, then run the analysis.";
     }
     else if (!home.empty() && !v.ghidraFound)
     {
-        v.title = "Ghidra missing";
-        v.detail = "Set the Ghidra installation in Setup, or clear it to detect it automatically.";
+        v.title = "Ghidra not found";
+        v.detail = "Choose the Ghidra folder in Analysis setup, or clear it so it is found automatically.";
     }
     else if (running)
     {
         v.title = "Analyzing " + v.target;
         v.detail = std::to_string(v.jobsDone) + " of " + std::to_string(v.jobsTotal) +
-                   " modules done. Unchanged results from the last run are reused.";
+                   " files done. Unchanged results from the last run are reused.";
     }
     else if (v.runStatus == "complete")
     {
-        v.title = "Evidence is up to date";
-        v.detail = std::to_string(v.known) + " functions indexed, " + std::to_string(v.findings) +
-                   " findings. Search them below.";
+        v.title = "Findings are up to date";
+        v.detail = ueng_count(size_t(v.known), "function", "functions") + " and " +
+                   ueng_count(size_t(v.findings), "note", "notes") + " found. Search them below.";
     }
     else if (v.runStatus == "partial")
     {
         v.title = "Analysis finished with gaps";
-        v.detail = "Some modules failed: run again";
+        v.detail = "Some files failed. Click the Analyze card to see which, then run the analysis again.";
     }
     else if (v.runStatus == "running")
     {
         v.title = "Last run stopped early";
-        v.detail = "Run again to resume";
+        v.detail = "Run the analysis again to continue. Finished files are kept.";
     }
     else
     {
         v.title = "Ready to analyze " + v.target;
-        v.detail = "Static analysis with Ghidra";
+        v.detail = "Ghidra decompiles the target. The program is never started.";
     }
     std::snprintf(v.percent, sizeof v.percent, "%d%%", int(v.fraction * 100 + .5f));
-    v.targetDetail = input.empty() ? "Click to choose a binary" : v.targetExists ? "Folder" : "Target not found";
-    if (v.targetExists)
-    {
-        std::error_code ec;
-        const auto bytes = fs::file_size(path_utf8(input), ec);
-        if (!ec)
-            v.targetDetail = std::to_string(bytes) + " bytes";
-    }
+    v.targetDetail = input.empty() ? "Click to choose a program" : v.targetExists ? "Folder" : "Target not found";
+    if (std::error_code ec; v.targetExists && fs::is_regular_file(path_utf8(input), ec))
+        if (const auto bytes = fs::file_size(path_utf8(input), ec); !ec)
+        {
+            char size[48];
+            if (bytes < 1024 * 1024)
+                std::snprintf(size, sizeof size, "%.1f KB", double(bytes) / 1024);
+            else
+                std::snprintf(size, sizeof size, "%.1f MB", double(bytes) / (1024 * 1024));
+            v.targetDetail = size;
+        }
     if (running)
     {
         std::string names;
@@ -483,17 +536,18 @@ void ueng_texts(State &s, ReEngineerUi &v)
         v.analyzeDetail = names.empty() ? std::string("Starting") : names;
     }
     else
-        v.analyzeDetail = v.jobsTotal ? std::to_string(v.jobsDone) + " of " + std::to_string(v.jobsTotal) + " modules"
-                                      : std::string("Not run yet");
-    v.evidenceDetail = v.hasProgress     ? std::to_string(v.findings) + " findings"
-                       : v.databaseFound ? std::string("Database ready")
-                                         : std::string("No evidence yet");
+        v.analyzeDetail = v.jobsTotal ? std::to_string(v.jobsDone) + " of " +
+                                            ueng_count(size_t(v.jobsTotal), "file", "files")
+                                      : std::string("No run in the output folder");
+    v.evidenceDetail = v.hasProgress     ? ueng_count(size_t(v.findings), "note", "notes")
+                       : v.databaseFound ? std::string("Click to search it")
+                                         : std::string("Run an analysis first");
     v.runtimeDetail = v.debugActive                       ? std::string("Debugger attached")
-                      : (v.allowRuntime || v.allowProbes) ? std::string("Armed, runtime tools may run")
-                                                          : std::string("Launch, attach and debug registers are off");
+                      : (v.allowRuntime || v.allowProbes) ? std::string("The debugger may start or watch a program")
+                                                          : std::string("RUT cannot start or attach to a program");
     v.ghidraLabel = home.empty()    ? std::string("Auto detect")
                     : v.ghidraFound ? (v.ghidraVersion.empty() ? std::string("Found") : v.ghidraVersion + " found")
-                                    : std::string("Missing");
+                                    : std::string("Not found");
     {
         std::size_t lines = v.rawReport.empty() ? 0 : 1;
         for (char c : v.rawReport)
@@ -546,7 +600,7 @@ void ueng_poll(State &s, ReEngineerUi &v, bool force)
     v.modules.clear();
     v.known = v.recovered = v.findings = v.stale = v.jobsDone = v.jobsTotal = 0;
     v.fraction = 0;
-    v.debugState = "No active debugger";
+    v.debugState = "The debugger is not running";
     v.debugActive = false;
     v.controlResponse.clear();
     if (!output.empty())
@@ -609,13 +663,14 @@ void ueng_poll(State &s, ReEngineerUi &v, bool force)
                 {
                     auto st = str(d, "state");
                     v.debugActive = st != "closed";
-                    v.debugState =
-                        "Debugger " + st +
-                        (d.HasMember("pid") && d["pid"].IsInt() ? "  PID " + std::to_string(d["pid"].GetInt())
-                                                                : std::string());
+                    if (v.debugActive)
+                        v.debugState =
+                            "Debugger: " + st +
+                            (d.HasMember("pid") && d["pid"].IsInt() ? ", process " + std::to_string(d["pid"].GetInt())
+                                                                    : std::string());
                 }
                 else
-                    v.debugState = read(state);
+                    v.debugState = "The debugger session cannot be read";
             }
             auto response = path_utf8(output) / "control-response.json";
             v.controlResponse = fs::is_regular_file(response, ec) ? read(response) : std::string();
@@ -711,6 +766,9 @@ void ueng_results(State &s, ReEngineerUi &v)
                 continue;
             ReEngineerUi::Row row;
             row.binary = path_text(path_utf8(str(r, "binary")).filename());
+            row.module = str(r, "module");
+            if (row.module.empty())
+                row.module = row.binary;
             row.name = str(r, "name");
             for (auto key : {"address", "rva"})
                 if (r.HasMember(key))
@@ -764,6 +822,11 @@ void ueng_filter(ReEngineerUi &v)
         v.shown.push_back(i);
     }
 }
+void ueng_catalog(State &s, const ReEngineerUi &v)
+{
+    enqueue(s, {"native-analysis", "catalog", "--input", s.values["native/input"], "--out", s.values["native/output"],
+                "--workers", v.manual ? s.values["native/workers"] : "0"});
+}
 void ueng_run(State &s, ReEngineerUi &v)
 {
     auto &input = s.values["native/input"];
@@ -772,12 +835,11 @@ void ueng_run(State &s, ReEngineerUi &v)
     auto &workers = s.values["native/workers"];
     auto &threads = s.values["native/threads"];
     auto &memory = s.values["native/memory"];
-    if (input.empty() || output.empty())
-        throw Error("Choose a target and an analysis output folder in Setup");
+    if (const char *why = ueng_run_blocked(s, v); *why)
+        throw Error(why);
     if (v.scan == 0)
     {
-        enqueue(s, {"native-analysis", "catalog", "--input", input, "--out", output, "--workers",
-                    v.manual ? workers : "0"});
+        ueng_catalog(s, v);
         return;
     }
     std::vector<std::string> a = {"native-analysis",
@@ -806,7 +868,8 @@ void ueng_search(State &s, ReEngineerUi &v)
 {
     auto &database = s.values["native/database"];
     if (database.empty())
-        throw Error("Set the evidence database in Setup");
+        throw Error("There is nothing to search yet. "
+                    "Run an analysis, or choose a findings database in the Findings menu.");
     std::vector<std::string> a = {"native-analysis", "search", "--database", database, "--text", v.query};
     if (v.mode != 1)
         a.push_back("--code");
@@ -819,11 +882,11 @@ void ueng_xrefs(State &s, ReEngineerUi &v)
     auto &r = v.rows[size_t(v.selected)];
     auto &database = s.values["native/database"];
     if (database.empty() || r.address.empty())
-        throw Error("Select a function with an address");
+        throw Error("Choose a findings database and select a function that has an address first.");
     v.refsFor = r.name;
     enqueue(s, {"native-analysis", "xref", "--database", database, "--binary", r.binary, "--rva", r.address});
 }
-void ueng_start_debugger(State &s)
+void ueng_start_debugger(State &s, const ReEngineerUi &v)
 {
     auto &input = s.values["native/input"];
     auto &output = s.values["native/output"];
@@ -833,18 +896,31 @@ void ueng_start_debugger(State &s)
     auto &duration = s.values["native/duration"];
     auto &args = s.values["native/argv-json"];
     auto &probes = s.values["native/probes"];
+    /* The debugger only accepts the exact program file. Without a fingerprint in the field, the target gives it. */
+    auto expected = hash;
+    if (expected.empty())
+    {
+        std::ifstream file(path_utf8(input), std::ios::binary);
+        if (!file)
+            throw Error("The target cannot be read: " + input);
+        expected = sha256_stream([&](const Sha256Sink &sink) {
+            std::vector<std::uint8_t> part(1024 * 1024);
+            while (file.read(reinterpret_cast<char *>(part.data()), std::streamsize(part.size())) || file.gcount())
+                sink({part.data(), size_t(file.gcount())});
+        });
+    }
     std::vector<std::string> a = {"native-analysis",
                                   "runtime-trace",
                                   "--out",
                                   output,
                                   "--expected-sha256",
-                                  hash,
+                                  expected,
                                   "--seconds",
                                   duration,
-                                  "--memory-budget-mib",
-                                  memory,
                                   "--allow-execution",
                                   "--interactive"};
+    if (v.manual && !memory.empty() && memory != "0")
+        a.insert(a.end(), {"--memory-budget-mib", memory});
     if (pid.empty())
     {
         a.insert(a.end(), {"--input", input});
@@ -864,13 +940,13 @@ void ueng_control(State &s, const char *action)
         auto dir = path_utf8(output);
         auto session = dir / "session.json";
         if (!fs::is_regular_file(session))
-            throw Error("No bounded runtime session metadata");
+            throw Error("The debugger is not running. Start it first.");
         if (fs::exists(dir / "control-request.json"))
-            throw Error("A debug control is already pending");
+            throw Error("The debugger has not answered the last command yet. Try again in a moment.");
         J meta;
         meta.Parse(read(session).c_str());
         if (meta.HasParseError() || !meta.IsObject() || !meta.HasMember("token") || !meta["token"].IsString())
-            throw Error("Invalid runtime session");
+            throw Error("The debugger session cannot be read. Stop it and start a new one.");
         J request;
         request.SetObject();
         auto &alloc = request.GetAllocator();
@@ -880,9 +956,11 @@ void ueng_control(State &s, const char *action)
         if (std::string(action) == "read-memory")
         {
             request.AddMember("address", V(s.values["native/read-address"].c_str(), alloc), alloc);
-            const auto n = std::stoul(s.values["native/read-size"]);
-            if (n < 1 || n > 65536)
-                throw Error("Memory read must be 1 to 65536 bytes");
+            const auto &text = s.values["native/read-size"];
+            char *end = nullptr;
+            const long n = std::strtol(text.c_str(), &end, 10);
+            if (text.empty() || *end || n < 1 || n > 65536)
+                throw Error("Read bytes must be a number from 1 to 65536");
             request.AddMember("size", unsigned(n), alloc);
         }
         write(dir / "control-request.json", json(request));
@@ -930,16 +1008,15 @@ void ueng_register_palette()
     };
     add("reengineer.run", "Run analysis", "native ghidra analyze start scan", pui::Icon::Play, UengRun, 1);
     add("reengineer.cancel", "Cancel analysis", "stop pause native", pui::Icon::Stop, UengCancel, -1);
-    add("reengineer.target", "Choose target binary", "r5apex exe dll open", pui::Icon::File, UengChoose, -1);
+    add("reengineer.target", "Choose binary", "target r5apex exe dll open", pui::Icon::File, UengChoose, -1);
     add("reengineer.overview", "Overview", "status hero dashboard", pui::Icon::Home, 0, 0);
-    add("reengineer.search", "Search evidence", "pseudocode strings symbols find function", pui::Icon::Search,
+    add("reengineer.search", "Search findings", "evidence pseudocode strings symbols find function", pui::Icon::Search,
         UengSearch, 2);
-    add("reengineer.catalog", "Catalog installation", "module catalogs", pui::Icon::List, UengCatalog, 3);
-    add("reengineer.inspect", "Inspect artifact", "report json", pui::Icon::File, 0, 4);
+    add("reengineer.catalog", "List modules", "catalog installation quick scan", pui::Icon::List, UengCatalog, 3);
+    add("reengineer.inspect", "Inspect file", "artifact report json", pui::Icon::File, 0, 4);
     add("reengineer.debugger", "Runtime debugger", "attach launch pid probes watchpoints", pui::Icon::Target, 0, 5);
     add("reengineer.memory", "Read memory", "address bytes runtime", pui::Icon::Layers, 0, 6);
-    add("reengineer.correlate", "Correlate capture with Ghidra database", "runtime trace evidence", pui::Icon::Link, 0,
-        7);
+    add("reengineer.correlate", "Match capture", "correlate runtime trace findings", pui::Icon::Link, 0, 7);
     add("reengineer.live", "Ghidra live debugger", "attach start game r5apex ghidra debug process", pui::Icon::Bolt, 0, 8);
     add("reengineer.xrefs", "Find callers", "xrefs cross references", pui::Icon::Graph, UengXrefs, -1);
     add("reengineer.copy", "Copy pseudocode", "export clipboard", pui::Icon::Copy, UengCopy, -1);
@@ -1025,7 +1102,7 @@ void ueng_shield_card(const char *id, const char *title, const char *body, bool 
     ImGui::Dummy({0, m.space_xs});
     ImGui::PopID();
 }
-void ueng_hero(State &s, ReEngineerUi &v, bool running, bool busy)
+void ueng_hero(State &s, ReEngineerUi &v, bool running)
 {
     const auto &m = pui::met();
     const auto &t = pui::tok();
@@ -1035,7 +1112,7 @@ void ueng_hero(State &s, ReEngineerUi &v, bool running, bool busy)
     const float r = (v.heroOpen ? 42 : 16) * m.scale;
     const float x = p.x + 2 * r + m.space_xl, right = p.x + w;
     const ImU32 tone = running                                                   ? t.accent
-                       : v.title == "Ghidra missing" || v.runStatus == "partial" ? t.warn
+                       : v.title == "Ghidra not found" || v.runStatus == "partial" ? t.warn
                        : v.runStatus == "complete"                               ? t.ok
                                                                                  : t.accent;
     ImGui::PushID("hero");
@@ -1066,8 +1143,9 @@ void ueng_hero(State &s, ReEngineerUi &v, bool running, bool busy)
         v.propTab = v.jump = 1;
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Quick catalogs modules only. Full runs Ghidra analysis. Custom uses manual resources from Setup.");
+        ImGui::SetTooltip("Quick lists the program files of a folder, without Ghidra.\n"
+                          "Full decompiles the target with Ghidra.\n"
+                          "Custom is Full with the processor and memory numbers you set in Analysis setup.");
     if (v.heroOpen)
     {
         ImGui::SetCursorScreenPos({right - controls, p.y + m.control_h + m.space_m});
@@ -1077,10 +1155,10 @@ void ueng_hero(State &s, ReEngineerUi &v, bool running, bool busy)
                 project_ui_action(s, [&] { ueng_cancel(s); });
             ImGui::SameLine(0, m.space_s);
         }
-        if (pui::primary_button(v.scan == 0 ? "Catalog modules" : "Run analysis", pui::Icon::Play, {},
-                                !busy && !running && !s.values["native/input"].empty() &&
-                                    !s.values["native/output"].empty()))
+        const char *why = ueng_run_blocked(s, v);
+        if (pui::primary_button(v.scan == 0 ? "List modules" : "Run analysis", pui::Icon::Play, {}, !*why))
             project_ui_action(s, [&] { ueng_run(s, v); });
+        rsr::ui::item_tooltip(why);
     }
     const float h = std::max(bottom - p.y + m.control_h, (v.heroOpen ? 108 : 48) * m.scale);
     ImGui::SetCursorScreenPos({right - m.icon_button, p.y + m.space_s});
@@ -1109,16 +1187,14 @@ void ueng_stage_cards(State &s, ReEngineerUi &v, bool running)
     const auto &t = pui::tok();
     const float w = std::max(1.f, (ImGui::GetContentRegionAvail().x - 3 * m.gutter) / 4);
     const bool armed = v.allowRuntime || v.allowProbes;
-    const char *titles[] = {"Target", "Analyze", "Evidence", "Runtime"};
+    const char *titles[] = {"Target", "Analyze", "Findings", "Runtime"};
     const std::string values[] = {v.target,
-                                  running               ? "Running"
-                                  : v.runStatus.empty() ? "Not run yet"
-                                                        : v.runStatus,
-                                  v.hasProgress     ? std::to_string(v.known) + " functions"
+                                  running ? "Running" : ueng_run_text(v.runStatus),
+                                  v.hasProgress     ? ueng_count(size_t(v.known), "function", "functions")
                                   : v.databaseFound ? "Database ready"
-                                                    : "No evidence",
+                                                    : "Nothing yet",
                                   v.debugActive ? "Attached"
-                                  : armed       ? "Armed"
+                                  : armed       ? "Allowed"
                                                 : "Protected"};
     const std::string *details[] = {&v.targetDetail, &v.analyzeDetail, &v.evidenceDetail, &v.runtimeDetail};
     const pui::Icon icons[] = {pui::Icon::File, pui::Icon::Play, pui::Icon::Search, pui::Icon::Shield};
@@ -1226,7 +1302,7 @@ fs::path ueng_live_folder()
 {
     const auto base = rsr::local_data_folder();
     if (base.empty())
-        throw Error("Windows names no local data folder");
+        throw Error("Windows did not say where the local data folder is");
     return base / "ReSource" / "native-analysis" / "live";
 }
 /* Ghidra holds a lock on this file for as long as it runs. */
@@ -1430,7 +1506,8 @@ void ueng_live_row(State &s, ReEngineerUi &v)
     else
     {
         const float f = 240 * m.scale;
-        ueng_field("Ghidra project", s.values["native/live-project"], f * 1.6f, 1, "found by the game's file hash");
+        ueng_field("Ghidra project", s.values["native/live-project"], f * 1.6f, 1,
+                   "empty finds the one for your game version");
         ueng_flow(f * 1.4f);
         ueng_field("Python for the debugger", s.values["native/live-python"], f * 1.4f, 1, "found automatically");
         const auto &games = live.scan.games;
@@ -1446,22 +1523,25 @@ void ueng_live_row(State &s, ReEngineerUi &v)
                 live.chosen = g.id;
             ImGui::PopID();
         }
-        auto locked = [&] {
-            if (!v.allowRuntime && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Turn on Launch or attach in Runtime protection first.");
+        auto locked = [&](const char *otherwise) {
+            rsr::ui::item_tooltip(!v.allowRuntime ? "Turn on Launch or attach in Runtime protection first."
+                                  : working       ? "Ghidra is still opening."
+                                                  : otherwise);
         };
         ImGui::BeginDisabled(!v.allowRuntime || working || !live.chosen);
         if (pui::primary_button("Attach Ghidra", pui::Icon::Link))
             project_ui_action(s, [&] { ueng_live_start(s, v, live, false); });
         ImGui::EndDisabled();
-        locked();
+        locked(live.chosen ? "" : "The game is not running. Start it, or use Start game under Ghidra.");
         ImGui::SameLine(0, m.space_s);
         ImGui::BeginDisabled(!v.allowRuntime || working || !live.scan.error.empty() ||
                              live.scan.spec.executable.empty());
         if (pui::secondary_button("Start game under Ghidra", pui::Icon::Play))
             project_ui_action(s, [&] { ueng_live_start(s, v, live, true); });
         ImGui::EndDisabled();
-        locked();
+        locked(!live.scan.error.empty()                ? live.scan.error.c_str()
+               : live.scan.spec.executable.empty() ? "Looking for the game."
+                                                   : "");
         if (!live.scan.error.empty())
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(pui::tone_color(pui::Tone::Warn)), "%s",
                                live.scan.error.c_str());
@@ -1482,12 +1562,48 @@ void ueng_live_row(State &s, ReEngineerUi &v)
     {
         for (const auto &package : live.status["packages"].GetArray())
             if (package.IsString())
-                ImGui::BulletText("%s", package.GetString());
+                ImGui::TextUnformatted(package.GetString());
         if (pui::secondary_button("Copy install command", pui::Icon::Copy))
             ImGui::SetClipboardText(ueng_cstr(live.status, "command"));
+        tip("Paste it in PowerShell to install the packages above, then try again");
     }
 }
 /* Row 2: the active tool's fields (design 4.3). */
+/* The page a capture was turned into: the newer one, a processor capture and a graphics capture name it differently. */
+fs::path ueng_capture_page(const fs::path &folder)
+{
+    fs::path best;
+    fs::file_time_type newest;
+    for (const char *name : {"report.html", "rut-report.html"})
+    {
+        std::error_code ec;
+        const auto time = fs::last_write_time(folder / name, ec);
+        if (!ec && (best.empty() || time > newest))
+        {
+            best = folder / name;
+            newest = time;
+        }
+    }
+    return best;
+}
+void ueng_read_capture(State &s, ReEngineerUi &v)
+{
+    const auto folder = pick(true);
+    if (folder.empty())
+        return;
+    v.captureFolder = folder;
+    v.captureRun = enqueue(s, {"runtime-diagnostics", "report", folder});
+}
+/* Opens the page once the report job is done; what failed is in the job log. */
+void ueng_capture_poll(ReEngineerUi &v)
+{
+    if (!v.captureRun || v.captureRun->state != State::JobRun::Finished)
+        return;
+    const bool done = v.captureRun->code == 0;
+    v.captureRun.reset();
+    if (const auto page = done ? ueng_capture_page(path_utf8(v.captureFolder)) : fs::path(); !page.empty())
+        ShellExecuteW(nullptr, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
 void ueng_tool_row(State &s, ReEngineerUi &v, bool busy)
 {
     const auto &m = pui::met();
@@ -1505,25 +1621,30 @@ void ueng_tool_row(State &s, ReEngineerUi &v, bool busy)
         RSR_TUT_TARGET("reengineer.analyze.output");
         break;
     case 3:
-        ImGui::BeginDisabled(busy || input.empty() || output.empty());
-        if (pui::secondary_button("Catalog installation", pui::Icon::List))
-            enqueue(s, {"native-analysis", "catalog", "--input", input, "--out", output, "--workers",
-                        s.values["native/workers"]});
+        ImGui::BeginDisabled(*ueng_run_blocked(s, v) != 0);
+        if (pui::secondary_button("List modules", pui::Icon::List))
+            ueng_catalog(s, v);
+        RSR_TUT_TARGET("reengineer.catalog.run");
         ImGui::EndDisabled();
+        rsr::ui::item_tooltip(ueng_run_blocked(s, v));
         ImGui::SameLine(0, m.space_m);
-        ImGui::TextDisabled("Builds module catalogs");
+        ImGui::TextDisabled("Lists every program file of the target folder. Needs a new output folder.");
         break;
     case 4: {
         auto &artifact = s.values["native/artifact-report"];
-        ueng_field("Artifact report JSON", artifact, f * 1.6f, 1);
+        ueng_field("Report file (JSON)", artifact, f * 1.6f, 1);
         RSR_TUT_TARGET("reengineer.artifact.report");
         ueng_flow(f);
         ImGui::BeginGroup();
         ImGui::Dummy({0, ImGui::GetTextLineHeight()});
         ImGui::BeginDisabled(busy || input.empty() || artifact.empty());
-        if (pui::secondary_button("Inspect artifact", pui::Icon::Search))
+        if (pui::secondary_button("Inspect file", pui::Icon::Search))
             enqueue(s, {"native-analysis", "inspect-artifact", "--input", input, "--out", artifact});
         ImGui::EndDisabled();
+        rsr::ui::item_tooltip(input.empty()      ? "Choose a target first: click the Target card."
+                              : artifact.empty() ? "Name the report file first."
+                              : busy             ? "Another job is running. Wait until it is done."
+                                                 : "");
         ImGui::EndGroup();
         break;
     }
@@ -1535,40 +1656,52 @@ void ueng_tool_row(State &s, ReEngineerUi &v, bool busy)
         auto &probes = s.values["native/probes"];
         if (duration.empty())
             duration = "30";
-        ueng_field("Attach PID", pid, f * .6f, 0, "empty launches");
+        ueng_field("Process ID", pid, f * .8f, 0, "empty starts the target");
         RSR_TUT_TARGET("reengineer.debug.pid");
         ueng_flow(f * 1.4f);
-        ueng_field("Expected SHA-256", hash, f * 1.4f);
+        ueng_field("Expected SHA-256", hash, f * 1.4f, 0, "empty takes it from the target");
         (void)RSR_TUT_STRING("reengineer.debug.hash", &hash);
         ueng_flow(f * .5f);
         ueng_field("Seconds", duration, f * .5f);
         RSR_TUT_TARGET("reengineer.debug.seconds");
         ueng_flow(f);
-        ueng_field("Arguments JSON", args, f, 1, "optional");
+        ueng_field("Start options (JSON)", args, f, 1, "optional");
         RSR_TUT_TARGET("reengineer.debug.args");
         ueng_flow(f);
-        ueng_field("Probe plan JSON", probes, f, 1, "optional");
+        ueng_field("Watch plan (JSON)", probes, f, 1, "optional");
         RSR_TUT_TARGET("reengineer.debug.probes");
         ueng_flow(f);
         ImGui::BeginGroup();
         ImGui::Dummy({0, ImGui::GetTextLineHeight()});
-        ImGui::BeginDisabled(project_busy(s) || !v.allowRuntime || hash.size() != 64 || output.empty() ||
-                             (pid.empty() && input.empty()) || (!probes.empty() && !v.allowProbes));
+        std::error_code ec;
+        const char *why = !v.allowRuntime    ? "Turn on Launch or attach in Runtime protection first."
+                          : project_busy(s)  ? "Another job is running. Wait until it is done."
+                          : output.empty()   ? "Choose a new output folder in Analysis setup first."
+                          : pid.empty() && input.empty() ? "Choose a target or type a process ID first."
+                          : hash.empty() && !fs::is_regular_file(path_utf8(input), ec)
+                              ? "Choose the program file as the target, or fill in its SHA-256."
+                          : !hash.empty() && hash.size() != 64 ? "A SHA-256 has 64 characters. Correct it or clear it."
+                          : !probes.empty() && !v.allowProbes
+                              ? "A watch plan needs Debug registers. Turn it on in Runtime protection."
+                              : "";
+        ImGui::BeginDisabled(*why != 0);
         if (pui::primary_button("Start runtime debugger", pui::Icon::Play))
-            project_ui_action(s, [&] { ueng_start_debugger(s); });
+            project_ui_action(s, [&] { ueng_start_debugger(s, v); });
         ImGui::EndDisabled();
-        if (!v.allowRuntime && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Turn on Launch or attach in Runtime protection first.");
+        rsr::ui::item_tooltip(why);
         ImGui::EndGroup();
         ImGui::TextDisabled("%s", v.debugState.c_str());
         ImGui::SameLine(0, m.space_l);
         ImGui::BeginDisabled(output.empty() || !v.debugActive);
-        for (auto action : {"pause", "continue", "step", "registers", "stop"})
+        for (const auto &[label, action] : {std::pair{"Pause", "pause"}, std::pair{"Resume", "continue"},
+                                            std::pair{"Step", "step"}, std::pair{"Registers", "registers"},
+                                            std::pair{"Stop", "stop"}})
         {
             ImGui::PushID(action);
-            if (pui::secondary_button(action))
+            if (pui::secondary_button(label))
                 ueng_control(s, action);
             ImGui::PopID();
+            rsr::ui::item_tooltip(ueng_debug_blocked(s, v));
             ImGui::SameLine(0, m.space_xs);
         }
         ImGui::EndDisabled();
@@ -1592,6 +1725,7 @@ void ueng_tool_row(State &s, ReEngineerUi &v, bool busy)
         if (pui::secondary_button("Read memory", pui::Icon::Layers))
             ueng_control(s, "read-memory");
         ImGui::EndDisabled();
+        rsr::ui::item_tooltip(ueng_debug_blocked(s, v));
         ImGui::EndGroup();
         if (!v.controlResponse.empty())
         {
@@ -1604,12 +1738,17 @@ void ueng_tool_row(State &s, ReEngineerUi &v, bool busy)
     }
     case 7:
         ImGui::BeginDisabled(project_busy(s) || output.empty() || database.empty());
-        if (pui::secondary_button("Correlate capture with Ghidra database", pui::Icon::Link))
+        if (pui::secondary_button("Match capture with findings", pui::Icon::Link))
             enqueue(s, {"native-analysis", "correlate-runtime", "--trace", path_text(path_utf8(output) / "report.json"),
                         "--database", database, "--out", path_text(path_utf8(output) / "correlation.json")});
         ImGui::EndDisabled();
+        rsr::ui::item_tooltip(project_busy(s)    ? "Another job is running. Wait until it is done."
+                              : output.empty()   ? "Choose the output folder of the debugger session in Analysis setup."
+                              : database.empty() ? "Run an analysis, or choose a findings database "
+                                                   "in the Findings menu."
+                                                 : "");
         ImGui::SameLine(0, m.space_m);
-        ImGui::TextDisabled("Matches the last capture");
+        ImGui::TextDisabled("Shows which functions the last debugger session passed through");
         break;
     case 8:
         ueng_live_row(s, v);
@@ -1740,7 +1879,7 @@ void ueng_code_view(State &s, ReEngineerUi &v)
             ueng_pseudocode(row->body);
         }
         else
-            ImGui::TextDisabled("Select a function");
+            ImGui::TextDisabled("Search, then click a line in the list to read its code here.");
     }
     else if (v.codeTab == 1)
     {
@@ -1748,10 +1887,14 @@ void ueng_code_view(State &s, ReEngineerUi &v)
         if (pui::secondary_button("Find callers", pui::Icon::Graph))
             project_ui_action(s, [&] { ueng_xrefs(s, v); });
         ImGui::EndDisabled();
+        rsr::ui::item_tooltip(!row              ? "Select a function in the list first."
+                              : project_busy(s) ? "Another job is running. Wait until it is done."
+                                                : "");
         if (!v.refsFor.empty())
         {
             ImGui::SameLine(0, m.space_m);
-            ImGui::TextDisabled("%zu references to %s", v.refs.size(), v.refsFor.c_str());
+            ImGui::TextDisabled("%s to %s", ueng_count(v.refs.size(), "reference", "references").c_str(),
+                                v.refsFor.c_str());
         }
         pui::push_font_mono();
         ImGuiListClipper clip;
@@ -1816,7 +1959,7 @@ void ueng_call_graph(ReEngineerUi &v)
     }
     box(c, row->name.c_str(), true);
     if (v.refs.empty())
-        d->AddText({p.x + m.pad, p.y + m.pad}, t.dim, "No callers loaded");
+        d->AddText({p.x + m.pad, p.y + m.pad}, t.dim, "No callers loaded. Choose Find callers in the Findings menu.");
 }
 /* Tutorials: "reengineer.scene" takes "key=value;" pairs, applied in order. Paths are relative to the example folder.
    It only changes fields, view state and the result list; the first scene stores what the user had. */
@@ -2032,6 +2175,7 @@ void ueng_tutorial(State &s, ReEngineerUi &v)
 void native_analysis_workspace_ui(State &s)
 {
     auto &v = reengineer_ui();
+    ueng_capture_poll(v);
     const auto &m = pui::met();
     const auto &t = pui::tok();
     auto &input = s.values["native/input"];
@@ -2069,8 +2213,9 @@ void native_analysis_workspace_ui(State &s)
                 v.focusSearch = true;
                 break;
             case UengCatalog:
-                if (!busy && !input.empty() && !output.empty())
-                    enqueue(s, {"native-analysis", "catalog", "--input", input, "--out", output, "--workers", workers});
+                if (const char *why = ueng_run_blocked(s, v); *why)
+                    throw Error(why);
+                ueng_catalog(s, v);
                 break;
             case UengXrefs:
                 v.codeTab = 1;
@@ -2096,7 +2241,7 @@ void native_analysis_workspace_ui(State &s)
                 break;
             }
         });
-    /* header: identity strip, module dropdown, Target Evidence Runtime menus, target chip, log chip */
+    /* header: identity strip, module dropdown, Target Findings Runtime menus, target chip, log chip */
     pui::Module next = pui::Module::ReEngineer;
     pui::area_header_begin("reengineer-header", pui::Module::ReEngineer, &next);
     if (pui::header_menu_begin("Target"))
@@ -2127,27 +2272,27 @@ void native_analysis_workspace_ui(State &s)
         ImGui::Separator();
         if (ImGui::MenuItem("Run analysis", nullptr, false, !busy && !input.empty() && !output.empty()))
             v.request = UengRun;
-        if (ImGui::MenuItem("Cancel analysis", nullptr, false, !output.empty()))
+        if (ImGui::MenuItem("Cancel analysis", nullptr, false, busy && !output.empty()))
             v.request = UengCancel;
         RSR_TUT_TARGET("reengineer.menu.cancel");
-        if (ImGui::MenuItem("Catalog installation", nullptr, v.tool == 3))
+        if (ImGui::MenuItem("List modules", nullptr, v.tool == 3))
             v.tool = 3;
-        if (ImGui::MenuItem("Inspect artifact", nullptr, v.tool == 4))
+        if (ImGui::MenuItem("Inspect file", nullptr, v.tool == 4))
             v.tool = 4;
         pui::header_menu_end();
     }
-    if (pui::header_menu_begin("Evidence"))
+    if (pui::header_menu_begin("Findings"))
     {
         ImGui::MenuItem("Decompiled only", nullptr, &v.decompiledOnly);
         RSR_TUT_CONTROL("reengineer.menu.decompiled");
-        if (ImGui::MenuItem("Search evidence", "S"))
+        if (ImGui::MenuItem("Search findings", "S"))
             v.request = UengSearch;
         if (ImGui::MenuItem("Find callers", nullptr, false, v.selected >= 0))
             v.request = UengXrefs;
         if (ImGui::MenuItem("Copy pseudocode", nullptr, false, v.selected >= 0))
             v.request = UengCopy;
         ImGui::Separator();
-        if (ImGui::MenuItem("Evidence database..."))
+        if (ImGui::MenuItem("Findings database..."))
         {
             auto f = pick();
             if (!f.empty())
@@ -2167,8 +2312,20 @@ void native_analysis_workspace_ui(State &s)
             v.tool = 8;
         if (ImGui::MenuItem("Read memory", "M", v.tool == 6))
             v.tool = 6;
-        if (ImGui::MenuItem("Correlate capture", "R", v.tool == 7))
+        if (ImGui::MenuItem("Match capture", "R", v.tool == 7))
             v.tool = 7;
+        ImGui::Separator();
+        if (ImGui::MenuItem("Read a capture...", nullptr, false, !v.captureRun))
+            ueng_read_capture(s, v);
+        rsr::ui::item_tooltip("Choose the folder of a capture made with ReSource Graphics Debug or ReSource CPU Debug. "
+                              "Its report is saved there and opens in your web browser.");
+        RSR_TUT_TARGET("reengineer.menu.capture");
+        if (ImGui::MenuItem("Export the SDK pak repair..."))
+            if (const auto sdk = pick(true); !sdk.empty())
+                if (const auto out = pick(false, true); !out.empty())
+                    enqueue(s, {"runtime-diagnostics", "sdk-accessor", "--sdk-source", sdk, "--output", out});
+        rsr::ui::item_tooltip("Choose the source folder of the SDK, then where to save. RUT writes a repaired copy of "
+                              "pakparse.cpp for the raised asset limit. The SDK itself is not changed.");
         ImGui::Separator();
         if (ImGui::MenuItem("Allow launch or attach", nullptr, v.allowRuntime))
         {
@@ -2195,7 +2352,9 @@ void native_analysis_workspace_ui(State &s)
     {
         tail.primary_label = running ? "Cancel analysis" : "Run analysis";
         tail.primary_icon = running ? pui::Icon::Stop : pui::Icon::Play;
-        tail.primary_enabled = running || (!busy && !input.empty() && !output.empty());
+        const char *why = running ? "" : ueng_run_blocked(s, v);
+        tail.primary_enabled = !*why;
+        tail.primary_tooltip = *why ? why : nullptr;
     }
     const int header = pui::area_header_end(tail);
     if (header & pui::HeaderLogClicked)
@@ -2235,9 +2394,9 @@ void native_analysis_workspace_ui(State &s)
         pui::Icon icon;
         const char *tip;
     } tools[] = {{pui::Icon::Home, "Overview  O"},          {pui::Icon::Play, "Analyze  A"},
-                 {pui::Icon::Search, "Search evidence  S"}, {pui::Icon::List, "Catalog  C"},
-                 {pui::Icon::File, "Inspect artifact  I"},  {pui::Icon::Target, "Runtime debugger  D"},
-                 {pui::Icon::Layers, "Read memory  M"},     {pui::Icon::Link, "Correlate capture  R"},
+                 {pui::Icon::Search, "Search findings  S"}, {pui::Icon::List, "List modules  C"},
+                 {pui::Icon::File, "Inspect file  I"},  {pui::Icon::Target, "Runtime debugger  D"},
+                 {pui::Icon::Layers, "Read memory  M"},     {pui::Icon::Link, "Match capture  R"},
                  {pui::Icon::Bolt, "Ghidra live debugger  G"}};
     pui::tool_ribbon_begin("ueng-ribbon", avail.y);
     for (int i = 0; i < IM_ARRAYSIZE(tools); ++i)
@@ -2265,7 +2424,7 @@ void native_analysis_workspace_ui(State &s)
     ImGui::PopStyleColor();
     ImGui::BeginChild("analysis-content", {std::max(840 * m.scale, ImGui::GetContentRegionAvail().x),
                                            std::max(640 * m.scale, ImGui::GetContentRegionAvail().y)});
-    ueng_hero(s, v, running, busy);
+    ueng_hero(s, v, running);
     if (v.heroOpen)
     {
         ueng_stage_cards(s, v, running);
@@ -2276,7 +2435,7 @@ void native_analysis_workspace_ui(State &s)
         ueng_tool_row(s, v, busy);
         ImGui::Dummy({0, m.space_s});
     }
-    /* evidence search row */
+    /* search row */
     {
         ImGui::PushID("search-row");
         if (v.focusSearch)
@@ -2285,7 +2444,7 @@ void native_analysis_workspace_ui(State &s)
             v.focusSearch = false;
         }
         const float width = ImGui::GetContentRegionAvail().x;
-        pui::search_field("##q", v.query, int(sizeof v.query), "Search evidence", nullptr,
+        pui::search_field("##q", v.query, int(sizeof v.query), "Search findings", nullptr,
                           std::clamp(width - 820 * m.scale, 180 * m.scale, 400 * m.scale));
         const bool submit = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Enter);
         ImGui::SameLine(0, m.space_s);
@@ -2297,12 +2456,15 @@ void native_analysis_workspace_ui(State &s)
         RSR_TUT_TARGET("reengineer.search.tagged");
         ImGui::EndDisabled();
         if (!v.hasTags && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("No tag metadata in these results.");
+            ImGui::SetTooltip("None of these results has a tag.");
         ImGui::SameLine(0, m.space_s);
         ImGui::BeginDisabled(busy || database.empty());
-        if (pui::icon_button("submit", pui::Icon::Search, "Search evidence") || (submit && !busy && !database.empty()))
+        if (pui::icon_button("submit", pui::Icon::Search, "Search findings") || (submit && !busy && !database.empty()))
             project_ui_action(s, [&] { ueng_search(s, v); });
         ImGui::EndDisabled();
+        if (busy || database.empty())
+            rsr::ui::item_tooltip(busy ? "Another job is running. Wait until it is done."
+                                       : "Run an analysis, or choose a findings database in the Findings menu.");
         if (v.decompiledOnly)
         {
             ImGui::SameLine();
@@ -2362,7 +2524,7 @@ void native_analysis_workspace_ui(State &s)
                     auto &r = v.rows[size_t(i)];
                     ImGui::PushID(i);
                     ImGui::TableNextRow(0, 35 * m.scale);
-                    const std::string *cells[] = {&r.function, &r.name, &r.address, &r.hits, &r.binary, &r.status};
+                    const std::string *cells[] = {&r.function, &r.name, &r.address, &r.hits, &r.module, &r.status};
                     bool first = true;
                     for (int col = 0; col < 6; ++col)
                     {
@@ -2385,7 +2547,7 @@ void native_analysis_workspace_ui(State &s)
                             }
                             RSR_TUT_CONTROL_N("reengineer.row.", r.name);
                             if (ImGui::IsItemHovered())
-                                ImGui::SetTooltip("%s  %s\n%s  %s", r.name.c_str(), r.address.c_str(), r.binary.c_str(),
+                                ImGui::SetTooltip("%s  %s\n%s  %s", r.name.c_str(), r.address.c_str(), r.module.c_str(),
                                                   r.status.c_str());
                             ImGui::SetCursorScreenPos(pos);
                             first = false;
@@ -2406,9 +2568,10 @@ void native_analysis_workspace_ui(State &s)
         {
             const ImVec2 r = ImGui::GetItemRectMin();
             ImGui::GetWindowDrawList()->AddText({r.x + m.pad, r.y + m.row_h * 1.4f}, t.dim,
-                                                !v.rows.empty()   ? "No matching results"
-                                                : v.databaseFound ? "Type a query and press Enter."
-                                                                  : "No evidence yet. Run analysis first.");
+                                                !v.rows.empty()   ? "A filter hides every result. "
+                                                                    "Change the word, the mode or the filters."
+                                                : v.databaseFound ? "Type a word and press Enter."
+                                                                  : "Nothing to search yet. Run an analysis first.");
         }
         ImGui::SameLine(0, m.space_s);
         ImGui::BeginChild("ueng-code", {0, work.y});
@@ -2448,9 +2611,11 @@ void native_analysis_workspace_ui(State &s)
     {
         pui::section_title("Runtime protection");
         const bool before = v.allowRuntime || v.allowProbes;
-        ueng_shield_card("launch", "Launch or attach", v.allowRuntime ? "On: can start or attach to the target" : "Off",
+        ueng_shield_card("launch", "Launch or attach", v.allowRuntime ? "On: can start or attach to the target"
+                                                                      : "Off: no program is started or touched",
                          &v.allowRuntime);
-        ueng_shield_card("registers", "Debug registers", v.allowProbes ? "On: up to 4 hardware watchpoints" : "Off",
+        ueng_shield_card("registers", "Debug registers",
+                         v.allowProbes ? "On: can watch up to 4 memory addresses" : "Off: no address is watched",
                          &v.allowProbes);
         if (before != (v.allowRuntime || v.allowProbes))
             ueng_texts(s, v);
@@ -2506,15 +2671,18 @@ void native_analysis_workspace_ui(State &s)
             v.manual = manual == 1;
         if (v.manual)
         {
-            ueng_field("Workers", workers, fw);
+            ueng_field("Files at the same time", workers, fw);
             (void)RSR_TUT_STRING("reengineer.setup.workers", &workers);
-            ueng_field("Threads per worker", threads, fw);
+            rsr::ui::item_tooltip("0 is automatic");
+            ueng_field("Threads per file", threads, fw);
             RSR_TUT_TARGET("reengineer.setup.threads");
-            ueng_field("Memory MiB", memory, fw);
+            rsr::ui::item_tooltip("0 is automatic");
+            ueng_field("Memory limit (MiB)", memory, fw);
             (void)RSR_TUT_STRING("reengineer.setup.memory", &memory);
+            rsr::ui::item_tooltip("0 is automatic");
         }
         else if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("CPU and memory are allocated automatically.");
+            ImGui::SetTooltip("RUT decides how much of the processor and memory to use.");
         if (pui::link_button(v.expanded ? "Fewer options" : "More options"))
             v.expanded = !v.expanded;
         RSR_TUT_CONTROL("reengineer.setup.more");
@@ -2523,9 +2691,9 @@ void native_analysis_workspace_ui(State &s)
             ueng_field("Ghidra installation", home, fw, 2);
             RSR_TUT_TARGET("reengineer.setup.ghidra_path");
             ueng_field("Binary or folder", input, fw, 1);
-            ueng_field("Evidence SQLite database", database, fw, 1);
+            ueng_field("Findings database", database, fw, 1);
             RSR_TUT_TARGET("reengineer.setup.database");
-            ueng_field("Artifact report JSON", s.values["native/artifact-report"], fw, 1);
+            ueng_field("Report file (JSON)", s.values["native/artifact-report"], fw, 1);
         }
     }
     ImGui::Separator();
@@ -2535,7 +2703,7 @@ void native_analysis_workspace_ui(State &s)
     {
         pui::section_title("Modules");
         if (v.modules.empty())
-            ImGui::TextDisabled("No run progress yet.");
+            ImGui::TextWrapped("No run in the output folder yet. Run analysis lists its files here.");
         for (auto &mod : v.modules)
         {
             const float right = ImGui::GetContentRegionMax().x;
@@ -2547,7 +2715,7 @@ void native_analysis_workspace_ui(State &s)
             ImGui::TextWrapped("%s", mod.name.c_str());
             RSR_TUT_TARGET_N("reengineer.module.", mod.name);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", mod.state.c_str());
+                ImGui::SetTooltip("%s", ueng_module_text(mod.state).c_str());
             if (ImGui::GetItemRectSize().x + 140 * m.scale < ImGui::GetContentRegionAvail().x)
                 ImGui::SameLine(right - 90 * m.scale);
             pui::progress_bar(mod.fraction, 90 * m.scale, mod.tone);
@@ -2578,13 +2746,13 @@ bool universal_engineer_status()
         ImGui::AlignTextToFramePadding();
         if (ueng_running(s, v))
         {
-            ImGui::TextDisabled("Analyzing %d of %d modules", v.jobsDone, v.jobsTotal);
+            ImGui::TextDisabled("Analyzing, %d of %d files done", v.jobsDone, v.jobsTotal);
             ImGui::SameLine();
             ui::progress_bar(v.fraction, 90 * m.scale, ui::Tone::Accent);
         }
         else
         {
-            ImGui::TextDisabled("%s", v.runStatus.empty() ? "Ready" : v.runStatus.c_str());
+            ImGui::TextDisabled("%s", v.runStatus.empty() ? "Ready" : ueng_run_text(v.runStatus).c_str());
             RSR_TUT_TARGET("reengineer.status");
         }
         const float x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(v.target.c_str()).x - m.space_l;

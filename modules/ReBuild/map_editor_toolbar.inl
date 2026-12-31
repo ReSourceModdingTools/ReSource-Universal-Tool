@@ -277,7 +277,7 @@ void toolbar(State &s)
         if (icon_tool("terrain", "Show terrain toolbar", ToolIcon::Terrain, s.show_terrain_tools))
             s.show_terrain_tools = !s.show_terrain_tools;
         tool_group("Build");
-        if (icon_tool("build", "Open BSP build settings", ToolIcon::Build))
+        if (icon_tool("build", "Open the build settings", ToolIcon::Build))
             focus_prop_tab(s, PropTab::Build);
         tool_group("Authoring");
         next_tool(158);
@@ -543,14 +543,14 @@ void draw_viewport_header(State &s, ID3D11Device *device)
     if (pill("", SI::Axis, false, "Open the top, front and side views"))
         focus_panel(s, MapPanel::Orthographic);
     if (pill("", SI::Xray, s.show_import_sky_planes,
-             s.show_import_sky_planes ? "X-ray is on: imported sky planes are shown. Click to hide them."
-                                      : "X-ray: show imported sky planes"))
+             s.show_import_sky_planes ? "X-ray is on: sky planes of imported maps are shown. Click to hide them."
+                                      : "X-ray: show the sky planes of imported maps"))
     {
         s.show_import_sky_planes = !s.show_import_sky_planes;
         changed(s);
     }
     const char *modes[] = {"Wireframe shading", "Solid shading, lighting only", "Textured shading",
-                           "Lit with the game's native shaders"};
+                           "Lit, with the game's own shaders"};
     const char *mode_keys[] = {"view.wireframe", nullptr, nullptr, nullptr};
     const int shading = s.wire ? 0 : s.effects.lighting_only ? 1 : s.effects.native_shaders ? 3 : 2;
     const char *mode_names[] = {"wireframe", "solid", "textured", "native"};

@@ -160,7 +160,7 @@ void refresh(std::span<const std::string> used)
         auto qualified = normalized(asset.name);
         tile.assignable = qualified.ends_with(map_material_names().world_suffix() + map_material_names().packed);
         if (!tile.assignable && tile.blocker.empty())
-            tile.blocker = "Preview-only material family; world surfaces need a " +
+            tile.blocker = "Not for world surfaces. They need a " +
                            map_material_names().world_suffix() + " provider";
         // A world material that is only a pass of another one draws nothing by itself.
         if (tile.assignable)
@@ -232,10 +232,10 @@ const ToolPreview *tool_preview(ID3D11Device *device, const std::string &name)
             }
         } apartment{SUCCEEDED(status)};
         if (FAILED(status) && status != RPC_E_CHANGED_MODE)
-            throw Error("Tool image COM initialization failed");
+            throw Error("The picture of this tool texture cannot be read");
         auto require = [](HRESULT result) {
             if (FAILED(result))
-                throw Error("Tool image decoding or upload failed");
+                throw Error("The picture of this tool texture cannot be shown");
         };
         using Microsoft::WRL::ComPtr;
         ComPtr<IWICImagingFactory> factory;
@@ -244,7 +244,7 @@ const ToolPreview *tool_preview(ID3D11Device *device, const std::string &name)
         require(factory->CreateStream(&stream));
         // IWICStream::InitializeFromMemory takes a DWORD byte count.
         if (source->png.empty() || source->png.size() > MAXDWORD)
-            throw Error("Tool image is empty or larger than the WIC memory stream accepts");
+            throw Error("The picture of this tool texture is empty or too large");
         require(stream->InitializeFromMemory(const_cast<BYTE *>(source->png.data()), DWORD(source->png.size())));
         ComPtr<IWICBitmapDecoder> decoder;
         require(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder));
@@ -255,7 +255,7 @@ const ToolPreview *tool_preview(ID3D11Device *device, const std::string &name)
         // Largest 2D texture Direct3D 11 can create.
         if (!width || !height || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
             height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
-            throw Error("Tool image exceeds the Direct3D 11 texture size");
+            throw Error("The picture of this tool texture is too large for the graphics card");
         ComPtr<IWICFormatConverter> convert;
         require(factory->CreateFormatConverter(&convert));
         require(convert->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
@@ -296,7 +296,7 @@ ModelThumbnailResult model_thumbnail(ID3D11Device *device, std::string_view name
         if (status.pending)
             return {nullptr, true, {}};
         if (status.requested)
-            return {nullptr, false, status.blocker.empty() ? "Model preview unavailable" : status.blocker};
+            return {nullptr, false, status.blocker.empty() ? "This model cannot be shown" : status.blocker};
         if (decode_frame != ImGui::GetFrameCount() && map_assets_request_model(name))
             decode_frame = ImGui::GetFrameCount();
         return {nullptr, true, {}};
@@ -398,12 +398,12 @@ bool current_selection(const MapAssetSelection &selection, std::string &error)
 {
     if (selection.catalog_revision != map_assets_catalog_revision())
     {
-        error = "Asset selection belongs to an older ReSearch snapshot; choose it again.";
+        error = "The list of assets changed. Choose the asset again.";
         return false;
     }
     if (!identifier(selection.path) || !identifier(selection.authoring_path))
     {
-        error = "Asset selection contains an unsafe or overlong identifier.";
+        error = "This asset has a name ReBuild cannot use.";
         return false;
     }
     if (selection.kind == MapBrowserAssetKind::ToolMaterial)
@@ -415,7 +415,7 @@ bool current_selection(const MapAssetSelection &selection, std::string &error)
         if (!known || selection.guid || selection.authoring_path != selection.path ||
             selection.package != "Editor tool textures")
         {
-            error = "Unknown editor tool texture identity.";
+            error = "ReBuild does not know this tool texture.";
             return false;
         }
         return true;
@@ -428,7 +428,7 @@ bool current_selection(const MapAssetSelection &selection, std::string &error)
         {
             if (entry)
             {
-                error = "Asset selection has duplicate exact providers.";
+                error = "2 loaded packages hold different assets of this name. Unload 1 of them.";
                 return false;
             }
             entry = &candidate;
@@ -441,12 +441,12 @@ bool current_selection(const MapAssetSelection &selection, std::string &error)
     if (selection.kind == MapBrowserAssetKind::Material && !world_material_supported(*entry))
     {
         error = "World surfaces need the " + map_material_names().world_suffix() +
-                " material family; this material is preview-only.";
+                " material family. Choose another material.";
         return false;
     }
     if (selection.authoring_path != selection_for(*entry).authoring_path)
     {
-        error = "Asset authoring path does not match its exact source identity.";
+        error = "This asset changed since it was chosen. Choose it again.";
         return false;
     }
     if (!can_use(*entry))
@@ -521,14 +521,14 @@ bool decode_map_asset_drop(const void *bytes, std::size_t size, MapAssetSelectio
     error.clear();
     if (!bytes || size != sizeof(DragData))
     {
-        error = "Invalid map asset payload size.";
+        error = "This cannot be dropped on the map.";
         return false;
     }
     DragData data;
     std::memcpy(&data, bytes, sizeof(data));
     if (data.schema != 0x3153414d || data.kind > static_cast<std::uint32_t>(MapBrowserAssetKind::ToolMaterial))
     {
-        error = "Unsupported map asset payload schema or type.";
+        error = "This kind of asset cannot be dropped on the map.";
         return false;
     }
     auto read = [](const auto &text, std::string &result) {
@@ -545,7 +545,7 @@ bool decode_map_asset_drop(const void *bytes, std::size_t size, MapAssetSelectio
     if (!read(data.path, selection.path) || !read(data.authoring, selection.authoring_path) ||
         !read(data.package, selection.package))
     {
-        error = "Unterminated map asset payload string.";
+        error = "This cannot be dropped on the map.";
         return false;
     }
     if (!current_selection(selection, error))
@@ -674,12 +674,12 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                 if (entry)
                 {
                     status += "   ";
-                    status += !entry->blocker.empty()              ? "provider unavailable"
-                              : !entry->dependency_blocker.empty() ? "metadata limited"
-                              : entry->missing_dependencies        ? "missing providers"
-                              : entry->ambiguous_dependencies      ? "ambiguous dependencies"
-                              : entry->dependency_count            ? "direct providers loaded"
-                                                                   : "no direct refs recorded";
+                    status += !entry->blocker.empty()              ? "not in a loaded package"
+                              : !entry->dependency_blocker.empty() ? "read in part"
+                              : entry->missing_dependencies        ? "files missing"
+                              : entry->ambiguous_dependencies      ? "files in more than 1 package"
+                              : entry->dependency_count            ? "ready"
+                                                                   : "ready";
                 }
                 rsr::ui::text_fit(draw, {text_x, origin.y + 2 + ImGui::GetTextLineHeight()}, text_end,
                                   usable ? IM_COL32(146, 198, 168, 255) : IM_COL32(237, 181, 100, 255), status.c_str());
@@ -820,7 +820,7 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
                     auto *material = map_assets_get_material_guid(entry->guid);
                     if (material)
                         ImGui::TextWrapped(
-                            "Preview texture loaded. Blend: %s. Native decal compatibility remains unverified.",
+                            "Blend: %s. Test it in the game: not every material works as a decal.",
                             material->transparent ? "enabled" : "disabled");
                     else
                     {
@@ -1378,7 +1378,7 @@ std::optional<std::string> draw_map_model_browser(ID3D11Device *device, std::str
                         if (!status.blocker.empty())
                             ImGui::TextWrapped("%s", status.blocker.c_str());
                         ImGui::TextWrapped(
-                            "Geometry thumbnail only. Material, streaming and runtime readiness are separate.");
+                            "The picture shows the shape only.");
                         ImGui::PopTextWrapPos();
                         ImGui::EndTooltip();
                     }

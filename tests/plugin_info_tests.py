@@ -55,6 +55,49 @@ class PluginInfo(unittest.TestCase):
         self.assertEqual([b['label'] for b in value['bundled'] if b['installed']], [known['label']])
         self.assertEqual(len(value['bundled']), len(list((ROOT / 'plugins').glob('*/' + replug.INFO))))
 
+    def test_plugin_settings_are_named_and_change_in_the_game(self):
+        profiles = json.loads(replug.PROFILES.read_text(encoding='utf-8'))
+        for row in profiles['components'].values():
+            if isinstance(row, dict) and row.get('settings'):
+                self.assertEqual(set(row['settings']), set(row['settingLabels']))
+        for game in profiles['games'].values():
+            for key in game['components']:
+                row = profiles['components'][key]
+                if not row.get('settings'):
+                    continue
+                with self.subTest(game=game['label'], plugin=key), tempfile.TemporaryDirectory() as work:
+                    root = Path(work)
+                    (root / game['executable']).touch()
+                    layout, name = replug.Layout(root), Path(row['installPath']).name
+                    self.assertEqual(replug._settings_of(layout, name), [])  # it has not run yet
+                    path = replug._diagnostics().read_settings(root, key)[0]
+                    path.parent.mkdir(parents=True)
+                    setting, (low, _) = next(iter(row['settings'].items()))
+                    path.write_text(json.dumps({setting: low}), encoding='utf-8')
+                    with mock.patch.object(replug, '_running', return_value=False):
+                        value = replug.set_settings(root, name, [f'{setting}={low + 1}'])
+                        self.assertEqual([s['value'] for s in value['settings']], [low + 1])
+                        with self.assertRaises(ValueError):
+                            replug.set_settings(root, name, [f'{setting}={low - 1}'])
+                    with mock.patch.object(replug, '_running', return_value=True), self.assertRaises(replug.Refused):
+                        replug.set_settings(root, name, [f'{setting}={low}'])
+
+    def test_every_component_with_source_can_be_built(self):
+        tool = replug._diagnostics()
+        dlls = {row[2].lower() for row in tool.COMPONENTS.values()}
+        found = {f.lower() for i in replug.bundled_plugins()[0] if replug._can_build(i['files'], i['binaries']) for f in i['files']}
+        self.assertEqual(found, dlls)
+
+    def test_build_asks_only_for_the_missing_folder(self):
+        game = next(g for g in json.loads(replug.PROFILES.read_text(encoding='utf-8'))['games'].values())
+        dll = replug._diagnostics().COMPONENTS['cpu'][2]
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / game['executable']).touch()
+            with self.assertRaises(replug.Refused) as caught:
+                replug.build(root, [dll], dict(sdk_source=str(root)))
+            self.assertEqual(caught.exception.needs, 'sdk-source')
+
     def test_offered_plugins_install_with_what_they_need(self):
         """Every plugin RUT offers, on an empty copy of every game it fits, with and without the plugin loader."""
         profiles = json.loads(replug.PROFILES.read_text(encoding='utf-8'))

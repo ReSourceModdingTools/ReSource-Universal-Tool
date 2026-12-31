@@ -755,8 +755,8 @@ RSR_TUTORIAL("reconnect.objects", "reconnect", "Objects, copies and maps",
         .request("reconnect.duplicate_item")
         .missing(kList);
     t.step("Delete",
-           "This removes the selected prompt from the document at once, without asking and with no undo. The "
-           "saved file changes only when you save. You can also right-click a row and choose Delete.")
+           "This removes the selected prompt from the document at once. To get the last one back, choose New, then "
+           "Bring back. The saved file changes only when you save. You can also right-click a row and choose Delete.")
         .need("reconnect.practice_items", kNeedItems)
         .open("reconnect.show_pane", "placement")
         .target("reconnect.delete_item")
@@ -771,7 +771,7 @@ RSR_TUTORIAL("reconnect.objects", "reconnect", "Objects, copies and maps",
         .missing("It is under the list on the left.");
     t.step("Import the practice map",
            "You can import .bsp files, which are finished maps, and .ent files, which are plain text lists of "
-           "entities. The practice file is an .ent. The file window does not list that type, so paste the full path. "
+           "entities. The practice file is an .ent. "
            "Do it for me shows the finished result instead.")
         .open("reconnect.load_example", kExample)
         .target("reconnect.import")
@@ -826,13 +826,12 @@ RSR_TUTORIAL("reconnect.checks", "reconnect", "Find and fix problems",
         .missing(kFileMenu);
     t.step("Read a line",
            "Each line starts with Error or Warning, then the prompt's name, then the field. Here, Broken console "
-           "with tap.text means the text of Press. In field names, tap is Press, hold is Hold and alt is "
-           "Alternate. target is Script name, fov is View angle, and actions[0] is the first action, because counting "
-           "starts at 0.")
+           "with Press, text means the text of Press. Press, action 1 is the first action of Press. Click a line to go "
+           "to that field.")
         .need("reconnect.practice_items", kNeedItems)
         .target("reconnect.log")
         .missing(kLog);
-    t.step("Fix: Prompt text is empty",
+    t.step("Fix: Write the prompt text",
            "Every key press that is turned on needs a prompt. Write one, or turn that key press off.")
         .need("reconnect.practice_items", kNeedItems)
         .open("reconnect.show_pane", "prompts")
@@ -842,8 +841,8 @@ RSR_TUTORIAL("reconnect.checks", "reconnect", "Find and fix problems",
         .on_edit()
         .type("reconnect.press.prompt", "Press %use% to read the screen")
         .missing(kPressCard);
-    t.step("Fix: expected a sound alias",
-           "A message with a kind of action and the word expected means that the action's value has the wrong format. "
+    t.step("Fix: Enter a sound name",
+           "A message that starts with Enter means that the action's value has the wrong format. "
            "Here the sound name contains a space, which is not allowed.")
         .need("reconnect.practice_items", kNeedItems)
         .open("reconnect.show_pane", "prompts")
@@ -853,7 +852,7 @@ RSR_TUTORIAL("reconnect.checks", "reconnect", "Find and fix problems",
         .on_edit()
         .type("reconnect.press.action_value", "example_sound")
         .missing(kPressCard);
-    t.step("Fix: tapWindow must be shorter",
+    t.step("Fix: Tap window must be shorter",
            "The tap window is longer than the hold itself, so the game could never tell a Press from a Hold.")
         .need("reconnect.practice_items", kNeedItems)
         .open("reconnect.show_pane", "prompts")
@@ -864,7 +863,7 @@ RSR_TUTORIAL("reconnect.checks", "reconnect", "Find and fix problems",
         .on_edit()
         .set_float("reconnect.hold.tap_window", 0.3f)
         .missing(kHoldCard);
-    t.step("Fix: Map items need the script name",
+    t.step("Fix: Enter the script name",
            "The prompt does not know which object it belongs to. Enter the entity's script name, or set Source "
            "to Spawn model.")
         .need("reconnect.practice_items", kNeedItems)
@@ -884,22 +883,22 @@ RSR_TUTORIAL("reconnect.checks", "reconnect", "Find and fix problems",
         .on_state("reconnect.error_free")
         .missing(kChecks);
     t.step("Other errors you may see",
-           "\"Turn on at least 1 of tap, hold or alt\": tick a box on the Action tab. \"Duplicate id\": change Script id. "
-           "\"already sets up script name\": 2 prompts use the same object, so change or delete one. \"Mod id\": "
-           "the mod name needs 4 or more characters, and only letters, dots and _ are allowed.")
+           "\"Turn on at least 1 of Press, Hold or Alternate\": tick a box on the Action tab. \"already has the script "
+           "id\": change Script id. \"already uses the script name\": 2 prompts use the same object, so change or delete "
+           "one. \"Mod id\": the mod name needs 4 or more characters, and only letters, dots and _ are allowed.")
         .need("reconnect.practice_items", kNeedItems)
         .target("reconnect.log")
         .missing(kLog);
     t.step("Common warnings",
-           "\"Prompt does not show the\" and a key name: add that key, such as %use%, to the text. \"No actions\": "
-           "using the object will do nothing. \"The document has no items\": the list is empty.")
+           "\"The prompt does not show its key\": add that key, such as %use%, to the text. \"No actions yet\": "
+           "using the object will do nothing. \"There are no prompts yet\": the list is empty.")
         .need("reconnect.practice_items", kNeedItems)
         .target("reconnect.checks")
         .missing(kChecks);
-    t.step("Warnings about APIs",
-           "An API is a function the game offers to scripts. With a game folder set in Settings, RUT checks that "
-           "every function it uses exists in that game. Without one it cannot check everything, and an orange line "
-           "says so. \"pass --game\" in that line also means: set the game folder.")
+    t.step("Warnings about functions",
+           "The mod uses functions that the game offers to scripts. With a game folder set in Settings, RUT checks "
+           "that every function it uses exists in that game. Without one it cannot check everything, and an orange "
+           "line says so.")
         .need("reconnect.practice_items", kNeedItems)
         .target("reconnect.checks")
         .missing(kChecks);
@@ -990,7 +989,7 @@ RSR_TUTORIAL("reconnect.ship", "reconnect", "Save, make the mod and install",
         .missing("It is on the right of the bar at the top.");
     t.step("After installing",
            "Installing again replaces only a mod that the Prompts tab made. A mod name that another mod uses is refused. If "
-           "the log says the mod is disabled, turn it on in the game's mod menu. Then start the map, walk to the "
+           "the log says the mod is turned off, turn it on in the game's mod menu. Then start the map, walk to the "
            "object and use it.");
     t.step("The whole process",
            "Make the prompt, fix the red lines, save, install, then test in the game. The practice "

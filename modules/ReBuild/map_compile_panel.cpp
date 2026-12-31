@@ -258,20 +258,20 @@ void begin(State &s, const std::filesystem::path &source_map_path)
     if (set.workers > map::map_worker_hard_limit || set.scratch_mib < int(map::map_parallel_min_memory >> 20) ||
         set.scratch_mib > int(map::map_parallel_max_memory >> 20))
     {
-        s.error = "Choose fewer workers or less memory";
+        s.error = "This computer cannot give the build that many CPU threads or that much memory. Lower them under Advanced";
         return;
     }
     const auto chosen = map_build_parent(source_map_path);
     if (chosen.empty())
     {
-        s.error = "Choose an output folder";
+        s.error = "Choose an output folder first";
         return;
     }
     std::error_code ec;
     auto parent = std::filesystem::canonical(chosen, ec);
     if (ec || !std::filesystem::is_directory(parent, ec) || ec)
     {
-        s.error = "Output folder not found";
+        s.error = "The output folder no longer exists: " + utf8(chosen) + ". Choose another one";
         return;
     }
     // A new build replaces the earlier build of this map, also when the open map is the copy inside that build.
@@ -292,7 +292,7 @@ void begin(State &s, const std::filesystem::path &source_map_path)
             break;
         if (ec && ec != std::errc::no_such_file_or_directory)
         {
-            s.error = "Cannot use the output folder";
+            s.error = "Windows does not let RUT read the output folder: " + ec.message() + ". Choose another one";
             return;
         }
     }
@@ -413,7 +413,7 @@ void begin(State &s, const std::filesystem::path &source_map_path)
                 {
                     cube_rows.clear();
                     options.runtime_cubemap_vtf.clear();
-                    cube_note = "env_cubemap reflections are not in this build: " + error +
+                    cube_note = "The reflections of the env_cubemap markers are not in this build: " + error +
                                 ". The map is built without them and uses the game's default reflection.";
                 }
                 cube_dds = {};
@@ -504,7 +504,7 @@ void begin(State &s, const std::filesystem::path &source_map_path)
             }
             catch (...)
             {
-                completion.error = "Unexpected BSP build failure";
+                completion.error = "The build stopped on an unknown error. The log under Details says how far it came";
             }
             if (!completion.succeeded)
                 log.fail(completion.error);
@@ -692,37 +692,37 @@ void details(const Completion &completion)
     const auto &result = completion.result;
     if (!completion.succeeded && !completion.error.empty())
         ImGui::TextWrapped("%s", completion.error.c_str());
-    ImGui::TextWrapped("Build time %.2f s. Stage %s.", completion.seconds, result.stage.c_str());
+    ImGui::TextWrapped("Build time %.2f s. Last step: %s.", completion.seconds, result.stage.c_str());
     ImGui::TextWrapped("%zu triangles, %zu meshes.", result.triangles, result.meshes);
     if (result.parallel.worker_limit)
     {
         const auto &stats = result.parallel;
-        ImGui::TextWrapped("CPU: %u workers used / %u allowed; %zu of %zu jobs completed (%.2fms).", stats.workers,
+        ImGui::TextWrapped("CPU: %u of %u threads used, %zu of %zu jobs finished in %.2f ms.", stats.workers,
                            stats.worker_limit, stats.completed, stats.jobs, stats.milliseconds);
         if (stats.clamped)
-            ImGui::TextWrapped("Worker request was limited by available CPUs or the parallel scratch budget.");
+            ImGui::TextWrapped("Fewer threads ran than asked for: this computer has no more CPUs or memory to give.");
         if (stats.nested_serial)
-            ImGui::TextWrapped("Nested work stayed serial to avoid multiplying worker pools.");
+            ImGui::TextWrapped("Some steps ran on 1 thread because the others were already busy.");
     }
     if (result.particle_effects)
-        ImGui::TextWrapped("Particles: %zu effects, providers %s, scripts %s.", result.particle_effects,
-                           result.particle_providers_ready ? "inspected" : "blocked",
-                           result.particle_precache_ready ? "generated" : "blocked");
+        ImGui::TextWrapped("Particles: %zu effects. Their files were %s, their load scripts were %s.", result.particle_effects,
+                           result.particle_providers_ready ? "found" : "not found",
+                           result.particle_precache_ready ? "written" : "not written");
     if (result.static_prop_instances)
-        ImGui::TextWrapped("Static props: %zu baked, noncolliding. Lighting binding %s.", result.static_prop_instances,
-                           result.static_prop_lighting_ready ? "prepared" : "unavailable");
+        ImGui::TextWrapped("Static props: %zu baked, without collision. Their lighting is %s.", result.static_prop_instances,
+                           result.static_prop_lighting_ready ? "ready" : "missing");
     if (result.ai_graph_ready)
-        ImGui::TextWrapped("AI graph: %zu hints, %zu nodes, %zu links, %zu traverses.", result.ai_graph_hints,
+        ImGui::TextWrapped("AI node graph: %zu hints, %zu nodes, %zu links, %zu jumps and climbs.", result.ai_graph_hints,
                            result.ai_graph_nodes, result.ai_graph_links, result.ai_graph_traverses);
     if (result.isolated_assets)
-        ImGui::TextWrapped("Private map assets: %zu", result.isolated_assets);
+        ImGui::TextWrapped("Models and materials packed with the map: %zu", result.isolated_assets);
     if (result.baked_lighting)
         ImGui::TextWrapped(
-            "Baked direct lighting: %zu samples, %zu shadow rays (%zu occluded), %zu added pages, %zu probes.",
+            "Baked lighting: %zu samples, %zu shadow rays (%zu in shadow), %zu lightmap pages, %zu light probes.",
             result.lighting_samples, result.lighting_shadow_rays, result.lighting_shadowed_rays, result.lighting_pages,
             result.lighting_probes);
     if (result.navmesh_hulls)
-        ImGui::TextWrapped("NavMesh: %zu hulls, %zu tiles, %zu polygons, %zu islands. %s", result.navmesh_hulls,
+        ImGui::TextWrapped("NavMesh: %zu hulls, %zu tiles, %zu polygons, %zu separate areas. Made on: %s", result.navmesh_hulls,
                            result.navmesh_tiles, result.navmesh_polygons, result.navmesh_islands,
                            result.navmesh_backend.c_str());
     if (!result.preview_backend.empty())
@@ -734,7 +734,7 @@ void details(const Completion &completion)
     }
     if (!result.retained_staging.empty())
     {
-        ImGui::TextUnformatted("Retained diagnostic staging");
+        ImGui::TextUnformatted("Files kept from the failed build");
         ImGui::TextWrapped("%s", utf8(result.retained_staging).c_str());
     }
     if (!result.files.empty() && ImGui::TreeNode("Output files"))
@@ -742,10 +742,10 @@ void details(const Completion &completion)
         for (const auto &file : result.files)
             ImGui::TextWrapped("%s (%llu bytes)", file.name.c_str(), static_cast<unsigned long long>(file.bytes));
         if (result.published)
-            ImGui::TextWrapped("receipt.json (profile, checksums and diagnostics)");
+            ImGui::TextWrapped("receipt.json (build settings, checksums and messages)");
         ImGui::TreePop();
     }
-    if (!result.warnings.empty() && ImGui::TreeNode("Compiler notes"))
+    if (!result.warnings.empty() && ImGui::TreeNode("Notes from the compiler"))
     {
         for (const auto &warning : result.warnings)
             ImGui::TextWrapped("%s", warning.c_str());
@@ -829,7 +829,7 @@ void navmesh_job(NavJob &job, map::Document snapshot, MapBuildSettings set, std:
     }
     catch (...)
     {
-        out.message = "NavMesh generation failed";
+        out.message = "The NavMesh could not be made";
         log.fail(out.message);
     }
     if (job.cancel.load(std::memory_order_acquire) && !out.succeeded)

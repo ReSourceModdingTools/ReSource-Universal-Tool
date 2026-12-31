@@ -264,20 +264,20 @@ bool refine_selected_terrain(State &s)
     std::string error;
     if (!refine_terrain(*mesh, refined, error))
     {
-        s.status = "Terrain refinement refused: " + error;
+        s.status = "This terrain cannot be refined: " + error;
         return false;
     }
     const auto vertices = refined.vertices.size(), triangles = refined.triangles.size();
     if (!s.editor.replace_terrain(std::move(refined), error))
     {
-        s.status = "Terrain refinement refused: " + error;
+        s.status = "This terrain cannot be refined: " + error;
         return false;
     }
     if (s.paint_layer == id)
         s.paint_layer = 0;
     changed(s);
-    s.status = "Terrain refined once: " + std::to_string(vertices) + " vertices, " + std::to_string(triangles) +
-               " triangles. Shape preserved; undo restores the original mesh.";
+    s.status = "Terrain refined: " + std::to_string(vertices) + " vertices, " + std::to_string(triangles) +
+               " triangles. The shape is the same.";
     return true;
 }
 bool thicken_selected_terrain(State &s)
@@ -319,7 +319,7 @@ bool thicken_selected_terrain(State &s)
                        },
                        error))
     {
-        s.status = "Terrain thicken refused: " + error;
+        s.status = "This terrain cannot be thickened: " + error;
         return false;
     }
     const auto &stats = result->first;
@@ -329,7 +329,7 @@ bool thicken_selected_terrain(State &s)
     changed(s);
     s.status = "Terrain thickened by " + std::to_string(int(std::round(s.terrain_thickness))) + " u: " +
                std::to_string(stats.boundary_edges) + " edges walled, " + std::to_string(triangles) +
-               " triangles. Undo restores the original.";
+               " triangles.";
     if (stats.folded_triangles)
         s.status += " " + std::to_string(stats.folded_triangles) +
                     " underside triangles fold over in tight hollows; a smaller thickness avoids that.";
@@ -339,7 +339,7 @@ bool stitch_terrain_tiles(State &s)
 {
     if (s.terrain_stroke || s.live_paint_transaction || s.authoring_drag || s.drag_axis >= 0)
     {
-        s.status = "Finish the current edit before stitching terrain.";
+        s.status = "Finish what you are drawing or moving first.";
         return false;
     }
     TerrainStitchStats stats;
@@ -347,16 +347,16 @@ bool stitch_terrain_tiles(State &s)
     if (!stitch_selected_terrain(s.editor, s.terrain_stitch, stats, error))
     {
         s.status =
-            error.empty() ? "Terrain seam already aligned; no edit created." : "Terrain stitching refused: " + error;
+            error.empty() ? "These 2 tiles are already joined." : "These tiles cannot be stitched: " + error;
         return false;
     }
     if (s.paint_layer && std::find(s.editor.selection().begin(), s.editor.selection().end(), s.paint_layer) !=
                              s.editor.selection().end())
         s.paint_layer = 0;
     changed(s);
-    s.status = "Stitched " + std::to_string(stats.matched_edges) + " boundary edges; " +
-               std::to_string(stats.moved_vertices) + " vertices moved, " + std::to_string(stats.inserted_vertices) +
-               " vertices inserted. Undo restores both tiles.";
+    s.status = "Stitched " + std::to_string(stats.matched_edges) + " edges: " +
+               std::to_string(stats.moved_vertices) + " points moved, " + std::to_string(stats.inserted_vertices) +
+               " points added.";
     return true;
 }
 // Terrain tool: brush tiles from the tool registry, the active brush's settings, and the
@@ -2100,7 +2100,7 @@ void vegetation_fill_section(State &s)
     {
         ImGui::Text("Preview: %zu of %zu props", fill.preview.placements.size(), fill.preview.requested);
         if (fill.options_changed || fill.preview.source_state_id != s.editor.document_state_id())
-            ImGui::TextWrapped("Settings or map changed. Preview again before creating.");
+            ImGui::TextWrapped("Settings or map changed. Click Preview fill again.");
         if (!fill.preview.warning.empty())
             ImGui::TextWrapped("%s", fill.preview.warning.c_str());
     }
@@ -2431,7 +2431,7 @@ void material_browser(State &s, ID3D11Device *device)
         if (s.editor.assign_material(s.material))
         {
             changed(s);
-            s.status = "Material assigned to selected geometry.";
+            s.status = "Material applied to the selection.";
         }
     }
     ImGui::EndDisabled();
@@ -2439,11 +2439,13 @@ void material_browser(State &s, ID3D11Device *device)
 
 void reflection_panel(State &s)
 {
-    ImGui::Checkbox("Live reflections (GPU)", &s.effects.live_reflections);
+    ImGui::Checkbox("Live reflections", &s.effects.live_reflections);
     if (s.effects.live_reflections)
     {
-        ImGui::SliderFloat("Update rate", &s.effects.live_reflection_hz, .1f, 5.f, "%.1f");
-        if (ImGui::BeginCombo("Live reflection resolution",
+        panel_ui::label("Updates per second");
+        ImGui::SliderFloat("##live-reflection-rate", &s.effects.live_reflection_hz, .1f, 5.f, "%.1f");
+        panel_ui::label("Resolution");
+        if (ImGui::BeginCombo("##live-reflection-resolution",
                               std::to_string(s.effects.live_reflection_resolution).c_str()))
         {
             for (unsigned n : {64u, 128u, 256u, 512u})
@@ -2459,7 +2461,7 @@ void reflection_panel(State &s)
     ImGui::SliderFloat("##reflection-strength", &s.effects.reflection_strength, 0, 2);
     ui::label("Surface roughness");
     ImGui::SliderFloat("##roughness", &s.effects.roughness, 0, 1);
-    if (ui::section("Capture options", ui::view, false))
+    if (ui::section("Capture settings", ui::view, false))
     {
         authoring_double("Capture X", "##cube-x", s.cubemap_options.position.x, 8,
                          std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max());
@@ -2477,11 +2479,11 @@ void reflection_panel(State &s)
                     s.cubemap_options.resolution = n;
             ImGui::EndCombo();
         }
-        ui::label("Memory budget");
+        ui::label("Memory limit");
         int budget = int(s.cubemap_options.memory_budget / (1024 * 1024));
         if (ImGui::SliderInt("##cube-budget", &budget, 16, 512, "%d MiB"))
             s.cubemap_options.memory_budget = std::size_t(budget) * 1024 * 1024;
-        ui::label("Profile");
+        ui::label("Game");
         int profile = s.cubemap_options.profile == MapCubemapProfile::ApexSeason3 ? 0 : 1;
         if (ImGui::Combo("##cube-profile", &profile, "Apex Season 3\0Titanfall 2\0"))
             s.cubemap_options.profile = profile ? MapCubemapProfile::Titanfall2 : MapCubemapProfile::ApexSeason3;
@@ -2503,21 +2505,23 @@ void reflection_panel(State &s)
         }
         if (!status.message.empty())
             ImGui::TextWrapped("%s", status.message.c_str());
-        if (ui::section("Export capture", ui::view, false))
+        if (ui::section("Save the capture", ui::view, false))
         {
-            ui::label("DDS output path");
+            ui::label("DDS file");
             ImGui::InputText("##cubemap-output", &s.cubemap_path);
             ImGui::BeginDisabled(!status.ready || status.busy);
-            if (ui::action("Export DDS + metadata", ui::view))
+            if (ui::action("Save DDS", ui::view))
             {
                 std::string error;
                 if (s.cubemap->export_dds(std::filesystem::path(s.cubemap_path), error))
-                    s.status = "HDR cubemap DDS and metadata exported.";
+                    s.status = "Cubemap saved.";
                 else
                     s.status = error;
             }
+            if (!status.ready && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Click Capture cubemap first");
             ImGui::EndDisabled();
-            ImGui::TextWrapped("Preview capture only; native package export is unverified.");
+            ImGui::TextWrapped("The build makes its own cubemaps. This file is for use in other programs.");
         }
     }
 }
@@ -2536,43 +2540,43 @@ void view_panel(State &s, ID3D11Device *device)
         quick_lighting::draw(s);
     if (open("Performance"))
     {
-        ImGui::Checkbox("Frustum culling", &s.effects.culling);
-        ImGui::Checkbox("GPU occlusion culling", &s.effects.occlusion);
+        ImGui::Checkbox("Skip what is outside the view", &s.effects.culling);
+        ImGui::Checkbox("Skip what is hidden behind walls", &s.effects.occlusion);
         ui::label("Render distance", "How far the view draws, in world units");
         ImGui::SliderFloat("##render-distance", &s.effects.render_distance, 256, view_distance_max(s), "%.0f",
                            ImGuiSliderFlags_Logarithmic);
-        ui::label("Prop cull size", "Hide props smaller than this many pixels");
+        ui::label("Smallest prop (pixels)", "Props that look smaller than this are not drawn");
         ImGui::SliderFloat("##prop-min-pixels", &s.effects.prop_min_pixels, 0, 64, "%.1f");
-        ui::label("Prop distance", "0 uses the render distance");
+        ui::label("Prop distance", "How far props are drawn. 0 uses the render distance");
         ImGui::SliderFloat("##prop-distance", &s.effects.prop_distance, 0, view_distance_max(s), "%.0f",
                            ImGuiSliderFlags_Logarithmic);
         ui::label("Preview resolution");
         ImGui::SliderFloat("##render-scale", &s.effects.render_scale, .5f, 1.f, "%.2fx");
-        ImGui::Checkbox("Prop fade distances", &s.effects.prop_fade);
+        ImGui::Checkbox("Fade props out as in game", &s.effects.prop_fade);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Hide static props beyond their in-game fade distance, as the game does");
+            ImGui::SetTooltip("Hides static props beyond their fade distance, as the game does");
         if (s.effects.prop_fade)
         {
-            ui::label("Prop budget", "Most static props drawn; 0 is unlimited");
+            ui::label("Most props drawn", "0 draws all");
             ImGui::SliderFloat("##prop-budget", &s.effects.prop_budget, 0,
                                (std::max)(s.effects.prop_budget, float(s.geometry().props.size())), "%.0f");
         }
         ImGui::Checkbox("Automatic model LOD", &s.effects.model_lod);
         if (s.effects.model_lod)
         {
-            ui::label("LOD threshold", "Screen size in pixels where models switch detail");
+            ui::label("LOD switch size (pixels)", "Screen size in pixels where models switch detail");
             ImGui::SliderFloat("##lod-pixels", &s.effects.lod_pixels, 64, 1024, "%.0f");
-            ui::label("Model LOD bias");
+            ui::label("Model LOD offset", "Above 0 uses simpler models, below 0 more detailed ones");
             ImGui::SliderFloat("##lod-bias", &s.effects.lod_bias, -2, 3, "%.0f");
             s.effects.lod_bias = std::round(s.effects.lod_bias);
         }
-        ui::label("Texture mip bias");
+        ui::label("Texture detail offset", "Above 0 is blurrier, below 0 sharper");
         ImGui::SliderFloat("##mip-bias", &s.effects.mip_bias, -1, 4, "%.1f");
         ui::label("Anisotropic filtering");
         int anisotropy = int(s.effects.anisotropy);
         if (ImGui::SliderInt("##anisotropy", &anisotropy, 1, 16, "%dx"))
             s.effects.anisotropy = unsigned(anisotropy);
-        ui::label("Triangle budget", "Most model triangles drawn; 0 draws all");
+        ui::label("Most model triangles drawn", "0 draws all");
         int model_budget = int(s.effects.model_triangle_budget);
         if (ImGui::InputInt("##model-triangle-budget", &model_budget, 100000, 500000))
         {
@@ -2582,22 +2586,20 @@ void view_panel(State &s, ID3D11Device *device)
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
-                "Default0 shows all available models. A finite limit prioritizes selected and nearby models; omitted "
-                "instances remain selectable model-sized bounds. GPU frustum/occlusion/LOD remain active in either "
-                "mode.");
+                "With a limit, selected and near models come first. The others show as boxes you can still select.");
         if (s.effects.model_triangle_budget)
         {
-            if (ImGui::Button("Refresh model priority at this view", {-1, 0}))
+            if (ImGui::Button("Choose the models again from here", {-1, 0}))
             {
                 ++s.model_budget_generation;
                 changed(s);
             }
         }
         auto particles = map_particle_efficiency();
-        if (ImGui::Checkbox("Efficient particle previews", &particles.enabled) |
-            ImGui::Checkbox("Sleep hidden particle previews", &particles.sleep_hidden))
+        if (ImGui::Checkbox("Slow down far particles", &particles.enabled) |
+            ImGui::Checkbox("Pause particles out of view", &particles.sleep_hidden))
             set_map_particle_efficiency(particles);
-        ui::label("Background FX rate");
+        ui::label("Far particle updates per second");
         if (ImGui::SliderFloat("##background-fx-rate", &particles.throttled_hz, 1, 30, "%.0f"))
             set_map_particle_efficiency(particles);
     }
@@ -2684,20 +2686,19 @@ void view_panel(State &s, ID3D11Device *device)
             ui::label("TAA sharpening");
             ImGui::SliderFloat("##taa-sharpness", &s.effects.taa_sharpness, 0, 1, "%.2f");
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Contrast-adaptive sharpening after the temporal resolve (0 = off)");
+                ImGui::SetTooltip("Sharpens the picture again. 0 is off");
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip(
-                    "Accumulates jittered frames: smooths alpha-tested foliage, thin geometry and specular "
-                    "shimmer.\nReplaces MSAA while enabled. RSR_TAA=0 forces it off.");
+                    "Smooths leaves, thin shapes and flicker. Used instead of Smooth edges (MSAA).");
             const bool taa_on = s.canvas && s.canvas->temporal_active();
             ImGui::BeginDisabled(taa_on);
             ImGui::Checkbox("Smooth edges (MSAA)", &s.effects.antialias);
             ImGui::EndDisabled();
             if (taa_env_off)
-                ImGui::TextDisabled("Temporal AA disabled by RSR_TAA=0");
+                ImGui::TextDisabled("Temporal AA is turned off by RSR_TAA=0");
             else if (s.canvas && s.effects.temporal_aa && !s.canvas->temporal_error().empty())
-                ImGui::TextDisabled("Temporal AA unavailable: %s", s.canvas->temporal_error().c_str());
+                ImGui::TextDisabled("Temporal AA cannot be used: %s", s.canvas->temporal_error().c_str());
         }
         ui::label("Grid spacing");
         if (ImGui::BeginCombo("##grid-size", std::to_string(int(s.grid)).c_str()))
@@ -2714,38 +2715,37 @@ void view_panel(State &s, ID3D11Device *device)
     if (open("Shading", true))
     {
         ImGui::Checkbox("Lighting only", &s.effects.lighting_only);
-        ImGui::Checkbox("Albedo only", &s.effects.albedo_only);
-        ImGui::Checkbox("Game shaders (native)", &s.effects.native_shaders);
+        ImGui::Checkbox("Colors only", &s.effects.albedo_only);
+        ImGui::Checkbox("Game shaders", &s.effects.native_shaders);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Run each material's original Apex pixel shader unchanged");
+            ImGui::SetTooltip("Draws each material with its own shader from the game");
         ImGui::Checkbox("3D skybox", &s.effects.projected_sky);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
-                "Draw props at the sky_camera origin (vistas) as the projected 3D skybox behind the world");
+                "Draws the sky scene behind the map, as in game");
         if (s.effects.native_shaders)
         {
             ImGui::Indent();
-            ImGui::Checkbox("Prop light probes", &s.effects.probe_lighting);
+            ImGui::Checkbox("Light probes on props", &s.effects.probe_lighting);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Per-prop baked light-probe lighting (CBufModelInstance) for game-shaded props");
-            ImGui::Checkbox("Vertex displacement", &s.effects.vertex_displacement);
+                ImGui::SetTooltip("Lights props with the baked light probes of the map");
+            ImGui::Checkbox("Moving leaves and cloth", &s.effects.vertex_displacement);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Animate foliage/cloth with each material's game vertex displacement");
+                ImGui::SetTooltip("Moves them as the material does in game");
             ImGui::Checkbox("Fog", &s.effects.fog);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip(
-                    "Game height fog from env_fog_controller (world) and sky_camera (3D skybox), applied by the game "
-                    "shaders");
+                    "Shows the fog of the map: env_fog_controller for the world, sky_camera for the sky");
             ImGui::Unindent();
         }
-        ImGui::Checkbox("Point and spot preview", &s.effects.point_lights);
+        ImGui::Checkbox("Point and spot lights", &s.effects.point_lights);
         if (s.effects.point_lights)
         {
             const auto total = s.geometry().lights.size();
             if (total > viewport_light_limit)
-                ImGui::TextDisabled("%u nearest of %zu lights (selected first)", viewport_light_limit, total);
+                ImGui::TextDisabled("The %u nearest of %zu lights, selected ones first", viewport_light_limit, total);
             else
-                ImGui::TextDisabled("%zu local lights", total);
+                ImGui::TextDisabled("%zu lights", total);
         }
         if (!s.geometry().lightmap_path.empty())
         {
@@ -2759,19 +2759,19 @@ void view_panel(State &s, ID3D11Device *device)
         }
         if (const auto &map_light = s.geometry().map_light; map_light.valid)
         {
-            ImGui::Checkbox("Map lighting (light_environment)", &s.effects.map_lighting);
+            ImGui::Checkbox("Map sun and sky light", &s.effects.map_lighting);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s\nOff: editor default studio lighting.", map_light.summary.c_str());
+                ImGui::SetTooltip("%s\nOff uses plain editor light.", map_light.summary.c_str());
             if (s.effects.map_lighting)
             {
                 ImGui::Checkbox("Map sun shadows", &s.effects.map_sun_shadows);
-                ImGui::Checkbox("Vertex colour tint", &s.effects.vertex_tint);
+                ImGui::Checkbox("Vertex color tint", &s.effects.vertex_tint);
                 ui::label("Map exposure");
                 ImGui::SliderFloat("##map-exposure", &s.effects.map_exposure, .1f, 4.f, "%.2f",
                                    ImGuiSliderFlags_Logarithmic);
             }
         }
-        ImGui::Checkbox("Live sunlight shadows (GPU)", &s.effects.studio_shadows);
+        ImGui::Checkbox("Live sun shadows", &s.effects.studio_shadows);
         if (s.effects.studio_shadows)
         {
             int resolution = int(s.effects.shadow_resolution);
@@ -2781,27 +2781,27 @@ void view_panel(State &s, ID3D11Device *device)
                     1u << unsigned(std::clamp(int(std::round(std::log2(double(resolution)))), 8, 12));
             ui::label("Shadow updates per second");
             ImGui::SliderFloat("##shadow-updates", &s.effects.shadow_update_hz, 1, 120, "%.0f");
-            ui::label("Shadow range", "Half-range in world units");
+            ui::label("Shadow range", "How far from the center of the view shadows reach, in units");
             ImGui::SliderFloat("##studio-shadow-range", &s.effects.shadow_extent, 128, 8192, "%.0f");
             (void)0;
             if (s.canvas)
             {
                 if (auto *shadow = s.canvas->studio_shadow_status())
-                    ImGui::TextDisabled("%u px  %zu casters  %s", shadow->resolution, shadow->draw_calls,
+                    ImGui::TextDisabled("%u px, %zu objects, %s", shadow->resolution, shadow->draw_calls,
                                         shadow->cache_hit ? "cached" : "updated");
                 if (!s.canvas->studio_shadow_error().empty())
-                    ImGui::TextWrapped("Shadows unavailable: %s", s.canvas->studio_shadow_error().c_str());
+                    ImGui::TextWrapped("Shadows cannot be shown: %s", s.canvas->studio_shadow_error().c_str());
             }
         }
-        ImGui::Checkbox("Light influence guides", &s.light_guides);
+        ImGui::Checkbox("Show the reach of lights", &s.light_guides);
         if (s.light_guides)
         {
             ImGui::Checkbox("Selected lights only", &s.light_guides_selected_only);
-            ui::label("Guide contribution threshold");
+            ui::label("Smallest brightness shown");
             ImGui::SliderFloat("##light-guide-threshold", &s.light_guide_threshold, .01f, .25f, "%.2f");
             (void)0;
         }
-        ImGui::Checkbox("Show reflection capture point", &s.reflection_capture_guide);
+        ImGui::Checkbox("Show where the cubemap is captured", &s.reflection_capture_guide);
         ImGui::Checkbox("Bloom", &s.effects.bloom);
         if (s.effects.bloom)
         {
@@ -2832,19 +2832,20 @@ void view_panel(State &s, ID3D11Device *device)
         ui::label("New brush size");
         ImGui::DragFloat("##brush-size", &s.cube, 16, 16, 8192, "%.0f units");
         ImGui::TextWrapped(
-            "Hold RMB + WASD to fly. Q up / E down. Shift boosts. F frames selection, Home frames the whole map.");
+            "Hold the right mouse button and use WASD to fly, Q and E for up and down, Shift to go faster. F frames the "
+            "selection, Home the whole map.");
     }
     if (open("Text"))
     {
         text_settings();
     }
     if ((!s.geometry().asset_warnings.empty() || s.geometry().omitted_lights || s.geometry().invalid_lights) &&
-        ui::section("Preview diagnostics", ui::build, false))
+        ui::section("Problems in the 3D view", ui::build, false))
     {
         if (s.geometry().omitted_lights)
-            ImGui::TextWrapped("%zu lights exceed the viewport limit.", s.geometry().omitted_lights);
+            ImGui::TextWrapped("%zu lights are not shown here. The build uses all of them.", s.geometry().omitted_lights);
         if (s.geometry().invalid_lights)
-            ImGui::TextWrapped("%zu invalid light definitions ignored.", s.geometry().invalid_lights);
+            ImGui::TextWrapped("%zu lights have wrong values and are not shown. Check their color, brightness and distance.", s.geometry().invalid_lights);
         for (const auto &warning : s.geometry().asset_warnings)
             ImGui::TextWrapped("%s", warning.c_str());
     }
@@ -2902,20 +2903,20 @@ bool place_model_batch(State &s, std::string_view model, std::span<const Vec3> p
     if (model.empty() || model.size() > 4095 || model.find(char(0)) != std::string_view::npos ||
         std::any_of(model.begin(), model.end(), [](unsigned char c) { return c < 32; }))
     {
-        s.status = "Invalid model placement path.";
+        s.status = "This model has a name that cannot be placed.";
         return false;
     }
     for (auto position : positions)
         for (double value : {position.x, position.y, position.z})
             if (!std::isfinite(value))
             {
-                s.status = "Model placement has non-finite coordinates.";
+                s.status = "This place is outside the map.";
                 return false;
             }
     auto document = s.editor.document();
     if (document.next_id > max_object_id || positions.size() > max_next_id - document.next_id)
     {
-        s.status = "Object ID limit reached.";
+        s.status = "The map has no free object numbers left.";
         return false;
     }
     std::vector<ObjectId> ids;
@@ -3009,7 +3010,7 @@ void use_browser_asset(State &s, const MapAssetSelection &asset, const PickResul
 {
     if (s.terrain_stroke || s.live_paint_transaction || s.authoring_drag || s.drag_axis >= 0)
     {
-        s.status = "Finish the current edit before placing an asset.";
+        s.status = "Finish what you are drawing or moving first.";
         return;
     }
     const auto &path = asset.authoring_path;
@@ -3032,14 +3033,14 @@ void use_browser_asset(State &s, const MapAssetSelection &asset, const PickResul
         {
             if (!target->id)
             {
-                s.status = "Drop a particle onto a world surface.";
+                s.status = "Drop the particle on a surface of the map.";
                 return;
             }
             committed = redo_box::particle(s, target->position + target->normal * .25, id, error);
         }
         else
         {
-            s.status = "Particle selected. Click a surface to place its emitter.";
+            s.status = "Particle chosen. Click a surface to place it.";
             return;
         }
     }
@@ -3051,7 +3052,7 @@ void use_browser_asset(State &s, const MapAssetSelection &asset, const PickResul
         {
             if (!target->id)
             {
-                s.status = "Drop a decal onto a world surface.";
+                s.status = "Drop the decal on a surface of the map.";
                 return;
             }
             s.authoring_normal = target->normal;
@@ -3059,8 +3060,7 @@ void use_browser_asset(State &s, const MapAssetSelection &asset, const PickResul
         }
         else
         {
-            s.status = "Decal material selected. Click a surface to place it; native shader compatibility requires "
-                       "validation.";
+            s.status = "Decal chosen. Click a surface to place it.";
             return;
         }
     }
@@ -3069,12 +3069,12 @@ void use_browser_asset(State &s, const MapAssetSelection &asset, const PickResul
         s.material = path;
         if (!target)
         {
-            s.status = "Material selected. Paint a face or apply it to selected geometry.";
+            s.status = "Material chosen. Drop it on a face, or select brushes and click Apply to selection.";
             return;
         }
         if (!target->brush_face())
         {
-            s.status = "Drop materials onto a brush face. Use the Surface pane for other geometry.";
+            s.status = "Drop the material on a brush face. For terrain, select it and click Apply to selection.";
             return;
         }
         committed = s.editor.assign_face_material({target->id, target->face_index}, path, s.editor.revision(), error);
@@ -3084,7 +3084,7 @@ void use_browser_asset(State &s, const MapAssetSelection &asset, const PickResul
         if (id)
             s.editor.select(id);
         changed(s);
-        s.status = "Asset applied: " + path;
+        s.status = "Applied: " + path;
     }
     else
         s.status = error.empty() ? "The target already uses this material." : error;

@@ -275,7 +275,7 @@ void test_map_water_document()
     assert_unchanged();
     need(!edit_water_volume(editing, editable, {{0, 0, -32}, {128, 128, 0}}, "author/water", original_revision + 1,
                             error) &&
-             error.find("stale") != std::string::npos,
+             error.find("changed since") != std::string::npos,
          "Stale water edit accepted");
     assert_unchanged();
     need(!edit_water_volume(editing, editable, {{200, 0, -32}, {320, 128, 0}}, "author/water", original_revision,

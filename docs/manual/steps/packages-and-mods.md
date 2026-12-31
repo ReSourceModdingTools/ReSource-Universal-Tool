@@ -21,6 +21,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReDeploy: conflicts between mods](#redeploy-conflicts-between-mods)
 - [ReDeploy: undo with history](#redeploy-undo-with-history)
 - [ReDeploy: install and undo plugins](#redeploy-install-and-undo-plugins)
+- [ReDeploy: build and set up plugins](#redeploy-build-and-set-up-plugins)
 
 ## RePackage: build your first package
 
@@ -207,16 +208,25 @@ How backups and Roll back work.
 2. **Roll it back.** Click Roll back. Roll back undoes 1 change. ReDeploy refuses if the files have changed again since then, so that newer work is not lost. In that case, undo the newer change first.
 3. **After the undo.** The change now says Rolled back. The undo is a change too, so it is also in the list.
 4. **If something goes wrong.** Messages appear at the top of the right side, and Dismiss closes them. The usual cause is that the game is still running. Close it and try again.
-5. **Install a mod.** Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts a mod folder, or an export folder that contains a mods folder. You can also drop the folder on this page. ReDeploy first shows which files would change. Nothing is written until you press Install.
+5. **Install a mod.** Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts a mod folder, or an export folder that contains a mods folder. For a downloaded .zip press Plugin or .zip file. You can also drop a folder or a .zip on this page. ReDeploy shows the mods in a .zip one after another. It first shows which files would change. Nothing is written until you press Install.
 
 ## ReDeploy: install and undo plugins
 
 How plugins are installed, what is refused and how Roll back works.
 
-1. **Install a plugin.** Press Add, then Plugin file at the end of the list. It asks for 1 or more DLL files and adds them to the end of the load order. You can also drop them on this page. If a plugin needs another one, install the needed one first.
+1. **Install a plugin.** Press Add, then Plugin or .zip file at the end of the list. It asks for 1 or more DLL files, or a .zip with them, and adds them to the end of the load order. You can also drop them on this page. If a plugin needs another one, install the needed one first.
 2. **The checks.** Before anything is written, ReDeploy checks that the file is a 64-bit Windows DLL and has the parts this game expects from a plugin. If not, the reason is shown and nothing changes.
 3. **Updating a plugin.** Installing a DLL whose name is already installed replaces the old file. ReDeploy keeps the replaced file and puts it back if you remove the plugin later.
 4. **Make a change.** Select a plugin and click Remove.
 5. **Roll it back.** Click Roll back. Roll back undoes 1 change. ReDeploy refuses if the files have changed again since then, so that newer work is not lost. In that case, undo the newer change first.
 6. **After the undo.** The change now says Rolled back. The undo is a change too, so it is also in the list.
 7. **If something goes wrong.** Messages appear at the top of the right side, and Dismiss closes them. The usual cause is that the game is still running. Close it and try again.
+
+## ReDeploy: build and set up plugins
+
+For the plugins whose source comes with RUT, such as ReSource Graphics Debug and ReSource CPU Debug.
+
+1. **Build.** Press Add. A plugin that is not built yet has Build beside it. Building needs the source of the game's SDK and Microsoft's C++ compiler. If RUT cannot find one of them, the message has a button to choose the folder.
+2. **Install.** Once it is built, the same line has Install. Close the game first.
+3. **Build again.** Select the installed plugin and press Build again. When RUT has another build than the game, "Install RUT's build" puts it into the game.
+4. **Settings.** Select the plugin. Its settings are under its details, and each change is saved at once. If there are none yet, start the game once with the plugin. The game reads the settings when it starts, so change them while the game is closed.

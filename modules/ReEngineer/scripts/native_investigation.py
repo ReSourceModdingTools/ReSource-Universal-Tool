@@ -40,7 +40,7 @@ def ghidra_home(requested=None):
     for candidate in candidates:
         if (candidate / 'Ghidra/application.properties').is_file():
             return candidate.resolve()
-    raise ValueError('No local Ghidra installation found; provide --ghidra-home')
+    raise ValueError('Ghidra was not found on this computer. Choose its folder in Analysis setup (--ghidra-home).')
 
 
 def inputs(paths, output):
@@ -133,9 +133,15 @@ def recover(store, binary, run_root, queue, service, addresses, timeout, deadlin
             raise RuntimeError(error.read_text())
         if service.done():
             service.result()
-            raise RuntimeError('Analysis service stopped during recovery')
+            raise RuntimeError(
+                'Ghidra stopped while it was decompiling. '
+                'Run the analysis again: finished functions are kept.'
+            )
         if cancel.exists() or time.perf_counter() - began > deadline:
-            raise RuntimeError('Cancelled or deadline reached')
+            raise RuntimeError(
+                'Stopped: the analysis was cancelled or its time limit was reached. '
+                'Finished functions are kept.'
+            )
         time.sleep(0.2)
     drain()
     summary = json.loads((destination / 'export/summary.json').read_text())
@@ -159,7 +165,7 @@ def run(options):
     (Path(options.out) / 'CANCEL').unlink(missing_ok=True)
     items = inputs(options.input, options.out)
     if not items:
-        raise ValueError('No input artifacts found')
+        raise ValueError('The target holds no file to analyze. Choose a program file or a folder with program files.')
     total, available = resources.memory()
     cpu = resources.cpu_budget()
     room = min(total // 2, available * 3 // 4) // 1024**2
@@ -289,7 +295,7 @@ def _run(options, items, grant, desired):
                 return
             profile = json.loads(Path(options.type_profile).read_text()) if options.type_profile else None
             if profile and profile.get('binarySha256') != binary:
-                raise ValueError('Type profile belongs to another artifact')
+                raise ValueError('The type profile was made for another program file')
             profile_key = n.digest(options.type_profile) if options.type_profile else 'untyped'
             config = n.digest(home / 'Ghidra/application.properties') + ':' + profile_key
             cached = store.cached(binary)
@@ -376,7 +382,10 @@ def _run(options, items, grant, desired):
                         raise TimeoutError('Investigation deadline reached')
                     if service.done():
                         service.result()
-                        raise RuntimeError('Analysis service stopped before completing the request')
+                        raise RuntimeError(
+                            'Ghidra stopped before it finished this file. '
+                            'Run the analysis again: finished functions are kept.'
+                        )
                     time.sleep(0.2)
 
             wait_for(lambda: (queue / 'READY').exists())

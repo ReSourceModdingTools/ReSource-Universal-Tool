@@ -229,9 +229,9 @@ bool generate_vegetation_scatter(std::span<const ScatterSurfaceTriangle> surface
             staged.eligible_triangles += eligible;
         }
         if (!capacity)
-            staged.warnings.push_back("Scatter requested no placements.");
+            staged.warnings.push_back("These settings place nothing. Raise Density.");
         else if (pieces.empty())
-            staged.warnings.push_back("No surface meets the brush bounds and slope limit.");
+            staged.warnings.push_back("No surface here is flat enough. Raise Max slope or paint elsewhere.");
         else
         {
             std::unordered_map<Cell, std::vector<Vec3>, CellHash> grid;
@@ -320,11 +320,10 @@ bool generate_vegetation_scatter(std::span<const ScatterSurfaceTriangle> surface
             }
             if (proximity_exhausted)
                 staged.warnings.push_back(
-                    "Scatter proximity-work limit reached; reduce local density or spacing and try another stroke.");
+                    "Too many props close together. Lower Density, then paint again.");
             if (staged.placements.size() < capacity)
                 staged.warnings.push_back(
-                    "Scatter stopped before filling the requested count because of brush coverage, spacing or the "
-                    "bounded attempt limit.");
+                    "Not everything fits here. Lower Spacing or paint a larger area.");
         }
         output = std::move(staged);
         return true;

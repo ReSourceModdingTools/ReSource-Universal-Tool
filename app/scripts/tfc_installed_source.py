@@ -9,6 +9,12 @@ from tempfile import TemporaryDirectory
 from modules.RePort.porting.research_argv import command
 
 
+def map_names(source_game):
+    """The multiplayer maps that have a client archive."""
+    found = (re.search(r'client_(mp_\w+)\.bsp\.pak000_dir\.vpk$', p.name.casefold()) for p in Path(source_game, 'vpk').glob('*_dir.vpk'))
+    return sorted({m[1] for m in found if m} - {'mp_common'})
+
+
 def source_vpks(source_game, map_name, *, include_frontend=False):
     """Return client map and shared model providers in lookup order."""
     if not re.fullmatch(r'[a-zA-Z0-9_]{1,64}', map_name):

@@ -145,7 +145,8 @@ bool close_when_saved(HWND owner, std::function<CloseAnswer()> poll);
 bool close_later(HWND owner, std::function<CloseAnswer()> poll); // the same for a window that asks by itself
 using J = rapidjson::Document;
 using V = rapidjson::Value;
-// Workspace IDs also appear in saved manifests. Keep them independent of the catalog length.
+// Workspace IDs also appear in saved manifests. Keep them independent of the catalog length. 15 was the Systems page,
+// removed on 2026-12-31; its number stays free.
 enum WorkspacePage : int
 {
     PortingPage = 0,
@@ -163,7 +164,6 @@ enum WorkspacePage : int
     NativeAnalysisPage = 12,
     AudioPage = 13,
     MapEditorPage = 14,
-    GameSystemsPage = 15,
     EfctEditorPage = 16,
     HomePage = 17,
     RePaintPage = 18,
@@ -190,6 +190,8 @@ constexpr std::uint32_t shell_pin_bits(std::initializer_list<ui::Module> modules
 }
 const char *shell_module_brand(ui::Module m);
 int shell_module_by_brand(std::string_view brand);
+bool page_exists(int page);
+bool project_tool_module(std::string_view tool, ui::Module &out); // universal_reengineer.cpp
 std::uint32_t shell_legacy_pins(const rapidjson::Value &shell);
 
 struct State
@@ -237,37 +239,10 @@ struct State
     std::map<int, std::vector<std::string>> dropped;
     std::map<int, int> preparedSelection;
     std::set<std::string> portConvertedPaths;
-    struct SystemsRun
-    {
-        std::string id, extra;
-        std::map<std::string, std::string> fields;
-        bool operator==(const SystemsRun &) const = default;
-    };
     bool jobLogOpen = false;  // log of the jobs below the page, in every module
     float jobLogHeight = .4f; // part of the window
-    bool systemsSelected = false, systemsLog = true;
-    int systemsTab = 0;
-    struct SystemsEvent
-    {
-        std::string time, id, message;
-        int code;
-    };
-    std::deque<SystemsEvent> systemsEvents;
-    std::map<std::string, std::string> systemsOutput;
-    // The UI owns activeSystem until the worker joins. Output is protected by mutex.
-    void append_system_output(const std::string &chunk)
-    {
-        if (!activeSystem)
-            return;
-        auto &log = systemsOutput[activeSystem->id.substr(0, activeSystem->id.find('/'))];
-        log += chunk;
-        if (log.size() > 4 * 1024 * 1024)
-            log.erase(0, log.size() - 2 * 1024 * 1024);
-    }
-    std::optional<SystemsRun> activeSystem;
-    std::map<std::string, std::pair<SystemsRun, int>> systemResults;
     // 1 queued command, for the page that asked for it. The other members are valid once state is Finished; a run
-    // whose job is cancelled or gone from the queue while it is still Waiting never starts.
+    // cancelled before its turn never starts and finishes with job_queue::kCancelled.
     struct JobRun
     {
         enum
@@ -293,7 +268,6 @@ struct State
         bool looks = false; // reads or checks its input and makes nothing
         std::string projectFile;
         std::shared_future<void> settings; // the save the command waits for before it starts
-        std::optional<SystemsRun> system;
         std::shared_ptr<JobRun> run;
     };
     std::shared_future<void> settingsSave; // the last save of the settings file, until it has ended

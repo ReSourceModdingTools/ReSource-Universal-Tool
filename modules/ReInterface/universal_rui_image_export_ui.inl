@@ -1,17 +1,67 @@
 // Export widget images as independent Season 3 HUD widgets backed by one UIMG atlas.
-std::string export_rui_native_image(const fs::path &input, const fs::path &parent)
+constexpr std::string_view kRuiOwnPicture = "rui/resource/images/";
+
+// The picture under its name in the game, which follows from its pixels.
+AtlasImage rui_own_picture(const fs::path &file)
 {
-    auto images = load_atlas_images({input});
+    auto images = load_atlas_images({file});
     if (images.size() != 1)
-        throw Error("Select an image with one 2D plane.");
-    auto pixels = sha256_hex(images.front().rgba);
-    const auto tag =
-        std::to_string(images.front().width) + "x" + std::to_string(images.front().height) + "_" + pixels.substr(0, 20);
-    const auto imagePath = "rui/resource/images/" + tag;
-    const auto atlasName = "rui_image_" + tag;
-    images.front().name = imagePath;
-    export_atlas(create_atlas(std::move(images)), parent / path_utf8(atlasName), atlasName);
-    return imagePath;
+        throw Error("This is not a flat picture. Choose another one.");
+    auto &image = images.front();
+    image.name = std::string(kRuiOwnPicture) + std::to_string(image.width) + "x" + std::to_string(image.height) + "_" +
+                 sha256_hex(image.rgba).substr(0, 20);
+    return std::move(image);
+}
+std::string rui_own_picture_package(const std::string &name)
+{
+    return "rui_image_" + name.substr(name.rfind('/') + 1);
+}
+bool rui_uses_picture(const J &project, const std::string &name)
+{
+    if (project.HasMember("image_defaults") && project["image_defaults"].IsObject())
+        for (auto row = project["image_defaults"].MemberBegin(); row != project["image_defaults"].MemberEnd(); ++row)
+            if (row->value.IsString() && name == row->value.GetString())
+                return true;
+    return false;
+}
+/* "own_pictures" of a project: the name in the game and the file, which is the picture itself until the project is
+   saved and its package afterwards. Packs the pictures in use into `folder`, or takes their packages along. */
+void pack_rui_own_pictures(J &project, const fs::path &from, const fs::path &folder)
+{
+    if (!project.HasMember("own_pictures"))
+        return;
+    auto &alloc = project.GetAllocator();
+    V packed(rapidjson::kObjectType);
+    for (auto row = project["own_pictures"].MemberBegin(); row != project["own_pictures"].MemberEnd(); ++row)
+    {
+        const std::string name = row->name.GetString();
+        if (!rui_uses_picture(project, name))
+            continue;
+        const auto file = from / path_utf8(row->value.GetString());
+        std::error_code error;
+        if (!fs::is_regular_file(file, error))
+            throw Error("Your picture " + path_text(file, false) + " is missing. Choose it again.");
+        const auto stem = rui_own_picture_package(name);
+        const auto package = folder / path_utf8(stem + ".rpak");
+        if (lower(path_text(file.extension())) == ".rpak")
+            fs::copy_file(file, package);
+        else
+        {
+            auto image = rui_own_picture(file);
+            image.name = name;
+            std::vector<AtlasImage> images;
+            images.push_back(std::move(image));
+            const auto work = folder / path_utf8(stem);
+            export_atlas(create_atlas(std::move(images)), work, stem);
+            pack_manifest(work / "build.json", pack_tool());
+            fs::rename(work / "packed" / package.filename(), package);
+            fs::remove_all(work, error);
+        }
+        packed.AddMember(V(name.c_str(), alloc), V((stem + ".rpak").c_str(), alloc), alloc);
+    }
+    project.RemoveMember("own_pictures");
+    if (!packed.ObjectEmpty())
+        project.AddMember("own_pictures", packed, alloc);
 }
 
 struct RuiHudImage
@@ -76,7 +126,7 @@ std::string export_rui_hud_images(const fs::path &parent, const std::string &pro
             key->second = "rui/resource/" + stem + "/image_" + std::to_string(images.size() + 1);
             auto decoded = load_atlas_images({key->first});
             if (decoded.size() != 1)
-                throw Error("RUI export requires a single 2D image plane per file.");
+                throw Error("A file holds more than a flat picture. Choose another one.");
             decoded.front().name = key->second;
             images.push_back(std::move(decoded.front()));
         }

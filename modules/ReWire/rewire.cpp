@@ -234,7 +234,8 @@ void save(Document &d)
             const auto n = decode(d.text, i, value);
             if (!n || value > 0xFF)
                 throw std::runtime_error(name_of(d.path) +
-                                         " is a single byte file and now holds a character it cannot store");
+                                         " cannot store 1 of the characters you typed. Use plain letters, or save "
+                                         "the file as UTF-8 in another editor");
             out += char(static_cast<unsigned char>(value));
             i += n;
             continue;
@@ -262,7 +263,8 @@ void save(Document &d)
     {
         std::error_code ec;
         fs::remove(temporary, ec);
-        throw std::runtime_error("Cannot replace " + name_of(d.path) + "; it may be read only or in use");
+        throw std::runtime_error("Cannot replace " + name_of(d.path) + ". It may be read only, or open in "
+                                                                     "another program");
     }
     std::error_code ec;
     d.written = fs::last_write_time(d.path, ec);

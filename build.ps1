@@ -341,6 +341,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Command catalog generation failed.' }
 if ($SelfTest) {
     & python -B (Join-Path $PSScriptRoot 'tests/dialog_calls_tests.py')
     if ($LASTEXITCODE -ne 0) { throw 'A Windows dialog is opened outside foundation/dialogs.hpp.' }
+    & python -B (Join-Path $PSScriptRoot 'tests/catalog_places_tests.py')
+    if ($LASTEXITCODE -ne 0) { throw 'A command of the catalog has no place in a module (app/scripts/catalog_places.json).' }
     & python -B (Join-Path $PSScriptRoot 'tests/package_edit_tests.py') (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Changing a finished package failed its test.' }
     & python -B (Join-Path $PSScriptRoot 'tests/package_save_tests.py') $OutputExe (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')

@@ -25,7 +25,7 @@ BackgroundLoading background_loading(const State &s)
     };
     const auto geometry_revision = map_assets_geometry_revision();
     if (s.vpk_job.valid() || !s.pending_vpk.empty())
-        add("Map file", "Extracting the map from its VPK", s.vpk_job_request);
+        add("Map file", "Unpacking the map", s.vpk_job_request);
     const auto &host = map_editor_host_load;
     if (host.loading)
         add("Packages",
@@ -94,7 +94,7 @@ BackgroundLoading background_loading(const State &s)
     {
         // Residency work on a scene that is already drawn; it recurs whenever the camera moves.
         out.streaming = out.stages.empty();
-        add("GPU uploads", "Uploading to the GPU", s.geometry_generation);
+        add("GPU uploads", "Sending the map to the graphics card", s.geometry_generation);
     }
     if (s.sky_canvas && s.sky_canvas->props_pending())
     {
@@ -109,7 +109,7 @@ BackgroundLoading background_loading(const State &s)
         if (left || (loading_screen.armed && !::rsr::tex_stream::settled()))
         {
             out.streaming |= out.stages.empty();
-            add("Textures", "Streaming textures" + (left ? ", " + compact(left) + " left" : std::string()),
+            add("Textures", "Loading textures" + (left ? ", " + compact(left) + " left" : std::string()),
                 mix(mix(ts.resident_bytes, ts.pending), ts.in_flight), -1, left);
         }
     }
@@ -625,9 +625,9 @@ void draw_loading_screen(const State &s, ID3D11Device *device)
     ui::text_fit(draw, {p0.x + margin, top}, p1.x - margin, fade(240, 240, 240, 1), ls.title.c_str());
     ImGui::PopFont();
     const bool stalled = ls.fade_start < 0 && !ls.stalled.empty();
-    const std::string stage = stalled        ? ls.stalled + " stopped progressing"
+    const std::string stage = stalled        ? ls.stalled + " is taking long"
                               : bg.active    ? bg.text
-                              : ls.fade_start < 0 ? "Warming up the view"
+                              : ls.fade_start < 0 ? "Preparing the view"
                                                   : "Ready";
     const ImVec2 stage_pos{p0.x + margin, top + title_size + line * .3f};
     ui::text_fit(draw, stage_pos, p1.x - margin, fade(200, 205, 210, 1), stage.c_str());

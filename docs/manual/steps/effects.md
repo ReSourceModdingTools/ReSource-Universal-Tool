@@ -93,7 +93,7 @@ Where a particle's picture comes from and how to load real ones.
 6. **Add RPak.** Add RPak asks for a package file and loads it for viewing. The file is only read. If you added none here and ReSearch already has packages open, ReIgnite uses those. You do not need to click anything now.
 7. **Auto-load common.rpak.** Many effects use materials from common.rpak, a package that comes with the game. With this on, ReIgnite loads it for you when it can find the game folder. Without the game there is nothing to load.
 8. **Clear.** Clear removes the packages you added here from the list. The files stay on your disk.
-9. **Open an effect from a package.** In the File menu, Open from loaded packages lists every effect in the loaded packages. Search by name, select one and click Open. Add to current document puts it beside the effect you have open.
+9. **Open an effect from a package.** In the File menu, Open from loaded packages lists every effect in the loaded packages. Search by name, select one and click Open. Add to current document puts it beside the effect you have open. Open PCF of TF|2 converts particle files of Titanfall 2 to a new RPAK and opens it.
 
 ## Judge it in the preview
 

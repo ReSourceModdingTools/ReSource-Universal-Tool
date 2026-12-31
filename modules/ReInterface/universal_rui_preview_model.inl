@@ -1,5 +1,10 @@
 namespace native_rui_preview
 {
+// A project whose parts disagree cannot be drawn or saved. What names the first part that does not fit.
+inline std::string rui_damaged(const char *what)
+{
+    return "The saved data of this RUI does not fit together (" + std::string(what) + "). Decompile the RUI again.";
+}
 
 enum class TransformOp : unsigned
 {
@@ -139,11 +144,11 @@ void add_preview_words(Layout &layout, const V *values)
 void preview_words(Bytes &sectionBytes, unsigned offset, const V &words)
 {
     if (!words.IsArray() || offset > sectionBytes.size() || words.Size() > (sectionBytes.size() - offset) / 2)
-        throw Error("Native RUI word edit exceeds its section.");
+        throw Error(rui_damaged("a changed value lies outside its part"));
     for (const auto &word : words.GetArray())
     {
         if (!word.IsUint() || word.GetUint() > 0xffff)
-            throw Error("Invalid native RUI word edit.");
+            throw Error(rui_damaged("a changed value"));
         const auto value = word.GetUint();
         sectionBytes[offset++] = static_cast<std::uint8_t>(value);
         sectionBytes[offset++] = static_cast<std::uint8_t>(value >> 8);
@@ -194,7 +199,7 @@ Layout load(const V &manifest, const std::string &path)
     const auto *report = field(manifest, "render_jobs");
     const auto *sections = field(manifest, "sections");
     if (!layout || !counts || !report || !sections)
-        throw Error("Incomplete native RUI project");
+        throw Error(rui_damaged("a part is missing"));
     const auto *version = field(manifest, "native_version");
     result.retail = version && version->IsInt() && version->GetInt() == 30;
     result.width = dimension(*layout, "width");
@@ -202,7 +207,7 @@ Layout load(const V &manifest, const std::string &path)
     result.instanceSize = number(*counts, "instance_bytes");
     result.defaultsSize = number(*counts, "defaults_bytes");
     if (result.instanceSize > UINT16_MAX || result.defaultsSize > result.instanceSize)
-        throw Error("Invalid native RUI instance size");
+        throw Error(rui_damaged("the size of the values"));
 
     add_preview_scalars(result, field(manifest, "preview_scalars"));
 
@@ -213,14 +218,14 @@ Layout load(const V &manifest, const std::string &path)
     result.styles = section(*sections, "styles", path);
     result.renderJobs = section(*sections, "render_jobs", path);
     if (result.defaultsSize > result.defaults.size())
-        throw Error("Truncated native RUI default values");
+        throw Error(rui_damaged("the default values"));
     if (const auto *styles = field(*layout, "style_words"); styles && styles->IsArray())
     {
         const unsigned styleSize = result.retail ? 52 : 68;
         for (unsigned i = 0; i < styles->Size(); ++i)
         {
             if (!(*styles)[i].IsArray() || (*styles)[i].Size() != styleSize / 2)
-                throw Error("Invalid native RUI style length.");
+                throw Error(rui_damaged("a style"));
             preview_words(result.styles, i * styleSize, (*styles)[i]);
         }
     }
@@ -233,7 +238,7 @@ Layout load(const V &manifest, const std::string &path)
             const auto *rows = field(group, "operands");
             if (code >= transformWords.size() || !rows || !rows->IsArray() ||
                 (code == 0 ? !rows->Empty() : rows->Empty() || rows->Size() > 255))
-                throw Error("Invalid native transform group.");
+                throw Error(rui_damaged("a transform group"));
             result.transforms.push_back(static_cast<std::uint8_t>(code));
             if (!code)
                 continue;
@@ -242,14 +247,14 @@ Layout load(const V &manifest, const std::string &path)
             {
                 if (!operands.IsArray() ||
                     operands.Size() != transformWords[result.retail ? retailTransformOrder[code] : code])
-                    throw Error("Invalid native transform operand count.");
+                    throw Error(rui_damaged("the operands of a transform"));
                 const auto at = static_cast<unsigned>(result.transforms.size());
                 result.transforms.resize(at + operands.Size() * 2);
                 preview_words(result.transforms, at, operands);
             }
         }
         if (result.transforms.empty() || result.transforms.size() > 65535)
-            throw Error("Invalid native transform program size.");
+            throw Error(rui_damaged("the transform list"));
     }
     else if (const auto *edits = field(manifest, "transform_edits"); edits && edits->IsObject())
     {
@@ -258,14 +263,14 @@ Layout load(const V &manifest, const std::string &path)
         {
             const std::string key = edit->name.GetString();
             if (!transforms || !transforms->IsArray() || !edit->value.IsArray())
-                throw Error("Native RUI transform edits require decoded operands.");
+                throw Error(rui_damaged("the operands of a transform"));
             const auto match = std::find_if(transforms->Begin(), transforms->End(), [&](const V &row) {
                 const auto *words = field(row, "words");
                 return std::to_string(number(row, "offset")) == key && words && words->IsArray() &&
                        !words->Empty() && words->Size() == edit->value.Size();
             });
             if (match == transforms->End())
-                throw Error("Native RUI transform operand count differs.");
+                throw Error(rui_damaged("the operands of a transform"));
             preview_words(result.transforms, number(*match, "offset"), edit->value);
         }
     }
@@ -275,10 +280,10 @@ Layout load(const V &manifest, const std::string &path)
     const auto count = number(*counts, "jobs");
     if (count > UINT16_MAX || !records || !records->IsArray() || records->Size() != count || !valid ||
         !valid->IsBool() || !valid->GetBool())
-        throw Error("Invalid native RUI render-job table");
+        throw Error(rui_damaged("the list of render jobs"));
     const auto *editedJobs = field(*layout, "job_records");
     if (editedJobs && (!editedJobs->IsArray() || editedJobs->Size() != count))
-        throw Error("Native RUI draft changes the render job count.");
+        throw Error(rui_damaged("the number of render jobs"));
     const View raw{result.renderJobs};
     unsigned offset = 0;
     unsigned index = 0;
@@ -288,12 +293,12 @@ Layout load(const V &manifest, const std::string &path)
         const auto type = number(entry, "type");
         raw.require(offset, size);
         if (number(entry, "offset") != offset || size < 2 || raw.u16(offset) != type)
-            throw Error("Native RUI render-job table differs from its section file");
+            throw Error(rui_damaged("the list of render jobs"));
         if (editedJobs)
         {
             const auto &record = (*editedJobs)[index];
             if (!record.IsString() || record.GetStringLength() != size * 2)
-                throw Error("Native RUI draft changes a render job length.");
+                throw Error(rui_damaged("the length of a render job"));
             const auto *hex = record.GetString();
             for (unsigned i = 0; i < size; ++i)
             {
@@ -301,11 +306,11 @@ Layout load(const V &manifest, const std::string &path)
                 const auto *start = hex + i * 2;
                 const auto parsed = std::from_chars(start, start + 2, value, 16);
                 if (parsed.ec != std::errc{} || parsed.ptr != start + 2)
-                    throw Error("Invalid native render-job bytes.");
+                    throw Error(rui_damaged("the values of a render job"));
                 result.renderJobs[offset + i] = static_cast<std::uint8_t>(value);
             }
             if (raw.u16(offset) != type)
-                throw Error("Native RUI draft changes a render job type.");
+                throw Error(rui_damaged("the type of a render job"));
         }
         result.jobs.push_back({type, offset, size});
         offset += size;

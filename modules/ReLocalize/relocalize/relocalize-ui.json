@@ -122,7 +122,7 @@
     "duplicate_one": "1 duplicate key",
     "duplicate_many": "{n} duplicate keys",
     "references": "{n} references",
-    "codepoints": "{n} codepoints",
+    "characters": "{n} characters",
     "languages_title": "LANGUAGES, AGAINST {reference}",
     "every_glyph": "Every character is in {fonts}",
     "all_scope": "all",
@@ -278,7 +278,7 @@
       "color": "#75d39e",
       "color_blocked": "#e4b964",
       "scope": "{state}",
-      "text": "New file {name}, layout and encoding of the source kept, {encoding}"
+      "text": "New file {name}. It keeps the layout of the source."
     },
     {
       "id": "warning",
@@ -300,8 +300,8 @@
     }
   ],
   "output_states": {
-    "installable": "installable",
-    "not_installable": "not installable"
+    "installable": "game ready",
+    "not_installable": "not packable"
   },
   "icons": {
     "comment": "20 x 20 SVG path data from the approved mockup, drawn as strokes. Commands M L H V C Z (absolute or relative).",

@@ -46,12 +46,12 @@ class PreviewAudioSettings:
             tip(
                 ttk.Spinbox(body, from_=low, to=high, increment=1, textvariable=variable, width=9),
                 label,
-                help_text[key] + f' Enter {low}–{high} whole milliseconds, then Apply & Save.',
+                help_text[key] + f' Enter {low} to {high} whole milliseconds, then Apply & Save.',
             ).grid(row=row, column=1, sticky='ew', pady=6)
             tip(
-                ttk.Label(body, text=f'{low}–{high}', style='Meta.TLabel'),
+                ttk.Label(body, text=f'{low} to {high}', style='Meta.TLabel'),
                 label,
-                f'Allowed range: {low}–{high} whole milliseconds.',
+                f'Allowed range: {low} to {high} whole milliseconds.',
             ).grid(row=row, column=2, padx=(12, 0))
         self.explanation = tk.StringVar()
         self.message = tk.StringVar()

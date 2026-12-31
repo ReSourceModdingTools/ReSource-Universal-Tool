@@ -10,7 +10,7 @@ The Build button of New plugin in ReDeploy runs the same script.
 
 ## Install
 
-Press Add in ReDeploy, then Plugin file. Removing and undoing are there too. The SDK alone loads 1 plugin. More need
+Press Add in ReDeploy, then Plugin or .zip file. Removing and undoing are there too. The SDK alone loads 1 plugin. More need
 Plugin Loader, which ReDeploy installs.
 
 ## Files

@@ -13,7 +13,7 @@ constexpr const char *in_place = "Open Place from the tabs on the left, or from 
 constexpr const char *in_strip = "The tool strip is the column of buttons at the left edge of the 3D view.";
 constexpr const char *in_props = "Open Properties from the tabs on the right, or from the Window menu.";
 constexpr const char *in_content = "Open Content from the tabs on the left, or from the Window menu.";
-constexpr const char *in_build = "Open the Build tab next to Properties, or choose Testing options... in the Build menu.";
+constexpr const char *in_build = "Open the Build tab next to Properties, or choose Test settings... in the Build menu.";
 
 void begin(Tutorial &t)
 {
@@ -202,8 +202,8 @@ RSR_TUTORIAL("rebuild.create.presets", "rebuild", "Shapes, buildings and presets
              "gap between them. Preview shows the result in the view before anything is added.")
         .open("rebuild.create.show_presets", "shape").target("rebuild.editor.panel.place").focus("rebuild.editor.viewport").missing(in_place);
     map_step(t, "Add it to the map",
-             "Place brushes attaches the shape to your cursor so you can click a spot. Create at base centre adds it "
-             "at the position typed under Base centre.")
+             "Place brushes attaches the shape to your cursor so you can click a spot. Create at this position adds "
+             "it at the position typed under Position.")
         .open("rebuild.create.show_presets", "shape").target("rebuild.create.presets.place").focus("rebuild.editor.viewport")
         .action("Click Place brushes, then click in the view.").missing("Place brushes is below the settings of the shape, in Properties. Scroll down there.")
         .on_state("rebuild.create.brush_added").request("rebuild.create.add", "box");

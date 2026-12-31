@@ -313,41 +313,6 @@ std::string profile_choice_label(const std::string &value)
         return it->second;
     return {};
 }
-// Game executables a module recognises as a game root: its game profiles and the gameExecutables of its
-// modules/<module>/profiles/*.json (first entry is the root executable). Tool ids map to module folders (- to _).
-struct GameExecutable
-{
-    std::string game, executable;
-};
-std::vector<GameExecutable> module_game_executables(std::string module)
-{
-    std::replace(module.begin(), module.end(), '-', '_');
-    std::vector<GameExecutable> out;
-    for (const auto &g : game_profiles().games)
-        if (g.module == module && !g.executable.empty())
-            out.push_back({g.id, g.executable});
-    std::error_code ec;
-    std::vector<fs::path> files;
-    for (fs::directory_iterator it(rsr::tool_folder(fs::path(module).wstring()) / "profiles", ec), end; !ec && it != end;
-         it.increment(ec))
-        if (it->path().extension() == ".json")
-            files.push_back(it->path());
-    std::sort(files.begin(), files.end());
-    for (const auto &file : files)
-        try
-        {
-            J d;
-            auto text = read(file);
-            d.Parse(text.c_str(), text.size());
-            if (!d.HasParseError() && d.IsObject() && d.HasMember("gameExecutables") &&
-                d["gameExecutables"].IsArray() && !d["gameExecutables"].Empty() && d["gameExecutables"][0].IsString())
-                out.push_back({"", d["gameExecutables"][0].GetString()});
-        }
-        catch (const std::exception &)
-        {
-        }
-    return out;
-}
 std::wstring quote(const std::wstring &s)
 {
     std::wstring o = L"\"";
@@ -527,7 +492,6 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
         {
             std::scoped_lock lock(owner->mutex);
             owner->log += chunk;
-            owner->append_system_output(chunk);
             if (owner->log.size() > 16 * 1024 * 1024)
                 owner->log.erase(0, owner->log.size() - 8 * 1024 * 1024);
             {
@@ -660,6 +624,8 @@ void load(State &s)
         if (rsr::env_setting_w(L"RSR_GUI_CAPTURE_WORKSPACE", capture, 32) && capture[0] >= L'0' && capture[0] <= L'9')
         {
             s.page = std::clamp(int(wcstol(capture, nullptr, 10)), int(PortingPage), int(LastWorkspacePage));
+            if (!page_exists(s.page))
+                s.page = HomePage;
             if (const int tool = page_tool_index(s, s.page); tool >= 0)
                 s.tool = tool;
         }
@@ -793,13 +759,6 @@ void settings(State &s)
     save_settings(s);
     std::exchange(s.settingsSave, {}).get(); // the caller reports a failure
 }
-namespace systems
-{
-State::SystemsRun snapshot(State &, int, int);
-void event(State &, int);
-void finished(State &);
-void run(State &);
-}
 // The page a job is filed under: both RUI pages share 1.
 int job_page(int page)
 {
@@ -810,8 +769,6 @@ std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, 
     if (args.empty())
         return nullptr;
     State::QueuedJob job{std::move(args), job_page(s.page)};
-    if (job.page == GameSystemsPage || job.page == RePaintPage)
-        job.system = systems::snapshot(s, s.tool, s.action);
     if (recordInProject)
     {
         job.settings = save_settings(s);
@@ -885,22 +842,22 @@ void tick(State &s)
             job_queue::deliver(s, s.current, s.declaredOutput);
         s.declaredOutput.clear();
     }
-    if (s.activeSystem)
-        systems::finished(s);
     job_queue::drop_cancelled(s, [&](const State::QueuedJob &job) {
         std::scoped_lock lock(s.mutex);
         s.reports[job.page].clear();
         s.reportCodes[job.page] = job_queue::kCancelled;
         s.history.push_back({job.args.front(), job_queue::kCancelled, job.looks});
         ++s.completed;
+        if (job.run)
+        {
+            job.run->code = job_queue::kCancelled;
+            job.run->state = State::JobRun::Finished;
+        }
     });
     if (s.queue.empty() || (!map_editor_process && rsr::ui::hibernate::rebuild_active()))
         return; /* host: no new jobs while ReBuild is active; ReBuild's own process keeps its project records */
     s.current = std::move(s.queue.front());
     auto &item = s.current;
-    s.activeSystem = std::move(item.system);
-    if (s.activeSystem)
-        systems::event(s, -1);
     auto args = std::move(item.args);
     const auto page = item.page;
     const bool looks = item.looks;
@@ -943,7 +900,6 @@ void tick(State &s)
                 report += '\n';
             report += e.what();
             s.log += std::string(e.what()) + '\n';
-            s.append_system_output(std::string(e.what()) + '\n');
         }
         if (code == 0 && args.front() == "project")
         {
@@ -1014,26 +970,6 @@ std::string &value(State &s, const V &f)
     }
     return it->second;
 }
-std::vector<std::string> system_lines(const std::string &text)
-{
-    std::istringstream input(text);
-    std::vector<std::string> values;
-    for (std::string line; std::getline(input, line);)
-    {
-        auto start = line.find_first_not_of(" \t\r");
-        if (start == std::string::npos)
-            continue;
-        line = line.substr(start, line.find_last_not_of(" \t\r") - start + 1);
-        if (line.front() == '"')
-        {
-            auto items = split(line);
-            values.insert(values.end(), items.begin(), items.end());
-        }
-        else
-            values.push_back(line);
-    }
-    return values;
-}
 std::vector<std::string> arguments(State &s)
 {
     auto &g = s.catalog["tools"][s.tool];
@@ -1083,7 +1019,7 @@ std::vector<std::string> arguments(State &s)
         {
             if (flag(f, "multiple"))
             {
-                auto list = flag(g, "game_system") ? system_lines(v) : split(v);
+                auto list = split(v);
                 bool repeat = flag(f, "repeat");
                 for (size_t i = 0; i < list.size(); ++i)
                 {
@@ -1124,9 +1060,6 @@ void select_action(State &s, unsigned nextIndex)
     for (auto &f : actions[nextIndex]["fields"].GetArray())
     {
         auto k = str(f, "key");
-        // Systems outputs are separate destinations. A palette input is a list, not a model.
-        if (s.page == GameSystemsPage && (k == "output" || k == "out" || k == "source" || k == "component"))
-            continue;
         // The files go with you to the next task; the name of what the last one made does not.
         if (k == "name")
             continue;
@@ -1632,8 +1565,6 @@ constexpr ShellModule kShellModules[] = {
     {ui::Module::ReWire, ReWirePage, "ReWire", "rewire", sqre_ui::confirm_close},
     {ui::Module::ReEngineer, NativeAnalysisPage, "ReEngineer", "reengineer",
      "Shows what a file holds and changes nothing"},
-    {ui::Module::GameSystems, GameSystemsPage, "Systems", "systems",
-     "Choices for the next operation; each job writes its own output"},
     {ui::Module::ReConnect, ReConnectPage, "ReConnect", "reconnect", interact::confirm_close},
     {ui::Module::ReArmory, ReArmoryPage, "ReArmory", "rearmory", rearmory::confirm_close},
     {ui::Module::ReDeploy, ReDeployPage, "ReDeploy", "redeploy",
@@ -1654,7 +1585,7 @@ constexpr ShellGroup kShellGroups[] = {
     {"MODELS", int(ui::Module::ReMDL), int(ui::Module::ModelConverter)},
     {"SHADERS AND MATERIALS", int(ui::Module::ReShader), int(ui::Module::Atlas)},
     {"EDITORS", int(ui::Module::ReBuild), int(ui::Module::ReWire)},
-    {"ANALYSIS", int(ui::Module::ReEngineer), int(ui::Module::GameSystems)},
+    {"ANALYSIS", int(ui::Module::ReEngineer), int(ui::Module::ReEngineer)},
     {"GAMEPLAY", int(ui::Module::ReConnect), int(ui::Module::Settings)}};
 const char *shell_module_brand(ui::Module m)
 {
@@ -1717,6 +1648,11 @@ ui::Module page_module(int page)
         if (e.page == page)
             return e.module;
     return ui::Module::Settings;
+}
+/* False for the number of a page that RUT no longer has. */
+bool page_exists(int page)
+{
+    return page == HomePage || page == SettingsPage || page_module(page) != ui::Module::Settings;
 }
 Drops page_drops(int page)
 {
@@ -1788,16 +1724,22 @@ void open_catalog_tool(State &s, std::string_view tool)
                 switch_module(s, page_module(route.page));
             return;
         }
-    const int index = catalog_tool_index(s, tool);
-    if (index >= 0 && s.catalog["tools"][index].HasMember("game_system") &&
-        s.catalog["tools"][index]["game_system"].IsTrue())
+    if (ui::Module module; project_tool_module(tool, module))
     {
-        switch_module(s, ui::Module::GameSystems);
-        s.systemsSelected = true;
-        s.tool = index;
-        s.action = 0;
+        switch_module(s, module);
         return;
     }
+    // The other tools of the command line are done in the module their first placed task names (catalog_places.json).
+    if (s.catalog.IsObject() && s.catalog.HasMember("auxiliaryTools"))
+        for (const auto &group : s.catalog["auxiliaryTools"].GetArray())
+            if (str(group, "id") == tool)
+                for (const auto &action : group["actions"].GetArray())
+                    for (const auto &e : kShellModules)
+                        if (str(action, "module") == e.label)
+                        {
+                            switch_module(s, e.module);
+                            return;
+                        }
     s.error = "No workspace hosts the tool " + std::string(tool) + ".";
 }
 bool shell_pinned(const State &s, ui::Module m)
@@ -2529,7 +2471,7 @@ int catalogTab = 0;
 bool on_catalog_page()
 {
     const auto &s = state();
-    return s.workspace && (s.page == ModelsPage || s.page == GameSystemsPage);
+    return s.workspace && s.page == ModelsPage;
 }
 void catalog_add_input(bool folder)
 {
@@ -2632,9 +2574,7 @@ void register_shell_commands()
         "catalog.run", "Run the selected operation", "Catalog", ui::Icon::Play,
         [] {
             auto &s = state();
-            if (s.page == GameSystemsPage)
-                systems::run(s);
-            else if (on_catalog_page())
+            if (on_catalog_page())
                 enqueue(s, arguments(s));
         },
         "catalog", "convert run queue");
@@ -2648,36 +2588,15 @@ void register_shell_commands()
         "catalog", "inputs models", takes_inputs);
     add(
         "catalog.command_line", "Show command line", "Catalog", ui::Icon::Code,
-        [] {
-            auto &s = state();
-            if (s.page == GameSystemsPage)
-            {
-                s.systemsTab = 2;
-                s.systemsLog = true;
-            }
-            else
-                catalogTab = 2;
-        },
+        [] { catalogTab = 2; },
         "catalog", "arguments");
     add(
         "catalog.options", "More options", "Catalog", ui::Icon::Layers,
-        [] {
-            auto &s = state();
-            if (s.page == GameSystemsPage)
-                s.systemsTab = 1;
-            else
-                catalogTab = 1;
-        },
+        [] { catalogTab = 1; },
         "catalog", "advanced");
     add(
         "catalog.log", "Job output and results", "Catalog", ui::Icon::Log,
-        [] {
-            auto &s = state();
-            if (s.page == GameSystemsPage)
-                s.systemsLog = !s.systemsLog;
-            else
-                catalogShowLog = !catalogShowLog;
-        },
+        [] { catalogShowLog = !catalogShowLog; },
         "catalog", "log");
     add(
         "catalog.cancel", "Cancel job", "Catalog", ui::Icon::Stop,
@@ -2686,27 +2605,6 @@ void register_shell_commands()
             cancel_current_job(s);
         },
         "catalog", "stop");
-    auto &groups = state().catalog["tools"];
-    for (unsigned i = 0; i < groups.Size(); ++i)
-        if (flag(groups[i], "game_system") && str(groups[i], "id") != "source-customization")
-        {
-            const std::string label = str(groups[i], "label");
-            pal::Entry e;
-            e.id = "catalog.workflow." + std::to_string(i);
-            e.label = "Workflow " + label;
-            e.group = "Game systems";
-            e.icon = ui::Icon::GameSystems;
-            e.keywords = "game systems";
-            e.run = [i] {
-                auto &s = state();
-                switch_module(s, ui::Module::GameSystems);
-                s.page = GameSystemsPage;
-                s.systemsSelected = true;
-                s.tool = int(i);
-                s.action = 0;
-            };
-            pal::add(std::move(e));
-        }
 }
 /* Operations of the current catalog group, listed in the "catalog" context. */
 void register_catalog_operations(State &s)
@@ -2751,13 +2649,10 @@ void job_status_row(State &s)
     ImGui::SameLine(0, m.space_s);
     std::snprintf(text, sizeof text, "%zu finished##finished", s.completed.load());
     ui::chip(text, ui::Tone::Dim);
-    if (s.completed.load() || s.page != GameSystemsPage)
-    {
-        const int code = s.result.load();
-        ImGui::SameLine(0, m.space_s);
-        std::snprintf(text, sizeof text, "Last exit %d##exit", code);
-        ui::chip(text, code ? ui::Tone::Err : ui::Tone::Dim, code != 0);
-    }
+    const int code = s.result.load();
+    ImGui::SameLine(0, m.space_s);
+    std::snprintf(text, sizeof text, "Last exit %d##exit", code);
+    ui::chip(text, code ? ui::Tone::Err : ui::Tone::Dim, code != 0);
     ImGui::SameLine(0, m.space_l);
     if (ui::icon_button("##cancel-job", ui::Icon::Stop, "Cancel job", false, ui::Tone::Neutral))
     {
@@ -2768,8 +2663,6 @@ void job_status_row(State &s)
     {
         std::scoped_lock lock(s.mutex);
         s.log.clear();
-        s.systemsEvents.clear();
-        s.systemsOutput.clear();
     }
     ImGui::SameLine();
     if (ui::icon_button("##save-log", ui::Icon::Download, "Save log"))
@@ -2936,7 +2829,6 @@ void property_field(State &s, const V &f)
     ImGui::PopID();
     ImGui::Dummy({0, m.space_xs});
 }
-#include "modules/RePort/report_models_ui.inl"
 #include "modules/ReDesign/redesign_tabs.inl"
 #include "foundation/universal_steam_libraries.inl"
 
@@ -3743,7 +3635,6 @@ bool universal_capture_loading()
            buffers_capture_loading(state()) ||
            (state().page == PackingPage && PackingOriginal::capture_loading()) ||
            (state().page == NativeAnalysisPage && reengineer_capture_loading(state())) ||
-           (state().page == GameSystemsPage && systems::capture_loading(state())) ||
            (state().page == ReDirectPage && skit::loading()) ||
            (state().page == ReConnectPage && interact::loading()) ||
            (state().page == ReWirePage && sqre_ui::loading()) ||
@@ -4154,8 +4045,6 @@ bool universal_capture_page(const std::string &name)
             rui_capture_sample(s);
         if (entry.page == PackingPage)
             PackingOriginal::capture_sample(s);
-        if (entry.page == GameSystemsPage)
-            systems::capture_sample(s);
         switch_module(s, entry.module);
         if (entry.module == ui::Module::RePort)
             report_capture_open(s, s.page); // reopened lane
@@ -4537,7 +4426,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
             s.queuedSelection.clear();
         }
         const int page = std::clamp(s.page, int(PortingPage), int(LastWorkspacePage));
-        /* Catalog forms (ModelsPage, GameSystemsPage) draw their header, Run action and job row themselves (ui3 M8). */
+        /* Catalog forms (ModelsPage) draw their header, Run action and job row themselves (ui3 M8). */
         const bool showJobControls = false;
         const float logSpace = job_log_space(s, ImGui::GetContentRegionAvail().y);
         ImGui::BeginChild("tool-workspace", {0, showJobControls ? -70.f : -logSpace});
@@ -4609,10 +4498,6 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         case ReArmoryPage:
             rearmory::draw(s);
             break;
-        case GameSystemsPage: {
-            systems::draw(s);
-            break;
-        }
         case NativeAnalysisPage:
             native_analysis_workspace_ui(s);
             break;

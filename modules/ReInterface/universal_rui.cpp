@@ -9,6 +9,7 @@
 #include "engine/shader_compile_cache.hpp"
 #include "app/universal_redirect.hpp"
 #include "app/universal_efct_editor.hpp"
+#include "engine/package_saving.hpp"
 #include "engine/ui_list_view.hpp"
 #include "foundation/game_session.hpp"
 #include "formats/map_compile_panel.hpp"

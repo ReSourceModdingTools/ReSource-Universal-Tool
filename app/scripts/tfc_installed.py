@@ -26,19 +26,40 @@ def progress(name, verbose, detail):
 from rut_scratch import TemporaryDirectory
 
 
+def installed_maps(chosen=None):
+    """The installed TF|2 and its multiplayer maps, for a list to choose from. What is missing is said in error."""
+    import universal_tf2port as tf2port
+
+    profile = tf2port.load_profile()
+    source_id = profile['default_source']
+    label = profile['sources'][source_id]['label']
+    try:
+        game = tf2port.find_source(profile, source_id, chosen)
+    except ValueError as error:
+        return dict(game='', maps=[], error=f'{error}. Choose the folder of the game.')
+    if game is None:
+        return dict(game='', maps=[], error=f'{label} was not found on this computer. Choose its folder.')
+    from tfc_installed_source import map_names
+
+    maps = map_names(game)
+    return dict(game=str(game), maps=maps, error='' if maps else f'No multiplayer maps were found in {game}.')
+
+
 def register(sub):
+    a = sub.add_parser('installed-maps', help='List the multiplayer maps of the installed TF|2')
+    a.add_argument('--source-game', metavar='FOLDER', help='TF|2 installation directory, found when left out')
     a = sub.add_parser(
         'convert-installed',
         allow_abbrev=False,
         help='Extract and convert an installed TF|2 multiplayer map to an offline S3 package',
     )
-    a.add_argument('--source-game', required=True, help='TF|2 installation directory')
-    a.add_argument('--target-install', required=True, help='S3 installation containing r5apex.exe')
+    a.add_argument('--source-game', metavar='FOLDER', required=True, help='TF|2 installation directory')
+    a.add_argument('--target-install', metavar='FOLDER', required=True, help='S3 installation containing r5apex.exe')
     a.add_argument('--map', required=True, help='Multiplayer map name')
-    a.add_argument('--out', required=True, help='New conversion workspace outside both games')
+    a.add_argument('--out', metavar='FOLDER', required=True, help='New conversion workspace outside both games')
     a.add_argument('--resource-cpu', default='auto', help='Automatic or maximum logical threads, e.g. 16 or 32')
     a.add_argument('--verbose', action='store_true', help='Show stage inputs, output and log paths on stderr')
-    a.add_argument('--match-script', help='Optional server match script defining ReSourceMatchInit')
+    a.add_argument('--match-script', metavar='FILE.nut|FILE.gnut', help='Optional server match script defining ReSourceMatchInit')
     a.add_argument('--prepare-only', action='store_true', help='Extract map inputs and prepare the conversion recipe')
     a.add_argument('--resume', action='store_true', help='Continue from an existing prepared workspace')
 

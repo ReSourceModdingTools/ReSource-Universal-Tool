@@ -21,8 +21,8 @@ struct Bridge
     static void check(BOOL ok)
     {
         if (!ok)
-            throw Error("Miles service failed (Win32 " + std::to_string(GetLastError()) +
-                        "). Check modules/ReAudition/audio_authoring and the Python 3.12+ interpreter in Settings.");
+            throw Error("The audio helper stopped working (Windows error " + std::to_string(GetLastError()) +
+                        "). Open the file again. If it stops again, check Python in Settings.");
     }
 
     void launch(const std::wstring &fallback)
@@ -30,7 +30,7 @@ struct Bridge
         auto folder = root() / "modules/ReAudition/audio_authoring";
         auto script = folder / "reaudition_native.py";
         if (!fs::is_regular_file(script))
-            throw Error("Miles service missing: " + path_text(script, false));
+            throw Error("A part of ReAudition is missing. Install RUT again. Missing file: " + path_text(script, false));
         auto runtime = folder / "runtime/python.exe";
         if (!fs::is_regular_file(runtime))
             runtime = folder / "runtime/pythonw.exe";
@@ -64,8 +64,8 @@ struct Bridge
         {
             auto code = GetLastError();
             if (python.empty() || code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND)
-                throw Error("Set Python 3.12+ with Tk in Settings for audio editing. "
-                            "Configured interpreter unavailable: " +
+                throw Error("Audio editing needs Python 3.12 or newer. Set it in Settings. "
+                            "Not found: " +
                             path_text(fs::path(python), false));
             check(FALSE);
         }
@@ -88,7 +88,7 @@ struct Bridge
             DWORD count = 0;
             check(ReadFile(output.value, buf, sizeof buf, &count, nullptr));
             if (!count)
-                throw Error("Miles adapter exited");
+                throw Error("The audio helper closed unexpectedly. Open the file again.");
             reply.append(buf, count);
         } while (reply.back() != '\n');
         return reply;
@@ -196,22 +196,22 @@ class Service
                         continue;
                     }
                 }
-                const rsr::job_log::Program service(GetProcessId(bridge->process.value), "Miles service");
+                const rsr::job_log::Program service(GetProcessId(bridge->process.value), "audio helper");
                 auto wire = bridge->exchange(req.line);
                 auto &d = reply->data;
                 d.Parse(wire.c_str());
                 if (!d.IsObject())
-                    throw Error("Invalid Miles adapter response");
+                    throw Error("The audio helper gave an answer that cannot be read. Open the file again.");
                 if (log && d.HasMember("error") && d["error"].IsString())
                     log->fail(d["error"].GetString());
                 if (d.HasMember("events"))
                 {
                     if (!d["events"].IsArray() || d["events"].Empty())
-                        throw Error("Invalid Miles event list");
+                        throw Error("This file has no events that can be read.");
                     for (auto &v : d["events"].GetArray())
                     {
                         if (!v.IsString())
-                            throw Error("Invalid Miles event");
+                            throw Error("This file has an event without a name.");
                         reply->events.emplace_back(v.GetString());
                     }
                     reply->opened = true;
@@ -219,11 +219,11 @@ class Service
                 if (d.HasMember("buses"))
                 {
                     if (!d["buses"].IsArray())
-                        throw Error("Invalid Miles bus list");
+                        throw Error("The buses of this file cannot be read.");
                     for (auto &v : d["buses"].GetArray())
                     {
                         if (!v.IsString())
-                            throw Error("Invalid Miles bus");
+                            throw Error("This file has a bus without a name.");
                         float gain = 0;
                         if (d.HasMember("gains") && d["gains"].IsObject())
                         {

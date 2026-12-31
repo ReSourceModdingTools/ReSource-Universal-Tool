@@ -227,8 +227,8 @@ RSR_TUTORIAL("redeploy.details", "redeploy", "Looking inside a mod", "Details, f
         .on_click()
         .press("redeploy.mod." BIG);
     game_step(t, "The details",
-              "Playlists shows the game modes in which the mod's packages load. ConVars counts the game settings it "
-              "adds. Files counts its files, and says after Validate whether they are fine.")
+              "Playlists shows the game modes in which the mod's packages load. Game settings counts the settings it "
+              "adds. Files counts its files, and says after Check files whether they are fine.")
         .open("redeploy.show", "mod=" BIG)
         .target("redeploy.about")
         .missing("The details are on the right side when a mod is selected.");
@@ -247,12 +247,12 @@ RSR_TUTORIAL("redeploy.details", "redeploy", "Looking inside a mod", "Details, f
         .target("redeploy.detail")
         .missing("The file list is below the mods. Show files opens it.");
     game_step(t, "Check for changed files",
-              "Validate compares every file with the list that its mod was built with, to find damaged or edited "
+              "Check files compares every file with the list that its mod was built with, to find damaged or edited "
               "files. This can take a while with big mods.")
         .open("redeploy.show", "mod=" BIG)
         .target("redeploy.verify")
-        .missing("Validate is in the bar at the top, on the right.")
-        .action("Click Validate.")
+        .missing("Check files is in the bar at the top, on the right.")
+        .action("Click Check files.")
         .on_state("redeploy.verified")
         .press("redeploy.verify")
         .wait_state("redeploy.verified");
@@ -280,10 +280,10 @@ RSR_TUTORIAL("redeploy.details", "redeploy", "Looking inside a mod", "Details, f
         .press("redeploy.tab.issues");
     game_step(t, "Memory",
               "Memory shows how much memory your mods' packages (.rpak files) take up all the time. The practice "
-              "mods have none, so it says that this mod loads no paks. With real mods you see a bar and sizes here.")
+              "mods have none, so it says that this mod loads no RPAKs. With real mods you see a bar and sizes here.")
         .open("redeploy.show", "side=cost")
         .target("redeploy.cost")
-        .missing("Memory is on the right side, under Validate.");
+        .missing("Memory is on the right side, under Check files.");
     t.step("Done", "Use the details for a quick overview, Files to see which mod owns each file, and Issues when a mod "
                    "does not work.");
 }
@@ -315,7 +315,7 @@ RSR_TUTORIAL("redeploy.conflicts", "redeploy", "Conflicts between mods", "Why mo
         .action("Click the Override file row.")
         .on_click();
     game_step(t, "Other kinds",
-              "Duplicate id means that 2 mods use the same id. Same pak name means that 2 mods contain a package with "
+              "Same mod id means that 2 mods use the same id. Same RPAK name means that 2 mods contain a package with "
               "the same name. The practice mods have neither.")
         .open("redeploy.show", "tab=3")
         .target("redeploy.conflicts")
@@ -372,8 +372,9 @@ RSR_TUTORIAL("redeploy.history", "redeploy", "Undo with history", "How backups a
            "Messages appear at the top of the right side, and Dismiss closes them. The usual cause is that the game is still "
            "running. Close it and try again.");
     t.step("Install a mod",
-           "Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts a mod folder, "
-           "or an export folder that contains a mods folder. You can also drop the folder on this page. ReDeploy first "
+           "Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts an unpacked mod folder, "
+           "or an export folder that contains a mods folder. For a downloaded .zip press Plugin or .zip file. You can also drop "
+           "a folder or a .zip on this page. ReDeploy shows the mods in a .zip one after another. It first "
            "shows which files would change. Nothing is written until you press Install.")
         .open("redeploy.show", "add=1")
         .target("redeploy.install")

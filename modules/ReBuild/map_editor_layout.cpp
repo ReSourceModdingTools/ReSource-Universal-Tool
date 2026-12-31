@@ -339,7 +339,7 @@ bool read_preset(const rapidjson::Value &v, Preset &out, std::string &error)
 {
     if (!v.IsObject() || !v.HasMember("name") || !v["name"].IsString() || !v["name"].GetStringLength())
     {
-        error = "Layout preset has no name";
+        error = "This layout has no name";
         return false;
     }
     Preset p = make_builtins().front();
@@ -611,18 +611,18 @@ bool import_json(std::string_view json, Preset &out, std::string &error)
     d.Parse(json.data(), json.size());
     if (d.HasParseError() || !d.IsObject())
     {
-        error = "Not a JSON object";
+        error = "This file is not a layout";
         return false;
     }
     if (!d.HasMember("format") || !d["format"].IsString() ||
         std::string_view(d["format"].GetString()) != "rut-map-layout")
     {
-        error = "Not a ReBuild layout preset";
+        error = "This file is not a ReBuild layout";
         return false;
     }
     if (!d.HasMember("version") || !d["version"].IsInt() || d["version"].GetInt() != 1)
     {
-        error = "Unsupported layout preset version";
+        error = "This layout was made by another version of RUT";
         return false;
     }
     return read_preset(d, out, error);
@@ -691,7 +691,7 @@ bool save_preset(Preset p, std::string &error)
     auto &s = session();
     if (p.name.empty())
     {
-        error = "Preset needs a name";
+        error = "Type a name for the layout";
         return false;
     }
     p.at(M::Viewport) = docked(Slot::Center);
@@ -709,7 +709,7 @@ bool duplicate_preset(std::string_view name, std::string &error)
     const auto *p = find_preset(name);
     if (!p)
     {
-        error = "No preset named " + std::string(name);
+        error = "There is no layout named " + std::string(name);
         return false;
     }
     Preset copy = *p;
@@ -729,7 +729,7 @@ bool rename_preset(std::string_view from, std::string_view to, std::string &erro
     auto &s = session();
     if (is_builtin_name(from))
     {
-        error = "Built-in presets keep their names; duplicate first";
+        error = "A built-in layout keeps its name. Duplicate it first";
         return false;
     }
     if (to.empty() || find_preset(to))
@@ -740,7 +740,7 @@ bool rename_preset(std::string_view from, std::string_view to, std::string &erro
     auto *p = find_mutable(s.user, from);
     if (!p)
     {
-        error = "No preset named " + std::string(from);
+        error = "There is no layout named " + std::string(from);
         return false;
     }
     p->name = std::string(to);
@@ -756,12 +756,12 @@ bool delete_preset(std::string_view name, std::string &error)
     auto &s = session();
     if (is_builtin_name(name))
     {
-        error = "Built-in presets cannot be deleted; use Reset";
+        error = "A built-in layout cannot be deleted. Reset puts it back";
         return false;
     }
     if (!find_mutable(s.user, name))
     {
-        error = "No preset named " + std::string(name);
+        error = "There is no layout named " + std::string(name);
         return false;
     }
     erase_named(s.user, name);
@@ -806,7 +806,7 @@ bool export_file(const std::filesystem::path &path, std::string_view name, std::
     const auto *p = find_preset(name);
     if (!p)
     {
-        error = "No preset named " + std::string(name);
+        error = "There is no layout named " + std::string(name);
         return false;
     }
     return write_text(path, export_json(*p), error);

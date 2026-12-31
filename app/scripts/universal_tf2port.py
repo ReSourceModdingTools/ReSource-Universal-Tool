@@ -41,6 +41,7 @@ import rut_job_log
 import rut_paths
 import rut_scratch
 import universal_redeploy as redeploy
+from universal_mod_archives import opened
 from universal_mod_files import mod_vdf
 from universal_transactions import inside, sha256
 
@@ -1707,7 +1708,8 @@ def run(opts, tools=None):
 def main(args):
     opts = parser().parse_args(args)
     try:
-        result = run(opts)
+        with opened(getattr(opts, 'mod', None)) as opts.mod:  # the mod can be in a .zip
+            result = run(opts)
     except (ValueError, OSError, RuntimeError, KeyError) as exc:
         result = {'schema': RESULT_SCHEMA, **redeploy.failed(exc)}
     print(json.dumps(result, ensure_ascii=True))

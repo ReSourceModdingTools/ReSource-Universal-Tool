@@ -25,39 +25,39 @@ bool environment_details(State &s, const Entity &e)
     {
         ViewportLight light;
         if (!environment_lights::read(e, name == "light_spot", light))
-            inspector_note("Invalid light", "Check origin, RGB, intensity, distance and cone angles.");
+            inspector_note("This light has wrong values", "Check its position, color, brightness, distance and cone angles.");
         else
-            inspector_note("Preview approximate",
-                           "Editor shading previews local lights. PBR falloff is approximate. Baked and native "
-                           "lighting use compiled data.");
+            inspector_note("The game can look different",
+                           "The 3D view shows this light roughly. Compile with Baked lighting to see it as in game.");
     }
     else if (name == "env_cubemap")
     {
-        if (ImGui::Button("Use as capture position", {-1, 0}))
+        if (ImGui::Button("Capture the cubemap here", {-1, 0}))
         {
             s.cubemap_options.position = e.origin();
             s.reflection_capture_guide = true;
         }
     }
     else if (name == "info_lightprobe")
-        inspector_note("Baked sample point", "A build with Baked lighting samples light here for the models nearest to "
+        inspector_note("Light sample point", "A build with Baked lighting measures the light here for the models nearest to "
                                              "it. Build again after moving it.");
     else if (name == "light_probe_volume")
         inspector_note("Rides on a func_brush", "Models inside keep the light of the place where the func_brush named by "
                                                 "parentname stood when the map was built.");
     else if (probe)
-        inspector_note("Uses baked samples",
-                       "Probe lighting uses compiled samples. Moving a marker does not rebake them.");
+        inspector_note("Build again after moving it",
+                       "The light measured here is stored when the map is built.");
     else if (name == "color_correction")
     {
-        inspector_note("Preview limits", "Map lighting previews up to three global HDR LUTs at maxweight. Set both "
-                                         "falloffs to -1. Scripted fades are unsupported. An exclusive correction "
-                                         "weakens the others by its weight, the game's own included.");
+        inspector_note("What the 3D view shows", "Up to 3 color corrections for the whole map, at maxweight. Set both "
+                                         "falloffs to -1 for the whole map. Fades by scripts are not shown. An "
+                                         "exclusive correction weakens the others by its weight, the game's own "
+                                         "included.");
         const auto &corrections = s.geometry().corrections;
         if (!corrections.warning.empty())
             inspector_note("Warning", corrections.warning.c_str());
         if (s.canvas && s.canvas->correction_failed())
-            inspector_note("LUT not loaded", "An HDR LUT could not be loaded from the game folder.");
+            inspector_note("Color file not loaded", "The LUT of this color correction could not be read from the game folder.");
         ImGui::PushID("color-grade");
         const bool graded = color_grade_ui::draw(s, e);
         ImGui::PopID();
@@ -68,20 +68,20 @@ bool environment_details(State &s, const Entity &e)
         }
     }
     else if (name == "env_sun")
-        inspector_note("Marker only", "The viewport uses light_environment for directional light.");
+        inspector_note("Not shown in the 3D view", "The sun shown there comes from light_environment.");
     else if (name == "light_environment")
-        inspector_note("Sun source", "The first environment light supplies sun and ambient preview.");
+        inspector_note("Sun of the map", "The 3D view takes the sun and sky light from the first one.");
     else
     {
-        inspector_note("Preview limits", "Native fog uses the world controller when useworldfog or forceontosky is "
-                                         "enabled. Volume transitions and volumetric scattering are unsupported.");
+        inspector_note("What the 3D view shows", "The sky uses the fog of the world when useworldfog or forceontosky is on. "
+                                                 "Fog volumes and light beams in fog are not shown.");
         if (name == "sky_camera" && !e.property("scale").empty() && !e.property("skyscale").empty() &&
             e.property("scale") != e.property("skyscale"))
-            inspector_note("Scale mismatch", "scale and skyscale disagree. Preview uses skyscale for geometry and "
-                                             "fog. Game precedence is unknown.");
+            inspector_note("2 different scales", "scale and skyscale differ. The 3D view uses skyscale. Give both the same "
+                                                 "value.");
         const auto packed = native_fog_from_entity(e);
         if (packed.valid && packed.k[4][0] == packed.k[4][1])
-            inspector_note("Fog heights equal", "Fog heights coincide. Preview uses a zero-width band.");
+            inspector_note("Fog has no height", "The top and bottom of the fog are at the same height.");
     }
 
     ImGui::PopID();

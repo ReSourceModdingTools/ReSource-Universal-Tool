@@ -117,7 +117,11 @@ def answer(view, a, p):
                 found = view.search_code(a.text, a.regex, starts, a.lines)
             else:
                 found = view.search_strings(a.text)
-            rows += itertools.islice(found, None if limit is None else limit + 1 - len(rows))
+            module = view.binaries().get(sha, {}).get('name')
+            rows += (
+                {**row, 'module': module} if module and isinstance(row, dict) else row
+                for row in itertools.islice(found, None if limit is None else limit + 1 - len(rows))
+            )
         if not rows:
             view.notes.append('No match in ' + ', '.join(dict.fromkeys(view.searched)) + '.')
     else:

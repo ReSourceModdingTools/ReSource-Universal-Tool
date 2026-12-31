@@ -101,7 +101,7 @@
         if (!focus)
         {
             if (!view.items.empty())
-                ImGui::TextWrapped("Select an asset");
+                ImGui::TextWrapped("Select an asset to see what it is and what it needs.");
         }
         else
         {
@@ -111,7 +111,7 @@
             sheet.tip = focus->path;
             sheet.status = focus->subtitle.empty() ? focus->ext : focus->subtitle;
             sheet.status += focus->converted           ? ", converted"
-                            : !focus->missing.empty()  ? ", blocked"
+                            : !focus->missing.empty()  ? ", files missing"
                             : focus->attention()       ? ", " + lower(focus->statusLabel)
                                                        : ", ready";
             sheet.blocked = false;
@@ -154,19 +154,18 @@
             if (view.dependencyBlocked)
             {
                 ImGui::Dummy({0, m.space_s});
-                stage::heading("Dependency errors of the last run", std::to_string(view.dependencies.Size()));
+                stage::heading("The last port missed files", std::to_string(view.dependencies.Size()));
                 ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
                 ImGui::PushTextWrapPos(0);
                 for (auto &event : view.dependencies.GetArray())
-                    if (event.IsObject() && event.HasMember("searched"))
-                    {
-                        const auto searched = json(event["searched"]);
-                        ImGui::Text("Searched %s", searched.c_str());
-                    }
+                    if (event.IsObject() && event.HasMember("searched") && event["searched"].IsArray())
+                        for (auto &place : event["searched"].GetArray())
+                            if (place.IsString())
+                                ImGui::Text("Looked in %s", place.GetString());
                 ImGui::PopTextWrapPos();
                 ImGui::PopStyleColor();
                 ImGui::BeginDisabled(active);
-                if (ui::link_button("Remove assets with missing dependencies", ui::Icon::Trash))
+                if (ui::link_button("Remove assets with missing files", ui::Icon::Trash))
                     runCommand(PortRemoveMissing);
                 ImGui::EndDisabled();
             }
@@ -183,14 +182,11 @@
         part("Port settings", 1);
         ImGui::BeginDisabled(active);
         bool changed = false;
-        ui::prop_label("Source");
-        ImGui::TextWrapped("From input assets");
-        tip("The porting inspector detects each asset format and version independently.");
         ui::prop_label("Target");
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##target", "Apex Season 3 RPAK v8"))
+        if (ImGui::BeginCombo("##target", "Apex Season 3"))
         {
-            if (ImGui::Selectable("Apex Legends (R5) Season 3 (RPAK v8)", target == "apex-s3"))
+            if (ImGui::Selectable("Apex Season 3", target == "apex-s3"))
             {
                 target = "apex-s3";
                 changed = true;
@@ -208,11 +204,11 @@
                 changed = true;
             }
         }
-        tip("Compatible translates recognized material behaviour using the source and target packages and reports "
-            "approximations. Strict rejects behaviour that cannot be preserved exactly.");
+        tip("Compatible converts every material RUT knows and tells you where the look is only close. Strict leaves out "
+            "materials that cannot look exactly the same.");
         ui::prop_label("Physics");
         {
-            static const char *const labels[] = {"Omit", "Preserve"};
+            static const char *const labels[] = {"Leave out", "Keep"};
             int value = physics == "preserve" ? 1 : 0;
             if (ui::segmented("physics", &value, labels, 2))
             {
@@ -221,23 +217,23 @@
             }
             RSR_TUT_TARGET("report.settings.physics");
         }
-        tip("TF|2 (R2) model physics. Omit creates a visual-only port. Preserve requires verified compatible "
-            "collision; unsupported payloads are rejected.");
-        ui::prop_label("Deduplicate");
+        tip("The collision of TF|2 models. Leave out: the model can be seen but not hit or stood on. Keep: the collision "
+            "comes along, and a model whose collision Season 3 cannot read is left out of the port.");
+        ui::prop_label("Share files");
         changed |= checkbox("##dedupe", "deduplicate", true);
         RSR_TUT_TARGET("report.settings.deduplicate");
-        tip("Plan shared dependency exports and eligible duplicate conversions. Model, rig, animation and material "
-            "identities remain distinct.");
+        tip("Convert a texture or material that several assets use only once. Saves time and space, and changes nothing "
+            "in the game.");
         ImGui::Dummy({0, m.space_xs});
         [[maybe_unused]] const ImVec2 moreAt = ImGui::GetCursorScreenPos();
         if (std::exchange(g_portTutorialMore, false))
             ImGui::GetStateStorage()->SetBool(ImGui::GetID("report-more"), true);
         RSR_TUT_STATE("report.more_open", ImGui::GetStateStorage()->GetBool(ImGui::GetID("report-more")));
-        if (ui::more_options("report-more", 3))
+        if (ui::more_options("report-more", 2))
         {
             ui::prop_label("Camo list");
             ImGui::SetNextItemWidth(-m.icon_button - m.space_s);
-            // Reinspect once the path is committed, not on every keystroke (each rescan starts an inspection run).
+            // Check again once the path is committed, not on every keystroke (each rescan starts an inspection run).
             ImGui::InputTextWithHint("##source-camo-list", "Find automatically", &pref("camo-list"));
             changed |= ImGui::IsItemDeactivatedAfterEdit();
             tip("The ordered list of the source game's camo patterns. Leave empty to find it in the source packages. "
@@ -253,7 +249,7 @@
                     changed = true;
                 }
             }
-            ui::prop_label("Verbose logs");
+            ui::prop_label("Detailed log");
             checkbox("##verbose", "verbose", false);
         }
         RSR_TUT_TARGET_RECT("report.settings.more", moreAt, ImVec2(moreAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
@@ -268,8 +264,9 @@
         RSR_TUT_STRING("report.output.name", &name);
         ui::prop_label("Folder");
         ImGui::SetNextItemWidth(-m.icon_button - m.space_s);
-        ImGui::InputTextWithHint("##output", "Choose an output folder", &output);
+        ImGui::InputTextWithHint("##output", defaultOutput.c_str(), &output);
         RSR_TUT_TARGET("report.output.folder");
+        tip("Each port gets a new folder in here. Leave it empty for the folder shown.");
         ImGui::SameLine(0, m.space_s);
         if (rsr::browse_icon(true))
         {
@@ -278,55 +275,27 @@
                 output = path;
         }
         ui::prop_label("Pack RPAK");
-        checkbox("##pack", "pack", false);
+        checkbox("##pack", "pack", true);
         RSR_TUT_TARGET("report.output.pack");
-        tip("Pack converted assets into an RPAK with RePackage.");
+        tip("Also build the RPAK that the game loads. Off: only the converted files, which RePackage can pack later.");
         ImGui::EndDisabled();
-        ui::prop_label("RePackage");
-        {
-            const bool here = !packer.empty();
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(here ? stage::kGood : t.warn), here ? "Found" : "Not found");
-            if (here && ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", packer.c_str());
-        }
         if (!packReady)
         {
-            ui::hint_box("RePackage not found: set its path below", ui::Tone::Warn);
-            if (ui::link_button("Open Preferences", ui::Icon::Gear))
+            ui::hint_box("RePackage was not found, so no RPAK can be built. Set its path in Settings, or turn off Pack RPAK.", ui::Tone::Warn);
+            if (ui::link_button("Open Settings", ui::Icon::Gear))
                 universal_settings();
         }
-        ImGui::Dummy({0, m.space_xs});
-        [[maybe_unused]] const ImVec2 toolsAt = ImGui::GetCursorScreenPos();
-        if (ui::more_options("report-tools", 2, "Tool paths"))
-        {
-            ImGui::BeginDisabled(active);
-            for (auto key : {"repackage"})
-            {
-                ImGui::PushID(key);
-                ui::prop_label("RePackage");
-                ImGui::SetNextItemWidth(-m.icon_button - m.space_s);
-                ImGui::InputText("##path", &s.deps[key]);
-                ImGui::SameLine(0, m.space_s);
-                if (rsr::browse_icon(false))
-                {
-                    auto path = pick();
-                    if (!path.empty())
-                        s.deps[key] = path;
-                }
-                ImGui::PopID();
-            }
-            if (ui::secondary_button("Save tool paths", ui::Icon::Check))
-            {
-                settings(s);
-                rescan();
-            }
-            ImGui::EndDisabled();
-        }
-        RSR_TUT_TARGET_RECT("report.output.tools", toolsAt, ImVec2(toolsAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
         [[maybe_unused]] const ImVec2 deliveryAt = ImGui::GetCursorScreenPos();
-        if (std::exchange(g_portTutorialDelivery, false))
+        const auto mapBlock = std::exchange(g_portMapBlock, {});
+        if (mapBlock == "map")
+            ImGui::SetNextItemOpen(true);
+        report_convert_map(s, active);
+        if (mapBlock == "delivery")
             ImGui::SetNextItemOpen(true);
 #include "universal_tf2_s3_delivery.inl"
+        if (mapBlock == "light")
+            ImGui::SetNextItemOpen(true);
+        report_menu_light(s, active);
         RSR_TUT_TARGET_RECT("report.delivery", deliveryAt, ImVec2(deliveryAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
         if (focus)
         {
@@ -404,10 +373,10 @@
                 [[maybe_unused]] const ImVec2 portPlanAt = ImGui::GetCursorScreenPos();
                 stage::heading("Port plan");
                 factRow("Package", name.c_str());
-                factRow("Folder", output.empty() ? "Not set" : output.c_str(), true);
+                factRow("Folder", outputFolder().c_str(), true);
                 factRow("Materials", policy == "strict" ? "Strict" : "Compatible");
-                factRow("Physics", physics == "preserve" ? "Preserve" : "Omit");
-                factRow("Pack RPAK", pref("pack", "false") == "true" ? "Yes" : "No");
+                factRow("Physics", physics == "preserve" ? "Kept" : "Left out");
+                factRow("Pack RPAK", pref("pack", "true") == "true" ? "Yes" : "No");
                 RSR_TUT_TARGET_RECT("report.asset.plan", portPlanAt, ImVec2(portPlanAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
             }
         }
@@ -430,8 +399,9 @@
             if (list.empty())
             {
                 ImGui::TextWrapped("%s", source
-                                             ? "None yet. Original RPAKs or VPKs supply source materials and textures."
-                                             : "None yet. S3 RPAKs supply compatible material templates.");
+                                             ? "None yet. Add the game packages your assets come from, so that RePort finds their materials and "
+                                               "textures."
+                                             : "None yet. RePort looks in these for Season 3 materials that match yours.");
             }
             for (size_t i = 0; i < list.size(); ++i)
             {
@@ -453,7 +423,7 @@
         }
         ImGui::Dummy({0, m.space_s});
         stage::heading("ReSearch");
-        if (ui::secondary_button("Inspect ReSearch request...", ui::Icon::Download))
+        if (ui::secondary_button("Add assets saved by ReSearch...", ui::Icon::Download))
             runCommand(PortReSearch);
         ImGui::EndDisabled();
     }
@@ -501,10 +471,22 @@
             ImGui::Dummy({0, m.space_s});
         }
         else if (active)
-            line(view.inspecting ? "Inspecting" : "Another job is running", "", stage::RowState::Working);
+            line(view.inspecting ? "Checking the files" : "Another job is running", "", stage::RowState::Working);
         ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
         ImGui::TextWrapped("%s", view.summary.c_str());
         ImGui::PopStyleColor();
+        {
+            // The files of the finished port first, else the folder all ports go to.
+            const auto shown = !view.runFolder.empty() ? view.runFolder : outputFolder();
+            const bool there = ::rsr::background::file_seen(path_utf8(shown));
+            const bool open = !view.runFolder.empty() && !active
+                                  ? ui::primary_button("Open the ported files", ui::Icon::Folder, {0, 0}, there)
+                                  : ui::secondary_button("Open output folder", ui::Icon::Folder, {0, 0}, there);
+            if (open)
+                ShellExecuteW(nullptr, L"open", path_utf8(shown).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            if (!there && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Nothing was ported to this folder yet");
+        }
         ImGui::Dummy({0, m.space_s});
         {
             std::scoped_lock lock(s.mutex);
@@ -539,12 +521,6 @@
         }
         RSR_TUT_TARGET_RECT("report.history", historyAt, ImVec2(historyAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
         ImGui::Dummy({0, m.space_s});
-        std::error_code ec;
-        const bool folder = !output.empty() && fs::is_directory(path_utf8(output), ec);
-        if (ui::secondary_button("Open output folder", ui::Icon::Folder, {0, 0}, folder))
-            ShellExecuteW(nullptr, L"open", path_utf8(output).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        if (ImGui::GetContentRegionAvail().x > 380 * m.scale)
-            ImGui::SameLine(0, m.space_s);
         if (ui::secondary_button("Save log...", ui::Icon::Download))
             runCommand(PortSaveLog);
         if (ui::link_button(view.logDock ? "Hide log" : "Show log", ui::Icon::Log))
@@ -553,10 +529,6 @@
         ImGui::SameLine(0, m.space_l);
         if (ui::link_button("Clear log", ui::Icon::Close))
             runCommand(PortClearLog);
-        ImGui::BeginDisabled(active);
-        ui::prop_label("Verbose");
-        checkbox("##verbose-history", "verbose", false);
-        ImGui::EndDisabled();
     }
     ImGui::EndChild();
     ImGui::PopID();

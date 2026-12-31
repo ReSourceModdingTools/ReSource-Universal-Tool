@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 
+from rui_bundle import copy_own_pictures
 from rui_pack import Section, build_native_package, recompile_project
 from rui_unpack import RpakView, extract_native, native_catalog, native_index, open_native_package, write_native_project
 
@@ -118,4 +119,7 @@ def recompile_batch(projects, output, *, workers=None):
     def execute(path):
         return recompile_project(path, output / (path.parent.name + '.rpak'))
 
-    return run_jobs(manifests, execute, workers)
+    report = run_jobs(manifests, execute, workers)
+    for path in manifests:
+        copy_own_pictures(path, output)
+    return report

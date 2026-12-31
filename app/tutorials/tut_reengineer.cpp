@@ -20,13 +20,16 @@ std::filesystem::path root(); // app/universal.cpp
 #define SEARCH_PAGE EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=;tool=2;view=0;log=0;"
 #define FINISHED_RUN EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=run_complete;scan=0;hero=1;log=0;"
 
-#define NO_CARDS "The 4 cards are under the large heading. Click the small arrow at the right end of the heading area to show them."
+#define NO_CARDS "The 4 cards are under the large heading. Click the small arrow at the right end of the heading " \
+                 "area to show them."
 #define NO_HERO "The heading area is at the top of the page, just below the header."
 #define NO_TOOL "The tool icons are in the strip on the left edge of the module."
 #define NO_ROW "The fields of a tool are above the search row. Click the tool's icon on the left to show them."
 #define NO_SEARCH "The search row is above the list of results."
-#define NO_LIST "The list is on the left, under the search row. Click List at the right end of the search row if you see a graph."
-#define NO_CODE "The code panel is to the right of the list. Click List at the right end of the search row if you see a graph."
+#define NO_LIST "The list is on the left, under the search row. Click List at the right end of the search row if you " \
+                "see a graph."
+#define NO_CODE "The code panel is to the right of the list. Click List at the right end of the search row if you " \
+                "see a graph."
 #define NO_SETUP "Analysis setup is in the panel on the right edge. Click the middle tab of that panel."
 #define NO_PROTECTION "Runtime protection is at the top of the panel on the right edge. Click its first tab."
 #define NO_MENU "The menus are in the header at the top of the module."
@@ -131,7 +134,7 @@ RSR_TUTORIAL("reengineer.start", "reengineer", "Start here", "What ReEngineer is
           "results return when the tutorial ends.")
         .sharp();
     scene(t, IDLE "tool=0;", "The 4 steps at a glance",
-          "\"Target\" is the program file you study. \"Analyze\" is the job that reads it. \"Evidence\" is what the "
+          "\"Target\" is the program file you study. \"Analyze\" is the job that reads it. \"Findings\" is what the "
           "job found. \"Runtime\" is for studying a program while it runs.")
         .target("reengineer.cards")
         .missing(NO_CARDS);
@@ -140,16 +143,16 @@ RSR_TUTORIAL("reengineer.start", "reengineer", "Start here", "What ReEngineer is
           "there yet. Click a card to go to its controls.")
         .target("reengineer.cards")
         .missing(NO_CARDS);
-    scene(t, IDLE "tool=0;", "Open the evidence tool",
-          "The \"Evidence\" card switches to the search tool and puts the cursor in the search box, so you can start "
+    scene(t, IDLE "tool=0;", "Open the search tool",
+          "The \"Findings\" card switches to the search tool and puts the cursor in the search box, so you can start "
           "typing at once.")
-        .target("reengineer.card.Evidence")
-        .action("Click the Evidence card.")
+        .target("reengineer.card.Findings")
+        .action("Click the Findings card.")
         .missing(NO_CARDS)
         .on_state("reengineer.showing.search")
-        .press("reengineer.card.Evidence");
+        .press("reengineer.card.Findings");
     scene(t, FINISHED_RUN "tool=2;", "Status at a glance",
-          "The large heading tells you where you are, for example \"Choose a target\" or \"Evidence is up to date\". "
+          "The large heading tells you where you are, for example \"Choose a target\" or \"Findings are up to date\". "
           "The line under it gives the details. When a run has results, a bar shows how much of the program was "
           "recovered.")
         .target("reengineer.hero")
@@ -174,9 +177,9 @@ RSR_TUTORIAL("reengineer.start", "reengineer", "Start here", "What ReEngineer is
         .wait_state("reengineer.idle")
         .request("reengineer.scene", "hero=1;");
     scene(t, IDLE "tool=0;", "The tool strip",
-          "Each icon on the left is 1 tool. From top to bottom: \"Overview\", \"Analyze\", \"Search evidence\", "
-          "\"Catalog\", \"Inspect artifact\", \"Runtime debugger\", \"Read memory\" and \"Correlate capture\". Hover "
-          "over an icon to see its name and shortcut key.")
+          "Each icon on the left is 1 tool. From top to bottom: \"Overview\", \"Analyze\", \"Search findings\", "
+          "\"List modules\", \"Inspect file\", \"Runtime debugger\", \"Read memory\", \"Match capture\" and \"Ghidra "
+          "live debugger\". Hover over an icon to see its name and shortcut key.")
         .target("reengineer.tool.analyze")
         .focus("reengineer.tools")
         .action("Click the second icon, Analyze.")
@@ -185,7 +188,7 @@ RSR_TUTORIAL("reengineer.start", "reengineer", "Start here", "What ReEngineer is
         .press("reengineer.tool.analyze");
     scene(t, IDLE "tool=1;", "The tool row",
           "This row changes with the tool you choose. For \"Analyze\" it holds the program to study and the folder for "
-          "the results. \"Overview\" and \"Search evidence\" have no extra row.")
+          "the results. \"Overview\" and \"Search findings\" have no extra row.")
         .target("reengineer.analyze.input")
         .focus("reengineer.analyze.output")
         .missing(NO_ROW);
@@ -196,8 +199,9 @@ RSR_TUTORIAL("reengineer.start", "reengineer", "Start here", "What ReEngineer is
         .focus("reengineer.code")
         .missing(NO_LIST);
     scene(t, IDLE "tool=1;view=0;", "Change the size of a panel",
-          "Drag the edge between the list and the code left or right to resize them. The right panel and the open log "
-          "have an edge like this too. Your sizes are remembered. Double-click an edge to return to the automatic size.")
+          "Drag the edge between the list and the code left or right to resize them. The right panel and the open "
+          "log have an edge like this too. Your sizes are remembered. Double-click an edge to return to the "
+          "automatic size.")
         .target("pane.reengineer.results")
         .focus("pane.reengineer.props")
         .focus("reengineer.list")
@@ -213,15 +217,15 @@ RSR_TUTORIAL("reengineer.start", "reengineer", "Start here", "What ReEngineer is
         .on_state("reengineer.prop.setup")
         .press("kit.proptab.ueng-props.Analysis setup");
     scene(t, IDLE "tool=1;", "The menus",
-          "\"Target\", \"Evidence\" and \"Runtime\" in the header hold many of the same actions as the panels. "
-          "\"Target\" and \"Evidence\" also open file dialogs. Click outside an open menu to close it.")
-        .target("kit.header_menu.Evidence")
+          "\"Target\", \"Findings\" and \"Runtime\" in the header hold many of the same actions as the panels. "
+          "\"Target\" and \"Findings\" also open file dialogs. Click outside an open menu to close it.")
+        .target("kit.header_menu.Findings")
         .focus("kit.header_menu.Target")
         .focus("kit.header_menu.Runtime")
-        .action("Click Evidence to look inside.")
+        .action("Click Findings to look inside.")
         .missing("The menus are in the header at the top of the module.")
         .on_click()
-        .press("kit.header_menu.Evidence");
+        .press("kit.header_menu.Findings");
     scene(t, IDLE "tool=0;", "Where to go next",
           "Next, learn to choose a target, run an analysis and search the results. Each topic has its own tutorial, "
           "and you can start any of them on its own.")
@@ -229,8 +233,8 @@ RSR_TUTORIAL("reengineer.start", "reengineer", "Start here", "What ReEngineer is
 }
 
 // ------------------------------------------------------------------------------------------------ 2 setup
-RSR_TUTORIAL("reengineer.setup", "reengineer", "Choose a target and set up", "Choose a program, a folder for the results and "
-                                                                             "the analysis settings.")
+RSR_TUTORIAL("reengineer.setup", "reengineer", "Choose a target and set up", "Choose a program, a folder for the "
+                                                                             "results and the analysis settings.")
 {
     t.examples("reengineer");
     scene(t, IDLE "tool=0;", "The target",
@@ -331,9 +335,9 @@ RSR_TUTORIAL("reengineer.setup", "reengineer", "Choose a target and set up", "Ch
         .on_state("reengineer.manual_on")
         .press("kit.segment.resources.Manual");
     scene(t, FINISHED_RUN "tool=1;prop=1;manual=1;", "The 3 numbers",
-          "\"Workers\" is how many files are studied at the same time. \"Threads per worker\" is how many processor "
-          "threads each worker uses. \"Memory MiB\" is the memory limit, and 1024 MiB is 1 GiB. For a full analysis, 0 "
-          "means automatic.")
+          "\"Files at the same time\" is how many files are studied together. \"Threads per file\" is how many "
+          "processor threads each of them uses. \"Memory limit (MiB)\" is the memory limit, and 1024 MiB is 1 GiB. "
+          "For a full analysis, 0 means automatic.")
         .target("reengineer.setup.workers")
         .focus("reengineer.setup.threads")
         .focus("reengineer.setup.memory")
@@ -345,8 +349,8 @@ RSR_TUTORIAL("reengineer.setup", "reengineer", "Choose a target and set up", "Ch
         .on_state("reengineer.manual_off")
         .press("kit.segment.resources.Auto");
     scene(t, FINISHED_RUN "tool=1;prop=1;manual=0;expanded=0;", "More options",
-          "\"More options\" shows every path in 1 place: the Ghidra folder, the target, the evidence database and the "
-          "artifact report. \"Fewer options\" hides them again.")
+          "\"More options\" shows every path in 1 place: the Ghidra folder, the target, the findings database and "
+          "the report file. \"Fewer options\" hides them again.")
         .target("reengineer.setup.more")
         .focus("reengineer.inspector")
         .action("Click More options.")
@@ -359,27 +363,29 @@ RSR_TUTORIAL("reengineer.setup", "reengineer", "Choose a target and set up", "Ch
         .target("reengineer.setup.ghidra_path")
         .focus("reengineer.setup.ghidra")
         .missing(NO_EXPANDED);
-    scene(t, FINISHED_RUN "tool=1;prop=1;expanded=1;", "The evidence database",
-          "\"Evidence SQLite database\" is the file that stores the functions, text and links that were found. SQLite "
+    scene(t, FINISHED_RUN "tool=1;prop=1;expanded=1;", "The findings database",
+          "\"Findings database\" is the file that stores the functions, text and links that were found. SQLite "
           "is a common format that keeps a database in 1 file. If the box is empty, ReEngineer looks for the database "
           "that your own analyses fill. The lessons use a small example database.")
         .target("reengineer.setup.database")
         .missing(NO_SETUP);
     scene(t, FINISHED_RUN "tool=1;prop=1;expanded=1;", "Open another database",
-          "\"Evidence database...\" in the \"Evidence\" menu opens a file dialog for the same setting. Use it to search the "
-          "results of another analysis. It only selects the file and does not change it.")
-        .target("kit.header_menu.Evidence")
+          "\"Findings database...\" in the \"Findings\" menu opens a file dialog for the same setting. Use it to "
+          "search the results of another analysis. It only selects the file and does not change it.")
+        .target("kit.header_menu.Findings")
         .focus("reengineer.menu.database")
         .focus("reengineer.setup.database")
-        .action("Click Evidence to see the item.")
+        .action("Click Findings to see the item.")
         .missing(NO_MENU)
         .on_click()
-        .press("kit.header_menu.Evidence");
+        .press("kit.header_menu.Findings");
 }
 
 // ------------------------------------------------------------------------------------------------ 3 catalog
-RSR_TUTORIAL("reengineer.catalog", "reengineer", "Quick scan: list the program files in a folder", "List every program file in a folder, without "
-                                                                                                   "Ghidra.")
+RSR_TUTORIAL("reengineer.catalog", "reengineer", "Quick scan: list the program files in a folder", "List every "
+                                                                                                   "program file in "
+                                                                                                   "a folder, "
+                                                                                                   "without Ghidra.")
 {
     t.examples("reengineer");
     scene(t, IDLE "tool=0;", "What a catalog is",
@@ -388,11 +394,12 @@ RSR_TUTORIAL("reengineer.catalog", "reengineer", "Quick scan: list the program f
         .target("reengineer.tool.catalog")
         .missing(NO_TOOL);
     scene(t, IDLE "tool=0;", "When to use it",
-          "A catalog is quick and does not need Ghidra. Make one first to find out which file is worth a full analysis.")
+          "A catalog is quick and does not need Ghidra. Make one first to find out which file is worth a full "
+          "analysis.")
         .target("reengineer.tool.catalog")
         .missing(NO_TOOL);
     scene(t, IDLE "tool=1;scan=1;", "Choose Quick", "\"Quick\" only lists modules. The main button changes to "
-                                                    "\"Catalog modules\".")
+                                                    "\"List modules\".")
         .target("kit.segmented.scan")
         .focus("reengineer.hero")
         .action("Click Quick.")
@@ -419,29 +426,30 @@ RSR_TUTORIAL("reengineer.catalog", "reengineer", "Quick scan: list the program f
         .on_state("reengineer.output_new")
         .wait_state("reengineer.idle")
         .request("reengineer.scene", "newoutput=catalog;");
-    scene(t, IDLE "tool=1;scan=0;input=program_folder;newoutput=catalog;manual=0;prop=1;", "Show the number of workers",
-          "\"Workers\" is how many files are read at the same time. On \"Auto\" the catalog uses every processor "
-          "thread. On a processor with many threads it can then stop with a message about memory, so here we set a "
-          "number.")
+    scene(t, IDLE "tool=1;scan=0;input=program_folder;newoutput=catalog;manual=0;prop=1;", "Show the number of files",
+          "\"Files at the same time\" is how many files are read together. On \"Auto\" the catalog uses every "
+          "processor thread. On a processor with many threads it can then stop with a message about memory, so here "
+          "we set a number.")
         .target("kit.segmented.resources")
         .action("Click Manual.")
         .missing(NO_SETUP)
         .on_state("reengineer.manual_on")
         .press("kit.segment.resources.Manual");
-    scene(t, IDLE "tool=1;scan=0;input=program_folder;newoutput=catalog;manual=1;prop=1;", "Set the number of workers",
-          "4 is plenty for a small folder. The number must not be higher than the number of threads your processor has.")
+    scene(t, IDLE "tool=1;scan=0;input=program_folder;newoutput=catalog;manual=1;prop=1;", "Set the number of files",
+          "4 is plenty for a small folder. The number must not be higher than the number of threads your processor "
+          "has.")
         .target("reengineer.setup.workers")
-        .action("Type 4 in Workers.")
+        .action("Type 4 in Files at the same time.")
         .missing(NO_SETUP)
         .on_state("reengineer.workers_set")
         .type("reengineer.setup.workers", "4");
     scene(t, IDLE "tool=1;scan=0;input=program_folder;newoutput=catalog;manual=1;", "Start the catalog",
           "The job reads the folder and writes its lists to the output folder, inside the tutorial workspace. You "
           "start this job yourself, or you can skip the step.")
-        .need("reengineer.workers_set", "Choose Manual in Analysis setup and type 4 in Workers first.")
-        .target("kit.button.Catalog modules")
+        .need("reengineer.workers_set", "Choose Manual in Analysis setup and type 4 in Files at the same time first.")
+        .target("kit.button.List modules")
         .focus("reengineer.hero")
-        .action("Click Catalog modules and wait for the job to end.")
+        .action("Click List modules and wait for the job to end.")
         .missing(NO_HERO)
         .on_state("reengineer.catalog_done");
     t.step("The files it made",
@@ -464,10 +472,9 @@ RSR_TUTORIAL("reengineer.catalog", "reengineer", "Quick scan: list the program f
         .open("reengineer.scene", "tool=1;log=1;")
         .target("reengineer.log")
         .missing("The log is at the bottom of the page. Click Log in the header to open it.");
-    scene(t, IDLE "tool=3;scan=0;", "The Catalog tool",
-          "The \"Catalog\" icon shows a button for the same job, named \"Catalog installation\". It always uses the number "
-          "in \"Workers\".")
-        .target("kit.button.Catalog installation")
+    scene(t, IDLE "tool=3;scan=0;", "The List modules tool",
+          "The \"List modules\" icon shows a button for the same job. It starts the job whatever \"Scan\" is set to.")
+        .target("reengineer.catalog.run")
         .missing(NO_ROW);
     scene(t, IDLE "tool=3;scan=0;", "Back to Full", "Set the scan back to \"Full\" when you want a complete analysis.")
         .target("kit.segmented.scan")
@@ -479,7 +486,8 @@ RSR_TUTORIAL("reengineer.catalog", "reengineer", "Quick scan: list the program f
 }
 
 // ------------------------------------------------------------------------------------------------ 4 analyze
-RSR_TUTORIAL("reengineer.analyze", "reengineer", "Run a full analysis and follow it", "What the main job does and how to read its state.")
+RSR_TUTORIAL("reengineer.analyze", "reengineer", "Run a full analysis and follow it", "What the main job does and "
+                                                                                      "how to read its state.")
 {
     t.examples("reengineer");
     scene(t, IDLE "tool=1;scan=1;", "What a full analysis does",
@@ -519,22 +527,22 @@ RSR_TUTORIAL("reengineer.analyze", "reengineer", "Run a full analysis and follow
         .on_state("reengineer.manual_off")
         .press("kit.segment.resources.Auto");
     scene(t, IDLE "tool=1;scan=1;", "The start button",
-          "\"Run analysis\" starts the job. It is grey until a target and an output folder are set, and while another job "
-          "runs. Here it is grey because this lesson leaves the output folder empty.")
+          "\"Run analysis\" starts the job. It is grey until a target and an output folder are set, and while "
+          "another job runs. Here it is grey because this lesson leaves the output folder empty.")
         .target("kit.button.Run analysis")
         .focus("reengineer.hero")
         .missing(NO_HERO);
     scene(t, IDLE "tool=1;scan=1;", "Why we do not run it here",
-          "A real run needs Ghidra and adds its results to your own evidence database. This lesson shows prepared "
+          "A real run needs Ghidra and adds its results to your own findings database. This lesson shows prepared "
           "results instead.")
         .target("kit.button.Run analysis")
         .focus("reengineer.hero")
         .missing(NO_HERO);
     scene(t, FINISHED_RUN "tool=2;", "A finished run",
-          "This is what a finished run looks like. \"Evidence is up to date\" means every file was handled. The "
-          "\"Evidence\" card shows how many functions are known.")
+          "This is what a finished run looks like. \"Findings are up to date\" means every file was handled. The "
+          "\"Findings\" card shows how many functions are known.")
         .target("reengineer.hero")
-        .focus("reengineer.card.Evidence")
+        .focus("reengineer.card.Findings")
         .missing(NO_HERO);
     scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=run_partial;scan=0;hero=1;tool=2;", "A run with gaps",
           "\"Analysis finished with gaps\" means that some files failed. You can still use the rest. Run the analysis "
@@ -542,11 +550,12 @@ RSR_TUTORIAL("reengineer.analyze", "reengineer", "Run a full analysis and follow
         .target("reengineer.hero")
         .missing(NO_HERO);
     scene(t, IDLE "tool=1;prop=2;", "Before the first run",
-          "\"Modules\" lists the files of a run. \"No run progress yet.\" means that the output folder holds no saved "
-          "progress, or that no output folder is set.")
+          "\"Modules\" lists the files of a run. \"No run in the output folder yet\" means that the output folder "
+          "holds no saved progress, or that no output folder is set.")
         .target("reengineer.inspector")
         .missing("Modules is the last part of the panel on the right edge. Click its third tab.");
-    scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=run_partial;scan=0;hero=1;tool=2;prop=0;", "See which file failed",
+    scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=run_partial;scan=0;hero=1;tool=2;prop=0;", "See which file "
+                                                                                                 "failed",
           "The \"Analyze\" card opens the \"Modules\" part of the right panel.")
         .target("reengineer.card.Analyze")
         .focus("reengineer.inspector")
@@ -554,7 +563,8 @@ RSR_TUTORIAL("reengineer.analyze", "reengineer", "Run a full analysis and follow
         .missing(NO_CARDS)
         .on_state("reengineer.prop.modules")
         .press("reengineer.card.Analyze");
-    scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=run_partial;scan=0;hero=1;tool=1;prop=2;", "Read the list of modules",
+    scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=run_partial;scan=0;hero=1;tool=1;prop=2;", "Read the list of "
+                                                                                                 "modules",
           "A check mark means done, and an error mark means failed. Here lantern_lights.dll failed. Hover over a name "
           "to read its exact state.")
         .target("reengineer.module.lantern_lights.dll")
@@ -578,9 +588,8 @@ RSR_TUTORIAL("reengineer.analyze", "reengineer", "Run a full analysis and follow
         .target("reengineer.hero")
         .missing(NO_HERO);
     scene(t, IDLE "tool=1;scan=1;", "Stop from the menu",
-          "\"Cancel analysis\" in the \"Target\" menu does the same as the \"Cancel\" button. It is available whenever "
-          "an output folder is set, even when nothing runs, so use it only during a run. Here it is grey because the "
-          "output folder is empty.")
+          "\"Cancel analysis\" in the \"Target\" menu does the same as the \"Cancel\" button. It is grey here "
+          "because nothing runs.")
         .target("kit.header_menu.Target")
         .focus("reengineer.menu.cancel")
         .action("Click Target to see the item.")
@@ -595,19 +604,19 @@ RSR_TUTORIAL("reengineer.analyze", "reengineer", "Run a full analysis and follow
 }
 
 // ------------------------------------------------------------------------------------------------ 5 search
-RSR_TUTORIAL("reengineer.search", "reengineer", "Search the evidence", "Find functions by their code, text or name.")
+RSR_TUTORIAL("reengineer.search", "reengineer", "Search the findings", "Find functions by their code, text or name.")
 {
     t.examples("reengineer");
-    scene(t, IDLE "tool=0;rows=0;decompiled=0;", "What evidence is",
-          "Evidence is everything the analysis stored: functions, their code, the text inside the program, and which "
+    scene(t, IDLE "tool=0;rows=0;decompiled=0;", "What the findings are",
+          "Findings are everything the analysis stored: functions, their code, the text inside the program, and which "
           "function uses which. The example database describes a made-up lantern program with 8 functions.")
-        .target("reengineer.card.Evidence")
+        .target("reengineer.card.Findings")
         .missing(NO_CARDS);
     scene(t, IDLE "tool=0;rows=0;", "Go to the search box",
-          "The \"Search evidence\" icon puts the cursor in the search box. So does the S key.")
+          "The \"Search findings\" icon puts the cursor in the search box. So does the S key.")
         .target("reengineer.tool.search")
         .focus("kit.search.##q")
-        .action("Press S or click the Search evidence icon.")
+        .action("Press S or click the Search findings icon.")
         .missing(NO_TOOL)
         .on_state("reengineer.showing.search")
         .press("reengineer.tool.search");
@@ -653,8 +662,9 @@ RSR_TUTORIAL("reengineer.search", "reengineer", "Search the evidence", "Find fun
         .target("reengineer.list")
         .missing(NO_LIST);
     scene(t, SEARCH_PAGE, "The Module column",
-          "\"Module\" is the file the function belongs to. After a search in this module, the column shows the file's "
-          "fingerprint, a long number, instead of its name.")
+          "\"Module\" is the file the function belongs to. When you study a whole folder, it tells "
+          "you which program a result comes from. If the database does not hold the name, as here, the column shows "
+          "the file's fingerprint, a long number.")
         .target("reengineer.list")
         .missing(NO_LIST);
     scene(t, SEARCH_PAGE "mode=0;", "Search the text instead",
@@ -705,13 +715,13 @@ RSR_TUTORIAL("reengineer.search", "reengineer", "Search the evidence", "Find fun
           "\"Decompiled only\" hides functions without complete readable code. In the example it hides lantern_blink. "
           "It also hides text results from \"Strings\", because text has no code.")
         .need("reengineer.example_rows", "This step needs the results of the example search.")
-        .target("kit.header_menu.Evidence")
+        .target("kit.header_menu.Findings")
         .focus("reengineer.menu.decompiled")
         .focus("reengineer.list")
-        .action("Open Evidence in the header and click Decompiled only.")
-        .missing("Evidence is in the header at the top of the module.")
+        .action("Open Findings in the header and click Decompiled only.")
+        .missing("Findings is in the header at the top of the module.")
         .on_state("reengineer.decompiled_on")
-        .press("kit.header_menu.Evidence")
+        .press("kit.header_menu.Findings")
         .press("reengineer.menu.decompiled");
     scene(t, SEARCH_PAGE "decompiled=1;", "Show everything again",
           "While the filter is on, a check box with the same name appears in the search row. Clear it to see every "
@@ -728,9 +738,9 @@ RSR_TUTORIAL("reengineer.search", "reengineer", "Search the evidence", "Find fun
         .target("reengineer.search.tagged")
         .missing(NO_SEARCH);
     scene(t, SEARCH_PAGE "rows=0;", "When the list is empty",
-          "\"Type a query and press Enter.\" means the database is ready but the list is empty. \"No matching "
-          "results\" means a filter hides every line. \"No evidence yet. Run analysis first.\" means there is no "
-          "database.")
+          "\"Type a word and press Enter.\" means the database is ready but the list is empty. \"A filter hides "
+          "every result.\" means there are results, but the filters leave none. \"Nothing to search yet. Run an "
+          "analysis first.\" means there is no database.")
         .target("reengineer.list")
         .missing(NO_LIST);
 }
@@ -745,8 +755,8 @@ RSR_TUTORIAL("reengineer.code", "reengineer", "Read a function", "Open a functio
         .target("reengineer.code")
         .focus("reengineer.list")
         .missing(NO_CODE);
-    scene(t, SEARCH_PAGE "code=0;decompiled=0;select=0;", "Select a function", "Click a line in the list to open its code on the "
-                                                                               "right.")
+    scene(t, SEARCH_PAGE "code=0;decompiled=0;select=0;", "Select a function", "Click a line in the list to open its "
+                                                                               "code on the right.")
         .need("reengineer.example_rows", "This step needs the results of the example search.")
         .target("reengineer.row.lantern_set_brightness")
         .focus("reengineer.list")
@@ -820,8 +830,8 @@ RSR_TUTORIAL("reengineer.code", "reengineer", "Read a function", "Open a functio
 }
 
 // ------------------------------------------------------------------------------------------------ 7 callers
-RSR_TUTORIAL("reengineer.callers", "reengineer", "Find who calls a function", "Follow the links between functions, as a list and "
-                                                                              "as a graph.")
+RSR_TUTORIAL("reengineer.callers", "reengineer", "Find who calls a function", "Follow the links between functions, "
+                                                                              "as a list and as a graph.")
 {
     t.examples("reengineer");
     scene(t, SEARCH_PAGE "code=0;", "What a cross reference is",
@@ -877,9 +887,9 @@ RSR_TUTORIAL("reengineer.callers", "reengineer", "Find who calls a function", "F
         .missing("Click Call graph at the right end of the search row.");
     scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=;tool=2;view=1;", "Load the callers first",
           "The graph only shows callers that \"Find callers\" has loaded. If it says \"No callers loaded\", choose "
-          "\"Find callers\" in the \"Evidence\" menu.")
+          "\"Find callers\" in the \"Findings\" menu.")
         .target("kit.segmented.view")
-        .focus("kit.header_menu.Evidence")
+        .focus("kit.header_menu.Findings")
         .action("Click List to go back.")
         .missing("List and Call graph are at the right end of the search row.")
         .on_state("reengineer.view.list")
@@ -887,18 +897,19 @@ RSR_TUTORIAL("reengineer.callers", "reengineer", "Find who calls a function", "F
 }
 
 // ------------------------------------------------------------------------------------------------ 8 artifact
-RSR_TUTORIAL("reengineer.artifact", "reengineer", "Inspect 1 file without running it", "Get the facts and fingerprint of a single file.")
+RSR_TUTORIAL("reengineer.artifact", "reengineer", "Inspect 1 file without running it", "Get the facts and "
+                                                                                       "fingerprint of a single file.")
 {
     t.examples("reengineer");
-    scene(t, IDLE "tool=0;", "What an artifact is",
-          "Here, an artifact is any single file you want facts about: a Windows program, a ZIP archive, a Linux "
+    scene(t, IDLE "tool=0;", "What you can inspect",
+          "This tool gives the facts about any single file: a Windows program, a ZIP archive, a Linux "
           "program (ELF) or a WebAssembly program (WASM). Inspecting only reads the file. It starts nothing, unpacks "
           "nothing to disk and does not need Ghidra.")
         .target("reengineer.tool.artifact")
         .missing(NO_TOOL);
-    scene(t, IDLE "tool=0;", "Open the tool", "The icon is named \"Inspect artifact\", and its key is I.")
+    scene(t, IDLE "tool=0;", "Open the tool", "The icon is named \"Inspect file\", and its key is I.")
         .target("reengineer.tool.artifact")
-        .action("Press I or click the Inspect artifact icon.")
+        .action("Press I or click the Inspect file icon.")
         .missing(NO_TOOL)
         .on_state("reengineer.showing.artifact")
         .press("reengineer.tool.artifact");
@@ -908,7 +919,7 @@ RSR_TUTORIAL("reengineer.artifact", "reengineer", "Inspect 1 file without runnin
         .target("reengineer.target_chip")
         .missing("The name of the target is in the header, after the menus.");
     scene(t, IDLE "tool=4;report=;", "Name the report",
-          "\"Artifact report JSON\" is the file that will be written. JSON is a text format for data. The icon only "
+          "\"Report file (JSON)\" is the file that will be written. JSON is a text format for data. The icon only "
           "offers files that already exist, so type the full path for a new file. An existing file with that name is "
           "replaced.")
         .target("reengineer.artifact.report")
@@ -921,9 +932,9 @@ RSR_TUTORIAL("reengineer.artifact", "reengineer", "Inspect 1 file without runnin
     scene(t, IDLE "tool=4;report=artifact_report.json;", "Inspect",
           "The job writes the report to the tutorial workspace. The button is grey while the target or the report path "
           "is missing. You can also skip this step.")
-        .target("kit.button.Inspect artifact")
+        .target("kit.button.Inspect file")
         .focus("reengineer.artifact.report")
-        .action("Click Inspect artifact and wait for the job to end.")
+        .action("Click Inspect file and wait for the job to end.")
         .missing(NO_ROW)
         .on_state("reengineer.artifact_done");
     t.step("Open the answer", "The log shows the answer from the last job.")
@@ -943,7 +954,8 @@ RSR_TUTORIAL("reengineer.artifact", "reengineer", "Inspect 1 file without runnin
 }
 
 // ------------------------------------------------------------------------------------------------ 9 debugger
-RSR_TUTORIAL("reengineer.debugger", "reengineer", "The runtime debugger", "What the debugger needs, what it does and how it is locked.")
+RSR_TUTORIAL("reengineer.debugger", "reengineer", "The runtime debugger", "What the debugger needs, what it does and "
+                                                                          "how it is locked.")
 {
     t.examples("reengineer");
     scene(t, IDLE "tool=0;shield=0;", "What a debugger does",
@@ -970,7 +982,8 @@ RSR_TUTORIAL("reengineer.debugger", "reengineer", "The runtime debugger", "What 
         .missing(NO_PROTECTION)
         .on_state("reengineer.launch_allowed");
     scene(t, IDLE "tool=5;prop=0;", "The same switch in the menu",
-          "\"Allow launch or attach\" in the \"Runtime\" menu is the same setting. A check mark beside it means it is on.")
+          "\"Allow launch or attach\" in the \"Runtime\" menu is the same setting. A check mark beside it means it "
+          "is on.")
         .target("kit.header_menu.Runtime")
         .focus("reengineer.menu.launch")
         .focus("reengineer.shieldcard.launch")
@@ -980,34 +993,34 @@ RSR_TUTORIAL("reengineer.debugger", "reengineer", "The runtime debugger", "What 
         .press("kit.header_menu.Runtime");
     scene(t, IDLE "tool=5;prop=0;", "Debug registers",
           "A debug register is a small slot in the processor that can watch 1 memory address. \"Debug registers\" "
-          "allows up to 4 of these watches. You only need them for a probe plan, which comes later.")
+          "allows up to 4 of these watches. You only need them for a watch plan, which comes later.")
         .target("reengineer.shieldcard.registers")
         .missing(NO_PROTECTION);
     scene(t, IDLE "tool=5;prop=0;", "Debug registers in the menu",
-          "\"Allow debug registers\" in the \"Runtime\" menu is the same setting as the second switch. Nothing starts when you "
-          "turn it on.")
+          "\"Allow debug registers\" in the \"Runtime\" menu is the same setting as the second switch. Nothing "
+          "starts when you turn it on.")
         .target("kit.header_menu.Runtime")
         .focus("reengineer.menu.registers")
         .focus("reengineer.shieldcard.registers")
         .action("Open Runtime and click Allow debug registers.")
         .missing(NO_MENU)
         .on_state("reengineer.registers_allowed");
-    scene(t, IDLE "tool=5;prop=0;", "What Armed means",
-          "The \"Runtime\" card says \"Armed\" while at least 1 of the 2 switches is on. This means that the runtime "
-          "tools are allowed to work, not that a program was started.")
+    scene(t, IDLE "tool=5;prop=0;", "What Allowed means",
+          "The \"Runtime\" card says \"Allowed\" while at least 1 of the 2 switches is on. This means that the "
+          "runtime tools are allowed to work, not that a program was started.")
         .target("reengineer.card.Runtime")
         .focus("reengineer.inspector")
         .missing(NO_CARDS);
     scene(t, IDLE "tool=5;", "Which program",
-          "Every running program has a number called a process ID, or PID. Windows Task Manager shows it on the "
-          "\"Details\" page. Type it in \"Attach PID\" to connect to that program, or leave the box empty to start the "
-          "target file instead.")
+          "Every running program has a number called a process ID. Windows Task Manager shows it on the \"Details\" "
+          "page. Type it in \"Process ID\" to connect to that program, or leave the box empty to start the target "
+          "file instead.")
         .target("reengineer.debug.pid")
         .missing(NO_ROW);
     scene(t, IDLE "tool=5;", "The fingerprint check",
-          "\"Expected SHA-256\" is the fingerprint of the program file. The debugger refuses any other file, so addresses "
-          "always belong to the right version. \"Inspect artifact\" shows this value in the log. It must be exactly 64 "
-          "characters.")
+          "\"Expected SHA-256\" is the fingerprint of the program file. The debugger refuses any other file, so "
+          "addresses always belong to the right version. Leave it empty to take it from the target. If you fill it "
+          "in, it must be exactly 64 characters.")
         .target("reengineer.debug.hash")
         .action("Click Do it for me. The example text only has the right length and is not a real fingerprint.")
         .missing(NO_ROW)
@@ -1019,18 +1032,18 @@ RSR_TUTORIAL("reengineer.debugger", "reengineer", "The runtime debugger", "What 
         .target("reengineer.debug.seconds")
         .missing(NO_ROW);
     scene(t, IDLE "tool=5;args=arguments.json;", "Arguments",
-          "\"Arguments JSON\" is optional. It is a text file with the options a program receives when it starts, "
+          "\"Start options (JSON)\" is optional. It is a text file with the options a program receives when it starts, "
           "written as a JSON list such as [\"-windowed\"]. It only matters when the debugger starts the program.")
         .target("reengineer.debug.args")
         .path("reengineer/arguments.json")
         .missing(NO_ROW);
-    scene(t, IDLE "tool=5;probes=probe_plan.json;", "Probe plan",
-          "\"Probe plan JSON\" is optional. It lists 1 to 4 places to watch. If you use a plan, \"Debug registers\" "
+    scene(t, IDLE "tool=5;probes=probe_plan.json;", "Watch plan",
+          "\"Watch plan (JSON)\" is optional. It lists 1 to 4 places to watch. If you use a plan, \"Debug registers\" "
           "must be on as well.")
         .target("reengineer.debug.probes")
         .path("reengineer/probe_plan.json")
         .missing(NO_ROW);
-    scene(t, IDLE "tool=5;probes=probe_plan.json;", "What a probe plan contains",
+    scene(t, IDLE "tool=5;probes=probe_plan.json;", "What a watch plan contains",
           "Each entry names the module, its SHA-256 and the address inside the module. That address is called an RVA. "
           "It counts from the start of the module, not from the start of memory. Open the example file in a text "
           "editor to see 1 entry.")
@@ -1038,35 +1051,35 @@ RSR_TUTORIAL("reengineer.debugger", "reengineer", "The runtime debugger", "What 
         .path("reengineer/probe_plan.json")
         .missing(NO_ROW);
     scene(t, IDLE "tool=5;manual=1;prop=1;", "Check the memory setting",
-          "The debugger needs an actual number in \"Memory MiB\", from 128 to 32768. The usual 0 does not work here. "
-          "The field is in \"Analysis setup\" when \"Resources\" is on \"Manual\".")
+          "The debugger uses up to 1024 MiB of memory. To change that, set \"Resources\" to \"Manual\" in \"Analysis "
+          "setup\" and type a number from 128 to 32768 in \"Memory limit (MiB)\".")
         .target("reengineer.setup.memory")
-        .action("Type 1024 in Memory MiB.")
+        .action("Type 1024 in Memory limit (MiB).")
         .missing(NO_SETUP)
         .on_state("reengineer.memory_valid")
         .type("reengineer.setup.memory", "1024");
     scene(t, IDLE "tool=5;prop=1;", "Check the output folder",
-          "The debugger also needs an output folder that does not exist yet. Type a new name in \"Output\". Do not use the "
-          "folder of an analysis.")
+          "The debugger also needs an output folder that does not exist yet. Type a new name in \"Output\". Do not "
+          "use the folder of an analysis.")
         .target("reengineer.setup.output")
         .missing(NO_SETUP);
     scene(t, IDLE "tool=5;", "Start",
-          "\"Start runtime debugger\" starts the target file, or connects to the PID you entered. It is grey here "
-          "because this lesson leaves the output folder empty, so nothing is started now.")
+          "\"Start runtime debugger\" starts the target file, or connects to the process ID you entered. It is grey "
+          "here because this lesson leaves the output folder empty, so nothing is started now.")
         .target("kit.button.Start runtime debugger")
         .missing(NO_ROW);
-    scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=debug_example;scan=0;tool=5;", "Pause and continue",
-          "These buttons work while a session is open. \"pause\" halts the program, \"continue\" lets it run again, "
-          "and \"stop\" ends the session. This is a prepared example with no program behind it.")
-        .target("kit.button.pause")
-        .focus("kit.button.continue")
-        .focus("kit.button.stop")
+    scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=debug_example;scan=0;tool=5;", "Pause and resume",
+          "These buttons work while a session is open. \"Pause\" halts the program, \"Resume\" lets it run again, "
+          "and \"Stop\" ends the session. This is a prepared example with no program behind it.")
+        .target("kit.button.Pause")
+        .focus("kit.button.Resume")
+        .focus("kit.button.Stop")
         .missing(NO_ROW);
     scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=debug_example;scan=0;tool=5;", "Step and registers",
-          "\"step\" runs a single machine instruction, the smallest step of a program. \"registers\" reads the "
+          "\"Step\" runs a single machine instruction, the smallest step of a program. \"Registers\" reads the "
           "registers, the small storage places inside the processor. Both need the program to be paused first.")
-        .target("kit.button.step")
-        .focus("kit.button.registers")
+        .target("kit.button.Step")
+        .focus("kit.button.Registers")
         .missing(NO_ROW);
     scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=debug_example;scan=0;tool=5;view=0;code=0;", "Open the answer",
           "Answers of the debugger appear on the \"Runtime\" tab of the code panel.")
@@ -1083,8 +1096,8 @@ RSR_TUTORIAL("reengineer.debugger", "reengineer", "The runtime debugger", "What 
         .focus("reengineer.code")
         .missing(NO_CODE);
     scene(t, IDLE "tool=5;prop=0;shield=1;", "Lock it again",
-          "Turn off \"Launch or attach\" when you are finished. The \"Runtime\" card shows \"Protected\" when both switches are "
-          "off and no session is open.")
+          "Turn off \"Launch or attach\" when you are finished. The \"Runtime\" card shows \"Protected\" when both "
+          "switches are off and no session is open.")
         .target("reengineer.shield.launch")
         .focus("reengineer.shieldcard.launch")
         .focus("reengineer.card.Runtime")
@@ -1110,7 +1123,8 @@ RSR_TUTORIAL("reengineer.memory", "reengineer", "Read memory", "Look at the byte
         .on_state("reengineer.showing.memory")
         .press("reengineer.tool.memory");
     scene(t, IDLE "tool=6;", "The address",
-          "The address is a hexadecimal number that starts with 0x. The debugger's answers contain addresses you can use.")
+          "The address is a hexadecimal number that starts with 0x. The debugger's answers contain addresses you can "
+          "use.")
         .target("reengineer.memory.address")
         .action("Type 0x140001000 in Memory address (hex).")
         .missing(NO_ROW)
@@ -1124,42 +1138,43 @@ RSR_TUTORIAL("reengineer.memory", "reengineer", "Read memory", "Look at the byte
         .on_edit()
         .type("reengineer.memory.size", "16");
     scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=memory_example;scan=0;tool=6;", "Read",
-          "\"Read memory\" works when a debugger session is open and the program is paused. The answer appears under the "
-          "fields. The text you see now is a prepared example, so the button has nothing to read.")
+          "\"Read memory\" works when a debugger session is open and the program is paused. The answer appears under "
+          "the fields. The text you see now is a prepared example, so the button has nothing to read.")
         .target("reengineer.memory.reply")
         .focus("kit.button.Read memory")
         .missing(NO_ROW);
 }
 
 // ------------------------------------------------------------------------------------------------ 11 correlate
-RSR_TUTORIAL("reengineer.correlate", "reengineer", "Match a capture with the code", "Find out which functions a debugger session passed through.")
+RSR_TUTORIAL("reengineer.correlate", "reengineer", "Match a capture with the code", "Find out which functions a "
+                                                                                    "debugger session passed through.")
 {
     t.examples("reengineer");
 #define CAPTURE EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=capture_example;scan=0;"
     scene(t, CAPTURE "tool=0;", "Why match",
           "A runtime session saves the addresses it saw in a file named report.json, called a capture. Addresses alone "
-          "say little. Matching looks up each address in the evidence database and tells you which function it belongs "
+          "say little. Matching looks up each address in the findings database and tells you which function it belongs "
           "to.")
         .target("reengineer.tool.correlate")
         .missing(NO_TOOL);
-    scene(t, CAPTURE "tool=0;", "Open the tool", "The icon is named \"Correlate capture\", and its key is R.")
+    scene(t, CAPTURE "tool=0;", "Open the tool", "The icon is named \"Match capture\", and its key is R.")
         .target("reengineer.tool.correlate")
-        .action("Press R or click the Correlate capture icon.")
+        .action("Press R or click the Match capture icon.")
         .missing(NO_TOOL)
         .on_state("reengineer.showing.correlate")
         .press("reengineer.tool.correlate");
     scene(t, CAPTURE "tool=7;expanded=1;prop=1;", "What it uses",
-          "It takes report.json from the output folder and the evidence database from \"Analysis setup\". Both must "
+          "It takes report.json from the output folder and the findings database from \"Analysis setup\". Both must "
           "come from the same program file. The SHA-256 values are compared, so a different version of the program "
           "does not match.")
         .target("reengineer.setup.output")
         .focus("reengineer.setup.database")
         .missing(NO_SETUP);
     scene(t, CAPTURE "tool=7;", "Match",
-          "The job writes correlation.json to the output folder, here inside the tutorial workspace. An older file with that "
-          "name is replaced. You can also skip this step.")
-        .target("kit.button.Correlate capture with Ghidra database")
-        .action("Click Correlate capture with Ghidra database and wait for the job to end.")
+          "The job writes correlation.json to the output folder, here inside the tutorial workspace. An older file "
+          "with that name is replaced. You can also skip this step.")
+        .target("kit.button.Match capture with findings")
+        .action("Click Match capture with findings and wait for the job to end.")
         .missing(NO_ROW)
         .on_state("reengineer.correlate_done");
     t.step("Open the answer", "The log shows the answer from the last job.")
@@ -1170,17 +1185,43 @@ RSR_TUTORIAL("reengineer.correlate", "reengineer", "Match a capture with the cod
         .on_state("reengineer.log_open")
         .press("kit.header.log");
     t.step("Read the answer",
-           "If you ran the job, \"observations\" is how many addresses were checked and \"matched\" is how many were found in a "
-           "function. The example has 2 addresses and 1 match. \"report\" is the path of the file that lists each address "
-           "with its function.")
+           "If you ran the job, \"observations\" is how many addresses were checked and \"matched\" is how many were "
+           "found in a function. The example has 2 addresses and 1 match. \"report\" is the path of the file that "
+           "lists each address with its function.")
         .open("reengineer.scene", CAPTURE "tool=7;log=1;")
         .target("reengineer.log")
         .missing("The log is at the bottom of the page. Click Log in the header to open it.");
 #undef CAPTURE
 }
 
-// ------------------------------------------------------------------------------------------------ 12 helpers
-RSR_TUTORIAL("reengineer.helpers", "reengineer", "Log, shortcuts and quick commands", "Work faster and find out why something failed.")
+// ------------------------------------------------------------------------------------------------ 12 game captures
+RSR_TUTORIAL("reengineer.captures", "reengineer", "Read a capture of the game", "Turn the measurements of a running game "
+                                                                              "into a report you can open and share.")
+{
+    t.examples("reengineer");
+    scene(t, IDLE "tool=0;", "Where captures come from",
+          "2 plugins measure a running game. ReSource Graphics Debug measures what the graphics card draws, and ReSource "
+          "CPU Debug measures what the processor does. ReDeploy builds, installs and sets them up on its Plugins tab. Each "
+          "capture is a folder of small text files.")
+        .target("kit.header_menu.Runtime")
+        .missing(NO_MENU);
+    scene(t, IDLE "tool=0;", "Read a capture",
+          "\"Read a capture...\" in the \"Runtime\" menu asks for the folder of 1 capture. The report is saved in that "
+          "folder and opens in your web browser when it is done.")
+        .target("kit.header_menu.Runtime")
+        .focus("reengineer.menu.capture")
+        .action("Click Runtime to see the item. You need a capture of your own to use it.")
+        .missing(NO_MENU);
+    scene(t, IDLE "tool=0;", "What a report cannot say",
+          "Measuring slows the game a little, so the times are not exact. If something is missing from a capture, that does "
+          "not prove the game did not draw it. If no report opens, the log says why.")
+        .target("kit.header.log")
+        .missing(NO_LOG);
+}
+
+// ------------------------------------------------------------------------------------------------ 13 helpers
+RSR_TUTORIAL("reengineer.helpers", "reengineer", "Log, shortcuts and quick commands", "Work faster and find out why "
+                                                                                      "something failed.")
 {
     t.examples("reengineer");
     scene(t, IDLE "tool=2;", "Open the log",
@@ -1191,8 +1232,10 @@ RSR_TUTORIAL("reengineer.helpers", "reengineer", "Log, shortcuts and quick comma
         .missing(NO_LOG)
         .on_state("reengineer.log_open")
         .press("kit.header.log");
-    scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=;hero=1;tool=2;log=1;", "Close the log", "The same button closes the log and gives its "
-                                                                                               "space back to the results.")
+    scene(t, EXAMPLE_PROGRAM EXAMPLE_DATABASE "output=;hero=1;tool=2;log=1;", "Close the log", "The same button "
+                                                                                               "closes the log and "
+                                                                                               "gives its space back "
+                                                                                               "to the results.")
         .target("kit.header.log")
         .focus("reengineer.log")
         .action("Click Log again.")
@@ -1201,8 +1244,8 @@ RSR_TUTORIAL("reengineer.helpers", "reengineer", "Log, shortcuts and quick comma
         .press("kit.header.log");
     scene(t, IDLE "tool=2;", "Single key shortcuts",
           "A single key switches the tool while the mouse is over the module and no text box is active. O is "
-          "\"Overview\", A is \"Analyze\", S is \"Search evidence\" and C is \"Catalog\". I is \"Inspect artifact\", D "
-          "is \"Runtime debugger\", M is \"Read memory\" and R is \"Correlate capture\".")
+          "\"Overview\", A is \"Analyze\", S is \"Search findings\" and C is \"List modules\". I is \"Inspect "
+          "file\", D is \"Runtime debugger\", M is \"Read memory\" and R is \"Match capture\".")
         .target("reengineer.tool.overview")
         .focus("reengineer.tools")
         .action("Move the mouse over the module and press O.")

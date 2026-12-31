@@ -85,7 +85,7 @@ struct Ui
     std::future<Prepared> preparing;
     fs::path scratch; // of the job that runs
     std::string output;
-    bool waiting = false;
+    std::shared_ptr<State::JobRun> run; // the job that makes the mod
     std::string failure;
     std::string captureSelect;
     std::unique_ptr<std::tuple<CamoDesign, std::string, std::string, std::vector<std::uint64_t>>> lesson; // the user's, while a tutorial has the page
@@ -592,27 +592,7 @@ void clear_scratch(fs::path &folder)
 }
 bool making_mod(const Ui &u)
 {
-    return u.preparing.valid() || u.waiting;
-}
-/* The jobs of this page carry the id of their action; it is found in the catalog of the worker. */
-void enqueue_mod(State &s, std::vector<std::string> args)
-{
-    if (s.catalog.IsObject() && s.catalog.HasMember("tools"))
-    {
-        const auto &tools = s.catalog["tools"];
-        for (int tool = 0; tool < int(tools.Size()); ++tool)
-            for (int action = 0; str(tools[tool], "id") == args[0] && action < int(tools[tool]["actions"].Size()); ++action)
-                if (str(tools[tool]["actions"][action], "id") == args[1])
-                {
-                    const auto was = std::pair{s.tool, s.action};
-                    s.tool = tool;
-                    s.action = action;
-                    enqueue(s, std::move(args));
-                    std::tie(s.tool, s.action) = was;
-                    return;
-                }
-    }
-    throw Error("The tools of RUT are still starting. Try again in a moment");
+    return u.preparing.valid() || u.run;
 }
 void fail_mod(Ui &u, const std::string &why)
 {
@@ -629,13 +609,7 @@ void watch_mod(State &s, Ui &u)
         {
             if (!ready.error.empty())
                 throw Error(ready.error);
-            s.systemResults.erase("camos/mod");
-            {
-                std::scoped_lock lock(s.mutex);
-                s.systemsOutput.erase("camos");
-            }
-            enqueue_mod(s, std::move(ready.args));
-            u.waiting = true;
+            u.run = enqueue(s, std::move(ready.args));
         }
         catch (const std::exception &e)
         {
@@ -643,22 +617,13 @@ void watch_mod(State &s, Ui &u)
             fail_mod(u, e.what());
         }
     }
-    if (!u.waiting)
+    if (!u.run || u.run->state != State::JobRun::Finished)
         return;
-    const auto result = s.systemResults.find("camos/mod");
-    if (result == s.systemResults.end())
-    {
-        // Cancelled before its turn: jobs of other pages may still run or wait.
-        if (!jobs_active(s, RePaintPage) && !(s.activeSystem && s.current.page == RePaintPage))
-        {
-            u.waiting = false;
-            clear_scratch(u.scratch);
-        }
-        return;
-    }
-    u.waiting = false;
+    const auto run = std::exchange(u.run, nullptr);
     clear_scratch(u.scratch);
-    if (result->second.second == 0)
+    if (run->code == job_queue::kCancelled)
+        return;
+    if (run->code == 0)
     {
         u.lastMod = u.output;
         u.failure.clear();
@@ -666,12 +631,9 @@ void watch_mod(State &s, Ui &u)
         return;
     }
     std::string last, line;
-    {
-        std::scoped_lock lock(s.mutex);
-        for (std::istringstream in(s.systemsOutput["camos"]); std::getline(in, line);)
-            if (line.find_first_not_of(" \t\r") != std::string::npos)
-                last = line;
-    }
+    for (std::istringstream in(run->report); std::getline(in, line);)
+        if (line.find_first_not_of(" \t\r") != std::string::npos)
+            last = line;
     fail_mod(u, last.empty() ? "See the log" : last);
 }
 bool loading()

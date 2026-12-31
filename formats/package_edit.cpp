@@ -193,7 +193,7 @@ Bytes catalogue_package(const Catalogue &catalogue, unsigned version, const std:
     json += "]}]}";
     const auto manifest = scratch.folder / "catalogue.json";
     write_new(manifest, {reinterpret_cast<const std::uint8_t *>(json.data()), json.size()});
-    run_packer(packer, L"\"" + manifest.wstring() + L"\"");
+    pack_manifest(manifest, packer);
     const auto file = scratch.folder / path_utf8(name + ".rpak");
     const auto written = read_catalogue(file);
     if (!written || written->guid != catalogue.guid || written->newest != catalogue.newest)
@@ -237,6 +237,10 @@ EditedPackage edited_from(const fs::path &package, const Bytes &changed)
     follows(edited.result, edited.base);
     edited.result.streams = edited.base.streams;
     return edited;
+}
+void pack_manifest(const fs::path &manifest, fs::path packer)
+{
+    run_packer(packer_program(std::move(packer)), L"\"" + manifest.wstring() + L"\"");
 }
 EditedPackage edit_package(const PackageChange &change, fs::path packer)
 {

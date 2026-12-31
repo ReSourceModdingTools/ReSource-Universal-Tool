@@ -44,9 +44,9 @@ def read_json(path):
 
 
 def dependency_flags(parser):
-    parser.add_argument('--deps', metavar='JSON', help='Dependency paths JSON object; individual flags override it')
+    parser.add_argument('--deps', metavar='FILE.json', help='Dependency paths JSON object; individual flags override it')
     for key, description in DEPENDENCIES.items():
-        parser.add_argument('--' + key, metavar='EXE', help=argparse.SUPPRESS if key == 'rsx' else description)
+        parser.add_argument('--' + key, metavar='FILE.exe', help=argparse.SUPPRESS if key == 'rsx' else description)
 
 
 def common(parser, target=True, dependencies=True):
@@ -68,28 +68,28 @@ def common(parser, target=True, dependencies=True):
         )
         parser.add_argument(
             '--model-collision-map',
-            metavar='JSON',
+            metavar='FILE.json',
             help='Explicit Source53 convex target surface/query mapping and position tolerance for selected model '
                 'conversion',
         )
         parser.add_argument(
             '--model-surface-manifest',
-            metavar='TXT',
+            metavar='FILE.txt',
             help='Target scripts/surfaceproperties_manifest.txt for automatic Source53 convex surface IDs',
         )
         parser.add_argument(
             '--model-surface-cache',
-            metavar='JSON',
+            metavar='FILE.json',
             help='Portable Apex Season 3 surface cache instead of original game catalogs',
         )
         parser.add_argument(
             '--model-source-surface-manifest',
-            metavar='TXT',
+            metavar='FILE.txt',
             help='Source surface manifest for nonzero per-triangle surface IDs',
         )
         parser.add_argument(
             '--model-source-surface-cache',
-            metavar='JSON',
+            metavar='FILE.json',
             help='Portable TF2 surface cache for name-based source ID mapping',
         )
         parser.add_argument(
@@ -102,13 +102,13 @@ def common(parser, target=True, dependencies=True):
         parser.add_argument(
             '--source-package',
             action='append',
-            metavar='PACKAGE',
+            metavar='FILE.rpak|FILE.vpk',
             help='Source RPAK or VPK containing original material/texture dependencies; repeat for multiple packages',
         )
         parser.add_argument(
             '--target-package',
             action='append',
-            metavar='RPAK',
+            metavar='FILE.rpak',
             help='Target S3 RPAK containing verified compatible material/shader templates; repeat as needed',
         )
         parser.add_argument(
@@ -136,7 +136,7 @@ def common(parser, target=True, dependencies=True):
         )
         parser.add_argument(
             '--particle-types',
-            metavar='JSON',
+            metavar='FILE.json',
             help='File with {"material route": ["ptcu", "ptcs"]}: the forms in which particle effects draw each VMT',
         )
         parser.add_argument(
@@ -171,8 +171,8 @@ def parser():
     command = commands.add_parser(
         'weapon', help='Port a weapon config, original UI/mod bindings and shared runtime with converted assets'
     )
-    command.add_argument('--request', required=True, help='resource-weapon-port-v1 source/config/runtime request')
-    command.add_argument('-o', '--output', required=True, help='Fresh installable weapon package directory')
+    command.add_argument('--request', metavar='FILE.json', required=True, help='resource-weapon-port-v1 source/config/runtime request')
+    command.add_argument('-o', '--output', metavar='FOLDER', required=True, help='Fresh installable weapon package directory')
     command.add_argument('--verbose', action='store_true', help='Show detailed progress')
     command.add_argument('--json', action='store_true', help='Print the result as JSON')
     command = commands.add_parser(
@@ -182,44 +182,44 @@ def parser():
         '--package',
         required=True,
         action='append',
-        metavar='RPAK',
+        metavar='FILE.rpak',
         help='One physical owner per asset; repeat for the complete dependency graph',
     )
     command.add_argument(
         '--manifest',
         action='append',
         default=[],
-        metavar='JSON',
+        metavar='FILE.json',
         help='Optional original build manifest for readable typed routes',
     )
     command.add_argument('--namespace', required=True, help='Private slash-separated asset namespace')
     command.add_argument(
         '--route-overrides',
-        metavar='JSON',
+        metavar='FILE.json',
         help='Explicit old GUID to typed private route mapping for runtime name families',
     )
-    command.add_argument('-o', '--output', required=True, help='Destination distinct from source packages')
+    command.add_argument('-o', '--output', metavar='FOLDER', required=True, help='Destination distinct from source packages')
     common(command, target=False, dependencies=False)
     command = commands.add_parser(
         'compare-textures', help='Batch native source/target decoded RGBA, alpha and metadata comparison'
     )
-    command.add_argument('--request', required=True, help='Mapped providers or source export/isolation receipt JSON')
-    command.add_argument('--output', required=True, help='Fresh comparison output directory')
-    command.add_argument('--cache', required=True, help='Reusable content/version keyed decoded comparison cache')
+    command.add_argument('--request', metavar='FILE.json', required=True, help='Mapped providers or source export/isolation receipt JSON')
+    command.add_argument('--output', metavar='FOLDER', required=True, help='Fresh comparison output directory')
+    command.add_argument('--cache', metavar='FOLDER', required=True, help='Reusable content/version keyed decoded comparison cache')
     common(command, target=False)
     for name in ('inspect', 'plan'):
         command = commands.add_parser(name, help='Detect asset types and versions without converting any files')
         command.add_argument(
-            'inputs', nargs='*', metavar='INPUT', help='Loose files or folders (folders are inspected recursively)'
+            'inputs', nargs='*', metavar='PATH', help='Loose files or folders (folders are inspected recursively)'
         )
         command.add_argument(
             '--request',
-            metavar='JSON',
+            metavar='FILE.json',
             help='ReSource ReSearch selection descriptor; package export waits until porting',
         )
         if name == 'plan':
             command.add_argument(
-                '--save', metavar='JSON', help='Save a reusable plan; actions are re-detected when it is run'
+                '--save', metavar='NEW_FILE.json', help='Save a reusable plan; actions are re-detected when it is run'
             )
         common(command)
     command = commands.add_parser('port', help='Convert and validate selected inputs, optionally packing an RPAK')
@@ -228,11 +228,11 @@ def parser():
         action='store_true',
         help='Write progress, stage and finished asset lines as JSON to stderr while the job runs',
     )
-    command.add_argument('inputs', nargs='*', metavar='INPUT')
+    command.add_argument('inputs', nargs='*', metavar='PATH')
     group = command.add_mutually_exclusive_group()
-    group.add_argument('--request', metavar='JSON', help='ReSource ReSearch selection descriptor')
-    group.add_argument('--plan', metavar='JSON', help='Saved plan; source files are inspected again before running')
-    command.add_argument('-o', '--output', required=True, help='Parent output folder; each run uses a new subfolder')
+    group.add_argument('--request', metavar='FILE.json', help='ReSource ReSearch selection descriptor')
+    group.add_argument('--plan', metavar='FILE.json', help='Saved plan; source files are inspected again before running')
+    command.add_argument('-o', '--output', metavar='FOLDER', required=True, help='Parent output folder; each run uses a new subfolder')
     command.add_argument('--name', default='ported_assets', help='Package/run name')
     command.add_argument(
         '--pack', action='store_true', help='Pack an RPAK and validate it with bundled ReSource ReSearch'
@@ -243,7 +243,7 @@ def parser():
         help='The output goes into a merge, which checks all packing inputs and joins identical textures. Skip both here',
     )
     command.add_argument('--check-inputs', action='store_true', help='Check the packing inputs here too when --merged-later is given')
-    command.add_argument('--work-cache', help='Persistent port work directory outside disposable stage outputs')
+    command.add_argument('--work-cache', metavar='FOLDER', help='Persistent port work directory outside disposable stage outputs')
     command.add_argument(
         '--map-material-fallback',
         action='store_true',
@@ -258,7 +258,7 @@ def parser():
         '--reuse-animation-project',
         action='append',
         default=[],
-        metavar='BUILD_JSON',
+        metavar='FILE.json',
         help='Reuse matching original-converter animation libraries after source, profile and output receipt '
             'verification; repeatable',
     )
@@ -277,36 +277,36 @@ def parser():
     command = commands.add_parser(
         'sounds', help='Find or export the sounds that existing RPAKs and script folders use and Season 3 lacks'
     )
-    command.add_argument('inputs', nargs='+', metavar='INPUT', help='RPAK files, or mod folders with their packages')
+    command.add_argument('inputs', nargs='+', metavar='PATH', help='RPAK files, or mod folders with their packages')
     command.add_argument('--name', required=True, help='Name of the audio bank')
-    command.add_argument('-o', '--output', required=True, help='Fresh folder for the installable audio mod. Input files that must say a new sound name are copied to OUTPUT_renamed')
-    command.add_argument('--game', help='Season 3 install; found from the inputs when omitted')
-    command.add_argument('--source-game', help='Source game install; detected when omitted')
+    command.add_argument('-o', '--output', metavar='FOLDER', required=True, help='Fresh folder for the installable audio mod. Input files that must say a new sound name are copied to OUTPUT_renamed')
+    command.add_argument('--game', metavar='FOLDER', help='Season 3 install; found from the inputs when omitted')
+    command.add_argument('--source-game', metavar='FOLDER', help='Source game install; detected when omitted')
     command.add_argument('--report-only', action='store_true', help='List missing sounds without exporting them')
     command.add_argument('--verbose', action='store_true', help='Show detailed progress')
     command.add_argument('--json', action='store_true', help='Print the result as JSON')
     command = commands.add_parser(
         'recolor', help='Make an extra skin for Source models from the colors of other materials, as a rules file says'
     )
-    command.add_argument('rules', metavar='RULES', help='Rules file (texture-recolor-v1)')
-    command.add_argument('--source', required=True, help='Folder that holds the models and materials folders; only read')
+    command.add_argument('rules', metavar='FILE.json', help='Rules file (texture-recolor-v1)')
+    command.add_argument('--source', metavar='FOLDER', required=True, help='Folder that holds the models and materials folders; only read')
     command.add_argument('--variant', action='append', help='Look to make; repeat for more, leave out for all in the rules')
-    command.add_argument('-o', '--output', required=True, help='Folder for the new textures, materials and skin.json')
+    command.add_argument('-o', '--output', metavar='FOLDER', required=True, help='Folder for the new textures, materials and skin.json')
     command.add_argument('--json', action='store_true', help='Print the result as JSON')
     command = commands.add_parser('validate', help='Validate target-native loose files, a build manifest, or an RPAK')
-    command.add_argument('inputs', nargs='*', metavar='INPUT')
+    command.add_argument('inputs', nargs='*', metavar='PATH')
     group = command.add_mutually_exclusive_group()
-    group.add_argument('--rpak', metavar='RPAK', help='Validate a created RPAK using ReSource ReSearch')
-    group.add_argument('--manifest', metavar='JSON', help='Validate an output build manifest and required companions')
-    command.add_argument('--report-dir', help='Fresh RPAK validation report directory')
+    group.add_argument('--rpak', metavar='FILE.rpak', help='Validate a created RPAK using ReSource ReSearch')
+    group.add_argument('--manifest', metavar='FILE.json', help='Validate an output build manifest and required companions')
+    command.add_argument('--report-dir', metavar='FOLDER', help='Fresh RPAK validation report directory')
     common(command)
     command = commands.add_parser(
         'pack', help='Pack and validate an existing output manifest without reconverting assets'
     )
-    command.add_argument('--manifest', required=True, metavar='JSON', help='Validated RePak build manifest')
-    command.add_argument('-o', '--output', help='Fresh package destination; defaults to the manifest outputDir')
+    command.add_argument('--manifest', required=True, metavar='FILE.json', help='Validated RePak build manifest')
+    command.add_argument('-o', '--output', metavar='FOLDER', help='Fresh package destination; defaults to the manifest outputDir')
     command.add_argument(
-        '--report-dir', help='Fresh directory for normalized build map, logs and ReSource ReSearch validation'
+        '--report-dir', metavar='FOLDER', help='Fresh directory for normalized build map, logs and ReSource ReSearch validation'
     )
     command.add_argument(
         '--allow-external',
@@ -320,10 +320,10 @@ def parser():
     command.add_argument(
         'manifests',
         nargs='+',
-        metavar='MANIFEST',
+        metavar='FILE.json',
         help='Existing source-inclusive S3 RePak build maps; original sources remain unchanged',
     )
-    command.add_argument('-o', '--output', required=True, help='Fresh nonexistent merged-project directory')
+    command.add_argument('-o', '--output', metavar='FOLDER', required=True, help='Fresh nonexistent merged-project directory')
     command.add_argument('--name', default='merged_assets', help='Name of the combined package')
     command.add_argument(
         '--link',
@@ -350,9 +350,9 @@ def parser():
         'extract', help='Export selected ReSource ReSearch package assets without converting them'
     )
     command.add_argument(
-        '--request', required=True, metavar='JSON', help='ReSource ReSearch package selection descriptor'
+        '--request', required=True, metavar='FILE.json', help='ReSource ReSearch package selection descriptor'
     )
-    command.add_argument('-o', '--output', required=True, help='Fresh extraction directory')
+    command.add_argument('-o', '--output', metavar='FOLDER', required=True, help='Fresh extraction directory')
     common(command)
     command = commands.add_parser('dependencies', help='List external tools and their configured paths')
     common(command, target=False)
@@ -535,7 +535,7 @@ def require_ready(rows):
     blocked = [row for row in rows if str(row.get('status', '')).lower() != 'ready']
     if len(blocked) == len(rows):  # otherwise the port lists these with their reason and makes the others
         raise ValueError(
-            'Preflight blocked porting:\n'
+            'None of the assets can be ported:\n'
             + '\n'.join(str(row.get('path', '?')) + ': ' + str(row.get('note') or row.get('status')) for row in blocked)
         )
 

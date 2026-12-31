@@ -1037,7 +1037,7 @@ std::pair<std::size_t, std::string> locate_catalog(const std::shared_ptr<const C
         }
     }
     if (!rows || rows->empty())
-        return {SIZE_MAX, "Exact asset provider is not in the loaded ReSearch snapshot"};
+        return {SIZE_MAX, "No loaded package has this asset"};
     auto index = rows->front();
     if (rows->size() != 1)
     {
@@ -1046,7 +1046,7 @@ std::pair<std::size_t, std::string> locate_catalog(const std::shared_ptr<const C
         {
             const auto &a = catalog->entries[i];
             if (!a.guid || a.guid != z.guid || a.kind != z.kind)
-                return {SIZE_MAX, "Exact asset provider is ambiguous across loaded packages"};
+                return {SIZE_MAX, "2 loaded packages hold different assets of this name"};
         }
         // One GUID in several loaded packages is one asset: the shared canonical copy.
         const auto &packages = *catalog->packages;

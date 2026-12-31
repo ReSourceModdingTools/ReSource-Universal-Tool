@@ -331,8 +331,8 @@ void laneInspectorSummary(bool routing = false)
                 return;
             d->AddRectFilled({p.x + 122, p.y + 4}, {p.x + 232, p.y + 30}, IM_COL32(11, 11, 12, 255), 4);
             labelAt({p.x + 129, p.y}, 98, 34, value, ink);
-            if (w > 278)
-                labelAt({p.x + 242, p.y}, w - 248, 34, key, laneFaint);
+            if (IsWindowHovered() && IsMouseHoveringRect(p, {p.x + w, p.y + 34}))
+                SetTooltip("Name in the Miles project: %s", key);
         };
         auto ms = [&](float Clip::*member) {
             for (auto &item : clips)

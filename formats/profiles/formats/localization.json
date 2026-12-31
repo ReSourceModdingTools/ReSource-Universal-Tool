@@ -31,7 +31,7 @@
     "table_type": "locl",
     "table_columns": ["hash", "text"],
     "installable": false,
-    "install_blocker": "RUT has no LOCL packer yet; this .locl text matches the RUT export, not an RPAK asset"
+    "install_blocker": "RUT cannot pack this text back into a game package yet"
   },
   "discovery": {
     "about": "Finding the language text of a game or mod folder at run time (formats/localization/language_sources.py): loose files, entries of directory VPKs and locl assets of RPAKs, all recognised by content. No folder or file name is assumed. Results are remembered per file state in cache_folder.",

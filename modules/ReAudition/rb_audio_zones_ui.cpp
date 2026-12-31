@@ -87,7 +87,8 @@ bool definitions_editor(Editor &editor, MapAudioPanelState &s, bool can_edit)
     ImGui::BeginDisabled(!p.draft.automatic);
     field("DSP mix", p.draft.mix);
     ImGui::EndDisabled();
-    wrapped("DSP mix goes from 0 to 1. A new name also changes the soundscapes already placed in the map.");
+    wrapped("DSP mix goes from 0 to 1. A new name also changes the soundscapes already placed in the map."
+            " Use a name no other soundscape has.");
     const bool exists = !p.original.empty();
     const bool conflict = std::any_of(p.stock.begin(), p.stock.end(),
                                       [&](const auto &name) { return lower(name) == lower(p.draft.name); });

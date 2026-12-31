@@ -10,13 +10,15 @@ import argparse, struct, json, hashlib, sys
 PROTOTYPE = Path(__file__).resolve().parent / 'shader_tool/converter-prototype'
 if str(PROTOTYPE) not in sys.path:
     sys.path.insert(0, str(PROTOTYPE))
+for folder in ('foundation/scripts', 'app/scripts'):
+    if (folder := str(Path(__file__).resolve().parents[3] / folder)) not in sys.path:
+        sys.path.append(folder)
+import rut_scratch  # noqa: E402
 from dxbc_container import chunks, instructions, retail_checksum
 
 # What makes the finished shader use the bright pass of the source: the game hands this setting to cb0[1].x.
 SETTINGS = {'mat_bloom_streak_cutoff_exposure_adapt': '-1'}
-
-# What makes the finished shader use the bright pass of the source: the game hands this setting to cb0[1].x.
-SETTINGS = {'mat_bloom_streak_cutoff_exposure_adapt': '-1'}
+BLOOM = 'shaders/fxc/downsample_bloom_ps50.vcs'
 
 
 def repacked(program, tag, payload):
@@ -176,15 +178,67 @@ def build(source_vcs, target_vcs, output_dir):
     return result
 
 
+def shader(tools, archives, folder, name=BLOOM):
+    """A shader file of one game."""
+    if not (folder / name).is_file():
+        # The front end archive is loaded for every level.
+        found = [r['package'] for r in tools.list(sorted(archives), '--match', name) if r['name'] == name]
+        if not found:
+            raise ValueError(f'{name} is in none of the archives')
+        tools._json(['export', found[0], '--match', name, '--no-auto-dependencies', '--out', folder])
+    return folder / name
+
+
+def target_archives(game):
+    """The client archives of a Season 3 install."""
+    return list((Path(game) / 'vpk').glob('*client_*_dir.vpk'))
+
+
+def add_games(action):
+    """The inputs of an action that reads its shaders from the 2 installed games."""
+    action.add_argument('--target-game', metavar='FOLDER', type=Path, required=True, help='Folder of the Season 3 game')
+    action.add_argument('--source-game', metavar='FOLDER', type=Path, help='Folder of the source game, found when left out')
+    action.add_argument('--profile', metavar='FILE.json', type=Path, help='JSON that changes or adds source games')
+    action.add_argument('--output-dir', metavar='FOLDER', type=Path, required=True)
+
+
+def game_shaders(args, work, *names):
+    """The named shader files of both installs, in 1 folder per game: (source, target)."""
+    import universal_tf2port as tf2port
+
+    profile = tf2port.load_profile(args.profile)
+    source_id = profile['default_source']
+    root = tf2port.find_source(profile, source_id, args.source_game)
+    if root is None:
+        label = profile['sources'][source_id]['label']
+        raise ValueError(f'{label} was not found on this computer. Choose its folder in ReDeploy, or give it with --source-game.')
+    archives = target_archives(args.target_game)
+    if not archives:
+        raise ValueError(f'No client archives in {args.target_game / "vpk"}. Choose the Season 3 game in Settings.')
+    tools = tf2port.Tools()
+    source = tf2port.Source(tools, profile, source_id, root).archives()
+    for name in names:
+        shader(tools, source, work / 'source', name)
+        shader(tools, archives, work / 'target', name)
+    return work / 'source', work / 'target'
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='action', required=True)
     a = sub.add_parser('build')
-    a.add_argument('--source-vcs', type=Path, required=True)
-    a.add_argument('--target-vcs', type=Path, required=True)
-    a.add_argument('--output-dir', type=Path, required=True)
+    a.add_argument('--source-vcs', metavar='FILE.vcs', type=Path, required=True)
+    a.add_argument('--target-vcs', metavar='FILE.vcs', type=Path, required=True)
+    a.add_argument('--output-dir', metavar='FOLDER', type=Path, required=True)
+    add_games(sub.add_parser('from-games', help='Build the shader from the installed games'))
     args = p.parse_args(argv)
-    print(json.dumps(build(args.source_vcs, args.target_vcs, args.output_dir), indent=2))
+    if args.action == 'from-games':
+        with rut_scratch.TemporaryDirectory(prefix='bloom-') as scratch:
+            source, target = game_shaders(args, Path(scratch), BLOOM)
+            result = build(source / BLOOM, target / BLOOM, args.output_dir)
+    else:
+        result = build(args.source_vcs, args.target_vcs, args.output_dir)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == '__main__':

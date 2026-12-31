@@ -321,7 +321,7 @@ void chooseEvent()
     audio = {};
     processed = {};
     duration = markOut = 0;
-    notice = "No matching decoded sound for this event";
+    notice = "The sound of this event is not in this bank. Open the bank that holds it to hear it.";
     missingEvent = true;
 }
 // Miles events stay service auditions; the waveform shows the event's own sound. The service flow lists each
@@ -398,7 +398,7 @@ void pollEventLink()
     audio = {};
     processed = {};
     duration = markOut = 0;
-    notice = "No Play sound of this event is a source in this bank";
+    notice = "This event plays no sound from this bank. Open the bank that holds its sound to hear it.";
 }
 void play()
 {
@@ -450,6 +450,19 @@ void stop()
     cursor = 0;
 }
 #include "reaudition_export.inl"
+// A name the service takes and nothing uses yet: Save copy writes a new file beside the project (its
+// sources are named relative to it), Compile bank writes a new folder.
+String freeDestination(const fs::path &folder, bool copy) const
+{
+    const auto stem = path_text(fs::u8path(projectFile).stem(), false) + (copy ? "_copy" : "_bank");
+    std::error_code error;
+    for (int i = 1;; ++i)
+    {
+        const auto file = folder / fs::u8path(stem + (i > 1 ? "_" + std::to_string(i) : "") + (copy ? ".json" : ""));
+        if (!fs::exists(file, error))
+            return path_text(file, false);
+    }
+}
 void task(const char *cmd)
 {
     // Keys come here at any time; the buttons are off then.
@@ -457,6 +470,15 @@ void task(const char *cmd)
     {
         notice = busy.empty() ? "Open a Miles project, bank or WAV first." : "Still at work. Try again when it is done.";
         return;
+    }
+    const bool copy = String(cmd) == "save";
+    if (copy || String(cmd) == "export")
+    {
+        const auto named = fs::u8path(destination);
+        std::error_code error;
+        if (destination.empty() || matches(path_text(named.extension(), false), ".json") != copy ||
+            fs::exists(named, error))
+            destination = freeDestination(fs::u8path(projectFile).parent_path(), copy);
     }
     busy = cmd;
     notice.clear();
@@ -480,7 +502,7 @@ void bankRows()
     if (scanning.valid())
         TextDisabled("Looking for Miles banks...");
     else if (foundBanks.empty())
-        TextDisabled("No Miles banks found");
+        TextWrapped("No Miles banks found. Add a game under Settings, or open a bank file from the Project panel.");
     BeginDisabled(!busy.empty());
     PushID("discovered");
     fs::path group;
@@ -517,14 +539,27 @@ void bankRows()
     PopID();
     EndDisabled();
 }
+// Choosing a file opens it, so it is 1 step like a file dropped on the page.
+void openPicked()
+{
+    const auto file = universal_internal::pick(false);
+    if (file.empty() || !confirmReplace(GetActiveWindow()))
+        return;
+    path = file;
+    open();
+}
 void projects()
 {
     using namespace ImGui;
     BeginDisabled(!busy.empty());
     if (drawer == Drawer::Project)
     {
+        if (pick("Browse", false, 0, Icon::Folder))
+            openPicked();
+        SetItemTooltip("Choose a Miles project (.json), a bank (.mbnk) or a WAV file and open it");
+        next();
         SetNextItemWidth(-224);
-        bool enter = InputTextWithHint("##file", "Drop or enter JSON project, MBNK or WAV", &path,
+        bool enter = InputTextWithHint("##file", "Drop a Miles project, bank or WAV here, or type its path", &path,
                                        ImGuiInputTextFlags_EnterReturnsTrue);
         RSR_TUT_TARGET("reaudition.sound.drawer.path");
         next();
@@ -551,17 +586,19 @@ void projects()
         }
         if (BeginTable("open options", 3))
         {
-            auto field = [](const char *title, String &value) {
+            auto field = [](const char *title, const char *help, String &value) {
                 TableNextColumn();
+                TextDisabled("%s", title);
                 SetNextItemWidth(-1);
                 InputTextWithHint((String("##") + title).c_str(), title, &value);
+                SetItemTooltip("%s", help);
             };
-            field("Ship directory", ship);
-            field("Stock project", project);
-            field("Language", language);
-            field("WAV event", eventName);
-            field("WAV bank", bankName);
-            field("WAV bus ID", wavBus);
+            field("Game audio folder", "The game's audio folder. Empty uses the one of the game that is set up.", ship);
+            field("Game's Miles project", "The audio.mprj of the game. Empty uses the one in the audio folder.", project);
+            field("Voice language", "Language of the voice lines in a game bank, such as english", language);
+            field("Event name for a WAV", "Empty uses the name of the WAV file", eventName);
+            field("Bank name for a WAV", "Empty uses the event name", bankName);
+            field("Bus number for a WAV", "A WAV with a bus number becomes an event you can compile. Without it the WAV only opens for preview.", wavBus);
             EndTable();
         }
     }
@@ -585,25 +622,29 @@ void projects()
             search.clear();
         }
         next();
-        Text("%s", stock ? "Stock bank" : bank.c_str());
+        Text("%s", stock ? "Bank of the game" : bank.c_str());
+        if (stock || events.empty())
+            TextWrapped("%s", stock ? "A bank of the game is read only. Open a Miles project to save a copy or compile a bank."
+                                    : "Open a Miles project to save a copy or compile a bank.");
         BeginDisabled(stock || events.empty());
         SetNextItemWidth(-320);
-        InputTextWithHint("##dest", "New adjacent JSON or new export directory", &destination);
+        InputTextWithHint("##dest", "Empty picks a free name beside the project", &destination);
         RSR_TUT_TARGET("reaudition.sound.drawer.destination");
         next();
         if (pick("Validate"))
             task("validate");
+        SetItemTooltip("Compiles to a temporary folder to find mistakes, then removes it");
         RSR_TUT_TARGET("reaudition.sound.drawer.validate");
         next();
-        BeginDisabled(destination.empty());
         if (pick("Save copy"))
             task("save");
+        SetItemTooltip("Writes the project to a new .json file beside it");
         RSR_TUT_TARGET("reaudition.sound.drawer.save_copy");
         next();
         if (pick("Compile bank"))
             task("export");
+        SetItemTooltip("Compiles the bank into a new folder");
         RSR_TUT_TARGET("reaudition.sound.drawer.compile");
-        EndDisabled();
         EndDisabled();
         bankRows();
     }
@@ -702,7 +743,7 @@ void browser()
     }
     if (left == 2)
     {
-        if (pick(buses.empty() ? "No buses loaded" : "Output buses", false, -1,
+        if (pick(buses.empty() ? "No buses. Open a Miles project or bank to see them." : "Output buses", false, -1,
                  tree ? Icon::ChevronDown : Icon::ChevronRight))
             tree = !tree;
     }
@@ -1120,7 +1161,7 @@ bool inspectFlow()
         flowField("Sound", name);
     for (auto &route : a.routes)
         flowField("Output bus", route);
-    ui::section_title("Native fields");
+    ui::section_title("All values");
     PushID(a.record.get());
     for (auto m = a.record->MemberBegin(); m != a.record->MemberEnd(); ++m)
         nativeField(m->name.GetString(), m->value);
@@ -1226,7 +1267,7 @@ void inspect()
             if (notes)
                 rsr::ui::hint("Drag: center and gain   Wheel: Q   Right click: type");
             ui::section_title("Miles parameters");
-            Text("center_hz   %.1f\ngain_db     %.2f\nq           %.2f", b.hz, b.gain, b.q);
+            Text("Center   %.1f Hz\nGain     %.2f dB\nQ        %.2f", b.hz, b.gain, b.q);
             TextDisabled("20 to 24000 Hz\n-96 to 12 dB   Q 0.01 to 1");
         }
         else
@@ -1309,11 +1350,11 @@ void inspect()
         InputInt("Repeat", &it.loops);
         RSR_TUT_TARGET("reaudition.sound.inspector.repeat");
         toggle("Infinite", infinite);
-        TextWrapped("start_ms   %.0f   end_ms   %.0f", it.start * 1000, it.end * 1000);
-        TextWrapped("fade_in_ms %.0f   fade_out_ms %.0f", it.fadeIn * 1000, it.fadeOut * 1000);
-        TextWrapped("pitch_st %.1f   pitch_random_st %.1f", it.pitch, it.random);
-        TextDisabled("pre_delay_ms %.0f", it.delay * 1000);
-        TextDisabled("loop_crossfade_ms %.0f", it.overlap * 1000);
+        TextWrapped("Start %.0f ms   End %.0f ms", it.start * 1000, it.end * 1000);
+        TextWrapped("Fade in %.0f ms   Fade out %.0f ms", it.fadeIn * 1000, it.fadeOut * 1000);
+        TextWrapped("Pitch %.1f st   Random pitch %.1f st", it.pitch, it.random);
+        TextDisabled("Pre-delay %.0f ms", it.delay * 1000);
+        TextDisabled("Loop overlap %.0f ms", it.overlap * 1000);
         ui::section_title("Takes");
         for (auto label : {"Random", "Sequence", "Switch"})
         {
@@ -1438,8 +1479,7 @@ void workspace()
             if (io.KeyCtrl && IsKeyPressed(ImGuiKey_B))
             {
                 drawer = Drawer::Banks;
-                if (!destination.empty())
-                    task("export");
+                task("export");
             }
             // Registry action claims the chord, so the app palette (also on Space) yields to playback.
             if (rsr::keys::pressed("audio.play_pause"))
@@ -1857,8 +1897,7 @@ void workspace()
             if (generate)
             {
                 drawer = Drawer::Banks;
-                if (!destination.empty())
-                    task("export");
+                task("export");
             }
             if (!eqLayout && !flowBar && !laneWorkspace)
             {
@@ -2033,9 +2072,9 @@ void workspace()
         if (clips.empty() && events.empty())
         {
             ui::section_title("ReAudition");
-            TextWrapped("Drop a Miles project, bank or WAV");
-            if (pick("Open project"))
-                drawer = Drawer::Project;
+            TextWrapped("Drop a Miles project, bank or WAV here, or choose one");
+            if (pick("Open file", false, 0, Icon::Folder) && busy.empty())
+                openPicked();
             ui::section_title("Banks", int(foundBanks.size()));
             bankRows();
         }
@@ -2044,7 +2083,7 @@ void workspace()
         else if (mix && !buses.empty())
             mixer();
         else if (mix)
-            TextDisabled("No buses loaded");
+            TextDisabled("No buses. Open a Miles project or bank to see them.");
         else if (routing)
             flowEditor();
         else
@@ -2181,13 +2220,13 @@ void workspace()
                     Separator();
             }
             if (tab == 3 && buses.empty())
-                TextDisabled("No buses loaded");
+                TextDisabled("No buses. Open a Miles project or bank to see them.");
             else if (eqLayout && eqSelected())
                 eqEditor();
             else if (tab == 3)
                 rack();
             else if (clips.empty() && (tab == 1 || tab == 4))
-                TextDisabled("No sources loaded");
+                TextDisabled("No sounds. Open a Miles project, bank or WAV from Project.");
             else if (tab == 4)
             {
                 if (!laneWorkspace && available <= 945)

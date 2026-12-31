@@ -3,7 +3,6 @@
 #include "foundation/job_queue.hpp"
 #include <iostream>
 #include <map>
-#include <optional>
 #include <string>
 #include <vector>
 namespace rsr
@@ -24,7 +23,6 @@ struct Host
         std::vector<unsigned long long> preparedRows;
         std::string output;
         bool cancelled = false, looks = false;
-        std::optional<int> system;
     };
     std::vector<Job> queue;
     Job current;

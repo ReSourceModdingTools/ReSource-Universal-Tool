@@ -1500,7 +1500,7 @@ void add_displacements(std::vector<ReferenceExhibit> &out)
             }));
     out.push_back(exhibit(
         "Displaced floor", "displacements",
-        "The top face of this brush became a surface with noise.\nSelect a face, choose Displacement surface from face, "
+        "The top face of this brush became a surface with noise.\nSelect a face, choose Displacement from face, "
         "set rows, columns and noise. The brush stays below it as collision.",
         512, 512, [](Editor &e, Vec3 at, const Found &f, Record &, std::string &error) {
             const auto *s = ground(f, error);

@@ -161,7 +161,7 @@ class HierarchyView:
         if browser and browser.project_path.get():
             self.path.set(browser.project_path.get())
         self.query = tk.StringVar()
-        self.hide_silent = tk.BooleanVar(value=False)
+        self.hide_silent = app.hide_silent_events
         self.search_after = None
         self.query.trace_add("write", self.queue_search)
         self.status = tk.StringVar(value="Choose a compiled Miles project. This view does not modify audio files.")
@@ -209,7 +209,7 @@ class HierarchyView:
             "Search names across native items, events and sound sources. Results appear as you type; Enter or Filter applies immediately.",
         ).pack(side="left", fill="x", expand=True)
         entry.bind("<Return>", lambda _: self.render())
-        hide_silent = ttk.Checkbutton(bar, text="Hide silent events", variable=self.hide_silent, command=self.render)
+        hide_silent = ttk.Checkbutton(bar, text="Hide silent events", variable=self.hide_silent)
         tip(hide_silent, "Hide silent events", "Leave out events that cannot reach any sound source.").pack(
             side="left", padx=(8, 0)
         )
@@ -467,7 +467,7 @@ class HierarchyView:
         )
         if same and self.app.native_preview and self.app.native_preview_state in ('playing', 'paused'):
             self.app.toggle_preview(from_hierarchy=True)
-            self.status.set(f"Native event: {row['event']} — Space pauses/resumes; Stop cancels.")
+            self.status.set(f"Native event: {row['event']}. Space pauses/resumes; Stop cancels.")
             return
         if same and (self.app.preview_job is not None or self.app.native_preview_state == 'starting'):
             self.status.set(f"Loading complete native event: {row['event']}…")
@@ -495,9 +495,9 @@ class HierarchyView:
                 return
             self.app.start_stock_preview(catalog, row['event'], audition=False, native_only=True)
             message = (
-                f"Authored silence: {row['event']} — this event contains only silent recordings."
+                f"Authored silence: {row['event']}. This event contains only silent recordings."
                 if row.get('authored_silence')
-                else f"Native event: {row['event']} — full layers, routing and effects; Space pauses/resumes."
+                else f"Native event: {row['event']}. All layers, routing and effects. Space pauses/resumes."
             )
             self.status.set(message)
 
@@ -765,7 +765,7 @@ class HierarchyView:
                         for offset in range(0, len(events), 250):
                             page = self.add(
                                 group,
-                                f'Events {offset+1}–{min(offset+250,len(events))}',
+                                f'Events {offset+1} to {min(offset+250,len(events))}',
                                 lazy=('events', (bank, events[offset : offset + 250])),
                             )
                             if offset == 0:
@@ -901,7 +901,7 @@ class HierarchyView:
             )
         if kind == "Source":
             if value.get('authored_silence'):
-                return 'Authored silence — recording contains no audio signal'
+                return 'Authored silence: the recording contains no audio signal'
             if "sample_rate" in value:
                 return f"{value['sample_rate']:,} Hz  {value['total_bytes']:,} bytes  Codec {value['codec']}"
             return f"Source #{value.get('source_index',value.get('directory_index','?'))}  {Path(value.get('bank','')).name}"
@@ -910,7 +910,7 @@ class HierarchyView:
         if kind == "Bank":
             return "Expand to browse event folders"
         if kind == "Controller":
-            return f"Range {value['minimum']:g}–{value['maximum']:g}  Default {value['default']:g}"
+            return f"Range {value['minimum']:g} to {value['maximum']:g}  Default {value['default']:g}"
         if kind == "Voice class":
             return f"{value['physical_limit']} physical / {value['virtual_limit']} virtual voices"
         return value.get("origin", value.get("note", ""))
@@ -1060,7 +1060,7 @@ class HierarchyView:
                     item,
                     [
                         (
-                            f"Sources {start+1}–{min(start+250,len(sources))}",
+                            f"Sources {start+1} to {min(start+250,len(sources))}",
                             {},
                             ("sources", (bank, sources[start : start + 250])),
                             "Folder",
@@ -1317,9 +1317,9 @@ class HierarchyView:
         value, entries, descriptors = prepared
         self.nodes[item] = value
         if value.get('authored_silence'):
-            self.tree.set(item, 'summary', 'Authored silence — event contains only silent recordings')
+            self.tree.set(item, 'summary', 'Authored silence: the event contains only silent recordings')
         elif value.get('silent_sources'):
-            self.tree.set(item, 'summary', 'Includes authored silence — expand to inspect its sources')
+            self.tree.set(item, 'summary', 'Includes authored silence, expand to inspect its sources')
         source_rows = {entry[1].get('source'): (entry, descriptor) for entry, descriptor in zip(entries, descriptors)}
         represented = set()
         for alias, definition in value.get('actions', {}).items():
@@ -1352,7 +1352,7 @@ class HierarchyView:
                             'bank': row['bank'],
                             'audition_key': key,
                             'note': mode_label
-                            + ' — mute/solo controls the entire layer, including all source choices.',
+                            + '. Mute and solo control the entire layer, including all source choices.',
                         }
                         label = f'{event_name} / Play {action_index} / Group {gi+1} / Layer {li+1}'
                         parent = self.add_many(item, [(label, detail, None, kind)])[0]
@@ -1397,7 +1397,7 @@ class HierarchyView:
         ready = self.source_descriptors.get(item)
         if ready:
             self.app.start_stock_source_preview(*ready)
-            self.status.set(f"Loading source: {ready[1].name} — Space pauses/resumes; Stop cancels.")
+            self.status.set(f"Loading source: {ready[1].name}. Space pauses/resumes; Stop cancels.")
             return
         row = self.nodes.get(item, {})
         if not isinstance(row, dict) or not row.get("source"):
@@ -1427,7 +1427,7 @@ class HierarchyView:
                 return
             self.audition_preparing = False
             self.app.start_stock_source_preview(*result, paused=getattr(self, "audition_pause_on_ready", False))
-            self.status.set(f"Loading source: {result[1].name} — Space pauses/resumes; Stop cancels.")
+            self.status.set(f"Loading source: {result[1].name}. Space pauses/resumes; Stop cancels.")
 
         self.submit(('audition-source', serial), read, done)
 
@@ -1447,7 +1447,7 @@ class HierarchyView:
         else:
             rows.extend(
                 (
-                    f"Events {start+1}–{min(start+250,len(events))}",
+                    f"Events {start+1} to {min(start+250,len(events))}",
                     {},
                     ("events", (bank, events[start : start + 250])),
                     "Folder",
@@ -1545,8 +1545,6 @@ class HierarchyView:
         browser = self.app.stock_browser
         browser.project_path.set(self.data['path'])
         browser.bank_path.set(row['bank'])
-        if not self.hide_silent.get():
-            browser.hide_silent.set(False)  # keep the opened event listable
         browser.query.set(row['event'])
         browser.load()
 

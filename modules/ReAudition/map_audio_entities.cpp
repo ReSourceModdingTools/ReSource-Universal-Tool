@@ -96,7 +96,7 @@ void resolve_identity(Document &doc, AudioEntityDraft &d, ObjectId id, std::stri
     auto guid = prop == d.properties.end() ? std::string{} : prop->second;
     if (!guid.empty())
         for (const auto &e : doc.entities)
-            need(e.id == id || e.property(audio_keys().identity) != guid, "Audio GUID is already in use");
+            need(e.id == id || e.property(audio_keys().identity) != guid, "Another sound entity already has this GUID. Clear it to get a new one.");
     if (previous.empty() || guid == previous || !find_audio_entity(d.classname)->volume)
         return;
     for (auto &e : doc.entities)
@@ -302,24 +302,24 @@ bool validate_audio_entity_draft(const AudioEntityDraft &d, std::string &error)
                 if (key == f.key && !value.empty())
                 {
                     if (f.kind == K::Boolean && key == "enabled")
-                        need(point_audio::valid_enabled(value), "Enabled requires 0, 1, true or false");
+                        need(point_audio::valid_enabled(value), "Enabled must be 0, 1, true or false");
                     else if (f.kind == K::Boolean)
-                        need(value == "0" || value == "1", "Audio boolean must be 0 or 1: " + key);
+                        need(value == "0" || value == "1", "Must be 0 or 1: " + key);
                     else if (f.kind == K::Real || f.kind == K::Integer)
                     {
                         double n{};
                         auto p = std::from_chars(value.data(), value.data() + value.size(), n);
                         need(p.ec == std::errc{} && p.ptr == value.data() + value.size() && std::isfinite(n),
-                             "Invalid numeric audio field: " + key);
+                             "Must be a number: " + key);
                         if (f.kind == K::Integer)
                             need(std::floor(n) == n && n >= -2147483648. && n <= 2147483647.,
-                                 "Audio integer is outside int32: " + key);
+                                 "Must be a whole number between -2147483648 and 2147483647: " + key);
                         if (std::find(audio_keys().distances.begin(), audio_keys().distances.end(), key) !=
                             audio_keys().distances.end())
                         {
                             need((s->unlimited_radius && key == audio_keys().radius && n == *s->unlimited_radius) ||
                                      (n >= 0 && n <= 1000000),
-                                 "Invalid audio distance: " + key);
+                                 "Distance must be between 0 and 1000000: " + key);
                         }
                     }
                 }

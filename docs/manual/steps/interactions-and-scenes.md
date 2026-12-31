@@ -105,9 +105,9 @@ Connect to map objects, spawn your own and manage the list.
 5. **Model.** Type `mdl/example/lever.rmdl`. The model is the object's 3D shape. Enter its path inside the game files, ending in .rmdl, the Season 3 model format. A real mod needs a model that exists in the game.
 6. **Position and Rotation.** Position is where the object stands in the map, as x, y and z. Rotation is how it is turned, in degrees: pitch, yaw and roll. Yaw, the middle one, turns it left and right.
 7. **Duplicate.** Right-click a row and choose Duplicate. A copy keeps every setting but gets a new name and script id. If it belongs to a map entity, give the copy another script name, because 2 prompts cannot set up the same object.
-8. **Delete.** Click Delete prompt. This removes the selected prompt from the document at once, without asking and with no undo. The saved file changes only when you save. You can also right-click a row and choose Delete.
+8. **Delete.** Click Delete prompt. This removes the selected prompt from the document at once. To get the last one back, choose New, then Bring back. The saved file changes only when you save. You can also right-click a row and choose Delete.
 9. **From a map.** This reads a map file and adds a prompt for every entity that has both a script name and a model. It does not change the map. Fix red errors first, because nothing is added while the document has any.
-10. **Import the map.** Click From a map and paste its path. You can import .bsp files, which are finished maps, and .ent files, which are plain text lists of entities. The file window does not list that type, so paste the full path.
+10. **Import the map.** Click From a map and paste its path. You can import .bsp files, which are finished maps, and .ent files, which are plain text lists of entities.
 11. **What was added.** Entities without a model are left out. Each new one has Press turned on with a general game prompt but no action yet, so add an action to each.
 
 ## Prompts: find and fix problems
@@ -117,15 +117,15 @@ Read every kind of message and repair a broken prompt.
 1. **Open the broken document.** It has 1 prompt with 4 deliberate mistakes.
 2. **Red and orange.** A red line is an error. Until it is fixed, no scripts are made and no mod can be saved. An orange line is a warning. The mod can still be made, but check the cause. The bottom line shows how many there are and the first one, and the Event log shows them all. Each one also stands under the field it is about.
 3. **Validate finds the problems.** Open the File menu and choose Validate. Validate runs the same checks for every prompt at once and writes the results to the Event log. Lines about a prompt give its name and the field. Validate changes nothing in your document.
-4. **Read a line.** Each line starts with Error or Warning, then the prompt's name, then the field. Here, Broken console with tap.text means the text of Press. In field names, tap is Press, hold is Hold and alt is Alternate. target is Script name, fov is View angle, and actions[0] is the first action, because counting starts at 0.
-5. **Fix: Prompt text is empty.** Type `Press %use% to read the screen`. Every key press that is turned on needs a prompt. Write one, or turn that key press off.
-6. **Fix: expected a sound alias.** Type `example_sound`. A message with a kind of action and the word expected means that the action's value has the wrong format. Here the sound name contains a space, which is not allowed.
-7. **Fix: tapWindow must be shorter.** Set Tap window to 0.3. The tap window is longer than the hold itself, so the game could never tell a Press from a Hold.
-8. **Fix: Map items need the script name.** Type `example_console`. The prompt does not know which object it belongs to. Enter the entity's script name, or set Source to Spawn model.
+4. **Read a line.** Each line starts with Error or Warning, then the prompt's name, then the field. Here, Broken console with Press, text means the text of Press. Press, action 1 is the first action of Press. Click a line to go to that field.
+5. **Fix: Write the prompt text.** Type `Press %use% to read the screen`. Every key press that is turned on needs a prompt. Write one, or turn that key press off.
+6. **Fix: Enter a sound name.** Type `example_sound`. A message that starts with Enter means that the action's value has the wrong format. Here the sound name contains a space, which is not allowed.
+7. **Fix: Tap window must be shorter.** Set Tap window to 0.3. The tap window is longer than the hold itself, so the game could never tell a Press from a Hold.
+8. **Fix: Enter the script name.** Type `example_console`. The prompt does not know which object it belongs to. Enter the entity's script name, or set Source to Spawn model.
 9. **No red lines left.** The checks run again shortly after each change. When the last error is fixed, the scripts come back. If a red line remains, read it and correct that field.
-10. **Other errors you may see.** "Turn on at least 1 of tap, hold or alt": tick a box on the Action tab. "Duplicate id": change Script id. "already sets up script name": 2 prompts use the same object, so change or delete one. "Mod id": the mod name needs 4 or more characters, and only letters, dots and _ are allowed.
-11. **Common warnings.** "Prompt does not show the" and a key name: add that key, such as %use%, to the text. "No actions": using the object will do nothing. "The document has no items": the list is empty.
-12. **Warnings about APIs.** An API is a function the game offers to scripts. With a game folder set in Settings, RUT checks that every function it uses exists in that game. Without one it cannot check everything, and an orange line says so. "pass --game" in that line also means: set the game folder.
+10. **Other errors you may see.** "Turn on at least 1 of Press, Hold or Alternate": tick a box on the Action tab. "already has the script id": change Script id. "already uses the script name": 2 prompts use the same object, so change or delete one. "Mod id": the mod name needs 4 or more characters, and only letters, dots and _ are allowed.
+11. **Common warnings.** "The prompt does not show its key": add that key, such as %use%, to the text. "No actions yet": using the object will do nothing. "There are no prompts yet": the list is empty.
+12. **Warnings about functions.** The mod uses functions that the game offers to scripts. With a game folder set in Settings, RUT checks that every function it uses exists in that game. Without one it cannot check everything, and an orange line says so.
 
 ## Prompts: save, make the mod and install
 
@@ -140,7 +140,7 @@ Name the mod, read its files, save your work and make the finished mod.
 7. **Save as mod.** Click Save as mod and choose the folder. This asks for a folder and writes the finished mod there, in a new folder with the mod's name. If RUT made a folder with that name there before, it is replaced. If something else made it, it is left alone and you get a message.
 8. **Read the result.** The Event log lists every file that was written, with its full path. If something stopped it, the log shows the reasons as errors.
 9. **Install to game.** For your own mod, this puts it straight into the mods folder of your game. If a game folder is set in Settings, it installs there at once without asking. If not, it asks for the folder.
-10. **After installing.** Installing again replaces only a mod that the Prompts tab made. A mod name that another mod uses is refused. If the log says the mod is disabled, turn it on in the game's mod menu. Then start the map, walk to the object and use it.
+10. **After installing.** Installing again replaces only a mod that the Prompts tab made. A mod name that another mod uses is refused. If the log says the mod is turned off, turn it on in the game's mod menu. Then start the map, walk to the object and use it.
 11. **The whole process.** Make the prompt, fix the red lines, save, install, then test in the game.
 
 ## Prompts: the Flow view

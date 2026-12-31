@@ -589,7 +589,7 @@ void request_surface(Geometry &g, std::string_view name)
         auto status = map_assets_status(name, MapAssetKind::Material);
         g.asset_warnings.push_back(std::string(name) + ": " +
                                    (status.pending           ? "loading"
-                                    : status.blocker.empty() ? "provider unavailable"
+                                    : status.blocker.empty() ? "no loaded package has this material"
                                                              : status.blocker));
     }
 }
@@ -730,7 +730,7 @@ ModelLookup lookup_model(const std::string &name, bool sky = false)
         if (name.starts_with('*') && out.pending)
         {
             out.pending = false;
-            out.blocker = "Exact asset provider is not in the loaded ReSearch snapshot";
+            out.blocker = "No loaded package has this asset";
         }
         return out;
     }
@@ -754,7 +754,7 @@ const char *parse_prop_transform(const Entity &entity, PropTransform &t)
             input.imbue(std::locale::classic());
             std::string extra;
             if (!(input >> t.origin.x >> t.origin.y >> t.origin.z) || (input >> extra))
-                return "invalid origin/angles; marker shown";
+                return "its origin or angles are not numbers, so only a marker is shown";
         }
         else
             t.origin = {v[0], v[1], v[2]};
@@ -762,13 +762,13 @@ const char *parse_prop_transform(const Entity &entity, PropTransform &t)
     if (const auto &a = entity_value(entity, "angles"); !a.empty())
     {
         if (!parse_numbers(a, v, 3))
-            return "invalid origin/angles; marker shown";
+            return "its origin or angles are not numbers, so only a marker is shown";
         t.angles = {v[0], v[1], v[2]};
     }
     if (const auto &m = entity_value(entity, "modelscale"); !m.empty())
     {
         if (!parse_numbers(m, v, 1))
-            return "invalid modelscale; marker shown";
+            return "its modelscale is not a number, so only a marker is shown";
         t.scale = v[0];
     }
     // A stored distance above 0 is used as it is, an infinite one (it ships) never fades; anything else is automatic.
@@ -776,9 +776,9 @@ const char *parse_prop_transform(const Entity &entity, PropTransform &t)
         t.fade = v[0];
     for (double value : {t.origin.x, t.origin.y, t.origin.z, t.angles.x, t.angles.y, t.angles.z, t.scale})
         if (!std::isfinite(value))
-            return "nonfinite model transform";
+            return "its position is not a usable number";
     if (t.scale < .001 || t.scale > 10000)
-        return "modelscale outside.001..10000";
+        return "its modelscale must be between 0.001 and 10000";
     return nullptr;
 }
 std::optional<Vec3> marker_vec3(std::string_view text)
@@ -1136,7 +1136,7 @@ bool append_prop_instance(const State &s, Geometry &g, const Entity &entity, con
     const unsigned lod = prop_preview_lod(*model);
     if (lod == UINT_MAX)
     {
-        asset_warn(g, name, "no bodymodel0 geometry; marker shown");
+        asset_warn(g, name, "the model has no shape to draw, so only a marker is shown");
         return false;
     }
     PropInstance prop;
@@ -2383,8 +2383,8 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
         if (!model)
         {
             ++g.model_pending;
-            warn(info.pending           ? "loading bind-pose model"
-                 : info.blocker.empty() ? "model provider unavailable"
+            warn(info.pending           ? "loading the model"
+                 : info.blocker.empty() ? "no loaded package has this model"
                                         : info.blocker);
             g.models_unavailable |= !info.pending;
             // Still loading: no marker; append_arrived_props adds the instance when the model arrives.
@@ -2401,7 +2401,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
         }
         if (!info.valid)
         {
-            warn("invalid model submesh; marker shown");
+            warn("the model file is damaged, so only a marker is shown");
             return false;
         }
         if (!info.blocker.empty())
@@ -2421,7 +2421,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                 lod_entry->second = prop_preview_lod(*model);
             if (lod_entry->second == UINT_MAX)
             {
-                warn("no bodymodel0 geometry; marker shown");
+                warn("the model has no shape to draw, so only a marker is shown");
                 return false;
             }
             deferred_props.push_back({&entity, &name, &model, transform, lod_entry->second, selected(s, entity.id)});
@@ -2463,7 +2463,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
         {
             ++g.model_budget_deferred;
             g.deferred_models.insert(entity.id);
-            warn("model triangle budget; model bounds shown (select to prioritize)");
+            warn("too many triangles to draw at once, so its bounds are shown. Select it to draw it first");
             std::array<Vec3, 8> corners;
             for (unsigned i = 0; i < 8; ++i)
             {
@@ -2517,7 +2517,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                 {
                     map_assets_request_material_guid(key.guid);
                     if (!map_assets_get_material_guid(key.guid) && g.asset_warnings.size() < 16)
-                        g.asset_warnings.push_back(key.name + ": model material loading or provider unavailable");
+                        g.asset_warnings.push_back(key.name + ": a material of this model is still loading or in no loaded package");
                 }
                 else
                     request_surface(g, key.name);
@@ -2550,7 +2550,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                 }
                 if (!valid)
                 {
-                    warn("invalid transformed model vertices omitted");
+                    warn("parts of the model with broken positions are left out");
                     continue;
                 }
                 ++model_triangles;
@@ -2586,7 +2586,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
         if (g.solid.size() > object_first)
             g.solid_objects.push_back({object_first, g.solid.size() - object_first, entity.id});
         if (!emitted)
-            warn("no admitted LOD0/bodymodel0 geometry; marker shown");
+            warn("the model has no shape to draw, so only a marker is shown");
         else
             ++g.model_instances;
         g.model_triangles = model_triangles;
@@ -3706,7 +3706,7 @@ void finish_build_job(State &s, bool cancel)
         else if (job->failed)
         {
             s.build_async_failed = true;
-            s.status = "Background viewport build failed: " + job->error;
+            s.status = "The 3D view could not be updated: " + job->error;
             rsr::load_trace("editor: async build failed: " + job->error);
         }
         else
@@ -4816,7 +4816,7 @@ bool apply_incremental_edit(State &s)
                 g.pending_order.push_back({*p.name, false});
             queue.push_back(p.order);
             ++g.model_pending;
-            asset_warn(g, *p.name, "loading bind-pose model");
+            asset_warn(g, *p.name, "loading the model");
             g.filtered.insert(p.id); // build_scene: no marker while loading unless selected (refused above)
             ++pending;
         }
@@ -5285,7 +5285,7 @@ void update_build(State &s)
         catch (const std::exception &e)
         {
             s.rebuild = false;
-            s.status = std::string("Viewport build failed: ") + e.what();
+            s.status = std::string("The 3D view could not be updated: ") + e.what();
             rsr::load_trace("editor: build failed: " + std::string(e.what()));
         }
     }
@@ -5537,7 +5537,7 @@ AppendResult append_arrived_props(State &s, double budget_seconds /* = .025 */)
             ++g.pending_cursor;
             continue;
         }
-        std::erase(g.asset_warnings, name + ": loading bind-pose model");
+        std::erase(g.asset_warnings, name + ": loading the model");
         g.pending_props.erase(it);
         ++g.pending_cursor;
     }
@@ -6433,7 +6433,7 @@ void add_brush(State &s)
     double c = s.cube * .5;
     s.editor.add_box({-c, -c, 0}, {c, c, s.cube}, s.material);
     changed(s);
-    s.status = "Brush created and selected. Drag the brush itself to move it; click without dragging to deselect.";
+    s.status = "Brush added and selected. Drag it to move it.";
 }
 void finish_terrain_stroke(State &s)
 {
@@ -6483,8 +6483,8 @@ void activate_authoring(State &s, AuthoringMode mode)
 }
 const char *authoring_name(AuthoringMode mode)
 {
-    const char *names[] = {"Select / move",    "Paint terrain",   "Place decals",
-                           "Paint vegetation", "Place particles", "Water volumes"};
+    const char *names[] = {"Select",          "Paint terrain",   "Place decals",
+                           "Paint vegetation", "Place particles", "Water"};
     return names[static_cast<int>(mode)];
 }
 void authoring_mode_combo(State &s, const char *id)
@@ -6512,34 +6512,36 @@ bool ensure_recovery(State &s)
     }
     catch (const std::exception &e)
     {
-        s.recovery_message = std::string("Recovery: ") + e.what();
+        s.recovery_message = std::string("Older versions cannot be saved: ") + e.what();
         return false;
     }
 }
 void refresh_recovery(State &s)
 {
     s.recovery_selection = -1;
+    s.recovery_message.clear();
     if (!ensure_recovery(s))
         return;
     std::string error;
     if (!list_map_recovery(s.recovery->directory(), s.recovery_entries, error))
         s.recovery_message = error;
+    else if (s.recovery_entries.empty())
+        s.recovery_message = "No older versions yet. ReBuild keeps one from time to time while a map has unsaved changes.";
     else
-        s.recovery_message = s.recovery_entries.empty() ? "No recovery snapshots found."
-                                                        : "Select a snapshot to restore as a new unsaved map.";
+        s.recovery_selection = 0; // the newest
 }
 void restore_selected_recovery(State &s)
 {
     if (!s.pending_recovery || !ensure_recovery(s))
     {
-        s.status = "No recovery snapshot selected.";
+        s.status = "Select an older version first.";
         return;
     }
     Document document;
     std::string error;
     if (!load_map_recovery(s.recovery->directory(), *s.pending_recovery, document, error))
     {
-        s.status = "Recovery: " + error;
+        s.status = "The older version cannot be opened: " + error;
         return;
     }
     if (s.live_paint_transaction)
@@ -6549,7 +6551,7 @@ void restore_selected_recovery(State &s)
     remember_open_view();
     if (!s.editor.load_document(std::move(document), error))
     {
-        s.status = "Recovery: " + error;
+        s.status = "The older version cannot be opened: " + error;
         return;
     }
     s.editor.mark_unsaved();
@@ -6565,7 +6567,7 @@ void restore_selected_recovery(State &s)
     s.terrain_pick_height = false;
     s.pending_recovery.reset();
     s.rebuild = true;
-    s.status = "Recovered map opened unsaved. Save as a new .rmap; its original source was not overwritten.";
+    s.status = "Older version opened as a new map. Save it under a name to keep it; your map file is unchanged.";
 }
 void poll_recovery(State &s)
 {
@@ -6608,17 +6610,17 @@ void poll_recovery(State &s)
     std::string error;
     if (!s.recovery->schedule(s.editor.document(), s.path, revision, error))
     {
-        s.recovery_message = "Recovery: " + error;
+        s.recovery_message = "The older version was not saved: " + error;
         s.status = s.recovery_message;
     }
     else
-        s.recovery_message = "Writing background recovery snapshot...";
+        s.recovery_message = "";
 }
 void retail_map_dialog(State &s)
 {
     if (s.show_retail_maps)
     {
-        ImGui::OpenPopup("Open retail Apex map");
+        ImGui::OpenPopup("Open a map from the game");
         s.show_retail_maps = false;
     }
     ImGui::SetNextWindowSize({360, 420}, ImGuiCond_Appearing);
@@ -6635,10 +6637,10 @@ void retail_map_dialog(State &s)
             s.retail_maps_error = e.what();
         }
     }
-    if (!ImGui::BeginPopupModal("Open retail Apex map"))
+    if (!ImGui::BeginPopupModal("Open a map from the game"))
         return;
     if (s.retail_maps_job.valid())
-        ImGui::TextUnformatted("Reading the game folder...");
+        ImGui::TextUnformatted("Looking for maps in the game folder...");
     if (!s.retail_maps_error.empty())
         ImGui::TextWrapped("%s", s.retail_maps_error.c_str());
     if (ImGui::BeginChild("##retail-maps", {0, -ImGui::GetFrameHeightWithSpacing()}, ImGuiChildFlags_Borders))
@@ -6687,46 +6689,54 @@ void poll_vpk_open(State &s)
         std::string error;
         if ((!map::resolve_retail_map_vpk(path, vpk, error) || !map::extract_retail_map_vpk(vpk, bsp, error)) &&
             error.empty())
-            error = "Cannot unpack map VPK " + path_text(path);
+            error = "The map cannot be unpacked from " + path_text(path);
         return std::pair{bsp, error};
     });
+}
+// Local date and time a file was written, as "31 Dec, 14:05".
+std::string saved_at(std::filesystem::file_time_type time)
+{
+    const auto seconds = std::chrono::system_clock::to_time_t(std::chrono::time_point_cast<std::chrono::seconds>(
+        std::chrono::clock_cast<std::chrono::system_clock>(time)));
+    std::tm local{};
+    char text[32]{};
+    if (localtime_s(&local, &seconds) || !std::strftime(text, sizeof text, "%d %b, %H:%M", &local))
+        return {};
+    return text;
 }
 void recovery_dialog(State &s)
 {
     if (s.show_recovery_popup)
     {
         refresh_recovery(s);
-        ImGui::OpenPopup("Map recovery");
+        ImGui::OpenPopup("Older versions###Map recovery");
         s.show_recovery_popup = false;
     }
     ImGui::SetNextWindowSize({std::max(320.f, std::min(860.f, ImGui::GetIO().DisplaySize.x - 40)), 0},
                              ImGuiCond_Appearing);
-    RSR_TUT_STATE("rebuild.editor.recovery_open", ImGui::IsPopupOpen("Map recovery"));
-    if (!ImGui::BeginPopupModal("Map recovery", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    RSR_TUT_STATE("rebuild.editor.recovery_open", ImGui::IsPopupOpen("Older versions###Map recovery"));
+    if (!ImGui::BeginPopupModal("Older versions###Map recovery", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
     RSR_TUT_TARGET_WINDOW("rebuild.editor.recovery");
     auto &settings = text_preferences();
-    if (ImGui::Checkbox("Automatically save recovery copies", &settings.recovery_enabled))
+    if (ImGui::Checkbox("Keep older versions while I work", &settings.recovery_enabled))
         ImGui::MarkIniSettingsDirty();
-    ImGui::TextUnformatted("Recovery interval");
+    ImGui::TextUnformatted("Save one every");
     ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderInt("##recovery-interval", &settings.recovery_seconds, 30, 900, "%d seconds"))
         ImGui::MarkIniSettingsDirty();
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Saved in the background. Your map files are never replaced.");
-    if (s.recovery)
-    {
-        const auto utf8 = s.recovery->directory().u8string();
-        const std::string directory(utf8.begin(), utf8.end());
-        ImGui::TextWrapped("Folder: %s", directory.c_str());
-    }
-    if (ImGui::Button("Refresh snapshots"))
+        ImGui::SetTooltip("Saved in the background, only when the map changed. Your map files are never replaced.");
+    if (ImGui::Button("Refresh"))
         refresh_recovery(s);
+    if (s.recovery && ImGui::IsItemHovered())
+        ImGui::SetTooltip("Read the folder again: %s", path_text(s.recovery->directory(), false).c_str());
     if (s.recovery && s.recovery->busy())
     {
         ImGui::SameLine();
-        ImGui::TextUnformatted("Snapshot in progress");
+        ImGui::TextUnformatted("Saving a version");
     }
+    bool restore = false;
     if (ImGui::BeginChild("recovery-entries", {0, 240}, true))
     {
         ImGuiListClipper clip;
@@ -6740,16 +6750,19 @@ void recovery_dialog(State &s)
                                        : entry.source.substr(entry.source.find_last_of("/\\") == std::string::npos
                                                                  ? 0
                                                                  : entry.source.find_last_of("/\\") + 1);
-                name += "  revision " + std::to_string(entry.revision);
+                name += "   " + saved_at(entry.modified);
                 ImGui::PushID(i);
-                if (ImGui::Selectable(name.c_str(), s.recovery_selection == i))
+                if (ImGui::Selectable(name.c_str(), s.recovery_selection == i, ImGuiSelectableFlags_AllowDoubleClick))
+                {
                     s.recovery_selection = i;
+                    restore = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+                }
                 if (ImGui::IsItemHovered())
                 {
                     ImGui::BeginTooltip();
                     ImGui::PushTextWrapPos(450);
-                    ImGui::TextWrapped("Source: %s", entry.source.empty() ? "Untitled map" : entry.source.c_str());
-                    ImGui::TextWrapped("Snapshot: %s", filename(entry.file).c_str());
+                    ImGui::TextWrapped("%s", entry.source.empty() ? "This map was never saved" : entry.source.c_str());
+                    ImGui::TextWrapped("Kept as %s", filename(entry.file).c_str());
                     ImGui::PopTextWrapPos();
                     ImGui::EndTooltip();
                 }
@@ -6761,7 +6774,8 @@ void recovery_dialog(State &s)
         ImGui::TextWrapped("%s", s.recovery_message.c_str());
     const bool selected = s.recovery_selection >= 0 && std::size_t(s.recovery_selection) < s.recovery_entries.size();
     ImGui::BeginDisabled(!selected || (s.recovery && s.recovery->busy()));
-    if (ImGui::Button("Restore as unsaved map"))
+    restore |= ImGui::Button("Open as a new map");
+    if (restore && selected && !(s.recovery && s.recovery->busy()))
     {
         s.pending_recovery = s.recovery_entries[std::size_t(s.recovery_selection)];
         ImGui::CloseCurrentPopup();

@@ -22,9 +22,9 @@ def parser():
     result = argparse.ArgumentParser(
         description='Normalize native animation storage to S3 RLE while retaining supported metadata. Sampling is explicit.'
     )
-    result.add_argument('--out', required=True, help='New output directory.')
+    result.add_argument('--out', metavar='FOLDER', required=True, help='New output directory.')
     result.add_argument(
-        '--rig', type=Path, help='Matching RRIG, or the RMDL that has the skeleton. Required for loose RSEQ and models with externally owned rig metadata.'
+        '--rig', metavar='FILE.rrig|FILE.rmdl', type=Path, help='Matching RRIG, or the RMDL that has the skeleton. Required for loose RSEQ and models with externally owned rig metadata.'
     )
     result.add_argument(
         '--datapoint-mode',
@@ -38,7 +38,7 @@ def parser():
         default='reject',
         help='Explicit retained hierarchy bake profile; unsupported contexts are rejected.',
     )
-    result.add_argument('input', help='Native .rseq, .mdl or .rmdl file.')
+    result.add_argument('input', metavar='FILE.rseq|FILE.mdl|FILE.rmdl', help='Native .rseq, .mdl or .rmdl file.')
     return result
 
 

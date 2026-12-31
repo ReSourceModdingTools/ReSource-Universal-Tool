@@ -37,7 +37,7 @@ struct Install
     bool declined = false; // install without the TF|2 content the mod needs
     bool hasPlan = false; // plan holds the worker's answer, also when it refuses the install
     std::string source, error;
-    std::deque<std::string> queue; // further dropped folders, installed one after another
+    std::deque<std::string> queue; // further dropped folders and mods of an archive, installed one after another
     J plan;
     std::future<Run> job;
 };
@@ -543,6 +543,37 @@ void start_install(Ui &u, State &s)
 #include "redeploy_tf2.inl"
 #include "redeploy_bundled.inl"
 
+void install_plugins(State &s, std::vector<std::string> files);
+std::vector<std::string> texts(const V *a)
+{
+    std::vector<std::string> out;
+    if (a && a->IsArray())
+        for (const auto &x : a->GetArray())
+            out.push_back(text_of(&x));
+    return out;
+}
+/* The answer for an archive names its first mod, which this plan is for from now on. Its other mods are planned next, and its
+   plugins go in like dropped ones. False when the archive holds no mod. */
+bool take_archive(Ui &u, State &s, const J &d)
+{
+    if (!d.IsObject() || !member(d, "archive"))
+        return true;
+    auto &in = u.install;
+    const V *source = member(d, "source");
+    if (source)
+        in.source = text_of(source);
+    for (auto &mod : texts(member(d, "more")))
+        if (std::find(in.queue.begin(), in.queue.end(), mod) == in.queue.end())
+            in.queue.push_back(std::move(mod));
+    auto plugins = texts(member(d, "plugins"));
+    if (plugins.empty())
+        return true;
+    if (locked(u))
+        u.notice = txt("dropLocked");
+    else
+        install_plugins(s, std::move(plugins));
+    return source != nullptr;
+}
 void poll_plan(Ui &u, State &s)
 {
     auto &in = u.install;
@@ -555,6 +586,8 @@ void poll_plan(Ui &u, State &s)
         return start_plan(u, s);
     J d;
     in.error = result(r, d, "install");
+    if (!take_archive(u, s, d))
+        return next_install(u, s);
     if (d.IsObject() && member(d, "mods")) // a refused plan still lists its mods and collisions
     {
         in.plan.Swap(d);
@@ -585,8 +618,14 @@ void poll(Ui &u, State &s)
     auto &p = replug::view();
     const bool shown = !p.reveal;
     replug::poll(p, s);
-    if (shown && p.reveal)
-        u.plugins = true; // a plugin was installed
+    if (shown && p.reveal) // a plugin was installed
+    {
+        if (!u.install.open)
+            u.plugins = true;
+        p.reveal = p.reveal && !u.install.open;
+        if (u.install.open && !u.installing)
+            start_plan(u, s); // the mod of the same archive or drop can need it
+    }
     replug::scaffold_poll(replug::scaffold());
     poll_plan(u, s);
     poll_running(u);
@@ -829,7 +868,7 @@ std::vector<std::string> plugin_files(const fs::path &folder)
     }
     return out;
 }
-/* Folders dropped on the page are planned one after another; plugin files go in as 1 change. */
+/* Folders and archives dropped on the page are planned one after another; plugin files go in as 1 change. */
 void take_drops(Ui &u, State &s)
 {
     auto &dropped = s.dropped[ReDeployPage];
@@ -856,6 +895,13 @@ void take_drops(Ui &u, State &s)
         }
         else if (lower(path_text(fs::u8path(p).extension(), false)) == ".dll")
             files.push_back(p);
+        else if (lower(path_text(fs::u8path(p).extension(), false)) == ".zip")
+        {
+            if (u.hasScan)
+                queue_install(u, s, p);
+            else
+                u.notice = txt("dropNoGame");
+        }
         else
             u.notice = fmt(txt("dropNotFolder"), {{"path", path_text(fs::u8path(p).filename(), false)}});
     }

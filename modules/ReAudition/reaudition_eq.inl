@@ -1347,11 +1347,11 @@ bool eqInspector(Effect &fx)
                 labelAt({q.x + 90, q.y}, width - 90, 21, value, ink);
                 Dummy({width, 21});
             };
-            parameterRow("center_hz", number(b.hz, "%.0f") + "   (20 to 24000)");
-            parameterRow("gain_db", number(b.gain, "%.1f") + "   (-96 to 12)");
-            parameterRow("q", number(b.q) + "   (0.01 to 1)");
+            parameterRow("Center", number(b.hz, "%.0f") + " Hz   (20 to 24000)");
+            parameterRow("Gain", number(b.gain, "%.1f") + " dB   (-96 to 12)");
+            parameterRow("Q", number(b.q) + "   (0.01 to 1)");
             if (b.type == 3)
-                parameterRow("width_hz", number(b.width, "%.0f") + "   (1 to 24000)");
+                parameterRow("Width", number(b.width, "%.0f") + " Hz   (1 to 24000)");
         }
     }
     else if (inspector == 3)

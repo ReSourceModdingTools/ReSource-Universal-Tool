@@ -717,7 +717,8 @@ RSR_TUTORIAL("reignite.materials", "reignite", "Materials and packages",
 
     t.step("Open an effect from a package",
            "In the File menu, Open from loaded packages lists every effect in the loaded packages. Search by name, "
-           "select one and click Open. Add to current document puts it beside the effect you have open.")
+           "select one and click Open. Add to current document puts it beside the effect you have open. Open PCF of "
+           "TF|2 converts particle files of Titanfall 2 to a new RPAK and opens it.")
         .open("reignite.dock", "")
         .target("kit.header_menu.File")
         .missing("The File menu is at the top left of ReIgnite.");

@@ -100,7 +100,7 @@ class BusStageMeter(tk.Canvas):
 def show_effect(parent, bus, index, effect):
     name = effect.get('processor') or 'Unnamed processor'
     window = tk.Toplevel(parent)
-    window.title(f"Bus {bus} — FX {index}: {name}")
+    window.title(f"Bus {bus}, effect {index}: {name}")
     window.geometry('600x380')
     window.minsize(420, 220)
     panel = ttk.Frame(window, padding=14)

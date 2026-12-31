@@ -2433,6 +2433,27 @@ void recent_row()
     if (!chosen.empty())
         hold(chosen);
 }
+// Gives layer index another material; the painted amounts stay.
+void replace_layer(State &s, const TerrainMesh &mesh, std::size_t index, const std::string &name)
+{
+    finish_material_stroke(s);
+    const auto *now = surface(s, mesh.id);
+    if (!now)
+        return;
+    auto next = *now;
+    make_terrain_layers(next);
+    if (index >= next.material_layers.size() || layer_index(next.material_layers, name) >= 0)
+        return;
+    const auto old = std::exchange(next.material_layers[index], name);
+    std::string error;
+    if (!s.editor.replace_terrain(std::move(next), error))
+    {
+        s.status = error;
+        return;
+    }
+    changed(s);
+    s.status = tk::leaf(name) + " took the place of " + tk::leaf(old);
+}
 void layer_rows(State &s, const TerrainMesh &mesh)
 {
     auto &r = rt();
@@ -2455,11 +2476,10 @@ void layer_rows(State &s, const TerrainMesh &mesh)
         const bool clicked = ImGui::InvisibleButton("##layer", {width, height});
         tk::tip(("Paint with " + layers[i]).c_str());
         const bool orders = layers.size() > 1;
-        if (orders)
-            ImGui::OpenPopupOnItemClick("layer-menu", ImGuiPopupFlags_MouseButtonRight);
+        ImGui::OpenPopupOnItemClick("layer-menu", ImGuiPopupFlags_MouseButtonRight);
         const auto after = ImGui::GetCursorScreenPos();
         const bool over = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, q),
-                   menu = orders && ImGui::IsPopupOpen("layer-menu"), held = layers[i] == r.material;
+                   menu = ImGui::IsPopupOpen("layer-menu"), held = layers[i] == r.material;
         auto *d = ImGui::GetWindowDrawList();
         if (held || over || menu)
             d->AddRectFilled(p, q, held ? t.accent_soft : t.hover, studio_px(6));
@@ -2478,11 +2498,11 @@ void layer_rows(State &s, const TerrainMesh &mesh)
         const float right = q.x - gap - ImGui::CalcTextSize(share.c_str()).x;
         d->AddText({right, line}, t.dim, share.c_str());
         float end = right - m.space_s;
-        if (orders && (over || menu))
+        if (over || menu)
         {
             end -= m.icon_button;
             ImGui::SetCursorScreenPos({end, p.y + (height - m.icon_button) / 2});
-            if (kit::icon_button("##more", kit::Icon::More, "Order and remove"))
+            if (kit::icon_button("##more", kit::Icon::More, "Replace, order and remove"))
                 ImGui::OpenPopup("layer-menu");
             ImGui::SetCursorScreenPos(after);
         }
@@ -2492,18 +2512,32 @@ void layer_rows(State &s, const TerrainMesh &mesh)
         if (!i)
             d->AddText({std::min(end, x + ImGui::CalcTextSize(name.c_str()).x) + m.space_s, line}, t.dim, "base");
         auto next = layers;
+        bool replace = false;
         if (ImGui::BeginPopup("layer-menu"))
         {
+            const bool there = layer_index(layers, r.material) >= 0;
+            replace = ImGui::MenuItem(
+                ("Replace with " + (r.material.empty() ? "the brush material" : tk::leaf(r.material))).c_str(), nullptr,
+                false, !r.material.empty() && !there);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", r.material.empty() ? "Choose the brush material above first"
+                                        : there ? "The brush material is already on this terrain. Choose another one above"
+                                                : "The painted amounts stay");
             if (ImGui::MenuItem("Move up", nullptr, false, i > 0))
                 std::swap(next[i], next[i - 1]);
             if (ImGui::MenuItem("Move down", nullptr, false, i + 1 < layers.size()))
                 std::swap(next[i], next[i + 1]);
-            if (ImGui::MenuItem("Remove"))
+            if (ImGui::MenuItem("Remove", nullptr, false, orders))
                 next.erase(next.begin() + std::ptrdiff_t(i));
             tk::tip("Where it was painted, the base shows instead");
             ImGui::EndPopup();
         }
         ImGui::PopID();
+        if (replace)
+        {
+            replace_layer(s, mesh, i, r.material);
+            return;
+        }
         if (next != layers)
         {
             apply_layers(s, mesh.id, next);

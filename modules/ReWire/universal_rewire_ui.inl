@@ -166,6 +166,22 @@ void pick_workspace(Ui &u, State &s)
         settings(s);
     }
 }
+// The mods folder of the game named in Settings; empty when there is none. Looked at once a second at most.
+fs::path installed_mods(const State &s)
+{
+    static fs::path found;
+    static double next = 0;
+    if (const double now = ImGui::GetTime(); now >= next)
+    {
+        next = now + 1;
+        found.clear();
+        std::error_code ec;
+        if (const auto game = skit::game_root(s); !game.empty())
+            if (const auto mods = path_utf8(game) / "mods"; fs::is_directory(mods, ec))
+                found = mods;
+    }
+    return found;
+}
 void build_tree(Ui &u)
 {
     u.tree = {};
@@ -485,7 +501,8 @@ void replace_in_workspace(Ui &u)
         }
     }
     u.notice =
-        "Replaced " + std::to_string(run.matches) + " matches in " + std::to_string(run.changed.size()) + " files";
+        "Replaced " + std::to_string(run.matches) + (run.matches == 1 ? " match in " : " matches in ") +
+        std::to_string(run.changed.size()) + (run.changed.size() == 1 ? " file" : " files");
     for (const auto &e : run.errors)
         u.notice += "\n" + e;
     if (!run.changed.empty())
@@ -522,9 +539,10 @@ void undo_replace(Ui &u)
             ++skipped;
         }
     }
-    u.notice = "Restored " + std::to_string(restored) + " files";
+    u.notice = "Restored " + std::to_string(restored) + (restored == 1 ? " file" : " files");
     if (skipped)
-        u.notice += ", " + std::to_string(skipped) + " were edited since and kept";
+        u.notice += ". Left as they are, because they were edited since or cannot be written: " +
+                    std::to_string(skipped);
     u.undo.clear();
     u.searchStale = true;
     RSR_TUT_EVENT("rewire.replace_undone");
@@ -544,9 +562,13 @@ void start_compile(Ui &u, State &s)
         s.deps["gamePaks"] = game;
         game = skit::game_root(s);
     }
+    u.notice.clear();
     if (!save_all(u))
     {
-        u.notice = "Compile stopped: a file could not be saved";
+        // save_all already said which file and why, or that another program changed it.
+        u.notice = u.notice.empty() ? "Not compiled: a file was changed by another program. Answer the question above "
+                                      "the editor, then compile again"
+                                    : "Not compiled, because a file could not be saved. " + u.notice;
         return;
     }
     u.compileCancel = false;
@@ -605,6 +627,9 @@ void poll(Ui &u, State &s)
             const auto p = path_utf8(it->second);
             if (fs::is_directory(p, ec))
                 set_workspace(u, s, p);
+            else
+                u.notice = "The folder you used last is not there any more: " + path_text(p, false) +
+                           ". Open another folder";
         }
     }
     if (skit::ready(u.scanJob))
@@ -715,7 +740,7 @@ bool find_options(sq::FindOptions &o, bool folder)
     }
     folder ? RSR_TUT_CONTROL("rewire.search.exact") : RSR_TUT_CONTROL("rewire.find.exact");
     ImGui::SameLine(0, 0);
-    if (toggle("Close", o.close, "Also find text that is nearly the same"))
+    if (toggle("Similar", o.close, "Also find text that is nearly the same"))
     {
         o.close = true;
         changed = true;
@@ -761,12 +786,16 @@ void module_bar(Ui &u, State &s)
         if (const bool hit = ImGui::Button("Save"); (RSR_TUT_TARGET("rewire.save"), hit))
             save_doc(u, *d);
         ImGui::EndDisabled();
+        ui::item_tooltip(!d              ? "Open a file first"
+                         : !unsaved(*d) ? "This file has no unsaved changes"
+                                        : "Write this file (Ctrl+S)");
         ImGui::SameLine();
         ImGui::BeginDisabled(std::none_of(u.docs.begin(), u.docs.end(),
                                           [](const auto &o) { return unsaved(*o); }));
         if (const bool hit = ImGui::Button("Save all"); (RSR_TUT_TARGET("rewire.save_all"), hit))
             save_all(u);
         ImGui::EndDisabled();
+        ui::item_tooltip("Write every open file that has unsaved changes (Ctrl+Shift+S)");
     }
     const bool busy = u.compileJob.valid();
     const auto &style = ImGui::GetStyle();
@@ -784,8 +813,11 @@ void module_bar(Ui &u, State &s)
     {
         if (i)
             ImGui::SameLine(0, 0);
-        if (toggle(vms[i].first, (u.contexts & vms[i].second) != 0, "Compile this VM"))
+        if (toggle(vms[i].first, (u.contexts & vms[i].second) != 0, nullptr))
             u.contexts ^= vms[i].second;
+        ui::item_tooltip(vms[i].second == sq::context_server   ? "Compile the scripts that run the rules of the match"
+                         : vms[i].second == sq::context_client ? "Compile the scripts that run on each player's PC"
+                                                               : "Compile the scripts that run the menus");
         RSR_TUT_CONTROL_N("rewire.vm.", vms[i].first);
     }
     ImGui::EndDisabled();
@@ -801,7 +833,12 @@ void module_bar(Ui &u, State &s)
         if (ui::primary_button("Compile"))
             start_compile(u, s);
         ImGui::EndDisabled();
-        tip("Saves open files, then compiles with the game's VMs (F7)");
+        ui::item_tooltip(u.workspace.empty() ? "Open a folder with scripts first"
+                         : !u.contexts      ? "Turn on SERVER, CLIENT or UI first"
+                         : skit::game_root(s).empty()
+                             ? "Compile uses the game. Its folder is not known yet, so RUT asks for it: pick the "
+                               "folder that holds the game's program (F7)"
+                             : "Saves the open files, then compiles them with the game's own VMs (F7)");
     }
     ImGui::EndChild();
 }
@@ -878,9 +915,11 @@ void files_pane(Ui &u)
     ImGui::BeginChild("##sqre-files", {0, 0});
     RSR_TUT_TARGET_WINDOW("rewire.files.list");
     if (u.scanJob.valid() && u.files.empty())
-        ImGui::TextDisabled("Reading folder");
+        ImGui::TextDisabled("Reading the folder");
     else if (u.files.empty())
-        ImGui::TextDisabled(u.allFiles ? "No files in this folder" : "No scripts in this folder");
+        ImGui::TextWrapped("%s", u.allFiles ? "This folder is empty. Use Open folder to choose another one."
+                                            : "This folder has no scripts. Choose All files above to see everything in "
+                                              "it, or use Open folder to choose another one.");
     else if (u.filter[0])
     {
         const auto want = lower_ascii(u.filter);
@@ -894,6 +933,10 @@ void files_pane(Ui &u)
             u.filterValid = true;
         }
         const auto &hits = u.filterHits;
+        if (hits.empty())
+            ImGui::TextWrapped("%s", u.allFiles ? "No file matches this name."
+                                                : "No script matches this name. Choose All files above to look at the "
+                                                  "other files too.");
         ImGuiListClipper clip;
         clip.Begin(int(hits.size()));
         while (clip.Step())
@@ -932,16 +975,27 @@ void search_pane(Ui &u)
     if (const bool hit = ImGui::Button("Replace all"); (RSR_TUT_TARGET("rewire.search.replace_all"), hit))
         replace_in_workspace(u);
     ImGui::EndDisabled();
+    ui::item_tooltip(u.wsQuery.empty()                     ? "Type what to find first"
+                     : searching || u.searchStale          ? "Wait for the search to finish"
+                     : u.results.empty()                   ? "Nothing was found, so there is nothing to replace"
+                                         : "Files that are not open are written to disk at once. Open files change "
+                                           "in the editor and wait for Save. Undo replace brings all of them back.");
     if (!u.undo.empty())
     {
         ImGui::SameLine();
         if (const bool hit = ImGui::Button("Undo replace"); (RSR_TUT_TARGET("rewire.search.undo"), hit))
             undo_replace(u);
+        ui::item_tooltip("Puts the old text back in every file of the last Replace all");
     }
     if (searching)
         ImGui::TextDisabled("Searching %zu of %zu files", u.searched->load(), u.files.size());
     else if (!u.wsQuery.empty())
-        ImGui::TextDisabled("%zu matches in %zu files", u.results.size(), u.resultFiles);
+        ImGui::TextDisabled("%zu %s in %zu %s", u.results.size(), u.results.size() == 1 ? "match" : "matches",
+                            u.resultFiles, u.resultFiles == 1 ? "file" : "files");
+    else
+        ImGui::TextWrapped("%s", u.allFiles ? "Searches every file of the folder."
+                                            : "Searches every script of the folder. Choose All files on the Files page "
+                                              "to search the other files too.");
     ImGui::BeginChild("##ws-results", {0, 0}, 0, ImGuiWindowFlags_HorizontalScrollbar);
     RSR_TUT_TARGET_WINDOW("rewire.search.results");
     ImGuiListClipper clip;
@@ -1095,7 +1149,7 @@ void editor_pane(Ui &u, State &s, float h)
     if (u.docs.empty())
     {
         ImGui::Dummy({0, h * .4f});
-        const char *text = "Pick a file on the left";
+        const char *text = "Click a file on the left to open it";
         ImGui::SetCursorPosX(std::max(0.f, (ImGui::GetWindowWidth() - ImGui::CalcTextSize(text).x) * .5f));
         ImGui::TextDisabled("%s", text);
         return;
@@ -1184,7 +1238,7 @@ void editor_pane(Ui &u, State &s, float h)
     if (!edit)
     {
         ImGui::SetCursorPosX(12 * sc());
-        ImGui::TextDisabled("Read only: this file is outside the open folder");
+        ImGui::TextDisabled("Read only: this file is not in the open folder. Use Open folder to open its folder");
     }
     refs::owner_bar(s, *d);
     auto &e = d->editor;
@@ -1254,7 +1308,11 @@ void problems_pane(Ui &u)
         if (!c.ran && !c.note.empty())
             toned(t.dim, c.vm + ": " + c.note);
     if (!u.compiled && !u.compileJob.valid())
-        ImGui::TextDisabled("Press Compile to check this folder");
+        ImGui::TextDisabled("Compile checks every script of this folder with the game. Errors are listed here");
+    else if (u.compiled && u.result.failure.empty() && u.result.diagnostics.empty() && !u.result.contexts.empty() &&
+             std::all_of(u.result.contexts.begin(), u.result.contexts.end(),
+                         [](const auto &c) { return c.ran && c.passed; }))
+        toned(t.ok, "No errors: the game accepted the scripts it loaded");
     int i = 0;
     for (const auto &d : u.result.diagnostics)
     {
@@ -1267,6 +1325,8 @@ void problems_pane(Ui &u)
         ImGui::PushStyleColor(ImGuiCol_Text, t.err);
         const bool hit = ImGui::Selectable((d.vm + "  " + d.message).c_str());
         ImGui::PopStyleColor();
+        if (!d.path.empty())
+            tip("Click to open the script at this place");
         if (hit)
             goto_diagnostic(u, d);
         ImGui::Indent();
@@ -1575,13 +1635,21 @@ void draw(State &s)
     if (u.workspace.empty())
     {
         notice();
-        static const char *const buttons[] = {"Open folder"};
-        if (ui::empty_state(
-                "sqre-empty", ui::Icon::ReWire, "ReWire",
-                "Open a folder of VScripts to edit, search and compile them with the game's own SERVER, CLIENT "
-                "and UI VMs.",
-                buttons, 1) == 0)
+        // The mods of the game whose folder RUT already knows are 1 click away.
+        const auto mods = installed_mods(s);
+        static const char *const buttons[] = {"Open folder", "Open installed mods"};
+        const int chosen = ui::empty_state(
+            "sqre-empty", ui::Icon::ReWire, "ReWire",
+            "Open the folder of a mod to edit and search its scripts. Compile then checks them with the game's own "
+            "SERVER, CLIENT and UI VMs.",
+            buttons, mods.empty() ? 1 : 2);
+        if (chosen == 0)
             pick_workspace(u, s);
+        else if (chosen == 1)
+        {
+            set_workspace(u, s, mods);
+            settings(s);
+        }
     }
     else
     {

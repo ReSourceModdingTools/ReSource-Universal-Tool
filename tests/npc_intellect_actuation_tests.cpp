@@ -392,9 +392,37 @@ struct FakeHands final : EngineHands
         return true;
     }
     bool turned = false; // the last clip was given a yaw
+    bool passes = false; // and nothing solid stops him in it
+    std::map<std::string, double> lowest;           // share of the height a clip begins with
+    std::map<std::string, std::vector<Vec3>> ways;  // evenly over the clip, straight in between
+    std::function<bool(const Vec3&, const Vec3&)> walkable;
+    bool clip_lowest(Handle, const std::string& name, const std::string& point, double, double& share) const override
+    {
+        const auto known = lowest.find(name);
+        if (known == lowest.end() || point.empty())
+            return false;
+        share = known->second;
+        return true;
+    }
+    bool clip_carries(Handle npc, const std::string& name, double seconds, Vec3& out) const override
+    {
+        const auto way = ways.find(name);
+        if (way == ways.end())
+            return false;
+        const std::vector<Vec3>& points = way->second;
+        const double at = std::clamp(seconds / clip_seconds(npc, name), 0.0, 1.0) * static_cast<double>(points.size() - 1);
+        const std::size_t before = std::min(static_cast<std::size_t>(at), points.size() - 2);
+        out = points[before] + (points[before + 1] - points[before]) * static_cast<float>(at - static_cast<double>(before));
+        return true;
+    }
+    bool way_clear(const Vec3& from, const Vec3& to) const override
+    {
+        return !walkable || walkable(from, to);
+    }
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override
     {
         turned = yaw != nullptr;
+        passes = clip.passes;
         played = clip.clip ? clip.clip->name : clip.name;
         clip_players.insert(npc);
         clip_plays = true;
@@ -2237,6 +2265,78 @@ void clip_start_tests()
         }
 }
 
+// What a clip does to a living man: whether it lays him down, and what is in its way.
+void clip_way_tests()
+{
+    Scene scene;
+    // Measured in Titanfall 2's models: the clip a man hit in the leg fell flat with and stood up from again, a
+    // stumble, a step aside, and one that bends around a corner.
+    const auto add = [&](const char* name, double lowest, std::vector<Vec3> way) {
+        ClipFacts clip;
+        clip.name = name;
+        clip.seconds = 3;
+        scene.hands.model_clips.push_back(clip);
+        scene.hands.lowest[name] = lowest;
+        scene.hands.ways[name] = std::move(way);
+    };
+    scene.hands.model_clips.clear();
+    add("falls flat", 0.27, {{}, {}});
+    add("stumble", 0.73, {{}, {68, 0, 0}});
+    add("aside", 0.65, {{}, {0, -56, 0}});
+    add("around", 0.9, {{}, {60, 0, 0}, {60, 60, 0}, {0, 60, 0}});
+    add("on the spot", 0.99, {{}, {5, 2, 0}, {}});
+    BodyFacts& man = scene.hands.bodies[kSoldier];
+    man.origin = {0, 0, 0};
+    man.aim = {1, 0, 0};
+    man.stance = Stance::standing;
+    std::string running; // what the last clip was for: only that ends it
+    const auto plays = [&](const std::string& name, const std::string& action, const double* yaw = nullptr) {
+        scene.core.clear_clip(kSoldier, running);
+        scene.hands.played.clear();
+        running = action;
+        const bool good = scene.core.play_sequence(kSoldier, name, yaw, false, action);
+        check(good == (scene.hands.played == name), "a refused clip never begins");
+        return good;
+    };
+    check(!plays("falls flat", "flinch"), "no hit lays a man down who lives on");
+    check(plays("stumble", "flinch") && !scene.hands.passes, "a stumble shows it, and walls stop him");
+    check(plays("falls flat", "medic"), "an act may lay him down");
+    man.stance = Stance::crouched;
+    check(plays("falls flat", "flinch"), "a crouched man bends that low in his own clips");
+    man.stance = Stance::standing;
+
+    // Everything that carries him, whatever for.
+    for (const std::string action : {"flinch", "move", "melee", "script", "medic"})
+    {
+        // A wall 30 units ahead of him, or the edge of a drop: the ground he can walk on ends there.
+        scene.hands.walkable = [](const Vec3& from, const Vec3& to) { return std::max(from.x, to.x) < 30; };
+        check(!plays("stumble", action), (std::string("nothing carries him into a wall or over an edge: ") + action).c_str());
+        check(plays("aside", action), (std::string("past it he goes: ") + action).c_str());
+        check(plays("on the spot", action), (std::string("what keeps him in place plays anywhere: ") + action).c_str());
+        const double back = 180;
+        check(plays("stumble", action, &back), (std::string("turned away from it he goes: ") + action).c_str());
+        scene.hands.walkable = [](const Vec3& from, const Vec3& to) { return std::max(from.x, to.x) < 65; };
+        check(plays("stumble", action), (std::string("3 units less than it wants are no wall: ") + action).c_str());
+        // On the bend, off the straight line to where he ends.
+        scene.hands.walkable = [](const Vec3& from, const Vec3& to) { return std::max(from.x, to.x) < 50; };
+        check(!plays("around", action), (std::string("the way counts, not where it ends: ") + action).c_str());
+        scene.hands.walkable = nullptr;
+        check(plays("around", action), (std::string("with nothing there it plays: ") + action).c_str());
+    }
+    // Over an obstacle, or in an act with others, who asks for it has looked.
+    scene.hands.walkable = [](const Vec3&, const Vec3&) { return false; };
+    std::string error;
+    ClipPart part{kSoldier, "stumble"};
+    check(!scene.core.may_play(part, nullptr, error) && !error.empty(), "asked before, the answer is the same");
+    scene.core.clear_clip(kSoldier, running);
+    part.leaves_ground = true;
+    check(scene.core.play_clip(part, nullptr, true, error) && scene.hands.passes, "a vault goes over it");
+    scene.core.clear_clip(kSoldier, part.action);
+    part.leaves_ground = false;
+    part.steady = true;
+    check(scene.core.play_clip(part, nullptr, true, error) && scene.hands.passes, "2 in an act do not push each other");
+}
+
 void clip_fade_tests()
 {
     BodyScene scene;
@@ -3028,6 +3128,7 @@ const npci_tests::Suite suite("actuation", [] {
     gesture_tests();
     captain_tests();
     clip_start_tests();
+    clip_way_tests();
     clip_fade_tests();
     priority_tests();
     repeat_clip_tests();

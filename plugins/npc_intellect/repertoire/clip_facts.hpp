@@ -2,6 +2,7 @@
 // holds the engine offers the calls as the service "clips"; the repertoire decides which clip and when. Engine-free.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -51,7 +52,22 @@ struct ClipPart
     std::string action = kPlainAction;
     double begin_s = 0; // it begins so far in. Of what until_s and events count nothing changes
     double blend_s = 0; // of a part around a place: the time into it, 0: as every clip
+    bool leaves_ground = false; // it carries him over what he cannot walk through: the world does not stop him
 };
+
+// Where a clip takes who plays it.
+struct ClipWay
+{
+    Vec3 from;
+    double yaw = 0;     // what the clip counts as ahead
+    double seconds = 0; // so much of it is played
+    double step = 0;    // looked at so often on the way
+    double spare = 0;   // what is left of the way behind something solid may be so long
+};
+// Whether nothing solid is in that way, bends and all. `carries`: how far the clip has come after so many seconds,
+// false when nobody can say. `clear`: whether somebody can walk from the one to the other.
+bool clip_has_room(const ClipWay& way, const std::function<bool(double, Vec3&)>& carries,
+                   const std::function<bool(const Vec3&, const Vec3&)>& clear);
 
 // Service "clips".
 class ClipHands
@@ -85,6 +101,12 @@ class ClipHands
     virtual bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const = 0;
     // How far the clip has carried him `seconds` after its start: x forward, y left, z up. False when nobody can say.
     virtual bool clip_carries(Handle npc, const std::string& sequence, double seconds, Vec3& out) const = 0;
+    // Whether play_clip would show it: a clip that lays him down is none for some actions, and what is in its way
+    // rules it out.
+    virtual bool may_play(const ClipPart&, const double* /*yaw*/, std::string& /*error*/) const
+    {
+        return true;
+    }
     // All parts start in the same tick around `at`.
     virtual bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
                             std::string& error) = 0;

@@ -19,6 +19,8 @@ using npci_tests::check;
 
 namespace
 {
+Vec3 turned(const Vec3& way, double yaw);
+
 constexpr Handle kPatient = 1, kMedic = 2, kMate = 3, kFoe = 4, kBody = 50;
 
 struct Man
@@ -250,7 +252,7 @@ struct FakeWorld final : MedicWorld
 
 const std::string kHead = R"({"format": "npc-intellect-medic-v1",
  "glue": {"look_s": 0.1, "retry_s": 1, "arrived": 10, "walk_order": "advance", "walk_priority": 5},
- "safety": {"deadly_events": ["kill"], "drop_events": ["AE_WPN_DROP"], "margin_s": 0.2, "least_s": 0.5}, )";
+ "safety": {"deadly_events": ["kill"], "drop_events": ["AE_WPN_DROP"], "margin_s": 0.2, "way_step_s": 0.1, "least_s": 0.5}, )";
 
 struct Stage
 {
@@ -484,6 +486,16 @@ void join_tests()
         stage->world.way_clear = false;
         stage->run(0.5);
         check(stage->world.played.empty(), "join: nor one there is no room for");
+    }
+    {
+        const auto stage = scene(-1, 0);
+        // Half way of the fall, 1 second of 2: something stands there, though where he ends is free.
+        Vec3 half;
+        stage->world.carries(kPatient, "fall", 1, half);
+        const PersonLook& he = stage->world.men[kPatient].look;
+        stage->world.blocked = he.place + turned(half, he.yaw);
+        stage->run(0.5);
+        check(stage->world.played.empty(), "join: nor one with something in the middle of its way");
     }
     {
         const auto stage = scene(-1, 0);

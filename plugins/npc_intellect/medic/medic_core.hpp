@@ -165,6 +165,7 @@ struct MedicSettings
     double arrived = 0; // units from where he was sent that count as there
     std::vector<std::string> deadly; // clip events that end a life
     std::vector<std::string> drops;  // clip events that take the weapon from whoever plays it
+    double way_step = 0;             // the way of a clip is looked at this often
     double margin = 0;               // a clip is cut this long before such an event
     double least = 0;                // a clip that would be shorter than this after the cut is not played
     std::string walk;                // kind of the order that sends somebody to his part

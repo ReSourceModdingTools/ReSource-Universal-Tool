@@ -589,6 +589,9 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               {"lie_wait_s", &read.lie_wait_s},
                               {"reaction_blend_s", &read.reaction_blend_s},
                               {"reaction_skip_s", &read.reaction_skip_s},
+                              {"way_step_s", &read.way_step_s, NumberRule::above_zero},
+                              {"way_spare", &read.way_spare},
+                              {"upright_least", &read.upright_least, NumberRule::share},
                               {"turn_degrees", &read.turn_degrees, NumberRule::above_zero},
                               {"turn_retry_s", &read.turn_retry_s, NumberRule::above_zero},
                               {"look_importance", &read.look_importance, NumberRule::share},
@@ -599,10 +602,13 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               "salute_condition", "can_shoot_condition", "friend_in_way_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
                               "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "priorities",
-                              "corner", "ended_clips_fade", "alert_idle", "own_behavior", "mechanical_lacks"},
+                              "corner", "ended_clips_fade", "alert_idle", "own_behavior", "mechanical_lacks",
+                              "height_point", "upright"},
                              "actuation", problems);
     good = read_priorities(document, read.priorities, problems) && good;
     read.own_behavior = texts(document, "own_behavior");
+    read.upright = texts(document, "upright");
+    good = wanted_text(document, "height_point", read.height_point, problems) && good;
     for (const std::string& name : texts(document, "mechanical_lacks"))
         if (const auto known = mechanic_named(name))
             read.mechanical_lacks.add(*known);

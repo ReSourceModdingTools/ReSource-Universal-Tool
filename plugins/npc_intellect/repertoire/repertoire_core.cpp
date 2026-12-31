@@ -541,6 +541,27 @@ bool read_repertoire_settings(const Json& document, RepertoireSettings& out, Pro
     return report.finish(problems);
 }
 
+bool clip_has_room(const ClipWay& way, const std::function<bool(double, Vec3&)>& carries,
+                   const std::function<bool(const Vec3&, const Vec3&)>& clear)
+{
+    Vec3 good = way.from; // so far nothing is in his way
+    const double step = way.step > 0 ? way.step : way.seconds;
+    for (double at = 0; at < way.seconds;)
+    {
+        at = std::min(way.seconds, at + step);
+        Vec3 moved;
+        if (!carries(at, moved))
+            return false;
+        const Vec3 now = way.from + turned(moved, way.yaw);
+        if (ground_length(now - good) <= way.spare)
+            continue;
+        if (!clear(good, now))
+            return false;
+        good = now;
+    }
+    return true;
+}
+
 bool KnownClip::is(std::string_view id) const
 {
     return std::find(classes.begin(), classes.end(), id) != classes.end();

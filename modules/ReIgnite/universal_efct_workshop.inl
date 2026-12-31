@@ -331,6 +331,13 @@ void element_drag(int d, int e, const std::string &name, RowEdit &edit)
             if (v[0] == d)
                 edit = {1, d, e, -1, v[1], e};
         }
+        // An operator dropped on a card goes to the end of its group in that element.
+        if (const auto *p = ImGui::AcceptDragDropPayload("EFCT_OPERATOR"))
+        {
+            const int *v = static_cast<const int *>(p->Data);
+            if (v[0] == d && v[1] != e)
+                edit = {7, d, -1, v[2], v[1], v[3], e, INT_MAX};
+        }
         ImGui::EndDragDropTarget();
     }
 }

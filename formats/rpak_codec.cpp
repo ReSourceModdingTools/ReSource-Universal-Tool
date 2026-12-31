@@ -137,17 +137,100 @@ class Decoder
 
     // LZ match: repeats the last `distance` bytes. Each pass copies an already written block, so
     // overlapping matches double the span instead of appending one byte at a time.
-    static void append_match(Bytes &output, size_t distance, size_t count)
+    static void write_match(uint8_t *to, size_t distance, size_t count)
     {
-        const size_t old = output.size();
-        output.resize(old + count);
-        const auto *pattern = output.data() + old - distance;
+        const auto *pattern = to - distance;
         for (size_t done = 0; done < count;)
         {
             const size_t step = std::min(count - done, distance + done);
-            std::memcpy(output.data() + old + done, pattern, step);
+            std::memcpy(to + done, pattern, step);
             done += step;
         }
+    }
+
+    // Bytes that a run of short codes may read or write past the place it is at.
+    static constexpr uint64_t spare = 40;
+    // Reads short codes until 1 of the ends (ends are places in the input and the output), or a code that needs the
+    // checks of the slow path. True: the last code reached input_stop, and the buffer is not filled again yet.
+    bool short_codes(uint8_t *out, uint64_t &place, unsigned &state, uint64_t input_stop, uint64_t output_stop)
+    {
+        if (valid != 64 - used || source.size() < spare || output_stop < spare)
+            return false;
+        const auto *in = source.data();
+        const uint64_t last_in = source.size() - spare, last_out = output_stop - spare;
+        uint64_t at = cursor, held = queue, to = place;
+        unsigned spent = used, mode = state;
+        bool reached = false;
+        auto take = [&](unsigned n) {
+            const auto value = held & ((uint64_t{1} << n) - 1);
+            held >>= n;
+            spent += n;
+            return value;
+        };
+        while (at <= last_in && to <= last_out)
+        {
+            const unsigned key = mode * 256 + unsigned(held & 255);
+            const int length = static_cast<signed char>(book[key]);
+            if (length < 0)
+            {
+                const auto count = unsigned(-length);
+                if (count == book[1248 + mode] || count > 32)
+                    break;
+                take(book[512 + key]);
+                std::memcpy(out + to, in + at, 32);
+                at += count;
+                to += count;
+                mode = 1;
+            }
+            else
+            {
+                if (length == 17 || !length)
+                    break;
+                const auto before = held;
+                const auto before_spent = spent;
+                take(book[512 + key]);
+                auto power = unsigned(take(4));
+                if (power == 15)
+                    power += unsigned(take(2));
+                const auto code = unsigned(held & 63);
+                take(book[1088 + code]);
+                const uint64_t distance = ((uint64_t{1} << power) + take(power) - 1) * 16 + book[1024 + code];
+                if (!distance || distance > std::min(to, window))
+                {
+                    held = before; // The slow path reports it.
+                    spent = before_spent;
+                    break;
+                }
+                if (distance >= 16 && length <= 32)
+                {
+                    std::memcpy(out + to, out + to - distance, 16);
+                    if (length > 16)
+                        std::memcpy(out + to + 16, out + to + 16 - distance, 16);
+                }
+                else
+                    write_match(out + to, size_t(distance), size_t(length));
+                to += unsigned(length);
+                mode = 0;
+            }
+            if (at >= input_stop)
+            {
+                reached = true;
+                break;
+            }
+            uint64_t next;
+            std::memcpy(&next, in + at, 8);
+            held |= (next << 1) << (63 - spent);
+            at += spent / 8;
+            spent %= 8;
+            held &= UINT64_MAX >> spent;
+        }
+        cursor = at;
+        queue = held;
+        used = spent;
+        valid = 64 - spent;
+        place = to;
+        state = mode;
+        return reached;
     }
 
   public:
@@ -175,64 +258,72 @@ class Decoder
         if (input_end < cursor || input_end > input_size)
             throw Error("RTech invalid first chunk endpoint");
         uint64_t limit = input_end - (output_end == total ? 0 : 3);
-        Bytes output(source.begin(), source.begin() + size_t(header));
-        output.reserve(size_t(prefix ? prefix : total));
+        const uint64_t capacity = prefix ? std::min(prefix, total) : total;
+        Bytes output(size_t(std::max(capacity, header)));
+        std::copy_n(source.begin(), size_t(header), output.begin());
+        uint64_t place = header;
         unsigned state = 0;
-        std::uint64_t nextReport = package_load_progress ? output.size() : UINT64_MAX;
-        while (output.size() < total)
+        std::uint64_t nextReport = package_load_progress ? place : UINT64_MAX;
+        while (place < total)
         {
-            if (output.size() >= nextReport)
+            if (place >= nextReport)
             {
-                report_load_progress(LoadStage::decompressing, output.size(), total);
-                nextReport = output.size() + 1024 * 1024;
+                report_load_progress(LoadStage::decompressing, place, total);
+                nextReport = place + 1024 * 1024;
             }
-            unsigned key = state * 256 + unsigned(queue & 255);
-            int length = book[key] < 128 ? book[key] : int(book[key]) - 256;
-            bits(book[512 + key]);
-            if (length < 0)
+            const bool reached = short_codes(output.data(), place, state, std::min(guard, limit),
+                                             std::min({output_end, capacity, nextReport}));
+            if (!reached)
             {
-                uint64_t count = uint64_t(-length);
-                if (count == book[1248 + state])
+                unsigned key = state * 256 + unsigned(queue & 255);
+                int length = book[key] < 128 ? book[key] : int(book[key]) - 256;
+                bits(book[512 + key]);
+                if (length < 0)
                 {
-                    uint64_t anchor = (mask - (cursor & mask) < 15 || mask - (output.size() & mask) < 15 ||
-                                       total - output.size() < 16)
-                                          ? 1
-                                          : count;
-                    count = extra(anchor);
+                    uint64_t count = uint64_t(-length);
+                    if (count == book[1248 + state])
+                    {
+                        uint64_t anchor = (mask - (cursor & mask) < 15 || mask - (place & mask) < 15 ||
+                                           total - place < 16)
+                                              ? 1
+                                              : count;
+                        count = extra(anchor);
+                    }
+                    if (count > total - place || cursor > source.size() || count > source.size() - cursor)
+                        throw Error("RTech literal range exceeds input/output");
+                    if (place + count > output_end)
+                        throw Error("RTech run crosses output chunk boundary");
+                    std::memcpy(output.data() + place, source.data() + cursor, size_t(std::min(count, capacity - place)));
+                    place += count;
+                    cursor += count;
+                    state = 1;
                 }
-                if (count > total - output.size() || cursor > source.size() || count > source.size() - cursor)
-                    throw Error("RTech literal range exceeds input/output");
-                output.insert(output.end(), source.begin() + size_t(cursor), source.begin() + size_t(cursor + count));
-                cursor += count;
-                state = 1;
+                else
+                {
+                    unsigned power = unsigned(bits(4));
+                    if (power == 15)
+                        power += unsigned(bits(2));
+                    unsigned code = unsigned(queue & 63);
+                    bits(book[1088 + code]);
+                    uint64_t distance = ((uint64_t{1} << power) + bits(power) - 1) * 16 + book[1024 + code];
+                    uint64_t count = length == 17 ? extra(distance < 8 ? 4 : 17, true) : uint64_t(length);
+                    if (!distance || distance > std::min<uint64_t>(place, window) || !count ||
+                        count > total - place)
+                        throw Error("RTech invalid match range");
+                    if (place + count > output_end)
+                        throw Error("RTech run crosses output chunk boundary");
+                    write_match(output.data() + place, size_t(distance), size_t(std::min(count, capacity - place)));
+                    place += count;
+                    state = 0;
+                }
             }
-            else
-            {
-                unsigned power = unsigned(bits(4));
-                if (power == 15)
-                    power += unsigned(bits(2));
-                unsigned code = unsigned(queue & 63);
-                bits(book[1088 + code]);
-                uint64_t distance = ((uint64_t{1} << power) + bits(power) - 1) * 16 + book[1024 + code];
-                uint64_t count = length == 17 ? extra(distance < 8 ? 4 : 17, true) : uint64_t(length);
-                if (!distance || distance > std::min<uint64_t>(output.size(), window) || !count ||
-                    count > total - output.size())
-                    throw Error("RTech invalid match range");
-                append_match(output, size_t(distance), size_t(count));
-                state = 0;
-            }
-            if (output.size() > output_end)
-                throw Error("RTech run crosses output chunk boundary");
-            if (prefix && output.size() >= prefix)
-            {
-                output.resize(size_t(prefix));
+            if (prefix && place >= prefix)
                 return output;
-            }
             if (cursor >= std::min(guard, limit))
             {
-                if (output.size() == output_end)
+                if (place == output_end)
                 {
-                    if (output.size() == total)
+                    if (place == total)
                         break;
                     bits(1);
                     uint64_t room = (uint64_t{0} - cursor) & mask;
@@ -259,7 +350,7 @@ class Decoder
             }
             refill();
         }
-        if (output.size() != total || cursor != input_end || input_end != source.size())
+        if (place != total || cursor != input_end || input_end != source.size())
             throw Error("RTech terminal input/output endpoint mismatch");
         return output;
     }

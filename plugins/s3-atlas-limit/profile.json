@@ -3,7 +3,7 @@
   "sha256": "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f",
   "imageBase": "0x140000000",
   "oldCapacity": 8192,
-  "newCapacity": 32768,
+  "newCapacity": 32767,
   "oldInlineBase": "0xf0000",
   "newInlineBase": "0x100000",
   "patches": [
@@ -60,20 +60,65 @@
       "before": "4c0fbf8cd9040088ff",
       "after": "4c0fbf8cd9040080ff",
       "meaning": "Text measurement: relocated image-table indexing"
-    },
+    }
+  ],
+  "imageSites": [
     {
       "rva": "0x2f8156",
       "before": "4c8d9198f2030c",
-      "after": "4c8b91a0f2050c",
-      "meaning": "Replace direct static image-buffer address with dynamic registry pointer load"
+      "operand": 3,
+      "meaning": "Shared image lookup"
     },
     {
       "rva": "0x2f977e",
       "before": "4d8dab98f2030c",
-      "after": "4d8baba0f2050c",
-      "meaning": "Replace direct static image-buffer address with dynamic registry pointer load"
+      "operand": 3,
+      "meaning": "Image job: picture"
+    },
+    {
+      "rva": "0x2f99e1",
+      "before": "4a8d0cc598f2030c",
+      "operand": 4,
+      "meaning": "Image job: mask"
+    },
+    {
+      "rva": "0x2f9f15",
+      "before": "410fb684cd9ff2030c",
+      "operand": 5,
+      "meaning": "Ellipse job: flags"
+    },
+    {
+      "rva": "0x2f9f21",
+      "before": "450fb7a4cd9cf2030c",
+      "operand": 5,
+      "meaning": "Ellipse job: picture"
+    },
+    {
+      "rva": "0x2f9f9a",
+      "before": "430fb68cdd9ef2030c",
+      "operand": 5,
+      "meaning": "Ellipse job: atlas"
+    },
+    {
+      "rva": "0x2faaaf",
+      "before": "410fb684d59ef2030c",
+      "operand": 5,
+      "meaning": "Camera job: atlas of the mask"
+    },
+    {
+      "rva": "0x2faac3",
+      "before": "410fb684d59ff2030c",
+      "operand": 5,
+      "meaning": "Camera job: flags of the mask"
+    },
+    {
+      "rva": "0x2faad5",
+      "before": "410fb78cd59cf2030c",
+      "operand": 5,
+      "meaning": "Camera job: mask"
     }
   ],
   "uiInitRva": "0x2f4010",
-  "uiInitPrologue": "48895c240848896c2410"
+  "uiInitPrologue": "48895c240848896c2410",
+  "reservedImage": 8192
 }

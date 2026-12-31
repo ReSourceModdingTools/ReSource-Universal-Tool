@@ -39,6 +39,7 @@ import rut_paths
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 import argparse
+import filecmp
 import json
 import os
 import re
@@ -55,6 +56,7 @@ import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_merge as modmerge  # noqa: E402
 import universal_patch_lists as patchlists  # noqa: E402
 import universal_shared_audio as sharedaudio  # noqa: E402
+from universal_resources import pool_workers  # noqa: E402
 from universal_rpak_models import models_past_memory  # noqa: E402
 from universal_transactions import BACKUP_HELP, Store, asked, keeps_backups, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
 
@@ -203,6 +205,18 @@ def rpak_info(path):
     info['streams_known'] = True
     info['streams'] = streams
     return info
+
+
+_READ = {}  # {(what, file): (state of the file, answer)}
+
+
+def _once(read, path):
+    """read(path), kept in this program while the file stays the same. 1 install looks at every mod several times. The answer is shared: do not change it."""
+    stat = path.stat()
+    key, state = (read, str(path)), (stat.st_size, stat.st_mtime_ns, stat.st_ino)
+    if (kept := _READ.get(key)) is None or kept[0] != state:
+        kept = _READ[key] = state, read(path)
+    return kept[1]
 
 
 # ---------------------------------------------------------------- game root
@@ -358,7 +372,7 @@ def _engine_slots(rpaks, loaded):
     for key in sorted(loaded):
         name = rpaks[key].name
         try:
-            kinds = package_slots(rpaks[key])
+            kinds = _once(package_slots, rpaks[key])
         except (OSError, ValueError, KeyError, IndexError, struct.error) as exc:
             # Not readable without decoding: what it fills or reads is unknown, never guessed.
             unread.append({'pak': name, 'message': str(exc)})
@@ -434,6 +448,7 @@ def _paks(game, root, rel_files):
     platforms = sorted(p.name for p in pak_root.iterdir() if p.is_dir()) if pak_root.is_dir() else []
     levels = level_settings(root)
     contexts = PAKS['contexts']
+    places = [(where, base, base.resolve()) for where, base in (('game', game), ('mod', root))]
     level_lists = {}
     for path in levels:
         scoped.add(_rel(path, root))
@@ -460,8 +475,10 @@ def _paks(game, root, rel_files):
         info = {}
         for key, path in rpaks.items():
             try:
-                info[key] = rpak_info(path)
-                for model, past in models_past_memory(path) or ():
+                info[key] = dict(_once(rpak_info, path))
+                if 'streams' in info[key]:
+                    info[key]['streams'] = [dict(ref) for ref in info[key]['streams']]
+                for model, past in _once(models_past_memory, path) or ():
                     issues.append({'kind': 'model_data_past_end', 'path': _rel(path, root), 'message': f'{model}: {past} bytes'})
             except (OSError, ValueError) as exc:
                 info[key] = {**info.get(key, {}), 'error': str(exc)}
@@ -491,9 +508,9 @@ def _paks(game, root, rel_files):
                 # followed by the mod folders, so look in the root, then this mod. Other mods
                 # are resolved by scan() once the load order is known.
                 ref.update(resolved_in=None, bytes=0, referenced_by=rpaks[key].name)
-                for where, base in (('game', game), ('mod', root)):
+                for where, base, real in places:
                     target = (base / ref['ref']).resolve()
-                    if _inside(target, base) and target.is_file():
+                    if target.is_relative_to(real) and target.is_file():
                         ref.update(resolved_in=where, bytes=target.stat().st_size)
                         break
                 streams[ref['ref'].casefold()] = ref
@@ -501,7 +518,7 @@ def _paks(game, root, rel_files):
         for name in preload if _rule('patch_list') else ():
             if path := rpaks.get(name.casefold()):
                 try:
-                    patch_list = patch_list or patchlists.read(path)
+                    patch_list = patch_list or _once(patchlists.read, path)
                 except (OSError, ValueError, struct.error) as exc:
                     issues.append({'kind': 'unreadable_pak', 'path': _rel(path, root), 'message': str(exc)})
         slots, slots_unread = _engine_slots(rpaks, referenced) if _rule('engine_slot') else ({}, [])
@@ -536,11 +553,10 @@ def missing_plugins(game, root):
     if not wanted:
         return []
     layout = replug.Layout(game)
-    labels = {file.casefold(): info['label'] for info in replug.bundled_plugins()[0] for file in info['files']}
+    wanted = [file for file in wanted if not layout.loads(file)]
+    labels = {file.casefold(): info['label'] for info in replug.bundled_plugins()[0] for file in info['files']} if wanted else {}
     out = []
     for file in wanted:
-        if layout.loads(file):
-            continue
         problem = 'is installed but switched off' if layout.target(file).is_file() else 'is not installed'
         where = 'Install it in ReDeploy' if file.casefold() in labels else 'It does not come with RUT'
         out.append(f'Needs the plugin {labels.get(file.casefold(), file)}, which {problem}. {where}.')
@@ -648,10 +664,12 @@ def scan(game, *, verify=False, files=False):
     status, _ = _status_list(game)
     required = _required(game)
     owners = {}
-    by_depth = sorted(roots, key=lambda r: len(r.parts), reverse=True)
-    loose = []
+    holders, loose = {root: root for root in roots}, []
     for path in all_files:
-        owner = next((r for r in by_depth if path.is_relative_to(r)), None)
+        folder = path.parent
+        if folder not in holders:  # the mod of the nearest folder above that is one
+            holders[folder] = next((holders[p] for p in folder.parents if p in holders), None)
+        owner = holders[folder]
         if owner is None:
             loose.append(_rel(path, mods_root))
         else:
@@ -1579,6 +1597,9 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         if count['open'] > count['limit'] and any((root / SOUNDS['mod_list']).is_file() for root in roots):
             collisions.append({'kind': 'sound_files', 'blocking': False, 'path': SOUNDS['dir'], 'message': _sound_text(count)})
     copy, identical, overwrite = [], [], []
+    there = [(src, game / rel) for src, rel in entries if (game / rel).is_file()]
+    with ThreadPoolExecutor(max(1, pool_workers(None, len(there), worker_mib=1))) as pool:
+        same = dict(zip((dest for _, dest in there), pool.map(lambda pair: filecmp.cmp(*pair, shallow=False), there)))
     own = tuple(f'{target}/'.casefold() for target in targets.values())
     for src, rel in entries:
         if PurePosixPath(rel).suffix.casefold() == '.rpak':
@@ -1590,9 +1611,9 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         dest = game / rel
         if dest.is_dir():
             collisions.append({'kind': 'file', 'blocking': True, 'path': rel, 'message': 'The game folder has a folder with the name of this file'})
-        elif not dest.is_file():
+        elif dest not in same:
             copy.append((src, rel))
-        elif dest.stat().st_size == src.stat().st_size and _sha256(dest) == _sha256(src):
+        elif same[dest]:
             identical.append(rel)
         else:
             overwrite.append((src, rel))

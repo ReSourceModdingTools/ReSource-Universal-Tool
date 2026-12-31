@@ -195,10 +195,10 @@ def build(job):
     for name in (*PRIMARY.values(), ORDNANCE, SPECIAL):
         route = f'scripts/weapons/{BECAME.get(name, name)}.txt'
         text = installed(WEAPONS, route)
-        source, target = ({key: value for key, (_, value) in config_edits.block(nodes).items() if isinstance(value, str)} for nodes in (
+        theirs, ours = ({key: value for key, (_, value) in config_edits.block(nodes).items() if isinstance(value, str)} for nodes in (
             weapon_config.parse_weapon_config(titan_classes.multiplayer(old(f'scripts/weapons/{name}.txt'))).nodes[0].children,
             weapon_config.parse_weapon_config(text).nodes[0].children))
-        write(folder / 'overrides' / route, titan_mods.with_mod(text, MOD, titan_mods.weapon_values(source, target)))
+        write(folder / 'overrides' / route, titan_mods.with_mod(text, MOD, titan_mods.weapon_values(theirs, ours)))
     write(folder / f'overrides/scripts/weapons/{CORE}.txt', core(installed(WEAPONS, f'scripts/weapons/{CORE_FROM}.txt'), known))
 
     write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, loadouts, models))

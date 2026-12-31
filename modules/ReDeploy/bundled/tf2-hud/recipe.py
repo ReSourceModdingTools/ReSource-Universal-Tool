@@ -50,7 +50,7 @@ def used_classes(tools, game, work):
         ('--type', 'dtbl', '--guid', tf2port.name_guid('datatable/survival_loot.rpak')),
     )):
         folder = work / str(index)
-        tools._json(['export', pak, *args, '--no-auto-dependencies', '--out', folder])
+        tf2port.export_data(tools, pak, args, folder)
         names = {
             name for path in folder.rglob('*') if path.suffix in ('.json', '.csv') and path.name != 'resource-export.json'
             for name in CLASS.findall(path.read_text(encoding='utf-8'))
@@ -90,7 +90,7 @@ def overviews(tools, game, work):
 
 def table(tools, pak, name, work):
     """The rows of a data table of the source game."""
-    tools._json(['export', pak, '--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak'), '--no-auto-dependencies', '--out', work])
+    tf2port.export_data(tools, pak, ['--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak')], work)
     path = next(work.rglob('*.csv'), None)
     if path is None:
         raise ValueError(f'{pak} has no table {name}')

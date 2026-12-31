@@ -67,6 +67,13 @@ class Recolors(Folder):
         self.assertFalse(made)
         self.assertEqual(first, again)
 
+    def test_a_part_without_a_choice_keeps_its_colors(self):
+        rule = self.rules['materials']['models/a']['parts']
+        rule.append({'part': 'trim', 'boxes': [[0, 0, 8, 16]]})
+        whole = self.make()[0]
+        self.rules['variants']['red']['palette']['trim'] = None
+        self.assertEqual(whole, self.make()[0])
+
     def test_each_input_counts(self):
         self.make()
         self.write(0x4208)

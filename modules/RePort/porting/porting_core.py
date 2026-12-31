@@ -2484,7 +2484,7 @@ def run_port(rows, options, emit=None, cancel=None):
     for directory in (str(HERE / 'shader_tool'), converter_path):
         if directory not in sys.path:
             sys.path.insert(0, directory)
-    from batch_work_cache import cache_scope, cache_summary
+    from batch_work_cache import cache_scope
     work_cache = Path(options.get('work_cache') or output / '.resource-port-work-cache').resolve()
     from contextlib import ExitStack
     from resource_model.concurrency import model_batch, start_workers
@@ -3161,7 +3161,7 @@ def run_port(rows, options, emit=None, cancel=None):
         sources = {path: stamp for path, stamp in reads.items() if not Path(path).is_relative_to(run)}
         searched = [folder for folder in searched_folders([*rows, *expanded]) if not Path(folder).is_relative_to(run)]
         (run / 'source-files.json').write_text(json.dumps({'inputs': sources, 'source_folders': searched}, indent=2) + '\n', encoding='utf-8')
-        report['work_cache'] = cache_summary(work_cache) if options.get('deduplicate', True) else {'enabled': False}
+        report['work_cache'] = {'cache': str(work_cache)} if options.get('deduplicate', True) else {'enabled': False}
         scope.close()
         log.close()
         (run / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')

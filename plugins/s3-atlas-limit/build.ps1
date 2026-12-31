@@ -11,5 +11,5 @@ $response=@('/nologo','/std:c++20','/EHsc','/O2','/MT','/W4','/utf-8','/guard:cf
 $script=@('@echo off',('call "'+$compiler+'" >nul'),'if errorlevel 1 exit /b 1','cl @compile.rsp','exit /b %errorlevel%')
 [IO.File]::WriteAllLines((Join-Path $project 'build/compile.cmd'),$script)
 Push-Location (Join-Path $project 'build')
-try { & cmd.exe /d /c compile.cmd; if ($LASTEXITCODE -ne 0) { throw 'Plugin compilation failed.' } } finally {Pop-Location}
+try { & cmd.exe /d /c .\compile.cmd; if ($LASTEXITCODE -ne 0) { throw 'Plugin compilation failed.' } } finally {Pop-Location}
 

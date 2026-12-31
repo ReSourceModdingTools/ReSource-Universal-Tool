@@ -423,7 +423,7 @@ class PortRetries(unittest.TestCase):
         port.checked = port.outside = False
         port.source = mock.Mock(cockpits=lambda: set())
         port.tools = mock.Mock(porter=mock.Mock(return_value={'status': 'complete', 'rpak': 'merged.rpak'}))
-        port.work, port.cache = Path('work'), Path('work/cache')
+        port.work = Path('work')
         port.prepare = lambda units: (units, [])
         port.groups = lambda units: [{'collision': 'map', 'units': units}]
         port.asked = []
@@ -436,7 +436,7 @@ class PortRetries(unittest.TestCase):
             return {'status': 'complete', 'manifest': 'm.json', 'rpak': 'one.rpak' if pack else None, 'visual_only': set()}
 
         port.run = run
-        pak, ported, blocked = port.port([{'type': 'mdl_', 'name': f'm{i}', 'source': f'models/m{i}.mdl', 'packages': [], 'materials': []} for i in range(count)], 'p')
+        pak, ported, blocked = port.make([{'type': 'mdl_', 'name': f'm{i}', 'source': f'models/m{i}.mdl', 'packages': [], 'materials': []} for i in range(count)], 'p')
         return port, pak, ported, blocked
 
     def test_a_good_batch_is_1_run(self):

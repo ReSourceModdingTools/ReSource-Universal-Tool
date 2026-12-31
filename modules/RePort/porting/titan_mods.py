@@ -16,7 +16,7 @@ def converted_models(job, tools, profile, source, names, mod):
     paks = sorted((job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak'))
     if not paks:
         raise ValueError(f'{mod} is not in {job.game}. Install it first.')
-    content = sorted({a['name'] for pak in paks for a in tf2port.made(tools, pak).values() if a['type'] == 'mdl_'})
+    content = sorted({a['name'] for a in tools.listed(paks) if a['type'] == 'mdl_'})
     routes = {}
     for name, found in zip(names, source.named_models(names)):
         if not found:
@@ -42,7 +42,8 @@ def add_classes(job, folder, rows, routes, *, source, tools, profile, mods, draw
 
     source: the universal_tf2port.Source of Titanfall 2. mods: the mods it is made for, which count even while the user has them switched off."""
     installed = tf2port.installed_guids(tools, job.game)[0].union(
-        *(tf2port.made(tools, pak) for mod in mods for pak in (job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak')))
+        *map(tf2port.by_guid, tf2port.listings(tools, [
+            pak for mod in mods for pak in (job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak')]).values()))
     for platform in profile['port']['platforms']:
         stock = job.game / 'paks' / platform / 'common.rpak'
         if stock.is_file():

@@ -14,6 +14,11 @@ import functools
 import hashlib
 import json
 from pathlib import Path
+import re
+import sys
+import tempfile
+
+from rut_scratch import replace
 
 DEFINITIONS = ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef
 
@@ -168,8 +173,25 @@ def reached(roots, files):
     return reach.run()
 
 
-def code_version(roots, files):
-    """SHA-256 of the definitions that `roots` can reach."""
+def code_version(roots, files, kept=None):
+    """SHA-256 of the definitions that `roots` can reach. kept: a folder for the answers, each until a file changes."""
+    if kept is not None:
+        files = sorted({Path(file).resolve() for file in files} | {Path(file).resolve() for file, _ in roots})
+        asked = [[Path(file).name, name] for file, name in roots]
+        held = [[file.parent.name, file.name, hashlib.sha256(file.read_bytes()).hexdigest()] for file in (*files, Path(__file__))]
+        answer = Path(kept) / (hashlib.sha256(json.dumps([sys.version, asked, held]).encode()).hexdigest() + '.txt')
+        try:
+            if re.fullmatch('[0-9a-f]{64}', version := answer.read_text()):
+                return version
+        except OSError:
+            pass
+        version = code_version(roots, files)
+        answer.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=answer.parent) as folder:
+            made = Path(folder) / answer.name
+            made.write_text(version)
+            replace(made, answer)
+        return version
     # Without the folder of the tool: the same code is the same version in every copy of it.
     rows = sorted((Path(file).name, name or '', part.digest) for (file, name), part in reached(roots, files).items())
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()

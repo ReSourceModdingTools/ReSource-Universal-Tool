@@ -1,7 +1,7 @@
 {
   "format": "resource-bundled-mod-v1",
-  "label": "Robot NPC Behavior",
-  "about": "The Reaper and the Spectre fight and move by the rules of Titanfall 2: Reapers jump, dash and melee, and go where a script sends them. It works for every model of these robots. The rules come from your own Titanfall 2. The server needs it.",
+  "label": "Reaper Behavior",
+  "about": "The Reaper fights and moves by the rules of Titanfall 2: it jumps, dashes and melees, and goes where a script sends it. It works for every model of the Reaper. The rules come from your own Titanfall 2. The server needs it.",
   "category": "titanfall2",
   "order": 89,
   "needs": [

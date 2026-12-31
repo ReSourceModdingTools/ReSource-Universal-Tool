@@ -67,7 +67,9 @@ static partial class StudioCompiler
         WriteActivityModifiers(seq, clip.Modifiers, model.Reserve, model.Int, model.Byte, model.String);
         model.Align(4);
         int blend = model.Reserve(variants * 4);
-        model.Int(seq, -seq);
+        // The base pointer at +0 stays 0, also inside a model. Any other value tells the engine that the blend table holds
+        // 16-bit indices into the model's own animation table, which these models do not have: it then reads the model
+        // header as an animation. With 0 the table holds 32-bit offsets, as written here.
         model.Int(seq + 4, label - seq);
         model.Int(seq + 8, empty - seq);
         int flags = (clip.Loop ? 1 : 0) | (clip.Additive ? ApexAdditiveFlag : 0);

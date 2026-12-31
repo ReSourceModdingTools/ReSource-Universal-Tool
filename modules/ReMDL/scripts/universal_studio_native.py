@@ -10,6 +10,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_paths
 import argparse
 import json
+import shutil
 from pathlib import Path
 import struct
 import sys
@@ -143,17 +144,13 @@ def main(argv=None):
     files[source.stem + '.normalization.json'] = json.dumps(report, indent=2).encode()
     total = sum(map(len, files.values()))
     output.mkdir(parents=True)
-    handle = cleanup.start_output(
-        output, 'studio-native:' + str(source), inputs=[str(source), *([str(args.rig)] if args.rig else [])]
-    )
-    success = False
+    # The user named this folder, so it is a result and never joins the retention of disposable builds.
     try:
         for name, payload in files.items():
             (output / name).write_bytes(payload)
-        success = True
-    finally:
-        cleanup.finish(handle, success)
-        cleanup.best_effort_prune()
+    except BaseException:
+        shutil.rmtree(output, ignore_errors=True)
+        raise
     print(json.dumps({'output': str(output), 'sequences': len(sequences), 'bytes': total}))
     return 0
 

@@ -324,14 +324,17 @@ def _load(modules):
 
 def process_pool(workers, modules=()):
     batch = _BATCH.get()
-    if batch is None:
+    if batch is None and workers is not None:
         return MeasuredPool(workers), False
-    if 'pool' not in batch:
+    if batch is None or 'pool' not in batch:
         # Spawn grows on demand.
         limit = available_workers()
         if PROCESS_LIMIT is not None:
             limit = min(limit, PROCESS_LIMIT)
-        batch['pool'] = MeasuredPool(limit, modules)
+        pool = MeasuredPool(limit, modules)
+        if batch is None:
+            return pool, False
+        batch['pool'] = pool
     return batch['pool'], True
 
 

@@ -60,6 +60,13 @@ class Pool(unittest.TestCase):
         self.assertEqual([(concurrency.resolve_execution(None, 'process', 500)['workers'], tasks)], groups)
         self.assertEqual([], list(port_jobs.material_groups([])))
 
+    def test_a_pool_of_its_own_keeps_the_limit_of_the_run(self):
+        with mock.patch.dict(os.environ, {'RESOURCE_UNIVERSAL_CPU_LIMIT': '1'}):
+            with concurrency.worker_pool() as pool:
+                self.assertEqual(1, pool._max_workers)
+            with concurrency.worker_pool(2) as pool:
+                self.assertEqual(2, pool._max_workers)
+
     def test_measured_memory_decides_when_the_next_job_starts(self):
         pool = concurrency.MeasuredPool(4)
         self.addCleanup(pool.shutdown)

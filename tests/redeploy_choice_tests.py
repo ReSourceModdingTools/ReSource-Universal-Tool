@@ -103,6 +103,28 @@ class Choices(unittest.TestCase):
             redeploy.remove(self.game, 'A')
         remove.assert_called_once_with(self.game.resolve(), 'own')
 
+    def test_only_the_assets_of_an_installed_mod_are_updated(self):
+        def paks(*names, data='old'):
+            return {'paks/Win64/preload.rson': 'Paks:\n[\n' + ''.join(f'\t"{n}"\n' for n in names) + ']\n', **{f'paks/Win64/{n}': data for n in names}}
+
+        self.mod('A', {'scripts/vscripts/own.gnut': 'mine', 'scripts/vscripts/both.gnut': 'mine', **paks('first.rpak', 'robots.rpak', 'last.rpak')})
+        source = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(redeploy, 'rpak_info', lambda path: {'streams_known': True, 'streams': [], 'decompressed_bytes': 1}))
+        self.enterContext(mock.patch.object(redeploy, 'models_past_memory', lambda path: ()))
+        files = {'mod.vdf': VDF.format('A', 'Test.A').replace('"author"\t"a"', '"author"\t"b"'), 'scripts/vscripts/both.gnut': 'new', 'scripts/vscripts/new.gnut': 'new',
+                 'overrides/scripts/x.txt': 'new', **paks('robots.rpak', 'effects.rpak', data='new')}
+        for name, data in files.items():
+            (source / 'A' / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / 'A' / name).write_text(data)
+        self.assertFalse(redeploy.install_plan(self.game, source / 'A', replace=True, assets_only=True)['ok'])
+        plan = redeploy.install_plan(self.game, source / 'A', replace=True, assets_only=True, take_over=['A'])
+        self.assertTrue(plan['ok'])
+        self.assertEqual(plan['files']['remove'], [])
+        self.assertEqual(sorted(rel for _, rel in plan['_writes']), ['mods/A/paks/Win64/effects.rpak', 'mods/A/paks/Win64/robots.rpak'])
+        self.assertEqual(plan['_lists']['mods/A/paks/Win64/preload.rson'].decode().split(), ['Paks:', '[', 'first.rpak', 'robots.rpak', 'effects.rpak', 'last.rpak', ']'])
+        with self.assertRaisesRegex(ValueError, 'Only an installed mod'):
+            redeploy.install_plan(self.game, source / 'A', folder='New', replace=True, assets_only=True)
+
     def test_a_folder_or_a_pak_name_of_another_mod_is_refused(self):
         paks = lambda name: {'paks/Win64/preload.rson': f'Paks:\n[\n\t"{name}"\n]\n', f'paks/Win64/{name}': 'data'}
         self.mod('A', {'scripts/old.txt': 'mine', **paks('a.rpak')})

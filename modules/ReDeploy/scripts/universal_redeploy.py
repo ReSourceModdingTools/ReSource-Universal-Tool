@@ -1415,10 +1415,17 @@ def _other_mods(game, root, target, fields, installed, coming):
     return out
 
 
-def install_plan(game, source, *, folder=None, replace=False, without=(), take_over=()):
+def _updated_list(installed, coming):
+    """The pak list of an installed mod with the paks of an update: the new run stands where the first of them stood."""
+    new = {name.casefold() for name in coming}
+    at = next((i for i, name in enumerate(installed) if name.casefold() in new), len(installed))
+    return [*installed[:at], *coming, *(name for name in installed[at:] if name.casefold() not in new)]
+
+
+def install_plan(game, source, *, folder=None, replace=False, without=(), take_over=(), assets_only=False):
     """What `install` would copy, from a mod folder or a game overlay (export) folder; nothing is written.
 
-    without, take_over: as for install."""
+    without, take_over, assets_only: as for install."""
     game, source = _home(game), _home(source)
     if not source.is_dir():
         raise ValueError(f'Not a folder: {source}')
@@ -1450,6 +1457,11 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
             else:
                 entries.append((f, PurePosixPath(MODS_DIR, *PurePosixPath(rel).parts[1:]).as_posix() if PurePosixPath(rel).parts[0] == mods_src.name else rel))
         targets = {r: PurePosixPath(MODS_DIR, _rel(r, mods_src)).as_posix() for r in roots}
+    if assets_only:
+        if missing := [t for t in targets.values() if not (game / t / SETTINGS_FILE).is_file()]:
+            raise ValueError('Only an installed mod can get new assets alone: ' + ', '.join(missing))
+        inside = lambda rel, *parts: any(PurePosixPath(rel).is_relative_to(PurePosixPath(t, *parts)) for t in targets.values())  # noqa: E731
+        entries = [(f, rel) for f, rel in entries if not inside(rel) or inside(rel, PAKS_DIR) or inside(rel, PurePosixPath(SOUNDS['mod_list']).parent)]
     collisions, mods, ids = [], [], {}
     installed = scan(game)['mods']
     coming = {_rel(game / t, game / MODS_DIR).casefold() for t in targets.values()} | {name.casefold() for name in without}
@@ -1480,7 +1492,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
             collisions += _other_mods(game, root, mods[-1]['folder'], fields, installed, coming)
         if (game / target).exists():
             collisions.append({'kind': 'mod_folder', 'blocking': not replace, 'path': target,
-                               'message': 'Mod folder exists' + ('; replaced, stale files removed' if replace else '; pass --replace to update it')})
+                               'message': 'Mod folder exists' + ('; its assets are updated, everything else stays' if replace and assets_only else '; replaced, stale files removed' if replace else '; pass --replace to update it')})
     planned = {rel.casefold() for _, rel in entries}
     if _rule('sound_files'):  # with every mod of the source enabled
         kept = [m for m in installed if m['load_state'] == 'enabled' and m['folder'].casefold() not in {x['folder'].casefold() for x in mods}]
@@ -1504,7 +1516,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
                 collisions.append({'kind': 'file', 'blocking': not replace, 'path': rel,
                                    'message': 'Different file exists' + ('; replaced (backed up)' if replace else '; pass --replace to overwrite it (backed up)')})
     remove = []
-    if replace:
+    if replace and not assets_only:
         for target in targets.values():
             if (game / target).is_dir():
                 remove += [r for r in (_rel(f, game) for f in _tree(game / target)) if r.casefold() not in planned]
@@ -1512,6 +1524,12 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
     for root in roots if remove or overwrite else ():
         target = PurePosixPath(targets[root])
         if not replace or not (game / target / PAKS_DIR).is_dir():
+            continue
+        if assets_only:
+            for own in root.glob(f'{PAKS_DIR}/*/{PAKS["preload_list"]}'):
+                there = game / target / _rel(own, root)
+                names = _updated_list(*(_rson_arrays(path).get(PAKS['preload_key'], []) if path.is_file() else [] for path in (there, own)))
+                lists[_rel(there, game)] = (PAKS['preload_key'] + ':\n[\n' + ''.join(f'    {n}\n' for n in names) + ']\n').encode('utf-8')
             continue
         kept, lost = old_paks(game, root, game / target)
         for platform, rows in kept.items():
@@ -1541,7 +1559,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
     }
 
 
-def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=(), other_mods=None, take_over=()):
+def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=(), other_mods=None, take_over=(), assets_only=False):
     """Copy a mod or overlay folder into the game as one transaction, then enable its mods.
 
     enable: True, False, or 'keep': a mod that is installed and turned off stays off, every other one is enabled.
@@ -1550,6 +1568,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     install stops with a replaced_names.Question before it changes anything.
     take_over: folders of installed mods by somebody else, or with another id, that the user agreed to replace. Without it they stay
     and the install is refused.
+    assets_only: the installed mod keeps its settings, scripts and every pak the new version lacks; only paks and sounds are updated or added.
     """
     import replaced_names
 
@@ -1557,7 +1576,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     off = {m['id'].casefold() for m in installed if m['valid'] and m['load_state'] == 'disabled'} if enable == 'keep' else set()
     left = {name.casefold() for name in without}
     without = [m['folder'] for m in installed if left & {m['folder'].casefold(), m['id'].casefold()}]
-    plan = install_plan(game, source, folder=folder, replace=replace, without=without, take_over=take_over)
+    plan = install_plan(game, source, folder=folder, replace=replace, without=without, take_over=take_over, assets_only=assets_only)
     writes, lists = plan.pop('_writes'), plan.pop('_lists')
     enable = INSTALL['enable'] if enable is None else enable
     turned_on = [m for m in plan['mods'] if enable and m['id'].casefold() not in off]
@@ -1662,6 +1681,7 @@ def parser():
     q.add_argument('--folder', help='Target folder name under mods (single mod folder only; default: the source folder name)')
     q.add_argument('--replace', action='store_true', help='Update an installed mod folder and overwrite differing files (all backed up)')
     add_other_mods(q)
+    q.add_argument('--assets-only', action='store_true', help='Update only the paks and sounds of an installed mod; its settings, scripts and other paks stay')
     q.add_argument('--take-over', action='append', default=[], metavar='FOLDER',
                    help='Replace the installed mod in this folder although it is another mod or by another author')
     q.add_argument('--no-enable', dest='enable', action='store_false', default=None, help='Copy only; leave the status list untouched')
@@ -1699,7 +1719,7 @@ def run(opts):
         return rollback(game, opts.transaction)
     if opts.action == 'install':
         return install(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
-                       other_mods=opts.other_mods, take_over=opts.take_over)
+                       other_mods=opts.other_mods, take_over=opts.take_over, assets_only=opts.assets_only)
     if opts.action == 'merge':
         return merge(game, dry_run=opts.dry_run)
     raise ValueError('Unknown action ' + opts.action)

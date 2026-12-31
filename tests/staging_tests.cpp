@@ -155,6 +155,16 @@ void test_staging()
         need(read_file(fs::path(L"\\\\?\\" + native.native())) == Bytes({1, 2, 3}),
              "long original asset identity and bytes retained");
     }
+    {
+        auto same = one("material/world/wall_wldc.json");
+        same.files.push_back(one("material/world/wall_wldc.uber").files[0]);
+        same.files.push_back(one("material/world/wall_wldc_other.json").files[0]);
+        name_files_by_guid(same, "material/world/wall_wldc.rpak", 0xaffebe809efe6f1a);
+        need(same.files[0].path == "material/world/0xaffebe809efe6f1a.json" &&
+                 same.files[1].path == "material/world/0xaffebe809efe6f1a.uber" &&
+                 same.files[2].path == "material/world/wall_wldc_other.json",
+             "files of an asset with a shared name carry its GUID, and no other file changes");
+    }
     for (const auto &item : fs::directory_iterator(root))
         need(path_text(item.path().filename()).find(".partial-") == std::string::npos,
              "owned partial directories cleaned");

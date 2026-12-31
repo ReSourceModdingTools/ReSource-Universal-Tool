@@ -317,9 +317,10 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
     ):
         play[dst : dst + 4] = prefix[src : src + 4]
     play[4] = prefix[3]
-    # Source gain/pitch rate factors and repeats remain independent.
-    play[layer + 8 : layer + 12] = prefix[0x50:0x54]
-    struct.pack_into('<f', play, layer + 12, 0)
+    # v13 0x50, its random part 0x14 and flag 2 are the LFE level of the sample (mileswin64 0x1c5ec: sample +0x8c, what
+    # MilesSampleSetLFEVolumeLevel writes), no gain of the sound. Season 3 has no LFE level and the events both games have
+    # lost theirs. +8 of a v40 layer is the volume of the whole layer, which a v13 Play does not have.
+    struct.pack_into('<Hxxff', play, layer + 4, 0, 0, 0)
     play[group + 0x34 : group + 0x38] = prefix[0x6C:0x70]
     # The fade-out is that of the group's transition row, the one a stop or the end takes (row at +0x58, its fade at
     # +0x20, read at 0x3917c; bit 0x20 of its byte +0x18: the fade is an expression).
@@ -340,14 +341,6 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
     else:
         struct.pack_into('<f', play, group + 0x3C, delay)
     struct.pack_into('<H', play, group + 0x12, gf)
-    lf = 1 if flags & 2 else 0
-    # The random part of the source gain, up and down (v13 0x2ee0e). A v40 layer only has it as a range.
-    if spread := f32(prefix, 0x14):
-        level = f32(prefix, 0x50)
-        raw = struct.pack('<BBHIff', 0, 0, 1, NONE, level - spread, level + spread)
-        struct.pack_into('<I', play, layer + 8, append(expressions, raw, 4))
-        lf |= 1
-    struct.pack_into('<H', play, layer + 4, lf)
     target_flags = flags & ~(2 | 8 | 16 | 32)
     if not flags & 4 and f32(prefix, 0x58):
         value = f32(prefix, 0x58)
@@ -369,7 +362,6 @@ def compile_play(row, intern, expressions, state_index, used_controllers, chains
         if flags & bit:
             struct.pack_into('<I', play, dst, expr(row['expressions'][hex(src)]))
     for bit, src, dst in (
-        (2, 0x50, layer + 8),
         (8, 0x6C, group + 0x34),
         (16, 0x70, group + 0x78),
         (32, 0x54, group + 0x3C),
@@ -418,8 +410,6 @@ def unsupported(bank, event):
                 pending.extend(node.get('children', ()))
             if kinds - {'pool', 'source'}:
                 return 'sources chosen by ' + ', '.join(sorted(kinds - {'pool', 'source'}))
-            if f32(bytes.fromhex(action['prefix']), 0x14) and u32(bytes.fromhex(action['prefix']), 0x88) & 2:
-                return 'a random gain on top of a gain curve'
         elif 'action' in action and action['action'] not in ('stop', 'stop_bus', 'marker') and not bank.idle(action):
             return f"the control {action['action']}"
     return None

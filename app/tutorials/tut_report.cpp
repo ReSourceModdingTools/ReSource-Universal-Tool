@@ -249,7 +249,7 @@ RSR_TUTORIAL("report.start", "report", "Start here", "What RePort does and what 
         .on_state("report.lane.packages")
         .press("kit.segment.##report-lanes.Packages");
     t.step("The queue",
-           "The \"QUEUE\" on the left is the list of assets you want to port. RePort never changes these files on your "
+           "The \"Queue\" on the left is the list of assets you want to port. RePort never changes these files on your "
            "disk. Removing a row only takes it off the list and does not delete the file.")
         .open("report.show", "packages/asset")
         .target("report.panel.queue")
@@ -277,15 +277,15 @@ RSR_TUTORIAL("report.start", "report", "Start here", "What RePort does and what 
         .missing("The row is in the queue on the left. Click All above the list if you cannot see it.");
     tile_step(t, "The preview",
               "The middle shows the asset you selected. The left label shows the format it comes from. The right label "
-              "shows what it becomes: \"Apex Legends S3\" with \"RPAK v8\". An RPAK is the package file Apex loads its "
+              "shows what it becomes: \"Apex Season 3\" with \"RPAK v8\". An RPAK is the package file Apex loads its "
               "assets from, and v8 is the version Season 3 uses.")
         .open("report.show", "packages/asset")
         .target("report.panel.preview")
         .missing("The preview is in the middle of the page.");
     tile_step(t, "The facts",
-           "The \"Asset\" tab lists the facts about the selected asset. \"Type\" and \"Size\" describe the file. "
-           "\"Source\" and \"Target\" are the old and new formats. \"Conversion\" is what RePort will do, and "
-           "\"Status\" tells you whether it can.")
+           "The \"Asset\" tab lists the facts about the selected asset. The line under the name says whether RePort can "
+           "port it. \"Source\" and \"Target\" are the old and new formats, \"Conversion\" is what RePort will do, "
+           "and \"Size\" and \"From\" describe the file.")
         .open("report.show", "packages/asset")
         .target("report.asset.facts")
         .focus("report.panel.props")
@@ -297,18 +297,18 @@ RSR_TUTORIAL("report.start", "report", "Start here", "What RePort does and what 
         .target("report.panel.lower")
         .missing("Dependencies is below the preview.");
     tile_step(t, "Uses and texture",
-           "The same tab shows the asset's picture under \"TEXTURE\" and every part it needs under \"USES\". A red "
+           "The same tab shows the asset's picture under \"Texture\" and every part it needs under \"Uses\". A red "
            "card is a missing part. Click it to locate the file.")
         .open("report.show", "packages/asset")
         .target("report.panel.props")
         .missing("The cards are on the Asset tab on the right. Scroll down there if you cannot see them.");
     tile_step(t, "The port plan",
-           "\"PORT PLAN\" repeats the package name, folder and settings that will be used for this asset. The pencil "
+           "\"Port plan\" repeats the package name, folder and settings that will be used for this asset. The pencil "
            "next to the title opens the settings.")
         .open("report.show", "packages/asset")
         .target("report.asset.plan")
         .focus("report.panel.props")
-        .missing("PORT PLAN is at the end of the Asset tab on the right.");
+        .missing("Port plan is at the end of the Asset tab on the right.");
     tile_step(t, "The 5 tabs",
               "The right side has 5 tabs. \"Asset\" describes the selected asset. \"Port settings\" controls how "
               "things are converted, and \"Output\" sets where the result goes. \"Sources\" lists the game packages "
@@ -361,7 +361,7 @@ RSR_TUTORIAL("report.queue", "report", "Build and tidy a queue", "Add a folder, 
         .on_state("report.folder_listed")
         .request("report.queue", "folder");
     notes_step(t, "Ready and needs attention",
-               "Assets under \"READY\" can be ported. Those under \"NEEDS ATTENTION\" have a problem you must fix, or "
+               "Assets under \"Ready\" can be ported. Those under \"Needs attention\" have a problem you must fix, or "
                "must be removed. The practice folder holds a text file on purpose. RePort cannot port text, so it is "
                "listed here.")
         .open("report.show", "packages/asset")
@@ -410,7 +410,7 @@ RSR_TUTORIAL("report.queue", "report", "Build and tidy a queue", "Add a folder, 
         .target("report.row.notes.txt")
         .focus("report.panel.props")
         .action("Click notes.txt in the list.")
-        .missing("notes.txt is in the queue on the left, under NEEDS ATTENTION. Empty the filter if you cannot see it.")
+        .missing("notes.txt is in the queue on the left, under Needs attention. Empty the filter if you cannot see it.")
         .on_state("report.notes_focused")
         .press("report.row.notes.txt");
     notes_step(t, "Remove it from the queue",
@@ -420,7 +420,7 @@ RSR_TUTORIAL("report.queue", "report", "Build and tidy a queue", "Add a folder, 
         .target("report.row.notes.txt")
         .focus("report.panel.list")
         .action("Remove notes.txt from the queue.")
-        .missing("notes.txt is in the queue on the left, under NEEDS ATTENTION.")
+        .missing("notes.txt is in the queue on the left, under Needs attention.")
         .on_state("report.notes_removed")
         .press("report.row.notes.txt")
         .press("kit.header_menu.Queue")
@@ -479,11 +479,11 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
         .on_state("report.strip_view")
         .press("kit.segment.dep-mode.Strip");
     missing_step(t, "Locate files or a folder",
-           "\"Locate files\" lets you pick the exact file. \"Locate folder\" adds a whole folder, which is better when "
+           "\"Locate...\" next to a missing file lets you pick that file. \"Locate folder\" adds a whole folder, which is better when "
            "many parts are missing. Whatever you pick joins the queue, and RePort checks again.")
         .open("report.show", "packages/asset")
-        .target("kit.button.Locate files")
-        .focus("kit.button.Locate folder")
+        .target("report.locate_folder")
+        .focus("report.panel.props")
         .missing("Both buttons are on the Asset tab on the right while an asset with a missing part is "
            "selected.");
     missing_step(t, "The same in the menu",
@@ -729,7 +729,7 @@ RSR_TUTORIAL("report.results", "report", "Read results and errors", "Use History
         .open("report.show", "packages/history")
         .target("report.history")
         .focus("report.panel.props")
-        .missing("HISTORY is on the History tab on the right.");
+        .missing("The history is on the History tab on the right.");
     tile_step(t, "Open the log", "The log opens in the middle, below the preview.")
         .open("report.show", "packages/history")
         .target("report.history.toggle_log")
@@ -744,7 +744,7 @@ RSR_TUTORIAL("report.results", "report", "Read results and errors", "Use History
         .open("report.show", "packages/history")
         .target("report.history.toggle_log")
         .focus("report.panel.props")
-        .missing("The LOG section is near the bottom of the History tab.");
+        .missing("The log buttons are near the bottom of the History tab.");
     tile_step(t, "Find the cause",
               "Read the log from the bottom up. The last error line is usually the real cause. The lines above it show "
               "which asset RePort was working on.")
@@ -757,7 +757,7 @@ RSR_TUTORIAL("report.results", "report", "Read results and errors", "Use History
         .target("report.log.verbose")
         .focus("report.panel.lower")
         .action("Turn on Detailed log.")
-        .missing("Detailed log is next to the LOG title, below the preview.")
+        .missing("Detailed log is above the log, below the preview.")
         .on_state("report.verbose_on")
         .request("report.set", "verbose/on");
     tile_step(t, "Save or clear",
@@ -766,13 +766,13 @@ RSR_TUTORIAL("report.results", "report", "Read results and errors", "Use History
         .open("report.show", "packages/log")
         .target("report.log.save")
         .focus("report.log.clear")
-        .missing("Both are next to the LOG title, below the preview.");
-    tile_step(t, "Close the log", "Close the log to see \"Dependencies\" again.")
+        .missing("Both are above the log, below the preview.");
+    tile_step(t, "Close the log", "\"Dependencies\" and \"Conversion plan\" take the place of the log.")
         .open("report.show", "packages/log")
-        .target("kit.icon_button.close-log")
+        .target("report.bench.deps")
         .focus("report.panel.lower")
-        .action("Click the cross.")
-        .missing("The cross is at the right end of the LOG title, below the preview.")
+        .action("Click Dependencies.")
+        .missing("Dependencies is next to Log, below the preview.")
         .on_state("report.log_closed")
         .request("report.show", "packages/history");
 }

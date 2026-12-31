@@ -6,9 +6,7 @@
 #include "formats/map_entity_output.hpp"
 #include "engine/ui_kit.hpp"
 #include <algorithm>
-#include <array>
 #include <stdexcept>
-#include <unordered_set>
 namespace rsr::map
 {
 namespace

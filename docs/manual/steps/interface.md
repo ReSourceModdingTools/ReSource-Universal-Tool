@@ -259,7 +259,7 @@ Read the drawing steps of a widget and learn what each value does.
 Change the list of rules that position and size the parts of a widget.
 
 1. **What a transform is.** Turn on Show every part, then click Transforms. A transform is a rule that makes a box. It starts from another box and moves, resizes or turns it. Jobs are then drawn in these boxes. The rules run from top to bottom, and each rule can use the boxes made before it.
-2. **The original rules.** Open a rule to change its numbers. "No operands for this opcode." means the rule has no numbers.
+2. **The original rules.** Open a rule to change its numbers. "This rule has no numbers." means the rule has no numbers.
 3. **Edit the list itself.** Click Edit transform program structure. To add, remove or reorder rules, press "Edit transform program structure". The tool makes a copy of the list for you to work on. Numbers you changed before are kept in the copy.
 4. **Choose a rule.** Open New rule and look at the names. "New rule" lists every kind of rule. For example, "Resize" changes the size of a box, "Rotate" turns it and "Fit width" fits it to a width. "Reset" starts again from the whole canvas and needs no numbers.
 5. **Add the rule.** Click Add rule. "Add rule" puts the chosen rule at the end of the list. It appears as a group, 1 kind of rule with 1 or more sets of numbers, which all start at 0.
@@ -269,7 +269,7 @@ Change the list of rules that position and size the parts of a widget.
 9. **Remove a set.** Click Remove operands. Open a set of numbers to find "Remove operands". A group keeps at least 1 set, so the button is shown only when there are 2 or more. Jobs refer to boxes by number, so check "Transform frame" in your jobs after you remove one.
 10. **Change the order.** Click Move up in the second group. "Move up" makes a rule run earlier and "Move down" makes it run later. The first group has no "Move up" and the last has no "Move down". Order matters, because a rule can only use boxes that already exist.
 11. **Remove a rule.** Click Remove rule. "Remove rule" deletes the whole rule with all its numbers. The list keeps at least 1 group.
-12. **Go back to the original.** Click Restore stock program. "Restore stock program" discards your copy and shows the rules the widget came with. It does not ask first, so save the project before you use it on real work.
+12. **Go back to the original.** Click Restore the original rules. "Restore the original rules" discards your copy and shows the rules the widget came with. It does not ask first, so save the project before you use it on real work.
 
 ## Native RUI: curves
 

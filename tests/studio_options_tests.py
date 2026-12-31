@@ -66,7 +66,9 @@ class Options(unittest.TestCase):
                 with self.subTest(command=command, flag=flag, usage=usage):
                     named = re.fullmatch(r'[a-z0-9-]+(\|[a-z0-9-]+)+', usage)
                     self.assertEqual(field['choices'], usage.split('|') if named else [])
-                    self.assertEqual(field['kind'], 'choice' if named else 'value' if usage else 'boolean')
+                    # A path says whether it is a file, a folder or either; any other value is plain.
+                    path = 'file' if field['file'] else {'DIR': 'folder', 'FOLDER': 'folder', 'PATH': 'path'}.get(usage, 'value')
+                    self.assertEqual(field['kind'], 'choice' if named else path if usage else 'boolean')
 
     def test_files_have_a_browse_button(self):
         for command, fields in self.actions.items():

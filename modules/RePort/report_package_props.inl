@@ -149,6 +149,7 @@
                 ImGui::BeginDisabled(active);
                 if (ui::link_button("Locate folder", ui::Icon::Folder))
                     runCommand(PortLocateFolder);
+                RSR_TUT_TARGET("report.locate_folder");
                 ImGui::EndDisabled();
             }
             if (view.dependencyBlocked)

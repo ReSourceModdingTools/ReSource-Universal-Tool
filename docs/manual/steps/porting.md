@@ -28,7 +28,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 Add a folder, find rows, and remove what cannot be ported.
 
 1. **Add a whole folder.** Files... in the same menu picks single files. When the queue is empty, the middle of the page has the buttons "Add files", "Add folder" and "Assets saved by ReSearch". They do the same as the "Add" menu. When you add a folder, RePort also looks in every folder inside it.
-2. **Ready and needs attention.** Assets under "READY" can be ported. Those under "NEEDS ATTENTION" have a problem you must fix, or must be removed. RePort cannot port text, so it is listed here.
+2. **Ready and needs attention.** Assets under "Ready" can be ported. Those under "Needs attention" have a problem you must fix, or must be removed. RePort cannot port text, so it is listed here.
 3. **Show only the problems.** Click the chip that counts what needs attention. This chip counts the rows that need attention. Click it to show only those rows, which helps when a folder holds hundreds of files.
 4. **Show everything again.** Click All. "All" shows the whole list again.
 5. **Find by name.** Type part of what you are looking for. Type part of a name in "Filter" to show only the matching rows. The others are still in the queue.
@@ -45,7 +45,7 @@ Find the parts an asset needs and add them.
 1. **What a dependency is.** A dependency is something an asset needs in order to work. If RePort cannot find a material that a model uses, the model could look wrong or fail to load in the game. RePort leaves that asset out and still ports the others.
 2. **Spot the missing part.** The red chip counts the missing parts. In your picture it, each missing part has its own box with a "Locate" button. The full name on the box is the file you need to find.
 3. **Graph or strip.** Click Strip. "Graph" draws the links as a picture. "Strip" shows the same parts as a row of cards, which is easier to read when there are many.
-4. **Locate files or a folder.** "Locate files" lets you pick the exact file. "Locate folder" adds a whole folder, which is better when many parts are missing. Whatever you pick joins the queue, and RePort checks again.
+4. **Locate files or a folder.** "Locate..." next to a missing file lets you pick that file. "Locate folder" adds a whole folder, which is better when many parts are missing. Whatever you pick joins the queue, and RePort checks again.
 5. **The same in the menu.** "Locate missing files..." and "Locate a folder of missing files..." in the "Queue" menu do the same. The L key is a shortcut for the first one.
 6. **The missing list.** "Missing in the whole queue" lists the missing parts of every asset in 1 place. Press L in the queue to locate files quickly.
 7. **Give up on an asset.** Click Queue, then Remove assets with missing files. If you do not have a missing part, remove the asset that needs it. "Remove assets with missing files" removes every asset with a missing part at once. No file is deleted.
@@ -88,7 +88,7 @@ Use History and the log to find out what went wrong.
 4. **Find the cause.** Read the log from the bottom up. The last error line is usually the real cause. The lines above it show which asset RePort was working on.
 5. **Ask for more detail.** Turn on Detailed log. With "Detailed log" on, the next run writes more detail to the log.
 6. **Save or clear.** "Save..." writes the log to a text file that you can send to someone. "Clear" empties the log on screen. Neither changes your converted files.
-7. **Close the log.** Click the cross. Close the log to see "Dependencies" again.
+7. **Close the log.** Click Dependencies. "Dependencies" and "Conversion plan" take the place of the log.
 
 ## RePort: search game packages and use ReSearch
 

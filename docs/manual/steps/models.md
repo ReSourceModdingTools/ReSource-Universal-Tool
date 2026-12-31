@@ -69,7 +69,7 @@ Understand each line of a recipe, then edit and save it.
 8. **Save.** Click Save. "Save" writes your text over the old file. "Save As..." writes a new file and leaves the old one unchanged, which is safer when you want to experiment.
 9. **Discard all edits.** "Reload" reads the file from disk again. If you have unsaved edits, it first asks "Discard QC edits?", because they would be lost.
 10. **Confirm the reload.** Click Reload, then Reload from disk. "Reload from disk" discards your unsaved edits and reads the saved file again. Use it when an edit went wrong. To keep your edits, click outside the question instead.
-11. **If another program changed it.** ReMDL checks the file before it saves. If another program changed it, you see "QC changed on disk. Use "Reload" to load that version, or "Save As..." to keep yours.
+11. **If another program changed it.** ReMDL checks the file before it saves. If another program changed it, you see that the QC changed on disk. Use "Reload" to load that version, or "Save As..." to keep yours.
 12. **Several recipes.** A model can use more than 1 recipe file, and each gets its own tab here. A QCI file is a small recipe piece that a QC can include. "Authored QC" marks a recipe that a ReMDL task made since RUT was opened. Every other file shows "Imported QC".
 13. **When no recipe is open.** Click Open QC file and choose your file. This task now uses a mesh, which is not a recipe, so the panel is empty. "Open QC file" lets you choose a recipe. ReMDL then switches to "Compile model" and shows the text here.
 14. **Close the panel.** Press T, or click Edit QC. Press T, or click "Edit QC" in the settings again, to hide the panel. Your edits are kept. If you close RUT with unsaved edits, it asks you to save them.

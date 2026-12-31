@@ -16,7 +16,11 @@
     const std::vector<std::string> pages{"Conversion plan",
                                          found + lost ? "Dependencies " + std::to_string(found + lost) : "Dependencies", "Log"};
     int page = view.logDock ? 2 : view.bench;
-    if (stage::tabs("bench", &page, pages, bar))
+    if (stage::tabs("bench", &page, pages, bar, []([[maybe_unused]] int tab) {
+            static constexpr const char *ids[] = {"plan", "deps", "log"};
+            [[maybe_unused]] const char *id = ids[tab];
+            RSR_TUT_CONTROL_N("report.bench.", id);
+        }))
     {
         view.logDock = page == 2;
         if (page != 2)

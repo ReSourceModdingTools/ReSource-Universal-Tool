@@ -1443,7 +1443,7 @@ def check(tools, profile, manifest, game=None, source_root=None, work=None):
     return result
 
 
-def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=(), install=False, dry_run=False, work=None, surfaces=None):
+def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=(), install=False, dry_run=False, work=None, surfaces=None, other_mods=None):
     """Port the needed content into a local mod folder and optionally install it with ReDeploy."""
     root = find_source(profile, manifest['source'], source_root)
     label = profile['sources'][manifest['source']]['label']
@@ -1489,7 +1489,7 @@ def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=
         shutil.copytree(staged, out)
     result['out'] = str(out)
     if install or dry_run:
-        done = redeploy.install(game, out, replace=True, enable=True, dry_run=dry_run)
+        done = redeploy.install(game, out, replace=True, enable=True, dry_run=dry_run, other_mods=other_mods)
         result.update(ok=done['ok'], install=done, transaction=done.get('transaction'), errors=done.get('errors', []))
     result['message'] = f'{result["ported"]} of {result["needed"]} assets were ported from {label}.' + (
         f' Models without collision: {len(result["without_collision"])}.' if result['without_collision'] else '')
@@ -1535,6 +1535,7 @@ def parser():
     q.add_argument('--out', required=True, help='New folder for the local mod; its name is the folder name in the game')
     q.add_argument('--target-package', action='append', default=[], help='Season 3 RPAK with templates for the porter')
     q.add_argument('--install', action='store_true', help='Install the local mod with ReDeploy (undo: redeploy rollback --transaction ID)')
+    redeploy.add_other_mods(q)
     q.add_argument('--dry-run', action='store_true', help='Port, then only report what the install would change')
     return p
 
@@ -1556,7 +1557,8 @@ def run(opts, tools=None):
         manifest = read_manifest(opts.mod, profile)
         if opts.action == 'check':
             return check(tools, profile, manifest, game, opts.source_root, opts.work)
-        return port(tools, profile, manifest, opts.out, game=game, source_root=opts.source_root, targets=templates(profile, game, opts.target_package), install=opts.install, dry_run=opts.dry_run, work=opts.work, surfaces=surface_manifest(profile, game))
+        return port(tools, profile, manifest, opts.out, game=game, source_root=opts.source_root, targets=templates(profile, game, opts.target_package), install=opts.install, dry_run=opts.dry_run, work=opts.work, surfaces=surface_manifest(profile, game),
+                    other_mods=opts.other_mods)
     root = find_source(profile, source_id, opts.source_root)
     if root is None:
         raise ValueError(f'{profile["sources"][source_id]["label"]} was not found on this PC')
@@ -1577,7 +1579,7 @@ def main(args):
     try:
         result = run(opts)
     except (ValueError, OSError, RuntimeError, KeyError) as exc:
-        result = {'ok': False, 'schema': RESULT_SCHEMA, 'errors': [{'message': str(exc)}]}
+        result = {'schema': RESULT_SCHEMA, **redeploy.failed(exc)}
     print(json.dumps(result, ensure_ascii=True))
     return 0 if result.get('ok') else 1
 

@@ -38,6 +38,7 @@ import mod_banks  # noqa: E402
 import port_sounds  # noqa: E402
 import sound_names  # noqa: E402
 from bundled_progress import Progress, measured  # noqa: E402
+import replaced_names  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
@@ -324,8 +325,10 @@ def _claims(game, ident, output, receipt):
     return out
 
 
-def install(game, wanted, chosen=None, update=False, report=lambda text: None):
-    """Install the wanted mods and what they need, in order. Everything is checked before the first change."""
+def install(game, wanted, chosen=None, update=False, report=lambda text: None, other_mods=None):
+    """Install the wanted mods and what they need, in order. Everything is checked before the first change.
+
+    other_mods: as for redeploy.install. It is asked for before the mods are made, which can take long."""
     game = redeploy.game_root(game)
     mods, _ = catalog()
     state, receipt = _state(game), _receipt(game)
@@ -338,6 +341,12 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
     if problems:
         raise ValueError('; '.join(problems))
     redeploy._game_closed(game)
+    if other_mods is None:
+        again = {m.casefold() for i in order for m in mods[i]['mods']}
+        folders = [m['folder'] for m in redeploy.scan(game)['mods'] if m['id'].casefold() in again]
+        rows = replaced_names.find(game, dict.fromkeys(folders)) if folders else []
+        if any(not row['made_by_rut'] for row in rows):
+            raise replaced_names.Question(rows, certain=False)
     done = []
     project = game / mod_banks.PROJECT
     before = sha256(project) if project.is_file() else None
@@ -365,7 +374,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
                 # An older mod that this run updates later does not count: a part can move from 1 mod to another.
                 value = redeploy.install(
                     game, output, replace=True, enable='keep', voices=False,
-                    without=[m for i in order[at + 1:] for m in mods[i]['mods']])
+                    without=[m for i in order[at + 1:] for m in mods[i]['mods']],
+                    other_mods=other_mods)
                 for clash in value['collisions']:
                     if clash['kind'] == 'sound_files':
                         report('Warning: ' + clash['message'])
@@ -375,6 +385,9 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
                 made = {m['id'].casefold() for m in value['mods']}
                 if absent := [m for m in mod['mods'] if m.casefold() not in made]:
                     raise ValueError(f"{mod['label']} did not make " + ', '.join(absent))
+                for text in value.get('warnings', []):
+                    report(text)
+                    row['notes'].append(text)
                 row.update(transaction=value['transaction'], merged=value.get('merged', []))
         receipt[ident] = {'files': files}
         _write_receipt(game, receipt)
@@ -420,6 +433,7 @@ def main(args):
             q.add_argument('--source', action='append', default=[], metavar='GAME=FOLDER', help='Folder of a source game RUT does not find')
         if name == 'install':
             q.add_argument('ids', nargs='+')
+            redeploy.add_other_mods(q)
             q.add_argument('--update', action='store_true', help='Make and install the named mods again')
         if name == 'remove':
             q.add_argument('id')
@@ -429,11 +443,12 @@ def main(args):
         if opts.action == 'list':
             value = listing(opts.game, chosen)
         elif opts.action == 'install':
-            value = install(opts.game, opts.ids, chosen, opts.update, lambda text: print(text, file=sys.stderr, flush=True))
+            value = install(opts.game, opts.ids, chosen, opts.update, lambda text: print(text, file=sys.stderr, flush=True),
+                            opts.other_mods)
         else:
             value = remove(opts.game, opts.id)
     except (ValueError, OSError, RuntimeError) as error:
-        value = {'ok': False, 'errors': [{'message': str(error)}]}
+        value = redeploy.failed(error)
     print(json.dumps(value))
     return 0 if value['ok'] else 1
 

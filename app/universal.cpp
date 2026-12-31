@@ -2349,7 +2349,22 @@ void home_page(State &s)
     ImGui::Dummy({0, m.space_l});
     ui::section_title("MODULES");
     const int columns = std::max(1, int(width / (260 * m.scale)));
-    const float cw = (width - m.gutter * (columns - 1)) / columns, ch = m.row_h + m.space_l;
+    const float cw = (width - m.gutter * (columns - 1)) / columns;
+    // Every card is as high as the longest description needs at this width, so no text leaves its card.
+    const float is = 28 * m.scale, text_left = m.space_l * 2 + is;
+    const float text_width = std::max(1.f, cw - text_left - m.space_s);
+    const float name_h = ImGui::GetFontSize() + 2;
+    float ch = m.row_h + m.space_l;
+    ui::push_font_small();
+    const float line_h = ImGui::GetTextLineHeight();
+    for (int i = 0; i < ui::kModuleCount; ++i)
+        if (ui::module_listed(ui::Module(i)))
+        {
+            const auto lines = ui::wrap_lines(ui::module_info(ui::Module(i)).description, text_width);
+            if (lines.size() > 1)
+                ch = std::max(ch, m.space_s * 2 + name_h + line_h * float(lines.size()));
+        }
+    ui::pop_font();
     int shown = 0, first = -1;
     const ImVec2 cardsTop = ImGui::GetCursorScreenPos();
     for (int i = 0; i < ui::kModuleCount; ++i)
@@ -2375,12 +2390,17 @@ void home_page(State &s)
         auto *d = ImGui::GetWindowDrawList();
         d->AddRectFilled(p, {p.x + cw, p.y + ch}, hovered ? t.hover : t.raised, m.radius_m);
         d->AddRectFilled(p, {p.x + 3 * m.scale, p.y + ch}, info.color, m.radius_m, ImDrawFlags_RoundCornersLeft);
-        const float is = 28 * m.scale;
         ui::draw_module_icon(d, mod, {p.x + m.space_l + is * .5f, p.y + ch * .5f}, is, info.color);
-        const float tx = p.x + m.space_l * 2 + is;
-        d->AddText(ImGui::GetFont(), ImGui::GetFontSize(), {tx, p.y + m.space_s}, t.text, info.name);
-        d->AddText(ImGui::GetFont(), m.type_small, {tx, p.y + m.space_s + ImGui::GetFontSize() + 2}, t.dim,
-                   info.description);
+        const float tx = p.x + text_left;
+        ui::text_fit(d, {tx, p.y + m.space_s}, tx + text_width, t.text, info.name);
+        ui::push_font_small();
+        float ty = p.y + m.space_s + name_h;
+        for (const auto &[from, to] : ui::wrap_lines(info.description, text_width))
+        {
+            d->AddText({tx, ty}, t.dim, from, to);
+            ty += line_h;
+        }
+        ui::pop_font();
         if (open)
             switch_module(s, mod);
         ImGui::PopID();

@@ -142,7 +142,8 @@
         "type": 4,
         "size": 46
       }
-    ]
+    ],
+    "valid": true
   },
   "transform_groups": [],
   "mapping_records": [
@@ -182,6 +183,22 @@
     "practice": {
       "file": "practice.bin",
       "size": 64
+    },
+    "defaults": {
+      "file": "defaults.bin",
+      "size": 64
+    },
+    "styles": {
+      "file": "styles.bin",
+      "size": 112
+    },
+    "render_jobs": {
+      "file": "render_jobs.bin",
+      "size": 114
+    },
+    "transform_bytes": {
+      "file": "transform_bytes.bin",
+      "size": 1
     }
   }
 }

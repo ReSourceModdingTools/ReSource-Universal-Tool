@@ -799,6 +799,15 @@ def stream_files(exe, root):
     invoke(exe, "-recover", built)
     assert outputs(built) == before, "a stopped build leaves the outputs before it"
 
+    # Another build holds the package: said in words. A lock file that a power cut left behind holds nothing.
+    held = built / "first.rpak.repackage-lock"
+    with held.open("wb"):
+        said = invoke(exe, manifest, success=False).stderr
+    assert "Another build is writing" in said and "repackage-lock" not in said, said
+    assert held.is_file(), "the lock file of a program that was cut off"
+    build("first", True)
+    assert not held.exists()
+
     # A STARPAK that another package uses, or may use, stays.
     build("second", True)
     said = build("first", False)

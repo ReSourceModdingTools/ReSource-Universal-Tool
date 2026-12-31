@@ -98,8 +98,7 @@ public sealed class StarMap
 
         try
         {
-            using var indexLock = new FileStream(output + ".repackage-lock", FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, 1, FileOptions.DeleteOnClose);
+            using var indexLock = FileLock.Hold(output);
             WriteCache(temp, [], archives);
             File.Move(temp, output, overwrite: true);
             return output;

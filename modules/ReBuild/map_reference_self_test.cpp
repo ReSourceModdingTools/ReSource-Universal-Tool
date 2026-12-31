@@ -4,6 +4,7 @@
 // Not covered headlessly: cubemap images (need the viewport D3D capture; only lump-42 samples are checked),
 // in-game runtime behaviour of gameplay objects and visual correctness.
 #include "map_spawn_tower.hpp"
+#include "foundation/alloc_trace.hpp"
 #include "foundation/guid.hpp"
 #include "map_reference_exhibits.hpp"
 #include "map_reference_map.hpp"
@@ -93,6 +94,16 @@ struct Checker
         std::cout << std::endl; // piped output shows each check when it finishes
     }
 };
+// Memory of the process now and at most so far. The stage that raises the peak is the one to look at.
+std::string memory_text(std::size_t now, std::size_t peak)
+{
+    return ", " + std::to_string(now >> 20) + " MB, peak " + std::to_string(peak >> 20) + " MB";
+}
+std::string memory_text()
+{
+    const auto memory = map_process_memory();
+    return memory_text(memory.now, memory.peak);
+}
 // Elapsed time and average busy cores of the named part since the previous one: a slow or single-threaded part of the
 // test is visible in every log.
 struct PartClock
@@ -108,7 +119,7 @@ struct PartClock
         const auto now = std::chrono::steady_clock::now();
         const double ms = std::chrono::duration<double, std::milli>(now - last).count(), used = cpu_ms();
         std::cout << "timing " << name << ": " << std::llround(ms) << " ms, "
-                  << std::llround(10 * (used - cpu) / std::max(ms, 1.0)) / 10.0 << " cores busy" << std::endl;
+                  << std::llround(10 * (used - cpu) / std::max(ms, 1.0)) / 10.0 << " cores busy" << memory_text() << std::endl;
         last = now;
         cpu = used;
     }
@@ -120,7 +131,7 @@ void print_phases(const std::vector<PhaseTiming> &phases, std::size_t indent)
     for (const auto &phase : phases)
     {
         std::cout << "timing " << std::string(indent, ' ') << phase.name << ": " << std::llround(phase.ms) << " ms, "
-                  << std::llround(10 * phase.cpu_ms / std::max(phase.ms, 1.0)) / 10.0 << " cores busy";
+                  << std::llround(10 * phase.cpu_ms / std::max(phase.ms, 1.0)) / 10.0 << " cores busy" << memory_text(phase.memory, phase.peak_memory);
         if (phase.calls != 1)
             std::cout << ", " << phase.calls << " calls";
         std::cout << '\n';
@@ -904,6 +915,10 @@ int run_map_reference_self_test(const std::string &save_path)
     if (navigation_read && navmesh)
         options.navmesh = make_candidate_navmesh_callback(navigation);
 
+    options.on_stage = [](std::size_t, const char *name) {
+        std::cout << "memory at the start of " << name << memory_text() << std::endl;
+        rsr::alloc_trace_report(name); // who holds it, when RUT_ALLOC_TRACE names a file
+    };
     clock.part("project round trip and build setup");
     bsp::CandidateJobResult result;
     const auto out_dir = work / "candidate";

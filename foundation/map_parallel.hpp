@@ -72,10 +72,17 @@ struct PhaseTiming
     std::string name;
     double ms{}, cpu_ms{};
     std::size_t calls{1};
+    std::size_t memory{}, peak_memory{}; // committed bytes of this process when the phase ended, and the most until then
     std::vector<PhaseTiming> parts; // what the phase consists of, where that was measured
 };
 // Kernel plus user CPU time this process has used so far, in milliseconds; 0 when the system cannot report it.
 double map_process_cpu_ms();
+// Committed bytes of this process now and the most it had so far; 0 when the system cannot report it.
+struct ProcessMemory
+{
+    std::size_t now{}, peak{};
+};
+ProcessMemory map_process_memory();
 // Adds a timing to the entry of the same name (time, CPU time, calls and parts summed) or appends it.
 void add_phase_timing(std::vector<PhaseTiming> &total, const PhaseTiming &timing);
 // Times consecutive phases: a mark appends the time since the previous mark (or since the clock was made) under
@@ -93,6 +100,9 @@ struct PhaseClock
         timing.name = std::move(name);
         timing.ms = std::chrono::duration<double, std::milli>(now - last).count();
         timing.cpu_ms = used - cpu;
+        const auto memory = map_process_memory();
+        timing.memory = memory.now;
+        timing.peak_memory = memory.peak;
         rsr::job_log::part(timing.name, timing.ms);
         phases.push_back(std::move(timing));
         last = now;

@@ -27,6 +27,7 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <psapi.h>
 #elif defined(__linux__)
 #include <sched.h>
 #endif
@@ -304,6 +305,15 @@ double map_process_cpu_ms()
     return double(std::clock()) * 1000 / CLOCKS_PER_SEC;
 #endif
 }
+ProcessMemory map_process_memory()
+{
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&memory), sizeof(memory)))
+        return {memory.PrivateUsage, memory.PeakPagefileUsage};
+#endif
+    return {};
+}
 void add_phase_timing(std::vector<PhaseTiming> &total, const PhaseTiming &timing)
 {
     const auto same =
@@ -316,6 +326,8 @@ void add_phase_timing(std::vector<PhaseTiming> &total, const PhaseTiming &timing
     same->ms += timing.ms;
     same->cpu_ms += timing.cpu_ms;
     same->calls += timing.calls;
+    same->memory = timing.memory;
+    same->peak_memory = std::max(same->peak_memory, timing.peak_memory);
     for (const auto &part : timing.parts)
         add_phase_timing(same->parts, part);
 }

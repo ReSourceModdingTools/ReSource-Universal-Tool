@@ -613,8 +613,10 @@ void compact_stream_bank(Bytes &bytes, const StreamBank &bank)
         at += std::size_t(range.bytes);
     }
     const auto directory = stream_directory(bank);
-    bytes.resize(at);
-    bytes.insert(bytes.end(), directory.begin(), directory.end());
+    // The caller holds the image for the rest of its work: it gives back the room of the entries that left.
+    bytes.resize(at + directory.size());
+    std::copy(directory.begin(), directory.end(), bytes.begin() + std::ptrdiff_t(at));
+    bytes.shrink_to_fit();
 }
 namespace
 {

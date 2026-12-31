@@ -228,8 +228,7 @@ public sealed class PakBuilder
         {
             foreach (string output in outputs.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
             {
-                locks.Add(new FileStream(output + ".repackage-lock", FileMode.CreateNew, FileAccess.Write,
-                    FileShare.None, 1, FileOptions.DeleteOnClose));
+                locks.Add(FileLock.Hold(output));
             }
 
             Parallel.For(0, plan.Streams.Length, i =>

@@ -9,7 +9,7 @@ internal static class BatchOutput
         int Compression, int Workers);
     private const int Page = 4096;
     private const string StagingName = ".repackage-batch-";
-    private const string InUse = ".repackage-lock";
+    private const string InUse = FileLock.Suffix;
     private const string Journal = "publish.journal";
 
     internal static IReadOnlyList<string> Write(string directory,
@@ -377,8 +377,7 @@ internal static class BatchOutput
         try
         {
             foreach (string path in files.Select(file => file.Destination).Concat(retired).Order(StringComparer.OrdinalIgnoreCase))
-                locks.Add(new FileStream(path + ".repackage-lock", FileMode.CreateNew, FileAccess.Write,
-                    FileShare.None, 1, FileOptions.DeleteOnClose));
+                locks.Add(FileLock.Hold(path));
             var replacing = files.Select(file => file.Destination).Concat(retired).Where(File.Exists)
                 .Select((path, index) => (Backup: Path.Combine(staging, $"backup-{index}"), Destination: path)).ToArray();
             // A move does not look at this attribute, so the file would be replaced against the user's wish.

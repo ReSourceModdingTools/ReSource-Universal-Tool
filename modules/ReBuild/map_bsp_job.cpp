@@ -305,7 +305,8 @@ void write_phases(std::ostream &s, const std::vector<PhaseTiming> &phases)
             s << ',';
         comma = true;
         s << "{\"phase\":" << quote(phase.name) << ",\"ms\":" << std::setprecision(6) << phase.ms
-          << ",\"cpu_ms\":" << std::setprecision(6) << phase.cpu_ms << ",\"calls\":" << phase.calls;
+          << ",\"cpu_ms\":" << std::setprecision(6) << phase.cpu_ms << ",\"calls\":" << phase.calls
+          << ",\"memory_bytes\":" << phase.memory << ",\"peak_memory_bytes\":" << phase.peak_memory;
         if (!phase.parts.empty())
         {
             s << ",\"parts\":";

@@ -15,8 +15,7 @@ internal static class PakCompression
         if (level is < -5 or > 22 || workers is < 0 or > 256)
             throw new InvalidDataException("Compression level requires -5 through 22 and worker count 0 through 256.");
         string path = Path.GetFullPath(name);
-        using var guard = new FileStream(path + ".repackage-lock", FileMode.CreateNew, FileAccess.Write,
-            FileShare.None, 1, FileOptions.DeleteOnClose);
+        using var guard = FileLock.Hold(path);
         string temporary = path + ".repackage-" + Guid.NewGuid().ToString("N") + ".new";
         try
         {

@@ -170,18 +170,32 @@ static partial class StudioCompiler
             string name = relativeName == 0 ? "" : mdl.CString(checked(row + relativeName));
             ulong guid = mdl.U64(row + 4);
             if (!Regex.IsMatch(name, @"\A[a-zA-Z0-9_./\\-]+\z") || name.StartsWith("//", StringComparison.Ordinal))
-                name = $"material_guid_{guid:x16}";
+                name = ApexMaterialGuidName(guid, 1);
             name = name.Replace('\\', '/');
-            if (!used.Add(name))
-            {
-                name = $"material_guid_{guid:x16}";
-                if (!used.Add(name))
-                    throw new NotSupportedException(
-                        "Duplicate native Apex material name/GUID cannot be expressed as distinct QC references.");
-            }
+            // 2 slots may hold the same material and differ only in what the other skins put there.
+            for (int slot = 1; !used.Add(name); slot++)
+                name = ApexMaterialGuidName(guid, slot);
             result[i] = new StudioMaterialInfo(name, guid, types == 0 ? null : mdl.U8(types + i));
         }
         return result;
+    }
+
+    private const string ApexMaterialGuidPrefix = "material_guid_";
+
+    // The QC name of a material that has only a GUID: material_guid_<16 digits>, then _2, _3 for further slots.
+    private static string ApexMaterialGuidName(ulong guid, int slot) =>
+        $"{ApexMaterialGuidPrefix}{guid:x16}" + (slot > 1 ? $"_{slot}" : "");
+
+    private static bool TryParseApexMaterialGuidName(string name, out ulong guid)
+    {
+        guid = 0;
+        int digits = ApexMaterialGuidPrefix.Length;
+        return name.StartsWith(ApexMaterialGuidPrefix, StringComparison.OrdinalIgnoreCase) &&
+               name.Length >= digits + 16 &&
+               ulong.TryParse(name.AsSpan(digits, 16), System.Globalization.NumberStyles.AllowHexSpecifier, null,
+                   out guid) &&
+               (name.Length == digits + 16 || name[digits + 16] == '_' &&
+                   int.TryParse(name.AsSpan(digits + 17), System.Globalization.NumberStyles.None, null, out _));
     }
 
     private static string[]? DecodeApexMaterialPaths(ModelInput mdl)

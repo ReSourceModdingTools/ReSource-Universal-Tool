@@ -111,9 +111,8 @@ def validate_vg(
             raise FormatError('VG mesh exceeds a declared stream')
         if wc != (vertices if bone_count > 1 else 0) or eb % 4 or indices % 3:
             raise FormatError('VG mesh skin or triangle count is invalid')
-        for position in r.array(index_at + io * 2, indices, 2):
-            if r.u16(position) >= vertices:
-                raise FormatError('VG triangle references an absent mesh vertex')
+        if indices and max(r.unpack(f'{indices}H', index_at + io * 2)) >= vertices:
+            raise FormatError('VG triangle references an absent mesh vertex')
         for position in r.array(vertex_at + vo, vertices, stride or 1):
             if not packed_positions:
                 r.finite(position, 3, field='VG float position')

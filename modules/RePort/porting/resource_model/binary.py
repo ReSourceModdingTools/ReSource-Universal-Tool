@@ -1,6 +1,6 @@
 """Original bounded binary I/O primitives; standard library only."""
 
-from functools import cached_property
+from functools import cached_property, lru_cache
 import math
 import struct
 
@@ -12,6 +12,12 @@ class FormatError(ValueError):
             suffix += ' (' + field + ')'
         super().__init__(str(message) + suffix)
         self.offset, self.field = offset, field
+
+
+@lru_cache(maxsize=None)
+def _layout(fmt):
+    """The struct of a format of this package, little endian unless it says otherwise."""
+    return struct.Struct(fmt if fmt and fmt[0] in '<>!' else '<' + fmt)
 
 
 class Reader:
@@ -46,10 +52,9 @@ class Reader:
     bytes = slice
 
     def unpack(self, fmt, offset, field=None):
-        if fmt and fmt[0] not in '<>!':
-            fmt = '<' + fmt
-        self.range(offset, struct.calcsize(fmt), field)
-        return struct.unpack_from(fmt, self.data, offset)
+        layout = _layout(fmt)
+        self.range(offset, layout.size, field)
+        return layout.unpack_from(self.data, offset)
 
     def u8(self, offset):
         return self.unpack('B', offset)[0]

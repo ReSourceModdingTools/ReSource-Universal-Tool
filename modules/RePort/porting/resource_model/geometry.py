@@ -414,22 +414,23 @@ def build_geometry(model, vvd, vtx):
 
 def pack_normal_tangent(normal, tangent):
     """Encode unit normal by dominant axis, tangent by angle in its local basis."""
-    if len(normal) != 3 or len(tangent) != 4 or not all(math.isfinite(x) for x in (*normal, *tangent)):
+    if len(normal) != 3 or len(tangent) != 4 or not all(map(math.isfinite, (*normal, *tangent))):
         raise GeometryError('Normal and tangent require finite float3/float4 components')
     length = math.hypot(*normal)
     if not length or not math.isfinite(length):
         raise GeometryError(f'Normal must have a finite nonzero direction; source vector={normal!r}')
-    n = tuple(x / length for x in normal)
-    axis = max(range(3), key=lambda i: abs(n[i]))
-    others = ((1, 2), (2, 0), (0, 1))[axis]
-    quantized = [min(511, max(0, int(256 + 255 * n[i] / abs(n[axis])))) for i in others]
+    n = x, y, z = normal[0] / length, normal[1] / length, normal[2] / length
+    ax, ay, az = abs(x), abs(y), abs(z)
+    axis = (0 if ax >= az else 2) if ax >= ay else (1 if ay >= az else 2)
+    largest, others = (ax, ay, az)[axis], ((y, z), (z, x), (x, y))[axis]
+    quantized = [min(511, max(0, int(256 + 255 * other / largest))) for other in others]
     if n[2] < -0.9999:
         u, v = (0, -1, 0), (-1, 0, 0)
     else:
-        x, y, z = n
         d = 1 / (1 + z)
         u, v = (1 - x * x * d, -x * y * d, -x), (-x * y * d, 1 - y * y * d, -y)
-    angle = math.atan2(sum(a * b for a, b in zip(tangent, v)), sum(a * b for a, b in zip(tangent, u))) % math.tau
+    t0, t1, t2, _ = tangent
+    angle = math.atan2(sum((t0 * v[0], t1 * v[1], t2 * v[2])), sum((t0 * u[0], t1 * u[1], t2 * u[2]))) % math.tau
     turn = int(angle * 1023 / math.tau) & 1023
     return (
         ((tangent[3] < 0) << 31)

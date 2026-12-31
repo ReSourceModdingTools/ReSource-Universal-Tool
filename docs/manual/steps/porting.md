@@ -27,7 +27,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 Add a folder, find rows, and remove what cannot be ported.
 
-1. **Add a whole folder.** Files... in the same menu picks single files. When the queue is empty, the page says "Port assets to Apex Legends S3". Its buttons "Add files", "Add folder" and "ReSearch request" do the same as the "Add" menu. When you add a folder, RePort also looks in every folder inside it.
+1. **Add a whole folder.** Files... in the same menu picks single files. When the queue is empty, the middle of the page has the buttons "Add files", "Add folder" and "Assets saved by ReSearch". They do the same as the "Add" menu. When you add a folder, RePort also looks in every folder inside it.
 2. **Ready and needs attention.** Assets under "READY" can be ported. Those under "NEEDS ATTENTION" have a problem you must fix, or must be removed. RePort cannot port text, so it is listed here.
 3. **Show only the problems.** Click the chip that counts what needs attention. This chip counts the rows that need attention. Click it to show only those rows, which helps when a folder holds hundreds of files.
 4. **Show everything again.** Click All. "All" shows the whole list again.
@@ -36,21 +36,21 @@ Add a folder, find rows, and remove what cannot be ported.
 7. **Read why a row failed.** Click notes.txt in the list. Select it to see the reason on the "Asset" tab on the right.
 8. **Remove it from the queue.** Remove notes.txt from the queue. A single row that is not ready blocks the whole port. Right-click the row and choose "Remove from queue", or select it and press Del. The file stays on your disk.
 9. **Select several rows.** Click Select, then All. Hold Ctrl and click to select more than 1 row. In the "Select" menu, "All" selects every row, "None" clears the selection, "Invert" swaps selected and unselected rows, and "Needs attention" selects the rows with a problem.
-10. **Check again after a change.** Click Queue, then Reinspect. If you edit or replace a file, use "Reinspect" to make RePort read every file again. "Clear" in the same menu empties the queue.
+10. **Check again after a change.** Click Queue, then Check again. If you edit or replace a file, use "Check again" to make RePort read every file again. "Clear" in the same menu empties the queue, and "Bring back removed assets" undoes the last removal.
 
 ## RePort: fix missing dependencies
 
 Find the parts an asset needs and add them.
 
-1. **What a dependency is.** A dependency is something an asset needs in order to work. If RePort cannot find a material that a model uses, the model could look wrong or fail to load in the game. RePort stops you before that happens.
+1. **What a dependency is.** A dependency is something an asset needs in order to work. If RePort cannot find a material that a model uses, the model could look wrong or fail to load in the game. RePort leaves that asset out and still ports the others.
 2. **Spot the missing part.** The red chip counts the missing parts. In your picture it, each missing part has its own box with a "Locate" button. The full name on the box is the file you need to find.
 3. **Graph or strip.** Click Strip. "Graph" draws the links as a picture. "Strip" shows the same parts as a row of cards, which is easier to read when there are many.
 4. **Locate files or a folder.** "Locate files" lets you pick the exact file. "Locate folder" adds a whole folder, which is better when many parts are missing. Whatever you pick joins the queue, and RePort checks again.
-5. **The same in the menu.** "Locate missing files..." and "Locate dependency folder..." in the "Queue" menu do the same. The L key is a shortcut for the first one.
+5. **The same in the menu.** "Locate missing files..." and "Locate a folder of missing files..." in the "Queue" menu do the same. The L key is a shortcut for the first one.
 6. **The missing list.** "MISSING IN QUEUE" lists the missing parts of every asset in 1 place. Press L in the queue to locate files quickly.
-7. **Give up on an asset.** Click Queue, then Remove missing. If you do not have a missing part, remove the asset that needs it. "Remove missing" removes every asset with a missing part at once. No file is deleted.
+7. **Give up on an asset.** Click Queue, then Remove assets with missing files. If you do not have a missing part, remove the asset that needs it. "Remove assets with missing files" removes every asset with a missing part at once. No file is deleted.
 8. **Add the complete folder.** For your own model, drag the whole export folder onto the queue. RePort looks for the parts of a model inside the folder you exported it to. In that folder, the models folder and the materials folder must sit next to each other.
-9. **When a part is missing during a port.** A port can also stop because a part turns out to be missing while it runs. The Asset tab then shows "RUNTIME DEPENDENCY ERRORS" with the places RePort searched. "Remove assets with missing dependencies" takes those assets out of the queue. This only happens with real game assets, so it is only explained here.
+9. **When a part is missing during a port.** A part can also turn out to be missing while a port runs. The Asset tab then shows "THE LAST PORT MISSED FILES" with the places RePort looked in. "Remove assets with missing files" takes those assets out of the queue.
 10. **Packages can fill the gaps.** Click the Sources tab. You can also give RePort the game packages your assets came from. During the port, it reads missing materials from them.
 
 ## RePort: choose how things are converted
@@ -58,13 +58,13 @@ Find the parts an asset needs and add them.
 What each port setting does and when to change it.
 
 1. **Open the settings.** Click the Port settings tab. "PORT SETTINGS" apply to every asset in the queue. The default values suit most ports.
-2. **Target.** This is the game version you port to. "Apex Season 3 RPAK v8" is currently the only choice.
+2. **Target.** This is the game version you port to. "Apex Season 3" is currently the only choice.
 3. **Materials: Compatible or Strict.** Click Strict. A material tells the game how a surface looks, including its colour, shine and bumps. "Compatible" converts what it recognises and tells you where the result is only a close match. "Strict" refuses anything it cannot keep exactly. RePort checks the queue again after the change.
 4. **Back to Compatible.** Click Compatible. Use "Compatible" for your first ports. Use "Strict" when the look must not change at all.
-5. **Physics: Omit or Preserve.** Physics is the invisible shape that players and bullets hit. "Omit" makes a visual-only port, so you can see the model but it has no collision. "Preserve" keeps the collision if RePort can prove that it is compatible. If it cannot, the model is refused.
-6. **Deduplicate.** Many models share the same pictures. With "Deduplicate" on, shared parts are converted once instead of many times, which saves time and space. Leave it on.
-7. **More options.** Click More options to open them. Models keep their camos. "Camo list" is the list of the camouflage patterns. Leave it empty to let RePort find it in your source packages. In the game the camos need the RePaintCompanion plugin, which comes with RUT. "Verbose logs" writes more detail to the log, which is useful when you ask someone for help.
-8. **Settings are remembered.** The settings decide what can be ported, so RePort checks the queue again after each change. Only "Verbose logs" does not need a new check.
+5. **Physics: Leave out or Keep.** Physics is the invisible shape that players and bullets hit. "Leave out" makes a visual-only port, so you can see the model but it has no collision. "Keep" keeps the collision if RePort can prove that it is compatible. If it cannot, the model is refused.
+6. **Share files.** Many models share the same pictures. With "Share files" on, shared parts are converted once instead of many times, which saves time and space. Leave it on.
+7. **More options.** Click More options to open them. Models keep their camos. "Camo list" is the list of the camouflage patterns. Leave it empty to let RePort find it in your source packages. In the game the camos need the RePaintCompanion plugin, which comes with RUT. "Detailed log" writes more detail to the log, which is useful when you ask someone for help.
+8. **Settings are remembered.** The settings decide what can be ported, so RePort checks the queue again after each change. Only "Detailed log" does not need a new check.
 
 ## RePort: port your first asset
 
@@ -88,7 +88,7 @@ Use History and the log to find out what went wrong.
 2. **Open the log.** Click Show log. The log opens in the middle, below the preview.
 3. **The same buttons here.** "Save log..." and "Clear log" on this tab do the same as the buttons on the log itself, which the next steps cover.
 4. **Find the cause.** Read the log from the bottom up. The last error line is usually the real cause. The lines above it show which asset RePort was working on.
-5. **Ask for more detail.** Turn on Verbose. With "Verbose" on, the next run writes more detail to the log.
+5. **Ask for more detail.** Turn on Detailed log. With "Detailed log" on, the next run writes more detail to the log.
 6. **Save or clear.** "Save..." writes the log to a text file that you can send to someone. "Clear" empties the log on screen. Neither changes your converted files.
 7. **Close the log.** Click the cross. Close the log to see "DEPENDENCIES" again.
 
@@ -101,8 +101,8 @@ Let RePort find missing parts in game packages.
 3. **Target packages.** Add Apex Season 3 RPAK files here. RePort searches them for Season 3 shaders and materials that match yours, which is what makes "Compatible" materials work well.
 4. **Add a package.** Click the plus next to "SOURCE PACKAGES" to add a package. A VPK has 1 index file that ends in `_dir.vpk` and 1 or more data files. Pick the `_dir` file.
 5. **Remove a package.** This only removes the entry from the list. The package file stays on your disk.
-6. **Use a ReSearch request.** "RESEARCH" refers to ReSearch, the RUT module that looks inside game packages. An asset you send from ReSearch to RePort arrives in this queue by itself. "Inspect ReSearch request..." opens a request file that was saved earlier.
-7. **Add a request from the menu.** The same command is in the "Add" menu, where it is called "ReSearch request...".
+6. **Use assets saved by ReSearch.** "RESEARCH" refers to ReSearch, the RUT module that looks inside game packages. An asset you send from ReSearch to RePort arrives in this queue by itself. "Add assets saved by ReSearch..." opens a file that ReSearch saved earlier.
+7. **The same in the menu.** The same command is in the "Add" menu, where it is called "Assets saved by ReSearch...".
 
 ## RePort: materials lane: convert 1 material
 
@@ -112,32 +112,32 @@ Inspect, name and convert a TF|2 material.
 2. **Add a material.** This list holds the TF|2 materials to convert. A material can be a VMT file, which is a short text file, or a JSON file exported by ReSearch.
 3. **Dropping a picture.** A picture you drop here does not become a new row. It becomes the "albedo" replacement. Albedo is the base colour of a surface, without light or shadow.
 4. **Look before you convert.** Click Inspect source and wait for the result. "Inspect source" reads the material and shows which conversion would be used and which pictures it needs. It does not convert anything.
-5. **What the check found.** "Source" is your file and "Route" is the conversion RUT will use. "Material" is its name in TF|2 and "Textures" counts the pictures it uses. "Inspect selected source" runs the check again.
+5. **What the check found.** "Source" is your file and "Becomes" is the conversion RUT will use. "Material" is its name in TF|2 and "Textures" counts the pictures it uses. "Inspect source again" runs the check again.
 6. **The right-click menu.** Right-click a row for more commands. "Inspect source" checks that material, "Add to batch" copies it into the batch, "Open folder" shows the file in Windows and "Remove" takes it off the list. The file stays on your disk.
-7. **What goes in and out.** "TF|2 (R2) to Apex Season 3" states what this lane does: it turns TF|2 materials into Season 3 materials. It is only a label.
-8. **Name the result.** "Material" is the name of the new material, and "Package" is the name of the package. Start with a letter and use small letters, digits and underscores.
-9. **Choose an output folder.** "Output location" is the new folder the result is written to.
+7. **What goes in and out.** "TF|2 to Apex Season 3" states what this lane does: it turns TF|2 materials into Season 3 materials. It is only a label.
+8. **Name the result.** "Material" is the name of the new material, and "Package" is the name of the package. Start with a letter and use small letters, digits and underscores. If you leave them empty, RUT names them after the file.
+9. **Choose an output folder.** "Output location" is the new folder the result is written to. If it is empty, RUT makes one in projects/materials.
 10. **Optional choices.** "Material policy" works as it does in the Packages lane: strict keeps the look exactly or refuses, and compatible accepts a close match. "Target format" forces a specific Season 3 material type. Leave both alone to let RePort choose.
-11. **Pack the result.** "Pack into an RPAK after converting" also builds the package that the game loads. It is the same switch as "Pack into an RPAK" in the "Tools" menu and needs the RePackage tool. "Found" or "Missing" tells you whether RUT has it, and "RePackage executable" is the path to it.
-12. **Convert.** The result appears in the preview as "Converted result".
+11. **Pack the result.** "Pack into an RPAK after converting" also builds the package that the game loads. It is the same switch as "Pack into an RPAK" in the "Tools" menu and uses RePackage, which RUT brings. If RUT cannot find it, a field to choose it appears here.
+12. **Convert.** Press "Convert this material". The result appears in the preview as "Converted result".
 13. **Look at the result.** Click Cube. Switch between "Sphere" and "Cube" to judge the surface. The "Converted textures" and "Source textures" are below. "Open in ReDesign" in the "Tools" menu lets you edit the result further.
-14. **Reports of a run.** Under "Reports", "Converted project" opens the folder of the last result, and "Build manifest" opens the file that lists what was made. Both stay grey until a conversion succeeds. If one fails, a red chip "Last job failed" appears at the top. Click it to come to this tab and read the reason.
+14. **Reports of a run.** Under "Reports", "Open the converted files" opens the folder of the last result, and "List of what was made" opens the file that lists what was made. Both stay grey until a conversion succeeds. If one fails, a red chip "Last job failed" appears at the top. Click it to come to this tab and read the reason.
 15. **Clean up the list.** "Clear finished" removes every row that was converted or that failed. The converted files stay where they are.
 
 ## RePort: materials lane: batches and supported conversions
 
 See what can be converted and prepare many materials at once.
 
-1. **What can be converted?** Open Tools, click Supported conversions and wait for the list. RUT can list every material type it knows and what each one becomes in Season 3. You do not need a file for this. "List supported conversions" on that tab does the same.
+1. **What can be converted?.** Open Tools, click Supported conversions and wait for the list. RUT can list every material type it knows and what each one becomes in Season 3. You do not need a file for this. "Show supported conversions" on that tab does the same.
 2. **Read the table.** Each row is 1 supported conversion. If your material's type is not listed, it cannot be converted here.
 3. **What a batch is.** Click the Batch tab. A batch is a list of materials that are converted together with the same settings.
-4. **Add your staged materials.** "Add staged materials" copies every material from the list on the left into the batch. "Add all to batch" under that list does the same. "Add file" adds 1 material from your disk.
-5. **Edit the table.** Each row has an ID and a material name. The ID names the output, so it must be different in each row. Click a cell to change it.
-6. **Policy and package.** You can set a package name and a policy for the whole batch. "Tool default" means that the converter uses its own default value.
+4. **Add your materials.** "Add all from the list" copies every material from the list on the left into the batch. "Add all to batch" under that list does the same. "Add file" adds 1 material from your disk.
+5. **Edit the table.** Each row has an output name and a material name. The output name names the folder of the result, so it must be different in each row. Click a cell to change it.
+6. **Policy and package.** You can set a package name and a policy for the whole batch. "Default" means that the converter uses its own default value.
 7. **Run the batch.** Press Run batch yourself and wait for the result. "Run batch" converts all rows.
-8. **Last results.** "Last results" on the Batch tab counts what was converted and what was blocked, and gives the reason for each blocked row. Fix the cause and press "Resume batch". It keeps the finished materials and tries only the blocked ones again.
+8. **Last results.** "Last results" on the Batch tab counts what was converted and what was not, and gives the reason for each row that failed. Fix the cause and press "Resume batch". It keeps the finished materials and tries only the others again.
 9. **Save, new and reports.** Click the Reports page. On the "Batch" tab, "Save" writes the batch list to a file and "New" starts an empty one. Under "Reports", you can open the output folder, the report and the log.
-10. **Open the batch files.** "Batch output" opens the batch's folder in Windows, and "Batch report" opens the file with the result of every row. Both stay grey until a batch has run.
+10. **Open the batch files.** "Open the batch folder" opens the batch's folder in Windows, and "Batch report" opens the file with the result of every row. Both stay grey until a batch has run.
 
 ## RePort: shaders lane: make a job list
 
@@ -178,7 +178,7 @@ Compare, convert and read what happened.
 13. **The log.** Click the Log tab. The "Log" tab under the preview holds the full record. "Open output folder" and "Open report" show the files of the last run. In the "File" menu, the report command is called "Open batch report". The copy button copies the log.
 14. **Convert one shader.** Click File, then Convert one shader. You do not need a batch for a single shader. Choose "Convert one shader" in the "File" menu.
 15. **Fields for a single shader.** Fill in the shader file and an output folder. "Inspect source contract" only reads the shader. "Convert shader" writes the new files.
-16. **Edit the uber buffer.** An uber buffer is the block of values a material gives to its shader, such as colours and strengths. "Edit Uber" under the preview opens the Buffers page, where you can change them. "Edit in Uber buffer" on the Job tab does the same for the selected job.
+16. **Edit the parameters.** Parameters are the values a material gives to its shader, such as colours and strengths. "Edit parameters" under the preview opens the Parameters tab of ReShader, where you can change them. The same button on the Job tab does the same for the selected job.
 
 ## RePort: convert and deliver a whole map
 

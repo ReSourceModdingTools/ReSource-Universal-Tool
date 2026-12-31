@@ -156,8 +156,8 @@ Open saved widgets and read reports.
 1. **Open a saved widget.** "Open..." in the "File" menu opens a widget project, which is a small text file that ends in .json. You can also drop the file on this page.
 2. **Unsaved changes.** If you open or start another widget before you save, the "Unsaved project" window asks whether to save them first. If saving fails, your widget stays open.
 3. **Keep your work.** Click Keep editing. "Keep editing" closes the window and nothing is lost. "Save" writes the widget and then goes on. "Discard" cannot be undone, so press it only when you are sure.
-4. **The Tools menu.** Click Tools. "Tools" holds commands that work on files. "Inspect" reads a file and describes it. "Convert" turns 1 kind of file into another. "Batch" processes many files at once.
-5. **Read a layout export.** Choose Open RSX Layout Export... and pick your file. "Open RSX Layout Export..." reads a text file made by RSX, a program that looks inside game files. The file lists the arguments of 1 interface piece.
+4. **The Tools menu.** Click Tools. "Tools" holds commands that work on files. "Check" reads a file and describes it. "Build" makes a file for the game. "Many at once" works on many files.
+5. **Read a layout text file.** Choose Read a layout text file... "Read a layout text file..." reads a text file made by RSX, a program that looks inside game files. The file lists the arguments of 1 interface piece.
 6. **Read the report.** Read the report, then click Close. The report opens in its own window and lists what the tool found. "Copy report" copies the text to the clipboard so you can paste it elsewhere. "Close" closes the window.
 7. **See it again.** Choose Last report... "Last report..." at the bottom of "Tools" shows the newest report again. Most of the other entries work on game files.
 
@@ -165,13 +165,10 @@ Open saved widgets and read reports.
 
 Browse a package, open a widget and keep a copy. Needs a game file of your own.
 
-1. **Browse a package.** Open File and choose Browse RPAK widgets... "Browse RPAK widgets..." in the "File" menu lists the widgets in 1 RPAK. Use it when you do not know the name of the widget. It changes nothing.
-2. **Choose the package.** Pick an RPAK file in Path *. This window asks for what the job needs. A * marks a box you must fill in. "Path *" is the RPAK file.
-3. **Run it.** "Run operation" starts the job. The list opens when the tool has read the file. "Cancel" closes the window.
-4. **Find and open a widget.** Type part of a name to shorten the list. Click a widget to decompile it and open it.
-5. **When you know the name.** Open File and choose Decompile RPAK... "Decompile RPAK..." opens 1 widget directly. Enter the package in "Path *" and the widget's name or GUID in "Asset". You can also drop an RPAK on the ReInterface page.
-6. **Keep a copy.** A decompiled widget is kept in a temporary folder at first. "Save project..." asks for a folder and writes the project there with your changes.
-7. **Open it next time.** To continue later, choose "Open..." and pick the control.json file in the saved folder. Keep the files beside it, because the project needs them.
+1. **Browse the game.** Open File and choose Open a game RUI... "Open a game RUI..." in the "File" menu lists the widgets of your installed games. It changes nothing.
+2. **Find and open a widget.** Type part of a name to shorten the list. Click a widget to open it. "Other package..." lists the widgets of a file you pick yourself. You can also drop a game package on the ReInterface page.
+3. **Keep a copy.** Choose Save project... and pick a folder. A widget from a game is kept in a temporary folder at first. "Save project..." asks for a folder and writes the project there with your changes.
+4. **Open it next time.** To continue later, choose "Open..." and pick the control.json file in the saved folder. Keep the files beside it, because the project needs them.
 
 ## Native RUI: place a widget on screen or in the world
 
@@ -182,7 +179,7 @@ Choose where a script shows the widget.
 3. **Place a world plane.** Change a number and look at the preview. "Position" is where the surface starts. Its 3 numbers are a position in the world. "Right" and "Down" set the direction and length of the width and the height. "Attach to" is the name of a point to attach the widget to.
 4. **Clip at the plane.** Tick Cut at the edges and look at the preview. "Cut at the edges" controls clipping for a plane in the world. When it is on, anything that goes past the edges of the plane is cut off.
 5. **Things in front of the widget.** Tick Preview depth cut. In the world, a wall can stand in front of your widget. "Preview depth cut" simulates this. "Depth from surface origin" then appears and sets how far away the cut is. Both affect only the preview and do not change the widget.
-6. **Compare with the game.** "Capture native world pass" asks a running game to draw the widget in the world and shows the picture as "Native world pass output". Use it to check the preview against the real result. It needs a running game and a widget from it. Without them it says "World pass unavailable".
+6. **Compare with the game.** "Compare with the running game" asks a running game to draw the widget in the world and shows the picture here. Use it to check the preview against the real result. It needs a running game and a widget from it.
 7. **Place it on a sphere.** Choose World sphere in Placement. "World sphere" bends the widget around part of a sphere. "Radius" is the size of the sphere. A larger radius gives a flatter widget.
 8. **How far it wraps.** Change an arc and look at the preview. "Horizontal arc (degrees)" and "Vertical arc (degrees)" set how far the widget reaches around the sphere. 360 is all the way around. "Subdivision (degrees)" is the size of each flat piece that makes up the curve. Smaller pieces look rounder.
 9. **Put it inside another widget.** Choose Nested widget in Placement. "Nested widget" shows this widget inside a larger one. "Parent argument name" is the name of the argument in the larger widget that receives it. The preview shows only the inner widget, before the larger one positions it.
@@ -191,7 +188,7 @@ Choose where a script shows the widget.
 12. **On an object or at the cursor.** Choose Static prop in Placement. "Static prop" is for a map object that carries the widget, such as a screen on a wall. The object itself names the widget, so there is nothing to fill in. "Cursor tooltip" is for a hint beside the mouse pointer in a menu.
 13. **Draw group.** Choose Screen / viewmodel in Placement. "Draw group" appears for "Screen / viewmodel". "HUD" is the information on your screen while you play. "Cockpit" and "Viewmodel" are for things close to your eyes, such as your weapon. "Post effects" is drawn with the screen effects.
 14. **Draw order.** "Draw order" is a number that sets the drawing order when widgets overlap. If another widget covers yours, try a different number and test it in the game.
-15. **Export the script.** Choose Placement script... to see the window. "Placement script..." in the "Build" menu writes a script file with this placement. A script is a text file with instructions for the game. You choose the file name in the next window, and nothing is written until you press "Run operation".
+15. **Export the script.** Choose Placement script... to see the window. "Placement script..." in the "Build" menu writes a script file with this placement. A script is a text file with instructions for the game. You choose the file name in the next window, and nothing is written until you press "Start".
 
 ## Native RUI: add and animate image layers
 
@@ -208,24 +205,22 @@ Put your own picture on a widget, animate it and let a script control it.
 9. **The keyframe list.** Click Keyframes to open the list. "Keyframes" lists each stored moment with its time. The number beside the name is the number of keyframes.
 10. **Values a script can change.** Type `show_bar` = 1 in Widget arguments. "Widget arguments" lists named values, 1 per line, that a script can change while the game runs. The number after = is the starting value.
 11. **Use the value.** Type opacity = `show_bar` * pulse(time) in Expressions. "Expressions" connects a property to a formula, 1 per line. With the line below, the picture fades in and out, and is visible only while `show_bar` is 1. An expression replaces the keyframes of that property.
-12. **Use an input the widget already has.** Click Bind image input... Some widgets have an image input, a place the game fills with a picture. For these, the "Bind image input..." button appears. It gives the input a starting picture of your own.
-13. **Choose the input.** A widget can have several inputs. "Image input" lists them as slots, with the location where each one is stored. "Arguments" shows the same slots with their names.
+12. **Use an input the widget already has.** Click Set an image input... Some widgets have an image input, a place the game fills with a picture. For these, the "Set an image input..." button appears. It gives the input a starting picture of your own.
+13. **Choose the input.** A widget can have several inputs. "Image input" lists them by name.
 14. **Use your own picture.** Click the button and choose a picture. The game reads pictures from an atlas, which is 1 big picture that holds many small ones. "Use my own picture..." asks for your picture and fills in its name for you. When you save or build the RUI, the picture is packed for the game and put beside it.
-15. **Type the path.** If the picture is already in an atlas, type its name in "Atlas image path". This is the name inside the game, not a file on your disk. "Apply Image" stays grey while the box is empty.
-16. **Apply or cancel.** Click Apply Image. "Apply Image" stores the picture as the default in your project. It does not write a game file, so build the widget to see it in the game. "Cancel" closes the window without a change.
-17. **Build a widget with image layers.** Build a widget that has image layers with "UI RPAK bundle..." in the "Build" menu. "Recompile RPAK..." is grey while there are image layers.
+15. **Type the name.** If the picture is already in the game, type its name in "Picture name in the game". It is not a file on your disk. "Apply image" stays grey while the box is empty.
+16. **Apply or cancel.** Click Apply image. "Apply image" stores the picture in your project. It does not write a game file, so build the widget to see it in the game. "Cancel" closes the window without a change.
+17. **Build a widget with image layers.** Build a widget that has image layers with "Build for the game..." in the "Build" menu. "Build the package only..." is grey while there are image layers.
 
 ## Native RUI: arguments and default values
 
 Read the values a game sends to a widget and change their starting values.
 
-1. **Arguments of the widget.** Click Arguments on the left, then open the row health. Arguments are the values the game sends to the widget, such as a name or an amount. Each row shows the name, the type and where the value is stored.
-2. **Read a row.** The type comes after the name. A "float" is a number that can have a decimal part, and an "image" is a picture. The word byte and its number say where the value is stored. The last part is the hash, a short code the game uses in place of the name.
-3. **Change a default.** Open the row health and change Default to 80. "Default" is the value the widget starts with. After you change it, "Restore stock default" appears and brings the original back.
-4. **Put the original back.** Click Restore stock default. "Restore stock default" is shown only after you change a value. Stock means the value that came with the widget. Use it when a change did not help.
-5. **Rows without a default.** Some rows say "No editable value in the authored defaults block. The game always supplies those values, so there is nothing to change here. An older project can show a plain table with "Slot", "Type", "Value offset", "Short hash" and "Default". You can read that table but not edit it.
-6. **Argument clusters.** Click Argument clusters. The game finds arguments through small lookup groups called clusters, which this table lists. Most people never need to change anything here.
-7. **Read the cluster table.** "First slot" and "Count" say which arguments a cluster holds. "Hash multiplier" and "Hash addend" are the 2 numbers the game uses to find a name quickly. "Default bytes" and "Instance bytes" say how much memory the widget needs.
+1. **Arguments of the widget.** Click Arguments on the left, then open the row health. Arguments are the values the game sends to the widget, such as a name or an amount. Each row shows the name and the type.
+2. **Read a row.** The type comes after the name. A "float" is a number that can have a decimal part, and an "image" is a picture. "Details" at the bottom lists the data offset of each value. The parts "Styles" and "Render jobs" use the same number to point to it.
+3. **Change a default.** Open the row health and change Default to 80. "Default" is the value the widget starts with. After you change it, "Restore the original" appears and brings the first value back.
+4. **Put the original back.** Click Restore the original. "Restore the original" is shown only after you change a value. Use it when a change did not help.
+5. **Rows without a default.** Some rows say "The game always sets this value." There is nothing to change in those rows.
 
 ## Native RUI: styles
 
@@ -238,7 +233,7 @@ Find the colours, tint and text settings of a widget and learn what a data offse
 5. **Tint, hue and brightness.** The 4 tint boxes, such as "Tint red", point to a second colour that is multiplied in. "Hue" shifts the colour around the colour wheel. "Saturation" makes it stronger or greyer, and "Brightness" makes it lighter or darker. Styles for TF|2 do not have these.
 6. **Blending.** "Blend" chooses between normal drawing and adding light, which makes a picture glow. "Premultiply" says whether the picture's colours are already multiplied by its alpha. If soft edges have a dark or bright rim, compare this value with a widget that looks right.
 7. **Text styles.** Open Style 1 and compare it with Style 0. "Type" at the top of a style says what it is for. Type 0 is for text. Only text styles have "Font face" and "Text height". In TF|2 the first of them is "Font face ID", which is the number of the font itself.
-8. **See the result.** Each job says which style it uses, so 1 change here can show in several places. "Render draft" redraws the preview with your change.
+8. **See the result.** Each job says which style it uses, so 1 change here can show in several places. "Refresh preview" redraws the preview with your change.
 
 ## Native RUI: render jobs
 
@@ -254,10 +249,10 @@ Read the drawing steps of a widget and learn what each value does.
 8. **Which part is shown.** "Left", "Top", "Right" and "Bottom" point to the edges of the drawn area. A health bar often moves only the right edge. The 4 boxes that start with "Image", such as "Image left", choose which part of the picture is used.
 9. **Move, rotate and scale.** "Rotation" turns the picture around its pivot, the point that stays still. "Pivot x" and "Pivot y" place that point. "Move x" shifts the picture sideways and "Scale x" stretches it. Both have a box for y as well.
 10. **Style, flags and mask space.** "Style" is the number of a style in "Styles". "Flags" holds several yes or no switches in 1 number. "Mask space" says how the mask is laid over the picture. Leave the last 2 as they are unless you copy them from a widget that works.
-11. **Jobs that show a camera or movie.** Choose 3 in Native render-target slot. Some jobs show a picture the game makes while it runs, such as a camera view or a movie. The game draws it into a numbered slot. "Native render-target slot" picks the slot the widget starts with. "Engine or callback default" leaves the choice to the game.
-12. **Undo the slot.** Click Restore target default. "Restore target default" appears after you change the slot. It returns to the slot the widget came with. Some jobs say "Set by the game" here, which means they have no slot you can choose.
+11. **Jobs that show a camera or movie.** Choose 3 in Live picture. Some jobs show a picture the game makes while it runs, such as a camera view or a movie. The game keeps these pictures in numbered places. "Live picture" picks the one the widget starts with. "The game decides" leaves the choice to the game.
+12. **Undo the live picture.** Click Restore the original picture. "Restore the original picture" appears after you change the live picture. Some jobs say "Set by the game" here, which means there is nothing to choose.
 13. **Jobs for nested widgets.** A job can also show a whole widget inside this one. Its "Nested widget" points to the inner widget.
-14. **Look at 1 job.** With a widget from a game, an open job has the "Preview job" button, which draws only that job. The list in the preview options does the same, and "All jobs" shows everything again.
+14. **Look at 1 job.** With a widget from a game, an open job has the "Show only this" button, which draws only that job. The list in the preview options does the same, and "All layers" shows everything again.
 
 ## Native RUI: transforms
 
@@ -308,37 +303,37 @@ Look at the bytes of a widget and compare 2 widgets.
 
 Replace what the game would supply, so you can see the widget. Most options need a widget from a game.
 
-1. **What the box tells you.** This box counts what the widget draws: pictures, masks, text and nested widgets. "Some jobs need game inputs" means the game would normally supply something here. The next steps show how to fill it in.
+1. **What the box tells you.** "Some layers need values from the game" means the game would normally supply something here. The next steps show how to fill it in.
 2. **Missing parts.** When the preview cannot find something, the message "Missing dependencies or runtime inputs" names it. A dependency is a file the widget needs, such as a picture or a font.
-3. **Add missing files.** Pictures are often stored in another package. With a widget from a game, "Add resource package" lets you choose that package, and the preview can then use the files inside. This needs game files of your own.
+3. **Add missing files.** Pictures are often stored in another package. With a widget from a game, "Add a game file" lets you choose that package, and the preview can then use the files inside. This needs game files of your own.
 4. **Sample values.** The game normally supplies the numbers and the text. "Use sample numbers" and "Fill missing text with samples" add stand-ins so you can see the layout. You can change them under "Sample numbers" and "Preview text". These options appear when the widget has such values.
-5. **Counters that belong together.** Some widgets show the same number in more than 1 place, such as the ammo left and its bar. "Share counter samples across widgets" uses the same test number for all of them. "Reset sample numbers" returns to the numbers the tool chose.
+5. **Counters that belong together.** Some widgets show the same number in more than 1 place, such as the ammo left and its bar. "Same counters in every RUI" uses the same test number for all of them. "Reset sample numbers" returns to the numbers the tool chose.
 6. **Your own words.** "Preview text" has a box for each text job that has no words yet. Type a long name and a short name to check that both fit. These words are only for the preview.
-7. **Values for callbacks.** A callback is code in the game that works out a value for the widget. The preview cannot run it, so "Callback inputs" lets you type the values that code would use. In a text box, press Enter to apply.
-8. **Jobs that cannot be placed.** If the position of a job depends on the game, the job is left out. "Show unresolved job bounds" draws an outline for such a job, so you know that it exists.
-9. **Pick 1 job.** The list named "All jobs" selects a single job. The preview then shows only that job, and more options for it appear below. "Missing input" names what the job still needs.
-10. **Your own files for 1 job.** When you select 1 job in the list, more options can appear. Depending on the job, you can use a local image, use a local mask or attach a nested control. A mask is a picture that hides parts of another picture. A nested control is another widget shown inside this one.
-11. **Name the picture yourself.** Jobs that show a camera, a movie or a scene have a box for an "RPAK texture path or GUID". Type the name or GUID of a picture from a loaded package. Then press "Bind scene texture" or "Bind target texture", whichever is shown.
-12. **Fill a camera slot.** For a job with a render-target slot, "Assign slot image..." puts a picture file in the slot. "Assign captured scene" uses the scene from a capture you opened. A screenshot is enough when you only need to judge the layout.
-13. **Read a slot from the game.** "Capture live slot" copies what is in the slot from a running game. A slot can hold several pictures, and "Plane" picks one. The game must be running and showing a widget of yours.
-14. **Preview appearance.** "Fit visible jobs" fits the view to what the widget draws. "Additive image preview" adds the picture's light to the background, as glowing surfaces do. "Without colour" shows the widget in grey. These options change only the preview, not the widget.
-15. **Values from a running game.** "Capture running game" reads the widget's values from a game that is already running. "Open captured state" loads values from a saved capture. "Clear capture" returns to the normal preview. Use these with a widget from your own game.
+7. **Values the game works out.** The game works out some values with its own code, which the preview does not have. "Values from the game" lets you type them. In a text box, press Enter to apply.
+8. **Layers that cannot be drawn.** If the position of a layer depends on the game, the layer is left out. "Outline layers that cannot be drawn" shows where such a layer is, so you know that it exists.
+9. **Pick 1 layer.** The list named "All layers" selects 1 layer. The preview then shows only that layer, and more options for it appear below. "Missing" names what the layer still needs.
+10. **Your own files for 1 layer.** When you select 1 layer in the list, more options can appear. Depending on the layer, you can use a local image, use a local mask or open the inner RUI. A mask is a picture that hides parts of another picture. An inner RUI is another widget shown inside this one.
+11. **Name the picture yourself.** Layers that show a camera, a movie or a scene have a box for the "Name of a game picture". Type the name of a picture from an added game file. Then press "Use this picture".
+12. **Fill a camera picture.** For a layer with a live picture, "Use a picture file..." shows a file of yours. "Use the captured scene" uses the scene from a capture you opened. A screenshot is enough when you only need to judge the layout.
+13. **Take a picture from the game.** "Take it from the game" copies the live picture from a running game. There can be several versions of it, and "Version" picks one. The game must be running and showing a widget of yours.
+14. **Preview appearance.** "Fit to what is drawn" fits the view to what the widget draws. "Glow on dark" adds the picture's light to the background, as glowing surfaces do. "Without colour" shows the widget in grey. These options change only the preview, not the widget.
+15. **Values from a running game.** "Use values of the running game" reads the widget's values from a game that is already running. "Open saved values" loads them from a file. "Back to test values" returns to the normal preview. Use these with a widget from your own game.
 
 ## Native RUI: build files for the game
 
 What each entry of the Build menu makes and how to test the result.
 
-1. **The Build menu.** Click Build. "Build" turns the open project into files. In this mode it has 4 entries. Each one opens a window where you choose the output. Nothing is written until you press "Run operation".
-2. **Bundle or recompile.** "UI RPAK bundle..." makes a folder with the widget's package and the extra files it needs. Use it for widgets with image layers. "Recompile RPAK..." makes only the package from the project, and works only without image layers.
-3. **Fill in a bundle.** "Path *" is your project. "Output location *" is where the new files go. A box without a * can stay empty.
-4. **Read the whole window.** The window is named "Native RUI operation". It lists every setting of the job, so scroll down to see them all. If your project has image layers, a line tells you how many pictures go into the bundle.
-5. **Run the build.** Click Cancel. "Run operation" starts the build once the boxes are filled in correctly. Use a widget of your own for a real build.
-6. **The callback template.** Some widgets need extra code called a callback. "Callback template" writes a starting code file for people who can write C++. Otherwise you can ignore it.
-7. **Test in game.** "Test in game" is grey until you have built a bundle. It does not start the game. It opens a list of console commands for the widget you built. The console is the window in the game where you type commands.
-8. **Squirrel controls.** "Test in game" opens a window named "Squirrel controls". Click a command's button to copy it, then paste it into the game console. "Copy commands" copies them all. Under "Argument preview" you can try values first, and "Reset to defaults" puts the defaults back.
-9. **Find the files.** "Open bundle folder" in the same window opens the folder with everything the build made. Copy the files from there to your mod.
-10. **Check the job bytes.** "Check v39 Job Bytes..." in the "Tools" menu inspects the bytes of render jobs, the drawing steps of a widget. It only reads, so nothing on your disk changes. It runs only when you click it yourself.
-11. **Many widgets at once.** Click Tools to see the entries. The "Tools" menu can also work on whole sets. "Decompile All..." takes the widgets out of a package and "Recompile All..." builds many projects. "Validate RPAK..." only checks a package and writes no output. Apex Season 3 uses RUI version 39, and TF|2 uses 30.
+1. **The Build menu.** Click Build. "Build" turns the open project into files. In this mode it has 4 entries. Each one opens a window where you choose the output. Nothing is written until you press "Start".
+2. **Everything or only the package.** "Build for the game..." makes a folder with the widget's package and the extra files it needs. Use it for widgets with image layers. "Build the package only..." makes only the package from the project, and works only without image layers.
+3. **Fill in the window.** "RUI project or package" is your project. "Output location" is where the new files go. A box without a * can stay empty.
+4. **Read the whole window.** The settings you need are at the top. "Advanced" holds the ones most people can leave alone. If your project has image layers, a line tells you how many pictures are added.
+5. **Run the build.** Click Cancel. "Start" starts the build once the boxes are filled in correctly. Use a widget of your own for a real build.
+6. **The code template.** "C++ code template..." writes a starting code file for people who can write C++. Otherwise you can ignore it.
+7. **Test in game.** "Test in game" is grey until you have built for the game. It does not start the game. It opens a list of console commands for the widget you built. The console is the window in the game where you type commands.
+8. **Copy the commands.** Click a command's button in this window to copy it, then paste it into the game console. "Copy commands" copies them all. Under "Try values" you can try values first, and "Reset to defaults" puts the defaults back.
+9. **Find the files.** "Open the folder" in the same window opens the folder with everything the build made. Copy the files from there to your mod.
+10. **Check layer data.** "Check layer data..." in the "Tools" menu checks a file with the layers of a widget. It only reads, so nothing on your disk changes.
+11. **Many widgets at once.** Click Tools to see the entries. The "Tools" menu can also work on whole sets. "Take out every RUI of a package..." saves all widgets of a game file and "Build every project in a folder..." builds many projects. "Check every RUI of a package..." only checks and writes no files.
 
 ## Native RUI: play a widget in Live
 

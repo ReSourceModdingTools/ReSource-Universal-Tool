@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / p) for p in ('foundation/scripts', 'app/scripts', 'modules/RePort/porting')]
+sys.path[:0] = [str(ROOT / p) for p in ('foundation/scripts', 'app/scripts', 'modules/RePort/porting', 'modules/ReDeploy/scripts')]
 
 import universal_tf2port as tf2port
 from weapons.source_files import SourceFiles
@@ -104,6 +104,23 @@ class Kept(unittest.TestCase):
         self.tools.listed = listed
         lists, failed = tf2port.readable_lists(self.tools, paks)
         self.assertEqual((set(lists), {p: str(e) for p, e in failed.items()}), ({*paks} - {paks[3]}, {paks[3]: 'damaged'}))
+
+
+class Facts(unittest.TestCase):
+    def test_a_fact_of_a_file_is_read_again_only_after_a_change(self):
+        from universal_redeploy import _once
+        read = []
+
+        def size(path):
+            read.append(path)
+            return len(path.read_bytes())
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'a'
+            path.write_bytes(b'1')
+            self.assertEqual([_once(size, path), _once(size, path), len(read)], [1, 1, 1])
+            path.write_bytes(b'22')
+            self.assertEqual([_once(size, path), len(read)], [2, 2])
 
 
 class Texts(unittest.TestCase):

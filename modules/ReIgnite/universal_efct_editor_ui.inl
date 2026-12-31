@@ -1160,10 +1160,13 @@ void collect(const State &st)
                                 s.sceneGuid = out.guid;
                             }
                         }
+                        else
+                            s.sceneGuid = 0; // nothing is on show, so there is no view to keep
                     }
                     catch (const std::exception &e)
                     {
                         s.sceneReady = false;
+                        s.sceneGuid = 0;
                         s.blocker = e.what();
                     }
                 }
@@ -1171,6 +1174,7 @@ void collect(const State &st)
                 {
                     clear_scene_view(s.scene);
                     s.sceneReady = false;
+                    s.sceneGuid = 0;
                 }
             }
         }

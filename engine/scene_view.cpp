@@ -100,6 +100,10 @@ SceneStatus set_scene_effect(HWND window, std::shared_ptr<const EfctProgram> pro
                              const std::shared_ptr<const SceneEffectPreparation> &prepared)
 {
     auto &s = scene_detail::get(window);
+    // A changed version of the effect on show is seen from where the user stands.
+    const bool stays = s.program && guid && s.status.source_guid == guid;
+    const auto center = s.center;
+    const float fit = s.info.fit_distance;
     s.effectPoses.clear();
     s.diagnostics = {};
     s.program.reset();
@@ -165,7 +169,15 @@ SceneStatus set_scene_effect(HWND window, std::shared_ptr<const EfctProgram> pro
         s.status.ready = true;
         s.status.blocker = placeholder_note(missing);
         s.tick = s.lastRender = std::chrono::steady_clock::now();
-        s.cameraReset();
+        if (stays)
+        {
+            s.center = center;
+            s.info.fit_distance = fit;
+            s.epoch();
+            s.updateEye();
+        }
+        else
+            s.cameraReset();
         s.modelControls();
         s.captions();
         s.draw();

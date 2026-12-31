@@ -1273,7 +1273,7 @@ void draw_dock_workspace(State &s, ID3D11Device *device, float height)
     }
     bound_bottom_split(id, size.y);
     ImGui::DockSpace(id, size);
-    // The dividers beside the 3D view, so that a script can drag a pane to another width.
+    // The dividers beside the 3D view and above Properties, so that a script can drag a pane to another size.
     if (const auto &view = rt.viewport_rect; view.GetWidth() > 0)
     {
         const float divider = ImGui::GetStyle().DockingSeparatorSize;
@@ -1281,6 +1281,14 @@ void draw_dock_workspace(State &s, ID3D11Device *device, float height)
                             ImVec2(view.Min.x, view.Max.y));
         RSR_TUT_TARGET_RECT("rebuild.editor.divider.right", ImVec2(view.Max.x, view.Min.y),
                             ImVec2(view.Max.x + divider, view.Max.y));
+    }
+    if (const auto *w = ImGui::FindWindowByName(map_layout::panel_info(MapPanel::Properties).window);
+        w && w->DockIsActive && w->DockNode)
+    {
+        const float divider = ImGui::GetStyle().DockingSeparatorSize;
+        const auto pane = w->DockNode->Rect();
+        RSR_TUT_TARGET_RECT("rebuild.editor.divider.properties", ImVec2(pane.Min.x, pane.Min.y - divider),
+                            ImVec2(pane.Max.x, pane.Min.y));
     }
     if (floating_row)
     {

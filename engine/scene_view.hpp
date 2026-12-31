@@ -121,6 +121,7 @@ double effect_window(const EfctProgramInfo &info);
 std::shared_ptr<const SceneEffectPreparation> prepare_scene_effect(
     ID3D11Device *device, std::shared_ptr<const EfctProgram> program, std::shared_ptr<const void> owner,
     std::span<const Package> packages, bool framing, const std::shared_ptr<const SceneEffectPreparation> &previous = {});
+// The camera stays when this is another version of the effect on show, by its guid.
 SceneStatus set_scene_effect(HWND view, std::shared_ptr<const EfctProgram> program,
                              std::shared_ptr<const void> snapshot_owner, std::span<const Package> packages,
                              std::uint64_t source_guid,

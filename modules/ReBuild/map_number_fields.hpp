@@ -82,12 +82,12 @@ inline void outline(const ImRect &r, bool active, bool hovered)
     ::ImGui::GetWindowDrawList()->AddRect(r.Min, r.Max, color, ::ImGui::GetStyle().FrameRounding);
 }
 // Steps the value of the last item with the wheel while the mouse rests on it. A pane that is being scrolled past the
-// box keeps the wheel, and so does a box that is being typed into. Shift steps 10 times as far. The edit is reported
-// like a finished drag, so callers that commit on IsItemDeactivatedAfterEdit do.
+// box keeps the wheel, and nothing steps while any field is typed into or dragged. Shift steps 10 times as far. The
+// edit is reported like a finished drag, so callers that commit on IsItemDeactivatedAfterEdit do.
 inline bool wheel(ImGuiID id, ImGuiDataType type, void *data, double step, const void *low, const void *high)
 {
     ImGuiContext &g = *::ImGui::GetCurrentContext();
-    if (!id || g.ActiveId == id || g.WheelingWindow || (g.LastItemData.ItemFlags & ImGuiItemFlags_ReadOnly) ||
+    if (!id || g.ActiveId || g.WheelingWindow || (g.LastItemData.ItemFlags & ImGuiItemFlags_ReadOnly) ||
         !::ImGui::IsItemHovered())
         return false;
     ::ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, id);

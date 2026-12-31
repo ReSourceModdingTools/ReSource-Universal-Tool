@@ -886,19 +886,21 @@ def compressed_content(exe, root):
         assert sizes[name, 3] <= most, (name, sizes[name, 3])
 
 
-def model_files(meshes, bones=4, checksum=0x51, palette=(0, 1), most=None):
-    """A studio header, a VG and a PHY of 1 model. meshes: how many vertices each mesh has."""
+def model_files(meshes, bones=4, checksum=0x51, palette=(0, 1), most=None, order=None):
+    """A studio header, a VG and a PHY of 1 model. meshes: how many vertices each mesh has. order: the numbers of the
+    meshes as the studio header lists them."""
     studio = bytearray(548)
     struct.pack_into("<4s2I", studio, 0, b"IDST", 54, checksum)
     struct.pack_into("<i", studio, 160, bones)
     struct.pack_into("<2i", studio, 236, 1, 548)
     studio += struct.pack("<4i", 0, 1, 1, 16)
     model = bytearray(136)
-    struct.pack_into("<2i", model, 76, len(meshes), 136)
+    struct.pack_into("<2i", model, 76, len(order or meshes), 136)
     studio += model
-    for count in most or meshes:
+    for number in order or range(len(most or meshes)):
         mesh = bytearray(92)
-        struct.pack_into("<i", mesh, 52, count)
+        struct.pack_into("<i", mesh, 32, number)
+        struct.pack_into("<i", mesh, 52, (most or meshes)[number])
         studio += mesh
     struct.pack_into("<I", studio, 80, len(studio))
     bones_at = 224
@@ -937,6 +939,7 @@ def files_of_another_model(exe, root):
         return invoke(exe, manifest, success=success)
 
     assert "note:" not in build(True).stdout
+    assert "note:" not in build(True, rmdl=model_files([10, 20], order=(1, 0))[0]).stdout  # drawn in another order
     outside = bytearray(group)
     struct.pack_into("<q", outside, 32, 1 << 40)
     for other, reason in (
@@ -947,6 +950,7 @@ def files_of_another_model(exe, root):
     ):
         error = build(False, vg=other).stderr
         assert reason in error and "one.vg" in error, error
+    assert "the model draws mesh 2" in build(False, rmdl=model_files([10, 20, 30], order=(0, 2))[0]).stderr
     assert "is not a PHY file" in build(False, phy=bytes(80)).stderr
     said = build(True, phy=model_files([10, 20], checksum=0x52)[2]).stdout
     assert "note: one.phy was made for another version of its model" in said, said

@@ -312,8 +312,8 @@ internal static class Geometry
         return data;
     }
 
-    // The engine goes through the LODs, bodyparts, models and meshes of the studio header in step with the mesh table of
-    // the VG. A VG has no checksum, so these counts are what ties it to its model.
+    // The engine loads the mesh table of the VG as it is, and a mesh of the studio header draws the entry its number says,
+    // wherever it stands in its list. A VG has no checksum, so these counts are what ties it to its model.
     private static void RequireSameModel(AssetInput input, byte[] studio, byte[] group, string extension)
     {
         const int lodSize = 8, meshSize = 72, studioMeshSize = 92, studioModelSize = 136, bodyPartSize = 16;
@@ -328,7 +328,7 @@ internal static class Geometry
             return ((int)offset, (int)count);
         }
 
-        var vertices = new List<int>();
+        var vertices = new List<(int Number, int Counts)>();
         var (bodyCount, bodyStart) = (ReadI32(studio, 236), ReadI32(studio, 240));
         RequireTable(input, studio, bodyStart, bodyCount, bodyPartSize, StudioHeaderSize, "studio bodypart");
         for (var body = bodyStart; body < bodyStart + bodyCount * bodyPartSize; body += bodyPartSize)
@@ -340,7 +340,7 @@ internal static class Geometry
                 var (meshCount, meshStart) = (ReadI32(studio, model + 76), checked(model + ReadI32(studio, model + 80)));
                 RequireTable(input, studio, meshStart, meshCount, studioMeshSize, StudioHeaderSize, "studio mesh");
                 for (var mesh = 0; mesh < meshCount; ++mesh)
-                    vertices.Add(meshStart + mesh * studioMeshSize + 52);
+                    vertices.Add((ReadI32(studio, meshStart + mesh * studioMeshSize + 32), meshStart + mesh * studioMeshSize + 52));
             }
         }
 
@@ -360,9 +360,13 @@ internal static class Geometry
             if (first + count > tableCount)
                 throw Invalid(input, $"'{path}' has a LOD outside its mesh table");
             // The studio header has room for the vertex counts of 8 LODs. Equal vertices may be merged in the VG.
-            for (var mesh = 0; lod < 8 && mesh < count; ++mesh)
+            foreach (var (mesh, counts) in vertices)
             {
-                var (found, most) = (ReadI32(group, tableStart + (first + mesh) * meshSize + 16), ReadI32(studio, vertices[mesh] + lod * 4));
+                if (mesh < 0 || mesh >= count)
+                    throw Other($"it has {count} meshes and the model draws mesh {mesh}");
+                if (lod >= 8)
+                    continue;
+                var (found, most) = (ReadI32(group, tableStart + (first + mesh) * meshSize + 16), ReadI32(studio, counts + lod * 4));
                 if (found > most)
                     throw Other($"mesh {mesh} has {found} vertices and the model has {most}");
             }

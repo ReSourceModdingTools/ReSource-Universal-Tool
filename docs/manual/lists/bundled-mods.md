@@ -15,7 +15,7 @@ This page is written by `app/tools/manual_lists.py` from the description of each
 | Plugin Loader | Loads any number of plugins. The SDK loads only 1 by itself, so every other mod here needs this one. |  |  | `plugin-loader` |
 | Core Script Overrides | Loads the files in the overrides folder of each enabled mod in place of the game files with the same path. ReDeploy combines files that several mods change. |  |  | `core-script-overrides` |
 | Asset Limit Expansion | Raises the number of assets and UI images the game can hold, so large sets of mods load together. |  |  | `asset-limits` |
-| RSGD GPU Debugger | Captures frames in the game and shows draws, shaders and textures. |  |  | `gpu-debugger` |
+| RSGD GPU Debugger | Captures frames in the game and shows draws, shaders and textures. Also saves pictures of the game, 1 or a quick series. |  |  | `gpu-debugger` |
 | RSCPUD CPU Debugger | Records where the game spends its processor time. |  | RSGD GPU Debugger | `cpu-debugger` |
 | VMT Material and Material Proxy Expansion | Adds VMT materials and material proxies, so materials can animate and react to the game. |  |  | `vmt-materials` |
 | ReSource Runtime Networking Framework | Lets mods register networked variables and remote functions of their own. |  |  | `runtime-networking` |

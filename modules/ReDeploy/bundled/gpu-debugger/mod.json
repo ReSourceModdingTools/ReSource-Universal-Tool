@@ -1,7 +1,7 @@
 {
   "format": "resource-bundled-mod-v1",
   "label": "RSGD GPU Debugger",
-  "about": "Captures frames in the game and shows draws, shaders and textures.",
+  "about": "Captures frames in the game and shows draws, shaders and textures. Also saves pictures of the game, 1 or a quick series.",
   "category": "general",
   "order": 40,
   "plugins": [

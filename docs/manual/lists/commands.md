@@ -508,6 +508,8 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `runtime-diagnostics install` | Explicitly install built DLLs; never launch or stop a game | [`--component graphics, cpu, capacity, all`] `--game apex, tf2` `--game-root` [`--build-dir`] | ReDeploy: Plugins, the row and ticket of a plugin |
 | `runtime-diagnostics inspect` | Read a capture locally | `CAPTURE` | ReEngineer: Runtime, Read a capture |
 | `runtime-diagnostics report` | Read a capture locally and generate a report | `CAPTURE` | ReEngineer: Runtime, Read a capture |
+| `runtime-diagnostics screenshot` | Save 1 picture or a series from the running game | `--game apex, tf2` `--game-root` [`--count`] [`--interval-ms`] [`--delay-ms`] [`--output`] [`--sheet`] [`--timeout`] [`--columns`] [`--tile-width`] | No |
+| `runtime-diagnostics contact-sheet` | Put the pictures of a folder on 1 page | `PICTURES` [`--output`] [`--build-dir`] [`--columns`] [`--tile-width`] | No |
 | `runtime-diagnostics settings` | Read or update persisted game capture settings | `--game apex, tf2` `--game-root` [`--component graphics, cpu`] [`--set`] | ReDeploy: Plugins, the row and ticket of a plugin |
 | `runtime-diagnostics status` | Compare staged and installed DLL hashes without touching a process | `--game apex, tf2` `--game-root` | ReDeploy: Plugins, the row and ticket of a plugin |
 | `runtime-diagnostics sdk-accessor` | Inspect or export the authoritative tracker pool SDK source repair; never edits the SDK | `--sdk-source` [`--expected-sha256`] [`--output`] | ReEngineer: Runtime, Export the SDK pak repair |

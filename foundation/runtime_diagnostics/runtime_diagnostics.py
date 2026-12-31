@@ -428,13 +428,18 @@ def screenshot(args):
     )
 
 
+def number_order(name):
+    """Sorts names with their numbers as numbers, so picture 10 comes after picture 9."""
+    parts = re.split(r'(\d+)', name.lower())
+    return [(not part.isdigit(), int(part) if part.isdigit() else 0, part) for part in parts if part]
+
+
 def contact_sheet(args):
     """Put every picture of a folder on 1 page, in the order of their names."""
     folder = required_path(args.pictures, 'picture folder')
     out = Path(args.output).resolve() if args.output else folder / 'contact-sheet.png'
     files = [p for p in folder.iterdir() if p.suffix.lower() in PICTURES and p.resolve() != out]
-    # Numbers count as numbers, so picture 10 comes after picture 9.
-    files.sort(key=lambda p: [(not t.isdigit(), int(t) if t.isdigit() else 0, t) for t in re.split(r'(\d+)', p.name.lower()) if t])
+    files.sort(key=lambda path: number_order(path.name))
     if not files:
         raise ValueError(f'There are no pictures in {folder}')
     source = Path(args.build_dir).resolve() if args.build_dir else ROOT / 'build'

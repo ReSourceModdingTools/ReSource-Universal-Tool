@@ -103,6 +103,34 @@ class Choices(unittest.TestCase):
             redeploy.remove(self.game, 'A')
         remove.assert_called_once_with(self.game.resolve(), 'own')
 
+    def test_a_folder_or_a_pak_name_of_another_mod_is_refused(self):
+        paks = lambda name: {'paks/Win64/preload.rson': f'Paks:\n[\n\t"{name}"\n]\n', f'paks/Win64/{name}': 'data'}
+        self.mod('A', {'scripts/old.txt': 'mine', **paks('a.rpak')})
+        self.mod('B', paks('b.rpak'))
+        source = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(redeploy, 'rpak_info', lambda path: {'streams_known': True, 'streams': [], 'decompressed_bytes': 1}))
+        self.enterContext(mock.patch.object(redeploy, 'models_past_memory', lambda path: ()))
+        self.enterContext(mock.patch.object(redeploy, 'old_paks', lambda *_: ({}, [])))
+
+        def kinds(folder, ident, pak, author='a', **more):
+            new = source / f'{folder}-{ident}-{pak}-{author}' / folder
+            for name, data in {'mod.vdf': VDF.format(folder, ident).replace('"author"\t"a"', f'"author"\t"{author}"'), **paks(pak)}.items():
+                (new / name).parent.mkdir(parents=True, exist_ok=True)
+                (new / name).write_text(data)
+            plan = redeploy.install_plan(self.game, new, replace=True, **more)
+            found = {c['kind'] for c in plan['collisions'] if c['blocking']}
+            self.assertEqual(plan['ok'], not found)
+            return found
+
+        self.assertEqual(kinds('A', 'Test.A', 'a.rpak'), set())
+        self.assertEqual(kinds('A', 'Test.A', 'a.rpak', author='b'), {'other_mod'})
+        self.assertEqual(kinds('A', 'Test.X', 'a.rpak'), {'other_mod'})
+        self.assertEqual(kinds('A', 'Test.X', 'a.rpak', take_over=['A']), set())
+        self.assertEqual(kinds('A', 'Test.A', 'b.rpak'), {'other_pak'})
+        self.assertEqual(kinds('A', 'Test.A', 'b.rpak', without=['B']), set())
+        self.assertEqual(kinds('C', 'Test.C', 'c.rpak'), set())
+        self.assertTrue((self.game / 'mods/A/scripts/old.txt').is_file())
+
     def test_an_update_keeps_the_paks_whose_models_it_does_not_have(self):
         paks = {}  # pak name: (streams, assets)
 

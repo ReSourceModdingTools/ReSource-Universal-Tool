@@ -1387,8 +1387,38 @@ def _tree(folder):
     return out
 
 
-def install_plan(game, source, *, folder=None, replace=False):
-    """What `install` would copy, from a mod folder or a game overlay (export) folder; nothing is written."""
+def _other_mods(game, root, target, fields, installed, coming):
+    """Collisions with mods that are not an older version of the one in root: its folder, or a pak name, belongs to another mod.
+
+    target: its folder below mods. coming: folders whose installed mod this install or the caller replaces."""
+    def said(row, key):
+        return str(row.get(key) or '').strip().casefold()
+
+    def titled(row):
+        return f'{row.get("name") or row.get("id") or "A mod without readable settings"} by {row.get("author") or "an unknown author"}'
+
+    out, own = [], next((m for m in installed if m['folder'].casefold() == target.casefold()), None)
+    new = titled({'name': fields.get('name'), 'id': fields.get(ID_KEY.casefold()), 'author': fields.get('author')})
+    if own and (normalized_id(own['id']) != normalized_id(fields.get(ID_KEY.casefold(), '')) or said(own, 'author') != said(fields, 'author')):
+        out.append({'kind': 'other_mod', 'blocking': True, 'path': f'{MODS_DIR}/{target}', 'installed': own['folder'],
+                    'message': f'{new} would replace another mod in the folder {own["folder"]}: {titled(own)}. To keep both, give the new mod '
+                               f'its own folder and id. To replace the installed one, allow it with --take-over {own["folder"]}'})
+    names = lambda mod: {(p.parent.name, p.name.casefold()) for p in _loaded_paks(Path(mod['path']), mod['paks'])}  # noqa: E731
+    before = names(own) if own else set()  # an update keeps the names it had
+    fresh = {(p.parent.name, p.name.casefold()): p for p in _loaded_paks(root, _paks(game, root, {_rel(p, root): p for p in _tree(root)})[0])}
+    for other in installed:
+        if other['load_state'] == 'enabled' and other['folder'].casefold() not in coming:
+            for key in sorted((fresh.keys() - before) & names(other)):
+                out.append({'kind': 'other_pak', 'blocking': True, 'path': f'{MODS_DIR}/{target}/{_rel(fresh[key], root)}', 'installed': other['folder'],
+                            'message': f'{new} and the installed {titled(other)} (folder {other["folder"]}) both load a pak named {fresh[key].name}. '
+                                       f'Give the pak of the new mod its own name, or turn the installed mod off first'})
+    return out
+
+
+def install_plan(game, source, *, folder=None, replace=False, without=(), take_over=()):
+    """What `install` would copy, from a mod folder or a game overlay (export) folder; nothing is written.
+
+    without, take_over: as for install."""
     game, source = _home(game), _home(source)
     if not source.is_dir():
         raise ValueError(f'Not a folder: {source}')
@@ -1422,6 +1452,8 @@ def install_plan(game, source, *, folder=None, replace=False):
         targets = {r: PurePosixPath(MODS_DIR, _rel(r, mods_src)).as_posix() for r in roots}
     collisions, mods, ids = [], [], {}
     installed = scan(game)['mods']
+    coming = {_rel(game / t, game / MODS_DIR).casefold() for t in targets.values()} | {name.casefold() for name in without}
+    agreed = {name.casefold() for name in take_over}
     for root in roots:
         target = str(targets[root])
         try:
@@ -1444,6 +1476,8 @@ def install_plan(game, source, *, folder=None, replace=False):
             if other['id'] and normalized_id(other['id']) == key and other['folder'].casefold() != folder_rel:
                 collisions.append({'kind': 'mod_id', 'blocking': True, 'id': mod_id, 'path': target, 'installed': other['folder'],
                                    'message': f'Installed mod {other["folder"]} already uses this id; the mod system would skip one'})
+        if folder_rel not in agreed:
+            collisions += _other_mods(game, root, mods[-1]['folder'], fields, installed, coming)
         if (game / target).exists():
             collisions.append({'kind': 'mod_folder', 'blocking': not replace, 'path': target,
                                'message': 'Mod folder exists' + ('; replaced, stale files removed' if replace else '; pass --replace to update it')})
@@ -1507,13 +1541,15 @@ def install_plan(game, source, *, folder=None, replace=False):
     }
 
 
-def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=(), other_mods=None):
+def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=(), other_mods=None, take_over=()):
     """Copy a mod or overlay folder into the game as one transaction, then enable its mods.
 
     enable: True, False, or 'keep': a mod that is installed and turned off stays off, every other one is enabled.
     without: folders or ids of installed mods that the caller replaces next.
     other_mods: what happens to mods RUT did not make that use a name this install replaces: 'update' or 'keep'. Without it such an
     install stops with a replaced_names.Question before it changes anything.
+    take_over: folders of installed mods by somebody else, or with another id, that the user agreed to replace. Without it they stay
+    and the install is refused.
     """
     import replaced_names
 
@@ -1521,7 +1557,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     off = {m['id'].casefold() for m in installed if m['valid'] and m['load_state'] == 'disabled'} if enable == 'keep' else set()
     left = {name.casefold() for name in without}
     without = [m['folder'] for m in installed if left & {m['folder'].casefold(), m['id'].casefold()}]
-    plan = install_plan(game, source, folder=folder, replace=replace)
+    plan = install_plan(game, source, folder=folder, replace=replace, without=without, take_over=take_over)
     writes, lists = plan.pop('_writes'), plan.pop('_lists')
     enable = INSTALL['enable'] if enable is None else enable
     turned_on = [m for m in plan['mods'] if enable and m['id'].casefold() not in off]
@@ -1626,6 +1662,8 @@ def parser():
     q.add_argument('--folder', help='Target folder name under mods (single mod folder only; default: the source folder name)')
     q.add_argument('--replace', action='store_true', help='Update an installed mod folder and overwrite differing files (all backed up)')
     add_other_mods(q)
+    q.add_argument('--take-over', action='append', default=[], metavar='FOLDER',
+                   help='Replace the installed mod in this folder although it is another mod or by another author')
     q.add_argument('--no-enable', dest='enable', action='store_false', default=None, help='Copy only; leave the status list untouched')
     q.add_argument('--dry-run', action='store_true', help='Report the plan and collisions without writing')
     q = add('merge', 'Rebuild the generated mod that combines files several enabled mods override')
@@ -1661,7 +1699,7 @@ def run(opts):
         return rollback(game, opts.transaction)
     if opts.action == 'install':
         return install(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
-                       other_mods=opts.other_mods)
+                       other_mods=opts.other_mods, take_over=opts.take_over)
     if opts.action == 'merge':
         return merge(game, dry_run=opts.dry_run)
     raise ValueError('Unknown action ' + opts.action)

@@ -162,6 +162,12 @@
     "pak_name": {
       "label": "Same pak name"
     },
+    "other_mod": {
+      "label": "Folder of another mod"
+    },
+    "other_pak": {
+      "label": "Pak name of another mod"
+    },
     "engine_slot": {
       "label": "Missing dependency"
     }

@@ -1085,9 +1085,7 @@ def _run(tool, args, project_path):
     if project_path is None:
         # Match the desktop's selected project for ordinary CLI jobs as well.
         configured = os.environ.get('RESOURCE_UNIVERSAL_PROJECT') or settings().get('projectFile')
-        project_path = (
-            (rut_paths.WORKSPACE / 'projects/default.resource-project.json').expanduser().resolve()
-        )
+        project_path = Path(configured or rut_paths.WORKSPACE / 'projects/default.resource-project.json').expanduser().resolve()
     if tool == 'sequence' and args and args[0] in ('new', 'inspect', 'validate', 'preview-data', 'schema'):
         # Sequence editor reads and previews produce no project artifacts.
         import universal_redirect

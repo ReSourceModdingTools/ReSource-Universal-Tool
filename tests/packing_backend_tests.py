@@ -97,6 +97,24 @@ try:
     state = added(root, files)
     check(any('0x00000000000000ef.json' in m for m in state['errors']), 'a damaged atlas stays in the list with its error')
 
+    root = WORK / 'modellinks'
+    skin, passes = 'material/models/case/box_sknp.rpak', 'material/models/case/box_colpass_sknp.rpak'
+    slot = b'models\\case\\box_sknp\0'
+    guid = packing.string_to_guid
+    model = bytearray(b'IDST' + struct.pack('<i', 54) + bytes(504))
+    struct.pack_into('<2i', model, 208, 2, 512)
+    model += struct.pack('<iQ', 24, guid(skin)) + struct.pack('<iQ', 12, 0x1234) + slot
+    struct.pack_into('<i', model, 80, len(model))
+    put(root, 'mdl/case/box.rmdl', bytes(model))
+    found = packing._model_materials(root / 'mdl/case/box.rmdl', None)
+    check(found == [skin, '0x0000000000001234'], 'a model names the materials it is drawn with')
+    check(packing._model_materials(root / 'mdl/case/box.rmdl', ['material/a.rpak'])[0] == 'material/a.rpak', 'or the ones chosen')
+    material = {'name': skin, '$colpassMaterial': f'0x{guid(passes):016x}', 'shaderType': 'sknp', 'shaderSet': '0x0', '$textures': {}}
+    put(root, 'material/models/case/box_colpass_sknp.json', {'name': passes, 'shaderType': 'sknp', 'shaderSet': '0x0', '$textures': {}})
+    state = added(root, [put(root, 'material/models/case/box_sknp.json', material)])
+    links = [x for e in state['entries'] for x in e['links'] if x['path'] == passes]
+    check(links and links[0]['source'], 'a material linked by GUID is found by the name of its file')
+
     root = WORK / 'emptyimage'
     flat = [*row[:6], '0', '0', *row[8:12], *['nonfinite:0xff800000'] * 2, *['nonfinite:0x7f800000'] * 2, '0']
     put(root, 'uimg/0x00000000000000ef.atlas.dds', DDS)

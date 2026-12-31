@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, hashlib, json, re, stat, sys, subprocess, datetime, os, tempfile, threading, time
+import copy, hashlib, json, re, stat, struct, sys, subprocess, datetime, os, tempfile, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -13,6 +13,7 @@ import rut_job_log  # noqa: E402
 import rut_streams  # noqa: E402
 from rut_numbers import native_float  # noqa: E402
 import model_break_pieces  # noqa: E402
+from formats.localization.language_text import string_to_guid  # noqa: E402
 
 import asset_inspection
 
@@ -409,6 +410,42 @@ def _named_guid(f):
     return f'0x{int(f.stem, 16):016x}' if re.fullmatch(r'0x[0-9a-fA-F]{1,16}', f.stem) else None
 
 
+def _model_materials(f, chosen):
+    """The materials a model is drawn with, 1 for each slot of its studio file: the path when the slot's name is the
+    material's own (its hash is the GUID), else the GUID. `chosen` ($materials) replaces slots from the first on."""
+    data = f.read_bytes()
+    count, table = struct.unpack_from('<2i', data, 208)
+    if count < 0 or table < 0 or table + count * 12 > len(data):
+        raise ValueError('The material table is outside the file')
+    chosen = chosen if isinstance(chosen, list) else []
+    found = []
+    for i in range(count):
+        if i < len(chosen) and chosen[i] is not None:
+            found.append(chosen[i])
+            continue
+        slot = table + i * 12
+        name, guid = struct.unpack_from('<iQ', data, slot)
+        start = slot + name
+        end = data.find(b'\0', start) if 0 <= start < len(data) else -1
+        text = data[start:end].decode('utf-8', 'replace').replace('\\', '/') if end > start else ''
+        path = f'{rule("matl", "root_dir")}/{text}{RPAK["package_extension"]}'
+        found.append(path if text and string_to_guid(path) == guid else f'0x{guid:016x}')
+    return list(dict.fromkeys(found)) if all(isinstance(x, str) for x in found) else found
+
+
+def _files_by_guid(root, t):
+    """The files of a type in its folder, by the GUID their name gives them in the game."""
+    found, ends = {}, tuple([rule(t, 'ext'), *rule(t, 'alternate_ext', [])])
+    for folder, _, names in os.walk(os.path.join(root, rule(t, 'root_dir'))):
+        place = os.path.relpath(folder, root).replace('\\', '/')
+        for name in names:
+            stem, ext = os.path.splitext(name)
+            if ext.lower() in ends:
+                path = f'{place}/{name if rule(t, "logical_keeps_extension") else stem + RPAK["logical_extension"]}'
+                found.setdefault(string_to_guid(path), path)
+    return found
+
+
 def _font_fields(state, f):
     """Entry fields of a native font export: its glyph data and the atlas texture exported next to it."""
     metadata = read_json(f)
@@ -638,7 +675,7 @@ def discover(state, *, map_io=map, view=None):
     # in the same breadth-first order as the standalone editor.
     pending = state['entries'][:]
     seen = set()
-    paths, present = view or View(), {}
+    paths, present, named = view or View(), {}, {}
     sources = [e['source'] for e in pending]
     source_keys = {source: _source_key(source, paths) for source in sources}
     known = {source_keys[e['source']]: e for e in pending}
@@ -653,7 +690,11 @@ def discover(state, *, map_io=map, view=None):
         if (t, guid) in identities or not root:
             return identities.get((t, guid))
         path = f'{root}/0x{guid:016x}{RPAK["package_extension"]}'
-        return path if paths.is_file(source_for(state, path, t, paths)) else None
+        if paths.is_file(source_for(state, path, t, paths)):
+            return path
+        if t not in named:
+            named[t] = _files_by_guid(state['assetsDir'], t)
+        return named[t].get(guid)
 
     renamed = {(e['_type'], e['_path'].replace('\\', '/').lower()): e for e in pending if e['fields'].get('$source')}
 
@@ -742,6 +783,11 @@ def discover(state, *, map_io=map, view=None):
                     refs.append((settings['layoutAsset'], 'stlt'))
             except Exception as ex:
                 e['warnings'].append('Settings metadata: ' + str(ex))
+        if e['_type'] == 'mdl_':
+            try:
+                refs.extend((x, 'matl') for x in _model_materials(f, e['fields'].get('$materials')))
+            except (OSError, ValueError, struct.error) as ex:
+                e['warnings'].append('Model materials: ' + str(ex))
         if e['_type'] == 'mdl_' and paths.is_file(f.with_suffix('.phy')):
             try:
                 models, notes = model_break_pieces.package_references(

@@ -3,6 +3,7 @@
 #include "foundation/background.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/load_trace.hpp"
 #include "app/universal_efct_editor.hpp"
 #include "app/universal_redirect.hpp"
 #include "engine/material_preview.hpp"

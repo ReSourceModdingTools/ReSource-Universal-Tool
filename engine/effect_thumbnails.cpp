@@ -132,8 +132,11 @@ EffectImpression impression_of(const std::uint8_t *pixels, std::size_t pitch, un
     return out;
 }
 }
-std::optional<EffectImpression> effect_impression(ID3D11Device *device, ID3D11DeviceContext *context,
-                                                  ID3D11Texture2D *texture)
+EffectImpression effect_impression(const SceneReadback &image)
+{
+    return impression_of(image.rgba.data(), std::size_t(image.width) * 4, image.width, image.height);
+}
+std::optional<SceneReadback> read_picture(ID3D11Device *device, ID3D11DeviceContext *context, ID3D11Texture2D *texture)
 {
     D3D11_TEXTURE2D_DESC desc{};
     texture->GetDesc(&desc);
@@ -150,8 +153,11 @@ std::optional<EffectImpression> effect_impression(ID3D11Device *device, ID3D11De
     context->CopyResource(copy.Get(), texture);
     if (FAILED(context->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &map)))
         return std::nullopt;
-    const auto out =
-        impression_of(static_cast<const std::uint8_t *>(map.pData), map.RowPitch, desc.Width, desc.Height);
+    SceneReadback out{desc.Width, desc.Height, {}};
+    const std::size_t row = std::size_t(desc.Width) * 4;
+    out.rgba.resize(row * desc.Height);
+    for (std::size_t y = 0; y < desc.Height; ++y)
+        std::copy_n(static_cast<const std::uint8_t *>(map.pData) + y * map.RowPitch, row, out.rgba.data() + y * row);
     context->Unmap(copy.Get(), 0);
     return out;
 }
@@ -584,7 +590,7 @@ EffectStill EffectStillRenderer::draw(const std::string &effect, std::shared_ptr
                     if (!what.any())
                         continue;
                     const double score =
-                        impression_of(image.rgba.data(), std::size_t(image.width) * 4, image.width, image.height).appeal();
+                        effect_impression(image).appeal();
                     if (score <= best)
                         continue;
                     best = score;

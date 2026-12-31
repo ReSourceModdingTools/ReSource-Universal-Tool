@@ -216,7 +216,7 @@ inline void links_list(State &s, ObjectId id, bool can_edit)
         ImGui::PushID(row.key.c_str());
         if (ImGui::Selectable(
                 row.label.c_str(), false, ImGuiSelectableFlags_AllowOverlap,
-                {ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x, 0}) &&
+                {ImGui::GetContentRegionAvail().x - kit::met().icon_button - ImGui::GetStyle().ItemSpacing.x, 0}) &&
             row.target)
             select(s, row.target);
         tk::tip(row.target ? "Select it" : "Not found in the map");
@@ -295,7 +295,7 @@ inline void outputs_list(State &s, ObjectId id, bool can_edit)
         bool dirty = false;
         ImGui::PushID(int(i));
         kit::prop_label("When");
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() -
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - kit::met().icon_button -
                                 ImGui::GetStyle().ItemSpacing.x);
         if (ImGui::BeginCombo("##event", words(row.key).c_str()))
         {

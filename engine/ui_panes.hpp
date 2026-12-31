@@ -58,6 +58,8 @@ float pane_form_least();
 // The same with the vertical tab rail of properties_column_begin.
 float pane_props_least();
 // Labelled underline tabs with optional count badges (badges[i] < 0 hides one). Tabs that do not fit the width
-// continue on another row. Returns true when the active tab changes.
-bool text_tabs(const char *id, const char *const *labels, const int *badges, int count, int *active);
+// continue on another row. Returns true when the active tab changes. `problems` says for each tab what its badge counts
+// when that is something to look at: the badge then carries the warning sign and colour, and the tab says it on hover.
+bool text_tabs(const char *id, const char *const *labels, const int *badges, int count, int *active,
+               const char *const *problems = nullptr);
 }

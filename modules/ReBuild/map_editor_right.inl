@@ -370,7 +370,7 @@ void terrain_panel(State &s)
     auto with_button = [&](const char *label, const char *id, float &v, double lo, double hi, const char *tooltip,
                            auto &&button) {
         rsr::ui::prop_label(label);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() -
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - rsr::ui::met().icon_button -
                                 ImGui::GetStyle().ItemInnerSpacing.x);
         double value = v;
         if (ImGui::DragScalar(id, ImGuiDataType_Double, &value, float(step * .25), &lo, &hi, "%.0f",
@@ -495,7 +495,7 @@ void terrain_panel(State &s)
             if (s.terrain_brush_mode == TerrainBrushMode::Noise)
             {
                 rsr::ui::prop_label("Seed");
-                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() -
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - rsr::ui::met().icon_button -
                                         ImGui::GetStyle().ItemInnerSpacing.x);
                 ImGui::InputScalar("##noise-seed", ImGuiDataType_U64, &s.terrain_noise_seed);
                 tk::tip("Same seed gives the same bumps");
@@ -2314,7 +2314,7 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
             tk::count("Max per stroke", "##vegetation-count", v.count, 1, 1, vegetation_max_per_stroke,
                       "Upper limit for one stroke");
             rsr::ui::prop_label("Seed");
-            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() -
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - rsr::ui::met().icon_button -
                                     ImGui::GetStyle().ItemInnerSpacing.x);
             ImGui::InputScalar("##vegetation-seed", ImGuiDataType_U64, &v.seed);
             tk::tip("Same seed gives the same placement");

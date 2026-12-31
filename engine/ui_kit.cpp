@@ -3668,7 +3668,8 @@ float pane_props_least()
 {
     return M().tab_strip_w + pane_form_least();
 }
-bool text_tabs(const char *id, const char *const *labels, const int *badges, int count, int *active)
+bool text_tabs(const char *id, const char *const *labels, const int *badges, int count, int *active,
+               const char *const *problems)
 {
     auto *window = ImGui::GetCurrentWindow();
     if (window->SkipItems || count <= 0)
@@ -3687,8 +3688,9 @@ bool text_tabs(const char *id, const char *const *labels, const int *badges, int
         const bool has_badge = badges && badges[i] >= 0;
         if (has_badge)
             std::snprintf(badge, sizeof badge, "%d", badges[i]);
-        const float lw = text_size(font, fs, labels[i]).x,
-                    bw = has_badge ? text_size(font, small, badge).x + m.space_xs : 0, w = lw + bw + 2 * m.space_m;
+        const bool warns = has_badge && problems && problems[i];
+        const float lw = text_size(font, fs, labels[i]).x, sign = warns ? small + m.space_xs : 0,
+                    bw = has_badge ? text_size(font, small, badge).x + sign + m.space_xs : 0, w = lw + bw + 2 * m.space_m;
         if (x > left && x + w > left + width)
         {
             x = left;
@@ -3709,9 +3711,15 @@ bool text_tabs(const char *id, const char *const *labels, const int *badges, int
             d->AddRectFilled(bb.Min, {bb.Max.x, bb.Max.y - 2 * m.scale}, t.hover, m.radius_s);
         const float ty = y + (h - fs) * .5f;
         d->AddText(font, fs, {x + m.space_m, ty}, on ? t.text : t.dim, labels[i]);
+        if (warns)
+        {
+            draw_icon(d, Icon::Warning, {x + m.space_m + lw + m.space_xs + small * .5f, y + h * .5f}, small, t.warn);
+            if (hovered)
+                tooltip(problems[i]);
+        }
         if (has_badge)
-            d->AddText(font, small, {x + m.space_m + lw + m.space_xs, ty + (fs - small) * .5f}, on ? t.accent : t.faint,
-                       badge);
+            d->AddText(font, small, {x + m.space_m + lw + m.space_xs + sign, ty + (fs - small) * .5f},
+                       warns ? t.warn : on ? t.accent : t.faint, badge);
         if (on)
             d->AddRectFilled({bb.Min.x + m.space_xs, bb.Max.y - 2 * m.scale}, {bb.Max.x - m.space_xs, bb.Max.y},
                              t.accent, m.scale);

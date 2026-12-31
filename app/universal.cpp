@@ -840,7 +840,7 @@ void tick(State &s)
             job.run->state = State::JobRun::Finished;
         }
     });
-    if (s.queue.empty() || (!map_editor_process && rsr::ui::hibernate::rebuild_active()))
+    if (s.queue.empty() || rsr::ui::hibernate::rebuild_active())
         return; /* host: no new jobs while ReBuild is active; ReBuild's own process keeps its project records */
     s.current = std::move(s.queue.front());
     auto &item = s.current;
@@ -3903,8 +3903,16 @@ unsigned process_thread_count()
     CloseHandle(snap);
     return n;
 }
+// The modules rest while ReBuild, which runs in its own process, is the page of the main window. ReBuild's process has
+// only its own services: resting there would stop the thumbnails, effect pictures and scene views of its panels.
+void set_rebuild_gate(const State &s)
+{
+    rsr::ui::hibernate::set_rebuild_active(!map_editor_process && s.workspace && s.page == MapEditorPage);
+}
 void register_hibernation_services()
 {
+    if (map_editor_process)
+        return; // see set_rebuild_gate
     namespace hib = rsr::ui::hibernate;
     hib::register_service(
         "Thumbnails", [] { ui::thumbnails_hibernate(true); }, [] { ui::thumbnails_hibernate(false); },
@@ -3915,8 +3923,6 @@ void register_hibernation_services()
     hib::register_service(
         "Scene views", [] { scene_views_hibernate(true); }, [] { scene_views_hibernate(false); },
         [] { return hib::Usage{scene_views_windowed() - std::min(scene_views_windowed(), scene_views_parked()), 0}; });
-    if (map_editor_process)
-        return; /* the rest is host-only: ReBuild's own process keeps its priority and palette */
     hib::register_service(
         "Texture streaming", [] { tex_stream::hibernate(true); }, [] { tex_stream::hibernate(false); },
         [] { return hib::Usage{tex_stream::busy_workers(), tex_stream::stats().resident_bytes}; });
@@ -3968,7 +3974,7 @@ void hibernate_tour(State &s)
 }
 bool universal_host_hibernating()
 {
-    return !map_editor_process && rsr::ui::hibernate::rebuild_active();
+    return rsr::ui::hibernate::rebuild_active();
 }
 static bool switch_stress_active = false;
 void universal_stress_switch(ui::Module module)
@@ -4176,7 +4182,7 @@ void universal_navigation()
     }
     if (!switch_stress_active)
         hibernate_tour(s);
-    rsr::ui::hibernate::set_rebuild_active(s.workspace && s.page == MapEditorPage);
+    set_rebuild_gate(s);
     const bool hibernating = rsr::ui::hibernate::rebuild_active();
     if (!map_preview_mode)
     {
@@ -4250,7 +4256,7 @@ void universal_navigation()
     }
     module_grid_popup(s);
     // Ribbon and shortcut changes must reach the gate before drawing the new page.
-    rsr::ui::hibernate::set_rebuild_active(s.workspace && s.page == MapEditorPage);
+    set_rebuild_gate(s);
     update_embedded_editor_visibility(s.workspace ? s.page : -1);
 }
 

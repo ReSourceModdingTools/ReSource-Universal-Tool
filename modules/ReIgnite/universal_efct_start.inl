@@ -2,18 +2,6 @@
 // Every picture, name and number comes from the effects of the loaded packages or of the installed game.
 // Included inside EfctEditorWorkspace after universal_efct_sheets.inl.
 
-// Elements of the hero with a sprite, one for each different sprite, in the order they light.
-std::vector<std::size_t> hero_parts(const EfctDefinition &def)
-{
-    std::vector<std::size_t> out;
-    std::set<std::string> seen;
-    const auto times = light_times(def);
-    for (std::size_t i = 0; i < def.elements.size(); ++i)
-        if (!def.elements[i].material.empty() && !def.elements[i].groups[2].empty() && seen.insert(def.elements[i].material).second)
-            out.push_back(i);
-    std::stable_sort(out.begin(), out.end(), [&](std::size_t a, std::size_t b) { return times[a] < times[b]; });
-    return out;
-}
 void open_card(const State &st, int card);
 constexpr float kWayHeight = 62;
 void start_ways(const State &st, ImVec2 a, float w)
@@ -65,9 +53,28 @@ void start_stage(const State &st, ID3D11Device *device, ImVec2 a, ImVec2 b, floa
     fill(a, b, kStage);
     const Shown *hero = q.showcase && !q.showcase->shown.empty() ? &q.showcase->shown.front() : nullptr;
     const float w = b.x - left, h = b.y - a.y;
+    if (w > 1 && h > 1)
+        q.stage = {w, h};
+    RSR_TUT_TARGET_RECT("reignite.stage", ImVec2(left, a.y), b);
+    const auto fade = [&] {
+        if (left > a.x)
+            dl()->AddRectFilledMultiColor({left, a.y}, {left + 120 * u, b.y}, kStage, rgb(0x0a0b0e, 0), rgb(0x0a0b0e, 0), kStage);
+    };
+    // Before the hero plays: its picture from the last time, or the first one made of the effects it is chosen from.
+    const auto meanwhile = [&] { return draw_picture(still(q.showcase || q.kept ? kHeroKey : q.first), {left, a.y}, b); };
+    if (!hero && w > 1 && h > 1 && meanwhile())
+    {
+        fade();
+        if (q.kept)
+        {
+            text_right(semi(19), b.x - 28 * u, b.y - 72 * u, 26 * u, kText, q.kept->hero);
+            text_right(body(16), b.x - 28 * u, b.y - 46 * u, 22 * u, kDim, counted(q.kept->elements, "element", "elements"));
+        }
+        return;
+    }
     if (!hero || w <= 1 || h <= 1)
     {
-        const bool busy = q.worker.valid() || q.audition || ui().loader.valid();
+        const bool busy = q.worker.valid() || q.recall.valid() || q.audition || ui().loader.valid();
         const std::string line = busy ? "Lighting an effect from your packages." : "Open a package to see its effects burn here.";
         text_right(body(16), b.x - 28 * u, b.y - 44 * u, 24 * u, kDim, line);
         return;
@@ -78,8 +85,9 @@ void start_stage(const State &st, ID3D11Device *device, ImVec2 a, ImVec2 b, floa
     d->PushClipRect(a, b, true);
     if (auto *view = hero_canvas(device, unsigned(w), unsigned(h)))
         d->AddImage((ImTextureID)(uintptr_t)view, {left, a.y}, b);
-    if (left > a.x)
-        d->AddRectFilledMultiColor({left, a.y}, {left + 120 * u, b.y}, kStage, rgb(0x0a0b0e, 0), rgb(0x0a0b0e, 0), kStage);
+    else
+        meanwhile();
+    fade();
     const std::string about = counted(hero->def.elements.size(), "element", "elements") + ", click to open";
     text_right(semi(19), b.x - 28 * u, b.y - 72 * u, 26 * u, over ? kHot : kText, hero->def.name);
     text_right(body(16), b.x - 28 * u, b.y - 46 * u, 22 * u, kDim, about);
@@ -96,7 +104,10 @@ void reel_picture(int card, ImVec2 a, ImVec2 b)
     auto quiet = [&](kit::Icon icon) { kit::draw_icon(dl(), icon, centre(a, b), 48 * u, kLine); };
     const Shown *hero = q.showcase && !q.showcase->shown.empty() ? &q.showcase->shown.front() : nullptr;
     // The hero burns above, so the pictures start after it when there are enough others.
-    const std::size_t skip = q.showcase && q.showcase->shown.size() > kGalleryPictures ? 1 : 0;
+    const std::size_t shown = q.showcase ? q.showcase->shown.size() : q.kept ? q.kept->chosen.size() : 0;
+    const std::size_t skip = shown > kGalleryPictures ? 1 : 0;
+    // Until the first choice is made: the effects it is made from, as they are drawn.
+    const auto gallery = [&](std::size_t i) { return still(shown ? shown_key(i + skip) : try_key(i)); };
     const float third = (w - 4 * u) / 3;
     if (card == 0)
     {
@@ -104,51 +115,53 @@ void reel_picture(int card, ImVec2 a, ImVec2 b)
         for (std::size_t i = 0; i < 3; ++i)
         {
             const ImVec2 p{a.x + float(i) * (third + 2 * u), a.y};
-            any |= draw_picture(still(shown_key(i + skip)), p, {p.x + third, b.y});
+            any |= draw_picture(gallery(i), p, {p.x + third, b.y});
         }
         if (!any)
             quiet(kit::Icon::Grid);
     }
     else if (card == 1)
     {
-        if (!draw_picture(still(shown_key(3 + skip)), a, b))
+        if (!draw_picture(gallery(3), a, b))
             quiet(kit::Icon::List);
     }
     else if (card == 2)
     {
-        if (!hero)
+        if (!hero && !q.kept)
             return quiet(kit::Icon::Play);
         for (int i = 0; i < 3; ++i)
         {
             const ImVec2 p{a.x + float(i) * (third + 2 * u), a.y};
             draw_picture(still(kFireKeys[i]), p, {p.x + third, b.y});
-            text(body(16), {p.x + 8 * u, b.y - 26 * u}, 22 * u, kText, format("%.2f", fire_time(hero->peak, i)) + " s");
+            text(body(16), {p.x + 8 * u, b.y - 26 * u}, 22 * u, kText, format("%.2f", hero ? fire_time(hero->peak, i) : q.kept->fire[std::size_t(i)]) + " s");
         }
     }
     else if (card == 3)
     {
-        if (!hero)
+        if (!hero && !q.kept)
             return quiet(kit::Icon::Link);
+        const auto part = [&](std::size_t k, double time, const auto &draw) {
+            const ImVec2 p{a.x + float(k) * (third + 2 * u), a.y};
+            draw(p, ImVec2{p.x + third, b.y});
+            text(body(16), {p.x + 8 * u, b.y - 26 * u}, 22 * u, kText, seconds(time) + " s");
+        };
+        if (!hero)
+        {
+            for (std::size_t k = 0; k < q.kept->parts.size(); ++k)
+                part(k, q.kept->parts[k].time,
+                     [&](ImVec2 p, ImVec2 to) { draw_picture(still(part_key(k)), p, to, q.kept->parts[k].tint); });
+            return;
+        }
         const auto times = light_times(hero->def);
-        auto parts = hero_parts(hero->def);
-        std::erase_if(parts, [&](std::size_t i) { return times[i] < 0; });
-        // Different moments say more than 3 sprites that light together.
-        std::vector<std::size_t> pick;
-        for (const bool fresh : {true, false})
-            for (const auto i : parts)
-            {
-                const bool have = std::find(pick.begin(), pick.end(), i) != pick.end();
-                const bool same = std::any_of(pick.begin(), pick.end(), [&](std::size_t k) { return times[k] == times[i]; });
-                if (pick.size() < 3 && !have && (!fresh || !same))
-                    pick.push_back(i);
-            }
-        std::sort(pick.begin(), pick.end(), [&](std::size_t x, std::size_t y) { return times[x] < times[y]; });
+        const auto pick = chain_parts(hero->def);
         for (std::size_t k = 0; k < pick.size(); ++k)
         {
-            const ImVec2 p{a.x + float(k) * (third + 2 * u), a.y};
             const auto &el = hero->def.elements[pick[k]];
-            element_picture(q.showcase->packages, el, element_tint(el), p, {p.x + third, b.y});
-            text(body(16), {p.x + 8 * u, b.y - 26 * u}, 22 * u, kText, seconds(times[pick[k]]) + " s");
+            const auto tint = element_tint(el);
+            part(k, times[pick[k]], [&](ImVec2 p, ImVec2 to) {
+                if (!q.kept || !draw_picture(still(part_key(k)), p, to, tint))
+                    element_picture(q.showcase->packages, el, tint, p, to);
+            });
         }
     }
     else if (card == 4)
@@ -156,7 +169,7 @@ void reel_picture(int card, ImVec2 a, ImVec2 b)
         if (!draw_picture(still(kGridKey), a, b))
             quiet(kit::Icon::Sun);
     }
-    else if (!draw_picture(still(shown_key(4 + skip)), a, b) && !draw_picture(still(kFireKeys[1]), a, b))
+    else if (!draw_picture(gallery(4), a, b) && !draw_picture(still(kFireKeys[1]), a, b))
         quiet(kit::Icon::Upload);
 }
 // Shows the subject of a start page card on the open effect; -1 is the effect itself.
@@ -191,7 +204,7 @@ void open_card(const State &st, int card)
 {
     auto &s = ui();
     auto &q = studio();
-    if (s.loader.valid())
+    if (s.loader.valid() || (q.kept && !q.showcase))
     {
         kit::notify(kit::NotifyKind::Info, "Packages are still loading", "Try again in a moment.");
         return;
@@ -294,6 +307,7 @@ void start_page(const State &st, ID3D11Device *device)
         fill(a, pb, kStage, 4 * u);
         dl()->PushClipRect(a, pb, true);
         reel_picture(i, a, pb);
+        RSR_TUT_TARGET_RECT_N("reignite.reel.", std::to_string(i), a, pb);
         dl()->PopClipRect();
         if (over)
             dl()->AddRect(a, pb, kAccent, 4 * u, 0, 2 * u);

@@ -31,6 +31,18 @@ std::vector<double> light_times(const EfctDefinition &def)
                         out[child.index] = out[i] + child.time;
     return out;
 }
+// Elements of the hero with a sprite, one for each different sprite, in the order they light.
+std::vector<std::size_t> hero_parts(const EfctDefinition &def)
+{
+    std::vector<std::size_t> out;
+    std::set<std::string> seen;
+    const auto times = light_times(def);
+    for (std::size_t i = 0; i < def.elements.size(); ++i)
+        if (!def.elements[i].material.empty() && !def.elements[i].groups[2].empty() && seen.insert(def.elements[i].material).second)
+            out.push_back(i);
+    std::stable_sort(out.begin(), out.end(), [&](std::size_t a, std::size_t b) { return times[a] < times[b]; });
+    return out;
+}
 // The strongest authored colour among an element's operators, for its tint strip and sprite.
 ImU32 element_tint(const EfctElement &el)
 {
@@ -207,6 +219,7 @@ bool draw_picture(const Picture &picture, ImVec2 a, ImVec2 b, ImU32 tint = IM_CO
 // ---- stills of whole effects -----------------------------------------------------------------------------------------
 struct Still
 {
+    std::shared_ptr<const SceneReadback> pixels; // of the start page's own, until they are kept on disk
     Com<ID3D11Texture2D> texture;
     Com<ID3D11ShaderResourceView> view;
     float width = 1, height = 1;
@@ -225,6 +238,7 @@ struct StillRequest
     double time = 0;
     bool grid = false;
     std::shared_ptr<const SceneEffectPreparation> prepared;
+    unsigned width = 512, height = 320; // twice the largest card picture
 };
 struct Shown
 {
@@ -242,7 +256,31 @@ struct Showcase
     fs::path file;           // the installed package read for this page, empty for the loaded ones
     std::size_t effects = 0; // in that file
     std::vector<Shown> shown; // the first is the hero
+    bool chosen = false;      // these are the ones kept from before, with their pictures
     std::string error;
+};
+// What the start page showed last, kept on disk: there at once, and the choice is not made again while the packages
+// are the same.
+struct StartPictures
+{
+    struct Part // of the hero, for the card about chains
+    {
+        double time = 0;
+        ImU32 tint = 0;
+    };
+    fs::path file; // the installed package it came from, empty for the loaded ones
+    std::vector<std::pair<std::uint64_t, fs::path>> chosen; // the first is the hero
+    std::string hero;
+    std::size_t elements = 0;
+    std::array<double, 3> fire{};
+    std::vector<Part> parts;
+    std::vector<kit::RgbaImage> pictures; // in the order of start_keys
+};
+// Pictures asked for by the worker while it still looks for more.
+struct StillFeed
+{
+    std::mutex mutex;
+    std::vector<StillRequest> asked;
 };
 constexpr std::size_t kGalleryPictures = 6; // the gallery card is 3 by 2
 constexpr std::size_t kAuditions = 8 * kGalleryPictures; // effects drawn to choose the pictures from
@@ -291,6 +329,13 @@ struct Studio
     std::map<std::string, EffectImpression> impressions;
     const void *showcaseFor = nullptr;
     bool showcaseTried = false;
+    std::shared_ptr<StillFeed> feed;
+    std::future<std::optional<StartPictures>> recall;
+    std::shared_ptr<const StartPictures> kept;
+    const void *keptFor = nullptr;
+    bool keptTried = false, keepNext = false;
+    ImVec2 stage{};    // the size the hero was last drawn at
+    std::string first; // the first picture that shows something, for the stage while the hero is being chosen
     std::stop_source stop;
 };
 Studio &studio()
@@ -301,7 +346,7 @@ Studio &studio()
 bool studio_busy()
 {
     auto &q = studio();
-    return q.worker.valid() || q.preparing.valid() || q.heroPreparing.valid() || q.audition || q.active || !q.queue.empty();
+    return q.worker.valid() || q.recall.valid() || q.preparing.valid() || q.heroPreparing.valid() || q.audition || q.active || !q.queue.empty();
 }
 void studio_shutdown()
 {
@@ -309,6 +354,8 @@ void studio_shutdown()
     q.stop.request_stop();
     if (q.worker.valid())
         q.worker.wait();
+    if (q.recall.valid())
+        q.recall.wait();
     for (auto *work : {&q.preparing, &q.heroPreparing})
         if (work->valid())
             work->wait();
@@ -411,11 +458,10 @@ void studio_frame(ID3D11Device *device)
             return;
         }
     }
-    constexpr unsigned kWidth = 512, kHeight = 320; // twice the largest card picture
     ID3D11ShaderResourceView *srv = nullptr;
     try
     {
-        srv = render_scene_canvas(q.view, kWidth, kHeight);
+        srv = render_scene_canvas(q.view, q.active->width, q.active->height);
     }
     catch (const std::exception &e)
     {
@@ -449,9 +495,15 @@ void studio_frame(ID3D11Device *device)
             device->CreateShaderResourceView(out.texture.Get(), &shape, &out.view);
         }
     }
-    if (out.texture)
-        if (const auto seen = effect_impression(device, context.Get(), out.texture.Get()))
-            q.impressions[q.active->key] = *seen;
+    if (out.texture && !q.active->key.starts_with("doc "))
+        if (auto pixels = read_picture(device, context.Get(), out.texture.Get()))
+        {
+            const auto seen = effect_impression(*pixels);
+            if (q.first.empty() && seen.appeal() > 0)
+                q.first = q.active->key;
+            q.impressions[q.active->key] = seen;
+            out.pixels = std::make_shared<const SceneReadback>(std::move(*pixels));
+        }
     if (out.view)
         q.stills[q.active->key] = std::move(out);
     q.active.reset();
@@ -471,8 +523,78 @@ fs::path richest_effect_package(const AssetLocator &index)
         std::max_element(counts.begin(), counts.end(), [](auto &a, auto &b) { return a.second < b.second; });
     return best == counts.end() ? fs::path{} : best->first;
 }
+std::string shown_key(std::size_t i)
+{
+    return "shown " + std::to_string(i);
+}
+// One of the effects the choice is made from.
+std::string try_key(std::size_t i)
+{
+    return "try " + std::to_string(i);
+}
+std::string part_key(std::size_t i)
+{
+    return "part " + std::to_string(i);
+}
+constexpr const char *kFireKeys[] = {"fire first", "fire peak", "fire last"};
+constexpr const char *kGridKey = "hero grid";
+constexpr const char *kHeroKey = "hero";
+bool of_document(const std::string &key)
+{
+    return key.starts_with("doc ");
+}
+// The pictures of the start page in the order they are kept in.
+std::vector<std::string> start_keys(std::size_t shown, std::size_t parts)
+{
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < shown; ++i)
+        out.push_back(shown_key(i));
+    out.insert(out.end(), std::begin(kFireKeys), std::end(kFireKeys));
+    out.push_back(kGridKey);
+    out.push_back(kHeroKey);
+    for (std::size_t i = 0; i < parts; ++i)
+        out.push_back(part_key(i));
+    return out;
+}
+// An effect with everything the start page needs to play it. Empty when it cannot be shown as it looks in the game.
+std::optional<Shown> show_effect(const PackageSet &set, std::size_t package, std::size_t at, const std::vector<Shown> &others)
+{
+    Shown item;
+    const auto &asset = (*set)[package].assets[at];
+    item.def = inspect_efct((*set)[package], asset);
+    item.package = (*set)[package].path;
+    if (!item.def.guid)
+        item.def.guid = asset.guid;
+    for (const auto &el : item.def.elements)
+        if (!el.material.empty() && !el.groups[2].empty())
+            item.materials.insert(el.material);
+    // Variants of one effect share their sprites; show different effects.
+    const bool repeats = std::any_of(others.begin(), others.end(), [&](const Shown &other) {
+        const auto same = std::count_if(item.materials.begin(), item.materials.end(),
+                                        [&](const auto &m) { return other.materials.contains(m); });
+        return std::size_t(same) * 2 > std::min(item.materials.size(), other.materials.size());
+    });
+    if (repeats)
+        return {};
+    auto compiled = compile_efct(item.def, *set);
+    if (!compiled.program)
+        return {};
+    item.info = efct_program_info(*compiled.program);
+    // Only effects whose sprites are all in the loaded packages can be shown as they look in the game.
+    if (item.materials.empty() || !std::all_of(item.materials.begin(), item.materials.end(), [&](const auto &m) {
+            return efct_material_picture(*set, m) || efct_material_picture(*set, m, true);
+        }))
+        return {};
+    item.program = std::move(compiled.program);
+    item.peak = effect_peak(*item.program);
+    if (!item.peak.particles)
+        return {};
+    return item;
+}
 // `index` is given when nothing is loaded: the effects then come from the installed package that holds the most.
-Showcase make_showcase(PackageSet set, const std::shared_ptr<const AssetLocator> &index, fs::path common, std::stop_token stop)
+Showcase make_showcase(PackageSet set, const std::shared_ptr<const AssetLocator> &index, fs::path common,
+                       const std::shared_ptr<const StartPictures> &kept, const std::shared_ptr<StillFeed> &feed,
+                       std::stop_token stop)
 {
     Showcase out;
     const auto file = index ? richest_effect_package(*index) : fs::path{};
@@ -519,6 +641,30 @@ Showcase make_showcase(PackageSet set, const std::shared_ptr<const AssetLocator>
                                        [](auto &a, auto &b) { return a.second < b.second; });
     out.package = path_text((*set)[most->first].path.filename());
     out.effects = most->second;
+    if (kept && kept->file == file)
+        try
+        {
+            for (const auto &[guid, package] : kept->chosen)
+            {
+                const auto at = std::find_if(all.begin(), all.end(), [&](const auto &one) {
+                    return (*set)[one.first].path == package && (*set)[one.first].assets[one.second].guid == guid;
+                });
+                auto item = at == all.end() ? std::nullopt : show_effect(set, at->first, at->second, {});
+                if (!item)
+                    break;
+                out.shown.push_back(std::move(*item));
+            }
+            if (!kept->chosen.empty() && out.shown.size() == kept->chosen.size())
+            {
+                out.chosen = true;
+                return out;
+            }
+            out.shown.clear();
+        }
+        catch (const std::exception &)
+        {
+            out.shown.clear(); // chosen again below
+        }
     // The richest effects first: many different sprites set off by one parent.
     std::atomic<std::size_t> next{0};
     std::vector<std::jthread> threads;
@@ -554,37 +700,14 @@ Showcase make_showcase(PackageSet set, const std::shared_ptr<const AssetLocator>
             break;
         try
         {
-            Shown item;
-            const auto &asset = (*set)[c.package].assets[c.asset];
-            item.def = inspect_efct((*set)[c.package], asset);
-            item.package = (*set)[c.package].path;
-            if (!item.def.guid)
-                item.def.guid = asset.guid;
-            for (const auto &el : item.def.elements)
-                if (!el.material.empty() && !el.groups[2].empty())
-                    item.materials.insert(el.material);
-            // Variants of one effect share their sprites; show different effects.
-            const bool repeats = std::any_of(out.shown.begin(), out.shown.end(), [&](const Shown &other) {
-                const auto same = std::count_if(item.materials.begin(), item.materials.end(),
-                                                [&](const auto &m) { return other.materials.contains(m); });
-                return std::size_t(same) * 2 > std::min(item.materials.size(), other.materials.size());
-            });
-            if (repeats)
-                continue;
-            auto compiled = compile_efct(item.def, *set);
-            if (!compiled.program)
-                continue;
-            item.info = efct_program_info(*compiled.program);
-            // Only effects whose sprites are all in the loaded packages can be shown as they look in the game.
-            if (item.materials.empty() ||
-                !std::all_of(item.materials.begin(), item.materials.end(), [&](const auto &m) {
-                    return efct_material_picture(*set, m) || efct_material_picture(*set, m, true);
-                }))
-                continue;
-            item.program = std::move(compiled.program);
-            item.peak = effect_peak(*item.program);
-            if (item.peak.particles)
-                out.shown.push_back(std::move(item));
+            if (auto item = show_effect(set, c.package, c.asset, out.shown))
+            {
+                {
+                    std::lock_guard hold(feed->mutex);
+                    feed->asked.push_back({try_key(out.shown.size()), item->program, set, item->def.guid, item->peak.time});
+                }
+                out.shown.push_back(std::move(*item));
+            }
         }
         catch (const std::exception &)
         {
@@ -593,12 +716,165 @@ Showcase make_showcase(PackageSet set, const std::shared_ptr<const AssetLocator>
     }
     return out;
 }
-std::string shown_key(std::size_t i)
+// The hero's elements for the card about chains: up to 3, at different moments when there are enough.
+std::vector<std::size_t> chain_parts(const EfctDefinition &def)
 {
-    return "shown " + std::to_string(i);
+    const auto times = light_times(def);
+    auto parts = hero_parts(def);
+    std::erase_if(parts, [&](std::size_t i) { return times[i] < 0; });
+    // Different moments say more than 3 sprites that light together.
+    std::vector<std::size_t> pick;
+    for (const bool fresh : {true, false})
+        for (const auto i : parts)
+        {
+            const bool have = std::find(pick.begin(), pick.end(), i) != pick.end();
+            const bool same = std::any_of(pick.begin(), pick.end(), [&](std::size_t k) { return times[k] == times[i]; });
+            if (pick.size() < 3 && !have && (!fresh || !same))
+                pick.push_back(i);
+        }
+    std::sort(pick.begin(), pick.end(), [&](std::size_t x, std::size_t y) { return times[x] < times[y]; });
+    return pick;
 }
-constexpr const char *kFireKeys[] = {"fire first", "fire peak", "fire last"};
-constexpr const char *kGridKey = "hero grid";
+// The name the pictures of a source are kept under: the installed game, or the loaded packages.
+std::string start_name(const PackageSet &loaded)
+{
+    std::string out = "start page";
+    if (loaded)
+        for (const auto &p : *loaded)
+            out += '|' + path_text(p.path);
+    return out;
+}
+// 1 line, fields apart by '|', which no path has; the hero's name is last because it may have one.
+std::string start_line(const StartPictures &p)
+{
+    std::ostringstream out;
+    out << path_text(p.file) << '|' << p.elements << '|' << p.fire[0] << '|' << p.fire[1] << '|' << p.fire[2] << '|'
+        << p.chosen.size();
+    for (const auto &[guid, package] : p.chosen)
+        out << '|' << guid << '|' << path_text(package);
+    out << '|' << p.parts.size();
+    for (const auto &part : p.parts)
+        out << '|' << part.time << '|' << part.tint;
+    out << '|' << p.hero;
+    return out.str();
+}
+std::optional<StartPictures> recall_start(const std::string &name)
+{
+    const auto kept = kit::kept_effect_pictures(name);
+    if (!kept)
+        return {};
+    try
+    {
+        StartPictures out;
+        std::istringstream in(kept->about);
+        const auto next = [&] {
+            std::string field;
+            if (!std::getline(in, field, '|'))
+                throw Error("the kept start page is cut short");
+            return field;
+        };
+        out.file = path_utf8(next());
+        out.elements = std::stoull(next());
+        for (auto &t : out.fire)
+            t = std::stod(next());
+        for (auto n = std::stoull(next()); n; --n)
+        {
+            const auto guid = std::stoull(next());
+            out.chosen.emplace_back(guid, path_utf8(next()));
+        }
+        for (auto n = std::stoull(next()); n; --n)
+        {
+            const auto time = std::stod(next());
+            out.parts.push_back({time, ImU32(std::stoul(next()))});
+        }
+        std::getline(in, out.hero);
+        if (start_keys(out.chosen.size(), out.parts.size()).size() != kept->files.size())
+            return {};
+        for (const auto &file : kept->files)
+        {
+            kit::ThumbSource source;
+            source.file = file;
+            out.pictures.push_back(kit::decode_texture_mip(source, 0));
+        }
+        return out;
+    }
+    catch (const std::exception &e)
+    {
+        load_trace(std::string("start page pictures are made again: ") + e.what());
+        return {};
+    }
+}
+void show_kept(ID3D11Device *device, const StartPictures &kept)
+{
+    const auto keys = start_keys(kept.chosen.size(), kept.parts.size());
+    for (std::size_t i = 0; i < keys.size(); ++i)
+    {
+        const auto &image = kept.pictures[i];
+        const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, image.width, image.height, 1, 1,
+                                         D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
+        const D3D11_SUBRESOURCE_DATA data{image.rgba.data(), image.width * 4, 0};
+        Still out;
+        out.width = float(image.width);
+        out.height = float(image.height);
+        if (SUCCEEDED(device->CreateTexture2D(&desc, &data, &out.texture)) &&
+            SUCCEEDED(device->CreateShaderResourceView(out.texture.Get(), nullptr, &out.view)))
+            studio().stills[keys[i]] = std::move(out);
+    }
+}
+// Everything on the page is drawn: it goes to disk for the next start.
+void keep_start(const PackageSet &loaded)
+{
+    auto &q = studio();
+    q.keepNext = false;
+    const auto page = q.showcase;
+    if (!page || page->shown.empty())
+        return;
+    StartPictures about;
+    const auto &hero = page->shown.front();
+    about.file = page->file;
+    about.hero = hero.def.name;
+    about.elements = hero.def.elements.size();
+    about.fire = {hero.peak.first, hero.peak.time, hero.peak.last};
+    for (const auto &item : page->shown)
+        about.chosen.emplace_back(item.def.guid, item.package);
+    std::vector<std::shared_ptr<const SceneReadback>> drawn;
+    for (const auto &key : start_keys(page->shown.size(), 0))
+    {
+        const auto it = q.stills.find(key);
+        if (it == q.stills.end() || !it->second.pixels)
+            return; // one could not be drawn: nothing whole to keep
+        drawn.push_back(std::exchange(it->second.pixels, nullptr));
+    }
+    background::post([page, about = std::move(about), drawn = std::move(drawn), name = start_name(loaded)]() mutable {
+        try
+        {
+            std::vector<SceneReadback> pictures;
+            for (const auto &one : drawn)
+                pictures.push_back(*one);
+            const auto &def = page->shown.front().def;
+            const auto times = light_times(def);
+            for (const auto i : chain_parts(def))
+                try
+                {
+                    auto image = material_image(*page->packages, def.elements[i].material, 256);
+                    pictures.push_back({image.width, image.height, Bytes(image.rgba.begin(), image.rgba.end())});
+                    about.parts.push_back({times[i], element_tint(def.elements[i])});
+                }
+                catch (const std::exception &)
+                {
+                    continue; // the card shows its symbol for this one
+                }
+            std::vector<fs::path> packages;
+            for (const auto &p : *page->packages)
+                packages.push_back(p.path);
+            kit::keep_effect_pictures(name, start_line(about), packages, pictures);
+        }
+        catch (const std::exception &e)
+        {
+            load_trace(std::string("start page pictures not kept: ") + e.what());
+        }
+    });
+}
 double fire_time(const EffectPeak &peak, int i)
 {
     return i == 0 ? peak.first : i == 1 ? peak.time : peak.last;
@@ -610,7 +886,7 @@ void choose_shown()
     auto made = std::exchange(q.audition, nullptr);
     std::vector<std::size_t> left(made->shown.size()), order;
     std::iota(left.begin(), left.end(), std::size_t(0));
-    const auto seen = [&](std::size_t i) { return q.impressions[shown_key(i)]; };
+    const auto seen = [&](std::size_t i) { return q.impressions[try_key(i)]; };
     while (!left.empty() && order.size() <= kGalleryPictures)
     {
         const auto worth = [&](std::size_t i) {
@@ -637,11 +913,13 @@ void choose_shown()
     for (std::size_t i = 0; i < order.size(); ++i)
     {
         shown.push_back(std::move(made->shown[order[i]]));
-        if (const auto it = q.stills.find(shown_key(order[i])); it != q.stills.end())
+        if (const auto it = q.stills.find(try_key(order[i])); it != q.stills.end())
             stills[shown_key(i)] = std::move(it->second);
     }
-    std::erase_if(q.stills, [](const auto &item) { return !item.first.starts_with("doc "); });
+    std::erase_if(q.stills, [](const auto &item) { return !of_document(item.first); });
     q.stills.merge(stills);
+    q.first.clear();
+    let_go(std::exchange(q.kept, nullptr));
     q.impressions.clear();
     *rest = std::exchange(made->shown, std::move(shown));
     let_go(std::move(rest));
@@ -653,12 +931,27 @@ void choose_shown()
     for (int i = 0; i < int(std::size(kFireKeys)); ++i)
         request_still({kFireKeys[i], hero.program, made->packages, hero.def.guid, fire_time(hero.peak, i), false});
     request_still({kGridKey, hero.program, made->packages, hero.def.guid, hero.peak.time, true});
+    StillRequest stage{kHeroKey, hero.program, made->packages, hero.def.guid, hero.peak.time};
+    if (q.stage.x >= 1 && q.stage.y >= 1)
+    {
+        stage.width = unsigned(q.stage.x);
+        stage.height = unsigned(q.stage.y);
+    }
+    request_still(std::move(stage));
+    q.keepNext = true;
 }
 fs::path configured_common_rpak(const State &st);
 // Keeps the showcase in step with the loaded packages while the start page is open.
-void showcase_frame(const State &st)
+void showcase_frame(const State &st, ID3D11Device *device)
 {
     auto &q = studio();
+    if (q.feed)
+    {
+        std::lock_guard hold(q.feed->mutex);
+        for (auto &one : q.feed->asked)
+            request_still(std::move(one));
+        q.feed->asked.clear();
+    }
     if (q.worker.valid())
     {
         if (q.worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
@@ -666,14 +959,14 @@ void showcase_frame(const State &st)
         try
         {
             auto made = std::make_shared<Showcase>(q.worker.get());
-            let_go(std::exchange(q.audition, made));
-            q.impressions.clear();
-            std::erase_if(q.stills, [](const auto &item) { return !item.first.starts_with("doc "); });
-            for (std::size_t i = 0; i < made->shown.size(); ++i)
+            q.feed.reset();
+            if (made->chosen)
             {
-                const auto &item = made->shown[i];
-                request_still({shown_key(i), item.program, made->packages, item.def.guid, item.peak.time, false});
+                let_go(std::exchange(q.showcase, made));
+                q.heroSet = false;
             }
+            else
+                let_go(std::exchange(q.audition, made));
         }
         catch (const std::exception &e)
         {
@@ -681,12 +974,37 @@ void showcase_frame(const State &st)
         }
         return;
     }
-    if (q.audition && !q.active && q.queue.empty())
-        choose_shown();
     const auto set = active_packages(st);
     rebuild_assets(set);
     const bool loaded = !ui().efctAssets.empty();
     const void *want = loaded ? static_cast<const void *>(set.get()) : nullptr;
+    if (q.audition && !q.active && q.queue.empty())
+        choose_shown();
+    if (q.keepNext && !q.active && q.queue.empty())
+    {
+        if (want == q.showcaseFor)
+            keep_start(loaded ? set : nullptr);
+        q.keepNext = false;
+    }
+    if (q.recall.valid())
+    {
+        if (q.recall.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        if (auto kept = q.recall.get())
+        {
+            q.kept = std::make_shared<const StartPictures>(std::move(*kept));
+            let_go(std::exchange(q.showcase, nullptr)); // the pictures now belong to another choice
+            q.heroSet = false;
+            show_kept(device, *q.kept);
+        }
+    }
+    if ((!q.keptTried || want != q.keptFor) && !ui().loader.valid())
+    {
+        q.keptTried = true;
+        q.keptFor = want;
+        q.recall = std::async(std::launch::async, recall_start, start_name(loaded ? set : nullptr));
+        return;
+    }
     if ((q.showcaseTried && want == q.showcaseFor) || ui().loader.valid())
         return;
     fs::path common;
@@ -709,8 +1027,12 @@ void showcase_frame(const State &st)
     }
     q.showcaseTried = true;
     q.showcaseFor = want;
-    q.worker = std::async(std::launch::async, [set, index, common, stop = q.stop.get_token()] {
-        return make_showcase(set, index, common, stop);
+    q.impressions.clear();
+    q.first.clear();
+    std::erase_if(q.stills, [](const auto &item) { return item.first.starts_with("try "); });
+    q.feed = std::make_shared<StillFeed>();
+    q.worker = std::async(std::launch::async, [set, index, common, kept = q.kept, feed = q.feed, stop = q.stop.get_token()] {
+        return make_showcase(set, index, common, kept, feed, stop);
     });
 }
 // The hero effect, playing. Null until its scene can draw.
@@ -775,7 +1097,7 @@ void request_document_still()
     auto &s = ui();
     const auto *shown = current();
     std::erase_if(studio().stills, [&](const auto &item) {
-        return item.first.starts_with("doc ") && std::ranges::none_of(s.docs, [&](const Doc &d) {
+        return of_document(item.first) && std::ranges::none_of(s.docs, [&](const Doc &d) {
                    return item.first == document_key(d.def.guid) && (&d != shown || s.peak.particles);
                });
     });

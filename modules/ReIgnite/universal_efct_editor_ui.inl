@@ -3234,7 +3234,7 @@ void draw(const State &st, ID3D11Device *device)
         s.tightSeen.reset();
     const bool alone = s.tight && (showO || showP);
     if (start)
-        showcase_frame(st);
+        showcase_frame(st, device);
     else
         close_hero();
     const float split = kit::met().space_xs;

@@ -114,6 +114,27 @@ void write_record(const fs::path &file, const Record &r)
         text += std::to_string(version) + ' ' + path_text(package) + '\n';
     replace_file(file, {reinterpret_cast<const std::uint8_t *>(text.data()), text.size()});
 }
+fs::path file_named(const std::string &id, const char *extension)
+{
+    char name[24];
+    std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(thumb_key(id)));
+    return folder() / (std::string(name) + extension);
+}
+// Under its own name only when it is whole.
+void save_picture(const SceneReadback &image, const fs::path &picture)
+{
+    fs::create_directories(picture.parent_path());
+    auto part = picture;
+    part += '.' + std::to_string(GetCurrentProcessId());
+    save_preview_png(image, part);
+    std::error_code ec, gone;
+    publish_rename(part, picture, ec);
+    if (ec)
+    {
+        fs::remove(part, gone);
+        throw Error(path_text(picture) + ": " + ec.message());
+    }
+}
 // Half the size, each pixel the mean of 4: the size of the largest card.
 SceneReadback halved(const SceneReadback &image)
 {
@@ -223,7 +244,6 @@ class Maker
     }
     void batch(const std::vector<Work> &work, bool visible)
     {
-        const auto store_folder = folder();
         // The names as the packages spell them, and where they are.
         std::vector<std::string> names(work.size());
         std::vector<std::uint64_t> holders(work.size(), 0);
@@ -254,11 +274,7 @@ class Maker
                     holders[i] = version_of(work[i].package);
             }
         }
-        const auto file_of = [&](const Work &w, const char *extension) {
-            char name[24];
-            std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(thumb_key(w.id)));
-            return store_folder / (std::string(name) + extension);
-        };
+        const auto file_of = [](const Work &w, const char *extension) { return file_named(w.id, extension); };
         std::vector<std::size_t> draw;
         for (std::size_t i = 0; i < work.size(); ++i)
         {
@@ -378,20 +394,10 @@ class Maker
     {
         try
         {
-            fs::create_directories(picture.parent_path());
             if (still.kind == EffectPictureKind::Drawn)
-            {
-                auto part = picture;
-                part += '.' + std::to_string(GetCurrentProcessId());
-                save_preview_png(halved(still.image), part);
-                std::error_code ec, gone;
-                publish_rename(part, picture, ec);
-                if (ec)
-                {
-                    fs::remove(part, gone);
-                    throw Error(path_text(picture) + ": " + ec.message());
-                }
-            }
+                save_picture(halved(still.image), picture);
+            else
+                fs::create_directories(record.parent_path());
             write_record(record, r);
             return known_of(r, picture);
         }
@@ -623,6 +629,50 @@ void effect_pictures_ahead(std::span<const std::string> effects)
     used = true;
     maker().list(effects);
 }
+namespace
+{
+// A name no effect has: '|' stands in none, and here it comes first.
+std::string set_id(const std::string &name)
+{
+    return "|set|" + name;
+}
+fs::path set_picture(const std::string &name, std::size_t n)
+{
+    return file_named(set_id(name) + '|' + std::to_string(n), ".png");
+}
+}
+void keep_effect_pictures(const std::string &name, const std::string &about, const std::vector<fs::path> &packages,
+                          std::span<const SceneReadback> pictures)
+{
+    Record r{kRevision, int(EffectPictureKind::Drawn), pictures.size(), 0, set_id(name), {}, about, {}};
+    for (const auto &package : packages)
+        r.packages.emplace_back(file_version(package), package);
+    // No record while its pictures change.
+    const auto record = file_named(r.id, ".txt");
+    std::error_code ec;
+    fs::remove(record, ec);
+    for (std::size_t i = 0; i < pictures.size(); ++i)
+        save_picture(pictures[i], set_picture(name, i));
+    write_record(record, r);
+}
+std::optional<KeptPictures> kept_effect_pictures(const std::string &name)
+{
+    const auto r = read_record(file_named(set_id(name), ".txt"));
+    if (!r || r->revision != kRevision || r->id != one_line(set_id(name)))
+        return {};
+    KeptPictures out{r->detail, {}, {}};
+    for (const auto &[version, package] : r->packages)
+    {
+        if (file_version(package) != version)
+            return {};
+        out.packages.push_back(package);
+    }
+    std::error_code ec;
+    for (std::uint64_t i = 0; i < r->holders; ++i)
+        if (out.files.push_back(set_picture(name, std::size_t(i))); !fs::exists(out.files.back(), ec))
+            return {};
+    return out;
+}
 std::span<const std::string> installed_effects()
 {
     static std::vector<std::string> names;
@@ -667,8 +717,7 @@ void apply_effect_picture(ThumbCard &card, const EffectPicture &picture)
 }
 void effect_pictures_hibernate(bool suspend)
 {
-    if (used)
-        maker().hibernate(suspend);
+    maker().hibernate(suspend); // also before the first picture is asked for: it must not start while the page rests
 }
 void effect_pictures_shutdown()
 {

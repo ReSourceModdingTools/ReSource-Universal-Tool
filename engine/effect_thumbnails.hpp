@@ -44,8 +44,9 @@ struct EffectImpression
     // Best when about a third is lit; better with colour than in grey, and with sharp detail than as a glow.
     double appeal() const;
 };
-std::optional<EffectImpression> effect_impression(ID3D11Device *device, ID3D11DeviceContext *context,
-                                                  ID3D11Texture2D *texture);
+EffectImpression effect_impression(const SceneReadback &image);
+// The pixels of a drawn RGBA8 picture; empty for another format or when the graphics card gives nothing back.
+std::optional<SceneReadback> read_picture(ID3D11Device *device, ID3D11DeviceContext *context, ID3D11Texture2D *texture);
 
 // ---- Drawing one ----
 enum class EffectPictureKind
@@ -93,6 +94,17 @@ struct EffectPicture
 EffectPicture effect_picture(const std::string &effect, float side, const std::filesystem::path &package = {});
 // The other effects of a list, drawn one at a time while nothing on screen waits. Called while the list is open.
 void effect_pictures_ahead(std::span<const std::string> effects);
+// Pictures that belong together, such as those of a start page, in the same cache as the pictures of single effects:
+// valid while the packages they were made from are unchanged, and made again after the cleanup took one. Any thread.
+struct KeptPictures
+{
+    std::string about; // 1 line of the caller's own
+    std::vector<std::filesystem::path> packages;
+    std::vector<std::filesystem::path> files; // in the order they were kept
+};
+void keep_effect_pictures(const std::string &name, const std::string &about,
+                          const std::vector<std::filesystem::path> &packages, std::span<const SceneReadback> pictures);
+std::optional<KeptPictures> kept_effect_pictures(const std::string &name);
 // Every effect of the installed game, as its packages spell it, sorted. Empty while the asset index is being read; the
 // span stays valid until the next call, and its address changes with its contents.
 std::span<const std::string> installed_effects();

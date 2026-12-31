@@ -939,6 +939,10 @@ void add_list(Ui &u, State &s_, Pen &pen)
     pen.p.y += 46 * s;
     pen.line(fine, 21 * s, faint, txt("installHint"));
 }
+std::string trouble_text(size_t n)
+{
+    return n == 1 ? txt("statusTroubleOne") : fmt(txt("statusTrouble"), {{"n", std::to_string(n)}});
+}
 
 // ---------------------------------------------------------------- status and page
 void status_bar(Ui &u, State &s_)
@@ -983,7 +987,7 @@ void status_bar(Ui &u, State &s_)
     else if (!u.scanError.empty() || !p.listError.empty())
         label = txt(u.scanError.empty() ? "statusPlugins" : "failedTitle");
     else if (trouble)
-        label = trouble == 1 ? txt("statusTroubleOne") : fmt(txt("statusTrouble"), {{"n", std::to_string(trouble)}});
+        label = trouble_text(size_t(trouble));
     else
     {
         dot = col("okDot");
@@ -1008,12 +1012,20 @@ void page_tabs(Ui &u, float w)
     const auto &p = replug::view();
     const auto modsTitle = txt("modsTitle"), pluginsTitle = txt("pluginsTitle");
     const char *labels[]{modsTitle.c_str(), pluginsTitle.c_str()};
-    auto badge = [](size_t n) { return n ? int(n) : -1; };
-    const int badges[]{badge(u.choices.size() + skipped_mods(u)), badge(troubled_plugins(p) + loader_needed(p))};
+    const size_t counts[]{u.choices.size() + skipped_mods(u), size_t(troubled_plugins(p) + loader_needed(p))};
+    int badges[2];
+    std::string says[2];
+    const char *problems[2];
+    for (int i = 0; i < 2; ++i)
+    {
+        badges[i] = counts[i] ? int(counts[i]) : -1;
+        says[i] = trouble_text(counts[i]);
+        problems[i] = says[i].c_str();
+    }
     int active = u.plugins;
     const ImVec2 o = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos({o.x + px("deckPadX") - ui::met().space_m, o.y}); // the first label stands over the titles
-    if (ui::text_tabs("redeploy.page", labels, badges, 2, &active))
+    if (ui::text_tabs("redeploy.page", labels, badges, 2, &active, problems))
         u.plugins = active == 1;
     const float bottom = ImGui::GetCursorScreenPos().y;
     fill({o.x, bottom - hair()}, {o.x + w, bottom}, ui::tok().line);

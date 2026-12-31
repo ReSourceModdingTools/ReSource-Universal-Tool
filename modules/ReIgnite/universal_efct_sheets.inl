@@ -704,7 +704,9 @@ void open_sheet(const State &st)
                              [&](ImVec2 p, ImVec2 q) {
                                  fill(p, q, kStage, 3 * u);
                                  const Picture seen{still.thumb.texture, still.thumb.ready, still.pending, 1, 1};
-                                 if (!draw_picture(seen, p, q) && !still.pending &&
+                                 RSR_TUT_TARGET_RECT_N("reignite.asset.picture.", std::to_string(row), p, q);
+                                 // Its sprite also stands in while the picture is being drawn.
+                                 if (!draw_picture(seen, p, q) &&
                                      !draw_picture(material_picture(set, glance.material), p, q, glance.tint))
                                      kit::draw_icon(dl(), kit::Icon::Bolt, centre(p, q), 24 * u, kDim);
                              }))

@@ -3,6 +3,7 @@
 // same ImGui back end and the same modules as for a person.
 #include "engine/ui_drive_internal.hpp"
 #include "engine/ui_kit.hpp"
+#include "engine/ui_thumbnails.hpp"
 #include "foundation/crash_trace.hpp"
 #include "foundation/stack_sample.hpp"
 #include "foundation/ui_tutorial.hpp"
@@ -16,6 +17,7 @@
 #include <tlhelp32.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -1429,6 +1431,44 @@ std::string unmet(const Value &c, const Screen &s, Json &json)
         for (const auto &i : past_edge(*around, s))
             cut += (cut.empty() ? "" : "\n") + brief(i, s) + " goes past the edge of its window";
         return cut;
+    });
+    // The pixels themselves: a picture that is black or missing leaves only the ground behind it.
+    test("pictured", [&](const Value &v) {
+        const auto i = find(v);
+        if (!i)
+            return "no widget on the screen is called " + spec_name(v);
+        const char *work = std::getenv("RUT_WORKSPACE");
+        const fs::path file = (work && *work ? fs::path(wide(work)) : fs::temp_directory_path()) / "pictured.png";
+        on_ui([file] { take_picture(file); });
+        ui::ThumbSource source;
+        source.file = file;
+        const auto image = ui::decode_texture_mip(source, 0);
+        std::error_code ec;
+        fs::remove(file, ec);
+        const auto edge = [](float at, unsigned most) { return unsigned(std::clamp(at, 0.f, float(most))); };
+        const unsigned x0 = edge(i->rect.Min.x, image.width), x1 = edge(i->rect.Max.x, image.width),
+                       y0 = edge(i->rect.Min.y, image.height), y1 = edge(i->rect.Max.y, image.height);
+        std::map<std::array<std::uint8_t, 3>, std::size_t> colours;
+        std::size_t all = 0, off = 0;
+        const auto pixel = [&](unsigned x, unsigned y) { return image.rgba.data() + (std::size_t(y) * image.width + x) * 4; };
+        for (unsigned y = y0; y < y1; ++y)
+            for (unsigned x = x0; x < x1; ++x, ++all)
+                ++colours[{pixel(x, y)[0], pixel(x, y)[1], pixel(x, y)[2]}];
+        if (!all)
+            return brief(*i, s) + " has no size";
+        const auto ground =
+            std::max_element(colours.begin(), colours.end(), [](auto &a, auto &b) { return a.second < b.second; })->first;
+        for (const auto &[colour, n] : colours)
+            for (std::size_t c = 0; c < 3; ++c)
+                if (std::abs(int(colour[c]) - ground[c]) > 16)
+                {
+                    off += n;
+                    break;
+                }
+        const double share = double(off) / double(all), least = number_at(v, "at_least", .05);
+        return share >= least ? std::string()
+                              : brief(*i, s) + " shows no picture: " + std::to_string(int(share * 1000) / 10.) +
+                                    " % of it differs from its ground";
     });
     test("module", [&](const Value &v) {
         const std::string now = s.module < 0 ? "" : universal_module_key(s.module);

@@ -39,7 +39,7 @@ static String serializeChain(const std::vector<Path> &paths)
 void copyChain()
 {
     ImGui::SetClipboardText(serializeChain(channel().paths).c_str());
-    message = "Chain JSON copied";
+    message = "Effect chain copied";
 }
 std::vector<Path> parseChain(const char *text) const
 {
@@ -109,13 +109,13 @@ void pasteChain()
     auto paths = parseChain(text);
     if (paths.empty())
     {
-        message = "Invalid chain JSON";
+        message = "The clipboard holds no effect chain. Copy one with Export JSON first.";
         return;
     }
     auto &c = channel();
     c.paths = std::move(paths);
     c.slot = c.lane = 0;
-    message = "Imported chain";
+    message = "Effect chain pasted";
 }
 
 // Interactive tutorials (app/tutorials/tut_reaudition_mix.cpp): reports real mixing state and shows views or makes

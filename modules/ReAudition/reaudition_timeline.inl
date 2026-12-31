@@ -556,7 +556,7 @@ void timeline()
                     labelAt({l + 6, top + 3}, r - l - 8, 20, layer.name, lightGold);
                 }
                 laneTag({b + 8, top + 2}, p.x + w,
-                        "Fade out " + number(it.fadeOut * 1000, "%.0f ms") + "  fade_out_ms");
+                        "Fade out " + number(it.fadeOut * 1000, "%.0f ms"));
             }
             else if (edge && grouped && !compactLanes && it.fadeOut > 0)
             {
@@ -1012,13 +1012,13 @@ struct Step
     float value, lo, hi;
     bool enabled = true;
 };
-std::vector<Step> steps = {{"Trim silence", "start_ms  end_ms", -60, -96, 0},
-                           {"Normalize", "conversion normalize", -1, -60, 0},
-                           {"Fades", "fade_out_ms", 30, 0, 500},
-                           {"High-pass", "highpass_hz", 40, 20, 24000},
-                           {"Pitch random", "pitch_random_st", 1, 0, 12},
+std::vector<Step> steps = {{"Trim silence", "Start and end", -60, -96, 0},
+                           {"Normalize", "Peak level", -1, -60, 0},
+                           {"Fades", "Fade out", 30, 0, 500},
+                           {"High-pass", "Cuts low sound", 40, 20, 24000},
+                           {"Pitch random", "Random pitch", 1, 0, 12},
                            {"Loudness match", "Baked WAV", -16, -48, 0},
-                           {"Rename", "names", 0, 0, 1}};
+                           {"Rename", "Sound names", 0, 0, 1}};
 int stepKind = 0;
 void applyBatchSteps()
 {
@@ -1094,7 +1094,7 @@ void applyBatchSteps()
                 }
             it.applied = complete;
             if (!complete)
-                notice = "Some steps need decoded audio. Select the affected sound to decode it.";
+                notice = "Some steps need the sound to be loaded first. Select each sound once, then apply again.";
         }
 }
 void batchOps()

@@ -132,15 +132,7 @@ void tutorialSound()
         const auto folder = copy ? source.parent_path() : tut::workspace() / "reaudition" / "out";
         std::error_code error;
         fs::create_directories(folder, error);
-        const auto stem = text(source.stem()) + (copy ? "_copy" : "_bank");
-        for (int i = 1;; ++i)
-        {
-            const auto file = folder / fs::u8path(stem + (i > 1 ? "_" + std::to_string(i) : "") + (copy ? ".json" : ""));
-            if (fs::exists(file, error))
-                continue;
-            destination = text(file);
-            break;
-        }
+        destination = freeDestination(folder, copy);
     }
     if (const char *arg = RSR_TUT_REQUEST("reaudition.sound.edit_clip"); arg && example && !clips.empty())
     {

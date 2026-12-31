@@ -62,7 +62,7 @@ bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
             if ((key == "play_event" || key == "environment" || key == "soundscape_name" || key == "soundscape" ||
                  key == "targetname") &&
                 value.size() > 63)
-                ImGui::TextWrapped("The client keeps only 63 bytes of %s.", key.c_str());
+                ImGui::TextWrapped("%s is too long: the game reads the first 63 characters. Use a shorter name.", key.c_str());
         if (ImGui::TreeNode("Listener preview"))
         {
             ImGui::TextWrapped(
@@ -145,7 +145,7 @@ bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
         ImGui::Button("Use selected Miles event as loop"))
         p.draft.loop = s.bank->assets[s.event_index].name;
     ImGui::TextWrapped(
-        "Saving updates the project. Renames update placed points. Compile writes a map script and leaves the stock manifest intact. Use names unique across installed scripts.");
+        "Saving updates the project. Renames update placed points. Compile writes a script for this map; the game's own list stays as it is. Use a name no other soundscape has.");
     const bool exists = !p.original.empty();
     const bool conflict = std::any_of(p.stock.begin(), p.stock.end(),
                                       [&](const auto &name) { return lower(name) == lower(p.draft.name); });

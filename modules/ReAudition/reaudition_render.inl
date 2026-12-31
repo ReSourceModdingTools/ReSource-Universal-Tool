@@ -529,7 +529,7 @@ void startPreview(float from)
                      auditionGain(from, range ? markOut : processed.length)))
     {
         running = false;
-        notice = "Cannot play selection. Check the range and audio device.";
+        notice = "Cannot play the selection. Check that it is not empty and that a sound output is connected.";
     }
 }
 float masterLevels[2]{}, routeLevels[2]{};

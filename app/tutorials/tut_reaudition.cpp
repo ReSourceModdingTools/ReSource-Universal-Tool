@@ -230,8 +230,9 @@ RSR_TUTORIAL("reaudition.sound.start", "reaudition", "Start here: sounds, events
         .on_state(RS("drawer_project"))
         .press(RS("top.project"));
     t.step("Choose the file to open",
-           "This field takes the path of a file, which is its full location on your computer. You can also drag a file "
-           "from Windows onto ReAudition. Filling in the field does not open the file yet.")
+           "This field takes the path of a file, which is its full location on your computer. Browse beside it lets you "
+           "choose a file and opens it at once. You can also drag a file from Windows onto ReAudition. Filling in the "
+           "field does not open the file yet.")
         .open(RS("show_drawer"), "project")
         .target(RS("drawer.path"))
         .action("Copy the path below and paste it into the field.")
@@ -918,14 +919,15 @@ RSR_TUTORIAL("reaudition.sound.export", "reaudition", "Save and generate a bank"
         .press(RS("top.banks"));
     event_step(t, "Where the result goes",
                "This field names the result. For Save copy, it is a new JSON file beside the project. For Compile "
-               "bank, it is a new folder. The tutorial has filled in a file name inside its own folder.")
+               "bank, it is a new folder. Leave it empty and ReAudition picks a free name beside the project. The tutorial "
+               "has filled in a file name inside its own folder.")
         .open(RS("show_drawer"), "banks")
         .open(RS("example_output"), "copy")
         .target(RS("drawer.destination"))
         .missing("The field is in the Banks panel.");
     event_step(t, "Save copy",
-               "Save copy writes the project to the new file and refuses a name that is already in use. It saves the "
-               "project as you opened it, without the clip edits you made in ReAudition.")
+               "Save copy writes the project to the new file. If the name is already in use, it picks the next free one. It "
+               "saves the project as you opened it, without the clip edits you made in ReAudition.")
         .open(RS("show_drawer"), "banks")
         .open(RS("example_output"), "copy")
         .target(RS("drawer.save_copy"))
@@ -940,8 +942,8 @@ RSR_TUTORIAL("reaudition.sound.export", "reaudition", "Save and generate a bank"
         .target(RS("drawer.validate"))
         .missing("Validate is beside the field in the Banks panel.");
     event_step(t, "Compile bank",
-               "Compile bank creates the folder named in the field and writes the bank there. It refuses a folder that "
-               "already exists. It also needs the files of a game that uses Miles. Nothing is put into the game "
+               "Compile bank creates the folder named in the field and writes the bank there. If the folder "
+               "already exists, it picks the next free name. It also needs the files of a game that uses Miles. Nothing is put into the game "
                "folder unless you name a folder inside it.")
         .open(RS("show_drawer"), "banks")
         .open(RS("example_output"), "bank")
@@ -949,8 +951,8 @@ RSR_TUTORIAL("reaudition.sound.export", "reaudition", "Save and generate a bank"
         .focus(RS("drawer.destination"))
         .missing("Compile bank is the last button beside the field in the Banks panel.");
     event_step(t, "Generate bank",
-               "Generate bank opens the Banks panel. If the field already holds a name, it also starts building the "
-               "bank at once, just like Compile bank. Ctrl+B does the same, so check the field first.")
+               "Generate bank opens the Banks panel and starts building the bank at once, just like Compile bank. Ctrl+B "
+               "does the same. The message at the top says where the bank is when it is done.")
         .open(RS("example_output"), "bank")
         .target(RS("top.generate"))
         .missing("Generate bank is the gold button at the right of the top bar.");

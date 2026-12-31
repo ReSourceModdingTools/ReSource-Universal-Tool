@@ -34,17 +34,12 @@ bool set_once(State &s, ObjectId id, const std::vector<std::pair<std::string, st
 }
 std::filesystem::path choose(bool save)
 {
-    wchar_t path[32768]{};
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.lpstrFile = path;
-    dialog.nMaxFile = 32768;
-    dialog.lpstrFilter = save ? L"Color table (*.cube)\0*.cube\0Season 3 color correction (*.raw_hdr)\0*.raw_hdr\0"
-                                L"TF|2 color correction (*.raw)\0*.raw\0\0"
-                              : L"Color corrections (*.raw_hdr;*.raw;*.cube)\0*.raw_hdr;*.raw;*.cube\0\0";
-    dialog.lpstrDefExt = save ? L"cube" : nullptr;
-    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)) ? std::filesystem::path(path)
-                                                                          : std::filesystem::path{};
+    return rsr::dialogs::choose_one(
+        {.types = save ? L"Color table (*.cube)\0*.cube\0Season 3 color correction (*.raw_hdr)\0*.raw_hdr\0"
+                         L"TF|2 color correction (*.raw)\0*.raw\0"
+                       : L"Color corrections (*.raw_hdr;*.raw;*.cube)\0*.raw_hdr;*.raw;*.cube\0",
+         .extension = save ? L"cube" : nullptr,
+         .save = save});
 }
 Bytes loose(const std::string &route)
 {

@@ -181,7 +181,7 @@ Choose where a script shows the widget.
 5. **Things in front of the widget.** Tick Preview depth cut. In the world, a wall can stand in front of your widget. "Preview depth cut" simulates this. "Depth from surface origin" then appears and sets how far away the cut is. Both affect only the preview and do not change the widget.
 6. **Compare with the game.** "Compare with the running game" asks a running game to draw the widget in the world and shows the picture here. Use it to check the preview against the real result. It needs a running game and a widget from it.
 7. **Place it on a sphere.** Choose World sphere in Placement. "World sphere" bends the widget around part of a sphere. "Radius" is the size of the sphere. A larger radius gives a flatter widget.
-8. **How far it wraps.** Change an arc and look at the preview. "Horizontal arc (degrees)" and "Vertical arc (degrees)" set how far the widget reaches around the sphere. 360 is all the way around. "Subdivision (degrees)" is the size of each flat piece that makes up the curve. Smaller pieces look rounder.
+8. **How far it wraps.** Change an arc and look at the preview. "Horizontal arc (degrees)" and "Vertical arc (degrees)" set how far the widget reaches around the sphere. 360 is all the way around. "Detail (degrees per step)" is the size of each flat piece that makes up the curve. Smaller pieces look rounder.
 9. **Put it inside another widget.** Choose Nested widget in Placement. "Nested widget" shows this widget inside a larger one. "Parent argument name" is the name of the argument in the larger widget that receives it. The preview shows only the inner widget, before the larger one positions it.
 10. **Put it in a sentence.** Choose Embedded text in Placement. "Embedded text" puts the widget in a line of text, like a button picture in a hint. "Preview text before" and "Preview text after" show how the widget looks between words. They affect only the preview.
 11. **The name in the sentence.** "Text substitution name" is the word a script uses to mark the widget's place in the sentence. The tool starts with the name of your widget.
@@ -294,7 +294,7 @@ Turn 1 number into another with a curve, and shape it key by key.
 Look at the bytes of a widget and compare 2 widgets.
 
 1. **What a relocation is.** Turn on Show every part, then click Relocations. A game file is divided into blocks called pages. A relocation is a link that says "the data for this place is over there". You cannot edit relocations here. The tool writes them again when it builds the widget.
-2. **Read a link.** "Source page" and "Source offset" say where the link is stored. "Target page" and "Target offset" say where it points. "No records in this project." means the widget has no links.
+2. **Read a link.** "Source page" and "Source offset" say where the link is stored. "Target page" and "Target offset" say where it points. "This RUI has none." means the widget has no links.
 3. **Open a data block.** "Raw sections" lists the data blocks of the widget with their sizes. All files are made of bytes, and each byte is a number from 0 to 255. Click a block to see its bytes.
 4. **Raw sections.** Read the bytes
 5. **What raw data is useful for.** If 2 versions of a widget behave differently, open the same block in both and look for bytes that changed. An offset from "Styles" or "Render jobs" tells you which byte to look at.

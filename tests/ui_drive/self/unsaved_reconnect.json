@@ -1,5 +1,5 @@
 {
-  "about": "ReConnect: closing with new prompts, New and Open over them. Cancel and a cancelled file dialog keep them, Yes writes them, No drops them",
+  "about": "ReConnect: closing with new prompts, New and Open over them. Keep editing and a cancelled file dialog keep them, Save writes them, Discard drops them",
   "size": [1600, 900],
   "steps": [
     {"module": "ReInterface"},
@@ -12,11 +12,11 @@
     {"type": {"into": {"id": "reconnect.map_name"}, "text": "mp_kept", "enter": true}},
     {"wait": {"text": "unsaved"}},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReConnect"}},
+    {"answer": {"button": "Keep editing", "title": "ReInterface"}},
     {"wait": 0.5},
     {"expect": {"module": "ReInterface"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReConnect"}},
+    {"answer": {"button": "Save", "title": "ReInterface"}},
     {"answer": {"cancel": true}},
     {"wait": 0.5},
     {"expect": {"value": {"of": {"id": "reconnect.map_name"}, "is": "mp_kept"}}},
@@ -50,7 +50,7 @@
     {"expect": {"value": {"of": {"id": "reconnect.map_name"}, "is": "mp_kept"}}},
     {"type": {"into": {"id": "reconnect.map_name"}, "text": "mp_second", "enter": true}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReConnect"}},
+    {"answer": {"button": "Save", "title": "ReInterface"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/kept.rutinteract.json", "contains": "mp_second"}},
     {"open": true},
@@ -64,7 +64,7 @@
     {"wait": 1},
     {"type": {"into": {"id": "reconnect.map_name"}, "text": "mp_dropped", "enter": true}},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReConnect"}},
+    {"answer": {"button": "Discard", "title": "ReInterface"}},
     {"wait": {"closed": true}},
     {"expect": {"file": "${out}/kept.rutinteract.json", "contains": "mp_second"}}
   ]

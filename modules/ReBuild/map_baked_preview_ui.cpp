@@ -34,14 +34,7 @@ struct Id
 };
 std::filesystem::path browse()
 {
-    wchar_t path[32768]{};
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.lpstrFile = path;
-    dialog.nMaxFile = 32768;
-    dialog.lpstrFilter = L"Compiled baked Apex BSP (*.bsp)\0*.bsp\0\0";
-    dialog.lpstrDefExt = L"bsp";
-    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-    return rsr::dialogs::open_file(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
+    return rsr::dialogs::choose_one({.types = L"Compiled baked Apex BSP (*.bsp)\0*.bsp\0"});
 }
 void check(HRESULT value, const char *why)
 {

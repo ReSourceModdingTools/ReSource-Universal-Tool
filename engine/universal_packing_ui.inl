@@ -497,77 +497,14 @@ void appearance()
 std::vector<std::string> pick(bool folder = false, bool save = false, bool multiple = false,
                               const wchar_t *extension = nullptr)
 {
+    const std::wstring types = extension ? std::wstring(extension) + L'\0' + extension + L'\0' : std::wstring();
     std::vector<std::string> result;
-    IFileDialog *dialog = nullptr;
-    HRESULT hr = save ? rsr::dialogs::create_save(&dialog)
-                      : rsr::dialogs::create_open(&dialog);
-    if (FAILED(hr))
-        return result;
-    DWORD flags;
-    dialog->GetOptions(&flags);
-    flags |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR;
-    if (folder)
-        flags |= FOS_PICKFOLDERS;
-    else if (!save)
-        flags |= FOS_FILEMUSTEXIST;
-    if (multiple)
-        flags |= FOS_ALLOWMULTISELECT;
-    if (save)
-        flags |= FOS_OVERWRITEPROMPT;
-    dialog->SetOptions(flags);
-    if (extension)
-    {
-        COMDLG_FILTERSPEC filter{extension, extension};
-        dialog->SetFileTypes(1, &filter);
-        if (save)
-            dialog->SetDefaultExtension(L"json");
-    }
-    if (SUCCEEDED(dialog->Show(nullptr)))
-    {
-        if (multiple && !save)
-        {
-            IFileOpenDialog *open = nullptr;
-            dialog->QueryInterface(IID_PPV_ARGS(&open));
-            IShellItemArray *items = nullptr;
-            if (open && SUCCEEDED(open->GetResults(&items)))
-            {
-                DWORD count;
-                items->GetCount(&count);
-                for (DWORD i = 0; i < count; ++i)
-                {
-                    IShellItem *item = nullptr;
-                    PWSTR p = nullptr;
-                    if (SUCCEEDED(items->GetItemAt(i, &item)))
-                    {
-                        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)))
-                        {
-                            result.push_back(utf8(p));
-                            CoTaskMemFree(p);
-                        }
-                        item->Release();
-                    }
-                }
-                items->Release();
-            }
-            if (open)
-                open->Release();
-        }
-        else
-        {
-            IShellItem *item = nullptr;
-            PWSTR p = nullptr;
-            if (SUCCEEDED(dialog->GetResult(&item)))
-            {
-                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)))
-                {
-                    result.push_back(utf8(p));
-                    CoTaskMemFree(p);
-                }
-                item->Release();
-            }
-        }
-    }
-    dialog->Release();
+    for (const auto &path : rsr::dialogs::choose({.types = extension ? types.c_str() : nullptr,
+                                                  .extension = extension && save ? L"json" : nullptr,
+                                                  .folder = folder,
+                                                  .save = save,
+                                                  .multiple = multiple}))
+        result.push_back(utf8(path.wstring()));
     return result;
 }
 std::wstring pythonCommand()

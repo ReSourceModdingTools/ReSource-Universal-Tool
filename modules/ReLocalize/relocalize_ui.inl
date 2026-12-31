@@ -2633,9 +2633,9 @@ bool confirm_close(HWND owner)
     std::string named;
     for (const auto &lang : open)
         named += (named.empty() ? "" : ", ") + lang;
-    const int answer = rsr::dialogs::message(owner,
+    const int answer = rsr::dialogs::ask_unsaved(owner,
                                              (L"The texts have unsaved changes: " + wide(named) + L". Save them first?").c_str(),
-                                             L"ReLocalize", MB_YESNOCANCEL | MB_ICONQUESTION);
+                                             L"ReLocalize");
     if (answer == IDNO)
         return true;
     if (answer == IDYES)

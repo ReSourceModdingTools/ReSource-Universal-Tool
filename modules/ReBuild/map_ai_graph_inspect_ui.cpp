@@ -41,14 +41,7 @@ struct Id
 };
 std::filesystem::path browse()
 {
-    wchar_t path[32768]{};
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.lpstrFile = path;
-    dialog.nMaxFile = 32768;
-    dialog.lpstrFilter = L"AIN57 AI graph (*.ain)\0*.ain\0\0";
-    dialog.lpstrDefExt = L"ain";
-    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-    return rsr::dialogs::open_file(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
+    return rsr::dialogs::choose_one({.types = L"AIN57 AI graph (*.ain)\0*.ain\0"});
 }
 std::size_t count(const AiGraphInspection &graph, const char *name)
 {

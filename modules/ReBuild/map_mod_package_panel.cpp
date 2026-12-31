@@ -57,54 +57,14 @@ void poll(State &s)
 std::vector<std::filesystem::path> map_choose_paths(bool folder, bool multiple, const wchar_t *title,
                                                     const wchar_t *filter_name, const wchar_t *filter)
 {
-    IFileOpenDialog *raw{};
-    if (FAILED(rsr::dialogs::create_open(&raw)))
-        throw Error("Cannot open the file picker");
-    struct Release
-    {
-        IFileOpenDialog *p;
-        ~Release() { p->Release(); }
-    } release{raw};
-    DWORD flags = FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST) |
-                  (multiple ? FOS_ALLOWMULTISELECT : 0);
-    if (FAILED(raw->SetOptions(flags)) || FAILED(raw->SetTitle(title)))
-        throw Error("Cannot open the file picker");
+    std::wstring types;
     if (!folder && filter)
-    {
-        COMDLG_FILTERSPEC spec{filter_name ? filter_name : filter, filter};
-        raw->SetFileTypes(1, &spec);
-    }
-    auto status = raw->Show(static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandleRaw));
-    if (status == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-        return {};
-    if (FAILED(status))
-        throw Error("The file picker closed with an error. Try again");
-    IShellItemArray *items{};
-    if (FAILED(raw->GetResults(&items)))
-        throw Error("Windows did not say which files were chosen. Try again");
-    struct ReleaseItems
-    {
-        IShellItemArray *p;
-        ~ReleaseItems() { p->Release(); }
-    } release_items{items};
-    DWORD count{};
-    if (FAILED(items->GetCount(&count)))
-        throw Error("Windows did not say which files were chosen. Try again");
-    std::vector<std::filesystem::path> output;
-    for (DWORD i = 0; i < count; ++i)
-    {
-        IShellItem *item{};
-        if (FAILED(items->GetItemAt(i, &item)))
-            throw Error("Windows did not say which files were chosen. Try again");
-        PWSTR path{};
-        auto result = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
-        item->Release();
-        if (FAILED(result))
-            throw Error("This item is not a file or folder on a drive. Choose another one");
-        output.emplace_back(path);
-        CoTaskMemFree(path);
-    }
-    return output;
+        types = std::wstring(filter_name ? filter_name : filter) + L'\0' + filter + L'\0';
+    return rsr::dialogs::choose({.title = title,
+                                 .types = types.empty() ? nullptr : types.c_str(),
+                                 .folder = folder,
+                                 .multiple = multiple,
+                                 .owner = static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandleRaw)});
 }
 MapModPackageSettings &map_mod_package_settings()
 {

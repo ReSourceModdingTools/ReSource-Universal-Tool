@@ -2963,25 +2963,12 @@ void model_browser_settings(State &s, ID3D11Device *device)
     ImGui::BeginDisabled(universal_map_packages_pending());
     if (ImGui::Button("Open RPak...", {-1, 0}))
     {
-        std::vector<wchar_t> paths(65536);
-        OPENFILENAMEW dialog{sizeof(dialog)};
-        dialog.lpstrFilter = L"Model packages (*.rpak)\0*.rpak\0\0";
-        dialog.lpstrFile = paths.data();
-        dialog.nMaxFile = DWORD(paths.size());
-        dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_ALLOWMULTISELECT | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-        if (rsr::dialogs::open_file(&dialog))
+        if (const auto chosen = rsr::dialogs::choose({.types = L"Model packages (*.rpak)\0*.rpak\0", .multiple = true});
+            !chosen.empty())
         {
             std::vector<std::string> files;
-            auto root = std::filesystem::path(paths.data());
-            auto *name = paths.data() + wcslen(paths.data()) + 1;
-            if (!*name)
-                files.push_back(path_text(root, false));
-            else
-                while (*name)
-                {
-                    files.push_back(path_text(root / name, false));
-                    name += wcslen(name) + 1;
-                }
+            for (const auto &path : chosen)
+                files.push_back(path_text(path, false));
             universal_add_map_providers(std::move(files));
             pool = false;
         }

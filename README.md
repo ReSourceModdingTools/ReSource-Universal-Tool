@@ -292,7 +292,7 @@ ReSource Graphics Debug and ReSource CPU Debug are built-in plugins that measure
 
 ![Settings](docs/screenshots/settings.png)
 
-Preferences in one searchable page: tool paths, interface and theme, key bindings with presets, decoders (Oodle, Miles), default export formats for textures and models, 3D preview options, Blender and file associations.
+Settings in one searchable page: tool paths, interface and theme, key bindings with presets, decoders (Oodle, Miles), default export formats for textures and models, 3D preview options, Blender and file associations.
 
 ## License
 

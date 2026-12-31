@@ -1811,7 +1811,7 @@ void status_bar(App &a)
     }
     ImGui::End();
 }
-/* ---- Preferences (ui3 3.6): search above the category list, filters across every category ---- */
+/* ---- Settings (ui3 3.6): search above the category list, filters across every category ---- */
 bool contains_text(const char *hay, const char *needle)
 {
     if (!needle[0])

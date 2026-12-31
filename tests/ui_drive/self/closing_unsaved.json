@@ -27,12 +27,12 @@
     {"close": true},
     {"answer": {"button": "Save", "title": "ReShader"}},
     {"answer": {"path": "${out}/shader.json"}},
-    {"answer": {"button": "Cancel", "title": "ReInterface"}},
+    {"answer": {"button": "Keep editing", "title": "ReInterface"}},
     {"wait": {"file": "${out}/shader.json"}},
     {"expect": {"module": "ReInterface"}},
 
     {"close": true},
-    {"answer": {"button": "No", "title": "ReInterface"}},
+    {"answer": {"button": "Discard", "title": "ReInterface"}},
     {"wait": {"closed": true}}
   ]
 }

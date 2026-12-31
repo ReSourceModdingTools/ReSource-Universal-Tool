@@ -1,5 +1,5 @@
 {
-  "about": "Game RUI page of ReInterface: closing with an added picture. Cancel and a cancelled folder dialog keep it, Yes writes it, No drops it, an unchanged project asks nothing",
+  "about": "Game RUI page of ReInterface: closing with an added picture. Keep editing and a cancelled folder dialog keep it, Save writes it, Discard drops it, an unchanged project asks nothing",
   "size": [1600, 900],
   "steps": [
     {"copy": {"from": "${script}/../../../app/tutorials/examples/nativerui", "to": "${out}/n"}},
@@ -27,16 +27,16 @@
     {"answer": {"path": "${out}/n/practice_icon.png"}},
     {"wait": 1},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReInterface"}},
+    {"answer": {"button": "Keep editing", "title": "ReInterface"}},
     {"wait": 0.5},
     {"expect": {"module": "ReInterface"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReInterface"}},
+    {"answer": {"button": "Save", "title": "ReInterface"}},
     {"answer": {"cancel": true}},
     {"wait": 0.5},
     {"expect": {"module": "ReInterface"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReInterface"}},
+    {"answer": {"button": "Save", "title": "ReInterface"}},
     {"answer": {"path": "${out}/saved"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/saved/RUI-practice_control/control.json", "contains": "image_layers"}},
@@ -53,7 +53,7 @@
     {"answer": {"path": "${out}/n/practice_icon.png"}},
     {"wait": 1},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReInterface"}},
+    {"answer": {"button": "Discard", "title": "ReInterface"}},
     {"wait": {"closed": true}}
   ]
 }

@@ -1271,7 +1271,7 @@ RSR_TUTORIAL("repackage.build", "repackage", "Build, log and output",
 
     t.step("If the build does not start",
            "RePackage stops at once when a setting is missing, and the status text tells you which one. \"Enter the "
-           "package name and output folder in Properties.\" means \"Name\" or \"Output\" is empty. \"RePackage.exe is "
+           "package name and choose the output folder in Properties.\" means \"Name\" or \"Output\" is empty. \"RePackage.exe is "
            "missing\" means the program that builds was not found.")
         .target("repackage.package")
         .focus("repackage.panel.right")

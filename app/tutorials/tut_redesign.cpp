@@ -953,7 +953,7 @@ RSR_TUTORIAL("redesign.save", "redesign", "Validate, save and pack into RPAKs",
         .focus("redesign.settings")
         .missing("Press N to show the settings, then click the \"Advanced and log\" tab.");
     t.step("The last result",
-           "\"Last result / selected asset inventory\" under the log shows the full answer from the last job. Click "
+           "\"Last result\" under the log shows the full answer from the last job. Click "
            "the heading to fold or unfold it.")
         .open("redesign.prepare", "design;tab=log")
         .target("redesign.result")

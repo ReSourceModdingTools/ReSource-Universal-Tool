@@ -171,7 +171,7 @@ Check a material, save its project and build the package.
 
 1. **Check first.** Click "Validate" and wait a moment. "Validate" checks names, files, slots and render state without making the project. Use it before every save in the "Material" workflow.
 2. **Read the answer.** The log shows what the check found. A material that passes shows "valid": true. If not, the message names the problem, such as an empty required slot.
-3. **The last result.** "Last result / selected asset inventory" under the log shows the full answer from the last job. Click the heading to fold or unfold it.
+3. **The last result.** "Last result" under the log shows the full answer from the last job. Click the heading to fold or unfold it.
 4. **Open the Material menu.** Click "Material". "Save" in this menu makes the project without an RPAK. Use it when you want to check or edit the files first.
 5. **If the folder exists.** Each save goes into a new folder, which protects your earlier project. When the folder is there already, RUT adds a number to its name. You can also change "Output location" yourself.
 6. **Pack into RPAKs.** "Pack into RPAKs" makes the project and the RPAK. The new RPAK goes in the project's "output" folder. It is not installed in the game for you.

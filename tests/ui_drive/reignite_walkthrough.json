@@ -106,7 +106,7 @@
     {"click": {"id": "reignite.pane.Settings"}, "picture": "small_settings_800"},
     {"expect": {"text_fits": true}, "name": "small_settings 800: text fits"},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReIgnite"}},
+    {"answer": {"button": "Discard", "title": "ReIgnite"}},
     {"wait": {"closed": true}}
   ]
 }

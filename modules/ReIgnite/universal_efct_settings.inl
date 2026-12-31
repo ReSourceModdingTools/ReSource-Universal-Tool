@@ -1539,4 +1539,3 @@ void inspector(const State &st)
     RSR_TUT_TARGET_WINDOW("reignite.properties");
     apply_row_edit(edit);
 }
-

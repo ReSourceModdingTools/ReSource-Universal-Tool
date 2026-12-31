@@ -117,18 +117,14 @@ bool write_file(const std::filesystem::path &target, const std::string &bytes, s
 void file(Panel &p, bool save, std::string &status)
 {
     const bool building = save && p.options.kind == Building;
-    wchar_t path[32768]{};
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.lpstrFile = path;
-    dialog.nMaxFile = 32768;
-    dialog.lpstrFilter = !save      ? L"ReBuild templates (*.rbrush;*.rbuilding)\0*.rbrush;*.rbuilding\0\0"
-                         : building ? L"ReBuild building template (*.rbuilding)\0*.rbuilding\0\0"
-                                    : L"ReBuild brush template (*.rbrush)\0*.rbrush\0\0";
-    dialog.lpstrDefExt = building ? L"rbuilding" : L"rbrush";
-    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)))
+    const std::filesystem::path target = rsr::dialogs::choose_one(
+        {.types = !save      ? L"ReBuild templates (*.rbrush;*.rbuilding)\0*.rbrush;*.rbuilding\0"
+                  : building ? L"ReBuild building template (*.rbuilding)\0*.rbuilding\0"
+                             : L"ReBuild brush template (*.rbrush)\0*.rbrush\0",
+         .extension = building ? L"rbuilding" : L"rbrush",
+         .save = save});
+    if (target.empty())
         return;
-    std::filesystem::path target(path);
     const bool is_building = !_wcsicmp(target.extension().c_str(), L".rbuilding");
     if (save ? is_building != building : !is_building && _wcsicmp(target.extension().c_str(), L".rbrush"))
     {

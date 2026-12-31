@@ -251,7 +251,7 @@ void ensure_builtins()
         Entry e;
         e.id = "app.keyboard_shortcuts";
         e.label = "Keyboard shortcuts";
-        e.group = "Preferences";
+        e.group = "Settings";
         e.keywords = "keybindings hotkeys rebind keys";
         e.kind = Kind::Panel;
         e.icon = Icon::Settings;

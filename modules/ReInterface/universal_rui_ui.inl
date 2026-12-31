@@ -2874,8 +2874,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
     static const auto leaveNative = [](HWND owner) {
         if (!nativeUnsaved())
             return true;
-        const int answer = rsr::dialogs::message(owner, L"The game RUI has unsaved changes. Save them first?", L"ReInterface",
-                                                 MB_YESNOCANCEL | MB_ICONQUESTION);
+        const int answer = rsr::dialogs::ask_unsaved(owner, L"The game RUI has unsaved changes. Save them first?", L"ReInterface");
         return answer == IDYES ? saveNative() : answer == IDNO;
     };
     if (!ruiNativeClose)
@@ -2891,8 +2890,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         ruiWidgetClose = [](HWND owner) {
             if ((!v.dirty && !v.fieldTyped) || (!v.path.empty() && rsr::ui::tutorial::in_workspace(path_utf8(v.path))))
                 return true;
-            const int answer = rsr::dialogs::message(owner, L"The widget has unsaved changes. Save them first?", L"ReInterface",
-                                                     MB_YESNOCANCEL | MB_ICONQUESTION);
+            const int answer = rsr::dialogs::ask_unsaved(owner, L"The widget has unsaved changes. Save them first?", L"ReInterface");
             if (answer == IDNO)
                 return true;
             v.selectTab = 0;

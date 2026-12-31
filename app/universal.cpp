@@ -1680,6 +1680,7 @@ ui::Module page_module(int page)
 bool page_exists(int page)
 {
     return page == HomePage || page == SettingsPage || page_module(page) != ui::Module::Settings;
+}
 /* The Job log shows a job by the module and the operation that started it, as they are named in the window. */
 void name_jobs(const V &catalog)
 {
@@ -3754,7 +3755,7 @@ void universal_settings()
     s.workspace = true;
     s.focus = true;
 }
-/* S3 shell: Window menu page opener (same rules as the ReSource map menu) and the Preferences paths host. */
+/* S3 shell: Window menu page opener (same rules as the ReSource map menu) and the Settings paths host. */
 int universal_module_page(int module)
 {
     return shell_module_page(module);
@@ -4641,7 +4642,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
             home_page(s);
             break;
         case SettingsPage: {
-            /* S3: one searchable Preferences page drawn by the shell (imgui_gui.cpp application_settings).
+            /* S3: one searchable Settings page drawn by the shell (imgui_gui.cpp application_settings).
       Paths (Python, RePackage, animation, rmdl, game folder) and the keymap
       live there; this host hands it the universal settings storage and the save routine. */
             static PreferencePathsHost host;

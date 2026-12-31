@@ -6089,23 +6089,16 @@ void paint_hover(const State &s, const PickResult &hit, ImDrawList *draw, ImVec2
 }
 std::filesystem::path choose_path(bool save, const std::filesystem::path &existing)
 {
-    wchar_t path[32768]{};
-    auto initial = existing.wstring();
-    if (initial.size() < 32768)
-        std::copy(initial.begin(), initial.end(), path);
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.lpstrFile = path;
-    dialog.nMaxFile = 32768;
-    dialog.lpstrFilter = save ? L"ReSource map project (*.rmap)\0*.rmap\0Classic brush map (*.map)\0*.map\0\0"
-                              : L"Map projects and compiled maps\0*.rmap;*.map;*.bsp;*_dir.vpk\0"
-                                L"Compiled map (*.bsp)\0*.bsp\0"
-                                L"Retail map VPK (*.bsp.pak000_*.vpk)\0*.bsp.pak000_*.vpk\0"
-                                L"ReSource map project (*.rmap)\0*.rmap\0"
-                                L"Classic brush map (*.map)\0*.map\0\0";
-    dialog.lpstrDefExt = L"rmap";
-    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)) ? std::filesystem::path(path)
-                                                                          : std::filesystem::path{};
+    return rsr::dialogs::choose_one(
+        {.types = save ? L"ReSource map project (*.rmap)\0*.rmap\0Classic brush map (*.map)\0*.map\0"
+                       : L"Map projects and compiled maps\0*.rmap;*.map;*.bsp;*_dir.vpk\0"
+                         L"Compiled map (*.bsp)\0*.bsp\0"
+                         L"Retail map VPK (*.bsp.pak000_*.vpk)\0*.bsp.pak000_*.vpk\0"
+                         L"ReSource map project (*.rmap)\0*.rmap\0"
+                         L"Classic brush map (*.map)\0*.map\0",
+         .extension = L"rmap",
+         .start = existing,
+         .save = save});
 }
 std::string filename(const std::filesystem::path &p)
 {

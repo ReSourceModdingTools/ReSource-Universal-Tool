@@ -291,11 +291,11 @@ RSR_TUTORIAL("report.start", "report", "Start here", "What RePort does and what 
         .focus("report.panel.props")
         .missing("The facts are at the top of the Asset tab on the right.");
     tile_step(t, "What it depends on",
-              "Many assets need others. A model needs materials, and a material needs pictures. \"DEPENDENCIES\" shows "
+              "Many assets need others. A model needs materials, and a material needs pictures. \"Dependencies\" shows "
               "these links, so nothing is left behind.")
         .open("report.show", "packages/deps")
         .target("report.panel.lower")
-        .missing("DEPENDENCIES is below the preview.");
+        .missing("Dependencies is below the preview.");
     tile_step(t, "Uses and texture",
            "The same tab shows the asset's picture under \"TEXTURE\" and every part it needs under \"USES\". A red "
            "card is a missing part. Click it to locate the file.")
@@ -460,14 +460,14 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
                  "out and still ports the others.")
         .open("report.show", "packages/deps")
         .target("report.panel.lower")
-        .missing("DEPENDENCIES is below the preview.");
+        .missing("Dependencies is below the preview.");
     missing_step(t, "Spot the missing part",
                  "The red chip counts the missing parts. In the picture below it, each missing part has its own box "
                  "with a \"Locate\" button. The full name on the box is the file you need to find.")
         .open("report.show", "packages/deps")
         .target("report.panel.graph")
         .focus("report.panel.lower")
-        .missing("The picture is under DEPENDENCIES, below the preview.");
+        .missing("The picture is under Dependencies, below the preview.");
     missing_step(t, "Graph or strip",
                  "\"Graph\" draws the links as a picture. \"Strip\" shows the same parts as a row of cards, which is "
                  "easier to read when there are many.")
@@ -475,7 +475,7 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
         .target("kit.segment.dep-mode.Strip")
         .focus("report.panel.lower")
         .action("Click Strip.")
-        .missing("Graph and Strip are to the right of the DEPENDENCIES title.")
+        .missing("Graph and Strip are to the right of the Dependencies title.")
         .on_state("report.strip_view")
         .press("kit.segment.dep-mode.Strip");
     missing_step(t, "Locate files or a folder",
@@ -494,7 +494,7 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
         .focus("report.panel.queue")
         .missing("Queue is at the top of the page, next to Add.");
     missing_step(t, "The missing list",
-                 "\"MISSING IN QUEUE\" lists the missing parts of every asset in 1 place. Press L in the queue to "
+                 "\"Missing in the whole queue\" lists the missing parts of every asset in 1 place. Press L in the queue to "
                  "locate files quickly.")
         .open("report.show", "packages/strip")
         .target("report.missing_list")
@@ -526,7 +526,7 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
         .request("report.queue", "complete");
     t.step("When a part is missing during a port",
            "A part can also turn out to be missing while a port runs. The Asset tab then shows "
-           "\"THE LAST PORT MISSED FILES\" with the places RePort looked in. \"Remove assets with missing files\" "
+           "\"The last port missed files\" with the places RePort looked in. \"Remove assets with missing files\" "
            "takes those assets out of the queue. This only happens with real game assets, so it is only explained here.")
         .open("report.show", "packages/asset")
         .target("report.panel.props")
@@ -547,7 +547,7 @@ RSR_TUTORIAL("report.settings", "report", "Choose how things are converted", "Wh
 {
     t.examples("report");
     tile_step(t, "Open the settings",
-              "\"PORT SETTINGS\" apply to every asset in the queue. The default values suit most ports.")
+              "\"Port settings\" apply to every asset in the queue. The default values suit most ports.")
         .open("report.show", "packages/asset")
         .target("kit.proptab.report-props.Port settings")
         .focus("report.panel.props")
@@ -644,13 +644,13 @@ RSR_TUTORIAL("report.first_port", "report", "Port your first asset", "Convert 1 
         .on_state("report.tile_ready")
         .request("report.queue", "picture");
     tile_step(t, "Check the plan",
-              "\"CONVERSION PLAN\" says in 1 line what will happen to each asset. Here it is \"Convert VTF\": the TF|2 "
+              "\"Conversion plan\" says in 1 line what will happen to each asset. Here it is \"Convert VTF\": the TF|2 "
               "picture becomes a DDS file, the texture format that Apex tools use.")
         .open("report.show", "packages/deps")
         .target("report.plan")
         .focus("report.panel.lower")
-        .missing("CONVERSION PLAN is below DEPENDENCIES in the middle. Scroll down there if you cannot see it.");
-    tile_step(t, "Open Output", "\"OUTPUT\" on this tab sets the name and location of the result.")
+        .missing("Conversion plan is below Dependencies in the middle. Scroll down there if you cannot see it.");
+    tile_step(t, "Open Output", "\"Output\" on this tab sets the name and location of the result.")
         .open("report.show", "packages/asset")
         .target("kit.proptab.report-props.Output")
         .focus("report.panel.props")
@@ -767,7 +767,7 @@ RSR_TUTORIAL("report.results", "report", "Read results and errors", "Use History
         .target("report.log.save")
         .focus("report.log.clear")
         .missing("Both are next to the LOG title, below the preview.");
-    tile_step(t, "Close the log", "Close the log to see \"DEPENDENCIES\" again.")
+    tile_step(t, "Close the log", "Close the log to see \"Dependencies\" again.")
         .open("report.show", "packages/log")
         .target("kit.icon_button.close-log")
         .focus("report.panel.lower")
@@ -797,23 +797,23 @@ RSR_TUTORIAL("report.sources", "report", "Search game packages and use ReSearch"
         .open("report.show", "packages/sources")
         .target("report.sources.source")
         .focus("report.panel.props")
-        .missing("SOURCE PACKAGES is at the top of the Sources tab.");
+        .missing("Source packages is at the top of the Sources tab.");
     tile_step(t, "Target packages",
               "Add Apex Season 3 RPAK files here. RePort searches them for Season 3 shaders and materials that match "
               "yours, which is what makes \"Compatible\" materials work well.")
         .open("report.show", "packages/sources")
         .target("report.sources.target")
         .focus("report.panel.props")
-        .missing("TARGET S3 PACKAGES is on the Sources tab, below SOURCE PACKAGES.");
+        .missing("Target Season 3 packages is on the Sources tab, below Source packages.");
     t.step("Add a package",
-           "Click the plus next to \"SOURCE PACKAGES\" to add a package. RUT made a very small VPK for you. A VPK has "
+           "Click the plus next to \"Source packages\" to add a package. RUT made a very small VPK for you. A VPK has "
            "1 index file that ends in _dir.vpk and 1 or more data files. Pick the _dir file.")
         .need("report.tile_ready", "This step needs the practice picture in the queue.")
         .open("report.show", "packages/sources")
         .target("report.sources.source")
         .focus("report.panel.props")
         .action("Click the plus and pick the file below, or click Do it for me.")
-        .missing("SOURCE PACKAGES is at the top of the Sources tab.")
+        .missing("Source packages is at the top of the Sources tab.")
         .path("report/packages/tutorial_client_dir.vpk")
         .on_state("report.source_listed")
         .request("report.set", "source/list");
@@ -824,7 +824,7 @@ RSR_TUTORIAL("report.sources", "report", "Search game packages and use ReSearch"
         .target("report.sources.source")
         .focus("report.panel.props")
         .action("Click tutorial_client_dir.vpk in the list, then Remove selected.")
-        .missing("The list is on the Sources tab, under SOURCE PACKAGES.")
+        .missing("The list is on the Sources tab, under Source packages.")
         .on_state("report.source_removed")
         .request("report.set", "source/remove");
     tile_step(t, "Use assets saved by ReSearch",

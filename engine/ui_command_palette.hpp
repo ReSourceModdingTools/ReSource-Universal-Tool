@@ -32,7 +32,7 @@ struct Entry
 {
     std::string id;       // stable id (recent and pin key); adding the same id replaces the entry
     std::string label;    // short text, searched and shown
-    std::string group;    // where it lives ("ReBuild", "View", "Preferences"), searched as metadata
+    std::string group;    // where it lives ("ReBuild", "View", "Settings"), searched as metadata
     std::string keywords; // extra search words, not shown
     std::string action;   // keybinding action: its shortcut is shown, and run() defaults to keys::trigger(action)
     std::string context;  // "" = always listed; else listed (and ranked first) only while set_context(context) is live

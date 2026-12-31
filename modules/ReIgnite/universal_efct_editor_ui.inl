@@ -363,34 +363,12 @@ bool matches(std::string_view text, std::string_view filter)
 std::vector<fs::path> file_dialog(bool save, const wchar_t *title, const wchar_t *filter, const wchar_t *extension,
                                   bool multiple = false)
 {
-    std::vector<wchar_t> buffer(1 << 16);
-    OPENFILENAMEW o{sizeof(o)};
-    o.hwndOwner = owner_window();
-    o.lpstrTitle = title;
-    o.lpstrFile = buffer.data();
-    o.nMaxFile = DWORD(buffer.size());
-    o.lpstrFilter = filter;
-    o.lpstrDefExt = extension;
-    o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_EXPLORER | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST) |
-              (multiple ? OFN_ALLOWMULTISELECT : 0);
-    if (!(save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)))
-        return {};
-    std::vector<fs::path> out;
-    const wchar_t *p = buffer.data();
-    std::wstring first = p;
-    p += first.size() + 1;
-    if (!multiple || !*p)
-    {
-        out.emplace_back(first);
-        return out;
-    }
-    while (*p)
-    {
-        std::wstring name = p;
-        out.push_back(fs::path(first) / name);
-        p += name.size() + 1;
-    }
-    return out;
+    return rsr::dialogs::choose({.title = title,
+                                 .types = filter,
+                                 .extension = extension,
+                                 .save = save,
+                                 .multiple = multiple,
+                                 .owner = owner_window()});
 }
 
 // ---- document helpers ----------------------------------------------------------------------
@@ -1446,10 +1424,7 @@ void convert_pcf(std::vector<fs::path> paths)
         return;
     const auto folder = workspace_root() / "projects" / "effects";
     const auto name = path_text(paths[0].stem());
-    std::error_code ec;
-    auto out = folder / path_utf8(name);
-    for (int i = 2; fs::exists(out, ec); ++i)
-        out = folder / path_utf8(name + "_" + std::to_string(i));
+    const auto out = path_utf8(free_folder(folder / path_utf8(name)));
     std::vector<std::string> args{"particles", "port", "--out", path_text(out)};
     for (const auto &path : paths)
         args.insert(args.end(), {"--input", path_text(path)});

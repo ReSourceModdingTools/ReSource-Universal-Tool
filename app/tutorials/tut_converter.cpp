@@ -115,7 +115,7 @@ bool make_list(const std::filesystem::path &out, std::string &error)
             assets += (assets.empty() ? "" : ",") + std::string("{\"source\":\"") + source +
                       "\",\"converted\":false,\"output\":\"\"}";
         }
-        // workspace 2 is the Models lane (ModelsPage), as Save manifest... writes it.
+        // workspace 2 is the Models lane (ModelsPage), as Save list... writes it.
         std::ofstream file(out, std::ios::binary | std::ios::trunc);
         file << ("{\"schema\":\"resource-conversion-manifest-v1\",\"workspace\":2,\"assets\":[" + assets + "]}\n");
         file.close();
@@ -320,7 +320,7 @@ RSR_TUTORIAL("converter.start", "converter", "Start here", "What the Converter d
         .missing("Add is at the top of the lane.");
     crate_step(t, "From and to",
                "The left label is the format you start with. The right label is what you will get: \"Apex Season 3\", "
-               "\"RMDL v8\". RMDL is the model format of Apex.")
+               "\"Model\". The model gets the RMDL format of Apex.")
         .open("report.show", "models/essentials")
         .target("converter.badges")
         .focus("converter.panel.stage")
@@ -343,7 +343,7 @@ RSR_TUTORIAL("converter.start", "converter", "Start here", "What the Converter d
         .on_state("converter.tab_options")
         .press("kit.proptab.catalog-props.Options");
     t.step("Back to Essentials",
-           "\"INPUTS AND OUTPUT\" on this tab asks for the 3 things RUT must know: what goes in, what you want out and "
+           "\"Convert\" on this tab asks for the 3 things RUT must know: what goes in, what you want out and "
            "where it goes. Most conversions need only this tab.")
         .open("report.show", "models/options")
         .target("kit.proptab.catalog-props.Essentials")
@@ -445,15 +445,15 @@ RSR_TUTORIAL("converter.list", "converter", "Prepare a list of models", "Add a f
         .focus("converter.prepared.workers")
         .missing("Click the button with the dots, at the right end of the Models title.");
     list_step(t, "The other commands",
-              "\"Clear list\" empties the whole list. \"Convert prepared\" does the same as the button under the list, "
-              "and \"Cancel batch\" stops a running list. None of them deletes your source files.")
+              "\"Clear list\" empties the whole list. \"Convert all\" does the same as the button under the list, "
+              "and \"Stop\" stops a running list. None of them deletes your source files.")
         .open("report.show", "models/essentials")
         .open("converter.prepared.menu")
         .target("converter.prepared.folder")
         .focus("converter.panel.prepared")
         .missing("Click the button with the dots, at the right end of the Models title.");
     list_step(t, "Save the list",
-              "\"Save manifest...\" saves the list, so you can continue later. Drop the saved file here to get the "
+              "\"Save list...\" saves the list, so you can continue later. Drop the saved file here to get the "
               "list back. It remembers where the models are but does not contain the models themselves.")
         .open("report.show", "models/essentials")
         .open("converter.prepared.menu")
@@ -642,12 +642,12 @@ RSR_TUTORIAL("converter.options", "converter", "Options and the command line", "
         .on_state("converter.tab_command")
         .press("kit.proptab.catalog-props.Command line");
     crate_step(t, "Copy the command",
-               "The button next to \"COMMAND LINE\" copies the text. Use it in a script, or send it to someone who is "
+               "The button next to \"Command line\" copies the text. Use it in a script, or send it to someone who is "
                "helping you.")
         .open("report.show", "models/command")
         .target("converter.command")
         .focus("converter.panel.props")
-        .missing("COMMAND LINE is at the top of the Command line tab on the right.");
+        .missing("Command line is at the top of the Command line tab on the right.");
     crate_step(t, "Extra flags",
                "This field adds your own text to the command. Leave it empty unless someone gave you an exact option "
                "to type in.")

@@ -21,23 +21,11 @@ inline SeqMap &seq_map()
 // File picker for every map form ReBuild opens. Empty when the user cancels.
 inline std::string seq_map_pick_file(const std::string &current = {})
 {
-    std::vector<wchar_t> p(32768, 0);
-    if (!current.empty())
-    {
-        auto w = wide(current);
-        std::copy_n(w.c_str(), std::min(w.size(), p.size() - 1), p.data());
-    }
-    OPENFILENAMEW o{};
-    o.lStructSize = sizeof(o);
-    o.hwndOwner = studio_owner_window();
-    o.lpstrFile = p.data();
-    o.nMaxFile = DWORD(p.size());
-    o.lpstrFilter = rsr::map::map_open_filter;
-    o.lpstrTitle = L"Open a map";
-    o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-    if (!rsr::dialogs::open_file(&o))
-        return {};
-    return path_text(fs::path(p.data()), false);
+    const auto path = rsr::dialogs::choose_one({.title = L"Open a map",
+                                                .types = rsr::map::map_open_filter,
+                                                .start = path_utf8(current),
+                                                .owner = studio_owner_window()});
+    return path.empty() ? std::string() : path_text(path, false);
 }
 
 // Starts loading a map in the background (replaces any load in progress). packages: the loaded game files

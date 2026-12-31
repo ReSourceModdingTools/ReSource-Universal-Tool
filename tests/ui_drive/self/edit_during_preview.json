@@ -7,6 +7,6 @@
     {"click": "New widget"},
     {"type": {"into": "Untitled", "text": "my_widget", "enter": true}},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReInterface"}}
+    {"answer": {"button": "Keep editing", "title": "ReInterface"}}
   ]
 }

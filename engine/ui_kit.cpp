@@ -1167,7 +1167,7 @@ const ModuleInfo &module_info(Module module)
         {"ReArmory", "Gameplay", Icon::ReArmory, hex(0xe5484d), "Weapon configurations, mods and stats"},
         {"ReDeploy", "Gameplay", Icon::ReDeploy, hex(0xa8d13a), "Install, order and remove mods and plugins"},
         {"RePlug", "Gameplay", Icon::RePlug, hex(0xff7a1a), "Plugins of the game, in ReDeploy", false},
-        {"Settings", "", Icon::Settings, hex(0xff7a1a), "Preferences and paths"},
+        {"Settings", "", Icon::Settings, hex(0xff7a1a), "Game folders, tools and appearance"},
         {"Unknown", "", Icon::None, hex(0x8b919c), ""}};
     const int i = int(module);
     return table[(i >= 0 && i < kModuleCount) ? i : kModuleCount];

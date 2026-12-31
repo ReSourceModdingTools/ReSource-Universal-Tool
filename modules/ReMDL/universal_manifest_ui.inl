@@ -764,7 +764,7 @@ void conversion_manifest(State &s)
             ImGui::Dummy({0, m.space_s});
             brand_section("RESULTS OF THE LIST");
             auto &output = s.values["manifest/output/" + std::to_string(s.page)];
-            ui::prop_label("Folder");
+            ui::prop_label("Save all to");
             ImGui::SetNextItemWidth(260 * m.scale);
             ImGui::InputTextWithHint("##batch-output", "projects/converted", &output);
             RSR_TUT_TARGET("converter.prepared.folder");
@@ -778,7 +778,7 @@ void conversion_manifest(State &s)
             auto &workers = s.values["manifest/workers"];
             if (workers.empty())
                 workers = "auto";
-            ui::prop_label("CPU workers");
+            ui::prop_label("At a time");
             ImGui::SetNextItemWidth(120 * m.scale);
             ImGui::InputText("##workers", &workers);
             RSR_TUT_TARGET("converter.prepared.workers");
@@ -886,8 +886,8 @@ void conversion_manifest(State &s)
     RSR_TUT_TARGET("converter.prepared.drop");
     if (ImGui::IsItemClicked() && !busy)
         prepared_add_files(s);
-    /* Footer: the one primary action (Cancel batch while running).
-       Batch output and CPU workers sit in the batch menu. */
+    /* Footer: the one primary action (Stop while running).
+       "Save all to" and "At a time" sit in the batch menu. */
     ImGui::Dummy({0, m.space_xs});
     if (busy)
     {

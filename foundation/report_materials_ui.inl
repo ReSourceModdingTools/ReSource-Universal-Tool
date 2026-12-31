@@ -420,11 +420,7 @@ fs::path rml_output_root()
 /* A new folder of its own below RUT's materials folder, for a run without a chosen output. */
 std::string rml_new_output(const std::string &name)
 {
-    std::error_code ec;
-    auto folder = rml_output_root() / path_utf8(name);
-    for (int n = 2; fs::exists(folder, ec); ++n)
-        folder = rml_output_root() / path_utf8(name + "_" + std::to_string(n));
-    return path_text(folder, false);
+    return free_folder(rml_output_root() / path_utf8(name));
 }
 void rml_convert(State &s, ReportMaterialsLane &l, int convert)
 {

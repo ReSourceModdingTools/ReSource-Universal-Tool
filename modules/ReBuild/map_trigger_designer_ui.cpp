@@ -330,37 +330,20 @@ TriggerDesignerAction draw_map_trigger_designer(MapTriggerDesignerState &state, 
 }
 namespace
 {
-std::filesystem::path draft_dialog(bool save, const std::filesystem::path &existing, std::string &error)
+std::filesystem::path draft_dialog(bool save, const std::filesystem::path &existing)
 {
-    std::array<wchar_t, 32768> path{};
-    auto initial = existing.wstring();
-    if (initial.size() < path.size())
-        std::copy(initial.begin(), initial.end(), path.begin());
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.hwndOwner = GetActiveWindow();
-    dialog.lpstrFile = path.data();
-    dialog.nMaxFile = DWORD(path.size());
-    dialog.lpstrTitle = save ? L"Save trigger template" : L"Open trigger template";
-    dialog.lpstrFilter = L"Trigger template (*.rtrigger)\0*.rtrigger\0\0";
-    dialog.lpstrDefExt = L"rtrigger";
-    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog))
-        return std::filesystem::path(path.data());
-    auto code = CommDlgExtendedError();
-    if (code)
-        error = "Draft file dialog failed (Windows error " + std::to_string(code) + ")";
-    return {};
+    return rsr::dialogs::choose_one({.title = save ? L"Save trigger template" : L"Open trigger template",
+                                     .types = L"Trigger template (*.rtrigger)\0*.rtrigger\0",
+                                     .extension = L"rtrigger",
+                                     .start = existing,
+                                     .save = save});
 }
 void open_draft(MapTriggerDesignerState &state)
 {
     std::string error;
-    auto path = draft_dialog(false, {}, error);
+    auto path = draft_dialog(false, {});
     if (path.empty())
-    {
-        if (!error.empty())
-            state.status = error;
         return;
-    }
     TriggerDraft next;
     if (!read_trigger_draft_file(path, next, error))
     {
@@ -507,7 +490,7 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
     if (action == TriggerDesignerAction::SaveDraft)
     {
         std::string error;
-        auto path = draft_dialog(true, state.draft_path, error);
+        auto path = draft_dialog(true, state.draft_path);
         if (!path.empty())
         {
             if (write_trigger_draft_file(path, state.draft, error))
@@ -519,8 +502,6 @@ TriggerDesignerAction draw_map_trigger_designer_panel(MapTriggerDesignerState &s
             else
                 state.status = "Save failed: " + error;
         }
-        else if (!error.empty())
-            state.status = error;
     }
     else if (action == TriggerDesignerAction::LoadDraft)
     {

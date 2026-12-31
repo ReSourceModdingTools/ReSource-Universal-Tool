@@ -2080,13 +2080,7 @@ void ueng_tutorial(State &s, ReEngineerUi &v)
             else if (key == "do" && !project_busy(s))
                 project_ui_action(s, [&] { value == "search" ? ueng_search(s, v) : ueng_xrefs(s, v); });
             else if (key == "newoutput")
-            {
-                std::error_code ec;
-                auto out = folder / path_utf8(value);
-                for (int n = 2; fs::exists(out, ec); ++n)
-                    out = folder / path_utf8(value + "_" + std::to_string(n));
-                s.values["native/output"] = path_text(out, false);
-            }
+                s.values["native/output"] = free_folder(folder / path_utf8(value));
         }
         v.polled = -10;
         look.checked = -10;

@@ -449,7 +449,7 @@ def _export_project(request, design, compose, shaderset, work, report, default_p
     if request.get('pack'):
         packer = request.get('repak') or default_packer
         if not packer:
-            raise ValueError('RePackage was not found. Set its path in Preferences, Paths, then pack again.')
+            raise ValueError('RePackage was not found. Set its path in Settings, then pack again.')
         pack_project(Path(manifest), Path(packer))
         rpaks = sorted(Path(manifest).parent.rglob('*.rpak'))
         report['rpak'] = str(rpaks[-1]) if rpaks else None

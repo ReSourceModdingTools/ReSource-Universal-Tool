@@ -326,7 +326,7 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .request("nativerui.set_placement", "sphere");
     placement_step(t, "How far it wraps",
                       "\"Horizontal arc (degrees)\" and \"Vertical arc (degrees)\" set how far the widget reaches "
-                      "around the sphere. 360 is all the way around. \"Subdivision (degrees)\" is the size of each "
+                      "around the sphere. 360 is all the way around. \"Detail (degrees per step)\" is the size of each "
                       "flat piece that makes up the curve. Smaller pieces look rounder.")
         .target("nativerui.place.horizontal_arc")
         .focus("nativerui.place.vertical_arc")
@@ -1114,7 +1114,7 @@ RSR_TUTORIAL("nativerui.data", "nativerui", "Relocations and raw data",
         .press("nativerui.part.Relocations");
     part_step(t, "Relocations", "Read a link",
                  "\"Source page\" and \"Source offset\" say where the link is stored. \"Target page\" and \"Target "
-                 "offset\" say where it points. \"No records in this project.\" means the widget has no links.")
+                 "offset\" say where it points. \"This RUI has none.\" means the widget has no links.")
         .target("nativerui.part_panel")
         .missing("Click Relocations in the parts list on the left. The table is on the right.");
     part_step(t, "Raw sections", "Open a data block",

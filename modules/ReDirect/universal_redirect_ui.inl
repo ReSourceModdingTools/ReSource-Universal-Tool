@@ -1021,21 +1021,12 @@ void set_doc(Ui &u, J &&d, const std::string &path, bool dirty)
 // ---------------------------------------------------------------- file commands
 std::string file_dialog(bool save, const std::string &current = {})
 {
-    std::vector<wchar_t> p(32768, 0);
-    if (!current.empty())
-    {
-        auto w = wide(current);
-        std::copy_n(w.c_str(), std::min(w.size(), p.size() - 1), p.data());
-    }
-    OPENFILENAMEW o{};
-    o.lStructSize = sizeof(o);
-    o.lpstrFile = p.data();
-    o.nMaxFile = DWORD(p.size());
-    o.lpstrFilter = L"ReDirect scene (*.rutseq.json)\0*.rutseq.json\0All files\0*.*\0\0";
-    o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)))
+    const auto chosen = dialogs::choose_one({.types = L"ReDirect scene (*.rutseq.json)\0*.rutseq.json\0All files\0*.*\0",
+                                             .start = path_utf8(current),
+                                             .save = save});
+    if (chosen.empty())
         return {};
-    auto path = path_text(fs::path(p.data()), false);
+    auto path = path_text(chosen, false);
     if (save && !path.ends_with(".rutseq.json"))
     {
         if (path.ends_with(".json"))

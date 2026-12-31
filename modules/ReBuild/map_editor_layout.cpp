@@ -813,28 +813,20 @@ bool export_file(const std::filesystem::path &path, std::string_view name, std::
 }
 std::filesystem::path pick_file(bool save, std::string_view suggested)
 {
-    wchar_t buffer[MAX_PATH]{};
+    std::wstring name;
     if (save)
     {
-        std::wstring w;
         for (char c : suggested)
-            w.push_back((c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
-                         c == '>' || c == '|')
-                            ? L'_'
-                            : wchar_t(static_cast<unsigned char>(c)));
-        w += L".json";
-        wcsncpy_s(buffer, w.c_str(), _TRUNCATE);
+            name.push_back((c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
+                            c == '>' || c == '|')
+                               ? L'_'
+                               : wchar_t(static_cast<unsigned char>(c)));
+        name += L".json";
     }
-    OPENFILENAMEW o{};
-    o.lStructSize = sizeof(o);
-    o.hwndOwner = GetActiveWindow();
-    o.lpstrFilter = L"Layout presets (*.json)\0*.json\0All files\0*.*\0";
-    o.lpstrFile = buffer;
-    o.nMaxFile = MAX_PATH;
-    o.lpstrDefExt = L"json";
-    o.Flags = OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)) ? std::filesystem::path(buffer)
-                                                                : std::filesystem::path{};
+    return rsr::dialogs::choose_one({.types = L"Layout presets (*.json)\0*.json\0All files\0*.*\0",
+                                     .extension = L"json",
+                                     .start = name,
+                                     .save = save});
 }
 
 void request_rebuild()

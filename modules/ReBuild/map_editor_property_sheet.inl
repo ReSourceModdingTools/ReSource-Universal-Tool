@@ -671,12 +671,8 @@ bool title(State &s, const Picked &picked, const char *kind, bool fixed)
     else
         head = entity_class_words(only);
     if (!only.empty())
-        if (const auto known = rb_entity_icon_s3(only); !known.icon.empty())
-        {
-            slash = known.slash;
-            if (const auto named = ui::icon_named(known.icon); named != ui::Icon::None)
-                icon = named;
-        }
+        if (const auto known = entity_class_icon(only); known.icon != ui::Icon::None)
+            icon = known.icon, slash = known.slash;
     const auto &t = ui::tok();
     const auto &m = ui::met();
     const float width = ImGui::GetContentRegionAvail().x, line = ImGui::GetTextLineHeight(),

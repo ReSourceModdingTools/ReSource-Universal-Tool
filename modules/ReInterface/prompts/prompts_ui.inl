@@ -377,21 +377,10 @@ void set_doc(Ui &u, J &&d, const std::string &path, bool dirty)
 
 std::string file_dialog(bool save, const wchar_t *filter, const char *ext, const std::string &current = {})
 {
-    std::vector<wchar_t> p(32768, 0);
-    if (!current.empty())
-    {
-        auto w = wide(current);
-        std::copy_n(w.c_str(), std::min(w.size(), p.size() - 1), p.data());
-    }
-    OPENFILENAMEW o{};
-    o.lStructSize = sizeof(o);
-    o.lpstrFile = p.data();
-    o.nMaxFile = DWORD(p.size());
-    o.lpstrFilter = filter;
-    o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)))
+    const auto chosen = rsr::dialogs::choose_one({.types = filter, .start = path_utf8(current), .save = save});
+    if (chosen.empty())
         return {};
-    auto path = path_text(fs::path(p.data()), false);
+    auto path = path_text(chosen, false);
     if (save && ext && !path.ends_with(ext))
     {
         if (path.ends_with(".json"))
@@ -433,8 +422,7 @@ bool confirm_close(HWND owner)
     auto &u = view();
     if (!u.open || !u.dirty || (!u.path.empty() && ui::tutorial::in_workspace(path_utf8(u.path))))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The prompts have unsaved changes. Save them first?", L"ReInterface",
-                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The prompts have unsaved changes. Save them first?", L"ReInterface");
     if (answer == IDNO || (answer == IDYES && save(u, false)))
         return true;
     state().page = ReConnectPage;

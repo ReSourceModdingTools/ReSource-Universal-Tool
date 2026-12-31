@@ -47,17 +47,17 @@ Find the parts an asset needs and add them.
 3. **Graph or strip.** Click Strip. "Graph" draws the links as a picture. "Strip" shows the same parts as a row of cards, which is easier to read when there are many.
 4. **Locate files or a folder.** "Locate files" lets you pick the exact file. "Locate folder" adds a whole folder, which is better when many parts are missing. Whatever you pick joins the queue, and RePort checks again.
 5. **The same in the menu.** "Locate missing files..." and "Locate a folder of missing files..." in the "Queue" menu do the same. The L key is a shortcut for the first one.
-6. **The missing list.** "MISSING IN QUEUE" lists the missing parts of every asset in 1 place. Press L in the queue to locate files quickly.
+6. **The missing list.** "Missing in the whole queue" lists the missing parts of every asset in 1 place. Press L in the queue to locate files quickly.
 7. **Give up on an asset.** Click Queue, then Remove assets with missing files. If you do not have a missing part, remove the asset that needs it. "Remove assets with missing files" removes every asset with a missing part at once. No file is deleted.
 8. **Add the complete folder.** For your own model, drag the whole export folder onto the queue. RePort looks for the parts of a model inside the folder you exported it to. In that folder, the models folder and the materials folder must sit next to each other.
-9. **When a part is missing during a port.** A part can also turn out to be missing while a port runs. The Asset tab then shows "THE LAST PORT MISSED FILES" with the places RePort looked in. "Remove assets with missing files" takes those assets out of the queue.
+9. **When a part is missing during a port.** A part can also turn out to be missing while a port runs. The Asset tab then shows "The last port missed files" with the places RePort looked in. "Remove assets with missing files" takes those assets out of the queue.
 10. **Packages can fill the gaps.** Click the Sources tab. You can also give RePort the game packages your assets came from. During the port, it reads missing materials from them.
 
 ## RePort: choose how things are converted
 
 What each port setting does and when to change it.
 
-1. **Open the settings.** Click the Port settings tab. "PORT SETTINGS" apply to every asset in the queue. The default values suit most ports.
+1. **Open the settings.** Click the Port settings tab. "Port settings" apply to every asset in the queue. The default values suit most ports.
 2. **Target.** This is the game version you port to. "Apex Season 3" is currently the only choice.
 3. **Materials: Compatible or Strict.** Click Strict. A material tells the game how a surface looks, including its colour, shine and bumps. "Compatible" converts what it recognises and tells you where the result is only a close match. "Strict" refuses anything it cannot keep exactly. RePort checks the queue again after the change.
 4. **Back to Compatible.** Click Compatible. Use "Compatible" for your first ports. Use "Strict" when the look must not change at all.
@@ -69,16 +69,14 @@ What each port setting does and when to change it.
 ## RePort: port your first asset
 
 1. **Start clean.** Click Queue, then Clear.
-2. **Check the plan.** "CONVERSION PLAN" says in 1 line what will happen to each asset.
-3. **Open Output.** Click the Output tab. "OUTPUT" on this tab sets the name and location of the result.
+2. **Check the plan.** "Conversion plan" says in 1 line what will happen to each asset.
+3. **Open Output.** Click the Output tab. "Output" on this tab sets the name and location of the result.
 4. **Name the package.** "Package" is the name of your port. Use small letters, digits and underscores, without spaces.
 5. **Choose a folder.** "Folder" is where the finished files are written. Use an empty folder of your own, never the game folder.
-6. **Pack RPAK.** Make sure Pack RPAK is off. The game loads RPAK files, not loose pictures. With "Pack RPAK" on, RePort also builds the RPAK with a tool called RePackage. With it off, you get loose converted files, which you can pack later in the RePackage module.
-7. **Tool paths.** "Tool paths" tells RUT where to find RePackage, which builds RPAK files. RUT brings its own, so a path is only needed to use another one. If RUT says "RePackage not found", set the path here, or click "Open Settings" to set it there.
-8. **Save the paths.** "Save tool paths" inside "Tool paths" stores the paths for next time and checks the queue again.
-9. **Read the button.** The button now says "Port 1 asset". It is no longer grey, because the row is ready and the output is set.
-10. **Press Port.** Press Port 1 asset yourself.
-11. **Look at the result.** Click the History tab. The row now says "Converted". The "History" tab says "Run completed". If it says "Run failed", open the log and read the last lines.
+6. **Pack RPAK.** Make sure Pack RPAK is off. The game loads RPAK files, not loose pictures. With "Pack RPAK" on, RePort also builds the RPAK with a tool called RePackage. With it off, you get loose converted files, which you can pack later in the RePackage module. RUT brings its own RePackage; if it was not found, "Open Settings" shows where to set its path.
+7. **Read the button.** The button now says "Port 1 asset". It is no longer grey, because the row is ready and the package has a name.
+8. **Press Port.** Press Port 1 asset. The port writes new files to the output folder and never changes your picture.
+9. **Look at the result.** Click the History tab. The row now says "Converted". The "History" tab shows the run, and "Open the ported files" opens its folder. If the run failed, open the log and read the last lines.
 
 ## RePort: read results and errors
 
@@ -90,7 +88,7 @@ Use History and the log to find out what went wrong.
 4. **Find the cause.** Read the log from the bottom up. The last error line is usually the real cause. The lines above it show which asset RePort was working on.
 5. **Ask for more detail.** Turn on Detailed log. With "Detailed log" on, the next run writes more detail to the log.
 6. **Save or clear.** "Save..." writes the log to a text file that you can send to someone. "Clear" empties the log on screen. Neither changes your converted files.
-7. **Close the log.** Click the cross. Close the log to see "DEPENDENCIES" again.
+7. **Close the log.** Click the cross. Close the log to see "Dependencies" again.
 
 ## RePort: search game packages and use ReSearch
 
@@ -99,7 +97,7 @@ Let RePort find missing parts in game packages.
 1. **Open Sources.** Click the Sources tab. A game keeps its assets inside large package files. TF|2 uses RPAK and VPK files. VPK is an older kind of package that holds many small files. RePort can search packages for the parts your assets need.
 2. **Source packages.** Add the TF|2 packages your assets came from. Click the plus and pick RPAK or VPK files. RePort only reads them.
 3. **Target packages.** Add Apex Season 3 RPAK files here. RePort searches them for Season 3 shaders and materials that match yours, which is what makes "Compatible" materials work well.
-4. **Add a package.** Click the plus next to "SOURCE PACKAGES" to add a package. A VPK has 1 index file that ends in `_dir.vpk` and 1 or more data files. Pick the `_dir` file.
+4. **Add a package.** Click the plus next to "Source packages" to add a package. A VPK has 1 index file that ends in `_dir.vpk` and 1 or more data files. Pick the `_dir` file.
 5. **Remove a package.** This only removes the entry from the list. The package file stays on your disk.
 6. **Use assets saved by ReSearch.** "RESEARCH" refers to ReSearch, the RUT module that looks inside game packages. An asset you send from ReSearch to RePort arrives in this queue by itself. "Add assets saved by ReSearch..." opens a file that ReSearch saved earlier.
 7. **The same in the menu.** The same command is in the "Add" menu, where it is called "Assets saved by ReSearch...".
@@ -204,8 +202,8 @@ Add a folder, find and remove files, and choose where results go.
 6. **Remove the wrong file.** Right-click a file and choose Remove. Right-click a row and choose "Remove", or select it and press Del. The file stays on your disk.
 7. **Batch actions.** Click the button with the dots. This button opens more commands for the whole list.
 8. **Where the results go.** "Save all to" is where the results of a whole list are written. If it is empty, they go to projects/converted inside RUT. Each model gets its own folder there, so results never mix. "At a time" is how many models convert at the same time, and "auto" is a good choice.
-9. **The other commands.** "Clear list" empties the whole list. "Convert prepared" does the same as the button under the list, and "Cancel batch" stops a running list. None of them deletes your source files.
-10. **Save the list.** "Save manifest..." saves the list, so you can continue later. Drop the saved file here to get the list back. It remembers where the models are but does not contain the models themselves.
+9. **The other commands.** "Clear list" empties the whole list. "Convert all" does the same as the button under the list, and "Stop" stops a running list. None of them deletes your source files.
+10. **Save the list.** "Save list..." saves the list, so you can continue later. Drop the saved file here to get the list back. It remembers where the models are but does not contain the models themselves.
 
 ## Converter: convert 1 model
 
@@ -234,7 +232,7 @@ Change an option, see the effect and undo it.
 5. **Undo it.** Click Off next to Omit physics. Set the option back, and its line disappears from the middle.
 6. **Inspect without converting.** "Inspect" only reads a model and tells you what it contains, such as its materials. It is a good first step with an unknown model.
 7. **The command line.** Click the Command line tab. This tab shows the text command RUT will run. You can also open it with "Show command line" in the "Tools" menu.
-8. **Copy the command.** The button next to "COMMAND LINE" copies the text. Use it in a script, or send it to someone who is helping you.
+8. **Copy the command.** The button next to "Command line" copies the text. Use it in a script, or send it to someone who is helping you.
 9. **Extra flags.** This field adds your own text to the command. Leave it empty unless someone gave you an exact option to type in.
 10. **Back to the start.** Click the Essentials tab.
 

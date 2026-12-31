@@ -700,7 +700,7 @@ void capture_click(App &a, const wchar_t *action);
 int capture_info_tab(const App &a, const std::vector<const char *> &labels);
 // Skin picker shared by the Model and Materials tabs (one skin state: the preview scene's).
 void model_skin_combo(App &a);
-/* ---- S3 shell: notifications, top bar, status bar and the searchable Preferences page ---- */
+/* ---- S3 shell: notifications, top bar, status bar and the searchable Settings page ---- */
 struct ShellState
 {
     int pref_category = 0;

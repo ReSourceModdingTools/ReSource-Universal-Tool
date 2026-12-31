@@ -3,33 +3,11 @@
 // Include inside rsr::universal_internal (universal_porting.cpp); document/result helpers come from universal_internal.hpp.
 // ui3 M2 (RePort D): queue with thumbnails, preview with the source to target diagram, dependency
 // graph with Locate, properties tabs. The S4 thumbnail and inspector headers come from universal.cpp.
-// Common item dialog: returns every selected file with no fixed-size name buffer (the legacy OPENFILENAME
-// buffer silently returned nothing once the joined names of a large selection overflowed it).
 std::vector<std::string> porting_pick_files()
 {
     std::vector<std::string> paths;
-    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(rsr::dialogs::create_open(&dialog)))
-        return paths;
-    DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
-    const COMDLG_FILTERSPEC filter{L"Asset files", L"*.*"};
-    dialog->SetFileTypes(1, &filter);
-    Microsoft::WRL::ComPtr<IShellItemArray> items;
-    DWORD count = 0;
-    if (dialog->Show(nullptr) != S_OK || FAILED(dialog->GetResults(&items)) || FAILED(items->GetCount(&count)))
-        return paths;
-    paths.reserve(count);
-    for (DWORD i = 0; i < count; ++i)
-    {
-        Microsoft::WRL::ComPtr<IShellItem> item;
-        PWSTR raw = nullptr;
-        if (FAILED(items->GetItemAt(i, &item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw)))
-            continue;
-        paths.push_back(path_text(fs::path(raw), false));
-        CoTaskMemFree(raw);
-    }
+    for (const auto &path : rsr::dialogs::choose({.types = L"Asset files\0*.*\0", .multiple = true}))
+        paths.push_back(path_text(path, false));
     return paths;
 }
 

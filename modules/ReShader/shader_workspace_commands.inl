@@ -12,11 +12,7 @@ void shader_from_games(State &s, ShaderWorkspace &w, const char *tool, const std
     const auto folder = pick(true);
     if (folder.empty())
         return;
-    std::error_code ec;
-    fs::path out = path_utf8(folder) / path_utf8(name);
-    for (int i = 2; fs::exists(out, ec); ++i)
-        out = path_utf8(folder) / path_utf8(name + "_" + std::to_string(i));
-    w.gamesOutput = path_text(out, false);
+    w.gamesOutput = free_folder(path_utf8(folder) / path_utf8(name));
     std::vector<std::string> args{tool, "from-games", "--target-game", game, "--output-dir", w.gamesOutput};
     if (const auto it = s.values.find("redeploy/tf2"); it != s.values.end() && !it->second.empty())
         args.insert(args.end(), {"--source-game", it->second}); // the folder chosen in ReDeploy

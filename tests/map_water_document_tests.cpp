@@ -1,7 +1,6 @@
 #include "modules/ReBuild/map_water_document.hpp"
 #include "modules/ReBuild/map_water_compile.hpp"
 #include "formats/map_project_io.hpp"
-#include "modules/ReBuild/map_water_edit_ui.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -348,6 +347,5 @@ void test_map_water_document()
         !inspect_water_volume(excessive, editable, untouched_inspection, error) && !error.empty() &&
             error.find("validation work") == std::string::npos && untouched_inspection.entity == 999,
         "Water inspection did not reject duplicate-ID/degenerate brushes through full structural validation without changing output");
-    test_map_water_edit_ui();
 }
 }

@@ -248,9 +248,9 @@ std::string shader_design_load(ShaderDesigner &d, const std::string &text)
     J doc;
     doc.Parse(text.c_str());
     if (doc.HasParseError() || !doc.IsObject())
-        return "Not a JSON object";
+        return "This is not a ReShader file, or it is damaged. Choose a file saved with File, Save.";
     if (str(doc, "schema") != "resource-shader-design-v1")
-        return "Not a shader design (schema " + str(doc, "schema") + ")";
+        return "This file was not made by ReShader. Choose a file saved with File, Save.";
     ShaderDesigner next;
     next.bottom = d.bottom;
     next.mesh = d.mesh;
@@ -475,6 +475,19 @@ bool shader_design_exportable(const ShaderDesigner &d)
     return shader_design_composed_ok(d) && !d.abiJson.empty() && shader_design_name_valid(d.name) && !d.jobActive;
 }
 
+/* Why the shader cannot be exported yet, or an empty text. */
+const char *shader_design_blocked(const ShaderDesigner &d)
+{
+    return !shader_design_name_valid(d.name)      ? "Give the shader a valid name first"
+           : d.referenceJson.empty()              ? "Start from a game material first"
+           : d.jobActive                          ? "Working. Wait for it to finish"
+           : d.layers.empty()                     ? "Add an effect first"
+           : d.composed && !d.composed->errors.empty() ? "Fix the error shown in Code first"
+           : !d.abiError.empty()                  ? "The game shader could not be read. See Code, Shader details"
+           : !shader_design_exportable(d)         ? "The code is being made. Wait a moment"
+                                                  : "";
+}
+
 /* ---------------------------------------------------------------- worker jobs (shader-native design-reflect/build) */
 void shader_design_start(State &s, ShaderDesigner &d, const char *kind, const char *action, const V &request,
                          const std::string &output)
@@ -605,7 +618,7 @@ void shader_design_poll(State &s, ShaderDesigner &d)
         }
         else
         {
-            d.abiError = "The game shader could not be read. See Code, Shader details.";
+            d.abiError = "The game shader could not be read. The log in Code, Shader details says why. Choose the game material again to retry.";
             d.buildAfterReflect = false;
         }
         return;
@@ -613,7 +626,7 @@ void shader_design_poll(State &s, ShaderDesigner &d)
     d.buildReport = shader_design_find_report(d.jobOutput);
     if (d.buildReport.empty())
     {
-        d.buildError = "The build wrote no report. See Code, Shader details.";
+        d.buildError = "Compiling stopped before it finished. The log in Code, Shader details says why.";
         return;
     }
     J doc;

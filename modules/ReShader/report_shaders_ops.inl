@@ -6,10 +6,10 @@ void shader_load_batch(ShaderWorkspace &w, const fs::path &path)
     d.Parse(read(path).c_str());
     if (d.HasParseError() || !d.IsObject() || str(d, "target") != "apex-s3" || !d.HasMember("jobs") ||
         !d["jobs"].IsArray())
-        throw Error("Choose an apex-s3 batch manifest.");
+        throw Error("This is not a conversion list. Choose a list saved with Save as.");
     for (auto &job : d["jobs"].GetArray())
         if (!job.IsObject())
-            throw Error("Each shader job must be an object.");
+            throw Error("This conversion list is damaged: 1 of its jobs cannot be read.");
     for (auto &job : d["jobs"].GetArray())
         for (auto k : {"source_wrapper", "source_material"})
             if (job.HasMember(k) && job[k].IsString() && !str(job, k).empty())
@@ -128,12 +128,12 @@ void shader_commit_job(ShaderWorkspace &w)
     w.jobError.clear();
     if (!shader_valid_id(w.fields["id"]))
     {
-        w.jobError = "Job ID: a lowercase letter first, then up to 11 letters, digits or underscores.";
+        w.jobError = "Job ID needs a lower case letter first, then up to 11 lower case letters, digits or _.";
         return;
     }
     if (shader_id_taken(w, w.fields["id"], w.job))
     {
-        w.jobError = "Job ID is already used by another job in this batch.";
+        w.jobError = "Another job of this list has this Job ID already. Choose a different one.";
         return;
     }
     J settings;
@@ -141,7 +141,8 @@ void shader_commit_job(ShaderWorkspace &w)
     if (settings.HasParseError() || !settings.IsObject())
     {
         char text[96];
-        std::snprintf(text, sizeof(text), "Settings JSON must be an object (problem near character %zu).",
+        std::snprintf(text, sizeof(text), "Settings JSON has a mistake near character %zu. Leave {} there for no "
+                                          "extra settings.",
                       settings.HasParseError() ? settings.GetErrorOffset() : size_t(0));
         w.jobError = text;
         return;
@@ -190,11 +191,11 @@ void shader_run_batch(State &s, ShaderWorkspace &w, const V &batch, bool single)
     if (w.runPhase)
         throw Error("A conversion is already running. Wait for it to finish.");
     if (!batch.HasMember("jobs") || !batch["jobs"].IsArray() || batch["jobs"].Empty())
-        throw Error("Add a job first: drop a material or shaderset on the jobs shelf.");
+        throw Error("Add a material or shader set first.");
     auto run = w.run;
     if (!single && !shader_valid_id(run))
         throw Error(
-            "Run ID must start with a lowercase letter and use at most 12 lowercase letters, digits or underscores.");
+            "Run ID needs a lower case letter first, then up to 11 lower case letters, digits or _.");
     auto output = single || w.output.empty() ? path_text(rsr::workspace_root() / "projects/shader-runs" / run, false) : w.output;
     std::error_code ec;
     if (single || (w.output.empty() && fs::exists(path_utf8(output), ec)))
@@ -388,7 +389,7 @@ void shader_settle_run(ShaderWorkspace &w)
             r.status = w.runCancelled ? "cancelled" : "failed";
             r.reason = w.runCancelled       ? ""
                        : w.runError.empty()
-                           ? "The converter ended without a result for this job. Open the log for details."
+                           ? "The conversion stopped before this one was done. The log says why."
                            : w.runError;
         }
     }
@@ -435,7 +436,7 @@ void shader_build_views(State &s, ShaderWorkspace &w)
                 v.state = 3;
                 v.tone = ui::Tone::Warn;
                 v.status = "Missing source";
-                v.reason = "Source file not found: " + missing;
+                v.reason = "This file is not there any more: " + missing;
                 v.fix = "Locate source";
                 v.fixKind = 2;
                 ++w.failed;
@@ -473,7 +474,7 @@ void shader_build_views(State &s, ShaderWorkspace &w)
             if (colon != std::string::npos && reason.find(' ') > colon)
                 reason = reason.substr(colon + 2);
             if (reason.empty())
-                reason = "The converter stopped. Open the log for details.";
+                reason = "The conversion stopped. The log says why.";
             v.reason = reason;
             const auto low = lower(reason);
             if (low.find("slot") != std::string::npos)
@@ -524,7 +525,7 @@ void shader_build_views(State &s, ShaderWorkspace &w)
             v.state = 3;
             v.tone = ui::Tone::Warn;
             v.status = "Stopped";
-            v.reason = w.runError.empty() ? "The run ended without a result for this job." : w.runError;
+            v.reason = w.runError.empty() ? "The conversion stopped before this one was done. The log says why." : w.runError;
             v.fix = "Retry";
             v.fixKind = 4;
             ++w.failed;

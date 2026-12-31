@@ -128,7 +128,7 @@ void shader_run_command(State &s, ShaderWorkspace &w)
             break;
         const auto wrapper = str(jobs[w.job], "source_wrapper");
         if (wrapper.empty())
-            throw Error("This job has no source shader set to inspect.");
+            throw Error("This job has no shader set. Choose one, or a material with one, first.");
         shader_value(s, "shader") = wrapper;
     }
         [[fallthrough]];
@@ -340,8 +340,8 @@ void shader_register_palette()
          ui::Icon::Trash, "delete", ReportShadersPage},
         {"reshader.convert-shader", "Convert shader file", "reshader", ui::Module::RePort, ShaderCmd::ConvertShader,
          0, ui::Icon::ReShader, "single shader", ReportShadersPage},
-        {"reshader.inspect", "Inspect shader source contract", "reshader", ui::Module::RePort, ShaderCmd::InspectContract, 0,
-         ui::Icon::Info, "contract reflection", ReportShadersPage},
+        {"reshader.inspect", "Inspect shader file", "reshader", ui::Module::RePort, ShaderCmd::InspectContract, 0,
+         ui::Icon::Info, "source contract reflection", ReportShadersPage},
         {"reshader.open-output", "Open shader output folder", "reshader", ui::Module::RePort, ShaderCmd::OpenOutput, 0,
          ui::Icon::Folder, "results", ReportShadersPage},
         {"reshader.open-report", "Open shader batch report", "reshader", ui::Module::RePort, ShaderCmd::OpenReport, 0,
@@ -362,14 +362,14 @@ void shader_register_palette()
          ui::Icon::Folder, "reference render state"},
         {"redesign.reset", "Reset render state to reference", "redesign", ui::Module::ReDesign,
          ShaderCmd::ResetReference, -1, ui::Icon::Refresh, ""},
-        {"redesign.reflect", "Reflect texture slots from shader", "redesign", ui::Module::ReDesign,
-         ShaderCmd::ReflectSlots, -1, ui::Icon::Texture, "slots"},
+        {"redesign.reflect", "Read the texture slots from the shader", "redesign", ui::Module::ReDesign,
+         ShaderCmd::ReflectSlots, -1, ui::Icon::Texture, "reflect slots"},
         {"redesign.add-slot", "Add texture slot", "redesign", ui::Module::ReDesign, ShaderCmd::AddSlot, -1,
          ui::Icon::Plus, "texture"},
-        {"redesign.load-uber", "Load uber fields", "redesign", ui::Module::ReDesign, ShaderCmd::LoadUber, -1,
-         ui::Icon::Sliders, "buffer reflect"},
-        {"redesign.edit-uber", "Edit in Uber buffer", "redesign", ui::Module::ReDesign, ShaderCmd::EditUber, -1,
-         ui::Icon::Buffers, "buffer"},
+        {"redesign.load-uber", "Load parameters", "redesign", ui::Module::ReDesign, ShaderCmd::LoadUber, -1,
+         ui::Icon::Sliders, "uber buffer reflect fields"},
+        {"redesign.edit-uber", "Edit all parameters", "redesign", ui::Module::ReDesign, ShaderCmd::EditUber, -1,
+         ui::Icon::Buffers, "uber buffer"},
         {"redesign.inspect", "Inspect TF|2 material source", "", ui::Module::RePort,
          ShaderCmd::InspectSource, -1, ui::Icon::Info, "describe", ReportMaterialsPage},
         {"redesign.routes", "Supported material conversions", "", ui::Module::RePort, ShaderCmd::Routes, -1,

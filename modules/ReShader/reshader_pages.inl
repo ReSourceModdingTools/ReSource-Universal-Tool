@@ -265,7 +265,7 @@ const std::vector<ReShaderParamGroup> &reshader_param_groups()
         if (doc.HasParseError() || !doc.IsObject() || str(doc, "schema") != "resource-shader-parameters-v1" ||
             !doc.HasMember("groups") || !doc["groups"].IsArray())
         {
-            state().error = "Not a parameter list: " + path_text(file);
+            state().error = "This is not a parameter list of RUT: " + path_text(file);
             return out;
         }
         for (const auto &g : doc["groups"].GetArray())
@@ -700,8 +700,8 @@ void material_buffer_ui(State &s)
     const int tool = catalog_tool_index(s, "material-buffer");
     if (tool < 0)
     {
-        ui::empty_state("reshader-uber-missing", ui::Icon::Error, "Catalog tool missing",
-                        "catalog.json has no material-buffer tool", nullptr, 0);
+        ui::empty_state("reshader-uber-missing", ui::Icon::Error, "Part of RUT is missing",
+                        "Install RUT again to use the parameters.", nullptr, 0);
         return;
     }
     s.tool = tool;

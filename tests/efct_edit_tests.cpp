@@ -85,8 +85,58 @@ void registration_order(const EfctDefinition &parent_first)
     check(!order_for_registration(after_child, resident) && after_child.elements[1].name == child.name,
           "the shipped order stays when the child is an earlier effect");
 }
+// A file that cannot be read says which element and which value is wrong.
+void refused_json(const EfctDefinition &source)
+{
+    const auto good = to_pack_json(std::span(&source, 1));
+    const auto refused = [&](const std::string &from, const std::string &to, const std::string &reason) {
+        auto bad = good;
+        const auto at = bad.find(from);
+        check(at != std::string::npos, "refused JSON test value");
+        bad.replace(at, from.size(), to);
+        std::string error;
+        try
+        {
+            from_pack_json(bad);
+        }
+        catch (const std::exception &e)
+        {
+            error = e.what();
+        }
+        check(error.find(reason) != std::string::npos, "JSON error does not say '" + reason + "': " + error);
+    };
+    const auto max = "\"maximumParticles\":" + std::to_string(source.elements[0].maximum_particles);
+    refused(max, "\"maximumParticles\":\"many\"", source.elements[0].name + ": Invalid maximumParticles");
+    refused("\"headerHex\":\"", "\"headerHex\":\"0", source.elements[0].name + ": EFCT hex field has an odd number of digits");
+    refused("\"guid\":\"0x", "\"guid\":\"0xzz", "Invalid EFCT guid");
+}
+void damaged_operator(EfctDefinition source)
+{
+    for (auto &e : source.elements)
+        for (auto &group : e.groups)
+            for (auto &op : group)
+            {
+                if (op.payload.empty())
+                    continue;
+                op.payload.resize(op.payload.size() / 2);
+                std::string error;
+                try
+                {
+                    write_rpak(std::span(&source, 1));
+                }
+                catch (const std::exception &x)
+                {
+                    error = x.what();
+                }
+                check(error.find(op.name + ": the operator is damaged and cannot be saved") != std::string::npos,
+                      "an operator that lost data is written: " + error);
+                return;
+            }
+}
 void round_trip(const EfctDefinition &source)
 {
+    damaged_operator(source);
+    refused_json(source);
     const auto back = from_pack_json(to_pack_json(std::span(&source, 1)));
     check(back.size() == 1, "pack JSON effect count");
     same(source, back[0], true, "pack JSON");
@@ -272,6 +322,19 @@ void test_duplicate()
               open[2].name == "rut_selftest/spark_copy2",
           "names of the copies");
     check(!write_rpak(open).empty(), "an effect and its copies pack together");
+    auto twice = open;
+    twice[1].guid = twice[0].guid;
+    std::string error;
+    try
+    {
+        write_rpak(twice);
+    }
+    catch (const std::exception &x)
+    {
+        error = x.what();
+    }
+    check(error.starts_with(open[0].name + " and " + open[1].name + " have the same asset ID"),
+          "2 effects with 1 asset ID: " + error);
     auto &e = open[0].elements;
     e.push_back(duplicate_element(e[1], open));
     e.push_back(duplicate_element(e[1], open));

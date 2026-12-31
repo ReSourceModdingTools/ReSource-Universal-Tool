@@ -187,6 +187,14 @@ class ShippedModels(unittest.TestCase):
                 self.assertIn('"aim"', qc.read_text())
                 self.assertIn('blendwidth 3', qc.read_text())
 
+    def test_a_missing_companion_is_named_first(self):
+        model = self.build()
+        model.with_suffix('.vg').unlink()
+        result = run('decompile', '--out', self.folder / 'again', model)
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(result.stderr.startswith('ReMDL: m.vg is missing. It should be in '), result.stderr)
+        self.assertFalse(list(self.folder.glob('again/**/*.*')))
+
 
 if __name__ == '__main__':
     unittest.main()

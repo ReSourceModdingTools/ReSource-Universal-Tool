@@ -89,6 +89,8 @@
 #include "formats/atlas.hpp"
 #include "modules/ReShader/shader_composer.hpp"
 #include "formats/rpak.hpp"
+#include "formats/staging.hpp"
+#include "formats/studio_model.hpp"
 #include "formats/structured.hpp"
 #include "engine/texture_gpu.hpp"
 #include "formats/vtf_preview.hpp"

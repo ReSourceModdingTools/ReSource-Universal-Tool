@@ -31,7 +31,7 @@ template <std::size_t N> bool contains(const std::array<std::wstring_view, N> &v
     return std::find(values.begin(), values.end(), word) != values.end();
 }
 }
-std::vector<TextSpan> highlight_text(std::wstring_view text)
+std::vector<TextSpan> highlight_text(std::wstring_view text, TextSyntax syntax)
 {
     constexpr std::array<std::wstring_view, 44> keywords = {
         L"if",         L"else",           L"for",         L"foreach",    L"while",    L"do",
@@ -48,11 +48,56 @@ std::vector<TextSpan> highlight_text(std::wstring_view text)
     constexpr std::array<std::wstring_view, 3> literals = {L"true", L"false", L"null"};
     std::vector<TextSpan> output;
     std::size_t at = 0;
+    bool line_start = true; // nothing but spaces and braces stood on this line so far
+    const auto quoted_end = [&](std::size_t p) {
+        for (++p; p < text.size() && text[p] != L'"' && text[p] != L'\n'; ++p)
+            if (text[p] == L'\\' && p + 1 < text.size() && text[p + 1] != L'\n')
+                ++p;
+        return p < text.size() && text[p] == L'"' ? p + 1 : p;
+    };
+    const auto comment_at = [&](std::size_t p) {
+        return text[p] == L'/' && p + 1 < text.size() && (text[p + 1] == L'/' || text[p + 1] == L'*');
+    };
     while (at < text.size())
     {
         const auto begin = at;
         auto kind = TextKind::string;
         bool emit = true;
+        if (syntax == TextSyntax::keyvalues && !comment_at(at))
+        {
+            const auto c = text[at];
+            if (space(c) || c == L'{' || c == L'}')
+            {
+                line_start = c == L'\n' || (line_start && space(c)) || !space(c);
+                ++at;
+                continue;
+            }
+            if (line_start && c != L'#')
+            {
+                line_start = false;
+                if (c == L'"')
+                    at = quoted_end(at);
+                else
+                    while (at < text.size() && !space(text[at]) && text[at] != L'{' && text[at] != L'}' &&
+                           text[at] != L'"' && !comment_at(at))
+                        ++at;
+                // A name with a value is a setting; a name alone opens a block.
+                auto look = at;
+                while (look < text.size() && (text[look] == L' ' || text[look] == L'\t'))
+                    ++look;
+                const bool block = look >= text.size() || text[look] == L'\r' || text[look] == L'\n' ||
+                                   text[look] == L'{' || comment_at(look);
+                output.push_back({begin, at, block ? TextKind::type : TextKind::property});
+                continue;
+            }
+            if (c != L'"' && c != L'#' && !digit(c) && !(c == L'.' && at + 1 < text.size() && digit(text[at + 1])))
+            {
+                while (at < text.size() && !space(text[at]) && text[at] != L'{' && text[at] != L'}' &&
+                       text[at] != L'"' && !comment_at(at))
+                    ++at;
+                continue; // an unquoted value keeps the plain text colour
+            }
+        }
         if (text[at] == L'/' && at + 1 < text.size() && text[at + 1] == L'/')
         {
             kind = TextKind::comment;

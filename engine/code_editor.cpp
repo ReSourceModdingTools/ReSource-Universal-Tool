@@ -22,11 +22,12 @@ std::wstring wide_code(std::string_view s)
     MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), out.data(), n);
     return out;
 }
-void code_cache(CodeCache &c, std::string_view text)
+void code_cache(CodeCache &c, std::string_view text, TextSyntax syntax)
 {
-    if (c.source == text && !c.lines.empty())
+    if (c.source == text && c.syntax == syntax && !c.lines.empty())
         return;
     c.source = text;
+    c.syntax = syntax;
     c.lines = {0};
     for (std::size_t i = 0; i < text.size(); ++i)
         if (text[i] == '\n')
@@ -47,7 +48,7 @@ void code_cache(CodeCache &c, std::string_view text)
             i += n;
         }
         map.push_back(text.size());
-        for (const auto &t : highlight_text(w))
+        for (const auto &t : highlight_text(w, syntax))
         {
             ImU32 rgb = IM_COL32(184, 193, 217, 255);
             switch (t.kind)
@@ -210,7 +211,7 @@ bool code_editor(CodeEditor &e, ImFont *mono, std::string &text, bool editable)
     auto &a = e.assisting;
     const float strip = e.assist ? lineheight + ImGui::GetStyle().FramePadding.y * 2 : 0;
     size.y = std::max(70.f, size.y - strip);
-    code_cache(e.cache, text);
+    code_cache(e.cache, text, e.syntax);
     if (e.reload)
     {
         a.open = false;
@@ -226,6 +227,11 @@ bool code_editor(CodeEditor &e, ImFont *mono, std::string &text, bool editable)
         assist_keys(a);
     if ((e.goto_offset != SIZE_MAX && e.focus) || (a.apply >= 0 && ImGui::GetActiveID() != id))
         ImGui::SetKeyboardFocusHere();
+    // The coloured text goes into this window's draw list, and ImGui draws a child window after its parent. The input's
+    // own background would cover the text whenever nothing was drawn in this window before, so it is drawn here.
+    ImGui::GetWindowDrawList()->AddRectFilled(origin + ImVec2(gutter, 0), origin + ImVec2(gutter, 0) + size,
+                                              ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetStyle().FrameRounding);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
     // Escape would revert everything typed since the field was focused; keep the edits and only leave the field.
     std::string kept;
@@ -236,13 +242,13 @@ bool code_editor(CodeEditor &e, ImFont *mono, std::string &text, bool editable)
                                              ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackAlways |
                                                  (editable ? 0 : ImGuiInputTextFlags_ReadOnly),
                                              code_navigation, &e);
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(2);
     if (escape && text != kept)
     {
         text = std::move(kept);
         changed = false;
     }
-    code_cache(e.cache, text);
+    code_cache(e.cache, text, e.syntax);
     if (e.assist)
     {
         if (changed && editable && !a.applied)

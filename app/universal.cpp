@@ -1881,20 +1881,24 @@ void module_grid_popup(State &s)
                 ImGui::PushID(i);
                 auto *d = ImGui::GetWindowDrawList();
                 const ImVec2 p = ImGui::GetCursorScreenPos();
-                const float w = ImGui::GetContentRegionAvail().x, h = m.row_h + m.space_m, pin_w = m.icon_button;
+                const float w = ImGui::GetContentRegionAvail().x, pin_w = m.icon_button, is = 22 * m.scale,
+                            tx = p.x + m.space_s * 2 + is;
+                // The description wraps before the pin, and the row is as tall as its text.
+                ImFont *font = ImGui::GetFont();
+                const float text_w = std::max(1.f, p.x + w - pin_w - m.space_s - tx),
+                            text_y = m.space_xs + ImGui::GetFontSize() + 1,
+                            h = std::max(m.row_h + m.space_m,
+                                         text_y + m.space_xs +
+                                             font->CalcTextSizeA(m.type_small, FLT_MAX, text_w, info.description).y);
                 const bool open = ImGui::InvisibleButton("##open", {std::max(1.f, w - pin_w), h});
                 RSR_TUT_CONTROL_N("shell.modules.open.", shell_module_brand(mod));
                 const bool hovered = ImGui::IsItemHovered();
                 module_context_menu(s, mod);
                 if (mod == current || hovered)
                     d->AddRectFilled(p, {p.x + w, p.y + h}, mod == current ? t.accent_soft : t.hover, m.radius_m);
-                const float is = 22 * m.scale;
                 ui::draw_module_icon(d, mod, {p.x + m.space_s + is * .5f, p.y + h * .5f}, is, info.color);
-                const float tx = p.x + m.space_s * 2 + is;
-                ImFont *font = ImGui::GetFont();
                 d->AddText(font, ImGui::GetFontSize(), {tx, p.y + m.space_xs}, t.text, info.name);
-                d->AddText(font, m.type_small, {tx, p.y + m.space_xs + ImGui::GetFontSize() + 1}, t.dim,
-                           info.description);
+                d->AddText(font, m.type_small, {tx, p.y + text_y}, t.dim, info.description, nullptr, text_w);
                 ImGui::SetCursorScreenPos({p.x + w - pin_w, p.y + (h - pin_w) * .5f});
                 const bool pinned = shell_pinned(s, mod);
                 if (mod != ui::Module::Settings &&

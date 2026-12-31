@@ -59,6 +59,10 @@ struct ModelLoad
     std::vector<PreviewMatrix> pose; // reference pose from the model's default sequence; empty is the bind pose
     std::shared_ptr<const AnimationClip> poseClip; // that sequence, so first-person arms take the same reference pose
 };
+struct ModelFile
+{
+    std::string file, error;
+};
 struct PoseLoad
 {
     std::vector<PreviewMatrix> pose;
@@ -180,6 +184,8 @@ struct Ui
     skit::AnimList anims;
     bool hasAnims = false;
     std::future<skit::ActorClip> clipJob;
+    std::future<ModelFile> modelFileJob; // the shown package model, written out for ReMDL
+    CodeEditor code;                     // the Weapon script page
     std::vector<std::future<skit::ActorClip>> oldClips;
     std::shared_ptr<const AnimationClip> clip;
     double clipTime = 0;
@@ -989,7 +995,10 @@ void finish(Ui &u, State &s, Job &j, J &d)
         {
             const auto text = text_of(member(u.doc, "text"));
             if (!u.textDirty)
+            {
                 u.text = text;
+                u.code.reload = true;
+            }
             else if (text != u.fileText && text != u.sentText)
                 u.notice = "The weapon file changed while its text was edited here. Saving the text replaces that change";
             u.fileText = text;
@@ -2334,9 +2343,8 @@ void play_anim(Ui &u, int button, const std::vector<size_t> &list)
     u.clipLoop = e.looping;
     u.clipJob = std::async(std::launch::async, skit::load_package_clip, u.model.packs, e.guid, e.name, u.model.model);
 }
-void open_in_remdl(Ui &u, State &s)
+void open_in_remdl(State &s, const std::string &file)
 {
-    const auto file = u.model.file;
     switch_module(s, ui::Module::ReMDL);
     auto *tools = arr(member(s.catalog, "tools"));
     if (!tools || s.tool < 0 || unsigned(s.tool) >= tools->Size())
@@ -2347,6 +2355,67 @@ void open_in_remdl(Ui &u, State &s)
     if (s.action < 0 || unsigned(s.action) >= actions->Size())
         s.action = 0;
     studio_open_path(s, studio_page(), *actions, file);
+}
+/* A model from the game packages, written as loose files ReMDL can open. The same model opened again uses the files
+   already there; files that were changed since are kept, and the model goes into the next free folder. */
+std::future<ModelFile> write_model_file(const ModelLoad &m)
+{
+    return std::async(std::launch::async, [packs = m.packs, guid = m.guid] {
+        ModelFile r;
+        try
+        {
+            for (const auto &p : *packs)
+                for (const auto &a : p.assets)
+                {
+                    if (a.guid != guid || a.type != "mdl_")
+                        continue;
+                    auto files = export_studio_model(*packs, p, a);
+                    const auto model = path_utf8(files.files.at(0).path);
+                    const auto root = rsr::workspace_root() / "models";
+                    for (int copy = 1;; ++copy)
+                    {
+                        auto folder = root / model.stem();
+                        if (copy > 1)
+                            folder += " " + std::to_string(copy);
+                        if (fs::exists(folder))
+                        {
+                            const bool same = std::ranges::all_of(files.files, [&](const OutputFile &f) {
+                                const auto at = folder / path_utf8(f.path);
+                                std::error_code ec;
+                                return fs::is_regular_file(at, ec) && fs::file_size(at, ec) == f.bytes.size() &&
+                                       read_file(at) == f.bytes;
+                            });
+                            if (!same)
+                                continue;
+                        }
+                        else
+                        {
+                            StagedExport out(folder);
+                            out.accept(std::move(files));
+                            out.publish("{\"schema\":\"resource-model-source-v1\"}");
+                        }
+                        r.file = path_text(folder / model, false);
+                        return r;
+                    }
+                }
+            r.error = "The model is not in the loaded game packages";
+        }
+        catch (const std::exception &e)
+        {
+            r.error = std::string("The model could not be written for ReMDL: ") + e.what();
+        }
+        return r;
+    });
+}
+void poll_model_file(Ui &u, State &s)
+{
+    if (!u.modelFileJob.valid() || !ready(u.modelFileJob))
+        return;
+    const auto made = u.modelFileJob.get();
+    if (made.error.empty())
+        open_in_remdl(s, made.file);
+    else
+        u.notice = made.error;
 }
 void poll_viewport(Ui &u)
 {
@@ -2449,6 +2518,7 @@ void viewport(Ui &u, State &s, ImVec2 size)
 {
     ensure_model(u, s);
     poll_viewport(u);
+    poll_model_file(u, s);
     ImGui::BeginChild("##ra-vp", size, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     const ImVec2 mn = ImGui::GetCursorScreenPos(), mx{mn.x + size.x, mn.y + size.y};
     if (!u.scene && u.sceneError.empty())
@@ -2650,10 +2720,16 @@ void viewport(Ui &u, State &s, ImVec2 size)
             tip(u.model.file);
         }
         const bool loose = u.model.model && !u.model.guid && path_exists(path_utf8(u.model.file));
-        if (button(u, "Open in ReMDL", loose))
-            open_in_remdl(u, s);
+        const bool packed = u.model.model && u.model.packs && u.model.guid, writing = u.modelFileJob.valid();
+        if (button(u, writing ? "Opening##remdl" : "Open in ReMDL##remdl", !writing && (loose || packed)))
+        {
+            if (loose)
+                open_in_remdl(s, u.model.file);
+            else
+                u.modelFileJob = write_model_file(u.model);
+        }
         RSR_TUT_TARGET("rearmory.open_remdl");
-        tip(loose ? std::string() : "ReMDL opens model files. This model comes from the game packages");
+        tip(packed ? "Copies the model out of the game packages and opens the copy in ReMDL" : std::string());
         popup_end();
     }
     /* Bottom left: a word about what is shown when it is not what was asked for, and the animations. */
@@ -4261,13 +4337,13 @@ void script_page(Ui &u, State &s, float w, float h)
     head_end();
     if (u.hasDoc)
     {
-        const ImVec2 avail{w, std::max(1.f, o.y + h - ImGui::GetCursorScreenPos().y)};
         FontScope mono(T(u, "mono"));
         ImGui::PushStyleColor(ImGuiCol_FrameBg, C(u, "lower"));
         ImGui::PushStyleColor(ImGuiCol_Text, C(u, "key"));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {L(u, "text_pad_x"), L(u, "text_pad_y")});
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
-        if (ImGui::InputTextMultiline("##text", &u.text, avail, ImGuiInputTextFlags_AllowTabInput))
+        u.code.syntax = TextSyntax::keyvalues;
+        if (code_editor(u.code, ImGui::GetFont(), u.text, true))
             u.textDirty = true;
         RSR_TUT_TARGET("rearmory.text");
         ImGui::PopStyleVar(2);

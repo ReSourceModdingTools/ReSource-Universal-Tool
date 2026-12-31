@@ -94,7 +94,7 @@ void rui_name_field(V &field, std::string_view action, J::AllocatorType &alloc)
         {"validate-batch", "path", "Game package", "The .rpak file with the RUI."},
         {"recompile-batch", "path", "Folder of RUI projects", "Every project in this folder is built."},
         {"bundle", "path", "RUI project or package", "A saved RUI project, or an Apex Season 3 package with a RUI."},
-        {"", "path", "RUI project", "The control.json file of the saved project."},
+        {"", "path", "RUI project", "The saved project. Its file is named control.json."},
         {"", "count", "Number of layers", "Leave empty to count them."},
         {"", "dependency", "Other packages it needs", "They load in this order, before the RUI."},
         {"", "callback", "Code of the RUI (.dll)", "Found beside its package. Choose it only when it is somewhere else."},

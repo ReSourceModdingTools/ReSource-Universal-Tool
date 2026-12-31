@@ -40,10 +40,10 @@ RuiImageLayer load_rui_image(ID3D11Device *device, const fs::path &path)
     try
     {
         if (!device)
-            throw Error("The preview device is unavailable.");
+            throw Error("The graphics card cannot be used for the preview.");
         auto images = load_atlas_images({path});
         if (images.size() != 1)
-            throw Error("Select an image with one 2D plane.");
+            throw Error("This is not a flat picture. Choose another one.");
         const auto &image = images.front();
         result.texture = upload_dds(device, atlas_dds(image.width, image.height, image.rgba, false));
     }
@@ -3622,7 +3622,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             const auto code = process(args, python, &output, nullptr);
             const auto control = folder / "control.json";
             if (code != 0 || !fs::is_regular_file(control))
-                throw Error(output.empty() ? "Worker did not write the requested widget" : output);
+                throw Error(output.empty() ? "The RUI could not be opened, and no reason was given. Try it again." : output);
             return path_text(control, false);
         });
     };
@@ -4418,7 +4418,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             if (v.edit >= 0 && v.edit < int(v.liveMotionErrors.size()) && !v.liveMotionErrors[v.edit].empty())
             {
                 ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(245, 145, 45, 255));
-                ImGui::TextWrapped("Binding error: %s", v.liveMotionErrors[v.edit].c_str());
+                ImGui::TextWrapped("Expression error: %s", v.liveMotionErrors[v.edit].c_str());
                 ImGui::PopStyleColor();
             }
             animationSection();
@@ -4464,12 +4464,12 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                             return char(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c);
                         });
                         if (value != "true" && value != "false")
-                            throw Error("Expected true or false");
+                            throw Error("Choose true or false.");
                     }
                     parsed.Parse(value.c_str());
                     if (parsed.HasParseError() || (kind == "int" && !parsed.IsInt64()) ||
                         (kind == "float" && !parsed.IsNumber()) || (kind == "bool" && !parsed.IsBool()))
-                        throw Error("Invalid " + kind + " value: " + value);
+                        throw Error("\"" + value + "\" is not a " + (kind == "int" ? "whole number." : "number."));
                     V copy;
                     copy.CopyFrom(parsed, allocator);
                     if (object.HasMember(key))
@@ -5090,7 +5090,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             }
             if (RSR_TUT_DO("nativerui.transform_example"))
             {
-                // Reset, then Resize with 1 set of operands: the same groups Add group would make.
+                // Reset, then Resize with 1 set of operands: the same groups Add rule would make.
                 J program;
                 program.Parse(R"([{"opcode":0,"operands":[]},{"opcode":4,"operands":[[0,0,0,0,0]]}])");
                 rui_member(v.nativeProject, "transform_program", alloc).CopyFrom(program, alloc);

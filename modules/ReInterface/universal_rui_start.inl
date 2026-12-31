@@ -180,11 +180,11 @@ inline Sample read_sample(const LocatedAsset &asset, const std::string &values, 
                      "--output", path_text(folder, false), "--stage-cache", "off"},
                     python, &report, nullptr) != 0 ||
             !fs::is_regular_file(control))
-            throw Error(report.empty() ? "the worker did not write the RUI" : report);
+            throw Error(report.empty() ? "no reason was given" : report);
         J project;
         project.Parse(read(control).c_str());
         if (project.HasParseError() || !is_native_rui_project(project))
-            throw Error("the worker did not write a valid RUI");
+            throw Error("the decompiled RUI cannot be read");
         if (!values.empty())
         {
             J arguments(&project.GetAllocator());
@@ -790,7 +790,7 @@ inline Choice stack(ImVec2 o, bool enabled)
     };
     const Way ways[] = {
         {"New widget", ui::Icon::Plus, Choice::NewWidget, 36, 92, "Start an empty widget."},
-        {"Open widget", ui::Icon::Folder, Choice::OpenWidget, 128, 84, "Open a widget or a decompiled game RUI."},
+        {"Open widget", ui::Icon::Folder, Choice::OpenWidget, 128, 84, "Open a saved widget or RUI project."},
         {"Open one from the game", ui::Icon::Cube, Choice::BrowseGame, 212, 84, "Choose a RUI from a game package."}};
     for (const auto &way : ways)
     {
@@ -960,7 +960,7 @@ inline Choice reel(ImVec2 a, ImVec2 b, Pictures &pictures, bool enabled)
          draw_animate},
         {"Watch it live", "Read values from running Apex, and pull the layers apart in 3D.", Choice::WatchGame,
          draw_watch},
-        {"Port TF|2 to Apex", "Convert the layout, bring missing images and bridge its callback.", Choice::Tools,
+        {"Port TF|2 to Apex", "Convert the layout, bring missing images and connect its code.", Choice::Tools,
          draw_port},
         {"Script and batch", "Compile C++ callbacks, export scripts, and rebuild whole packages.", Choice::Tools,
          draw_script}};

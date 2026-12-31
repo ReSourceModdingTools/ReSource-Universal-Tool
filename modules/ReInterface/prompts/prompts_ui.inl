@@ -57,7 +57,7 @@ const char *action_hint(std::string_view t)
     if (t == "move")
         return "x,y,z[; seconds]";
     if (t == "spawn")
-        return "loot ref[; x,y,z offset]";
+        return "item name[; x,y,z offset]";
     if (t == "zip")
         return "x,y,z; x,y,z[; seconds]";
     if (t == "message")
@@ -390,7 +390,7 @@ bool confirm_close(HWND owner)
     auto &u = view();
     if (!u.open || !u.dirty || (!u.path.empty() && ui::tutorial::in_workspace(path_utf8(u.path))))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The prompts have unsaved changes. Save them first?", L"ReConnect",
+    const int answer = rsr::dialogs::message(owner, L"The prompts have unsaved changes. Save them first?", L"ReInterface",
                                              MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDNO || (answer == IDYES && save(u, false)))
         return true;
@@ -431,7 +431,7 @@ std::string worker_line(const Run &r, J &d)
     const std::string tail = at == std::string::npos ? r.out : r.out.substr(at + 1);
     if (parse_object(d, tail) || parse_object(d, r.out))
         return {};
-    return "The job ended without a result (exit code " + std::to_string(r.code) + ")";
+    return "The job stopped without saying why (code " + std::to_string(r.code) + "). Try it again.";
 }
 void read_rules(Ui &u, const V &d)
 {
@@ -1239,7 +1239,7 @@ void hud_load(const HudRequest &r, const char *asset, HudRui &out)
     }
     const auto source = read(control);
     if (out.project.Parse(source.c_str()).HasParseError())
-        throw Error(std::string("Unreadable control.json for ") + asset);
+        throw Error(std::string("The decompiled RUI cannot be read: ") + asset);
     out.path = path_text(control, false);
     out.tree = std::make_shared<native_rui_preview::PreviewTree>(packages, previewDeviceHud.Get(), r.python);
 }
@@ -1388,7 +1388,7 @@ Hud &hud_update(Ui &u)
                     }
                     HudReply reply;
                     if (!hud_eval().take(id, reply, true))
-                        throw Error("The RUI evaluator gave no result");
+                        throw Error("The preview gave no result");
                     if (!reply.error.empty())
                         throw Error(reply.error);
                     hud_apply(*rui, reply);

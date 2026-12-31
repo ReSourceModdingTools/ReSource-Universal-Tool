@@ -91,25 +91,68 @@ bool rui_field_control(const char *label, V &value, J::AllocatorType &alloc)
     return false;
 }
 
-bool rui_u16_words(V &row, unsigned first, const char *const *labels = nullptr, unsigned labelCount = 0)
+// What a number of a style or job is. A linked one says where in the widget's data the value is read.
+struct RuiWord
+{
+    const char *label = nullptr;
+    bool linked = false;
+};
+// The argument whose value starts at this place in the widget's data; empty when it is another value.
+std::string rui_argument_at(const V *arguments, unsigned offset)
+{
+    if (arguments && arguments->IsArray())
+        for (const auto &row : arguments->GetArray())
+            if (row.IsObject() && row.HasMember("offset") && row["offset"].IsUint() &&
+                row["offset"].GetUint() == offset)
+                return str(row, "name");
+    return {};
+}
+bool rui_u16_words(V &row, unsigned first, const std::vector<RuiWord> &labels = {}, const V *arguments = nullptr)
 {
     bool changed = false;
+    const bool named = std::any_of(labels.begin(), labels.end(), [](const RuiWord &word) { return word.label; });
+    bool others = false, othersOpen = false;
+    // The named numbers first; the ones without a known meaning stay in a closed group below them.
+    for (const bool unnamed : {false, true})
     for (unsigned index = first; index < row.Size(); ++index)
     {
         if (!row[index].IsUint() || row[index].GetUint() > 0xffff)
             continue;
+        const RuiWord word = index < labels.size() ? labels[index] : RuiWord{};
+        if (named ? !word.label != unnamed : unnamed)
+            continue;
+        if (named && unnamed && !others)
+        {
+            others = true;
+            othersOpen = ImGui::TreeNode("Other numbers");
+        }
+        if (others && !othersOpen)
+            break;
         auto value = static_cast<std::uint16_t>(row[index].GetUint());
         ImGui::PushID(static_cast<int>(index));
         ImGui::SetNextItemWidth(108);
         const auto label =
-            index < labelCount && labels[index] ? std::string(labels[index]) : "Word " + std::to_string(index);
+            word.label ? std::string(word.label) : "Number " + std::to_string(index);
         if (ImGui::InputScalar(label.c_str(), ImGuiDataType_U16, &value))
         {
             row[index].SetUint(value);
             changed = true;
         }
+        if (word.linked)
+        {
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Data offset: where in the widget's data this value is read.\n"
+                                  "Details in Arguments lists the offset of each argument.");
+            if (const auto name = rui_argument_at(arguments, value); !name.empty())
+            {
+                ImGui::SameLine();
+                ImGui::TextDisabled("from %s", name.c_str());
+            }
+        }
         ImGui::PopID();
     }
+    if (othersOpen)
+        ImGui::TreePop();
     return changed;
 }
 
@@ -215,7 +258,7 @@ void rui_transform_authoring(J &project, bool &dirty)
     };
     static int nextOpcode = 1;
     ImGui::SetNextItemWidth(210.f);
-    if (ImGui::BeginCombo("New opcode", native_rui_preview::transformNames[semanticOpcode(nextOpcode)]))
+    if (ImGui::BeginCombo("New rule", native_rui_preview::transformNames[semanticOpcode(nextOpcode)]))
     {
         for (int i = 0; i < static_cast<int>(native_rui_preview::transformNames.size()); ++i)
             if (ImGui::Selectable(native_rui_preview::transformNames[semanticOpcode(i)], nextOpcode == i))
@@ -224,7 +267,7 @@ void rui_transform_authoring(J &project, bool &dirty)
     }
     RSR_TUT_TARGET("nativerui.transform.opcode");
     ImGui::SameLine();
-    if (ImGui::Button("Add group"))
+    if (ImGui::Button("Add rule"))
     {
         V group(rapidjson::kObjectType), operands(rapidjson::kArrayType);
         if (nextOpcode)
@@ -265,7 +308,7 @@ void rui_transform_authoring(J &project, bool &dirty)
                 move = static_cast<int>(index);
                 neighbor = move + 1;
             }
-            if (program.Size() > 1 && ImGui::Button("Remove group"))
+            if (program.Size() > 1 && ImGui::Button("Remove rule"))
                 remove = static_cast<int>(index);
             if (index == 1) RSR_TUT_CONTROL("nativerui.transform.group_remove");
             auto &operands = group["operands"];
@@ -509,21 +552,21 @@ RuiPlacementPreview rui_placement_controls(J &project, bool &dirty)
                {"RUI_DRAW_POSTEFFECTS", "Post effects"}});
     }
     if (mode == "screen" || mode == "plane" || mode == "sphere")
-        field("Sort key", "sort_key");
+        field("Draw order", "sort_key");
     if (mode == "plane" || mode == "sphere")
     {
-        field("Corner / sphere origin", "origin");
-        field("Right vector", "right");
-        field("Down vector", "down");
-        field("Parent attachment", "attachment");
+        field("Position", "origin");
+        field("Right", "right");
+        field("Down", "down");
+        field("Attach to", "attachment");
         if (mode == "plane")
-            field("Plane clip flag", "clip");
+            field("Cut at the edges", "clip");
         else
         {
             field("Radius", "radius");
             field("Horizontal arc (degrees)", "horizontal_arc");
             field("Vertical arc (degrees)", "vertical_arc");
-            field("Subdivision (degrees)", "arc_step");
+            field("Detail (degrees per step)", "arc_step");
         }
         field("Preview depth cut", "preview_depth");
         if (draft["preview_depth"].IsBool() && draft["preview_depth"].GetBool())

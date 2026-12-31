@@ -3,7 +3,7 @@ std::string export_rui_native_image(const fs::path &input, const fs::path &paren
 {
     auto images = load_atlas_images({input});
     if (images.size() != 1)
-        throw Error("Select an image with one 2D plane.");
+        throw Error("This is not a flat picture. Choose another one.");
     auto pixels = sha256_hex(images.front().rgba);
     const auto tag =
         std::to_string(images.front().width) + "x" + std::to_string(images.front().height) + "_" + pixels.substr(0, 20);
@@ -76,7 +76,7 @@ std::string export_rui_hud_images(const fs::path &parent, const std::string &pro
             key->second = "rui/resource/" + stem + "/image_" + std::to_string(images.size() + 1);
             auto decoded = load_atlas_images({key->first});
             if (decoded.size() != 1)
-                throw Error("RUI export requires a single 2D image plane per file.");
+                throw Error("A file holds more than a flat picture. Choose another one.");
             decoded.front().name = key->second;
             images.push_back(std::move(decoded.front()));
         }

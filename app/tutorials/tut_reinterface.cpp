@@ -798,7 +798,7 @@ RSR_TUTORIAL("reinterface.animation", "reinterface", "Animate a widget",
         .wait_state("reinterface.idle")
         .request("reinterface.set_fields", "animations=\nbindings=opacity = 0.4 + 0.6 * pulse(time)");
     layer_step(t, "Title", "When a formula is wrong",
-               "If a formula cannot be used, a message that starts with \"Binding error\" appears in this panel, or "
+               "If a formula cannot be used, a message that starts with \"Expression error\" appears in this panel, or "
                "the red line at the bottom explains the problem. Correct the formula, or press \"Clear\" and try again.")
         .target("reinterface.properties")
         .focus("reinterface.status")

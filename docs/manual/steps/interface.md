@@ -130,7 +130,7 @@ Use presets, the timeline, keyframes and formulas.
 11. **Keyframes.** Type opacity: 0=0, 1=1 in Keyframes, then click outside the box. A keyframe says "at this time, have this value", and the tool fills in the values between keyframes. Write 1 property on each line. The line below makes the layer appear over 1 second.
 12. **Marks on the timeline.** Click a mark on the timeline. The keyframes of the selected layer appear as marks on the timeline. Click a mark to jump to that moment.
 13. **Expressions.** Empty Keyframes, type opacity = 0.4 + 0.6 * pulse(time) in Expressions, then click outside the box. An expression is a small formula that is worked out while the widget plays. This one makes a layer pulse. The word time is the current moment on the timeline, in seconds. Keyframes override an expression for the same property, so empty the Keyframes box first.
-14. **When a formula is wrong.** If a formula cannot be used, a message that starts with "Binding error" appears in this panel, or the red line at the bottom explains the problem. Correct the formula, or press "Clear" and try again.
+14. **When a formula is wrong.** If a formula cannot be used, a message that starts with "Expression error" appears in this panel, or the red line at the bottom explains the problem. Correct the formula, or press "Clear" and try again.
 
 ## ReInterface: formulas and keyframes in detail
 
@@ -179,8 +179,8 @@ Choose where a script shows the widget.
 
 1. **Set the resolution.** "Resolution" is the width and height of the widget's own drawing area. Every position inside the widget is measured on this area, so change it only when you need a different shape.
 2. **Choose a placement.** Choose World plane in Placement. "Placement" sets how a script shows this widget. "Screen / viewmodel" puts it on the screen. "World plane" puts it on a flat surface in the game world, like a sign, and "World sphere" wraps it around part of a sphere. "Nested widget" puts it inside another widget.
-3. **Place a world plane.** Change a number and look at the preview. "Corner / sphere origin" is where the surface starts. Its 3 numbers are a position in the world. "Right vector" and "Down vector" set the direction and length of the width and the height. "Parent attachment" is the name of a point to attach the widget to.
-4. **Clip at the plane.** Tick Plane clip flag and look at the preview. "Plane clip flag" controls clipping for a plane in the world. When it is on, anything that goes past the edges of the plane is cut off.
+3. **Place a world plane.** Change a number and look at the preview. "Position" is where the surface starts. Its 3 numbers are a position in the world. "Right" and "Down" set the direction and length of the width and the height. "Attach to" is the name of a point to attach the widget to.
+4. **Clip at the plane.** Tick Cut at the edges and look at the preview. "Cut at the edges" controls clipping for a plane in the world. When it is on, anything that goes past the edges of the plane is cut off.
 5. **Things in front of the widget.** Tick Preview depth cut. In the world, a wall can stand in front of your widget. "Preview depth cut" simulates this. "Depth from surface origin" then appears and sets how far away the cut is. Both affect only the preview and do not change the widget.
 6. **Compare with the game.** "Capture native world pass" asks a running game to draw the widget in the world and shows the picture as "Native world pass output". Use it to check the preview against the real result. It needs a running game and a widget from it. Without them it says "World pass unavailable".
 7. **Place it on a sphere.** Choose World sphere in Placement. "World sphere" bends the widget around part of a sphere. "Radius" is the size of the sphere. A larger radius gives a flatter widget.
@@ -190,7 +190,7 @@ Choose where a script shows the widget.
 11. **The name in the sentence.** "Text substitution name" is the word a script uses to mark the widget's place in the sentence. The tool starts with the name of your widget.
 12. **On an object or at the cursor.** Choose Static prop in Placement. "Static prop" is for a map object that carries the widget, such as a screen on a wall. The object itself names the widget, so there is nothing to fill in. "Cursor tooltip" is for a hint beside the mouse pointer in a menu.
 13. **Draw group.** Choose Screen / viewmodel in Placement. "Draw group" appears for "Screen / viewmodel". "HUD" is the information on your screen while you play. "Cockpit" and "Viewmodel" are for things close to your eyes, such as your weapon. "Post effects" is drawn with the screen effects.
-14. **Sort key.** "Sort key" is a number that sets the drawing order when widgets overlap. If another widget covers yours, try a different number and test it in the game.
+14. **Draw order.** "Draw order" is a number that sets the drawing order when widgets overlap. If another widget covers yours, try a different number and test it in the game.
 15. **Export the script.** Choose Placement script... to see the window. "Placement script..." in the "Build" menu writes a script file with this placement. A script is a text file with instructions for the game. You choose the file name in the next window, and nothing is written until you press "Run operation".
 
 ## Native RUI: add and animate image layers
@@ -200,14 +200,14 @@ Put your own picture on a widget, animate it and let a script control it.
 1. **Add an image layer.** Click Image layers on the left, then Add image layer... and pick your file. An image layer is your own picture on top of the widget. It must be a PNG file.
 2. **Move and resize it.** Drag the picture to a new place. Drag the picture on the preview to move it, or drag the small square at its lower right corner to resize it. For exact numbers, use the "X / Y / width / height" boxes.
 3. **Order and removal.** The list shows your pictures. "Move forward" brings a picture closer to the front and "Move back" sends it further back. "Remove image" takes it off the widget.
-4. **Opacity and rotation.** Drag Opacity down to about 50. "Opacity" sets how solid the picture is, and "Rotation" turns it. Turning a picture also switches on "Live Squirrel controls", which lets a script move the picture while the game runs. Squirrel is the script language of these games.
+4. **Opacity and rotation.** Drag Opacity down to about 50. "Opacity" sets how solid the picture is, and "Rotation" turns it. Turning a picture also switches on "Controlled by scripts", which lets a script move the picture while the game runs. Scripts are written in Squirrel, the script language of these games.
 5. **Your first keyframe.** Type a number in Time and click Add keyframe, for example 0. A keyframe stores how the picture looks at 1 moment. With "Time" at 0, "Add keyframe" stores how it looks at the start.
 6. **Change the pose.** Type 1 in Time, then drag the picture somewhere else. A pose is the position, size, rotation and opacity of the picture. Go to another moment and give the picture a new pose. If "Edit pose at time" is shown, press it before you move the picture.
 7. **The second keyframe.** Click Add keyframe again. The picture can now move between 2 poses. "Easing to next key" sets how it speeds up and slows down on the way. If a keyframe already exists at this time, the button says "Update keyframe". "Delete keyframe" removes it.
 8. **Play it.** Click Play. "Play" runs the animation. Drag the slider to look at a single moment. Tick "Loop" to repeat.
 9. **The keyframe list.** Click Keyframes to open the list. "Keyframes" lists each stored moment with its time. The number beside the name is the number of keyframes.
 10. **Values a script can change.** Type `show_bar` = 1 in Widget arguments. "Widget arguments" lists named values, 1 per line, that a script can change while the game runs. The number after = is the starting value.
-11. **Use the value.** Type opacity = `show_bar` * pulse(time) in Layer bindings. "Layer bindings" connects a property to a formula, 1 per line. With the line below, the picture fades in and out, and is visible only while `show_bar` is 1. A binding replaces the keyframes of that property.
+11. **Use the value.** Type opacity = `show_bar` * pulse(time) in Expressions. "Expressions" connects a property to a formula, 1 per line. With the line below, the picture fades in and out, and is visible only while `show_bar` is 1. An expression replaces the keyframes of that property.
 12. **Use an input the widget already has.** Click Bind image input... Some widgets have an image input, a place the game fills with a picture. For these, the "Bind image input..." button appears. It gives the input a starting picture of your own.
 13. **Choose the input.** A widget can have several inputs. "Image input" lists them as slots, with the location where each one is stored. "Arguments" shows the same slots with their names.
 14. **Make an atlas.** Click the button and choose a folder. The game reads pictures from an atlas, which is 1 big picture that holds many small ones. "Export atlas for local image..." asks for your picture and a folder, writes an atlas recipe there and fills in the path for you. The recipe must still be packed before the game can use it.
@@ -232,12 +232,12 @@ Read the values a game sends to a widget and change their starting values.
 Find the colours, tint and text settings of a widget and learn what a data offset is.
 
 1. **What a style is.** Click Styles on the left, then Style 0. A style is a look that jobs can share: colour, tint, blending and, for text, the font. The line at the top says how many numbers each style has. Open "Style 0" to see them.
-2. **What a data offset is.** Most boxes end in "data offset". The number is not the colour itself but the address in the widget's data where the colour is read. This lets a script change the value while the game runs. Never type a colour here.
-3. **The main colour.** "Red data offset", "Green data offset" and "Blue data offset" point to the 3 parts of the colour. "Alpha data offset" points to its opacity. If 2 styles hold the same offsets, they always have the same colour.
-4. **Change an offset.** Type a number in Red data offset, for example 8. Changing an offset makes the style read another value of the widget. Here you make red read the value stored at byte 8. In your own work, look under "Details" in "Arguments" for the offset of the value you want.
-5. **Tint, hue and brightness.** The 4 tint boxes, such as "Tint red data offset", point to a second colour that is multiplied in. "Hue data offset" shifts the colour around the colour wheel. "Saturation data offset" makes it stronger or greyer, and "Brightness data offset" makes it lighter or darker. Styles for TF|2 do not have these.
-6. **Blending.** "Blend data offset" chooses between normal drawing and adding light, which makes a picture glow. "Premultiply data offset" says whether the picture's colours are already multiplied by its alpha. If soft edges have a dark or bright rim, compare this value with a widget that looks right.
-7. **Text styles.** Open Style 1 and compare it with Style 0. "Type" at the top of a style says what it is for. Type 0 is for text. Only text styles have "Font face data offset" and "Text height data offset". In TF|2 the first of them is "Font face ID", which is the number of the font itself.
+2. **What a data offset is.** Most boxes hold a data offset. The number is not the colour itself but the address in the widget's data where the colour is read. This lets a script change the value while the game runs. Never type a colour here.
+3. **The main colour.** "Red", "Green" and "Blue" point to the 3 parts of the colour. "Alpha" points to its opacity. If 2 styles hold the same offsets, they always have the same colour.
+4. **Change an offset.** Type a number in Red, for example 8. Changing an offset makes the style read another value of the widget. Here you make red read the value stored at byte 8. When the value is an argument, its name is shown after the box. In your own work, look under "Details" in "Arguments" for the offset of the value you want.
+5. **Tint, hue and brightness.** The 4 tint boxes, such as "Tint red", point to a second colour that is multiplied in. "Hue" shifts the colour around the colour wheel. "Saturation" makes it stronger or greyer, and "Brightness" makes it lighter or darker. Styles for TF|2 do not have these.
+6. **Blending.** "Blend" chooses between normal drawing and adding light, which makes a picture glow. "Premultiply" says whether the picture's colours are already multiplied by its alpha. If soft edges have a dark or bright rim, compare this value with a widget that looks right.
+7. **Text styles.** Open Style 1 and compare it with Style 0. "Type" at the top of a style says what it is for. Type 0 is for text. Only text styles have "Font face" and "Text height". In TF|2 the first of them is "Font face ID", which is the number of the font itself.
 8. **See the result.** Each job says which style it uses, so 1 change here can show in several places. "Render draft" redraws the preview with your change.
 
 ## Native RUI: render jobs
@@ -246,17 +246,17 @@ Read the drawing steps of a widget and learn what each value does.
 
 1. **What a job is.** Click Render jobs. A widget is drawn in steps, and each step is a job. A job can draw text, a picture or another widget inside this one. They are listed in order, and later jobs are drawn on top.
 2. **Read the table.** "Details" at the bottom holds a table. "Index" is the job's place in the order, starting at 0. "Family" says what the job draws, and "Type code" is the same as a number. "Byte offset" and "Bytes" say where the job is stored and how long it is.
-3. **Open a text job.** Click Job 0. Open "Job 0", which draws text. Its values work like those in "Styles": a name that ends in "data offset" is an address and not the value itself.
+3. **Open a text job.** Click Job 0. Open "Job 0", which draws text. Its values work like those in "Styles": most boxes hold a data offset, which is an address and not the value itself. Point at a box to see which ones do.
 4. **Where a job is drawn.** "Transform frame" is the number of the box the job is drawn in. These boxes are worked out in "Transforms". "Clip frame" is a second box, and anything outside it is cut off.
-5. **The text values.** "Text data offset" points to the words. "Fit width data offset" points to the width that long text shrinks to fit, and "Fit height data offset" to how much its height shrinks too. "Wrap width data offset" sets where a new line starts. "Alignment data offset" and "Line gap data offset" place the lines.
+5. **The text values.** "Text" points to the words. "Fit width" points to the width that long text shrinks to fit, and "Fit height" to how much its height shrinks too. "Wrap width" sets where a new line starts. "Alignment" and "Line gap" place the lines.
 6. **Styles of a text job.** "Styles 1 and 2" and "Styles 3 and 4" hold the numbers of up to 4 styles, 2 in each box. Text can switch between them, for example to show a name in another colour.
-7. **Open a picture job.** Click Job 1. "Job 1" draws a picture. "Image data offset" points to the picture and "Mask data offset" to a mask. A mask is a picture that hides parts of another one.
-8. **Which part is shown.** "Left data offset", "Top data offset", "Right data offset" and "Bottom data offset" point to the edges of the drawn area. A health bar often moves only the right edge. The 4 boxes that start with "Image", such as "Image left data offset", choose which part of the picture is used.
-9. **Move, rotate and scale.** "Rotation data offset" turns the picture around its pivot, the point that stays still. "Pivot x data offset" and "Pivot y data offset" place that point. "Move x data offset" shifts the picture sideways and "Scale x data offset" stretches it. Both have a box for y as well.
-10. **Style, flags and mask space.** "Style" is the number of a style in "Styles". "Flags" holds several yes or no switches in 1 number. "Mask space data offset" says how the mask is laid over the picture. Leave the last 2 as they are unless you copy them from a widget that works.
+7. **Open a picture job.** Click Job 1. "Job 1" draws a picture. "Image" points to the picture and "Mask" to a mask. A mask is a picture that hides parts of another one.
+8. **Which part is shown.** "Left", "Top", "Right" and "Bottom" point to the edges of the drawn area. A health bar often moves only the right edge. The 4 boxes that start with "Image", such as "Image left", choose which part of the picture is used.
+9. **Move, rotate and scale.** "Rotation" turns the picture around its pivot, the point that stays still. "Pivot x" and "Pivot y" place that point. "Move x" shifts the picture sideways and "Scale x" stretches it. Both have a box for y as well.
+10. **Style, flags and mask space.** "Style" is the number of a style in "Styles". "Flags" holds several yes or no switches in 1 number. "Mask space" says how the mask is laid over the picture. Leave the last 2 as they are unless you copy them from a widget that works.
 11. **Jobs that show a camera or movie.** Choose 3 in Native render-target slot. Some jobs show a picture the game makes while it runs, such as a camera view or a movie. The game draws it into a numbered slot. "Native render-target slot" picks the slot the widget starts with. "Engine or callback default" leaves the choice to the game.
 12. **Undo the slot.** Click Restore target default. "Restore target default" appears after you change the slot. It returns to the slot the widget came with. Some jobs say "Set by the game" here, which means they have no slot you can choose.
-13. **Jobs for nested widgets.** A job can also show a whole widget inside this one. Its "Nested widget data offset" points to the inner widget.
+13. **Jobs for nested widgets.** A job can also show a whole widget inside this one. Its "Nested widget" points to the inner widget.
 14. **Look at 1 job.** With a widget from a game, an open job has the "Preview job" button, which draws only that job. The list in the preview options does the same, and "All jobs" shows everything again.
 
 ## Native RUI: transforms
@@ -266,14 +266,14 @@ Change the list of rules that position and size the parts of a widget.
 1. **What a transform is.** Turn on Show every part, then click Transforms. A transform is a rule that makes a box. It starts from another box and moves, resizes or turns it. Jobs are then drawn in these boxes. The rules run from top to bottom, and each rule can use the boxes made before it.
 2. **The original rules.** Open a rule to change its numbers. "No operands for this opcode." means the rule has no numbers.
 3. **Edit the list itself.** Click Edit transform program structure. To add, remove or reorder rules, press "Edit transform program structure". The tool makes a copy of the list for you to work on. Numbers you changed before are kept in the copy.
-4. **Choose a rule.** Open New opcode and look at the names. An opcode is the kind of rule. "New opcode" lists them all. For example, "Resize" changes the size of a box, "Rotate" turns it and "Fit width" fits it to a width. "Reset" starts again from the whole canvas and needs no numbers.
-5. **Add the rule.** Click Add group. "Add group" puts the chosen rule at the end of the list. A group is 1 kind of rule with 1 or more sets of numbers, which all start at 0.
+4. **Choose a rule.** Open New rule and look at the names. "New rule" lists every kind of rule. For example, "Resize" changes the size of a box, "Rotate" turns it and "Fit width" fits it to a width. "Reset" starts again from the whole canvas and needs no numbers.
+5. **Add the rule.** Click Add rule. "Add rule" puts the chosen rule at the end of the list. It appears as a group, 1 kind of rule with 1 or more sets of numbers, which all start at 0.
 6. **Open a group.** Click the second group. Each group is a row with the name of its rule. Open a group to see its numbers and buttons.
 7. **The operands.** Click Operands 1. Operands are the numbers a rule works with, such as the box it starts from. "Operands 1" is the first set and makes the first box. What each number means depends on the rule, so compare it with the same rule in a widget that works.
 8. **Make another box.** Click Add operands. "Add operands" adds another set of numbers, so the same rule makes 1 more box. "Reset" does not have this button, because that rule has no numbers.
 9. **Remove a set.** Click Remove operands. Open a set of numbers to find "Remove operands". A group keeps at least 1 set, so the button is shown only when there are 2 or more. Jobs refer to boxes by number, so check "Transform frame" in your jobs after you remove one.
 10. **Change the order.** Click Move up in the second group. "Move up" makes a rule run earlier and "Move down" makes it run later. The first group has no "Move up" and the last has no "Move down". Order matters, because a rule can only use boxes that already exist.
-11. **Remove a group.** Click Remove group. "Remove group" deletes the whole rule with all its numbers. The list keeps at least 1 group.
+11. **Remove a rule.** Click Remove rule. "Remove rule" deletes the whole rule with all its numbers. The list keeps at least 1 group.
 12. **Go back to the original.** Click Restore stock program. "Restore stock program" discards your copy and shows the rules the widget came with. It does not ask first, so save the project before you use it on real work.
 
 ## Native RUI: curves
@@ -645,7 +645,7 @@ Edit, remove and keep tokens, and compare languages.
 5. **Remove a token.** Click Remove from french. Remove from french leaves it out of the new file. The file you opened keeps it.
 6. **Keep it after all.** Click Keep in french. The button now says Keep in french. Click it to restore the token.
 7. **Find your changes.** Click Edited. Edited shows only the rows you changed. Review them before you write the file.
-8. **Edits are not saved yet.** Your edits are not on disk until you click Write output. If you close RUT before that, they are lost.
+8. **Edits are not saved yet.** Your edits are not on disk until you click Write file. If you close RUT before that, they are lost.
 
 ## ReLocalize: settle a conflict
 
@@ -664,7 +664,7 @@ Find tokens that have no text, and characters that a font cannot draw.
 2. **What it found.** The row shows the folder and how many references were found. Right click it and choose Remove to stop using it.
 3. **A token without a text.** Add it to your files, or correct the name in the script.
 4. **Give it a font.** Add beside FONTS takes a .ttf or .otf file, or a font that RUT exported from a game. ReLocalize then checks whether the font has every character.
-5. **What the font contains.** The number shows how many characters the font can draw. RUT calls them codepoints. A real font is checked in the same way.
+5. **What the font contains.** The number shows how many characters the font can draw. A real font is checked in the same way.
 6. **A character the font lacks.** GLYPHS shows the characters of this token that the font lacks. Hover over one to see its name. Players would see a gap or an empty box there.
 7. **When nothing is missing.** This token uses only characters the font has, so GLYPHS says that every character is in the font.
 
@@ -676,20 +676,20 @@ Use the list of problems, and find out what went wrong.
 2. **Read a line.** The first word is the kind of problem. Next comes the language, or all when every language has it. The rest names the token, file and line.
 3. **Jump to it.** Click Show on the conflict line. Show takes you to the problem. It switches the language, filters the table and selects the token.
 4. **A duplicate.** Click Show on the duplicate line. The later line is used. Duplicates have no button above the table, so look for them here.
-5. **The Output tab.** Click Output. Output lists the files you wrote since RUT started. It also says whether a file is installable, which means that the game can use it as it is.
+5. **The Output tab.** Click Output. Output lists the files you wrote since RUT started. It also says whether a file is game ready, which means that the game can use it as it is.
 6. **The Log tab.** Click Log. Log shows everything ReLocalize did, with warnings and errors. Look here first when a file does not load or a new file is not written.
 
 ## ReLocalize: write a new file
 
-Choose the name, then use Merge or Write output.
+Choose the name, then use Merge or Write file.
 
-1. **Name the new file.** You can type another name here. It must be a file that does not exist yet, because ReLocalize never overwrites a file.
+1. **Name the new file.** You can type another name here. ReLocalize never overwrites a file: a name that is in use gets a number.
 2. **Or choose it in a file window.** This button opens a window where you pick a folder and type a name.
 3. **Merge.** You decide when to use it. Merge combines all French files into 1 new file. It uses your conflict picks, but not the texts you typed. Use it to combine a game file and a mod.
-4. **Make an edit first.** Change the French text. Write output needs an edit or a conflict pick. Make a small change to this text.
-5. **Write output.** Click Write output. Write output does the same as Merge and includes your edits.
+4. **Make an edit first.** Change the French text. Write file needs an edit or a conflict pick. Make a small change to this text.
+5. **Write file.** Click Write file. Write file does the same as Merge and includes your edits.
 6. **Look at the result.** The new file keeps the layout of the original, so the game reads it in the same way. The path is shown here.
-7. **Writing a second time.** Your edits stay in the table after writing, so you can continue. Give the next file a new name, because the first file already exists.
+7. **Writing a second time.** Your edits stay in the table after writing, so you can continue. When you write again, the next file gets a number behind its name, and the first file stays.
 8. **Each language has its own file.** Only the language in the Language box is written. To write another one, switch the language and write again.
 
 ## ReLocalize: texts from Apex packages
@@ -699,4 +699,4 @@ Work with LOCL exports, where tokens have codes instead of names.
 1. **What LOCL is.** Apex keeps its texts inside .rpak packages, in a type of asset called LOCL. ReLocalize can load such a package, or a LOCL file that RUT exported.
 2. **Restore the names.** If you also load a language .txt file that has the names, ReLocalize matches them with the codes and shows the names.
 3. **The rest is the same.** Click 3333cccc4444dddd. Compare, search and edit as with any other file.
-4. **What you can do with the result.** RUT can write the result as LOCL text, but it cannot yet pack that text back into a package. Output says not installable for such a file. Files made from .txt sources do not have this limit.
+4. **What you can do with the result.** RUT can write the result as LOCL text, but it cannot yet pack that text back into a package. Output says not packable for such a file. Files made from .txt sources do not have this limit.

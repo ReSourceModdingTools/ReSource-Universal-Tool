@@ -23,7 +23,7 @@ const JobFormat &job_format(const Layout &layout, unsigned type)
         return retailJobFormats[type];
     if (!layout.retail && type < jobFormats.size())
         return jobFormats[type];
-    throw Error("Unknown render job for this RUI version");
+    throw Error("This RUI has a kind of render job that is not known");
 }
 
 // Byte offsets of an image job's words (camera, ellipse, movie;
@@ -663,7 +663,7 @@ Preview compose(const V &manifest, const Layout &layout, const Resources &bindin
         const auto &job = layout.jobs[index];
         const auto &format = job_format(layout, job.type);
         if (job.size != format.size)
-            throw Error("Native RUI job stride differs from its profile");
+            throw Error(rui_damaged("the size of the render jobs"));
         const auto transform = jobBytes.u16(job.offset + 2);
         const bool available = transform < transforms.frames.size() && transforms.frames[transform].available;
         const auto frame = available ? transforms.frames[transform] : Frame{};

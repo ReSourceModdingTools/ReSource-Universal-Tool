@@ -138,7 +138,7 @@ void infer_bindings(J &project, const fs::path &path, const std::string &python,
         }
         const auto encoded = json(defaults);
         if (wide(encoded).size() > 9000)
-            throw Error("Draft defaults exceed the preview request limit.");
+            throw Error("Too many changed values for 1 preview.");
         args.insert(args.end(), {"--draft-defaults-json", encoded});
     }
     if (!inputs.arguments.empty() || captured)
@@ -168,7 +168,7 @@ void infer_bindings(J &project, const fs::path &path, const std::string &python,
         }
         const auto encoded = json(values);
         if (wide(encoded).size() > 20000)
-            throw Error("Captured RUI arguments exceed the preview request limit.");
+            throw Error("Too many values from the game for 1 preview.");
         args.push_back("--arguments-json");
         args.push_back(encoded);
     }
@@ -176,7 +176,7 @@ void infer_bindings(J &project, const fs::path &path, const std::string &python,
     if (process(args, python, &report, nullptr) != 0)
     {
         if (captured)
-            throw Error("ReEngineer could not apply the captured RUI arguments.");
+            throw Error("The values from the game could not be used in the preview.");
         throw Error("The values and images of the RUI could not be read: " + last_line(report));
     }
     J bindings;
@@ -187,7 +187,7 @@ void infer_bindings(J &project, const fs::path &path, const std::string &python,
     if (existing && !str(*existing, "callback_sha256").empty() && str(bindings, "callback_sha256").empty() && !captured)
         return;
     if (captured && str(bindings, "callback_sha256") != str(*captured, "callback_sha256"))
-        throw Error("Captured callback identity differs from the preview source.");
+        throw Error("The values from the game belong to another version of this RUI.");
     V copy;
     copy.CopyFrom(bindings, project.GetAllocator());
     if (existing)
@@ -321,7 +321,7 @@ class PreviewTree
     {
         const auto key = path_utf8(lower(path_text(fs::canonical(path), false)));
         if (active.size() >= 16 || !active.insert(key).second)
-            throw Error("Nested RUI preview cycle or depth limit");
+            throw Error("The widgets inside this RUI are nested too deep or contain each other.");
         struct ActivePath
         {
             std::set<fs::path> &paths;
@@ -329,7 +329,7 @@ class PreviewTree
             ~ActivePath() { paths.erase(key); }
         } guard{active, key};
         if (!is_native_rui_project(manifest))
-            throw Error("Expected a native RUI control.json");
+            throw Error("This is not a decompiled RUI. Choose the control.json of its project folder.");
         auto layout = load(manifest, path_text(path, false));
         J live;
         auto stateFile = inputs.liveStateFile;
@@ -354,7 +354,7 @@ class PreviewTree
             {
                 live.Parse(state.c_str());
                 if (!matching_live_state(live, manifest))
-                    throw Error("Captured state is for a different native RUI asset.");
+                    throw Error("The values from the game belong to another RUI.");
             }
         }
         catch (const std::exception &cause)
@@ -742,7 +742,7 @@ class PreviewTree
             {
                 std::error_code fileError;
                 if (!fs::is_regular_file(child->second, fileError) || fileError)
-                    throw Error("Cannot read nested control.json");
+                    throw Error("The widget inside this one could not be decompiled.");
                 J childManifest;
                 childManifest.Parse(read(child->second).c_str());
                 PreviewInputs nestedInputs;

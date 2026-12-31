@@ -36,13 +36,13 @@ std::ifstream open_rui_section(const std::string &path, const V &entry)
     const auto relative = path_utf8(str(entry, "file"));
     const auto folder = fs::canonical(path_utf8(path).parent_path());
     if (relative.empty() || relative.filename() != relative)
-        throw Error("Invalid section file name");
+        throw Error("The project is damaged: a part has no valid file name. Decompile the RUI again.");
     const auto section = fs::canonical(folder / relative);
     if (section.parent_path() != folder || !fs::is_regular_file(section))
-        throw Error("Section file is outside the project folder");
+        throw Error("The project is damaged: a part lies outside its folder. Decompile the RUI again.");
     std::ifstream input(section, std::ios::binary);
     if (!input)
-        throw Error("Cannot open section file");
+        throw Error("A file of the project is missing. Decompile the RUI again.");
     return input;
 }
 
@@ -138,7 +138,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                      std::initializer_list<std::pair<const char *, const char *>> columns) {
         if (!rows || !rows->IsArray() || rows->Empty())
         {
-            ImGui::TextDisabled("No records in this project.");
+            ImGui::TextDisabled("This RUI has none.");
             return;
         }
         if (!ImGui::BeginTable(id, int(columns.size()),
@@ -536,38 +536,38 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                     auto &row = (*styles)[index];
                     if (row.IsArray())
                     {
-                        std::vector<const char *> labels(row.Size());
+                        std::vector<RuiWord> labels(row.Size());
                         const auto name = [&](unsigned word, const char *text) {
                             if (word < labels.size())
-                                labels[word] = text;
+                                labels[word] = {text, true};
                         };
-                        name(1, "Red data offset");
-                        name(2, "Green data offset");
-                        name(3, "Blue data offset");
-                        name(4, "Alpha data offset");
+                        name(1, "Red");
+                        name(2, "Green");
+                        name(3, "Blue");
+                        name(4, "Alpha");
                         const bool text = !row.Empty() && row[0].IsUint() && row[0].GetUint() == 0;
                         // The TF|2 text shader reads neither blend nor premultiply.
                         if (!retail || !text)
                         {
-                            name(retail ? 13 : 17, "Blend data offset");
-                            name(retail ? 14 : 18, "Premultiply data offset");
+                            name(retail ? 13 : 17, "Blend");
+                            name(retail ? 14 : 18, "Premultiply");
                         }
                         if (!retail)
                         {
-                            name(13, "Tint red data offset");
-                            name(14, "Tint green data offset");
-                            name(15, "Tint blue data offset");
-                            name(16, "Tint alpha data offset");
-                            name(19, "Hue data offset");
-                            name(20, "Saturation data offset");
-                            name(21, "Brightness data offset");
+                            name(13, "Tint red");
+                            name(14, "Tint green");
+                            name(15, "Tint blue");
+                            name(16, "Tint alpha");
+                            name(19, "Hue");
+                            name(20, "Saturation");
+                            name(21, "Brightness");
                         }
                         if (text)
                         {
-                            name(retail ? 15 : 22, retail ? "Font face ID" : "Font face data offset");
-                            name(retail ? 20 : 27, "Text height data offset");
+                            name(retail ? 15 : 22, retail ? "Font face ID" : "Font face");
+                            name(retail ? 20 : 27, "Text height");
                         }
-                        dirty |= rui_u16_words(row, 1, labels.data(), row.Size());
+                        dirty |= rui_u16_words(row, 1, labels, member(project, "argument_descriptors"));
                     }
                     ImGui::TreePop();
                 }
@@ -575,7 +575,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
             }
         }
         else
-            ImGui::TextDisabled("Open the RUI from a game first");
+            ImGui::TextDisabled("Open this RUI from its game package to see this part.");
     }
     if (section == kRenderJobs)
     {
@@ -610,60 +610,66 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                     const auto *native = member(project, "native_version");
                     native_rui_preview::Layout shape;
                     shape.retail = native && native->IsUint() && native->GetUint() == 30;
-                    std::vector<const char *> labels(words.Size());
+                    std::vector<RuiWord> labels(words.Size());
                     if (!words.Empty())
                     {
                         const auto type = words[0].GetUint();
-                        const auto name = [&](unsigned byte, std::initializer_list<const char *> texts) {
+                        const auto put = [&](unsigned byte, std::initializer_list<const char *> texts, bool linked) {
                             for (const auto *text : texts)
                             {
                                 if (byte && byte / 2 < labels.size())
-                                    labels[byte / 2] = text;
+                                    labels[byte / 2] = {text, linked};
                                 byte += byte ? 2 : 0;
                             }
                         };
+                        const auto name = [&](unsigned byte, std::initializer_list<const char *> texts) {
+                            put(byte, texts, true);
+                        };
+                        const auto plain = [&](unsigned byte, std::initializer_list<const char *> texts) {
+                            put(byte, texts, false);
+                        };
                         const bool known = type < (shape.retail ? native_rui_preview::retailJobFormats.size()
                                                                 : native_rui_preview::jobFormats.size());
-                        name(2, {"Transform frame"});
+                        plain(2, {"Transform frame"});
                         if (known && !shape.retail)
-                            name(4, {"Clip frame"});
+                            plain(4, {"Clip frame"});
                         if (known && type == 0)
                         {
                             const auto &text = native_rui_preview::text_format(shape);
-                            name(native_rui_preview::job_format(shape, type).styleOffset,
+                            plain(native_rui_preview::job_format(shape, type).styleOffset,
                                  {"Styles 1 and 2", "Styles 3 and 4"});
-                            name(text.text, {"Text data offset"});
-                            name(text.fit, {"Fit width data offset"});
-                            name(text.fitHeight, {"Fit height data offset"});
-                            name(text.wrap, {"Wrap width data offset"});
-                            name(text.align, {"Alignment data offset"});
-                            name(text.gap, {"Line gap data offset"});
+                            name(text.text, {"Text"});
+                            name(text.fit, {"Fit width"});
+                            name(text.fitHeight, {"Fit height"});
+                            name(text.wrap, {"Wrap width"});
+                            name(text.align, {"Alignment"});
+                            name(text.gap, {"Line gap"});
                         }
                         else if (known && type == 5)
                         {
-                            name(6, {"Nested widget data offset"});
-                            name(native_rui_preview::job_format(shape, type).styleOffset, {"Style"});
+                            name(6, {"Nested widget"});
+                            plain(native_rui_preview::job_format(shape, type).styleOffset, {"Style"});
                         }
                         else if (known)
                         {
                             const auto at = native_rui_preview::image_words(shape, type);
-                            name(at.image, {type == 3   ? "Movie slot data offset"
-                                            : type == 4 ? "Render-target slot data offset"
-                                                        : "Image data offset"});
-                            name(at.mask, {"Mask data offset"});
-                            name(at.range, {"Left data offset", "Top data offset", "Right data offset",
-                                            "Bottom data offset"});
-                            name(at.region, {"Image left data offset", "Image top data offset",
-                                             "Image right data offset", "Image bottom data offset"});
-                            name(at.pivot, {"Pivot x data offset", "Pivot y data offset"});
-                            name(at.rotation, {"Rotation data offset"});
-                            name(at.translate, {"Move x data offset", "Move y data offset"});
-                            name(at.scale, {"Scale x data offset", "Scale y data offset"});
-                            name(at.canvasMask, {"Mask space data offset"});
-                            name(at.flags, {"Flags"});
-                            name(native_rui_preview::job_format(shape, type).styleOffset, {"Style"});
+                            name(at.image, {type == 3   ? "Movie slot"
+                                            : type == 4 ? "Render-target slot"
+                                                        : "Image"});
+                            name(at.mask, {"Mask"});
+                            name(at.range, {"Left", "Top", "Right",
+                                            "Bottom"});
+                            name(at.region, {"Image left", "Image top",
+                                             "Image right", "Image bottom"});
+                            name(at.pivot, {"Pivot x", "Pivot y"});
+                            name(at.rotation, {"Rotation"});
+                            name(at.translate, {"Move x", "Move y"});
+                            name(at.scale, {"Scale x", "Scale y"});
+                            name(at.canvasMask, {"Mask space"});
+                            plain(at.flags, {"Flags"});
+                            plain(native_rui_preview::job_format(shape, type).styleOffset, {"Style"});
                         }
-                        if (rui_u16_words(words, 1, labels.data(), words.Size()))
+                        if (rui_u16_words(words, 1, labels, member(project, "argument_descriptors")))
                         {
                             (*records)[i].SetString(rui_encode_job_words(words).c_str(), alloc);
                             dirty = true;
@@ -718,7 +724,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
             }
         }
         else if (!rows || !rows->IsArray() || rows->Empty())
-            ImGui::TextDisabled("No render jobs in this project.");
+            ImGui::TextDisabled("This RUI draws nothing, so it has no render jobs.");
         details([&] {
             table("jobs", rows,
                   {{"Index", "index"},
@@ -764,7 +770,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                 }
             }
             else
-                ImGui::TextDisabled("Open the RUI from a game first");
+                ImGui::TextDisabled("Open this RUI from its game package to see this part.");
         }
     }
     if (section == kCurves)
@@ -927,7 +933,7 @@ void draw_rui_native_components(J &project, const std::string &path, NativeRuiPr
                         bytes += (i % 16 == 15) ? '\n' : ' ';
                     }
                     if (size == limit && input.peek() != EOF)
-                        bytes += "\nShowing the first 4096 bytes.";
+                        bytes += "\nThe start of this part. The file in the project folder holds the rest.";
                 }
                 catch (const std::exception &error)
                 {

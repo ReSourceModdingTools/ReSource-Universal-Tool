@@ -512,7 +512,8 @@ internal sealed partial class StudioWindow : Form
         return command switch
         {
             "compile" or "append" => [("--collision-file", "Collision SMD", "*.smd", true),
-                ("--bvh-file", "Apex BVH recipe", "*.bvh-recipe.json;*.bvh.json;*.json", true)],
+                ("--bvh-file", "Apex BVH recipe", "*.bvh-recipe.json;*.bvh.json;*.json", true),
+                ("--surface-list", "Season 3 surface list", "*.txt", true)],
             "bvh-mixed-create" => [("--packed", "Packed positions", "*.smd;*.dmx", false)],
             "decompile" => [("--vg", "VG companion", "*.vg", true), ("--phy", "PHY companion", "*.phy", true)],
             "model-metadata" => [("--vg", "VG companion", "*.vg", true)],

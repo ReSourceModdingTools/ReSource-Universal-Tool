@@ -59,6 +59,15 @@ class WorkingFolder(unittest.TestCase):
             line = ['append', '--collision-file', self.tail[0], self.input, '--', *self.tail]
             self.assertEqual(self.run_studio(*line)[1], self.root / 'model')
 
+    def test_normalize_animation_takes_the_options_of_the_program(self):
+        import universal_studio_native
+
+        seen = []
+        with mock.patch.object(universal_studio_native, 'main', side_effect=lambda args: seen.append((args, Path.cwd()))):
+            line = ['--universal-cli', sys.executable, '--universal-working', str(self.root / 'model')]
+            universal_worker._dispatch('studio', ['normalize-animation', *line, '--out', 'build', 'model.rmdl'])
+        self.assertEqual(seen, [(['--out', 'build', 'model.rmdl'], self.root / 'model')])
+
     def test_no_input(self):
         self.assertIsNone(self.run_studio('--help')[1])
         self.assertIsNone(self.run_studio('compile', '--out', 'build')[1])

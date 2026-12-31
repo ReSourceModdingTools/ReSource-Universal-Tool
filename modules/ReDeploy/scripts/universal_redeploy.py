@@ -776,6 +776,18 @@ def check_images(game, added, without=()):
             + ' and '.join(rows[0]['paks']) + '. Update or turn off the other mod, or convert the images again.')
 
 
+def check_effect_names(game, added, without=()):
+    """Refuse mods that together start more particle effects than the game can name: it would stop while it loads a map."""
+    import effect_names
+
+    added = {folder: Path(path) for folder, path in dict(added).items()}
+    gone = {folder.casefold() for folder in (*added, *without)}
+    mods = {mod['folder']: (game / MODS_DIR / mod['folder'], _loaded_paks(game / MODS_DIR / mod['folder'], mod['paks']))
+            for mod in scan(game)['mods'] if mod['load_state'] == 'enabled' and mod['folder'].casefold() not in gone}
+    mods.update({folder: (root, _loaded_paks(root, _paks(game, root, ())[0])) for folder, root in added.items()})
+    effect_names.check(game, mods)
+
+
 def _resolve_streams(mods):
     """Resolve each starpak reference like the GAME search path: game root, then mods in load order."""
     provided = {}
@@ -1150,6 +1162,8 @@ def set_enabled(game, ident, enabled, force=False):
     if broken and not enabled and not force and (_rule('engine_slot') or {}).get('on_disable') == 'refuse':
         raise ValueError('Disabling ' + mod['folder'] + ' leaves slots empty that loaded mods read: ' + '; '.join(broken)
                          + '. Disable those mods first or pass --force')
+    if enabled and not force:
+        check_effect_names(game, {folder: game / MODS_DIR / folder for folder in same})
     _game_closed(game)
     rel = f'{MODS_DIR}/{STATUS_LIST}'
     path = game / rel
@@ -1423,18 +1437,23 @@ def install_plan(game, source, *, folder=None, replace=False):
 def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=()):
     """Copy a mod or overlay folder into the game as one transaction, then enable its mods.
 
+    enable: True, False, or 'keep': a mod that is installed and turned off stays off, every other one is enabled.
     without: folders of installed mods that the caller replaces next.
     """
     game = _home(game)
+    off = {m['id'].casefold() for m in scan(game)['mods'] if m['valid'] and m['load_state'] == 'disabled'} if enable == 'keep' else set()
     plan = install_plan(game, source, folder=folder, replace=replace)
     writes = plan.pop('_writes')
     enable = INSTALL['enable'] if enable is None else enable
-    plan.update(dry_run=dry_run, enable=enable, transaction=None)
+    turned_on = [m for m in plan['mods'] if enable and m['id'].casefold() not in off]
+    plan.update(dry_run=dry_run, enable=bool(enable), transaction=None)
     if not plan['ok']:
         plan['errors'] = [{'message': c['message'] + ': ' + c['path']} for c in plan['collisions'] if c['blocking']]
         return plan
-    if enable:
-        check_images(game, {mod['folder']: mod['source'] for mod in plan['mods']}, without)
+    if turned_on:
+        added = {mod['folder']: mod['source'] for mod in turned_on}
+        check_images(game, added, without)
+        check_effect_names(game, added, without)
     if dry_run:
         return plan
     _game_closed(game)
@@ -1447,7 +1466,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         path = game / MODS_DIR / STATUS_LIST
         raw = path.read_bytes() if path.is_file() else None
         text = _text(path) if raw is not None else None
-        for mod in plan['mods'] if enable else ():
+        for mod in turned_on:
             text = status_text(text, mod['id'], True)
         if text is not None:
             plan['merged'], needed = _finish(game, txn, raw, text)

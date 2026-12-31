@@ -45,6 +45,9 @@ internal static class CliReference
         ["--collision-file"] = new("--collision-file HULL.smd",
             "Compile an existing collision SMD, such as one saved by Simplify collision mesh. Use a rigid "
             + "$staticprop QC with no authored collision."),
+        ["--surface-list"] = new("--surface-list surfaceproperties_manifest.txt",
+            "The surface list of the Season 3 game, in its platform/scripts folder. Collision surfaces that have a "
+            + "name get their number from it. RUT finds the one of your game when this is empty."),
         ["--mass"] = new("--mass N", "Set the static collision mass. Requires --collision. The default is 1."),
         ["--shape"] = new("--shape box|kdop18|kdop26",
             "Choose an axis-aligned box, an 18-plane convex hull, or a more closely fitting 26-plane convex hull. "
@@ -115,7 +118,7 @@ internal static class CliReference
 
     private static readonly string[] BuildFlags =
         ["--target", "--out", "--jobs", "--collision-proxy", "--collision-padding", "--collision-file", "--bvh",
-         "--bvh-file", "--animation-assets", "--outputs"];
+         "--bvh-file", "--surface-list", "--animation-assets", "--outputs"];
 
     internal static readonly Command[] Commands =
     [

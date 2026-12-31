@@ -73,9 +73,9 @@ static partial class StudioCompiler
             .Select(section => section.Fields).ToArray();
         bool articulated = solidCount > 1 || constraints.Length > 0 || !string.IsNullOrEmpty(Value(edit, "rootname"))
             || nativeBoneIds?.Any(index => index > 0) == true;
-        float mass = NumberOrNull(edit, "totalmass") ?? solidRows.Sum(row => NumberOrNull(row, "mass") ?? 1);
-        if (solidRows.Length == 0 && NumberOrNull(edit, "totalmass") is null)
-            mass = 1;
+        // A total of 0 means that none was set. The solids then have their own.
+        float mass = NumberOrNull(edit, "totalmass") is { } total && total != 0 ? total
+            : solidRows.Length == 0 ? 1 : solidRows.Sum(row => NumberOrNull(row, "mass") ?? 1);
         if (!float.IsFinite(mass) || mass <= 0)
             throw new FormatException("Invalid PHY mass.");
         if (!articulated)

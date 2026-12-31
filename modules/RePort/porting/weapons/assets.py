@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 import rut_paths  # noqa: F401
+import effect_identity
 from pilots import config_edits, effects
 import pcf_io
 import particle_render_routes
@@ -30,8 +31,9 @@ def is_widget(name, key=''):
 class Names:
     """Turns source names into names of the target game. What it met is kept, so a first pass tells what must be converted."""
 
-    def __init__(self, spec, *, effects=(), images=(), widgets=None, stock_widgets=(), label=lambda text: text):
-        self.spec, self.label = spec, label
+    def __init__(self, spec, *, effects=(), images=(), widgets=None, stock_widgets=(), label=lambda text: text, begin=''):
+        """begin: what the names of all converted effects of this source game begin with."""
+        self.spec, self.label, self.begin = spec, label, begin or spec['namespace']
         self.namespace = spec['namespace']
         self.known_effects = {n.casefold(): n for n in effects}
         self.stock_images, self.stock_widgets = images, stock_widgets
@@ -109,7 +111,7 @@ class Names:
 
     def harvest(self, text):
         """The effects a finished text names by their new name."""
-        for name in re.findall(rf'"{re.escape(self.namespace)}/(\w+)"', text):
+        for name in sorted(effect_identity.harvested(text, self.namespace, self.begin)):
             if name.casefold() in self.known_effects:
                 self.effect(name)
 
@@ -141,12 +143,12 @@ def stock_effects(tools, game):
     return {(row['name'] or '').replace('\\', '/').casefold().removeprefix('effect/').removesuffix('.rpak') for row in rows if row['type'] == 'efct'}
 
 
-def effect_materials(routes, files, work, *, namespace, name, tools, source, profile, game):
+def effect_materials(routes, files, work, *, name, tools, source, profile, game):
     """({source route: (name, [asset route])}, paks). routes: {source route: the forms (ptcu, ptcs) in which effects draw it}.
 
     A Subrect only cuts a part out of a native material, which is converted.
     """
-    placed, native = [], {}
+    placed, native, wanted = [], {}, {}
     # An element whose material the source game lacks keeps the name: it draws as little as it does there.
     routes = {route: forms for route, forms in routes.items() if route.casefold() in files.names}
     files.unpack(routes)
@@ -158,7 +160,8 @@ def effect_materials(routes, files, work, *, namespace, name, tools, source, pro
         else:
             placed.append(route)
     def convert_placed():
-        found = files.materials(placed, work / 'source', namespace)
+        found = files.materials(placed, work / 'source')
+        wanted.update({route: path.relative_to(work / 'source/materials').with_suffix('').as_posix() for route, path in found.items()})
         forms = work / 'particle_types.json'
         write_json(forms, {path.relative_to(work / 'source').as_posix(): routes[route] for route, path in found.items() if routes[route]})
         result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--particle-types', forms, '--pack',
@@ -182,7 +185,6 @@ def effect_materials(routes, files, work, *, namespace, name, tools, source, pro
         return pak
 
     paks = list(tf2port.side_by_side(lambda job: job(), [job for job, rows in ((convert_placed, placed), (convert_native, native)) if rows]))
-    wanted = {route: f'{namespace}/{route.removeprefix("materials/").removesuffix(".vmt")}' for route in placed}
     wanted.update({r: n.removeprefix('material/').removesuffix('.rpak').replace('\\', '/') for r, n in native.items()})
     made = {}
     for pak in paks:

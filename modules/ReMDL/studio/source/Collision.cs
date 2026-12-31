@@ -14,7 +14,6 @@ static partial class StudioCompiler
     private const int PhyHullSize = 64;
     private const int PhyFaceSize = 32;
     private const int PhyEdgeSize = 4;
-    private const int PhyMaxHulls = 256;
 
     private static StudioCollision DecodeApexCollision(ModelInput phy, StudioBone[] bones)
     {
@@ -23,7 +22,7 @@ static partial class StudioCompiler
         if (phy.I32(0) != ApexPhyHeaderSize || phy.I32(4) != 1)
             throw new NotSupportedException("Expected an Apex Season 3 Respawn physics file.");
         int solidCount = phy.I32(8);
-        if (solidCount is < 1 or > PhyMaxHulls)
+        if (solidCount < 1 || solidCount > phy.Length / PhySolidSize)
             throw new FormatException("Invalid Apex physics solid count.");
         int properties = phy.I32(16);
         if (properties <= ApexPhyHeaderSize + PhyRelocationHeaderSize || properties >= phy.Length)
@@ -43,9 +42,7 @@ static partial class StudioCompiler
         for (int i = 0; i < solidCount; i++)
         {
             int solid = solids + i * PhySolidSize;
-            int count = PhyCount(body, solid + 8, 1, PhyMaxHulls);
-            if (count > PhyMaxHulls - output.Count)
-                throw new FormatException("Apex physics exceeds the combined hull limit.");
+            int count = PhyCount(body, solid + 8, 1, body.Length / PhyHullSize);
             int hulls = PhyOffset(body, solid, count * PhyHullSize);
             int bone = ragdoll?.Solids[i].Bone ?? 0;
             Matrix4x4 toModel = ragdoll is null ? Matrix4x4.Identity : CollisionBoneToModel(bones, bone);
@@ -120,8 +117,8 @@ static partial class StudioCompiler
     private static byte[] EncodeApexCollision(StudioCollision collision, StudioBone[]? bones = null)
     {
         ValidateCollisionMass(collision.Mass);
-        if (collision.Hulls.Length is < 1 or > PhyMaxHulls)
-            throw new NotSupportedException("Apex Season 3 collision requires 1–256 convex hulls.");
+        if (collision.Hulls.Length < 1)
+            throw new NotSupportedException("Apex Season 3 collision requires a convex hull.");
 
         ApexCollisionSolidShape[] shapes;
         if (collision.Ragdoll is not { } ragdoll)
@@ -132,7 +129,7 @@ static partial class StudioCompiler
         }
         else
         {
-            if (bones is null || ragdoll.Solids.Length is < 1 or > PhyMaxHulls)
+            if (bones is null || ragdoll.Solids.Length < 1)
                 throw new FormatException("An Apex ragdoll needs a skeleton and solid definitions.");
             if (ragdoll.Solids.Select(solid => solid.Bone).Distinct().Count() != ragdoll.Solids.Length)
                 throw new FormatException("Apex ragdoll has duplicate solid bones.");

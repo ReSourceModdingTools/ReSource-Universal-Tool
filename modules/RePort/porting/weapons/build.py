@@ -25,6 +25,8 @@ for _folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInte
         sys.path.append(str(rut_paths.ROOT / _folder))
 
 import ai_settings  # noqa: E402
+import effect_identity  # noqa: E402
+import effect_registration  # noqa: E402
 from effect_event_links import started_effects  # noqa: E402
 import mod_banks  # noqa: E402
 from pilot_menu.catalog import TargetWeapons, weapon_classes  # noqa: E402
@@ -229,12 +231,14 @@ class Mod:
         self.ui_name, self.widgets = ui.get('name', spec['name']), {}
         self.on_mesh = set()  # the widgets that a model shows
         self.shared_widgets = {}  # those of the installed HUD parts, when the spec says ui.parts
-        self.names = assets.Names(spec, effects=games.effects, images=games.stock_images, stock_widgets=games.stock_widgets, label=games.label)
+        self.names = assets.Names(spec, effects=games.effects, images=games.stock_images, stock_widgets=games.stock_widgets, label=games.label,
+                                  begin=effect_identity.prefix(games.source))
         self.names.own_springs = games.own_springs
         if spec.get('classes', {}).get('impacts') == 'own':
             folder = 'scripts/impacts/'
             self.names.own_impacts = {n[len(folder):-4] for n in map(str.casefold, games.files.names) if n.startswith(folder) and n.endswith('.txt')}
         self.unresolved_effects, self.document, self.routes = set(), {'effects': []}, {}
+        self.final = {}  # the names of effect_identity
         self.effect_materials, self.effect_models, self.sounds = {}, [], set()
 
     def class_file(self, route, name):
@@ -326,7 +330,7 @@ class Mod:
     def link_events(self, manifests):
         """Sequences start the effects of the source game, as the settings and scripts do."""
         self.named.result()
-        changed, unresolved = sequence_effects.linked(manifests, self.games.effects, self.names.effects, self.names.namespace)
+        changed, unresolved = sequence_effects.linked(manifests, self.games.effects, self.final, self.names.begin)
         self.unresolved_effects |= {n for n in unresolved if n.casefold() not in self.games.stock_effects}
         return changed
 
@@ -419,6 +423,8 @@ class Mod:
             self.document = assets.with_world_effects(document, self.spec.get('effects', {}).get('world'), games.files)
             self.effect_materials, self.effect_models = effects.needs(self.document)
             self.sequence_effects(m for m in self.effect_models if m.casefold() not in ours)
+        if known:
+            self.document, self.final = effect_identity.of_mod(self.document, games.files, self.effect_materials, self.effect_models)
         return self
 
     @rut_job_log.tracked('mod effects', name=lambda self, *a: self.folder.name)
@@ -435,8 +441,8 @@ class Mod:
         with ThreadPoolExecutor(1) as pool:
             more = pool.submit(lambda: self.models(absent, self.spec['name'] + '_effect_models', tools) if absent else [])
             bound, paks = assets.effect_materials(
-                self.effect_materials, games.files, self.work / 'materials', namespace=names.namespace, name=self.spec['name'], tools=games.tools,
-                source=games.source, profile=games.profile, game=games.game)
+                self.effect_materials, games.files, self.work / 'materials', name=self.spec['name'], tools=games.tools, source=games.source,
+                profile=games.profile, game=games.game)
             model_paks = more.result()
         own_models.result()
         known = {n.casefold(): route for n, route in self.routes.items()}
@@ -458,7 +464,9 @@ class Mod:
             model_paks = own_models.result() + more_models
             widget_paks, image_paks = widgets.result(), images.result()
         names.made_models |= {n.casefold(): route for n, route in self.routes.items()}
-        contents = {**self.texts(), **self.asset_script()}
+        effect_identity.rename_folder(self.folder, self.final)
+        contents = {place: (effect_identity.renamed(text, self.final), encoding) for place, (text, encoding) in self.texts().items()}
+        contents |= self.asset_script({**lacking.files(self.folder), **{place: text for place, (text, _) in contents.items()}})
         material_paks = [*material_paks, *self.twins(contents)]
         model_paks += self.kept([*image_paks, *widget_paks, *material_paks, *model_paks, *effect_paks])
         for platform in games.platforms:
@@ -532,21 +540,22 @@ class Mod:
         paks += sorted((self.folder / 'paks' / CLIENT).glob('*.rpak'))
         return {'ui/' + row['name'].casefold() for row in games.tools.listed(paks) if row['type'] == 'ui' and row['name']}
 
-    def asset_script(self):
-        """The script that tells the other scripts of the mod what was made."""
+    def asset_script(self, contents):
+        """The script that tells the other scripts of the mod what was made, and which effects they have to register.
+
+        contents: {place: text} of the finished mod."""
         row = self.spec.get('asset_script')
         if not row:
             return {}
-        lists = {'Models': sorted(self.routes.values()), 'Effects': sorted(e['name'] for e in self.document['effects'])}
+        others = {place: text for place, text in contents.items() if place != row['file']}
+        lists = {'Models': sorted(self.routes.values()), 'Effects': effect_registration.by_mod(others, [e['name'] for e in self.document['effects']])}
         # Every list is there, also an empty one: the scripts call them. A weapon is in it under each name it has a file for.
         files = self.spec.get('classes', {}).get('files', (CLASS_FILE,))
         lists['Weapons'] = sorted({Path(self.class_file(route, name)).stem for route in files for name in self.guns})
         lines = ['// Made by ReSource Universal Tool from what it converted.', *(f'global function {row["prefix"]}_Get{kind}' for kind in lists)]
         lines += [f'global const string {key} = "{self.routes[model]}"' for key, model in row.get('constants', {}).items()]
         for kind, found in lists.items():
-            type_, mark = ('string', '') if kind == 'Weapons' else ('asset', '$')
-            rows = ',\n'.join(f'\t\t{mark}"{n}"' for n in found)
-            lines += ['', f'array<{type_}> function {row["prefix"]}_Get{kind}()', '{', '\treturn [' + (f'\n{rows}\n\t]' if rows else ']'), '}']
+            lines += ['', *effect_registration.asset_list(f'{row["prefix"]}_Get{kind}', found, 'string' if kind == 'Weapons' else 'asset')]
         return {row['file']: ('\n'.join(lines) + '\n', PLAIN)}
 
 

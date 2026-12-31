@@ -294,7 +294,7 @@ class Source:
     """Lookups in one source install. The full index is made only when a recorded location does not answer."""
 
     def __init__(self, tools, profile, source_id, root):
-        self.tools, self.root, self.data = tools, Path(root), profile['sources'][source_id]
+        self.tools, self.root, self.id, self.data = tools, Path(root), source_id, profile['sources'][source_id]
         self.loose = is_loose(self.data, self.root)
         self._cache = self._models = None
         self._surfaces, self._making_surfaces = {}, threading.Lock()

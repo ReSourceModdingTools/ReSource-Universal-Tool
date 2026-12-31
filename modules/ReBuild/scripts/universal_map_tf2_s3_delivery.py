@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import rut_paths
@@ -378,7 +379,7 @@ def relocate_scene_streams(package, profile):
                 if audit['repairs']:
                     if model_depth_graph(candidate)['repairs']:
                         raise ValueError('Unresolved model depth references after repair')
-                    os.replace(candidate, path)
+                    rut_scratch.replace(candidate, path)
                     row.update(bytes=path.stat().st_size, sha256=digest(path))
                     changed[leaf.casefold()] = dict(bytes=row['bytes'], sha256=row['sha256'])
         if leaf.casefold() not in names:
@@ -389,7 +390,7 @@ def relocate_scene_streams(package, profile):
         if streams['newReferences'] and data != updated:
             with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
                 tmp.write(updated)
-            os.replace(tmp.name, path)
+            rut_scratch.replace(tmp.name, path)
             row.update(bytes=len(updated), sha256=hashlib.sha256(updated).hexdigest())
             changed[leaf.casefold()] = dict(bytes=row['bytes'], sha256=row['sha256'])
     if not changed:

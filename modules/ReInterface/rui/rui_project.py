@@ -12,6 +12,10 @@ import re
 from string import Formatter
 from tempfile import NamedTemporaryFile
 from typing import Mapping
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 from rui_expression import (
     ANIMATABLE_PROPERTIES,
@@ -396,7 +400,7 @@ def save_project(project: Project, path: str | os.PathLike[str]) -> None:
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, destination)
+        rut_scratch.replace(temporary, destination)
         temporary = None
     except (OSError, ValueError) as exc:
         raise ProjectError(f"Could not save {path}: {exc}") from exc

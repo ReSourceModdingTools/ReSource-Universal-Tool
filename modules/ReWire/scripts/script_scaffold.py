@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
+import rut_scratch  # noqa: E402
 
 sys.path.insert(1, str(rut_paths.ROOT / 'modules/ReInterface/rui'))
 
@@ -226,7 +227,7 @@ def commit(root, changes):
             draft = target.with_name(f'{target.name}.{os.getpid()}.new')
             try:
                 draft.write_bytes(data)
-                os.replace(draft, target)
+                rut_scratch.replace(draft, target)
             finally:
                 draft.unlink(missing_ok=True)
     except BaseException:

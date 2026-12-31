@@ -1,7 +1,7 @@
 """S3 fixed-width animation-event effect references and native edit receipts.
 
-Only the first effect-name argument in the two verified particle event kinds is
-rewritten. Audio, attachment names, timing, animation bytes and relative offsets
+Only the first effect-name argument in the verified particle event kinds is
+rewritten: an effect that is started, stopped or given a control point. Audio, attachment names, timing, animation bytes and relative offsets
 remain unchanged. Unsupported/missing effect definitions remain reported.
 """
 
@@ -16,7 +16,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_scratch  # noqa: E402
 
-EVENTS = {'AE_CL_CREATE_PARTICLE_EFFECT', 'AE_CL_STOP_PARTICLE_EFFECT'}
+EVENTS = {'AE_CL_CREATE_PARTICLE_EFFECT', 'AE_CL_STOP_PARTICLE_EFFECT', 'AE_CL_ADD_PARTICLE_EFFECT_CP'}
 TOKEN = re.compile(r'^(\s*)("?)([A-Za-z0-9_./\\-]+)("?)(?=\s|$)')
 NAME = re.compile(r'[A-Za-z0-9_./-]{1,255}')
 
@@ -100,7 +100,7 @@ def _particle_events(data):
 
 
 def sequence_effects(data):
-    """The effects that an S3 sequence starts or stops."""
+    """The effects that an S3 sequence starts, stops or gives a control point."""
     return {match[3].replace('\\', '/') for *_, match in _particle_events(data) if match}
 
 

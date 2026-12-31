@@ -125,6 +125,8 @@ class EventReader:
         self.source_index = self.directory["sources"]
         self.aliases, self.event_names, self.events = {}, {}, {}
         self.sources, self.source_aliases = {}, {}
+        # Several threads compare the sounds of 1 bank through the same reader. A name is looked up and taken in 1 step.
+        self.naming = RLock()
         self.unsupported = []
         self.active = set()
 
@@ -134,6 +136,10 @@ class EventReader:
         return text_at(self.data, self.strings + ref, "Miles string")
 
     def source(self, name):
+        with self.naming:
+            return self._source_alias(name)
+
+    def _source_alias(self, name):
         if self.catalog.format_version == 13:
             from reaudition_tf2 import SourceReader
 
@@ -205,12 +211,13 @@ class EventReader:
         return alias
 
     def event_alias(self, index):
-        if index not in self.aliases:
-            name = self.catalog.events[index]
-            alias = safe_alias(name, self.event_names)
-            self.aliases[index] = alias
-            self.event_names[alias] = name
-        return self.aliases[index]
+        with self.naming:
+            if index not in self.aliases:
+                name = self.catalog.events[index]
+                alias = safe_alias(name, self.event_names)
+                self.aliases[index] = alias
+                self.event_names[alias] = name
+            return self.aliases[index]
 
     def event_reference(self, ref):
         name = self.name(ref)

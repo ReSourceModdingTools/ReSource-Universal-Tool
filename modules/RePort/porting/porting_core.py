@@ -2293,8 +2293,7 @@ def _relink_bundle(task, links_by_frame, allow_external):
         def made(name, kind, links=links_by_frame[frame]):
             return port_models.linked_material(links, name, kind)
         decals = runtime_skins.decals(source, file, made)
-        if runtime_skins.add(source, file, made):
-            record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='runtime-skins')
+        skins = runtime_skins.add(source, file, made)
         linked = port_models.relink_materials(
             file, links_by_frame[frame], required_rigid_shader='rgdc' if widened else None
         )
@@ -2302,7 +2301,8 @@ def _relink_bundle(task, links_by_frame, allow_external):
             linked['decals'] = decals
         native_receipt = assets / 'conversion.json'
         if native_receipt.is_file():
-            record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='material-relink', details=linked)
+            record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='material-relink', details=linked,
+                                before=('runtime-skins',) if skins else ())
         conversion_receipt = manifest.parent / 'model-conversion.json'
         if conversion_receipt.is_file():
             receipt = json.loads(conversion_receipt.read_bytes())

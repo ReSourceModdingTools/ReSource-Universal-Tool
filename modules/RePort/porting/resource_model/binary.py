@@ -116,7 +116,7 @@ class Reader:
 
     def finite(self, offset, count, *, field=None):
         values = self.unpack(str(count) + 'f', offset, field)
-        if not all(math.isfinite(value) for value in values):
+        if not all(map(math.isfinite, values)):
             raise FormatError('Nonfinite floating-point field', offset=offset, field=field)
         return values
 

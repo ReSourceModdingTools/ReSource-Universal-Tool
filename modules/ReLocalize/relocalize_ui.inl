@@ -1651,6 +1651,10 @@ void header(Ui &u, State &s)
     if (button("Check", "check", false, !busy && !u.paths.empty()))
         start(u, s, RunLoad | RunCheck | RunMerge);
     RSR_TUT_CONTROL("relocalize.check");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", busy              ? "Wait until the running work is done."
+                                : u.paths.empty() ? "Load a language file first."
+                                                  : "Load the files again and look for missing texts and conflicts.");
     ImGui::SameLine(0, gap);
     const bool canWrite = !busy && !u.language.empty() && !u.out.empty();
     if (button("Merge", "merge", false, canWrite))

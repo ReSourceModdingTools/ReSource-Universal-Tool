@@ -2430,6 +2430,7 @@ void viewport(ID3D11Device *device)
             ImGui::SetNextItemAllowOverlap();
             ImGui::Image((ImTextureID)(uintptr_t)srv, size);
             const bool hovered = ImGui::IsItemHovered();
+            ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); // the wheel zooms here, it does not scroll the column
             auto &io = ImGui::GetIO();
             s.canvasHovered = hovered;
             const ImGuiMouseButton lookButton =
@@ -3186,7 +3187,6 @@ void draw(const State &st, ID3D11Device *device)
     else
     {
         // A body too low for the preview tools, the bench and the tabs of the stack scrolls instead of cutting them off.
-        // Only the bar scrolls: the wheel belongs to the preview.
         const float stackLeast = showS ? kStackTabs * u : 0, gap = showS ? split : 0;
         float centreW = sides.rest, centreH = bodyH;
         if (viewport_least(centreW) + gap + stackLeast > bodyH)
@@ -3194,7 +3194,7 @@ void draw(const State &st, ID3D11Device *device)
             centreW = std::max(1.f, centreW - ImGui::GetStyle().ScrollbarSize);
             centreH = std::max(bodyH, viewport_least(centreW) + gap + stackLeast);
         }
-        ImGui::BeginChild("efct-centre", {sides.rest, bodyH}, 0, ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::BeginChild("efct-centre", {sides.rest, bodyH}, 0, 0);
         // The stack fits its content until its divider is dragged; the preview keeps at least half of the room that
         // the bench leaves.
         const float least = viewport_least(centreW);

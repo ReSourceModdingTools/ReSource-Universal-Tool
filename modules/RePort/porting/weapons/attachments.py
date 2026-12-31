@@ -122,7 +122,7 @@ def check(tree, models, scripts, events=()):
     for side, files in dict(events).items():
         for event, _, options in set().union(*map(model_sequence_events, files)):
             words = options.decode('utf-8', 'replace').split()
-            if event in EVENTS and len(words) > 2 and 'attachment' in words[1] and lacks(side, words[-1]):
+            if event in EVENTS and any('attachment' in word for word in words[1:-1]) and lacks(side, words[-1]):
                 notes.append(f'A sequence of the {side} starts {words[0]} at {words[-1]}, which it does not have')
     return errors, sorted(set(notes))
 

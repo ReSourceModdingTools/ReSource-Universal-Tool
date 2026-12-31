@@ -17,6 +17,7 @@
 #include <imgui/backends/imgui_impl_dx11.h>
 #include <imgui/backends/imgui_impl_win32.h>
 #include "rsgd_capture.hpp"
+#include "rsgd_screens.hpp"
 #include "engine_profile.hpp"
 #include "../../foundation/runtime_diagnostics/sources/RSCPUD/rscpud_panel.hpp"
 using Microsoft::WRL::ComPtr;
@@ -37,6 +38,11 @@ std::recursive_mutex uiMutex;
 fs::path output, latest;
 std::string status = "Starting";
 bool active = false, sampling = false;
+// Never destroyed: its threads end with the game.
+auto &screens = *new rsgd_screens::Series;
+int screenCount = 1, screenInterval = 250;
+bool screenSheet = true;
+std::atomic<bool> screensArmed{};
 unsigned sampled = 0;
 uint64_t frame = 0;
 ULONGLONG nextSample = 0;
@@ -418,6 +424,30 @@ void Panel()
                                    "diagnostic overhead.");
                 ImGui::EndTabItem();
             }
+            if (ImGui::BeginTabItem("Screenshots"))
+            {
+                ImGui::TextWrapped("Saves the picture you see as PNG, without this window. A series can also be put on "
+                                   "1 contact sheet.");
+                if (!screens.busy)
+                {
+                    ImGui::InputInt("Pictures", &screenCount);
+                    screenCount = std::max(screenCount, 1);
+                    ImGui::InputInt("Time between pictures (ms), 0 is every frame", &screenInterval);
+                    screenInterval = std::max(screenInterval, 0);
+                    ImGui::Checkbox("Make a contact sheet", &screenSheet);
+                    if (ImGui::Button("Take screenshots"))
+                        screensArmed = true;
+                }
+                else
+                {
+                    ImGui::Text("%u of %u", screens.taken.load(), screens.Count());
+                    if (ImGui::Button("Stop"))
+                        screens.Stop();
+                }
+                if (!screens.Folder().empty())
+                    ImGui::TextWrapped("Saved in: %s", rsgd_screens::Utf8(screens.Folder().wstring()).c_str());
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem("CPU - RSCPUD"))
             {
                 DrawRSCPUDPanel(cpu);
@@ -473,6 +503,33 @@ void Overlay()
             p->Release();
     ImGui::SetCurrentContext(old);
     internal = false;
+}
+// 1 request file starts a series. It is removed first, so a request that cannot be done is not tried again.
+void StartScreens()
+{
+    rsgd_screens::Order order;
+    const auto request = output / "screenshots.request";
+    std::error_code missing;
+    if (fs::exists(request, missing))
+    {
+        std::ifstream file(request, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(file)), {});
+        file.close();
+        fs::remove(request, missing);
+        order = rsgd_screens::ReadOrder(text);
+    }
+    else if (screensArmed.exchange(false))
+    {
+        order.count = unsigned(screenCount);
+        order.intervalMs = screenInterval;
+        order.sheet = screenSheet && screenCount > 1;
+    }
+    else
+        return;
+    if (order.folder.empty())
+        order.folder = output / ("screenshots-" + std::to_string(GetTickCount64()));
+    screens.Start(order);
+    Log("Screenshots: " + rsgd_screens::Utf8(screens.Folder().wstring()));
 }
 bool Foreground()
 {
@@ -569,6 +626,18 @@ HRESULT STDMETHODCALLTYPE Present(IDXGISwapChain *s, UINT interval, UINT flags)
             fs::copy_file(output / "settings.json", latest / "settings.json", fs::copy_options::overwrite_existing);
             Log("Armed: " + latest.string());
         }
+        internal = true;
+        try
+        {
+            if (!screens.busy)
+                StartScreens();
+            screens.Frame(device.Get(), ctx, s, frame);
+        }
+        catch (const std::exception &e)
+        {
+            Log(std::string("Screenshots: ") + e.what());
+        }
+        internal = false;
         Overlay();
         result = originalPresent(s, interval, flags);
         called = true;
@@ -822,4 +891,32 @@ extern "C" __declspec(dllexport) void RSGD_RequestCapture()
 extern "C" __declspec(dllexport) void RSGD_ShowPanel(bool show)
 {
     visible = show;
+}
+// The same contact sheet for any folder of pictures; RUT calls it without a game. Lists are separated by line breaks.
+extern "C" __declspec(dllexport) bool RSGD_ContactSheet(const wchar_t *pictures, const wchar_t *labels,
+                                                        const wchar_t *file, unsigned columns, unsigned tileWidth,
+                                                        char *error, unsigned errorSize)
+{
+    auto lines = [](const std::wstring &text) {
+        std::vector<std::wstring> out;
+        for (size_t at = 0; at < text.size();)
+        {
+            const size_t end = std::min(text.find(L'\n', at), text.size());
+            out.push_back(text.substr(at, end - at));
+            at = end + 1;
+        }
+        return out;
+    };
+    try
+    {
+        const auto names = lines(pictures);
+        rsgd_screens::ContactSheet({names.begin(), names.end()}, lines(labels), file, columns, tileWidth);
+        return true;
+    }
+    catch (const std::exception &e)
+    {
+        if (error && errorSize)
+            strncpy_s(error, errorSize, e.what(), _TRUNCATE);
+        return false;
+    }
 }

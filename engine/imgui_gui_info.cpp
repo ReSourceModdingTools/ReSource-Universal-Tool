@@ -175,9 +175,15 @@ void stat_tiles(const std::vector<std::pair<std::string, std::string>> &stats)
         const ImVec2 at = ImGui::GetCursorScreenPos();
         ImGui::Dummy({w, h});
         draw->AddRectFilled(at, {at.x + w, at.y + h}, t.bg, m.radius_m);
-        draw->AddText(bold, boldSize, {at.x + m.space_m, at.y + m.space_s}, t.text, stats[i].second.c_str());
-        draw->AddText(smallFont, smallSize, {at.x + m.space_m, at.y + m.space_s + valueH + m.space_xs}, t.dim,
-                      stats[i].first.c_str());
+        const float end = at.x + w - m.space_m;
+        ImGui::PushFont(bold, boldSize);
+        ui::text_fit(draw, {at.x + m.space_m, at.y + m.space_s}, end, t.text, stats[i].second.c_str());
+        ImGui::PopFont();
+        ImGui::PushFont(smallFont, smallSize);
+        ui::text_fit(draw, {at.x + m.space_m, at.y + m.space_s + valueH + m.space_xs}, end, t.dim,
+                     stats[i].first.c_str());
+        ImGui::PopFont();
+        ImGui::SetItemTooltip("%s: %s", stats[i].first.c_str(), stats[i].second.c_str());
     }
 }
 void asset_fields(const Package &p, const Asset &asset)

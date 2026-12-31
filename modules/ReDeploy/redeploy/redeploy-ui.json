@@ -162,6 +162,9 @@
     "pak_name": {
       "label": "Same pak name"
     },
+    "patch_list": {
+      "label": "Package patches"
+    },
     "engine_slot": {
       "label": "Missing dependency"
     }

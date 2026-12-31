@@ -83,12 +83,13 @@ void console_detail(Ui &u, ConsolePage &p, const con::Row &r, Open *cfg)
     if (const auto reads = con::reader_text(r); !reads.empty())
         ImGui::TextDisabled("%s", reads.c_str());
     if (now.has("DEVELOPMENTONLY"))
-        ImGui::TextWrapped("%s", r.command ? "A cfg cannot run it without -devsdk"
-                                           : "A cfg cannot set it without -devsdk. A script can");
+        ImGui::TextWrapped("%s", r.command ? "A cfg can run it only when the game starts with -devsdk"
+                                           : "A cfg can set it only when the game starts with -devsdk. A script "
+                                             "always can");
     else if (now.has("HIDDEN"))
         ImGui::TextWrapped("A cfg cannot %s it", r.command ? "run" : "set");
     if (now.has("CHEAT"))
-        ImGui::TextWrapped("Needs sv_cheats 1");
+        ImGui::TextWrapped("Works only while sv_cheats is 1");
     if (r.origin == "mod")
         ImGui::TextDisabled("Declared in %s", shown(u, r.path).c_str());
     else if (r.origin == "sdk")
@@ -101,7 +102,8 @@ void console_detail(Ui &u, ConsolePage &p, const con::Row &r, Open *cfg)
         if (now.value != game.value)
             what.push_back("default was " + game.value.value_or("not set"));
         if (now.min != game.min || now.max != game.max)
-            what.push_back("bounds were " + (bounds_text(game).empty() ? std::string("none") : bounds_text(game)));
+            what.push_back("accepted values were " +
+                           (bounds_text(game).empty() ? std::string("none") : bounds_text(game)));
         what.insert(what.end(), r.notes.begin(), r.notes.end());
         if (!what.empty())
             ImGui::TextWrapped("Changed by the SDK: %s", joined(what).c_str());
@@ -158,7 +160,7 @@ void new_cfg(Ui &u)
         std::ofstream file(path, std::ios::binary);
         if (!file)
         {
-            u.notice = "Cannot write " + path_text(path, false);
+            u.notice = "Cannot write " + path_text(path, false) + ". Choose a folder you can write to";
             return;
         }
     }
@@ -218,10 +220,10 @@ void console_pane(Ui &u)
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(half);
-    static constexpr std::pair<const char *, unsigned> readers[] = {{"Any reader", 0},
-                                                                    {"Engine", con::reader_engine},
-                                                                    {"Client", con::reader_client},
-                                                                    {"Server", con::reader_server}};
+    static constexpr std::pair<const char *, unsigned> readers[] = {{"Used anywhere", 0},
+                                                                    {"Used by the engine", con::reader_engine},
+                                                                    {"Used by the client", con::reader_client},
+                                                                    {"Used by the server", con::reader_server}};
     const auto *reader = std::ranges::find(readers, p.want.readers, &std::pair<const char *, unsigned>::second);
     if (ImGui::BeginCombo("##con-reader", reader->first))
     {
@@ -231,11 +233,13 @@ void console_pane(Ui &u)
         ImGui::EndCombo();
     }
     ImGui::Checkbox("Changed by the SDK", &p.want.changed);
+    tip("Show only names whose flags, default or accepted values the SDK changes");
     ImGui::SameLine();
-    ImGui::Checkbox("-devsdk", &options.devsdk);
-    tip("Show flags as they are when the game starts with -devsdk");
+    ImGui::Checkbox("Started with -devsdk", &options.devsdk);
+    tip("Show what a cfg can do when the game starts with -devsdk");
     if (ui::link_button("New cfg##con"))
         new_cfg(u);
+    tip("Make an empty cfg file and open it. A click on a name below then adds it to the file");
     if (cfg)
     {
         ImGui::SameLine();
@@ -267,11 +271,15 @@ void console_pane(Ui &u)
         }
     }
     if (store().indexing.valid() && catalog->rows.empty())
-        ImGui::TextDisabled("Reading the reference");
+        ImGui::TextDisabled("Reading the names");
     else if (!catalog->game)
-        missing_table("convar_catalog_build.py", con::game_table_folder());
+        missing_table("convar_catalog_build.py", con::game_table_folder(),
+                      "the ConVars and commands of the SDK and of the mods in this folder.");
     problems_of(catalog->problems);
-    ImGui::TextDisabled("%zu names", p.hits.size());
+    if (p.hits.empty() && !catalog->rows.empty())
+        ImGui::TextWrapped("Nothing matches. Clear the text or the choices above to see more.");
+    else
+        ImGui::TextDisabled("%zu %s", p.hits.size(), p.hits.size() == 1 ? "name" : "names");
     const auto avail = ImGui::GetContentRegionAvail().y;
     ImGui::BeginChild("##con-list", {0, std::floor(avail * .5f)});
     ImGuiListClipper clip;
@@ -302,7 +310,8 @@ void console_pane(Ui &u)
     if (p.selected < catalog->rows.size())
         console_detail(u, p, catalog->rows[p.selected], edit ? d : nullptr);
     else
-        ImGui::TextDisabled("%s", edit ? "Pick a name to add it to the file" : "Pick a name to see what it does");
+        ImGui::TextDisabled("%s", edit ? "Click a name to see what it does and add it to the file"
+                                         : "Click a name to see what it does");
     ImGui::EndChild();
 }
 } // namespace refs

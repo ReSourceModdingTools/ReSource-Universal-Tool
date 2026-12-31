@@ -29,9 +29,9 @@ Find a word, step through the matches and fix a typing mistake.
 5. **Previous match.** Click Previous. Previous goes the other way. Shift+F3, or Shift+Enter in the Find box, does the same. The counter beside it shows which match you are on and how many there are.
 6. **Match case.** Click Aa. Normally, capital and small letters count as the same, so score also finds Score. Turn on Aa when the difference matters. In Squirrel it does: score and Score are 2 different names.
 7. **Whole word.** Click Word. Word finds the text only when it stands alone. Use it for short names that also appear inside longer ones.
-8. **Find near matches.** Click Close, right of Exact. Exact finds only the text you typed. Close also finds text that is nearly the same, which is a good way to catch typing mistakes. A number box appears beside it.
+8. **Find near matches.** Click Similar, right of Exact. Exact finds only the text you typed. Similar also finds text that is nearly the same, which is a good way to catch typing mistakes. A number box appears beside it.
 9. **Set the allowed difference.** Set the number to 2. The number is how many characters may be added, removed or changed. 2 swapped letters count as 2, so set it to 2.
-10. **Back to exact.** Click Exact. Close is useful for searching but risky for replacing, because it would also change names that are only similar. Switch back to Exact before you replace anything.
+10. **Back to exact.** Click Exact. Similar is useful for searching but risky for replacing, because it would also change names that are only similar. Switch back to Exact before you replace anything.
 11. **Open replace.** Click in the code, then press Ctrl+H. Replace swaps the text it finds for other text. Ctrl+H opens the find bar with a second row for this.
 12. **Type the wrong name.** Put the misspelled name in the Find box, so that only the mistake is found.
 13. **Type the right name.** Replace with holds the new text. Leave it empty to delete what was found.
@@ -47,7 +47,7 @@ Find text in every script, rename it everywhere and undo the change.
 1. **Why search a folder.** Scripts use each other, so 1 name can appear in many files. The Search page looks through the whole folder at once. Use it to learn where a name is used, or to rename it everywhere.
 2. **Open the Search page.** Click Search. The left side has 2 pages, Files and Search. Ctrl+Shift+F also opens Search.
 3. **Type what to find.** Type a name in Find in folder. The search starts by itself a moment after you stop typing. It includes unsaved text in open scripts.
-4. **The search options.** These work as in the find bar. Aa tells capital and small letters apart. Word finds only whole words. Exact finds the same text, and Close also finds text with small differences.
+4. **The search options.** These work as in the find bar. Aa tells capital and small letters apart. Word finds only whole words. Exact finds the same text, and Similar also finds text with small differences.
 5. **Read the results.** Under each file name are the lines that match, with their line numbers. The text above the list counts the matches and files. If All files is ticked on the Files page, those files are searched as well.
 6. **Go to a match.** Click a line under a file name. Click a line in the results. The script opens with the match selected, ready to read or change.
 7. **Type a new name.** Type the new name. Type the new name in Replace with. Nothing changes yet.

@@ -334,13 +334,13 @@ RSR_TUTORIAL("rewire.find", "rewire", "Find and replace in 1 script", "Find a wo
         .set_bool("rewire.find.word", true);
 
     file_step(t, "Find near matches",
-              "Exact finds only the text you typed. Close also finds text that is nearly the same, which is a good way "
+              "Exact finds only the text you typed. Similar also finds text that is nearly the same, which is a good way "
               "to catch typing mistakes. A number box appears beside it.")
         .open("rewire.show_find", "find")
         .target("rewire.find.close")
         .focus("rewire.editor")
-        .action("Click Close, right of Exact.")
-        .missing("Close is in the find bar, right of Exact.")
+        .action("Click Similar, right of Exact.")
+        .missing("Similar is in the find bar, right of Exact.")
         .on_state("rewire.find_close_on")
         .set_bool("rewire.find.close", true);
 
@@ -351,17 +351,17 @@ RSR_TUTORIAL("rewire.find", "rewire", "Find and replace in 1 script", "Find a wo
         .target("rewire.find.differences")
         .focus("rewire.editor")
         .action("Set the number to 2.")
-        .missing("The number box shows in the find bar while Close is on.")
+        .missing("The number box shows in the find bar while Similar is on.")
         .on_state("rewire.find_differences_set")
         .set_int("rewire.find.differences", 2);
 
     file_step(t, "Back to exact",
-              "Close is useful for searching but risky for replacing, because it would also change names that are only "
+              "Similar is useful for searching but risky for replacing, because it would also change names that are only "
               "similar. Switch back to Exact before you replace anything.")
         .open("rewire.show_find", "find")
         .target("rewire.find.exact")
         .action("Click Exact.")
-        .missing("Exact is in the find bar, left of Close.")
+        .missing("Exact is in the find bar, left of Similar.")
         .on_click()
         .press("rewire.find.exact");
 
@@ -462,7 +462,7 @@ RSR_TUTORIAL("rewire.search", "rewire", "Search a whole folder", "Find text in e
 
     folder_step(t, "The search options",
                 "These work as in the find bar. Aa tells capital and small letters apart. Word finds only whole words. "
-                "Exact finds the same text, and Close also finds text with small differences.")
+                "Exact finds the same text, and Similar also finds text with small differences.")
         .open("rewire.show_side", "search")
         .target("rewire.search.case")
         .focus("rewire.search.word")

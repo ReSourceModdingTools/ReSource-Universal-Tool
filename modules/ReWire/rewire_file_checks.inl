@@ -296,12 +296,14 @@ void edit_text(Open &d, std::size_t first, std::size_t last, const std::string &
     jump(d, first + text.size(), 0, true);
 }
 // A missing game table is normal in a fresh install: it is made from the user's own reference, not shipped.
-void missing_table(const char *script, const fs::path &folder)
+// `script` makes the table; `shown` names what the list still holds without it.
+void missing_table(const char *script, const fs::path &folder, const char *shown)
 {
-    const auto text = std::string("The game's own names are not listed yet. Run ") + script +
-                      " on the engine reference to add them";
+    const auto text = std::string("Names built into the game are not in this list yet. It shows ") + shown;
     ui::hint_box(text.c_str(), Tone::Neutral, ui::Icon::Info);
-    tip(path_text(folder, false).c_str());
+    tip((std::string("To add them, run ") + script + " on the engine reference and save the table in\n" +
+         path_text(folder, false))
+            .c_str());
 }
 void problems_of(const std::vector<std::string> &problems)
 {

@@ -202,7 +202,7 @@ void api_detail(Ui &u, const api::Entry &e)
     if (!e.help.empty())
         ImGui::TextWrapped("%s", e.help.c_str());
     if (e.types_only && !e.params.empty())
-        ImGui::TextDisabled("The game keeps the types, not the parameter names");
+        ImGui::TextWrapped("The game names only the types of these parameters");
     if (const auto stub = api::stub_text(e); !stub.empty())
         ui::hint_box(stub.c_str(), Tone::Warn, ui::Icon::Warning);
     ImGui::TextDisabled("%s", e.origin == "game"     ? "Built into the game"
@@ -220,6 +220,8 @@ void api_detail(Ui &u, const api::Entry &e)
             edit_text(*d, b > a ? a : d->editor.cursor, b > a ? b : d->editor.cursor, api::call_text(e));
         }
         ImGui::EndDisabled();
+        if (!can)
+            ui::item_tooltip("Open a script of this folder first");
         ImGui::SameLine();
     }
     if (ui::link_button("Find in scripts##api"))
@@ -227,7 +229,7 @@ void api_detail(Ui &u, const api::Entry &e)
     if (e.line && !e.path.empty())
     {
         ImGui::SameLine();
-        if (ui::link_button("Go to##api"))
+        if (ui::link_button("Go to definition##api"))
             if (auto *o = open_file(u, e.path))
                 jump(*o, offset_of(o->doc.text, int(e.line), 1), 0, true);
     }
@@ -251,11 +253,16 @@ void api_pane(Ui &u)
         p.hits = catalog->search(p.key, kSideOf[p.side]);
     }
     if (store().indexing.valid() && catalog->entries.empty())
-        ImGui::TextDisabled("Reading the reference");
+        ImGui::TextDisabled("Reading the names");
     else if (!catalog->game)
-        missing_table("script_api_build.py", api::game_table_folder());
+        missing_table("script_api_build.py", api::game_table_folder(),
+                      "the functions of the SDK, the plugins and the scripts of this folder.");
     problems_of(catalog->problems);
-    ImGui::TextDisabled("%zu names", p.hits.size());
+    if (p.hits.empty() && !catalog->entries.empty())
+        ImGui::TextWrapped("%s", p.side ? "Nothing matches. Choose All above to look in every VM."
+                                        : "Nothing matches. Type part of a name, for example the word after a dot.");
+    else
+        ImGui::TextDisabled("%zu %s", p.hits.size(), p.hits.size() == 1 ? "name" : "names");
     const auto avail = ImGui::GetContentRegionAvail().y;
     ImGui::BeginChild("##api-list", {0, std::floor(avail * .6f)}); // fixed share, so a selection moves no rows
     ImGuiListClipper clip;
@@ -288,7 +295,7 @@ void api_pane(Ui &u)
     if (p.selected < catalog->entries.size())
         api_detail(u, catalog->entries[p.selected]);
     else
-        ImGui::TextDisabled("Pick a name to see its signature");
+        ImGui::TextDisabled("Click a name to see its parameters and what it does");
     ImGui::EndChild();
 }
 } // namespace refs

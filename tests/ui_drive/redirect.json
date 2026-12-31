@@ -1,0 +1,31 @@
+{
+  "about": "ReDirect opens in the timeline editor with an empty scene. The File menu, an actor from Add, Close scene, and closing RUT without a question",
+  "size": [1600, 900],
+  "steps": [
+    {"module": "ReDirect"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"wait": {"text": "Unsaved scene"}, "timeout": 60},
+    {"wait": {"text": ["Start here: use Add", "No tracks yet"], "no_text": "Make in-game scenes"}, "picture": "empty_scene"},
+    {"click": {"name": "File", "within": "##tool-workspace"}},
+    {"expect": {"enabled": "New scene"}},
+    {"expect": {"enabled": "New scene on a map"}},
+    {"expect": {"enabled": "Open"}},
+    {"expect": {"disabled": "Close scene"}, "picture": "file_menu"},
+    {"keys": "Escape"},
+    {"click": {"id": "kit.header.extra"}},
+    {"wait": 5, "picture": "add"},
+    {"click": {"label": "tile", "nth": 1}, "timeout": 120},
+    {"click": {"id": "redirect.view", "at": [0.5, 0.75]}},
+    {"wait": {"no_text": ["Start here: use Add", "No tracks yet"]}},
+    {"wait": 3, "picture": "actor_placed"},
+    {"click": {"name": "File", "within": "##tool-workspace"}},
+    {"click": "Close scene"},
+    {"click": "Don't save"},
+    {"wait": {"text": ["Start here: use Add", "No tracks yet", "Unsaved scene"]}, "picture": "closed_scene"},
+    {"click": {"name": "File", "within": "##tool-workspace"}},
+    {"expect": {"disabled": "Close scene"}},
+    {"keys": "Escape"},
+    {"close": true},
+    {"wait": {"closed": true}}
+  ]
+}

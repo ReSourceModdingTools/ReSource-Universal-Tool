@@ -1,5 +1,4 @@
-/* The painted parts of ReDirect: the steel bench under the timeline, film strips, cast cards, the clapperboard the
-   selection is written on, and its fields. Drawn with the shared plate layer (foundation/plate_ui.inl). Sizes are CSS
+/* The flat parts of ReDirect's page: its colours, buttons, rows, thumbnails and plates on the 3D view. Drawn with the shared plate layer (foundation/plate_ui.inl). Sizes are CSS
    pixels at UI scale 1. Included inside namespace skit. */
 bool model_thumb(Ui &u, const std::string &name, unsigned px, ImTextureRef &texture, std::vector<std::string> &visible,
                  std::vector<std::string> &unresolved);
@@ -14,7 +13,6 @@ int find_row(Ui &u, const char *key, std::string_view id);
 namespace bench
 {
 using namespace plate;
-constexpr ImU32 kViolet = rgb(0x6c58dc), kSteelKey = rgb(0x2c3035), kFlagText = rgb(0x241a05);
 
 /* A painted control: mouse, keyboard and gamepad focus like any button, with the focus frame drawn round it. */
 inline bool hit(const char *id, ImVec2 a, ImVec2 b)
@@ -22,89 +20,12 @@ inline bool hit(const char *id, ImVec2 a, ImVec2 b)
     ImGui::SetCursorScreenPos(a);
     return ImGui::InvisibleButton(id, {std::max(1.f, b.x - a.x), std::max(1.f, b.y - a.y)}, ImGuiButtonFlags_EnableNav);
 }
-/* Turns everything drawn since vertex `first` about c. */
-inline void tilt(int first, ImVec2 c, float degrees)
-{
-    const float a = degrees * IM_PI / 180, cs = std::cos(a), sn = std::sin(a);
-    for (int i = first; i < dl()->VtxBuffer.Size; ++i)
-    {
-        auto &p = dl()->VtxBuffer[i].pos;
-        const float x = p.x - c.x, y = p.y - c.y;
-        p = {c.x + x * cs - y * sn, c.y + x * sn + y * cs};
-    }
-}
-inline Points clip_x(const Points &p, float edge, bool keepRight)
-{
-    Points out;
-    auto in = [&](ImVec2 q) { return keepRight ? q.x >= edge : q.x <= edge; };
-    for (size_t i = 0; i < p.size(); ++i)
-    {
-        const ImVec2 a = p[i], b = p[(i + 1) % p.size()];
-        if (in(a))
-            out.push_back(a);
-        if (in(a) != in(b))
-            out.push_back({edge, a.y + (b.y - a.y) * (edge - a.x) / (b.x - a.x)});
-    }
-    return out;
-}
-/* 1 stick of the clapperboard: ink and bone stripes in an ink frame. */
-inline void stick(ImVec2 a, ImVec2 b, bool rising)
-{
-    fill(a, b, kInk);
-    const ImVec2 mn = at(a, 3, 3), mx = at(b, -3, -3);
-    const float band = 27 * std::sqrt(2.f) * sc(), h = mx.y - mn.y;
-    for (float x = mn.x - h; x < mx.x; x += band * 2)
-    {
-        const float top = rising ? h : 0, low = rising ? 0 : h;
-        fill(clip_x(clip_x({{x + top, mn.y}, {x + top + band, mn.y}, {x + low + band, mx.y}, {x + low, mx.y}}, mn.x, true),
-                    mx.x, false),
-             kBone);
-    }
-}
-constexpr float kOpenDegrees = 6;
-/* Height above the board: both sticks, and room for the open one. */
-inline float sticks_height(float w)
-{
-    return 72 * sc() + std::sin(kOpenDegrees * IM_PI / 180) * std::max(0.f, w - 18 * sc());
-}
-/* The sticks at the top of a board w wide; the top one stands open unless shut. */
-inline void sticks(ImVec2 p, float w, bool shut)
-{
-    const float y = p.y + sticks_height(w) - 72 * sc(), h = 36 * sc();
-    stick({p.x, y + h}, {p.x + w, y + 2 * h}, true);
-    const int first = dl()->VtxBuffer.Size;
-    stick({p.x, y}, {p.x + w, y + h}, false);
-    if (!shut)
-        tilt(first, {p.x + 18 * sc(), y + 18 * sc()}, -kOpenDegrees);
-    fill({p.x, y}, {p.x + 48 * sc(), y + 72 * sc()}, kSteelKey);
-    for (float cy : {18.f, 54.f})
-    {
-        dl()->AddCircleFilled({p.x + 18 * sc(), y + cy * sc()}, 6 * sc(), rgb(0xbdb8aa));
-        dl()->AddCircleFilled({p.x + 18 * sc(), y + cy * sc()}, 2 * sc(), kInk);
-    }
-}
 
-// ---------------------------------------------------------------- clip looks, from the registry's groups
-/* A clip group's colour and icon: the registry's "color" (rrggbb) and "icon" (icon name), else the module's. */
-inline ImU32 group_color(const Ui &u, const std::string &group)
-{
-    const V *e = registry_entry(u, "groups", group);
-    const auto hex = e ? text_of(member(*e, "color")) : std::string();
-    unsigned v = 0;
-    const auto r = std::from_chars(hex.data(), hex.data() + hex.size(), v, 16);
-    return !hex.empty() && r.ec == std::errc{} && r.ptr == hex.data() + hex.size() ? rgb(v)
-                                                                                   : ui::module_color(ui::Module::ReDirect);
-}
+/* A clip group's icon, from the registry's groups. */
 inline ui::Icon group_icon(const Ui &u, const std::string &group)
 {
     const V *e = registry_entry(u, "groups", group);
     return ui::icon_named(e ? text_of(member(*e, "icon")) : std::string());
-}
-/* Ink on light paint, white on dark. */
-inline ImU32 text_on(ImU32 c)
-{
-    const ImVec4 v = ImGui::ColorConvertU32ToFloat4(c);
-    return .2126f * v.x + .7152f * v.y + .0722f * v.z > .5f ? kFlagText : kWhite;
 }
 
 // ---------------------------------------------------------------- portraits
@@ -174,12 +95,6 @@ inline bool cutout(Ui &u, const std::string &model, float side, ImTextureRef &te
     texture = th.texture;
     return true;
 }
-/* A character standing on `foot`. */
-inline void figure(Ui &u, const std::string &model, ImVec2 foot, float side)
-{
-    if (ImTextureRef texture{}; cutout(u, model, side, texture))
-        dl()->AddImage(texture, {foot.x - side * .5f, foot.y - side}, {foot.x + side * .5f, foot.y});
-}
 /* The model an object shows now: its own, else the one the preview resolved for it. */
 inline std::string portrait_model(Ui &u, const std::string &actor)
 {
@@ -240,7 +155,8 @@ inline void header_tokens(ui::Tokens &t, bool light)
 }
 inline bool dark()
 {
-    return text_on(ui::tok().panel) == kWhite;
+    const ImVec4 v = ImGui::ColorConvertU32ToFloat4(ui::tok().panel);
+    return .2126f * v.x + .7152f * v.y + .0722f * v.z <= .5f;
 }
 /* The side panel, 1 step above the timeline's panel. */
 inline ImU32 aside()
@@ -436,17 +352,6 @@ inline void thumb(Ui &u, const std::string &actor, ui::Icon icon, ImVec2 p, floa
         ui::draw_icon(dl(), icon, {(p.x + b.x) * .5f, (p.y + b.y) * .5f}, side * .5f, t.dim);
 }
 
-/* The steel under the timeline and the first page. */
-inline void steel(ImVec2 a, ImVec2 b)
-{
-    gradient({a, {b.x, a.y}, b, {a.x, b.y}}, a, b, 165, {{0, 0x7b8286}, {.4f, 0x5f666b}, {1, 0x474d52}});
-}
-/* The reel's strip of perforations across a..b at y. */
-inline void holes(ImVec2 a, float right, float y)
-{
-    for (float x = a.x + 12 * sc(); x < right; x += 48 * sc())
-        fill({x, a.y + y * sc()}, {std::min(right, x + 24 * sc()), a.y + (y + 18) * sc()}, rgb(0x3a4044));
-}
 /* A name on the 3D view: a dark plate, accent when chosen. */
 inline float view_label_width(const std::string &label)
 {

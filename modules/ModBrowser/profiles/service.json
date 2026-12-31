@@ -3,6 +3,11 @@
   "_doc": "Where mods are found and published. settings[\"modBrowser\"] and --profile are merged over it. Another community or another server of the same kind needs changes here only.",
   "service": "https://thunderstore.io",
   "community": "r5reloaded",
+  "community_name": "Apex Legends - R5Reloaded",
+  "sections": [
+    {"name": "Mods", "without": ["Modpack"]},
+    {"name": "Modpacks", "with": ["Modpack"]}
+  ],
   "agent": "generic-client",
   "routes": {
     "_doc": "Added to service. Names in braces are filled in.",
@@ -10,6 +15,7 @@
     "categories": "/api/experimental/community/{community}/category/",
     "version": "/api/experimental/package/{team}/{name}/{version}/",
     "readme": "/api/experimental/package/{team}/{name}/{version}/readme/",
+    "changelog": "/api/experimental/package/{team}/{name}/{version}/changelog/",
     "download": "/package/download/{team}/{name}/{version}/",
     "upload_begin": "/api/experimental/usermedia/initiate-upload/",
     "upload_finish": "/api/experimental/usermedia/{upload}/finish-upload/",

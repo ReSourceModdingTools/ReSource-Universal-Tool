@@ -1,8 +1,9 @@
 """Mods from Thunderstore and from compressed archives: browse, download, install, update, remove, check, build and publish.
 
-mods list      [--search TEXT] [--category NAME] [--sort updated|new|downloads|rating|name] [--adult] [--deprecated] [--game DIR]
-mods categories
-mods readme    TEAM-NAME[-VERSION]
+mods list      [--search TEXT] [--section NAME] [--category NAME ...] [--sort updated|new|downloads|likes|name] [--adult] [--deprecated] [--game DIR]
+mods categories                                              (and the sections)
+mods pictures  TEAM-NAME[-VERSION] [...]                     (loads what the cards show)
+mods readme    TEAM-NAME[-VERSION]                           (changelog works the same way)
 mods download  TEAM-NAME[-VERSION] [...]
 mods install   TEAM-NAME[-VERSION] | ARCHIVE | FOLDER [...]  [--game DIR] [--plugins] [--game-files] [--other-mods update|keep] [--take-over FOLDER]
 mods installed [--game DIR] [--offline]
@@ -27,9 +28,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 import argparse
+import collections
 import fnmatch
 import json
 import re
+import shutil
 import struct
 import time
 import urllib.parse
@@ -50,7 +53,7 @@ SETTINGS_KEY = 'modBrowser'
 RECORD_SCHEMA = 'rut-installed-package-v1'
 SORTS = {
     'updated': lambda p: p['updated'], 'new': lambda p: p['created'], 'downloads': lambda p: p['downloads'],
-    'rating': lambda p: p['rating'], 'name': lambda p: p['name'].casefold()}
+    'likes': lambda p: p['likes'], 'name': lambda p: p['name'].casefold()}
 PNG = b'\x89PNG\r\n\x1a\n'
 
 
@@ -142,24 +145,74 @@ class Service:
                 self._index[row['full_name'].casefold()] = {**row, 'versions': versions}
         return self._index
 
-    def search(self, text='', category=None, sort='updated', adult=False, deprecated=False):
+    def card(self, row):
+        """What a card of the package shows. picture is the file on this PC, None until pictures() loaded it."""
+        newest = row['versions'][0]
+        picture = self.picture_file(newest['full_name'])
+        return {'package': row['full_name'], 'name': row['name'].replace('_', ' '), 'team': row['owner'], 'version': newest['version_number'],
+                'description': newest['description'], 'picture': str(picture) if picture.is_file() else None, 'page': row['package_url'],
+                'categories': row['categories'], 'downloads': sum(v['downloads'] for v in row['versions']), 'likes': row['rating_score'],
+                'pinned': row['is_pinned'], 'deprecated': row['is_deprecated'], 'adult': row['has_nsfw_content'], 'bytes': newest['file_size'],
+                'created': row['date_created'], 'updated': row['date_updated'], 'needs': newest['dependencies'],
+                'versions': [v['version_number'] for v in row['versions']]}
+
+    def search(self, text='', categories=(), sort='updated', adult=False, deprecated=False, section=None):
+        """(cards, counts): the cards that have all words, 1 of the categories and the section, pinned ones first.
+        counts: how many mods each section and category has, whatever is searched."""
         words, rows = text.casefold().split(), []
+        counts = {'all': 0, 'sections': {s['name']: 0 for s in self.profile['sections']}, 'categories': collections.Counter()}
+        wanted = {c.casefold() for c in categories}
+        rule = next((s for s in self.profile['sections'] if s['name'].casefold() == section.casefold()), None) if section else {}
+        if rule is None:
+            raise ValueError(f'There is no section {section}. There is: ' + ', '.join(s['name'] for s in self.profile['sections']))
+
+        def fits(rule, has):
+            return {c.casefold() for c in rule.get('with', ())} <= has and not has & {c.casefold() for c in rule.get('without', ())}
         for row in self.packages().values():
             newest = row['versions'][0]
             if (row['is_deprecated'] and not deprecated) or (row['has_nsfw_content'] and not adult):
                 continue
-            if category and category.casefold() not in (c.casefold() for c in row['categories']):
+            has = {c.casefold() for c in row['categories']}
+            counts['all'] += 1
+            counts['categories'].update(row['categories'])
+            for section in self.profile['sections']:
+                counts['sections'][section['name']] += fits(section, has)
+            if (wanted and not wanted & has) or not fits(rule, has):
                 continue
             where = ' '.join((row['name'].replace('_', ' '), row['name'], row['owner'], newest['description'])).casefold()
             if all(word in where for word in words):
-                rows.append({
-                    'package': row['full_name'], 'name': row['name'].replace('_', ' '), 'team': row['owner'], 'version': newest['version_number'],
-                    'description': newest['description'], 'icon': newest['icon'], 'page': row['package_url'], 'categories': row['categories'],
-                    'downloads': sum(v['downloads'] for v in row['versions']), 'rating': row['rating_score'], 'pinned': row['is_pinned'],
-                    'deprecated': row['is_deprecated'], 'adult': row['has_nsfw_content'], 'bytes': newest['file_size'], 'created': row['date_created'],
-                    'updated': row['date_updated'], 'needs': newest['dependencies'], 'versions': [v['version_number'] for v in row['versions']]})
+                rows.append(self.card(row))
         rows.sort(key=SORTS[sort], reverse=sort != 'name')
-        return sorted(rows, key=lambda p: not p['pinned'])
+        return sorted(rows, key=lambda p: not p['pinned']), counts
+
+    def picture_file(self, full_name):
+        return self.folder / 'pictures' / f'{self.ref(full_name)}.png'
+
+    def keep_picture(self, full_name, source):
+        """Put a picture with the packages' pictures. Gives what is wrong with it, None when it is there now."""
+        file = self.picture_file(full_name)
+        if problem := _icon_problem(file.name, source.read_bytes(), self.rules):
+            return problem
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with rut_scratch.TemporaryDirectory(prefix='picture-', dir=file.parent) as work:
+            rut_scratch.replace(shutil.copyfile(source, Path(work) / file.name), file)
+        return None
+
+    def pictures(self, refs):
+        """The pictures of these packages, loaded once for each version. A picture that fails leaves the others alone."""
+        out = []
+        for ref in refs:
+            row = self.version(ref)
+            file, problem = self.picture_file(row['full_name']), None
+            if not file.is_file():
+                try:
+                    with rut_scratch.TemporaryDirectory(prefix='picture-', dir=rut_paths.WORKSPACE) as work:
+                        self.web.download(row['icon'], new := Path(work) / 'new', None)
+                        problem = self.keep_picture(row['full_name'], new)
+                except (OSError, ValueError, rut_web.Refused) as exc:
+                    problem = str(exc)
+            out.append({'package': ref.package, 'picture': None if problem else str(file), 'problem': problem})
+        return out
 
     def categories(self):
         rows, url = [], self.url('categories')
@@ -184,9 +237,10 @@ class Service:
         except rut_web.Refused as exc:
             raise ValueError(f'{ref} is not on {urllib.parse.urlsplit(self.site).hostname}') if exc.code == 404 else exc from exc
 
-    def readme(self, ref):
+    def text(self, kind, ref):
+        """The readme or changelog of a version. A package can be without a changelog."""
         ref = self.ref(self.version(ref)['full_name'])
-        return self.web.json(self.url('readme', team=ref.team, name=ref.name, version=ref.version)).get('markdown') or ''
+        return self.web.json(self.url(kind, team=ref.team, name=ref.name, version=ref.version)).get('markdown') or ''
 
     def order(self, refs, have=None):
         """The versions to install for refs and everything they need, needed ones first.
@@ -514,6 +568,8 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files):
             row['package'] = str(ref) if ref else source.name
             found = redeploy._mod_sources(top)
             if source.is_file() and ref:  # files about the package are not files of the game
+                if (icon := top / service.rules['icon']).is_file() and (problem := service.keep_picture(str(ref), icon)):
+                    row['warnings'].append({'message': problem})
                 for key in ('manifest', 'icon', 'readme', 'changelog'):
                     (top / service.rules[key]).unlink(missing_ok=True)
             plugins = archives.plugin_files(top, [p.parent for p in top.rglob(redeploy.SETTINGS_FILE)])
@@ -615,7 +671,8 @@ def updates(game, service, offline=False):
     for key, row in installed(game, service.profile).items():
         known = index.get(key) if (row['service'], row['community']) == (service.site, service.community) else None
         newest = known['versions'][0]['version_number'] if known else None
-        rows.append({**row, 'newest': newest, 'update': bool(newest and _number(newest) > _number(row['version'])), 'deprecated': bool(known and known['is_deprecated'])})
+        picture = service.picture_file(f'{row["package"]}-{row["version"]}')
+        rows.append({**row, 'card': service.card(known) if known else None, 'picture': str(picture) if picture.is_file() else None, 'newest': newest, 'update': bool(newest and _number(newest) > _number(row['version'])), 'deprecated': bool(known and known['is_deprecated'])})
     return rows
 
 
@@ -661,16 +718,19 @@ def parser():
     top = argparse.ArgumentParser(prog='mods', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     top.add_argument('--profile')
     sub = top.add_subparsers(dest='action', required=True)
-    add = {name: sub.add_parser(name) for name in ('list', 'categories', 'readme', 'download', 'install', 'installed', 'update', 'remove', 'check', 'build', 'publish', 'token')}
+    add = {name: sub.add_parser(name) for name in ('list', 'categories', 'pictures', 'readme', 'changelog', 'download', 'install', 'installed', 'update', 'remove', 'check', 'build', 'publish', 'token')}
     for name in ('list', 'install', 'installed', 'update', 'remove'):
         add[name].add_argument('--game')
     p = add['list']
     p.add_argument('--search', default='')
-    p.add_argument('--category')
+    p.add_argument('--category', action='append', default=[])
+    p.add_argument('--section')
     p.add_argument('--sort', choices=SORTS, default='updated')
     p.add_argument('--adult', action='store_true')
     p.add_argument('--deprecated', action='store_true')
-    add['readme'].add_argument('package')
+    for name in ('readme', 'changelog'):
+        add[name].add_argument('package')
+    add['pictures'].add_argument('wanted', nargs='+')
     for name in ('download', 'install', 'remove'):
         add[name].add_argument('wanted', nargs='+')
     add['update'].add_argument('wanted', nargs='*')
@@ -717,13 +777,15 @@ def run(opts):
     if action == 'publish':
         return service.publish(opts.archive, opts.team, opts.category, opts.adult, opts.dry_run)
     if action == 'categories':
-        return {'ok': True, 'categories': service.categories()}
-    if action == 'readme':
-        return {'ok': True, 'readme': service.readme(service.ref(opts.package))}
+        return {'ok': True, 'categories': service.categories(), 'sections': [s['name'] for s in profile['sections']]}
+    if action == 'pictures':
+        return {'ok': True, 'pictures': service.pictures([service.ref(w) for w in opts.wanted])}
+    if action in ('readme', 'changelog'):
+        return {'ok': True, action: service.text(action, service.ref(opts.package))}
     if action == 'download':
         return {'ok': True, 'files': [str(service.download(ref, row)) for ref, row in service.order([service.ref(w) for w in opts.wanted])]}
     if action == 'list':
-        rows = service.search(opts.search, opts.category, opts.sort, opts.adult, opts.deprecated)
+        rows, counts = service.search(opts.search, opts.category, opts.sort, opts.adult, opts.deprecated, opts.section)
         try:
             have = installed(redeploy.game_root(opts.game), profile)
         except ValueError:
@@ -732,7 +794,7 @@ def run(opts):
             have = {}  # browsing works without a game
         for row in rows:
             row['installed'] = have.get(row['package'].casefold(), {}).get('version')
-        return {'ok': True, 'community': service.community, 'packages': rows}
+        return {'ok': True, 'community': service.community, 'community_name': profile['community_name'], 'counts': counts, 'packages': rows}
     game = redeploy.game_root(opts.game)
     if action == 'installed':
         return {'ok': True, 'packages': updates(game, service, opts.offline)}

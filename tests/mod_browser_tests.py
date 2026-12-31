@@ -89,7 +89,7 @@ class Site:
         full = f'{team}-{name}-{version}'
         data = package(name, version, files, needs)
         self.files[f'/file/{full}'] = data
-        version_row = {'name': name, 'full_name': full, 'description': f'About {name}', 'icon': '', 'version_number': version, 'dependencies': list(needs),
+        version_row = {'name': name, 'full_name': full, 'description': f'About {name}', 'icon': f'{self.url}/icon/{full}', 'version_number': version, 'dependencies': list(needs),
                        'download_url': '', 'downloads': 3, 'date_created': version, 'website_url': '', 'is_active': True, 'file_size': len(data)}
         if listed:
             row = self.rows.setdefault(f'{team}-{name}', {
@@ -203,6 +203,45 @@ class Case(unittest.TestCase):
 
 
 class Browse(Case):
+    def test_sections_and_several_categories(self):
+        self.site.add('A', 'Gun', '1.0.0', categories=('Weapon', 'Model'), rating_score=2)
+        self.site.add('A', 'Town', '1.0.0', categories=('Map',), rating_score=9)
+        self.site.add('A', 'All_Of_It', '1.0.0', categories=('Modpack', 'Map'))
+        names = lambda *args: [r['name'] for r in self.good('list', '--sort', 'likes', *args)['packages']]  # noqa: E731
+        self.assertEqual(['Town', 'Gun', 'All Of It'], names())
+        self.assertEqual(['Town', 'Gun'], names('--section', 'mods'))
+        self.assertEqual(['All Of It'], names('--section', 'Modpacks'))
+        self.assertEqual(['Town', 'Gun'], names('--section', 'Mods', '--category', 'map', '--category', 'Weapon'))
+        self.assertIn('Mods, Modpacks', self.bad('list', '--section', 'Other'))
+        counts = self.good('list', '--section', 'Mods', '--search', 'gun')['counts']
+        self.assertEqual({'all': 3, 'sections': {'Mods': 2, 'Modpacks': 1}, 'categories': {'Weapon': 1, 'Model': 1, 'Map': 2, 'Modpack': 1}}, counts)
+        self.assertEqual(['Mods', 'Modpacks'], self.good('categories')['sections'])
+
+    def test_pictures_are_loaded_once(self):
+        for name in ('Good', 'Small', 'Gone'):
+            self.site.add('A', name, '1.0.0')
+        self.site.files |= {'/icon/A-Good-1.0.0': png(), '/icon/A-Small-1.0.0': png(64, 64)}
+        self.assertEqual([None] * 3, [r['picture'] for r in self.good('list')['packages']])
+        rows = self.good('pictures', 'A-Good', 'A-Small', 'A-Gone')['pictures']
+        self.assertEqual([png(), None, None], [r['picture'] and Path(r['picture']).read_bytes() for r in rows])
+        self.assertIn('64x64', rows[1]['problem'])
+        self.assertIn('404', rows[2]['problem'])
+        self.good('pictures', 'A-Good')
+        self.assertEqual(1, self.site.count('/icon/A-Good'))
+        self.assertEqual(rows[0]['picture'], next(r['picture'] for r in self.good('list')['packages'] if r['name'] == 'Good'))
+
+    def test_changelog(self):
+        self.site.add('A', 'Good', '1.0.0')
+        self.site.files['/api/experimental/package/A/Good/1.0.0/changelog/'] = b'{"markdown": "New"}'
+        self.assertEqual('New', self.good('changelog', 'A-Good')['changelog'])
+        self.site.files['/api/experimental/package/A/Good/1.0.0/changelog/'] = b'{"markdown": null}'
+        self.assertEqual('', self.good('changelog', 'A-Good')['changelog'])
+
+    def test_an_installed_archive_keeps_its_picture(self):
+        self.good('install', self.file('Team-Mine-1.0.0.zip', package('Mine', '1.0.0', self.mod('Mod.Mine'))), '--game', self.game)
+        row, = self.good('installed', '--offline')['packages']
+        self.assertEqual((png(), None), (Path(row['picture'] or 'none').read_bytes(), row['card']))
+
     def test_search_filters_and_the_kept_list(self):
         self.site.add('Team', 'Big_Map', '1.0.0', categories=('Map',))
         self.site.add('Team', 'Big_Map', '1.0.10', categories=('Map',))

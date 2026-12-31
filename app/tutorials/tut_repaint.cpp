@@ -67,6 +67,8 @@ RSR_TUTORIAL("repaint.start", "repaint", "Start here", "Try a camo on a model, a
         .on_state("camo.worn");
     t.step("Save as mod",
            "Save as mod at the top right makes the mod: your camos, the camo of each model and the script that puts it on. "
-           "It is off while this tutorial has the page. RePaint Companion has to be installed in the game.");
+           "It goes into the mods folder of your game, or into another folder that you choose. Saving again replaces your "
+           "older one, and mods of other people stay as they are. It is off while this tutorial has the page. "
+           "RePaint Companion has to be installed in the game.");
 }
 } // namespace

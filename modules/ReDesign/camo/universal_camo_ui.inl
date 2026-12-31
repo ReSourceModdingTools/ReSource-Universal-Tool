@@ -630,7 +630,12 @@ void save_popup(State &s, Ui &u)
 {
     constexpr const char *title = "Save as mod";
     if (std::exchange(u.openSave, false))
+    {
+        // Until a folder is chosen it is the mods folder of the game, where the mod works at once.
+        if (!u.choseFolder)
+            u.saveFolder = path_text(map_live_mods_folder(map_live_test_settings()), false);
         ImGui::OpenPopup(title);
+    }
     const auto &m = kit::met();
     ImGui::SetNextWindowSize({520 * m.scale, 0});
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings))
@@ -659,7 +664,10 @@ void save_popup(State &s, Ui &u)
     const auto folder = u.saveFolder.empty() ? std::string("Choose folder") : path_text(path_utf8(u.saveFolder).filename(), false);
     if (kit::secondary_button((folder + "##folder").c_str(), kit::Icon::Folder, {-1, 0}))
         if (const auto chosen = pick(true); !chosen.empty())
+        {
             u.saveFolder = chosen;
+            u.choseFolder = true;
+        }
     if (!u.saveFolder.empty())
         tip(u.saveFolder.c_str());
     const auto game = map::watched_game_folder();
@@ -675,7 +683,7 @@ void save_popup(State &s, Ui &u)
     else if (u.saveFolder.empty())
         why = "Choose the folder to save in";
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", why.empty() ? "The mod goes into a new folder with its ID as name. An older one from here is replaced."
+    ImGui::TextDisabled("%s", why.empty() ? "The mod goes into a new folder with its ID as name. Your older one is replaced, other mods stay."
                                           : why.c_str());
     ImGui::PopTextWrapPos();
     const float w = look::share(2);

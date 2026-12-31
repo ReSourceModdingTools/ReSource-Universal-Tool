@@ -81,6 +81,7 @@ struct Ui
     std::string rename;
     bool openRename = false, openSave = false;
     std::string saveFolder, saveId, lastMod;
+    bool choseFolder = false;
     bool ownId = false; // the id was typed, so it no longer follows the author and the name
     std::future<Prepared> preparing;
     fs::path scratch; // of the job that runs

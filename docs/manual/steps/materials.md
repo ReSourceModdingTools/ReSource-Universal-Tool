@@ -334,7 +334,7 @@ Try a camo on a model, add your own and save the result as a mod.
 4. **Add your own.** The first card of the list adds pictures from your PC. You can also drop pictures or a folder on the page.
 5. **The camo mask.** The ticked materials show the camo. The game has a mask for each camo skin; change the ticks to make your own. A material needs a detail texture in its shader.
 6. **Set the camo.** Click "Set as this model's camo" at the bottom right. It reads "Take off camo" when the model already has this camo.
-7. **Save the mod.** "Save as mod" at the top right makes the mod: your camos, the camo of each model and the script that puts it on. RePaint Companion has to be installed in the game.
+7. **Save the mod.** "Save as mod" at the top right makes the mod: your camos, the camo of each model and the script that puts it on. It goes into the mods folder of your game, or into another folder that you choose. Saving again replaces your older one, and mods of other people stay as they are. RePaint Companion has to be installed in the game.
 
 ## Buffers: edit every kind of field
 

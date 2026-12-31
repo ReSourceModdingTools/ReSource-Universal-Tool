@@ -346,7 +346,7 @@ def project(design, folder, work, library):
 
 
 def build_mod(source, output, game=None, packages=(), tools=None, packer=pack):
-    """Make the mod folder. An older one that was made here is replaced, any other folder is refused."""
+    """Make the mod folder. An older one of the same mod and author is replaced, any other folder is refused."""
     import universal_tf2port as tf2port
 
     port_camos, _ = _porting()
@@ -354,6 +354,13 @@ def build_mod(source, output, game=None, packages=(), tools=None, packer=pack):
     design = read_design(source)
     if output.exists() and (not output.is_dir() or any(output.iterdir()) and not (output / REPORT).is_file()):
         raise ValueError(f'{output} has other files. Choose an empty folder')
+    author = design.get('author') or 'Unknown'
+    if (output / REPORT).is_file():
+        # A mod of another player can have the same ID, and with it the same folder.
+        found = [mod_files.read_mod_value(output / 'mod.vdf', key) for key in ('id', 'author')]
+        if found != [design['id'], author]:
+            raise ValueError(f'{output} has the mod "{found[0]}" of {found[1] or "an unknown author"}, so it stays as it is. '
+                             'Choose another folder, or give your mod another ID')
     if design.get('worn') and not game:
         raise ValueError('Choose the game folder first: the script of the mod needs its NPC types')
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -371,16 +378,23 @@ def build_mod(source, output, game=None, packages=(), tools=None, packer=pack):
                 tf2port.stage_paks([pak], mod, platform)
         tf2port.require_plugin(mod, port_camos.PLUGIN_FILE)
         fields = {'name': design.get('name') or output.name, 'id': design['id'], 'description': design.get('description') or 'Camos',
-                  'version': design.get('version') or '1.0.0', 'author': design.get('author') or 'Unknown'}
+                  'version': design.get('version') or '1.0.0', 'author': author}
         files = {'mod.vdf': mod_files.mod_vdf(fields), REPORT: json.dumps(report, indent=2) + '\n'}
         if worn:
             script = mod_files.normalized_mod_id(design['id']).casefold() + '_camos.gnut'
             files[f'{mod_files.SCRIPT_ROOT}/{script}'] = worn_script(design['id'], worn, npc_classes(game))
             files[f'{mod_files.SCRIPT_ROOT}/scripts.rson'] = mod_files.scripts_rson([('SERVER', [script])])
         mod_files.write_tree(mod, files)
+        # The older mod leaves only when the new one is in its place.
+        older = temp / 'older'
         if output.exists():
-            shutil.rmtree(output)
-        shutil.move(str(mod), str(output))
+            output.rename(older)
+        try:
+            mod.rename(output)
+        except OSError:
+            if older.exists():
+                older.rename(output)
+            raise
     return {**report, 'folder': str(output), 'plugin': port_camos.PLUGIN}
 
 

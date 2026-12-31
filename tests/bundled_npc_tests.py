@@ -95,6 +95,35 @@ class Types(Folder):
         self.assertEqual(npc_mods.route_settings(self.game, self.mod, {'models/a/one.mdl': 'mdl/ports/one.rmdl'}), [])
         self.assertEqual(asked, [['Mod'], ['Mod']])
 
+    def test_a_type_gets_the_behavior_its_source_game_made_it_for(self):
+        behaviors = f"platform/{ai_data.BEHAVIOR['folder']}"
+        own = self.mod / 'overrides' / ai_data.BEHAVIOR['folder']
+        rest = 'Selector Combat\n\tSelectSchedule_ChaseEnemy\nSelector_End\n'
+        whole = ('Selector Common\n\tSelectSchedule_LayeredBehavior\nSelector_End\n'
+                 'Selector Combat\n\tCAI_Combatant::SelectSchedule_ShootingCover\n\tSelectSchedule_ChaseEnemy health < 0.5\n'
+                 '\tSelectSchedule_NoSuchRule\nSelector_End\nSelector NoSuchState\n\tSelectSchedule_Idle\nSelector_End\n')
+        self.write(self.game / behaviors / 'behaviors.txt', 'behavior_one\nbehavior_two\n')
+        self.write(self.game / behaviors / 'behavior_one.txt', rest)
+        self.write(self.game / behaviors / 'behavior_two.txt', whole.replace('CAI_Combatant::', '') + '// its own\n')
+        for name in ('one', 'two', 'three'):
+            self.write(self.game / self.settings / f'npc_{name}.txt', f'npc_{name}\n{{\n\tBehaviorSelector\t"behavior_{name}"\n}}\n')
+        source = {f"{ai_data.BEHAVIOR['folder']}/behavior_{name}.txt": whole.replace('\n', '\r\n') for name in ('one', 'two')}
+        said = []
+        done = npc_mods.source_behaviors(self.game, self.mod, ['npc_one.txt', 'npc_two.txt', 'npc_three.txt'], source.get, said.append)
+        self.assertEqual(done, ['behavior_one'])  # 2 has every rule already, the source game has no 3
+        text = (own / 'behavior_one.txt').read_text()
+        self.assertIn('\tSelectSchedule_LayeredBehavior\n', text)
+        self.assertIn('\tSelectSchedule_ShootingCover\n', text)  # as this game writes it
+        self.assertIn('\tSelectSchedule_ChaseEnemy health < 0.5\n', text)
+        self.assertIn('\t//SelectSchedule_NoSuchRule\n', text)
+        self.assertIn('//Selector NoSuchState\n\t//SelectSchedule_Idle\n//Selector_End\n', text)
+        self.assertNotIn('\r', text)
+        self.assertEqual(ai_data.selector_rules(ai_data.LineText.read(own / 'behavior_one.txt', ai_data.COMMENT))[1], [])
+        self.assertEqual(len(said), 1)
+        self.assertRegex(said[0], 'behavior_one.txt.*SelectSchedule_NoSuchRule.*NoSuchState|behavior_one.txt.*NoSuchState.*SelectSchedule_NoSuchRule')
+        self.assertFalse((own / 'behaviors.txt').exists())  # the game lists it already
+        self.assertEqual(npc_mods.source_behaviors(self.game, self.mod, ['npc_one.txt'], source.get), [])  # nothing left to do
+
     def test_routes_reach_settings_and_marks(self):
         routes = {'models/a/one.mdl': 'mdl/ports/one.rmdl'}
         self.assertEqual(npc_mods.route_settings(self.game, self.mod, routes), ['npc_one.txt'])

@@ -834,6 +834,34 @@ def own_stream_names_stay(desk):
     assert (now['streamFileMandatory'], now['streamFileOptional']) == ('paks/Win64/mine.starpak', 'paks/Win64/second.opt.starpak'), now
 
 
+@case
+def client_and_developer_data_are_left_out(desk):
+    """E19"""
+    files = [*desk.textures(2), desk.put('datatable/d.csv', b'a\n1\nint\n')]
+    kinds = lambda: sorted(a['type'].strip() for a in desk.listed('case')['assets'])  # noqa: E731
+    work(desk, listing(desk, files))
+    assert kinds() == ['dtbl', 'txtr', 'txtr'], kinds()
+    work(desk, listing(desk, files, keepClientOnly=False))
+    assert kinds() == ['dtbl'], kinds()
+    names = []
+    for keep in (True, False):
+        work(desk, listing(desk, files[:2], version=7, keepDevOnly=keep))
+        assert kinds() == ['txtr', 'txtr'], kinds()
+        names.append(b't0000' in (desk.out / 'case.rpak').read_bytes())
+    assert names == [True, False], names
+
+
+@case
+def the_case_is_empty_when_nothing_matches(desk):
+    """D1"""
+    files = [*desk.textures(3), desk.put('datatable/d.csv', b'a\n1\nint\n')]
+    find = lambda text: [{'click': {'id': '##pk-filter'}}, {'keys': 'Ctrl+A'}, {'clipboard': text}, {'keys': 'Ctrl+V'}, {'wait': 1}]  # noqa: E731
+    path = desk.folder / 'case.json'
+    desk.drive(drop(files), READY, {'click': 'Case'}, {'wait': 0.5}, {'picture': 'all'}, find('nothing is named so'), {'picture': 'none'},
+               {'click': 'Table'}, {'wait': 0.5}, {'click': 'Case'}, {'wait': 0.5}, find('t0001'), {'picture': 'one'}, desk.names('case'), save_as(path))  # fmt: skip
+    assert len(saved(path)['files']) == 4
+
+
 def main():
     exe = Path(sys.argv[1]).resolve(strict=True)
     chosen = sys.argv[2:] or list(CASES)

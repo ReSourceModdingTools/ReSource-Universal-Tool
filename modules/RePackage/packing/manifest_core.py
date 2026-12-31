@@ -257,6 +257,14 @@ def detect(path):
     return info['type'] if info['verified'] else ''
 
 
+def _is_json(path):
+    try:
+        read_json(path)
+    except ValueError:
+        return False
+    return True
+
+
 def infer_root(*paths):
     """The asset folder of files that are added together. A type has a folder of its own in the game; ReSearch writes the
     types without one into a folder named like the type."""
@@ -462,8 +470,9 @@ def add(state, paths, *, declared='', _known_sources=None):
             # No profiled RPAK type reads this format (Source models, images, VTF/VMT, ...).
             state['messages'].append('Convert before packing: ' + str(f))
             continue
-        if not t and ext == '.json':
-            # Exports also hold JSON that only describes an asset or the export itself.
+        if not t and ext == '.json' and _is_json(f):
+            # Exports also hold JSON that only describes an asset or the export itself. A damaged file may have been an
+            # asset, so it stays in the list with its error.
             state['messages'].append('Not added, this file only holds information: ' + str(f))
             continue
         try:

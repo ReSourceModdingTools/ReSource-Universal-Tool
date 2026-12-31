@@ -93,6 +93,9 @@ try:
         check(sorted(e['_type'] for e in state['entries']) == ['txtr', 'uimg'], 'an exported atlas is packed once')
         check(not state['errors'], 'an export folder is ready to pack as it is: ' + ' '.join(state['errors'])[:200])
     check(any('only holds information' in m for m in state['messages']), 'an information file is named, not packed')
+    put(root, 'uimg/0x00000000000000ef.json', json.dumps(table).encode()[:200])
+    state = added(root, files)
+    check(any('0x00000000000000ef.json' in m for m in state['errors']), 'a damaged atlas stays in the list with its error')
 
     root = WORK / 'emptyimage'
     flat = [*row[:6], '0', '0', *row[8:12], *['nonfinite:0xff800000'] * 2, *['nonfinite:0x7f800000'] * 2, '0']

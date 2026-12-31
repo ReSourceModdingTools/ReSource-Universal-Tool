@@ -12,9 +12,9 @@ import re
 import string
 import struct
 import sys
-import rut_scratch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -173,11 +173,29 @@ def slots(path, text):
 class Texts:
     """The lines and quoted names in the scripts and settings of 1 game."""
 
-    def __init__(self, folders):
+    def __init__(self, folders=()):
         self.lines, self.names, self.files = set(), set(), set()
         self.slots, self.uses = {}, {}  # slot -> event keys in it, variable -> the slots it is given to
         self.quoted, self.stems, self.functions = {}, {}, {}  # file -> its names, file name -> files, function -> files
-        for path in text_files(folders):
+        self.read(text_files(folders))
+
+    def add(self, parts):
+        """Take in what other texts have (vars() of them), as if their files were read now."""
+        for name, part in parts.items():
+            mine = getattr(self, name)
+            if isinstance(part, set):
+                mine |= part
+            elif name == 'quoted':
+                mine.update(part)
+            else:
+                for key, values in part.items():
+                    if key in mine:
+                        mine[key] |= values
+                    else:
+                        mine[key] = values
+
+    def read(self, paths):
+        for path in paths:
             self.files.add(path.name.casefold())
             text = _text(path)
             file = script_path(path)
@@ -196,6 +214,33 @@ class Texts:
                     self.slots.setdefault(slot, set()).add(key)
 
 
+def _kept_texts(bound, make):
+    """vars() of the Texts that make() gives, or what they were before."""
+    from kept_sounds import kept
+
+    return kept('sound-texts', [(__file__, 'Texts')], bound, lambda: vars(make()))
+
+
+def _loose_texts(texts, folder):
+    """Add the texts of a folder. Those of each folder in it are kept, so 1 changed file does not cost reading all again."""
+    from kept_sounds import digest
+
+    paths, groups = list(text_files([folder])), {}
+    # Of 2 files with 1 name the last one counts, so those are read together.
+    once = len({script_path(path) for path in paths}) == len(paths)
+    for path in paths:
+        groups.setdefault(once and path.parent, []).append(path)
+    for group in groups.values():
+        bound = [[path.name, script_path(path), digest(path.read_bytes())] for path in group]
+
+        def make(group=group):
+            found = Texts()
+            found.read(group)
+            return found
+
+        texts.add(_kept_texts(bound, make))
+
+
 class Sounds:
     """Whether a quoted text is a sound: most of what 1 of the games puts in that place are sounds. A place they never use may be 1.
 
@@ -203,7 +248,7 @@ class Sounds:
     """
 
     def __init__(self, events, games):
-        self.events, self.games, self.known = events, games, {}
+        self.events, self.games, self.known, self.fields = events, games, {}, None
 
     def _share(self, slot):
         there = [game.slots[slot] for game in self.games() if slot in game.slots]
@@ -228,8 +273,12 @@ class Sounds:
     def field(self, field, values):
         """The same for a field of the settings in a package. values: what the port puts there."""
         if field not in self.known:
-            there = [names for game in self.games() for slot, names in game.slots.items() if slot and slot[1] == field]
-            there = set().union(*there) or values
+            if self.fields is None:
+                self.fields = {}
+                for slot, names in (item for game in self.games() for item in game.slots.items()):
+                    if slot:
+                        self.fields.setdefault(slot[1], []).append(names)
+            there = set().union(*self.fields.get(field, ())) or values
             self.known[field] = 2 * len(there & self.events) >= len(there)
         return self.known[field]
 
@@ -237,16 +286,25 @@ class Sounds:
 @lru_cache(maxsize=2)
 def game_texts(root, loose):
     """Texts of a game: those in its archives and in its loose folder. Without loose it is a source game, which can have several folders."""
+    from kept_sounds import stamp
     from port_sounds import _native
     import universal_tf2port as tf2port
 
-    with rut_scratch.TemporaryDirectory() as work:
-        parts = [] if loose or root is None else tf2port.source_parts(root)
-        folders = [loose] if loose else [p for part in parts for base in part.bases if (p := base / 'scripts').is_dir()]
-        archives = sorted((Path(root) / 'vpk').glob('*_dir.vpk')) if loose else [a for part in parts for a in sorted(part.archives)]
-        if archives:
+    parts = [] if loose or root is None else tf2port.source_parts(root)
+    folders = [loose] if loose else [p for part in parts for base in part.bases if (p := base / 'scripts').is_dir()]
+    archives = sorted((Path(root) / 'vpk').glob('*_dir.vpk')) if loose else [a for part in parts for a in sorted(part.archives)]
+
+    def packed():
+        with rut_scratch.TemporaryDirectory() as work:
             _native(['export', *archives, '--match', '*scripts/*', '--out', work])
-        return Texts([work, *folders])
+            return Texts([work])
+
+    texts = Texts()
+    if archives:
+        texts.add(_kept_texts([stamp(rut_paths.HOST), *map(stamp, archives)], packed))
+    for folder in folders:
+        _loose_texts(texts, folder)
+    return texts
 
 
 class Origin:
@@ -380,7 +438,7 @@ class Package:
     """Pages, assets and settings values of an unpacked Season 3 package."""
 
     def __init__(self, data):
-        self.data = data
+        self.data, self.walked = data, {}
         at = lambda form, offset: struct.unpack_from(form, data, offset)  # noqa: E731
         self.at = at
         if data[:6] != b'RPak\x08\x00' or at('<Q', 24) != at('<Q', 48) or at('<H', 80)[0]:
@@ -425,8 +483,16 @@ class Package:
                 values = self.pointer(header + 8)
                 yield from ((guid, *found) for found in self._fields(layout, values, values))
 
+    def _with_texts(self, layout):
+        """The fields of a layout that are texts or hold some."""
+        if id(layout) not in self.walked:  # kept with the layout, so that no other one gets its id
+            self.walked[id(layout)] = layout, [
+                field for field in layout['fields']
+                if field['type'] == 'string' or field['type'].endswith('_array') and self._with_texts(field['layout'])]
+        return self.walked[id(layout)][1]
+
     def _fields(self, layout, base, root):
-        for field in layout['fields']:
+        for field in self._with_texts(layout):
             place, kind = base + field['offset'], field['type']
             if kind == 'string':
                 if self.at('<Q', place)[0]:

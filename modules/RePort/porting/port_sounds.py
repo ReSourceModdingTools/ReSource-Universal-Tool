@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import package_listings  # noqa: E402
 import rut_job_log  # noqa: E402
 import rut_scratch  # noqa: E402
 
@@ -23,13 +24,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import csv
 from functools import lru_cache
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import json
+import os
 import re
 import shutil
 import struct
 import subprocess
-import rut_scratch
 import threading
 
 HERE = Path(__file__).resolve().parent
@@ -39,6 +40,7 @@ for folder in (AUDIO, MAP_SCRIPTS, rut_paths.ROOT):
     if str(folder) not in sys.path:
         sys.path.append(str(folder))
 
+from kept_sounds import digest, kept, stamp  # noqa: E402
 import sound_names  # noqa: E402
 import sound_references  # noqa: E402
 from sound_names import QUOTED, STEPS, event_key  # noqa: E402
@@ -264,20 +266,36 @@ def _stock_guids(install):
     return {row['guid'] for row in _inventory(packages, '--type', 'aseq,stgs', form='guids')} if packages else set()
 
 
+def _stamps(packages):
+    """The reader and these packages with every file of their patch chains."""
+    folders = {}
+    return [package_listings._identity(rut_paths.HOST, Path(p).resolve(), folders) for p in packages]
+
+
 @lru_cache(maxsize=None)
 def _layouts(package):
     """{GUID: layout} of the settings layouts in a package."""
-    if not any(row['type'] == 'stlt' for row in _inventory([package])):
-        return {}
-    with rut_scratch.TemporaryDirectory() as work:
-        _native(['export', package, '--type', 'stlt', '--no-auto-dependencies', '--out', work])
-        found = [json.loads(p.read_text(encoding='utf-8')) for p in Path(work).rglob('*.structured.json')]
-    return {int(row['guid'], 16): row['data'] for row in found if row.get('asset_type') == 'stlt'}
+    def read():
+        if not _inventory([package], '--type', 'stlt'):
+            return {}
+        with rut_scratch.TemporaryDirectory() as work:
+            _native(['export', package, '--type', 'stlt', '--no-auto-dependencies', '--out', work])
+            found = [json.loads(p.read_text(encoding='utf-8')) for p in Path(work).rglob('*.structured.json')]
+        return {int(row['guid'], 16): row['data'] for row in found if row.get('asset_type') == 'stlt'}
+
+    return kept('sound-layouts', [(__file__, '_layouts')], _stamps([package]), read)
 
 
 def settings_layouts(install, package):
     common = [p for p in stock_packages(install) if p.stem.split('(')[0].casefold() == 'common']
     return {guid: row for path in [*common, package] for guid, row in _layouts(path).items()}
+
+
+def _settings_texts(data, layouts):
+    """[(GUID, field, value)] of the texts in the settings of an unpacked package."""
+    return kept('sound-settings', [(__file__, '_settings_texts'), (sound_names.__file__, 'Package')],
+                [digest(data), digest(json.dumps(layouts, sort_keys=True).encode())],
+                lambda: [(guid, field, value) for guid, field, value, _ in sound_names.Package(data).settings(layouts) if value])
 
 
 def source_install(paths):
@@ -454,13 +472,36 @@ def _alike(a, b):
 
 def compare(bank, keys, known, ship, banks, project):
     """(SameSounds, {event key: why the target's event of that name is another sound}). A bank that cannot be read is another."""
+    import miles_same_sound
+
+    keys, same = sorted(keys), miles_same_sound.SameSounds(bank, ship, banks, project)
+
+    def heard():
+        reasons = _reasons(same, [key for key in keys if key in same.rows], known)
+        if same.failed:
+            raise _Unsure(reasons)
+        return reasons
+
+    try:
+        reasons = kept('same-sounds', [(__file__, '_reasons'), (miles_same_sound.__file__, 'SameSounds')],
+                       [same.basis(), [[key, known[key]] for key in keys]], heard)
+    except _Unsure as unsure:
+        reasons = unsure.args[0]
+    return same, {key: reason for key in keys if (reason := reasons.get(key, 'bank not readable'))}
+
+
+class _Unsure(Exception):
+    """A comparison that could not read every file. Its answers hold for this time only."""
+
+
+def _reasons(same, keys, known):
+    """{event key: SameSounds.why() of it}, on all cores."""
     from concurrent.futures import ThreadPoolExecutor
     from concurrent.futures.process import BrokenProcessPool
 
     import miles_same_sound
     from resource_model.concurrency import available_workers, discard_pool, process_pool
 
-    keys = sorted(keys)
     workers, broken = available_workers(), []
     processes, shared = process_pool(workers)
     with nullcontext() if shared else processes, ThreadPoolExecutor(workers) as pool:
@@ -474,11 +515,71 @@ def compare(bank, keys, known, ship, banks, project):
                     broken.append(processes)
             return miles_same_sound.alike(a, b, isolated=True)
 
-        same = miles_same_sound.SameSounds(bank, ship, banks, project, alike)
-        reasons = list(pool.map(lambda key: same.why(known[key]) if key in same.rows else 'bank not readable', keys))
+        same.alike = alike
+        reasons = dict(zip(keys, pool.map(lambda key: same.why(known[key]), keys)))
     if broken:
         discard_pool(broken[0])
-    return same, {key: reason for key, reason in zip(keys, reasons) if reason}
+    return reasons
+
+
+def _export(out, bank, names, ship, bank_name, *, stock_project=None, **options):
+    """export_map_events. A package that was made before from the same is put together from what was kept of it and
+    from the recordings the game has installed, which are too large to keep twice."""
+    import miles_v13_import
+
+    out, ship, made = Path(out), Path(ship), []
+
+    def package():
+        made.append(miles_v13_import.export_map_events(bank, names, ship, bank_name, out, stock_project=stock_project, **options))
+        files = {}
+        for path in sorted(p for p in out.rglob('*') if p.is_file()):
+            large = path.suffix.casefold() == '.mstr'
+            files[path.relative_to(out).as_posix()] = _hash(path) if large else path.read_bytes()
+        return files
+
+    from bank_states import ranges
+    from reaudition_legacy_export import open_sources
+
+    game, profiles = ship.resolve().parents[1], rut_paths.ROOT / 'formats/profiles/formats'
+    streams = [path for pair in open_sources(bank)[0].patches for path in (pair.base, pair.localized) if path]
+    libraries = [path for name in ('gamesdk.dll', 'mileswin64.dll', 'binkawin64.dll') if (path := game / name).is_file()]
+    texts = [Path(stock_project or ship / 'audio.mprj'), game / 'platform/scripts/audio/banks.rson',
+             Path(miles_v13_import.__file__).with_name('Install-S3AudioMod.ps1'), *sorted(profiles.glob('*.json'))]
+    # The new bank takes state numbers that no other one has, and it plays events of some of them.
+    numbers = sorted((name, *row) for name, row in ranges(ship).items() if name.casefold() != bank_name.casefold())
+    stock, aliases = ({key: [*row[:2], sorted(row[2])] for key, row in (options.get(kind) or {}).items()} for kind in ('stock', 'aliases'))
+    others = sorted({'general', *(row[0] for rows in (stock, aliases) for row in rows.values())})
+    files = kept('sound-package', [(miles_v13_import.__file__, 'export_map_events')], [
+        names, bank_name, {**options, 'stock': stock, 'aliases': aliases}, list(stock), list(aliases),
+        [stamp(path) for path in (bank, *streams, *libraries, *(ship / f'{name}.mbnk' for name in others))], numbers,
+        [[path.name, digest(path.read_bytes())] for path in texts if path.is_file()]], package)
+    if made:
+        return
+    with rut_scratch.TemporaryDirectory(dir=out.parent) as temp:
+        staging = Path(temp) / 'package'
+        for name, content in files.items():
+            path = staging / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(content, bytes):
+                path.write_bytes(content)
+            elif not (ship / path.name).is_file() or _hash(ship / path.name, path) != content:
+                break
+        else:
+            if out.is_dir():
+                out.rmdir()
+            rut_scratch.publish(staging, out)
+            return
+    package()
+
+
+def _hash(path, copy=None):
+    """The hash of a file, which is copied on the way."""
+    found = sha256()
+    with Path(path).open('rb') as file, open(copy or os.devnull, 'wb') as target:
+        while block := file.read(1 << 24):
+            found.update(block)
+            target.write(block)
+    return found.hexdigest()
 
 
 class Ahead:
@@ -496,12 +597,10 @@ class Ahead:
 
     def export(self, out, *args, **options):
         """export_map_events, or its earlier result when the same is asked for again."""
-        from miles_v13_import import export_map_events
-
         if self.package and self.package[1:] == (args, options) and self.package[0].is_dir():
             shutil.move(self.package[0], out)
         else:
-            export_map_events(*args, out, **options)
+            _export(out, *args, **options)
         self.package = Path(out), args, options
 
 
@@ -649,14 +748,15 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
 
         ported = [p for p in scripts if not inside(p, install) or inside(p, install / 'mods')]
         settings = [
-            (guid, field, value) for package in settings_packs
-            for guid, field, value, _ in sound_names.Package(unpacked(package, temp / 'flat')).settings(settings_layouts(install, package))
-            if value
+            row for package in settings_packs
+            for row in _settings_texts(unpacked(package, temp / 'flat'), settings_layouts(install, package))
         ]
-        for _, field, value in settings:
+        for field, value in {row[1:] for row in settings}:
             values.setdefault(field, set()).add(event_key(value))
-        settings = [row for row in settings if row[1].casefold() == 'footstep_type' or values[row[1]] & (known.keys() | back.keys())
-                    and is_sound.field(row[1].casefold(), {back.get(key, key) for key in values[row[1]]})]
+        asking = {field for field, keys in values.items() if field.casefold() == 'footstep_type'
+                  or not (known.keys().isdisjoint(keys) and back.keys().isdisjoint(keys))
+                  and is_sound.field(field.casefold(), {back.get(key, key) for key in keys})}
+        settings = [row for row in settings if row[1] in asking]
         spared = {int(guid, 16) for guid in stock_guids(install)} if settings else set()
 
         # Everything the port asks for, by event key.
@@ -671,8 +771,8 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         # The port also plays what the game's own tables, functions and models say for it. Those files keep their names.
         if scripts and bank:
             through, files, named, absent = sound_references.followed(scripts, *games())
-            played = sound_references.model_sequences(named - {sound_references._model(m) for m in packed_models}, stock_packages(install))
-            heard_there = {event_key(text): text for data, _ in played for *_, text in sequence_rows(data) if text}
+            played = sound_references.model_sounds(named - {sound_references._model(m) for m in packed_models}, stock_packages(install))
+            heard_there = {event_key(text): text for text in played}
             through.update(heard_there)
             indirect = {key: n for key, n in through.items() if key in known and key not in wanted}
             wanted.update(indirect)

@@ -6,6 +6,7 @@ RUT_TEST_GAME (Season 3) and RUT_TEST_TF2 name installed games for the test agai
 import math
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,6 +35,18 @@ LEGACY = [bus(0, 0, name='Master'), bus(1, 0, 4, 'guns'), bus(2, 1, 8, 'rifle'),
 TARGET = [bus(0, 0), bus(1, 0, -2), bus(2, 1, 3), bus(3, 0, 9, effects=['Reverb']), bus(4, 3), bus(5, 0, -96, outputs=[(1, 1)])]
 PAIRS = [(['rifle', 'room send'], [2, 4], 26, False)] * 3 + [(['rifle'], [1], 25, False), (['rifle'], [], 4, True)]
 EVENTS = {'rifle_loop': [4, 4], 'rifle_shot': [26, 7, 26]}
+
+
+class Programs(unittest.TestCase):
+    def test_every_sound_program_finds_its_modules(self):
+        """Started by its file, from any folder, with the Python that ReAudition brings along."""
+        folder = ROOT / 'modules/ReAudition/audio_authoring'
+        for path in sorted(folder.glob('*.py')):
+            if '__main__' in path.read_text(encoding='utf-8'):
+                with self.subTest(path.name):
+                    done = subprocess.run([str(folder / 'runtime/python.exe'), '-B', str(path), '--help'], cwd=tempfile.gettempdir(),
+                                          stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                    self.assertNotIn('ModuleNotFoundError', done.stderr)
 
 
 class SharedReader(unittest.TestCase):

@@ -328,14 +328,17 @@ def write_reports(folder, catalog, unmapped):
 # The step
 
 
+def fits_any(patterns):
+    """Whether a text fits one of these file name patterns, as 1 question for all of them."""
+    return re.compile('|'.join(map(fnmatch.translate, patterns)) or r'(?!)').match
+
+
 def lines_beside(bank, reader, catalog, rules, chosen):
     """(events, unusable) of the patterns in "also": lines no voice is cast for, which scripts or settings name."""
-    patterns = [pattern.casefold() for pattern in rules.get("also", ())]
+    asked, left_out = fits_any([pattern.casefold() for pattern in rules.get("also", ())]), fits_any(rules["leave_out"])
     known, found, unusable = set(chosen), [], {}
     for event in sorted(catalog.events):
-        if event in known or not any(fnmatch.fnmatchcase(event.casefold(), pattern) for pattern in patterns):
-            continue
-        if any(fnmatch.fnmatchcase(event, pattern) for pattern in rules["leave_out"]):
+        if event in known or not asked(event.casefold()) or left_out(event):
             continue
         try:
             sources = [describe_source(reader, name) for name in event_sources(bank, event)[0]]

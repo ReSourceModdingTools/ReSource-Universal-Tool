@@ -437,7 +437,7 @@ def export_map_events(
     from collections import Counter, defaultdict
     from rut_scratch import TemporaryDirectory
     import re
-    from reaudition_legacy_export import export_sources
+    from reaudition_legacy_export import recordings
     from miles_s3_mod import export_mod
 
     source = LegacyBank(bank)
@@ -526,9 +526,9 @@ def export_map_events(
             if 'selector' in action
             for node in sources_of(action['selector'])
         }
-        report = export_sources(bank, Path(temp) / 'sources', names=source.sources, language=language)
-        recorded = {r['name'].casefold(): r['alias'] for r in report['sources']}
-        spec = dict(bank=bank_name, sources={r['alias']: r['file'] for r in report['sources']}, events={})
+        found = recordings(bank, source.sources, language=language)
+        recorded = {name.casefold(): alias for name, alias, _ in found}
+        spec = dict(bank=bank_name, sources={alias: recording for _, alias, recording in found}, events={})
         for event in events.values():
             actions, plays = [], [row for row in event['actions'] if 'routes' in row]
             for row in event['actions']:

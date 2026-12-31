@@ -239,13 +239,18 @@ def _same_plays(source, bank):
 
 @lru_cache(maxsize=2)
 def _measured(bank, bank_time, stock, stock_time, legacy_project, project, project_time):
-    from miles_v13_import import LegacyBank
+    import miles_v13_import
+    from kept_sounds import digest, kept
     from reaudition_tf2 import project_hierarchy
 
+    data = Path(stock).read_bytes()
+    roots = (__file__, '_same_plays'), (miles_v13_import.__file__, 'LegacyBank')
+    plays = kept('sound-mix', roots, [digest(Path(bank).read_bytes()), digest(data)],
+                 lambda: _same_plays(miles_v13_import.LegacyBank(bank), data))
     return BusMap(
         project_hierarchy(legacy_project)['buses'],
         list(_target_buses(Path(project).read_bytes())),
-        *_same_plays(LegacyBank(bank), Path(stock).read_bytes()),
+        *plays,
     )
 
 

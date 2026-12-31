@@ -563,6 +563,8 @@ void joining_body_tests()
         {{"sniper", "imc_grunt_"}, "tf1_imc_marksman"},
         {{"comms", "mlt_grunt_"}, "tf1_militia_captain"},
         {{"demolitionist", "mlt_grunt_"}, "tf1_militia_anti_titan"},
+        {{"shotgunner", "mlt_grunt_"}, "tf1_militia_shotgunner"},
+        {{"medic", "mlt_grunt_"}, "tf1_militia_medic"},
         {{"sniper", "mlt_grunt_"}, "tf1_militia_marksman"},
     };
     // The common soldier has several, by his experience.
@@ -723,10 +725,21 @@ void joining_body_tests()
     check(spawned(imc, "rifleman", true).empty() && spawned(imc, "comms", true).empty(),
           "outfit: a common soldier whose kind was chosen keeps his body");
     check(spawned("models/humans/grunts/imc_grunt_lmg.rmdl", "", false).empty() && outfit.role == "lmg" &&
-              spawned("models/humans/grunts/imc_grunt_smg.rmdl", "", false).empty() && outfit.role == "smg" &&
-              spawned("models/humans/grunts/mlt_grunt_shotgun.rmdl", "", false).empty() &&
-              outfit.role == "shotgunner",
+              spawned("models/humans/grunts/imc_grunt_smg.rmdl", "", false).empty() && outfit.role == "smg",
           "outfit: a class without another body keeps the one it has");
+    check(spawned("models/humans/grunts/mlt_grunt_shotgun.rmdl", "", false) == "tf1_militia_shotgunner" &&
+              outfit.role == "shotgunner",
+          "outfit: the Militia Shotgunner of Titanfall 2 gives way to the one of the list");
+    // Both sides share the 2 bodies: the IMC in gray, the Militia in its own colors, which are the original skin.
+    const auto body_row = [&](const char* id) {
+        return *std::find_if(settings.bodies.begin(), settings.bodies.end(),
+                             [&](const BodyRow& row) { return row.id == id; });
+    };
+    for (const auto& [gray, own_colors] : {std::pair("tf1_gray_militia_rifleman", "tf1_militia_shotgunner"),
+                                           std::pair("tf1_gray_militia_captain", "tf1_militia_medic")})
+        check(body_row(gray).type == body_row(own_colors).type && !body_row(gray).skins.empty() &&
+                  body_row(own_colors).skins.empty() && body_row(own_colors).models.empty(),
+              "outfit: the same body in the colors of each side");
 
     // A second role starts from the look he had before the first.
     OwnLooks looks;

@@ -385,7 +385,7 @@ void show_card(const State &st, int card)
         s.propTab = PropElement;
     }
     else if (card == 4)
-        s.dock = "Lighting";
+        s.dock = "Look";
     else if (card == 5)
         save_into_rpak(st);
 }

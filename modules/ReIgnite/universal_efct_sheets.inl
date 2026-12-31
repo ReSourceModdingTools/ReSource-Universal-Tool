@@ -1,6 +1,6 @@
 // The right side of the workshop: bone data plates for operators, elements and effects, and the task panels.
 // Included inside EfctEditorWorkspace after universal_efct_workshop.inl.
-constexpr float kAsideWidth = 456;
+constexpr float kAsideWidth = 440;
 
 // ---- settings --------------------------------------------------------------------------------------------------------
 struct Cell
@@ -1136,108 +1136,143 @@ void points_sheet(const State &st)
     if (action_bar({{"Done", true, true}}) == 0)
         close_dock();
 }
-// Scrolls to the section the panel was opened for.
-void jump_to(Column &c, const char *section)
+// Length, speed and randomness of the preview; in the speed popup and in Look.
+void playback_options(Column &c)
 {
-    static std::string seen;
-    static int frame = 0;
     auto &s = ui();
-    if (s.dock != section)
+    c.slider("Speed", &s.speed, .05f, 4, "%.2fx");
+    if (!s.scene)
         return;
-    if (seen != s.dock || ImGui::GetFrameCount() > frame + 1)
-    {
-        ImGui::SetCursorScreenPos(c.p);
-        ImGui::SetScrollHereY(0);
-        seen = s.dock;
-    }
-    frame = ImGui::GetFrameCount();
+    auto now = scene_effect_options(s.scene);
+    bool changed = false;
+    if (now.looping && now.window_limit > now.window_least)
+        changed |= c.slider("Length", &now.window, now.window_least, now.window_limit, "%.2f s");
+    else
+        c.line("length", {"Length", seconds(now.window) + " s"});
+    std::vector<Cell> cells(1);
+    cells[0].label = "Random seed";
+    cells[0].tooltip = [] { tip("The same number gives the same particles. The game picks its own."); };
+    cells[0].draw = [&](ImVec2 at, float w) {
+        value_box(at, w);
+        changed |= drag_text("##seed", std::to_string(now.seed), at, w - 6 * sc(), 25 * sc(), body(18), kText, [&](const char *id) {
+            const std::uint32_t low = 0, high = INT_MAX;
+            return ImGui::DragScalar(id, ImGuiDataType_U32, &now.seed, .2f, &low, &high, "%u", ImGuiSliderFlags_AlwaysClamp);
+        });
+    };
+    plate_cells(c, cells);
+    if (changed)
+        set_scene_effect_options(s.scene, now);
 }
-void scene_sheet()
+// Light, camera and playback of the preview. None of it is in the effect.
+void look_sheet()
 {
     auto &s = ui();
+    bool reset = false;
     {
         Sheet c;
         if (!s.scene)
             c->lines("The preview is not running.");
         else
         {
-            auto now = scene_lighting_settings(s.scene);
-            const auto before = now;
-            bool changed = false;
-            jump_to(*c, "Lighting");
-            c->heading("Lighting", "", true);
-            changed |= c->slider("Ambient light", &now.ambient, 0, 2, "%.2f");
-            changed |= c->color("Ambient color", now.ambient_color.data(), 3);
-            changed |= c->slider("Key light", &now.key_intensity, 0, 4, "%.2f");
-            changed |= c->color("Key color", now.key_color.data(), 3);
-            const char *axes[] = {"Key direction X", "Key direction Y", "Key direction Z"};
-            for (int i = 0; i < 3; ++i)
-                changed |= c->slider(axes[i], &now.key_direction[std::size_t(i)], -1, 1, "%.2f");
-            changed |= c->slider("Fill light", &now.fill_intensity, 0, 2, "%.2f");
-            jump_to(*c, "Environment");
+            auto light = scene_lighting_settings(s.scene);
+            const auto before = light;
+            auto effect = scene_effect_options(s.scene);
+            bool lit = false, changed = false;
             const auto env = scene_environments(s.scene);
-            c->heading("Environment", env.from_game ? "From the game" : "Studio");
-            changed |= c->check("Reflections", &now.reflections);
-            changed |= c->check("Use reflections from the loaded packages", &now.use_game_environment, now.reflections);
-            {
-                const float u = sc();
-                auto name = [&](std::uint64_t guid) {
+            c->heading("Light", "", true);
+            lit |= c->slider("Ambient light", &light.ambient, 0, 2, "%.2f");
+            lit |= c->slider("Key light", &light.key_intensity, 0, 4, "%.2f");
+            lit |= c->slider("Fill light", &light.fill_intensity, 0, 2, "%.2f");
+            std::vector<Cell> cells(1);
+            cells[0].label = "Environment";
+            cells[0].tooltip = [] { tip("What the particles reflect. The choices come from the loaded packages."); };
+            cells[0].draw = [&](ImVec2 at, float w) {
+                const auto name = [&](std::uint64_t guid) {
                     std::map<std::string, std::size_t> seen;
                     for (const auto &item : env.cubemaps)
                         if (const auto n = ++seen[item.package]; item.guid == guid)
                             return item.package + ", " + std::to_string(n);
                     return std::string("Automatic");
                 };
-                ImGui::BeginDisabled(!now.reflections || !now.use_game_environment);
-                FieldStyle style(36, 17);
-                ImGui::SetCursorScreenPos(c->p);
-                ImGui::SetNextItemWidth(c->w);
-                if (ImGui::BeginCombo("##environment", name(now.environment_guid).c_str()))
-                {
-                    if (ImGui::Selectable("Automatic", !now.environment_guid))
-                    {
-                        now.environment_guid = 0;
-                        changed = true;
-                    }
-                    for (const auto &item : env.cubemaps)
-                        if (ImGui::Selectable(name(item.guid).c_str(), item.guid == now.environment_guid))
-                        {
-                            now.environment_guid = item.guid;
-                            changed = true;
-                        }
-                    ImGui::EndCombo();
-                }
-                ImGui::EndDisabled();
-                c->p.y += 40 * u;
-            }
+                const char *none = "None", *studio = "Studio";
+                value_list("##environment", !light.reflections ? none : !light.use_game_environment ? studio : name(light.environment_guid),
+                           at, w, [&] {
+                               const auto pick = [&](const std::string &label, bool on, bool reflections, bool game, std::uint64_t guid) {
+                                   if (!ImGui::Selectable(label.c_str(), on))
+                                       return;
+                                   light.reflections = reflections;
+                                   light.use_game_environment = game;
+                                   light.environment_guid = guid;
+                                   lit = true;
+                               };
+                               const bool game = light.reflections && light.use_game_environment;
+                               pick("Automatic", game && !light.environment_guid, true, true, 0);
+                               pick(studio, light.reflections && !light.use_game_environment, true, false, light.environment_guid);
+                               pick(none, !light.reflections, false, light.use_game_environment, light.environment_guid);
+                               for (const auto &item : env.cubemaps)
+                                   pick(name(item.guid), game && item.guid == light.environment_guid, true, true, item.guid);
+                           });
+            };
+            plate_cells(*c, cells);
             if (!env.error.empty())
             {
                 c->note("The reflections could not be loaded", env.error, kErr);
-                if (push("retry", "Try again", c->p, {c->w, 36 * sc()}, kPlainButton))
+                if (push("retry", "Try again", c->p, {push_width("Try again", kPlainButton), 36 * sc()}, kPlainButton))
                     scene_environments(s.scene, true);
                 c->space(40);
             }
-            changed |= c->slider("Strength", &now.reflection_strength, 0, 2, "%.2f", now.reflections);
-            jump_to(*c, "Bloom and exposure");
-            c->heading("Bloom and exposure");
-            changed |= c->check("Bloom", &now.bloom);
-            ImGui::PushID("bloom");
-            changed |= c->slider("Strength", &now.bloom_strength, 0, 1.5f, "%.2f", now.bloom);
-            changed |= c->slider("Threshold", &now.bloom_threshold, .1f, 4, "%.2f", now.bloom);
-            changed |= c->slider("Radius", &now.bloom_radius, .5f, 3, "%.2f", now.bloom);
-            ImGui::PopID();
-            changed |= c->slider("Exposure", &now.exposure, .25f, 3, "%.2f");
-            c->space(8);
-            if (push("reset", "Reset to the preview's own light", c->p, {c->w, 36 * sc()}, kPlainButton))
+            c->heading("Camera");
+            lit |= c->slider("Exposure", &light.exposure, .25f, 3, "%.2f");
+            float bloom = light.bloom ? light.bloom_strength : 0;
+            if (c->slider("Bloom", &bloom, 0, 1.5f, "%.2f"))
             {
-                now = SceneLighting{};
-                changed = true;
+                light.bloom = bloom > 0;
+                light.bloom_strength = bloom;
+                lit = true;
             }
-            c->space(40);
+            changed |= c->slider("Fly speed", &effect.camera_speed, effect.camera_speed_least, effect.camera_speed_limit, "%.4g");
+            c->heading("Show");
+            bool grid = false, axes = false, first = false, frame = false, game = false;
+            scene_orientation_helpers(s.scene, grid, axes);
+            scene_projection_flags(s.scene, first, frame, game);
+            if (c->check("Grid", &grid) | c->check("Axes", &axes))
+                set_scene_orientation_helpers(s.scene, grid, axes);
+            if (c->check("16:9 frame", &frame, first))
+                scene_projection_flags(s.scene, first, frame, game, true);
+            if (!first)
+                tip("Turn on First-person view in Weapon first.");
+            c->space(12);
+            if (fold(*c, "particles", "Particles", "Size, brightness, tint"))
+            {
+                changed |= c->slider("Size", &effect.size, .05f, 2, "%.2fx");
+                changed |= c->slider("Brightness", &effect.brightness, .05f, 10, "%.2fx");
+                changed |= c->color("Tint", effect.tint.data(), 4);
+                changed |= c->color("Particle light", effect.particle_lighting.data(), 3);
+                tip("The light at the place of the effect. The game reads it from the map.");
+                c->space(8);
+            }
             if (changed)
+                set_scene_effect_options(s.scene, effect);
+            if (fold(*c, "playback", "Playback", "Length, speed, seed"))
+            {
+                playback_options(*c);
+                c->space(8);
+            }
+            if (fold(*c, "light", "More light settings", "Color, direction, reflections"))
+            {
+                lit |= c->color("Ambient color", light.ambient_color.data(), 3);
+                lit |= c->color("Key color", light.key_color.data(), 3);
+                const char *axis[] = {"Key direction X", "Key direction Y", "Key direction Z"};
+                for (int i = 0; i < 3; ++i)
+                    lit |= c->slider(axis[i], &light.key_direction[std::size_t(i)], -1, 1, "%.2f");
+                lit |= c->slider("Reflections", &light.reflection_strength, 0, 2, "%.2f", light.reflections);
+                lit |= c->slider("Bloom threshold", &light.bloom_threshold, .1f, 4, "%.2f", light.bloom);
+                lit |= c->slider("Bloom radius", &light.bloom_radius, .5f, 3, "%.2f", light.bloom);
+            }
+            if (lit)
                 try
                 {
-                    set_scene_lighting(s.scene, now);
+                    set_scene_lighting(s.scene, light);
                 }
                 catch (const std::exception &x)
                 {
@@ -1246,54 +1281,39 @@ void scene_sheet()
                 }
         }
     }
-    if (action_bar({{"Done", true, true}}) == 0)
-        close_dock();
+    reset = action_bar({{"Reset to default", s.scene != nullptr, false}}) == 0;
+    if (reset && s.scene)
+    {
+        set_scene_lighting(s.scene, SceneLighting{});
+        set_scene_effect_options(s.scene, SceneEffectOptions{.seed = 0,
+                                                             .window = scene_effect_options(s.scene).window,
+                                                             .camera_speed = scene_effect_options(s.scene).camera_speed});
+        set_scene_orientation_helpers(s.scene, false, false);
+        s.speed = 1;
+    }
 }
-void look_sheet()
+// A weapon to see the effect on.
+void weapon_sheet()
 {
     auto &s = ui();
+    Sheet c(false);
+    if (!s.scene)
     {
-        Sheet c;
-        if (!s.scene)
-            c->lines("The preview is not running.");
-        else
-        {
-            auto now = scene_effect_options(s.scene);
-            bool changed = false;
-            jump_to(*c, "Visualization");
-            c->heading("Visualization", "Preview only, never saved", true);
-            changed |= c->color("Particle lighting", now.particle_lighting.data(), 3);
-            tip("Local lighting sample for the authored Color Random blend. The game uses a world-light query.");
-            changed |= c->slider("Size", &now.size, .05f, 2, "%.2fx");
-            changed |= c->slider("Brightness", &now.brightness, .05f, 10, "%.2fx");
-            changed |= c->color("Tint", now.tint.data(), 4);
-            tip("Tint multiplies the authored color.");
-            c->heading("Preview window");
-            if (now.looping)
-                changed |= c->slider("Length", &now.window, now.window_least, now.window_limit, "%.2f s");
-            else
-                c->line("length", {"Length", seconds(now.window) + " s"});
-            c->line("looping", {"Looping emitter", now.looping ? "Yes" : "No"});
-            if (changed)
-                set_scene_effect_options(s.scene, now);
-            jump_to(*c, "Weapon view");
-            c->heading("Weapon view", "From the weapon config");
-            FieldStyle style(32, 17);
-            raw_block(*c, [&] {
-                ImGui::PushItemWidth(c->w * .55f);
-                scene_viewmodel_tool_options(s.scene);
-                ImGui::PopItemWidth();
-            });
-        }
+        c->lines("The preview is not running.");
+        return;
     }
-    if (action_bar({{"Done", true, true}}) == 0)
-        close_dock();
+    FieldStyle style(32, 17);
+    raw_block(*c, [&] {
+        ImGui::PushItemWidth(c->w * .55f);
+        scene_viewmodel_tool_options(s.scene);
+        ImGui::PopItemWidth();
+    });
 }
 void aside_background()
 {
     const ImVec2 origin = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-    fill(origin, {origin.x + size.x, origin.y + size.y}, kAside);
-    fill(origin, {origin.x + 3 * sc(), origin.y + size.y}, kBorder);
+    fill(origin, {origin.x + size.x, origin.y + size.y}, kPanel);
+    fill(origin, {origin.x + sc(), origin.y + size.y}, kLine);
 }
 void dock_panel(const State &st)
 {
@@ -1317,21 +1337,24 @@ void dock_panel(const State &st)
             n += sc_->in_group(g).size();
         right = grouped(n) + " in Season 3";
     }
-    else if (dock == "Lighting" || dock == "Environment" || dock == "Bloom and exposure")
-        title = "Scene";
-    else if (dock == "Visualization" || dock == "Weapon view")
-        title = "Preview look";
-    text(saira(24), {origin.x + 20 * u, origin.y + 12 * u}, 40 * u, kWhite, title);
-    if (!right.empty())
-        text(body(16), {origin.x + 32 * u + width(saira(24), title), origin.y + 14 * u}, 40 * u, kDim, right);
-    ButtonLook close = kBareButton;
-    close.icon = kit::Icon::Close;
-    if (push("close", "", {origin.x + size.x - 52 * u, origin.y + 16 * u}, {32 * u, 32 * u}, close))
+    else if (dock == "Weapon view")
+        title = "Weapon";
+    const bool preview = dock == "Look" || dock == "Control points" || dock == "Weapon view";
+    ButtonLook back = kBareButton;
+    back.icon = kit::Icon::ChevronLeft;
+    const bool closed = push("close", "", {origin.x + 12 * u, origin.y + 14 * u}, {36 * u, 36 * u}, back);
+    tip("Back (Esc)");
+    if (closed)
     {
         close_dock();
         return;
     }
-    ImGui::SetCursorScreenPos({origin.x + 20 * u, origin.y + 62 * u});
+    const float left = origin.x + 56 * u, edge = origin.x + size.x - 16 * u;
+    text_within(saira(24), {left, origin.y + 12 * u}, 40 * u, edge, kWhite, title);
+    const std::string sub = preview ? "Preview only, never saved" : right;
+    if (!sub.empty())
+        text_within(body(16), {left, origin.y + 46 * u}, 22 * u, edge, kDim, sub);
+    ImGui::SetCursorScreenPos({origin.x + 20 * u, origin.y + (sub.empty() ? 62 : 80) * u});
     ImGui::PushID(title.c_str());
     if (dock == "New EFCT")
         new_sheet();
@@ -1347,10 +1370,10 @@ void dock_panel(const State &st)
         packages_sheet(st);
     else if (dock == "Control points")
         points_sheet(st);
-    else if (title == "Scene")
-        scene_sheet();
-    else if (title == "Preview look")
+    else if (dock == "Look")
         look_sheet();
+    else if (dock == "Weapon view")
+        weapon_sheet();
     else
     {
         ImGui::Dummy({});

@@ -142,12 +142,15 @@ struct Ui
     std::map<std::string, EfctOperator> defaultOps;
     std::optional<EfctElement> defaultElement;
     // Docked panels, presets, palette and caches.
-    bool expandFlags = false, showOutliner = true, showStack = true, showProperties = true, maximized = false,
+    bool expandFlags = false, showOutliner = true, showStack = false, showProperties = true, maximized = false,
          canvasHovered = false;
     int propBack = 1;            // page the back arrow of an operator goes to
     std::string settingsFilter;  // what the settings search looks for
     bool settingsFocus = false;  // put the cursor in the search field
     int curvePoint = -1, curvePart = 0;
+    bool tight = false, compact = false; // the window has room for 1 pane, or for narrow side panes
+    int tightPane = 0;                   // preview, elements, settings
+    std::optional<std::tuple<std::string, int, int, int, int>> tightSeen;
     int propTab = 1, stackTab = 0, stackTabRequest = -1;
     Selection lastSel{-2};
     std::uint64_t revision = 1;
@@ -1468,7 +1471,7 @@ void set_preset(int preset)
     auto &s = ui();
     s.maximized = false;
     s.showOutliner = preset == 0;
-    s.showStack = preset != 2;
+    s.showStack = preset == 1;
     s.showProperties = preset != 2;
 }
 int current_preset()
@@ -1478,7 +1481,7 @@ int current_preset()
         return 2;
     for (int p = 0; p < 3; ++p)
     {
-        if (s.showOutliner == (p == 0) && s.showStack == (p != 2) && s.showProperties == (p != 2))
+        if (s.showOutliner == (p == 0) && s.showStack == (p == 1) && s.showProperties == (p != 2))
             return p;
     }
     return -1;
@@ -1846,6 +1849,21 @@ bool has_other_effect()
 {
     return current() && ui().docs.size() > 1;
 }
+bool first_person()
+{
+    bool first = false, frame = false, game = false;
+    if (preview_runs())
+        scene_projection_flags(ui().scene, first, frame, game);
+    return first;
+}
+void toggle_projection(bool game_)
+{
+    bool first = false, frame = false, game = false;
+    scene_projection_flags(ui().scene, first, frame, game);
+    bool &flag = game_ ? game : frame;
+    flag = !flag;
+    scene_projection_flags(ui().scene, first, frame, game, true);
+}
 const std::vector<Command> &commands()
 {
     static const std::vector<Command> list = [] {
@@ -1864,6 +1882,7 @@ const std::vector<Command> &commands()
         c.push_back({"File", "Save JSON as", nullptr, [](const State &) { save_json(true); }, has_doc});
         c.push_back({"File", "Save RPak", nullptr, [](const State &) { save_rpak(true); }, has_doc});
         c.push_back({"File", "Save into RPak", nullptr, [](const State &st) { save_into_rpak(st); }, can_save_into});
+        c.push_back({"File", "Packages", nullptr, [](const State &) { open_dock("Packages"); }});
         c.push_back({"File", "Load the game's shared materials", nullptr, [](const State &) {
                          ui().loadCommon = !ui().loadCommon;
                      }});
@@ -1900,7 +1919,7 @@ const std::vector<Command> &commands()
         c.push_back({"View", "Layout Preview", nullptr, [](const State &) {
                          set_preset(2);
                      }});
-        c.push_back({"View", "Outliner", "efct.toggle_outliner", [](const State &) {
+        c.push_back({"View", "Elements", "efct.toggle_outliner", [](const State &) {
                          auto &s = ui();
                          s.showOutliner = !s.showOutliner;
                          s.maximized = false;
@@ -1910,7 +1929,7 @@ const std::vector<Command> &commands()
                          s.showStack = !s.showStack;
                          s.maximized = false;
                      }});
-        c.push_back({"View", "Properties", "efct.toggle_properties", [](const State &) {
+        c.push_back({"View", "Settings", "efct.toggle_properties", [](const State &) {
                          auto &s = ui();
                          s.showProperties = !s.showProperties;
                          s.maximized = false;
@@ -1918,15 +1937,13 @@ const std::vector<Command> &commands()
         c.push_back({"View", "Maximize viewport", "efct.maximize", [](const State &) {
                          ui().maximized = !ui().maximized;
                      }});
-        c.push_back({"View", "Issues", nullptr, [](const State &) {
+        c.push_back({"View", "Notes and log", nullptr, [](const State &) {
                          focus_issues();
                      }});
-        c.push_back({"View", "Log", nullptr, [](const State &) {
-                         auto &s = ui();
-                         s.showStack = true;
-                         s.maximized = false;
-                         s.stackTabRequest = StackLog;
-                     }});
+        c.push_back({"View", "Clear log", nullptr, [](const State &) {
+                         ui().log.clear();
+                         ui().logErrors = 0;
+                     }, [] { return !ui().log.empty(); }});
         c.push_back({"View", "Fit camera", "efct.fit", [](const State &) {
                          fit_camera();
                      }});
@@ -1957,21 +1974,14 @@ const std::vector<Command> &commands()
         c.push_back({"Scene", "Control points", "efct.control_points", [](const State &) {
                          open_dock("Control points");
                      }});
-        c.push_back({"Scene", "Lighting", nullptr, [](const State &) {
-                         open_dock("Lighting");
+        c.push_back({"Scene", "Look", nullptr, [](const State &) {
+                         open_dock("Look");
                      }});
-        c.push_back({"Scene", "Environment", nullptr, [](const State &) {
-                         open_dock("Environment");
-                     }});
-        c.push_back({"Scene", "Bloom and exposure", nullptr, [](const State &) {
-                         open_dock("Bloom and exposure");
-                     }});
-        c.push_back({"Scene", "Visualization", nullptr, [](const State &) {
-                         open_dock("Visualization");
-                     }});
-        c.push_back({"Scene", "Weapon view", "efct.weapon_view", [](const State &) {
+        c.push_back({"Scene", "Weapon", "efct.weapon_view", [](const State &) {
                          open_dock("Weapon view");
                      }});
+        c.push_back({"Scene", "16:9 frame", nullptr, [](const State &) { toggle_projection(false); }, first_person});
+        c.push_back({"Scene", "Game projection", nullptr, [](const State &) { toggle_projection(true); }, first_person});
         c.push_back({"Playback", "Play or pause", "efct.play_pause", [](const State &) {
                          toggle_play();
                      }});
@@ -2013,11 +2023,11 @@ bool command_checked(const Command &c)
 {
     auto &s = ui();
     const std::string_view l = c.label;
-    if (l == "Outliner")
+    if (l == "Elements")
         return s.showOutliner && !s.maximized;
     if (l == "Operator stack")
         return s.showStack && !s.maximized;
-    if (l == "Properties")
+    if (l == "Settings")
         return s.showProperties && !s.maximized;
     if (l == "Maximize viewport")
         return s.maximized;
@@ -2031,6 +2041,12 @@ bool command_checked(const Command &c)
         return current_preset() == 1;
     if (l == "Layout Preview")
         return current_preset() == 2;
+    if ((l == "16:9 frame" || l == "Game projection") && s.scene)
+    {
+        bool first = false, frame = false, game = false;
+        scene_projection_flags(s.scene, first, frame, game);
+        return first && (l == "16:9 frame" ? frame : game);
+    }
     if ((l == "Grid" || l == "Axis gizmo") && s.scene)
     {
         bool g = false, a = false;
@@ -2330,10 +2346,10 @@ void viewport(ID3D11Device *device)
                 if (s.sceneFailed)
                     s.blocker.clear();
                 s.sceneFailed = false;
-                set_scene_background(s.scene, RGB(23, 25, 29));
+                set_scene_background(s.scene, RGB(11, 12, 15));
                 set_scene_background_loading(s.scene, true);
                 set_scene_camera(s.scene, SceneCameraMode::orbit);
-                set_scene_orientation_helpers(s.scene, true, true);
+                set_scene_orientation_helpers(s.scene, false, false);
                 set_scene_loop(s.scene, s.loop);
                 schedule_compile();
             }
@@ -2455,6 +2471,33 @@ void viewport(ID3D11Device *device)
     bench(s.scene && s.sceneReady ? scene_view_status(s.scene) : status, benchH);
 }
 
+
+// The panes of a small window, 1 at a time.
+void pane_tabs(float h)
+{
+    auto &s = ui();
+    const float u = sc(), w = ImGui::GetContentRegionAvail().x;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    fill(p, {p.x + w, p.y + h}, kRaised);
+    static constexpr const char *names[] = {"Preview", "Elements", "Settings"};
+    for (int i = 0; i < 3; ++i)
+    {
+        const ImVec2 a{p.x + w * float(i) / 3, p.y}, b{p.x + w * float(i + 1) / 3, p.y + h};
+        ImGui::PushID("pane");
+        if (area(names[i], a, b))
+            s.tightPane = i;
+        ImGui::PopID();
+        const bool on = s.tightPane == i, over = hovered();
+        if (on || over)
+            fill(a, b, on ? kSelected : kRowHover);
+        if (on)
+            fill(a, {b.x, a.y + 3 * u}, kAccent);
+        const auto t = on ? semi(19) : body(19);
+        text(t, {a.x + (b.x - a.x - width(t, names[i])) * .5f, a.y}, h, on ? kText : kDim, names[i]);
+    }
+    ImGui::SetCursorScreenPos({p.x, p.y + h});
+    ImGui::Dummy({w, 0});
+}
 
 // ---- page ------------------------------------------------------------------------------------------------
 void page_keys(const State &st)
@@ -2665,8 +2708,13 @@ void tutorial_show(std::string_view what)
         s.showOutliner = true;
     else if (what == "stack" || what == "log")
     {
-        s.showStack = true;
-        s.stackTabRequest = what == "log" ? StackLog : StackCards;
+        if (what == "log")
+            focus_issues();
+        else
+        {
+            s.showStack = true;
+            s.stackTabRequest = StackCards;
+        }
     }
     else
     {
@@ -3109,6 +3157,11 @@ void draw(const State &st, ID3D11Device *device)
     refresh_issues();
     tutorial_frame();
     studio_frame(device);
+    {
+        const ImVec2 room = ImGui::GetContentRegionAvail();
+        s.tight = room.x <= 1000 * u || room.y <= 520 * u;
+        s.compact = room.x <= 1560 * u;
+    }
     header_bar(st);
     collect_dock_requests();
     if (s.startCard >= 0 && !s.docs.empty())
@@ -3116,12 +3169,28 @@ void draw(const State &st, ID3D11Device *device)
     else if (s.dock != "New EFCT")
         s.startCard = -1; // the new effect was not made
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float bodyH = std::max(1.f, avail.y - kFooter * u);
     const bool start = s.docs.empty();
+    const float tabsH = s.tight && !start ? 44 * u : 0;
+    const float bodyH = std::max(1.f, avail.y - kFooter * u - tabsH);
     const bool searching = kit::palette::wants_dock();
     const bool docked = searching || (!s.maximized && !s.dock.empty());
-    const bool showO = !start && s.showOutliner && !s.maximized, showS = !start && s.showStack && !s.maximized,
-               showP = docked || (!start && s.showProperties && !s.maximized);
+    bool showO = !start && s.showOutliner && !s.maximized, showS = !start && s.showStack && !s.maximized,
+         showP = docked || (!start && s.showProperties && !s.maximized);
+    if (s.tight)
+    {
+        // 1 pane at a time. A panel, a page or an element that was asked for brings its pane to the front.
+        const auto wanted = std::tuple(s.dock, s.propTab, s.sel.doc, s.sel.element, s.sel.op);
+        if (searching || (s.tightSeen && *s.tightSeen != wanted))
+            s.tightPane = 2;
+        s.tightSeen = wanted;
+        const int pane = start ? docked ? 2 : 0 : s.tightPane;
+        showS = false;
+        showO = pane == 1;
+        showP = pane == 2;
+    }
+    else
+        s.tightSeen.reset();
+    const bool alone = s.tight && (showO || showP);
     if (start)
         showcase_frame(st);
     else
@@ -3134,18 +3203,23 @@ void draw(const State &st, ID3D11Device *device)
     ImGui::BeginChild("efct-body", {avail.x, bodyH}, 0, still);
     // The search and the task panels keep their own widths.
     const char *sideId = searching ? "efct.search" : docked ? "efct.task" : "efct.properties";
-    const auto sides = kit::pane_sides(ImGui::GetCursorScreenPos(), {avail.x, bodyH},
-                                       {showO ? "efct.outliner" : nullptr, 360 * u, kit::pane_list_least()},
-                                       {showP ? sideId : nullptr, (searching ? 600 : kAsideWidth) * u, kit::pane_form_least()},
+    auto sides = kit::pane_sides(ImGui::GetCursorScreenPos(), {avail.x, bodyH},
+                                       {showO ? "efct.outliner" : nullptr, (s.compact ? 304 : 408) * u, kit::pane_list_least()},
+                                       {showP ? sideId : nullptr, (searching ? 600 : s.compact ? 392 : kAsideWidth) * u, kit::pane_form_least()},
                                        kit::pane_form_least(), split);
+    if (alone)
+        sides.first = sides.second = avail.x;
     if (showO)
     {
         ImGui::BeginChild("efct-outliner", {sides.first, bodyH}, 0, still);
         rack(st);
         ImGui::EndChild();
-        ImGui::SameLine(0, split);
+        if (!alone)
+            ImGui::SameLine(0, split);
     }
-    if (start)
+    if (alone)
+        ;
+    else if (start)
     {
         ImGui::BeginChild("efct-start", {sides.rest, bodyH});
         start_page(st, device);
@@ -3182,7 +3256,8 @@ void draw(const State &st, ID3D11Device *device)
     }
     if (showP)
     {
-        ImGui::SameLine(0, split);
+        if (!alone)
+            ImGui::SameLine(0, split);
         if (searching)
         {
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
@@ -3203,6 +3278,8 @@ void draw(const State &st, ID3D11Device *device)
         }
     }
     ImGui::EndChild();
+    if (tabsH > 0)
+        pane_tabs(tabsH);
     ImGui::PopStyleVar(2);
     footer(st);
     ImGui::PopStyleVar(2);

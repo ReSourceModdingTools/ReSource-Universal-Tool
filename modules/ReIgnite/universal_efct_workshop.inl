@@ -21,6 +21,25 @@ void curved_arrow(ImVec2 c, float r, bool left, ImU32 color)
     d->AddLine({mid.x, tip.y}, {tip.x + m * r * .2f, tip.y}, color, w);
     d->AddTriangleFilled(tip, {tip.x + m * r * .5f, tip.y - r * .42f}, {tip.x + m * r * .5f, tip.y + r * .42f}, color);
 }
+// 2 arrows that chase each other: play again and again.
+void repeat_mark(ImVec2 c, float r, ImU32 color)
+{
+    auto *draw = dl();
+    const float t = std::max(1.f, r * .19f), bend = r * .4f;
+    for (const float d : {1.f, -1.f})
+    {
+        const auto at = [&](float x, float y) { return ImVec2(c.x + x * r * d, c.y + y * r * d); };
+        draw->PathLineTo(at(-1, -.1f));
+        draw->PathLineTo(at(-1, -.55f + bend / r));
+        draw->PathBezierQuadraticCurveTo(at(-1, -.55f), at(-1 + bend / r, -.55f));
+        draw->PathLineTo(at(.95f, -.55f));
+        draw->PathStroke(color, 0, t);
+        draw->PathLineTo(at(.55f, -1));
+        draw->PathLineTo(at(1, -.55f));
+        draw->PathLineTo(at(.55f, -.1f));
+        draw->PathStroke(color, 0, t);
+    }
+}
 bool round_tool(const char *id, ImVec2 a, float size, const std::string &hint, bool enabled)
 {
     const bool hit = area(id, a, {a.x + size, a.y + size}, enabled);
@@ -46,71 +65,84 @@ void help_menu()
     ImGui::Spacing();
     ImGui::TextDisabled("Hold the right mouse button in the preview to look, wheel to zoom.");
 }
+void show_page(int page);
 void header_bar(const State &st)
 {
     auto &s = ui();
     const float u = sc();
     kit::MetricsScope compact;
     auto &m = compact.values();
-    m.header_h = 48 * u;
+    m.header_h = 52 * u;
     m.control_h = 32 * u;
     const ImVec2 bar = ImGui::GetCursorScreenPos();
-    const float total = ImGui::GetContentRegionAvail().x, h = 48 * u;
+    const float total = ImGui::GetContentRegionAvail().x, h = 52 * u;
+    const bool narrow = s.tight;
     kit::Module next = kit::Module::ReIgnite;
     kit::area_header_begin("efct-menubar", kit::Module::ReIgnite, &next);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, rgb(0x24272d));
-    ImGui::PushStyleColor(ImGuiCol_Border, rgb(0x41454e));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, rgb(0xe0773c, 64));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, kPanel);
+    ImGui::PushStyleColor(ImGuiCol_Border, kLine);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kSelected);
     const auto menuType = body(19);
     ImGui::PushFont(menuType.font, menuType.size);
-    for (const char *menu : {"File", "Edit", "Add", "View", "Scene", "Playback", "Help"})
-        if (kit::header_menu_begin(menu))
+    static constexpr const char *menus[] = {"File", "Edit", "Add", "View"};
+    const auto show = [&](const char *menu) {
+        command_menu(menu, st);
+        if (std::strcmp(menu, "View"))
+            return;
+        for (const char *group : {"Scene", "Playback"})
         {
-            if (!std::strcmp(menu, "Help"))
-                help_menu();
-            else
-                command_menu(menu, st);
+            ImGui::SeparatorText(group);
+            command_menu(group, st);
+        }
+        ImGui::Separator();
+        if (ImGui::BeginMenu("Shortcuts"))
+        {
+            help_menu();
+            ImGui::EndMenu();
+        }
+    };
+    if (narrow)
+    {
+        if (kit::header_menu_begin("Menu"))
+        {
+            for (const char *menu : menus)
+                if (ImGui::BeginMenu(menu))
+                {
+                    show(menu);
+                    ImGui::EndMenu();
+                }
             kit::header_menu_end();
         }
+    }
+    else
+        for (const char *menu : menus)
+            if (kit::header_menu_begin(menu))
+            {
+                show(menu);
+                kit::header_menu_end();
+            }
     ImGui::PopFont();
     ImGui::PopStyleColor(3);
     float x = ImGui::GetCursorScreenPos().x + 6 * u;
-    const float y = bar.y + 8 * u, box = 32 * u;
-    auto line = [&](float at) { fill({at, bar.y + 12 * u}, {at + u, bar.y + 36 * u}, rgb(0x41454e)); };
-    // Right side, from the edge inwards.
-    ButtonLook json = kPlainButton, pak = kAccentButton;
-    pak.icon = kit::Icon::Upload;
-    float right = bar.x + total - 16 * u;
-    const float pakW = push_width("Save into RPak", pak), jsonW = push_width("Save JSON", json);
-    // Where the menus leave no room for a button, its command is in the File menu.
-    if (right - pakW > x)
+    const float box = 32 * u, y = bar.y + (h - box) * .5f;
+    float right = bar.x + total - 12 * u;
     {
-        right -= pakW;
-        if (push("save-rpak", "Save into RPak", {right, y}, {pakW, box}, pak, can_save_into()))
+        ButtonLook pak = kAccentButton;
+        pak.icon = kit::Icon::Upload;
+        const char *label = narrow ? "Save" : "Save into RPak";
+        const float w = push_width(label, pak);
+        right -= w;
+        if (push("save-rpak", label, {right, y - 2 * u}, {w, 36 * u}, pak, can_save_into()))
             save_into_rpak(st);
-        tip("Replaces the same effects in a package you choose, or adds them.");
+        tip(!has_doc()          ? "Open or make an effect first."
+            : can_save_into()   ? "Replaces the same effects in a package you choose, or adds them."
+                                : "A package is being read or written. Wait until that is done.");
+        right -= 12 * u;
     }
-    if (right - jsonW - 8 * u > x)
+    if (const auto *d = current())
     {
-        right -= jsonW + 8 * u;
-        if (push("save-json", "Save JSON", {right, y}, {jsonW, box}, json, has_doc()))
-            save_json(false);
-    }
-    right -= 12 * u;
-    line(right);
-    right -= 8 * u + box;
-    if (round_tool("efct-search", {right, y}, box, rsr::keys::hint("Search commands and settings", "app.command_palette"),
-                   true))
-        kit::palette::open_docked();
-    kit::draw_icon(dl(), kit::Icon::Search, {right + box * .5f, y + box * .5f}, 17 * u, kDim);
-    const auto *d = current();
-    if (d)
-    {
-        x += 4 * u;
-        line(x);
-        x += 9 * u;
-        const auto undoTip = s.history.can_undo() ? rsr::keys::hint("Undo " + s.history.undo_label(), "efct.undo") : "Undo";
-        const auto redoTip = s.history.can_redo() ? rsr::keys::hint("Redo " + s.history.redo_label(), "efct.redo") : "Redo";
+        const auto undoTip = s.history.can_undo() ? rsr::keys::hint("Undo " + s.history.undo_label(), "efct.undo") : "Nothing to undo";
+        const auto redoTip = s.history.can_redo() ? rsr::keys::hint("Redo " + s.history.redo_label(), "efct.redo") : "Nothing to redo";
         if (round_tool("undo", {x, y}, box, undoTip, can_undo()))
             undo();
         curved_arrow({x + box * .5f, y + box * .5f}, 10 * u, true, faded(kText, can_undo()));
@@ -119,66 +151,36 @@ void header_bar(const State &st)
             redo();
         curved_arrow({x + box * .5f, y + box * .5f}, 10 * u, false, faded(kText, can_redo()));
         x += box + 12 * u;
-        // Layout switch, centred in the window while there is room for it. View, Layout has the same choices.
-        float widths[3], all = 4 * u;
-        for (int i = 0; i < 3; ++i)
-            all += widths[i] = width(body(), kPresetNames[i]) + 32 * u;
-        const float last = right - 14 * u - all;
-        float px = std::max(x, std::min(last, bar.x + (total - all) * .5f));
-        if (last >= x)
-        {
-            fill({px, y - 2 * u}, {px + all, y + box + 2 * u}, rgb(0x17191d), 6 * u);
-            RSR_TUT_TARGET_RECT("reignite.layouts", ImVec2(px, y - 2 * u), ImVec2(px + all, y + box + 2 * u));
-            px += 2 * u;
-            const int preset = current_preset();
-            for (int i = 0; i < 3; ++i)
-            {
-                ButtonLook look = preset == i ? ButtonLook{kAccent, kHover, kOnAccent, Face::Semi} : kBareButton;
-                if (push(kPresetNames[i], kPresetNames[i], {px, y}, {widths[i], box}, look))
-                    set_preset(i);
-                px += widths[i];
-            }
-            x = px + 16 * u;
-        }
-    }
-    auto place = [&](const std::string &label, ImU32 color, Face face, float px, const std::string &hint, const char *id) {
-        const auto t = type(face, px);
-        const float room = right - 14 * u - x, w = std::min(width(t, label), room);
-        if (w < 40 * u)
-            return false;
-        right -= w + 14 * u;
-        const bool hit = area(id, {right, y}, {right + w, y + box});
-        text_within(t, {right, y}, box, right + w + u, hovered() ? kText : color, label);
-        if (hovered())
-            ImGui::SetTooltip("%s", hint.c_str());
-        return hit;
-    };
-    {
-        const auto set = active_packages(st);
-        const std::string label = s.loader.valid() ? "Loading packages"
-                                  : d && !d->source.empty() && set->size() > 0
-                                      ? path_text(d->source.filename())
-                                      : counted(set->size(), "package", "packages");
-        if (place(label, s.loader.valid() ? kHot : kDim, Face::Body, 16,
-                  "See, add and clear the packages in use", "packages"))
-            open_dock("Packages");
-        RSR_TUT_TARGET("reignite.packages");
-    }
-    if (s.saver.valid())
-        place(format("Writing RPak %.0f s", ImGui::GetTime() - s.saverStarted), kHot, Face::Body, 16, "Saving in the background",
-              "writing");
-    if (unsaved())
-        place("Unsaved", kWarn, Face::Body, 16, "The document has unsaved changes", "unsaved");
-    if (d)
-    {
+        // The effect in the middle of the window, or of the room the menus leave.
         const std::string name = (d->def.name.empty() ? "(unnamed)" : d->def.name) +
-                                 (s.docs.size() > 1 ? " +" + std::to_string(s.docs.size() - 1) : "");
-        if (place(name, kText, Face::Mono, 16, name + "\n" + s.documentName, "effect-name"))
+                                 (s.docs.size() > 1 ? " and " + std::to_string(s.docs.size() - 1) + " more" : "");
+        const auto &from = s.documentPath.empty() ? d->source : s.documentPath;
+        std::string file = from.empty() ? "new" : path_text(from.filename());
+        if (s.loader.valid())
+            file = "loading packages";
+        else if (s.saver.valid())
+            file = format("writing RPak, %.0f s", ImGui::GetTime() - s.saverStarted);
+        else if (unsaved())
+            file += ", unsaved";
+        const auto big = semi(19), small_ = body(16);
+        const float room = right - x, nameW = width(big, name), fileW = width(small_, file) + 12 * u;
+        const bool both = nameW + fileW <= room;
+        const float w = std::min(room, nameW + (both ? fileW : 0));
+        if (w > 40 * u)
         {
-            s.dock.clear();
-            s.maximized = false;
-            s.showProperties = true;
-            s.propTab = PropEffect;
+            const float px = std::clamp(bar.x + (total - w) * .5f, x, right - w);
+            const bool hit = area("effect-name", {px, y}, {px + w, y + box});
+            RSR_TUT_TARGET("reignite.effect_name");
+            text_within(big, {px, y}, box, px + std::min(w, nameW + u), hovered() ? kHot : kText, name);
+            if (both)
+                text(small_, {px + nameW + 12 * u, y + u}, box, unsaved() ? kGold : kDim, file);
+            tip((name + "\n" + file + "\nOpen the settings of the whole effect").c_str());
+            if (hit)
+            {
+                s.maximized = false;
+                s.sel = {s.sel.doc, -1, -1, -1, -1};
+                show_page(PropEffect);
+            }
         }
     }
     ImGui::SetCursorScreenPos({bar.x + total - u, bar.y});
@@ -572,72 +574,6 @@ void rack(const State &st)
 }
 
 // ---- preview overlays ------------------------------------------------------------------------------------------------
-struct Tool
-{
-    const char *id, *label;
-    std::string hint;
-    int kind = 0; // 0 choice, 1 check, 2 separator
-    bool on = false, enabled = true;
-    std::function<void()> run;
-};
-float tool_width(const Tool &t)
-{
-    return t.kind == 2 ? 9 * sc() : t.kind == 1 ? check_width(t.label) + 4 * sc() : width(body(), t.label) + 24 * sc();
-}
-constexpr float kStripRow = 48;
-// Glass strips of tools; a strip that is too wide continues on the next line, as far as there are lines. What does not
-// fit stays in the menus. Returns the area it used.
-ImRect tool_strip(const std::vector<Tool> &tools, ImVec2 corner, float maxW, int lines, bool bottom)
-{
-    const float u = sc(), h = 36 * u;
-    if (lines < 1)
-        return {corner, corner};
-    std::vector<std::pair<std::size_t, float>> rows; // end, width
-    float w = 8 * u;
-    for (std::size_t i = 0; i < tools.size(); ++i)
-    {
-        const float next = tool_width(tools[i]);
-        if (w + next > maxW && w > 8 * u)
-        {
-            rows.push_back({i, w});
-            w = 8 * u;
-        }
-        w += next;
-    }
-    rows.push_back({tools.size(), w});
-    if (rows.size() > std::size_t(lines))
-        rows.resize(std::size_t(lines));
-    float y = bottom ? corner.y - float(rows.size()) * kStripRow * u + 4 * u : corner.y;
-    ImRect used(corner.x, y, corner.x, y);
-    std::size_t i = 0;
-    for (const auto &[end, rowW] : rows)
-    {
-        fill({corner.x, y}, {corner.x + rowW, y + h + 8 * u}, kGlass, 6 * u);
-        used.Add(ImVec2{corner.x + rowW, y + h + 8 * u});
-        float x = corner.x + 4 * u;
-        for (; i < end; ++i)
-        {
-            const auto &t = tools[i];
-            const float tw = tool_width(t);
-            if (t.kind == 2)
-                fill({x + 4 * u, y + 10 * u}, {x + 5 * u, y + h - 2 * u}, rgb(0x41454e));
-            else
-            {
-                const bool hit = t.kind == 1 ? check(t.id, t.label, {x, y + 4 * u}, t.on, t.enabled)
-                                             : push(t.id, t.label, {x, y + 4 * u}, {tw, h},
-                                                    t.on ? ButtonLook{kAccent, kHover, kOnAccent, Face::Semi} : kBareButton,
-                                                    t.enabled);
-                if (!t.hint.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
-                    ImGui::SetTooltip("%s", t.hint.c_str());
-                if (hit && t.run)
-                    t.run();
-            }
-            x += tw;
-        }
-        y += kStripRow * u;
-    }
-    return used;
-}
 void toggle_dock(const char *id)
 {
     auto &s = ui();
@@ -649,151 +585,60 @@ void toggle_dock(const char *id)
         open_dock(id);
     }
 }
-void stage_overlays(const ImRect &canvas, const SceneStatus &status)
+// What stands over the preview: how it looks, its control points and a weapon to hold it against. The one that is open
+// goes back when it is pressed again.
+void stage_overlays(const ImRect &canvas, const SceneStatus &)
 {
     auto &s = ui();
-    const float u = sc(), in = 12 * u;
-    const bool orbit = status.camera == SceneCameraMode::orbit;
-    bool grid = false, axes = false, first = false, frame = false, game = false;
-    if (s.scene)
+    const float u = sc(), in = 12 * u, h = 36 * u, right = canvas.Max.x - in;
+    const bool narrow = canvas.GetWidth() < 520 * u;
+    struct Panel
     {
-        scene_orientation_helpers(s.scene, grid, axes);
-        scene_projection_flags(s.scene, first, frame, game);
-    }
-    // Tags first: the tools use the width they leave.
-    float tagLeft = canvas.Max.x - in, tagY = canvas.Min.y + in;
-    auto tag = [&](const char *id, const std::string &label, ImU32 color, ImU32 dot, const std::string &hint) {
-        const float w = width(body(16), label) + (dot ? 36 : 20) * u;
-        const ImVec2 a{canvas.Max.x - in - w, tagY}, b{canvas.Max.x - in, tagY + 30 * u};
-        const bool hit = area(id, a, b);
-        fill(a, b, kGlass, 5 * u);
-        if (dot)
-            dl()->AddCircleFilled({a.x + 15 * u, a.y + 15 * u}, 4.5f * u, dot);
-        text(body(16), {a.x + (dot ? 26 : 10) * u, a.y}, 30 * u, color, label);
-        if (hovered() && !hint.empty())
-            ImGui::SetTooltip("%s", hint.c_str());
-        tagLeft = std::min(tagLeft, a.x);
-        tagY += 36 * u;
-        return hit;
+        const char *dock, *label, *brief, *hint, *key;
     };
-    if (s.sceneReady && (!s.hudParticles[0] || ImGui::GetTime() - s.hudAt > .25))
+    static constexpr Panel panels[] = {
+        {"Look", "Look", "Look", "Light, camera and playback of the preview", nullptr},
+        {"Control points", "Control points", "Points", "Move the points the effect follows", "efct.control_points"},
+        {"Weapon view", "Weapon", "Weapon", "See the effect on a weapon", "efct.weapon_view"}};
+    const auto t = body(18);
+    float all = 8 * u + h;
+    for (const auto &p : panels)
+        all += width(t, narrow ? p.brief : p.label) + 28 * u;
+    float x = std::max(canvas.Min.x + in, right - all);
+    const float y = canvas.Min.y + in;
+    RSR_TUT_TARGET_RECT("reignite.tools", ImVec2(x, y), ImVec2(right, y + h + 8 * u));
+    fill({x, y}, {right, y + h + 8 * u}, kGlass, 6 * u);
+    x += 4 * u;
+    for (const auto &p : panels)
     {
-        s.hudAt = ImGui::GetTime();
-        std::snprintf(s.hudParticles, sizeof(s.hudParticles), "%s", counted(status.live_particles, "particle", "particles").c_str());
+        const char *label = narrow ? p.brief : p.label;
+        const float w = width(t, label) + 28 * u;
+        const bool on = s.dock == p.dock && !s.maximized;
+        ButtonLook look = on ? ButtonLook{kSelected, kSelected, kText, Face::Body, 18} : kBareButton;
+        look.px = 18;
+        if (push(p.dock, label, {x, y + 4 * u}, {w, h}, look))
+            toggle_dock(p.dock);
+        tip((p.key ? rsr::keys::hint(p.hint, p.key) : std::string(p.hint)).c_str());
+        x += w;
     }
-    if (s.program && s.sceneReady)
-        tag("particles", s.hudParticles, kText, kOk, "Particles alive now");
-    const char *state = s.compiler.valid() || s.compilePending ? "Preparing preview"
-                        : !s.program                           ? "Preview blocked"
-                        : s.blocker.empty()                    ? nullptr
-                        : s.partial                            ? "Partial preview"
-                                                               : "Preview note";
-    if (state && tag("state", state, !s.program && s.compiled ? kErr : kHot, 0,
-                     s.blocker.empty() ? "" : "Open the full note in Issues"))
-        focus_issues();
-    std::vector<Tool> top{
-        {"orbit", "Orbit", rsr::keys::hint("Orbit", "efct.camera_orbit"), 0, s.scene && orbit, s.scene != nullptr,
-         [] { camera_mode(SceneCameraMode::orbit); }},
-        {"fly", "Fly", rsr::keys::hint("Fly", "efct.camera_fly"), 0, s.scene && !orbit, s.scene != nullptr,
-         [] { camera_mode(SceneCameraMode::free_roam); }},
-        {"fit", "Fit", rsr::keys::hint("Fit", "efct.fit"), 0, false, s.scene != nullptr, [] { fit_camera(); }},
-        {"sep", "", "", 2},
-        {"grid", "Grid", "", 1, grid, s.scene != nullptr, [&] { set_scene_orientation_helpers(s.scene, !grid, axes); }},
-        {"axes", "Axes", "", 1, axes, s.scene != nullptr, [&] { set_scene_orientation_helpers(s.scene, grid, !axes); }},
-        {"frame", "16:9 frame", first ? "" : "Shows with a weapon held in first person", 1, first && frame, first,
-         [&] {
-             frame = !frame;
-             scene_projection_flags(s.scene, first, frame, game, true);
-         }},
-        {"game", "Game projection", first ? "" : "Shows with a weapon held in first person", 1, first && game, first, [&] {
-             game = !game;
-             scene_projection_flags(s.scene, first, frame, game, true);
-         }}};
-    const float full = canvas.GetWidth() - 2 * in - 44 * u;
-    // Both strips share the height; the lower one always keeps a line.
-    const int lines = int((canvas.GetHeight() - in) / (kStripRow * u));
-    const auto topUsed = tool_strip(top, {canvas.Min.x + in, canvas.Min.y + in}, std::max(150 * u, std::min(full, tagLeft - canvas.Min.x - 2 * in)), lines - 1, false);
-    const int topLines = int(std::ceil(topUsed.GetHeight() / (kStripRow * u)));
-    RSR_TUT_TARGET_RECT("reignite.camera", topUsed.Min, topUsed.Max);
-    std::vector<Tool> scene;
-    for (const auto &[id, label, key] : std::initializer_list<std::tuple<const char *, const char *, const char *>>{
-             {"Control points", "Control points", "efct.control_points"},
-             {"Lighting", "Lighting", nullptr},
-             {"Environment", "Environment", nullptr},
-             {"Bloom and exposure", "Bloom", nullptr},
-             {"Visualization", "Visualization", nullptr},
-             {"Weapon view", "Weapon view", "efct.weapon_view"}})
-        scene.push_back({id, label, key ? rsr::keys::hint(id, key) : std::string(id), 0, s.dock == id && !s.maximized, true,
-                         [id] { toggle_dock(id); }});
-    const auto sceneUsed = tool_strip(scene, {canvas.Min.x + in, canvas.Max.y - in}, full, lines - topLines, true);
-    RSR_TUT_TARGET_RECT("reignite.tools", sceneUsed.Min, sceneUsed.Max);
-    // Maximize, in the free corner.
-    const ImVec2 a{canvas.Max.x - in - 36 * u, canvas.Max.y - in - 36 * u};
-    ButtonLook big{kGlass, rgb(0x3a3f45), kText};
+    ButtonLook big = s.maximized ? ButtonLook{kSelected, kSelected, kText} : kBareButton;
     big.icon = kit::Icon::Maximize;
-    if (s.maximized)
-        big = {kAccent, kHover, kOnAccent, Face::Body, 19, kit::Icon::Maximize};
-    if (push("maximize", "", a, {36 * u, 36 * u}, big))
+    if (push("maximize", "", {x, y + 4 * u}, {h, h}, big))
         s.maximized = !s.maximized;
-    tip(rsr::keys::hint("Maximize viewport", "efct.maximize").c_str());
+    tip(rsr::keys::hint(s.maximized ? "Show the panels again" : "Only the preview", "efct.maximize").c_str());
 }
 
-// ---- bench: transport, ruler and the burning fuse --------------------------------------------------------------------
-struct BenchBox
+// ---- time row: play, the burning fuse and the speed ------------------------------------------------------------------
+float bench_height(float)
 {
-    const char *id, *label;
-    float w;
-    const char *value; // a usual long value, always shown whole
-};
-constexpr BenchBox kBenchBoxes[] = {
-    {"speed", "Speed", 122, "0.00x"}, {"seed", "Seed", 118, "0000"}, {"camera", "Camera", 126, "0000"}, {"window", "Window", 138, "000.000 s"}};
-float bench_box_least(const BenchBox &b)
-{
-    return width(body(15), b.label) + 30 * sc() + width(body(18), b.value);
+    return 60 * sc();
 }
-float bench_box_width(const BenchBox &b)
-{
-    return std::max(b.w * sc(), bench_box_least(b));
-}
-struct BenchPlan
-{
-    bool own = false;          // the preview options have their own line
-    int perLine = 4;           // options on 1 line
-    float scale = 1, wide = 0; // share of their usual width, or the width they all have on 2 lines
-    float height = 0;
-};
-BenchPlan bench_plan(float w)
-{
-    const float u = sc(), room = w - 48 * u, gaps = 24 * u;
-    BenchPlan plan;
-    float need = 0, usual = 0;
-    for (const auto &b : kBenchBoxes)
-    {
-        need += bench_box_width(b);
-        usual += b.w * u;
-    }
-    plan.own = w < 980 * u + need - usual;
-    if (plan.own && need + gaps > room)
-    {
-        plan.scale = (room - gaps) / need;
-        for (const auto &b : kBenchBoxes)
-            if (bench_box_width(b) * plan.scale < bench_box_least(b))
-                plan.perLine = 2;
-        if (plan.perLine == 2)
-            plan.wide = std::max(1.f, (room - 8 * u) * .5f);
-    }
-    plan.height = (plan.own ? 191 : 145) * u + (plan.perLine == 2 ? 44 * u : 0);
-    return plan;
-}
-float bench_height(float width)
-{
-    return bench_plan(width).height;
-}
-// Least height of the preview with its bench: a line of tools above and below, and nothing of the bench cut off.
+// Least height of the preview with its time row and the buttons above it.
 float viewport_least(float width)
 {
-    return bench_height(width) + (12 + 2 * kStripRow) * sc();
+    return bench_height(width) + 120 * sc();
 }
+void playback_options(Column &c);
 void bench(const SceneStatus &status, float height)
 {
     auto &s = ui();
@@ -802,195 +647,99 @@ void bench(const SceneStatus &status, float height)
     const float w = ImGui::GetContentRegionAvail().x;
     const ImVec2 end{o.x + w, o.y + height};
     RSR_TUT_TARGET_RECT("reignite.timeline", o, end);
-    steel(o, end);
-    fill(o, {end.x, o.y + 3 * u}, kBorder);
-    const float left = o.x + 24 * u, right = end.x - 24 * u;
-    float y = o.y + 10 * u;
+    fill(o, end, kPanel);
+    fill(o, {end.x, o.y + u}, kLine);
     const bool ready = s.scene && s.sceneReady;
-    // Transport.
-    ButtonLook play{kAccent, kHover, kOnAccent};
-    play.icon = s.playing ? kit::Icon::Pause : kit::Icon::Play;
-    if (push("play", "", {left, y}, {72 * u, 44 * u}, play, ready, 12))
+    const float side = 36 * u, y = o.y + (height - side) * .5f;
+    float x = o.x + 14 * u;
+    ButtonLook button = kBareButton;
+    button.icon = s.playing ? kit::Icon::Pause : kit::Icon::Play;
+    if (push("play", "", {x, y}, {side, side}, button, ready))
         toggle_play();
     tip(rsr::keys::hint(s.playing ? "Pause" : "Play", "efct.play_pause").c_str());
-    float x = left + 80 * u;
-    ButtonLook again = kDarkButton;
-    again.icon = kit::Icon::Refresh;
-    if (push("restart", "", {x, y}, {44 * u, 44 * u}, again, ready))
+    x += side + 4 * u;
+    button.icon = kit::Icon::Refresh;
+    if (push("restart", "", {x, y}, {side, side}, button, ready))
         restart_effect();
     tip(rsr::keys::hint("Restart", "efct.restart").c_str());
-    x += 52 * u;
-    if (check("loop", "Loop", {x, y}, s.loop, true, 44, kWhite))
+    x += side + 14 * u;
+    const double window = std::max(1e-3, ready ? status.window : 1.), time = ready ? status.time : 0;
+    const auto clock = format("%.2f s", time);
+    text(body(19), {x, y}, side, kText, clock);
+    x += std::max(width(body(19), "00.00 s"), width(body(19), clock)) + 12 * u;
+    // From the right edge: speed, loop, length.
+    const auto speed = format("%.3gx", s.speed);
+    const float speedW = std::max(44 * u, width(body(18), speed) + 18 * u);
+    float right = end.x - 12 * u - speedW;
+    ButtonLook plain = kBareButton;
+    plain.px = 18;
+    if (push("speed", speed, {right, y}, {speedW, side}, plain))
+        ImGui::OpenPopup("speeds");
+    RSR_TUT_FLOAT("reignite.speed", &s.speed);
+    tip("Speed, length and randomness of the preview");
+    ImGui::SetNextWindowPos({end.x - 8 * u, y - 6 * u}, ImGuiCond_Appearing, {1, 1});
+    ImGui::SetNextWindowSize({340 * u, 0});
+    if (ImGui::BeginPopup("speeds"))
+    {
+        for (const float v : {.25f, .5f, 1.f})
+            if (ImGui::MenuItem(format("%.3gx", v).c_str(), nullptr, s.speed == v))
+                s.speed = v;
+        ImGui::Separator();
+        Column c;
+        c.w = 340 * u - 2 * ImGui::GetStyle().WindowPadding.x;
+        playback_options(c);
+        c.end(0);
+        RSR_TUT_TARGET_WINDOW("reignite.view_options");
+        ImGui::EndPopup();
+    }
+    right -= side + 2 * u;
+    if (round_tool("loop", {right, y}, side,
+                   s.loop ? "Plays again when it ends. Press to stop at the end." : "Stops at the end. Press to play again and again.", true))
         toggle_loop();
-    x += check_width("Loop") + 14 * u;
-    const double time = status.time;
-    const auto clock = format("%.3f", ready ? time : 0.);
-    const auto big = type(Face::Stencil, 38);
-    const float clockW = width(big, "0.000");
-    text(big, {x, y}, 44 * u, kWhite, clock);
-    const auto length = "s of " + format("%.3f", ready ? status.window : 0.) + " s";
-    x += std::max(clockW, width(big, clock)) + 10 * u;
-    text_within(body(17), {x, y + 6 * u}, 34 * u, right, kBone, length);
-    x += width(body(17), length) + 20 * u;
-    // Preview options at the right, on their own line when the bench is narrow.
-    const auto plan = bench_plan(w);
-    const auto &boxes = kBenchBoxes;
-    float need = 0;
-    for (const auto &b : boxes)
-        need += bench_box_width(b) + 8 * u;
-    float by = y + 4 * u;
-    if (plan.own)
-        by += 46 * u;
-    float bx = plan.own ? left : std::max(x, right - need + 8 * u);
-    const float optionsTop = by;
-    ImRect optionsUsed(right, by, left, by + 36 * u); // all but the speed
-    auto options = s.scene ? scene_effect_options(s.scene) : SceneEffectOptions{};
-    bool changed = false;
-    for (const auto &b : boxes)
-    {
-        if (&b == boxes + plan.perLine)
-        {
-            bx = left;
-            by += 44 * u;
-        }
-        const ImVec2 a{bx, by}, e{bx + (plan.wide > 0 ? plan.wide : bench_box_width(b) * plan.scale), by + 36 * u};
-        if (&b != boxes)
-            optionsUsed.Add(ImRect(a, e));
-        fill(a, e, kInk, 5 * u);
-        const float lw = width(body(15), b.label);
-        text(body(15), {a.x + 10 * u, a.y}, 36 * u, kDim, b.label);
-        const ImVec2 at{a.x + 18 * u + lw, a.y + 2 * u};
-        const float room = e.x - 6 * u - at.x;
-        const auto t = body(18);
-        ImGui::PushID(b.id);
-        ImGui::BeginDisabled(b.id != boxes[0].id && !s.scene);
-        if (b.id == boxes[0].id)
-        {
-            drag_text("##v", format("%.2fx", s.speed), at, room, 32 * u, t, kWhite, [&](const char *id) {
-                return ImGui::DragFloat(id, &s.speed, .01f, .05f, 4, "%.2fx",
-                                        ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-            });
-            RSR_TUT_FLOAT("reignite.speed", &s.speed);
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
-                s.speed = 1;
-            tip("Playback speed. Drag, double-click to type, right-click resets to 1x");
-        }
-        else if (b.id == boxes[1].id)
-        {
-            changed |= drag_text("##v", std::to_string(options.seed), at, room, 32 * u, t, kWhite, [&](const char *id) {
-                const std::uint32_t low = 0, high = INT_MAX;
-                return ImGui::DragScalar(id, ImGuiDataType_U32, &options.seed, .2f, &low, &high, "%u", ImGuiSliderFlags_AlwaysClamp);
-            });
-            tip("Repeatable preview randomness. The game uses a different random stream.");
-        }
-        else if (b.id == boxes[2].id)
-        {
-            changed |= drag_text("##v", format("%.4g", options.camera_speed), at, room, 32 * u, t, kWhite, [&](const char *id) {
-                return ImGui::DragFloat(id, &options.camera_speed, .05f, options.camera_speed_least, options.camera_speed_limit,
-                                        "%.4g", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-            });
-            tip("Fly camera speed. Drag, or double-click to type.");
-        }
-        else
-        {
-            const bool open = options.looping && options.window_limit > options.window_least;
-            ImGui::BeginDisabled(!open);
-            changed |= drag_text("##v", format("%.3f s", options.window), at, room, 32 * u, t, open ? kWhite : kDim,
-                                 [&](const char *id) {
-                                     return ImGui::DragFloat(id, &options.window, .05f, options.window_least,
-                                                             options.window_limit, "%.3f s", ImGuiSliderFlags_AlwaysClamp);
-                                 });
-            ImGui::EndDisabled();
-            tip(open ? format("Looping emitter. Local replay limit: %.2f s", options.window_limit).c_str()
-                     : "Length of the effect. A looping emitter can be previewed longer.");
-        }
-        ImGui::EndDisabled();
-        ImGui::PopID();
-        bx = e.x + 8 * u;
-    }
-    if (changed && s.scene)
-        set_scene_effect_options(s.scene, options);
-    RSR_TUT_TARGET_RECT("reignite.view_options", ImVec2(optionsUsed.Min.x, optionsTop), optionsUsed.Max);
-
-    // Ruler.
-    const float ry = by + 44 * u + (plan.own ? 0 : 4 * u), rh = 32 * u;
-    const double window = std::max(1e-3, ready ? status.window : 1.);
-    const auto at = [&](double t) { return left + float(t / window) * (right - left); };
-    gradient(plate_shape({left, ry}, {right, ry + rh}, 0), {left, ry}, {right, ry + rh}, 180, {{0, 0xdfe2e2}, {1, 0xa9afb2}});
-    // Marks every 1, 2 or 5 units, as close as their labels allow.
-    double step = std::pow(10., std::floor(std::log10(window * 110 * u / std::max(1.f, right - left))));
-    for (const double k : {1., 2., 5., 10.})
-        if (float(step * k / window) * (right - left) >= 110 * u)
-        {
-            step *= k;
-            break;
-        }
-    for (int i = 0; double(i) * step / 5 <= window + 1e-9; ++i)
-    {
-        const float tx = at(double(i) * step / 5);
-        const bool major = i % 5 == 0;
-        fill({tx, ry + rh - (major ? 18 : 7) * u}, {std::min(right, tx + (major ? 2 : 1) * u), ry + rh}, kInk);
-        if (major && tx + 40 * u < right)
-            text(saira(16), {tx + 7 * u, ry}, 22 * u, kInk, seconds(double(i / 5) * step));
-    }
-    // Fuse: burnt up to the playhead.
-    const float fy = ry + rh, fh = 36 * u;
-    fill({left, fy}, {right, fy + fh}, rgb(0x262a2e));
-    const float head = std::clamp(at(ready ? time : 0), left, right);
-    cord({head, fy + 12 * u}, {right, fy + 24 * u});
+    repeat_mark({right + side * .5f, y + side * .5f}, 9 * u, s.loop ? kHot : kText);
+    if (s.loop)
+        fill({right + 8 * u, y + side - 3 * u}, {right + side - 8 * u, y + side - u}, kAccent);
+    right -= 10 * u;
+    const auto length = format("%.2f s", ready ? status.window : 0.);
+    right -= width(body(16), length);
+    text(body(16), {right, y}, side, kDim, length);
+    right -= 14 * u;
+    if (right - x < 40 * u)
+        return;
+    // The fuse: burnt up to now, a mark where each element starts, the spark at the playhead.
+    const float left = x + 6 * u, mid = o.y + height * .5f;
+    const auto place = [&](double t) { return left + float(t / window) * (right - left); };
+    const float head = std::clamp(place(time), left, right);
+    cord({head, mid - 5 * u}, {right, mid + 5 * u});
     if (head > left)
-        cord({left, fy + 13 * u}, {head, fy + 23 * u}, true);
-    std::vector<double> pins;
-    std::size_t children = 0;
-    for (const auto &look : element_looks())
-        if (&look != &element_looks().front() && look.light >= 0 && look.light <= window)
-        {
-            ++children;
-            if (std::find(pins.begin(), pins.end(), look.light) == pins.end())
-                pins.push_back(look.light);
-        }
-    std::sort(pins.begin(), pins.end());
-    for (const double t : pins)
-    {
-        const float px = std::max(at(t), left + 5 * u);
-        fill({px - 5 * u, fy + 3 * u}, {px + 5 * u, fy + fh - 3 * u}, kInk);
-        fill({px - 3 * u, fy + 5 * u}, {px + 3 * u, fy + fh - 5 * u}, kBone);
-    }
-    if (!pins.empty())
-    {
-        std::string label = counted(children, "child lights at ", "children light at ");
-        for (std::size_t i = 0; i < pins.size() && pins.size() <= 4; ++i)
-            label += (i ? i + 1 == pins.size() ? " and " : ", " : "") + seconds(pins[i]);
-        if (pins.size() > 4)
-            label = counted(children, "child lights", "children light") + " from " + seconds(pins.front()) + " to " + seconds(pins.back());
-        label += " s";
-        const float lw = width(body(16), label) + 20 * u;
-        // Clear of the marks and of the burning end: right of it, or left of it near the end.
-        const float first = at(pins.back()) + 12 * u;
-        float lx = std::max(first, head + 40 * u);
-        if (lx + lw >= right)
-            lx = head - 40 * u - lw;
-        if (lx >= first)
-        {
-            fill({lx, fy + 5 * u}, {lx + lw, fy + 31 * u}, kInk, 3 * u);
-            text(body(16), {lx + 10 * u, fy + 5 * u}, 26 * u, kText, label);
-        }
-    }
+        cord({left, mid - 4 * u}, {head, mid + 4 * u}, true);
+    std::map<double, std::string> pins;
+    const auto &looks = element_looks();
+    if (const auto *d = current())
+        for (std::size_t i = 0; i < looks.size() && i < d->def.elements.size(); ++i)
+            if (looks[i].light >= 0 && looks[i].light <= window)
+                pins[looks[i].light] += "\n" + d->def.elements[i].name;
+    for (const auto &[t, names] : pins)
+        fill({place(t) - u, mid - 13 * u}, {place(t) + u, mid + 13 * u}, kText);
     if (ready)
-    {
-        fill({head - 2 * u, ry}, {head + 2 * u, fy + fh}, kWhite);
-        spark({head, fy + 18 * u}, .8f);
-    }
+        spark({head, mid}, .7f);
     ImGui::BeginDisabled(!ready);
-    area("scrub", {left, ry}, {right, fy + fh});
+    area("scrub", {left - 6 * u, o.y + 6 * u}, {right + 6 * u, end.y - 6 * u});
     RSR_TUT_TARGET("reignite.scrubber");
-    if (ImGui::IsItemActive() && right > left)
+    const double under = window * std::clamp((ImGui::GetIO().MousePos.x - left) / (right - left), 0.f, 1.f);
+    if (ImGui::IsItemActive())
     {
-        s.manualTime = window * std::clamp((ImGui::GetIO().MousePos.x - left) / (right - left), 0.f, 1.f);
+        s.manualTime = under;
         seek_scene_view(s.scene, s.manualTime);
     }
     if (hovered())
-        ImGui::SetTooltip("%.3f s", window * std::clamp((ImGui::GetIO().MousePos.x - left) / (right - left), 0.f, 1.f));
+    {
+        std::string lit;
+        for (const auto &[t, names] : pins)
+            if (std::fabs(place(t) - ImGui::GetIO().MousePos.x) < 5 * u)
+                lit += "\nStarts at " + format("%.2f s", t) + names;
+        ImGui::SetTooltip("%.3f s%s", under, lit.c_str());
+    }
     ImGui::EndDisabled();
 }
 
@@ -1330,7 +1079,14 @@ void stack_area(const State &st)
 
 // ---- footer ----------------------------------------------------------------------------------------------------------
 constexpr float kFooter = 32;
-void footer(const State &st)
+// What the preview cannot show; the footer and the notes page count the same things.
+std::size_t note_count()
+{
+    const auto &s = ui();
+    return s.issueCounts[1] + s.issueCounts[2] + !plain_help().error.empty() + !s.schemaError.empty() +
+           !settings_layout().error.empty() + (s.compiled && !s.blocker.empty() && !(s.issueCounts[1] + s.issueCounts[2]));
+}
+void footer(const State &)
 {
     auto &s = ui();
     const float u = sc(), h = kFooter * u, w = ImGui::GetContentRegionAvail().x;
@@ -1340,82 +1096,30 @@ void footer(const State &st)
     fill(p, {p.x + w, p.y + u}, kLine);
     const auto t = body(16);
     float x = p.x + 16 * u;
-    const auto set = active_packages(st);
-    std::string packages;
-    {
-        const bool research = (!s.packages || s.packages->empty()) && st.ruiPackages && !st.ruiPackages->empty();
-        const bool withCommon =
-            s.commonLoaded && !has_own_packages() && s.loadCommon && (set == s.autoCommon || set == s.merged);
-        const std::size_t own = set->size() - (withCommon ? s.autoCommon->size() : 0);
-        if (own)
-            packages = counted(own, "package", "packages") + (research ? " from ReSearch" : "");
-        if (withCommon)
-            packages += (own ? ", " : "") + std::string("shared materials loaded");
-        if (packages.empty())
-            packages = "No packages loaded";
-    }
-    const float packagesLeft = p.x + w - 16 * u - width(t, packages);
-    auto item = [&](const char *id, const std::string &label, ImU32 color, ImU32 dot, const std::string &hint, bool link = false) {
-        const float iw = width(t, label) + (dot ? 18 * u : 0);
-        if (x + iw > packagesLeft - 16 * u)
+    const float end = p.x + w - 16 * u;
+    auto item = [&](const char *id, const std::string &label, ImU32 dot, const std::string &hint) {
+        const float iw = std::min(width(t, label) + 19 * u, end - x);
+        if (iw < 60 * u)
             return false;
         const bool hit = area(id, {x, p.y}, {x + iw, p.y + h});
         const bool over = hovered();
-        if (dot)
-            dl()->AddCircleFilled({x + 5 * u, p.y + h * .5f}, 4.5f * u, dot);
-        text(t, {x + (dot ? 18 * u : 0), p.y}, h, over && link ? kWhite : color, label);
-        if (over && !hint.empty())
-            ImGui::SetTooltip("%s", hint.c_str());
+        dl()->AddCircleFilled({x + 5 * u, p.y + h * .5f}, 4.5f * u, dot);
+        text_within(t, {x + 18 * u, p.y}, h, x + iw + u, over ? kWhite : kText, label);
+        tip(hint.empty() ? nullptr : hint.c_str());
         x += iw + 20 * u;
         return hit;
     };
     if (s.compiler.valid() || s.compilePending)
-        item("state", "Preparing preview", kHot, kHot, "");
-    else if (!s.compiled)
-        item("state", "Ready", kDim, kDim, "");
-    else if (s.program && s.scene && !s.sceneReady && !s.blocker.empty())
-        item("state", "Preview stopped", kErr, kErr, s.blocker);
-    else if (s.program)
-        item("state", "Preview ready", kOk, kOk, "");
-    else
-        item("state", "Preview failed", kErr, kErr, s.blocker);
-    if (!s.error.empty())
-    {
-        // The reason itself, cut to the room there is; the counts after it give way.
-        const auto reason = "Error: " + s.error.substr(0, s.error.find('\n'));
-        const float iw = std::min(width(t, reason) + 18 * u, packagesLeft - 16 * u - x);
-        if (iw > 60 * u)
-        {
-            const bool hit = area("error", {x, p.y}, {x + iw, p.y + h});
-            dl()->AddCircleFilled({x + 5 * u, p.y + h * .5f}, 4.5f * u, kErr);
-            text_within(t, {x + 18 * u, p.y}, h, x + iw + u, hovered() ? kWhite : kErr, reason);
-            tip((s.error + "\nClick to clear").c_str());
-            x += iw + 20 * u;
-            if (hit)
-                s.error.clear();
-        }
-    }
-    if (has_doc())
-    {
-        if (item("errors", counted(s.issueCounts[2], "error", "errors"), s.issueCounts[2] ? kErr : kDim, 0, "Open Issues", true))
+        item("state", "Preparing preview", kAccent, "");
+    else if (s.compiled && (!s.program || (s.scene && !s.sceneReady && !s.blocker.empty())))
+        if (item("state", "The preview stopped", kErr, s.blocker + "\nClick for the notes"))
             focus_issues();
-        if (item("warnings", counted(s.issueCounts[1], "warning", "warnings"), s.issueCounts[1] ? kWarn : kDim, 0, "Open Issues",
-                 true))
+    if (!s.error.empty() && item("error", s.error.substr(0, s.error.find('\n')), kErr, s.error + "\nClick to clear"))
+        s.error.clear();
+    if (const auto notes = has_doc() ? note_count() : 0)
+        if (item("notes", counted(notes, "preview note", "preview notes"), s.issueCounts[2] ? kErr : kGold,
+                 "What the preview cannot show, and the log"))
             focus_issues();
-        if (item("issues", "Issues", kHot, 0, "Open Issues", true))
-            focus_issues();
-    }
-    if (!plain_help().error.empty())
-        item("help", "Help is missing", kErr, 0, "Install RUT again. " + plain_help().error);
-    if (!s.schemaError.empty())
-        item("schema", "Operator settings are missing", kErr, 0, "Install RUT again. " + s.schemaError);
-    if (!s.log.empty() && item("log", s.logLabel, s.logTone == kit::Tone::Err ? kErr : kDim, 0, "Open the log", true))
-    {
-        s.showStack = true;
-        s.maximized = false;
-        s.stackTabRequest = StackLog;
-    }
-    text(t, {packagesLeft, p.y}, h, kDim, packages);
     if (s.canvasHovered && s.scene)
     {
         const bool orbit = scene_view_status(s.scene).camera == SceneCameraMode::orbit;
@@ -1428,7 +1132,7 @@ void footer(const State &st)
         float need = 0;
         for (const auto &[key, verb] : hints)
             need += width(semi(16), key) + width(t, verb) + 22 * u;
-        float hx = packagesLeft - 12 * u - need;
+        float hx = end + 16 * u - need;
         if (hx > x)
             for (const auto &[key, verb] : hints)
             {
@@ -1438,8 +1142,8 @@ void footer(const State &st)
                 hx += width(t, verb) + 16 * u;
             }
     }
-    else if (!s.status.empty() && packagesLeft - x > 60 * u)
-        text_within(t, {x, p.y}, h, packagesLeft - 20 * u, kDim, s.status);
+    else if (!s.status.empty() && end - x > 60 * u)
+        text_within(t, {std::max(x, end - width(t, s.status) - u), p.y}, h, end, kDim, s.status);
     ImGui::SetCursorScreenPos({p.x, p.y + h});
     ImGui::Dummy({w, 0});
 }

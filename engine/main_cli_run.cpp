@@ -1040,7 +1040,7 @@ std::string capabilities()
            std::string(version) +
            "\",\"implementation\":\"Original C++ application and assistant-authored "
         "Alpha extensions; Dear ImGui (MIT), Zstandard (BSD), Windows SDK; optional user-supplied codec "
-        "DLLs\",\"rsxDependency\":false,\"dropInRsxReplacement\":false,\"exact_export_guid\":false,"
+        "DLLs\",\"rsxDependency\":false,\"dropInRsxReplacement\":false,"
         "\"exactGuidSelection\":true,\"selection\":[\"guid\",\"name\",\"type\"],"
         "\"parallelBatchExport\":true,\"rpak\":{\"version\":8,\"compression\":\"raw, native RTech and "
         "Zstandard; optional user-supplied Oodle\",\"patchChains\":true,\"nativeTypes\":[\"wrap v7 plain "

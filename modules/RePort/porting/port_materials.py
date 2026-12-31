@@ -823,24 +823,23 @@ def _target_index(rows):
     return index
 
 
-def prepare_templates(requests, report, emit, cancel):
+def prepare_templates(requests, report, rsx_exe, emit, cancel):
     """Index the report once and stage the union before ranking candidates."""
     import port_packages
 
     rows, packages, cache = report
     index = _target_index(rows)
-    if hasattr(port_packages, 'extract_template_graphs'):
-        candidates = []
-        for family, name in requests:
-            candidates.extend(index.get((family, _canonical_material(name)), ()))
-        selections = {}
-        for row in candidates:
-            guid = int(str(row['guid']), 0)
-            export = cache / f'export_{guid:016x}'
-            if not export.exists():
-                selections[guid] = export
-        if selections:
-            port_packages.extract_template_graphs(packages, selections, emit, cancel)
+    candidates = []
+    for family, name in requests:
+        candidates.extend(index.get((family, _canonical_material(name)), ()))
+    selections = {}
+    for row in candidates:
+        guid = int(str(row['guid']), 0)
+        export = cache / f'export_{guid:016x}'
+        if not export.exists():
+            selections[guid] = export
+    if selections:
+        port_packages.extract_template_graphs(rsx_exe, packages, selections, emit, cancel)
     return index
 
 

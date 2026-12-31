@@ -2528,7 +2528,11 @@ def run_port(rows, options, emit=None, cancel=None):
             try:
                 report_data = port_materials._report(*parameters)
                 index = port_materials.prepare_templates(
-                    {(family, material_name) for _, family, material_name, _ in requests}, report_data, emit, cancel
+                    {(family, material_name) for _, family, material_name, _ in requests},
+                    report_data,
+                    dependencies.get('rsx'),
+                    emit,
+                    cancel,
                 )
             except (OSError, ValueError, RuntimeError, KeyError) as error:
                 for row in [r[0] for r in requests]:

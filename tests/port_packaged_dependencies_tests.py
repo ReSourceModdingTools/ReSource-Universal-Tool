@@ -10,6 +10,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'app/scripts'), str(ROOT / 'modules/RePort/porting')]
+import port_packages  # noqa: E402
 import port_resolution  # noqa: E402
 import research_adapter  # noqa: E402
 from porting_core import vmt_texture_route  # noqa: E402
@@ -99,6 +100,30 @@ class Providers(unittest.TestCase):
         self.assertEqual({1: 'a(02).rpak', 2: 'a.rpak', 3: 'b.rpak', 4: 'b.rpak'},
                          {guid: row['file_name'] for guid, row in found.items()})
         self.assertEqual(({1: 1, 2: 0, 3: 3, 4: 3}, {1, 3, 4}), (places, shared))
+
+
+class Reader(unittest.TestCase):
+    """Packages are read the same way with and without the worker that starts a port."""
+
+    def test_without_the_worker_the_given_program_reads(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(research_adapter, '_HOST', None):
+            program = Path(folder) / 'reader.exe'
+            with self.assertRaisesRegex(ValueError, 'ReSearch is missing: .*reader.exe'):
+                port_packages.extract_selection(program, ['a.rpak'], '0x1', folder)
+            program.write_bytes(b'')
+            with mock.patch.object(research_adapter, 'extract') as extract:
+                port_packages.extract_selection(program, ['a.rpak'], '0x1', folder)
+            self.assertEqual((program, ['a.rpak'], ['0x1'], folder), extract.call_args.args[:4])
+            with mock.patch.object(research_adapter, 'validate') as validate:
+                port_packages.validate_package('a.rpak', program, folder)
+            self.assertEqual((program, 'a.rpak', folder), validate.call_args.args[:3])
+
+    def test_the_running_program_counts_before_a_saved_path(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(research_adapter, '_HOST', None):
+            program = Path(folder).resolve() / 'running.exe'
+            program.write_bytes(b'')
+            research_adapter.install(program)
+            self.assertEqual(program, research_adapter.host('C:/old/reader.exe'))
 
 
 if __name__ == '__main__':

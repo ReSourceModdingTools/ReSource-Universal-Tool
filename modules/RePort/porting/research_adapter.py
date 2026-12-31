@@ -15,6 +15,7 @@ import json
 
 import port_packages as packages
 import rut_pack_time
+import rut_paths
 
 
 def _run(args, work, log, emit, cancel):
@@ -442,22 +443,17 @@ def extract_template_graphs(host, inputs, selections, emit=None, cancel=None):
             )
 
 
-def install(host):
-    """Install native contracts for this worker; preserve legacy call signatures."""
-    host = Path(host).resolve()
-    packages.extract_template_graphs = lambda inputs, selections, emit, cancel: extract_template_graphs(
-        host, inputs, selections, emit, cancel
-    )
-    packages.validate_package = (
-        lambda rpak, _reader, report_dir, expected_assets=None, emit=None, cancel=None: validate(
-            host, rpak, report_dir, expected_assets, emit, cancel
-        )
-    )
-    packages.extract_selection = lambda _reader, inputs, guid, output_dir, emit=None, cancel=None: extract(
-        host, inputs, [guid], output_dir, emit, cancel
-    )
-    packages.extract_selections = (
-        lambda _reader, inputs, guids, output_dir, emit=None, cancel=None, inventory=None: extract(
-            host, inputs, guids, output_dir, emit, cancel, inventory
-        )
-    )
+_HOST = None
+
+
+def install(path):
+    """The running program reads the packages of this process, whatever path a saved setting names."""
+    global _HOST
+    _HOST = Path(path).resolve()
+
+
+def host(chosen=None):
+    path = Path(_HOST or chosen or rut_paths.HOST)
+    if not path.is_file():
+        raise ValueError(f'ReSearch is missing: {path}')
+    return path

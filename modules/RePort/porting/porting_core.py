@@ -918,6 +918,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
         variants = owner_context(row, [next(again) for _ in plan])
         rows[index] = variants[0]
         rows.extend(variants[1:])
+    textures = None
     for item in rows:
         key = item['path'].casefold()
         ext = Path(item['path']).suffix.lower()
@@ -937,6 +938,16 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             )
             # Nothing draws it: an animation model can name preview materials that its game never shipped.
             item.pop('missing_dependencies', None)
+        elif ext == '.vmt' and key not in model_material_families and item['action'] in ('Convert material', 'Convert hologram'):
+            from port_materials import missing_textures
+            if textures is None:
+                textures = {
+                    vmt_texture_route(relative_route(Path(r['path']), Path(r['_root'])))
+                    for r in rows if r['path'].casefold().endswith('.vtf')
+                }
+            if missing := missing_textures(item['path'], item['_root'], textures):
+                item.update(missing_dependencies=list(missing), _packaged_routes=missing)
+                item['note'] += ' Missing references: ' + ', '.join(missing)
     from port_dependencies import classify_material_shader_context
     rows = classify_material_shader_context(rows, evidence=evidence)
     event(emit, f'Inspected {len(rows)} files. Review the queue before starting.')

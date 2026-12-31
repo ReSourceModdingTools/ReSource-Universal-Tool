@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
-from porting_core import material_route_key
+from porting_core import material_route_key, vmt_texture_route
 import hashlib
 import json
 import math
@@ -21,7 +21,7 @@ import re
 import shutil
 import struct
 import tempfile
-from vmt_recipe_registry import matches as recipe_matches
+from vmt_recipe_registry import engine_texture, matches as recipe_matches
 
 # MaterialDXState_t rasterizerFlags: bits 1-2 hold the D3D11_CULL_MODE (retail S3 materials: 0x6 back-culled
 # walls and floors, 0x2 two-sided glass and grates); RASTERIZER_DEPTH_BIAS marks mesh-decal depth bias.
@@ -522,6 +522,23 @@ def _texture_path(source, reference, source_root=None):
                 found.add(candidate.resolve())
     _check(len(found) == 1, 'Secondary VMT texture is missing or ambiguous: ' + reference)
     return next(iter(found))
+
+
+def missing_textures(source, source_root, chosen=()):
+    """{what is missing: its file in a package} for the textures a VMT names that are not beside it.
+
+    chosen: the texture files that are selected with it, in any folder.
+    """
+    missing = {}
+    for reference in material_texture_references(Path(source).read_text(encoding='utf-8-sig', errors='surrogateescape')):
+        if reference.casefold().startswith('_rt_') or reference.casefold() == 'env_cubemap' or engine_texture(reference):
+            continue
+        try:
+            _texture_path(source, reference, source_root)
+        except ValueError:
+            if (route := vmt_texture_route(reference)) not in chosen:
+                missing[f'{Path(source).name}: missing texture {reference}'] = {'file': route}
+    return missing
 
 
 def _hash(path):

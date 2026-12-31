@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_job_log  # noqa: E402
 
 from porting_core import material_route_key, vmt_texture_route
+from vmt_recipe_registry import engine_texture
 import runtime_skins
 import re
 import shutil
@@ -1047,6 +1048,8 @@ def discover_model_materials(source, root, material_policy="compatible", source_
                     routes = {"materials/" + material_route_key(route, fold=False) + ".vtf"}
             candidates = lookup(routes)
             if len(candidates) != 1:
+                if not candidates and kind == "texture" and owner.casefold().endswith(".vmt") and engine_texture(reference):
+                    return
                 issue = f"{owner}: {'ambiguous' if candidates else 'missing'} {kind} {reference}"
                 missing.add(issue)
                 if not candidates and owner.casefold().endswith(".vmt"):

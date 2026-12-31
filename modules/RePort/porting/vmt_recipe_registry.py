@@ -7,6 +7,7 @@ the draw context; see the registry's 'meaning' for the predicate vocabulary.
 from functools import lru_cache
 import json
 from pathlib import Path
+import struct
 
 REGISTRY_PATH = (Path(__file__).resolve().parents[3] / 'modules/RePort/profiles/porting/vmt-recipes.json')
 
@@ -101,6 +102,17 @@ def evaluate(predicate, parsed, context=None):
 
 def matches(name, parsed, **context):
     return evaluate(recipe(name)['match'], parsed, context)
+
+
+def engine_texture(reference):
+    """The VTF of a texture that the source engine makes itself, or None. The game never reads a file of that name."""
+    name = reference.replace('\\', '/').casefold().removesuffix('.vtf')
+    color = registry()['engine_textures']['items'].get(name)
+    if color is None:
+        return None
+    size = 4
+    header = struct.pack('<4s3I2HI2H4x3f4xfIBiBBH', b'VTF\0', 7, 2, 80, size, size, 0, 1, 0, 1, 1, 1, 1, 0, 1, -1, 0, 0, 1)
+    return header.ljust(80, b'\0') + bytes(color) * (size * size)
 
 
 def runtime_base_texture(parsed):

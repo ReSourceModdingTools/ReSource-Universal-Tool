@@ -1164,6 +1164,22 @@ std::optional<DeployNode> deploy_node(const Document &document, const Entity &e)
     }
     return {};
 }
+std::optional<Document> with_current_exports(const Document &document,
+                                             std::vector<std::pair<ObjectId, std::string>> *warnings)
+{
+    std::optional<Document> out;
+    for (std::size_t i = 0; i < document.scripts.size(); ++i)
+        if (auto text = current_export(document.scripts[i]); !text.empty() && text != document.scripts[i].text)
+        {
+            if (!out)
+                out = document;
+            out->scripts[i].text = std::move(text);
+            if (warnings)
+                warnings->push_back({ObjectId{}, "The scene script \"" + display_name(document.scripts[i]) + "\" is an "
+                                                 "earlier export that starts by itself. The map uses the current one."});
+        }
+    return out;
+}
 std::vector<File> compile(const Document &document, std::string_view map, const Catalog *catalog,
                           std::vector<std::pair<ObjectId, std::string>> *warnings)
 {
@@ -1176,16 +1192,8 @@ std::vector<File> compile(const Document &document, std::string_view map, const 
         labelled.entities.push_back(std::move(*needs));
         return compile(labelled, map, catalog, warnings);
     }
-    for (std::size_t i = 0; i < document.scripts.size(); ++i)
-        if (auto text = current_export(document.scripts[i]); !text.empty() && text != document.scripts[i].text)
-        {
-            auto renewed = document;
-            renewed.scripts[i].text = std::move(text);
-            if (warnings)
-                warnings->push_back({ObjectId{}, "The scene script \"" + display_name(document.scripts[i]) + "\" is an "
-                                                 "earlier export that starts by itself. The map uses the current one."});
-            return compile(renewed, map, catalog, warnings);
-        }
+    if (const auto renewed = with_current_exports(document, warnings))
+        return compile(*renewed, map, catalog, warnings);
     if (const auto packed = with_packed_models(document))
         return compile(*packed, map, catalog, warnings);
     std::string why;

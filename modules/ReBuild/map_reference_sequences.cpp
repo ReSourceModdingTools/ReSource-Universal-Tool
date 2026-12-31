@@ -26,7 +26,8 @@ constexpr std::string_view folder = "rebuild/sequences/", document_ending = ".ru
 struct Actor
 {
     std::string name;
-    std::vector<std::string> models; // its own model, then its stand-ins in order
+    std::vector<std::string> models;   // its own model, then its stand-ins in order
+    std::string classname, aisettings; // who it is, when its model is looked up at build time
     bool required{};
 };
 struct Scene
@@ -71,11 +72,16 @@ Scene read_scene(const rapidjson::Value &row)
             actor.required = required && required->IsBool() && required->GetBool();
             if (const auto model = text(a, "model"); !model.empty())
                 actor.models.emplace_back(model);
+            else if (const auto cls = text(a, "classname"); npc_actor_class(cls))
+            {
+                actor.classname = cls;
+                actor.aisettings = text(a, "aisettings");
+            }
             if (const auto *others = member(&a, "fallbacks"); others && others->IsArray())
                 for (const auto &other : others->GetArray())
                     if (const auto model = text(other, "model"); !model.empty())
                         actor.models.emplace_back(model);
-            if (actor.models.empty())
+            if (actor.models.empty() && actor.classname.empty())
                 continue;
             s.actors.push_back(std::move(actor));
             const auto *origin = member(&a, "origin");
@@ -130,11 +136,22 @@ std::string cast_note(const Scene &scene)
         return {};
     std::string stand_ins, left_out;
     bool runs = true;
+    std::vector<NpcSettingsInfo> settings; // read when a character's model is open
     for (const auto &actor : scene.actors)
     {
+        if (!actor.classname.empty())
+        {
+            if (const auto data = npc_game_data(); data && settings.empty())
+                settings = npc_settings_with_mods(data->game);
+            const auto groups = npc_role_models(settings, actor.classname, actor.aisettings);
+            if (std::any_of(groups.begin(), groups.end(), [](const auto &group) {
+                    return std::any_of(group.begin(), group.end(), [](const std::string &m) { return npc_asset_loaded(m); });
+                }))
+                continue;
+        }
         const auto model = std::find_if(actor.models.begin(), actor.models.end(),
                                         [](const std::string &m) { return npc_asset_loaded(m); });
-        if (model == actor.models.begin())
+        if (actor.classname.empty() && model == actor.models.begin())
             continue;
         auto &list = model == actor.models.end() ? left_out : stand_ins;
         list += (list.empty() ? "" : ", ") + actor.name;

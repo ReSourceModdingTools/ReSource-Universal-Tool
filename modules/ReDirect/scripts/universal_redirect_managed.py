@@ -12,6 +12,7 @@ import json
 
 SCENE_FIELDS = ('loop', 'anchor')
 ACTOR_FIELDS = ('required', 'fallbacks', 'sequence_folders')
+ROLE = 'role/'  # starts the name that stands for a model still to be looked up
 SIGNAL = 'signal:'
 
 
@@ -69,6 +70,24 @@ def wanted(seq, registry, evidence):
         'sequence' in c.get('params', {}) and t.get('actor') in actors and is_npc(actors[t['actor']], registry, evidence)
         for t, c in _clips(seq)
     )
+
+
+def roles(seq, registry, evidence):
+    """Animated characters without a model of their own, id -> actor: their class and settings name who they are, and
+    the installed model is looked up where the scene is put in the game (map build, or save and install as a mod)."""
+    playing = {t.get('actor') for t, c in _clips(seq) if 'sequence' in c.get('params', {})}
+    return {a['id']: a for a in seq.get('actors', []) if not a.get('model') and a['id'] in playing and is_npc(a, registry, evidence)}
+
+
+def with_role_models(seq, registry, evidence):
+    """The scene with a name in place of each model that is still open. ReBuild looks up its model at build time
+    (modules/ReBuild/map_scene_models.cpp); no installed asset has such a name."""
+    open_models = roles(seq, registry, evidence)
+    if not open_models:
+        return seq
+    return dict(seq, actors=[
+        dict(a, model=f'{ROLE}{seq["name"]}/{a["id"]}.rmdl') if a['id'] in open_models else a for a in seq['actors']
+    ])
 
 
 def candidates(actor):

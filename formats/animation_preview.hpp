@@ -114,6 +114,8 @@ AnimationPose animation_reference_pose(const AnimationClip &);
 std::vector<AnimationEvent> animation_events(const AnimationClip &);
 // The events of a packed sequence from its header alone: no skeleton, no tracks. cycle is as stored and may not be finite.
 std::vector<AnimationEvent> sequence_events(const Package &, const Asset &);
+// The name the game looks an ASEQ up by, which can differ from its asset name.
+std::string sequence_label(const Package &, const Asset &);
 // Stored autolayer references; executed by apply_animation_autolayers (see load_animation_simulation).
 std::vector<AnimationAutolayerReference> animation_autolayers(const AnimationClip &);
 const std::vector<AnimationPoseParameter> &animation_pose_parameters(const AnimationClip &);

@@ -4,6 +4,7 @@
 #include "formats/rb_audio_zones_scripts.hpp"
 #include "formats/map_scripts.hpp"
 #include "formats/map_requirements.hpp"
+#include "formats/map_scene_models.hpp"
 #include "formats/map_audio_entities.hpp"
 #include "modules/ReBuild/map_skybox.hpp"
 #include "modules/ReBuild/map_skybox_compile.hpp"
@@ -1024,7 +1025,7 @@ static std::vector<CompileLightSpace> place_model_lighting(const Document &docum
     }
     return placed;
 }
-bool compile_candidate(const Document &document, const std::filesystem::path &fresh_output_dir,
+bool compile_candidate(const Document &project, const std::filesystem::path &fresh_output_dir,
                        std::string_view mp_name, CandidateJobResult &result, std::string &error,
                        CandidateJobOptions job_options)
 {
@@ -1129,6 +1130,13 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
         if (!reserved)
             throw std::runtime_error("Cannot reserve owned map file staging directory");
         begin_stage("SkyRegionPreflight");
+        // Scenes get the installed models of their characters in this build only; the project keeps its text.
+        std::vector<std::pair<ObjectId, std::string>> scene_warnings;
+        const auto cast =
+            with_scene_models(project, installed_scene_models(job_options.cancel, std::string(mp_name)), scene_warnings);
+        for (auto &[object, text] : scene_warnings)
+            alert(std::move(text), object);
+        const Document &document = cast ? *cast : project;
         SkyStaticCompilePlan sky;
         std::vector<std::pair<ObjectId, std::string>> sky_warnings;
         if (!prepare_projected_sky_static_compile(document, sky, error, &sky_warnings))

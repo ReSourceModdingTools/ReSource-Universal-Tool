@@ -218,7 +218,9 @@
  ],
  // swap: a part of the name of the model he has, and the model he gets for it or several tried in order, so that his
  // side stays recognizable. bodygroups: chance picks 1 of the models
- // of each. skins: chance picks 1 of the numbers. What his model or the level lacks is left out.
+ // of each, among those that show something. empty: how many, from 0 to 1, get the one that shows nothing instead, which
+ // is no helmet for "head". A later row for some roles decides about its bodygroups in place of an earlier one.
+ // skins: chance picks 1 of the numbers. What his model or the level lacks is left out.
  // A weapon on the back besides the one of the role. "every" 4: each 4th man who may have one gets it, as in Titanfall 2.
  // The game's own script takes it into his hands against heavy armor and his first weapon against everybody else. It
  // knows such a weapon by "weaponType" "anti_titan" in the weapon file, which the launchers of this game lack.
@@ -230,7 +232,8 @@
   }
  ],
  "looks": [
-  { "id": "heads", "bodygroups": ["head"] },
+  // Everybody wears a helmet. For an exception add a row after this one with "roles" and an "empty" above 0.
+  { "id": "heads", "bodygroups": ["head"], "empty": 0 },
   {
    "id": "machine_gunner", "roles": ["lmg"],
    "swap": {
@@ -256,7 +259,6 @@
    "models": ["imc_grunt_"],
    "shares": { "": 1, "Blackout": 0, "Desert": 0, "Militia colors": 0 },
    "swap": {
-    "imc_grunt_lmg_helmet": "mdl/ports/imc_grunt_lmg_helmet_1f7222ef/imc_grunt_lmg_helmet.rmdl",
     "imc_grunt_rifle": "mdl/ports/imc_grunt_rifle_ec8b29f6/imc_grunt_rifle.rmdl",
     "imc_grunt_smg": "mdl/ports/imc_grunt_smg_ccf2e683/imc_grunt_smg.rmdl",
     "imc_grunt_shotgun": "mdl/ports/imc_grunt_shotgun_87399b27/imc_grunt_shotgun.rmdl",
@@ -380,10 +382,6 @@
   { "id": "tf2_imc_lmg", "role": "rifleman",
     "joins": { "models": ["mdl/ports/imc_grunt_lmg_66ccaf90/imc_grunt_lmg.rmdl",
                           "models/humans/grunts/imc_grunt_lmg.rmdl"],
-               "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
-  { "id": "tf2_imc_lmg_helmet", "role": "rifleman",
-    "joins": { "models": ["mdl/ports/imc_grunt_lmg_helmet_1f7222ef/imc_grunt_lmg_helmet.rmdl",
-                          "models/humans/grunts/imc_grunt_lmg_helmet.rmdl"],
                "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_imc_rifleman", "models": ["imc_grunt_battle_rifle"], "role": "rifleman",
     "joins": { "type": "npc_soldier_tf1_imc_grunt", "beside": ["imc_grunt_"], "share": 1, "replaces": true,

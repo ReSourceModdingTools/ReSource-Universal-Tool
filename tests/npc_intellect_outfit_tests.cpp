@@ -212,6 +212,76 @@ void loadout_tests()
           "outfit: what he is immune to is part of how he is fitted out");
 }
 
+// The empty model of the head is a man without his helmet.
+void helmet_tests()
+{
+    OutfitSettings settings = shipped();
+    const auto helmets = [](const OutfitSettings& with, const std::string& role, const std::string& model, double rank) {
+        OutfitBook book;
+        book.configure(with);
+        Kernel kernel;
+        int bare = 0, wrong = 0;
+        std::set<int> heads;
+        for (int i = 0; i < 500; i++)
+        {
+            Recruit one = recruit(static_cast<Handle>(1000 + i), rank);
+            one.model = model;
+            Outfit outfit;
+            Appearance look;
+            if (!book.draw(one, everything, kernel.stream("outfit", one.who), outfit, look, role) ||
+                look.bodygroups.size() != 1 || look.bodygroups.front().group != "head")
+            {
+                wrong++;
+                continue;
+            }
+            bare += look.bodygroups.front().empty;
+            heads.insert(static_cast<int>(look.bodygroups.front().choice * 2));
+        }
+        return wrong ? -1 : heads.size() == 2 ? bare : -2;
+    };
+    for (const RoleRow& role : settings.roles)
+        for (const char* const side : {"imc_grunt_rifle", "mlt_grunt_rifle"})
+            for (const double rank : {0.0, 1.0, 2.0})
+                check(helmets(settings, role.id, side, rank) == 0,
+                      ("outfit: everybody wears a helmet and all of them appear, " + role.id).c_str());
+    for (const BodyRow& body : settings.bodies)
+    {
+        for (const std::string& model : body.models)
+            check(helmets(settings, "", model, 0) == 0, ("outfit: a helmet for whoever has the body " + body.id).c_str());
+        for (const std::string& model : body.names)
+            check(helmets(settings, "", model, 0) == 0, ("outfit: a helmet on the body " + body.id).c_str());
+    }
+
+    // Promoted: he is drawn again as captain.
+    {
+        OutfitBook book;
+        book.configure(settings);
+        Kernel kernel;
+        bool covered = true;
+        for (int i = 0; i < 200; i++)
+            for (const char* const role : {"rifleman", "captain"})
+            {
+                Outfit outfit;
+                Appearance look;
+                covered = book.draw(recruit(77, 2), everything, kernel.stream("outfit", 77), outfit, look, role) &&
+                          look.bodygroups.size() == 1 && !look.bodygroups.front().empty && covered;
+            }
+        check(covered, "outfit: a promoted man keeps wearing a helmet");
+    }
+
+    LookRow bare;
+    bare.id = "bare";
+    bare.roles = {"medic"};
+    bare.bodygroups = {"head"};
+    bare.empty = 1;
+    settings.looks.push_back(bare);
+    check(helmets(settings, "medic", "imc_grunt_rifle", 0) == 500, "outfit: a row can leave a role without helmets");
+    check(helmets(settings, "captain", "imc_grunt_rifle", 0) == 0, "outfit: and the other roles keep theirs");
+    settings.looks.back().empty = 0.5;
+    const int some = helmets(settings, "medic", "imc_grunt_rifle", 0);
+    check(some > 150 && some < 350, "outfit: or only some of them");
+}
+
 void trait_tests()
 {
     const TraitCurve line{{{0, 0}, {0.5, 1}, {1, 3}}, 0, 0, 3};
@@ -569,7 +639,7 @@ void joining_body_tests()
     };
     // The common soldier has several, by his experience.
     const std::map<std::string, std::set<std::string>> common = {
-        {imc, {"tf2_imc_rifle", "tf2_imc_smg", "tf2_imc_shotgun", "tf2_imc_lmg", "tf2_imc_lmg_helmet"}},
+        {imc, {"tf2_imc_rifle", "tf2_imc_smg", "tf2_imc_shotgun", "tf2_imc_lmg"}},
         {militia, {"tf2_militia_rifle", "tf2_militia_smg", "tf2_militia_shotgun", "tf2_militia_lmg"}},
     };
     const auto veteran_of = [&](const char* model) {
@@ -829,6 +899,7 @@ const npci_tests::Suite suite("outfit", [] {
     draw_tests();
     loadout_tests();
     trait_tests();
+    helmet_tests();
     aura_tests();
     shipped_role_tests();
     effect_tests();

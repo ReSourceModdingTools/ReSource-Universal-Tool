@@ -506,9 +506,10 @@ class OutfitModule final : public Module, public Outfits
         Event facts;
         facts.source = who;
         facts.time = host_->time();
-        for (const auto& [group, choice] : look.bodygroups)
+        for (const BodygroupChoice& one : look.bodygroups)
         {
-            facts.set("group", std::string_view(group)).set("choice", choice);
+            facts.set("group", std::string_view(one.group)).set("choice", one.choice);
+            facts.set("empty", one.empty ? 1.0 : 0.0);
             run(kBodygroupTask, facts);
         }
         if (look.skin)

@@ -1119,6 +1119,16 @@ def _check_resident_vertex_group(source, asset, page_spans, guid):
         )
 
 
+def package_revision(path):
+    """((folder, name without the patch number), patch number) of an RPAK: name.rpak, then name(01).rpak and so on.
+
+    A patch lists the assets of its base again, and the game loads the newest package of the name in place of the others.
+    """
+    path = Path(path)
+    match = re.fullmatch(r'(.+?)(?:\((\d+)\))?', path.stem)
+    return (str(path.parent).casefold(), match[1].casefold()), int(match[2] or 0)
+
+
 def _inventory(path):
     path = Path(path)
     if not path.is_file():

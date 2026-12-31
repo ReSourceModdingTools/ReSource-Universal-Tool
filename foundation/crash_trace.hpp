@@ -4,9 +4,9 @@
 // then lets the crash proceed. Diagnostic only. write_to() does the same into a file, also for an exception nobody caught.
 #include <csignal>
 #include <cstdio>
-#include <cstring>
 #include <exception>
 #include <filesystem>
+#include <io.h>
 #include <string>
 #include "foundation/runtime_settings.hpp"
 #include <cstdlib>
@@ -27,7 +27,15 @@ struct Output
     }
     ~Output() { to == stderr ? std::fflush(to) : std::fclose(to); }
 };
+// 1 line without the C library: a thread that is ending has lost its data there, and a broken heap cannot give it back.
+template <class... Values> void plain(FILE *out, const char *format, Values... values)
+{
+    char line[1024];
+    DWORD done = 0;
+    WriteFile(reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(out))), line, wsprintfA(line, format, values...), &done, nullptr);
+}
 inline void write_stack(FILE *out, CONTEXT context);
+inline void write_offsets(FILE *out, CONTEXT context);
 inline LONG CALLBACK handler(EXCEPTION_POINTERS *info)
 {
     const DWORD code = info->ExceptionRecord->ExceptionCode;
@@ -38,8 +46,12 @@ inline LONG CALLBACK handler(EXCEPTION_POINTERS *info)
     if (InterlockedExchange(&once, 1))
         return EXCEPTION_CONTINUE_SEARCH;
     const Output out;
-    std::fprintf(out.to, "crash: code %08lx at %p thread %lu\n", code, info->ExceptionRecord->ExceptionAddress,
-                 GetCurrentThreadId());
+    const auto &record = *info->ExceptionRecord;
+    plain(out.to, "crash: code %08lx at %p thread %lu\n", code, record.ExceptionAddress, GetCurrentThreadId());
+    if (code == EXCEPTION_ACCESS_VIOLATION && record.NumberParameters >= 2)
+        plain(out.to, "crash:  %s %p\n", record.ExceptionInformation[0] ? "wrote" : "read",
+              reinterpret_cast<void *>(record.ExceptionInformation[1]));
+    write_offsets(out.to, *info->ContextRecord);
     write_stack(out.to, *info->ContextRecord);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -56,8 +68,11 @@ inline void write_offsets(FILE *out, CONTEXT context)
         char name[MAX_PATH]{};
         if (base)
             GetModuleFileNameA(reinterpret_cast<HMODULE>(base), name, MAX_PATH);
-        const char *const slash = std::strrchr(name, '\\');
-        std::fprintf(out, "crash:  %s+0x%llx\n", slash ? slash + 1 : "?", (unsigned long long)(context.Rip - base));
+        const char *file = name;
+        for (const char *at = name; *at; ++at)
+            if (*at == '\\')
+                file = at + 1;
+        plain(out, "crash:  %s+0x%I64x\n", *file ? file : "?", context.Rip - base);
         if (entry)
         {
             void *data = nullptr;
@@ -76,7 +91,6 @@ inline void write_offsets(FILE *out, CONTEXT context)
 }
 inline void write_stack(FILE *out, CONTEXT context)
 {
-    write_offsets(out, context);
     HANDLE process = GetCurrentProcess();
     SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
     SymInitialize(process, nullptr, TRUE);

@@ -6,17 +6,37 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [ReAudition: around the window](#reaudition-around-the-window)
 - [Listen and compare](#listen-and-compare)
 - [Edit 1 sound](#edit-1-sound)
 - [Find sounds and events](#find-sounds-and-events)
 - [Work with several clips](#work-with-several-clips)
 - [Change many sounds at once](#change-many-sounds-at-once)
 - [Save and generate a bank](#save-and-generate-a-bank)
+- [Mix: volume, mute and solo](#mix-volume-mute-and-solo)
 - [Build an effect chain](#build-an-effect-chain)
+- [Every effect in the library](#every-effect-in-the-library)
 - [Shape the tone with EQ](#shape-the-tone-with-eq)
 - [Save and reuse a chain](#save-and-reuse-a-chain)
 - [Follow the signal in Flow](#follow-the-signal-in-flow)
 - [Link sound to the game](#link-sound-to-the-game)
+
+## ReAudition: around the window
+
+Sounds, events, banks and the parts of the page.
+
+1. **What ReAudition is.** ReAudition is where you prepare sounds for a game. A sound, also called a sample, is 1 audio recording. Here you can trim it, change its volume and listen to the result.
+2. **Sounds and events.** A game does not play an audio file directly. It asks for an event by name, such as Door_Open, and the event decides which sound plays and when.
+3. **Banks, buses and projects.** A bank is 1 file that holds many sounds and events, ready for the game. A bus is a channel that several sounds pass through, so you can adjust them together. A project is the editable list of sounds and events that a bank is built from.
+4. **Open the Project panel.** Click Project. This panel is where you open your work. It accepts a project, a bank or a WAV file. WAV is a common audio format, usually uncompressed.
+5. **Choose the file to open.** This field takes the path of a file, which is its full location on your computer. Browse beside it lets you choose a file and opens it at once. You can also drag a file from Windows onto ReAudition. Filling in the field does not open the file yet.
+6. **Open the sound.** Click Open. Open loads the file. It replaces what is loaded in ReAudition now, and any unsaved edits are lost. The file itself is not changed.
+7. **The lists on the left.** The left side lists what is loaded. Audio shows sounds, Events shows events, Buses shows channels, and Library shows effects you can add to a bus.
+8. **The work area.** Click Sound. The tabs in the middle change what you work on. Sound shows the waveform of 1 sound. Event, Flow, DSP chains and Batch are other views of the same work.
+9. **Read the waveform.** Time runs from left to right. Tall parts are loud and flat parts are silent.
+10. **Hear it.** Click Play. Play starts the selected sound on this computer, without a game. The first time can take a moment while the preview is prepared.
+11. **The Inspector.** Click the Inspector button. The Inspector on the right holds the settings of whatever you selected. This button hides it when you need more room, and shows it again.
+12. **Find a command.** Click the Find commands button. This button opens a bar with common actions such as Play, Batch and Project. Use it when you cannot remember where a command is.
 
 ## Listen and compare
 
@@ -122,6 +142,24 @@ Save your settings, copy a project and learn what each output button writes.
 8. **Generate bank.** Generate bank opens the Banks panel. If the field already holds a name, it also starts building the bank at once, just like Compile bank. Ctrl+B does the same, so check the field first.
 9. **What you can do now.** You can now open, listen to, edit, batch and save sounds, and you know how a bank is built.
 
+## Mix: volume, mute and solo
+
+Balance the buses.
+
+1. **What mixing is.** Mixing means deciding how loud each sound is and shaping its tone. It never changes the sound file. Your changes stay in memory until you click Save.
+2. **Open the Mix page.** Click Mix. Ctrl+Tab also switches between the 2 pages. ReAudition has 2 pages. Studio is where you edit sounds, and Mix is where you balance them.
+3. **A bus is a shared channel.** A bus is a channel that sounds pass through. Every sound on a bus gets the same volume and effects, so 1 control can turn down all footsteps. Everything you hear passes through the bus called Master. A single WAV has only Master, while a Miles project from a game adds its own buses.
+4. **Read a channel strip.** Each bus has a vertical strip with its name at the top. The tall slider is the fader, which sets the volume. The bars beside it are the meter, which shows how loud the bus is right now.
+5. **Volume is measured in dB.** dB is short for decibel, the unit for sound level. 0 dB means unchanged, negative is quieter and positive is louder. About 6 dB down halves the height of the sound wave. At -96 dB you hear almost nothing.
+6. **Listen first.** Click Play or pause. Always listen before you change something, so that you can judge what the change did. The meters move while the sound plays.
+7. **Move the fader.** As you drag, the number under the fader changes and the sound gets quieter or louder. The preview is recalculated after each change, so it can take a moment. Master stops at 0 dB, and other buses go up to +12 dB.
+8. **Mute a bus.** Mute, the M on a strip, silences a bus without moving its fader, so you can bring it back exactly as it was. A muted bus shows a red M. A forgotten mute is a common reason for silence.
+9. **Solo a bus.** S means solo. It silences every bus that is not soloed, so you hear 1 bus alone. It only makes a difference when there are several buses. Remember to turn it off again.
+10. **See the sound.** The spectrogram is a picture of the sound. Time runs from left to right, low notes are at the bottom, and brighter means louder. Integrated is the average loudness and True peak is the highest point. Keep the peak below 0 dB, or the sound can distort.
+11. **Route gain and pan.** Click the dB number to open more settings. Route gain is a second volume control at the output of the bus. Pan moves the sound to the left or right.
+12. **What a send is.** A send passes a copy of a bus to another bus, for example so that several buses share 1 reverb. Send sets how much is passed on. On buses other than Master, Send bus names the receiver. This preview stores the Send level but does not play it.
+13. **More mixer tools.** Click Mixer console to shrink the mixer, and again to bring it back. Move the mouse to the right end of this bar to show a menu button. In that menu, Browser shows the list of buses and Inspector shows the settings of the selected one.
+
 ## Build an effect chain
 
 Add, order, bypass and remove effects.
@@ -141,6 +179,20 @@ Add, order, bypass and remove effects.
 13. **See all paths as Lanes.** Click Lanes. Rack shows 1 path in detail. Lanes shows all paths, one below the other, each with its own Path gain.
 14. **Remove an effect.** Remove effect, the bin button, takes the selected effect out of the chain. It stays available in the library. Effects have no undo, so use Bypass when you are not sure.
 15. **Chain done.** You can now build a chain, change its order and compare versions. Next is Shape the tone with EQ, the effect you will use most.
+
+## Every effect in the library
+
+What each effect does to a sound.
+
+1. **Open the library.** Click Add effect, the plus button. Every card is a working editor. You can drag the handles in its graph and type in its fields before you add it.
+2. **Find an effect.** Type in Filter effects. Only matching cards stay on screen. This field only searches and does not change your sound.
+3. **Level effects.** Compressor makes loud and quiet parts more even. Gate turns the sound down when it falls below its threshold, which hides noise in pauses. Gain only makes the sound louder or quieter. Waveshaper bends the wave itself, which adds distortion.
+4. **Space effects.** Delay repeats the sound, and Feedback sets how long the repeats go on. Reverb adds the echo of a room, and Decay sets how long the room rings.
+5. **Copy a real place.** Convolution gives your sound the acoustics of a real place, taken from a short recording called an impulse. It needs an impulse WAV with the same sample rate as your sound. The sample rate is how many times per second a sound was measured.
+6. **Filter effects.** Low-pass keeps what is below its cutoff, and High-pass keeps what is above it. Band-pass keeps a slice around its centre. LFE low-pass is a steeper low-pass for deep bass. LFE means low-frequency effects, the bass channel.
+7. **Movement effects.** Chorus adds a slowly wavering copy, so 1 sound seems like several. Flanger uses a much shorter delay and gives a sweeping, metallic tone. Rate sets the speed and Depth sets the strength.
+8. **Undo your experiments.** Default on a card resets the settings of that card. Use it when an experiment sounds wrong.
+9. **Close the library.** Press Esc. This returns you to the chain without adding anything.
 
 ## Shape the tone with EQ
 

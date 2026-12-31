@@ -6,6 +6,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [ReInterface: around the window](#reinterface-around-the-window)
 - [ReInterface: build your first widget](#reinterface-build-your-first-widget)
 - [ReInterface: move, resize and rotate on the canvas](#reinterface-move-resize-and-rotate-on-the-canvas)
 - [ReInterface: add your own images](#reinterface-add-your-own-images)
@@ -13,6 +14,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReInterface: animate a widget](#reinterface-animate-a-widget)
 - [ReInterface: formulas and keyframes in detail](#reinterface-formulas-and-keyframes-in-detail)
 - [ReInterface: open and check files](#reinterface-open-and-check-files)
+- [Native RUI: around the window](#native-rui-around-the-window)
 - [Native RUI: take a widget out of a game file](#native-rui-take-a-widget-out-of-a-game-file)
 - [Native RUI: place a widget on screen or in the world](#native-rui-place-a-widget-on-screen-or-in-the-world)
 - [Native RUI: add and animate image layers](#native-rui-add-and-animate-image-layers)
@@ -28,6 +30,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [Native RUI: values, triggers and states in Live](#native-rui-values-triggers-and-states-in-live)
 - [Native RUI: compare with a screenshot](#native-rui-compare-with-a-screenshot)
 - [Native RUI: save pictures and videos from Live](#native-rui-save-pictures-and-videos-from-live)
+- [Atlas: around the window](#atlas-around-the-window)
 - [Atlas: add and remove images](#atlas-add-and-remove-images)
 - [Your first icon atlas](#your-first-icon-atlas)
 - [Move around the atlas canvas](#move-around-the-atlas-canvas)
@@ -41,6 +44,8 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [Atlas: work on several sheets](#atlas-work-on-several-sheets)
 - [Atlas: when a build fails](#atlas-when-a-build-fails)
 - [Save the finished sheet](#save-the-finished-sheet)
+- [Atlas: menus and shortcuts](#atlas-menus-and-shortcuts)
+- [ReLocalize: fill in a missing text](#relocalize-fill-in-a-missing-text)
 - [ReLocalize: files and languages](#relocalize-files-and-languages)
 - [ReLocalize: find the rows that need work](#relocalize-find-the-rows-that-need-work)
 - [ReLocalize: change a text](#relocalize-change-a-text)
@@ -49,6 +54,22 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReLocalize: issues, Output and Log](#relocalize-issues-output-and-log)
 - [ReLocalize: write a new file](#relocalize-write-a-new-file)
 - [ReLocalize: texts from Apex packages](#relocalize-texts-from-apex-packages)
+
+## ReInterface: around the window
+
+The layers, the canvas, the properties and the timeline.
+
+1. **Widget mode.** "Widget" is for building your own piece from layers. "Game RUI" is for editing a piece taken out of the game. RUI is the name of the game's interface format. "Prompts" is for [use prompts](interactions-and-scenes.md).
+2. **The project name.** The name of the open widget is shown here. "(unsaved)" means you have changes that are not in a file yet.
+3. **The layer list.** A layer is 1 item in the widget, such as a shape, some text or an image. This list shows every layer. Layers lower in the list are drawn on top of the ones above them.
+4. **Show and hide.** The checkbox beside a layer shows or hides it, which is useful when 1 layer covers another.
+5. **Arguments.** An argument is a named value that can change while the widget is on screen, such as a health number or a player name. Text and animations can read it.
+6. **The canvas.** This is the preview of your widget. Click any item to select its layer. The selected layer gets a frame with small square handles.
+7. **Fit the view.** Click Whole canvas. "Fit layers" zooms to the layers. "Whole canvas" shows the full area of the widget, including the empty parts, so you can check where a piece sits on the screen.
+8. **The properties panel.** This panel lists everything about the selected item: its name, position, size, colour and animation. A change is applied when you leave the box you typed in.
+9. **The timeline.** Click the play button. Widgets can be animated, so there is a timeline under the canvas. The play button or the Space key starts and stops it. Drag along the ruler to look at a single moment.
+10. **The status line.** The line at the bottom shows what the tool is doing. Problems appear in red and say what is wrong. Look here first when something does not work.
+11. **Resize the panels and text.** Drag the thin line between the list and the canvas to make the list wider. The line beside the properties works the same way. If the text is too small, open "File" and drag "Text size".
 
 ## ReInterface: build your first widget
 
@@ -160,6 +181,20 @@ Open saved widgets and read reports.
 5. **Read a layout text file.** Choose Read a layout text file... "Read a layout text file..." reads a text file made by RSX, a program that looks inside game files. The file lists the arguments of 1 interface piece.
 6. **Read the report.** Read the report, then click Close. The report opens in its own window and lists what the tool found. "Copy report" copies the text to the clipboard so you can paste it elsewhere. "Close" closes the window.
 7. **See it again.** Choose Last report... "Last report..." at the bottom of "Tools" shows the newest report again. Most of the other entries work on game files.
+
+## Native RUI: around the window
+
+The "Game RUI" tab opens a widget taken from a game.
+
+1. **Game widgets.** RUI is the format Respawn's games use for interface pieces such as health bars, prompts and counters. Each piece is called a widget. The "Game RUI" tab of ReInterface opens a widget taken from a game, shows how it is built and lets you change it. Your changes stay in RUT until you save or build.
+2. **Where widgets come from.** Games store widgets in RPAK files. An RPAK is a package that holds many game files. Taking a widget out of it is called decompiling, and gives you a folder with a file named control.json, which is what you edit here.
+3. **Edit and Live.** "Edit" shows the parts of the widget and lets you change them. "Live" plays the widget over time.
+4. **The parts list.** Click Arguments. The widget is divided into parts, and each name in this list opens 1 of them. "Arguments" holds the values the game sends to the widget. "Show every part" adds the technical parts.
+5. **The selected part.** This panel shows the selected part and the values you can change. The numbers follow the game's own format, so change 1 thing at a time and look at the result.
+6. **The preview.** This area shows the widget. Without the pictures or fonts it uses, you only see a message here.
+7. **Preview options.** Click Refresh preview. "Refresh preview" redraws the preview with your unsaved changes. Other options appear in this box when the widget needs them.
+8. **Make more room.** Drag the lines beside the preview to change the width of the panels. A wider right panel helps with long names.
+9. **The status line.** The line at the bottom shows what is happening. Red means a problem and gives the reason.
 
 ## Native RUI: take a widget out of a game file
 
@@ -394,6 +429,24 @@ Keep a still, a video or single frames of a widget. Needs a widget from a game.
 5. **Set the start and the end.** Click Set start, then Set end at a later moment. Move the timeline to the first moment and press "Set start". Then move it to the last moment and press "Set end". You can also type the times in the boxes beside the buttons.
 6. **Start the capture.** Click Capture... to make a file. "Capture..." asks where to save and then draws every frame. A bar shows the progress. "Cancel capture" stops it early. A slow computer only takes longer, because no frame is left out.
 
+## Atlas: around the window
+
+Atlas is on the "Sheets" tab of ReDesign. More settings on that tab opens the controls described here.
+
+1. **What an atlas is.** A texture is an image the game draws on surfaces, menus or effects. An atlas is 1 large texture that holds many smaller images. The game finds each image by its rectangle: its position and size inside the atlas. RUT builds the texture and the list of rectangles for you.
+2. **2 kinds of atlas.** UI images are icons and menu pictures. A flipbook is a set of animation frames played one after another. Particles such as sparks, smoke and flashes use flipbooks. This button shows which kind the current sheet is.
+3. **The empty page.** With no images loaded, the middle shows "Put images on 1 sheet". "Add images" lets you pick files. "Add folder" takes every supported image in a folder and its subfolders. You can also drop images or folders anywhere on this page.
+4. **The frames list.** Every image you add appears here under "FRAMES". The module calls every image a frame, even an icon. Click a frame to select it.
+5. **The Frame tab.** The right side has 3 tabs, 1 for each icon in this strip. "Frame" describes the selected image: its picture, name, folder, tag and place in the order.
+6. **The Sheet tab.** Click the second icon in the strip. Its tooltip says Sheet. A sheet is the atlas you are working on. The "Sheet" tab holds its name, texture profile, size and other settings.
+7. **The Save tab.** Click the third icon in the strip. Its tooltip says Save. This is the last step. It writes the finished atlas to a folder. Nothing is written until you click Save sheet.
+8. **Build a preview.** Click "Build preview". "Build preview" packs your images into 1 sheet in memory. It only reads your images and writes no files, so you can use it as often as you like.
+9. **The atlas canvas.** The area labelled "Sheet" shows the packed sheet, with a separate place for each icon. Move the mouse over an icon to read its name, size and position.
+10. **The preview pane.** This pane has 2 views. "Flipbook" plays the frames in order. "Inspector" shows 1 image close up, down to single pixels.
+11. **The status.** Click the status label. This small label shows the state of the sheet, for example "Not built", "Packing", "Ready", "Changed" or "Failed". Click it to open the "Log" with the full message.
+12. **Command panels.** Click the close button of the panel. The log and the lists behind "Images", "Pack" and "View" open here, at the top of the right side, so they never cover your work. Close them with the close button or the Escape key.
+13. **The usual order.** Add images, choose the texture profile, build the preview, check it, then save the sheet.
+
 ## Atlas: add and remove images
 
 Which files work, how to add them and how to remove them.
@@ -598,6 +651,35 @@ Choose a folder, understand every file and save the sheet.
 9. **Find the last saved sheet.** "LAST SAVED" at the bottom of this tab shows the folder of the last save. Use it to find the files again.
 10. **The quick way.** "Save sheet" at the top does the same in 1 step. A new sheet asks where to save and gets a folder with its name. A sheet that has a folder is saved there.
 11. **What comes next.** The game loads its content from RPAK files, which are packages of many assets. Open the saved build.json in RePackage to turn your atlas into an RPAK. To see it in the game, you also need the game itself.
+
+## Atlas: menus and shortcuts
+
+Pack, placement, sources and keys.
+
+1. **Pack.** Click "Pack". "Pack" groups the packing commands: "Build preview", the texture profile, "Uncompressed (sRGB)" and "Sheet settings...". For a flipbook it also has "Loop".
+2. **Jump to the settings.** Click "Sheet settings...". "Sheet settings..." opens the "Sheet" tab directly.
+3. **More options.** Click "More options". "More options" contains details and commands that you need less often. Click it again to close it.
+4. **Placement.** "Placement" shows the size of the image and its position in the packed sheet, in pixels from the top left corner. It appears once the image is part of a build.
+5. **The 4 small buttons.** These work on the selected frame. The eye opens it in the inspector and the bin removes it. The pencil renames it and the folder puts it into a folder. If several frames are selected, the last 3 work on all of them.
+6. **Source.** "Source" shows the full path of the picture on your disk. Use it to find the file you want to edit.
+7. **UI image limit.** "UI image limit" shows which limit this sheet is made for: "Limit of the game", or "Raised by a plugin". You change it on the "Sheet" tab.
+8. **Shortcuts.** F2 renames and Delete removes the selected frames. Shift+Space plays the flipbook. Ctrl+Space gives the canvas the full width. The bar at the bottom shows the most useful shortcuts.
+9. **Other modules.** This button lists all modules, so you can go from Atlas to another one.
+10. **Command search.** Press F3 or Ctrl F to open command search. Type part of a command, for example sheet, to find what you need without the mouse.
+
+## ReLocalize: fill in a missing text
+
+Find a text that has no translation, write it and save a new file.
+
+1. **What ReLocalize is for.** Games keep the text you read on screen in language files, 1 file per language. Each text has a name, called a token. ReLocalize shows the languages side by side, finds what is missing and helps you fill it in.
+2. **The table.** Each row is a token. It shows the token name, the English text, the text of the other language and a status. OK means that nothing needs to be done.
+3. **Show what is missing.** Click Missing. Each button above the table shows 1 kind of row, with a count. Missing shows texts that exist in English but not in the other language.
+4. **Pick the token.** Click a row. The right side shows its texts. The top box holds the English text, which is only for reading.
+5. **Write the text.** Type your translation in the box under the name of the language.
+6. **Nothing is saved yet.** The bar at the bottom counts your unsaved edits. ReLocalize never changes the files you opened. Your edits go to a new file.
+7. **The new file.** New file shows the file that will be written. ReLocalize suggests a folder named relocalized beside the original.
+8. **Write it.** Click Write file. Write file combines the existing texts and your edits in the new file. The button is grey until you have changed something.
+9. **Check the result.** Output lists each file you have written, with its path. If something went wrong, the Log tab explains why.
 
 ## ReLocalize: files and languages
 

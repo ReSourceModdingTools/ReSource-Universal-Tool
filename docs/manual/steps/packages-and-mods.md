@@ -6,6 +6,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [RePackage: around the window](#repackage-around-the-window)
 - [RePackage: build your first package](#repackage-build-your-first-package)
 - [RePackage: all the ways to add files](#repackage-all-the-ways-to-add-files)
 - [RePackage: find, select and remove assets](#repackage-find-select-and-remove-assets)
@@ -17,11 +18,32 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [RePackage: read and edit the list as text](#repackage-read-and-edit-the-list-as-text)
 - [RePackage: save and open lists](#repackage-save-and-open-lists)
 - [RePackage: build, log and output](#repackage-build-log-and-output)
+- [RePackage: change an RPAK you already have](#repackage-change-an-rpak-you-already-have)
+- [RePackage: work faster](#repackage-work-faster)
+- [ReDeploy: switch a mod on or off](#redeploy-switch-a-mod-on-or-off)
+- [ReDeploy: the list of mods](#redeploy-the-list-of-mods)
 - [ReDeploy: looking inside a mod](#redeploy-looking-inside-a-mod)
 - [ReDeploy: conflicts between mods](#redeploy-conflicts-between-mods)
 - [ReDeploy: undo with history](#redeploy-undo-with-history)
+- [ReDeploy: the installed plugins](#redeploy-the-installed-plugins)
+- [ReDeploy: load order and missing plugins](#redeploy-load-order-and-missing-plugins)
 - [ReDeploy: install and undo plugins](#redeploy-install-and-undo-plugins)
 - [ReDeploy: build and set up plugins](#redeploy-build-and-set-up-plugins)
+
+## RePackage: around the window
+
+What each part of the page is for.
+
+1. **What RePackage does.** The game reads its content from package files called RPAKs. An RPAK holds many assets, such as textures, models and tables, in 1 file. RePackage builds an RPAK from loose asset files on your PC.
+2. **The asset folders.** Click a folder below the first row to show only its assets. This column shows the folders your package uses. The first row is the asset folder, the main folder that holds all your assets. RePackage uses it to work out the name of each asset inside the package.
+3. **Show everything again.** Click the first row in the folder list. The list in the middle now shows only 1 folder. Click the top row, the asset folder, to show all assets again.
+4. **The asset list.** Click an asset to select it. Each picture in the case is 1 asset that will go into the package. Its light shows the state. Green means ready, yellow means there is something to check, and red means it has to be resolved before you build.
+5. **The preview.** Select a texture and its picture takes the middle of the page, with the other textures below it. Other asset types stay in the case, and Properties shows their type and size.
+6. **The package summary.** This plate sums up the package. "Assets" is how many you have, "Source size" is how much space their files take, and "Target" is the game it is for. "Status" says "Ready" or shows how many problems there are to resolve. "Will build" is the file a build creates.
+7. **Properties.** The right side holds the settings. "Properties" shows the selected asset first and the package settings below it: the package name, the asset folder and the output folder, where RePackage writes the finished files.
+8. **The Advanced tab.** Click "Advanced" to read the list. "Advanced" shows the package as text: the list of every asset and its settings, and the build log below it. You never have to use it.
+9. **The game.** This switch sets which game the package is for. "Apex Season 3" is for Season 3 Apex Legends. "TF|2" is for Titanfall 2. It does not convert your assets from one game to the other.
+10. **Check and Build RPAK.** "Check" checks the list for problems without building anything. "Build RPAK" creates the package files in the output folder.
 
 ## RePackage: build your first package
 
@@ -174,6 +196,55 @@ What a build needs, how to read its log and what to do with the files.
 10. **Building again.** When you build with the same name again, RePackage keeps the older files until the new build works. If the build fails, the older files are in the folder of that build, beside its log.
 11. **Use the package.** Keep the RPAK and its STARPAK files together. RePackage does not install them into the game. Copy them yourself, and keep a backup of any game file you replace.
 
+## RePackage: change an RPAK you already have
+
+Put assets into a finished package or take them out.
+
+1. **No need to build everything again.** RePackage can put the assets of your list into an RPAK that is already built, or take assets out of it. An asset with the same path is replaced. Everything else in the RPAK stays.
+2. **Put the list in, or take the selected out.** "Put the list into an RPAK" uses the whole list. "Take the selected out of an RPAK" uses only the assets you selected. Point at a grey line to read what it still needs.
+3. **Which way to save.** "Save patched copy..." is the safe choice. It writes the whole package into a folder you choose and leaves the original alone. "Save next patch file..." writes only what changed, as a small numbered file that the game loads on top of the original. Use it for the package folder of a mod. "Overwrite original (with backup)..." changes the file itself and keeps a backup beside it. Packages of the game are never overwritten.
+
+## RePackage: work faster
+
+Shortcuts, command search and text size.
+
+1. **Keyboard shortcuts.** Ctrl+N starts a new list, Ctrl+O opens one, Ctrl+S saves and Ctrl+B builds. Ctrl+A selects all assets, Esc clears the selection and Del removes the selected assets from the list. The shortcuts work when you are not typing in a box.
+2. **Switch tabs with Tab.** Click an empty part of the page, then press Tab. The Tab key switches between "Properties" and "Advanced".
+3. **Command search.** Command search finds actions by name. Press F3 or Ctrl F to open it, then type part of a name. Its RePackage group has actions such as "Build RPAK", "Find linked files", "Case view" and "Show build log".
+4. **The package summary.** Click the label to go to the package settings. This label shows the package name and whether the list is saved. Rest the mouse on it for the number of assets and their total size.
+5. **Open Appearance.** Click "Appearance". "Appearance" holds the text size of this page.
+6. **Choose a text size.** Click the box beside "Text size" and look at the choices. "Text size" has 3 choices: 15, 16 and 19. A bigger number gives bigger text. RePackage remembers your choice.
+7. **Reset the text size.** Click "Reset". "Reset" restores the normal size, which is 19.
+
+## ReDeploy: switch a mod on or off
+
+See the installed mods, turn one on and undo it. To install the mods RUT makes itself, see [Mods that come with RUT](bundled-mods.md).
+
+1. **What ReDeploy is for.** A mod is a folder of files that changes a game. A plugin is a DLL that adds features to the game itself. ReDeploy installs both, shows which mods conflict, and can undo a change when it kept a backup.
+2. **The mods.** Each container is a mod, and the switch beside its number turns it on or off. The tag on the right shows its condition: Clean, its conflicts, Disabled or Skipped.
+3. **Pick a mod.** Click a container to see the details of that mod.
+4. **Mod details.** The ticket on the right shows the version, author, size and more.
+5. **Switch it on.** Click Enable. Enable switches the mod on. The mod's own files stay as they are. ReDeploy only changes a small list named mods.vdf.
+6. **Your change is on record.** History lists every change made with ReDeploy, newest first.
+7. **Undo it.** Click Roll back. Roll back restores the files of that change to how they were. It needs a backup, and backups are off at first. See [undo with history](#redeploy-undo-with-history).
+8. **Look for conflicts.** When 2 mods contain the same file, the game can only use one of them. All conflicts lists every such case and which mod wins. Yellow cables join the selected mod to the mods it conflicts with.
+9. **The game folder.** ReDeploy uses the game folder from Settings, or one you pick with Browse. Close the game before you switch mods.
+
+## ReDeploy: the list of mods
+
+Filter, search and read the load order.
+
+1. **The game folder.** This is the folder ReDeploy works with. Its mods and its plugins are on the 2 tabs of this page.
+2. **Browse.** Browse picks another game folder, and ReDeploy remembers it.
+3. **Show enabled mods.** Open More and click Show enabled mods. More has a line for each condition of a mod. Show enabled mods leaves only the mods that the game will load.
+4. **Skipped mods.** Open More and click Show skipped mods. Skipped means that the game cannot load the mod at all, and the container says why, for example that its description file has no version. That is for the mod's author to fix.
+5. **Back to all.** Open More and click Show all mods. Show all mods shows every mod again. Show all, beside the name of the filter above the containers, does the same.
+6. **Search.** Type part of a mod's id or folder name. Ctrl F opens this field, and a long list of mods always shows it.
+7. **Load order.** The number on a container is its place in the load order: 01 loads first. When 2 mods share a normal file, the one that loads first wins. A note above the containers repeats this.
+8. **With the keyboard.** Click a container, then use the arrow keys to move between containers. Space switches the selected mod on or off right away.
+9. **Rescan the folder.** Open File and click Rescan. If you change something in the folder yourself, press F5 or open File and click Rescan to read it again.
+10. **The bottom line.** The bottom line says whether everything works or something needs attention. While the game is running it reminds you to close the game before you change anything.
+
 ## ReDeploy: looking inside a mod
 
 Details, files, checks and problems of a mod.
@@ -209,6 +280,29 @@ How backups and Roll back work.
 4. **After the undo.** The change now says Rolled back. The undo is a change too, so it is also in the list.
 5. **If something goes wrong.** Messages appear at the top of the right side, and Dismiss closes them. The usual cause is that the game is still running. Close it and try again.
 6. **Install a mod.** Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts a mod folder, or an export folder that contains a mods folder. For a downloaded .zip press Plugin or .zip file. You can also drop a folder or a .zip on this page. ReDeploy shows the mods in a .zip one after another. It first shows which files would change. Nothing is written until you press Install.
+
+## ReDeploy: the installed plugins
+
+Read a plugin card, remove a plugin and undo it.
+
+1. **Plugins.** A plugin is a DLL, a file of program code that the game loads when it starts. Plugins can add things that a mod cannot. ReDeploy lists them, installs and removes them, and can undo a change when it kept a backup.
+2. **The plugins.** Each card is 1 plugin, in the order in which they load. It shows who installed the plugin, its name and what it does.
+3. **The plugin loader.** The game itself loads only 1 plugin DLL. Plugin Loader takes that place and loads all the others. The card shows its state, and the cord joins it to the plugins it starts.
+4. **Plugin details.** The ticket shows the slot, the name and who installed the plugin. The line below it shows where the file is in the game folder.
+5. **Before you remove it.** This part shows what removing the plugin would do. Comes out names the files that leave the game. If the plugin had replaced an older file, you would also see what goes back in.
+6. **Remove it.** Click Remove. Remove takes the DLL out and deletes its line in the load order.
+7. **Undo it.** Click Roll back. Roll back in History restores the files of that change to how they were, when ReDeploy kept a backup. The plugin returns to its slot.
+8. **The game folder.** ReDeploy uses the game folder from Settings, or one you pick with Browse. Close the game before you change plugins, and restart it afterwards.
+
+## ReDeploy: load order and missing plugins
+
+The order of the plugins, who installed them and what a missing file means.
+
+1. **Load order.** The order comes from a small text file named plugins.txt, which is read from top to bottom. A plugin that needs another one must come after it.
+2. **Who installed it.** "Other" means that a plugin was added by hand or by another program. ReDeploy shows it, but only removes what RUT installed.
+3. **Why it cannot be removed.** When Remove is disabled, the text below it gives the reason.
+4. **A missing file.** File missing means that the load order names a plugin whose DLL is not in the folder, so the game cannot load it. Install the DLL again, or delete its line in plugins.txt.
+5. **The bottom line.** The bottom line shows what ReDeploy is doing. While the game is running it says that changes are blocked, because Windows does not allow a DLL that is in use to be replaced.
 
 ## ReDeploy: install and undo plugins
 

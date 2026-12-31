@@ -13721,6 +13721,8 @@ void ImGui::FocusTopMostWindowUnderOne(ImGuiWindow* under_this_window, ImGuiWind
         ImGuiWindow* window = g.WindowsFocusOrder[i];
         if (window == ignore_window || !window->WasActive)
             continue;
+        if (window->DockIsActive && !window->DockTabIsVisible) // [RUT] Focus would bring a tab forward that nobody chose
+            continue;
         if (filter_viewport != NULL && window->Viewport != filter_viewport)
             continue;
         if ((window->Flags & (ImGuiWindowFlags_NoMouseInputs | ImGuiWindowFlags_NoNavInputs)) != (ImGuiWindowFlags_NoMouseInputs | ImGuiWindowFlags_NoNavInputs))

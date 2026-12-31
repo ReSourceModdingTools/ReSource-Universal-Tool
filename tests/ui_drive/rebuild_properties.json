@@ -8,7 +8,7 @@
     {"wait": {"widget": {"id": "rebuild.editor.viewport"}}, "in": "editor", "timeout": 60},
     {"wait": {"no_text": "Stages left"}, "in": "editor", "timeout": 60},
     {"click": {"tip": "Skip tutorial"}, "in": "editor"},
-    {"drag": {"from": {"id": "rebuild.editor.divider.properties"}, "by": [0, -160]}, "in": "editor"},
+    {"drag": {"from": {"id": "rebuild.editor.divider.properties"}, "by": [0, -60]}, "in": "editor"},
     {"hover": {"id": "rebuild.editor.viewport"}, "in": "editor"},
     {"keys": "Ctrl+O", "in": "editor"},
     {"answer": {"path": "${out}/reference.rmap"}, "in": "editor"},

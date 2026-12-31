@@ -21,6 +21,7 @@
 #include "foundation/process_lock.hpp"
 #include <wrl/client.h>
 #include "formats/atlas.hpp"
+#include "modules/ReBuild/map_geometry_transform_ui.hpp"
 #include "modules/ReDesign/camo/camo_design.hpp"
 #include "engine/scene_view.hpp"
 #include "foundation/universal.hpp"
@@ -1190,6 +1191,7 @@ void self_test()
     check_family("rpak-chain", test_rpak_chain);
     check_family("process-lock", test_process_lock);
     check_family("close-questions", test_close_questions);
+    check_family("map-transform-panel", map::test_map_geometry_transform_ui);
     check_family("steady-space", test_steady_space);
     check_family("stream-dedup", test_stream_dedup);
     check_family("scratch-cleanup", test_scratch);

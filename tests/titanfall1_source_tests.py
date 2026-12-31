@@ -451,6 +451,29 @@ class SpecularMaps(unittest.TestCase):
         self.assertTrue(any('$reflectiontintcolor' in note for note in read['warnings']))
 
 
+class SceneGlass(unittest.TestCase):
+    def test_a_surface_that_shows_the_scene_through_a_mask_gets_the_glass_shader(self):
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting'))
+        from port_materials import parse_vmt
+        from port_vmt_surface_model import inspect_surface, table
+
+        named = lambda *keys: inspect_surface(parse_vmt((LIT % 1)[:-1] + ''.join(f' "{key}" "a/b"\n' for key in keys) + '}'))  # noqa: E731
+        plain, glass = named(), named('$cockpitscreentexture', '$cockpitscreenmask')
+        self.assertEqual(glass['features'], ['scene'])
+        self.assertEqual(glass['shaders'], table()['shaders']['scene'])
+        for key in ('$cockpitscreentexture', '$cockpitscreenmask'):
+            self.assertEqual(named(key)['shaders'], plain['shaders'])
+
+    def test_a_shader_the_source_game_lacks_for_rigid_models_is_named(self):
+        import port_vmt_surface_model
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'glass.vmt'
+            path.write_text((LIT % 0)[:-1] + ' "$cockpitscreentexture" "a/b"\n "$cockpitscreenmask" "a/b"\n}')
+            with self.assertRaisesRegex(ValueError, 'scene'):
+                port_vmt_surface_model.lift(path, Path(folder), Path(folder), 'rgdp')
+
+
 class Groups(unittest.TestCase):
     def test_models_that_draw_a_material_with_other_vertices_are_converted_in_another_run(self):
         from types import SimpleNamespace

@@ -1,10 +1,13 @@
 """Shared language text finder and its use by ReArmory. Stand-in game folders with made up text; no game install."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 import zlib
@@ -128,6 +131,26 @@ class Finder(Case):
         path.write_text(language_file(A='Changed'), encoding='utf-8')
         self.assertEqual(finder.load([self.game]).get('A'), 'Changed')
 
+    def test_searches_that_start_together_read_a_package_once(self):
+        good, broken = (str(self.put(name, b'')) for name in ('good.rpak', 'broken.rpak'))
+        reads, start = [], threading.Barrier(4)
+
+        def reader(packages, _folder_of, _progress):
+            reads.append(sorted(packages))
+            time.sleep(0.3)
+            return {p: ({}, True) for p in packages if p == good}, [f'{p}: broken' for p in packages if p == broken]
+
+        def search(_):
+            start.wait()
+            return finder._package_text([good, broken], reader, None)
+
+        with ThreadPoolExecutor(4) as pool:
+            found = list(pool.map(search, range(4)))
+        self.assertEqual(found, [({}, [f'{broken}: broken'])] * 4)
+        self.assertEqual(reads, [sorted([good, broken])])
+        finder._package_text([good, broken], reader, None)
+        self.assertEqual(reads[1:], [[broken]])  # A later search looks again at what could not be read.
+
     def test_a_missing_host_is_named_and_not_the_package(self):
         self.put('paks/text.rpak', locl_rpak('localization_english', A='From RPAK'))
         with mock.patch.dict('os.environ', {'RESOURCE_RESEARCH_HOST': str(self.work / 'gone.exe')}):
@@ -153,6 +176,22 @@ class ReArmory(Case):
         self.assertEqual(out['status'], 'complete')
         json.dumps(out)
         return next(r for r in out['weapons'] if r['weapon'] == 'mp_weapon_test')
+
+    def test_folder_around_another_is_read_once(self):
+        """The folders of 1 request may hold each other: every file is listed once, and a new request looks again."""
+        listed = []
+        found = rearmory.discover([self.weapon.parent, self.game], cache=self.work / 'armory',
+                                  progress=lambda _text, done, *_rest, **_more: listed.append(done))
+        self.assertEqual([w['file'].name for w in found[0]], [self.weapon.name])
+        self.assertEqual(max(listed), sum(path.is_file() for path in self.game.rglob('*')))
+        with mock.patch.object(finder, '_find_index', wraps=finder._find_index) as find:
+            with finder.one_look():
+                first = finder.load([self.game], wanted=['#WPN_TEST'])
+                finder.load([self.game], wanted=['#WPN_TEST'])
+            self.assertEqual(find.call_count, 1)
+            self.assertIsNone(first.get('WPN_TEST'))
+            self.put('platform/new/x_english.txt', language_file(WPN_TEST='Test Gun').encode())
+            self.assertEqual(finder.load([self.game], wanted=['#WPN_TEST']).get('WPN_TEST'), 'Test Gun')
 
     def test_text_absent(self):
         row = self.row()

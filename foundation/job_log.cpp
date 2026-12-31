@@ -36,6 +36,7 @@ constexpr int kQuietLooks = 5;     // looks without any movement before it is wr
 constexpr double kBusy = 0.01;     // part of 1 core below which a thread only idles
 constexpr double kTick = 1.0 / 64; // Windows counts CPU time in steps of this many seconds
 constexpr double kQuiet = kQuietLooks * kLook;
+constexpr double kBeat = 5.0;      // seconds without a word about running work
 
 struct Seat
 {
@@ -104,6 +105,60 @@ std::string plain_name(std::string_view name)
         else
             out += c == '"' ? '\'' : c;
     return out;
+}
+std::string short_time(double value)
+{
+    if (value >= 0.1)
+        return seconds(value);
+    char text[48];
+    std::snprintf(text, sizeof text, "%.3g ms", value * 1000);
+    return text;
+}
+double rounded(double value, double steps)
+{
+    return std::round(value * steps) / steps;
+}
+struct Summary
+{
+    double average, deviation;
+    explicit Summary(const Times &t)
+        : average(t.sum / double(t.count)),
+          deviation(std::sqrt(std::max(0., t.squares / double(t.count) - average * average)))
+    {
+    }
+    double percent(double value) const { return average > 0 ? 100 * (value / average - 1) : 0; }
+    double deviations(double value) const { return deviation > 0 ? (value - average) / deviation : 0; }
+};
+std::string slow_name(const Times::Slow &row)
+{
+    return row.name.empty() && row.number ? "number " + std::to_string(row.number) : row.name;
+}
+// What a program works on: the first word of its command that is not an option, without folders.
+std::string first_argument(std::string_view command)
+{
+    bool first = true;
+    for (std::size_t at = 0; at < command.size();)
+    {
+        if (command[at] == ' ' || command[at] == '\t')
+        {
+            ++at;
+            continue;
+        }
+        std::string word;
+        for (bool quoted = false; at < command.size() && (quoted || (command[at] != ' ' && command[at] != '\t')); ++at)
+            if (command[at] == '"')
+                quoted = !quoted;
+            else
+                word += command[at];
+        if (!first && !word.empty() && word.front() != '-')
+        {
+            while (word.size() > 1 && (word.back() == '\\' || word.back() == '/'))
+                word.pop_back();
+            return word.substr(word.find_last_of("\\/") + 1);
+        }
+        first = false;
+    }
+    return {};
 }
 std::string first_line(std::string_view text)
 {
@@ -307,6 +362,20 @@ struct Core
         const std::atomic<std::size_t> *at = nullptr;
         std::size_t total = 0, seen = 0;
         std::uint64_t item = 0;
+        unsigned workers = 0;
+        std::function<std::size_t()> ready;
+        std::string name;
+        Clock::time_point clock = Clock::now();
+        std::size_t done = 0, told = 0;
+        double moved = 0, said = 0;
+        std::size_t begun() const { return std::min(total, at->load(std::memory_order_relaxed)); }
+        std::size_t finished() const
+        {
+            if (ready)
+                return std::min(total, ready());
+            const auto count = begun();
+            return count - std::min<std::size_t>(count, workers);
+        }
     };
     struct Child
     {
@@ -352,6 +421,8 @@ struct Core
     std::atomic<std::uint64_t> beats{0};
     std::uint64_t beats_seen = 0;
     std::uint64_t born = birth(pid);
+    std::map<std::string, Times> times;
+    double spoke = began, beaten = began, beaten_cpu = 0; // the last line, and the last one of beat() with the CPU time then
 
     std::condition_variable wake;
     bool stop = false;
@@ -423,7 +494,8 @@ struct Core
                 data.append(head).append(line).append("\n");
             at = end + 1;
         }
-        if (mark != "still" && mark != "slow" && mark != "moves")
+        spoke = now;
+        if (mark != "still" && mark != "slow" && mark != "moves" && mark != "beat" && mark != "time")
         {
             latest = std::max(latest, now);
             last = first_line(said);
@@ -446,6 +518,9 @@ struct Core
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); // sees a job that takes every core
         int looks = 0;
         std::unique_lock lock(mutex);
+        // The process that owns the log watches the job and tells its steps. It cannot see the loops in here.
+        while (!owner && !wake.wait_for(lock, std::chrono::duration<double>(kLook), [this] { return stop; }))
+            tell_loops(unix_now());
         while (!wake.wait_for(lock, std::chrono::duration<double>(kLook), [this] { return stop; }))
         {
             if (++looks == 1)
@@ -463,9 +538,169 @@ struct Core
             if (looks >= 2)
                 show();
             look();
-            if (shown)
+            beat();
+            if (shown && owner)
                 status(lock, "");
         }
+    }
+    // Every loop that runs by itself: how many are ready. Without news its lines get rarer.
+    bool tell_loops(double now)
+    {
+        bool runs = false;
+        for (auto &[key, turn] : loops)
+        {
+            if (turn.total < 2)
+                continue;
+            runs = true;
+            const auto done = turn.finished();
+            if (done != turn.done)
+                turn.done = done, turn.moved = now;
+            if (now - turn.said < (done != turn.told ? kBeat : std::min(6 * kBeat, std::max(kBeat, now - turn.moved))))
+                continue;
+            turn.told = done;
+            turn.said = now;
+            const auto left = turn.total - done;
+            std::string text = turn.name + ": " + std::to_string(done) + " of " + std::to_string(turn.total) + " ready, ";
+            if (turn.workers)
+                text += std::to_string(std::min<std::size_t>(left, turn.workers)) + " at work, ";
+            text += seconds(std::chrono::duration<double>(Clock::now() - turn.clock).count()) + " so far";
+            if (now - turn.moved >= 2 * kBeat)
+                text += ", none ready for " + seconds(now - turn.moved);
+            write("beat", text);
+        }
+        return runs;
+    }
+    // No work is silent: while nothing else writes a line, say what is at work.
+    void beat()
+    {
+        const auto now = unix_now();
+        if (!shown || !owner || tell_loops(now) || still > 0 || now - spoke < kBeat)
+            return;
+        std::string text = "step \"" + (step_name.empty() ? "start" : step_name) + "\"";
+        if (step_total)
+            text += " " + std::to_string(step_done) + "/" + std::to_string(step_total);
+        text += " works";
+        std::size_t told = 0;
+        for (auto at = items.rbegin(); at != items.rend() && told < 3; ++at, ++told) // the innermost first
+            text += (told ? "; " : ": ") + at->second.kind + " \"" + at->second.name + "\" for " +
+                    seconds(now - at->second.at);
+        if (items.size() > told)
+            text += " and " + std::to_string(items.size() - told) + " more";
+        double used = cpu;
+        for (const auto &[number, child] : programs)
+            used += child.cpu;
+        text += ". " + std::to_string(1 + programs.size()) + (programs.empty() ? " process" : " processes");
+        text += ", " + number(std::max(0., used - beaten_cpu) / (now - beaten), 1) + " cores busy";
+        beaten = now;
+        beaten_cpu = used;
+        write("beat", text);
+    }
+    void end_step(double now)
+    {
+        if (!step_name.empty())
+            times["step"].add(std::max(0., now - step_at), step_name);
+    }
+    // The table of a job as text, the type that took the most time first, and as times.json.
+    void tell_times()
+    {
+        std::vector<const std::pair<const std::string, Times> *> kinds_of;
+        for (const auto &row : times)
+            kinds_of.push_back(&row);
+        if (kinds_of.empty())
+            return;
+        std::stable_sort(kinds_of.begin(), kinds_of.end(),
+                         [](const auto *a, const auto *b) { return a->second.sum > b->second.sum; });
+        rapidjson::StringBuffer text;
+        rapidjson::PrettyWriter<rapidjson::StringBuffer> w(text);
+        w.SetIndent(' ', 1);
+        const auto real = [&w](const char *key, double value, double steps) {
+            w.Key(key);
+            w.Double(rounded(value, steps));
+        };
+        w.StartObject();
+        for (const auto *entry : kinds_of)
+        {
+            const auto &[kind, all] = *entry;
+            const Summary s(all);
+            auto line = kind + ": " + std::to_string(all.count) + " in " + short_time(all.sum);
+            if (all.count == 1)
+                line += ", \"" + slow_name(all.slowest.front()) + "\"";
+            else
+                line += ", average " + short_time(s.average) + ", standard deviation " + short_time(s.deviation) + " (" +
+                        number(s.average > 0 ? 100 * s.deviation / s.average : 0, 0) + "%)";
+            write("time", line);
+            w.Key(kind.c_str());
+            w.StartObject();
+            w.Key("count");
+            w.Uint64(all.count);
+            real("total_seconds", all.sum, 1e3);
+            real("average_seconds", s.average, 1e4);
+            real("standard_deviation_seconds", s.deviation, 1e4);
+            real("standard_deviation_percent", s.average > 0 ? 100 * s.deviation / s.average : 0, 10);
+            w.Key("slowest");
+            w.StartArray();
+            for (const auto &row : all.slowest)
+            {
+                const auto name = slow_name(row);
+                if (const auto percent = rounded(s.percent(row.seconds), 10); all.count > 1 && percent > 0)
+                    write("time", "    " + short_time(row.seconds) + " \"" + name + "\": +" + number(percent, 0) +
+                                      "% from the average, +" + number(s.deviations(row.seconds), 1) +
+                                      " standard deviations");
+                w.StartObject();
+                w.Key("name");
+                w.String(name.data(), rapidjson::SizeType(name.size()));
+                real("seconds", row.seconds, 1e4);
+                real("percent_from_average", s.percent(row.seconds), 10);
+                real("deviations_from_average", s.deviations(row.seconds), 100);
+                w.EndObject();
+            }
+            w.EndArray();
+            w.EndObject();
+        }
+        w.EndObject();
+        std::ofstream file(folder / "times.json", std::ios::binary);
+        file.write(text.GetString(), std::streamsize(text.GetSize()));
+    }
+    // The owner of the log adds up the durations of the programs that work for its job (rut_job_log.py, _flush).
+    void hand_over_times()
+    {
+        if (times.empty())
+            return;
+        rapidjson::StringBuffer text;
+        rapidjson::Writer<rapidjson::StringBuffer> w(text);
+        w.StartObject();
+        for (const auto &[kind, all] : times)
+        {
+            w.Key(kind.c_str());
+            w.StartObject();
+            w.Key("count");
+            w.Uint64(all.count);
+            w.Key("sum");
+            w.Double(all.sum);
+            w.Key("squares");
+            w.Double(all.squares);
+            w.Key("slowest");
+            w.StartArray();
+            for (const auto &row : all.slowest)
+            {
+                w.StartArray();
+                w.Double(row.seconds);
+                w.String(slow_name(row).c_str());
+                w.EndArray();
+            }
+            w.EndArray();
+            w.EndObject();
+        }
+        w.EndObject();
+        text.Put('\n');
+        const HANDLE file = CreateFileW((folder / "times.part").c_str(), FILE_APPEND_DATA | SYNCHRONIZE,
+                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return;
+        DWORD wrote = 0;
+        WriteFile(file, text.GetString(), DWORD(text.GetSize()), &wrote, nullptr);
+        CloseHandle(file);
     }
     void look()
     {
@@ -646,7 +881,7 @@ struct Core
             for (const auto &[at, turn] : loops) // the outermost loop it runs
                 if (turn.item == key)
                 {
-                    count("done", std::min(turn.total, turn.at->load(std::memory_order_relaxed)));
+                    count("done", turn.ready ? turn.finished() : turn.begun());
                     count("total", turn.total);
                     break;
                 }
@@ -758,6 +993,8 @@ struct Core
         {
             const auto took = seconds(std::chrono::duration<double>(Clock::now() - clock).count());
             const char *end = stopped ? "cancelled" : reason.empty() ? "done" : "failed";
+            end_step(unix_now());
+            tell_times();
             if (stopped)
             {
                 reason.clear();
@@ -783,6 +1020,8 @@ struct Core
             items.clear();
             status(lock, end);
         }
+        else if (!owner)
+            hand_over_times();
         if (log != INVALID_HANDLE_VALUE)
             CloseHandle(log);
         log = INVALID_HANDLE_VALUE;
@@ -815,6 +1054,8 @@ struct Core
             ++kind.done;
             kind.seconds += took;
             kind.slowest = std::max(kind.slowest, took);
+            if (owner) // another owner reads it in the log
+                times[row.kind].add(took, row.name);
             write("done", label(row) + time + (problem ? " stopped by the user" : notes));
         }
         else
@@ -895,6 +1136,7 @@ Job::Job(std::string_view tool, std::string_view title, Stop stop)
         std::lock_guard lock(made->mutex);
         made->open();
         made->write("worker", "in " + made->title);
+        made->watcher = std::thread([job = made.get()] { job->watch(); });
     }
     else
     {
@@ -1012,6 +1254,8 @@ void step(std::string_view name, std::size_t total, std::size_t done)
     const bool begins = said != job.step_name || !done;
     if (begins)
     {
+        if (job.owner)
+            job.end_step(unix_now());
         job.step_name = said;
         job.step_at = unix_now();
     }
@@ -1052,8 +1296,65 @@ void error(std::string_view text)
 }
 void part(std::string_view name, double milliseconds)
 {
-    if (here.job)
-        info(std::string(name) + " took " + number(milliseconds / 1000, 2) + " s");
+    if (!here.job)
+        return;
+    info(std::string(name) + " took " + number(milliseconds / 1000, 2) + " s");
+    std::string of;
+    {
+        std::lock_guard lock(here.job->mutex);
+        const auto row = here.job->items.find(here.item);
+        of = row == here.job->items.end() ? here.job->step_name : row->second.name;
+    }
+    measured("part " + std::string(name), milliseconds / 1000, of);
+}
+void measured(std::string_view kind, double seconds, std::string_view name)
+{
+    Times one;
+    one.add(seconds, clean(plain_name(name)).substr(0, 200));
+    measured(kind, one);
+}
+void measured(std::string_view kind, const Times &times)
+{
+    if (!here.job || !times.count)
+        return;
+    std::lock_guard lock(here.job->mutex);
+    here.job->times[plain_name(kind)].merge(times);
+}
+std::string work_name(const std::source_location &where)
+{
+    // The last name outside brackets that is not a lambda: "auto __cdecl a::B::read_all::<lambda_1>::operator ()(int) const".
+    const std::string_view text = where.function_name();
+    std::string name, word;
+    int deep = 0;
+    for (const char c : text)
+    {
+        if (c == '<' || c == '(')
+        {
+            if (!deep++ && !word.empty() && word != "operator" && word != "lambda")
+                name = word;
+            if (c == '(' && !name.empty() && text.find("lambda") == text.npos)
+                break;
+            continue;
+        }
+        if (c == '>' || c == ')')
+        {
+            deep = std::max(0, deep - 1);
+            word.clear();
+            continue;
+        }
+        if (deep)
+            continue;
+        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_')
+            word += c;
+        else
+        {
+            if (c == ':' && !word.empty())
+                name = word;
+            word.clear();
+        }
+    }
+    std::replace(name.begin(), name.end(), '_', ' ');
+    return name.empty() ? "loop" : name;
 }
 void beat()
 {
@@ -1097,11 +1398,14 @@ std::string folder()
     return utf8(here.job->folder);
 }
 
-void Loop::begin(const std::atomic<std::size_t> &at, std::size_t total)
+void Loop::begin(const std::atomic<std::size_t> &at, std::size_t total, unsigned workers,
+                 std::function<std::size_t()> ready, const std::source_location &where)
 {
+    Core::Turn turn{&at, total, at.load(std::memory_order_relaxed), here.item, workers, std::move(ready), work_name(where)};
+    turn.moved = turn.said = unix_now();
     std::lock_guard lock(core->mutex);
     id = ++core->next;
-    core->loops[id] = {&at, total, at.load(std::memory_order_relaxed), here.item};
+    core->loops[id] = std::move(turn);
 }
 void Loop::end()
 {
@@ -1120,6 +1424,7 @@ Program::Program(unsigned long number, std::string_view command) : core(here.job
     else
         program = program.substr(0, program.find(' '));
     child.name = program.substr(program.find_last_of("\\/") + 1);
+    works_on = clean(plain_name(first_argument(command)));
     child.process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     child.moved = child.mark_at = unix_now();
     std::lock_guard lock(core->mutex);
@@ -1142,6 +1447,9 @@ Program::~Program()
                     (code == STILL_ACTIVE ? std::string(" goes on without this job")
                                           : " exit code " + std::to_string(code)),
                 false);
+    if (code != STILL_ACTIVE)
+        core->times["program " + found->second.name].add(
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(), works_on);
     if (found->second.process)
         CloseHandle(found->second.process);
     core->programs.erase(found);

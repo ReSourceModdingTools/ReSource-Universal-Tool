@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <source_location>
 #include <string>
 #include <utility>
 #include <vector>
@@ -58,12 +59,15 @@ unsigned map_available_cpus();
 // than a helper can be woken (measured per call site). Its callbacks may therefore run on other threads than the job
 // that made the call, like those of any other call. The helpers that such calls add count their scratch
 // (bytes_per_worker) together against memory_budget_bytes, because the loops of sibling jobs run at the same time.
+// The job log calls a loop by the function it stands in (where), counts its jobs and measures each of them.
 ParallelStats map_parallel_for(std::size_t jobs, const ParallelOptions &options,
-                               const std::function<void(std::size_t)> &job);
+                               const std::function<void(std::size_t)> &job,
+                               const std::source_location &where = std::source_location::current());
 // The same loop for jobs that may fail: it reports what a serial loop would. The exception of the lowest failing index
 // is rethrown, every job before that index has run, and jobs after it may be skipped.
 ParallelStats map_parallel_for_ordered(std::size_t jobs, const ParallelOptions &options,
-                                       const std::function<void(std::size_t)> &job);
+                                       const std::function<void(std::size_t)> &job,
+                                       const std::source_location &where = std::source_location::current());
 void merge_parallel_stats(ParallelStats &total, const ParallelStats &stage);
 // One measured part of a stage. cpu_ms is the CPU time of the whole process (every thread) in that time, so
 // cpu_ms / ms is the average number of busy cores. calls: how many runs of the part the entry sums.

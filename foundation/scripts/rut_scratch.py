@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from contextvars import copy_context
 from ctypes import wintypes
 from pathlib import Path
@@ -238,6 +239,38 @@ def replace(staged, destination, patience=30):
         return stat.S_ISDIR(info.st_mode) or not info.st_mode & stat.S_IWRITE
 
     _when_free(lambda: os.replace(staged, destination), staged, hopeless, patience)
+
+
+def hold(stream):
+    """Lock an open file until it is closed. The system also closes it when the program is stopped. False: another program holds it."""
+    stream.seek(0)
+    try:
+        if os.name == 'nt':
+            import msvcrt
+
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+@contextmanager
+def alone(path):
+    """Only 1 program at a time does what is inside; the others wait for it. What a program did before it was stopped stays."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stream = open(path, 'a+b')
+    except OSError:
+        yield  # A folder nobody can write in has nothing to share either.
+        return
+    with stream:
+        while not hold(stream):
+            time.sleep(0.05)
+        yield
 
 
 def make(prefix='rut-', parent=None):

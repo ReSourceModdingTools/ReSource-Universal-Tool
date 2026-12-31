@@ -281,7 +281,7 @@ std::string_view shown_word(std::string_view word)
     static constexpr std::pair<std::string_view, std::string_view> words[] = {
         {"start", "started"}, {"fail", "failed"},  {"warn", "warning"}, {"still", "stuck"},   {"moves", "goes on"},
         {"lost", "stopped"},  {"run", "runs"},     {"exit", "closed"},   {"worker", "helper"}, {"out", "output"},
-        {"info", "note"}};
+        {"info", "note"},     {"beat", "working"}, {"time", "times"}};
     for (const auto &[mark, shown] : words)
         if (word == mark)
             return shown;

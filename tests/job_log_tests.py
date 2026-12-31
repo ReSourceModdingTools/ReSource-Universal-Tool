@@ -3,6 +3,7 @@ Usage: python tests/job_log_tests.py"""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -371,7 +372,7 @@ class NativeJobs(unittest.TestCase):
         self.assertEqual(running.returncode, 0)
         self.assertTrue(seen and all(total == 64 for _, total in seen))
         rows = next(self.space.glob('logs/*/job.log')).read_text(encoding='utf-8').splitlines()
-        self.assertLess(len(rows), 10)
+        self.assertLess(len([x for x in rows if '\ttime\t' not in x]), 10)
         self.assertFalse([x for x in rows if '\tstill\t' in x])
 
     def test_job_the_user_stopped(self):
@@ -400,6 +401,41 @@ class NativeJobs(unittest.TestCase):
         (rows, _), = self.run_case('threads')
         self.assertIn('task "helper"', self.texts(rows, 'start'))
         self.assertNotIn('nobody hears this', '\n'.join(row[3] for row in rows))
+
+    def test_work_without_lines_is_told(self):
+        (rows, _), = self.run_case('beat')
+        said = self.texts(rows, 'beat')
+        self.assertTrue([x for x in said if re.match(r'run job log case: \d+ of \d+ ready, \d+ at work, .+ so far', x)], said)
+        self.assertTrue([x for x in said if x.startswith('step "Light" ') and 'works: bank "large" for ' in x], said)
+        self.assertFalse(self.texts(rows, 'still'))
+
+    def test_a_job_ends_with_its_times(self):
+        (rows, _), = self.run_case('times')
+        times = json.loads(next(self.space.glob('logs/*/times.json')).read_text(encoding='utf-8'))
+        self.assertEqual({kind: row['count'] for kind, row in times.items()},
+                         {'step': 2, 'texture': 4, 'run job log case': 20, 'hash': 1, 'program cmd.exe': 1})
+        reference = log.Times()
+        reference.add(1.0, 'x')
+        for row in times.values():
+            self.assertEqual(list(row), list(reference.summary()))
+            self.assertTrue(all(list(slow) == list(reference.summary()['slowest'][0]) for slow in row['slowest']))
+        self.assertEqual(times['texture']['slowest'][0]['name'], 'slow')
+        self.assertEqual(times['run job log case']['slowest'][0]['name'], 'number 7')
+        self.assertGreater(times['run job log case']['slowest'][0]['deviations_from_average'], 3)
+        self.assertEqual(times['program cmd.exe']['slowest'][0]['name'], 'level.bsp')
+        said = self.texts(rows, 'time')
+        self.assertTrue([x for x in said if x.startswith('texture: 4 in ') and 'standard deviation' in x], said)
+        self.assertTrue([x for x in said if '"slow": +' in x and 'standard deviations' in x], said)
+
+    def test_times_of_a_program_go_to_the_job_that_started_it(self):
+        folder = self.space / 'logs/20260101-000000-porting-1'
+        folder.mkdir(parents=True)
+        self.run_case('times', **{log.VARIABLE: str(folder)})
+        parts = [json.loads(line) for line in (folder / log.TIMES_PARTS).read_text(encoding='utf-8').splitlines()]
+        state = log.State()
+        for row in parts:
+            state.add_times(row)
+        self.assertEqual({kind: t.count for kind, t in state.times.items()}, {'run job log case': 20, 'hash': 1, 'program cmd.exe': 1})
 
     def test_program_of_another_job(self):
         folder = self.space / 'logs/20260101-000000-porting-1'

@@ -12,6 +12,10 @@
 // wherever it runs. A job inside another belongs to the outer one. A log is only kept for work that has an item, fails
 // or takes longer than 2 looks. In a program that a worker started the lines go to the log of that worker's job.
 // Loops of map_parallel_for report themselves by counter: nothing is written per pass.
+// While nothing else writes a line, the log says every few seconds what is at work and how many are ready. Everything is
+// measured: steps, items, passes of loops, parts and programs. A job ends with a table per type, also as times.json: how
+// many, average, standard deviation, and how far each of the slowest is above the average of its type.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <concepts>
@@ -19,12 +23,15 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
+#include <source_location>
 #include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace rsr::job_log
 {
@@ -89,6 +96,68 @@ void info(std::string_view text);
 void warn(std::string_view text);
 void error(std::string_view text);
 void part(std::string_view name, double milliseconds); // a measured part of the item that ended
+// The durations of 1 type of work: the numbers are of all, and the slowest ones are named.
+struct Times
+{
+    static constexpr std::size_t kSlowest = 5;
+    struct Slow
+    {
+        double seconds = 0;
+        std::string name;
+        std::size_t number = 0; // stands for the name of a pass of a loop
+    };
+    std::size_t count = 0;
+    double sum = 0, squares = 0;
+    std::vector<Slow> slowest; // in order, the slowest first
+    void add(double seconds, std::string_view name, std::size_t number = 0)
+    {
+        ++count;
+        sum += seconds;
+        squares += seconds * seconds;
+        rank(seconds, name, number);
+    }
+    void merge(const Times &other)
+    {
+        count += other.count;
+        sum += other.sum;
+        squares += other.squares;
+        for (const auto &row : other.slowest)
+            rank(row.seconds, row.name, row.number);
+    }
+
+  private:
+    void rank(double seconds, std::string_view name, std::size_t number)
+    {
+        if (slowest.size() == kSlowest && seconds <= slowest.back().seconds)
+            return;
+        if (slowest.size() == kSlowest)
+            slowest.pop_back();
+        const auto at = std::find_if(slowest.begin(), slowest.end(), [&](const Slow &s) { return s.seconds < seconds; });
+        slowest.insert(at, {seconds, std::string(name), number});
+    }
+};
+// A duration for the table of the job.
+void measured(std::string_view kind, double seconds, std::string_view name = {});
+void measured(std::string_view kind, const Times &times);
+// Measures the part of a step or item that this object lives for.
+class Timed
+{
+  public:
+    Timed(std::string_view kind, std::string_view name = {}) : kind(kind), name(name) {}
+    ~Timed()
+    {
+        if (here.job)
+            measured(kind, std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(), name);
+    }
+    Timed(const Timed &) = delete;
+    Timed &operator=(const Timed &) = delete;
+
+  private:
+    std::string kind, name;
+    std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
+};
+// The function that a place in the code belongs to, in words: what a loop there does.
+std::string work_name(const std::source_location &where);
 void beat();                                           // something finished that uses no CPU time here, such as GPU work
 std::string folder();                                  // of the job this thread works for
 // Work that is done once for everybody, such as the index of the game files, is a job of its own. It hands out its
@@ -148,10 +217,14 @@ template <class F> auto carried(F f)
 class Loop
 {
   public:
-    Loop(const std::atomic<std::size_t> &at, std::size_t total) : core(here.job)
+    // at: passes that began. workers: threads that may take passes, 0 when that is not known. ready: how many are done,
+    // where the counter runs ahead of that; the log asks for it as long as this object lives.
+    Loop(const std::atomic<std::size_t> &at, std::size_t total, unsigned workers = 0,
+         std::function<std::size_t()> ready = {}, const std::source_location &where = std::source_location::current())
+        : core(here.job)
     {
         if (core)
-            begin(at, total);
+            begin(at, total, workers, std::move(ready), where);
     }
     ~Loop()
     {
@@ -162,7 +235,8 @@ class Loop
     Loop &operator=(const Loop &) = delete;
 
   private:
-    void begin(const std::atomic<std::size_t> &at, std::size_t total);
+    void begin(const std::atomic<std::size_t> &at, std::size_t total, unsigned workers,
+               std::function<std::size_t()> ready, const std::source_location &where);
     void end();
     Core *core;
     std::uint64_t id = 0;
@@ -181,6 +255,8 @@ class Program
     Core *core;
     unsigned long pid;
     long result = -1;
+    std::string works_on; // the first file or name in the command
+    std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
 };
 template <class F> decltype(auto) item(std::string_view kind, std::string_view name, F &&work, bool counted = true)
 {

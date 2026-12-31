@@ -7,6 +7,8 @@ files is assumed. Nothing here raises for missing, locked or damaged game data: 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
 import hashlib
@@ -14,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 
 import rut_paths
 import rut_scratch
@@ -206,12 +209,44 @@ def _folder_current(path, mtime):
         return False
 
 
+def _folders_current(folders):
+    """Whether every folder still has its time. Windows answers many threads at once, and an install has thousands."""
+    from universal_resources import pool_workers
+
+    count = max(1, pool_workers(None, len(folders), worker_mib=1))
+    with ThreadPoolExecutor(count) as pool:
+        return all(pool.map(lambda at: all(_folder_current(*item) for item in folders[at::count]), range(count)))
+
+
+_looked = ContextVar('looked', default=None)
+
+
+@contextmanager
+def one_look():
+    """The searches inside belong to 1 request: each folder tree is checked for changes once for all of them."""
+    token = _looked.set({})
+    try:
+        yield
+    finally:
+        _looked.reset(token)
+
+
 def _index(root, progress):
+    """_find_index, once for each root of a request (see one_look)."""
+    seen, key = _looked.get(), os.path.normcase(root)
+    if seen is None:
+        return _find_index(root, progress)
+    if key not in seen:
+        seen[key] = _find_index(root, progress)
+    return seen[key]
+
+
+def _find_index(root, progress):
     """What the root holds: loose language files with their language, directory VPKs and RPAKs. Remembered until a
     folder of the tree changes."""
     store = _cache_folder() / f'index-{_version()}-{_digest(os.path.normcase(root))}.json'
     known = _load_json(store)
-    if known and all(_folder_current(*item) for item in known['folders'].items()):
+    if known and _folders_current(list(known['folders'].items())):
         # Files that could not be read are looked at again: they may be free or repaired by now.
         out, files = known, list(known['problems'])
         out['problems'] = {}
@@ -341,7 +376,30 @@ def _rpak_text(packages, folder_of, progress):
 def _package_text(packages, reader, progress):
     """{cached file: language} of every package, reading only packages whose state is new."""
     store = _cache_folder() / f'packages-{_version()}.json'
-    known, out, pending, states, problems = _load_json(store), {}, [], {}, []
+    out, problems, pending, states = _known_text(packages, _load_json(store))
+    if pending:
+        # Workers that start together miss the same packages: 1 of them reads, the others take what it found.
+        failures, asked = store.with_name('failed-' + store.name), time.time()
+        with rut_scratch.alone(store.with_suffix('.lock')):
+            out, problems, pending, states = _known_text(packages, _load_json(store))
+            failed = _load_json(failures)
+            for package in [p for p in pending if p in failed]:
+                state, line, tried = failed[package]
+                if state == states[package] and tried > asked:  # tried while this one waited
+                    problems.append(line)
+                    pending.remove(package)
+            if pending:
+                known = _read_text(pending, states, store, reader, progress, out, problems)
+                lines = {line.split(': ', 1)[0]: line for line in problems}
+                now = {p: [states[p], lines[p], time.time()] for p in pending if known.get(p, [None])[0] != states[p] and p in lines}
+                if now or failed:
+                    _save_json(failures, now)
+    return out, problems
+
+
+def _known_text(packages, known):
+    """({cached file: language}, problems, packages to read, their states)."""
+    out, problems, pending, states = {}, [], [], {}
     for package in packages:
         try:
             states[package] = _state(package)
@@ -353,17 +411,20 @@ def _package_text(packages, reader, progress):
             out.update(old[1])
         else:
             pending.append(package)
-    if pending:
-        folder_of = lambda package: _cache_folder() / _digest(package, *states[package])  # noqa: E731
-        found, failed = reader(pending, folder_of, progress)
-        problems += failed
-        known = _load_json(store)
-        for package, (kept, whole) in found.items():
-            out.update(kept)
-            if whole:
-                known[package] = [states[package], kept]
-        _save_json(store, known)
-    return out, problems
+    return out, problems, pending, states
+
+
+def _read_text(pending, states, store, reader, progress, out, problems):
+    folder_of = lambda package: _cache_folder() / _digest(package, *states[package])  # noqa: E731
+    found, failed = reader(pending, folder_of, progress)
+    problems += failed
+    known = _load_json(store)
+    for package, (kept, whole) in found.items():
+        out.update(kept)
+        if whole:
+            known[package] = [states[package], kept]
+    _save_json(store, known)
+    return known
 
 
 def _pending(packages):

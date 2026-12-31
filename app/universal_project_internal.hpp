@@ -24,6 +24,8 @@ struct ReEngineerUi
     bool expanded = false, taggedOnly = false, shownTagged = false, decompiledOnly = false, heroOpen = true,
          logOpen = false, allowRuntime = false, allowProbes = false, manual = false, focusSearch = false,
          testRunning = false;
+    std::shared_ptr<State::JobRun> captureRun; // turns captureFolder into a page
+    std::string captureFolder;
     char query[256] = {};
     double sampleTime = -1;
     float sampleFraction = 0;

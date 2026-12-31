@@ -1567,6 +1567,41 @@ void ueng_live_row(State &s, ReEngineerUi &v)
     }
 }
 /* Row 2: the active tool's fields (design 4.3). */
+/* The page a capture was turned into: the newer one, a processor capture and a graphics capture name it differently. */
+fs::path ueng_capture_page(const fs::path &folder)
+{
+    fs::path best;
+    fs::file_time_type newest;
+    for (const char *name : {"report.html", "rut-report.html"})
+    {
+        std::error_code ec;
+        const auto time = fs::last_write_time(folder / name, ec);
+        if (!ec && (best.empty() || time > newest))
+        {
+            best = folder / name;
+            newest = time;
+        }
+    }
+    return best;
+}
+void ueng_read_capture(State &s, ReEngineerUi &v)
+{
+    const auto folder = pick(true);
+    if (folder.empty())
+        return;
+    v.captureFolder = folder;
+    v.captureRun = enqueue(s, {"runtime-diagnostics", "report", folder});
+}
+/* Opens the page once the report job is done; what failed is in the job log. */
+void ueng_capture_poll(ReEngineerUi &v)
+{
+    if (!v.captureRun || v.captureRun->state != State::JobRun::Finished)
+        return;
+    const bool done = v.captureRun->code == 0;
+    v.captureRun.reset();
+    if (const auto page = done ? ueng_capture_page(path_utf8(v.captureFolder)) : fs::path(); !page.empty())
+        ShellExecuteW(nullptr, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
 void ueng_tool_row(State &s, ReEngineerUi &v, bool busy)
 {
     const auto &m = pui::met();
@@ -2138,6 +2173,7 @@ void ueng_tutorial(State &s, ReEngineerUi &v)
 void native_analysis_workspace_ui(State &s)
 {
     auto &v = reengineer_ui();
+    ueng_capture_poll(v);
     const auto &m = pui::met();
     const auto &t = pui::tok();
     auto &input = s.values["native/input"];
@@ -2276,6 +2312,18 @@ void native_analysis_workspace_ui(State &s)
             v.tool = 6;
         if (ImGui::MenuItem("Match capture", "R", v.tool == 7))
             v.tool = 7;
+        ImGui::Separator();
+        if (ImGui::MenuItem("Read a capture...", nullptr, false, !v.captureRun))
+            ueng_read_capture(s, v);
+        rsr::ui::item_tooltip("Choose the folder of a capture made with ReSource Graphics Debug or ReSource CPU Debug. "
+                              "Its report is saved there and opens in your web browser.");
+        RSR_TUT_TARGET("reengineer.menu.capture");
+        if (ImGui::MenuItem("Export the SDK pak repair..."))
+            if (const auto sdk = pick(true); !sdk.empty())
+                if (const auto out = pick(false, true); !out.empty())
+                    enqueue(s, {"runtime-diagnostics", "sdk-accessor", "--sdk-source", sdk, "--output", out});
+        rsr::ui::item_tooltip("Choose the source folder of the SDK, then where to save. RUT writes a repaired copy of "
+                              "pakparse.cpp for the raised asset limit. The SDK itself is not changed.");
         ImGui::Separator();
         if (ImGui::MenuItem("Allow launch or attach", nullptr, v.allowRuntime))
         {

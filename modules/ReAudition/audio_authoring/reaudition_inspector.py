@@ -132,7 +132,7 @@ class PropertyInspector:
         if changed:
             self.notebook.select(self.waveform_page)
             if kind in ('source', 'event', 'play'):
-                self.owner.preview_waveform.clear(f'Waveform — {name}' if name else 'Waveform')
+                self.owner.preview_waveform.clear(f'Waveform: {name}' if name else 'Waveform')
             if self.category.get() != "RTPC":
                 self.category.set("General")
             self.query.set("")
@@ -550,7 +550,7 @@ class PropertyInspector:
             for label, curve in (
                 ("Distance Gain Curve", "Distance gain (dB)"),
                 ("Distance Low-pass Curve", "Distance low-pass (Hz)"),
-                ("Distance Spread Curve", "Distance spread (0–1)"),
+                ("Distance Spread Curve", "Distance spread (0 to 1)"),
             ):
                 self.button(attenuation, label, lambda curve=curve: self.open_curve(curve, self.context[2]))
             occlusion = self.section("Positioning", "Occlusion")

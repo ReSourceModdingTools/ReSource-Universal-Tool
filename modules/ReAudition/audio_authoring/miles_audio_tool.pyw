@@ -103,7 +103,7 @@ COLORS = dict(
 CURVE_FIELDS = {
     "Distance gain (dB)": ("spatial", "distance_gain_db", [[0, 0], [512, -24]]),
     "Distance low-pass (Hz)": ("spatial", "distance_lowpass_hz", [[0, 20000], [512, 1000]]),
-    "Distance spread (0–1)": ("spatial", "distance_spread", [[0, 1], [512, 0]]),
+    "Distance spread (0 to 1)": ("spatial", "distance_spread", [[0, 1], [512, 0]]),
     "Action gain (dB)": ("rtpc", "gain_db", [[0, 0], [100, -12]]),
     "Action pitch (semitones)": ("rtpc", "pitch_st", [[0, 0], [100, 12]]),
     "Main route gain (dB)": (None, "route_gain_rtpc", [[0, 0], [100, -12]]),
@@ -852,6 +852,9 @@ class AuthoringTool:
         self.recent_projects = RecentProjects()
         self.workspace_layout_file = self.recent_projects.path.with_name("workspace-layout.json")
         self.workspace_layout = self.read_workspace_layout()
+        # One setting for every view that lists events, kept in the workspace layout.
+        self.hide_silent_events = tk.BooleanVar(value=self.workspace_layout.get("hide_silent_events") is True)
+        self.hide_silent_events.trace_add("write", self.hide_silent_changed)
         self.audio_preview_settings = PreviewAudioSettings(self)
         self.workspace_dividers = self.workspace_layout.get("dividers")
         if not isinstance(self.workspace_dividers, dict):
@@ -1895,7 +1898,7 @@ class AuthoringTool:
         self.preview_stock_source = stock
         pcm = cached.pcm if isinstance(cached, BankClip) else cached
         if pcm is None or self.preview_waveform.pcm is not pcm:
-            self.preview_waveform.clear(f"Waveform — {name}")
+            self.preview_waveform.clear(f"Waveform: {name}")
         self.preview_waveform.name = name
         self.pending_source_cache_key = cache_key
         self.preview_name = name
@@ -2018,7 +2021,7 @@ class AuthoringTool:
                 start, end = region
                 self.preview_progress.configure(value=min(100, max(0, 100 * (position - start) / (end - start))))
                 trim = self.source_waveform.preview_trim
-                self.preview_clock.set(f"Loop {start+trim:.2f}–{end+trim:.2f} s")
+                self.preview_clock.set(f"Loop {start+trim:.2f} to {end+trim:.2f} s")
                 self.source_waveform.update_cursor(position + trim)
                 self.update_transport_peak(self.preview_output.meter_peaks(position))
                 self.preview_tick = self.window.after(15, self.poll_preview)
@@ -2413,7 +2416,7 @@ class AuthoringTool:
         prior = getattr(self, 'inspector_event_source_job', None)
         if prior:
             prior.cancel()
-        waveform.clear(f'Preparing full waveform — {name}')
+        waveform.clear(f'Preparing full waveform: {name}')
         waveform.name, waveform.preparing = name, True
         waveform.draw()
         generation = waveform.generation
@@ -2441,7 +2444,7 @@ class AuthoringTool:
                     self.remember_stock_source(source_key, clip)
                     position = waveform.position
                     waveform.show_pcm(name, clip.pcm, clip.peaks)
-                    waveform.title.set(f'Source waveform — {name}')
+                    waveform.title.set(f'Source waveform: {name}')
                     waveform.follow(
                         position,
                         playing=self.preview_name == name and self.native_preview_state == 'playing',
@@ -2466,11 +2469,11 @@ class AuthoringTool:
                     )
                     return
                 if progress and progress.get('seconds'):
-                    waveform.title.set(f'Preparing native waveform — {progress["seconds"]:.1f} s rendered')
+                    waveform.title.set(f'Preparing waveform: {progress["seconds"]:.1f} s rendered')
             except Exception as error:
                 self.inspector_event_waveform_key = None
                 waveform.preparing = False
-                waveform.title.set(f'Waveform unavailable — {name}')
+                waveform.title.set(f'Waveform unavailable: {name}')
                 self.status.set(str(error))
                 waveform.draw()
                 return
@@ -2493,7 +2496,7 @@ class AuthoringTool:
         pending_event = getattr(self, 'inspector_event_source_job', None)
         if pending_event:
             pending_event.cancel()
-        waveform.clear(f'Preparing waveform — {descriptor.name}')
+        waveform.clear(f'Preparing waveform: {descriptor.name}')
         waveform.name = descriptor.name
         cached = self.stock_source_cache.get(key)
         if cached is not None:
@@ -2526,7 +2529,7 @@ class AuthoringTool:
             except Exception as error:
                 self.inspector_waveform_key = None
                 waveform.preparing = False
-                waveform.title.set(f'Waveform unavailable — {descriptor.name}')
+                waveform.title.set(f'Waveform unavailable: {descriptor.name}')
                 waveform.draw()
                 self.status.set(str(error))
 
@@ -2691,7 +2694,7 @@ class AuthoringTool:
         self.preview_name = name
         self.preview_initial_seek = self.preview_waveform.queued_offset if self.preview_waveform.name == name else 0
         if self.preview_waveform.name != name:
-            self.preview_waveform.clear(f'Waveform — {name}')
+            self.preview_waveform.clear(f'Waveform: {name}')
         self.preview_waveform.name = name
         request["trim_db"] = self.preview_volume.get()
         self.preview_event_request = request
@@ -2775,7 +2778,7 @@ class AuthoringTool:
             return
         waveform = self.preview_waveform
         waveform.name = self.preview_name
-        waveform.title.set(f'Waveform — {self.preview_name}')
+        waveform.title.set(f'Waveform: {self.preview_name}')
         waveform.update_mix(message)
         seconds = message.get('played_frames', message['rendered_frames']) / rate
         waveform.follow(seconds, playing=self.native_preview_state == 'playing', reset=reset)
@@ -2833,11 +2836,11 @@ class AuthoringTool:
             if peak:
                 dbfs = 20 * math.log10(peak)
                 signal = "Very low mix" if dbfs < -80 else "Peak"
-                status = f"Running {self.preview_name}  |  {signal} {dbfs:.1f} dBFS"
+                status = f"Running {self.preview_name}   {signal} {dbfs:.1f} dBFS"
             elif frames >= rate // 2:
-                status = f"{self.preview_name}  |  No mix signal yet"
+                status = f"{self.preview_name}   No mix signal yet"
             else:
-                status = f"{self.preview_name}  |  Waiting for audio…"
+                status = f"{self.preview_name}   Waiting for audio…"
             self.stock_browser.playback.set(status)
 
     def draw_stock_timeline(self, *, complete=False, interpolate=False):
@@ -2956,7 +2959,7 @@ class AuthoringTool:
                                         if peak > 0
                                         else ("No mix signal measured" if frames else "No audio frames measured")
                                     )
-                                    self.stock_browser.playback.set(f"{label}  |  {level}")
+                                    self.stock_browser.playback.set(f"{label}   {level}")
                                 if message.get("complete"):
                                     message["waveform"] = waveform_points
                                     self.update_stock_preview_status(message)
@@ -3358,7 +3361,7 @@ class AuthoringTool:
     def attenuation_menu(self, parent):
         menu = self.menu(parent)
         menu.add_command(label="Set Distance Falloff…", command=self.distance_falloff)
-        for label in ("Distance gain (dB)", "Distance low-pass (Hz)", "Distance spread (0–1)"):
+        for label in ("Distance gain (dB)", "Distance low-pass (Hz)", "Distance spread (0 to 1)"):
             menu.add_command(label=label, command=lambda label=label: self.show_play_curve(label))
         return menu
 
@@ -3795,7 +3798,7 @@ class AuthoringTool:
                 raise ValueError("Distance is driven by the emitter position. Choose a gain or pitch RTPC output.")
             points = deepcopy(self.pending_points or CURVE_FIELDS[self.curve_target.get()][2])
             if any(not 0 <= point[0] <= 100 for point in points):
-                raise ValueError("A game input uses a 0–100 curve. Edit the input points or load the example first.")
+                raise ValueError("A game input uses a 0 to 100 curve. Edit the input points or load the example first.")
             current = self.project_controls["game_bindings"].get(self.active_event, {})
             labels = {label: key for key, label in GAME_INPUT_LABELS.items()}
             fields = [
@@ -4322,7 +4325,7 @@ class AuthoringTool:
                 routing = {
                     "seek": f"{row.get('time_ms', 0)} ms",
                     "stop": f"Fade {row.get('fade_ms', 0)} ms",
-                    "loop_range": f"{row.get('start_ms', 0)}–{row.get('end_ms', 0)} ms ({row.get('plays', 1)} plays)",
+                    "loop_range": f"{row.get('start_ms', 0)} to {row.get('end_ms', 0)} ms ({row.get('plays', 1)} plays)",
                     "set_controller": f"Value {row.get('value', 0)}",
                 }.get(opcode, "")
             self.action_table.insert("", "end", iid=str(i), values=(i, kind, sources, routing))
@@ -6781,8 +6784,20 @@ class AuthoringTool:
                     if self.stock_browser
                     else self.workspace_layout.get("stock_preview_on_click", True)
                 ),
+                "stock_normalize_preview": (
+                    self.stock_browser.normalize_preview.get()
+                    if self.stock_browser
+                    else self.workspace_layout.get("stock_normalize_preview", True)
+                ),
+                "hide_silent_events": self.hide_silent_events.get(),
             },
         )
+
+    def hide_silent_changed(self, *_):
+        for view, refresh in ((self.stock_browser, "filter"), (getattr(self, "hierarchy_view", None), "render")):
+            if view is not None and view.window.winfo_exists():
+                getattr(view, refresh)()
+        self.save_workspace_layout()
 
     def show_docked_mixer(self, page):
         self.show_authoring()

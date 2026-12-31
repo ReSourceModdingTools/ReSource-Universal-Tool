@@ -340,6 +340,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Command catalog generation failed.' }
 if ($SelfTest) {
     & python -B (Join-Path $PSScriptRoot 'tests/dialog_calls_tests.py')
     if ($LASTEXITCODE -ne 0) { throw 'A Windows dialog is opened outside foundation/dialogs.hpp.' }
+    & python -B (Join-Path $PSScriptRoot 'tests/package_edit_tests.py') (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'Changing a finished package failed its test.' }
     $studioReceipt = Join-Path $buildDirectory 'remdl-gui-self-test.txt'
     $studio = Start-Process (Join-Path $projectDirectory 'modules/ReMDL/studio/bin/remdl-gui.exe') -ArgumentList '--self-test', "`"$studioReceipt`"" -Wait -PassThru
     if (Test-Path -LiteralPath $studioReceipt) { Get-Content -LiteralPath $studioReceipt; Remove-Item -LiteralPath $studioReceipt }

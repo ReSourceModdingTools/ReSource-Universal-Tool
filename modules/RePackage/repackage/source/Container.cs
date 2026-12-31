@@ -14,9 +14,12 @@ public sealed class PakBuilder
     private const uint SupportedPageFlags = 0xE3;
     private static readonly UTF8Encoding PathEncoding = new(false, true);
 
+    // Data that already lies in a starpak: the path as packages write it, and the offset in it.
+    internal readonly record struct StreamPlace(string Reference, long Offset);
     private sealed record Page(byte[] Data, uint Flags, uint Alignment);
     private sealed record Asset(ulong Guid, string Type, uint Version, PakPtr Header,
-        uint HeaderSize, PakPtr? Cpu, byte[]? Stream, byte[]? OptionalStream, int FirstPage, int PageEnd);
+        uint HeaderSize, PakPtr? Cpu, byte[]? Stream, byte[]? OptionalStream, int FirstPage, int PageEnd,
+        StreamPlace? StreamAt = null, StreamPlace? OptionalStreamAt = null);
     private sealed record Segment(uint Flags, uint Alignment, long Size);
     private sealed class DiskPage(int segment)
     {
@@ -100,6 +103,14 @@ public sealed class PakBuilder
         assetIndices.Add(guid, assets.Count);
         assets.Add(new Asset(guid, type, version, header, headerSize, cpu, stream, optionalStream,
             firstPage, pages.Count));
+    }
+
+    // The latest asset streams data that is in a starpak already. Nothing is copied.
+    internal void StreamFrom(StreamPlace? stream, StreamPlace? optionalStream)
+    {
+        if (Version == 7 && optionalStream is not null)
+            throw new InvalidDataException("RPak version 7 does not support optional streaming payloads.");
+        assets[^1] = assets[^1] with { StreamAt = stream, OptionalStreamAt = optionalStream };
     }
 
     public void Relocate(PakPtr location, PakPtr target)
@@ -415,6 +426,20 @@ public sealed class PakBuilder
         if (otherTarget is not null)
             outputNames.Add(ArchiveName(otherTarget.Reference));
 
+        for (int i = 0; i < assets.Count; i++)
+        {
+            if ((optional ? assets[i].OptionalStreamAt : assets[i].StreamAt) is not StreamPlace place)
+                continue;
+            if (!archiveSlots.TryGetValue(place.Reference, out int slot))
+            {
+                if ((slot = archivePaths.Count) == maximumPaths)
+                    throw new InvalidDataException($"A version {Version} package can name at most {maximumPaths} starpaks of a kind.");
+                archiveSlots.Add(place.Reference, slot);
+                archivePaths.Add(place.Reference);
+            }
+            offsets[i] = place.Offset | (uint)slot;
+        }
+
         int localSlot = -1;
         for (int i = 0; i < assets.Count; i++)
         {
@@ -456,7 +481,7 @@ public sealed class PakBuilder
         return new StreamPlan(target is null || localSlot < 0 ? null : target with { Slot = localSlot }, archivePaths, offsets);
     }
 
-    private static (byte[] Mandatory, byte[] Optional) BuildStreamPaths(IReadOnlyList<string> mandatoryPaths,
+    internal static (byte[] Mandatory, byte[] Optional) BuildStreamPaths(IReadOnlyList<string> mandatoryPaths,
         IReadOnlyList<string> optionalPaths)
     {
         byte[] mandatory = mandatoryPaths.Count == 0 ? [] : PathEncoding.GetBytes(string.Join('\0', mandatoryPaths) + '\0');

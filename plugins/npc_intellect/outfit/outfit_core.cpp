@@ -421,8 +421,6 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                 BodyRow row;
                 read_id(part, place, ids, row.id, report);
                 row.models = words_of(entry, part, "models");
-                if (row.models.empty())
-                    report.errors.push_back(place + ".models needs a part of the name of a model");
                 row.skins = words_of(entry, part, "skins");
                 part.words("role", row.role);
                 if (std::find(roles.begin(), roles.end(), row.role) == roles.end())
@@ -433,14 +431,30 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                 if (const Json* const joins = part.nested("joins"))
                 {
                     SettingsSection given(joins, place + ".joins", report);
-                    given.words("type", row.type);
+                    if (given.nested("type"))
+                        given.words("type", row.type);
+                    row.names = words_of(*joins, given, "models");
                     row.beside = words_of(*joins, given, "beside");
                     given.number("share", row.share);
                     if (given.nested("replaces"))
                         given.toggle("replaces", row.replaces);
-                    if (row.type.empty() || row.beside.empty() || !(row.share >= 0))
-                        report.errors.push_back(place + ".joins needs a type of NPC, beside whom and a share from 0 up");
+                    if (given.nested("experience"))
+                    {
+                        std::string id;
+                        given.words("experience", id);
+                        const auto step = std::find_if(next.experience.begin(), next.experience.end(),
+                                                       [&](const ExperienceRow& one) { return one.id == id; });
+                        if (step == next.experience.end())
+                            report.errors.push_back(place + ".joins: there is no experience " + id);
+                        else
+                            row.from = step->from;
+                    }
+                    if (row.type.empty() == row.names.empty() || row.beside.empty() || !(row.share >= 0))
+                        report.errors.push_back(place + ".joins needs a type of NPC or models, beside whom and a share "
+                                                        "from 0 up");
                 }
+                if (row.models.empty() && !row.joins())
+                    report.errors.push_back(place + " needs models, a part of the name of a model, or joins");
                 next.bodies.push_back(std::move(row));
             });
         if (const Json* const row = file.nested("cloak"))
@@ -510,48 +524,67 @@ bool names_part_of(const std::vector<std::string>& parts, std::string_view model
                        [&](const std::string& part) { return model.find(part) != std::string_view::npos; });
 }
 
+// 1 of the skins of each body, by chance, then the others.
+std::vector<std::string> shuffled(std::vector<std::string> skins, Random& chance)
+{
+    std::vector<std::string> out;
+    while (!skins.empty())
+    {
+        const auto at = skins.begin() + static_cast<std::ptrdiff_t>(std::min(
+                                            chance.real() * static_cast<double>(skins.size()),
+                                            static_cast<double>(skins.size() - 1)));
+        out.push_back(*at);
+        skins.erase(at);
+    }
+    return out;
+}
+
 // Those he can get instead of his own, by chance. One the level lacks leaves its share to the others, so all are named
 // that come before he keeps his own. With one that replaces it he keeps his own only when the level lacks them all.
+// The bodies of the highest seniority he has reached come first, then those from lower on. When the level lacks all of
+// these too, he gets one he has not reached yet.
 std::vector<OtherBody> draw_bodies(const std::vector<BodyRow>& rows, const Recruit& recruit, std::string_view role,
-                                   Random& chance)
+                                   double seniority, Random& chance)
 {
-    std::vector<const BodyRow*> open;
-    double total = 0;
-    bool keeps = true;
+    std::map<double, std::vector<const BodyRow*>> steps;
     for (const BodyRow& row : rows)
-        if (!row.type.empty() && row.share > 0 && row.role == role && names_part_of(row.beside, recruit.model))
-        {
-            open.push_back(&row);
-            total += row.share;
-            keeps = keeps && !row.replaces;
-        }
-    if (keeps)
-        total += 1; // his own
+        if (row.joins() && row.share > 0 && row.role == role && names_part_of(row.beside, recruit.model))
+            steps[row.from].push_back(&row);
+    const auto above = steps.upper_bound(seniority);
+    std::vector<std::vector<const BodyRow*>> order;
+    for (auto step = above; step != steps.begin();)
+        order.push_back((--step)->second);
+    // Who has reached none has his own look, which is that of the step below them all.
+    if (order.empty())
+        return {};
+    for (auto step = above; step != steps.end(); ++step)
+        order.push_back(step->second);
+
     std::vector<OtherBody> out;
-    while (!open.empty())
+    for (std::vector<const BodyRow*>& open : order)
     {
-        double left = chance.real() * total;
-        auto next = std::find_if(open.begin(), open.end(), [&](const BodyRow* row) {
-            const bool his = left < row->share;
-            left -= row->share;
-            return his;
-        });
-        if (next == open.end() && keeps)
-            break;
-        if (next == open.end())
-            --next; // rounding
-        OtherBody one{*next, {}};
-        for (std::vector<std::string> skins = (*next)->skins; !skins.empty();)
+        const bool keeps = std::none_of(open.begin(), open.end(), [](const BodyRow* row) { return row->replaces; });
+        double total = keeps ? 1 : 0; // his own
+        for (const BodyRow* const row : open)
+            total += row->share;
+        while (!open.empty())
         {
-            const auto at = skins.begin() + static_cast<std::ptrdiff_t>(
-                                                std::min(chance.real() * static_cast<double>(skins.size()),
-                                                         static_cast<double>(skins.size() - 1)));
-            one.skins.push_back(*at);
-            skins.erase(at);
+            double left = chance.real() * total;
+            auto next = std::find_if(open.begin(), open.end(), [&](const BodyRow* row) {
+                const bool his = left < row->share;
+                left -= row->share;
+                return his;
+            });
+            if (next == open.end() && keeps)
+                return out;
+            if (next == open.end())
+                --next; // rounding
+            out.push_back({*next, shuffled((*next)->skins, chance)});
+            total -= (*next)->share;
+            open.erase(next);
         }
-        out.push_back(std::move(one));
-        total -= (*next)->share;
-        open.erase(next);
+        if (keeps)
+            return out;
     }
     return out;
 }
@@ -670,7 +703,13 @@ bool OutfitBook::set_skin_share(std::string_view id, std::string_view name, doub
 bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chance, Outfit& out, Appearance& look,
                       std::string_view role)
 {
-    if (role.empty() && recruit.body)
+    // A body that can give way names only a role that is open to his rank: whoever leads is no machine gunner.
+    const bool stays = recruit.body && (!recruit.body->gives_way || recruit.keeps_body);
+    const bool named = !role.empty() || stays;
+    if (role.empty() && recruit.body &&
+        (stays || std::any_of(settings_.roles.begin(), settings_.roles.end(), [&](const RoleRow& row) {
+             return row.id == recruit.body->role && recruit.rank >= row.rank_low && recruit.rank <= row.rank_high;
+         })))
         role = recruit.body->role;
     Man& man = men_[recruit.who];
     // Another role takes nothing off his back.
@@ -678,6 +717,8 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
     const std::vector<std::string> what_for = man.second_purposes;
     man = {};
     man.squad = recruit.squad;
+    man.named = named;
+    man.rank = recruit.rank;
     if (recruit.body)
         man.abilities = recruit.body->abilities;
 
@@ -766,13 +807,13 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
 
     look = {};
     look.immune = row.immune;
-    if (!recruit.body || (recruit.body->gives_way && !recruit.keeps_body))
-        look.bodies = draw_bodies(settings_.bodies, recruit, row.id, chance);
+    if (!recruit.keeps_body && !stays)
+        look.bodies = draw_bodies(settings_.bodies, recruit, row.id, outfit.seniority, chance);
     for (const LookRow& one : settings_.looks)
     {
         if (!one.roles.empty() && std::find(one.roles.begin(), one.roles.end(), row.id) == one.roles.end())
             continue;
-        if (!recruit.body)
+        if (!recruit.body && !recruit.keeps_body)
             look.swap.insert(look.swap.end(), one.swap.begin(), one.swap.end());
         for (const std::string& group : one.bodygroups)
             look.bodygroups.emplace_back(group, chance.real());
@@ -828,6 +869,15 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
 bool OutfitBook::decided(Handle who) const
 {
     return men_.contains(who);
+}
+
+bool OutfitBook::outranks(Handle who, double rank) const
+{
+    const auto man = men_.find(who);
+    return man != men_.end() && man->second.dressed && !man->second.named && man->second.rank != rank &&
+           std::any_of(settings_.roles.begin(), settings_.roles.end(), [&](const RoleRow& row) {
+               return row.id == man->second.outfit.role && (rank < row.rank_low || rank > row.rank_high);
+           });
 }
 
 void OutfitBook::has_body(Handle who, const BodyRow& row)

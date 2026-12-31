@@ -36,7 +36,7 @@ from import_animated_spline_vmt import (
     save_animated_project,
 )
 from import_animated_billboard_vmt import ANIMATED_BILLBOARD_ROUTES, animated_billboard_route
-from import_basic_vmt import BASIC_VMT_ROUTES, basic_profile, import_basic_vmt
+from import_basic_vmt import BASIC_SHADERS, BASIC_VMT_ROUTES, basic_profile, import_basic_vmt
 from import_layered_skn import import_layered_skn, layered_profile
 from import_unlit_trans_skn import UNLIT_LAYOUTS as UNLIT_TRANS_LAYOUTS, import_unlit_trans_skn, scene_panel_profile, unlit_trans_profile
 from import_unlit_skn import LAYOUTS as UNLIT_LAYOUTS, import_unlit_skn, unlit_profile
@@ -1015,7 +1015,7 @@ def describe_material_source(path, *, target=None, policy=None):
             profile = refract_profile(path, parsed=drawn_as(vmt, target))
             references = (profile.normal, profile.opacity) if profile.opacity is not None else (profile.normal,)
             return profile.route, path.stem, tuple(map(str, references))
-        if vmt[0] == "basic":
+        if vmt[0] in BASIC_SHADERS:
             profile = basic_profile(path, parsed=vmt)
             route = basic_spline_profile(profile).route if target == 'ptcs' else profile.route
             return route, path.stem, (str(profile.reference),)
@@ -1088,7 +1088,7 @@ def import_material(
         vmt = read_particle_vmt(source_json)
         if vmt[0] == "refract":
             return import_refract_vmt(source_json, destination, package_name, material_name, parsed=drawn_as(vmt, target))
-        if vmt[0] == "basic":
+        if vmt[0] in BASIC_SHADERS:
             if target == 'ptcs':
                 strip = basic_spline_profile(basic_profile(source_json, parsed=vmt))
                 return import_spline_vmt(source_json, destination, package_name, material_name, strip)

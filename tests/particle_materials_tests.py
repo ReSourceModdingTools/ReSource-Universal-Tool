@@ -50,6 +50,19 @@ class Basic(Materials):
         for wanted, found in zip((-1, 0, 0, -1), rows):
             self.assertAlmostEqual(wanted, found, 5)
 
+    def sprite(self, **settings):
+        return basic.basic_profile(self.vmt('Sprite', **({'$basetexture': 'sprites/sample'} | settings)))
+
+    def test_a_sprite_is_an_unlit_card(self):
+        glow = self.sprite(**{'$spriteorientation': 'vp_parallel', '$spriteorigin': '[ 0.50 0.50 ]', '$nosrgb': '1'})
+        self.assertEqual((glow.route, glow.linear, glow.vertex_alpha, glow.brightness), (basic.BASIC_UNLIT, True, True, 1))
+        beam = self.sprite(**{'$spriterendermode': '5', '$hdrColorScale': '15'})
+        self.assertEqual((beam.translucent, struct.unpack_from('<f', basic.basic_uber(beam), 36)[0]), (False, 15))
+        self.assertTrue(self.sprite(**{'$spriterendermode': '2'}).translucent)
+        for bad in ({'$spriterendermode': '8'}, {'$spriteorigin': '[0 1]'}, {'$notasetting': '1'}):
+            with self.assertRaises(ValueError):
+                self.sprite(**bad)
+
     def test_an_unknown_setting_is_refused_by_name(self):
         with self.assertRaisesRegex(ValueError, r'\$notasetting'):
             self.profile(**{'$notasetting': '1'})

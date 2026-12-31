@@ -7,7 +7,7 @@
 namespace npci
 {
 void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, AssignRole wear, ModelOf model,
-                     Problems* problems)
+                     KeepBody keep, Problems* problems)
 {
     using Kind = Value::Kind;
     ScriptEntries entries(registry, "outfit", problems);
@@ -61,6 +61,12 @@ void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, As
                                       error);
                     });
 
+    entries.command("keep_body",
+                    "A soldier whose body was chosen for him keeps it, also where bodies of his class replace it. Call "
+                    "it right after he spawned",
+                    {soldier}, Kind::none, [keep = std::move(keep)](const Value& args, Value&, std::string& error) {
+                        return keep(args.entity_or("soldier", kNoHandle), error);
+                    });
     entries.command("wear_skin", "Gives an NPC a skin of its model by name. Empty: the first one",
                     {soldier, needs("skin", Kind::text, {})}, Kind::none,
                     [wear = std::move(wear)](const Value& args, Value&, std::string& error) {

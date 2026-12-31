@@ -512,8 +512,9 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
                  "chosen.");
 
     t.step("Output folder",
-           "Type a folder name, or leave \"Output\" blank to use remdl-output beside your recipe. ReMDL never replaces "
-           "an old result. To build again, use a new folder name or move the old files first.")
+           "Type a folder name, or leave \"Output\" blank to use remdl-output beside your recipe. When you "
+           "compile the same recipe again, its files there are brought up to date. Files of anything else, and files you "
+           "changed yourself, stay: the result then goes into a new folder with the next free number.")
         .open("remdl.prepare", APEX ";out=")
         .target("remdl.field.out")
         .focus("remdl.props")
@@ -595,9 +596,8 @@ RSR_TUTORIAL("remdl.compile", "remdl", "Compile a model", "Build a finished mode
                  "files.");
 
     t.step("If it fails",
-           "Start with the first error, not the last, because later errors are often caused by it. A common one is "
-           "\"Output already exists\". It means the folder holds an older build, so choose a new \"Output\" name. "
-           "Another is a file name in the recipe that does not match a real file.")
+           "Start with the first error, not the last, because later errors are often caused by it. A common one is a "
+           "file name in the recipe that does not match a real file. The result of your last good compile stays as it is.")
         .open("remdl.prepare", "props=1;maximized=0;log=1;dock=0")
         .target("remdl.log")
         .focus("remdl.props")
@@ -1130,7 +1130,7 @@ RSR_TUTORIAL("remdl.animations", "remdl", "Animations", "Play animations, build 
         .press("remdl.card.compile-animation");
 
     t.step("Fill in and run",
-           "\"QC file\" is your recipe and \"Output\" is a new folder. Press the button to build. The RRIG and RSEQ "
+           "\"QC file\" is your recipe and \"Output\" is the folder for the result. Press the button to build. The RRIG and RSEQ "
            "files then appear in the output list.")
         .open("remdl.prepare", MOVE ";out?=remdl/arm-anim-1")
         .target("remdl.run")

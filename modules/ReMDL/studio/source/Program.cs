@@ -38,6 +38,8 @@ static partial class StudioCompiler
                     [--surface-list surfaceproperties_manifest.txt] input.qc
                 remdl decompile --out DIR [--jobs N] [--vg FILE] [--phy FILE] [--modelname PATH] [--definebone]
                     [--mesh-only] [--no-collision] [--no-bvh] input.mdl|input.rmdl
+                Add --update to compile/append/compile-rig/compile-animation to replace the files an earlier --update
+                run wrote from the same input. Any other file stays: the output then goes to DIR_2, DIR_3 and so on.
                 Use --outputs rmdl,rrig,rseq on compile/append to select any combination of native outputs.
                 Add --animation-assets to compile/append with apex-s3 or both to also emit the RRIG and RSEQ companions
                 of a model that is not a $staticprop.
@@ -128,6 +130,8 @@ static partial class StudioCompiler
                 "weightlist-create" => ["--out", "--name"],
                 _ => []
             };
+            if (mode is "compile" or "append" or "compile-rig" or "compile-animation")
+                accepted = [.. accepted, "--update"];
             string[] tail = [];
             for (int i = arguments[0] == "--target" ? 0 : 1; i < arguments.Length; i++)
             {
@@ -147,7 +151,7 @@ static partial class StudioCompiler
                     throw new FormatException($"Unknown or repeated option: {token}");
                 if (token is "--definebone" or "--mesh-only" or "--loop" or "--no-collision" or "--no-bvh" or "--json"
                     or "--delta" or "--predelta" or "--reverse" or "--snap" or "--autoplay" or "--hidden"
-                    or "--realtime" or "--animation-assets")
+                    or "--realtime" or "--animation-assets" or "--update")
                 {
                     options.Add(token, "");
                     continue;
@@ -187,6 +191,7 @@ static partial class StudioCompiler
                 return 0;
             }
 
+            updateSource = options.ContainsKey("--update") ? input : null;
             string output = options.GetValueOrDefault("--out")
                 ?? throw new FormatException("--out is required.");
             if (mode is "bodygroup-create" or "texturegroup-create" or "materials-create")
@@ -409,9 +414,45 @@ static partial class StudioCompiler
         }
     }
 
+    // The input of a run with --update, else null.
+    private static string? updateSource;
+
+    // What --update runs wrote into a folder, by file name. A file that was changed since is not theirs any more.
+    private const string OutputRecordName = "remdl-outputs.json";
+    private sealed record OutputRecord(string Schema, SortedDictionary<string, OutputFile> Files);
+    private sealed record OutputFile(string Source, string Sha256);
+
     private static void WriteOutputs(string output, string stem, IReadOnlyDictionary<string, byte[]> files)
     {
-        string outputRoot = LocalPath(output);
+        string root = LocalPath(output);
+        string folder = root;
+        for (int number = 2; !WriteOutputFolder(folder, stem, files); number++)
+            folder = $"{Path.TrimEndingDirectorySeparator(root)}_{number}";
+    }
+
+    private static SortedDictionary<string, OutputFile> ReadOutputRecord(string folder)
+    {
+        string path = Path.Combine(folder, OutputRecordName);
+        var files = new SortedDictionary<string, OutputFile>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(path))
+            return files;
+        try
+        {
+            var record = System.Text.Json.JsonSerializer.Deserialize<OutputRecord>(File.ReadAllBytes(path));
+            foreach (var (name, file) in record?.Files ?? [])
+                if (file is { Source: not null, Sha256: not null } && Path.GetFileName(name) == name)
+                    files[name] = file;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            Note($"{path} cannot be read. The files beside it are treated as files of somebody else.");
+        }
+        return files;
+    }
+
+    // False when --update finds a file in the way that no earlier run wrote from the same input. Nothing is changed then.
+    private static bool WriteOutputFolder(string outputRoot, string stem, IReadOnlyDictionary<string, byte[]> files)
+    {
         if (string.IsNullOrWhiteSpace(stem))
             throw new FormatException("Output file stem is empty.");
         string baseName = Path.GetFullPath(stem.Replace('/', Path.DirectorySeparatorChar), outputRoot);
@@ -444,30 +485,83 @@ static partial class StudioCompiler
             // The previous owner exited. The normal collision checks still apply.
         }
 
+        string? source = updateSource;
+        string runId = Guid.NewGuid().ToString("N");
         var staged = new Dictionary<string, string>();
         var committed = new List<string>();
+        var replaced = new Dictionary<string, string>();
+        var outdated = new List<string>();
+        bool complete = false;
+
+        void SetAside(string path)
+        {
+            string aside = $"{path}.{runId}.old";
+            File.Move(path, aside);
+            replaced.Add(path, aside);
+        }
+
         try
         {
+            if (source is not null)
+            {
+                var record = ReadOutputRecord(folder);
+                bool Own(string name) => record.TryGetValue(name, out var file)
+                    && Path.GetFullPath(file.Source, folder).Equals(source, StringComparison.OrdinalIgnoreCase)
+                    && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(folder, name)))) == file.Sha256;
+                var names = files.Keys.Select(extension => Path.GetFileName(baseName + extension))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (names.Any(name => Directory.Exists(Path.Combine(folder, name))
+                    || File.Exists(Path.Combine(folder, name)) && !Own(name)))
+                    return false;
+                // Files of these types that the model had and has no longer, such as the sequence of a removed clip.
+                string prefix = Path.GetFileName(baseName);
+                var types = names.Select(Path.GetExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (string name in record.Keys.ToArray())
+                    if (!File.Exists(Path.Combine(folder, name)))
+                        record.Remove(name);
+                    else if (!names.Contains(name) && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                        && types.Contains(Path.GetExtension(name)) && Own(name))
+                    {
+                        outdated.Add(Path.Combine(folder, name));
+                        record.Remove(name);
+                    }
+                foreach (var (extension, bytes) in files)
+                    record[Path.GetFileName(baseName + extension)] = new(Path.GetRelativePath(folder, source),
+                        Convert.ToHexString(SHA256.HashData(bytes)));
+                string recordPath = Path.Combine(folder, OutputRecordName);
+                string temporary = $"{recordPath}.{runId}.tmp";
+                staged.Add(recordPath, temporary);
+                File.WriteAllBytes(temporary, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+                    new OutputRecord("resource-remdl-outputs-v1", record)));
+            }
             foreach (var (extension, bytes) in files)
             {
                 string destination = baseName + extension;
-                if (File.Exists(destination) || Directory.Exists(destination))
+                if (source is null && (File.Exists(destination) || Directory.Exists(destination)))
                     throw new IOException($"Output already exists: {destination}");
-                string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                string temporary = $"{destination}.{runId}.tmp";
                 using var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 staged.Add(destination, temporary);
                 stream.Write(bytes);
             }
+            // The earlier files stay beside the new ones until all of these are in place.
+            foreach (string path in outdated)
+                SetAside(path);
             foreach (var (destination, temporary) in staged)
             {
+                if (source is not null && File.Exists(destination))
+                    SetAside(destination);
                 File.Move(temporary, destination);
                 committed.Add(destination);
             }
+            complete = true;
         }
         catch
         {
             foreach (string destination in committed)
                 File.Delete(destination);
+            foreach (var (path, aside) in replaced)
+                File.Move(aside, path);
             throw;
         }
         finally
@@ -476,6 +570,9 @@ static partial class StudioCompiler
             {
                 foreach (string temporary in staged.Values)
                     File.Delete(temporary);
+                if (complete)
+                    foreach (string aside in replaced.Values)
+                        File.Delete(aside);
             }
             finally
             {
@@ -483,7 +580,9 @@ static partial class StudioCompiler
             }
         }
         foreach (string destination in committed)
-            Console.WriteLine(destination);
+            if (Path.GetFileName(destination) != OutputRecordName)
+                Console.WriteLine(destination);
+        return true;
     }
 
     private static IReadOnlyDictionary<string, byte[]> Emit(string target, string name, StudioAsset asset, int jobs,

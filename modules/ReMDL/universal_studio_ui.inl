@@ -244,6 +244,11 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
             throw Error("CPU cores must be a whole number from 1 up. Leave it empty to use all cores.");
     }
     result.push_back(p.command);
+    // A compile brings its own earlier files up to date; other files in the way send it to a new folder. A program the
+    // user chose need not know the option.
+    if (const std::string_view command = p.command;
+        p.executable && cli.empty() && (command.starts_with("compile") || command == "append"))
+        result.push_back("--update");
     for (auto &f : action["fields"].GetArray())
     {
         if (flag(f, "positional"))
@@ -1119,23 +1124,32 @@ unsigned long long studio_created(const fs::path &path)
     WIN32_FILE_ATTRIBUTE_DATA data{};
     return GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) ? studio_ticks(data.ftCreationTime) : 0;
 }
-/* ReMDL writes every file of a run as <name>.<32 hex digits>.tmp and moves the whole set into place at the end; when
-   that fails it takes the set back. A stopped process cannot, so its unfinished files, and files of the same name it
-   had already moved, are removed here. Without unfinished files the set was complete and stays. */
+/* ReMDL writes every file of a run as <name>.<32 hex digits>.tmp and moves the whole set into place at the end; the
+   files it replaces wait as <name>.<32 hex digits>.old. When that fails it takes the set back. A stopped process
+   cannot, so its unfinished files, and files of the same name it had already moved, are removed here and the replaced
+   ones return. Without unfinished files the set was complete and stays. */
 size_t studio_clear_unfinished(const fs::path &folder, unsigned long long since)
 {
-    const auto unfinished = [](const fs::path &path) {
+    const auto marked = [](const fs::path &path, const wchar_t *type) {
         const auto id = path.stem().extension().wstring();
-        return _wcsicmp(path.extension().c_str(), L".tmp") == 0 && id.size() == 33 &&
+        return _wcsicmp(path.extension().c_str(), type) == 0 && id.size() == 33 &&
                std::all_of(id.begin() + 1, id.end(), [](wchar_t c) { return iswxdigit(c) != 0; });
     };
-    std::vector<fs::path> made, leftovers;
+    const auto unfinished = [&](const fs::path &path) { return marked(path, L".tmp"); };
+    std::vector<fs::path> made, leftovers, replaced;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
          !ec && it != end; it.increment(ec))
     {
         std::error_code fileError;
-        if (!it->is_regular_file(fileError) || studio_created(it->path()) < since)
+        if (!it->is_regular_file(fileError))
+            continue;
+        if (marked(it->path(), L".old"))
+        {
+            replaced.push_back(it->path());
+            continue;
+        }
+        if (studio_created(it->path()) < since)
             continue;
         (unfinished(it->path()) ? leftovers : made).push_back(it->path());
     }
@@ -1148,7 +1162,48 @@ size_t studio_clear_unfinished(const fs::path &folder, unsigned long long since)
                 removed += fs::remove(file, ec);
         removed += fs::remove(path, ec);
     }
+    for (const auto &path : replaced)
+    {
+        const auto same_run = [&](const fs::path &other) {
+            return other.parent_path() == path.parent_path() && other.stem().extension() == path.stem().extension();
+        };
+        if (std::any_of(leftovers.begin(), leftovers.end(), same_run))
+            fs::rename(path, path.parent_path() / path.stem().stem(), ec);
+        else
+            fs::remove(path, ec);
+    }
     return removed;
+}
+/* The folders 1 --out can lead to: itself, then the same name with _2, _3 and so on (Program.cs WriteOutputs). */
+fs::path studio_output_base(const std::string &out)
+{
+    auto base = path_utf8(out).lexically_normal();
+    return base.has_filename() ? base : base.parent_path();
+}
+size_t studio_clear_run(const fs::path &base, unsigned long long since)
+{
+    std::error_code ec;
+    auto folder = base;
+    size_t removed = 0;
+    for (int n = 2; fs::is_directory(folder, ec); ++n)
+    {
+        removed += studio_clear_unfinished(folder, since);
+        folder = base;
+        folder += "_" + std::to_string(n);
+    }
+    return removed;
+}
+// Where the files of a run are: the folder beside or equal to `out` that holds the 1st of them.
+std::string studio_written_folder(const std::string &out, const std::vector<std::string> &files)
+{
+    if (out.empty() || files.empty())
+        return out;
+    const auto base = studio_output_base(out);
+    std::error_code ec;
+    for (auto folder = path_utf8(files.front()).parent_path(); folder.has_relative_path(); folder = folder.parent_path())
+        if (fs::equivalent(folder, base, ec) || fs::equivalent(folder.parent_path(), base.parent_path(), ec))
+            return path_text(folder, false);
+    return out;
 }
 // Command options in a message, by the names the settings have.
 std::string studio_named_options(const std::string &text, const std::vector<std::pair<std::string, std::string>> &names)
@@ -1212,9 +1267,9 @@ void studio_finish_run(StudioPageUi &v, const StudioRun &run)
         v.outcome = StudioOutcome::cancelled;
         v.summary = run.label + " cancelled";
         if (run.started && !run.output.empty())
-            v.clearing = std::async(std::launch::async, [folder = path_utf8(run.output), since = run.job->began,
+            v.clearing = std::async(std::launch::async, [base = studio_output_base(run.output), since = run.job->began,
                                                          before = std::move(v.clearing)]() mutable {
-                return (before.valid() ? before.get() : 0) + studio_clear_unfinished(folder, since);
+                return (before.valid() ? before.get() : 0) + studio_clear_run(base, since);
             });
     }
     else if (run.job->code != 0)
@@ -1226,9 +1281,9 @@ void studio_finish_run(StudioPageUi &v, const StudioRun &run)
     else
     {
         v.outcome = StudioOutcome::succeeded;
-        v.lastOutput = run.output;
         studio_workflow().runOutputs.clear();
         studio_collect_artifacts(run.job->artifacts);
+        v.lastOutput = studio_written_folder(run.output, studio_workflow().runOutputs);
         studio_scan_outputs(v, run.custom);
         if (!v.outputModel.empty())
             v.previewPath.clear();

@@ -44,7 +44,7 @@ Build a finished model from a recipe.
 3. **Choose the game.** These buttons choose which game the result is for. TF|2 and Apex Legends Season 3 store models in different formats, so a file built for one will not load in the other. The last choice builds both.
 4. **Choose the files.** Try a button. For Apex you can choose which files to make. RMDL is the model. RRIG is the skeleton, the set of bones that moves it. RSEQ is an animation, a recorded movement. A model that never moves only needs RMDL. Click a name to turn it on or off.
 5. **The extra VG file.** An Apex model consists of an RMDL file and a VG file. The VG holds the triangles. Always keep the 2 files together, because without its VG the model shows nothing.
-6. **Output folder.** Type a folder name, or leave "Output" blank to use remdl-output beside your recipe. ReMDL never replaces an old result. To build again, use a new folder name or move the old files first.
+6. **Output folder.** Type a folder name, or leave "Output" blank to use remdl-output beside your recipe. When you compile the same recipe again, its files there are brought up to date. Files of anything else, and files you changed yourself, stay: the result then goes into a new folder with the next free number.
 7. **Optional settings.** "CPU cores" is how many cores to use. Leave it empty to use as many as your memory allows. "Working folder" is the folder that relative file paths start from, normally the folder of your input. You rarely need to change either.
 8. **See the real command.** Click Show command. Each task in ReMDL runs a command. "Show command" displays it and "Copy command" copies it, which is useful when you ask someone for help. If a required box is still empty, this area tells you what is missing.
 9. **Compile.** Press Compile. Press "Compile", or Ctrl Enter. If you edited the recipe here, ReMDL saves it first, so the build always uses the text you see.
@@ -53,7 +53,7 @@ Build a finished model from a recipe.
 12. **The result in the log.** The log shows the same result beside its tabs. "Succeeded" means the last run worked. "Failed" means it stopped on an error, and the lines below say why.
 13. **The preview shows the build.** After a successful compile, the preview shows the finished model instead of the source, so you see exactly what was built.
 14. **Find your files.** "Last output" lists each new file. "Open output folder" opens the folder in Windows Explorer. To use the model in a mod, pack it with RePackage.
-15. **If it fails.** Start with the first error, not the last, because later errors are often caused by it. A common one is "Output already exists". It means the folder holds an older build, so choose a new "Output" name. Another is a file name in the recipe that does not match a real file.
+15. **If it fails.** Start with the first error, not the last, because later errors are often caused by it. A common one is a file name in the recipe that does not match a real file. The result of your last good compile stays as it is.
 
 ## Read and edit a QC
 
@@ -119,7 +119,7 @@ Play animations, build them and turn them back into source files.
 7. **Root motion.** Click Root motion. Some animations move the whole model through the world, such as a step forward. This is "Root motion". Turn it off to keep the model in place.
 8. **Try a loose animation.** "Open animation..." in the "Sequence" menu plays an animation from another file on this model. It takes RSEQ, SMD, DMX or QC. The bone names must match those in the model.
 9. **Build only the animations.** Click Compile animations (RSEQ + RRIG). "Compile animations (RSEQ + RRIG)" makes Apex animation files from your QC without building the model again. RSEQ is the movement and RRIG is the skeleton it belongs to. This saves time when the shape has not changed.
-10. **Fill in and run.** Press the run button. "QC file" is your recipe and "Output" is a new folder. Press the button to build. The RRIG and RSEQ files then appear in the output list.
+10. **Fill in and run.** Press the run button. "QC file" is your recipe and "Output" is the folder for the result. Press the button to build. The RRIG and RSEQ files then appear in the output list.
 11. **Build only the skeleton.** Click Compile rig (RRIG). "Compile rig (RRIG)" makes only the skeleton file. Use it when several models share a skeleton.
 12. **Get an animation back.** Choose an RSEQ file, then its RRIG file. "Extract animation" turns an RSEQ back into source files you can edit. It also needs the matching RRIG in "Rig (RRIG)", because an RSEQ alone does not describe the bones.
 13. **Run the extraction.** Press the run button. Press the button to write the source files to the output folder. The RSEQ and RRIG are not changed.

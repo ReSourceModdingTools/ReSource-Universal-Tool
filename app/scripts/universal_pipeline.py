@@ -21,6 +21,7 @@ import universal_cleanup
 import universal_stage_files as stage_files
 import universal_project_wires as wiring
 from rut_paths import HOST, ROOT, SCRIPTS
+import rut_scratch
 from universal_batch import worker_limit
 
 SCHEMA = 'resource-workflow-v1'
@@ -562,7 +563,7 @@ def save(file, value):
     temporary = p.with_suffix(p.suffix + '.tmp')
     try:
         temporary.write_text(json.dumps(value, indent=2, allow_nan=False), encoding='utf-8')
-        os.replace(temporary, p)
+        rut_scratch.replace(temporary, p)
     finally:
         temporary.unlink(missing_ok=True)
 

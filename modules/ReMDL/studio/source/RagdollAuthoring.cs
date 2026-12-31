@@ -189,8 +189,9 @@ static partial class StudioCompiler
         var solids = order.Select(bone => new StudioRagdollSolid(bone, Property(bone, "$jointmass"),
             Property(bone, "$jointinertia") ?? inertia, Property(bone, "$jointdamping") ?? damping,
             Property(bone, "$jointrotdamping") ?? rotationDamping, surfaces.GetValueOrDefault(bone) ?? surface,
-            bone == root ? null : parents.TryGetValue(bone, out int parent) && physical.Contains(parent)
-                && parent != bone ? parent : PhysicalParent(bone) ?? root,
+            // As in the PHY text, a solid that names itself as its parent hangs on nothing.
+            bone == root ? null : !parents.TryGetValue(bone, out int parent) || !physical.Contains(parent)
+                ? PhysicalParent(bone) ?? root : parent == bone ? null : parent,
             Property(bone, "$jointmassbias"))).ToArray();
         var solidsByBone = solids.ToDictionary(solid => solid.Bone);
         var constraints = new List<StudioJointConstraint>();
@@ -228,6 +229,8 @@ static partial class StudioCompiler
             string name = Name(solid.Bone);
             if (solid.Parent is int parent)
                 output.Append($"  $jointparent {name} {Name(parent)}\n");
+            else if (solid.Bone != ragdoll.RootBone)
+                output.Append($"  $jointparent {name} {name}\n");
             if (solid.Mass is float mass)
                 output.Append(CultureInfo.InvariantCulture, $"  $jointmass {name} {mass:R}\n");
             if (solid.MassBias is float bias)

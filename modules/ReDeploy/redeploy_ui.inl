@@ -125,6 +125,7 @@ struct Ui
     bool hasScan = false, hasHist = false;
     std::string scanError, histError, notice;
     std::future<Run> scanJob, histJob, cmdJob;
+    std::function<void(const std::vector<std::string> &)> cmdAgain; // starts the command of cmdJob again with more arguments
     std::string cmdText;
     bool started = false, verify = false, capture = false, focusFilter = false, restored = false;
     std::string game;     // folder override; empty: RUT settings
@@ -449,6 +450,11 @@ void start_cmd(Ui &u, State &s, std::vector<std::string> a, std::string label)
 {
     if (busy(u))
         return;
+    u.cmdAgain = [&u, &s, a, label](const std::vector<std::string> &more) {
+        auto again = a;
+        again.insert(again.end(), more.begin(), more.end());
+        start_cmd(u, s, std::move(again), label);
+    };
     u.cmdText = std::move(label);
     u.notice.clear();
     u.cmdJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, std::move(a))] {
@@ -613,8 +619,16 @@ void poll(Ui &u, State &s)
     if (ready(u.cmdJob))
     {
         J d;
+        auto error = u.bundling.empty() ? result(u.cmdJob.get(), d, "change") : task_result(u.cmdJob.get(), d);
+        const auto again = std::exchange(u.cmdAgain, {});
+        if (const V *question = d.IsObject() ? member(d, "question") : nullptr; question && again)
+        {
+            std::vector<std::string> answer;
+            if (skit::ask_other_mods(s, *question, L"ReDeploy", answer))
+                return again(answer); // the same install: what waits for it still does
+            error = txt("nothingInstalled");
+        }
         const bool bundling = !std::exchange(u.bundling, {}).empty();
-        const auto error = bundling ? task_result(u.cmdJob.get(), d) : result(u.cmdJob.get(), d, "change");
         const bool installed = std::exchange(u.installing, false);
         u.cmdText.clear();
         if (error.empty())

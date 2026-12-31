@@ -1022,7 +1022,6 @@ std::string markup(const std::string &text, bool pad)
    over game time by RUT's RUI preview bindings and painted by the Native RUI renderer. */
 constexpr const char *kPromptRui = "ui/hint_display.rpak";
 constexpr const char *kHoldRui = "ui/health_use_progress.rpak";
-constexpr const char *kHoldIcon = "rui/hud/gametype_icons/survival/data_knife";
 /* A message action calls Dev_PrintMessage, which shows the game announcement with its default style, duration
    and colour (client/cl_announcement.gnut). eventColor is SrgbToLinear(<0.5, 0.5, 0.5>). */
 constexpr const char *kMessageRui = "ui/announcement_center.rpak";
@@ -1310,8 +1309,6 @@ Hud &hud_update(Ui &u)
         busy = or_sample(gs(*hold, "busy"));
         icon = gs(*hold, "icon");
     }
-    if (icon.empty())
-        icon = kHoldIcon;
     HudRequest r;
     const double seconds = hold_seconds(u);
     r.python = s.python;

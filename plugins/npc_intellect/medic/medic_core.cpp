@@ -1,4 +1,5 @@
 #include "medic_core.hpp"
+#include "../repertoire/clip_facts.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -510,8 +511,10 @@ bool MedicCore::room_for(Handle who, const std::string& clip, double seconds)
     if (!world_.person(who, look) || !world_.carries(who, clip, seconds, way))
         return false;
     world_.begins(who, clip, offset, turn);
-    const Vec3 to = look.place + turned(way, look.yaw - turn);
-    return distance_2d(look.place, to) <= 0 || world_.clear(look.place, to);
+    return clip_has_room(
+        {look.place, look.yaw - turn, seconds, settings_.way_step, 0},
+        [&](double at, Vec3& out) { return world_.carries(who, clip, at, out); },
+        [&](const Vec3& from, const Vec3& to) { return world_.clear(from, to); });
 }
 
 bool MedicCore::can_show(const ClipRow& row, Handle who)

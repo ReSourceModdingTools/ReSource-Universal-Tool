@@ -19,6 +19,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+import rut_scratch  # noqa: E402
 
 from porting_core import material_route_key, vmt_texture_route
 from vmt_recipe_registry import engine_texture
@@ -1362,7 +1363,7 @@ def relink_materials(model_file, mapping, *, required_rigid_shader=None):
                 stream.write(data)
             _check(temporary.read_bytes() == data, "Material relink disk readback differs")
             _check(model_file.read_bytes() == before, "Model changed while relinking materials")
-            os.replace(temporary, model_file)
+            rut_scratch.replace(temporary, model_file)
         finally:
             if temporary is not None and temporary.exists():
                 temporary.unlink()

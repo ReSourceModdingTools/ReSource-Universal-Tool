@@ -719,7 +719,7 @@ namespace npc_game
 namespace fs = std::filesystem;
 struct Rule
 {
-    std::vector<std::string> search;
+    std::vector<std::string> search, mod_search;
     std::string folder, index, import_key, class_key, model_key, hull_key, base_key, constants, prefix;
     std::size_t stride{}, name_at{}, mins_at{}, maxs_at{}, nav_at{};
     bool ok{};
@@ -738,6 +738,7 @@ const Rule &rule()
         auto text = [](const rapidjson::Value *v, const char *k) { return std::string(rb_profile::text(*v, k)); };
         auto at = [&](const char *k) { return std::size_t(rb_profile::real(*record, k, 0)); };
         out.search = rb_profile::strings(member(ai, "search"));
+        out.mod_search = rb_profile::strings(member(ai, "mod_search"));
         out.folder = text(ai, "folder");
         out.index = text(ai, "index");
         out.import_key = text(ai, "import_key");
@@ -1141,6 +1142,74 @@ Cache &cache()
 }
 } // namespace npc_game
 
+std::vector<NpcSettingsInfo> npc_settings_with_mods(const std::filesystem::path &game)
+{
+    using namespace npc_game;
+    std::vector<NpcSettingsInfo> out;
+    const auto &r = rule();
+    if (game.empty() || !r.ok)
+        return out;
+    std::string error;
+    const auto stock = read_settings(game, r, error);
+    const auto add = [&](const Raw &raw, const std::string &name) {
+        out.push_back({name, inherited(raw, r, name, r.class_key), inherited(raw, r, name, r.model_key), {}});
+    };
+    for (const auto &name : stock.order)
+        add(stock, name);
+    std::error_code ec;
+    std::vector<fs::path> mods;
+    for (fs::directory_iterator at(game / "mods", fs::directory_options::skip_permission_denied, ec), end; !ec && at != end;
+         at.increment(ec))
+        mods.push_back(at->path());
+    std::sort(mods.begin(), mods.end());
+    for (const auto &mod : mods)
+        for (const auto &sub : r.mod_search)
+        {
+            const auto folder = mod / fs::path(sub) / fs::path(r.folder);
+            std::error_code skip;
+            if (!fs::is_directory(folder, skip))
+                continue;
+            const auto id = rsr::game::vdf_value(mod / "mod.vdf", "id");
+            if (id.empty() || rsr::game::vdf_value(game / "mods" / "mods.vdf", id) == "0")
+                continue;
+            // The mod's files replace the game's of the same name; the ones they build on may be the game's.
+            auto raw = stock;
+            std::vector<fs::path> files;
+            for (fs::directory_iterator at(folder, skip), end; !skip && at != end; at.increment(skip))
+                if (same(at->path().extension().string(), fs::path(r.index).extension().string()) &&
+                    !same(at->path().filename().string(), r.index))
+                    files.push_back(at->path());
+            std::sort(files.begin(), files.end());
+            for (const auto &file : files)
+            {
+                raw.keys.erase(file.stem().string());
+                raw.bases.erase(file.stem().string());
+            }
+            for (const auto &file : files)
+                if (read_settings_file(folder, file, r, raw, false))
+                    add(raw, file.stem().string());
+        }
+    return out;
+}
+std::vector<std::vector<std::string>> npc_role_models(const std::vector<NpcSettingsInfo> &settings, std::string_view classname,
+                                                      std::string_view aisettings)
+{
+    std::vector<std::vector<std::string>> out;
+    std::set<std::string> seen;
+    const auto group = [&](auto &&belongs) {
+        std::vector<std::string> models;
+        for (const auto &s : settings)
+            if (belongs(s) && !s.model.empty() && seen.insert(rsr::lower(s.model)).second)
+                models.push_back(s.model);
+        if (!models.empty())
+            out.push_back(std::move(models));
+    };
+    if (!aisettings.empty())
+        group([&](const NpcSettingsInfo &s) { return npc_game::same(s.name, aisettings); });
+    group([&](const NpcSettingsInfo &s) { return npc_game::same(s.name, classname); });
+    group([&](const NpcSettingsInfo &s) { return npc_game::same(s.classname, classname); });
+    return out;
+}
 std::shared_ptr<const NpcGameData> npc_game_data()
 {
     using namespace npc_game;

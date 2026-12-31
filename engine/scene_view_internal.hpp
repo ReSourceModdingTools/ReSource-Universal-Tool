@@ -1121,7 +1121,7 @@ struct State
     // Borrowed Package spans/library are destroyed before this strong owner.
     std::shared_ptr<const void> owner;
     std::span<const Package> packages;
-    std::unique_ptr<EfctMaterialLibrary> library;
+    std::shared_ptr<EfctMaterialLibrary> library;
     std::unique_ptr<ModelMaterialLibrary> modelLibrary;
     std::vector<EfctMaterialBinding> bindings;
     std::shared_ptr<const EfctProgram> program;
@@ -1317,7 +1317,7 @@ struct State
     // Frames every visible scene actor where it is drawn: its vertices through the current palette (world * pose).
     // Bind positions are not used directly, since a skeleton's bind space may differ from its posed space.
     void frameActors();
-    void fitEffect();
+    void fitEffect(const SceneEffectFraming *known = nullptr);
     bool frameThreeQuarter();
     void cameraReset();
     void updateEye()

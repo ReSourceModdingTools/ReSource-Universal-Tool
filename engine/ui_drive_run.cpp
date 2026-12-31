@@ -3,11 +3,13 @@
 #include "engine/ui_drive_internal.hpp"
 #include "formats/scratch.hpp"
 #include "foundation/core.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/universal.hpp"
 #include <rapidjson/prettywriter.h>
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -212,7 +214,7 @@ class Run
   private:
     struct Line
     {
-        Handle pipe;
+        Handle pipe, client; // client: the process at the other end
         bool connected = false;
         std::string rest;
     };
@@ -438,10 +440,20 @@ class Run
             }
             catch (const Fail &)
             {
-                // "Save before closing?" Yes: RUT ends before it can tell that the answer arrived.
+                // "Save before closing?" Yes: RUT ends before it can tell that the answer arrived. The editor is a
+                // process of its own and ends first; RUT follows when it has seen that.
                 DWORD code = 1;
-                if (action != "answer" || WaitForSingleObject(process.h, 0) != WAIT_OBJECT_0 ||
-                    !GetExitCodeProcess(process.h, &code) || code)
+                if (action != "answer")
+                    throw;
+                if (alive())
+                {
+                    const HANDLE window = lines[text_at(step, "in") == "editor"].client.h;
+                    if (!window || WaitForSingleObject(window, 10000) != WAIT_OBJECT_0 ||
+                        !GetExitCodeProcess(window, &code) || code)
+                        throw;
+                    return;
+                }
+                if (!GetExitCodeProcess(process.h, &code) || code)
                     throw;
                 gone();
                 return;
@@ -549,6 +561,16 @@ class Run
                 throw Fail(error);
         }
     }
+    static bool asks(const Json &reply, Json &result)
+    {
+        const auto *open = member(reply, "dialogs");
+        if (!open || !open->IsArray() || !open->Size())
+            return false;
+        Value copy;
+        copy.CopyFrom(*open, result.GetAllocator());
+        put(result, "asks", std::move(copy), result);
+        return true;
+    }
     void close(double timeout, Json &result)
     {
         if (!process || !alive())
@@ -574,12 +596,20 @@ class Run
                 throw;
             }
             // A person is asked first; the next step answers.
-            if (const auto *open = member(dialogs, "dialogs"); open && open->IsArray() && open->Size())
-            {
-                Value copy;
-                copy.CopyFrom(*open, result.GetAllocator());
-                put(result, "asks", std::move(copy), result);
+            if (asks(dialogs, result))
                 return;
+            // The editor asks about its map in its own process, and may end while it is spoken to.
+            if (reachable(true))
+            {
+                try
+                {
+                    talk(true, ask, dialogs, 5);
+                    if (asks(dialogs, result))
+                        return;
+                }
+                catch (const Fail &)
+                {
+                }
             }
             if (Clock::now() > end)
                 throw Fail("RUT is still open");
@@ -632,6 +662,20 @@ class Run
             throw Fail("the window closed during the step");
         return false;
     }
+    // Whether a process is at the other end now; talk() waits for one.
+    bool reachable(bool editor)
+    {
+        Line &l = lines[editor];
+        if (PeekNamedPipe(l.pipe.h, nullptr, 0, nullptr, nullptr, nullptr))
+            return true;
+        if (l.connected)
+        {
+            DisconnectNamedPipe(l.pipe.h);
+            l.connected = false;
+            l.rest.clear();
+        }
+        return false;
+    }
     void talk(bool editor, const Value &step, Json &reply, double timeout)
     {
         Line &l = lines[editor];
@@ -663,6 +707,10 @@ class Run
                         throw Fail(windows_error("cannot reach RUT"));
                 }
                 l.connected = true;
+                ULONG id = 0;
+                l.client = Handle(GetNamedPipeClientProcessId(l.pipe.h, &id)
+                                      ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)
+                                      : nullptr);
             }
             OVERLAPPED o = fresh();
             const bool sent = WriteFile(l.pipe.h, request.data(), DWORD(request.size()), &n, &o) ||
@@ -720,7 +768,9 @@ class Run
             j.id = shown(it->path().filename());
             j.tool = text_at(d, "tool");
             j.title = text_at(d, "title");
-            j.state = text_at(d, "state");
+            const auto born = d.FindMember("birth");
+            j.state = job_log::state_now(it->path(), text_at(d, "state"), unsigned(number_at(d, "pid", 0)),
+                                         born != d.MemberEnd() && born->value.IsUint64() ? born->value.GetUint64() : 0);
             j.error = text_at(d, "error");
             j.last = text_at(d, "last");
             j.done = number_at(d, "done", 0);
@@ -1074,15 +1124,35 @@ int run_script(const fs::path &file, const fs::path &out, fs::path workspace,
     run.variables = std::move(variables);
     return run.go(std::move(script));
 }
+/* A run shares the machine with the person at it: below normal priority and at most `processors` of the logical
+   processors, the last ones. Everything the run starts inherits both. */
+constexpr unsigned default_processors = 8;
+void yield_machine(unsigned processors)
+{
+    DWORD_PTR mask = 0, system = 0, chosen = 0;
+    if (!SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS) ||
+        !GetProcessAffinityMask(GetCurrentProcess(), &mask, &system))
+        throw Fail(windows_error("cannot lower the priority of the run"));
+    for (DWORD_PTR bit = ~(~DWORD_PTR(0) >> 1); bit && processors; bit >>= 1)
+        if (bit & mask)
+        {
+            chosen |= bit;
+            --processors;
+        }
+    // A mask of 0 is a process in more than 1 processor group; Windows sets no affinity for it.
+    if (chosen && !SetProcessAffinityMask(GetCurrentProcess(), chosen))
+        throw Fail(windows_error("cannot choose the processors of the run"));
+}
 } // namespace
 
 int command(const std::vector<std::string> &args)
 {
-    const char *usage = "Usage: ui-drive <script.json> [--out <folder>] [--workspace <folder>] [--set name=value]...\n"
+    const char *usage = "Usage: ui-drive <script.json> [--out <folder>] [--workspace <folder>] [--processors <count>] [--set name=value]...\n"
                         "Runs RUT out of sight with settings of its own and works it as the script says.\n"
                         "Exit code: 0 passed, 1 failed, 2 not run. The scripts are described in tests/ui_drive/README.md.";
     fs::path script, out, workspace;
     std::map<std::string, std::string> variables;
+    unsigned processors = default_processors;
     for (std::size_t i = 1; i < args.size(); ++i)
     {
         const bool more = i + 1 < args.size();
@@ -1090,6 +1160,16 @@ int command(const std::vector<std::string> &args)
             out = wide(args[++i]);
         else if (args[i] == "--workspace" && more)
             workspace = wide(args[++i]);
+        else if (args[i] == "--processors" && more)
+        {
+            const auto &text = args[++i];
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), processors);
+            if (error != std::errc{} || end != text.data() + text.size() || !processors)
+            {
+                std::cerr << usage << std::endl;
+                return 2;
+            }
+        }
         else if (args[i] == "--set" && more)
         {
             const auto &pair = args[++i];
@@ -1118,6 +1198,7 @@ int command(const std::vector<std::string> &args)
         out = script.stem() += L"-result";
     try
     {
+        yield_machine(processors);
         return run_script(script, out, workspace, std::move(variables));
     }
     catch (const std::exception &e)
@@ -1137,6 +1218,15 @@ int self_test()
         if (it->path().extension() == ".json")
             scripts.push_back(it->path());
     std::sort(scripts.begin(), scripts.end());
+    try
+    {
+        yield_machine(default_processors);
+    }
+    catch (const std::exception &e)
+    {
+        std::cout << e.what() << std::endl;
+        ++failed;
+    }
     for (const auto &script : scripts)
     {
         const bool must_fail = script.stem().wstring().ends_with(L"_fails");

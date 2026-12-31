@@ -64,6 +64,10 @@ using ModelHeaderFn = const void* (*)(void*);
 using ClipRecordFn = const void* (*)(const void*, int);
 using ClipLengthFn = float (*)(void*, const void*, int);
 using ClipStartFn = void (*)(void*, int, const Vec3*, Vec3*, Placement*);
+using PlantingFn = void (*)(void*);
+using LookupAttachmentFn = int (*)(void*, const char*);
+// The 4th argument is not read. The last 2 are lists of 1.
+using ClipAttachmentFn = bool (*)(void*, int, float, std::uint64_t, const int*, Placement* const*);
 using ClipMovementFn = bool (*)(const void*, int, float, float, const float*, Vec3*, Vec3*);
 using AddLayerFn = int (*)(void*, int, bool, int);
 using AnimEventFn = bool (*)(void*, const void*, int);
@@ -149,6 +153,9 @@ class ActuationModule final : public Module, public EngineHands
     bool place_clip(Handle npc, const ModelClip& clip, const Vec3& at, double yaw) override;
     bool clip_begins(Handle npc, const std::string& name, Vec3& offset, double& turn) const override;
     bool clip_carries(Handle npc, const std::string& name, double seconds, Vec3& out) const override;
+    bool clip_lowest(Handle npc, const std::string& name, const std::string& point, double step,
+                     double& share) const override;
+    bool way_clear(const Vec3& from, const Vec3& to) const override;
     bool play_at(void* npc, int number, const Vec3& at, const Vec3& angles, double blend = 0);
     bool stop_clip(Handle npc) override;
     bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
@@ -281,6 +288,7 @@ class ActuationModule final : public Module, public EngineHands
     {
         std::vector<std::string> names;
         std::map<std::string, int, std::less<>> by_name;
+        mutable std::map<int, double> lowest; // by number, asked for before
     };
     const ModelNames* names_of(void* entity) const;
     // -1 when the model has none of that name.
@@ -413,6 +421,9 @@ class ActuationModule final : public Module, public EngineHands
     NamedClipFn anim_play_ = nullptr, set_idle_ = nullptr, set_move_ = nullptr;
     PlacedClipFn placed_play_ = nullptr;
     ClipStartFn clip_start_ = nullptr;
+    PlantingFn plant_ = nullptr;
+    ClipAttachmentFn clip_attachment_ = nullptr;
+    std::int64_t attachment_slot_ = 0;
     const Field* clip_fade_out_ = nullptr;
     InterruptibleFn interruptible_ = nullptr;
     ActivityIdFn activity_id_ = nullptr;
@@ -748,6 +759,15 @@ bool ActuationModule::load(Host& host)
     take(host, "clip_start", clip_start_);
     if (!clip_start_)
         plugin::warn("actuation: where a clip begins cannot be asked in this game build, so nobody is turned by one");
+    take(host, "anim_enable_planting", plant_);
+    if (!plant_)
+        plugin::warn("actuation: clips are not stopped by walls, this game build lacks the call");
+    take(host, "clip_attachment", clip_attachment_);
+    if (!clip_attachment_ || !host.build().value("vtable.lookup_attachment", attachment_slot_))
+    {
+        clip_attachment_ = nullptr;
+        plugin::warn("actuation: which clips lay a soldier down cannot be measured in this game build");
+    }
     take(host, "set_idle_anim", set_idle_);
     take(host, "clear_idle_anim", clear_idle_);
     take(host, "set_move_anim", set_move_);
@@ -1920,12 +1940,20 @@ bool ActuationModule::play_clip(Handle who, const ModelClip& clip, const double*
         Placement begins;
         clip_start_(npc, number, &middle, &ahead, &begins);
         reference_for(begins, read<Vec3>(npc, at_.origin), *yaw, at, angles);
-        return play_at(npc, number, at, angles);
+        if (!play_at(npc, number, at, angles))
+            return false;
+        // A scripted clip begins with nothing solid to him. Titanfall 2's scripts turn that back on for every clip
+        // that shows a hit or a stun, and so does the game where it plays one by its activity.
+        if (plant_ && !clip.passes)
+            plant_(npc);
+        return true;
     }
     // The game reports a script error when it is asked while he cannot be interrupted, so that is asked first.
     if (number < 0 || !anim_play_ || !interruptible_ || !interruptible_(npc))
         return false;
     anim_play_(npc, names_of(npc)->names[static_cast<std::size_t>(number)].c_str());
+    if (plant_ && !clip.passes)
+        plant_(npc);
     return true;
 }
 
@@ -1970,6 +1998,51 @@ bool ActuationModule::clip_carries(Handle who, const std::string& name, double s
                         &out, &turned))
         out = {};
     return true;
+}
+
+bool ActuationModule::clip_lowest(Handle who, const std::string& name, const std::string& point, double step,
+                                  double& share) const
+{
+    void* const entity = animated(who);
+    const ModelNames* const known = names_of(entity);
+    const int number = known && layout_known_ && clip_attachment_ ? number_of(entity, name) : -1;
+    const void* const header = number >= 0 && step > 0 ? model_header_(entity) : nullptr;
+    if (!header)
+        return false;
+    if (const auto before = known->lowest.find(number); before != known->lowest.end())
+    {
+        share = before->second;
+        return true;
+    }
+    const int attachment = virtual_at<LookupAttachmentFn>(entity, attachment_slot_)(entity, point.c_str());
+    const double whole = clip_length_(entity, header, number);
+    if (attachment <= 0 || whole <= 0)
+        return false;
+    double begins = 0, least = 0;
+    const int looks = static_cast<int>(std::ceil(whole / step));
+    for (int i = 0; i <= looks; ++i)
+    {
+        Placement at;
+        Placement* const out = &at;
+        if (!clip_attachment_(entity, number, static_cast<float>(i) / static_cast<float>(looks), 0, &attachment, &out))
+            return false;
+        const double height = at.row[2][3];
+        begins = i == 0 ? height : begins;
+        least = i == 0 ? height : std::min(least, height);
+    }
+    if (begins <= 0)
+        return false;
+    share = least / begins;
+    known->lowest.emplace(number, share);
+    return true;
+}
+
+// Off the ground the soldiers know, nobody can say. The game itself still stops the clip at what is solid.
+bool ActuationModule::way_clear(const Vec3& from, const Vec3& to) const
+{
+    const WorldApi* const world = service_of<WorldApi>(*host_, "world");
+    spatial::Place start;
+    return !world || !world->ready() || !world->ground(from, start) || world->walk_clear(from, to);
 }
 
 bool ActuationModule::play_at(void* npc, int number, const Vec3& at, const Vec3& angles, double blend)

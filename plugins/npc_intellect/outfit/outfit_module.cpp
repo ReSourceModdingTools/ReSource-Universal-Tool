@@ -131,7 +131,7 @@ class OutfitModule final : public Module, public Outfits
             keeps_.erase(handle);
             handle = snapshot.handle;
         }
-        if (!book_.decided(handle) || !skins_.contains(handle))
+        if (!book_.decided(handle) || !skins_.contains(handle) || outranks(handle))
             waiting_.insert(handle);
     }
 
@@ -151,7 +151,7 @@ class OutfitModule final : public Module, public Outfits
             if (book_.skin_tells(hands_->model_of(who)))
                 draw_skin(who);
             const std::string had = hands_->model_of(who);
-            if (!book_.decided(who))
+            if (!book_.decided(who) || outranks(who))
                 dress(who, {}, nullptr);
             // His role can come with another model, on which the skin he has already is another number.
             if (const auto worn = skins_.find(who);
@@ -197,6 +197,13 @@ class OutfitModule final : public Module, public Outfits
     {
         if (told_.insert(line).second)
             plugin::warn("outfit: %s", line.c_str());
+    }
+
+    // Whoever became a captain after he got his role is one from his weapon to his body.
+    bool outranks(Handle who) const
+    {
+        MemberView view;
+        return squads_ && squads_->member(who, view) && book_.outranks(who, view.traits.rank);
     }
 
     bool assign(Handle who, const std::string& role, std::string& error)
@@ -327,7 +334,7 @@ class OutfitModule final : public Module, public Outfits
         }
         std::string reason;
         // Before the weapon, which hangs on an attachment of the model.
-        if (!wear_body(who, look))
+        if (!wear_body(who, look, own))
         {
             wear_own(who, own);
             for (const auto& [from, to] : look.swap)
@@ -395,33 +402,51 @@ class OutfitModule final : public Module, public Outfits
     }
 
     // False: the level has none of them. The model he has then is not always the one he had.
-    bool wear_body(Handle who, const Appearance& look)
+    bool wear_body(Handle who, const Appearance& look, const OwnLooks::Look& own)
     {
         for (const OtherBody& body : look.bodies)
         {
-            const std::string model = hands_->model_of_type(body.row->type);
-            if (model.empty())
+            std::vector<std::string> models = body.row->names;
+            // His own model can be 1 of them.
+            if (const auto same = std::find(models.begin(), models.end(), own.model); same != models.end())
+                std::rotate(models.begin(), same, same + 1);
+            if (!body.row->type.empty())
+                models = {hands_->model_of_type(body.row->type)};
+            if (models.front().empty())
             {
                 once("nobody gets the body " + body.row->id + ": the game has no model for the AI settings " +
                      body.row->type);
                 continue;
             }
-            if (!hands_->give_model(who, model))
+            std::string reasons;
+            if (std::none_of(models.begin(), models.end(), [&](const std::string& model) {
+                    if (hands_->give_model(who, model))
+                        return true;
+                    reasons += (reasons.empty() ? "" : "; ") + hands_->why();
+                    return false;
+                }))
             {
-                once("nobody gets the body " + body.row->id + ": " + hands_->why());
+                once("nobody gets the body " + body.row->id + ": " + reasons);
                 continue;
             }
             // A body that needs a skin shows the wrong side without it.
             const auto worn = [&](const std::string& skin) { return wear_skin(who, skin, false); };
             if (body.skins.empty() || std::any_of(body.skins.begin(), body.skins.end(), worn))
             {
-                // The number of a skin of the other model means nothing on this one.
-                if (const auto old = skins_.find(who); body.skins.empty() && old != skins_.end() && !old->second.empty())
-                    wear_skin(who, {}, false);
+                // The number of a skin of the other model means nothing on this one. A body of the same kind has a skin
+                // of the same name.
+                if (body.skins.empty())
+                {
+                    const std::string skin = own.skin.value_or(std::string());
+                    const auto old = skins_.find(who);
+                    const bool other = old != skins_.end() && !old->second.empty();
+                    if ((skin.empty() || !wear_skin(who, skin, false)) && (other || !skin.empty()))
+                        wear_skin(who, {}, false);
+                }
                 book_.has_body(who, *body.row);
                 return true;
             }
-            once("the model of " + body.row->type + " has none of the skins of " + body.row->id);
+            once("the model " + hands_->model_of(who) + " has none of the skins of " + body.row->id);
         }
         return false;
     }
@@ -481,9 +506,10 @@ class OutfitModule final : public Module, public Outfits
         Event facts;
         facts.source = who;
         facts.time = host_->time();
-        for (const auto& [group, choice] : look.bodygroups)
+        for (const BodygroupChoice& one : look.bodygroups)
         {
-            facts.set("group", std::string_view(group)).set("choice", choice);
+            facts.set("group", std::string_view(one.group)).set("choice", one.choice);
+            facts.set("empty", one.empty ? 1.0 : 0.0);
             run(kBodygroupTask, facts);
         }
         if (look.skin)

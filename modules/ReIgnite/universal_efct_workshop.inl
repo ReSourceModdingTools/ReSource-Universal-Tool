@@ -707,8 +707,18 @@ struct BenchBox
 {
     const char *id, *label;
     float w;
+    const char *value; // a usual long value, always shown whole
 };
-constexpr BenchBox kBenchBoxes[] = {{"speed", "Speed", 122}, {"seed", "Seed", 118}, {"camera", "Camera", 126}, {"window", "Window", 138}};
+constexpr BenchBox kBenchBoxes[] = {
+    {"speed", "Speed", 122, "0.00x"}, {"seed", "Seed", 118, "0000"}, {"camera", "Camera", 126, "0000"}, {"window", "Window", 138, "000.000 s"}};
+float bench_box_least(const BenchBox &b)
+{
+    return width(body(15), b.label) + 30 * sc() + width(body(18), b.value);
+}
+float bench_box_width(const BenchBox &b)
+{
+    return std::max(b.w * sc(), bench_box_least(b));
+}
 struct BenchPlan
 {
     bool own = false;          // the preview options have their own line
@@ -720,16 +730,18 @@ BenchPlan bench_plan(float w)
 {
     const float u = sc(), room = w - 48 * u, gaps = 24 * u;
     BenchPlan plan;
-    plan.own = w < 980 * u;
-    float need = 0;
+    float need = 0, usual = 0;
     for (const auto &b : kBenchBoxes)
-        need += b.w * u;
+    {
+        need += bench_box_width(b);
+        usual += b.w * u;
+    }
+    plan.own = w < 980 * u + need - usual;
     if (plan.own && need + gaps > room)
     {
         plan.scale = (room - gaps) / need;
-        const float value = width(body(18), "0.000 s");
         for (const auto &b : kBenchBoxes)
-            if (b.w * u * plan.scale < width(body(15), b.label) + 24 * u + value)
+            if (bench_box_width(b) * plan.scale < bench_box_least(b))
                 plan.perLine = 2;
         if (plan.perLine == 2)
             plan.wide = std::max(1.f, (room - 8 * u) * .5f);
@@ -789,7 +801,7 @@ void bench(const SceneStatus &status, float height)
     const auto &boxes = kBenchBoxes;
     float need = 0;
     for (const auto &b : boxes)
-        need += (b.w + 8) * u;
+        need += bench_box_width(b) + 8 * u;
     float by = y + 4 * u;
     if (plan.own)
         by += 46 * u;
@@ -805,7 +817,7 @@ void bench(const SceneStatus &status, float height)
             bx = left;
             by += 44 * u;
         }
-        const ImVec2 a{bx, by}, e{bx + (plan.wide > 0 ? plan.wide : b.w * u * plan.scale), by + 36 * u};
+        const ImVec2 a{bx, by}, e{bx + (plan.wide > 0 ? plan.wide : bench_box_width(b) * plan.scale), by + 36 * u};
         if (&b != boxes)
             optionsUsed.Add(ImRect(a, e));
         fill(a, e, kInk, 5 * u);

@@ -35,6 +35,27 @@ PAIRS = [(['rifle', 'room send'], [2, 4], 26, False)] * 3 + [(['rifle'], [1], 25
 EVENTS = {'rifle_loop': [4, 4], 'rifle_shot': [26, 7, 26]}
 
 
+class SharedReader(unittest.TestCase):
+    def test_threads_that_ask_at_the_same_time_get_1_name_for_each_event(self):
+        import reaudition_stock_import as stock
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import RLock
+        from types import SimpleNamespace
+
+        reader = stock.EventReader.__new__(stock.EventReader)
+        names = [f'a.{i // 2}' if i % 2 else f'a_{i // 2}' for i in range(1200)]
+        reader.catalog = SimpleNamespace(events=names)
+        reader.aliases, reader.event_names, reader.naming = {}, {}, RLock()
+        old, _ = sys.getswitchinterval(), sys.setswitchinterval(1e-6)
+        try:
+            with ThreadPoolExecutor(16) as pool:
+                found = list(pool.map(reader.event_alias, [i for i in range(len(names)) for _ in range(3)]))
+        finally:
+            sys.setswitchinterval(old)
+        self.assertEqual(len(set(found)), len(names))
+        self.assertEqual({reader.event_names[alias] for alias in found}, set(names))
+
+
 class Buses(unittest.TestCase):
     def setUp(self):
         self.map = mix.BusMap(LEGACY, TARGET, PAIRS, EVENTS)

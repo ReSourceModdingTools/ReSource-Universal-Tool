@@ -337,12 +337,12 @@ class Changes(unittest.TestCase):
 
 class SequenceEffectNames(unittest.TestCase):
     @staticmethod
-    def sequence(*options):
+    def sequence(*options, event=b'AE_CL_CREATE_PARTICLE_EFFECT'):
         data = bytearray(208 + 272 * len(options))
         struct.pack_into('<ii', data, 24, len(options), 208)
         for index, text in enumerate(options):
             at, name = 208 + 272 * index, len(data)
-            data += b'AE_CL_CREATE_PARTICLE_EFFECT\0'
+            data += event + b'\0'
             data[at + 12:at + 12 + len(text)] = text.encode()
             struct.pack_into('<i', data, at + 268, name - at)
         return bytes(data)
@@ -355,6 +355,14 @@ class SequenceEffectNames(unittest.TestCase):
         changed, found = rewrite(data, {'P_Swipe': 'ns/P_Swipe'})
         self.assertEqual(started(changed), {'ns/P_Swipe', 'P_Gone'})
         self.assertEqual(found['unresolved'], ['P_Gone'])
+
+    def test_a_control_point_goes_to_the_effect_under_its_new_name(self):
+        from effect_event_links import rewrite, sequence_effects as started
+
+        data = self.sequence('P_Rope 1 follow_attachment HAND', event=b'AE_CL_ADD_PARTICLE_EFFECT_CP')
+        changed, _ = rewrite(data, {'P_Rope': 'ns/P_Rope'})
+        self.assertEqual(started(changed), {'ns/P_Rope'})
+        self.assertIn(b'ns/P_Rope 1 follow_attachment HAND\0', changed)
 
     def test_a_started_effect_that_was_not_converted_is_refused(self):
         rows = {'edits': [{'changes': [{'source': 'P_Swipe'}]}], 'unresolved': ['P_Gone']}

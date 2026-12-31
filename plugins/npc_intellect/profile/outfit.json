@@ -8,7 +8,7 @@
  "health_trait": "health_boost",
  // 0 a recruit, 1 a veteran. Each soldier is drawn around the middle, a rank in npc-tactics.json adds to it.
  "seniority": { "middle": 0.3, "margin": 0.25, "per_rank": 0.2 },
- // Only names for a stretch of seniority. Nothing is decided by them.
+ // Names for a stretch of seniority. "bodies" can ask for one, nothing else is decided by them.
  "experience": [
   { "id": "recruit", "from": 0 },
   { "id": "regular", "from": 0.25 },
@@ -208,7 +208,7 @@
    }
   },
   {
-   // Whoever leads by rank is somebody already: he keeps his weapon and his look.
+   // Whoever leads by rank is somebody already: he keeps his weapon. "bodies" gives him the look of the Shield Captain.
    "id": "captain", "share": 1, "ranks": [2], "when": { "mechanical": false },
    "weapons": ["mp_weapon_tf2_lmg", []],
    "traits": {
@@ -218,7 +218,9 @@
  ],
  // swap: a part of the name of the model he has, and the model he gets for it or several tried in order, so that his
  // side stays recognizable. bodygroups: chance picks 1 of the models
- // of each. skins: chance picks 1 of the numbers. What his model or the level lacks is left out.
+ // of each, among those that show something. empty: how many, from 0 to 1, get the one that shows nothing instead, which
+ // is no helmet for "head". A later row for some roles decides about its bodygroups in place of an earlier one.
+ // skins: chance picks 1 of the numbers. What his model or the level lacks is left out.
  // A weapon on the back besides the one of the role. "every" 4: each 4th man who may have one gets it, as in Titanfall 2.
  // The game's own script takes it into his hands against heavy armor and his first weapon against everybody else. It
  // knows such a weapon by "weaponType" "anti_titan" in the weapon file, which the launchers of this game lack.
@@ -230,7 +232,8 @@
   }
  ],
  "looks": [
-  { "id": "heads", "bodygroups": ["head"] },
+  // Everybody wears a helmet. For an exception add a row after this one with "roles" and an "empty" above 0.
+  { "id": "heads", "bodygroups": ["head"], "empty": 0 },
   {
    "id": "machine_gunner", "roles": ["lmg"],
    "swap": {
@@ -245,15 +248,6 @@
     "imc_grunt_": ["mdl/ports/imc_grunt_smg_ccf2e683/imc_grunt_smg.rmdl", "models/humans/grunts/imc_grunt_smg.rmdl"],
     "mlt_grunt_": "models/humans/grunts/mlt_grunt_smg.rmdl"
    }
-  },
-  {
-   "id": "crowd_control_gear", "roles": ["crowd_control"],
-   "swap": {
-    "imc_grunt_": ["mdl/ports/imc_grunt_shield_captain_a536de87/imc_grunt_shield_captain.rmdl",
-                   "models/humans/grunts/imc_grunt_shield_captain.rmdl"],
-    "mlt_grunt_": ["mdl/ports/imc_grunt_shield_captain_a536de87/imc_grunt_shield_captain.rmdl",
-                   "models/humans/grunts/imc_grunt_shield_captain.rmdl"]
-   }
   }
  ],
  // The skin each type of soldier or robot spawns with: the name of a skin and how often it is worn next to the others.
@@ -265,7 +259,6 @@
    "models": ["imc_grunt_"],
    "shares": { "": 1, "Blackout": 0, "Desert": 0, "Militia colors": 0 },
    "swap": {
-    "imc_grunt_lmg_helmet": "mdl/ports/imc_grunt_lmg_helmet_1f7222ef/imc_grunt_lmg_helmet.rmdl",
     "imc_grunt_rifle": "mdl/ports/imc_grunt_rifle_ec8b29f6/imc_grunt_rifle.rmdl",
     "imc_grunt_smg": "mdl/ports/imc_grunt_smg_ccf2e683/imc_grunt_smg.rmdl",
     "imc_grunt_shotgun": "mdl/ports/imc_grunt_shotgun_87399b27/imc_grunt_shotgun.rmdl",
@@ -353,19 +346,46 @@
   }
  ],
  // Bodies that say what their man is. Whoever has 1 of these models, and 1 of the skins where a row names some, gets the
- // role whatever his squad lacks, and keeps his body: "looks" changes only the bodies of the others. abilities: his
- // besides those of the role. gives_way: he gets a body that joins his role instead, unless a script asked with
- // outfit.keep_body that he keeps his. joins: men of the role get the body too as they are drawn, with 1 of the skins by
- // chance. type: the AI settings whose model it is. beside: a part of the name of the model they have now, so that the
- // side stays recognizable. share: how many get it, against the shares of the other bodies of the role and 1 who keeps
- // his look. replaces: nobody keeps his look, it is only for a level that has not loaded the model or lacks the skins.
+ // role whatever his squad lacks, and keeps his body: "looks" changes only the bodies of the others. A row without
+ // models is only a look and says nothing about its man. abilities: his besides those of the role. gives_way: he gets a
+ // body that joins his role instead, unless a script asked with outfit.keep_body that he keeps his, and a rank that the
+ // role is not for gives him another role.
+ // joins: men of the role get the body too as they are drawn, with 1 of the skins by chance. type: the AI settings whose
+ // model it is, or models: the names of the model, the first that the level has loaded. beside: a part of the name of the
+ // model they have now, so that the side stays recognizable. share: how many get it, against the shares of the other
+ // bodies of the role and 1 who keeps his look. replaces: nobody keeps his look, it is only for a level that has not
+ // loaded the model or lacks the skins. experience: a row of "experience". From there on men wear this body and no longer
+ // those for less experience, which they still get in a level that has not loaded this one.
  "bodies": [
   // The bodies the game made for 1 weapon. Without these a Grunt spawned as a machine gunner could become a sniper.
   { "id": "machine_gunner", "models": ["_grunt_lmg"], "gives_way": true, "role": "lmg" },
   { "id": "submachine_gunner", "models": ["_grunt_smg"], "gives_way": true, "role": "smg" },
   { "id": "shotgunner", "models": ["_grunt_shotgun"], "gives_way": true, "role": "shotgunner" },
+  // Only the captain wears the body of the Shield Captain. Titanfall 2 gives both sides the same one.
+  { "id": "tf2_shield_captain", "models": ["imc_grunt_shield_captain"], "role": "captain",
+    "joins": { "models": ["mdl/ports/imc_grunt_shield_captain_a536de87/imc_grunt_shield_captain.rmdl",
+                          "models/humans/grunts/imc_grunt_shield_captain.rmdl"],
+               "beside": ["imc_grunt_", "mlt_grunt_"], "share": 1, "replaces": true } },
+  // The common soldier of Titanfall 2 in all his looks, and that of Titanfall 1 for the experienced ones.
+  { "id": "tf2_imc_rifle", "role": "rifleman",
+    "joins": { "models": ["mdl/ports/imc_grunt_rifle_ec8b29f6/imc_grunt_rifle.rmdl",
+                          "models/humans/grunts/imc_grunt_rifle.rmdl"],
+               "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
+  { "id": "tf2_imc_smg", "role": "rifleman",
+    "joins": { "models": ["mdl/ports/imc_grunt_smg_ccf2e683/imc_grunt_smg.rmdl",
+                          "models/humans/grunts/imc_grunt_smg.rmdl"],
+               "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
+  { "id": "tf2_imc_shotgun", "role": "rifleman",
+    "joins": { "models": ["mdl/ports/imc_grunt_shotgun_87399b27/imc_grunt_shotgun.rmdl",
+                          "models/humans/grunts/imc_grunt_shotgun.rmdl"],
+               "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
+  { "id": "tf2_imc_lmg", "role": "rifleman",
+    "joins": { "models": ["mdl/ports/imc_grunt_lmg_66ccaf90/imc_grunt_lmg.rmdl",
+                          "models/humans/grunts/imc_grunt_lmg.rmdl"],
+               "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_imc_rifleman", "models": ["imc_grunt_battle_rifle"], "role": "rifleman",
-    "joins": { "type": "npc_soldier_tf1_imc_grunt", "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
+    "joins": { "type": "npc_soldier_tf1_imc_grunt", "beside": ["imc_grunt_"], "share": 1, "replaces": true,
+               "experience": "seasoned" } },
   { "id": "tf1_imc_captain", "models": ["imc_grunt_captain"], "role": "comms",
     "joins": { "type": "npc_soldier_tf1_imc_grunt_captain", "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_imc_anti_titan", "models": ["imc_grunt_anti_titan"], "role": "demolitionist",
@@ -380,12 +400,34 @@
   { "id": "tf1_gray_militia_anti_titan", "models": ["mcor_grunt_anti_titan"],
     "skins": ["imc_urban", "imc_dark", "imc_field"], "role": "demolitionist" },
   // The Militia in its own colors: the classes of their counterparts.
+  { "id": "tf2_militia_rifle", "role": "rifleman",
+    "joins": { "models": ["mdl/ports/mlt_grunt_rifle_8bf7baa4/mlt_grunt_rifle.rmdl",
+                          "models/humans/grunts/mlt_grunt_rifle.rmdl"],
+               "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
+  { "id": "tf2_militia_smg", "role": "rifleman",
+    "joins": { "models": ["mdl/ports/mlt_grunt_smg_412ed3d1/mlt_grunt_smg.rmdl",
+                          "models/humans/grunts/mlt_grunt_smg.rmdl"],
+               "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
+  { "id": "tf2_militia_shotgun", "role": "rifleman",
+    "joins": { "models": ["mdl/ports/mlt_grunt_shotgun_cb19e614/mlt_grunt_shotgun.rmdl",
+                          "models/humans/grunts/mlt_grunt_shotgun.rmdl"],
+               "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
+  { "id": "tf2_militia_lmg", "role": "rifleman",
+    "joins": { "models": ["mdl/ports/mlt_grunt_lmg_9e6ede08/mlt_grunt_lmg.rmdl",
+                          "models/humans/grunts/mlt_grunt_lmg.rmdl"],
+               "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_militia_rifleman", "models": ["mcor_grunt_battle_rifle"], "role": "rifleman",
-    "joins": { "type": "npc_soldier_tf1_militia_grunt", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
+    "joins": { "type": "npc_soldier_tf1_militia_grunt", "beside": ["mlt_grunt_"], "share": 1, "replaces": true,
+               "experience": "seasoned" } },
   { "id": "tf1_militia_captain", "models": ["mcor_grunt_captain"], "role": "comms",
     "joins": { "type": "npc_soldier_tf1_militia_grunt_captain", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_militia_anti_titan", "models": ["mcor_grunt_anti_titan"], "role": "demolitionist",
     "joins": { "type": "npc_soldier_tf1_militia_grunt_anti_titan", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
+  // Only looks: whoever spawns with 1 of these 2 bodies in these colors is a Rifleman or a Comms Specialist.
+  { "id": "tf1_militia_shotgunner", "role": "shotgunner",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
+  { "id": "tf1_militia_medic", "role": "medic",
+    "joins": { "type": "npc_soldier_tf1_militia_grunt_captain", "beside": ["mlt_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_imc_marksman", "models": ["imc_pilot_male_dm"], "role": "sniper", "abilities": { "cloak": 1 },
     "joins": { "type": "npc_soldier_tf1_imc_pilot_marksman", "beside": ["imc_grunt_"], "share": 1, "replaces": true } },
   { "id": "tf1_militia_marksman", "models": ["mcor_pilot_male_dm"], "role": "sniper", "abilities": { "cloak": 1 },

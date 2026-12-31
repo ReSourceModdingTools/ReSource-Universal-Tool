@@ -10,6 +10,7 @@ static partial class StudioCompiler
     {
         asset = OmitAnimationWindows(asset);
         ValidateAnimationLayers(asset);
+        asset = LimitVertexWeights(asset, TfVertexInfluences, "TF|2");
         if (asset.Clips.Length > 0 && asset.Bones.Length > 255)
             throw new FormatException("TF|2 animation tracks support at most 255 bones.");
         StudioBodyGroup[] groups = asset.BodyGroups ??
@@ -571,14 +572,7 @@ static partial class StudioCompiler
     private static BoneWeight[] TfWeights(Corner corner)
     {
         BoneWeight[] weights = corner.Weights ?? TfRootWeight;
-        if (weights.Length == 0)
-            throw new FormatException("A vertex follows no bone.");
-        if (weights.Length <= 3)
-            return weights;
-        // A TF|2 vertex stores 3 bones, so the strongest ones share the whole weight.
-        BoneWeight[] kept = weights.OrderByDescending(weight => weight.Weight).Take(3).ToArray();
-        float total = kept.Sum(weight => weight.Weight);
-        return kept.Select(weight => weight with { Weight = weight.Weight / total }).ToArray();
+        return weights.Length > 0 ? weights : throw new FormatException("A vertex follows no bone.");
     }
 
     private static void TfBindMatrix(int index, StudioBone[] bones, Matrix4x4[] world, bool[] written)

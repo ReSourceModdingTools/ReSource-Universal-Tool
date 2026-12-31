@@ -235,7 +235,7 @@ class RepertoireModule final : public Module, public Repertoire
         Random& random = host_->kernel().stream(kLayer, ask.npc);
         const auto one_of = [&](std::vector<ClipCandidate> from) {
             return draw(
-                std::move(from), [&] { return random.real(); }, [&](const ClipPick& pick) { return reachable(pick); },
+                std::move(from), [&] { return random.real(); }, [&](const ClipPick& pick) { return reachable(pick) && shown_alone(pick, ask.action); },
                 out, why_not);
         };
         std::vector<ClipCandidate> fit = candidates(*settings_, ask, state, why_not);
@@ -277,6 +277,7 @@ class RepertoireModule final : public Module, public Repertoire
         {
             part.holds = pick.holds;
             part.action = pick.action;
+            part.leaves_ground = use->leaves_ground;
         }
         const bool plays = parts.size() == 1
                                ? engine->play_clip(parts.front(), &pick.yaw, pick.hold_death, error)
@@ -411,6 +412,19 @@ class RepertoireModule final : public Module, public Repertoire
                 return false;
         }
         return true;
+    }
+
+    // A clip on top moves nobody, and in an act with others the place counts, which is looked at above.
+    bool shown_alone(const ClipPick& pick, const std::string& action) const
+    {
+        const ClipUseRow* const use = settings_->use(pick.use);
+        if (pick.layer || pick.parts.size() != 1)
+            return true;
+        ClipPart part = pick.parts.front();
+        part.action = action;
+        part.leaves_ground = use && use->leaves_ground;
+        std::string error;
+        return hands()->may_play(part, &pick.yaw, error);
     }
 
     // ---- faces

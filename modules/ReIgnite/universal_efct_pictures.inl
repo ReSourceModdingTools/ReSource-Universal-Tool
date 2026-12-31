@@ -224,6 +224,7 @@ struct StillRequest
     std::uint64_t guid = 0;
     double time = 0;
     bool grid = false;
+    std::shared_ptr<const SceneEffectPreparation> prepared;
 };
 // Points the camera at what the effect shows at a time: the middle of its light, as wide as most of it reaches.
 // The scene's own fit covers the furthest particle of the whole effect, which leaves the burst small.
@@ -457,7 +458,8 @@ void studio_frame(ID3D11Device *device)
         try
         {
             set_scene_orientation_helpers(q.view, q.active->grid, false);
-            set_scene_effect(q.view, q.active->program, q.active->owner, *q.active->owner, q.active->guid);
+            set_scene_effect(q.view, q.active->program, q.active->owner, *q.active->owner, q.active->guid,
+                             q.active->prepared);
             set_scene_playing(q.view, false);
             frame_effect(q.view, *q.active->program, q.active->time, q.active->grid ? 16.f : 8.f);
             seek_scene_view(q.view, q.active->time);
@@ -810,20 +812,29 @@ void close_hero()
 }
 
 // ---- pictures of the open document -----------------------------------------------------------------------------------
-std::string document_key(int doc)
+// By asset ID: a place in the list belongs to another effect as soon as one is opened or removed.
+std::string document_key(std::uint64_t guid)
 {
-    return "doc " + std::to_string(doc);
+    return "doc " + hex64(guid);
 }
 // Still of the open definition at its fullest. Asked for when it first compiles, and by the save panel for its edits.
 void request_document_still()
 {
     auto &s = ui();
-    if (s.program && s.compiledPackages && s.peak.particles && current())
-        request_still({document_key(s.sel.doc), s.program, s.compiledPackages, current()->def.guid, s.peak.time, false});
+    const auto *shown = current();
+    std::erase_if(studio().stills, [&](const auto &item) {
+        return item.first.starts_with("doc ") && std::ranges::none_of(s.docs, [&](const Doc &d) {
+                   return item.first == document_key(d.def.guid) && (&d != shown || s.peak.particles);
+               });
+    });
+    if (s.program && s.compiledPackages && s.peak.particles && shown)
+        request_still({document_key(shown->def.guid), s.program, s.compiledPackages, shown->def.guid, s.peak.time, false,
+                       s.prepared});
 }
 Picture document_picture()
 {
-    return still(document_key(ui().sel.doc));
+    const auto *d = current();
+    return d ? still(document_key(d->def.guid)) : Picture{};
 }
 // Picture box of an element: its sprite in its own colour, the whole effect for a parent without a sprite, or a symbol.
 void element_picture(const PackageSet &set, const EfctElement &el, ImU32 tint, ImVec2 a, ImVec2 b)

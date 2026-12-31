@@ -2,6 +2,8 @@
 #include "foundation/core.hpp"
 namespace rsr
 {
+// Why the first bytes of a file cannot be an RPak RUT reads, empty when they can.
+std::string rpak_head_problem(std::span<const std::uint8_t> head);
 Package open_rpak_metadata(const fs::path &path);
 // Internal logical-image adapter shared by the original container profiles.
 // The input is a bounded normalized v8 table/page image, not relocated pointers.

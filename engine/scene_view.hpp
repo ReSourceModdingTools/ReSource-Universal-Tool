@@ -94,9 +94,33 @@ unsigned scene_views_windowed();
 unsigned scene_views_parked();
 // True while any scene view still compiles game shader stages for its drawn materials (headless capture waits for it).
 bool scene_views_compiling();
+// What showing an effect costs, done ahead on a worker: its materials on the view's device and the bounds its
+// playback reaches. Owner keeps the packages.
+struct SceneEffectFraming
+{
+    bool found = false;
+    std::array<float, 3> low{}, high{};
+    float minimum_distance = 0;
+};
+struct SceneEffectPreparation
+{
+    std::shared_ptr<const void> owner;
+    std::span<const Package> packages;
+    ID3D11Device *device = nullptr; // held by the library
+    std::shared_ptr<EfctMaterialLibrary> library;
+    std::shared_ptr<const EfctProgram> program;
+    std::optional<SceneEffectFraming> framing;
+};
+// How long the preview plays an effect before it starts again.
+double effect_window(const EfctProgramInfo &info);
+// Previous: an earlier preparation whose materials are used again when it has the same packages and device.
+std::shared_ptr<const SceneEffectPreparation> prepare_scene_effect(
+    ID3D11Device *device, std::shared_ptr<const EfctProgram> program, std::shared_ptr<const void> owner,
+    std::span<const Package> packages, bool framing, const std::shared_ptr<const SceneEffectPreparation> &previous = {});
 SceneStatus set_scene_effect(HWND view, std::shared_ptr<const EfctProgram> program,
                              std::shared_ptr<const void> snapshot_owner, std::span<const Package> packages,
-                             std::uint64_t source_guid);
+                             std::uint64_t source_guid,
+                             const std::shared_ptr<const SceneEffectPreparation> &prepared = {});
 // Same-device material bindings prepared by a background worker; this route
 // never parses packages/materials on the render thread. Owner retains inputs.
 SceneStatus set_scene_effect_prepared(HWND view, std::shared_ptr<const EfctProgram>,
@@ -199,7 +223,7 @@ void seek_scene_view(HWND view, double seconds);
 void set_scene_effect_efficiency(HWND view, const SceneEffectEfficiency &settings);
 void set_scene_effect_visibility(HWND view, SceneEffectVisibility visibility);
 void set_scene_seed(HWND view, std::uint32_t seed);
-void reset_scene_camera(HWND view);
+void reset_scene_camera(HWND view, const std::shared_ptr<const SceneEffectPreparation> &prepared = {});
 void set_scene_camera(HWND view, SceneCameraMode mode);
 // Free-roam camera at a Source-space origin looking along Source angles (pitch, yaw, roll degrees). fov_degrees: Source
 // FOV (horizontal at 4:3), 0 = preview default. Roll and FOV hold until the user looks or moves, frames or resets the

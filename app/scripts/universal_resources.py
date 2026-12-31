@@ -12,6 +12,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 import rut_paths
+import rut_scratch
 from pathlib import Path
 from contextlib import contextmanager
 import ctypes, json, os, time, uuid
@@ -30,6 +31,12 @@ def integer(value, maximum, name, default):
     if not 1 <= number <= maximum:
         raise ValueError(f'{name} must be 1..{maximum}')
     return number
+
+
+def handed_down(value, available, name, default):
+    """A count that a parent process handed down: an upper bound. What is available can have become less since then,
+    for example when the processors of a running job are changed. Only a value that is no count is an error."""
+    return min(available, integer(value, (1 << 64) - 1, name, default))
 
 
 def cpu_count():
@@ -80,13 +87,13 @@ def memory():
 
 def cpu_budget():
     capacity = cpu_count()
-    return integer(os.environ.get('RESOURCE_UNIVERSAL_CPU_HINT', 'auto'), capacity, 'CPU budget', capacity)
+    return handed_down(os.environ.get('RESOURCE_UNIVERSAL_CPU_HINT', 'auto'), capacity, 'CPU budget', capacity)
 
 
 def staging_workers(jobs):
     # File staging uses logical CPU slots, independent of model-converter RAM estimates.
     capacity = cpu_count()
-    granted = integer(os.environ.get('RESOURCE_UNIVERSAL_CPU_LIMIT'), capacity, 'Inherited CPU limit', cpu_budget())
+    granted = handed_down(os.environ.get('RESOURCE_UNIVERSAL_CPU_LIMIT'), capacity, 'Inherited CPU limit', cpu_budget())
     return min(jobs, granted)
 
 
@@ -98,7 +105,7 @@ def pool_workers(requested, jobs, *, worker_mib=256):
         return 0
     capacity = cpu_count()
     limit = os.environ.get('RESOURCE_UNIVERSAL_CPU_LIMIT', 'auto')
-    admitted = integer(limit, capacity, 'Inherited CPU limit', capacity)
+    admitted = handed_down(limit, capacity, 'Inherited CPU limit', capacity)
     desired = integer('auto' if requested in (None, 0) else requested, capacity, 'Workers', admitted)
     _, available = memory()
     inherited_ram = os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB')
@@ -327,16 +334,8 @@ def _write(rows):
             os.fsync(stream.fileno())  # a power loss after the rename would leave a list of zero bytes
         if path.stat().st_size > 512 * 1024 * 1024:
             raise ValueError('Resource lease state exceeds limit')
-        # A virus scanner or indexer opens the file without the pool lock, and Windows does not replace an open file.
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                os.replace(path, (rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json'))
-                break
-            except PermissionError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.025)
+        # A virus scanner or indexer opens the file without the pool lock.
+        rut_scratch.replace(path, rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json')
     finally:
         path.unlink(missing_ok=True)
 
@@ -543,6 +542,9 @@ def dispatch(tool, args):
     for key, value in options.items():
         integer(value, maxima[key], key, 1)
     previous = {envnames[k]: os.environ.get(envnames[k]) for k in options}
+    # The memory limit counts everything that the first command starts, also what it starts without a pool.
+    previous['RESOURCE_UNIVERSAL_RAM_ROOT'] = os.environ.get('RESOURCE_UNIVERSAL_RAM_ROOT')
+    os.environ.setdefault('RESOURCE_UNIVERSAL_RAM_ROOT', str(os.getpid()))
     for key, value in options.items():
         os.environ[envnames[key]] = str(value)
     try:
@@ -602,7 +604,7 @@ def _dispatch_lease(tool, args, options):
         cap = cpu_count()
         granted = min(
             parent['cpu'],
-            integer(old, cap, 'Inherited CPU limit', cap),
+            handed_down(old, cap, 'Inherited CPU limit', cap),
             integer(options.get('cpu'), cap, 'CPU threads', cap),
         )
         os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'] = str(max(1, granted))
@@ -614,7 +616,7 @@ def _dispatch_lease(tool, args, options):
             else:
                 os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'] = old
         return
-    hint = os.environ.get('RESOURCE_UNIVERSAL_CPU_HINT', 'auto')
+    hint = str(cpu_budget())
     flag = {'models': '--workers', 'porting': '--model-workers'}.get(tool)
     explicit = args[args.index(flag) + 1] if flag and flag in args and args.index(flag) + 1 < len(args) else 'auto'
     if native_parallel:
@@ -639,6 +641,7 @@ def _dispatch_lease(tool, args, options):
         keys = (
             'RESOURCE_UNIVERSAL_CPU_LIMIT',
             'RESOURCE_UNIVERSAL_RAM_LIMIT_MIB',
+            'RESOURCE_UNIVERSAL_RAM_ROOT',
             'RESOURCE_UNIVERSAL_LEASE',
             'RESOURCE_UNIVERSAL_GPU_WORKERS',
             'RESOURCE_UNIVERSAL_VRAM_MIB',
@@ -648,6 +651,11 @@ def _dispatch_lease(tool, args, options):
         os.environ['RESOURCE_UNIVERSAL_LEASE'] = granted['token']
         if granted['ram']:
             os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB'] = str(max(1, granted['ram'] // MIB))
+            # The limit is for everything this command starts, together. Inside a smaller limit that one stays.
+            if not (outer := old['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB']) or granted['ram'] // MIB < int(outer):
+                os.environ['RESOURCE_UNIVERSAL_RAM_ROOT'] = str(os.getpid())
+            else:
+                os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB'] = outer
         os.environ['RESOURCE_UNIVERSAL_GPU_WORKERS'] = str(options.get('gpu_workers', 'auto'))
         os.environ['RESOURCE_UNIVERSAL_VRAM_MIB'] = str(options.get('vram_mib', 'auto'))
         try:

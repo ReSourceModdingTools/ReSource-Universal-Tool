@@ -167,7 +167,7 @@
    "clips": [{"sequence": "CQB_Flinch_minor_hip"}, {"sequence": "CQB_Flinch_minor_hipB"},
    {"sequence": "CQB_Flinch_foot_stumble_l_long"}, {"sequence": "CQB_Flinch_foot_stumble_r_long"},
    {"sequence": "CQB_Flinch_foot_stumble_r_violent"}, {"sequence": "CQB_Flinch_hip_stumblefire"},
-   {"sequence": "CQB_Flinch_Ass"}, {"sequence": "pt_agent_pain_hip"}, {"sequence": "pt_agent_pain_hip_alt"}],
+   {"sequence": "CQB_Flinch_Ass"}, {"sequence": "pt_agent_pain_hip_alt"}],
    "layer": false, "chance": [[0, 1], [1, 1]], "again_s": 0},
   {"on": "hit", "parts": [], "share": 0.02, "moving": "no", "crouched": "no", "relaxed": "any",
    "clips": [{"sequence": "CQB_Flinch_chest_minor_shoulder"}, {"sequence": "CQB_Flinch_chest_multi_small"}, 

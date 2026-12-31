@@ -1350,7 +1350,7 @@ bool md_unsaved(State &s, ShaderWorkspace &w)
     const auto name = shader_field(s, "material") ? shader_value(s, "material") : std::string{};
     bool work = !material_designer().savedWork.empty() || (!name.empty() && name != w.fields["material"]) ||
                 own(w.fields["particle-source"]) ||
-                (w.edits.MemberCount() && (!shader_parameters_unsaved(w) || shader_parameters_of_material(s, w))) ||
+                (w.edits.MemberCount() && shader_parameters_of_material(s, w)) || // else ReShader asks about them
                 w.renderState != w.reference;
     for (const auto *list : {&w.textures, &w.materialTextures, &w.opaqueTextures})
         for (const auto &t : *list)

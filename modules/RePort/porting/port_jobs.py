@@ -10,7 +10,7 @@ from zipfile import ZipFile, BadZipFile
 
 from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, held_dds, stage_shared_dds
 from material_creator import publish_project
-from rut_scratch import TemporaryDirectory
+from rut_scratch import TemporaryDirectory, remove, replace
 
 
 def fingerprint(files, root):
@@ -182,7 +182,7 @@ def _store(cache, job, result, temporary):
         for path in job.rglob('*'):
             name = path.relative_to(job).as_posix()
             size = path.stat().st_size
-            if path.is_file() and held_dds(cache, digest := _sha(path), size):
+            if path.is_file() and path.suffix.lower() == '.dds' and held_dds(cache, digest := _sha(path), size):
                 shared[name] = dict(sha256=digest, bytes=size)
             else:
                 archive.write(path, name)
@@ -231,9 +231,11 @@ def project(cache, key, job, produce, pool=None):
                                 raise ValueError('A shared file of the cached project is gone')
                             dest.parent.mkdir(parents=True, exist_ok=True)
                             stage_shared_dds(planned, dest)
+                            os.utime(planned['owned'].with_suffix('.json'))  # used now: cleanup removes what went unused the longest first
                         result = json.loads(rebase(json.dumps(info['result']).encode(), old, str(job)))
-                except (BadZipFile, KeyError, ValueError, TypeError):
-                    pass
+                except (BadZipFile, KeyError, ValueError, TypeError, FileNotFoundError):
+                    if stage.exists():
+                        remove(stage)
                 else:
                     if stage.exists():
                         publish_project(stage, job)
@@ -243,7 +245,7 @@ def project(cache, key, job, produce, pool=None):
                 temporary = Path(temp) / 'job.bin'
                 store = (cache, Path(job), result, temporary)
                 digest = pool.submit(_store, *store).result() if pool else _store(*store)
-                os.replace(temporary, blob)
+                replace(temporary, blob)
             record = dict(
                 identity=dict(schema='resource-work-cache-v1', namespace='jobs'),
                 key=key,

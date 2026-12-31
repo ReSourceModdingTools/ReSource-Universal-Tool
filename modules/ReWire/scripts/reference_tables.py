@@ -5,6 +5,10 @@ import html
 import json
 import re
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 
 class TableError(ValueError):
@@ -66,4 +70,4 @@ def write_table(path: Path, head: dict, key: str, rows: list[dict]) -> None:
     body = ',\n'.join('  ' + json.dumps(row, ensure_ascii=False, separators=(',', ':')) for row in rows)
     temporary = path.with_name(path.name + '.tmp')
     temporary.write_text(f'{text},\n "{key}": [\n{body}\n ]\n}}\n', 'utf-8', newline='\n')
-    temporary.replace(path)
+    rut_scratch.replace(temporary, path)

@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_job_log  # noqa: E402
+import rut_scratch  # noqa: E402
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -223,10 +224,13 @@ def unpack(packages, work):
             made.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(package, made)
             repackage('-decompress', made)
-            made.replace(flat)
+            rut_scratch.replace(made, flat)
 
     with ThreadPoolExecutor() as pool:
         flats = dict(zip(pool.map(lambda p: _flat(p, work), packages), packages))
+    from resource_model.concurrency import ProgramPool
+
+    with ProgramPool(name='unpack') as pool:
         list(pool.map(one, ((flat, package) for flat, package in flats.items() if flat != Path(package))))
 
 

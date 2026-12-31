@@ -3,6 +3,7 @@
 // so map-editor header edits no longer recompile it; wmain stays in main.cpp.
 #include "engine/ui_kit.hpp"
 #include "foundation/close_questions.hpp"
+#include "foundation/steady_space.hpp"
 #include "foundation/load_trace.hpp"
 #include "foundation/local_folder.hpp"
 #include "foundation/map_vpk_source.hpp"
@@ -1136,6 +1137,7 @@ void self_test()
     check_family("rpak-chain", test_rpak_chain);
     check_family("process-lock", test_process_lock);
     check_family("close-questions", test_close_questions);
+    check_family("steady-space", test_steady_space);
     check_family("stream-dedup", test_stream_dedup);
     check_family("scratch-cleanup", test_scratch);
     check_family("vpk", test_vpk);
@@ -2413,6 +2415,11 @@ int run(Options o)
         producer_inputs.push_back(group.canonical_input);
     export_lap("Plan and deduplicate");
     StagedExport staging(destination);
+    std::map<std::pair<std::string, std::string>, std::set<std::uint64_t>> named; // GUIDs by type and name
+    for (const auto i : producer_inputs)
+        if (const auto &p = packages[selected[i].package]; p.format == "rpak")
+            if (const auto &a = p.assets[selected[i].asset]; !a.name.empty())
+                named[{a.type, lower(a.name)}].insert(a.guid);
     std::atomic_size_t completed{0};
     std::vector<std::vector<std::string>> generated_files(selected.size());
     std::vector<std::uint8_t> skipped(selected.size(), 0);
@@ -2496,6 +2503,9 @@ int run(Options o)
                                                        converted.warnings.end());
                                 file = std::move(converted.files.front());
                             }
+                    if (const auto same = named.find({a.type, lower(a.name)});
+                        same != named.end() && same->second.size() > 1 && string_to_guid(a.name) != a.guid)
+                        name_files_by_guid(result, a.name, a.guid);
                     for (const auto &file : result.files)
                         generated_files[i].push_back(path_text(checked_relative(file.path)));
                     std::uint64_t produced = 0;

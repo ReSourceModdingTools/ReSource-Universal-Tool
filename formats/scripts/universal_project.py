@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 from pathlib import Path
@@ -1081,7 +1082,7 @@ def relink(path, artifact_id, old, new):
         temporary.write_bytes((b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b'') + text.encode('utf-8'))
         if file.read_bytes() != raw:
             raise ValueError(file.name + ' changed while it was being edited')
-        os.replace(temporary, file)
+        rut_scratch.replace(temporary, file)
     finally:
         temporary.unlink(missing_ok=True)
     try:

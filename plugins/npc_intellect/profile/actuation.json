@@ -29,6 +29,13 @@
  // A clip that shows a hit: what he did before fades out in this time instead of the clip's own (0.2 for most), and the clip begins this far in, past its slow start. Lower and higher make a hit show sooner, but harder.
  "reaction_blend_s": 0.1,
  "reaction_skip_s": 0.1,
+ // Clips stop at walls and stay on the ground, as in Titanfall 2. One that would carry him further than way_spare units into something, or over an edge, is not begun: the next of its row is asked. Its way is looked at every way_step_s seconds.
+ "way_step_s": 0.1,
+ "way_spare": 8,
+ // A clip for these actions never lays a standing man down: "height_point" of his model may not sink below upright_least of the height it begins with. Whoever is to go down does so by "disabled_clips" and medic.json.
+ "upright": ["flinch"],
+ "upright_least": 0.4,
+ "height_point": "HEADFOCUS",
  // What may take a soldier's body off what. The first row is the most important. A clip that runs only makes way for its own action, an action of its own row or one of a row above it; what comes lower waits or is dropped, and the debugger shows why. "keeps": the actions of this row do not take each other's place either, so a hit on a medic at work, or on a man he treats, only shows on top of what he does. An action no row names counts as "script". Going down and dying end everything.
  "priorities": [
   {"actions": ["flinch", "medic"], "keeps": true},

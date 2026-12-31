@@ -318,7 +318,7 @@ def _mod_row(game, mod_id, present):
         path.parent.mkdir(parents=True, exist_ok=True)
         staged = path.with_name(f'{path.name}.{uuid4().hex}')
         staged.write_bytes(changed.encode('utf-8'))
-        os.replace(staged, path)
+        rut_scratch.replace(staged, path)
 
 
 def uninstall_files(game, manifest_path):

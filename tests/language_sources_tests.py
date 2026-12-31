@@ -13,8 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), *(str(ROOT / p) for p in ('foundation/scripts', 'modules/ReArmory/rearmory'))]
 from formats.localization import language_sources as finder  # noqa: E402
 from formats.localization.language_text import string_to_guid  # noqa: E402
+from formats.resource_kv import vpk_reader  # noqa: E402
 import rearmory  # noqa: E402
 
+needs_host = unittest.skipUnless(vpk_reader.host_executable().is_file(), 'needs the RUT host')
 WEAPON = 'WeaponData\n{\n\t"printname"\t"#WPN_TEST"\n\t"playermodel"\t"mdl/none.rmdl"\n\t"ammo_clip_size"\t"30"\n}\n'
 
 
@@ -94,12 +96,14 @@ class Finder(Case):
         self.put('vpk/any_dir.vpk', vpk('some/folder', 'x', language_file(A='From VPK').encode('utf-16')))
         self.assertEqual(finder.load([self.game], search=False).get('A'), 'From VPK')
 
+    @needs_host
     def test_only_in_rpak(self):
         self.put('paks/text.rpak', locl_rpak('localization_english', A='From RPAK', B='Zwei "quoted"\nlines'))
         for _ in range(2):  # the 2nd time comes from the cache
             text = finder.load([self.game], wanted=['#A'])
             self.assertEqual((text.get('#A'), text.get('#B'), text.problems), ('From RPAK', 'Zwei "quoted"\nlines', []))
 
+    @needs_host
     def test_rpak_fills_what_loose_files_lack(self):
         self.put('a_english.txt', language_file(A='Loose'))
         self.put('paks/bad.rpak', b'RPak' + bytes(200))
@@ -123,6 +127,13 @@ class Finder(Case):
         self.assertEqual(finder.load([self.game]).get('A'), 'One')
         path.write_text(language_file(A='Changed'), encoding='utf-8')
         self.assertEqual(finder.load([self.game]).get('A'), 'Changed')
+
+    def test_a_missing_host_is_named_and_not_the_package(self):
+        self.put('paks/text.rpak', locl_rpak('localization_english', A='From RPAK'))
+        with mock.patch.dict('os.environ', {'RESOURCE_RESEARCH_HOST': str(self.work / 'gone.exe')}):
+            text = finder.load([self.game], wanted=['#A'])
+        self.assertIsNone(text.get('A'))
+        self.assertRegex(text.problems[0], 'RUT host is not built.*gone.exe')
 
     def test_owner_roots(self):
         self.put('mods/x/mod.vdf', b'')
@@ -151,6 +162,7 @@ class ReArmory(Case):
         self.assertFalse([e for e in document['effective'] if 'display' in e])
         rearmory.stats(self.weapon, localization=[self.game])
 
+    @needs_host
     def test_text_only_in_rpak(self):
         self.put('paks/text.rpak', locl_rpak('localization_english', WPN_TEST='Test Gun'))
         self.assertEqual(self.row()['display_name'], 'Test Gun')

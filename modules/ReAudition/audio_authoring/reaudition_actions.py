@@ -13,6 +13,9 @@ import re
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
+
 SECTION = "ReVerberate"
 FORMAT = "rut-keybindings"
 VERSION = 1
@@ -641,7 +644,7 @@ def _write_json(path, data):
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             json.dump(data, stream, indent=2)
             stream.write("\n")
-        os.replace(temp, path)
+        rut_scratch.replace(temp, path)
     except BaseException:
         try:
             os.unlink(temp)

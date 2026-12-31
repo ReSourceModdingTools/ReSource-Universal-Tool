@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, hashlib, json, re, stat, sys, subprocess, datetime, os, threading, time
+import copy, hashlib, json, re, stat, struct, sys, subprocess, datetime, os, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -14,6 +14,7 @@ import rut_scratch  # noqa: E402
 import rut_streams  # noqa: E402
 from rut_numbers import native_float  # noqa: E402
 import model_break_pieces  # noqa: E402
+from formats.localization.language_text import string_to_guid  # noqa: E402
 
 import asset_inspection
 
@@ -26,6 +27,7 @@ TYPE_RULES = {row['type']: row for row in PROFILE['types']}
 TYPES = list(TYPE_RULES)
 ORDER = {t: i for i, t in enumerate(TYPES)}
 EXT = {t: row['ext'] for t, row in TYPE_RULES.items()}
+JSON_TYPES = {t for t, row in TYPE_RULES.items() if '.json' in (row['ext'], *row.get('alternate_ext', []))}
 ROOT_DIRS = {row['root_dir'].lower() for row in PROFILE['types'] if row.get('root_dir')}
 TYPE_DIRS = ROOT_DIRS | {row['type'].lower() for row in PROFILE['types'] if not row.get('root_dir')}
 SIDECAR_OF = {
@@ -74,7 +76,7 @@ def _replace_json(path, value):
     temp = path.with_name(path.name + '.tmp')
     try:
         temp.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
-        temp.replace(path)
+        rut_scratch.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -258,6 +260,14 @@ def detect(path):
     return info['type'] if info['verified'] else ''
 
 
+def _is_json(path):
+    try:
+        read_json(path)
+    except ValueError:
+        return False
+    return True
+
+
 def infer_root(*paths):
     """The asset folder of files that are added together. A type has a folder of its own in the game; ReSearch writes the
     types without one into a folder named like the type."""
@@ -402,6 +412,42 @@ def _named_guid(f):
     return f'0x{int(f.stem, 16):016x}' if re.fullmatch(r'0x[0-9a-fA-F]{1,16}', f.stem) else None
 
 
+def _model_materials(f, chosen):
+    """The materials a model is drawn with, 1 for each slot of its studio file: the path when the slot's name is the
+    material's own (its hash is the GUID), else the GUID. `chosen` ($materials) replaces slots from the first on."""
+    data = f.read_bytes()
+    count, table = struct.unpack_from('<2i', data, 208)
+    if count < 0 or table < 0 or table + count * 12 > len(data):
+        raise ValueError('The material table is outside the file')
+    chosen = chosen if isinstance(chosen, list) else []
+    found = []
+    for i in range(count):
+        if i < len(chosen) and chosen[i] is not None:
+            found.append(chosen[i])
+            continue
+        slot = table + i * 12
+        name, guid = struct.unpack_from('<iQ', data, slot)
+        start = slot + name
+        end = data.find(b'\0', start) if 0 <= start < len(data) else -1
+        text = data[start:end].decode('utf-8', 'replace').replace('\\', '/') if end > start else ''
+        path = f'{rule("matl", "root_dir")}/{text}{RPAK["package_extension"]}'
+        found.append(path if text and string_to_guid(path) == guid else f'0x{guid:016x}')
+    return list(dict.fromkeys(found)) if all(isinstance(x, str) for x in found) else found
+
+
+def _files_by_guid(root, t):
+    """The files of a type in its folder, by the GUID their name gives them in the game."""
+    found, ends = {}, tuple([rule(t, 'ext'), *rule(t, 'alternate_ext', [])])
+    for folder, _, names in os.walk(os.path.join(root, rule(t, 'root_dir'))):
+        place = os.path.relpath(folder, root).replace('\\', '/')
+        for name in names:
+            stem, ext = os.path.splitext(name)
+            if ext.lower() in ends:
+                path = f'{place}/{name if rule(t, "logical_keeps_extension") else stem + RPAK["logical_extension"]}'
+                found.setdefault(string_to_guid(path), path)
+    return found
+
+
 def _font_fields(state, f):
     """Entry fields of a native font export: its glyph data and the atlas texture exported next to it."""
     metadata = read_json(f)
@@ -440,7 +486,9 @@ def add(state, paths, *, declared='', _known_sources=None):
             # A sidecar may carry its own inner suffix (name.references.json describes name.rmdl).
             stems = [f.with_suffix('')] + ([f.with_suffix('').with_suffix('')] if f.with_suffix('').suffix else [])
             siblings = (stem.with_name(stem.name + x) for stem in stems for x in SIDECAR_OF[ext])
-            f = next((s for s in siblings if s.is_file() and (not kind or kind == detect(s))), f)
+            # A damaged asset has no kind either: a file that is no asset cannot be its owner.
+            own = {kind} if kind else set(TYPES) if ext in PACKABLE_EXTS else set(TYPES) | {''}
+            f = next((s for s in siblings if s.is_file() and detect(s) in own), f)
         if not f.is_file():
             state['messages'].append('Companion has no matching main file: ' + str(f))
             continue
@@ -451,11 +499,14 @@ def add(state, paths, *, declared='', _known_sources=None):
         key = _source_key(f)
         if key in known:
             continue
+        said = ''
         try:
-            t = declared or detect(f)
+            t = declared
+            if not t:
+                info = asset_inspection.inspect(f)
+                t, said = info['type'] if info['verified'] else '', info.get('said', '')
         except Exception as ex:
             state['messages'].append(str(ex))
-            t = ''
         if not t and ext in FINISHED_EXTS:
             state['messages'].append('This is a finished package. Export its assets in ReSearch first: ' + str(f))
             continue
@@ -463,8 +514,9 @@ def add(state, paths, *, declared='', _known_sources=None):
             # No profiled RPAK type reads this format (Source models, images, VTF/VMT, ...).
             state['messages'].append('Convert before packing: ' + str(f))
             continue
-        if not t and ext == '.json':
-            # Exports also hold JSON that only describes an asset or the export itself.
+        if not t and ext == '.json' and said not in JSON_TYPES and _is_json(f):
+            # Exports also hold JSON that only describes an asset or the export itself. A damaged file may have been an
+            # asset, so it stays in the list with its error.
             state['messages'].append('Not added, this file only holds information: ' + str(f))
             continue
         try:
@@ -495,7 +547,7 @@ def add(state, paths, *, declared='', _known_sources=None):
                 table = fields
                 deps = table.get('dependencies', [])
                 if len(deps) != 1:
-                    raise ValueError('Expected one UIMG atlas dependency')
+                    raise ValueError("'dependencies' has to name 1 atlas picture")
                 guid = int(deps[0], 16)
                 atlas = f.with_suffix('.atlas.dds')
                 if not atlas.is_file():
@@ -581,6 +633,30 @@ def source_for(state, lp, t, paths=None):
     return next((path for path in found if paths.is_file(path)), main)
 
 
+def entry_source(state, e, paths=None):
+    """The file of an asset in the list. It has the name of the asset, or $source says which one it is."""
+    own = e['fields'].get('$source') if isinstance(e.get('fields'), dict) else None
+    if own is not None and not isinstance(own, str):
+        raise ValueError('$source must be a path inside the asset folder')
+    return source_for(state, own or e['_path'], e['_type'], paths)
+
+
+def _name_sources(state):
+    """The path of an asset is its name in the game and can be edited. $source then keeps the file it is made from."""
+    if not state.get('assetsDir'):
+        return
+    root = os.path.join(os.path.abspath(state['assetsDir']), '')
+    for e in state['entries']:
+        source, fields = os.path.abspath(e['source']), e.get('fields')
+        if not e['_path'] or not isinstance(fields, dict) or not os.path.normcase(source).startswith(os.path.normcase(root)):
+            continue
+        same = (lambda p: p) if rule(e['_type'], 'raw_file') else (lambda p: os.path.splitext(p)[0])
+        if os.path.normcase(same(source)) == os.path.normcase(same(os.path.normpath(root + e['_path']))):
+            fields.pop('$source', None)
+        elif os.path.isfile(source):
+            fields['$source'] = source[len(root) :].replace('\\', '/')
+
+
 def _join_atlases(state):
     """ReSearch writes an atlas next to its image list or font and, as a dependency, under its own name. Keep 1 of them."""
     textures = [e for e in state['entries'] if e['_type'] == 'txtr']
@@ -606,7 +682,7 @@ def discover(state, *, map_io=map, view=None):
     # in the same breadth-first order as the standalone editor.
     pending = state['entries'][:]
     seen = set()
-    paths, present = view or View(), {}
+    paths, present, named = view or View(), {}, {}
     sources = [e['source'] for e in pending]
     source_keys = {source: _source_key(source, paths) for source in sources}
     known = {source_keys[e['source']]: e for e in pending}
@@ -621,7 +697,19 @@ def discover(state, *, map_io=map, view=None):
         if (t, guid) in identities or not root:
             return identities.get((t, guid))
         path = f'{root}/0x{guid:016x}{RPAK["package_extension"]}'
-        return path if paths.is_file(source_for(state, path, t, paths)) else None
+        if paths.is_file(source_for(state, path, t, paths)):
+            return path
+        if t not in named:
+            named[t] = _files_by_guid(state['assetsDir'], t)
+        return named[t].get(guid)
+
+    renamed = {(e['_type'], e['_path'].replace('\\', '/').lower()): e for e in pending if e['fields'].get('$source')}
+
+    def local_source(lp, t):
+        """The file of the asset with this name. For a name that is not in the list, the packer takes the file that has it."""
+        e = renamed.get((t, lp.replace('\\', '/').lower()))
+        path = Path(e['source']) if e else source_for(state, lp, t, paths)
+        return path, paths.is_file(path)
 
     def located(e, lp, t, find):
         """What find says about a reference. A reference that names no file of the asset folder is the asset's own fault."""
@@ -702,6 +790,11 @@ def discover(state, *, map_io=map, view=None):
                     refs.append((settings['layoutAsset'], 'stlt'))
             except Exception as ex:
                 e['warnings'].append('Settings metadata: ' + str(ex))
+        if e['_type'] == 'mdl_':
+            try:
+                refs.extend((x, 'matl') for x in _model_materials(f, e['fields'].get('$materials')))
+            except (OSError, ValueError, struct.error) as ex:
+                e['warnings'].append('Model materials: ' + str(ex))
         if e['_type'] == 'mdl_' and paths.is_file(f.with_suffix('.phy')):
             try:
                 models, notes = model_break_pieces.package_references(
@@ -725,13 +818,14 @@ def discover(state, *, map_io=map, view=None):
             if not isinstance(lp, str) or lp.lower().startswith('0x'):
                 checked.append((lp, t, None, False))
             else:
-                p = located(e, lp, t, lambda: source_for(state, lp, t, paths))
-                if p is None:
-                    continue
-                if p not in present:
-                    present[p] = paths.is_file(p), str(p.parent)
-                exists, folder = present[p]
-                discovery_dirs.add(folder)
+                key = lp, t
+                if key not in present:
+                    present[key] = located(e, lp, t, lambda: local_source(lp, t))
+                    if present[key] is None:
+                        del present[key]
+                        continue
+                p, exists = present[key]
+                discovery_dirs.add(str(p.parent))
                 checked.append((lp, t, p, exists))
         return e, discovery_dirs, checked
 
@@ -913,6 +1007,10 @@ def problems(state, *, map_io=map, view=None):
         if e['_type'] not in TYPES:
             errors.append(tag + 'RePackage cannot pack this type')
             return key, errors
+        # These files hold the fields of 1 version of the type as they are.
+        made, needed = info.get('source_version'), info['output_version']
+        if rule(e['_type'], 'fields_of_version') and made is not None and needed is not None and made != needed:
+            errors.append(tag + f'This {e["_type"]} is version {str(made)[:40]}. The chosen game reads version {needed}')
         key = norm.lower()
         if not isinstance(e.get('fields', {}), dict):
             errors.append(tag + 'The extra settings are not valid')
@@ -920,15 +1018,11 @@ def problems(state, *, map_io=map, view=None):
             errors.append(tag + 'The atlas has no picture or no list of images. Export it again in ReSearch')
         if e['_type'] == 'Ptch' and not isinstance(e['fields'].get('entries'), list):
             errors.append(tag + 'The patch list has no entries')
-        missing = [k for k in rule(e['_type'], 'requires_extra', []) if not state.get('extra', {}).get(k)]
-        if missing:
-            errors.append(
-                tag
-                + 'This type needs '
-                + ', '.join(missing)
-                + ' in the package list. Open a list that has it'
-            )
-        expected = source_for(state, lp, e['_type'], paths)
+        try:
+            expected = entry_source(state, e, paths)
+        except ValueError as ex:
+            errors.append(tag + str(ex))
+            return key, errors
         if not paths.is_file(expected):
             errors.append(tag + 'The file was not found: ' + str(expected))
             return key, errors
@@ -1061,15 +1155,16 @@ def open_manifest(state, path, *, map_io=map, view=None):
             raise ValueError('An asset in this list has no type or path')
         t = e['_type']
         lp = e['_path']
+        fields = {k: v for k, v in e.items() if k not in ['_type', '_path']}
         try:
-            f = source_for(fresh, lp, t, paths)
+            f = entry_source(fresh, {'_type': t, '_path': lp, 'fields': fields}, paths)
         except ValueError:
             f = Path(fresh['assetsDir']) / lp  # problems() says what is wrong with the path; the other assets open.
         return {
             'source': str(f),
             '_type': t,
             '_path': lp,
-            'fields': {k: v for k, v in e.items() if k not in ['_type', '_path']},
+            'fields': fields,
             'companions': [],
             'warnings': [],
         }
@@ -1089,9 +1184,16 @@ def _pack(exe, buildfile, out, log, cancel=None, timeout=None):
     packer = subprocess.Popen(
         [str(exe), str(buildfile)], cwd=buildfile.parent, stdout=log, stderr=subprocess.STDOUT, creationflags=hidden
     )
+
+    def recover():
+        return subprocess.run([str(exe), '-recover', str(out)], stdout=log, stderr=subprocess.STDOUT, creationflags=hidden).returncode
+
     while True:
         try:
-            return packer.wait(0.1)
+            code = packer.wait(0.1)
+            if code:
+                recover()  # A packer that was ended from outside could not clean up. Its own code is what counts.
+            return code
         except subprocess.TimeoutExpired:
             cancelled = cancel and Path(cancel).exists()
             late = timeout and time.monotonic() - began > timeout
@@ -1099,8 +1201,7 @@ def _pack(exe, buildfile, out, log, cancel=None, timeout=None):
                 continue
         packer.kill()
         packer.wait()
-        back = subprocess.run([str(exe), '-recover', str(out)], stdout=log, stderr=subprocess.STDOUT, creationflags=hidden)
-        if back.returncode:
+        if recover():
             raise ValueError(f'The build was stopped, but the files before it could not be put back in {out}')
         if late:
             raise ValueError(f'The package was not ready after {timeout} seconds')
@@ -1115,6 +1216,7 @@ def run(state, request, *, map_io=map):
     state['issues'] = []
     # Status reports this run only; a failure from an earlier run must not outlive a successful one.
     state['status'] = ''
+    _name_sources(state)
     if action == 'new':
         state = initial()
     elif action == 'add':
@@ -1178,7 +1280,7 @@ def run(state, request, *, map_io=map):
         state['builtRpak'] = str(package)
         if exitcode or not package.is_file():
             said = [line.strip() for line in log.splitlines() if line.strip()]
-            raise ValueError('The package could not be built. ' + (said[-1] if said else 'RePackage gave no reason.'))
+            raise ValueError('The package could not be built. ' + (said[-1] if said else 'RePackage ended by itself.'))
         state['messages'] += [line[len(NOTE) :] for line in log.splitlines() if line.startswith(NOTE)]
         starmaps = [
             out / Path(data[k].replace('\\', '/')).with_suffix('.starmap').name for k in RPAK['stream_files'] if data.get(k)

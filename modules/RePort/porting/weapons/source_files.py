@@ -58,10 +58,10 @@ class SourceFiles:
                     for path in [p for p in files.rglob('*') if p.is_file() and (p.parent != files or p.name.casefold() in wanted)]:
                         target = self.work / path.relative_to(files)
                         target.parent.mkdir(parents=True, exist_ok=True)
-                        path.replace(target)
+                        rut_scratch.replace(path, target)
 
             self.work.mkdir(parents=True, exist_ok=True)
-            list(side_by_side(export, batches.items()))
+            list(side_by_side(export, batches.items(), 'export'))
         if missing := [r for r in routes if not (self.work / r).is_file()]:
             raise ValueError('Could not unpack ' + ', '.join(missing))
         return {r: self.work / r for r in routes}

@@ -174,7 +174,7 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
             exemplar = &a;
             break;
         }
-    require(exemplar != nullptr, "package holds no EFCT2 asset to infer head/data segments from");
+    require(exemplar != nullptr, "The package has no effect in it. Effects can only be saved into a package that has at least 1.");
     const U exemplar_entry = l.assets + exemplar->index * 80;
     const auto head_segment = l.page_segment.at(get<std::uint32_t>(b, exemplar_entry + 16)),
                data_segment = l.page_segment.at(get<std::uint32_t>(b, exemplar->header.offset));
@@ -189,6 +189,7 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         bool added;
     };
     std::vector<Plan> plans;
+    std::string missing;
     check_asset_ids(definitions);
     for (const auto &d : definitions)
     {
@@ -205,11 +206,11 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         else
         {
             result.skipped.push_back(d.guid);
-            result.warnings.push_back("skipped " + guid_text(d.guid) + " (" + d.name +
-                                      "): not in package and add_missing is off");
+            result.warnings.push_back(d.name + " was not written: the package does not have it");
+            missing += (missing.empty() ? "" : ", ") + d.name;
         }
     }
-    require(!plans.empty(), "nothing to write");
+    require(!plans.empty(), "Nothing to write. The package does not have " + missing + ".");
     auto each_element = [&](const Asset &a, const auto &visit) {
         if (a.type != "efct" || a.version != 2 || a.header.size != 16 || get<U>(b, a.header.offset + 8) != 1)
             return;
@@ -853,6 +854,19 @@ void test_efct_rpak_patch()
     RpakSaveResult skipped;
     (void)patch_rpak_image(source, std::span<const EfctDefinition>(&edited, 1), no_add, &skipped);
     check(skipped.added.empty() && skipped.replaced.size() == 1, "add_missing=false");
+    auto absent = edited;
+    absent.name = "not_in_the_package";
+    absent.guid ^= 0x5a5a;
+    std::string reason;
+    try
+    {
+        (void)patch_rpak_image(source, std::span<const EfctDefinition>(&absent, 1), no_add, nullptr);
+    }
+    catch (const std::exception &e)
+    {
+        reason = e.what();
+    }
+    check(reason.find(absent.name) != std::string::npos, "the refusal names the effect the package does not have");
     auto cyclic = edited;
     cyclic.elements[1].children.push_back({0, 0, 0});
     bool threw = false;

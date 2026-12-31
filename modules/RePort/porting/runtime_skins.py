@@ -18,6 +18,10 @@ import struct
 import tempfile
 
 import studio_skins
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 LIST = 'scripts/skins.rson'
 SUFFIX = '.skins'
@@ -217,7 +221,7 @@ def add(source, path, made):
     handle, new = tempfile.mkstemp(dir=path.parent, prefix='.skins-')
     with os.fdopen(handle, 'wb') as stream:
         stream.write(data)
-    os.replace(new, path)
+    rut_scratch.replace(new, path)
     return True
 
 

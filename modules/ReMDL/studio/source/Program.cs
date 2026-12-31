@@ -392,9 +392,14 @@ static partial class StudioCompiler
             or InsufficientExecutionStackException or System.Text.Json.JsonException)
         {
             // The readers calculate with overflow checks, so an overflow is a number of the input file.
-            Console.Error.WriteLine("ReMDL: " + (error is OverflowException
-                ? "A count or an offset in the input file is out of range. The file is damaged."
-                : error.Message));
+            Console.Error.WriteLine("ReMDL: " + error switch
+            {
+                OverflowException => "A count or an offset in the input file is out of range. The file is damaged.",
+                // The name comes first: a window shows the start of a long line.
+                FileNotFoundException { FileName: { Length: > 0 } file } =>
+                    $"{Path.GetFileName(file)} is missing. It should be in {Path.GetDirectoryName(file)}.",
+                _ => error.Message
+            });
             return 1;
         }
         catch (Exception error) when (error is not OutOfMemoryException)

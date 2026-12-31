@@ -17,6 +17,7 @@ import re
 import tempfile
 
 import rut_paths
+import rut_scratch
 from formats.localization.language_text import FORMAT, decode_bytes, string_to_guid
 from formats.resource_kv.resource_kv import Entry, parse
 from formats.resource_kv.vpk_reader import decode_entries, package_chunks, package_entries, run_host
@@ -157,7 +158,7 @@ def _save_json(path, value):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         partial.write_text(json.dumps(value), encoding='utf-8')
-        os.replace(partial, path)
+        rut_scratch.replace(partial, path, patience=2)
     except OSError:
         partial.unlink(missing_ok=True)
 

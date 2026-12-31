@@ -473,6 +473,29 @@ class Groups(unittest.TestCase):
         del packages['left']
         self.assertIsNone(choose('abcd'))
 
+    def test_an_asset_comes_from_the_revision_the_game_loads(self):
+        import threading
+
+        import universal_tf2port as tf2port
+
+        with tempfile.TemporaryDirectory() as folder:
+            tables = {'common(05)': 'abc', 'common(11)': 'a', 'common_mp(10)': 'bc', 'common_mp(11)': 'bc', 'retired': 'd', 'retired(02)': ''}
+            paths = {n: Path(folder) / f'{n}.rpak' for n in tables}
+            for path in paths.values():
+                path.touch()
+            key = {c: tf2port.name_guid(c) for c in 'abcd'}
+            held = {str(paths[n]): {key[c]: () for c in tables[n]} for n in tables}
+            source = tf2port.Source.__new__(tf2port.Source)
+            source.root, source.data, source.loose = Path(folder), {'patch_suffix': r'\((\d+)\)$', 'label': 'x'}, False
+            source._newest, source._reading = {}, threading.Lock()
+            source.holders = lambda guids: {g: [p for p in held if g in held[p]] for g in guids}
+            source.contents = lambda some: {p: held[p] for p in some}
+            port = tf2port.Port(None, source, {}, None, Path(folder) / 'work')
+            # The old revision has all 3, which is no reason to take them from it.
+            self.assertEqual(port.choose({'materials': list('abc')})['packages'], ['common(11).rpak', 'common_mp(11).rpak'])
+            self.assertEqual(port.choose({'materials': list('abc'), 'packages': ['common(05).rpak']})['packages'], ['common(11).rpak', 'common_mp(11).rpak'])
+            self.assertEqual(port.choose({'materials': ['d']})['packages'], ['retired.rpak'])  # only an old one has it
+
 
 class Counterparts(unittest.TestCase):
     def test_the_longest_start_counts_and_a_model_without_libraries_keeps_its_own(self):

@@ -1,5 +1,6 @@
 """What the settings, scripts and impact tables of a weapon mod name in the source game, and its form in the target game."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
@@ -189,7 +190,8 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
     def convert_native():
         return native_materials(native.values(), work / 'native', name + '_decals', tools=tools, source=source, profile=profile, game=game)
 
-    paks = list(tf2port.side_by_side(lambda job: job(), [job for job, rows in ((convert_placed, placed), (convert_native, native)) if rows]))
+    with ThreadPoolExecutor() as pool:  # each starts its programs through a pool of its own
+        paks = list(pool.map(lambda job: job(), [job for job, rows in ((convert_placed, placed), (convert_native, native)) if rows]))
     wanted.update({r: n.removeprefix('material/').removesuffix('.rpak').replace('\\', '/') for r, n in native.items()})
     made = {}
     for pak in paks:

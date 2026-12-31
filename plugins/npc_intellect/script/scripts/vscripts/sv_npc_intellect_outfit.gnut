@@ -82,8 +82,9 @@ bool function NpcIntellect_CarrySecondWeapon( entity npc, string weapon )
     return true
 }
 
-// `choice` from 0 up to 1 picks one of the models the bodygroup has.
-bool function NpcIntellect_WearBodygroup( entity npc, string group, float choice )
+// `choice` from 0 up to 1 picks one of the models of the bodygroup that show something. `empty` picks the one that shows
+// nothing, which the game puts on a head shot off.
+bool function NpcIntellect_WearBodygroup( entity npc, string group, float choice, bool empty )
 {
     if ( !IsAlive( npc ) || !npc.IsNPC() )
         return false
@@ -92,9 +93,22 @@ bool function NpcIntellect_WearBodygroup( entity npc, string group, float choice
     if ( index < 0 )
         return false
     int count = npc.GetBodygroupModelCount( index )
-    if ( count < 2 )
+    int blank = npc.GetBodygroupBlankModelIndex( index )
+    if ( empty )
+    {
+        if ( blank < 0 )
+            return false
+        npc.SetBodygroupModelByIndex( index, blank )
+        return true
+    }
+    if ( blank >= 0 )
+        count--
+    if ( count < 1 )
         return false
-    npc.SetBodygroupModelByIndex( index, minint( int( choice * count ), count - 1 ) )
+    int picked = minint( int( choice * count ), count - 1 )
+    if ( blank >= 0 && picked >= blank )
+        picked++
+    npc.SetBodygroupModelByIndex( index, picked )
     return true
 }
 

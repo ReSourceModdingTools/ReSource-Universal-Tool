@@ -7,6 +7,8 @@ struct StudioQcToken
 };
 struct StudioQcDocument
 {
+    // How the file is stored: line ends, byte order mark, encoding. The editor works on UTF-8 with \n.
+    rewire::Document file;
     std::string path, text, saved, error;
     fs::file_time_type stamp{};
     // failed: the last read threw; retried only on an explicit reload, never per frame.
@@ -136,9 +138,10 @@ StudioQcDocument &studio_qc_document(const std::string &path)
         document.path = path;
         try
         {
-            document.text = read(path_utf8(path));
+            document.file = rewire::load(path_utf8(path));
+            document.text = document.file.text;
             document.saved = document.text;
-            document.stamp = fs::last_write_time(path_utf8(path));
+            document.stamp = document.file.written;
             document.loaded = true;
             document.failed = false;
             document.reloadEditor = true;
@@ -162,19 +165,15 @@ void studio_save_qc(StudioQcDocument &document, const std::string &destination =
     const auto attributes = GetFileAttributesW(target.c_str());
     if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
         throw Error("Cannot replace a linked QC. Use Save As.");
-    auto temporary = target;
-    temporary +=
-        L".remdl-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".tmp";
-    write(temporary, document.text);
-    if (!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-    {
-        fs::remove(temporary, ec);
-        throw Error("Could not save QC. Check write access or use Save As.");
-    }
+    auto file = document.file;
+    file.path = target;
+    file.text = document.text;
+    rewire::save(file);
+    document.file = std::move(file);
     document.saved = document.text;
     document.dirty = false;
     document.error.clear();
-    document.stamp = fs::last_write_time(target);
+    document.stamp = document.file.written;
 }
 void studio_save_compile_documents(State &s, const V &action)
 {

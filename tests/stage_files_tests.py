@@ -70,6 +70,10 @@ class StageFiles(unittest.TestCase):
         digest = hashlib.sha256(text).hexdigest().encode()
         self.refused(self.job({'a.txt': text, 'b.txt': b'sha ' + digest}), 'digest')
 
+    @unittest.skipUnless(sys.platform == 'win32', 'every name is allowed')
+    def test_a_folder_name_windows_does_not_take(self):
+        self.refused(self.job({'a.txt': b'1'}), 'a<b', new=[self.space / 'a<b'])
+
     def test_folder_with_files(self):
         files = self.job({'a.txt': b'1'})
         self.new.mkdir()

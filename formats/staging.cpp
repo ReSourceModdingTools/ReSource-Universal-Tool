@@ -91,6 +91,14 @@ StagedExport::StagedExport(const fs::path &destination) : destination_(fs::absol
         throw Error("Cannot create private export staging directory");
     own_scratch(staging_);
 }
+void name_files_by_guid(ExportResult &result, std::string_view asset_name, std::uint64_t guid)
+{
+    const auto stem = path_text(checked_relative(asset_name).replace_extension()), folded = lower(stem);
+    const auto own = stem.substr(0, stem.find_last_of("/\\") + 1) + "0x" + hex64(guid);
+    for (auto &file : result.files)
+        if (const auto path = path_text(checked_relative(file.path)); lower(path).starts_with(folded + "."))
+            file.path = own + path.substr(stem.size());
+}
 StagedExport::~StagedExport()
 {
     if (!published_ && !staging_.empty() &&

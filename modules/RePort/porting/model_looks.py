@@ -123,17 +123,22 @@ def _routes(name, port):
     return [p.relative_to(port.assets).with_suffix('.rpak').as_posix() for p in texture_recolor.exported_materials(port.assets, name)]
 
 
-def _rules_of(model, worn, recolors):
+def _rules_of(model, worn, recolors, together=()):
     """The rules files whose looks a model gets. worn: per rules file, how many of its materials the model wears.
 
     A model that a rules file names gets that one. Another gets the one that changes the most of what it wears: the first
-    person parts and gibs of a body wear the materials of that body.
+    person parts and gibs of a body wear the materials of that body. Bodies can share a material: then it gets the one
+    whose models are most often used together with it. together: sets of models that the source game uses together.
     """
     stem = Path(model).stem.casefold()
     if named := [r for r in recolors if stem in r['models']]:
         return named
     most = max(worn, default=0)
     best = [r for r, count in zip(recolors, worn) if count and count == most]
+    if any(r['looks'] != best[0]['looks'] for r in best):
+        used = [{Path(m).stem.casefold() for m in models} for models in together]
+        shared = [sum(stem in models and not models.isdisjoint(r['models']) for models in used) for r in best]
+        best = [r for r, count in zip(best, shared) if count == max(shared)]
     if any(r['looks'] != best[0]['looks'] for r in best):
         raise ValueError(f'{model} wears materials of {len(best)} rules files with other looks. Name it in one of them.')
     return [r for r, count in zip(recolors, worn) if count and r['looks'] == best[0]['looks']] if best else []
@@ -183,8 +188,9 @@ def _with_looks(studio, looks, rows):
     return set_skins(studio, added, new_rows, new_names[1:])
 
 
-def add_looks(manifests, rules_files, workers=None, report=lambda text: None):
-    """The manifests with a changed copy of each that has a model of the rules: a change step of tf2port.port_models."""
+def add_looks(manifests, rules_files, workers=None, report=lambda text: None, together=()):
+    """The manifests with a changed copy of each that has a model of the rules: a change step of tf2port.port_models.
+    together: sets of models that the source game uses together, for models of no rules file (_rules_of)."""
     ports = [_Port(m) for m in manifests]
     folder = ports[0].manifest.parent.with_name(ports[0].manifest.parent.name + '_recolor')
     recolors = _recolored(ports, rules_files, folder, workers, report)
@@ -195,7 +201,7 @@ def add_looks(manifests, rules_files, workers=None, report=lambda text: None):
         chosen = {}
         for model in port.models:
             names = {guids[guid] for _, guid in textures((port.assets / model).read_bytes()) if guid in guids}
-            if rules := _rules_of(model, [len(names & r['materials'].keys()) for r in recolors], recolors) if names else []:
+            if rules := _rules_of(model, [len(names & r['materials'].keys()) for r in recolors], recolors, together) if names else []:
                 chosen[model] = rules, names
         if not chosen:
             result.append(port.manifest)

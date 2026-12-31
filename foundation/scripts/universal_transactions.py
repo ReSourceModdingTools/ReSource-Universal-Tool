@@ -14,6 +14,8 @@ import re
 import shutil
 import uuid
 
+import rut_scratch
+
 
 def sha256(path):
     digest = hashlib.sha256()
@@ -38,7 +40,7 @@ def _replace(path, fill):
     temp = path.with_name(path.name + '.rut-staged-' + uuid.uuid4().hex)
     try:
         fill(temp)
-        os.replace(temp, path)
+        rut_scratch.replace(temp, path, patience=2)  # A game that runs keeps its files: say so soon.
     except BaseException:
         temp.unlink(missing_ok=True)
         raise

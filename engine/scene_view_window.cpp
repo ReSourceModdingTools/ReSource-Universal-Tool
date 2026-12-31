@@ -298,6 +298,21 @@ SceneReadback State::draw(bool capture)
                     if (studio)
                         preview_studio::ambient_gradient(toStudio, nf.sky_color, nf.ambient_gradient);
                 }
+                /* The game shaders have 1 sun and an ambient with a gradient, no 2nd light: the fill light goes into
+                   that ambient as the first 2 terms of its cosine lobe (1/4 even, 1/2 along the light). Like key and
+                   ambient it counts from the default, and it never takes away more light than there is. */
+                const float fillDirection[3]{.74f, .21f, -.64f}; // unit length, as in the editor's own shader
+                for (int i = 0; i < 3; ++i)
+                {
+                    const float sky = lighting.reflections && studio ? preview_studio::studio_ambient().mean[i]
+                                                                     : map::kNativeDefaultSky;
+                    const float fill =
+                        std::max((lighting.fillIntensity - SceneLighting{}.fill_intensity) * sky / SceneLighting{}.ambient,
+                                 -nf.sky_color[i] / .75f);
+                    nf.sky_color[i] += fill * .25f;
+                    for (int axis = 0; axis < 3; ++axis)
+                        nf.ambient_gradient[i][axis] += fill * .5f * fillDirection[axis];
+                }
                 nativeEngine->update(context.Get(), nf);
                 nativeStages->update(context.Get(), nf);
                 materialFrame.stages = nativeStages.get();

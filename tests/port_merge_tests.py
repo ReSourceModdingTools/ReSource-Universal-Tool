@@ -1,7 +1,9 @@
 """Merging converted projects: the source projects stay as they are, and only files of the project are taken."""
 
+import hashlib
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import re
@@ -11,6 +13,7 @@ import unittest.mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/RePort/porting')]
 import rut_paths  # noqa: E402,F401
+import rut_scratch  # noqa: E402
 import port_packages  # noqa: E402,F401
 import port_dedup  # noqa: E402
 from port_packages import manifest_core  # noqa: E402
@@ -92,6 +95,80 @@ class Merge(unittest.TestCase):
         manifest, data = merged('good', left, True)
         self.assertEqual([f['_path'] for f in data['files'] if f['_type'] == 'txtr'], ['texture/a.rpak'])
         self.assertEqual(json.loads((manifest.parent / 'assets/material/m.json').read_text())['$textures'], {'0': 'texture/a.rpak'})
+
+    def test_the_merge_links_the_decals_of_every_project(self):
+        import porting_core
+
+        def project(name, **more):
+            root = self.top / name / 'assets'
+            (root / 'material').mkdir(parents=True)
+            (root / 'material/art_skn.json').write_text(json.dumps({'name': 'art', 'glueFlags': '0x2'}))
+            path = root.parent / 'build.json'
+            path.write_text(json.dumps({'version': 8, 'assetsDir': str(root), **more,
+                                        'files': [{'_type': 'matl', '_path': 'material/art_skn.rpak', '$guid': '0x9'}]}))
+            return path
+
+        # Only the model of 1 project wears the material as a decal. Both hold the material.
+        jobs = [project('plain'), project('worn', decals=[{'base': 7, 'material': 9, 'skinMod': 'decal2'}])]
+        (self.top / 'done').mkdir()
+        manifest, _ = porting_core.merge_projects(jobs, self.top / 'done', 'done', link=True)
+        made = json.loads((manifest.parent / 'assets/material/art_skn.json').read_text())
+        self.assertEqual((made['skinModBase'], made['skinMod']), ('0x0000000000000007', 'decal2'))
+        self.assertNotIn('skinMod', json.loads((self.top / 'worn/assets/material/art_skn.json').read_text()))
+
+    def test_a_finished_run_keeps_what_the_merge_and_later_runs_read(self):
+        import porting_core
+
+        run = self.top / 'run'
+        kept = ['report.json', 'assets/a.dds', 'provenance/project-0000.json', 'job_0000/assets/conversion.json', 'job_0000/model-conversion.json',
+                'source_inputs/batch/models/a.mdl', 'source_inputs/batch/models/a.vvd', 'source_inputs/batch/models/a.dx11.vtx',
+                'source_inputs/batch/.port-reports/source-evidence.json']
+        gone = ['job_0001/assets/a.dds', 'source_cache/x/a.dds', 'target_cache/a.dds', 'export_1/a.bin', 'source_inputs/batch/materials/a.dds']
+        for name in (*kept, *gone):
+            (run / name).parent.mkdir(parents=True, exist_ok=True)
+            (run / name).write_bytes(b'x')
+        porting_core.leave_for_merge(run, [{'action': 'Convert model'}, {'action': 'Convert material'}])
+        self.assertEqual(sorted(kept), sorted(p.relative_to(run).as_posix() for p in run.rglob('*') if p.is_file()))
+
+    def test_a_stored_job_names_its_shared_textures_and_is_made_again_without_them(self):
+        import porting_core  # noqa: F401
+        import batch_work_cache as cache
+        import port_jobs
+
+        root, job, data = self.top / 'cache', self.top / 'job', b'DDS ' * 1000
+        digest = hashlib.sha256(data).hexdigest()
+        with unittest.mock.patch.object(cache, 'cache_dir', lambda: root), unittest.mock.patch.object(cache.dds_header, 'parse', lambda data: None):
+            token = cache._SHARE_DDS.set(True)
+            try:
+                (self.top / 'a.dds').write_bytes(data)
+                planned = cache.shared_dds(self.top / 'a.dds')
+            finally:
+                cache._SHARE_DDS.reset(token)
+        made = []
+
+        def produce():
+            made.append(1)
+            place = job / 'assets/texture/resource_shared'
+            place.mkdir(parents=True)
+            cache.stage_shared_dds(planned, place / f'{digest}.dds')
+            (job / 'assets/own.dds').write_bytes(b'own')
+            return {'status': 'complete'}
+
+        def port():
+            result = port_jobs.project(root, 'k' * 64, job, produce)
+            files = {p.relative_to(job).as_posix(): p.read_bytes() for p in job.rglob('*') if p.is_file()}
+            shutil.rmtree(job, onexc=lambda _, path, error: rut_scratch.delete(path))
+            return result, files
+
+        first = port()
+        self.assertNotIn(data, (root / 'jobs' / ('k' * 64 + '.bin')).read_bytes())
+        again = port()
+        self.assertEqual((False, True, 1), (first[0][1], again[0][1], len(made)))
+        self.assertEqual((first[0][0], first[1]), (again[0][0], again[1]))
+        rut_scratch.delete(planned['owned'])
+        with self.assertRaises(FileNotFoundError):  # a miss: it is made again, and here nothing gives the texture back
+            port()
+        self.assertEqual(2, len(made))
 
     def test_a_shared_texture_does_not_stream_when_1_project_needs_it_whole(self):
         import porting_core

@@ -432,7 +432,7 @@ such as an electric grenade; `radius_from` and `seconds_from` name the numbers o
 | `outfit.trait` (soldier, name, or fallback) | a trait as it is now |
 | `outfit.can`, `outfit.ability` (soldier, ability) | whether his role has an ability, and its number |
 | `outfit.assign` (soldier, role) | gives him a role of `outfit.json` |
-| `outfit.keep_body` (soldier) | he keeps the body he spawned with, also where another body of his role replaces it. Call it right after he spawned |
+| `outfit.keep_body` (soldier) | he keeps the body he spawned with, whatever other bodies or looks his role has. Call it right after he spawned |
 | `medic.coverage` | which rows of `medic.json` the models of this level can play |
 | `repertoire.uses`, `repertoire.pick`, `repertoire.face` | the uses, the clip a use gives him now, his face |
 | `repertoire.play`, `repertoire.coverage` | plays a clip of a use, and tells which clips no use asks for |

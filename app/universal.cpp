@@ -110,6 +110,7 @@
 #include "engine/texture_streaming.hpp"
 #include "engine/preview_scene_camera.hpp"
 #include "universal_internal.hpp"
+#include "foundation/steady_space.hpp"
 #include "universal_efct_editor.hpp"
 #include "universal_redirect.hpp"
 namespace rsr
@@ -4195,7 +4196,12 @@ float job_log_space(State &s)
     const float z = ui::met().scale;
     if (s.jobLogOpen)
         return std::floor(ImGui::GetContentRegionAvail().y * std::clamp(s.jobLogHeight, .15f, .85f));
-    return ui::job_log::news() ? 30 * z : 0;
+    static SteadySpace strip;
+    const auto &io = ImGui::GetIO();
+    bool button = false;
+    for (int i = 0; i < ImGuiMouseButton_COUNT; ++i)
+        button |= io.MouseDown[i] || io.MouseReleased[i];
+    return strip.take(ui::job_log::news() ? 30 * z : 0, button);
 }
 void job_log_dock(State &s, float height)
 {

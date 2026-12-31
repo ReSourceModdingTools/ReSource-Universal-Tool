@@ -578,10 +578,6 @@ void pk_properties()
                 std::snprintf(text, sizeof text, "Not recognised: %s", pk_str(info, "error"));
                 pui::hint_box(text, pui::Tone::Warn, pui::Icon::Warning);
             }
-            const auto ext = lower(path_utf8(pk_str(e, "source")).extension().string());
-            if (ext == ".rpak" || ext == ".starpak")
-                pui::hint_box("This is a finished package. Export its assets in ReSearch first.", pui::Tone::Neutral,
-                              pui::Icon::Info);
         }
         RSR_TUT_TARGET_RECT("repackage.asset_details", assetAt,
                             ImVec2(assetAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));

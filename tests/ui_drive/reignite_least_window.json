@@ -1,0 +1,29 @@
+{
+  "about": "ReIgnite in the smallest window RUT allows, module ribbon collapsed: the preview tools, and the bench are reached",
+  "steps": [
+    {"find": {"files": "${game}/paks/Win64/*.rpak", "pick": "smallest", "holds": "efct", "as": "pack"}},
+    {"module": "ReIgnite"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": "Open RPak"},
+    {"answer": {"path": "${pack}"}},
+    {"type": {"into": {"id": "##filter", "within": {"id": "reignite.task"}}, "text": "${pack.asset}"}, "timeout": 120},
+    {"expect": {"disabled": {"id": "reignite.button.Open"}}},
+    {"click": {"label": "asset", "nth": 1}, "timeout": 60},
+    {"type": {"into": {"id": "##filter", "within": {"id": "reignite.task"}}, "text": "no effect has this name"}},
+    {"expect": {"disabled": {"id": "reignite.button.Open"}}, "name": "a row that is not in view cannot be opened"},
+    {"type": {"into": {"id": "##filter", "within": {"id": "reignite.task"}}, "text": "${pack.asset}"}},
+    {"click": {"label": "asset", "nth": 1}},
+    {"click": {"id": "reignite.button.Open"}},
+    {"wait": {"text": "Opened ${pack.asset}"}, "picture": "effect"},
+    {"wait": {"enabled": {"id": "reignite.button.play"}}},
+    {"size": [640, 400]},
+    {"click": {"tip": "Collapse module ribbon"}},
+    {"click": {"id": "reignite.button.fly"}},
+    {"click": {"id": "reignite.button.orbit"}},
+    {"click": {"id": "kit.header_menu.View"}},
+    {"click": {"label": "Fit camera"}},
+    {"click": {"id": "reignite.button.play"}, "picture": "bench"},
+    {"click": {"id": "reignite.button.fly"}, "picture": "tools"},
+    {"close": true}
+  ]
+}

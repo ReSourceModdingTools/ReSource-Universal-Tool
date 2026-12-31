@@ -1506,7 +1506,14 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         if count['open'] > count['limit'] and any((root / SOUNDS['mod_list']).is_file() for root in roots):
             collisions.append({'kind': 'sound_files', 'blocking': False, 'path': SOUNDS['dir'], 'message': _sound_text(count)})
     copy, identical, overwrite = [], [], []
+    own = tuple(f'{target}/'.casefold() for target in targets.values())
     for src, rel in entries:
+        if PurePosixPath(rel).suffix.casefold() == '.rpak':
+            for ref in (row['ref'] for row in rpak_info(src).get('streams', ())):
+                if ref.casefold() not in planned and ref.casefold().startswith(f'{MODS_DIR}/'.casefold()) and (
+                        not (game / ref).is_file() or replace and not assets_only and ref.casefold().startswith(own)):
+                    collisions.append({'kind': 'missing_stream', 'blocking': True, 'path': rel,
+                                       'message': f'Reads {ref}, which would not be there, and the game stops at that. Was the mod folder renamed? Make the mod again for this folder.'})
         dest = game / rel
         if dest.is_dir():
             collisions.append({'kind': 'file', 'blocking': True, 'path': rel, 'message': 'A folder exists at this file path'})

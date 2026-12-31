@@ -1133,6 +1133,27 @@ def bind_streams(pak, target, directory, streams):
     Path(target).write_bytes(relocate(Path(pak).read_bytes(), directory, streams)[0])
 
 
+def rename_mod(folder, name):
+    """Give a finished mod folder another name. Its paks name the place of their stream files with the folder, so they change with it."""
+    folder = Path(folder)
+    target = folder.with_name(name)
+    folder.rename(target)
+    old = PurePosixPath(redeploy.MODS_DIR, folder.name)
+    for pak in sorted(target.glob(f'{redeploy.PAKS_DIR}/*/*.rpak')):
+        info = redeploy.rpak_info(pak)
+        if info.get('streams_known') is False:
+            raise ValueError(f'{pak.name} is compressed, so the place of its stream files cannot be changed')
+        places = {}
+        for ref in (PurePosixPath(row['ref']) for row in info.get('streams', ())):
+            if ref.is_relative_to(old):
+                places.setdefault(ref.parent.relative_to(old), set()).add(ref.name)
+        for place, streams in places.items():
+            bound = pak.with_name(pak.name + '.new')
+            bind_streams(pak, bound, str(PurePosixPath(redeploy.MODS_DIR, name, place)), streams)
+            bound.replace(pak)
+    return target
+
+
 CREATED = 8  # RPak header: creation time
 
 
@@ -1512,7 +1533,7 @@ def order_folders(tools, game, output):
                                    for root, after in wrong))
     moved = {p.name: names[p] for p in staged if p.name != names[p]}
     for old, name in moved.items():
-        (Path(output) / redeploy.MODS_DIR / old).rename(Path(output) / redeploy.MODS_DIR / name)
+        rename_mod(Path(output) / redeploy.MODS_DIR / old, name)
     return moved
 
 

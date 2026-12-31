@@ -125,6 +125,17 @@ class Choices(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Only an installed mod'):
             redeploy.install_plan(self.game, source / 'A', folder='New', replace=True, assets_only=True)
 
+    def test_a_pak_that_reads_a_stream_of_a_folder_that_is_not_there_is_refused(self):
+        source = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'A'
+        for name, data in {'mod.vdf': VDF.format('A', 'Test.A'), 'paks/Win64/a.rpak': 'pak', 'paks/Win64/a.starpak': 'data'}.items():
+            (source / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / name).write_text(data)
+        self.enterContext(mock.patch.object(redeploy, 'models_past_memory', lambda path: ()))
+        for ref, right in (('mods/A/paks/Win64/a.starpak', True), ('mods/Old/paks/Win64/a.starpak', False), ('paks/Win64/pc_all.starpak', True)):
+            with mock.patch.object(redeploy, 'rpak_info', lambda path: {'streams_known': True, 'streams': [{'ref': ref, 'optional': False}], 'decompressed_bytes': 1}):
+                plan = redeploy.install_plan(self.game, source)
+            self.assertEqual((plan['ok'], [c['kind'] for c in plan['collisions'] if c['blocking']]), (right, [] if right else ['missing_stream']))
+
     def test_a_folder_or_a_pak_name_of_another_mod_is_refused(self):
         paks = lambda name: {'paks/Win64/preload.rson': f'Paks:\n[\n\t"{name}"\n]\n', f'paks/Win64/{name}': 'data'}
         self.mod('A', {'scripts/old.txt': 'mine', **paks('a.rpak')})

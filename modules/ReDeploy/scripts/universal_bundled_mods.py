@@ -259,7 +259,7 @@ def _name_addition(mod, output, addition):
     if [redeploy._settings(p)[0].get(redeploy.ID_KEY.casefold()) for p in roots] != [addition]:
         raise ValueError(f"{mod.get('label', mod['id'])} cannot be made as an addition to what is installed")
     if roots[0].name != addition:
-        roots[0].rename(roots[0].with_name(addition))
+        tf2port.rename_mod(roots[0], addition)
 
 
 def _sounds(mod, job):

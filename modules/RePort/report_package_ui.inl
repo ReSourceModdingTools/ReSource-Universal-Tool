@@ -794,9 +794,8 @@ void porting_ui(State &s)
     const bool missingRows = view.rowsMissing;
     const bool active = s.running || !s.queue.empty() || view.awaiting != 0;
     const bool ownJob = view.awaiting != 0 || jobs_active(s, PortingPage); // only this lane's jobs can be cancelled here
-    const auto packer = effective_pack_tool(s);
-    const bool packReady =
-        pref("pack", "false") != "true" || (!packer.empty() && fs::is_regular_file(path_utf8(packer)));
+    const auto packer = pack_tool_seen(s);
+    const bool packReady = pref("pack", "false") != "true" || !packer.empty();
     const bool canStart = !active && view.valid && !view.dependencyBlocked && !missingRows && !view.rows.Empty() &&
                           ready == view.rows.Size() && !output.empty() && !name.empty() && packReady;
     auto startPort = [&]() {

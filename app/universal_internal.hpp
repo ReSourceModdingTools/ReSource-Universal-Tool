@@ -345,6 +345,7 @@ std::vector<std::string> split(const std::string &s);
 void load(State &s);
 void settings(State &s);
 std::string effective_pack_tool(const State &s);
+std::string pack_tool_seen(const State &s); // for a page that draws it: never waits for the disk; empty: not there
 void tick(State &s);
 // Cancels the jobs of 1 page: the running one and those still waiting. Jobs of other pages go on.
 void cancel_jobs(State &s, int page);

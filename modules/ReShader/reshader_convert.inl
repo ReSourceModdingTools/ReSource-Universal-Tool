@@ -343,7 +343,7 @@ ReShaderHandoff reshader_convert_side(State &s, ShaderWorkspace &w, const Shader
         ImGui::SetTooltip("Opens every packed RPAK again and reads its assets back");
     ImGui::PopStyleColor();
     p.y += 40 * sc;
-    if (w.pack && !shader_pack_found(s, w))
+    if (w.pack && pack_tool_seen(s).empty())
     {
         ImGui::SetCursorScreenPos(p);
         ImGui::TextWrapped("RePackage was not found. Set its path under More options, List.");

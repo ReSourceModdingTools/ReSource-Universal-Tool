@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "formats/parallel_open.hpp"
 #include "formats/scratch.hpp"
+#include "foundation/background.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -666,7 +667,9 @@ void load(State &s)
     }
     s.loaded = true;
 }
-std::string effective_pack_tool(const State &s)
+namespace
+{
+std::string chosen_pack_tool(const State &s)
 {
     const auto configured = s.deps.find("repackage");
     if (configured != s.deps.end() && !configured->second.empty())
@@ -674,9 +677,27 @@ std::string effective_pack_tool(const State &s)
     const auto legacy = s.deps.find("repak");
     if (legacy != s.deps.end() && lower(path_text(path_utf8(legacy->second).filename())).starts_with("repackage"))
         return legacy->second;
-    const auto bundled = root() / "modules/RePackage/repackage/bin/RePackage.exe";
+    return {};
+}
+fs::path bundled_pack_tool()
+{
+    return root() / "modules/RePackage/repackage/bin/RePackage.exe";
+}
+}
+std::string effective_pack_tool(const State &s)
+{
+    if (auto chosen = chosen_pack_tool(s); !chosen.empty())
+        return chosen;
+    const auto bundled = bundled_pack_tool();
     std::error_code error;
     return fs::is_regular_file(bundled, error) ? path_text(bundled, false) : std::string{};
+}
+std::string pack_tool_seen(const State &s)
+{
+    auto tool = chosen_pack_tool(s);
+    if (tool.empty())
+        tool = path_text(bundled_pack_tool(), false);
+    return background::file_seen(path_utf8(tool)) ? tool : std::string{};
 }
 void settings(State &s)
 {

@@ -5,6 +5,7 @@
 #include "foundation/ui_drive.hpp"
 #include "foundation/local_folder.hpp"
 #include "engine/ui_thumbnails.hpp"
+#include "foundation/background.hpp"
 #include "engine/ui_command_palette.hpp"
 #include "formats/parallel_open.hpp"
 #include "formats/bc_decode.hpp"
@@ -294,7 +295,11 @@ static int run_command(int argc, wchar_t **argv)
     // service) while static destructors run never comes back. Covers every command, including early returns.
     struct JoinWorkers
     {
-        ~JoinWorkers() { rsr::ui::thumbnails_shutdown(); }
+        ~JoinWorkers()
+        {
+            rsr::ui::thumbnails_shutdown();
+            rsr::background::finish();
+        }
     } join_workers;
     bool gui_launch = argc <= 1;
     try

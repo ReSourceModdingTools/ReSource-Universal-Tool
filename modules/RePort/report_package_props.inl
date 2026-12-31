@@ -284,7 +284,7 @@
         ImGui::EndDisabled();
         ui::prop_label("RePackage");
         {
-            const bool here = !packer.empty() && fs::is_regular_file(path_utf8(packer));
+            const bool here = !packer.empty();
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(here ? stage::kGood : t.warn), here ? "Found" : "Not found");
             if (here && ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s", packer.c_str());

@@ -878,7 +878,7 @@ void rml_conversion_tab(State &s, ReportMaterialsLane &l, int convert)
     ui::section_title("Packing");
     ImGui::Checkbox("Pack into an RPAK after converting", &l.pack);
     RSR_TUT_TARGET("report.materials.pack");
-    const bool found = shader_pack_found(s, w);
+    const bool found = !pack_tool_seen(s).empty();
     ui::prop_label("RePackage");
     ui::chip(found ? "Found" : "Missing", found ? ui::Tone::Ok : ui::Tone::Warn, true,
              "Packs the converted material into an RPAK");

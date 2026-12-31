@@ -2617,6 +2617,14 @@ void whole_clip_tests()
         check(!settings.hit_rules.empty(), "the shipped hit rules are read");
         for (const std::string& rule : settings.hit_rules)
             check(rule.starts_with("does ") && rule.back() == '\n', "each is a list of lines");
+        const auto death = std::ranges::find_if(settings.hit_rules,
+                                                [](const std::string& rule) { return rule.starts_with("does death\n"); });
+        check(death != settings.hit_rules.end() && death->find("classes rifle\n") != std::string::npos &&
+                  death->find("removes DF_KNOCK_BACK\n") != std::string::npos,
+              "a rifle does not throw the man it kills");
+        check(std::ranges::none_of(settings.hit_rules,
+                                   [](const std::string& rule) { return rule.find("DF_RAGDOLL") != std::string::npos; }),
+              "and no hit skips the death clip, the body falls from it");
     }
     {
         BodyScene scene;

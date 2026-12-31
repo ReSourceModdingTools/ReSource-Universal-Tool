@@ -83,15 +83,16 @@ bool read_hit_rules(const Json& rows, std::vector<std::string>& out, Problems& p
         const std::string where = "hit_rules " + std::to_string(i);
         const Json& row = rows[i];
         std::string does;
-        if (!row.IsObject() || !text(row, "does", does) || (does != "head" && does != "gib" && does != "burn"))
+        if (!row.IsObject() || !text(row, "does", does) ||
+            (does != "head" && does != "gib" && does != "burn" && does != "death"))
         {
-            problems.push_back(where + ": \"does\" is not head, gib or burn");
+            problems.push_back(where + ": \"does\" is not head, gib, burn or death");
             good = false;
             continue;
         }
         report_unknown_keys(row,
-                            {"about", "does", "weapons", "except", "flags", "head", "titan", "living", "share", "within",
-                             "chance", "adds", "effect", "attach", "sound", "seconds"},
+                            {"about", "does", "weapons", "except", "classes", "flags", "head", "titan", "living", "share",
+                             "within", "chance", "adds", "removes", "effect", "attach", "sound", "seconds"},
                             where, problems);
         std::string lines;
         const auto add = [&lines](const char* name, const std::string& values) {
@@ -99,7 +100,7 @@ bool read_hit_rules(const Json& rows, std::vector<std::string>& out, Problems& p
                 lines += std::string(name) + ' ' + values + '\n';
         };
         add("does", does);
-        for (const char* const name : {"weapons", "except", "flags", "adds"})
+        for (const char* const name : {"weapons", "except", "classes", "flags", "adds", "removes"})
         {
             std::string words;
             for (const std::string& word : texts(row, name))

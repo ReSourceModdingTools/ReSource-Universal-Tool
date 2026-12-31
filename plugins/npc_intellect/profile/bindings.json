@@ -2600,6 +2600,10 @@
     }
    },
    "values": {
+    "physics_rest_w": {
+     "motor": 3,
+     "hinge": 0
+    },
     "physics_joint_type": {
      "ball": 1,
      "hinge": 3,

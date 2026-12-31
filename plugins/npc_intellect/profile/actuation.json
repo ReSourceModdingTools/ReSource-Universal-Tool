@@ -109,20 +109,27 @@
   "hackable": "soldier.hackable",
   "hit_rule": "soldier.hit_rule"
  },
- // Hits that do more than take health, the first row that fits a hit counts. "burn" rows never end the search.
+ // Hits that do more than take health, the first row that fits a hit counts. "burn" and "death" rows never end the
+ // search.
  // does      head: his head bursts and he dies. gib: he is torn apart and dies. burn: he burns, the hit stays as it is.
+ // death     only a deadly hit: he dies the way the game shows a hit with these flags. DF_KNOCK_BACK throws his body and
+ //           lets it fly, DF_INSTANT makes him drop where he stands, neither plays the long deaths.
  // weapons   parts of names of the weapon or the damage source, left out: any. except: never these.
+ // classes   "weaponSubClass" of the weapon's file, left out: any.
  // flags     damage flags of the game, the hit needs 1 of them.
  // head      true: only hits on the head. titan: true: only hits by a Titan.
  // share     least damage against his full health. A deadly hit is always enough. Left out: any damage.
  // within    greatest distance of the attacker, left out: any. chance: 0 to 1, left out: always.
  // adds      damage flags the hit gets, by them the game shows the death: DF_HEADSHOT takes the head off and plays the
  //           effect of his AI settings, DF_DISSOLVE with DF_GIB makes a red mist of him.
+ // removes   damage flags the hit loses.
  // effect, attach, sound   played on him as well. The effect must be in NPC_INTELLECT_EFFECTS of
  //           sh_npc_intellect_weapons.gnut or loaded by the game itself.
  // living    not for a machine: that one bursts, breaks and burns as the game has it
  // seconds   he burns this long after the fire hurt him last.
  "hit_rules": [
+  {"about": "Season 3 lets assault rifles throw a man like a shotgun does. Titanfall 2's rifles make him drop.",
+   "does": "death", "classes": ["rifle"], "flags": ["DF_KNOCK_BACK"], "removes": ["DF_KNOCK_BACK"], "adds": ["DF_INSTANT"]},
   {"does": "burn", "living": true, "weapons": ["thermite", "meteor", "flame_wall", "flamethrower", "firestar", "incendiary"],
    "effect": "P_burn_player", "seconds": 0.8},
   {"does": "gib", "living": true, "weapons": ["titan_step", "titan_fall"], "adds": ["DF_DISSOLVE", "DF_GIB"]},
@@ -130,9 +137,9 @@
   {"does": "gib", "living": true, "flags": ["DF_EXPLOSION"], "share": 0.15, "adds": ["DF_DISSOLVE", "DF_GIB"],
    "except": ["thermite", "meteor", "flame", "firestar", "incendiary", "emp", "arc_", "electric", "smoke", "gas",
               "gravity", "dirty_bomb", "cryonade", "flashbang", "decoy"]},
-  {"does": "head", "living": true, "head": true, "adds": ["DF_HEADSHOT", "DF_RAGDOLL"],
+  {"does": "head", "living": true, "head": true, "adds": ["DF_HEADSHOT"],
    "weapons": ["weapon_sniper", "tf2_sniper", "weapon_sentinel", "weapon_dmr", "tf2_dmr", "wingman", "defender"]},
-  {"does": "head", "living": true, "head": true, "within": 400, "adds": ["DF_HEADSHOT", "DF_RAGDOLL"],
+  {"does": "head", "living": true, "head": true, "within": 400, "adds": ["DF_HEADSHOT"],
    "weapons": ["mastiff", "weapon_shotgun", "tf2_shotgun"], "share": 0.25}
  ],
  "deadly_events": ["kill", "gib", "AE_RAGDOLL"],

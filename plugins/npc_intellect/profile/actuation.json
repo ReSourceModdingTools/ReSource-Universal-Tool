@@ -90,6 +90,14 @@
   "run": "ACT_RUN",
   "sprints": ["ACT_SPRINT", "ACT_SPRINT_FORWARD", "ACT_SPRINT_BACKWARD", "ACT_SPRINT_LEFT", "ACT_SPRINT_RIGHT", "ACT_SPRINT_RUNAWAY"]
  },
+ "way_clips": {
+  "about": "The clip a fighter moves with while he faces his enemy. The game has 4 of each kind, going forward, backward, left and right off his body, and puts one on before his body points where it needs him: he turns there at full speed while his feet go another way, and slides. A model that has a clip of the same kind which follows the way (it blends over the pose parameter the game turns his legs with) moves with that one instead: it shows every way his body can point on it. blend is that kind's activity, clips are the activities of 1 way. A clip of 1 way that follows the way itself stays, and so does every clip of a model without the blend. on false: the game's clips as they are.",
+  "on": true,
+  "groups": [
+   {"blend": "ACT_RUN_AIM", "clips": ["ACT_RUN_AIM_FORWARD", "ACT_RUN_AIM_BACKWARD", "ACT_RUN_AIM_LEFT", "ACT_RUN_AIM_RIGHT"]},
+   {"blend": "ACT_WALK_AIM", "clips": ["ACT_WALK_AIM_FORWARD", "ACT_WALK_AIM_BACKWARD", "ACT_WALK_AIM_LEFT", "ACT_WALK_AIM_RIGHT"]}
+  ]
+ },
  "script_jobs": {
   "about": "Rows of script-bridge.json. hit_event, ride_event, death_event, weapon_event and lead_event are what the scripts publish.",
   "watch_hits": "soldier.watch_hits",

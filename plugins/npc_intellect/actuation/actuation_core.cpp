@@ -559,6 +559,29 @@ bool ActuationCore::starts_plain(Handle npc, const Vec3& from, double yaw, const
     return far > 0 && (x * std::cos(angle) + y * std::sin(angle)) / far < cosine;
 }
 
+bool ActuationCore::takes_way_clip(Handle npc, bool one_way, bool blends)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return true;
+    const bool blend = settings_.way_clips.on && !row->way_clips_own && one_way && blends;
+    if (blend != row->way_clip_blends)
+    {
+        row->way_clip_blends = blend;
+        tell("actuation.way_clip", npc, blend ? "blend" : "game");
+    }
+    return !blend;
+}
+
+bool ActuationCore::set_way_clips(Handle npc, bool on)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    row->way_clips_own = !on;
+    return true;
+}
+
 void ActuationCore::start_tried(Handle npc, bool started, bool plain)
 {
     const SoldierHands* const row = find(npc);

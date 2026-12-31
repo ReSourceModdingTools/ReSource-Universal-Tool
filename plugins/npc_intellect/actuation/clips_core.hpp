@@ -260,6 +260,19 @@ struct FightingLegSettings
     bool turning_start = true; // with his side to the enemy he sets off with a start clip into the way
 };
 
+// A movement clip that goes 1 way only fits a body that points where the clip needs it. Until his body is there
+// he moves with a clip of the same kind that blends over the way.
+struct WayClipSettings
+{
+    struct Group
+    {
+        std::string blend;              // an activity: used while his body turns, when his model blends it over the way
+        std::vector<std::string> clips; // activities whose clips go 1 way
+    };
+    bool on = false;
+    std::vector<Group> groups;
+};
+
 // Jobs of script-bridge.json the hands give to the game's scripts. A job no loaded script can do is left out.
 struct ScriptJobs
 {
@@ -299,6 +312,7 @@ struct ActuationSettings
     Mechanics mechanical_lacks;            // what a machine does not have of a living body
     SaluteSettings salute;
     FightingLegSettings fighting;
+    WayClipSettings way_clips;
     ScriptJobs jobs;
     // A soldier can only be disabled while his model has 1 of these to lie there with.
     std::vector<std::string> disabled_clips;

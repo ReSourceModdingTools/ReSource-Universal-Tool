@@ -478,6 +478,8 @@ struct SoldierHands
     Handle ride_line = kNoHandle;
     bool leg_fights = false; // he faces his enemy and may fire on this leg
     double leg_fight_within = 0; // while the enemy is not further off than this
+    bool way_clip_blends = false; // he moves with his model's blend over the way where the game asked for 1 way
+    bool way_clips_own = false;   // a script wants the game's own clips of 1 way for him
     float throw_cycle = 0;  // where the clip of his throw was seen last
 
     ThrowStep throwing = ThrowStep::none;
@@ -719,6 +721,13 @@ class ActuationCore final : public Actuation, public ClipHands
     bool starts_plain(Handle npc, const Vec3& from, double yaw, const Vec3& enemy, double cosine) const;
     // The game looked for a clip to set off with.
     void start_tried(Handle npc, bool started, bool plain);
+    // The game asks for a clip to move with. `one_way`: that clip of his model goes 1 way off his body whatever
+    // way he moves. `blends`: his model has a clip of the same kind that follows the way. False: he moves with
+    // that one, it shows every way his body can point on it. Without one, or for somebody the plugin does not
+    // steer, the game's clip stays.
+    bool takes_way_clip(Handle npc, bool one_way, bool blends);
+    // False gives him the game's own clips of 1 way whatever the settings say, true the settings again.
+    bool set_way_clips(Handle npc, bool on);
     bool reselect(Handle npc) override;
     bool choose_schedule(Handle npc, std::string_view schedule) override;
     bool raise_condition(Handle npc, std::string_view condition) override;

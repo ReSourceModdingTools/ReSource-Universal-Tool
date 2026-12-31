@@ -667,6 +667,10 @@
      "rva": "0xf0f660",
      "bytes": "48 89 5c 24 08 57 48 83 ec 20 8b da 48 8b f9 83"
     },
+    "has_pose_parameter": {
+     "rva": "0xcc6e70",
+     "bytes": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 48 83 b9 d8 0f 00 00 00 41"
+    },
     "set_model": {
      "rva": "0xb61ab0",
      "bytes": "48 89 5c 24 10 48 89 6c 24 18 48 89 74 24 20 57 48 83 ec 20 33 ff 48 8b da 48 8b f1"
@@ -1725,6 +1729,10 @@
       "0x5ba0",
       4
      ],
+     "move_yaw_parameter": [
+      "0x59e0",
+      4
+     ],
      "task": [
       "0x5990",
       4
@@ -1793,6 +1801,10 @@
      ]
     },
     "navigator": {
+     "outer": [
+      "0x8",
+      8
+     ],
      "transition": [
       "0x7c",
       4

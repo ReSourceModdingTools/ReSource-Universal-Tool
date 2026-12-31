@@ -601,7 +601,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               {"ray_step", &read.ray_step, NumberRule::above_zero}},
                              {"format", "about", "leg_fallback", "leg_fallback_combat",
                               "salute_condition", "can_shoot_condition", "friend_in_way_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
-                              "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
+                              "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "way_clips", "script_jobs",
                               "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "spare_actions", "priorities",
                               "corner", "ended_clips_fade", "alert_idle", "own_behavior_without", "mechanical_lacks",
                               "height_point", "upright"},
@@ -668,6 +668,25 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
         good = wanted_text(*fighting, "backward", read.fighting.backward, problems) && good;
         good = wanted_text(*fighting, "run", read.fighting.run, problems) && good;
         read.fighting.sprints = texts(*fighting, "sprints");
+    }
+    // Newer still: without it the game puts every clip on as it always did.
+    if (const Json* const fits = member(document, "way_clips"))
+    {
+        flag(*fits, "on", read.way_clips.on);
+        const Json* const groups = member(*fits, "groups");
+        if (groups && groups->IsArray())
+            for (const Json& entry : groups->GetArray())
+            {
+                WayClipSettings::Group group;
+                if (!entry.IsObject() || !text(entry, "blend", group.blend) || group.blend.empty())
+                {
+                    problems.push_back("actuation: a group of way_clips needs \"blend\", an activity");
+                    good = false;
+                    continue;
+                }
+                group.clips = texts(entry, "clips");
+                read.way_clips.groups.push_back(std::move(group));
+            }
     }
     if (const Json* const jobs = member(document, "script_jobs"))
     {

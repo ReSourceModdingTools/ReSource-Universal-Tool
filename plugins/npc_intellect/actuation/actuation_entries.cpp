@@ -291,6 +291,11 @@ void soldier_values(Entries& on, ActuationCore& core)
     on.soldier("ceased", "an ordered cease fire", Kind::boolean,
                [](Handle, const SoldierHands& row) { return Value::flag(row.hold.ceased); },
                [it](Handle npc, const Value& in) { return it->cease_fire(npc, in.boolean); });
+    on.soldier("way_clips",
+               "whether he moves with his model's blend over the way where the game asks for a clip of 1 way, as "
+               "way_clips of actuation.json says. false: the game's own clips for him",
+               Kind::boolean, [](Handle, const SoldierHands& row) { return Value::flag(!row.way_clips_own); },
+               [it](Handle npc, const Value& in) { return it->set_way_clips(npc, in.boolean); });
     on.soldier("lane", "whether a friend is in his line of fire, who, since when and in how many seconds",
                Kind::table,
                [](Handle, const SoldierHands& row) {
@@ -979,6 +984,10 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
               Param{"after", Value::Kind::number, false, "seconds since the last hit"}});
     on.event("leg", "a leg changed its state, the reason is the new one", {reason});
     on.event("fighting_leg", "he starts or stops facing his enemy with the weapon up while he moves: on or off",
+             {reason});
+    on.event("way_clip",
+             "the clip he moves with. blend: the game asked for one that goes 1 way off his body, he moves with his "
+             "model's clip of the same kind that follows the way. game: the game's own choice",
              {reason});
     on.event("move_start",
              "the game looked for a clip to set off with. none: he sets off without one, clip: the game's choice, "

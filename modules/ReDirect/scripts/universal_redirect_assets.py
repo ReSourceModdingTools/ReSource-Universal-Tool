@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import json
@@ -305,7 +306,7 @@ class _Lookups:
         temp = self.path.with_suffix('.tmp')
         try:
             temp.write_text(json.dumps(live), encoding='utf-8')
-            os.replace(temp, self.path)
+            rut_scratch.replace(temp, self.path, patience=2)
         except OSError:
             pass
 

@@ -9,10 +9,10 @@ from pathlib import Path
 import hashlib
 import json
 import math
-import os
 import struct
 import uuid
 import universal_project as graph
+import rut_scratch
 
 VERSION = 3
 PROFILE_SCHEMA = 'resource-color-correction-profile-v1'
@@ -401,10 +401,10 @@ def convert(input_path, source_profile_path, target_profile_path, output, cache_
             suffix = '.' + uuid.uuid4().hex + '.tmp'
             temporary = Path(str(raw_path) + suffix)
             temporary.write_bytes(cached)
-            os.replace(temporary, raw_path)
+            rut_scratch.replace(temporary, raw_path)
             temporary = Path(str(meta_path) + suffix)
             temporary.write_bytes(_canonical(dict(key=key, sha256=_hash(cached))))
-            os.replace(temporary, meta_path)
+            rut_scratch.replace(temporary, meta_path)
     out = Path(output).resolve()
     if out.exists() or not out.parent.is_dir():
         raise ValueError('Converted LUT output requires a fresh directory')

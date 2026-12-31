@@ -7,6 +7,10 @@ from pathlib import Path
 from queue import Empty
 import time
 import wave
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 from miles_v40_game_bindings import GAME_CONTROLLERS, SCRIPT_SIGNALS, codevalue_route_gain
 from miles_v40_pack import build, build_project, checked_name, pcm_info
@@ -83,7 +87,7 @@ def import_stock(catalog, event, target, assets):
         if initial is None:
             os.link(staged, target)
         elif target.read_bytes() == initial:
-            staged.replace(target)
+            rut_scratch.replace(staged, target)
         else:
             raise ValueError(f"The project changed during import. Files are in {prepared.report.parent}.")
     return {
@@ -137,7 +141,7 @@ def variants(args):
         staged.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
         if args.project.read_bytes() != original:
             raise ValueError("The project changed while the set was built. Run it again.")
-        os.replace(staged, target)
+        rut_scratch.replace(staged, target)
     return {**result, **report, "project": str(target)}
 
 

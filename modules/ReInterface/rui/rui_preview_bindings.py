@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import json
@@ -781,7 +782,7 @@ def _stored_listing(binary, start, span):
         with NamedTemporaryFile(mode='w', encoding='ascii', dir=cache, delete=False) as output:
             temporary = Path(output.name)
             output.write(listing)
-        temporary.replace(path)
+        rut_scratch.replace(temporary, path, patience=2)
     except OSError:
         pass
     finally:

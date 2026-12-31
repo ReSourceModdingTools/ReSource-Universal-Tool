@@ -26,6 +26,7 @@ import traceback
 from pathlib import Path
 
 import rut_paths
+import rut_scratch
 
 VARIABLE = 'RUT_JOB_LOG'
 LOG, STATUS = 'job.log', 'status.json'
@@ -919,15 +920,11 @@ def _atomic(path, value):
     staged = path.with_name(f'{path.name}.{os.getpid()}')
     try:
         staged.write_text(json.dumps(value, indent=1), encoding='utf-8')
-        for _ in range(20):
-            try:
-                os.replace(staged, path)
-                return True
-            except PermissionError:
-                time.sleep(0.01)
-        staged.unlink(missing_ok=True)
+        rut_scratch.replace(staged, path, patience=0.2)
+        return True
     except OSError:
-        pass
+        with contextlib.suppress(OSError):
+            staged.unlink(missing_ok=True)
     return False
 
 

@@ -445,7 +445,7 @@ def export_map_events(
     aliases: name in the new bank -> (bank, name, inputs) of the event of the target that it plays.
     """
     from collections import Counter, defaultdict
-    from tempfile import TemporaryDirectory
+    from rut_scratch import TemporaryDirectory
     import re
     from reaudition_legacy_export import export_sources
     from miles_s3_mod import export_mod

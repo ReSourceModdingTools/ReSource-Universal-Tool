@@ -14,7 +14,6 @@ import json
 import os
 from pathlib import Path
 import re
-import tempfile
 
 import rut_paths
 import rut_scratch
@@ -327,7 +326,7 @@ def _rpak_text(packages, folder_of, progress):
             if os.path.normcase(os.path.normpath(package)) in holders:
                 try:
                     _cache_folder().mkdir(parents=True, exist_ok=True)
-                    with tempfile.TemporaryDirectory(dir=_cache_folder()) as work:
+                    with rut_scratch.TemporaryDirectory(dir=_cache_folder()) as work:
                         run_host(['export', package, '--type', SRC['export_type'], '--out', Path(work) / 'out'])
                         for file in sorted(Path(work, 'out').rglob('*' + SRC['locl_suffix'])):
                             if row := _keep(folder_of(package), file.name, file.read_bytes()):

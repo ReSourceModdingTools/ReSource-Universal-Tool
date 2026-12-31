@@ -17,7 +17,7 @@ import os
 import re
 import struct
 import sys
-from tempfile import NamedTemporaryFile, TemporaryDirectory, gettempdir
+from tempfile import NamedTemporaryFile, gettempdir
 
 _INSTRUCTION = re.compile(r'^([0-9a-f]+):\s+([0-9a-f]+)\s+(\S+)(?:\s+(.*))?$')
 _MEMORY = re.compile(r'(?:\w+ ptr )?\[([a-z0-9]+)(?: \+ (0x[0-9a-f]+|[0-9]+))?\]$')
@@ -771,7 +771,7 @@ def _stored_listing(binary, start, span):
                 return listing
     except (OSError, UnicodeError):
         pass
-    with TemporaryDirectory(prefix='resource-rui-bindings-') as scratch:
+    with rut_scratch.TemporaryDirectory(prefix='resource-rui-bindings-') as scratch:
         out = Path(scratch)
         job = (binary.sha[:16], 'rui_callback', binary.pe.image_base + start, binary.pe.read(start, span), binary.sha)
         (body,) = isolated_decode([job], out, wheel_default(), 1)

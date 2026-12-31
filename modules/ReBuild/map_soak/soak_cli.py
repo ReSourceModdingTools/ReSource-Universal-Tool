@@ -13,10 +13,10 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import rut_paths
+import rut_scratch
 
 rut_paths.bootstrap()
 
@@ -328,7 +328,7 @@ def run(opts):
     if out.exists() and any(out.iterdir()):
         raise ValueError('Choose an empty output folder: ' + str(out))
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='rut-soak-') as temporary:
+    with rut_scratch.TemporaryDirectory(prefix='rut-soak-') as temporary:
         data, route, items, files = make_plan(game, root, name, profile, temporary)
         plan = {
             'schema': 'resource-map-soak-plan-v1',

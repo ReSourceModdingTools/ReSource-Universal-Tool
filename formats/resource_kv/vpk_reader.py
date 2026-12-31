@@ -8,10 +8,10 @@ import os
 from pathlib import Path
 import struct
 import subprocess
-import tempfile
 import zlib
 
 import rut_paths
+import rut_scratch
 
 VPK = json.loads((Path(__file__).resolve().parents[1] / "profiles/formats/vpk.json").read_text(encoding="utf-8"))
 MAGIC = bytes.fromhex(VPK["directory_magic"])
@@ -142,7 +142,7 @@ def decode_entries(entries, cache):
         tree += struct.pack("<H", _END) + entry["preload"] + b"\0"
     tree += b"\0\0"
     error = None
-    with tempfile.TemporaryDirectory(dir=cache) as work:
+    with rut_scratch.TemporaryDirectory(dir=cache) as work:
         package, out = Path(work) / ("entries" + VPK["directory_suffix"]), Path(work) / "out"
         package.write_bytes(MAGIC + struct.pack("<III", VPK["respawn_version"], len(tree), len(body)) + tree + body)
         try:

@@ -10,7 +10,7 @@ from array import array
 import math
 from pathlib import Path
 import struct
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 from threading import Lock
 import wave
 

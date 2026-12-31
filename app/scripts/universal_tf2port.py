@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import weakref
 
 import package_listings
 import rut_job_log
@@ -422,7 +423,7 @@ class Source:
         """[(file, SHA-256)] of (archive, name) rows. Each file is read from its archive 1 time and kept until this source is gone."""
         def read(group):
             archive, names = group
-            paths = self.tools.extract_all(archive, names, tempfile.mkdtemp(dir=self._store.name))
+            paths = self.tools.extract_all(archive, names, rut_scratch.make(parent=self._store.name))
             return {(archive, n): (path, sha256(path)) for n, path in zip(names, paths)}
 
         with self._reading:
@@ -432,8 +433,8 @@ class Source:
                     lacking.setdefault(archive, []).append(name)
             if lacking:
                 if self._store is None:
-                    self._store = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-                    rut_scratch.own(self._store.name)
+                    self._store = rut_scratch.TemporaryDirectory()
+                    weakref.finalize(self, self._store.cleanup)  # also at the end of the process
                 for found in side_by_side(read, lacking.items(), 'export'):
                     self._files.update(found)
         return [self._files[tuple(row)] for row in rows]
@@ -1352,7 +1353,9 @@ def share(tools, source, profile, source_id, folder, out, targets, work, require
     }
     staged = out.with_name(out.name + '.partial')
     try:
-        shutil.copytree(folder, staged, ignore=lambda d, names: [n for n in names if Path(d) / n in skip])
+        staged.mkdir()
+        rut_scratch.own(staged)
+        shutil.copytree(folder, staged, dirs_exist_ok=True, ignore=lambda d, names: [n for n in names if Path(d) / n in skip])
         names = {p.name for p in remove}
         for listing in (staged / redeploy.PAKS_DIR).rglob(redeploy.PAKS['preload_list']):
             here = {p.name for p in remove if p.parent.name == listing.parent.name}
@@ -1617,7 +1620,8 @@ def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=
         files = [{'path': p.relative_to(staged).as_posix(), 'bytes': p.stat().st_size, 'sha256': sha256(p)} for p in sorted(staged.rglob('*')) if p.is_file()]
         (staged / profile['local_marker']).write_text(json.dumps({'schema': LOCAL_SCHEMA, 'source': manifest['source'], 'mod': manifest['mod'], 'redistribute': False, 'files': files}, indent=2) + '\n', encoding='utf-8')
         out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(staged, out)
+        with rut_scratch.TemporaryDirectory(prefix=out.name + '.partial-', dir=out.parent) as beside:
+            rut_scratch.publish(shutil.copytree(staged, Path(beside) / out.name), out)
     result['out'] = str(out)
     if install or dry_run:
         done = redeploy.install(game, out, replace=True, enable=True, dry_run=dry_run, other_mods=other_mods)

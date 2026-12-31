@@ -3,7 +3,9 @@
 from pathlib import Path
 import io
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -99,10 +101,13 @@ class Catalog(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.top = Path(folder.name).resolve()
-        self.game, self.source, self.mods = self.top / 'game', self.top / 'other', self.top / 'bundled'
+        self.patch()
         self.write(self.mods / 'categories.json', '[{"id": "one", "label": "One"}]')
         self.write(self.game / 'mods/mods.vdf', '"ModList"\n{\n}\n')
         self.write(self.source / 'a.txt', 'made from ')
+
+    def patch(self):
+        self.game, self.source, self.mods = self.top / 'game', self.top / 'other', self.top / 'bundled'
         find = lambda names, chosen=None: {n: self.source if self.source.is_dir() else None for n in names}  # noqa: E731
         for owner, name, value in (
             (bundled, 'FOLDER', self.mods), (bundled, '_sources', find), (bundled, '_sounds', lambda mod, job: None),
@@ -166,6 +171,39 @@ class Catalog(unittest.TestCase):
         self.assertFalse((self.game / 'cfg/own.cfg').exists())
         self.assertEqual([p.name for p in (self.game / 'mods').iterdir()], ['mods.vdf'])
         self.assertEqual([m['installed'] for m in bundled.listing(self.game)['mods']], [False, False])
+
+    def test_no_install_leaves_temporary_files(self):
+        """One that ends well, one that fails, and one whose process is stopped halfway: the next one cleans up after it."""
+        self.add('Good')
+        for name, text in (('Bad', "raise ValueError('bad')"), ('Stopped', 'import os; os._exit(3)')):
+            self.add(name, payload=None, recipe='recipe.py')
+            self.write(self.mods / name.lower() / 'recipe.py',
+                       f"def build(job):\n    (job.output / 'big').write_bytes(bytes(1000))\n    {text}\n")
+        temp = self.top / 'temp'
+        temp.mkdir()
+        code = (
+            'import sys, unittest\nfrom pathlib import Path\nsys.path.insert(0, sys.argv[1])\n'
+            'import bundled_mods_tests as t\ncase = t.Catalog("setUp")\ncase.top = Path(sys.argv[2])\ncase.patch()\n'
+            't.bundled.install(case.game, [sys.argv[3]])\n'
+        )
+
+        def run(name):
+            done = subprocess.run(
+                [sys.executable, '-c', code, str(ROOT / 'tests'), str(self.top), name], capture_output=True, text=True,
+                env={**os.environ, 'TEMP': str(temp), 'TMP': str(temp), 'RUT_WORKSPACE': str(self.top)})
+            staged = [p for p in self.game.rglob('*') if '.rut-staged-' in p.name]
+            return done, [*self.top.glob('bundled-*'), *temp.iterdir(), *staged]
+
+        done, left = run('stopped')
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertEqual(len(left), 1)
+        done, left = run('bad')
+        self.assertIn('ValueError: bad', done.stderr)
+        self.assertEqual(left, [])
+        run('stopped')
+        done, left = run('good')
+        self.assertEqual((done.returncode, left), (0, []), done.stderr)
+        self.assertTrue((self.game / 'mods/Good/mod.vdf').is_file())
 
     def test_a_rollback_takes_the_list_of_installed_mods_along(self):
         def files():

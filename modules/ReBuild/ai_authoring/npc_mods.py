@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 import re
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 for _entry in (str(ROOT / 'foundation/scripts'), str(Path(__file__).resolve().parent)):
@@ -279,12 +278,13 @@ def heard_impacts(text, source, present, event_key):
 def _shared_tables(game, source_root):
     """(file name, text, text of the source game) of every impact table that both games have."""
     import port_sounds
+    import rut_scratch
 
     mine = {}
     for folder in ai_data.data_folders(game, IMPACTS):
         for path in folder.glob('*.txt'):
             mine.setdefault(path.name.casefold(), path)
-    with tempfile.TemporaryDirectory() as work:
+    with rut_scratch.TemporaryDirectory() as work:
         port_sounds._native(['export', *sorted((Path(source_root) / 'vpk').glob('*_dir.vpk')), '--match', f'*{IMPACTS}/*', '--out', work])
         for path in sorted(Path(work).rglob('*.txt')):
             if own := mine.pop(path.name.casefold(), None):

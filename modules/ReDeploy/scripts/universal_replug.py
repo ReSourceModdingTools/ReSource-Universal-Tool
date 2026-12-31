@@ -34,6 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import argparse
@@ -44,7 +45,6 @@ from pathlib import Path, PureWindowsPath
 import importlib.util
 import subprocess
 import sys
-import tempfile
 import uuid
 
 from universal_transactions import Store, sha256 as _sha
@@ -731,7 +731,7 @@ def install(game, sources):
     before = layout
     if any(layout.is_loader(name) for name in names):
         layout = Layout(game, loader_comes=True)
-    with tempfile.TemporaryDirectory(prefix='plugins-', dir=rut_paths.WORKSPACE) as work:
+    with rut_scratch.TemporaryDirectory(prefix='plugins-', dir=rut_paths.WORKSPACE) as work:
         return _install(before, layout, sources, work)
 
 

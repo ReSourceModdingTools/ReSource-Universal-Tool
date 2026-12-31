@@ -181,8 +181,7 @@ void start_task(Ui &u, State &s, std::vector<std::string> a)
     auto &o = u.offer;
     std::error_code ec;
     if (o.work.empty())
-        o.work = fs::temp_directory_path(ec) /
-                 ("rut-tf2port-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+        o.work = new_scratch_folder("rut-tf2port");
     fs::create_directories(o.work / "tmp", ec); // a failure is reported by the worker
     a.insert(a.end(), {"--work", path_text(o.work / "tmp", false)});
     if (!u.tf2Root.empty())
@@ -303,9 +302,7 @@ void offer_port(Ui &u, State &s)
 {
     auto &o = u.offer;
     offer_stop(u); // a fresh working folder: the worker only writes to a folder that does not exist
-    std::error_code ec;
-    o.work = fs::temp_directory_path(ec) /
-             ("rut-tf2port-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+    o.work = new_scratch_folder("rut-tf2port");
     if (u.install.open)
         o.enable = u.install.enable;
     for (auto &n : o.needs)

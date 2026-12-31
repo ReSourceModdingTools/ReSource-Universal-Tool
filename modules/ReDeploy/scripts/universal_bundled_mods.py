@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 from dataclasses import dataclass, field  # noqa: E402
 from typing import Callable  # noqa: E402
@@ -30,7 +31,6 @@ import contextlib  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
 import shutil  # noqa: E402
-import tempfile  # noqa: E402
 
 sys.path.append(str(rut_paths.ROOT / 'modules/ReAudition/audio_authoring'))
 import rut_job_log  # noqa: E402
@@ -426,7 +426,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
         mod, key = mods[ident], addition or ident
         report(f"{mod['label']}")
         with rut_job_log.item('mod', mod['label'], text=f'{at + 1} of {len(order)}'), \
-             tempfile.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
+             rut_scratch.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
             with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
                 output = make(mod, game, sources, Path(folder), report, addition) if mod['mods'] else None
             if output:

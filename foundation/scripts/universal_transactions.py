@@ -40,6 +40,8 @@ def _replace(path, fill):
     """Put a complete new file at path, or leave path as it is and nothing beside it."""
     temp = path.with_name(path.name + '.rut-staged-' + uuid.uuid4().hex)
     try:
+        temp.touch()
+        rut_scratch.own(temp)  # a stopped program leaves it: the next one deletes it
         fill(temp)
         rut_scratch.replace(temp, path, patience=2)  # A game that runs keeps its files: say so soon.
     except BaseException:

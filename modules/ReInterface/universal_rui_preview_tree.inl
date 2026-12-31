@@ -214,6 +214,7 @@ void place_child(Layer &child, const Frame &parent, float textScale)
 
 class PreviewTree
 {
+    std::unique_ptr<RuiLiveEval> ownEvaluator;
     SpriteCatalog catalog;
     std::string python;
     struct StillFrame
@@ -282,7 +283,7 @@ class PreviewTree
         std::vector<double> times;
         for (long long frame = 0; frame <= std::llround(line.length * line.rate); ++frame)
             times.push_back(created + double(frame) / line.rate);
-        auto &evaluator = rui_live_eval();
+        auto &evaluator = ownEvaluator ? *ownEvaluator : rui_live_eval();
         // One slot per tree: a newer request for a slot drops the one still running.
         const auto slot = "still-" + std::to_string(reinterpret_cast<std::uintptr_t>(this));
         const int request =
@@ -305,8 +306,10 @@ class PreviewTree
     }
 
   public:
-    PreviewTree(PackageSnapshot packages, ID3D11Device *gpu, const std::string &interpreter)
-        : catalog(std::move(packages), gpu), python(interpreter)
+    // `evaluator`: 1 for this tree alone, for RUIs that are read side by side. The shared one answers 1 at a time.
+    PreviewTree(PackageSnapshot packages, ID3D11Device *gpu, const std::string &interpreter,
+                std::unique_ptr<RuiLiveEval> evaluator = {})
+        : ownEvaluator(std::move(evaluator)), catalog(std::move(packages), gpu), python(interpreter)
     {
     }
 

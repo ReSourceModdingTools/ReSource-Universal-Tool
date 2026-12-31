@@ -151,6 +151,9 @@ std::shared_ptr<const std::vector<Package>> load_map_asset_provider_packages(std
 // Opens 1 package file by its magic (RPAK mapped, VPK, else audio package): the single opener shared by the GUI
 // package load and the map asset provider loader.
 Package open_package_file(const fs::path &);
+// An RPAK or VPK that everything in RUT which has it open shares; callers that ask at once wait for 1 opening. It is
+// held in memory, so the file can be rebuilt meanwhile; the next caller then gets the new one.
+std::shared_ptr<const Package> open_package_shared(const fs::path &);
 // Explicit synchronous CLI inspection; not called from the render loop. Creates
 // actual GPU bindings while retaining original provider identity and limits.
 std::string map_material_source_report(std::shared_ptr<const std::vector<Package>>, ID3D11Device *,

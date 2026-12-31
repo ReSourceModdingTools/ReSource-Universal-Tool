@@ -1,7 +1,8 @@
 /* The page shown while nothing is open: what ReInterface builds, ways to begin, and what else it does. Its pictures are
-   RUIs of the installed games, read when the page opens. start_page.json names the ones to try at each place, in order,
-   and what a script has told each by then: a RUI that no script has touched shows only its first moment. Game time is
-   10 when the RUI is made. Each place is filled on its own; one that stays empty is named with the reason. */
+   RUIs of the installed games. start_page.json names the ones to try at each place, in order, and what a script has told
+   each by then: a RUI that no script has touched shows only its first moment. Game time is 10 when the RUI is made.
+   Each place is filled on its own; one that stays empty is named with the reason. The finished pictures are kept, so a
+   RUI is read again only when something it was made from has changed. */
 namespace rui_start
 {
 using namespace rui_look;
@@ -29,11 +30,30 @@ struct Sample
     ImVec2 canvas{1.f, 1.f};        // it fills once turned
 };
 
+// Where a RUI is read from.
+struct Source
+{
+    fs::path package;
+    std::uint64_t guid = 0;
+    unsigned version = 0;
+};
+
 // A RUI named by start_page.json, and its installed copies: 1 for each RUI version, the newest first.
 struct Wanted
 {
     std::string name, arguments; // the arguments as a JSON object, by argument name
-    std::vector<LocatedAsset> copies;
+    std::vector<Source> copies;
+    std::uint64_t guid() const
+    {
+        return string_to_guid("ui/" + name + ".rpak");
+    }
+    void add(Source copy)
+    {
+        const auto at = std::find_if(copies.begin(), copies.end(),
+                                     [&](const Source &known) { return known.version <= copy.version; });
+        if (at == copies.end() || at->version != copy.version)
+            copies.insert(at, std::move(copy));
+    }
 };
 
 // A place on the page: the RUIs to try there, in order. A comparing place shows a RUI of 2 games side by side.
@@ -65,17 +85,24 @@ inline float upright_turn(const NativeRuiPreview &preview, const std::vector<std
     return line ? -std::atan2(line->y, line->x) : 0.f;
 }
 
-/* The newest package of each family that start_page.json names in games other than the one the index covers. */
-inline std::vector<fs::path> other_packages(const V &page)
+/* The newest package of each family that start_page.json names, in every installed game. */
+inline std::vector<fs::path> page_packages(const V &page)
 {
-    std::vector<fs::path> out;
+    std::vector<fs::path> games{rsr::map::environment_game_folder()}, out;
+    for (const auto &game : universal_game_candidates())
+        games.push_back(path_utf8(game));
+    std::set<std::string> known;
     if (const auto *patterns = field(page, "packages"); patterns && patterns->IsArray())
-        for (const auto &game : universal_game_candidates())
+        for (const auto &game : games)
+        {
+            std::error_code gone;
+            if (game.empty() || !known.insert(lower(path_text(fs::weakly_canonical(game, gone), false))).second)
+                continue;
             for (const auto &pattern : patterns->GetArray())
             {
                 if (!pattern.IsString())
                     throw Error("start_page.json has a package that is not text");
-                const auto wanted = path_utf8(game) / path_utf8(pattern.GetString());
+                const auto wanted = game / path_utf8(pattern.GetString());
                 WIN32_FIND_DATAW file{};
                 const auto search = FindFirstFileW(wanted.c_str(), &file);
                 if (search == INVALID_HANDLE_VALUE)
@@ -87,43 +114,47 @@ inline std::vector<fs::path> other_packages(const V &page)
                 FindClose(search);
                 out.push_back(wanted.parent_path() / newest);
             }
+        }
     return out;
 }
 
-/* The places of start_page.json, with the installed copies of the RUIs it names for each. */
-inline std::map<std::string, Place> find_places(const AssetLocator &installed)
+inline fs::path page_file()
 {
-    const auto file = root() / "modules" / "ReInterface" / "start_page.json";
+    return root() / "modules" / "ReInterface" / "start_page.json";
+}
+inline J parse_page(const std::string &text)
+{
     J page;
-    page.Parse(read(file).c_str());
+    page.Parse(text.c_str());
     const auto *samples = page.IsObject() ? field(page, "samples") : nullptr;
     const auto *places = page.IsObject() ? field(page, "places") : nullptr;
     if (page.HasParseError() || !samples || !samples->IsObject() || !places || !places->IsObject())
-        throw Error(path_text(file.filename()) + " has no samples or no places");
+        throw Error(path_text(page_file().filename()) + " has no samples or no places");
+    return page;
+}
 
-    AssetLocator other{fs::path{}};
-    if (const auto packages = other_packages(page); !packages.empty())
-        other.scan(packages);
+/* The places of start_page.json, with the copies of the RUIs it names for each that these packages hold. */
+inline std::map<std::string, Place> find_places(const J &page, std::span<const std::shared_ptr<const Package>> packages)
+{
+    const auto file = page_file();
+    const auto &samples = page["samples"], &places = page["places"];
     std::map<std::string, Wanted> known;
-    for (auto sample = samples->MemberBegin(); sample != samples->MemberEnd(); ++sample)
+    for (auto sample = samples.MemberBegin(); sample != samples.MemberEnd(); ++sample)
     {
         Wanted wanted;
         wanted.name = sample->name.GetString();
         if (sample->value.IsObject() && !sample->value.ObjectEmpty())
             wanted.arguments = json(sample->value);
-        const auto guid = string_to_guid("ui/" + wanted.name + ".rpak");
-        for (const auto *games : {&installed, static_cast<const AssetLocator *>(&other)})
-            for (auto &asset : games->find_guid(guid).candidates)
-                if (asset.type == "ui" &&
-                    std::none_of(wanted.copies.begin(), wanted.copies.end(),
-                                 [&](const LocatedAsset &copy) { return copy.version == asset.version; }))
-                    wanted.copies.push_back(std::move(asset));
-        std::stable_sort(wanted.copies.begin(), wanted.copies.end(),
-                         [](const auto &a, const auto &b) { return a.version > b.version; });
+        const auto guid = wanted.guid();
+        for (const auto &package : packages)
+            if (package)
+                for (const auto &asset : package->assets)
+                    if (asset.guid == guid && asset.type == "ui")
+                        wanted.add({package->path, asset.guid, asset.version});
         known.emplace(wanted.name, std::move(wanted));
     }
     std::map<std::string, Place> out;
-    for (auto entry = places->MemberBegin(); entry != places->MemberEnd(); ++entry)
+    for (auto entry = places.MemberBegin(); entry != places.MemberEnd(); ++entry)
     {
         const std::string name = entry->name.GetString();
         const auto *names = entry->value.IsObject() ? field(entry->value, "try") : nullptr;
@@ -161,9 +192,11 @@ inline std::string why_empty(const NativeRuiPreview &preview, const std::vector<
     return out;
 }
 
-inline Sample read_sample(const LocatedAsset &asset, const std::string &values, ID3D11Device *device,
+inline std::atomic_size_t samplesRead{0}; // every one costs seconds
+inline Sample read_sample(const Source &asset, const std::string &values, ID3D11Device *device,
                           const std::string &python)
 {
+    ++samplesRead;
     const auto folder = rui_decompile_folder();
     const auto clean = [&] {
         std::error_code ignored;
@@ -176,7 +209,7 @@ inline Sample read_sample(const LocatedAsset &asset, const std::string &values, 
     {
         std::string report;
         const auto control = folder / "control.json";
-        if (process({"rui", "decompile", path_text(asset.source.package, false), "--asset", hex64(asset.guid),
+        if (process({"rui", "decompile", path_text(asset.package, false), "--asset", hex64(asset.guid),
                      "--output", path_text(folder, false), "--stage-cache", "off"},
                     python, &report, nullptr) != 0 ||
             !fs::is_regular_file(control))
@@ -198,7 +231,8 @@ inline Sample read_sample(const LocatedAsset &asset, const std::string &values, 
         if (project.HasMember("image_defaults"))
             for (const auto &[offset, image] : native_rui_preview::indexed_strings(&project["image_defaults"], 65536))
                 inputs.arguments.insert_or_assign(offset, image);
-        const auto tree = std::make_shared<native_rui_preview::PreviewTree>(nullptr, device, python);
+        const auto tree = std::make_shared<native_rui_preview::PreviewTree>(nullptr, device, python,
+                                                                               std::make_unique<RuiLiveEval>());
         const auto load = [&] {
             return load_native_rui_preview(project, path_text(control, false), device, nullptr, inputs, python, tree,
                                            preview.pipeline);
@@ -231,179 +265,413 @@ inline Sample read_sample(const LocatedAsset &asset, const std::string &values, 
     return out;
 }
 
+/* The RUIs of the page, each read once however many places try it. Threads that want one that is being read wait. */
+class Reads
+{
+  public:
+    std::shared_ptr<Sample> get(const std::string &name, const Source &from, const std::string &values,
+                                ID3D11Device *device, const std::string &python)
+    {
+        const auto key = path_text(from.package, false) + '\n' + hex64(from.guid) + '\n' +
+                         std::to_string(from.version) + '\n' + values;
+        std::promise<std::shared_ptr<Sample>> made;
+        std::shared_future<std::shared_ptr<Sample>> sample;
+        bool first = false;
+        {
+            const std::lock_guard lock(guard);
+            auto &entry = known[key];
+            first = !entry.valid();
+            if (first)
+                entry = made.get_future().share();
+            sample = entry;
+        }
+        if (first)
+            try
+            {
+                rsr::job_log::item("rui", name + " (RUI v" + std::to_string(from.version) + ")", [&] {
+                    made.set_value(std::make_shared<Sample>(read_sample(from, values, device, python)));
+                });
+            }
+            catch (...)
+            {
+                made.set_exception(std::current_exception());
+            }
+        return sample.get();
+    }
+    std::size_t size()
+    {
+        const std::lock_guard lock(guard);
+        return known.size();
+    }
+
+  private:
+    std::mutex guard;
+    std::map<std::string, std::shared_future<std::shared_ptr<Sample>>> known;
+};
+
+// 1 RUI at a place: what the page says about it, and the RUI itself unless only its finished pictures were needed.
+struct Copy
+{
+    unsigned version = 0;
+    std::size_t drawn = 0; // layers that show
+    ImVec2 canvas{1.f, 1.f};
+    std::vector<std::pair<std::string, std::string>> values; // its named numbers and what they are now
+    std::shared_ptr<Sample> sample;
+};
+inline Copy describe(std::shared_ptr<Sample> sample)
+{
+    Copy out{sample->version, sample->drawn.size(), sample->canvas};
+    for (const auto &[name, number] : sample->preview.namedNumbers)
+    {
+        char value[32]{};
+        if (const auto *whole = std::get_if<int>(&number))
+            std::snprintf(value, sizeof value, "%d", *whole);
+        else if (const auto *real = std::get_if<float>(&number))
+            std::snprintf(value, sizeof value, "%.2f", *real);
+        else
+            continue;
+        out.values.emplace_back(name, value);
+    }
+    out.sample = std::move(sample);
+    return out;
+}
+
 // What a place shows: 1 RUI, or its copies from the games compared there.
 struct Shown
 {
     std::string rui;
-    std::vector<Sample> samples;
+    std::vector<Copy> copies;
     std::string failure; // of every RUI tried before it
+    bool certain = true; // reading it again would show the same
 };
 
 /* The first RUI of the place that can be shown. Where games are compared, 1 that only 1 game can show is kept while no
-   other is complete. */
-inline Shown read_place(const Place &place, ID3D11Device *device, const std::string &python)
+   other is complete. The index of all installed packages is asked only for a RUI that the packages of the page lack. */
+inline Shown read_place(const Place &place, Reads &reads, ID3D11Device *device, const std::string &python,
+                        const std::atomic_bool &stop)
 {
     Shown best;
     std::string failures;
+    bool certain = true;
     const auto failed = [&](const std::string &what, const std::string &why) {
-        failures += (failures.empty() ? "" : "\n") + what + ": " + why;
+        failures += (failures.empty() ? "" : "\n") + what + ": " + why.substr(0, why.find_first_of("\r\n"));
     };
     const std::size_t complete = place.compares ? 2 : 1;
-    for (const auto &wanted : place.wanted)
+    for (auto wanted : place.wanted)
     {
+        std::string unknown;
+        if (wanted.copies.size() < complete)
+        {
+            std::shared_ptr<const AssetLocator> installed;
+            while (!(installed = installed_asset_index(&unknown)) && unknown.empty() && !stop)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            if (installed)
+                for (const auto &asset : installed->find_guid(wanted.guid()).candidates)
+                    if (asset.type == "ui")
+                        wanted.add({asset.source.package, asset.guid, asset.version});
+            certain &= bool(installed);
+        }
         if (wanted.copies.empty())
-            failed(wanted.name, "no installed game has it");
+            failed(wanted.name, unknown.empty() ? "no installed game has it" : unknown);
         else if (wanted.copies.size() < complete)
             failed(wanted.name, "only 1 installed game has it");
         Shown now{wanted.name};
         for (const auto &copy : wanted.copies)
-            if (now.samples.size() < complete)
+            if (now.copies.size() < complete && !stop)
                 try
                 {
-                    now.samples.push_back(read_sample(copy, wanted.arguments, device, python));
+                    now.copies.push_back(describe(reads.get(wanted.name, copy, wanted.arguments, device, python)));
                 }
                 catch (const std::exception &cause)
                 {
-                    const std::string why = cause.what();
-                    failed(wanted.name + " (RUI v" + std::to_string(copy.version) + ")",
-                           why.substr(0, why.find_first_of("\r\n")));
+                    certain = false;
+                    failed(wanted.name + " (RUI v" + std::to_string(copy.version) + ")", cause.what());
                 }
-        if (now.samples.size() > best.samples.size())
+        if (now.copies.size() > best.copies.size())
             best = std::move(now);
-        if (best.samples.size() == complete)
+        if (best.copies.size() == complete || stop)
             break;
     }
-    if (best.samples.size() < complete)
+    if (best.copies.size() < complete)
+    {
         best.failure = failures.empty() ? "start_page.json names no RUI" : failures;
+        best.certain = certain && !stop;
+    }
     return best;
+}
+
+using Key = std::tuple<std::string, int, std::size_t>; // place, sheet, copy
+// A finished picture in the folder where they are kept.
+struct KeptPicture
+{
+    Key key;
+    unsigned width = 0, height = 0;
+    fs::path file;
+};
+// The page as the last start left it.
+struct Opened
+{
+    J page;
+    std::vector<fs::path> packages;
+    fs::path folder; // where the pictures of this state of the games and of RUT are kept
+    std::vector<std::string> names;
+    std::map<std::string, Shown> places;
+    std::vector<KeptPicture> pictures;
+};
+
+/* Everything the pictures are made from: the page, RUT, the packages of the games, the player's keys and language. */
+inline std::string page_state(const std::string &page, const std::vector<fs::path> &packages)
+{
+    std::set<std::string> rows;
+    const auto add = [&](const fs::directory_entry &file) {
+        std::error_code gone;
+        if (file.is_regular_file(gone))
+            rows.insert(path_text(file.path(), false) + '\t' + std::to_string(file.file_size(gone)) + '\t' +
+                        std::to_string(file.last_write_time(gone).time_since_epoch().count()));
+    };
+    std::error_code error;
+    add(fs::directory_entry(executable(), error));
+    std::set<fs::path> folders;
+    for (const auto &package : packages)
+        folders.insert(package.parent_path());
+    for (const auto &folder : folders)
+        for (fs::directory_iterator at(folder, error), end; !error && at != end; at.increment(error))
+            add(*at);
+    for (const char *code : {"modules/ReInterface", "formats", "foundation", "app/scripts"})
+        for (fs::recursive_directory_iterator at(root() / code, error), end; !error && at != end; at.increment(error))
+            if (const auto kind = at->path().extension(); kind == ".py" || kind == ".json")
+                add(*at);
+    std::string state = page;
+    for (const auto &row : rows)
+        state += '\n' + row;
+    for (const auto &file : {native_rui_preview::KeyBindings::settings(false),
+                             native_rui_preview::KeyBindings::settings(true),
+                             rsr::map::environment_game_folder() / "cfg" / "config_default_pc.cfg"})
+    {
+        std::ifstream input(file);
+        for (std::string line; std::getline(input, line);)
+            if (lower(line).find("bind") != std::string::npos)
+                state += '\n' + line;
+    }
+    if (const char *language = std::getenv("RSR_RUI_PREVIEW_LANGUAGE"))
+        state += std::string("\n") + language;
+    return sha256_hex({reinterpret_cast<const std::uint8_t *>(state.data()), state.size()});
+}
+
+inline Opened open_page()
+{
+    Opened out;
+    const auto text = read(page_file());
+    out.page = parse_page(text);
+    for (auto place = out.page["places"].MemberBegin(); place != out.page["places"].MemberEnd(); ++place)
+        out.names.emplace_back(place->name.GetString());
+    out.packages = page_packages(out.page);
+    out.folder = rsr::workspace_root() / "cache" / "reinterface-start" / page_state(text, out.packages).substr(0, 32);
+    std::error_code error;
+    if (!fs::is_regular_file(out.folder / "page.json", error))
+        return out;
+    J kept;
+    kept.Parse(read(out.folder / "page.json").c_str());
+    if (kept.HasParseError() || !kept.IsObject())
+        return out; // read again and replaced
+    for (const auto &name : out.names)
+    {
+        const auto *place = field(kept, name.c_str());
+        const auto *copies = place && place->IsObject() ? field(*place, "copies") : nullptr;
+        if (!copies || !copies->IsArray())
+            continue;
+        Shown shown{str(*place, "rui")};
+        shown.failure = str(*place, "failure");
+        bool whole = true;
+        for (const auto &row : copies->GetArray())
+        {
+            const auto number = [&](const char *what) {
+                const auto *value = row.IsObject() ? field(row, what) : nullptr;
+                const double got = value && value->IsNumber() ? value->GetDouble() : 0.;
+                whole &= got > 0.;
+                return got;
+            };
+            Copy copy{unsigned(number("version")), std::size_t(number("drawn")),
+                      {float(number("width")), float(number("height"))}};
+            if (const auto *values = row.IsObject() ? field(row, "values") : nullptr; values && values->IsArray())
+                for (const auto &value : values->GetArray())
+                    if (value.IsArray() && value.Size() == 2 && value[0u].IsString() && value[1u].IsString())
+                        copy.values.emplace_back(value[0u].GetString(), value[1u].GetString());
+            shown.copies.push_back(std::move(copy));
+        }
+        if (whole)
+            out.places.emplace(name, std::move(shown));
+    }
+    for (fs::directory_iterator at(out.folder, error), end; !error && at != end; at.increment(error))
+    {
+        // <place>.<sheet>.<copy>.<width>x<height>.dds
+        const auto name = path_text(at->path().filename());
+        const auto dot = name.find('.');
+        int sheet = 0, copy = 0;
+        KeptPicture picture;
+        if (dot != std::string::npos && std::sscanf(name.c_str() + dot, ".%d.%d.%ux%u.dds", &sheet, &copy,
+                                                    &picture.width, &picture.height) == 4)
+        {
+            picture.key = {name.substr(0, dot), sheet, std::size_t(copy)};
+            picture.file = at->path();
+            out.pictures.push_back(std::move(picture));
+        }
+    }
+    return out;
 }
 
 /* The RUIs of the page as textures, each drawn at the size it is shown. */
 class Pictures
 {
   public:
+    ~Pictures()
+    {
+        shared->stop = true;
+    }
     void poll(ID3D11Device *on, const std::string &python)
     {
         device = on;
-        if (settled || !device)
+        if (!device)
             return;
-        if (!search.valid() && !looked)
-        {
-            const auto installed = installed_asset_index(&reason);
-            if (!installed)
-            {
-                settled = !reason.empty();
-                return;
-            }
-            looked = true;
-            search = std::async(std::launch::async, [installed] { return find_places(*installed); });
-        }
+        if (!std::exchange(begun, true))
+            opening = std::async(std::launch::async, open_page);
         try
         {
-            if (search.valid())
+            if (opening.valid())
             {
-                if (search.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                if (!ready(opening))
                     return;
-                for (auto &[name, place] : search.get())
-                    waiting.emplace_back(name, std::move(place));
+                opened = std::make_shared<Opened>(opening.get());
+                for (auto &[name, shown] : opened->places)
+                    take(name, std::move(shown));
+                for (const auto &name : opened->names)
+                    if (!places.contains(name))
+                        missing.insert(name);
             }
-            if (load.valid())
+            if (!opened)
+                return;
+            std::deque<std::pair<std::string, Shown>> arrived;
             {
-                if (load.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-                    return;
-                auto &shown = places[reading] = load.get();
-                if (!shown.failure.empty() && reason.empty())
-                    reason = shown.failure;
+                const std::lock_guard lock(shared->guard);
+                arrived.swap(shared->arrived);
+            }
+            const bool finished = ready(reading); // before the last ones were taken: they are taken next time
+            for (auto &[name, shown] : arrived)
+            {
+                busy.erase(name);
+                tell |= shown.certain;
+                take(name, std::move(shown));
+            }
+            if (finished && arrived.empty())
+            {
+                busy.clear();
+                reading.get();
             }
         }
         catch (const std::exception &cause)
         {
-            reason = cause.what();
+            if (reason.empty())
+                reason = cause.what();
         }
-        if (waiting.empty())
+        if (!reading.valid() && !missing.empty())
         {
-            settled = true;
-            return;
+            busy = std::exchange(missing, {});
+            reading = std::async(std::launch::async, [names = busy, opened = opened, shared = shared, python,
+                                                      device = Microsoft::WRL::ComPtr<ID3D11Device>(device)] {
+                read_places(names, *opened, *shared, device.Get(), python);
+            });
         }
-        reading = waiting.front().first;
-        load = std::async(std::launch::async, [place = std::move(waiting.front().second),
-                                               device = Microsoft::WRL::ComPtr<ID3D11Device>(device), python] {
-            return read_place(place, device.Get(), python);
-        });
-        waiting.pop_front();
+        load_kept();
+        keep();
     }
     bool loading() const
     {
-        return !settled;
+        return !begun || opening.valid() || reading.valid() || showing.valid() || !missing.empty() || !asked.empty();
+    }
+    // Something still happens here, though the page may be complete.
+    bool pending() const
+    {
+        return loading() || keeping.valid() || tell || !unwritten.empty() ||
+               std::any_of(made.begin(), made.end(), [](const auto &entry) { return entry.second.unkept; });
     }
     // What the page says while a place has no picture, or empty.
     std::string note() const
     {
         const bool any = std::any_of(places.begin(), places.end(),
-                                     [](const auto &place) { return !place.second.samples.empty(); });
+                                     [](const auto &place) { return !place.second.copies.empty(); });
         return loading()        ? (any ? std::string() : std::string("Reading RUIs from the installed games"))
                : reason.empty() ? std::string()
                                 : "No picture: " + reason.substr(0, reason.find_first_of("\r\n"));
     }
-    const std::vector<Sample> &copies(const char *place) const
+    const std::vector<Copy> &copies(const char *place) const
     {
-        static const std::vector<Sample> none;
+        static const std::vector<Copy> none;
         const auto found = places.find(place);
-        return found == places.end() ? none : found->second.samples;
+        return found == places.end() ? none : found->second.copies;
     }
     // Width to height of the RUI at this place.
     float aspect(const char *place) const
     {
-        const auto &samples = copies(place);
-        return samples.empty() ? 1.f : samples.front().canvas.x / samples.front().canvas.y;
+        const auto &shown = copies(place);
+        return shown.empty() ? 1.f : shown.front().canvas.x / shown.front().canvas.y;
     }
     // Sheets the RUI is taken apart into, from the back to the front.
     int sheets(const char *place, int most) const
     {
-        const auto &samples = copies(place);
-        return samples.empty() ? 0 : std::min(most, int(samples.front().drawn.size()));
+        const auto &shown = copies(place);
+        return shown.empty() ? 0 : std::min(most, int(shown.front().drawn));
     }
     // The RUI of a place, or 1 of its sheets, within a box of this size.
     ImTextureID get(const char *place, ImVec2 box, int sheet = 0, int sheetCount = 1, std::size_t copy = 0)
     {
         const auto found = places.find(place);
-        if (found == places.end() || copy >= found->second.samples.size())
+        if (found == places.end() || copy >= found->second.copies.size() || !device)
             return {};
-        auto &sample = found->second.samples[copy];
-        const ImVec2 whole = sample.canvas;
+        auto &shown = found->second.copies[copy];
+        const ImVec2 whole = shown.canvas;
         const float k = std::min(box.x / whole.x, box.y / whole.y);
         const ImVec2 size{std::max(1.f, std::ceil(box.x)), std::max(1.f, std::ceil(box.y))};
-        auto &entry = made[{place, sheet, copy}];
-        const bool resizing = ImGui::IsMouseDown(ImGuiMouseButton_Left) && entry.stage.view;
-        if ((entry.size.x != size.x || entry.size.y != size.y) && !resizing && device)
+        const Key key{place, sheet, copy};
+        auto &entry = made[key];
+        const bool resizing = ImGui::IsMouseDown(ImGuiMouseButton_Left) && entry.view();
+        if ((entry.size.x != size.x || entry.size.y != size.y) && !resizing)
         {
             entry.size = size;
             try
             {
                 if (!presenter)
                     presenter = std::make_unique<native_rui_preview::StagePresenter>(device);
-                native_rui_preview::StageTarget target;
-                target.resize(device, unsigned(size.x), unsigned(size.y));
-                ImDrawList list(ImGui::GetDrawListSharedData());
-                list._ResetForNewFrame();
-                list.PushTexture(ImGui::GetIO().Fonts->TexRef);
-                list.PushClipRect({0, 0}, size);
-                paint(sample, list, {(size.x - whole.x * k) * .5f, (size.y - whole.y * k) * .5f}, k, sheet, sheetCount,
-                      [&] {
-                          list.PopClipRect();
-                          list.PopTexture();
-                          target.render(device, list, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f});
-                      });
-                entry.stage = std::move(target);
+                if (!shown.sample)
+                    ask(key, entry);
+                else
+                {
+                    native_rui_preview::StageTarget target;
+                    target.resize(device, unsigned(size.x), unsigned(size.y));
+                    ImDrawList list(ImGui::GetDrawListSharedData());
+                    list._ResetForNewFrame();
+                    list.PushTexture(ImGui::GetIO().Fonts->TexRef);
+                    list.PushClipRect({0, 0}, size);
+                    paint(*shown.sample, list, {(size.x - whole.x * k) * .5f, (size.y - whole.y * k) * .5f}, k, sheet,
+                          sheetCount, [&] {
+                              list.PopClipRect();
+                              list.PopTexture();
+                              target.render(device, list, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f});
+                          });
+                    entry.stage = std::move(target);
+                    entry.kept = {};
+                    entry.unkept = found->second.certain;
+                    entry.since = ImGui::GetTime();
+                }
             }
             catch (const std::exception &cause)
             {
                 entry.stage = {};
+                entry.unkept = false;
                 if (reason.empty())
                     reason = found->second.rui + ": it could not be drawn: " + cause.what();
             }
         }
-        return reinterpret_cast<ImTextureID>(entry.stage.view.Get());
+        return reinterpret_cast<ImTextureID>(entry.view());
     }
     // Draws what `get` returned, in any shape.
     template <class Draw> void present(const Draw &draw) const
@@ -421,25 +689,263 @@ class Pictures
     // Named numbers of the RUI and what they are now.
     std::vector<std::pair<std::string, std::string>> values(const char *place, std::size_t most) const
     {
-        std::vector<std::pair<std::string, std::string>> out;
-        if (const auto &samples = copies(place); !samples.empty())
-            for (const auto &[name, number] : samples.front().preview.namedNumbers)
-            {
-                if (out.size() == most)
-                    break;
-                char value[32]{};
-                if (const auto *whole = std::get_if<int>(&number))
-                    std::snprintf(value, sizeof value, "%d", *whole);
-                else if (const auto *real = std::get_if<float>(&number))
-                    std::snprintf(value, sizeof value, "%.2f", *real);
-                else
-                    continue;
-                out.emplace_back(name, value);
-            }
-        return out;
+        const auto &shown = copies(place);
+        if (shown.empty())
+            return {};
+        const auto &all = shown.front().values;
+        return {all.begin(), all.begin() + std::ptrdiff_t(std::min(most, all.size()))};
     }
 
   private:
+    struct Made
+    {
+        ImVec2 size{};
+        native_rui_preview::StageTarget stage; // drawn now
+        GpuTexture kept;                       // or read back from the last start
+        bool unkept = false;                   // drawn, and not yet handed to the writer
+        double since = 0.;                     // when it was drawn
+        ID3D11ShaderResourceView *view() const
+        {
+            return stage.view ? stage.view.Get() : kept.GetSRV();
+        }
+    };
+    // Between the page and its workers.
+    struct Shared
+    {
+        std::mutex guard;
+        std::deque<std::pair<std::string, Shown>> arrived; // finished places, by name
+        std::atomic_bool stop{false};
+        Reads reads;
+    };
+    struct Loaded
+    {
+        KeptPicture picture;
+        ImVec2 size; // it was asked for
+        GpuTexture texture;
+    };
+    struct Unwritten
+    {
+        std::string name;
+        unsigned width = 0, height = 0;
+        Bytes texels;
+    };
+    template <class T> static bool ready(const std::future<T> &task)
+    {
+        return task.valid() && task.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
+
+    /* Reads these places side by side. Each is handed over as soon as it is done. */
+    static void read_places(const std::set<std::string> &names, const Opened &opened, Shared &shared,
+                            ID3D11Device *device, const std::string &python)
+    {
+        rsr::job_log::run("reinterface", "pictures of the start page", nullptr, [&] {
+            const auto before = samplesRead.load();
+            const auto known = shared.reads.size();
+            std::vector<std::shared_ptr<const Package>> packages(opened.packages.size()); // open until all is read
+            parallel_for_budgeted(
+                packages.size(), [&](std::size_t i) { return package_file_cost(opened.packages[i]); },
+                parallel_package_budget, [&](std::size_t i) {
+                    try
+                    {
+                        packages[i] = rsr::map::open_package_shared(opened.packages[i]);
+                    }
+                    catch (const std::exception &cause) // the index may know another copy
+                    {
+                        rsr::job_log::warn(path_text(opened.packages[i]) + ": " + cause.what());
+                    }
+                });
+            auto places = find_places(opened.page, packages);
+            struct Work
+            {
+                std::uint64_t cost;
+                std::function<void()> run;
+            };
+            std::vector<Work> work;
+            const auto cost = [](const Wanted &wanted) {
+                return wanted.copies.empty() ? 0 : package_file_cost(wanted.copies.front().package);
+            };
+            // The 2nd game of a comparing place is read beside the 1st one; the place then finds it done.
+            for (const auto &name : names)
+                if (const auto &place = places.at(name); place.compares && !place.wanted.empty())
+                    if (const auto &first = place.wanted.front(); first.copies.size() > 1)
+                        work.push_back({package_file_cost(first.copies[1].package), [&] {
+                                            try
+                                            {
+                                                shared.reads.get(first.name, first.copies[1], first.arguments, device,
+                                                                 python);
+                                            }
+                                            catch (const std::exception &)
+                                            {
+                                                // The place gets the same error and tells it.
+                                            }
+                                        }});
+            for (const auto &name : names)
+                if (const auto &place = places.at(name); !place.wanted.empty())
+                    work.push_back({cost(place.wanted.front()), [&] {
+                                        auto shown = read_place(place, shared.reads, device, python, shared.stop);
+                                        const std::lock_guard lock(shared.guard);
+                                        shared.arrived.emplace_back(name, std::move(shown));
+                                    }});
+            parallel_for_budgeted(
+                work.size(), [&](std::size_t i) { return work[i].cost; }, parallel_package_budget,
+                [&](std::size_t i) {
+                    if (!shared.stop)
+                        work[i].run();
+                });
+            const auto reads = samplesRead - before, different = shared.reads.size() - known;
+            const auto count = std::to_string(reads) + " reads for " + std::to_string(different) + " RUIs";
+            reads > different ? rsr::job_log::warn("A RUI was read more than once: " + count)
+                              : rsr::job_log::info("Each RUI was read once: " + count);
+        });
+    }
+
+    void take(const std::string &name, Shown shown)
+    {
+        if (!shown.failure.empty() && reason.empty())
+            reason = shown.failure;
+        places[name] = std::move(shown);
+        for (auto &[key, entry] : made)
+            if (std::get<0>(key) == name)
+                entry.size = {}; // drawn again; what it shows stays until then
+    }
+
+    /* A picture of a RUI that was not read in this start: the kept one of this size. Without one the RUI is read, and
+       the kept one nearest in size shows meanwhile. */
+    void ask(const Key &key, const Made &entry)
+    {
+        const KeptPicture *best = nullptr;
+        const auto off = [&](const KeptPicture &picture) {
+            return std::abs(float(picture.width) - entry.size.x) + std::abs(float(picture.height) - entry.size.y);
+        };
+        for (const auto &picture : opened->pictures)
+            if (picture.key == key && (!best || off(picture) < off(*best)))
+                best = &picture;
+        if (best && (off(*best) == 0.f || !entry.view()))
+            asked.push_back({*best, entry.size, {}});
+        if ((!best || off(*best) != 0.f) && !busy.contains(std::get<0>(key)))
+            missing.insert(std::get<0>(key));
+    }
+    void load_kept()
+    {
+        if (ready(showing))
+            for (auto &loaded : showing.get())
+            {
+                auto &entry = made[loaded.picture.key];
+                const auto &place = std::get<0>(loaded.picture.key);
+                if (!loaded.texture.has_view())
+                {
+                    if (!busy.contains(place))
+                        missing.insert(place); // the file is damaged
+                }
+                else if (!entry.stage.view && entry.size.x == loaded.size.x && entry.size.y == loaded.size.y)
+                    entry.kept = std::move(loaded.texture);
+            }
+        if (showing.valid() || asked.empty())
+            return;
+        showing = std::async(std::launch::async, [all = std::exchange(asked, {}),
+                                                  device = Microsoft::WRL::ComPtr<ID3D11Device>(device)]() mutable {
+            parallel_for_budgeted(
+                all.size(), [&](std::size_t i) { return package_file_cost(all[i].picture.file); },
+                parallel_package_budget, [&](std::size_t i) {
+                    try
+                    {
+                        all[i].texture = upload_dds(device.Get(), read_file(all[i].picture.file));
+                    }
+                    catch (const std::exception &)
+                    {
+                        // Left empty: the RUI is read instead.
+                    }
+                });
+            return std::move(all);
+        });
+    }
+    /* Keeps what was drawn for the next start, once its size has stood still for a second. */
+    void keep()
+    {
+        if (ready(keeping))
+            keeping.get();
+        for (auto &[key, entry] : made)
+            if (entry.unkept && ImGui::GetTime() - entry.since >= 1.)
+                try
+                {
+                    if (!entry.stage.measuring)
+                    {
+                        entry.stage.begin_measure(device); // the copy that texels() reads
+                        continue;
+                    }
+                    auto texels = entry.stage.texels(device, false);
+                    if (texels.empty())
+                        continue;
+                    entry.stage.measuring = entry.unkept = false;
+                    const auto &[place, sheet, copy] = key;
+                    unwritten.push_back({place + '.' + std::to_string(sheet) + '.' + std::to_string(copy) + '.' +
+                                             std::to_string(entry.stage.width) + 'x' +
+                                             std::to_string(entry.stage.height) + ".dds",
+                                         entry.stage.width, entry.stage.height, std::move(texels)});
+                }
+                catch (const std::exception &)
+                {
+                    entry.unkept = false; // it is drawn again at the next start
+                }
+        if (keeping.valid() || (unwritten.empty() && !tell))
+            return;
+        J page(rapidjson::kObjectType);
+        auto &a = page.GetAllocator();
+        for (const auto &[name, shown] : places)
+        {
+            if (!shown.certain)
+                continue;
+            V rows(rapidjson::kArrayType);
+            for (const auto &copy : shown.copies)
+            {
+                V row(rapidjson::kObjectType), values(rapidjson::kArrayType);
+                for (const auto &[what, value] : copy.values)
+                {
+                    V pair(rapidjson::kArrayType);
+                    pair.PushBack(V(what.c_str(), a), a).PushBack(V(value.c_str(), a), a);
+                    values.PushBack(pair, a);
+                }
+                row.AddMember("version", copy.version, a);
+                row.AddMember("drawn", std::uint64_t(copy.drawn), a);
+                row.AddMember("width", copy.canvas.x, a);
+                row.AddMember("height", copy.canvas.y, a);
+                row.AddMember("values", values, a);
+                rows.PushBack(row, a);
+            }
+            V place(rapidjson::kObjectType);
+            place.AddMember("rui", V(shown.rui.c_str(), a), a);
+            place.AddMember("failure", V(shown.failure.c_str(), a), a);
+            place.AddMember("copies", rows, a);
+            page.AddMember(V(name.c_str(), a), place, a);
+        }
+        tell = false;
+        keeping = std::async(std::launch::async,
+                             [folder = opened->folder, text = json(page), files = std::exchange(unwritten, {})] {
+                                 // Without a kept picture the next start reads the RUI again; nothing else is lost.
+                                 try
+                                 {
+                                     std::error_code error;
+                                     fs::create_directories(folder, error);
+                                     std::vector<fs::path> older;
+                                     for (fs::directory_iterator at(folder.parent_path(), error), end;
+                                          !error && at != end; at.increment(error))
+                                         if (at->path().filename() != folder.filename())
+                                             older.push_back(at->path());
+                                     for (const auto &path : older)
+                                         fs::remove_all(path, error);
+                                     for (const auto &file : files)
+                                         replace_file(folder / path_utf8(file.name),
+                                                      atlas_dds(file.width, file.height, file.texels, false));
+                                     replace_file(folder / "page.json",
+                                                  {reinterpret_cast<const std::uint8_t *>(text.data()), text.size()});
+                                 }
+                                 catch (const std::exception &cause)
+                                 {
+                                     rsr::load_trace(std::string("ReInterface start page: ") + cause.what());
+                                 }
+                             });
+    }
+
     // `render` runs while the layers of the sheet are in place.
     template <typename Render>
     static void paint(Sample &sample, ImDrawList &list, ImVec2 origin, float k, int sheet, int sheetCount,
@@ -480,21 +986,20 @@ class Pictures
         restore();
     }
 
-    struct Made
-    {
-        ImVec2 size{};
-        native_rui_preview::StageTarget stage;
-    };
     std::unique_ptr<native_rui_preview::StagePresenter> presenter;
     ID3D11Device *device = nullptr;
-    std::future<std::map<std::string, Place>> search;
-    std::deque<std::pair<std::string, Place>> waiting; // places still to read, by name
-    std::string reading;                               // the place that `load` reads
-    std::future<Shown> load;
+    std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+    std::shared_ptr<Opened> opened;
     std::map<std::string, Shown> places;
-    std::map<std::tuple<std::string, int, std::size_t>, Made> made;
-    std::string reason; // the first failure
-    bool looked = false, settled = false;
+    std::map<Key, Made> made;
+    std::set<std::string> missing, busy; // places to read, and those being read
+    std::vector<Loaded> asked;           // kept pictures to load
+    std::vector<Unwritten> unwritten;    // drawn pictures to keep
+    std::string reason;                  // the first failure
+    bool begun = false, tell = false;    // tell: a place was read that page.json does not have
+    std::future<Opened> opening;
+    std::future<void> reading, keeping;
+    std::future<std::vector<Loaded>> showing;
 };
 
 inline void quad(ImVec2 a, ImVec2 b, ImVec2 c, ImVec2 d, ImU32 color)

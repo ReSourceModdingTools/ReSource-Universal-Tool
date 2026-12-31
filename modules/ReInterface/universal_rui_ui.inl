@@ -7596,7 +7596,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
     s.ruiViewPending = v.awaiting != 0 || v.selectTab == 2 || openNativeOperation || v.imageExport.valid() ||
                        v.nativePreviewLoad.valid() || v.nativeDecompileLoad.valid() ||
                        !v.nativePreview.pendingDirectories.empty() || v.captureWidget ||
-                       !captureOpen.empty() || (start && v.startPictures.loading());
+                       !captureOpen.empty() || (start && v.startPictures.pending());
     if (std::exchange(v.openReport, false))
         ImGui::OpenPopup("Tool report");
     RSR_TUT_STATE("reinterface.report_open", ImGui::IsPopupOpen("Tool report"));

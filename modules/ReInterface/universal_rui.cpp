@@ -2,7 +2,11 @@
 #define RUT_UNIVERSAL_TU_RUI
 #include "app/universal_internal.hpp"
 #include "foundation/dialogs.hpp"
+#include "foundation/load_trace.hpp"
+#include "foundation/package_cache.hpp"
+#include "foundation/replace_file.hpp"
 #include "foundation/spawn.hpp"
+#include "engine/shader_compile_cache.hpp"
 #include "app/universal_redirect.hpp"
 #include "app/universal_efct_editor.hpp"
 #include "engine/ui_list_view.hpp"

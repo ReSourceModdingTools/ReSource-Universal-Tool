@@ -1,0 +1,19 @@
+{
+  "about": "ReInterface start page: its RUIs are read once, side by side, and the next start shows the kept pictures without reading any",
+  "steps": [
+    {"module": "ReInterface"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"wait": {"job": {"tool": "reinterface", "title": "pictures of the start page", "state": "done", "log": "Each RUI was read once"}}, "timeout": 300, "name": "every RUI is read once"},
+    {"wait": {"file": "${workspace}/cache/reinterface-start/*/page.json", "contains": "copies"}, "timeout": 20, "name": "the page is kept"},
+    {"wait": {"file": "${workspace}/cache/reinterface-start/*/*.dds"}, "timeout": 20, "name": "the pictures are kept"},
+    {"wait": 3, "picture": "first start"},
+    {"close": true},
+    {"wait": {"closed": true}},
+    {"open": true},
+    {"module": "ReInterface"},
+    {"wait": {"no_text": "Reading RUIs from the installed games"}, "timeout": 10, "name": "the kept pictures are shown"},
+    {"wait": 1, "picture": "second start"},
+    {"wait": {"job": {"tool": "reinterface"}}, "timeout": 5, "fails": "no such job has started", "name": "no RUI is read again"},
+    {"close": true}
+  ]
+}

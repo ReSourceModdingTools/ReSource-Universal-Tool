@@ -270,7 +270,7 @@ float4 main(float4 position : SV_Position, float4 color : COLOR0, float2 at : TE
         target.BlendOp = target.BlendOpAlpha = D3D11_BLEND_OP_ADD;
         target.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
         if (!device ||
-            FAILED(D3DCompile(source, sizeof(source) - 1, nullptr, nullptr, nullptr, "main", "ps_5_0",
+            FAILED(rsr::compile_shader_cached(source, sizeof(source) - 1, nullptr, nullptr, nullptr, "main", "ps_5_0",
                               D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, nullptr)) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader)) ||
             FAILED(device->CreateBlendState(&desc, &blend)))
@@ -280,7 +280,9 @@ float4 main(float4 position : SV_Position, float4 color : COLOR0, float2 at : TE
     // One pipeline per device, kept alive by the typefaces that use it.
     static std::shared_ptr<TextPipeline> of(ID3D11Device *device)
     {
+        static std::mutex guard; // RUIs are read side by side
         static std::map<ID3D11Device *, std::weak_ptr<TextPipeline>> shared;
+        const std::lock_guard lock(guard);
         auto &slot = shared[device];
         auto pipeline = slot.lock();
         if (!pipeline)

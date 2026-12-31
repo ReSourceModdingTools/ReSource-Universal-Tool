@@ -1600,7 +1600,11 @@ void status_bar(App &a)
                                                       ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
-    if (open && (universal_atlas_status(ImGui::GetWindowHeight()) || universal_camo_status(ImGui::GetWindowHeight())))
+    if (open && universal_tools_active() && universal_job_status(ImGui::GetWindowHeight()))
+    {
+        // It has a click and a tip of its own.
+    }
+    else if (open && (universal_atlas_status(ImGui::GetWindowHeight()) || universal_camo_status(ImGui::GetWindowHeight())))
     {
         if (ImGui::IsWindowHovered())
         {

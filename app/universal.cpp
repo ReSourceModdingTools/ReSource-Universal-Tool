@@ -4210,13 +4210,16 @@ void game_folder_prompt(State &s)
     }
 }
 /* The log of the jobs below the page of any module: the whole view when opened, else 1 line while a job runs or after
-   it failed. */
+   it failed. The line stands in the status bar, so the page keeps its place; a page without that bar makes room. */
 constexpr float kLogGrip = 8;
+int job_line_frame = -1; // the frame in which the status bar had it
 float job_log_space(State &s)
 {
     const float z = ui::met().scale;
     if (s.jobLogOpen)
         return std::floor(ImGui::GetContentRegionAvail().y * std::clamp(s.jobLogHeight, .15f, .85f));
+    if (job_line_frame == ImGui::GetFrameCount())
+        return 0;
     static SteadySpace strip;
     const auto &io = ImGui::GetIO();
     bool button = false;
@@ -4252,6 +4255,18 @@ void job_log_dock(State &s, float height)
     if (ui::icon_button("##close-job-log", ui::Icon::Close, "Close the job log"))
         s.jobLogOpen = false;
 }
+}
+bool universal_job_status(float height)
+{
+    auto &s = state();
+    if (s.jobLogOpen)
+        return false;
+    job_line_frame = ImGui::GetFrameCount();
+    if (!ui::job_log::news())
+        return false;
+    ImGui::SetCursorPos({0, 0});
+    s.jobLogOpen = ui::job_log::strip("job-log-strip", height);
+    return true;
 }
 void universal_game_folder_prompt()
 {

@@ -104,6 +104,7 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM,
 namespace rsr
 {
 bool universal_engineer_status();
+bool universal_job_status(float height); // the line of the job that runs, when there is one
 bool universal_reaudition_status();
 Package open_rpak_mapped(const fs::path &);
 int run_cli_checked(const std::vector<std::string> &arguments);

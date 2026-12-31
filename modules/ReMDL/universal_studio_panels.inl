@@ -439,7 +439,7 @@ void studio_field_row(State &s, StudioPageUi &v, const StudioProfileUi &profile,
         bool on = *u.text == "true";
         if (ImGui::Checkbox(label, &on))
             *u.text = on ? "true" : "false";
-        RSR_TUT_TARGET_N("remdl.field.", u.key);
+        RSR_TUT_STRING_N("remdl.field.", u.key, u.text);
         if (!u.help.empty())
             tip(u.help.c_str());
         ImGui::PopID();
@@ -482,7 +482,6 @@ void studio_field_row(State &s, StudioPageUi &v, const StudioProfileUi &profile,
                                  &text);
         sui::pop_font();
     }
-    RSR_TUT_TARGET_N("remdl.field.", u.key);
     RSR_TUT_STRING_N("remdl.field.", u.key, &text); // the whole text: a long path is drawn only in part
     if (!u.help.empty())
         tip(u.help.c_str());

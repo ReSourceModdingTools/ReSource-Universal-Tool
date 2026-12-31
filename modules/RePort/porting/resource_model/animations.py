@@ -1543,7 +1543,7 @@ def _parse_compact_rseq(
             continue
         r.slice(p, 48 if latest else 40)
         fps, flags, frames = r.unpack('<fii', p)
-        if frames < 1 or not math.isfinite(fps) or fps <= 0:
+        if frames < 1 or not math.isfinite(fps) or fps < 0:
             raise AnimationError("invalid compact animation duration")
         is_datapoint = bool(flags & 0x200000)
         if is_datapoint and flags & 0x20000 and datapoint_mode != 'sampled':
@@ -1853,7 +1853,7 @@ def parse_rseq(
         if stall and (stall < 0 or stall >= frames or not interval):
             raise AnimationError('invalid RSEQ stall section interval')
         fps = r.f32(p + 8)
-        if frames < 1 or not math.isfinite(fps) or fps <= 0:
+        if frames < 1 or not math.isfinite(fps) or fps < 0:
             raise AnimationError("invalid animation duration")
         anim = Animation(_name(r, p, 4), fps, r.i32(p + 12), frames, [], interval)
         _count(r.i32(p + 36), r)
@@ -2183,7 +2183,7 @@ def write_rseq(seq, *, output_season=3, maximum_bytes=FILE_BYTES):
         pack(f"{grid}i", blend_table, *[append(bytes(52))] * grid)
     positions = []
     for anim in seq.animations:
-        if anim.frames < 1 or anim.fps <= 0 or not math.isfinite(anim.fps):
+        if anim.frames < 1 or anim.fps < 0 or not math.isfinite(anim.fps):
             raise AnimationError("invalid animation duration")
         expected = (anim.frames - 1) // anim.section_frames + 2 if anim.section_frames else 1
         if len(anim.sections) != expected:
@@ -2395,7 +2395,7 @@ def _write_compact21(seq, *, maximum_bytes=FILE_BYTES):
         if anim.flags & 0x200000:
             raise AnimationError('season21 writer requires decoded ordinary RLE samples')
         expected = (anim.frames - 1) // anim.section_frames + 2 if anim.section_frames else 1
-        if anim.frames < 1 or anim.fps <= 0 or not math.isfinite(anim.fps) or len(anim.sections) != expected:
+        if anim.frames < 1 or anim.fps < 0 or not math.isfinite(anim.fps) or len(anim.sections) != expected:
             raise AnimationError('invalid season21 animation sections/duration')
         p = append(bytes(40), encoded=True)
         descriptors.append(p)

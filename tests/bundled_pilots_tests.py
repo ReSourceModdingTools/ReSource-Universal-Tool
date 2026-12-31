@@ -573,6 +573,14 @@ class RosterScriptTests(unittest.TestCase):
                              [s['ref'] for s in info['streams']])
             self.assertEqual(made.stat().st_size, info['decompressed_bytes'])
             self.assertTrue(made.read_bytes().endswith(b'BODY'))
+            # Staged again into another mod: the server's pak has no stream files beside it and must still name the new place.
+            with unittest.mock.patch.object(tf2port, 'check_loading'):
+                for platform in ('Win64', 'Win64_server'):
+                    tf2port.stage_paks([Path(folder) / 'Mod/paks' / platform / 'own.rpak'], Path(folder) / 'Final', platform)
+            for platform in ('Win64', 'Win64_server'):
+                refs = [s['ref'] for s in redeploy.rpak_info(Path(folder) / 'Final/paks' / platform / 'own.rpak')['streams']]
+                self.assertEqual(['mods/Final/paks/Win64/own.starpak', 'paks/Win64/game.starpak', 'mods/Final/paks/Win64/own.opt.starpak'], refs)
+            self.assertEqual({'own.rpak', 'preload.rson'}, {p.name for p in (Path(folder) / 'Final/paks/Win64_server').iterdir()})
 
 
 if __name__ == '__main__':

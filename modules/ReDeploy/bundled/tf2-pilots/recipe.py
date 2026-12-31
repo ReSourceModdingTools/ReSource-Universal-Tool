@@ -32,7 +32,7 @@ import universal_mod_files as mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu import scene, stock  # noqa: E402
-from pilots import character_models, config_edits, movement_profile, pilot_classes, script_edits  # noqa: E402
+from pilots import character_models, config_edits, first_person_moves, movement_profile, pilot_classes, script_edits  # noqa: E402
 from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
 from weapons import damage_numbers  # noqa: E402
 from weapons.assets import effect_names  # noqa: E402
@@ -46,6 +46,7 @@ EFFECT_LIST = 'scripts/vscripts/sh_resource_pilot_ability_effects.gnut'
 CLIENT = 'Win64'
 ENGLISH = 'resource/r1_english.txt'
 EXECUTIONS = 'scripts/vscripts/melee/sh_melee_synced_human.gnut'  # names the props and sounds of the pilots' executions
+EMBARKS = 'scripts/vscripts/titan/sh_titan_embark.gnut'  # Titanfall 2 shows these moves in third person only, our Titans in both
 # The look of Phase Shift: the colours of Titanfall 2 -> the file the scripts of the mod name.
 COLORS = {'materials/correction/mp_ability_shifter.raw': 'materials/correction/resource_tf2_phase_shift.raw_hdr'}
 COLOR_PROFILES = rut_paths.ROOT / 'app/profiles/color-correction'
@@ -186,12 +187,18 @@ def build_roster(job, shared, platforms, port):
         raise ValueError(f'{source.data["label"]} has no pilot classes')
     pilot_models, pilot_paks = {}, []
     kinds = {pack: sorted({r[kind] for r in rows}) for kind, pack in (('arms', 'tf2_pilot_hands'), ('body', 'tf2_pilot_world_models'))}
-    started = SequenceEffects([m for models in kinds.values() for m in models], SourceFiles(tools, source, job.work / 'files'),
+    files = SourceFiles(tools, source, job.work / 'files')
+    started = SequenceEffects([m for models in kinds.values() for m in models], files,
                               name='tf2_pilots', work=job.work / 'pilot_effects', report=job.report, **port)
+    cameras = first_person_moves.Cameras(first_person_moves.unshown(files.text(EMBARKS)))
     for pack, models in kinds.items():
-        pak, found = character_models.port(models, pack, work=job.work / pack, change=started.link, report=job.report, **port)
+        pak, found = character_models.port(models, pack, work=job.work / pack, change=lambda made: cameras.link(started.link(made)),
+                                           report=job.report, **port)
         pilot_paks.append(pak)
         pilot_models.update(found)
+    if not cameras.seen:
+        raise ValueError(f'The pilots of {source.data["label"]} have none of the first person moves that {EMBARKS} names')
+    job.report(f'{len(cameras.changed)} of {len(cameras.seen)} first person moves into a Titan got the camera that they lack')
     effect_paks = started.paks(pilot_models)
     job.report(f'Making {len(rows)} pilot classes')
     for platform in platforms:

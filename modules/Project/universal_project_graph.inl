@@ -944,7 +944,7 @@ void project_edits_save(State &s, ProjectUi &v)
                 if (project_effective_outputs(s, v, j->second, args) != project_ids(s.projectGraph["jobs"][j->second], "outputs"))
                     throw Error("The output wire of " + project_tool_label(args[0].text) +
                                 " was moved to another file, but a workflow always writes to its own new folder. "
-                                "Use Run downstream, or restore its recorded wires");
+                                "Use Run from here, or restore its recorded wires");
                 V list(rapidjson::kArrayType);
                 for (auto &x : command)
                     list.PushBack(text(x), alloc);
@@ -979,7 +979,7 @@ void project_stale_jobs(ProjectUi &v)
         if (auto it = v.jobAt.find(id); it != v.jobAt.end())
             jobs.insert(it->second);
     v.staleJobs.assign(jobs.begin(), jobs.end());
-    v.staleLabel = "Run " + std::to_string(size_t(v.stale) + v.staleJobs.size()) + " stale";
+    v.staleLabel = "Run " + std::to_string(v.staleJobs.size()) + " outdated";
 }
 // A rerun is recorded as a new job. It takes over the place of the run it repeats, and a wire edit ends once a run
 // with that command exists; the older record then shows what it really read.

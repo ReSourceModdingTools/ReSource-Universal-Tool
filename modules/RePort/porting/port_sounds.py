@@ -227,6 +227,9 @@ def unpack(packages, work):
 
     with ThreadPoolExecutor() as pool:
         flats = dict(zip(pool.map(lambda p: _flat(p, work), packages), packages))
+    from resource_model.concurrency import ProgramPool
+
+    with ProgramPool(name='unpack') as pool:
         list(pool.map(one, ((flat, package) for flat, package in flats.items() if flat != Path(package))))
 
 

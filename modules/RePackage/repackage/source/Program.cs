@@ -191,7 +191,7 @@ internal static class Program
         if (args.Length < 2 || args.Length > (encode ? 4 : 2))
             throw new ArgumentException($"{args[0]} requires a package pathname.");
         int level = args.Length > 2 ? int.Parse(args[2], CultureInfo.InvariantCulture) : 6;
-        int workers = args.Length > 3 ? int.Parse(args[3], CultureInfo.InvariantCulture) : 16;
+        int workers = args.Length > 3 ? int.Parse(args[3], CultureInfo.InvariantCulture) : 0;
         PakCompression.Rewrite(args[1], encode, level, workers);
         Console.WriteLine(Path.GetFullPath(args[1]));
     }

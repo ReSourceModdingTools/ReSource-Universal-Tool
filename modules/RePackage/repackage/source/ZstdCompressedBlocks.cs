@@ -8,17 +8,20 @@ internal sealed class ZstdCompressedBlocks(int windowSize = int.MaxValue, int bl
     private const int MaxBlockSize = 128 * 1024;
     private const int MaxHuffmanDepth = 11;
 
-    private static readonly FseTable DefaultLiterals = FseTable.Create(6,
-        [4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1]);
-    private static readonly FseTable DefaultOffsets = FseTable.Create(5,
-        [1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1]);
-    private static readonly FseTable DefaultMatches = FseTable.Create(6,
+    internal static readonly short[] LiteralOdds =
+        [4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1];
+    internal static readonly short[] OffsetOdds =
+        [1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1];
+    internal static readonly short[] MatchOdds =
         [1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1]);
-    private static readonly byte[] LiteralExtra = [1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-    private static readonly byte[] MatchExtra = [1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-    private static readonly int[] LiteralBase = Bases(16, LiteralExtra);
-    private static readonly int[] MatchBase = Bases(35, MatchExtra);
+         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1];
+    private static readonly FseTable DefaultLiterals = FseTable.Create(6, LiteralOdds);
+    private static readonly FseTable DefaultOffsets = FseTable.Create(5, OffsetOdds);
+    private static readonly FseTable DefaultMatches = FseTable.Create(6, MatchOdds);
+    internal static readonly byte[] LiteralExtra = [1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    internal static readonly byte[] MatchExtra = [1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    internal static readonly int[] LiteralBase = Bases(16, LiteralExtra);
+    internal static readonly int[] MatchBase = Bases(35, MatchExtra);
 
     private readonly byte[] literals = new byte[MaxBlockSize];
     private readonly int[] repeat = [1, 4, 8];

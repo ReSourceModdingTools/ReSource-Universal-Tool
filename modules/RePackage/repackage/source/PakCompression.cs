@@ -6,6 +6,7 @@ internal static class PakCompression
     private const ushort OtherCompression = 0x0300;
     private const uint FrameMagic = 0xFD2FB528;
     private const int BlockLimit = 128 * 1024;
+    internal const int Window = 128 * 1024;
 
     private readonly record struct Block(int Length, bool Repeated, byte Value);
 
@@ -82,8 +83,9 @@ internal static class PakCompression
         writer.Write((byte)0xC0);
         writer.Write((byte)0x38);
         writer.Write((ulong)contentSize);
-        int parallelism = Math.Clamp(workers, 1, Environment.ProcessorCount);
+        int parallelism = workers == 0 ? Environment.ProcessorCount : Math.Min(workers, Environment.ProcessorCount);
         int runThreshold = level <= 0 ? 48 : Math.Max(12, 36 - level);
+        byte[] history = [];
         while (contentSize != 0)
         {
             int count = (int)Math.Min(parallelism, (contentSize - 1) / BlockLimit + 1);
@@ -96,21 +98,23 @@ internal static class PakCompression
             }
 
             var result = new byte[count][];
+            byte[] Before(int i) => i == 0 ? history : source[i - 1];
             if (count == 1)
-                result[0] = EncodeChunk(source[0], runThreshold, level, contentSize == 0);
+                result[0] = EncodeChunk(history, source[0], runThreshold, level, contentSize == 0);
             else
                 Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = parallelism }, i =>
-                    result[i] = EncodeChunk(source[i], runThreshold, level, contentSize == 0 && i == count - 1));
+                    result[i] = EncodeChunk(Before(i), source[i], runThreshold, level, contentSize == 0 && i == count - 1));
             foreach (byte[] chunk in result)
                 writer.Write(chunk);
+            history = source[^1];
         }
     }
 
-    private static byte[] EncodeChunk(byte[] data, int runThreshold, int level, bool final)
+    private static byte[] EncodeChunk(byte[] history, byte[] data, int runThreshold, int level, bool final)
     {
         List<Block> blocks = FindBlocks(data, data.Length, runThreshold);
         int size = blocks.Sum(block => 3 + (block.Repeated ? 1 : block.Length));
-        byte[]? match = ZstdMatchEncoder.Encode(data, size, level);
+        byte[]? match = ZstdBlockEncoder.Encode([.. history, .. data], history.Length, size, level);
         if (match is not null)
         {
             if (final)

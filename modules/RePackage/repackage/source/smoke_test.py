@@ -11,6 +11,11 @@ from pathlib import Path
 
 from verify_package import inspect
 
+try:
+    from compression import zstd  # Python 3.14
+except ImportError:
+    zstd = None
+
 
 BUILT = "2020-01-01T00:00:00Z"  # a fixed time: equal inputs give equal files
 TIME = slice(8, 16)  # the created time in the header
@@ -706,6 +711,46 @@ def stream_files(exe, root):
     assert not (built / "packed.rpak").read_bytes()[7] & 0x80
 
 
+def compressed_content(exe, root):
+    """What is compressed comes back equal, and data with equal parts gets as small as with other encoders."""
+    pick = random.Random(1)
+    words = [pick.randbytes(pick.randint(2, 12)) for _ in range(300)]
+    rows = "".join(f"row {i},{i * i % 1000},{i % 7}\n" for i in range(40000)).encode()
+    contents = {
+        "rows": rows,
+        "words": b"".join(pick.choices(words, k=60000)),
+        "numbers": struct.pack("<60000f", *(i * 0.25 for i in range(60000))),
+        "skewed": bytes(min(255, int(pick.expovariate(0.08))) for _ in range(300000)),
+        "all bytes": bytes(range(256)) * 700 + bytes(pick.randrange(200, 256) for _ in range(9000)),
+        "random": pick.randbytes(200000),
+        "zeros": bytes(400000),
+        "mixed": bytes(5000) + pick.randbytes(3000) + rows[:9000] + bytes(140000) + pick.randbytes(70) + rows[:300],
+        **{f"{size} bytes": bytes(pick.choices(b"aaaaaaabbbcd", k=size)) for size in (1, 15, 16, 31, 32, 33, 300, 1023, 1024, 5000, 131072, 131073)},
+    }  # fmt: skip
+    package = root / "content.rpak"
+    sizes = {}
+    for name, content in contents.items():
+        header = bytearray(88)
+        size = len(header) + len(content)
+        struct.pack_into("<4sH", header, 0, b"RPak", 7)
+        struct.pack_into("<Q", header, 24, size)
+        struct.pack_into("<Q", header, 40, size)
+        for level in (-5, 3, 22) if len(content) > 131073 else (3,):
+            package.write_bytes(header + content)
+            subprocess.run([str(exe), "-compress", str(package), str(level)], check=True, capture_output=True)
+            data = package.read_bytes()
+            sizes[name, level] = len(data)
+            assert len(data) <= size + 14 + 3 * (len(content) // 131072 + 1), (name, level)
+            if zstd:
+                assert zstd.decompress(data[88:]) == content, (name, level)
+            subprocess.run([str(exe), "-decompress", str(package)], check=True, capture_output=True)
+            assert package.read_bytes() == header + content, (name, level)
+        if len(content) > 131073:
+            assert sizes[name, 22] <= sizes[name, 3] * 1.03 <= sizes[name, -5] * 1.06, (name, sizes)
+    for name, most in {"rows": 106000, "words": 130000, "numbers": 165000, "skewed": 202000}.items():
+        assert sizes[name, 3] <= most, (name, sizes[name, 3])
+
+
 def main():
     parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
     parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
@@ -760,6 +805,8 @@ def main():
         particle_textures(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         stream_files(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        compressed_content(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         material_slots(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:

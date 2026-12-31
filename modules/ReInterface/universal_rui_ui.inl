@@ -6337,9 +6337,69 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 const double timelineTime = rui_motion::localTime(play.time, duration, play.loop);
                 auto avail = ImGui::GetContentRegionAvail();
                 avail.y -= native_rui_preview::playback_timeline_height(avail.x, play, !marks.empty(), false);
+                const auto &framedLayers = v.preview["preview_layers"];
+                // Compile every layer's bindings with the current argument values (default, or
+                // the preview override) so argument changes drive the canvas immediately. The framing below reads the result.
+                {
+                    const V empty(rapidjson::kArrayType);
+                    const auto &arguments = v.preview.HasMember("arguments") && v.preview["arguments"].IsArray()
+                                                ? v.preview["arguments"]
+                                                : empty;
+                    auto key = json(framedLayers) + json(arguments) + json(v.overrides);
+                    if (key != v.liveMotionKey)
+                    {
+                        v.liveMotionKey = std::move(key);
+                        std::map<std::string, double> numbers;
+                        std::map<std::string, std::string> colors;
+                        for (const auto &entry : arguments.GetArray())
+                        {
+                            const auto name = str(entry, "name"), kind = str(entry, "kind");
+                            std::string value = v.overrides.HasMember(name.c_str())
+                                                    ? text(v.overrides, name.c_str())
+                                                    : text(entry, "default");
+                            if (kind == "color")
+                            {
+                                colors[name] = value;
+                                continue;
+                            }
+                            std::transform(value.begin(), value.end(), value.begin(),
+                                           [](unsigned char c) { return char(std::tolower(c)); });
+                            char *stop = nullptr;
+                            const double number = std::strtod(value.c_str(), &stop);
+                            if (kind == "bool" && (value == "true" || value == "false"))
+                                numbers[name] = value == "true";
+                            else if ((kind == "int" || kind == "float" || kind == "bool") && stop &&
+                                     stop != value.c_str() && *stop == 0)
+                                numbers[name] = number;
+                            else if (kind == "int" || kind == "float" || kind == "bool")
+                                numbers[name] = entry.HasMember("default") && entry["default"].IsNumber()
+                                                    ? entry["default"].GetDouble()
+                                                : entry.HasMember("default") && entry["default"].IsBool()
+                                                    ? double(entry["default"].GetBool())
+                                                    : 0.0;
+                        }
+                        v.liveMotion.SetArray();
+                        v.liveMotionErrors.assign(framedLayers.Size(), {});
+                        for (unsigned i = 0; i < framedLayers.Size(); ++i)
+                        {
+                            J motion;
+                            try
+                            {
+                                rui_motion::compileLayer(framedLayers[i], numbers, colors, motion);
+                            }
+                            catch (const std::exception &problem)
+                            {
+                                v.liveMotionErrors[i] = problem.what();
+                                motion.SetNull();
+                            }
+                            V copy;
+                            copy.CopyFrom(motion, v.liveMotion.GetAllocator());
+                            v.liveMotion.PushBack(copy, v.liveMotion.GetAllocator());
+                        }
+                    }
+                }
                 // The canvas is framed on its layers. The frame only grows, and rest positions are read when layers
                 // are added, removed, shown or hidden, so moving or resizing a layer does not move the view.
-                const auto &framedLayers = v.preview["preview_layers"];
                 std::string shown = v.path + ' ' + std::to_string(width) + ' ' + std::to_string(height), names;
                 for (const auto &layer : framedLayers.GetArray())
                     names += ' ' + str(layer, "name") + (flag(layer, "visible") ? "+" : "-");
@@ -6401,66 +6461,6 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     v.canvasEnd = end;
                     v.canvasScale = scale;
                     const auto &layers = v.preview["preview_layers"];
-                    // Compile every layer's bindings with the current argument values (default, or
-                    // the preview override) so argument changes drive the canvas immediately.
-                    {
-                        const V empty(rapidjson::kArrayType);
-                        const auto &arguments = v.preview.HasMember("arguments") && v.preview["arguments"].IsArray()
-                                                    ? v.preview["arguments"]
-                                                    : empty;
-                        auto key = json(layers) + json(arguments) + json(v.overrides);
-                        if (key != v.liveMotionKey)
-                        {
-                            v.liveMotionKey = std::move(key);
-                            std::map<std::string, double> numbers;
-                            std::map<std::string, std::string> colors;
-                            for (const auto &entry : arguments.GetArray())
-                            {
-                                const auto name = str(entry, "name"), kind = str(entry, "kind");
-                                std::string value = v.overrides.HasMember(name.c_str())
-                                                        ? text(v.overrides, name.c_str())
-                                                        : text(entry, "default");
-                                if (kind == "color")
-                                {
-                                    colors[name] = value;
-                                    continue;
-                                }
-                                std::transform(value.begin(), value.end(), value.begin(),
-                                               [](unsigned char c) { return char(std::tolower(c)); });
-                                char *stop = nullptr;
-                                const double number = std::strtod(value.c_str(), &stop);
-                                if (kind == "bool" && (value == "true" || value == "false"))
-                                    numbers[name] = value == "true";
-                                else if ((kind == "int" || kind == "float" || kind == "bool") && stop &&
-                                         stop != value.c_str() && *stop == 0)
-                                    numbers[name] = number;
-                                else if (kind == "int" || kind == "float" || kind == "bool")
-                                    numbers[name] = entry.HasMember("default") && entry["default"].IsNumber()
-                                                        ? entry["default"].GetDouble()
-                                                    : entry.HasMember("default") && entry["default"].IsBool()
-                                                        ? double(entry["default"].GetBool())
-                                                        : 0.0;
-                            }
-                            v.liveMotion.SetArray();
-                            v.liveMotionErrors.assign(layers.Size(), {});
-                            for (unsigned i = 0; i < layers.Size(); ++i)
-                            {
-                                J motion;
-                                try
-                                {
-                                    rui_motion::compileLayer(layers[i], numbers, colors, motion);
-                                }
-                                catch (const std::exception &problem)
-                                {
-                                    v.liveMotionErrors[i] = problem.what();
-                                    motion.SetNull();
-                                }
-                                V copy;
-                                copy.CopyFrom(motion, v.liveMotion.GetAllocator());
-                                v.liveMotion.PushBack(copy, v.liveMotion.GetAllocator());
-                            }
-                        }
-                    }
                     auto liveMotion = [&](unsigned i) -> const V * {
                         return i < v.liveMotion.Size() && v.liveMotion[i].IsObject() ? &v.liveMotion[i] : nullptr;
                     };

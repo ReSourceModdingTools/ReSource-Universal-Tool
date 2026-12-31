@@ -44,6 +44,50 @@
     "weapon_info_row": "0x18"
    },
    "sites": {
+    "client_push": {
+     "rva": "0xa6f800",
+     "bytes": "48 83 ec 48 f3 0f 10 05 ?? ?? ?? ?? 48 8b 41 08 f3 0f 10 0a f3 0f 10 52 04"
+    },
+    "client_push_at": {
+     "rva": "0xa6f8b0",
+     "bytes": "48 83 ec 48 f3 0f 10 05 ?? ?? ?? ?? 48 8b 41 08 f3 0f 10 0a f3 0f 10 52 04"
+    },
+    "client_pushes_flush": {
+     "rva": "0xa86bf0",
+     "bytes": "40 53 48 83 ec 50 48 89 6c 24 60 48 63 2d ?? ?? ?? ?? 48 89 74 24 68 33 f6"
+    },
+    "client_body_destroy": {
+     "rva": "0xaa5e90",
+     "bytes": "48 89 6c 24 20 57 48 83 ec 20 33 ed 48 89 5c 24 30 48 8b 1d ?? ?? ?? ??"
+    },
+    "client_body_wake": {
+     "rva": "0xaa6650",
+     "bytes": "48 83 ec 28 8b 51 40 4c 8b d9 f6 c2 04 74 3b 48 8b 05 ?? ?? ?? ?? 48 8b 09"
+    },
+    "server_push": {
+     "rva": "0xf51d00",
+     "bytes": "48 83 ec 48 f3 0f 10 05 ?? ?? ?? ?? 48 8b 41 08 f3 0f 10 0a f3 0f 10 52 04"
+    },
+    "server_push_at": {
+     "rva": "0xf51db0",
+     "bytes": "48 83 ec 48 f3 0f 10 05 ?? ?? ?? ?? 48 8b 41 08 f3 0f 10 0a f3 0f 10 52 04"
+    },
+    "server_pushes_flush": {
+     "rva": "0xf61830",
+     "bytes": "40 53 48 83 ec 50 48 89 6c 24 60 48 63 2d ?? ?? ?? ?? 48 89 74 24 68 33 f6"
+    },
+    "server_body_destroy": {
+     "rva": "0xf6e540",
+     "bytes": "48 89 6c 24 20 57 48 83 ec 20 33 ed 48 89 5c 24 30 48 8b 1d ?? ?? ?? ??"
+    },
+    "server_body_wake": {
+     "rva": "0xf6e6d0",
+     "bytes": "48 83 ec 28 8b 51 40 4c 8b d9 f6 c2 04 74 3b 48 8b 05 ?? ?? ?? ?? 48 8b 09"
+    },
+    "body_push_at": {
+     "rva": "0xaa6450",
+     "bytes": "48 83 ec 28 0f 28 e2 0f 29 74 24 10 f3 0f 58 a1 d4 01 00 00 0f 28 f2 0f 29 3c 24"
+    },
     "physics_step": {
      "rva": "0xaa2150",
      "bytes": "48 8b c4 48 89 68 18 48 89 70 20 57 48 83 ec 60 33 ed 48 8b f9 8b f5 39"
@@ -652,6 +696,9 @@
     "client_script_vm": "0xd4d9700",
     "ui_script_vm": "0xd4151f0",
     "client_entity_list": "0x1f33f58",
+    "client_physics_stepping": "0xd4dd016",
+    "server_physics_stepping": "0xd4ecf95",
+    "physics_steps_per_second": "0x15bc000",
     "client_globals_pointer": "0x171f448",
     "local_player": "0x1732b04",
     "engine_trace_server": "0xd4ec380",
@@ -691,12 +738,20 @@
      ]
     },
     "physics_object": {
+     "owner": [
+      "0x18",
+      8
+     ],
      "body": [
       "0x8",
       8
      ]
     },
     "physics_body": {
+     "awake": [
+      "0xec",
+      4
+     ],
      "tunnel": [
       "0x50",
       4
@@ -1317,6 +1372,10 @@
      ]
     },
     "entity": {
+     "main_object": [
+      "0x3b8",
+      8
+     ],
      "flags": [
       "0xd8",
       4
@@ -2367,6 +2426,10 @@
      ]
     },
     "client_entity": {
+     "main_object": [
+      "0x778",
+      8
+     ],
      "handle": [
       "0x8",
       4

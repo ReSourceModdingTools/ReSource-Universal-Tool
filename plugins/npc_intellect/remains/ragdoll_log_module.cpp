@@ -288,7 +288,7 @@ class RagdollLogModule final : public Module
         if (made && self_)
         {
             const std::lock_guard<std::mutex> held(self_->own_);
-            self_->begin(ragdoll, entity);
+            self_->begin(ragdoll, entity, {force ? read<Vec3>(force, 0) : Vec3{}, force_bone});
         }
         return made;
     }
@@ -369,7 +369,7 @@ class RagdollLogModule final : public Module
         return out;
     }
 
-    void begin(const void* ragdoll, const void* entity)
+    void begin(const void* ragdoll, const void* entity, const RagdollPush& push)
     {
         const void* const header = read<const void*>(entity, at_.header);
         const auto* const bones = header ? read<const char*>(header, at_.bones) : nullptr;
@@ -408,7 +408,7 @@ class RagdollLogModule final : public Module
                                            read<float>(held.limiter, stop + at_.stop_force)});
             }
         }
-        log_.begin(ragdoll, std::move(model), std::move(parts));
+        log_.begin(ragdoll, std::move(model), std::move(parts), push);
     }
 
     RagdollBody state(const void* body) const

@@ -149,6 +149,13 @@ struct RagdollStep
 Vec3 added_force(const StepBody& body, const Vec3& gravity);
 Vec3 added_torque(const StepBody& body);
 
+// What a ragdoll began with: 0 for a body whose death clip was played first.
+struct RagdollPush
+{
+    Vec3 force;
+    int bone = -1; // the one that was hit
+};
+
 // Every ragdoll from its start until it rests or is removed. Nothing is kept of it afterwards.
 class RagdollLog
 {
@@ -159,7 +166,7 @@ class RagdollLog
     {
         settings_ = settings;
     }
-    void begin(Key ragdoll, std::string model, std::vector<RagdollPart> parts);
+    void begin(Key ragdoll, std::string model, std::vector<RagdollPart> parts, const RagdollPush& push = {});
     bool known(Key ragdoll) const
     {
         return live_.count(ragdoll) != 0;
@@ -204,7 +211,7 @@ class RagdollLog
         double gap = 0;
     };
     std::vector<Reading> measure(Row& row, const std::vector<RagdollMoment>& moments, Worst& turn, Worst& gap) const;
-    void write_start(const Row& row);
+    void write_start(const Row& row, const RagdollPush& push);
 
     RagdollLogSettings settings_;
     std::map<Key, Row> live_;

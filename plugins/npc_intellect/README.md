@@ -35,6 +35,8 @@ Each module is 1 folder. They run in the order of `profile/hooks.json`.
 - `team`: more than 1 squad. Backup, link-up, merge and split, turned machines, the director.
 - `remains`: the dead of a level: who died where, who found them, and the bodies the plugin can still pose. A soldier
   can also be left lying wounded instead of dying (`actuation.downable`).
+- `part_pushes`: a push on 1 part of a dead body, from an explosion for one, moves that part, as in Titanfall 2.
+  This game puts all of them on the hip.
 - `ordnance`: soldiers pick a grenade for a purpose (kill, flush, deny, screen, stun, anti_armor, scan) from what the
   level has loaded. Throws are worked out ahead, friends are kept clear, and smoke hides what is behind it from the
   soldiers' route planning.
@@ -129,7 +131,8 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
 - `jolt.json`: the first sign of a hit on the screen of the player who hosts, before the server's clip arrives.
 - `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.
 - `ragdoll-log.json`: only when the game was started with `-dev`: a file in `platform/logs/ragdolls` with every body that
-  falls. 1 JSON object per line: `start` (bones, limits in degrees), `sample` (angles, degrees over a limit, `apart` in
+  falls. 1 JSON object per line: `start` (bones, limits in degrees, the `push` it
+  began with), `sample` (angles, degrees over a limit, `apart` in
   game units, speeds) and 1 `summary` per body (worst joint at rest, `fall_*` for the whole fall, seconds until rest). `every_step`, off by default,
   adds a `step` row for each step of the physics at the start of a fall: bodies, forces, limits and contacts.
 - `script-bridge.json`: which VM may do what, tasks handed to script, map keys.

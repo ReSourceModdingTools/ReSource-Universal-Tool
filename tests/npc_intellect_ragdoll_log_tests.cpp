@@ -168,7 +168,7 @@ void rows()
         out[1].pushed = {turn > 0 ? 1 : 0};
         return out;
     };
-    log.begin(&body, "mdl/a.rmdl", parts);
+    log.begin(&body, "mdl/a.rmdl", parts, {{10, 0, -20}, 7});
     check(log.due(&body, 100), "ragdoll log: the first moment is written");
     log.sample(&body, 100, posed(30, 1));
     check(!log.due(&body, 100.2) && log.due(&body, 100.25), "ragdoll log: then so many times per second");
@@ -181,6 +181,8 @@ void rows()
     check(good && read.size() == 4 && log.take_rows().empty(), "ragdoll log: every row is a JSON object of its own");
     if (!good || read.size() != 4)
         return;
+    check(read[0]["push"].Size() == 3 && read[0]["push"][2].GetDouble() == -20 && read[0]["push_bone"].GetInt() == 7,
+          "ragdoll log: the start says what push the body began with");
     std::string bone;
     text(read[0]["parts"][1], "bone", bone);
     check(bone == "knee \"left\"" && near_to(read[0]["parts"][1]["axes"][0]["limits"][1].GetDouble(), 120),

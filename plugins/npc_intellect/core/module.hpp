@@ -215,5 +215,6 @@ Module* ropes_module();
 Module* debugger_module();
 Module* clip_names_module();
 Module* jolt_module();
+Module* part_pushes_module();
 Module* ragdoll_log_module();
 } // namespace npci

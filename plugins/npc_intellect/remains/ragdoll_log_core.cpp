@@ -236,7 +236,7 @@ double joint_gap(const JointEnds& ends)
     return length({(p.x - q.x) + (a.x - b.x), (p.y - q.y) + (a.y - b.y), (p.z - q.z) + (a.z - b.z)});
 }
 
-void RagdollLog::begin(Key ragdoll, std::string model, std::vector<RagdollPart> parts)
+void RagdollLog::begin(Key ragdoll, std::string model, std::vector<RagdollPart> parts, const RagdollPush& push)
 {
     if (!settings_.enabled)
         return;
@@ -244,14 +244,16 @@ void RagdollLog::begin(Key ragdoll, std::string model, std::vector<RagdollPart> 
     row.id = ++last_id_;
     row.model = std::move(model);
     row.parts = std::move(parts);
-    write_start(row);
+    write_start(row, push);
     live_[ragdoll] = std::move(row);
 }
 
-void RagdollLog::write_start(const Row& row)
+void RagdollLog::write_start(const Row& row, const RagdollPush& push)
 {
     RowText out("start", row.id);
-    out.name("model").text(row.model).name("parts").open_list();
+    out.name("model").text(row.model).name("push").open_list();
+    out.number(push.force.x).number(push.force.y).number(push.force.z).close_list();
+    out.name("push_bone").whole(push.bone).name("parts").open_list();
     for (const RagdollPart& part : row.parts)
     {
         out.open().name("bone").text(part.bone).name("parent").whole(part.parent).name("mass").number(part.mass);

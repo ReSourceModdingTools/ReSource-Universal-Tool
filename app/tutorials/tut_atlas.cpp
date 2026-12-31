@@ -1192,7 +1192,8 @@ RSR_TUTORIAL("atlas.registry", "atlas", "The UI image limit", "How many UI image
 
     t.step("A higher limit",
            "\"Limit raised by a plugin\" allows 32768 UI images. The plugin is part of the mod Asset Limit "
-           "Expansion. Tick this only if everyone who uses your mod also has that plugin.")
+           "Expansion. RUT ticks this by itself when a sheet does not fit without it and your game has the plugin. You can "
+           "still change it. Everyone who uses your mod then needs that plugin too.")
         .open("atlas.show", "sheet registry")
         .target("atlas.sheet.registry_expanded")
         .focus("atlas.properties")

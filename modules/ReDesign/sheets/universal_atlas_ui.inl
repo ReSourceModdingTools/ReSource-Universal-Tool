@@ -133,6 +133,7 @@ struct Sheet
     std::vector<FrameMeta> meta;
     std::vector<AtlasImage> cache;
     AtlasOptions options;
+    bool limitChosen = false; // the person set the UI image limit, so it no longer follows the game
     std::optional<AtlasResult> result;
     GpuTexture texture;
     std::vector<SourceStamp> sourceStamps;
@@ -162,6 +163,7 @@ struct Ui
     std::vector<std::string> names;
     std::vector<AtlasImage> cache;
     AtlasOptions options;
+    bool limitChosen = false; // the person set the UI image limit, so it no longer follows the game
     std::optional<AtlasResult> result;
     std::future<PreviewRun> worker;
     std::future<void> exporter;
@@ -391,11 +393,41 @@ void add(std::vector<fs::path> paths)
         s.propTab = 0;
     }
 }
+/* Whether the detected game loads the plugin that raises the UI image limit. Read again for another game and before
+   each build. */
+const map::PluginState &limit_plugin(bool again = false)
+{
+    static fs::path game;
+    static std::optional<map::PluginState> found;
+    if (auto now = map::watched_game_folder(); again || !found || now != game)
+    {
+        try
+        {
+            found = map::plugin_state(now, UiImageLimitPlugin::file);
+        }
+        catch (const std::exception &e)
+        {
+            found = map::PluginState{now, false, e.what()};
+        }
+        game = std::move(now);
+    }
+    return *found;
+}
+/* The number of UI images this sheet can count on: the raised limit when it is on, or when the game has the plugin and
+   nobody said otherwise. */
+unsigned image_limit(const Ui &s)
+{
+    return atlas_ui_capacity(s.options.expanded_ui_registry || !s.limitChosen && limit_plugin().loads);
+}
 void build()
 {
     auto &s = ui();
     if (busy() || s.sources.empty())
         return;
+    // A sheet asks for the plugin only when it does not fit without it.
+    if (s.options.mode == AtlasMode::ui && !s.limitChosen && !s.options.expanded_ui_registry &&
+        std::uint64_t(s.options.existing_ui_entries) + s.sources.size() > atlas_ui_capacity(false))
+        s.options.expanded_ui_registry = limit_plugin(true).loads;
     s.error.clear();
     s.autoBuild = false;
     s.progress = std::make_shared<JobProgress>();
@@ -1092,6 +1124,7 @@ void swap_sheet(Ui &s, Sheet &o)
     std::swap(s.meta, o.meta);
     std::swap(s.cache, o.cache);
     std::swap(s.options, o.options);
+    std::swap(s.limitChosen, o.limitChosen);
     std::swap(s.result, o.result);
     std::swap(s.texture, o.texture);
     std::swap(s.sourceStamps, o.sourceStamps);
@@ -2333,11 +2366,16 @@ void sheet_tab(Ui &s)
              }())
     {
         if (ImGui::Checkbox("Limit raised by a plugin", &s.options.expanded_ui_registry))
+        {
+            s.limitChosen = true;
             mark(s);
+        }
         RSR_TUT_TARGET("atlas.sheet.registry_expanded");
         tip(("The game holds " + std::to_string(atlas_ui_capacity(false)) +
              " UI images, with the plugin of Asset Limit Expansion " + std::to_string(atlas_ui_capacity(true)) +
-             ". Everyone who uses the mod needs that plugin")
+             (limit_plugin().loads ? ". Your game has it" : ". Your game does not load it") +
+             ". This goes on by itself when the sheet needs it and your game has the plugin. Everyone who uses the mod then "
+             "needs that plugin")
                 .c_str());
         kit::prop_label("Used by other sheets");
         ImGui::SetNextItemWidth(-1);

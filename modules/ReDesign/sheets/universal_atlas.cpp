@@ -3,6 +3,8 @@
 #include "foundation/dialogs.hpp"
 #include "app/universal_internal.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/map_mod_rpak_only.hpp"
+#include "foundation/map_vpk_source.hpp"
 #include "app/universal_redirect.hpp"
 #include "app/universal_efct_editor.hpp"
 namespace rsr

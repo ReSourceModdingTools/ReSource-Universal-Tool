@@ -549,7 +549,7 @@ How many UI images the game can hold, and how to stay below the limit.
 1. **A shared limit.** The game keeps a list of every UI image that is loaded. In Season 3 it has room for 8192 entries, shared by all atlases loaded at the same time.
 2. **Open UI image limit.** Click "UI image limit". Most small projects never need to change these settings.
 3. **Used by other sheets.** Enter 100. Enter how many UI images other atlases already use. The build then stops if yours would not fit.
-4. **A higher limit.** "Limit raised by a plugin" allows 32768 UI images. The plugin is part of the mod Asset Limit Expansion. Tick this only if everyone who uses your mod also has that plugin.
+4. **A higher limit.** "Limit raised by a plugin" allows 32768 UI images. The plugin is part of the mod Asset Limit Expansion. RUT ticks this by itself when a sheet does not fit without it and your game has the plugin. You can still change it. Everyone who uses your mod then needs that plugin too.
 5. **Development mode.** The line "Works in development mode only" is a reminder, not a switch. The atlas only works while the game runs in development mode.
 
 ## Atlas: work on several sheets

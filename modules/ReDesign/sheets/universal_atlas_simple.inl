@@ -494,7 +494,7 @@ void simple_settings(Ui &s, ImVec2 size)
     {
         if (ImGui::Checkbox("Uncompressed (sRGB)", &s.options.srgb))
             mark(s);
-        const unsigned capacity = atlas_ui_capacity(s.options.expanded_ui_registry);
+        const unsigned capacity = image_limit(s);
         const auto used = std::uint64_t(s.options.existing_ui_entries) + s.sources.size();
         if (used <= capacity)
             ImGui::TextDisabled("Room for %llu more images", static_cast<unsigned long long>(capacity - used));

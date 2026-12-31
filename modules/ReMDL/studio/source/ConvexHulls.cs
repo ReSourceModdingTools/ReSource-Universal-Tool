@@ -50,15 +50,19 @@ static partial class StudioCompiler
         float span = (max - min).Length();
         for (float weld = MathF.Max(span * 1e-4f, 1e-4f); weld < span; weld *= 2)
         {
-            if (BuildConvexHull(vertices, weld) is not { } built)
-                break;
-            var hull = built with { Bone = bone };
-            if (IsConvexHull(hull))
-                return hull;
+            // Built as exact as the check is, a hull keeps every corner. The coarser one is for points that the exact
+            // one turns into slivers.
+            foreach (float tolerance in new[] { ConvexHullTolerance(span) * 0.5f, weld * 0.5f })
+                if (BuildConvexHull(vertices, weld, tolerance) is { } built && built with { Bone = bone } is var hull
+                    && IsConvexHull(hull))
+                    return hull;
         }
         Note("a flat piece of the collision mesh has no volume and is left out.");
         return null;
     }
+
+    /// <summary>How far a point may lie outside a face of a hull with this diagonal.</summary>
+    private static float ConvexHullTolerance(float span) => MathF.Max(1.0e-5f, 1.0e-6f * span);
 
     private static bool IsConvexHull(StudioCollisionHull hull)
     {
@@ -73,7 +77,7 @@ static partial class StudioCompiler
         }
     }
 
-    private static StudioCollisionHull? BuildConvexHull(List<Vector3> source, float weld)
+    private static StudioCollisionHull? BuildConvexHull(List<Vector3> source, float weld, double tolerance)
     {
         var points = new List<ProxyPoint>();
         foreach (var point in source)
@@ -109,17 +113,30 @@ static partial class StudioCompiler
             faces.Add((x, y, z, normal));
         }
         Add(a, b, c); Add(a, b, d); Add(a, c, d); Add(b, c, d);
-        double tolerance = weld * 0.5;
         // Farther points first, so a point within the tolerance of the finished hull never shapes it.
         foreach (int next in Enumerable.Range(0, points.Count).Where(i => i != a && i != b && i != c && i != d)
             .OrderByDescending(i => (points[i] - inside).Dot(points[i] - inside)))
         {
-            var visible = faces.Where(face => face.Normal.Dot(points[next] - points[face.A]) > tolerance).ToArray();
-            if (visible.Length == 0)
+            var height = faces.Select(face => face.Normal.Dot(points[next] - points[face.A])).ToArray();
+            int highest = Array.IndexOf(height, height.Max());
+            if (height[highest] <= tolerance)
                 continue;
+            // Only the faces joined to the one the point rises above most. On a nearly flat part, rounding also lets it
+            // see single faces apart from those, and a hull sewn to both would cross itself.
+            var owner = new Dictionary<(int, int), int>();
+            for (int face = 0; face < faces.Count; face++)
+                foreach (var edge in Edges(faces[face]))
+                    owner[edge] = face;
+            var seen = new HashSet<int> { highest };
+            var open = new Stack<int>(seen);
+            while (open.TryPop(out int face))
+                foreach (var (from, to) in Edges(faces[face]))
+                    if (owner.TryGetValue((to, from), out int beside) && height[beside] > tolerance && seen.Add(beside))
+                        open.Push(beside);
+            var visible = seen.Select(face => faces[face]).ToHashSet();
             var rim = new HashSet<(int, int)>();
             foreach (var face in visible)
-                foreach (var edge in new[] { (face.A, face.B), (face.B, face.C), (face.C, face.A) })
+                foreach (var edge in Edges(face))
                     if (!rim.Remove((edge.Item2, edge.Item1)))
                         rim.Add(edge);
             faces.RemoveAll(visible.Contains);
@@ -130,6 +147,9 @@ static partial class StudioCompiler
         var remap = used.Select((point, i) => (point, i)).ToDictionary(one => one.point, one => one.i);
         return new StudioCollisionHull(used.Select(point => points[point].ToVector3()).ToArray(),
             faces.SelectMany(face => new[] { remap[face.A], remap[face.B], remap[face.C] }).ToArray());
+
+        static (int, int)[] Edges((int A, int B, int C, ProxyPoint Normal) face) =>
+            [(face.A, face.B), (face.B, face.C), (face.C, face.A)];
 
         int Farthest(Func<ProxyPoint, double> distance)
         {

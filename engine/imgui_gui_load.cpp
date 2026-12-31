@@ -33,7 +33,7 @@ ImVec4 color(std::uint32_t c, float a)
 }
 void hint(const char *s)
 {
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+    if (s && *s && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", s);
 }
 // Names are shared from the immutable asset-browser snapshot; no duplicate

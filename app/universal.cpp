@@ -393,7 +393,7 @@ std::string pick(bool folder, bool save)
 }
 void tip(const char *s)
 {
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+    if (s && *s && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", s);
 }
 /* Merge 2026-12-19 routing contract (SPEC section 2); defined with the app shell below. */

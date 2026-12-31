@@ -748,7 +748,7 @@ std::string hex_bytes(const Bytes &b, std::size_t offset, std::size_t size)
 }
 void field_tooltip(const ee::FieldSchema &f, const FieldDoc *doc = nullptr)
 {
-    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
         return;
     ImGui::BeginTooltip();
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);

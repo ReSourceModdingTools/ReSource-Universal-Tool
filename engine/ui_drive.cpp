@@ -4,6 +4,7 @@
 #include "engine/ui_drive_internal.hpp"
 #include "engine/ui_kit.hpp"
 #include "foundation/crash_trace.hpp"
+#include "foundation/stack_sample.hpp"
 #include "foundation/ui_tutorial.hpp"
 #include "foundation/universal.hpp"
 #include <imgui.h>
@@ -12,6 +13,7 @@
 #include <ole2.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <tlhelp32.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <atomic>
@@ -1788,6 +1790,8 @@ void do_step(const Value &step, Json &json)
         put(json, "dialogs", std::move(v2), json);
         put(json, "opened", std::move(o), json);
     }
+    else if (has("threads"))
+        tell_threads(json, json);
     else if (const auto *picture = has("picture"))
     {
         const fs::path path = wide(text_of(*picture));
@@ -1799,6 +1803,149 @@ void do_step(const Value &step, Json &json)
         frames(3);
     else
         throw Fail("no known action in this step: " + json_line(step));
+}
+
+// ============================================================================================ what holds the window
+// While no frame comes the stack of the window's thread is taken again and again. A step says how long the window stood
+// still and in which functions, so a slow page names its cause.
+constexpr auto kStall = 250ms, kLook = 20ms;
+struct Stall
+{
+    double ms = 0;
+    unsigned samples = 0;
+    std::map<DWORD64, unsigned> functions; // samples with this function in the stack
+    std::vector<DWORD64> last;             // the stack of the last sample
+};
+std::mutex stall_lock; // also: 1 user of dbghelp at a time
+std::vector<Stall> stalls;
+HANDLE shell_thread = nullptr;
+
+void watch_window()
+{
+    std::vector<DWORD64> pcs;
+    std::map<DWORD64, unsigned> seen;
+    auto since = Clock::now();
+    unsigned long long frame = 0;
+    unsigned samples = 0;
+    const auto end = [&] {
+        const auto length = Clock::now() - since;
+        if (samples && length >= kStall)
+        {
+            const std::lock_guard hold(stall_lock);
+            stack_sample::load_names();
+            Stall s;
+            s.ms = std::chrono::duration<double, std::milli>(length).count();
+            s.samples = samples;
+            std::map<DWORD64, unsigned> by_function;
+            for (const auto &[pc, n] : seen)
+                by_function[stack_sample::place(pc).function] += n;
+            s.functions = std::move(by_function);
+            s.last = pcs;
+            stalls.push_back(std::move(s));
+        }
+        seen.clear();
+        samples = 0;
+        since = Clock::now();
+    };
+    for (;;)
+    {
+        std::this_thread::sleep_for(kLook);
+        unsigned long long now;
+        {
+            const std::lock_guard hold(lock);
+            now = frames_drawn;
+        }
+        // A window that waits for a person's answer or is minimised does not stand still.
+        if (now != frame || dialog_blocks() || IsIconic(shell))
+        {
+            end();
+            frame = now;
+            continue;
+        }
+        if (Clock::now() - since < 3 * kLook)
+            continue;
+        stack_sample::take(shell_thread, pcs);
+        ++samples;
+        for (std::size_t i = 0; i < pcs.size(); ++i)
+            if (std::find(pcs.begin(), pcs.begin() + std::ptrdiff_t(i), pcs[i]) == pcs.begin() + std::ptrdiff_t(i))
+                ++seen[pcs[i]];
+    }
+}
+std::string shown_place(DWORD64 pc)
+{
+    const auto p = stack_sample::place(pc);
+    return p.ours ? p.name : p.module + ": " + p.name;
+}
+void tell_stalls(Value &to, Json &json)
+{
+    const std::lock_guard hold(stall_lock);
+    if (stalls.empty())
+        return;
+    Value list(rapidjson::kArrayType);
+    for (const auto &s : stalls)
+    {
+        Value row(rapidjson::kObjectType), stack(rapidjson::kArrayType), held(rapidjson::kArrayType);
+        put(row, "ms", Value(std::int64_t(s.ms)), json);
+        std::vector<std::pair<unsigned, DWORD64>> most;
+        for (const auto &[f, n] : s.functions)
+            most.push_back({n, f});
+        std::sort(most.rbegin(), most.rend());
+        for (const auto &[n, f] : most)
+            if (n * 10 >= s.samples) // functions with a tenth of the time or more
+                held.PushBack(json_text(std::to_string(n * 100 / s.samples) + "% " + shown_place(f), json),
+                              json.GetAllocator());
+        for (const auto pc : s.last)
+            stack.PushBack(json_text(shown_place(pc), json), json.GetAllocator());
+        put(row, "held_by", std::move(held), json);
+        put(row, "last_stack", std::move(stack), json);
+        list.PushBack(row, json.GetAllocator());
+    }
+    put(to, "stalls", std::move(list), json);
+    stalls.clear();
+}
+// Every thread of RUT, counted by the code it runs.
+void tell_threads(Value &to, Json &json)
+{
+    const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (all == INVALID_HANDLE_VALUE)
+        throw Fail("the threads can't be listed");
+    std::map<std::string, int> groups;
+    int count = 0;
+    THREADENTRY32 t{sizeof t};
+    const std::lock_guard hold(stall_lock);
+    stack_sample::load_names();
+    std::vector<DWORD64> pcs;
+    for (BOOL more = Thread32First(all, &t); more; more = Thread32Next(all, &t))
+    {
+        if (t.th32OwnerProcessID != GetCurrentProcessId())
+            continue;
+        ++count;
+        if (t.th32ThreadID == GetCurrentThreadId())
+            continue;
+        const HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE,
+                                    t.th32ThreadID);
+        if (!h)
+            continue;
+        stack_sample::take(h, pcs);
+        CloseHandle(h);
+        std::string ours, other;
+        int named = 0;
+        for (const auto pc : pcs)
+        {
+            const auto p = stack_sample::place(pc);
+            if (p.ours && named++ < 4)
+                ours += (ours.empty() ? "" : " < ") + p.name;
+            else if (!p.ours && p.module != "ntdll.dll" && p.module != "KERNEL32.DLL" && p.module != "KERNELBASE.dll")
+                other = p.module;
+        }
+        ++groups[!ours.empty() ? ours : !other.empty() ? other : "Windows"];
+    }
+    CloseHandle(all);
+    Value by(rapidjson::kObjectType);
+    for (const auto &[what, n] : groups)
+        put(by, what.c_str(), Value(n), json);
+    put(to, "threads", Value(count), json);
+    put(to, "threads_by_code", std::move(by), json);
 }
 
 // ============================================================================================ the line to ui-drive
@@ -1843,6 +1990,7 @@ std::string handle(const std::string &line)
             }
         put(json, "screen", std::move(screen), json);
     }
+    tell_stalls(json, json);
     return json_line(json);
 }
 void serve(std::wstring name)
@@ -1926,6 +2074,9 @@ void attach(HWND__ *window, IDropTarget *drop, std::function<void(const fs::path
         const std::lock_guard hold(lock);
         clipboard = text ? text : "";
     };
+    if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &shell_thread, 0, FALSE,
+                        DUPLICATE_SAME_ACCESS))
+        std::thread(watch_window).detach();
     const bool editor = !variable(L"RSR_EDITOR_PARENT").empty();
     std::thread(serve, pipe_name(variable(kPipeVariable), editor)).detach();
 }

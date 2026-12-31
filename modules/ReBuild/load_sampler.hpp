@@ -4,8 +4,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
-#include <dbghelp.h>
+#include "foundation/stack_sample.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -15,7 +14,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-#pragma comment(lib, "dbghelp.lib")
 namespace rsr
 {
 class LoadSampler
@@ -39,48 +37,21 @@ class LoadSampler
             target = nullptr;
             return;
         }
-        SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-        SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+        stack_sample::load_names();
         worker = std::thread([this] {
-            // Allocated before the target is suspended: a suspended thread may hold the heap lock.
             std::vector<DWORD64> pcs;
-            pcs.reserve(128);
             while (!stop)
             {
                 Sleep(10);
-                pcs.clear();
-                if (SuspendThread(target) == DWORD(-1))
+                stack_sample::take(target, pcs);
+                if (pcs.empty())
                     continue;
-                CONTEXT c{};
-                c.ContextFlags = CONTEXT_FULL;
-                if (GetThreadContext(target, &c))
-                {
-                    STACKFRAME64 f{};
-                    f.AddrPC.Offset = c.Rip;
-                    f.AddrPC.Mode = AddrModeFlat;
-                    f.AddrFrame.Offset = c.Rbp;
-                    f.AddrFrame.Mode = AddrModeFlat;
-                    f.AddrStack.Offset = c.Rsp;
-                    f.AddrStack.Mode = AddrModeFlat;
-                    for (int i = 0;
-                         i < 128 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), target, &f, &c, nullptr,
-                                                SymFunctionTableAccess64, SymGetModuleBase64, nullptr);
-                         ++i)
-                        if (f.AddrPC.Offset)
-                            pcs.push_back(f.AddrPC.Offset);
-                }
-                ResumeThread(target);
                 ++samples;
                 std::set<DWORD64> seen;
                 bool first = true;
                 for (auto pc : pcs)
                 {
-                    char buffer[sizeof(SYMBOL_INFO) + 256]{};
-                    auto *s = reinterpret_cast<SYMBOL_INFO *>(buffer);
-                    s->SizeOfStruct = sizeof(SYMBOL_INFO);
-                    s->MaxNameLen = 255;
-                    DWORD64 d = 0;
-                    DWORD64 key = SymFromAddr(GetCurrentProcess(), pc, &d, s) ? s->Address : pc;
+                    const DWORD64 key = stack_sample::place(pc).function;
                     if (first)
                     {
                         ++self[key];
@@ -101,7 +72,6 @@ class LoadSampler
         FILE *out = std::fopen(path, "wb");
         if (!out)
         {
-            SymCleanup(GetCurrentProcess());
             CloseHandle(target);
             return;
         }
@@ -113,19 +83,13 @@ class LoadSampler
             std::fprintf(out, "== %s (%u samples)\n", title, samples);
             for (std::size_t i = 0; i < v.size(); ++i)
             {
-                char buffer[sizeof(SYMBOL_INFO) + 256]{};
-                auto *s = reinterpret_cast<SYMBOL_INFO *>(buffer);
-                s->SizeOfStruct = sizeof(SYMBOL_INFO);
-                s->MaxNameLen = 255;
-                DWORD64 d = 0;
                 std::fprintf(out, "%6u %5.1f%%  %s\n", v[i].first, 100. * v[i].first / std::max(1u, samples),
-                             SymFromAddr(GetCurrentProcess(), v[i].second, &d, s) ? s->Name : "?");
+                             stack_sample::place(v[i].second).name.c_str());
             }
         };
         dump("inclusive", inclusive);
         dump("self", self);
         std::fclose(out);
-        SymCleanup(GetCurrentProcess());
         CloseHandle(target);
     }
 };

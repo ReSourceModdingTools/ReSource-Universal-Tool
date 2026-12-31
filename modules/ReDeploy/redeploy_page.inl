@@ -692,7 +692,10 @@ bool add_row(Pen &pen, const std::string &name, const std::string &kind, const s
     text(fine, {p.x, y}, 20 * s, col("small"), kind);
     bool hit = false;
     if (isButton)
+    {
         hit = button("##act", label, {p.x + pen.w - rightW, p.y + 10 * s}, quiet(), enabled);
+        why_off(enabled);
+    }
     else if (!label.empty())
         text(fine, {p.x + pen.w - rightW, p.y + 10 * s}, 36 * s, col("small"), label);
     y = std::max(y + 22 * s, p.y + 50 * s);

@@ -253,8 +253,8 @@ def game_root(value=None):
         if (folder / MODS_DIR).is_dir() or (value and executable and (folder / executable).is_file()):
             return _home(folder)
     if value:
-        raise ValueError(f'Not a game folder (no {MODS_DIR} folder or game executable): {value}')
-    raise ValueError('No game folder given and none derivable from RUT settings or launcher libraries; pass --game')
+        raise ValueError(f'Not a game folder (it has no {MODS_DIR} folder and no game program): {value}')
+    raise ValueError('RUT did not find the game. Choose the game folder.')
 
 
 # ---------------------------------------------------------------- discovery
@@ -471,7 +471,7 @@ def _paks(game, root, rel_files):
             if row is None:
                 if name.casefold() not in missing:
                     missing.add(name.casefold())
-                    issues.append({'kind': 'missing_pak', 'path': f'{PAKS_DIR}/{platform}/{name}', 'message': 'listed but not installed'})
+                    issues.append({'kind': 'missing_pak', 'path': f'{PAKS_DIR}/{platform}/{name}', 'message': 'The mod lists this RPAK but does not have it. Install the mod again.'})
                 return 0
             referenced.add(name.casefold())
             scoped.add(_rel(rpaks[name.casefold()], root))
@@ -872,9 +872,9 @@ def _resolve_streams(mods):
                             winner = mod['folder']  # the mod itself when it is not enabled
                         if winner is not None and winner != mod['folder']:
                             ref.update(resolved_in='mod:' + winner, bytes=size)
-                            mod['issues'].append({'kind': 'stream_from_other_mod', 'path': ref['ref'], 'provider': winner, 'optional': ref['optional'], 'message': f'{ref["referenced_by"]} streams from another mod'})
+                            mod['issues'].append({'kind': 'stream_from_other_mod', 'path': ref['ref'], 'provider': winner, 'optional': ref['optional'], 'message': f'{ref["referenced_by"]} takes its texture streams from another mod. Keep that mod installed.'})
                         elif winner is None:
-                            mod['issues'].append({'kind': 'missing_stream', 'path': ref['ref'], 'optional': ref['optional'], 'message': f'referenced by {ref["referenced_by"]}'})
+                            mod['issues'].append({'kind': 'missing_stream', 'path': ref['ref'], 'optional': ref['optional'], 'message': f'{ref["referenced_by"]} needs this file. Install the mod again.'})
                     unique[key] = ref
             platform['residency']['stream_bytes'] = sum(r['bytes'] for r in unique.values())
 
@@ -946,7 +946,7 @@ def conflicts(mods, needs=None):
                 groups.setdefault(normalized_id(mod['id']), []).append(mod)
         for key, group in groups.items():
             if len(group) > 1:
-                emit('duplicate_id', rule, key, group, message='The mod system loads only the first mod with this id; the others are skipped')
+                emit('duplicate_id', rule, key, group, message='The game loads only the first mod with this id and skips the others')
     if rule := _rule('shadowed_file'):
         paths = {}
         for mod in mods:
@@ -961,7 +961,7 @@ def conflicts(mods, needs=None):
                     'shadowed_file', rule, rows[0][1]['path'], group,
                     same_size=len({r['bytes'] for _, r in rows}) == 1,
                     disabled_mods=[m['folder'] for m in group if state(m) == 'disabled'],
-                    message='Same path on the GAME search path (mods in load order)',
+                    message='Same file in several mods. The first one in the list wins',
                 )
     if rule := _rule('override_file'):
         ids = {}
@@ -995,7 +995,7 @@ def conflicts(mods, needs=None):
         for (platform, name), group in sorted(paks.items()):
             if len(group) > 1:
                 emit('pak_name', rule, f'{PAKS_DIR}/{platform}/{name}', group,
-                     message='Several mods load a pak with this file name (engine behaviour for duplicate names unverified)')
+                     message='Several mods load an RPAK with this file name. Not known which one the game uses')
     if rule := _rule('patch_list'):
         groups, files = {}, {}
         for mod in mods:
@@ -1028,7 +1028,7 @@ def conflicts(mods, needs=None):
                 group = [by_folder[row['mod']]] + [by_folder[p['mod']] for p in row['providers']]
                 emit('engine_slot', rule, f'{row["kind"]} slot {row["slot"]}', group, platform=row['platform'],
                      slot_kind=row['kind'], slot=row['slot'], users=row['users'], providers=row['providers'],
-                     message=_dependency_text(row) + '; none of them is loaded, so the game reads an empty slot (crash on use)')
+                     message=_dependency_text(row) + '; none of them is loaded, so the game can crash when it is used')
     return out
 
 
@@ -1072,9 +1072,9 @@ def _find(mods, ident):
     key = str(ident).replace('\\', '/').strip('/').casefold()
     hits = [m for m in mods if m['folder'].casefold() == key] or [m for m in mods if m['id'].casefold() == key]
     if not hits:
-        raise ValueError(f'No installed mod with folder or id "{ident}"')
+        raise ValueError(f'No installed mod has the folder or id "{ident}"')
     if len(hits) > 1:
-        raise ValueError(f'"{ident}" matches several mods ({", ".join(m["folder"] for m in hits)}); pass the folder')
+        raise ValueError(f'"{ident}" matches several mods ({", ".join(m["folder"] for m in hits)}). Name the folder of the one you mean.')
     return hits[0]
 
 
@@ -1265,7 +1265,7 @@ def set_enabled(game, ident, enabled, force=False):
     state = scan(game)
     mod = _find(state['mods'], ident)
     if not mod['valid']:
-        raise ValueError(f'{mod["folder"]} is skipped by the SDK ({"; ".join(mod["problems"])}); fix mod.vdf first')
+        raise ValueError(f'{mod["folder"]} is skipped by the game ({"; ".join(mod["problems"])}). Fix its mod.vdf first.')
     same = [m['folder'] for m in state['mods'] if m['id'].casefold() == mod['id'].casefold()]
     # Slots another loaded mod reads and only this status change leaves empty (or this mod reads and nothing loaded fills).
     if enabled:
@@ -1276,8 +1276,8 @@ def set_enabled(game, ident, enabled, force=False):
                   and not any(p['loaded'] and p['mod'] not in same for p in r['providers'])]
     broken = [_dependency_text(r) for r in breaks]
     if broken and not enabled and not force and (_rule('engine_slot') or {}).get('on_disable') == 'refuse':
-        raise ValueError('Disabling ' + mod['folder'] + ' leaves slots empty that loaded mods read: ' + '; '.join(broken)
-                         + '. Disable those mods first or pass --force')
+        raise ValueError('Other mods need ' + mod['folder'] + ' and the game would crash without it: ' + '; '.join(broken)
+                         + '. Disable those mods first.')
     if enabled and not force:
         check_effect_names(game, {folder: game / MODS_DIR / folder for folder in same})
     _game_closed(game)
@@ -1351,7 +1351,7 @@ def remove(game, ident):
         if row['id'] in receipt and mod['id'].casefold() in {m.casefold() for m in row['mods']}:
             return bundled.remove(game, row['id'])
     if any(m['folder'] != mod['folder'] and Path(m['path']).is_relative_to(mod['path']) for m in state['mods']):
-        raise ValueError(f'{mod["folder"]} has other mods in its folder; remove those first')
+        raise ValueError(f'{mod["folder"]} has other mods in its folder. Remove those first.')
     shared = any(m['folder'] != mod['folder'] and m['id'].casefold() == mod['id'].casefold() for m in state['mods'])
     _game_closed(game)
     path = game / MODS_DIR / STATUS_LIST
@@ -1472,7 +1472,7 @@ def _other_mods(game, root, target, fields, installed, coming):
     if own and (normalized_id(own['id']) != normalized_id(fields.get(ID_KEY.casefold(), '')) or said(own, 'author') != said(fields, 'author')):
         out.append({'kind': 'other_mod', 'blocking': True, 'path': f'{MODS_DIR}/{target}', 'installed': own['folder'],
                     'message': f'{new} would replace another mod in the folder {own["folder"]}: {titled(own)}. To keep both, give the new mod '
-                               f'its own folder and id. To replace the installed one, allow it with --take-over {own["folder"]}'})
+                               f'its own folder and id. To replace the installed one, remove it first.'})
     names = lambda mod: {(p.parent.name, p.name.casefold()) for p in _loaded_paks(Path(mod['path']), mod['paks'])}  # noqa: E731
     before = names(own) if own else set()  # an update keeps the names it had
     fresh = {(p.parent.name, p.name.casefold()): p for p in _loaded_paks(root, _paks(game, root, {_rel(p, root): p for p in _tree(root)})[0])}
@@ -1480,8 +1480,8 @@ def _other_mods(game, root, target, fields, installed, coming):
         if other['load_state'] == 'enabled' and other['folder'].casefold() not in coming:
             for key in sorted((fresh.keys() - before) & names(other)):
                 out.append({'kind': 'other_pak', 'blocking': True, 'path': f'{MODS_DIR}/{target}/{_rel(fresh[key], root)}', 'installed': other['folder'],
-                            'message': f'{new} and the installed {titled(other)} (folder {other["folder"]}) both load a pak named {fresh[key].name}. '
-                                       f'Give the pak of the new mod its own name, or turn the installed mod off first'})
+                            'message': f'{new} and the installed {titled(other)} (folder {other["folder"]}) both load an RPAK named {fresh[key].name}. '
+                                       f'Give the RPAK of the new mod its own name, or turn the installed mod off first'})
     return out
 
 
@@ -1514,9 +1514,9 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         mods_src = next((p for p in source.iterdir() if p.is_dir() and p.name.casefold() == MODS_DIR.casefold()), None)
         roots = _walk(mods_src, unreadable)[0] if mods_src else []
         if unreadable:
-            raise ValueError('Unreadable source folders: ' + ', '.join(u['path'] for u in unreadable))
+            raise ValueError('These folders could not be read: ' + ', '.join(u['path'] for u in unreadable))
         if not roots:
-            raise ValueError(f'No {SETTINGS_FILE} in {source} or below its {MODS_DIR} folder; not a mod or export folder')
+            raise ValueError(f'{source} is not a mod folder. A mod folder has a {SETTINGS_FILE} in it. If the mod is 1 folder deeper, choose that folder.')
         layout = 'overlay'
         manifests = {m['file'] for m in _markers(source)} if INSTALL['skip_root_manifests'] else set()
         entries = []
@@ -1551,18 +1551,18 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
             collisions.append({'kind': 'needs_plugin', 'blocking': False, 'path': target, 'message': text})
         key = normalized_id(mod_id)
         if key in ids:
-            collisions.append({'kind': 'duplicate_id', 'blocking': True, 'id': mod_id, 'path': target, 'message': f'Same id as {ids[key]} in the source'})
+            collisions.append({'kind': 'duplicate_id', 'blocking': True, 'id': mod_id, 'path': target, 'message': f'It has the same id as {ids[key]} in the folder you chose'})
         ids[key] = target
         folder_rel = _rel(game / target, game / MODS_DIR).casefold()
         for other in installed:
             if other['id'] and normalized_id(other['id']) == key and other['folder'].casefold() != folder_rel:
                 collisions.append({'kind': 'mod_id', 'blocking': True, 'id': mod_id, 'path': target, 'installed': other['folder'],
-                                   'message': f'Installed mod {other["folder"]} already uses this id; the mod system would skip one'})
+                                   'message': f'Installed mod {other["folder"]} already uses this id, and the game loads only 1 mod per id'})
         if folder_rel not in agreed:
             collisions += _other_mods(game, root, mods[-1]['folder'], fields, installed, coming)
         if (game / target).exists():
             collisions.append({'kind': 'mod_folder', 'blocking': not replace, 'path': target,
-                               'message': 'Mod folder exists' + ('; its assets are updated, everything else stays' if replace and assets_only else '; replaced, stale files removed' if replace else '; pass --replace to update it')})
+                               'message': 'This mod folder is already installed' + ('. Its assets are updated, everything else stays' if replace and assets_only else '. It is replaced and backed up' if replace else '. Turn on "Replace the installed mod folder" to update it')})
     planned = {rel.casefold() for _, rel in entries}
     if _rule('sound_files'):  # with every mod of the source enabled
         kept = [m for m in installed if m['load_state'] == 'enabled' and m['folder'].casefold() not in {x['folder'].casefold() for x in mods}]
@@ -1581,7 +1581,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
                                        'message': f'Reads {ref}, which would not be there, and the game stops at that. Was the mod folder renamed? Make the mod again for this folder.'})
         dest = game / rel
         if dest.is_dir():
-            collisions.append({'kind': 'file', 'blocking': True, 'path': rel, 'message': 'A folder exists at this file path'})
+            collisions.append({'kind': 'file', 'blocking': True, 'path': rel, 'message': 'The game folder has a folder with the name of this file'})
         elif not dest.is_file():
             copy.append((src, rel))
         elif dest.stat().st_size == src.stat().st_size and _sha256(dest) == _sha256(src):
@@ -1591,7 +1591,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
             inside = any(PurePosixPath(rel).is_relative_to(t) for t in targets.values())
             if not inside:
                 collisions.append({'kind': 'file', 'blocking': not replace, 'path': rel,
-                                   'message': 'Different file exists' + ('; replaced (backed up)' if replace else '; pass --replace to overwrite it (backed up)')})
+                                   'message': 'The game folder has a different file here' + ('. It is replaced and backed up' if replace else '. Turn on "Replace the installed mod folder" to replace it. RUT backs it up')})
     remove = []
     if replace and not assets_only:
         for target in targets.values():

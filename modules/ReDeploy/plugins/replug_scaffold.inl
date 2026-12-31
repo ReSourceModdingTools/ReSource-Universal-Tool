@@ -128,6 +128,9 @@ void scaffold_pane(Scaffold &f, Ui &u, State &s_, ImVec2 size)
                 a.push_back(feature.id);
         scaffold_start(f, u, s_, Scaffold::Step::Create, std::move(a));
     }
+    if (!working && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        if (const char *missing = f.name.empty() ? "Enter a name first." : f.out.empty() ? "Choose a folder first." : !any ? "Tick at least 1 part to start with." : nullptr)
+            ImGui::SetTooltip("%s", missing);
     ImGui::Dummy({1, 14 * s});
     ui::section_title("Build");
     ImGui::TextWrapped("%s", f.project.empty() ? "Create a plugin or choose the folder of one" : f.project.c_str());

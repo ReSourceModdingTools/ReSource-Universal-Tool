@@ -3,7 +3,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from port_vmt_proxies import _number, _vector
 from port_vmt_visual_math import BASE_SINKS, VisualMath

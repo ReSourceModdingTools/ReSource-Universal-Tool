@@ -124,6 +124,28 @@ class Titanfall1Source(unittest.TestCase):
             dds = porting_core.convert_vtf(source, self.dir / f'{fmt}.dds').read_bytes()
             self.assertEqual((dds[84:88], dds[128:]), (code, bytes(range(size))))
 
+    def test_maps_that_are_not_block_compressed_keep_every_texel(self):
+        from port_vmt_surface_model import _maps, _r8_from_bc2
+
+        texels = bytes(range(64))
+        path = self.dir / 'plain.vtf'
+        path.write_bytes(vtf(0, texels))
+        maps = _maps({'maps': dict.fromkeys(('color', 'normal', 'specular'), 'plain'), 'alpha': False}, lambda name: path)
+        code = lambda data: (struct.unpack_from('<I', data, 128)[0], data[148:])  # noqa: E731
+        opaque = b''.join(texels[i : i + 3] + b'\xff' for i in range(0, 64, 4))
+        self.assertEqual(code(maps['0']), (29, opaque))
+        self.assertEqual(code(maps['3']), (29, opaque))
+        self.assertEqual(code(maps['2']), (61, texels[3::4]))
+        self.assertEqual(code(maps['1']), (49, b''.join(texels[i : i + 2] for i in range(0, 64, 4))))
+        self.assertEqual(_r8_from_bc2(4, 2, 1, bytes.fromhex('10325476') + bytes(12)), bytes(17 * i for i in range(8)))
+        root = self.dir / 'export'
+        root.mkdir()
+        from import_opaque_fix import texture_for_slot
+
+        for slot, data in maps.items():
+            (root / f'{slot}.dds').write_bytes(data)
+            self.assertTrue(texture_for_slot(root.resolve(), f'{slot}.rpak', slot, extended=True).is_file())
+
     def test_added_skins_keep_the_first_and_share_materials(self):
         looks = [('red', {'a/Body': 'a/body_red'}), ('blue', {'a\\body': 'a/body_red', 'a/head': 'a/head_blue'})]
         data, numbers = add_skins(model(['a/body', 'a/head']), looks)

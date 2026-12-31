@@ -10,7 +10,7 @@ from hashlib import sha256
 import math
 from pathlib import Path
 import struct
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from import_wld_decal import SOURCE_BLEND, TARGET_BLEND, ZERO_LINKS
 from material_creator import save_project

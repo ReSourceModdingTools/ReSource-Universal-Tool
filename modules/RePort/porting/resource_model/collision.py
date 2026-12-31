@@ -261,7 +261,7 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
                     )
                 )
         # Euler counts the vertices incident to an edge. Some source tables
-        # retain unused interior points. Keep them and require containment.
+        # retain unused interior points. Keep them; the hull must contain them as closely as its own.
         referenced = set().union(*adjacency)
         if len(referenced) - edge_count + face_count != 2:
             raise CollisionError('Collision section fails closed convex Euler invariant')
@@ -272,9 +272,10 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
                     continue
                 # A face point may move by one budget while its decoded
                 # distance to the source support stays within one budget.
-                # A bevel has no target face, so never project across it.
-                allowed = budget * (2 if i < face_count else 1)
-                if j not in referenced or cut > allowed * lengths[i]:
+                # A bevel has no target face and an unused point does not move,
+                # so for them only the stored disagreement itself counts.
+                allowed = budget * (2 if i < face_count and j in referenced else 1)
+                if cut > allowed * lengths[i]:
                     raise CollisionError(
                         'Collision section face/bevel plane cuts the reconstructed convex hull within source precision'
                     )

@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import struct
 import sys
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent

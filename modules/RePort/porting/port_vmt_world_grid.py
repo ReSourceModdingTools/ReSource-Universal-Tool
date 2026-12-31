@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import struct
 import sys
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from port_materials import (
     D3D11_CULL_BACK,
@@ -18,7 +18,7 @@ from port_materials import (
     rasterizer_with_cull,
 )
 from port_vmt_proxies import SHADERS, inspect_proxies, write_wrapper
-from port_vtf_atlas import build_atlas, inspect_vtf_frames
+from port_vtf_atlas import build_atlas, inspect_vtf_frames, still_layout
 
 WARNING = (
     'Compatible WLDU material for unlit world geometry with vertex RGBA and normals. Map placement, collision, '
@@ -143,20 +143,7 @@ def convert_world_grid(
     }
     # Pixel writer has a common atlas parameter shape. The world static base
     # is sampled directly and preserves its complete encoded mip chain.
-    width, height = base_info['width'], base_info['height']
-    base_layout = dict(
-        frame_count=1,
-        columns=1,
-        rows=1,
-        atlas_width=width,
-        atlas_height=height,
-        frame_width=width,
-        frame_height=height,
-        cell_width=width,
-        cell_height=height,
-        wrap_s=True,
-        wrap_t=True,
-    )
+    base_layout = still_layout(base_info) | dict(wrap_s=True, wrap_t=True)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='.wldu-grid-', dir=destination.parent) as temp:
         folder = Path(temp)

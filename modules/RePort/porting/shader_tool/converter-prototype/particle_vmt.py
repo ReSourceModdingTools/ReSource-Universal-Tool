@@ -16,10 +16,14 @@ def read_particle_vmt(vmt):
     offset = 0
     for match in TOKEN.finditer(source):
         if source[offset : match.start()].strip():
-            raise ValueError("Malformed particle VMT.")
+            raise ValueError("The VMT is damaged: it has text that is neither a name, a value nor a brace.")
         offset = match.end()
         if match.lastindex is not None:
             tokens.append(match[match.lastindex])
+    if len(tokens) > 3 and tokens[1] == "{" and "{" in tokens[2:]:
+        blocks = [name for name, after in zip(tokens[2:], tokens[3:]) if after == "{" and name.casefold() != "proxies"]
+        what = "the proxies " + ", ".join(dict.fromkeys(blocks)) if blocks else "a nested block"
+        raise ValueError(f"The shader {tokens[0].casefold()} with {what} has no Season 3 conversion.")
     if (
         source[offset:].strip()
         or len(tokens) < 3
@@ -28,7 +32,7 @@ def read_particle_vmt(vmt):
         or tokens[-1] != "}"
         or (len(tokens) - 3) % 2
     ):
-        raise ValueError("Expected a flat particle VMT block.")
+        raise ValueError("The VMT is not complete: it needs the name of a shader and 1 closed block of settings.")
     values = {}
     for key, value in zip(tokens[2:-1:2], tokens[3:-1:2]):
         condition, conditional, name = key.casefold().rpartition("?")
@@ -49,17 +53,19 @@ def read_particle_vmt(vmt):
 def read_spritecard(vmt):
     shader, values = read_particle_vmt(vmt)
     if shader != "spritecard":
-        raise ValueError(f"The particle VMT shader {shader!r} has no verified SpriteCard conversion.")
+        raise ValueError(f"The shader {shader} has no Season 3 conversion.")
     return values
 
 
 def base_texture_reference(value):
+    if not value.strip():
+        raise ValueError("The material names no texture.")
     reference = value.replace("\\", "/")
     if not re.fullmatch(r"[a-z0-9_/-]+(?:\.tga|\.vtf)?", reference, flags=re.IGNORECASE):
-        raise ValueError("Expected a VMT texture path relative to the materials directory.")
+        raise ValueError(f"The texture name {value!r} is not a path below materials.")
     path = PurePosixPath(reference)
     if path.is_absolute() or not path.parts:
-        raise ValueError("Expected a VMT texture path relative to the materials directory.")
+        raise ValueError(f"The texture name {value!r} is not a path below materials.")
     return path.with_suffix(".vtf")
 
 

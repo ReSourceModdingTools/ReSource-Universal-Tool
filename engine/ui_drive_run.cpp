@@ -1,6 +1,7 @@
 // The process behind `ui-drive`: reads the script, runs RUT on a desktop of its own with a workspace of its own, hands it
 // 1 step at a time and writes the report. Steps about files, jobs and starting or closing RUT are done here.
 #include "engine/ui_drive_internal.hpp"
+#include "formats/scratch.hpp"
 #include "foundation/core.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -634,6 +635,8 @@ class Run
             WaitForSingleObject(process.h, 10000);
         process = {};
         group = {};
+        // Its records are in the workspace of this run, which no later start of RUT reads.
+        sweep_scratch();
         for (auto &l : lines)
             l = {};
         if (desktop)

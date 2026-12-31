@@ -3,7 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 import struct
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from import_cut_depth_skn import SOURCE_BLEND, SOURCE_STATE, ZERO_LINKS
 from import_opaque_fix import texture_for_slot

@@ -237,14 +237,25 @@ Output main(Input input) {
 #else
     uv.y=saturate(unwrapped.y);
 #endif
+#if ATLAS_STILL
+    // A single frame without gutters keeps its mips and repeats through the sampler; a clamped axis stays half a texel inside.
+#if WRAP_S
+    uv.x=unwrapped.x;
+#else
+    uv.x=clamp(unwrapped.x,0.5/FRAME_TEXELS_U,1-0.5/FRAME_TEXELS_U);
+#endif
+#if WRAP_T
+    uv.y=unwrapped.y;
+#else
+    uv.y=clamp(unwrapped.y,0.5/FRAME_TEXELS_V,1-0.5/FRAME_TEXELS_V);
+#endif
+    float4 noise=noiseAtlas.Sample(materialSampler,uv);
+#else
     uint frame=uint(fmod(floor(time*PROXY_FPS),ATLAS_FRAMES));
     float2 cell=float2(frame%uint(ATLAS_COLUMNS),frame/uint(ATLAS_COLUMNS));
     float2 atlasUV=float2(ORIGIN_U,ORIGIN_V)+cell*float2(STEP_U,STEP_V)+uv*float2(FRAME_U,FRAME_V);
     // The atlas has one mip and wrap gutters. Explicit LOD avoids anisotropic
     // footprints reaching another frame beyond its one-texel gutter.
-#if PROXY_WORLD_GRID
-    float4 noise=noiseAtlas.Sample(materialSampler,unwrapped);
-#else
     float4 noise=noiseAtlas.SampleLevel(materialSampler,atlasUV,0);
 #endif
 #endif

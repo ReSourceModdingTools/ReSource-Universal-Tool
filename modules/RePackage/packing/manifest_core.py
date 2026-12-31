@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, hashlib, json, re, stat, sys, subprocess, datetime, os, tempfile, threading, time
+import copy, hashlib, json, re, stat, sys, subprocess, datetime, os, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -814,7 +814,7 @@ def _identity_faults(state):
         {'_type': e['_type'], '_path': e['_path'], **({'$guid': e['fields']['$guid']} if '$guid' in e['fields'] else {})}
         for e in state['entries']
     ]
-    with tempfile.TemporaryDirectory(prefix='rut-packing-') as folder:
+    with rut_scratch.TemporaryDirectory(prefix='rut-packing-') as folder:
         listed = Path(folder) / 'build.json'
         listed.write_text(json.dumps(data), encoding='utf-8')
         said = subprocess.run(

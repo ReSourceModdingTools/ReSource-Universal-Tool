@@ -16,11 +16,11 @@ import hashlib
 from pathlib import Path
 import struct
 import subprocess
-import tempfile
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+import rut_scratch  # noqa: E402
 
 # D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION: the largest 2D texture edge the target
 # renderer (D3D11, feature level 11) can create. Frames and atlases are bounded by
@@ -227,7 +227,7 @@ def _decode_bc_native(payload, width, height, fmt, cancel=None):
         return None
     if not host.is_file():
         return None
-    with tempfile.TemporaryDirectory(prefix="rut_bc_") as folder:
+    with rut_scratch.TemporaryDirectory(prefix="rut_bc_") as folder:
         source, target = Path(folder) / "blocks.bin", Path(folder) / "pixels.rgba"
         source.write_bytes(payload)
         try:
@@ -312,6 +312,16 @@ def _grid(width, height, frames):
     _check(choices, "All VTF frames cannot fit in a D3D11 texture; no frames will be discarded.")
     _, _, _, columns, rows, w, h = min(choices)
     return columns, rows, w, h
+
+
+def still_layout(info):
+    """The layout of build_atlas for a texture of 1 frame that is bound with its own mips."""
+    width, height = info['width'], info['height']
+    return dict(
+        frame_count=1, columns=1, rows=1, atlas_width=width, atlas_height=height, frame_width=width, frame_height=height,
+        cell_width=width, cell_height=height, padding=0, atlas_mip_count=info['mips'], source_mip_count=info['mips'],
+        source_format=info['format_name'], wrap_s=info['wrap_s'], wrap_t=info['wrap_t'],
+    )
 
 
 def _dds_header(width, height, srgb=False):

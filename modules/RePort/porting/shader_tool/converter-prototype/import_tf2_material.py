@@ -16,7 +16,7 @@ import json
 import math
 from pathlib import Path, PurePosixPath
 import struct
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from convert_shader import (
     DEPTH_CONTRACT,
@@ -672,7 +672,7 @@ def _opaque_depth_project(data, source_json, destination, package_name, material
     from import_cut_color_wld import BLEND
     from import_cut_depth_skn import SOURCE_STATE, ZERO_LINKS
     from material_creator import save_project
-    from tempfile import TemporaryDirectory
+    from rut_scratch import TemporaryDirectory
     from pathlib import Path
 
     shader = source_path(find_export_root(source_json), data)

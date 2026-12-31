@@ -5,7 +5,7 @@ from hashlib import sha256
 import math
 from pathlib import Path, PurePosixPath
 import struct
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from import_animated_spline_vmt import save_animated_project
 from import_spline_vmt import original_texture, vtf_to_dds
@@ -126,41 +126,40 @@ def refract_profile(vmt, *, parsed=None):
     )
 
 
-def refract_dds(data, *, normal_map=False):
+FULL_NORMAL = (2.0, 2.0, 2.0, -1.0, -1.0, -1.0)
+LINEAR_VIEWS = {72: 71, 78: 77, 29: 28, 91: 87}  # sRGB view of the same bytes -> linear view
+
+
+def refract_dds(data):
     """Preserve original texture data while selecting a linear resource view."""
     result = bytearray(vtf_to_dds(data))
     (dxgi,) = struct.unpack_from("<I", result, 128)
-    (source,) = struct.unpack_from("<I", data, 52)
-    if dxgi == 72:
-        linear = 71
-    elif normal_map and source == 2:
-        linear = 28
-    else:
-        raise ValueError("Expected a static BC1 opacity map and a BC1 or RGB888 normal map.")
+    linear = LINEAR_VIEWS.get(dxgi, dxgi)
+    if linear not in LINEAR_VIEWS.values():
+        raise ValueError("Expected a refraction texture of 8 bits per channel, BC1 or BC3.")
     struct.pack_into("<I", result, 128, linear)
     return bytes(result)
 
 
 def nmc_range(data):
-    if struct.unpack_from("<I", data, 52)[0] == 2:
-        # A full RGB888 normal stores all three signed components in [0,1].
-        return (2.0, 2.0, 2.0, -1.0, -1.0, -1.0)
-
-    # NMC metadata lives in the VTF 7.3+ resource table; older headers have no table at offset 68.
-    if len(data) < 80 or struct.unpack_from("<II", data, 4) < (7, 3):
-        raise ValueError("The original BC1 normal map must include Source NMC range metadata.")
-    count = struct.unpack_from("<I", data, 68)[0]
-    if 80 + 8 * count > len(data):
+    """(scale xyz, bias xyz) of a normal map. NMC metadata widens x and y and leaves z to be 1; without it, all 3 are in [0,1]."""
+    # The resource table is in VTF 7.3 and newer.
+    if struct.unpack_from("<II", data, 4) < (7, 3):
+        return FULL_NORMAL
+    if len(data) < 80 or 80 + 8 * struct.unpack_from("<I", data, 68)[0] > len(data):
         raise ValueError("Truncated VTF resource table.")
+    count = struct.unpack_from("<I", data, 68)[0]
     resources = [struct.unpack_from("<3sBI", data, 80 + 8 * i) for i in range(count)]
 
     def find(tag):
         return [offset for current, flags, offset in resources if current == tag and flags == 0]
 
     nmc = find(b"NMC")
+    if not nmc:
+        return FULL_NORMAL
     image = find(b"\x30\0\0")
     if len(nmc) != 1 or len(image) != 1 or not struct.unpack_from("<I", data, 12)[0] <= nmc[0] <= image[0] - 28:
-        raise ValueError("The original BC1 normal map must include Source NMC range metadata.")
+        raise ValueError("The NMC range of the normal map lies outside its header.")
     offset = nmc[0]
     size, *values = struct.unpack_from("<I6f", data, offset)
     if size != 24 or not all(map(math.isfinite, values)) or values[2] != 0.0 or values[5] != 1.0:
@@ -287,7 +286,7 @@ def import_refract_vmt(vmt, destination, package_name, material_name, *, parsed=
                 raise ValueError("A Refract normal map with frames takes its opacity from its own alpha.")
             normal, txan, rects = sheet_frames(normal)
         normal_dds = folder / "normal.dds"
-        normal_dds.write_bytes(refract_dds(normal, normal_map=True))
+        normal_dds.write_bytes(refract_dds(normal))
         textures = {"1": normal_dds}
         if profile.opacity is not None:
             opacity_dds = folder / "opacity.dds"

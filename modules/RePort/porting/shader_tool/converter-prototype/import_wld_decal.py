@@ -4,7 +4,7 @@ from hashlib import sha256
 import math
 from pathlib import Path
 import struct
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 import dds_header
 from material_creator import OPAQUE_PASS_FIELDS, save_project

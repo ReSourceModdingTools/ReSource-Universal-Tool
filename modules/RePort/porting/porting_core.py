@@ -228,15 +228,36 @@ def shader_module(name):
     return importlib.import_module(name)
 
 
+# The Source engine reads each of these types from below 1 folder of the game.
+SOURCE_FOLDERS = {'.vtf': 'materials', '.vmt': 'materials', '.mdl': 'models'}
+
+
 def infer_root(path):
 
     import manifest_core
+    # materials/models/a.vtf: the folder of the type counts, not one below it with the name of another type.
+    own = SOURCE_FOLDERS.get(path.suffix.casefold())
+    if folder := next((parent for parent in path.parents if own and parent.name.casefold() == own), None):
+        return folder.parent
     root = manifest_core.infer_root(path)
     if root == path.parent:
         for parent in path.parents:
             if parent.name.lower() in {'models', 'materials', 'textures'}:
                 return parent.parent
     return root
+
+
+def companion_format(path):
+    """Kind of a file that belongs to a model or shader, with the version its header states."""
+    path = Path(path)
+    kind = path.suffix.lstrip('.').upper()
+    with path.open('rb') as handle:
+        head = handle.read(8)
+    if len(head) == 8 and head[:4] in (b'IDSV', b'IDCV'):
+        return f'{kind} v{struct.unpack_from("<i", head, 4)[0]}'
+    if kind == 'VTX' and len(head) >= 4:
+        return f'{kind} v{struct.unpack_from("<i", head)[0]}'
+    return kind
 
 
 def inspect_one(path, target, dependencies=None, root=None, evidence=None, options=None):
@@ -250,8 +271,8 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
         'path': str(path),
         '_root': str(root or infer_root(path)),
         'type': path.suffix.lstrip('.').upper() or 'Unknown',
-        'source_version': 'Not stored / unknown',
-        'target_version': '—',
+        'source_version': 'Unknown',
+        'target_version': '',
         'action': 'Unsupported',
         'status': 'Unsupported',
         'note': '',
@@ -262,6 +283,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
     try:
         if ext in COMPANIONS:
             row.update(
+                part_file=True,
+                source_version=companion_format(path),
+                target_version='Part of its asset',
                 action='Companion',
                 status='Ready',
                 note='Retained with its owning asset; not packed as a separate asset.',
@@ -283,7 +307,11 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             # Automatic maps perform the full hull inspection in the per-model worker.
             mode = options.get('physics_mode', 'omit')
             info = port_models.inspect_model(
-                path, root=root or infer_root(path), physics_mode='omit' if mode == 'map' else mode
+                path,
+                root=root or infer_root(path),
+                physics_mode='omit' if mode == 'map' else mode,
+                # A port allows what the hulls themselves are off; the reader still refuses a broken hull.
+                collision_tolerance=sys.float_info.max,
             )
             row.update(
                 type='Model (MDL)',
@@ -427,6 +455,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             validate_dds(path)
             row['texture'] = info['texture']
         if ext == '.json' and not info.get('verified') and path.with_suffix('.dds').is_file():
+            if info.get('damaged'):
+                row.update(type='Texture metadata', status='Unsupported', note=info['error'])
+                return row
             row.update(
                 type='Texture metadata',
                 action='Companion',
@@ -906,6 +937,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
         variants = owner_context(row, [next(again) for _ in plan])
         rows[index] = variants[0]
         rows.extend(variants[1:])
+    textures = None
     for item in rows:
         key = item['path'].casefold()
         ext = Path(item['path']).suffix.lower()
@@ -925,6 +957,16 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             )
             # Nothing draws it: an animation model can name preview materials that its game never shipped.
             item.pop('missing_dependencies', None)
+        elif ext == '.vmt' and key not in model_material_families and item['action'] in ('Convert material', 'Convert hologram'):
+            from port_materials import missing_textures
+            if textures is None:
+                textures = {
+                    vmt_texture_route(relative_route(Path(r['path']), Path(r['_root'])))
+                    for r in rows if r['path'].casefold().endswith('.vtf')
+                }
+            if missing := missing_textures(item['path'], item['_root'], textures):
+                item.update(missing_dependencies=list(missing), _packaged_routes=missing)
+                item['note'] += ' Missing references: ' + ', '.join(missing)
     from port_dependencies import classify_material_shader_context
     rows = classify_material_shader_context(rows, evidence=evidence)
     event(emit, f'Inspected {len(rows)} files. Review the queue before starting.')
@@ -2689,7 +2731,7 @@ def run_port(rows, options, emit=None, cancel=None):
                 root = job / 'assets'
                 dest = root / source.relative_to(row['_root']).with_suffix('.dds')
                 from batch_work_cache import cached_bytes
-                from tempfile import TemporaryDirectory
+                from rut_scratch import TemporaryDirectory
 
                 info = inspect_vtf(source)
                 parts = [vtf_part_path(dest, part) for part in range(len(vtf_parts(info)))]

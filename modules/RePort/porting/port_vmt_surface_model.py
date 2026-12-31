@@ -1,7 +1,8 @@
 """Lit model VMTs as the Titanfall 2 materials that Respawn made from the same files, for the existing importer.
 
 Titanfall 1 and Titanfall 2 light a surface from the same inputs. A VMT packs them in fewer textures: the colour of
-$reflectiontint is the specular map and its alpha is the gloss map. The blocks are split and never encoded again.
+$reflectiontint is the specular map and its alpha is the gloss map. The blocks are split and never encoded again, and
+a texture that is not block compressed stays so.
 """
 
 from functools import lru_cache
@@ -17,7 +18,8 @@ HERE = Path(__file__).resolve().parent
 PROFILE = 'vmt-lit-surface'
 SHADERS = {'vertexlitgeneric', 'lightmappedgeneric'}
 ENTITY_PROXY = 'entityidlightcolor'
-BC1_SRGB, BC1, BC3_SRGB, BC4, BC5 = 72, 71, 78, 80, 83
+BC1_SRGB, BC1, BC2_SRGB, BC3_SRGB, BC4, BC5 = 72, 71, 75, 78, 80, 83
+RGBA8_SRGB, RG8, R8 = 29, 49, 61
 # What the source game's conversion binds when a VMT names no map: black specular, gloss 28 of 255, a flat normal.
 ROLES = {'0': 'albedoTexture', '1': 'normalTexture', '2': 'glossTexture', '3': 'specTexture', '4': 'emissiveTexture'}
 DEFAULTS = {
@@ -128,7 +130,7 @@ def inspect_surface(parsed):
 
 
 def _bc1_from_bc3(payload):
-    """The color blocks of BC3 as BC1. BC3 always has 4 colors; BC1 has them only when the first endpoint is larger."""
+    """The color blocks of BC3 or BC2 as BC1. They always have 4 colors; BC1 has them only when the first endpoint is larger."""
     blocks = bytearray()
     for first, second, codes in struct.iter_unpack('<8xHHI', payload):
         if first < second:
@@ -143,16 +145,32 @@ def _bc4_from_bc3(payload):
     return b''.join(payload[at : at + 8] for at in range(0, len(payload), 16))
 
 
+def _r8_from_bc2(width, height, mips, payload):
+    """The explicit 4 bit alpha of BC2 as 8 bit texels."""
+    texels, at = bytearray(), 0
+    for level in range(mips):
+        w, h = max(1, width >> level), max(1, height >> level)
+        across = (w + 3) // 4
+        for y in range(h):
+            row = at + y // 4 * across * 16 + y % 4 * 2
+            texels += bytes((payload[row + x // 4 * 16 + x % 4 // 2] >> x % 2 * 4 & 15) * 17 for x in range(w))
+        at += across * ((h + 3) // 4) * 16
+    return bytes(texels)
+
+
 def _dds(width, height, mips, dxgi, payload):
-    pitch = max(1, (width + 3) // 4) * (8 if dxgi in (BC1, BC1_SRGB, BC4) else 16)
-    header = struct.pack('<7I', 124, 0x81007 | (0x20000 if mips > 1 else 0), height, width, pitch, 0, mips)
+    if texel := {RGBA8_SRGB: 4, RG8: 2, R8: 1}.get(dxgi):
+        pitch, kind = width * texel, 0x8
+    else:
+        pitch, kind = max(1, (width + 3) // 4) * (8 if dxgi in (BC1, BC1_SRGB, BC4) else 16), 0x80000
+    header = struct.pack('<7I', 124, 0x1007 | kind | (0x20000 if mips > 1 else 0), height, width, pitch, 0, mips)
     header += bytes(44) + struct.pack('<II4s5I', 32, 4, b'DX10', 0, 0, 0, 0, 0)
     header += struct.pack('<5I', 0x1000 | (0x400008 if mips > 1 else 0), 0, 0, 0, 0)
     return b'DDS ' + header + struct.pack('<5I', dxgi, 3, 0, 1, 0) + payload
 
 
 def _image(path):
-    """(width, height, mips, DXGI format, blocks) of a block compressed VTF."""
+    """(width, height, mips, DXGI format, blocks or texels) of a VTF."""
     from import_spline_vmt import vtf_to_dds
 
     dds = vtf_to_dds(path.read_bytes())
@@ -177,21 +195,33 @@ def _maps(profile, resolve):
 
     def color(image, alpha):
         width, height, mips, dxgi, data = image
-        if dxgi == BC3_SRGB and not alpha:
+        if dxgi in (BC2_SRGB, BC3_SRGB) and not alpha:
             return _dds(width, height, mips, BC1_SRGB, _bc1_from_bc3(data))
+        if dxgi == RGBA8_SRGB and not alpha:
+            data = bytearray(data)
+            data[3::4] = b'\xff' * (len(data) // 4)
+            return _dds(width, height, mips, dxgi, bytes(data))
         return _dds(*image)
 
     slots['0'] = color(_image(resolve(profile['maps']['color'])), profile['alpha'])
     if name := profile['maps'].get('normal'):
         width, height, mips, dxgi, data = _image(resolve(name))
-        if dxgi == BC3_SRGB:
+        if dxgi in (BC2_SRGB, BC3_SRGB):
             dxgi, data = BC1_SRGB, _bc1_from_bc3(data)
+        elif dxgi == RGBA8_SRGB:  # The shader reads 2 channels and derives the 3rd.
+            pairs = bytearray(len(data) // 2)
+            pairs[::2], pairs[1::2] = data[::4], data[1::4]
+            dxgi, data = RG8, bytes(pairs)
         slots['1'] = _dds(width, height, mips, BC1 if dxgi == BC1_SRGB else dxgi, data)
     if name := profile['maps'].get('specular'):
         image = _image(resolve(name))
         width, height, mips, dxgi, data = image
         if dxgi == BC3_SRGB:
             slots['2'] = _dds(width, height, mips, BC4, _bc4_from_bc3(data))
+        elif dxgi == BC2_SRGB:
+            slots['2'] = _dds(width, height, mips, R8, _r8_from_bc2(width, height, mips, data))
+        elif dxgi == RGBA8_SRGB:
+            slots['2'] = _dds(width, height, mips, R8, data[3::4])
         else:  # A texture without alpha is read as 1.
             slots['2'] = _dds(4, 4, 1, *OPAQUE_GLOSS)
         slots['3'] = color(image, False)
@@ -215,8 +245,12 @@ def _constants(profile):
 
 @lru_cache(maxsize=None)
 def _source_shaders():
-    """The folder with the source game's lit shader sets, read once from its install. It lives as long as this process."""
+    """{shader set: its file} of the source game's lit shaders, read from its install.
+
+    Every worker of a port asks for them, so the shared work cache has 1 of them read the package.
+    """
     from porting_core import host_executable
+    from batch_work_cache import cached_bytes
     from rut_scratch import TemporaryDirectory
     import rut_paths
 
@@ -232,24 +266,37 @@ def _source_shaders():
             f'{profile["sources"][rule["shader_source"]]["label"]} is not installed. '
             'Its lit shaders are needed for this material.'
         )
-    folder = TemporaryDirectory(prefix='rut-lit-shaders-')
-    names = [f'shaderset/{guid}.rpak' for pair in rule['shaders'].values() for guid in pair]
-    done = subprocess.run(
-        [str(host_executable()), 'export', str(game / rule['shader_package']), '--no-auto-dependencies',
-         *(part for name in names for part in ('--name-exact', name)), '--out', str(Path(folder.name) / 'export')],
-        capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-    )
-    lacking = [n for n in names if not (Path(folder.name) / 'export' / n).with_suffix('.msw').is_file()]
-    if done.returncode or lacking:
-        raise ValueError('The lit shaders of the source game were not read: '
-                         + (', '.join(lacking) or done.stderr.decode(errors='replace')[-600:]))
-    return folder
+    package, program = game / rule['shader_package'], host_executable()
+    guids = sorted({guid for pair in rule['shaders'].values() for guid in pair})
+
+    def read():
+        names = [f'shaderset/{guid}.rpak' for guid in guids]
+        with TemporaryDirectory(prefix='rut-lit-shaders-') as folder:
+            done = subprocess.run(
+                [str(program), 'export', str(package), '--no-auto-dependencies',
+                 *(part for name in names for part in ('--name-exact', name)), '--out', str(Path(folder) / 'export')],
+                capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
+            files = {guid: Path(folder) / f'export/shaderset/{guid}.msw' for guid in guids}
+            lacking = [guid for guid, path in files.items() if not path.is_file()]
+            if done.returncode or lacking:
+                raise ValueError('The lit shaders of the source game were not read: '
+                                 + (', '.join(lacking) or done.stderr.decode(errors='replace')[-600:]))
+            data = [path.read_bytes() for path in files.values()]
+        return struct.pack(f'<{len(data)}Q', *map(len, data)) + b''.join(data)
+
+    made_from = [[str(path), path.stat().st_size, path.stat().st_mtime_ns] for path in (package, Path(program))]
+    packed = cached_bytes('lit-shader-sets', {'files': made_from, 'sets': guids}, read)
+    at, found = 8 * len(guids), {}
+    for guid, size in zip(guids, struct.unpack_from(f'<{len(guids)}Q', packed)):
+        found[guid] = packed[at : at + size]
+        at += size
+    return found
 
 
 def lift(source, folder, source_root, draw_family):
     """Write the VMT as a Titanfall 2 material export. Returns (JSON file, profile)."""
     import port_materials
-    import shutil
 
     source, folder = Path(source), Path(folder)
     parsed = port_materials.parse_vmt(source.read_text(encoding='utf-8-sig', errors='surrogateescape'))
@@ -260,7 +307,7 @@ def lift(source, folder, source_root, draw_family):
     name = source.stem
     sets = folder / 'shaderset'
     sets.mkdir(parents=True)
-    shutil.copyfile(Path(_source_shaders().name) / f'export/shaderset/{guid}.msw', sets / f'{guid}.msw')
+    (sets / f'{guid}.msw').write_bytes(_source_shaders()[guid])
     textures = {}
     (folder / 'texture').mkdir()
     for slot, data in images.items():

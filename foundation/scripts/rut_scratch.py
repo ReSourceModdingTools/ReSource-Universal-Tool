@@ -169,7 +169,7 @@ def replace(staged, destination, patience=30):
 
 
 def make(prefix='rut-', parent=None):
-    """A new empty folder with the rights of the folder it is in. The caller removes it.
+    """A new empty folder with the rights of the folder it is in. The caller removes it, and records it with own().
 
     tempfile.mkdtemp and tempfile.TemporaryDirectory lock theirs to the account that made them. A file keeps its rights
     when it is moved or linked, so what leaves such a folder that way stays locked for everybody else.
@@ -185,10 +185,11 @@ def make(prefix='rut-', parent=None):
 
 
 class TemporaryDirectory:
-    """tempfile.TemporaryDirectory with the rights of its parent folder: for files that are moved or linked to their place."""
+    """The scratch folder of a with block, for all scripts of RUT. Unlike tempfile.TemporaryDirectory it is recorded, so
+    a killed run leaves nothing for good, and has the rights of its parent folder, so files can be moved out of it."""
 
     def __init__(self, prefix='rut-', dir=None):
-        self.name = str(make(prefix, dir))
+        self.name = str(own(make(prefix, dir)))
 
     def __enter__(self):
         return self.name

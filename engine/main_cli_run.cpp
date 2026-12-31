@@ -787,8 +787,9 @@ Options parse(const std::vector<std::string> &args)
         throw Error("Raw export cannot be combined with model conversion");
     if (o.legacy_cli && !o.list_format_explicit && !o.list_file.empty())
         o.list_format = "txt";
-    if (o.list_format != "json" && o.list_format != "csv" && o.list_format != "txt")
-        throw Error("Output format must be json, csv or txt");
+    if (o.list_format != "json" && o.list_format != "csv" && o.list_format != "txt" &&
+        o.list_format != "guids")
+        throw Error("Output format must be json, csv, txt or guids");
     if (o.dep_format != "adjlist")
         throw Error("Dependency format must be adjlist");
     // The shared worker supplies its cooperative CPU grant to native children.
@@ -1217,7 +1218,7 @@ int run(Options o)
                    "[--raw] [--dds]\n"
                "  export ... --out NEW_DIRECTORY [--threads N] [--model-format "
                    "native|smd|cast|rmax|qc|qci|obj|stl] [--model-lod N] [--model-skin N] [--report FILE]\n"
-               "  list ... [--format json|csv] [--list FILE]\n  validate ... [--payloads] [--threads N]\n  texture "
+               "  list ... [--format json|csv|guids] [--list FILE]\n  validate ... [--payloads] [--threads N]\n  texture "
                "FILE.vtf --out NEW_FILE.dds\n  self-test\n"
                "  maps capabilities|inspect|recover|resolve [OPTIONS]\n  map-editor [MAP.rmap|MAP.map|MAP.bsp]\n"
                    "  map-import-bsp INPUT.bsp NEW_OUTPUT.rmap\n  map-bsp-inventory INPUT.bsp\n  map-recover-bsp "
@@ -1749,6 +1750,30 @@ int run(Options o)
             throw Error("DDS output failed");
         std::cout << "{\"passed\":true,\"bytes\":" << file.bytes.size()
                   << ",\"sha256\":" << json_string(sha256_hex(file.bytes)) << "}\n";
+        return 0;
+    }
+    if (o.command == "list" && o.list_format == "guids")
+    { // GUIDs and types stand in the package tables, so nothing behind the tables is unpacked for them.
+        std::vector<std::string> rows(o.inputs.size()), types;
+        for (const auto &type : o.types)
+            types.push_back(lower(type));
+        parallel_for_budgeted(
+            rows.size(), [&](std::size_t i) { return package_memory_cost(path_utf8(o.inputs[i])); },
+            available_physical_memory() / 8,
+            [&](std::size_t i) {
+                const auto path = path_utf8(o.inputs[i]);
+                const auto file = path_text(path.filename());
+                for (const auto &[guid, type] : rpak_asset_ids(path))
+                    if (o.types.empty() || std::find(types.begin(), types.end(), type) != types.end())
+                        rows[i] += type + ",0x" + hex64(guid) + ',' + file + '\n';
+            },
+            o.threads);
+        std::string text = "type,guid,file_name\n";
+        for (const auto &row : rows)
+            text += row;
+        if (!o.list_file.empty())
+            write_inventory_output(o, path_utf8(o.list_file), text);
+        std::cout << text;
         return 0;
     }
     std::vector<Package> packages;

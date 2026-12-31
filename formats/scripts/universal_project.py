@@ -171,7 +171,11 @@ def _canonical(raw):
     if not isinstance(raw, (str, Path)) or not str(raw) or '\0' in str(raw) or len(str(raw)) > 32768:
         raise ValueError('Invalid project artifact path')
     path = Path(raw).expanduser().absolute()
-    if path.is_symlink() or path.is_junction():
+    try:
+        entry = os.lstat(path)  # 1 question to the disk for both kinds of link
+    except OSError:
+        entry = None
+    if entry and (stat.S_ISLNK(entry.st_mode) or getattr(entry, 'st_reparse_tag', 0) == stat.IO_REPARSE_TAG_MOUNT_POINT):
         raise ValueError('Project artifacts must not be symbolic links or junctions')
     return path.resolve()
 
@@ -896,9 +900,7 @@ def initialize(path, name='ReSource project'):
     return project
 
 
-def _bounded_member(root, raw):
-    if not isinstance(raw, str) or not raw or '\\' in raw:
-        raw = raw.replace('\\', '/') if isinstance(raw, str) else raw
+def _checked_route(raw):
     if (
         not isinstance(raw, str)
         or not raw
@@ -907,6 +909,11 @@ def _bounded_member(root, raw):
         or any(part in ('', '.', '..') for part in raw.split('/'))
     ):
         raise ValueError('Unsafe project companion route')
+
+
+def _bounded_member(root, raw):
+    raw = raw.replace('\\', '/') if isinstance(raw, str) else raw
+    _checked_route(raw)
     result = _canonical(root.joinpath(*raw.split('/')))
     if not result.is_relative_to(root):
         raise ValueError('Project companion leaves its declared root')
@@ -986,11 +993,22 @@ def _related(path, kind=None):
             'Ptch': '.json',
             'anir': '.anir',
         }
+        # A manifest names thousands of files in few folders: each folder is resolved once.
+        folders = {}
         for entry in data['files']:
-            child = _bounded_member(root, entry['_path']).with_suffix(
-                suffixes.get(entry['_type'], Path(entry['_path']).suffix)
-            )
-            if not child.is_file():
+            route = entry['_path'].replace('\\', '/') if isinstance(entry['_path'], str) else entry['_path']
+            _checked_route(route)
+            folder, _, name = route.rpartition('/')
+            if folder not in folders:
+                folders[folder] = _bounded_member(root, folder) if folder else root
+            child = (folders[folder] / name).with_suffix(suffixes.get(entry['_type'], Path(name).suffix))
+            try:
+                found = child.lstat()
+            except (FileNotFoundError, NotADirectoryError):
+                found = None
+            if found is not None and stat.S_ISLNK(found.st_mode):
+                raise ValueError('Project artifacts must not be symbolic links or junctions')
+            if found is None or not stat.S_ISREG(found.st_mode):
                 raise FileNotFoundError('Missing manifest asset: ' + str(child))
             related.append(child)
     return related
@@ -1079,7 +1097,7 @@ def declared_companions(path):
     return _related(_canonical(path))
 
 
-def _ordered_io(function, paths):
+def ordered_io(function, paths):
     """Bound queued file work. Graph insertion and exceptions stay in input order."""
     from concurrent.futures import ThreadPoolExecutor
     from itertools import chain, islice
@@ -1115,7 +1133,7 @@ def _collect(paths, *, outputs=False, checked_outputs=None):
     queue = []
     scopes = []
     # finish_job has already canonicalized and scope-checked each explicit output.
-    roots = paths if outputs and checked_outputs is not None else _ordered_io(_canonical, paths)
+    roots = paths if outputs and checked_outputs is not None else ordered_io(_canonical, paths)
     for path in dict.fromkeys(roots):
         if path.is_file():
             queue.append(path)
@@ -1168,7 +1186,7 @@ def _collect(paths, *, outputs=False, checked_outputs=None):
         # Keep the original depth-first companion ordering. Reuse these exact
         # observations only for the current locked finish_job transaction.
         unique = list(dict.fromkeys(queue))
-        checked_outputs.update(zip(unique, _ordered_io(_inspect_artifact, unique)))
+        checked_outputs.update(zip(unique, ordered_io(_inspect_artifact, unique)))
     while queue:
         path = queue.pop()
         key = _path_id(path)
@@ -1184,7 +1202,7 @@ def _collect(paths, *, outputs=False, checked_outputs=None):
 
 def _inspected(files):
     """Hash and type files before the write transaction (short lock hold)."""
-    return dict(zip(files, _ordered_io(_inspect_artifact, files)))
+    return dict(zip(files, ordered_io(_inspect_artifact, files)))
 
 
 def _upsert(view, paths, *, producer=None, input_ids=(), checked_outputs=None):
@@ -1196,7 +1214,7 @@ def _upsert(view, paths, *, producer=None, input_ids=(), checked_outputs=None):
             return checked_outputs[path]
         return _inspect_artifact(path)
 
-    inspections = map(inspect_one, paths) if checked_outputs is not None else _ordered_io(inspect_one, paths)
+    inspections = map(inspect_one, paths) if checked_outputs is not None else ordered_io(inspect_one, paths)
     view.artifacts(_path_id(p) for p in paths)
     for path, (digest, size, identity, kind, companions) in zip(paths, inspections):
         key = _path_id(path)
@@ -1503,7 +1521,7 @@ def finish_job(path, job_id, exit_code, output_paths=(), report=None):
     if exit_code == 0:
         declared = {_canonical(p) for p in declared_outputs}
         candidates = []
-        for candidate in _ordered_io(_canonical, output_paths):
+        for candidate in ordered_io(_canonical, output_paths):
             if declared and candidate not in declared and declared.isdisjoint(candidate.parents):
                 raise ValueError('Generated artifact leaves the declared job output: ' + str(candidate))
             if candidate.exists():
@@ -1627,7 +1645,7 @@ def refresh(path, *, artifact_ids=None):
     with _graph(path, write=False) as view:
         rows = view.artifacts(_refresh_scope(view, artifact_ids))
         basis = {key: (row['path'], row.get('sha256')) for key, row in rows.items()}
-    observed = dict(zip(basis, _ordered_io(_refresh_observe, list(basis.values()))))
+    observed = dict(zip(basis, ordered_io(_refresh_observe, list(basis.values()))))
     with _graph(path, write=True) as view:
         for job in view.jobs(status='running'):
             if type(job.get('workerPid')) is int:

@@ -158,7 +158,9 @@
     if (view.items.empty())
     {
         ImGui::Dummy({0, m.space_s});
-        ImGui::TextWrapped("%s", view.inspecting ? "Inspecting..." : "Nothing queued yet.");
+        ImGui::TextWrapped("%s", view.inspecting              ? "Inspecting..."
+                                 : view.inspectError.empty() ? "Nothing queued yet."
+                                                             : "The added files were not inspected.");
     }
     if (!view.attentionList.empty())
     {

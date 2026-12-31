@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+from particle_sheet import create_sheet, held_slots  # noqa: E402
 
 FORMATS = {8: (61, 1, 1), 13: (72, 8, 4), 15: (78, 16, 4)}
 # The largest texture D3D11 may create: D3D11_REQ_RESOURCE_SIZE_IN_MEGABYTES_EXPRESSION_C_TERM.
@@ -82,25 +83,31 @@ def _atlas_sheet(data, *, layered):
             raise ValueError('Truncated atlas sequence')
         identity, loop, n, duration = struct.unpack_from('<IIIf', data, at)
         at += 16
-        if identity != sequence or loop not in (0, 1) or not 1 <= n <= 0xFFFF or duration != n or at + 68 * n > end:
-            raise ValueError('Atlas sequences require dense IDs, verified loop flags and unit-duration frames')
+        if identity != sequence or loop not in (0, 1) or not n or at + 68 * n > end:
+            raise ValueError('Atlas sequences require dense IDs, verified loop flags and at least 1 frame')
         start = len(slots)
+        layers, times = [], []
         for _ in range(n):
             timing, left, top, right, bottom, *extra = struct.unpack_from('<17f', data, at)
             at += 68
             rect = (left, top, right, bottom)
             if (
-                timing != 1
-                or any(extra)
+                any(extra)
                 or not all(math.isfinite(x) for x in rect)
                 or not (0 <= left < right <= 1 and 0 <= top < bottom <= 1)
             ):
-                raise ValueError('Atlas frame requires one finite UV rectangle and unit timing')
+                raise ValueError('Atlas frame requires one finite UV rectangle')
             if rect not in rects:
                 if len(rects) > 0xFF:
                     raise ValueError('Atlas distinct frames exceed the u8 TXAN slot index')
                 rects[rect] = len(rects)
-            slots.append(rects[rect])
+            layers.append(rects[rect])
+            times.append(timing)
+        for layer, held in zip(layers, held_slots(times, duration)):
+            slots += bytes([layer]) * held
+        n = len(slots) - start
+        if n > 0xFFFF:
+            raise ValueError('An atlas sequence needs more slots than the u16 TXAN field holds')
         rows.append((start, n, duration, 3 if loop == 0 else 2, 0))
     if at != end or any(start > 0xFFFF for start, *_ in rows):
         raise ValueError('Atlas sheet has trailing data or a sequence start beyond the u16 TXAN field')
@@ -143,14 +150,12 @@ def _atlas_sheet(data, *, layered):
 def convert_sheet(data, name='VTF'):
     """Prefer the compact native array layout; retain full atlas for irregular UVs. name: what the job log calls it.
 
-    Uniform non-unit source durations use the existing native TXAN time-scale
-    field. The independent S3 explosion sheet preserves the same 16/4/128 rows.
-    Irregular rectangles currently retain the stricter unit-timing profile.
+    The TXAN row keeps the authored length of a sequence, and a frame that is
+    shown longer than the others is repeated, as in the game's own files. The
+    independent S3 explosion sheet has the same 16/4/128 rows.
     """
-    from particle_sheet import create_sheet
-
     try:
-        dds, txan = create_sheet(data, allow_loop=True, allow_uniform_timing=True)
+        dds, txan = create_sheet(data, allow_loop=True, allow_timing=True)
         return dds, txan, ()
     except ValueError:
         return create_atlas_sheet(data)

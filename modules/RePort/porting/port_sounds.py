@@ -29,7 +29,7 @@ import re
 import shutil
 import struct
 import subprocess
-import tempfile
+import rut_scratch
 import threading
 
 HERE = Path(__file__).resolve().parent
@@ -108,7 +108,7 @@ def _native(args):
     from modules.RePort.porting.research_argv import command
     from universal_pipeline import configured_timeout
 
-    with tempfile.TemporaryDirectory() as work:
+    with rut_scratch.TemporaryDirectory() as work:
         result = subprocess.run(
             command([str(rut_paths.HOST), *map(str, args)], Path(work) / 'request.argv.json'),
             stdin=subprocess.DEVNULL,
@@ -123,8 +123,8 @@ def _native(args):
     return result.stdout
 
 
-def _inventory(files, *filters):
-    text = _native(['list', *files, *filters, '--format', 'csv']).decode('utf-8-sig')
+def _inventory(files, *filters, form='csv'):
+    text = _native(['list', *files, *filters, '--format', form]).decode('utf-8-sig')
     return list(csv.DictReader(text.splitlines()))
 
 
@@ -184,7 +184,7 @@ def names_said(folders, packages, wanted):
     if packages:
         holders = {row['file_name'] for row in _inventory(packages) if row['type'] in ('aseq', 'stgs')}
         packages = _different(p for p in packages if p.name in holders)
-        with tempfile.TemporaryDirectory(prefix='names-said-', dir=rut_paths.WORKSPACE) as work:
+        with rut_scratch.TemporaryDirectory(prefix='names-said-', dir=rut_paths.WORKSPACE) as work:
             unpack(packages, work)
             for package in packages:
                 found |= wanted.intersection(map(event_key, ended_texts(unpacked(package, work), min(map(len, wanted)))))
@@ -253,7 +253,7 @@ def stock_packages(install):
 
 
 def stock_guids(install):
-    """GUIDs of the animations and settings of the game. Read once, also when several threads ask at the same time."""
+    """GUIDs of the animations and settings of the game, from the package tables. Read once, also when several threads ask at the same time."""
     with READING:
         return _stock_guids(install)
 
@@ -261,7 +261,7 @@ def stock_guids(install):
 @lru_cache(maxsize=None)
 def _stock_guids(install):
     packages = stock_packages(install)
-    return {row['guid'] for row in _inventory(packages, '--type', 'aseq,stgs')} if packages else set()
+    return {row['guid'] for row in _inventory(packages, '--type', 'aseq,stgs', form='guids')} if packages else set()
 
 
 @lru_cache(maxsize=None)
@@ -269,7 +269,7 @@ def _layouts(package):
     """{GUID: layout} of the settings layouts in a package."""
     if not any(row['type'] == 'stlt' for row in _inventory([package])):
         return {}
-    with tempfile.TemporaryDirectory() as work:
+    with rut_scratch.TemporaryDirectory() as work:
         _native(['export', package, '--type', 'stlt', '--no-auto-dependencies', '--out', work])
         found = [json.loads(p.read_text(encoding='utf-8')) for p in Path(work).rglob('*.structured.json')]
     return {int(row['guid'], 16): row['data'] for row in found if row.get('asset_type') == 'stlt'}
@@ -549,7 +549,7 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
 
     ahead = ahead or Ahead()
     report = dict(schema='resource-port-sounds-v1', status='complete', requested=0, exported=[], unresolved=[])
-    with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor() as early:
+    with rut_scratch.TemporaryDirectory() as temp, ThreadPoolExecutor() as early:
         temp = Path(temp)
         extracted, packed_models, settings_packs = package_content(packages, temp / 'flat')
         rows, walks, typed = [], False, set()  # rows: (GUID, row, room, name) of the sound events in the sequences

@@ -309,21 +309,10 @@ def _dds_identity(digest, size):
     return _identity('dds', {'complete_dds_sha256': digest, 'bytes': size, 'texture_options': {}})
 
 
-def shared_dds_of(root, path):
-    """The shared texture of this cache that a staged file is a link to, for stage_shared_dds, or None. Its route holds the digest."""
-    path = Path(path)
-    if path.suffix.lower() != '.dds':
-        return None
-    size = path.stat().st_size
-    owned = Path(root) / 'dds' / (_dds_identity(path.stem, size)[1] + '.bin')
-    return {'sha256': path.stem, 'bytes': size} if owned.is_file() and os.path.samefile(owned, path) else None
-
-
-def restage_shared_dds(root, planned, target):
-    """Give a stored project its shared texture back. An error when the cache no longer has it."""
-    owned = Path(root) / 'dds' / (_dds_identity(planned['sha256'], planned['bytes'])[1] + '.bin')
-    stage_shared_dds({**planned, 'owned': owned}, target)
-    os.utime(owned.with_suffix('.json'))  # used now: cleanup removes what went unused the longest first
+def held_dds(root, digest, size):
+    """The shared file of a cache that has this content, as stage_shared_dds() takes it, or None."""
+    owned = Path(root) / 'dds' / (_dds_identity(digest, size)[1] + '.bin')
+    return {'owned': owned, 'sha256': digest, 'bytes': size} if owned.is_file() else None
 
 
 def shared_dds(source):

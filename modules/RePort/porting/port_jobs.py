@@ -8,7 +8,7 @@ import shutil
 import time
 from zipfile import ZipFile, BadZipFile
 
-from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, restage_shared_dds, shared_dds_of
+from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, held_dds, stage_shared_dds
 from material_creator import publish_project
 from rut_scratch import TemporaryDirectory, remove, replace
 
@@ -176,14 +176,17 @@ def rebase(raw, old, new):
 
 
 def _store(cache, job, result, temporary):
-    """Pack a finished project. The cache holds its shared textures already, so only their names go in."""
-    files = {path.relative_to(job).as_posix(): path for path in job.rglob('*')}
-    shared = {name: planned for name, path in files.items() if (planned := shared_dds_of(cache, path))}
+    """Keep a finished job. What the shared files of the cache hold already is named, not kept a 2nd time."""
+    shared = {}
     with ZipFile(temporary, 'w') as archive:
-        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result, shared=shared)))
-        for name, path in files.items():
-            if name not in shared:
+        for path in job.rglob('*'):
+            name = path.relative_to(job).as_posix()
+            size = path.stat().st_size
+            if path.is_file() and path.suffix.lower() == '.dds' and held_dds(cache, digest := _sha(path), size):
+                shared[name] = dict(sha256=digest, bytes=size)
+            else:
                 archive.write(path, name)
+        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result, shared=shared)))
     return _sha(temporary)
 
 
@@ -221,12 +224,14 @@ def project(cache, key, job, produce, pool=None):
                                     out.write(rebase(src.read(), old, str(job)))
                                 else:
                                     shutil.copyfileobj(src, out)
-                        for name, planned in info['shared'].items():
+                        for name, held in info.get('shared', {}).items():
                             dest = stage / name
-                            if not dest.resolve().is_relative_to(stage_root):
-                                raise ValueError('Unsafe cached project path')
+                            planned = held_dds(cache, held['sha256'], held['bytes'])
+                            if not planned or not dest.resolve().is_relative_to(stage_root):
+                                raise ValueError('A shared file of the cached project is gone')
                             dest.parent.mkdir(parents=True, exist_ok=True)
-                            restage_shared_dds(cache, planned, dest)
+                            stage_shared_dds(planned, dest)
+                            os.utime(planned['owned'].with_suffix('.json'))  # used now: cleanup removes what went unused the longest first
                         result = json.loads(rebase(json.dumps(info['result']).encode(), old, str(job)))
                 except (BadZipFile, KeyError, ValueError, TypeError, FileNotFoundError):
                     if stage.exists():

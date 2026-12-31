@@ -18,6 +18,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [
     str(Path(__file__).resolve().parent),
+    str(ROOT / 'foundation/scripts'),
     str(ROOT / 'modules/ReMDL/scripts'),
     str(ROOT / 'modules/RePort/porting'),
 ]

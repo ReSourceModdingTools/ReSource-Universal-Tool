@@ -8,9 +8,10 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+from rut_scratch import TemporaryDirectory  # noqa: E402
 from disassemble_material_shaders import disassemble
 from inspect_msw import inspect
 from windows_shader_compiler import compile_hlsl

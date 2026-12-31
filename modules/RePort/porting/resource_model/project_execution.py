@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import struct
 import math
-import tempfile
+import rut_scratch
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 from .bundle import convert_bundle, asset_path, sequence_paths, resolve_material_map
@@ -149,7 +149,7 @@ def _admit_reuse(identity, entry, plan, names, options):
         raise ProjectError('Reuse job output hashes differ from the complete project receipt')
     # Structural validation is mandatory even if every content hash matches.
     # It includes rig/sequence GUID links, sequence counts and native byte bounds.
-    with tempfile.TemporaryDirectory(prefix='original-rig-reuse-') as td:
+    with rut_scratch.TemporaryDirectory(prefix='original-rig-reuse-') as td:
         root = Path(td)
         for name, raw in converted.items():
             asset_path(name)

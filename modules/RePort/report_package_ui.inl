@@ -10,7 +10,7 @@ struct PortItem
     std::vector<int> related;
     ui::Icon icon = ui::Icon::File;
     ui::ThumbKey thumb = 0, textureThumb = 0;
-    bool ready = false, converted = false, unsupported = false, selected = false, research = false;
+    bool ready = false, converted = false, unsupported = false, selected = false, shown = true, research = false;
     bool attention() const { return !ready || !missing.empty(); }
 };
 enum PortCommand : int
@@ -50,6 +50,7 @@ struct PortView
     std::string summary = "Add files or a folder to begin";
     size_t awaiting = 0;
     bool inspecting = false, valid = false, dependencyBlocked = false;
+    std::string inspectError; // why the last inspection gave no rows; the added files are still in the selection
     // ui3 view cache: rebuilt only when rows, filter, mode or converted paths change.
     std::vector<PortItem> items;
     std::vector<int> attentionList, readyList;
@@ -166,12 +167,15 @@ void port_rebuild_lists(PortView &view)
     view.readyList.clear();
     for (size_t i = 0; i < view.items.size(); ++i)
     {
-        const auto &item = view.items[i];
+        auto &item = view.items[i];
         const bool attention = item.attention();
-        if (view.filterMode == 1 && !attention)
+        item.shown = (view.filterMode != 1 || attention) &&
+                     (queue_icontains(item.title, view.filter) || queue_icontains(item.subtitle, view.filter));
+        if (!item.shown)
+        {
+            item.selected = view.selected[item.key] = false; // Remove acts only on rows that can be seen
             continue;
-        if (!queue_icontains(item.title, view.filter) && !queue_icontains(item.subtitle, view.filter))
-            continue;
+        }
         (attention ? view.attentionList : view.readyList).push_back(int(i));
     }
     view.focus = -1;
@@ -237,6 +241,8 @@ void port_rebuild(PortView &view, State &s)
                     : item.icon == ui::Icon::Sequence || item.icon == ui::Icon::Graph ? 3
                     : item.icon == ui::Icon::ReIgnite                                   ? 4
                                                                                         : 5;
+        if (row.HasMember("part_file") && row["part_file"].IsBool() && row["part_file"].GetBool())
+            item.kind = 5; // Counted and named as a file, not as 1 more model
         std::error_code ec;
         const auto itemPath = path_utf8(item.path);
         const bool regular = !item.path.empty() && fs::is_regular_file(itemPath, ec);
@@ -537,6 +543,7 @@ void porting_ui(State &s)
         view.start = false;
         view.selected.clear();
         view.dependencyBlocked = false;
+        view.inspectError.clear();
         view.dependencies.SetArray();
         ++view.rowsRevision;
         if (!hasSources())
@@ -592,6 +599,10 @@ void porting_ui(State &s)
             }
             view.summary = view.valid ? "Review the queue, then press Port."
                                       : "Inspection stopped. Review the log and resolve its notes.";
+            if (!view.valid)
+                view.inspectError = parsed && result.HasMember("error") ? porting_cell(result, "error")
+                                    : "The inspection ended early with exit code " + std::to_string(s.result.load()) +
+                                          ". The log has its last lines.";
         }
         else
         {
@@ -716,12 +727,18 @@ void porting_ui(State &s)
                str(row, "status") == "Missing dependencies" || str(row, "status") == "Needs dependency";
     };
     auto removeRows = [&](bool dependencyOnly) {
+        const auto rows = view.rows.GetArray();
+        const auto leaves = [&](const auto &row) {
+            return dependencyOnly ? missing(row) : view.selected[rowKey(row)];
+        };
+        if (std::none_of(rows.begin(), rows.end(), leaves))
+            return;
         auto d = parseSelection();
         auto &allocator = d.GetAllocator();
         V files(rapidjson::kArrayType), assets(rapidjson::kArrayType);
-        for (auto &row : view.rows.GetArray())
+        for (auto &row : rows)
         {
-            if (dependencyOnly ? missing(row) : view.selected[rowKey(row)])
+            if (leaves(row))
                 continue;
             if (row.HasMember("_asset") && row["_asset"].IsObject())
             {
@@ -748,6 +765,7 @@ void porting_ui(State &s)
         view.selected.clear();
         view.valid = false;
         view.dependencyBlocked = false;
+        view.inspectError.clear();
         view.summary = "Choose files, a folder, or send an asset from ReSource ReSearch.";
         ++view.rowsRevision;
     };
@@ -804,6 +822,8 @@ void porting_ui(State &s)
     };
     auto cancelPort = [&]() {
         cancel_jobs(s, PortingPage);
+        if (view.inspecting)
+            view.inspectError = "The inspection was cancelled. The added files are still in the queue.";
         view.awaiting = 0;
         view.inspecting = false;
         view.valid = false;
@@ -852,7 +872,7 @@ void porting_ui(State &s)
             break;
         case PortSelectAll:
             for (auto &item : view.items)
-                setSelected(item, true);
+                setSelected(item, item.shown);
             break;
         case PortSelectNone:
             for (auto &item : view.items)
@@ -860,11 +880,11 @@ void porting_ui(State &s)
             break;
         case PortSelectInvert:
             for (auto &item : view.items)
-                setSelected(item, !item.selected);
+                setSelected(item, item.shown && !item.selected);
             break;
         case PortSelectAttention:
             for (auto &item : view.items)
-                setSelected(item, item.attention());
+                setSelected(item, item.shown && item.attention());
             break;
         case PortStart:
             startPort();
@@ -967,6 +987,7 @@ void porting_ui(State &s)
         }
         ui::tutorial::on_exit([rows, dependencies, converted, selection = selectionText, selected = view.selected,
                                detail = view.detail, summary = view.summary, valid = view.valid,
+                               inspectError = view.inspectError,
                                blocked = view.dependencyBlocked, filter = std::string(view.filter),
                                mode = view.filterMode, focusKey = view.focusKey, waiting = view.awaiting != 0] {
             auto &s = state();
@@ -979,6 +1000,7 @@ void porting_ui(State &s)
             view.detail = detail;
             view.summary = summary;
             view.valid = valid;
+            view.inspectError = inspectError;
             view.dependencyBlocked = blocked;
             std::snprintf(view.filter, sizeof view.filter, "%s", filter.c_str());
             view.filterMode = mode;

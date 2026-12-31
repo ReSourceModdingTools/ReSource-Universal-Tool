@@ -615,6 +615,12 @@ void adopt_document(std::vector<EfctDefinition> defs, bool append, const fs::pat
     ++s.revision;
     schedule_compile();
 }
+// A new attempt starts without the error of the last one; the same error again is reported again.
+void forget_error()
+{
+    ui().error.clear();
+    ui().seenError.clear();
+}
 void guard_discard(std::function<void()> action)
 {
     auto &s = ui();
@@ -1466,6 +1472,7 @@ void open_json_file(const fs::path &path)
 {
     guard_discard([path] {
         auto &s = ui();
+        forget_error();
         try
         {
             adopt_document(ee::from_pack_json(read(path)), false, path, 1);

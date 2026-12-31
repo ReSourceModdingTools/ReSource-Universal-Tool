@@ -1241,6 +1241,7 @@ void open_sheet(const State &st)
     {
         const auto ref = s.efctAssets[std::size_t(s.assetPick)];
         s.dock.clear();
+        forget_error();
         if (s.assetAppend && !s.docs.empty())
             open_asset(set, ref.package, ref.asset, true);
         else

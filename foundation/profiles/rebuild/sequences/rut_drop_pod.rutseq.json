@@ -84,7 +84,6 @@
    "id": "rider_a",
    "name": "Grunt A",
    "classname": "npc_soldier",
-   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
    "aisettings": "npc_soldier",
    "origin": [
     0,
@@ -97,9 +96,6 @@
     0
    ],
    "sequence_folders": [
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
     "animseq/humans/pete_r2/pete_scripted_r1/"
    ],
    "parent": "pod",
@@ -120,7 +116,6 @@
    "id": "rider_b",
    "name": "Grunt B",
    "classname": "npc_soldier",
-   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
    "aisettings": "npc_soldier",
    "origin": [
     0,
@@ -133,9 +128,6 @@
     0
    ],
    "sequence_folders": [
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
     "animseq/humans/pete_r2/pete_scripted_r1/"
    ],
    "parent": "pod",
@@ -156,7 +148,6 @@
    "id": "rider_c",
    "name": "Grunt C",
    "classname": "npc_soldier",
-   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
    "aisettings": "npc_soldier",
    "origin": [
     0,
@@ -169,9 +160,6 @@
     0
    ],
    "sequence_folders": [
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
     "animseq/humans/pete_r2/pete_scripted_r1/"
    ],
    "parent": "pod",
@@ -192,7 +180,6 @@
    "id": "rider_d",
    "name": "Grunt D",
    "classname": "npc_soldier",
-   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
    "aisettings": "npc_soldier",
    "origin": [
     0,
@@ -205,9 +192,6 @@
     0
    ],
    "sequence_folders": [
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
     "animseq/humans/pete_r2/pete_scripted_r1/"
    ],
    "parent": "pod",

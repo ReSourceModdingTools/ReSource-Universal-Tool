@@ -84,7 +84,6 @@
    "id": "rider_left_a",
    "name": "Grunt left a",
    "classname": "npc_soldier",
-   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
    "aisettings": "npc_soldier",
    "origin": [
     -2563.7,
@@ -97,9 +96,6 @@
     0
    ],
    "sequence_folders": [
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
     "animseq/humans/pete_r2/pete_scripted_r1/"
    ],
    "parent": "ship",
@@ -153,7 +149,6 @@
    "id": "rider_right_a",
    "name": "Grunt right a",
    "classname": "npc_soldier",
-   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
    "aisettings": "npc_soldier",
    "origin": [
     -2563.7,
@@ -166,9 +161,6 @@
     0
    ],
    "sequence_folders": [
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
     "animseq/humans/pete_r2/pete_scripted_r1/"
    ],
    "parent": "ship",
@@ -222,7 +214,6 @@
    "id": "rider_left_c",
    "name": "Grunt left c",
    "classname": "npc_soldier",
-   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
    "aisettings": "npc_soldier",
    "origin": [
     -2623.7,
@@ -235,9 +226,6 @@
     0
    ],
    "sequence_folders": [
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
     "animseq/humans/pete_r2/pete_scripted_r1/"
    ],
    "parent": "ship",
@@ -291,7 +279,6 @@
    "id": "rider_right_c",
    "name": "Grunt right c",
    "classname": "npc_soldier",
-   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
    "aisettings": "npc_soldier",
    "origin": [
     -2623.7,
@@ -304,9 +291,6 @@
     0
    ],
    "sequence_folders": [
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
-    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
     "animseq/humans/pete_r2/pete_scripted_r1/"
    ],
    "parent": "ship",

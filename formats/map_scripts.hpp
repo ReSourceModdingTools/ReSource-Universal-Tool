@@ -201,6 +201,12 @@ struct SceneScript
     std::optional<DeployNode> repeat; // a scene with a loop whose export takes a driver
 };
 std::optional<SceneScript> scene_script(const MapScript &);
+// Starts the name an export writes for a model that is looked up when the map is built (ROLE in
+// modules/ReDirect/scripts/universal_redirect_managed.py).
+inline constexpr std::string_view scene_role_prefix = "role/";
+// The document with the current export of every scene that holds an unedited earlier one; nothing when none does.
+std::optional<Document> with_current_exports(const Document &,
+                                             std::vector<std::pair<ObjectId, std::string>> *warnings = nullptr);
 // The arrival at entity `e`; empty when nothing that repeats arrives there.
 std::optional<DeployNode> deploy_node(const Document &, const Entity &e);
 // Ways to start an arrival: value and name.

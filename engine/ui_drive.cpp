@@ -1944,7 +1944,7 @@ void tell_threads(Value &to, Json &json)
     CloseHandle(all);
     Value by(rapidjson::kObjectType);
     for (const auto &[what, n] : groups)
-        put(by, what.c_str(), Value(n), json);
+        by.AddMember(Value(what.c_str(), json.GetAllocator()), Value(n), json.GetAllocator()); // put() keeps only the pointer
     put(to, "threads", Value(count), json);
     put(to, "threads_by_code", std::move(by), json);
 }

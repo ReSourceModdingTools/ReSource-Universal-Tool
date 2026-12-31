@@ -1529,6 +1529,31 @@ void test_ui_thumbnails(const char *png_path)
                          decoded[i].image.height == alone[i].height && decoded[i].image.rgba == alone[i].rgba,
                      "planes decoded together differ from planes decoded 1 by 1");
         }
+        // Threads that decode at the same time share 1 graphics device and still each get their own picture.
+        std::atomic<unsigned> wrong{0};
+        const auto before = std::chrono::steady_clock::now();
+        {
+            std::vector<std::jthread> threads;
+            for (unsigned t = 0; t < 8; ++t)
+                threads.emplace_back([&, t] {
+                    try
+                    {
+                        const TextureDecodeSession session;
+                        for (std::size_t i = t; i < planes.size() * 8; ++i)
+                            if (decode_texture_plane(planes[i % planes.size()]).rgba != alone[i % planes.size()].rgba)
+                                ++wrong;
+                    }
+                    catch (const std::exception &)
+                    {
+                        ++wrong;
+                    }
+                });
+        }
+        need(!wrong, "planes decoded by several threads at once differ from planes decoded 1 by 1");
+        std::printf("8 threads decoded %zu planes in %lld ms\n", planes.size() * 64,
+                    static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::steady_clock::now() - before)
+                                               .count()));
     }
     cleanup.tmp = new_scratch_folder("rut-uthumb-selftest");
     const std::filesystem::path tmp = cleanup.tmp / "thumbnail.png";

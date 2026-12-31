@@ -850,6 +850,13 @@ void build_dock(ImGuiID id, ImVec2 size, const Preset &p)
         if (pl.arrangement == Arrangement::Docked)
             used[std::size_t(pl.slot)] = true;
     }
+    // Panels that share a dock show 1 of them. A new dock would show the last one added, so the ones in front now are
+    // put back in front.
+    std::array<ImGuiID, panel_count> front{};
+    for (int i = 0; i < panel_count; ++i)
+        if (const auto *w = ImGui::FindWindowByName(panel_table[i].window);
+            w && w->DockNode && w->DockNode->SelectedTabId == w->TabId)
+            front[std::size_t(i)] = w->TabId;
     ImGui::DockBuilderRemoveNode(id);
     ImGui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(id, ImVec2{std::max(size.x, 64.f), std::max(size.y, 64.f)});
@@ -913,7 +920,11 @@ void build_dock(ImGuiID id, ImVec2 size, const Preset &p)
     {
         const auto &pl = p.panels[std::size_t(i)];
         if (pl.arrangement == Arrangement::Docked && node[std::size_t(pl.slot)])
+        {
             ImGui::DockBuilderDockWindow(panel_table[i].window, node[std::size_t(pl.slot)]);
+            if (auto *n = ImGui::DockBuilderGetNode(node[std::size_t(pl.slot)]); n && !n->SelectedTabId)
+                n->SelectedTabId = front[std::size_t(i)];
+        }
     }
     ImGui::DockBuilderFinish(id);
 }

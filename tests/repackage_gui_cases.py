@@ -206,14 +206,14 @@ def an_unsaved_list_is_asked_about(desk):
     desk.drive(
         drop(files[:1]), READY, save_as(other), {'keys': 'Ctrl+N'}, {'wait': {'gone': '1 asset, '}},
         drop(files[1:]), READY, {'wait': {'text': '2 assets, '}},
-        {'keys': 'Ctrl+N'}, {'answer': {'button': 'Cancel', **ask}}, {'expect': {'text': '2 assets, '}},
+        {'keys': 'Ctrl+N'}, {'answer': {'button': 'Keep editing', **ask}}, {'expect': {'text': '2 assets, '}},
         {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(other)}},
-        {'answer': {'button': 'Cancel', **ask}}, {'expect': {'text': '2 assets, '}},
-        {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(other)}}, {'answer': {'button': 'Yes', **ask}},
+        {'answer': {'button': 'Keep editing', **ask}}, {'expect': {'text': '2 assets, '}},
+        {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(other)}}, {'answer': {'button': 'Save', **ask}},
         {'answer': {'path': slashed(kept)}}, {'wait': {'file': slashed(kept)}}, {'wait': {'gone': '2 assets, '}}, READY,
         {'wait': {'text': '1 asset, '}},
         drop(files[1:2]), READY, {'wait': {'text': '2 assets, '}},
-        menu('Package', 'New list'), {'answer': {'button': 'No', **ask}}, {'wait': {'gone': '2 assets, '}},
+        menu('Package', 'New list'), {'answer': {'button': 'Discard', **ask}}, {'wait': {'gone': '2 assets, '}},
     )  # fmt: skip
     assert len(saved(kept)['files']) == 2 and len(saved(other)['files']) == 1
 

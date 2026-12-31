@@ -1,5 +1,6 @@
 // Original UI control/scope regression checks; no renderer or game needed.
 #include "modules/ReBuild/map_geometry_transform_ui.hpp"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "formats/map_project_io.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -24,6 +25,56 @@ std::string snapshot(const Editor &editor)
     std::string text, error;
     need(serialize_project(editor.document(), text, error), error);
     return text;
+}
+// The wheel steps the number under the mouse, except while another item is held. A row that lets other items overlap it
+// keeps them hovered while it is held, and an edit reported for them then stops the program.
+void test_number_field_wheel()
+{
+    auto &io = ImGui::GetIO();
+    float value = 0;
+    ImVec2 row, field;
+    auto frame = [&] {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({400, 300});
+        ImGui::Begin("Number field fixture");
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("row", {200, 40});
+        row = ImGui::GetItemRectMin() + ImVec2{5, 5};
+        const bool held = ImGui::IsItemActive();
+        ImGui::SetNextItemWidth(200);
+        number_fields::drag("##number", ImGuiDataType_Float, &value, 1, nullptr, nullptr, "%.0f", 0, 1);
+        field = ImGui::GetItemRectMin() + ImVec2{5, 5};
+        ImGui::End();
+        ImGui::Render();
+        return held;
+    };
+    auto rest = [&](ImVec2 at) {
+        io.AddMousePosEvent(at.x, at.y);
+        frame();
+        return frame();
+    };
+    auto turn = [&] {
+        io.AddMouseWheelEvent(0, 1);
+        frame();
+        frame();
+    };
+    frame();
+    rest(field);
+    turn();
+    need(value == 1, "The wheel did not step the number under the mouse");
+    rest(row);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    frame();
+    need(rest(field), "Number field fixture: the row is not held");
+    turn();
+    need(value == 1, "The wheel changed a number while another item was held");
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    frame();
+    turn();
+    need(value == 2, "The wheel did not step the number after the other item was let go");
+    io.AddMousePosEvent(-10000, -10000);
+    frame();
 }
 }
 void test_map_geometry_transform_ui()
@@ -169,5 +220,6 @@ void test_map_geometry_transform_ui()
         frame(160, 160);
         frame(900, 1200);
     }
+    test_number_field_wheel();
 }
 }

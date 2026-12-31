@@ -435,6 +435,7 @@ void studio_open_path(State &s, StudioPageUi &v, const V &actions, const std::st
                       const char *preferred = nullptr);
 void studio_tool_layout(State &s);
 void studio_capture_open(State &s);
+void studio_remove_scratch();
 bool studio_capture_loading(const State &s);
 bool studio_confirm_close_qcs(HWND owner);
 bool manifest_page(int page);

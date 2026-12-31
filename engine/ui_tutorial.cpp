@@ -2309,6 +2309,10 @@ PaneAction draw_pane(const Spot &spot, ImGuiWindow *&paneWindow)
             avoidBox = spot.holes.front();
             if (spot.target->inPopup)
                 avoidBox.Add(spot.target->popup);
+            // The menu or list the target has opened belongs to it: the step is about its entries.
+            for (const auto &popup : spot.popups)
+                if (popup.Overlaps(spot.holes.front()))
+                    avoidBox.Add(popup);
             avoid = &avoidBox;
         }
         std::vector<ImRect> soft(spot.holes.begin() + (spot.target ? 1 : 0), spot.holes.end());

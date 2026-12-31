@@ -391,7 +391,10 @@ static partial class StudioCompiler
             or ArgumentException or OverflowException or NotSupportedException or InvalidOperationException
             or InsufficientExecutionStackException or System.Text.Json.JsonException)
         {
-            Console.Error.WriteLine($"ReMDL: {error.Message}");
+            // The readers calculate with overflow checks, so an overflow is a number of the input file.
+            Console.Error.WriteLine("ReMDL: " + (error is OverflowException
+                ? "A count or an offset in the input file is out of range. The file is damaged."
+                : error.Message));
             return 1;
         }
         catch (Exception error) when (error is not OutOfMemoryException)

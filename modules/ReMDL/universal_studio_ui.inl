@@ -531,14 +531,35 @@ struct StudioRefEntry
 /* Transient studio build folder; removed once no preview, rig or sequence list still reads from it. */
 struct StudioScratch
 {
-    fs::path dir;
+    const fs::path dir;
+    explicit StudioScratch(fs::path folder) : dir(std::move(folder))
+    {
+        std::scoped_lock lock(guard);
+        live.insert(dir);
+    }
+    StudioScratch(const StudioScratch &) = delete;
+    StudioScratch &operator=(const StudioScratch &) = delete;
     ~StudioScratch()
     {
-        std::error_code ec;
-        if (!dir.empty())
-            fs::remove_all(dir, ec);
+        std::scoped_lock lock(guard);
+        remove(dir);
+        live.erase(dir);
     }
+    static void remove(const fs::path &folder)
+    {
+        std::error_code ec;
+        fs::remove_all(folder, ec);
+    }
+    static inline std::mutex guard;
+    static inline std::set<fs::path> live;
 };
+// RUT ends without running destructors, so the folders of the previews that are still open are removed here.
+void studio_remove_scratch()
+{
+    std::scoped_lock lock(StudioScratch::guard);
+    for (const auto &folder : StudioScratch::live)
+        StudioScratch::remove(folder);
+}
 /* A sequence the viewport can play: an RSEQ on disk, decoded against its own source rig. */
 struct StudioSequence
 {
@@ -1289,13 +1310,12 @@ StudioPreviewLoad studio_source_preview(const std::string &source, const std::st
     // A private output root prevents previewing from changing the user's build products.
     // Model and sequence loads run on separate workers; the serial keeps two loads in one tick apart.
     static std::atomic<unsigned> serial{0};
-    auto scratch = std::make_shared<StudioScratch>();
     const auto folder = fs::temp_directory_path() /
                         ("rut-remdl-" + std::to_string(GetCurrentProcessId()) + "-" +
                          std::to_string(GetTickCount64()) + "-" + std::to_string(serial.fetch_add(1)));
     if (!fs::create_directory(folder))
         throw Error("Could not reserve a preview folder.");
-    scratch->dir = folder;
+    const auto scratch = std::make_shared<StudioScratch>(folder);
     std::vector<std::string> args{"studio", "preview-source"};
     if (animation)
         args.push_back("--animation");
@@ -1465,6 +1485,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
     // The input resolves against the working folder; it is re-resolved only when either string changes.
     static const std::string none;
     static std::string resolvedInput, resolvedWorking, resolved;
+    static double resolvedAt = 0;
     const std::string *candidate = nullptr;
     if (!v.outputModel.empty())
         candidate = &v.outputModel;
@@ -1473,6 +1494,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
         const std::string &working = v.working ? *v.working : none;
         if (resolved.empty() || resolvedInput != *v.input || resolvedWorking != working)
         {
+            resolvedAt = ImGui::GetTime();
             resolvedInput = *v.input;
             resolvedWorking = working;
             resolved = studio_source_path(s, *v.input);
@@ -1496,7 +1518,9 @@ void studio_update_preview(State &s, StudioPageUi &v)
     }
     if (*candidate != v.previewPath && !v.pending.valid())
     {
-        if (studio_source_model(*candidate) && ImGui::IsAnyItemActive())
+        // A path that is still being typed is not built at every letter; half a second without a change ends the wait,
+        // also when the caret stays in this field or goes on to the next one.
+        if (studio_source_model(*candidate) && ImGui::IsAnyItemActive() && ImGui::GetTime() - resolvedAt < .5)
             return;
         v.previewPath = *candidate;
         std::error_code ec;
@@ -2352,6 +2376,11 @@ void studio_summary_bar(StudioPageUi &v, float height)
     sui::icon(sui::Icon::Log, t.dim);
     ImGui::SameLine(0, m.space_s);
     ImGui::AlignTextToFramePadding();
+    const char *logLabel = v.logDock ? "Hide log" : "Show log";
+    const float w = (v.lastOutput.empty() || !v.jobs.empty()
+                         ? 0
+                         : ImGui::CalcTextSize("Open output").x + ImGui::GetFontSize() * .7f + m.space_xs + m.space_l) +
+                    ImGui::CalcTextSize(logLabel).x + ImGui::GetFontSize() * .7f + m.space_xs;
     char text[96];
     if (!v.jobs.empty())
     {
@@ -2365,9 +2394,16 @@ void studio_summary_bar(StudioPageUi &v, float height)
     }
     else
     {
-        ImGui::PushStyleColor(ImGuiCol_Text, v.outcome == StudioOutcome::failed ? t.err : t.text);
-        ImGui::TextUnformatted(v.summary.c_str());
-        ImGui::PopStyleColor();
+        // The text ends where the time, the warnings and the links begin; the tip has all of it.
+        float after = w + m.space_m * 2 + ImGui::CalcTextSize("0000.0 s").x;
+        if (v.warnings > 0)
+            after += m.space_m * 3 + ImGui::CalcTextSize("0000 warnings").x;
+        const ImVec2 full = ImGui::CalcTextSize(v.summary.c_str());
+        const float width = std::clamp(ImGui::GetContentRegionAvail().x - after, 1.f, std::max(1.f, full.x));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        sui::text_fit(ImGui::GetWindowDrawList(), {at.x, at.y + ImGui::GetStyle().FramePadding.y}, at.x + width,
+                      ImGui::GetColorU32(v.outcome == StudioOutcome::failed ? t.err : t.text), v.summary.c_str());
+        ImGui::Dummy({width, ImGui::GetFrameHeight()});
         ImGui::SetItemTooltip("%s", v.summary.c_str());
         if (v.warnings > 0)
         {
@@ -2385,11 +2421,6 @@ void studio_summary_bar(StudioPageUi &v, float height)
         ImGui::TextUnformatted(text);
         ImGui::PopStyleColor();
     }
-    const char *logLabel = v.logDock ? "Hide log" : "Show log";
-    const float w = (v.lastOutput.empty() || !v.jobs.empty()
-                         ? 0
-                         : ImGui::CalcTextSize("Open output").x + ImGui::GetFontSize() * .7f + m.space_xs + m.space_l) +
-                    ImGui::CalcTextSize(logLabel).x + ImGui::GetFontSize() * .7f + m.space_xs;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + m.space_m, ImGui::GetWindowContentRegionMax().x - w));
     if (!v.lastOutput.empty() && v.jobs.empty())
     {
@@ -2951,7 +2982,11 @@ void studio_tutorial_prepare(State &s, StudioPageUi &v, const std::string &reque
         else if (name == "axes")
             v.axes = on, view = true;
         else if (name == "bones")
+        {
             v.bones = on, view = true;
+            if (!on)
+                v.inspect = 0; // Bone inspect draws the bones too, so they are off only without it, as in the checkbox
+        }
         else if (name == "shading")
             v.shading = SceneShading(std::atoi(text.c_str())), view = true;
         else if (name == "names")
@@ -3036,7 +3071,7 @@ void studio_tutorial_states(State &s, StudioPageUi &v)
     RSR_TUT_STATE("remdl.props_hidden", !v.props);
     RSR_TUT_STATE("remdl.maximized", v.maximized);
     RSR_TUT_STATE("remdl.flying", !v.orbit);
-    RSR_TUT_STATE("remdl.bones_shown", v.bones && v.sceneModel);
+    RSR_TUT_STATE("remdl.bones_shown", (v.bones || v.inspect == 1) && v.sceneModel);
     RSR_TUT_STATE("remdl.bone_chosen", v.inspect == 1 && v.bone > 0);
     RSR_TUT_STATE("remdl.lod_other", v.lod > 0);
     RSR_TUT_STATE("remdl.skin_other", v.skin > 0);

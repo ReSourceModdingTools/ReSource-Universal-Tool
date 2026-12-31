@@ -1460,7 +1460,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .open("remdl.prepare", "task=collision-simplify;input=remdl/crate.smd;field.shape=;" PANELS ";more=1")
         .target("remdl.field.shape")
         .focus("remdl.field.padding")
-        .action("Type box, then press Enter.")
+        .action("Choose box in Shape.")
         .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_shape")
         .request("remdl.prepare", "type.shape=box");
@@ -1485,7 +1485,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
         .target("remdl.field.collision-proxy")
         .focus("remdl.field.collision-padding")
         .focus("remdl.field.collision-file")
-        .action("Type box, then press Enter.")
+        .action("Choose box in Player collision (hull).")
         .missing("This box is in the settings on the right. Optional boxes are under More settings.")
         .on_state("remdl.has_proxy")
         .request("remdl.prepare", "type.collision-proxy=box");

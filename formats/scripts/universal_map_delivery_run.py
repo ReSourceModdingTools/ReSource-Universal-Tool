@@ -113,13 +113,15 @@ class Delivery:
         else:
             if self.root.exists() and any(self.root.iterdir()):
                 raise ValueError('Delivery output contains unrelated files')
+            # A folder given with --out belongs to the user and is never registered for the cleanup.
+            if not options.out and not self.root.exists():
+                family = hashlib.sha256(
+                    json.dumps(
+                        {k: v for k, v in selection.items() if k not in ('version', 'install_dir')}, sort_keys=True
+                    ).encode()
+                ).hexdigest()
+                universal_cleanup.make_output(self.root, 'map-delivery:' + family, project=self.project)
             self.root.mkdir(parents=True, exist_ok=True)
-            family = hashlib.sha256(
-                json.dumps(
-                    {k: v for k, v in selection.items() if k not in ('version', 'install_dir')}, sort_keys=True
-                ).encode()
-            ).hexdigest()
-            universal_cleanup.start_output(self.root, 'map-delivery:' + family, project=self.project)
             self.state = dict(
                 schema='resource-map-delivery-run-v1',
                 project=str(self.project),
@@ -420,6 +422,7 @@ class Delivery:
             workers=self.options.workers,
             timeout=self.options.timeout,
             cache_mode=self.options.cache,
+            disposable=not self.options.out,
         )
         self.state['workflow'] = report
         self.save()

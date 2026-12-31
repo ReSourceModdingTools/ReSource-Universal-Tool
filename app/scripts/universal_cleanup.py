@@ -1,7 +1,8 @@
 """Owned-output retention and bounded disposable caches for RUT workers.
 
-No directory-name guessing or workspace crawls. Producers register fresh output
-directories; cleanup requires a matching ownership marker and a dead lease.
+No directory-name guessing or workspace crawls. Only a folder that RUT itself made
+in the cache of a project can be registered, and it is marked when it is made; a
+folder that the user named is never deleted. Cleanup also requires a dead lease.
 """
 
 import sys
@@ -20,6 +21,9 @@ import argparse, json, os, shutil, sqlite3, stat, sys, tempfile, time, uuid
 
 HOME = Path(__file__).resolve().parents[2]
 MARKER = '.resource-managed-output.json'
+MARKER_SCHEMA = 'resource-managed-output-v2'
+# Written up to RUT 1.6.0, also into folders that the user had named. Only its scratch folders were always made by RUT.
+OLD_MARKER_SCHEMA = 'resource-managed-output-v1'
 # The common mark of a cache folder (bford.info/cachedir): backup and copy programs leave such a folder out.
 CACHE_TAG = 'CACHEDIR.TAG'
 CACHE_TAG_TEXT = 'Signature: 8a477f597d28d172789f06886806bc55\n'
@@ -108,12 +112,42 @@ def atomic(path, value):
         temp.unlink(missing_ok=True)
 
 
-def begin(path, family, *, project=None, kind='build', inputs=()):
-    """Claim only a newly-created empty output directory, never existing inputs."""
-    if not config()['enabled']:
-        return None
+def cache_root(project):
+    """The folder of a project that holds only what RUT makes for itself."""
+    project = Path(project)
+    return project.with_name(project.name + '.cache')
+
+
+def _in_cache(path, project):
+    """Whether a path is inside the cache of its project, the only place where anything may be deleted."""
+    if not project:
+        return False
+    root = checked(cache_root(project))
+    return path != root and path.is_relative_to(root)
+
+
+def _disposable(row):
+    """Whether a registered folder may be deleted at all; older versions registered folders of the user too."""
+    try:
+        path = checked(row['path'])
+        if not _in_cache(path, row['project']):
+            return False
+        schema = json.loads((path / MARKER).read_text()).get('schema')
+    except ValueError:
+        return False
+    except OSError:
+        return True  # it cannot be read now; without its marker it is not deleted either
+    return schema == MARKER_SCHEMA or (schema == OLD_MARKER_SCHEMA and row['kind'] == 'scratch')
+
+
+def begin(path, family, *, project, kind='build', inputs=()):
+    """Make a folder in the cache of the project and claim it. A folder that is there already is never claimed."""
     path = checked(path)
-    if not path.is_dir() or any(path.iterdir()):
+    if not _in_cache(path, project):
+        raise ValueError('Only a folder in the cache of the project can be disposable')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.mkdir()
+    if not config()['enabled']:
         return None
     token = uuid.uuid4().hex
     pid = os.getpid()
@@ -125,7 +159,7 @@ def begin(path, family, *, project=None, kind='build', inputs=()):
         with c:
             c.execute('BEGIN IMMEDIATE')
             atomic(
-                path / MARKER, {'schema': 'resource-managed-output-v1', 'path': str(path), 'token': token, 'kind': kind}
+                path / MARKER, {'schema': MARKER_SCHEMA, 'path': str(path), 'token': token, 'kind': kind}
             )
             c.execute(
                 'INSERT INTO outputs VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -134,7 +168,7 @@ def begin(path, family, *, project=None, kind='build', inputs=()):
                     token,
                     str(family),
                     kind,
-                    str(project) if project else '',
+                    str(project),
                     os.environ.get('RESOURCE_PRODUCER_JOB_ID', ''),
                     pid,
                     birth,
@@ -170,10 +204,12 @@ def finish(handle, success):
         c.close()
 
 
-def start_output(path, family, **kwargs):
+def make_output(path, family, *, project, **kwargs):
+    """Make a disposable folder. One that cannot be registered is still made, and then stays."""
     try:
-        return begin(path, family, **kwargs)
+        return begin(path, family, project=project, **kwargs)
     except (OSError, ValueError, TypeError, sqlite3.Error):
+        Path(path).mkdir(parents=True, exist_ok=True)
         return None
 
 
@@ -351,6 +387,9 @@ def prune(*, force=False):
         with c:
             c.execute('BEGIN IMMEDIATE')
             rows = list(c.execute('SELECT * FROM outputs ORDER BY COALESCE(finished,created) DESC'))
+            for row in [row for row in rows if Path(row['path']).exists() and not _disposable(row)]:
+                c.execute('DELETE FROM outputs WHERE path=?', (row['path'],))
+                rows.remove(row)
             leases = list(c.execute('SELECT * FROM leases'))
             pins = []
             active = set()
@@ -415,7 +454,7 @@ def prune(*, force=False):
                         continue
                     marker = json.loads((path / MARKER).read_text())
                     if (
-                        marker.get('schema') != 'resource-managed-output-v1'
+                        not _disposable(row)
                         or marker.get('path') != str(path)
                         or marker.get('token') != row['token']
                     ):
@@ -447,12 +486,9 @@ def session(project, tool, args):
     if not config()['enabled']:
         yield state
         return
-    root = Path(project).with_name(Path(project).name + '.cache') / 'staging'
-    root.mkdir(parents=True, exist_ok=True)
-    scratch = root / ('job-' + uuid.uuid4().hex)
-    scratch.mkdir()
+    scratch = cache_root(project) / 'staging' / ('job-' + uuid.uuid4().hex)
     inputs = [str(input_path(a)) for a in args if isinstance(a, str) and not a.startswith('-') and Path(a).exists()]
-    handle = start_output(scratch, 'temporary:' + tool, project=project, kind='scratch', inputs=inputs)
+    handle = make_output(scratch, 'temporary:' + tool, project=project, kind='scratch', inputs=inputs)
     best_effort_prune()
     old = {key: os.environ.get(key) for key in ('TMP', 'TEMP', 'TMPDIR')}
     old_temp = tempfile.tempdir

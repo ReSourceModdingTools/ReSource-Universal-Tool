@@ -2244,10 +2244,6 @@ def run_port(rows, options, emit=None, cancel=None):
     output.mkdir(parents=True, exist_ok=True)
     run = output / (name + '_' + time.strftime('%Y%m%d-%H%M%S') + '_' + uuid.uuid4().hex[:6])
     run.mkdir()
-    import universal_cleanup
-    retention = universal_cleanup.start_output(
-        run, 'port:' + str(output) + ':' + name, project=os.environ.get('RESOURCE_UNIVERSAL_PROJECT')
-    )
     log_path = run / 'port.log'
     # Kept open: a virus scanner checks the whole file each time it is opened, and there are thousands of lines.
     log, writing = log_path.open('a', encoding='utf-8', buffering=1), threading.Lock()
@@ -2879,8 +2875,3 @@ def run_port(rows, options, emit=None, cancel=None):
         scope.close()
         log.close()
         (run / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
-        try:
-            universal_cleanup.finish(retention, report.get('status') == 'complete')
-        except (OSError, universal_cleanup.sqlite3.Error):
-            pass
-        universal_cleanup.best_effort_prune(force=True)

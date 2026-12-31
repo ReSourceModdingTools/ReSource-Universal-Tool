@@ -770,6 +770,50 @@ def shared_images(game, added=(), without=()):
     return result
 
 
+def old_paks(game, root, target):
+    """What replacing the installed mod folder target by the one at root does to its models: (kept, lost). Reads only.
+
+    kept: {platform: [(pak, files below target)]}: preloaded paks with models that the new version does not have. They stay.
+    lost: the names of the models that go, because their pak cannot stay: it shares an asset with the new version (both would
+    load), needs an asset that goes, has a file name the new version uses, or holds images or effects, which count per name.
+    """
+    import package_listings
+    import universal_tf2port as tf2port
+
+    tools, kept, lost = tf2port.Tools(), {}, set()
+
+    def packs(folder):
+        out = {}
+        for platform, row in _paks(game, folder, ())[0].items():
+            paks = _loaded_paks(folder, {platform: row})
+            out[platform] = {'preload': row['preload'], 'paks': {pak.resolve(): {} for pak in paks}}
+            for r in package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache):
+                if r.get('guid'):
+                    out[platform]['paks'][Path(r['package'])][tf2port.guid_key(r['guid'])] = r
+        return out
+
+    target, new = Path(target).resolve(), packs(root)
+    for platform, old in packs(target).items():
+        there = {guid for rows in new.get(platform, {'paks': {}})['paks'].values() for guid in rows}
+        going = {guid for rows in old['paks'].values() for guid in rows} - there
+        models = {pak: {r['name'] for guid, r in rows.items() if r['type'] == 'mdl_' and guid not in there} for pak, rows in old['paks'].items()}
+        stay = set()
+        for pak, rows in old['paks'].items():
+            if not models[pak]:
+                continue
+            info = rpak_info(pak)
+            files = [pak, *(f for f in (pak.parent / Path(row['ref']).name for row in info.get('streams', ())) if f.is_file())]
+            needs = {tf2port.guid_key(d) for r in rows.values() for d in r.get('dependencies') or ()}
+            if (pak.name not in old['preload'] or not info.get('streams_known', True) or rows.keys() & there or (needs - rows.keys()) & going
+                    or {r['type'] for r in rows.values()} & {'uimg', 'efct'} or any((root / _rel(f, target)).exists() for f in files)):
+                lost |= models[pak]
+            else:
+                stay |= models[pak]
+                kept.setdefault(platform, []).append((pak.name, [_rel(f, target) for f in files]))
+        lost -= stay
+    return kept, sorted(lost)
+
+
 def _short(path, game):
     path = Path(path)
     return _rel(path, game) if path.is_relative_to(game) else path.as_posix()
@@ -1430,6 +1474,27 @@ def install_plan(game, source, *, folder=None, replace=False):
         for target in targets.values():
             if (game / target).is_dir():
                 remove += [r for r in (_rel(f, game) for f in _tree(game / target)) if r.casefold() not in planned]
+    lists = {}
+    for root in roots if remove or overwrite else ():
+        target = PurePosixPath(targets[root])
+        if not replace or not (game / target / PAKS_DIR).is_dir():
+            continue
+        kept, lost = old_paks(game, root, game / target)
+        for platform, rows in kept.items():
+            stays = {str(target / rel).casefold() for _, files in rows for rel in files}
+            remove = [r for r in remove if r.casefold() not in stays]
+            route = str(target / PAKS_DIR / platform / PAKS['preload_list'])
+            own = root / PAKS_DIR / platform / PAKS['preload_list']
+            names = [name for name, _ in rows] + (_rson_arrays(own).get(PAKS['preload_key'], []) if own.is_file() else [])
+            lists[route] = (PAKS['preload_key'] + ':\n[\n' + ''.join(f'    {n}\n' for n in names) + ']\n').encode('utf-8')
+            collisions.append({'kind': 'kept_models', 'blocking': False, 'path': str(target),
+                               'message': 'Stays, because the new version does not have its models: ' + ', '.join(name for name, _ in rows)})
+        if lost:
+            collisions.append({'kind': 'lost_models', 'blocking': False, 'path': str(target),
+                               'message': f'{len(lost)} models of the installed version are not in the new one and go: ' + ', '.join(lost)})
+    remove = [r for r in remove if r not in lists]
+    copy, overwrite = ([(src, rel) for src, rel in rows if rel not in lists] for rows in (copy, overwrite))
+    identical = [rel for rel in identical if rel not in lists]
     return {
         'ok': not any(c['blocking'] for c in collisions), 'schema': SCHEMA, 'action': 'install', 'game': str(game),
         'source': str(source), 'layout': layout, 'mods': mods, 'collisions': collisions, 'metadata_skipped': skipped,
@@ -1438,6 +1503,7 @@ def install_plan(game, source, *, folder=None, replace=False):
             'bytes': sum(s.stat().st_size for s, _ in copy + overwrite),
         },
         '_writes': copy + overwrite,
+        '_lists': lists,
     }
 
 
@@ -1456,7 +1522,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     left = {name.casefold() for name in without}
     without = [m['folder'] for m in installed if left & {m['folder'].casefold(), m['id'].casefold()}]
     plan = install_plan(game, source, folder=folder, replace=replace)
-    writes = plan.pop('_writes')
+    writes, lists = plan.pop('_writes'), plan.pop('_lists')
     enable = INSTALL['enable'] if enable is None else enable
     turned_on = [m for m in plan['mods'] if enable and m['id'].casefold() not in off]
     plan.update(dry_run=dry_run, enable=bool(enable), transaction=None)
@@ -1482,6 +1548,8 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
             txn.change(rel, None)
         for src, rel in writes:
             txn.change(rel, source=src)
+        for rel, data in lists.items():
+            txn.change(rel, data)
         if other_mods == 'update':
             plan['updated_mods'] = replaced_names.update(game, txn, names)
         path = game / MODS_DIR / STATUS_LIST

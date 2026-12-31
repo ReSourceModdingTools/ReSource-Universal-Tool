@@ -177,6 +177,22 @@ class ReArmory(Case):
         json.dumps(out)
         return next(r for r in out['weapons'] if r['weapon'] == 'mp_weapon_test')
 
+    def test_folder_around_another_is_read_once(self):
+        """The folders of 1 request may hold each other: every file is listed once, and a new request looks again."""
+        listed = []
+        found = rearmory.discover([self.weapon.parent, self.game], cache=self.work / 'armory',
+                                  progress=lambda _text, done, *_rest, **_more: listed.append(done))
+        self.assertEqual([w['file'].name for w in found[0]], [self.weapon.name])
+        self.assertEqual(max(listed), sum(path.is_file() for path in self.game.rglob('*')))
+        with mock.patch.object(finder, '_find_index', wraps=finder._find_index) as find:
+            with finder.one_look():
+                first = finder.load([self.game], wanted=['#WPN_TEST'])
+                finder.load([self.game], wanted=['#WPN_TEST'])
+            self.assertEqual(find.call_count, 1)
+            self.assertIsNone(first.get('WPN_TEST'))
+            self.put('platform/new/x_english.txt', language_file(WPN_TEST='Test Gun').encode())
+            self.assertEqual(finder.load([self.game], wanted=['#WPN_TEST']).get('WPN_TEST'), 'Test Gun')
+
     def test_text_absent(self):
         row = self.row()
         self.assertEqual((row['printname'], row['display_name']), ('#WPN_TEST', None))

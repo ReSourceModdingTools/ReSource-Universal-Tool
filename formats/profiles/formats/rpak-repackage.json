@@ -34,7 +34,7 @@
     "meaning": "Disk scan for assets not yet in the manifest: profiled type extensions are candidates; a file whose stem ends in a type companion suffix is that companion; a file with a key extension is a sidecar (skipped) when a sibling with the same stem has one of the listed extensions.",
     "sidecar_of": {".json": [".dds", ".rmdl"], ".csv": [".json"], ".rson": [".rmdl", ".rrig"]}
   },
-  "types_meaning": "raw_file marks a type that packs any file as it is: the entry path is the complete game path with its extension and the type is chosen, not detected. alternate_ext lists further source extensions, used when the file with the main one does not exist. fields_of_version marks a type whose file holds the fields of 1 asset version as they are, so its version has to be the one of the chosen game.",
+  "types_meaning": "raw_file marks a type that packs any file as it is: the entry path is the complete game path with its extension and the type is chosen, not detected. alternate_ext lists further source extensions, used when the file with the main one does not exist. fields_are_data marks a type whose whole data is in its entry of the list; its file only brings it there and can be gone. fields_of_version marks a type whose file holds the fields of 1 asset version as they are, so its version has to be the one of the chosen game.",
   "types": [
     {"type": "stlt", "ext": ".json", "versions": [8], "root_dir": "settings_layout"},
     {"type": "stgs", "ext": ".json", "versions": [8], "root_dir": "settings"},
@@ -50,10 +50,10 @@
     {"type": "mdl_", "ext": ".rmdl", "versions": [8], "root_dir": "mdl", "logical_keeps_extension": true, "companions": [".vg", ".phy", ".rson"], "relationship_sidecar": ".rson",
      "required_siblings": {".vg": {"header_hex": "3074564701000000", "meaning": "VG magic '0tVG' and version 1"}}},
     {"type": "txls", "ext": ".json", "versions": [8], "fields_of_version": true},
-    {"type": "uimg", "ext": ".json", "versions": [7, 8]},
+    {"type": "uimg", "ext": ".json", "versions": [7, 8], "fields_are_data": true},
     {"type": "rlcd", "ext": ".json", "versions": [7, 8], "fields_of_version": true},
     {"type": "anir", "ext": ".anir", "versions": [7, 8]},
-    {"type": "Ptch", "ext": ".json", "versions": [7, 8]},
+    {"type": "Ptch", "ext": ".json", "versions": [7, 8], "fields_are_data": true},
     {"type": "wrap", "ext": "", "versions": [8], "logical_keeps_extension": true, "raw_file": true},
     {"type": "rson", "ext": ".rson", "versions": [7, 8], "alternate_ext": [".json"], "fields_of_version": true},
     {"type": "hsys", "ext": ".json", "versions": [7, 8], "fields_of_version": true},

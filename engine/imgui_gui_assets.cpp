@@ -718,8 +718,9 @@ bool streamed_changes(const PatchDocument &doc)
             return true;
     return false;
 }
-void save(App &a, bool overwrite)
+void save(App &a, PackageSave how)
 {
+    const bool overwrite = how == PackageSave::overwrite;
     if (a.busy)
         return;
     const auto state = patch_save_state(a);
@@ -739,6 +740,16 @@ void save(App &a, bool overwrite)
         return;
     }
     std::vector<char> copy(docs.size(), overwrite ? 0 : 1);
+    std::vector<char> next(docs.size(), 0);
+    if (how == PackageSave::next_patch)
+        for (const auto &[path, doc] : docs)
+            if (streamed_changes(*doc))
+            {
+                a.error = path_text(path.filename()) +
+                          " has changes in a STARPAK. A next patch file cannot hold them. Save a patched copy.";
+                a.message(a.error);
+                return;
+            }
     if (overwrite)
     {
         std::wstring names, streamed;
@@ -773,14 +784,26 @@ void save(App &a, bool overwrite)
             return;
     }
     fs::path folder;
-    if (std::find(copy.begin(), copy.end(), 1) != copy.end())
+    if (how == PackageSave::next_patch)
+    {
+        for (std::size_t i = 0; i < docs.size(); ++i)
+        {
+            const auto place = ask_package_save(a.window, how, docs[i].first, folder_memory(a, "patch"), folder);
+            if (!place)
+                return;
+            folder = place->folder;
+            next[i] = place->how == PackageSave::next_patch;
+        }
+    }
+    else if (std::find(copy.begin(), copy.end(), 1) != copy.end())
     {
         folder = pick_folder(a.window, L"Save patched package copy", folder_memory(a, "save"));
         if (folder.empty())
             return;
     }
+    const auto packer = pack_tool();
     a.message(overwrite ? "Saving patched RPak(s); originals are backed up first..." : "Saving patched RPak copies...");
-    work(a, "save patched packages", [docs, copy, folder](Result &r) {
+    work(a, "save patched packages", [docs, copy, next, folder, packer](Result &r) {
         r.kind = Result::saved;
         std::size_t saved = 0;
         std::string lines;
@@ -792,7 +815,14 @@ void save(App &a, bool overwrite)
             rsr::job_log::Item saving("package", path_text(path, false), true);
             try
             {
-                if (copy[i])
+                if (next[i])
+                {
+                    const auto done = save_edited_package(doc->edited(), {PackageSave::next_patch, folder}, packer);
+                    r.copied.emplace_back(path, staged_changes(*doc));
+                    r.saved_outputs.push_back(done.file);
+                    lines += "\n" + name + ": " + done.text;
+                }
+                else if (copy[i])
                 {
                     auto output = doc->save_copy(folder);
                     r.copied.emplace_back(path, staged_changes(*doc));
@@ -859,13 +889,71 @@ void patch_save_button(App &a, const char *id)
     }
     if (ImGui::BeginPopup("patch-save"))
     {
-        if (ImGui::MenuItem("Save patched copy...", rsr::keys::label("research.save").c_str()))
-            save(a, false);
-        if (ImGui::MenuItem("Overwrite original (with backup)..."))
-            save(a, true);
+        if (const auto how = package_save_items(true, rsr::keys::label("research.save").c_str()))
+            save(a, *how);
         ImGui::EndPopup();
     }
     ImGui::PopID();
+}
+static void change_package(App &a, std::size_t index, PackageChange change, bool put, PackageSave how)
+{
+    change.package = a.data->packages[index].path;
+    if (const auto open = a.documents.find(change.package);
+        open != a.documents.end() && open->second && (open->second->change_count() || open->second->has_invalid_drafts()))
+    {
+        a.error = path_text(change.package.filename()) + " has changed fields. Save or reset them first.";
+        a.message(a.error);
+        return;
+    }
+    if (put)
+    {
+        const auto from = pick_files(a.window);
+        if (from.empty())
+            return;
+        for (const auto &file : from)
+            change.put.push_back({file, {}});
+        if (!change.take.empty()) // Only these assets, from the package that has them.
+        {
+            for (const auto guid : std::exchange(change.take, {}))
+                for (auto &source : change.put)
+                    source.assets.emplace_back(guid, guid);
+            if (change.put.size() > 1)
+            {
+                a.error = "Choose 1 package to replace assets from.";
+                a.message(a.error);
+                return;
+            }
+        }
+    }
+    const auto place = ask_package_save(a.window, how, change.package, folder_memory(a, "patch"));
+    if (!place)
+        return;
+    const auto packer = pack_tool();
+    a.message("Saving " + path_text(change.package.filename()) + "...");
+    work(a, "change package", [change, place = *place, packer](Result &r) {
+        r.kind = Result::saved;
+        rsr::job_log::step("Change package");
+        const auto done = save_edited_package(edit_package(change, packer), place, packer);
+        r.saved_outputs.push_back(done.file);
+        if (place.how == PackageSave::overwrite)
+            r.overwritten.emplace_back(change.package, nullptr);
+        r.message = "Saved 1 of 1 patched RPak(s).\n" + path_text(change.package.filename()) + ": " + done.text;
+    });
+}
+void package_change_menu(App &a, std::size_t package, const std::vector<std::uint64_t> &guids)
+{
+    if (a.data->packages[package].format != "rpak")
+        return;
+    const auto entry = [&](const char *label, bool enabled, bool selection, bool put) {
+        if (!ImGui::BeginMenu(label, enabled && !a.busy))
+            return;
+        if (const auto how = package_save_items(true))
+            change_package(a, package, {{}, {}, selection ? guids : std::vector<std::uint64_t>{}}, put, *how);
+        ImGui::EndMenu();
+    };
+    entry("Replace from a package", !guids.empty(), true, true);
+    entry("Take out of the package", !guids.empty(), true, false);
+    entry("Add assets of a package", true, false, true);
 }
 // Consume the native exporter's exact transaction ownership, never a folder crawl.
 rapidjson::Document read_export_report(const fs::path &report)

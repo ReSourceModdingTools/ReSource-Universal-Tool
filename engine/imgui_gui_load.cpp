@@ -351,7 +351,7 @@ bool research_confirm_close(HWND owner)
         if (!std::exchange(started, true))
         {
             a->closing_save = true;
-            save(*a, false);
+            save(*a, PackageSave::copy);
             if (a->busy)
                 return CloseAnswer::Waiting;
         }

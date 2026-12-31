@@ -155,6 +155,16 @@ def run(rut, packer, root, version):
         assert top.name == f"first({number:02}).rpak"
         same(Path(rut("flatten", top, "--out", out)["output"]), whole)
 
+    # A changed field, as ReSearch saves it: whole and as the next file give the same package.
+    listed = json.loads(subprocess.run([rut.exe, "patch", str(top)], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+    field = next(row for row in listed["fields"] if row["value"] == "5")
+    edit_field = ["--set", f"{field['index']}={int(field['value']) + 1}"]
+    whole = Path(rut("patch", top, *edit_field, "--out", out)["output"])
+    changed = Path(rut("patch", top, *edit_field, "--next-patch", "--out", mod)["output"])
+    assert changed.name == "first(09).rpak" and changed.stat().st_size < whole.stat().st_size
+    same(Path(rut("flatten", changed, "--out", out)["output"]), whole)
+    rut("patch", first, *edit_field, "--overwrite", fails="belongs to the game")
+
     # Refused, and nothing is left behind.
     state = tree(game)
     rut("patch", first, *more[:1], name(image ^ 1), "--out", out, fails=name(image ^ 1)[2:])

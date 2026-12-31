@@ -255,12 +255,13 @@ def small(exe, root, version=8):
         size = sum(max(1, width >> level) ** 2 * 4 for level in range(levels))
         (root / f"texture/{name}.dds").write_bytes(b"DDS " + struct.pack("<31I", *words) + random.Random(name).randbytes(size))
         (root / f"{name}.txt").write_text(name * 50, encoding="utf-8")
+        (root / f"{name}.csv").write_text("a,b\n5,text\nint,string\n", encoding="utf-8")
     packages = []
     for name, texture, stream in (("first", "one", "big"), ("second", "two", "large")):
         image = {"path": "a", "posX": 0, "posY": 0, "width": 1, "height": 1}
         files = [{"_type": "txtr", "_path": f"texture/{texture}.rpak"}, {"_type": "txtr", "_path": f"texture/{stream}.rpak"},
                  {"_type": "uimg", "_path": f"ui/{name}.rpak", "atlas": f"texture/{texture}.rpak", "images": [image]},
-                 {"_type": "wrap", "_path": f"{texture}.txt"}]
+                 {"_type": "dtbl", "_path": f"{texture}.rpak"}, {"_type": "wrap", "_path": f"{texture}.txt"}]
         if version == 7:  # Titanfall 2 has no such asset
             files.pop()
         document = {"name": name, "version": version, "assetsDir": ".", "outputDir": "built", "keepDevOnly": True,

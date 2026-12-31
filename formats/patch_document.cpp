@@ -789,7 +789,7 @@ class Document
         std::replace(normalized.begin(), normalized.end(), '\\', '/');
         auto name = std::filesystem::path(normalized).filename();
         Require(!name.empty() && name != "." && name != "..", "Invalid STARPAK reference");
-        auto path = source.parent_path() / name;
+        auto path = rsr::beside_package(source, name); // a patch in a mod names STARPAKs of the game
         for (size_t i = 0; i < streams.size(); ++i)
         {
             std::error_code ec;
@@ -1933,8 +1933,19 @@ class Document
             throw;
         }
     }
+    rsr::EditedPackage Edited() const
+    {
+        Require(!source.empty() && ChangeCount() > 0, "No pending changes to save");
+        for (size_t i = 0; i < edits.size(); ++i)
+            Require(!Changed(i) || edits[i].stream < 0,
+                    "A next patch file cannot hold changes in a STARPAK. Save a patched copy");
+        VerifySources();
+        return rsr::edited_from(source, SerializeOutput(BuildOutput(BuildStreamPlans())));
+    }
     std::filesystem::path OverwriteOriginal()
     {
+        Require(!rsr::game_package_folder(source.parent_path()),
+                rsr::path_text(source.filename()) + " belongs to the game and is not overwritten. Save a patched copy");
         Require(!source.empty() && ChangeCount() > 0, "No pending changes to overwrite");
         for (size_t i = 0; i < edits.size(); ++i)
             Require(!Changed(i) || edits[i].stream < 0,
@@ -2164,6 +2175,11 @@ fs::path PatchDocument::overwrite_original()
 {
     impl_->require_valid();
     return impl_->document.OverwriteOriginal();
+}
+EditedPackage PatchDocument::edited() const
+{
+    impl_->require_valid();
+    return impl_->document.Edited();
 }
 std::size_t PatchDocument::maximum_text_bytes()
 {

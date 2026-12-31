@@ -1,4 +1,5 @@
 #include "formats/package_edit.hpp"
+#include "foundation/package_time.hpp"
 #include "formats/rpak.hpp"
 #include "formats/scratch.hpp"
 #include "foundation/job_log.hpp"
@@ -19,7 +20,7 @@ namespace rsr
 {
 namespace
 {
-constexpr std::size_t created_at = 8, package_bytes = 128;
+constexpr std::size_t package_bytes = 128;
 constexpr const char *catalogue_type = "Ptch";
 constexpr const char *catalogue_file = "patch_master.rpak"; // the engine opens the game's catalogue by this name
 // The engine starts in this level: its package is loaded beside those of the mods, not after them.
@@ -214,8 +215,29 @@ std::string catalogue_name(const fs::path &folder, const std::string &family)
             c = '_';
     return name;
 }
+// result is made now, from the files of base.
+void follows(RpakChain &result, const RpakChain &base)
+{
+    renew_package_time(result.image);
+    result.normalized_sha256 = sha256_hex(result.image);
+    result.selected_path = base.selected_path;
+    result.family = base.family;
+    result.inputs = base.inputs;
+}
 }
 
+EditedPackage edited_from(const fs::path &package, const Bytes &changed)
+{
+    const Scratch scratch("package-change");
+    const auto file = scratch.folder / package.filename();
+    write_new(file, changed);
+    EditedPackage edited;
+    edited.base = open_rpak_family(package);
+    edited.result = open_rpak_family(file);
+    follows(edited.result, edited.base);
+    edited.result.streams = edited.base.streams;
+    return edited;
+}
 EditedPackage edit_package(const PackageChange &change, fs::path packer)
 {
     packer = packer_program(std::move(packer));
@@ -268,13 +290,7 @@ EditedPackage edit_package(const PackageChange &change, fs::path packer)
 
     auto &result = edited.result;
     result.image = read_file(output);
-    FILETIME now{};
-    GetSystemTimeAsFileTime(&now);
-    std::memcpy(result.image.data() + created_at, &now, sizeof now);
-    result.normalized_sha256 = sha256_hex(result.image);
-    result.selected_path = edited.base.selected_path;
-    result.family = edited.base.family;
-    result.inputs = edited.base.inputs;
+    follows(result, edited.base);
     for (const bool optional : {false, true})
     {
         auto &names = optional ? result.optional_streams : result.mandatory_streams;
@@ -390,6 +406,15 @@ fs::path overwrite_package(const EditedPackage &edited)
             fs::remove(path, ec);
         throw;
     }
+}
+fs::path game_of_mod(const fs::path &folder)
+{
+    std::error_code ec;
+    const auto root = content_root(fs::weakly_canonical(folder, ec));
+    for (auto at = root.parent_path(); at.has_relative_path(); at = at.parent_path())
+        if (game_package_folder(at / "paks" / folder.filename()))
+            return at;
+    return {};
 }
 bool loads_after_mods(const fs::path &package, const fs::path &folder)
 {

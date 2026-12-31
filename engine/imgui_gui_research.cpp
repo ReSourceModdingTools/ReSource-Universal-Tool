@@ -430,6 +430,7 @@ void research_packages(App &a)
                 a.info_open = true;
                 ImGui::SetWindowFocus("Asset info");
             }
+            package_change_menu(a, index, {});
             ImGui::Separator();
             if (ImGui::MenuItem("Unload", nullptr, false, !a.busy))
                 removePackage = index;
@@ -1806,7 +1807,7 @@ void research_header(App &a)
         ImGui::SameLine();
         ImGui::BeginDisabled(a.busy || !patch_save_state(a).changes);
         if (ui::secondary_button("Overwrite original"))
-            save(a, true);
+            save(a, PackageSave::overwrite);
         ImGui::EndDisabled();
         ImGui::TextDisabled("Reset single drafts in Asset info.");
         ImGui::EndPopup();

@@ -51,6 +51,10 @@ SavedPatch save_next_patch(const EditedPackage &edited, const fs::path &folder, 
 bool loads_after_mods(const fs::path &package, const fs::path &folder = {});
 // The folder in which the game keeps its own packages.
 bool game_package_folder(const fs::path &folder);
+// The game in which the mod with this package folder is installed; empty when it is in none.
+fs::path game_of_mod(const fs::path &folder);
+// A changed standalone package as the next state of the chain it was opened from.
+EditedPackage edited_from(const fs::path &package, const Bytes &changed);
 
 // Writes `bytes` in place of the file and keeps the file as <name>.bak-<number>. `check` sees the new file before it
 // takes the place. Returns the backup.

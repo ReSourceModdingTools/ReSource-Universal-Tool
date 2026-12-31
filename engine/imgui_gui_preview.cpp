@@ -1960,6 +1960,12 @@ void asset_row_menu(App &a)
                 select(a, index);
             }
         }
+        // The selected assets when the clicked one is among them.
+        std::vector<std::uint64_t> guids;
+        for (const auto row : a.selected.contains(index) ? a.selected : decltype(a.selected){index})
+            if (a.data->rows[row].package == ref.package)
+                guids.push_back(package.assets[a.data->rows[row].asset].guid);
+        package_change_menu(a, ref.package, guids);
     }
     ImGui::EndPopup();
 }

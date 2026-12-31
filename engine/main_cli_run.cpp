@@ -36,7 +36,7 @@
 #include "foundation/guid.hpp"
 #include "formats/rpak_codec.hpp"
 #include "formats/patch_document.hpp"
-#include "formats/package_edit.hpp"
+#include "engine/package_saving.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/scratch.hpp"
 #include "formats/stream_dedup.hpp"
@@ -971,7 +971,8 @@ void run_package_edit_cli(const Options &o)
         const auto saved = save_next_patch(edited, path_utf8(o.output));
         std::cout << "{\"passed\":true,\"output\":" << json_string(path_text(saved.file))
                   << ",\"catalogue\":" << json_string(path_text(saved.catalogue)) << ",\"loads_after_mods\":"
-                  << (loads_after_mods(change.package, path_utf8(o.output)) ? "true" : "false") << "}\n";
+                  << (loads_after_mods(change.package, path_utf8(o.output)) ? "true" : "false")
+                  << ",\"note\":" << json_string(join_patch_lists(saved.file)) << "}\n";
     }
 }
 void text_file(const fs::path &path, std::string_view text)
@@ -1693,8 +1694,6 @@ int run(Options o)
             run_package_edit_cli(o);
             return 0;
         }
-        if (o.next_patch)
-            throw Error("--next-patch requires --put or --take");
         PatchDocument document;
         document.open(path_utf8(o.inputs.front()));
         auto assign = [&](const std::string &assignment, bool from_file) {
@@ -1725,12 +1724,17 @@ int run(Options o)
         const bool changed = !o.edits.empty() || !o.edit_files.empty();
         if (changed && o.output.empty() && !o.overwrite)
             throw Error("Edits require --out DIRECTORY or --overwrite");
-        std::cout << "{\"passed\":true,\"changes\":" << document.change_count();
+        // Printed before the save, a failed one would leave half a line in front of its error.
+        const auto changes = document.change_count();
+        std::ostringstream saved;
         if (changed)
         {
-            const auto output = o.overwrite ? document.overwrite_original() : document.save_copy(path_utf8(o.output));
-            std::cout << (o.overwrite ? ",\"backup\":" : ",\"output\":") << json_string(path_text(output));
+            const auto output = o.next_patch  ? save_edited_package(document.edited(), {PackageSave::next_patch, path_utf8(o.output)}).file
+                                : o.overwrite ? document.overwrite_original()
+                                              : document.save_copy(path_utf8(o.output));
+            saved << (o.overwrite ? ",\"backup\":" : ",\"output\":") << json_string(path_text(output));
         }
+        std::cout << "{\"passed\":true,\"changes\":" << changes << saved.str();
         std::cout << ",\"fields\":[";
         bool comma = false;
         for (std::size_t i = 0; i < document.fields().size(); ++i)

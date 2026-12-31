@@ -1,5 +1,6 @@
 // Shared declarations for the ReSearch frontend translation units (split from imgui_gui.cpp).
 #pragma once
+#include "engine/package_saving.hpp"
 #include "engine/texture_streaming.hpp"
 #include "foundation/close_questions.hpp"
 #include "foundation/dialogs.hpp"
@@ -467,7 +468,9 @@ struct PatchSaveState
 };
 PatchSaveState patch_save_state(const App &a);
 bool streamed_changes(const PatchDocument &doc);
-void save(App &a, bool overwrite);
+void save(App &a, PackageSave how);
+// Assets taken out of a loaded package, replaced from another package, or added from it.
+void package_change_menu(App &a, std::size_t package, const std::vector<std::uint64_t> &guids);
 void patch_save_button(App &a, const char *id);
 rapidjson::Document read_export_report(const fs::path &report);
 std::vector<std::string> project_export_outputs(const fs::path &output, const rapidjson::Document &data,

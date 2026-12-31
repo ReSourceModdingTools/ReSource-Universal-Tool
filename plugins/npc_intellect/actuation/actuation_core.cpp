@@ -515,25 +515,13 @@ bool ActuationCore::idles_alert(Handle npc, bool has_enemy) const
     return settings_.alert_idle && has_enemy && find(npc);
 }
 
-bool ActuationCore::starts_plain(Handle npc, const Vec3& from, double yaw, const Vec3& enemy, double cosine,
-                                 const FightWay& way) const
+bool ActuationCore::starts_plain(Handle npc, const Vec3& from, double yaw, const Vec3& enemy, double cosine) const
 {
     if (!settings_.fighting.turning_start || !fighting_leg(npc))
         return false;
     const double x = enemy.x - from.x, y = enemy.y - from.y, far = std::hypot(x, y);
     const double angle = yaw / kDegrees;
-    if (far <= 0 || (x * std::cos(angle) + y * std::sin(angle)) / far >= cosine)
-        return false;
-    if (!way.known)
-        return true;
-    // On the way the game turns his body to where the clip of a fighter needs it: along the way, across it or
-    // against it. Until it is there his feet go another way than he does. A start like a runner's turns him into the
-    // way first, so afterwards he turns by what that clip is off the way. The game's own start leaves him what his
-    // body is off that direction now. He takes the start that leaves less.
-    const auto turn = [](double to, double from_yaw) { return std::remainder(to - from_yaw, 360.0); };
-    const double side = turn(std::atan2(y, x) * kDegrees, way.yaw);
-    const double clip = std::abs(side) < way.forward ? 0.0 : std::abs(side) > way.backward ? 180.0 : side > 0 ? 90.0 : -90.0;
-    return std::abs(clip) < std::abs(turn(way.yaw + clip, yaw));
+    return far > 0 && (x * std::cos(angle) + y * std::sin(angle)) / far < cosine;
 }
 
 void ActuationCore::start_tried(Handle npc, bool started, bool plain)

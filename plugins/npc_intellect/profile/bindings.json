@@ -2087,16 +2087,8 @@
       "0x1918",
       1
      ],
-     "aim_angle_forward": [
-      "0x1b28",
-      4
-     ],
      "aim_angle_forward_cos": [
       "0x1b2c",
-      4
-     ],
-     "aim_angle_backward": [
-      "0x1b30",
       4
      ],
      "allow_signals": [

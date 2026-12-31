@@ -314,6 +314,16 @@ def _grid(width, height, frames):
     return columns, rows, w, h
 
 
+def still_layout(info):
+    """The layout of build_atlas for a texture of 1 frame that is bound with its own mips."""
+    width, height = info['width'], info['height']
+    return dict(
+        frame_count=1, columns=1, rows=1, atlas_width=width, atlas_height=height, frame_width=width, frame_height=height,
+        cell_width=width, cell_height=height, padding=0, atlas_mip_count=info['mips'], source_mip_count=info['mips'],
+        source_format=info['format_name'], wrap_s=info['wrap_s'], wrap_t=info['wrap_t'],
+    )
+
+
 def _dds_header(width, height, srgb=False):
     header = bytearray(128)
     header[:4] = b"DDS "

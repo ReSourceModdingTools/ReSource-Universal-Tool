@@ -1096,7 +1096,8 @@ def convert_material(
     material_route = 'material/' + material_name + '_' + draw_family + '.rpak'
     output_texture = (assets / texture_route).with_suffix('.dds')
     output_texture.parent.mkdir(parents=True, exist_ok=True)
-    from port_vtf_atlas import build_atlas, inspect_vtf_frames
+    from import_spline_vmt import vtf_to_dds
+    from port_vtf_atlas import build_atlas, inspect_vtf_frames, still_layout
 
     secondary_info = inspect_vtf_frames(texture)
     parameters = inspected['parameters']
@@ -1109,13 +1110,20 @@ def convert_material(
     if secondary_info['frames'] > 1:
         secondary_atlas = build_atlas(texture, output_texture, cancel=cancel, srgb=True)
     else:
-        output_texture.write_bytes(_tint_vtf(texture, (1.0, 1.0, 1.0), cancel=cancel))
+        output_texture.write_bytes(vtf_to_dds(texture.read_bytes(), name=texture))
     from port_vmt_proxies import write_wrapper
 
     atlas_route = 'texture/' + material_name + '_proxy_frames.rpak'
     # Native UnlitTwoTexture loads both layers with gamma-read flag 0x80000.
     # Keep encoded pixels intact and let the sRGB view decode before filtering.
-    atlas = build_atlas(noise_texture, (assets / atlas_route).with_suffix('.dds'), cancel=cancel, srgb=True)
+    # Only frames need an atlas, which has no smaller mips. 1 frame is bound as it is, with all of them.
+    noise_output = (assets / atlas_route).with_suffix('.dds')
+    noise_info = inspect_vtf_frames(noise_texture)
+    if noise_info['frames'] > 1:
+        atlas = build_atlas(noise_texture, noise_output, cancel=cancel, srgb=True)
+    else:
+        noise_output.write_bytes(vtf_to_dds(noise_texture.read_bytes(), name=noise_texture))
+        atlas = still_layout(noise_info)
     _cancel(cancel)
     shader = write_wrapper(
         assets / 'shaderset',

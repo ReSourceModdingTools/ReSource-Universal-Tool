@@ -47,6 +47,22 @@ class Textures(unittest.TestCase):
         resolve_vmt_textures(self.materials.parent, [], None)
         self.assertEqual(vtf_to_dds((self.materials / 'white.vtf').read_bytes())[-64:], b'\xff' * 64)
 
+    def test_a_layer_of_1_frame_keeps_its_mips(self):
+        from port_materials import convert_material
+
+        path = self.materials / 'panel.vmt'
+        path.write_text('"UnlitTwoTexture"\n{\n"$basetexture" "noise"\n"$texture2" "art"\n"$translucent" "1"\n}\n', encoding='utf-8')
+        still = bytearray(engine_texture('white')[:80]) + bytes(range(4)) + bytes(range(16)) + bytes(range(64))
+        still[56] = 3  # 1x1, 2x2 and 4x4
+        for name in ('noise', 'art'):
+            (self.materials / f'{name}.vtf').write_bytes(still)
+        out = self.materials.parent / 'out'
+        convert_material(path, out, 'sample', 'models/panel', source_root=self.materials)
+        made = [file.read_bytes() for file in out.rglob('*.dds')]
+        self.assertEqual(len(made), 2)
+        for data in made:
+            self.assertEqual((int.from_bytes(data[28:32], 'little'), data[148:]), (3, still[-64:] + still[-80:-64] + still[80:84]))
+
 
 if __name__ == '__main__':
     unittest.main()

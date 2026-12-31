@@ -1,6 +1,6 @@
 # Materials, shaders and colours
 
-ReDesign makes materials, ReShader makes shaders, RePaint recolours models and Buffers edits the values a material sends to its shader.
+ReDesign makes materials, ReShader makes shaders, RePaint puts camos on models and Buffers edits the values a material sends to its shader.
 
 Labels of buttons and panels are the ones RUT shows. For the numbers and names behind these jobs, see the [contents](../README.md).
 
@@ -11,12 +11,12 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReDesign: inspect a texture](#redesign-inspect-a-texture)
 - [ReDesign: use the preview](#redesign-use-the-preview)
 - [ReDesign: name the material and choose its shader](#redesign-name-the-material-and-choose-its-shader)
-- [ReDesign: change the uber buffer](#redesign-change-the-uber-buffer)
-- [ReDesign: render state](#redesign-render-state)
+- [ReDesign: change the parameters](#redesign-change-the-parameters)
+- [ReDesign: render states](#redesign-render-states)
 - [ReDesign: the Textures tab](#redesign-the-textures-tab)
 - [ReDesign: make a particle material from start to finish](#redesign-make-a-particle-material-from-start-to-finish)
 - [ReDesign: opaque materials](#redesign-opaque-materials)
-- [ReDesign: validate, save and pack](#redesign-validate-save-and-pack)
+- [ReDesign: validate, save and pack into RPAKs](#redesign-validate-save-and-pack-into-rpaks)
 - [ReDesign: keep work as a design](#redesign-keep-work-as-a-design)
 - [ReShader: your first shader](#reshader-your-first-shader)
 - [ReShader: find features](#reshader-find-features)
@@ -28,11 +28,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReShader: use the preview](#reshader-use-the-preview)
 - [ReShader: build and check a shader](#reshader-build-and-check-a-shader)
 - [ReShader: export and use the shader](#reshader-export-and-use-the-shader)
-- [RePaint: create a palette](#repaint-create-a-palette)
-- [RePaint: the preview](#repaint-the-preview)
-- [RePaint: apply to a model](#repaint-apply-to-a-model)
-- [RePaint: build a material](#repaint-build-a-material)
-- [RePaint: advanced options](#repaint-advanced-options)
+- [RePaint: put a camo on a model](#repaint-put-a-camo-on-a-model)
 - [Buffers: edit every kind of field](#buffers-edit-every-kind-of-field)
 - [Buffers: start from an existing buffer](#buffers-start-from-an-existing-buffer)
 - [Buffers: export a buffer](#buffers-export-a-buffer)
@@ -328,79 +324,17 @@ Write the shader file and learn where it goes next.
 6. **Pack into RPAK.** An RPAK is a package file that the game loads. There is no need to click it now.
 7. **Uber buffer.** The switch at the left opens Buffers, where you can change the numbers a finished shader uses without building it again.
 
-## RePaint: create a palette
+## RePaint: put a camo on a model
 
-Order the camo textures, fix a file that does not match and build.
+Try a camo on a model, add your own and save the result as a mod.
 
-1. **Load 5 textures.** The 5th does not, so you can see what happens.
-2. **Add your own textures.** Add DDS files opens a file window where you can pick several files at once. They are added to the end of the list. You do not need it now.
-3. **Which files work.** Each file must be a single 2D texture saved as DDS with a DX10 header. RePaint does not convert or resize textures.
-4. **Find the problem.** Check texture profiles says Needs input. It is 128 x 128, while the others are 256 x 256.
-5. **Remove the file.** The cross takes a file off the list. The file itself stays on your disk. Scroll the list down to see the last file.
-6. **Replace a file.** Click a file name to choose a different file for that place in the list. The order stays the same.
-7. **Change the order.** The arrow moves a file up. The place in the list is the layer number, counted from 0. Keep the default look first.
-8. **Texture profile.** The right side shows what the files have in common: the number of layers, the size, the format and the mip levels. Recompression is Off, so no quality is lost.
-9. **Choose the output file.** Type a path or click the folder to choose a place. If the file already exists, RePaint replaces it without asking. Use a new name to keep an old palette.
-10. **Build the palette.** Click Build palette and wait for Built. The button is grey until every step on the left is ready.
-11. **Open the folder.** Open folder shows the results in Windows Explorer. The JSON file next to the palette lists each layer and the file it came from.
-
-## RePaint: the preview
-
-View a camo on different shapes and in different light.
-
-1. **Pick a layer.** The tiles show every layer with its number. The selected tile has a coloured edge.
-2. **Change the shape.** Pick Cube. The first box above the preview sets the shape. A cube shows the camo on flat sides.
-3. **Change the light.** Pick Daylight. The second box sets the light. Studio is even, Daylight resembles outdoor light, and Rim light shines from behind.
-4. **Turn it.** Drag in the preview. Hold the left mouse button in the preview and move left or right.
-5. **Zoom.** Turn the mouse wheel over the preview. Turn the mouse wheel to make the picture larger or smaller.
-6. **Reset the view.** Click the round arrow. Reset view restores the original angle, zoom and light.
-7. **See it on the model.** In Apply to model the shape box also has Model. It shows your model with its game materials. For that, RePaint needs an RPAK that holds those materials.
-8. **See the game material.** In Build material the shape box has Source. It shows the original material with the game shaders. It needs an RPAK and a Source GUID, so it also stays empty here.
-
-## RePaint: apply to a model
-
-Give a model 1 new skin for each camo.
-
-1. **What this tab does.** A skin is a set of materials that a model can switch to. This tab adds a skin for every layer after layer 0. The shape of the model and its existing skins stay the same.
-2. **The model.** The model must be an RMDL for Apex Season 3, version 54. It must already have a 2nd skin that uses camo materials.
-3. **The material list.** The model identifies its materials only by numbers, called GUIDs. This JSON file says which material each GUID belongs to. If a file named `materials_by_guid.json` is next to the model, RePaint finds it by itself.
-4. **Layer count.** This is the number of layers in the palette. RePaint reads it from the palette report, or counts your textures if there is no report yet.
-5. **Palette report.** If you built your palette earlier, choose its JSON report here. The layer count then comes from that file. You can leave this empty.
-6. **Namespace.** This name becomes part of the path of the new materials. Use the same name here and in Build material, or the model will not find them.
-7. **Where the new model goes.** The new model gets its own name ending in .camo.rmdl, and your original is not changed. An older file with the same name is replaced without asking.
-8. **Apply the palette.** Click Apply to model at the bottom left and wait for Built. Click the button yourself to start.
-9. **Read the skin mapping.** Skin mapping shows which skin each layer became. Layer 0 keeps skin 0.
-10. **Now the materials.** Each new skin points to a material that does not exist yet. You make these in Build material, 1 for each layer after layer 0.
-
-## RePaint: build a material
-
-Make the material that shows a camo on the model.
-
-1. **What this tab does.** This tab copies a camo material and ties the copy to 1 layer of the palette. Repeat it for each layer your model uses.
-2. **The material file.** This is the JSON file of an exported material. The material must have its camo override turned on.
-3. **Pick the layer.** Click a tile to choose the camo. The box on the left changes with it.
-4. **Or use the box.** The box lists the same layers. If the Create palette tab has no textures, you type the layer number here instead, from 0 to 254.
-5. **Uber data.** This file holds the settings of the material, such as its colours. RePaint looks for a .uber file with the same name as the material.
-6. **Shader profile.** This JSON file describes the modified shader that can read a palette. RePaint looks for `camo_patched.json` next to the material.
-7. **The 2 GUIDs.** Palette GUID identifies your palette texture in the game. Source GUID identifies the original material. Both are filled in when the material file contains them.
-8. **Namespace.** Use the same name as in Apply to model. It is part of the path where the model looks for the material.
-9. **Build the material.** Click Build material at the bottom left and wait for Built. The file names include the layer number, so each layer gets its own files. If they already exist, they are replaced without asking.
-10. **What was written.** There are 3 files: the material, its uber data and a report. The report has a route, the path the material must have when you pack it into an RPAK.
-11. **The last step.** RePaint makes the files but does not install them. To see the camos in the game, pack the palette, the model and the materials into an RPAK, for example with RePackage.
-
-## RePaint: advanced options
-
-Find every field in 1 place, the preview package and more.
-
-1. **Open Advanced.** Click Advanced. Most work never needs this window. It has every field of the open tab and a few extras.
-2. **Switch the tab here.** The 3 buttons at the top switch to another tab of RePaint. They also close this window.
-3. **All fields.** These are the same values as on the page, and changing one here changes it there too. Hover over a long value to read all of it.
-4. **A field found only here.** Some materials have a second material linked to them, called the colpass material. This optional JSON file lists those by GUID, so that they are copied for the layer too.
-5. **Additional arguments.** Text here is added to the end of the command. It is meant for people who know the command line. Leave it empty if you are not sure.
-6. **Preview package.** Choose an RPAK from your game here to use its materials in the Model and Source previews. The package is only read.
-7. **Copy buttons.** Copy command puts the full command on the clipboard. Copy log does the same with the messages of recent jobs. Both are useful when you ask someone for help.
-8. **Job queue.** This row shows whether RUT is working, how many jobs are waiting and how many are finished. The buttons cancel the job, clear the log and save the log. Cancel stops every waiting job, not only those from RePaint.
-9. **Close it.** Click Done. Done closes the window. Your values are kept.
+1. **What a camo is.** A camo is a pattern in the camo list of the game. A gun, Pilot or Titan with a camo skin can show every camo of the list, so a new camo needs 1 picture and no new materials.
+2. **Choose a model.** "With camos" shows the models that have a camo skin. "All" also shows the models that need a camo mask first.
+3. **Try a camo on.** Click a camo to try it on and click it again to take it off. Drag to turn the model, scroll to zoom.
+4. **Add your own.** The first card of the list adds pictures from your PC. You can also drop pictures or a folder on the page.
+5. **The camo mask.** The ticked materials show the camo. The game has a mask for each camo skin; change the ticks to make your own. A material needs a detail texture in its shader.
+6. **Set the camo.** Click "Set as this model's camo" at the bottom right. It reads "Take off camo" when the model already has this camo.
+7. **Save the mod.** "Save as mod" at the top right makes the mod: your camos, the camo of each model and the script that puts it on. RePaint Companion has to be installed in the game.
 
 ## Buffers: edit every kind of field
 

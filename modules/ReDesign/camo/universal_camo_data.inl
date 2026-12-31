@@ -504,7 +504,8 @@ const std::vector<MaskRow> *mask_rows(Ui &u, const CamoModel &model, const Model
                            MaskRow row{guid};
                            row.standard = standard;
                            const auto name = library->materials.find(guid);
-                           row.name = name == library->materials.end() ? "Unknown material" : short_name(name->second);
+                           row.name =
+                               name == library->materials.end() ? "Material without a name" : short_name(name->second);
                            try
                            {
                                if (const auto [package, asset] = find(guid); asset)
@@ -612,7 +613,7 @@ void enqueue_mod(State &s, std::vector<std::string> args)
                     return;
                 }
     }
-    throw Error("The tools of RUT are still starting. Try again in a moment");
+    throw Error("RUT is still starting. Try again in a moment");
 }
 void fail_mod(Ui &u, const std::string &why)
 {

@@ -10,6 +10,7 @@ namespace rsr
 namespace universal_internal
 {
 #include "foundation/plate_ui.inl"
+#include "modules/ReDesign/redesign_common.inl"
 #include "modules/ReDesign/redesign_look.inl"
 #include "modules/ReDesign/redesign_tabs.inl"
 #include "universal_atlas_ui.inl"

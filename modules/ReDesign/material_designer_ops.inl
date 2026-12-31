@@ -218,18 +218,6 @@ void shader_assign_texture(State &s, ShaderWorkspace &w, const std::string &path
         w.slot = int(w.textures.size()) - 1;
     }
 }
-// A folder that is not there yet: `folder` itself, else the same name with the next free number.
-std::string md_free_folder(const fs::path &folder)
-{
-    std::error_code ec;
-    auto free = folder;
-    for (int n = 2; fs::exists(free, ec); ++n)
-    {
-        free = folder;
-        free += "_" + std::to_string(n);
-    }
-    return path_text(free, false);
-}
 /* Fills in for 1 save what the person left empty: the package takes the name of the material, the folder is a new one
    in RUT's projects. A folder that has a project already is never written again, so the next save goes beside it. */
 struct MdSaveTarget
@@ -247,8 +235,9 @@ struct MdSaveTarget
         before = {{&package, package}, {&output, output}};
         if (package.empty())
             package = name;
-        output = md_free_folder(output.empty() ? rsr::workspace_root() / "projects" / "materials" / path_utf8(name)
-                                               : path_utf8(output));
+        output = redesign_free_folder(output.empty()
+                                          ? rsr::workspace_root() / "projects" / "materials" / path_utf8(name)
+                                          : path_utf8(output));
     }
     ~MdSaveTarget()
     {

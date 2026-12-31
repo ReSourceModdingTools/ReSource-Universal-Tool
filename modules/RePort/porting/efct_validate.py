@@ -11,6 +11,7 @@ import os
 import struct
 import subprocess
 import tempfile
+import rut_scratch
 import time
 import uuid
 
@@ -232,7 +233,7 @@ def validate_batch(packages, host, *, expected_manifest=None, cache=None, renew_
             return report
         except (ValueError, KeyError, OSError, json.JSONDecodeError):
             pass
-    with tempfile.TemporaryDirectory(prefix='efct-validate-') as td:
+    with rut_scratch.TemporaryDirectory(prefix='efct-validate-') as td:
         td = Path(td)
         native, exported = _run_native(host, inputs, target, workers, td)
         parsed = (

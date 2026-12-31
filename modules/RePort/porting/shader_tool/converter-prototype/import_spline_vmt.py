@@ -5,11 +5,11 @@ from hashlib import sha256
 import math
 from pathlib import Path, PurePosixPath
 import struct
-from tempfile import TemporaryDirectory
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+from rut_scratch import TemporaryDirectory  # noqa: E402
 
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_vmt import base_texture_reference, card_channels, parse_spritecard, texture_transform

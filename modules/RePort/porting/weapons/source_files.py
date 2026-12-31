@@ -5,10 +5,10 @@ import hashlib
 from pathlib import Path
 import re
 import shutil
-import tempfile
 import threading
 
 from effect_identity import DIGITS, prefix
+import rut_scratch
 from universal_tf2port import side_by_side
 
 QUOTED = re.compile(r'"([^"\n]*)"')
@@ -51,13 +51,13 @@ class SourceFiles:
 
             def export(batch):
                 # Every export writes a list of what it made: 2 of them at once in 1 folder keep each other from it.
-                folder = Path(tempfile.mkdtemp(prefix='export-', dir=self.work))
-                self.tools._json(['export', batch[0], *batch[1], '--no-auto-dependencies', '--out', folder / 'files'])
-                for path in [p for p in (folder / 'files').rglob('*') if p.is_file() and p.parent != folder / 'files']:
-                    target = self.work / path.relative_to(folder / 'files')
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    path.replace(target)
-                shutil.rmtree(folder)
+                with rut_scratch.TemporaryDirectory(prefix='export-', dir=self.work) as folder:
+                    files = Path(folder) / 'files'
+                    self.tools._json(['export', batch[0], *batch[1], '--no-auto-dependencies', '--out', files])
+                    for path in [p for p in files.rglob('*') if p.is_file() and p.parent != files]:
+                        target = self.work / path.relative_to(files)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        path.replace(target)
 
             self.work.mkdir(parents=True, exist_ok=True)
             list(side_by_side(export, batches.items()))

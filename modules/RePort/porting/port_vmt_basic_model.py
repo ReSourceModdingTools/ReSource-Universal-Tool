@@ -200,7 +200,7 @@ def _rigid_wrapper(folder, module, layout, family):
 
 
 def _convert_scroll(destination, package_name, material_name, source, texture, parsed, profile):
-    from tempfile import TemporaryDirectory
+    from rut_scratch import TemporaryDirectory
     from porting_core import shader_module
     from port_vtf_atlas import inspect_vtf_frames
 
@@ -295,7 +295,7 @@ def convert_basic(
 
     module = shader_module('import_unlit_skn')
     creator = shader_module('material_creator')
-    from tempfile import TemporaryDirectory
+    from rut_scratch import TemporaryDirectory
 
     source = Path(source)
     parsed = port_materials.parse_vmt(source.read_text(encoding='utf-8-sig'))

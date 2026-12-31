@@ -5,7 +5,7 @@ from hashlib import sha256
 import math
 from pathlib import Path, PurePosixPath
 import struct
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from import_animated_spline_vmt import save_animated_project
 from import_spline_vmt import original_texture, vtf_to_dds

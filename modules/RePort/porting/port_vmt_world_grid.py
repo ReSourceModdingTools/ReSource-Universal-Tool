@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import struct
 import sys
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from port_materials import (
     D3D11_CULL_BACK,

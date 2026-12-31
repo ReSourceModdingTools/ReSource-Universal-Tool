@@ -21,6 +21,7 @@ import re
 import shutil
 import struct
 import tempfile
+import rut_scratch
 from vmt_recipe_registry import engine_texture, matches as recipe_matches
 
 # MaterialDXState_t rasterizerFlags: bits 1-2 hold the D3D11_CULL_MODE (retail S3 materials: 0x6 back-culled
@@ -573,7 +574,7 @@ def _report(target_packages, rsx_exe, cache_dir, emit=None, cancel=None):
             'texture_guids' not in row for row in cached.get('materials', [])
         )
     if refresh:
-        with tempfile.TemporaryDirectory(prefix='rpt-mr-') as temporary:
+        with rut_scratch.TemporaryDirectory(prefix='rpt-mr-') as temporary:
             short = Path(temporary).resolve()
             _check(
                 short.parent == Path(tempfile.gettempdir()).resolve() and short.name.startswith('rpt-mr-'),

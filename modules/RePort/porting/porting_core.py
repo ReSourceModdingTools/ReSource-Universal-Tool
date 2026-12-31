@@ -2705,7 +2705,7 @@ def run_port(rows, options, emit=None, cancel=None):
                 root = job / 'assets'
                 dest = root / source.relative_to(row['_root']).with_suffix('.dds')
                 from batch_work_cache import cached_bytes
-                from tempfile import TemporaryDirectory
+                from rut_scratch import TemporaryDirectory
 
                 info = inspect_vtf(source)
                 parts = [vtf_part_path(dest, part) for part in range(len(vtf_parts(info)))]

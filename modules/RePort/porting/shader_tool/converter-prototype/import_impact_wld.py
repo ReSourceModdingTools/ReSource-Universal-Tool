@@ -1,7 +1,7 @@
 """Original TF2 AO/opacity and unlit impact-decal pixel contracts on S3 RGDU."""
 
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 from import_projected_decal import write_rgdu, SHARED_STATE
 from import_wld_decal import SOURCE_BLEND, TARGET_BLEND, ZERO_LINKS
 from import_opaque_fix import texture_for_slot

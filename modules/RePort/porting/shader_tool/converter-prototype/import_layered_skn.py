@@ -1,7 +1,7 @@
 """Convert the TF|2 layered transparent window to the S3 lit mesh interface."""
 
 import math
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 from pathlib import Path
 import struct
 

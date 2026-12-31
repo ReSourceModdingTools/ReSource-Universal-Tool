@@ -22,7 +22,7 @@ import re
 import struct
 import subprocess
 import sys
-import tempfile
+import rut_scratch
 import time
 import zipfile
 
@@ -191,7 +191,7 @@ def isolated_decode(jobs, out, wheel, workers, memory_mib=0):
     encoded = json.dumps([(a, b, c, d.hex(), e) for a, b, c, d, e in jobs]).encode()
     # The parent owns cleanup paths. Never let decoder-supplied JSON select a
     # directory for recursive deletion, even if a decoder itself is compromised.
-    with tempfile.TemporaryDirectory(prefix='resource-disasm-') as directory:
+    with rut_scratch.TemporaryDirectory(prefix='resource-disasm-') as directory:
         # No fixed deadline: universal-settings.json subprocessTimeoutSeconds (unset = none).
         from universal_pipeline import configured_timeout
 

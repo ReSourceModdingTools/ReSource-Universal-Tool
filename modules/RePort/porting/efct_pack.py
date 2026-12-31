@@ -7,7 +7,7 @@ Structural output requires separate native/runtime validation before release.
 import hashlib
 import json
 import subprocess
-import tempfile
+import rut_scratch
 from pathlib import Path
 
 
@@ -94,7 +94,7 @@ def check_materials(effects, provided):
 
 def effects_of(package):
     """The effects of an RPak, in the order of its asset table."""
-    with tempfile.TemporaryDirectory(prefix='rut-efct-unpack-') as work:
+    with rut_scratch.TemporaryDirectory(prefix='rut-efct-unpack-') as work:
         target = Path(work) / 'effects.json'
         done = subprocess.run(
             [str(host_executable()), 'efct-unpack', str(package), str(target)],
@@ -135,7 +135,7 @@ def pack(document):
     host = host_executable()
     if not host.is_file():
         raise FileNotFoundError(f'RUT host not found for EFCT packing: {host}')
-    with tempfile.TemporaryDirectory(prefix='rut-efct-pack-') as work:
+    with rut_scratch.TemporaryDirectory(prefix='rut-efct-pack-') as work:
         source = Path(work) / 'effects.json'
         target = Path(work) / 'effects.rpak'
         source.write_text(json.dumps(document), encoding='utf-8')

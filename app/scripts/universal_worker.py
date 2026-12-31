@@ -710,8 +710,9 @@ def run_research(host, args, *, stderr=None):
     phase = universal_resources.gpu_phase() if png else contextlib.nullcontext()
     from modules.RePort.porting.research_argv import command
     import tempfile
+    import rut_scratch
 
-    with phase, tempfile.TemporaryDirectory() as work:
+    with phase, rut_scratch.TemporaryDirectory() as work:
         argv = [str(host), *args]
         if args[0] in ('export', 'list'):
             argv = command(argv, Path(work) / 'retriever.argv.json')

@@ -6,7 +6,7 @@ the game reads its own, and they may say sounds that only the bank of the source
 
 from pathlib import Path
 import re
-import tempfile
+import rut_scratch
 
 import sound_names
 
@@ -75,7 +75,7 @@ def model_sequences(models, packages):
     found = {}
     for package in packages:
         if guids := sorted(owners.get(Path(package).name, ())):
-            with tempfile.TemporaryDirectory() as work:
+            with rut_scratch.TemporaryDirectory() as work:
                 out = Path(work) / 'rig'
                 _native(['export', package, *(part for guid in guids for part in ('--guid', guid)), '--rig-animations', '--out', out])
                 known = {row['asset_name'].casefold(): row['guid'] for row in _inventory([package], '--type', 'aseq')}

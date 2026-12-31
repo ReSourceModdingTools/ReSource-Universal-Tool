@@ -110,7 +110,7 @@ class Tools:
         return os.environ.get('RESOURCE_RESEARCH_HOST') or rut_paths.HOST
 
     def _json(self, args):
-        with tempfile.TemporaryDirectory() as folder:
+        with rut_scratch.TemporaryDirectory() as folder:
             command = _argv_file()([self.host, *args], Path(folder) / 'research.json')
             done = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace')
         try:
@@ -188,7 +188,7 @@ class Tools:
         command = [sys.executable, str(rut_paths.ROOT / 'app/scripts/universal_worker.py'), '--host', str(self.host), 'porting', *map(str, args), '--json']
         # What the porter makes here is work in progress: the finished mod is delivered from it and the rest is deleted.
         env = {**os.environ, 'RESOURCE_PROJECT_RECORD': 'off'}
-        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as out:
+        with rut_scratch.TemporaryDirectory() as folder, tempfile.TemporaryFile() as out:
             command = _argv_file()(command, Path(folder) / 'porter.json', option='--worker-argv', program=2)
             with subprocess.Popen(command, env=env, stdout=out, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace') as done:
                 last = ''
@@ -407,7 +407,9 @@ class Source:
                 if (archive, name) not in self._files:
                     lacking.setdefault(archive, []).append(name)
             if lacking:
-                self._store = self._store or tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+                if self._store is None:
+                    self._store = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+                    rut_scratch.own(self._store.name)
                 for found in side_by_side(read, lacking.items()):
                     self._files.update(found)
         return [self._files[tuple(row)] for row in rows]
@@ -464,7 +466,7 @@ class Source:
                 guid = name_guid(runtime_skins.LIST)
                 self._skins = {'data': []}
                 if packages := self.holders([guid])[guid]:
-                    with tempfile.TemporaryDirectory() as folder:
+                    with rut_scratch.TemporaryDirectory() as folder:
                         self.tools.export(runtime_skins.newest(packages), guid, folder)
                         self._skins = runtime_skins.exported(folder)
             return self._skins
@@ -1432,7 +1434,7 @@ def check(tools, profile, manifest, game=None, source_root=None, work=None):
         result.update(state='no_source', cannot_port=[{**public(u), 'reason': f'{label} is not installed'} for u in units],
                       message=f'This mod needs {len(needed)} assets from {label}. {label} was not found on this PC.')
     else:
-        with tempfile.TemporaryDirectory(dir=work) as folder:
+        with rut_scratch.TemporaryDirectory(dir=work) as folder:
             ready, blocked = Port(tools, Source(tools, profile, manifest['source'], root), profile, (), folder).prepare(units)
         result.update(can_port=[public(u) for u in ready], cannot_port=[public(u) for u in blocked], state='offer' if ready else 'blocked')
         result['message'] = (f'This mod needs {len(needed)} assets from {label}. RUT can port them from your install.' if not blocked else
@@ -1458,7 +1460,7 @@ def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=
         redeploy._game_closed(Path(game))
     mod_id = manifest['mod'] + profile['local_id_suffix']
     name = pack_name(manifest['mod'], manifest['source'])
-    with tempfile.TemporaryDirectory(dir=work) as folder:
+    with rut_scratch.TemporaryDirectory(dir=work) as folder:
         pak, ported, blocked = Port(tools, Source(tools, profile, manifest['source'], root), profile, targets, folder, surfaces).port(manifest['units'], name)
         stage('check')
         content = made(tools, pak)
@@ -1563,7 +1565,7 @@ def run(opts, tools=None):
     source = Source(tools, profile, source_id, root)
     requirements = json.loads(Path(opts.requirements).read_text(encoding='utf-8-sig')) if opts.requirements else None
     if opts.action == 'share':
-        with tempfile.TemporaryDirectory(dir=opts.work) as work:
+        with rut_scratch.TemporaryDirectory(dir=opts.work) as work:
             return share(tools, source, profile, source_id, opts.mod, opts.out, templates(profile, game, opts.target_package), work, requirements, surface_manifest(profile, game))
     if not opts.mod and not requirements:
         raise ValueError('Give --mod or --requirements')

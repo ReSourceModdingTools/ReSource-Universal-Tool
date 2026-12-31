@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "formats/parallel_open.hpp"
+#include "formats/scratch.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -568,6 +569,8 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
         owner->job = nullptr;
     }
     CloseHandle(job);
+    if (code)
+        sweep_scratch(); // a cancelled or crashed tool could not remove its own folders
     return int(code);
 }
 void load(State &s)

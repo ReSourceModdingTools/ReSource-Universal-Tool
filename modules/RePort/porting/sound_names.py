@@ -13,7 +13,7 @@ import re
 import string
 import struct
 import sys
-import tempfile
+import rut_scratch
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -237,7 +237,7 @@ def game_texts(root, loose):
     """Texts of a game: those in its archives, and in its loose folder unless that is None."""
     from port_sounds import _native
 
-    with tempfile.TemporaryDirectory() as work:
+    with rut_scratch.TemporaryDirectory() as work:
         archives = sorted((Path(root) / 'vpk').glob('*_dir.vpk'))
         if archives:
             _native(['export', *archives, '--match', '*scripts/*', '--out', work])

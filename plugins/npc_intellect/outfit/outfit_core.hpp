@@ -110,7 +110,8 @@ struct LookRow
     std::string id;
     std::vector<std::string> roles;                        // empty: every role
     std::vector<std::pair<std::string, std::string>> swap; // part of the name of the model he has, model he gets
-    std::vector<std::string> bodygroups;                   // chance picks 1 of their models
+    std::vector<std::string> bodygroups;                   // chance picks 1 of their models that show something
+    double empty = 0;                                      // how many get the one that shows nothing, 0 to 1
     std::vector<int> skins;                                // chance picks 1
 };
 
@@ -207,11 +208,18 @@ struct OtherBody
     std::vector<std::string> skins; // tried in order. He needs 1 of them, empty: the first of the model
 };
 
+struct BodygroupChoice
+{
+    std::string group;
+    double choice = 0;  // 0 to 1, which of its models that show something
+    bool empty = false; // the one that shows nothing instead, a head without a helmet for one
+};
+
 struct Appearance
 {
     std::vector<OtherBody> bodies; // tried in order before the swap, whose place the one he gets takes
     std::vector<std::pair<std::string, std::string>> swap;
-    std::vector<std::pair<std::string, double>> bodygroups; // and 0 to 1, which of its models
+    std::vector<BodygroupChoice> bodygroups; // each group once
     std::optional<int> skin;
     std::vector<std::string> immune;
 };

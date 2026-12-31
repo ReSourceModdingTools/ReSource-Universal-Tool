@@ -377,6 +377,8 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                      if (std::find(roles.begin(), roles.end(), role) == roles.end())
                          report.errors.push_back(place + ": there is no role " + role);
                  row.bodygroups = words_of(entry, part, "bodygroups");
+                 if (part.nested("empty"))
+                     part.share("empty", row.empty);
                  row.swap = read_swap(part, place, report);
                  if (const Json* const skins = part.nested("skins"))
                  {
@@ -816,7 +818,12 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
         if (!recruit.body && !recruit.keeps_body)
             look.swap.insert(look.swap.end(), one.swap.begin(), one.swap.end());
         for (const std::string& group : one.bodygroups)
-            look.bodygroups.emplace_back(group, chance.real());
+        {
+            // A later row decides for its roles what an earlier one said for all.
+            std::erase_if(look.bodygroups, [&](const BodygroupChoice& was) { return was.group == group; });
+            const double choice = chance.real();
+            look.bodygroups.push_back({group, choice, one.empty > 0 && chance.real() < one.empty});
+        }
         if (const int* const skin = pick(one.skins, chance))
             look.skin = *skin;
     }

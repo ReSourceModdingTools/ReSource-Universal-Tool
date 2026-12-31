@@ -69,6 +69,8 @@ struct EfctMaterialPicture
 };
 std::optional<EfctMaterialPicture> efct_material_picture(std::span<const Package> packages,
                                                          std::string_view reference, bool trail = false);
+// Names of the particle materials in the packages, sorted, as an element's material refers to them.
+std::vector<std::string> efct_material_names(std::span<const Package> packages);
 
 struct EfctLayerInfo
 {

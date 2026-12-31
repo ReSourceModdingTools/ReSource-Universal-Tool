@@ -2,16 +2,6 @@
 // with its curve, the search, and the pages behind them. Included by universal_efct_sheets.inl.
 
 // ---- building blocks -------------------------------------------------------------------------------------------------
-void show_page(int page)
-{
-    auto &s = ui();
-    s.showProperties = true;
-    s.dock.clear();
-    if (page == PropOperator && s.propTab != PropOperator)
-        s.propBack = s.propTab;
-    s.propTab = page;
-    s.curvePoint = -1;
-}
 // Row that leads to another page.
 bool go_row(Column &c, const char *id, const std::string &label, const std::string &right, const char *hint = nullptr)
 {
@@ -30,14 +20,6 @@ bool go_row(Column &c, const char *id, const std::string &label, const std::stri
         text_within(side, {end - rw, a.y}, 44 * u, end, kDim, right);
     kit::draw_icon(dl(), kit::Icon::ChevronRight, {b.x - 12 * u, a.y + 22 * u}, 12 * u, kDim);
     c.p.y = b.y;
-    return hit;
-}
-bool icon_button(const char *id, kit::Icon icon, ImVec2 a, const char *hint, bool enabled = true, float side = 32)
-{
-    ButtonLook look = kBareButton;
-    look.icon = icon;
-    const bool hit = push(id, "", a, {side * sc(), side * sc()}, look, enabled);
-    tip(hint);
     return hit;
 }
 // Dropdown in the box of a value.

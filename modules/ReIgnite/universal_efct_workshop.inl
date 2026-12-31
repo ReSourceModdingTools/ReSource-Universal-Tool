@@ -188,6 +188,25 @@ void header_bar(const State &st)
         switch_module(const_cast<State &>(st), next);
 }
 
+void show_page(int page)
+{
+    auto &s = ui();
+    s.showProperties = true;
+    s.dock.clear();
+    if (page == PropOperator && s.propTab != PropOperator)
+        s.propBack = s.propTab;
+    s.propTab = page;
+    s.curvePoint = -1;
+}
+bool icon_button(const char *id, kit::Icon icon, ImVec2 a, const char *hint, bool enabled = true, float side = 32)
+{
+    ButtonLook look = kBareButton;
+    look.icon = icon;
+    const bool hit = push(id, "", a, {side * sc(), side * sc()}, look, enabled);
+    tip(hint);
+    return hit;
+}
+
 // ---- rows shared by the rack, the lanes and the board ----------------------------------------------------------------
 enum class OpLook
 {
@@ -387,59 +406,83 @@ std::string element_summary(const EfctElement &el, double light, bool ops)
     out += light < 0 ? ", never lit" : ", lights at " + seconds(light) + " s";
     return out;
 }
-Points cart_shape(ImVec2 a, ImVec2 b)
+// A long name keeps its end, where the names of 1 effect differ.
+std::string name_within(const Type &t, const std::string &name, float room)
 {
-    return plate_shape(a, b, 12 * sc());
+    constexpr std::size_t kTail = 11, kLong = 16;
+    if (width(t, name) <= room || name.size() <= kLong)
+        return name;
+    auto back = name.size() - kTail;
+    while (back < name.size() && (static_cast<unsigned char>(name[back]) & 0xc0) == 0x80)
+        ++back;
+    const std::string tail = "..." + name.substr(back);
+    std::string head = name.substr(0, back);
+    while (!head.empty() && width(t, head + tail) > room)
+    {
+        while (!head.empty() && (static_cast<unsigned char>(head.back()) & 0xc0) == 0x80)
+            head.pop_back();
+        if (!head.empty())
+            head.pop_back();
+    }
+    return head + tail;
+}
+// Elements in the order they are set off: every parent, then what it starts, 1 step further in.
+std::vector<std::pair<int, int>> element_tree(const EfctDefinition &def)
+{
+    const int count = int(def.elements.size());
+    std::vector<bool> child(def.elements.size(), false), done(def.elements.size(), false);
+    for (int e = 0; e < count; ++e)
+        for (const auto &c : def.elements[std::size_t(e)].children)
+            if (c.index < def.elements.size() && int(c.index) != e)
+                child[c.index] = true;
+    std::vector<std::pair<int, int>> out;
+    const std::function<void(int, int)> place = [&](int e, int depth) {
+        if (done[std::size_t(e)])
+            return;
+        done[std::size_t(e)] = true;
+        out.emplace_back(e, depth);
+        for (const auto &c : def.elements[std::size_t(e)].children)
+            if (c.index < def.elements.size())
+                place(int(c.index), depth + 1);
+    };
+    for (int e = 0; e < count; ++e)
+        if (!child[std::size_t(e)])
+            place(e, 0);
+    for (int e = 0; e < count; ++e) // elements that only start each other
+        place(e, 0);
+    return out;
 }
 
-// ---- element rack ----------------------------------------------------------------------------------------------------
+// ---- element list ----------------------------------------------------------------------------------------------------
 void rack(const State &st)
 {
     auto &s = ui();
     const float u = sc();
     const ImVec2 origin = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-    steel(origin, {origin.x + size.x, origin.y + size.y});
-    fill({origin.x + size.x - 3 * u, origin.y}, {origin.x + size.x, origin.y + size.y}, kBorder);
+    fill(origin, {origin.x + size.x, origin.y + size.y}, kPanel);
+    fill({origin.x + size.x - u, origin.y}, {origin.x + size.x, origin.y + size.y}, kLine);
     RSR_TUT_TARGET_WINDOW("reignite.outliner");
-    const float left = origin.x + 16 * u, w = size.x - 35 * u;
+    const float left = origin.x + 12 * u, w = size.x - 24 * u;
     RowEdit edit;
     const auto set = active_packages(st);
     float y = origin.y + 8 * u;
-    const bool several = s.docs.size() > 1;
+    const bool several = s.docs.size() > 1, narrow = size.x < 330 * u;
     const auto *shown = current();
-    // Heading of the only definition; several definitions get their own headings in the list.
-    text(saira(20), {left, y}, 44 * u, kWhite, "Elements");
+    text(saira(21), {left + 8 * u, y}, 40 * u, kText, "Elements");
     if (shown)
-        text(body(16), {left + width(saira(20), "Elements") + 10 * u, y}, 44 * u, rgb(0xe6e1d3), grouped(shown->def.elements.size()));
-    {
-        const float bx = left + w - 36 * u;
-        ButtonLook plus = kDarkButton;
-        plus.icon = kit::Icon::Plus;
-        if (push("add", "", {bx, y + 6 * u}, {36 * u, 32 * u}, plus, has_doc()))
-            add_element();
-        RSR_TUT_TARGET("reignite.outliner.add");
-        tip("Add element");
-        ButtonLook hide = kDarkButton;
-        hide.icon = kit::Icon::ChevronLeft;
-        if (push("hide", "", {bx - 40 * u, y + 6 * u}, {32 * u, 32 * u}, hide))
-            s.showOutliner = false;
-        tip(rsr::keys::hint("Hide panel", "efct.toggle_outliner").c_str());
-    }
-    y += 44 * u;
-    {
-        std::string filter = s.outlinerFilter;
-        if (input("##filter", "Filter elements and operators", &filter, {left, y}, w, false, true))
-            std::snprintf(s.outlinerFilter, sizeof(s.outlinerFilter), "%s", filter.c_str());
-    }
+        text(body(16), {left + width(saira(21), "Elements") + 18 * u, y}, 41 * u, kDim, grouped(shown->def.elements.size()));
+    if (icon_button("add", kit::Icon::Plus, {left + w - 36 * u, y + 2 * u}, "Add element", has_doc(), 36))
+        add_element();
+    RSR_TUT_TARGET("reignite.outliner.add");
     y += 46 * u;
     ImGui::SetCursorScreenPos({left, y});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::BeginChild("carts", {w + 10 * u, origin.y + size.y - y - 8 * u}, 0, ImGuiWindowFlags_NoBackground);
-    const std::string filter = s.outlinerFilter;
     const ImVec2 top = ImGui::GetCursorScreenPos();
     const float room = w - (ImGui::GetScrollMaxY() > 0 ? ImGui::GetStyle().ScrollbarSize - 8 * u : 0);
-    float cy = top.y + 2 * u;
+    const float high = (narrow ? 44 : 52) * u, tile = (narrow ? 34 : 40) * u;
+    float cy = top.y;
     for (int d = 0; d < int(s.docs.size()); ++d)
     {
         auto &def = s.docs[std::size_t(d)].def;
@@ -447,114 +490,79 @@ void rack(const State &st)
         const bool active = s.sel.doc == d;
         if (several)
         {
-            const ImVec2 a{top.x, cy}, b{top.x + room, cy + 34 * u};
+            const ImVec2 a{top.x, cy}, b{top.x + room, cy + 36 * u};
             if (area("doc", a, b))
                 s.sel = {d, -1, -1, -1, -1};
+            const bool over = hovered();
             document_menu(d, edit);
-            fill(a, b, active ? rgb(0x1d1e20, 150) : rgb(0x1d1e20, 80), 4 * u);
+            fill(a, b, active && s.sel.element < 0 ? kSelected : over ? kRowHover : kRow, 4 * u);
             const auto count = grouped(def.elements.size());
-            text_within(type(Face::Mono, 16), {a.x + 10 * u, a.y}, 34 * u, b.x - 50 * u, kWhite,
+            text_within(semi(16), {a.x + 10 * u, a.y}, 36 * u, b.x - 50 * u, active ? kText : kDim,
                         def.name.empty() ? "(unnamed)" : def.name);
-            text_right(body(15), b.x - 10 * u, a.y, 34 * u, kBone, count);
+            text_right(body(16), b.x - 10 * u, a.y, 36 * u, kDim, count);
             cy += 40 * u;
         }
         const auto times = active ? std::vector<double>{} : light_times(def);
         const auto &looks = element_looks();
-        const float cordTop = cy + 20 * u;
-        // Cord first, so the pins of the carts sit on it.
-        static std::map<int, float> ends;
-        if (!def.elements.empty() && ends.contains(d) && ends[d] > cordTop)
-            cord({top.x + 4 * u, cordTop}, {top.x + 16 * u, ends[d]});
-        for (int e = 0; e < int(def.elements.size()); ++e)
+        for (const auto &[e, depth] : element_tree(def))
         {
             const auto &el = def.elements[std::size_t(e)];
-            std::vector<std::pair<int, int>> hits;
-            if (!filter.empty())
-            {
-                for (int g : displayGroups)
-                    for (int o = 0; o < int(el.groups[std::size_t(g)].size()); ++o)
-                        if (matches(el.groups[std::size_t(g)][std::size_t(o)].name, filter))
-                            hits.push_back({g, o});
-                if (hits.empty() && !matches(el.name, filter))
-                    continue;
-            }
             ImGui::PushID(e);
             const bool selected = active && s.sel.element == e;
-            const float h = (selected ? 88 : 46) * u;
-            const ImVec2 a{top.x + 26 * u, cy}, b{top.x + room, cy + h};
+            const ImVec2 a{top.x, cy}, b{top.x + room, cy + high};
             if (ImGui::IsRectVisible(a, b))
             {
                 const ImU32 tint = active && std::size_t(e) < looks.size() ? looks[std::size_t(e)].tint : element_tint(el);
                 const double light = active && std::size_t(e) < looks.size() ? looks[std::size_t(e)].light
                                      : std::size_t(e) < times.size()       ? times[std::size_t(e)]
                                                                            : 0;
-                const bool hit = area("cart", a, {b.x, a.y + 46 * u});
-                const bool over = hovered();
+                const bool hit = area("cart", a, b);
+                const bool over = ImGui::IsMouseHoveringRect(a, b) && ImGui::IsWindowHovered();
                 RSR_TUT_TARGET_N("reignite.outliner.element.", el.name.c_str());
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                    ImGui::SetTooltip("%s\n%s", el.name.c_str(), el.material.empty() ? "No material" : el.material.c_str());
+                    ImGui::SetTooltip("%s, %s, %s particles at most%s\n%s", el.name.c_str(),
+                                      counted(operator_count(el), "operator", "operators").c_str(),
+                                      grouped(std::size_t(el.maximum_particles)).c_str(), light < 0 ? ", no element sets it off" : "",
+                                      el.material.empty() ? "No material" : el.material.c_str());
                 element_menu(d, e, edit);
                 element_drag(d, e, el.name, edit);
                 if (hit)
                 {
                     s.sel = {d, e, -1, -1, -1};
-                    s.propTab = PropElement;
+                    show_page(PropElement);
                 }
-                cord({top.x + 4 * u, cy + 17 * u}, {a.x, cy + 29 * u});
-                shadow(a, b, 12 * u);
-                if (selected)
-                    fill(cart_shape(a, b), over ? kHover : kAccent);
-                else
-                    bone(cart_shape(a, b), a, b);
-                fill(a, {a.x + 6 * u, b.y}, selected ? kHot : tint);
-                element_picture(set, el, tint, {a.x + 6 * u, a.y}, {a.x + 56 * u, a.y + 46 * u});
-                const ImU32 ink = selected ? kOnAccent : kInk, dim = selected ? kOnAccentDim : kInkDim;
-                text_within(semi(16), {a.x + 66 * u, a.y + 4 * u}, 20 * u, b.x - 14 * u, ink, el.name.empty() ? "(unnamed)" : el.name);
-                text_within(body(15), {a.x + 66 * u, a.y + 23 * u}, 18 * u, b.x - 4 * u, dim, element_summary(el, light, true));
-                if (selected)
+                fill(a, b, selected ? kSelected : over ? kRow : rgb(0, 0), 5 * u);
+                // Far in, the steps get smaller so that the name keeps its room.
+                const float in = std::min(float(depth) * 26 * u, room * .3f), px = a.x + 8 * u + in, py = a.y + (high - tile) * .5f;
+                element_picture(set, el, tint, {px, py}, {px + tile, py + tile});
+                float right = b.x - 10 * u;
+                if (over)
                 {
-                    const float gap = 4 * u, pw = (b.x - a.x - 18 * u - 5 * gap) / 6;
-                    float px = a.x + 12 * u;
-                    for (int g : displayGroups)
-                    {
-                        const ImVec2 pa{px, a.y + 52 * u}, pb{px + pw, a.y + 82 * u};
-                        ImGui::PushID(g);
-                        const int n = int(el.groups[std::size_t(g)].size());
-                        if (area("pip", pa, pb))
-                        {
-                            if (n)
-                            {
-                                s.sel = {d, e, g, 0, -1};
-                                s.propTab = PropOperator;
-                            }
-                            else
-                                open_add_operator(d, e, g);
-                        }
-                        ImGui::PopID();
-                        fill(pa, pb, hovered() ? rgb(0x34363a) : kInk);
-                        fill({pa.x, pb.y - 5 * u}, pb, kGroupColors[g]);
-                        if (hovered())
-                            ImGui::SetTooltip("%s", counted(std::size_t(n), "operator", "operators").append(" in ").append(ee::kGroupNames[g]).c_str());
-                        const auto label = std::to_string(n);
-                        text(saira(17), {pa.x + (pw - width(saira(17), label)) * .5f, pa.y}, 25 * u, n ? kWhite : kDim, label);
-                        px += pw + gap;
-                    }
+                    right -= 30 * u;
+                    ImGui::SetNextItemAllowOverlap();
+                    if (icon_button("more", kit::Icon::More, {right, a.y + (high - 30 * u) * .5f}, "Add, duplicate, move or delete", true, 30))
+                        ImGui::OpenPopup("ctx");
+                    right -= 4 * u;
                 }
+                else if (light != 0)
+                {
+                    const auto time = light < 0 ? std::string("never") : format("%.2f s", light);
+                    right -= width(body(16), time);
+                    text(body(16), {right, a.y}, high, light < 0 ? kWarn : kDim, time);
+                    right -= 10 * u;
+                }
+                const float x = px + tile + 12 * u;
+                const auto t = body(18);
+                text_within(t, {x, a.y}, high, right, kText, name_within(t, el.name.empty() ? "(unnamed)" : el.name, right - x));
             }
-            ends[d] = b.y - 20 * u;
-            cy += h + 4 * u;
-            for (const auto &[g, o] : hits)
-            {
-                op_row(d, e, g, o, {a.x + 12 * u, cy}, b.x - a.x - 12 * u, 27 * u, OpLook::Lane, edit);
-                cy += 30 * u;
-            }
+            cy += high + 2 * u;
             ImGui::PopID();
         }
         ImGui::PopID();
         cy += 8 * u;
     }
     if (s.docs.empty())
-        text(body(17), {top.x, cy}, 24 * u, kBone, "No effect open");
+        text(body(17), {top.x + 8 * u, cy}, 24 * u, kDim, "No effect open");
     ImGui::SetCursorScreenPos({top.x, cy});
     ImGui::Dummy({1, 1});
     ImGui::EndChild();

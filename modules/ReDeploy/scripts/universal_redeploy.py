@@ -620,7 +620,10 @@ def _mod(game, root, files, order, status, required, verify):
     marker_names = {m['file'] for m in markers}
     rows = []
     for rel, path in sorted(rel_files.items()):
-        size = path.stat().st_size
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            continue  # a plugin's file of a running game, gone since the folder was listed
         scope = 'metadata' if rel in marker_names else 'mod' if rel in scoped else 'search_path'
         if overridable and rel.casefold().startswith(OVERRIDES_DIR.casefold() + '/'):
             scope = 'override'

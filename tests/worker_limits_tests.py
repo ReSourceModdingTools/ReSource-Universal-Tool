@@ -288,6 +288,19 @@ class Programs(unittest.TestCase):
         self.assertGreater(most[0], 300 * concurrency.MIB)  # side by side
         self.assertLessEqual(most[0], machine // 2)
 
+    def test_a_job_that_ends_during_the_look_does_not_count_twice(self):
+        # 3 jobs of 100 use the 320 there are. 1 ends while the use of each is read.
+        used = [100, 100, 100]
+
+        def look():
+            seen = list(used)
+            used.pop()
+            return seen
+
+        with mock.patch.object(concurrency, 'free_memory', lambda: 320 - sum(used)):
+            seen, free = concurrency.memory_reading(look)
+        self.assertFalse(concurrency.room_for_another(3, seen, 100, free))
+
     def test_a_command_names_the_tree_before_its_first_pool(self):
         del os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB']
         with resources.dispatch('conversion-batch', []):

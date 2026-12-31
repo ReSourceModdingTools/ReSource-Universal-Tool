@@ -176,6 +176,15 @@ def free_memory():
     return left if free is None else min(free, left)
 
 
+def memory_reading(look):
+    """(what look() returns: bytes used by each running job, free bytes). A job that ends or grows during the look must not
+    count twice, as its own use and as free memory, so free is the less of before and after."""
+    before = free_memory()
+    used = look()
+    after = free_memory()
+    return used, None if before is None or after is None else min(before, after)
+
+
 def room_for_another(running, used, most, free):
     """Whether 1 more job fits. used: bytes each worker has now, most: the largest use seen, free: bytes nobody uses."""
     if free is None:
@@ -229,7 +238,7 @@ class ProgramPool(ThreadPoolExecutor):
         # Only a yes may come from the last reading, as in MeasuredPool.
         if reading is not None and start < until and self._enough(running, *reading):
             return True
-        reading = program_memory(os.getpid()), free_memory()
+        reading = memory_reading(lambda: program_memory(os.getpid()))
         with self._change:
             self._most = max(self._most, program_peak(os.getpid()))
         done = time.monotonic()
@@ -339,9 +348,12 @@ class MeasuredPool(ProcessPoolExecutor):
             return True
         if not self._measured:
             return False  # What a job needs is known when the first one has ended.
-        children = child_processes()
-        used = [(tree_memory(pid, children), own[1]) for pid in list(self._processes or ()) if (own := process_memory(pid))]
-        reading = used, free_memory()
+
+        def look():
+            children = child_processes()
+            return [(tree_memory(pid, children), own[1]) for pid in list(self._processes or ()) if (own := process_memory(pid))]
+
+        reading = memory_reading(look)
         # Reading every worker takes time. Measuring gets at most a tenth of it.
         done = time.monotonic()
         self._reading = reading, done + 9 * (done - start)

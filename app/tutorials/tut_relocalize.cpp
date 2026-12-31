@@ -1,5 +1,5 @@
 // ReLocalize tutorials. Contract: research/tutorials/API.md. Example sources: app/tutorials/examples/relocalize.
-// The relocalize.* requests are handled by tutorial_hooks in modules/ReLocalize/relocalize_ui.inl. Merge and Write output are always
+// The relocalize.* requests are handled by tutorial_hooks in modules/ReLocalize/relocalize_ui.inl. Merge and Write file are always
 // the user's own click; the practice files are in the tutorial workspace, so that is where the new file goes.
 #include "foundation/ui_tutorial.hpp"
 
@@ -113,11 +113,11 @@ RSR_TUTORIAL("relocalize.start", "relocalize", "Start here", "Find a missing tra
         .missing("New file is at the right end of the top bar.")
         .action("Look at the path, then click Next.");
     file_step(t, "Write it",
-              "Write output combines the French texts and your edits in the new file. The tutorial leaves this click "
+              "Write file combines the French texts and your edits in the new file. The tutorial leaves this click "
               "to you. The button is grey until you have changed something.")
         .target("relocalize.write")
-        .missing("Write output is at the right end of the top bar.")
-        .action("Click Write output.")
+        .missing("Write file is at the right end of the top bar.")
+        .action("Click Write file.")
         .on_state("relocalize.written");
     file_step(t, "Check the result",
               "Output lists each file you have written, with its path. If something went wrong, the Log tab explains why.")
@@ -362,7 +362,7 @@ RSR_TUTORIAL("relocalize.edit", "relocalize", "Change a text", "Edit, remove and
         .on_click()
         .press("relocalize.chip.Edited");
     file_step(t, "Edits are not saved yet",
-              "Your edits are not on disk until you click Write output. If you close RUT before that, they are lost.")
+              "Your edits are not on disk until you click Write file. If you close RUT before that, they are lost.")
         .open("relocalize.show", CLEAR)
         .target("relocalize.footer")
         .missing("The bar is at the very bottom of ReLocalize.");
@@ -459,7 +459,7 @@ RSR_TUTORIAL("relocalize.checks", "relocalize", "Check scripts and fonts",
         .missing("Add is at the right of FONTS on the left.")
         .action("Look, then click Next.");
     file_step(t, "What the font contains",
-              "The number shows how many characters the font can draw. RUT calls them codepoints. This practice font "
+              "The number shows how many characters the font can draw. This practice font "
               "has no shapes, only a list of characters. A real font is checked in the same way.")
         .target("relocalize.path.practice_font.json")
         .missing("practice_font.json is on the left, under FONTS.");
@@ -514,7 +514,7 @@ RSR_TUTORIAL("relocalize.issues", "relocalize", "Issues, Output and Log",
         .on_click()
         .press("relocalize.show_issue.duplicate.french");
     file_step(t, "The Output tab",
-              "Output lists the files you wrote since RUT started. It also says whether a file is installable, which "
+              "Output lists the files you wrote since RUT started. It also says whether a file is game ready, which "
               "means that the game can use it as it is.")
         .open("relocalize.show", CLEAR ";tab=0")
         .target("relocalize.tab.output")
@@ -533,14 +533,14 @@ RSR_TUTORIAL("relocalize.issues", "relocalize", "Issues, Output and Log",
 }
 
 // --------------------------------------------------------------------------------------------------------- write
-RSR_TUTORIAL("relocalize.write", "relocalize", "Write a new file", "Choose the name, then use Merge or Write output.")
+RSR_TUTORIAL("relocalize.write", "relocalize", "Write a new file", "Choose the name, then use Merge or Write file.")
 {
     begin(t);
     open_all(t, "Open the practice files",
              "Everything you write in this tutorial goes to a practice folder, not to your game.");
     file_step(t, "Name the new file",
-              "You can type another name here. It must be a file that does not exist yet, because ReLocalize never "
-              "overwrites a file.")
+              "You can type another name here. ReLocalize never overwrites a file: a name "
+              "that is in use gets a number.")
         .target("relocalize.out")
         .missing("New file is at the right end of the top bar.")
         .action("Look at the path, then click Next.");
@@ -553,19 +553,19 @@ RSR_TUTORIAL("relocalize.write", "relocalize", "Write a new file", "Choose the n
         .target("relocalize.merge")
         .missing("Merge is in the top bar, right of Check.")
         .action("Look, then click Next. You decide when to use it.");
-    file_step(t, "Make an edit first", "Write output needs an edit or a conflict pick. Make a small change to this text.")
+    file_step(t, "Make an edit first", "Write file needs an edit or a conflict pick. Make a small change to this text.")
         .open("relocalize.show", CLEAR ";token=PRACTICE_EMPTY_CRATE")
         .target("relocalize.text")
         .missing("The french box is on the right, under the english box. A token must be selected.")
         .action("Change the French text.")
         .on_state("relocalize.changed")
         .type("relocalize.text", "Rien dans cette caisse");
-    file_step(t, "Write output",
-              "Write output does the same as Merge and includes your edits. In this tutorial the file goes to the "
+    file_step(t, "Write file",
+              "Write file does the same as Merge and includes your edits. In this tutorial the file goes to the "
               "practice folder, so it is safe to click.")
         .target("relocalize.write")
-        .missing("Write output is at the right end of the top bar.")
-        .action("Click Write output.")
+        .missing("Write file is at the right end of the top bar.")
+        .action("Click Write file.")
         .on_state("relocalize.written");
     file_step(t, "Look at the result",
               "The new file keeps the layout of the original, so the game reads it in the same way. The path is shown "
@@ -575,8 +575,8 @@ RSR_TUTORIAL("relocalize.write", "relocalize", "Write a new file", "Choose the n
         .missing("Output is a tab at the bottom of ReLocalize.")
         .path("relocalize/game");
     file_step(t, "Writing a second time",
-              "Your edits stay in the table after writing, so you can continue. Give the next file a new name, because "
-              "the first file already exists.")
+              "Your edits stay in the table after writing, so you can continue. When you write again, the next file "
+              "gets a number behind its name, and the first file stays.")
         .target("relocalize.out")
         .missing("New file is at the right end of the top bar.")
         .action("Look, then click Next.");
@@ -626,7 +626,7 @@ RSR_TUTORIAL("relocalize.exports", "relocalize", "Texts from Apex packages",
         .press("relocalize.token.3333cccc4444dddd");
     t.step("What you can do with the result",
            "RUT can write the result as LOCL text, but it cannot yet pack that text back into a package. Output says "
-           "not installable for such a file. Files made from .txt sources do not have this limit.")
+           "not packable for such a file. Files made from .txt sources do not have this limit.")
         NEED.target("relocalize.tab.output")
         .missing("Output is the second tab at the bottom of ReLocalize.");
 #undef NEED

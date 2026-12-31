@@ -61,7 +61,7 @@ const Config &cfg()
         }
         if (d.HasParseError() || !d.IsObject())
         {
-            c.error = "Unreadable " + path_text(file, false);
+            c.error = "This file cannot be read: " + path_text(file, false);
             return c;
         }
         auto numbers = [&](const char *name, std::map<std::string, float> &out) {
@@ -419,7 +419,6 @@ struct TutorialSession
     bool practice = false;            // the practice files are open
     std::optional<std::string> files; // practice files to open once the running job has ended
     bool restore = false;             // put the user's own session back once the running job has ended
-    std::string freeOut;              // suggested new file already checked against the disk
 };
 TutorialSession &tutorial_session()
 {
@@ -629,12 +628,22 @@ void start(Ui &u, State &s, unsigned what)
     u.job = std::async(std::launch::async, run, std::move(j), s.python);
 }
 // Writes the selected language to the new file: merge (conflict choices kept) then the pending edits.
+// Files are only written under a new name, so a name in use gets the next free number.
+fs::path free_output(const fs::path &wanted)
+{
+    auto free = wanted;
+    std::error_code ec;
+    for (int n = 2; fs::exists(free, ec); ++n)
+        free = wanted.parent_path() / (wanted.stem().native() + L"_" + std::to_wstring(n) + wanted.extension().native());
+    return free;
+}
 void start_write(Ui &u, State &s, bool withEdits)
 {
     if (u.job.valid() || u.language.empty() || u.out.empty())
         return;
     Job j;
-    j.target = fs::path(path_utf8(u.out));
+    j.target = free_output(fs::path(path_utf8(u.out)));
+    const auto target = path_text(j.target, false);
     const bool edits = withEdits && (!u.sets.empty() || !u.removes.empty());
     if (withEdits)
         j.written = {u.language, resolutions_json(u) + edits_json(u)};
@@ -651,11 +660,11 @@ void start_write(Ui &u, State &s, bool withEdits)
         j.steps.push_back(merge);
         const auto spec = temp_json(j, edits_json(u));
         j.steps.push_back({"edit",
-                           {"relocalize", "edit", "", "--edits", path_text(spec, false), "--out", u.out}});
+                           {"relocalize", "edit", "", "--edits", path_text(spec, false), "--out", target}});
     }
     else
     {
-        merge.args.insert(merge.args.end(), {"--out", u.out});
+        merge.args.insert(merge.args.end(), {"--out", target});
         j.steps.push_back(merge);
     }
     for (const auto &st : j.steps)
@@ -861,7 +870,7 @@ void poll(Ui &u, State &s)
         for (const auto &e : strings(d, "errors"))
             u.errors.push_back(e), u.log.push_back({"error", e});
         if (st.code != 0 && !d.HasMember("errors"))
-            u.log.push_back({"error", "relocalize " + st.args[1] + " exited with " + std::to_string(st.code)});
+            u.log.push_back({"error", "The job \"" + st.args[1] + "\" stopped without saying why (code " + std::to_string(st.code) + "). Try it again."});
         if (st.code != 0)
             continue;
         if (st.name == "load")
@@ -1491,13 +1500,19 @@ void status_pill(ImDrawList *d, ImVec2 at, float rowH, int status)
     d->AddText({a.x + px, a.y + (h - ts.y) * .5f}, st.text, st.label.c_str());
     pop();
 }
+// How the text of a file is stored; the new file keeps it.
+std::string stored_as(const std::string &encoding, bool bom, const std::string &newline)
+{
+    std::string t = named(cfg().encodings, encoding);
+    if (bom)
+        t += ", " + say("bom", "BOM");
+    if (!newline.empty())
+        t += ", " + named(cfg().newlines, newline);
+    return t;
+}
 std::string source_detail(const Src &s)
 {
-    std::string t = named(cfg().encodings, s.encoding);
-    if (s.bom)
-        t += ", " + say("bom", "BOM");
-    if (!s.newline.empty())
-        t += ", " + named(cfg().newlines, s.newline);
+    std::string t = s.language;
     if (!s.duplicates.empty())
         t += ", " + (s.duplicates.size() == 1 ? say("duplicate_one", "1 duplicate key")
                                               : say("duplicate_many", "{n} duplicate keys",
@@ -1642,7 +1657,13 @@ void header(Ui &u, State &s)
         start_write(u, s, false);
     RSR_TUT_TARGET("relocalize.merge");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Write every %s source, with the chosen conflict values, to the new file", u.language.c_str());
+        ImGui::SetTooltip("%s", (busy               ? std::string("Wait until the running work is done.")
+                                 : u.language.empty() ? "Load a language file first."
+                                 : u.out.empty()      ? "Choose the new file on the right first."
+                                                      : "Combine every " + u.language +
+                                                            " source into the new file. Conflicts use the texts you "
+                                                            "chose; edits are left out.")
+                                    .c_str());
 
     // Right group, right-aligned by its width measured last frame: New file field, primary action.
     const float right = p0.x + w - lay("header_padding", m.space_l);
@@ -1685,11 +1706,18 @@ void header(Ui &u, State &s)
     }
     ImGui::SameLine(0, gap);
     const bool edits = !u.sets.empty() || !u.removes.empty();
-    if (button("Write output", "write", true, canWrite && (edits || !u.picks.empty())))
+    if (button("Write file", "write", true, canWrite && (edits || !u.picks.empty())))
         start_write(u, s, true);
     RSR_TUT_TARGET("relocalize.write");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Merge %s with the chosen conflict values and your edits into the new file", u.language.c_str());
+        ImGui::SetTooltip("%s", (busy                           ? std::string("Wait until the running work is done.")
+                                 : u.language.empty()           ? "Load a language file first."
+                                 : u.out.empty()                ? "Choose the new file first."
+                                 : !edits && u.picks.empty()    ? "Change a text or choose a conflict text first."
+                                                                : "Write " + u.language +
+                                                                      " with your edits and chosen texts to the new "
+                                                                      "file. A name in use gets a number.")
+                                    .c_str());
     u.headRightW = ImGui::GetItemRectMax().x - startX;
     ImGui::SetCursorScreenPos(p0);
     ImGui::Dummy({w, h});
@@ -1783,7 +1811,8 @@ void sources_pane(Ui &u, State &s)
         if (ImGui::InvisibleButton("##src", {w, h}))
             set_language(u, s, src.language);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-            ImGui::SetTooltip("%s\n%s", src.label.c_str(), src.language.c_str());
+            ImGui::SetTooltip("%s\nStored as %s", src.label.c_str(),
+                              stored_as(src.encoding, src.bom, src.newline).c_str());
         RSR_TUT_CONTROL_N("relocalize.source.", file_name(src.label));
         int remove = -1;
         if (ImGui::BeginPopupContextItem("##ctx"))
@@ -1904,7 +1933,7 @@ void sources_pane(Ui &u, State &s)
     if (title_row("FONTS", "Add##rl-font"))
         ImGui::OpenPopup("##rl-font-pick");
     add_path(u, s, u.fonts, pick_menu("##rl-font-pick"), RunCheck);
-    if (const int gone = path_rows("font", u.fonts, u.m.fontCounts, "codepoints"); gone >= 0)
+    if (const int gone = path_rows("font", u.fonts, u.m.fontCounts, "characters"); gone >= 0)
         remove_path(u, s, u.fonts, std::size_t(gone), RunCheck);
     ImGui::Dummy({0, lay("section_title_bottom", m.space_xs)});
     ImGui::EndChild();
@@ -1993,8 +2022,8 @@ void table_pane(Ui &u)
         ImGui::Indent(lay("pane_padding", m.pad));
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.dim), "%s",
                            u.job.valid()     ? "Loading"
-                           : u.paths.empty() ? "Load language files, LOCL exports or .rpak packages to begin"
-                                             : "No tokens in the loaded sources");
+                           : u.paths.empty() ? "Choose Load to open language files, a folder of them or a game package (.rpak)."
+                                             : "The loaded sources have no texts. Choose Load to add another file.");
         ImGui::Unindent(lay("pane_padding", m.pad));
         return;
     }
@@ -2151,7 +2180,7 @@ void inspector_pane(Ui &u, State &s)
     if (!has)
     {
         push(Face::Regular, "small");
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.dim), "Select a token");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.dim), "Click a token in the table to edit its text.");
         pop();
         ImGui::PopStyleVar();
         ImGui::EndChild();
@@ -2332,7 +2361,7 @@ void inspector_pane(Ui &u, State &s)
         ImGui::PushStyleColor(ImGuiCol_Text, col4("label", t.dim));
         ImGui::PushTextWrapPos(0);
         if (u.fonts.empty())
-            ImGui::TextUnformatted("Add a font to check glyphs");
+            ImGui::TextUnformatted("Add a font on the left to check that it can draw every character.");
         else if (missing.empty())
             ImGui::TextUnformatted(say("every_glyph", "Every character is in {fonts}", {{"fonts", fonts}}).c_str());
         ImGui::PopTextWrapPos();
@@ -2521,16 +2550,11 @@ void issues_pane(Ui &u, State &s)
         for (std::size_t i = 0; i < u.outputs.size(); ++i)
         {
             const auto &o = u.outputs[i];
-            std::string detail = named(cfg().encodings, o.encoding);
-            if (o.bom)
-                detail += ", " + say("bom", "BOM");
-            if (!o.newline.empty())
-                detail += ", " + named(cfg().newlines, o.newline);
             const auto *def = issue_def("output");
             ImGui::PushID(int(i));
             mono_row(def ? def->label : "output", t.dim, o.installable ? cfg().installable : cfg().notInstallable,
                      def ? (o.installable ? def->color : def->blocked) : t.text,
-                     o.path + ", " + detail + (o.blocker.empty() ? "" : ", " + o.blocker), nullptr);
+                     o.path + (o.blocker.empty() ? "" : ". " + o.blocker), nullptr);
             ImGui::PopID();
         }
     }
@@ -2610,7 +2634,7 @@ bool confirm_close(HWND owner)
         s.workspace = true;
         set_language(u, s, language);
         if (u.out.empty())
-            u.errors.push_back("Choose the new file first, then use Write output.");
+            u.errors.push_back("Choose the new file first, then use Write file.");
         else
             return close_when_saved(owner, [&u, &s, started = false]() mutable {
                 poll(u, s);
@@ -2717,7 +2741,6 @@ void tutorial_load(Ui &u, State &s, const std::string &wanted)
     }
     auto &session = tutorial_session();
     session.practice = true;
-    session.freeOut.clear();
     u.paths = fresh.paths;
     u.scans = fresh.scans;
     u.fonts = fresh.fonts;
@@ -2793,17 +2816,6 @@ void tutorial_hooks(Ui &u, State &s)
         u.searchKey.clear();
     }
     const bool idle = !session.files && !u.job.valid();
-    // A practice run that was done before left its new file behind; ReLocalize only writes files that do not exist yet.
-    if (session.practice && idle && !u.out.empty() && u.out != session.freeOut && u.out == suggested_output(u) &&
-        ui::tutorial::in_workspace(fs::path(path_utf8(u.out))))
-    {
-        const fs::path first(path_utf8(u.out));
-        auto free = first;
-        std::error_code ec;
-        for (int n = 2; fs::exists(free, ec); ++n)
-            free = first.parent_path() / (first.stem().native() + L"_" + std::to_wstring(n) + first.extension().native());
-        u.out = session.freeOut = path_text(free, false);
-    }
     const bool open = tutorial_practice(u, "practice_french.txt");
     RSR_TUT_STATE("relocalize.idle", idle);
     RSR_TUT_STATE("relocalize.example_open", open);

@@ -483,6 +483,7 @@ void studio_field_row(State &s, StudioPageUi &v, const StudioProfileUi &profile,
         sui::pop_font();
     }
     RSR_TUT_TARGET_N("remdl.field.", u.key);
+    RSR_TUT_STRING_N("remdl.field.", u.key, &text); // the whole text: a long path is drawn only in part
     if (!u.help.empty())
         tip(u.help.c_str());
     if (u.file)

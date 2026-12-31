@@ -7,13 +7,15 @@ can be changed inside a finished package. The names depend on the 2 games only: 
 from bisect import bisect_left
 from functools import lru_cache
 import itertools
-import os
 from pathlib import Path
 import re
 import string
 import struct
 import sys
-import tempfile
+import rut_scratch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -237,7 +239,7 @@ def game_texts(root, loose):
     """Texts of a game: those in its archives, and in its loose folder unless that is None."""
     from port_sounds import _native
 
-    with tempfile.TemporaryDirectory() as work:
+    with rut_scratch.TemporaryDirectory() as work:
         archives = sorted((Path(root) / 'vpk').glob('*_dir.vpk'))
         if archives:
             _native(['export', *archives, '--match', '*scripts/*', '--out', work])
@@ -283,7 +285,7 @@ def save(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     made = path.with_name(path.name + '.new')
     made.write_bytes(data)
-    os.replace(made, path)
+    rut_scratch.replace(made, path)
     return path
 
 

@@ -226,6 +226,17 @@ struct Pulse
     std::atomic<double> moved{0};
 };
 struct Core;
+
+std::string state_now(const fs::path &log_folder, std::string state, unsigned long pid, std::uint64_t born)
+{
+    if (state != "running" && state != "still")
+        return state;
+    const auto runs = birth(pid);
+    if (runs && (!born || born == runs))
+        return state;
+    std::error_code problem;
+    return fs::exists(log_folder / "cancelled", problem) ? "cancelled" : "crashed";
+}
 namespace
 {
 struct Open // the jobs of this process

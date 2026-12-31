@@ -356,7 +356,20 @@ static partial class StudioCompiler
             int flags = mdl.I32(sequence + 0x0c);
             int grid = TfRelative(mdl, sequence, 0x3c);
             TfTable(mdl, grid, cellCount, 2);
-            StudioClip? primary = Read(mdl.U16(grid));
+            bool additive = (flags & 4) != 0;
+            StudioClip? Cell(int cell)
+            {
+                int index = mdl.U16(grid + 2 * cell);
+                StudioClip? clip = Read(index);
+                if (clip is null || clip.Additive == additive
+                    || (mdl.I32(animTable + 92 * index + 12) & AnimAllZerosFlag) == 0)
+                    return clip;
+                // No track means no change to an additive sequence and the rest pose to any other.
+                StudioPose[] rest = bones.Select(bone => additive
+                    ? new StudioPose(Vector3.Zero, Quaternion.Identity) : bone.Bind).ToArray();
+                return clip with { Additive = additive, Frames = clip.Frames.Select(_ => rest.ToArray()).ToArray() };
+            }
+            StudioClip? primary = Cell(0);
             if (primary is null)
                 continue;
             var otherFrames = new StudioPose[cellCount - 1][][];
@@ -367,7 +380,7 @@ static partial class StudioCompiler
             bool supported = true;
             for (int cell = 1; cell < cellCount; cell++)
             {
-                StudioClip? animation = Read(mdl.U16(grid + 2 * cell));
+                StudioClip? animation = Cell(cell);
                 if (animation is null || animation.Additive != primary.Additive)
                 {
                     supported = false;
@@ -393,7 +406,6 @@ static partial class StudioCompiler
             Vector4[][]? moving = motions.All(one => one is null) ? null
                 : motions.Select(one => one is null ? new Vector4[length] : ResampleMotion(one, length)).ToArray();
             primary = primary with { RootMotion = moving?[0] };
-            bool additive = (flags & 4) != 0;
             if (additive != primary.Additive)
             {
                 Console.Error.WriteLine($"Warning: {name} does not agree with its animation on being added to a pose and is left out.");
@@ -510,7 +522,7 @@ static partial class StudioCompiler
         int flags = mdl.I32(entry + 12);
         string name = mdl.CString(TfRelative(mdl, entry, 4)).TrimStart('@');
         if (frameCount == 1 && name.Equals("ref", StringComparison.OrdinalIgnoreCase)
-            && (flags & 0x20) == 0 && mdl.I32(entry + 32) != 0
+            && (flags & AnimAllZerosFlag) == 0 && mdl.I32(entry + 32) != 0
             && mdl.U8(checked(TfRelative(mdl, entry, 32) + 4)) == 0xff)
             return null;
         if (frameCount <= 0 || frameCount > remainingPoses / bones.Length)
@@ -532,7 +544,7 @@ static partial class StudioCompiler
         for (int j = 0; j < frameCount; j++)
             frames[j] = (StudioPose[])reference.Clone();
 
-        if ((flags & 0x20) == 0)
+        if ((flags & AnimAllZerosFlag) == 0)
         {
             int size = mdl.I32(entry + 56);
             if (size < 0)

@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
-from porting_core import material_route_key
+from porting_core import material_route_key, vmt_texture_route
 import hashlib
 import json
 import math
@@ -21,7 +21,8 @@ import re
 import shutil
 import struct
 import tempfile
-from vmt_recipe_registry import matches as recipe_matches
+import rut_scratch
+from vmt_recipe_registry import engine_texture, matches as recipe_matches
 
 # MaterialDXState_t rasterizerFlags: bits 1-2 hold the D3D11_CULL_MODE (retail S3 materials: 0x6 back-culled
 # walls and floors, 0x2 two-sided glass and grates); RASTERIZER_DEPTH_BIAS marks mesh-decal depth bias.
@@ -225,7 +226,8 @@ def inspect_material(
         if second['supported']:
             second['notes'] = [*second['notes'], *plain[1]]
             return second
-        result['error'] += ' As declared: ' + second['error']
+        if second['error'] != result['error']:
+            result['error'] += ' As declared: ' + second['error']
     return result
 
 
@@ -523,6 +525,23 @@ def _texture_path(source, reference, source_root=None):
     return next(iter(found))
 
 
+def missing_textures(source, source_root, chosen=()):
+    """{what is missing: its file in a package} for the textures a VMT names that are not beside it.
+
+    chosen: the texture files that are selected with it, in any folder.
+    """
+    missing = {}
+    for reference in material_texture_references(Path(source).read_text(encoding='utf-8-sig', errors='surrogateescape')):
+        if reference.casefold().startswith('_rt_') or reference.casefold() == 'env_cubemap' or engine_texture(reference):
+            continue
+        try:
+            _texture_path(source, reference, source_root)
+        except ValueError:
+            if (route := vmt_texture_route(reference)) not in chosen:
+                missing[f'{Path(source).name}: missing texture {reference}'] = {'file': route}
+    return missing
+
+
 def _hash(path):
     digest = hashlib.sha256()
     with Path(path).open('rb') as stream:
@@ -555,7 +574,7 @@ def _report(target_packages, rsx_exe, cache_dir, emit=None, cancel=None):
             'texture_guids' not in row for row in cached.get('materials', [])
         )
     if refresh:
-        with tempfile.TemporaryDirectory(prefix='rpt-mr-') as temporary:
+        with rut_scratch.TemporaryDirectory(prefix='rpt-mr-') as temporary:
             short = Path(temporary).resolve()
             _check(
                 short.parent == Path(tempfile.gettempdir()).resolve() and short.name.startswith('rpt-mr-'),
@@ -1078,7 +1097,8 @@ def convert_material(
     material_route = 'material/' + material_name + '_' + draw_family + '.rpak'
     output_texture = (assets / texture_route).with_suffix('.dds')
     output_texture.parent.mkdir(parents=True, exist_ok=True)
-    from port_vtf_atlas import build_atlas, inspect_vtf_frames
+    from import_spline_vmt import vtf_to_dds
+    from port_vtf_atlas import build_atlas, inspect_vtf_frames, still_layout
 
     secondary_info = inspect_vtf_frames(texture)
     parameters = inspected['parameters']
@@ -1091,13 +1111,20 @@ def convert_material(
     if secondary_info['frames'] > 1:
         secondary_atlas = build_atlas(texture, output_texture, cancel=cancel, srgb=True)
     else:
-        output_texture.write_bytes(_tint_vtf(texture, (1.0, 1.0, 1.0), cancel=cancel))
+        output_texture.write_bytes(vtf_to_dds(texture.read_bytes(), name=texture))
     from port_vmt_proxies import write_wrapper
 
     atlas_route = 'texture/' + material_name + '_proxy_frames.rpak'
     # Native UnlitTwoTexture loads both layers with gamma-read flag 0x80000.
     # Keep encoded pixels intact and let the sRGB view decode before filtering.
-    atlas = build_atlas(noise_texture, (assets / atlas_route).with_suffix('.dds'), cancel=cancel, srgb=True)
+    # Only frames need an atlas, which has no smaller mips. 1 frame is bound as it is, with all of them.
+    noise_output = (assets / atlas_route).with_suffix('.dds')
+    noise_info = inspect_vtf_frames(noise_texture)
+    if noise_info['frames'] > 1:
+        atlas = build_atlas(noise_texture, noise_output, cancel=cancel, srgb=True)
+    else:
+        noise_output.write_bytes(vtf_to_dds(noise_texture.read_bytes(), name=noise_texture))
+        atlas = still_layout(noise_info)
     _cancel(cancel)
     shader = write_wrapper(
         assets / 'shaderset',

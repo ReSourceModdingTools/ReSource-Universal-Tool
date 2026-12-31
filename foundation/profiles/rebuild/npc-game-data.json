@@ -4,6 +4,7 @@
   "note": "Where the installed game keeps NPC data and which keys carry it (map_npc_authoring.cpp npc_game_data). No NPC, model or hull values live here; they are read from the game.",
   "aisettings": {
     "search": ["", "scripts", "platform/scripts"],
+    "mod_search": ["overrides/scripts"],
     "folder": "aisettings",
     "index": "classes.txt",
     "import_key": "import",

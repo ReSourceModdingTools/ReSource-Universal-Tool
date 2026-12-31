@@ -124,6 +124,28 @@ class Titanfall1Source(unittest.TestCase):
             dds = porting_core.convert_vtf(source, self.dir / f'{fmt}.dds').read_bytes()
             self.assertEqual((dds[84:88], dds[128:]), (code, bytes(range(size))))
 
+    def test_maps_that_are_not_block_compressed_keep_every_texel(self):
+        from port_vmt_surface_model import _maps, _r8_from_bc2
+
+        texels = bytes(range(64))
+        path = self.dir / 'plain.vtf'
+        path.write_bytes(vtf(0, texels))
+        maps = _maps({'maps': dict.fromkeys(('color', 'normal', 'specular'), 'plain'), 'alpha': False}, lambda name: path)
+        code = lambda data: (struct.unpack_from('<I', data, 128)[0], data[148:])  # noqa: E731
+        opaque = b''.join(texels[i : i + 3] + b'\xff' for i in range(0, 64, 4))
+        self.assertEqual(code(maps['0']), (29, opaque))
+        self.assertEqual(code(maps['3']), (29, opaque))
+        self.assertEqual(code(maps['2']), (61, texels[3::4]))
+        self.assertEqual(code(maps['1']), (49, b''.join(texels[i : i + 2] for i in range(0, 64, 4))))
+        self.assertEqual(_r8_from_bc2(4, 2, 1, bytes.fromhex('10325476') + bytes(12)), bytes(17 * i for i in range(8)))
+        root = self.dir / 'export'
+        root.mkdir()
+        from import_opaque_fix import texture_for_slot
+
+        for slot, data in maps.items():
+            (root / f'{slot}.dds').write_bytes(data)
+            self.assertTrue(texture_for_slot(root.resolve(), f'{slot}.rpak', slot, extended=True).is_file())
+
     def test_added_skins_keep_the_first_and_share_materials(self):
         looks = [('red', {'a/Body': 'a/body_red'}), ('blue', {'a\\body': 'a/body_red', 'a/head': 'a/head_blue'})]
         data, numbers = add_skins(model(['a/body', 'a/head']), looks)
@@ -450,6 +472,29 @@ class Groups(unittest.TestCase):
         self.assertEqual(choose('abc'), ['most'])
         del packages['left']
         self.assertIsNone(choose('abcd'))
+
+    def test_an_asset_comes_from_the_revision_the_game_loads(self):
+        import threading
+
+        import universal_tf2port as tf2port
+
+        with tempfile.TemporaryDirectory() as folder:
+            tables = {'common(05)': 'abc', 'common(11)': 'a', 'common_mp(10)': 'bc', 'common_mp(11)': 'bc', 'retired': 'd', 'retired(02)': ''}
+            paths = {n: Path(folder) / f'{n}.rpak' for n in tables}
+            for path in paths.values():
+                path.touch()
+            key = {c: tf2port.name_guid(c) for c in 'abcd'}
+            held = {str(paths[n]): {key[c]: () for c in tables[n]} for n in tables}
+            source = tf2port.Source.__new__(tf2port.Source)
+            source.root, source.data, source.loose = Path(folder), {'patch_suffix': r'\((\d+)\)$', 'label': 'x'}, False
+            source._newest, source._reading = {}, threading.Lock()
+            source.holders = lambda guids: {g: [p for p in held if g in held[p]] for g in guids}
+            source.contents = lambda some: {p: held[p] for p in some}
+            port = tf2port.Port(None, source, {}, None, Path(folder) / 'work')
+            # The old revision has all 3, which is no reason to take them from it.
+            self.assertEqual(port.choose({'materials': list('abc')})['packages'], ['common(11).rpak', 'common_mp(11).rpak'])
+            self.assertEqual(port.choose({'materials': list('abc'), 'packages': ['common(05).rpak']})['packages'], ['common(11).rpak', 'common_mp(11).rpak'])
+            self.assertEqual(port.choose({'materials': ['d']})['packages'], ['retired.rpak'])  # only an old one has it
 
 
 class Counterparts(unittest.TestCase):

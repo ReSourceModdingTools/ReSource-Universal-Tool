@@ -7,6 +7,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 import tkinter as tk
 from tkinter import ttk
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 from reaudition_tooltips import tip
 
@@ -22,7 +26,7 @@ def write_local_json(path, data):
         ) as handle:
             pending = Path(handle.name)
             json.dump(data, handle, indent=2)
-        pending.replace(path)
+        rut_scratch.replace(pending, path, patience=2)
         return True
     except OSError:
         if pending:

@@ -68,6 +68,31 @@ std::optional<DeployNode> deploy_prop(const std::string &kind)
     return DeployNode{std::string(rb_profile::text(*prop, "title")), std::string(rb_profile::text(*prop, "trigger")),
                       rb_profile::real(*prop, "delay", 0), deploy_button_place()};
 }
+// The model a scene script gives a character (its variable, up to the bracket of the call); empty when it has none.
+std::string first_model(const std::string &text, const std::string &call)
+{
+    const auto at = text.find(call);
+    const auto end = at == text.npos ? at : text.find('"', at + call.size());
+    return end == text.npos ? std::string() : text.substr(at + call.size(), end - at - call.size());
+}
+// Characters the current export leaves open keep the model they have in the earlier one.
+void keep_scene_models(std::string &text, const std::string &earlier)
+{
+    constexpr std::string_view sets = ".SetValueForModelKey( $\"";
+    for (std::size_t at = 0; (at = text.find(std::string(sets) + std::string(scene_role_prefix), at)) != text.npos;)
+    {
+        const auto name = text.find_last_of("\t \n", at) + 1; // file.e_<character>
+        const auto call = text.substr(name, at - name) + std::string(sets);
+        const auto role = first_model(text, call), kept = first_model(earlier, call);
+        at += sets.size();
+        if (kept.empty() || kept.starts_with(scene_role_prefix))
+            continue;
+        const auto what = "$\"" + role + "\"", with = "$\"" + kept + "\"";
+        for (std::size_t i = 0; (i = text.find(what, i)) != text.npos; i += with.size())
+            text.replace(i, what.size(), with);
+        at = 0;
+    }
+}
 // The current export of a scene whose unedited earlier export this is; empty for any other script.
 std::string current_export(const MapScript &s)
 {
@@ -92,6 +117,7 @@ std::string current_export(const MapScript &s)
                            std::ios::binary);
         std::string text((std::istreambuf_iterator<char>(file)), {});
         std::erase(text, '\r');
+        keep_scene_models(text, s.text);
         return text;
     }
     return {};

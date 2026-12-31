@@ -18,7 +18,7 @@ from random import Random
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/RePackage/repackage/source'))
-from smoke_test import Image  # noqa: E402
+from smoke_test import Image, compiled_shader, model_files  # noqa: E402
 
 EXAMPLES = ROOT / 'app/tutorials/examples/repackage'
 CASES = {}
@@ -603,7 +603,8 @@ def stopping_a_build(desk):
     before = {p.name: p.read_bytes() for p in desk.out.iterdir()}
     path = desk.folder / 'slow.json'
     path.write_text(json.dumps(listing(desk, files, compressLevel=22)), encoding='utf-8')
-    for stop in ([*menu('Package', 'Cancel build'), {'wait': {'text': 'Build cancelled'}}, READY, {'picture': 'cancelled'}],
+    for stop in ([*menu('Package', 'Cancel build'), {'wait': {'text': 'Build cancelled'}},
+                  {'wait': {'job': {'tool': 'packing', 'state': 'cancelled'}}, 'timeout': 30}, READY, {'picture': 'cancelled'}],
                  [{'close': True}, {'wait': {'closed': True}, 'timeout': 30}]):  # fmt: skip
         shutil.rmtree(desk.workspace)
         desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1}, READY, {'click': 'Build RPAK'}, {'wait': 1}, stop)
@@ -630,6 +631,418 @@ def thousands_of_assets(desk):
                         {'wheel': {'on': [800, 500], 'up': -30}}, {'picture': 'scrolled'}, {'click': 'Build RPAK'}, BUILT)  # fmt: skip
     whole(desk, 'many', *files)
     print('   ', [(s['step'], s['ms']) for s in report['steps'] if s['ms'] > 1500][:8] if 'steps' in report else list(report))
+
+
+def links(desk):
+    """The example material with its 2 textures, opened as a list, the material last."""
+    shutil.copytree(EXAMPLES / 'links', desk.assets, dirs_exist_ok=True)
+    texture = [slashed(p) for p in sorted((desk.assets / 'texture').rglob('*.dds'))]
+    material = next((desk.assets / 'material').rglob('*.json'))
+    rows = [{'_type': 'matl', '_path': os.path.relpath(material, desk.assets).replace('\\', '/').replace('.json', '.rpak')}]
+    path = desk.folder / 'links.json'
+    path.write_text(json.dumps({**listing(desk, texture), 'files': listing(desk, texture)['files'] + rows}), encoding='utf-8')
+    return texture, material, [{'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1.5}, {'wait': {'gone': 'Working'}}]
+
+
+@case
+def an_asset_gets_another_path(desk):
+    """B10 C8"""
+    texture, material, opened = links(desk)
+    path = desk.folder / 'renamed.json'
+    plate = {'contains': 'crate_col', 'kind': 'widget'}
+    desk.drive(opened, {'click': plate}, {'expect': {'text': 'Used by'}}, {'click': {'id': 'repackage.asset_path'}}, {'keys': 'Ctrl+A'},
+               {'clipboard': 'texture/renamed/new_col.rpak'}, {'keys': 'Ctrl+V'}, {'keys': 'Enter'}, {'wait': 2}, {'picture': 'renamed'}, save_as(path), desk.names('renamed'), {'click': 'Build RPAK'}, BUILT)  # fmt: skip
+    assert ('txtr', 'texture/renamed/new_col.rpak') in entries(path)
+    packed = [b[148:] for b in pictures(desk, 'renamed')]
+    for s in texture:
+        pixels = bytearray(Path(s).read_bytes()[128:])
+        pixels[0::4], pixels[2::4] = pixels[2::4], pixels[0::4]  # The source is BGRA, the pack RGBA.
+        assert bytes(pixels) in packed, s
+    found = desk.listed('renamed')['assets']
+    textures = {r['guid'] for r in found if r['type'] == 'txtr'}
+    used = next(r for r in found if r['type'] == 'matl')['dependencies']
+    assert len(textures) == 3 and set(used[-2:]) <= textures, 'the material lost a texture'
+
+
+@case
+def an_asset_is_packed_another_way(desk):
+    """B7 B9"""
+    files = desk.textures(1)
+    raw, back = desk.folder / 'raw.json', desk.folder / 'back.json'
+    plate = {'contains': 't0000', 'kind': 'widget'}
+    kind = {'id': 'repackage.asset_type'}
+    before = Path(files[0]).read_bytes()
+    desk.drive(drop(files), READY, desk.names('raw'), {'click': plate}, {'click': kind}, {'click': 'Pack the file unchanged'}, {'wait': 2}, READY,
+               save_as(raw), {'click': 'Build RPAK'}, BUILT, {'click': 'Back to assets'}, {'click': plate}, {'click': kind}, {'click': 'Detect it from the file'}, {'wait': 2}, READY, save_as(back))  # fmt: skip
+    assert [e['_type'] for e in saved(raw)['files']] == ['wrap'] and [e['_type'] for e in saved(back)['files']] == ['txtr']
+    assert Path(files[0]).read_bytes() == before and [r['type'].strip() for r in desk.listed('raw')['assets']] == ['wrap']
+    desk.drive({'click': 'TF|2'}, {'wait': 2}, {'click': plate}, {'click': kind}, {'wait': 0.5}, {'expect': {'no_text': 'Pack the file unchanged'}})
+
+
+@case
+def extra_settings_are_applied(desk):
+    """C14"""
+    files = desk.textures(1)
+    path = desk.folder / 'set.json'
+    plate = {'contains': 't0000', 'kind': 'widget'}
+
+    def fields(text):
+        return [{'click': plate}, {'click': 'Extra settings'}, {'wait': 0.5}, {'picture': 'fields'}, {'clipboard': text}, {'click': [1390, 690]},
+                {'keys': 'Ctrl+A'}, {'keys': 'Ctrl+V'}, {'click': 'Apply settings'}, {'wait': 2}]  # fmt: skip
+
+    desk.drive(drop(files), READY, desk.names('set'), fields('{"$guid": "0x1122334455667788"}'), READY, save_as(path), {'click': 'Build RPAK'}, BUILT)
+    assert saved(path)['files'][0]['$guid'] == '0x1122334455667788'
+    assert int(desk.listed('set')['assets'][0]['guid'], 16) == 0x1122334455667788
+
+
+@case
+def the_packer_is_chosen(desk):
+    """C17"""
+    files = desk.textures(1)
+    data = listing(desk, files, repackageExe='C:/nowhere/RePackage.exe')
+    print('   ', work(desk, data, 'check')[:300])
+
+
+@case
+def a_picture_is_exported(desk):
+    """D4 D5"""
+    import zlib
+
+    name = desk.put('texture/case/wide.dds', dds(48, 20, seed=9))
+    target = desk.folder / 'wide.png'
+    desk.drive(drop([name]), READY, {'click': {'contains': 'wide', 'kind': 'widget'}}, {'wait': 1}, {'click': [1180, 266]}, {'click': 'PNG of mip 0'},
+               {'answer': {'path': slashed(target)}}, {'wait': {'file': slashed(target)}, 'timeout': 20}, {'wait': 1})  # fmt: skip
+    data, at, packed = target.read_bytes(), 8, b''
+    while at < len(data):
+        size, tag = struct.unpack_from('>I4s', data, at)
+        if tag == b'IHDR':
+            width, height, _, colour = struct.unpack_from('>IIBB', data, at + 8)
+        packed += data[at + 8 : at + 8 + size] if tag == b'IDAT' else b''
+        at += 12 + size
+    step = {2: 3, 6: 4}[colour]
+    lines, body, above = zlib.decompress(packed), bytearray(), bytes(width * step)
+    for y in range(height):
+        kind, row = lines[y * (width * step + 1)], bytearray(lines[y * (width * step + 1) + 1 :][: width * step])
+        for x in range(len(row)):
+            a, b, c = row[x - step] if x >= step else 0, above[x], above[x - step] if x >= step else 0
+            near = min((a, b, c), key=lambda v: abs(a + b - c - v))
+            row[x] = (row[x] + (0, a, b, (a + b) // 2, near)[kind]) & 255
+        body += row
+        above = row
+    source = Path(name).read_bytes()[128:]
+    assert (width, height) == (48, 20)
+    wrong = sum(body[i * step : i * step + 3] != source[i * 4 : i * 4 + 3] for i in range(width * height))
+    assert not wrong, f'{wrong} pixels differ'
+
+
+@case
+def the_packer_ends_by_itself(desk):
+    """K5"""
+    files = [desk.put(f'texture/case/big{i}.dds', dds(2048, 2048, seed=i)) for i in range(4)]
+    path = desk.folder / 'work.json'
+    path.write_text(json.dumps(listing(desk, files, 'ended', compressLevel=22)), encoding='utf-8')
+    shot = "Get-CimInstance Win32_Process -Filter \"Name='RePackage.exe'\" | Where-Object { $_.CommandLine -like '*%s*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }" % desk.folder.name
+    with ThreadPoolExecutor(1) as pool:
+
+        def stop():
+            until = time.time() + 60
+            while time.time() < until:
+                if subprocess.run(['powershell.exe', '-NoProfile', '-Command', shot], capture_output=True, text=True).stdout.strip():
+                    return True
+            return False
+
+        stopped = pool.submit(stop)
+        opened = [{'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1.5}, READY]
+        desk.drive(opened, {'click': 'Build RPAK'}, {'wait': {'job': {'tool': 'packing', 'state': 'failed'}}, 'timeout': 300}, {'wait': 2}, {'picture': 'ended'})
+        assert stopped.result(), 'the packer was never seen'
+    state = saved(desk.workspace / 'projects/packing-native/session.json')
+    print('   ', state.get('status'), state.get('errors'))
+    assert not list(desk.out.iterdir()) and len(state['entries']) == 4
+    data = listing(desk, desk.textures(1), 'next')
+    work(desk, data)
+    assert len(desk.listed('next')['assets']) == 1
+
+
+@case
+def finished_and_foreign_files(desk):
+    """E25 I1 I3"""
+    files = [desk.put('a/pack.rpak', b'RPak' + bytes(300)), desk.put('a/pack.starpak', b'SRPk' + bytes(300)), desk.put('a/fx.efct', bytes(64)), desk.put('a/fx.rpsk', bytes(64)), desk.put('a/fx.pcf', b'<!-- dmx encoding binary 2 format pcf 1 -->\n\0' + bytes(9))]
+    session = desk.workspace / 'projects/packing-native/session.json'
+    for one in files:
+        desk.drive(drop([one]), {'wait': 1.5}, {'picture': Path(one).suffix[1:]})
+        state = saved(session)
+        said = ' '.join(map(str, [state.get('status'), *state.get('messages', []), *state.get('errors', [])]))
+        print('   ', Path(one).suffix, '|', len(state['entries']), said[:230])
+
+
+@case
+def files_are_added_through_the_dialog(desk):
+    """B1 B2 B3 B16 A1 A6"""
+    files = [*desk.textures(5), *(desk.put(f'datatable/d{i}.csv', b'a\n%d\nint\n' % i) for i in range(4)), desk.put('settings/plain.txt', b'text')]
+    path = desk.folder / 'added.json'
+    fixed = '2026-01-01T00:00:00Z'
+    desk.drive({'click': 'Add files'}, {'answer': {'path': files[0]}}, READY, {'wait': {'text': '1 asset, '}},
+               menu('Assets', 'Add files...'), {'answer': {'paths': files[1:5]}}, READY, {'wait': {'text': '5 assets, '}}, drop(files[5:9]), READY,
+               {'wait': {'text': '9 assets, '}}, menu('Assets', 'Add files unchanged...'), {'answer': {'path': files[9]}}, READY,
+               {'wait': {'text': '10 assets, '}}, desk.names('order'), {'keys': 'Ctrl+S'}, {'answer': {'path': slashed(path)}},
+               {'wait': {'file': slashed(path)}})  # fmt: skip
+    data = saved(path)
+    assert len(data['files']) == 10 and len(set(entries(path))) == 10 and entries(path)[-1][0] == 'wrap', data
+    packs = []
+    for order in (data['files'], data['files'][::-1]):
+        work(desk, {**data, 'assetsDir': slashed(desk.assets), 'outputDir': slashed(desk.out), 'files': order, 'createdTime': fixed})
+        packs.append(sorted((a['guid'], a['type'], str(a['dependencies'])) for a in desk.listed('order')['assets']))
+    assert packs[0] == packs[1] and len(packs[0]) == 10
+
+
+@case
+def commands_are_found_by_name(desk):
+    """B18 D8 D9"""
+    files = desk.textures(2)
+
+    def find(name):
+        return [{'keys': 'F3'}, {'wait': 0.3}, {'clipboard': name}, {'keys': 'Ctrl+V'}, {'wait': 0.5}, {'keys': 'Enter'}, {'wait': 0.5}]
+
+    path = desk.folder / 'found.json'
+    desk.drive(drop(files), READY, desk.names('found'), {'click': [800, 860]}, find('Select all assets'), {'keys': 'Escape'}, find('Save list'), {'answer': {'path': slashed(path)}},
+               {'wait': {'file': slashed(path)}}, find('Show Advanced'), {'expect': {'text': 'Live'}}, {'picture': 'advanced'},
+               {'click': [800, 860]}, {'keys': 'Tab'}, {'wait': 0.5}, {'expect': {'widget': {'id': 'repackage.package.name'}}},
+               {'right_click': {'contains': 't0001', 'kind': 'widget'}}, {'click': 'Copy asset path'}, {'expect': {'clipboard': 'texture/case/t0001.rpak'}},
+               menu('Package', 'RePackage guide'), {'wait': 0.5}, {'picture': 'guide'}, {'keys': 'Escape'}, menu('Package', 'Credits'), {'wait': 0.5},
+               {'picture': 'credits'}, {'keys': 'Escape'}, find('Build RPAK'), BUILT, {'expect': {'text': 'Last build'}},
+               {'click': 'Show build log'}, {'wait': 0.5}, {'picture': 'log'})  # fmt: skip
+    assert len(saved(path)['files']) == 2 and len(desk.listed('found')['assets']) == 2
+
+
+@case
+def the_table_shows_the_assets(desk):
+    """D2 D3 D7 B12"""
+    files = [*desk.textures(3), *(desk.put(f'datatable/d{i}.csv', b'a\n%d\nint\n' % i) for i in range(2))]
+    desk.put('texture/case/not_added.dds', dds(4, 4, seed=77))
+    path = desk.folder / 'table.json'
+    desk.drive(drop(files), READY, {'click': 'Table'}, {'wait': 0.5}, {'picture': 'table'}, {'click': 'Asset path'}, {'wait': 0.5}, {'click': 'Asset path'},
+               {'wait': 0.5}, {'picture': 'sorted'}, {'click': {'id': '##missing'}}, {'wait': 1}, {'picture': 'on-disk'}, {'list': {}}, save_as(path))  # fmt: skip
+
+
+@case
+def own_stream_names_stay(desk):
+    """C19"""
+    files = desk.textures(1)
+    path, first = desk.folder / 'own.json', desk.folder / 'work.json'
+    first.write_text(json.dumps(listing(desk, files, streamFileMandatory='paks/Win64/mine.starpak', streamFileOptional='paks/Win64/case.opt.starpak')), encoding='utf-8')
+    desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(first)}}, {'wait': 1.5}, READY, desk.names('second'), {'wait': 1}, save_as(path))
+    now = saved(path)
+    assert (now['streamFileMandatory'], now['streamFileOptional']) == ('paks/Win64/mine.starpak', 'paks/Win64/second.opt.starpak'), now
+
+
+@case
+def client_and_developer_data_are_left_out(desk):
+    """E19"""
+    files = [*desk.textures(2), desk.put('datatable/d.csv', b'a\n1\nint\n')]
+    kinds = lambda: sorted(a['type'].strip() for a in desk.listed('case')['assets'])  # noqa: E731
+    work(desk, listing(desk, files))
+    assert kinds() == ['dtbl', 'txtr', 'txtr'], kinds()
+    work(desk, listing(desk, files, keepClientOnly=False))
+    assert kinds() == ['dtbl'], kinds()
+    names = []
+    for keep in (True, False):
+        work(desk, listing(desk, files[:2], version=7, keepDevOnly=keep))
+        assert kinds() == ['txtr', 'txtr'], kinds()
+        names.append(b't0000' in (desk.out / 'case.rpak').read_bytes())
+    assert names == [True, False], names
+
+
+@case
+def the_case_is_empty_when_nothing_matches(desk):
+    """D1"""
+    files = [*desk.textures(3), desk.put('datatable/d.csv', b'a\n1\nint\n')]
+    find = lambda text: [{'click': {'id': '##pk-filter'}}, {'keys': 'Ctrl+A'}, {'clipboard': text}, {'keys': 'Ctrl+V'}, {'wait': 1}]  # noqa: E731
+    path = desk.folder / 'case.json'
+    desk.drive(drop(files), READY, {'click': 'Case'}, {'wait': 0.5}, {'picture': 'all'}, find('nothing is named so'), {'picture': 'none'},
+               {'click': 'Table'}, {'wait': 0.5}, {'click': 'Case'}, {'wait': 0.5}, find('t0001'), {'picture': 'one'}, desk.names('case'), save_as(path))  # fmt: skip
+    assert len(saved(path)['files']) == 4
+
+
+def ruip(transforms=2):
+    """A Titanfall 2 RUI as ReSearch exports it: text defaults, 1 argument, 1 style, all 3 kinds of render job, a curve."""
+    texts = b'first\0second\0'
+    values = struct.pack('<2Q4f', 0, 6, 1, 2, 3, 4)
+    program = bytes([1, 1, 0, 0, 3, 1, *range(10)])
+    parts = {
+        8: b'case\0',
+        72: b'label\0',
+        80: struct.pack('<9H', *range(1, 10)),
+        88: struct.pack('<2B3H', 1, 0, 0, 0, 0x1234),
+        96: bytes(range(52)),
+        104: b''.join(struct.pack('<H', kind) + bytes([kind + 1]) * (size - 2) for kind, size in enumerate((18, 42, 26))),
+        112: struct.pack('<I2H', 2, 1, 1) + struct.pack('<6f', *range(6)),
+        120: program,
+        128: values,
+        136: texts,
+        144: struct.pack('<2H', 0, 8),
+    }
+    head = bytearray(160)
+    struct.pack_into('<4s2H', head, 0, b'RUIP', 1, 30)
+    struct.pack_into('<4f', head, 16, 128, 64, 1 / 128, 1 / 64)
+    struct.pack_into('<11H', head, 32, len(values), len(values) + 8, 1, 3 + transforms, 3, 1, 1, 1, len(program), 5, 2)
+    struct.pack_into('<3I', head, 56, 6, len(parts[104]), len(parts[112]))
+    struct.pack_into('<Q', head, 152, len(texts))
+    body = b''
+    for field, data in parts.items():
+        struct.pack_into('<Q', head, field, 160 + len(body))
+        body += data
+    return bytes(head) + body
+
+
+@case
+def titanfall_2_widgets(desk):
+    """F32 G32 H14"""
+    source = ruip()
+    path = desk.put('ui/case.ruip', source)
+    kept = desk.folder / 'ui.json'
+    desk.drive(drop([path]), {'click': 'TF|2'}, READY, desk.names('widget'), save_as(kept), {'click': 'Build RPAK'}, BUILT, {'picture': 'built'})
+    assert entries(kept) == [('ui', 'ui/case.rpak')]
+    told = saved(desk.workspace / 'projects/packing-native/session.json')['messages']
+    assert any('widget.dll beside this pack' in m for m in told), told
+    pack = desk.out / 'widget.rpak'
+    assert struct.unpack_from('<2H', pack.read_bytes(), 4) == (7, 1), 'the pack says that it has a DLL'
+    out = desk.folder / 'again'
+    subprocess.run([str(desk.exe), 'export', str(pack), '--all', '--out', str(out)], check=True, capture_output=True)
+    (again,) = [p.read_bytes() for p in out.rglob('*.ruip')]
+    # The transform program is the last table of its page there, so zeros may follow it.
+    size = struct.unpack_from('<H', source, 48)[0]
+    more = struct.unpack_from('<H', again, 48)[0] - size
+    at = struct.unpack_from('<Q', again, 120)[0] + size
+    assert 0 <= more < 16 and again[at : at + more] == bytes(more)
+    again = bytearray(again[:at] + again[at + more :])
+    struct.pack_into('<H', again, 48, size)
+    for field in (128, 136, 144):
+        struct.pack_into('<Q', again, field, struct.unpack_from('<Q', again, field)[0] - more)
+    assert bytes(again) == source
+    for field, value, said in ((6, 39, 'version 30'), (44, 3, 'argument-slot'), (56, 1 << 20, 'argument names')):
+        broken = bytearray(source)
+        struct.pack_into('<I' if value > 65535 else '<H', broken, field, value)
+        desk.put('ui/case.ruip', bytes(broken))
+        error = work(desk, saved(kept), 'failed')
+        assert said in error and 'ui/case' in error, error[-500:]
+    assert 'cannot be packed for the chosen game' in work(desk, {**saved(kept), 'version': 8}, 'check')
+
+
+@case
+def files_that_do_not_belong_together(desk):
+    """J10 J14"""
+    studio, group, physics = model_files([10, 20])
+    model = desk.put('mdl/one.rmdl', studio)
+    desk.put('mdl/one.phy', physics)
+    data = listing(desk, [{'_type': 'mdl_', '_path': 'mdl/one.rmdl'}], streamFileMandatory='paks/Win64/case.starpak')
+    for other, end, said in (
+        (group, 'done', ''),
+        (model_files([10])[1], 'failed', 'it has 1 meshes and the model has 2'),
+        (model_files([10, 21])[1], 'failed', 'mesh 1 has 21 vertices and the model has 20'),
+        (model_files([10, 20], palette=(0, 9))[1], 'failed', 'it uses bone 9 and the model has 4'),
+    ):
+        Path(model).with_suffix('.vg').write_bytes(other)
+        told = work(desk, data, end)
+        assert said in told and ('one.vg' in told or not said) and 'made for another version' not in told, told[-600:]
+    Path(model).with_suffix('.vg').write_bytes(group)
+    desk.put('mdl/one.phy', bytes(80))
+    assert 'is not a PHY file' in work(desk, data, 'failed')
+    desk.put('mdl/one.phy', model_files([10, 20], checksum=0x52)[2])
+    assert 'one.phy was made for another version of its model' in work(desk, data)
+
+
+@case
+def a_damaged_shader(desk):
+    """F28"""
+    code = bytearray(compiled_shader(bytes(range(32))))
+    head = b'MSW\3\0' + bytes([1, 0, 0, 0, 0, 0, 0, 1]) + bytes(8) + struct.pack('<2I16x', len(code), 24)
+    data = listing(desk, [{'_type': 'shdr', '_path': 'shader/one.rpak'}])
+    desk.put('shader/one.msw', head + bytes(code))
+    work(desk, data)
+    code[-1] ^= 1
+    desk.put('shader/one.msw', head + bytes(code))
+    told = work(desk, data, 'failed')
+    assert 'does not fit its checksum' in told and 'shader/one' in told, told[-600:]
+
+
+def small_files():
+    """1 file of each type that is saved as JSON, the way ReSearch writes it."""
+    numbers = 'pixelScaleX1 pixelScaleX2 pixelScaleY brightness contrast waveOffset waveScale waveSpeed wavePeriod bloomAdd pixelFlicker'
+    head = {'schema': 'resource-companion-v1', 'guid': '0x1111111111111111'}
+    return {
+        'rlcd': {**head, 'type': 'rlcd', 'version': 0, 'data': {**dict.fromkeys(numbers.split(), 0.5), 'doBloomLuminance': False}},
+        'txls': {**head, 'type': 'txls', 'version': 1, 'guid': '0x2222222222222222',
+                 'data': {'columns': ['Index', 'Name', 'GUID'], 'rows': [['0', 'case_a', '0x000000000000000a'], ['1', 'case_b', '0x000000000000000b']]}},
+        'rson': {'schema': 'resource-structured-asset-v1', 'asset_type': 'rson', 'version': 1, 'guid': '0x3333333333333333', 'data': ['one', 'two']},
+        'mt4a': {'_type': 'mt4a', 'materials': ['0x000000000000000c'] + [None] * 9},
+        'hsys': {'_type': 'hsys', 'version': 5, 'slots': ['0x0000000000000000'] * 26},
+    }
+
+
+@case
+def a_wrong_field_is_named(desk):
+    """F9 F13 F15 F19 F20 F21"""
+    good = small_files()
+    paths = {t: desk.put(f'small/{t}.json', data) for t, data in good.items()}
+    kept = desk.folder / 'small.json'
+    desk.drive(drop(list(paths.values())), READY, desk.names('small'), save_as(kept), {'click': 'Build RPAK'}, BUILT)
+    data = saved(kept)
+    assert sorted(t for t, _ in entries(kept)) == sorted(good)
+    assert sorted(a['type'] for a in desk.listed('small')['assets']) == sorted(good)
+    # Check names every one of these at once: they are in the files themselves.
+    wrong = {
+        'rlcd': ({'version': 7}, 'This rlcd is version 7. The chosen game reads version 0'),
+        'txls': ({'data': {'columns': ['Index', 'Name', 'GUID'], 'rows': 1}}, "says it is txls, but 'data/rows' is missing or wrong"),
+        'rson': ({'guid': 'none'}, "'guid' is no GUID: none"),
+        'mt4a': ({'materials': 'none'}, "says it is mt4a, but 'materials' is missing or wrong"),
+        'hsys': ({'version': 2}, 'This hsys is version 2. The chosen game reads version 5'),
+    }
+    for t, (change, _) in wrong.items():
+        desk.put(f'small/{t}.json', {**good[t], **change})
+    told = work(desk, data, 'check')
+    for t, (_, said) in wrong.items():
+        assert any(said in line and f'{t}.json' in line for line in told.splitlines()), (t, told[-1500:])
+    # A damaged file that is dropped is listed with its error and does not take the others with it.
+    shutil.rmtree(desk.workspace)
+    desk.drive(drop(list(paths.values())), {'wait': 4}, {'wait': {'disabled': 'Build RPAK'}}, {'picture': 'damaged'})
+    session = saved(desk.workspace / 'projects/packing-native/session.json')
+    assert len(session['entries']) == len(good), session
+    # Subtitles are a table next to their .json from ReSearch. The row is named, and not the .json.
+    table = desk.put('subtitles/case.csv', b'"hash","subtitle"\n"0000000a","One"\n"nohash","Two"\n')
+    desk.put('subtitles/case.json', {'type': 'subt', 'guid': '0x4444444444444444', 'columns': ['hash', 'subtitle'], 'rows': []})
+    shutil.rmtree(desk.workspace)
+    desk.drive(drop([table]), {'wait': 4}, {'picture': 'subtitles'})
+    state = saved(desk.workspace / 'projects/packing-native/session.json')
+    assert any('case.csv' in line and 'Subtitle 2 needs a hash' in line for line in state['errors']), state
+    # What only the packer can tell ends the build with the file and the field.
+    for t, data_of, said in (
+        ('rlcd', {**good['rlcd'], 'data': {**good['rlcd']['data'], 'contrast': 'high'}}, "'contrast' requires"),
+        ('txls', {**good['txls'], 'data': {**good['txls']['data'], 'rows': [['0', 'case_a']]}}, 'Row 0 of the texture list needs 3 values'),
+        ('mt4a', {**good['mt4a'], 'materials': [-1]}, 'A GUID must be'),
+        ('hsys', {**good['hsys'], 'slots': []}, 'has exactly 26 slots; found 0'),
+    ):
+        for other, content in good.items():
+            desk.put(f'small/{other}.json', data_of if other == t else content)
+        told = work(desk, data, 'failed')
+        assert any(said in line and f'({t})' in line for line in told.splitlines()), (t, told[-800:])
+
+
+@case
+def assets_with_the_same_stored_name(desk):
+    """G of a pack with 2 materials that hold 1 name: the files of both come out, and pack to the same GUIDs again."""
+    shutil.copytree(EXAMPLES / 'links', desk.assets, dirs_exist_ok=True)
+    material = desk.assets / 'material/tutorial/crate.json'
+    for part in ('.json', '.uber'):
+        material.with_name('other' + part).write_bytes(material.with_suffix(part).read_bytes())
+    desk.drive(drop([desk.assets]), READY, desk.names('same'), {'click': 'Build RPAK'}, BUILT)
+    guids = {a['guid'] for a in desk.listed('same')['assets'] if a['type'] == 'matl'}
+    assert len(guids) == 2
+    again = Desk(desk.exe, desk.folder / 'again')
+    subprocess.run([str(desk.exe), 'export', str(desk.out / 'same.rpak'), '--type', 'matl', '--out', str(again.assets / 'x')], check=True, capture_output=True)
+    names = sorted(p.stem for p in again.assets.rglob('*.json') if p.parent.name == 'tutorial')
+    assert len(names) == 2 and names[0].startswith('0x') and names[0] in guids, names
+    again.drive(drop([again.assets / 'x']), READY, again.names('same'), {'click': 'Build RPAK'}, BUILT)
+    assert {a['guid'] for a in again.listed('same')['assets'] if a['type'] == 'matl'} == guids
 
 
 def main():

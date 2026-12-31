@@ -285,10 +285,28 @@ def _stable_digest(path):
     return digest
 
 
+def _files_below(root, extensions):
+    """The real paths of the files of these types below a real folder. Links are not followed.
+
+    The folder is resolved and no link is entered, so every path found is a real path too. The listing itself says
+    what is a link: asking the disk for each file again costs more than reading a small asset."""
+    folders = [root]
+    while folders:
+        with os.scandir(folders.pop()) as entries:
+            for entry in sorted(entries, key=lambda item: item.name):
+                link = entry.is_symlink() or entry.is_junction()
+                if entry.is_dir(follow_symlinks=False):
+                    if not link and entry.name not in {'.git', '__pycache__', '.cache'}:
+                        folders.append(entry.path)
+                elif Path(entry.name).suffix.lower() in extensions:
+                    if link:
+                        raise ValueError('Generated artifact cannot be a link')
+                    yield Path(entry.path)
+
+
 def _destination_files(api, outputs):
     """Bounded enumeration of explicit output destinations, including plain folders."""
     selected = {}
-    extensions = getattr(api, 'ASSET_EXTENSIONS', set())
     for raw in dict.fromkeys(outputs):
         path = Path(raw)
         if not path.exists():
@@ -299,30 +317,12 @@ def _destination_files(api, outputs):
         if root.is_file():
             candidates = [root]
         elif root.is_dir():
-            candidates = []
-            for base, dirs, files in os.walk(root, followlinks=False):
-                base = Path(base)
-                # os.walk is iterative and links/junctions are skipped: no cycles, no caps.
-                dirs[:] = [
-                    name
-                    for name in dirs
-                    if name not in {'.git', '__pycache__', '.cache'}
-                    and not (base / name).is_symlink()
-                    and not (base / name).is_junction()
-                ]
-                candidates.extend(base / name for name in files if (base / name).suffix.lower() in extensions)
+            candidates = _files_below(root, getattr(api, 'ASSET_EXTENSIONS', set()))
         else:
             continue
-        for candidate in candidates:
-            if candidate.is_symlink() or candidate.is_junction():
-                raise ValueError('Generated artifact cannot be a link')
-            resolved = candidate.resolve(strict=True)
-            if resolved != root and not resolved.is_relative_to(root):
-                raise ValueError('Generated artifact leaves its destination')
-            if api.classify(resolved) == 'metadata':
-                continue
-            selected[os.path.normcase(str(resolved))] = resolved
-    return list(selected.values())
+        selected.update((os.path.normcase(str(file)), file) for file in candidates)
+    files = list(selected.values())
+    return [file for file, kind in zip(files, api.ordered_io(api.classify, files)) if kind != 'metadata']
 
 
 def snapshot_outputs(api, outputs, inputs=()):
@@ -637,13 +637,14 @@ def invoke(project_path, tool, args, dispatch):
                         and (p not in codec_metadata_before or _stable_digest(p) != codec_metadata_before[p])
                     ):
                         generated.append(p)
+            rut_job_log.info(f'Adding {len(generated)} files to the project history.')
             # Exact pre-existing companions consumed by a newly-written model
             # are dependencies, not newly-produced unrelated outputs.
             companions = []
             if hasattr(api, 'declared_companions'):
-                changed = {Path(p).resolve() for p in generated}
-                for path in generated:
-                    companions.extend(p for p in api.declared_companions(path) if p not in changed)
+                changed = set(generated)
+                for found in api.ordered_io(api.declared_companions, generated):
+                    companions.extend(p for p in found if p not in changed)
                 if companions:
                     api.attach_job_inputs(project, job, list(dict.fromkeys(companions)))
         except BaseException as error:

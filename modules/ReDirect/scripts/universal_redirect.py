@@ -1724,6 +1724,8 @@ def build_squirrel(seq, registry, evidence, source_sha, rows=None, callback=None
     callback: mod init callback name that calls Init (packaged mods).
     Scenes that repeat, use an anchor or animate characters go to the managed exporter."""
     if managed.wanted(seq, registry, evidence) and not managed.missing_apis(registry, evidence):
+        if rows is None:
+            seq = managed.with_role_models(seq, registry, evidence)
         rows = plan_entities(seq, registry, evidence)[0] if rows is None else rows
         return managed.build(sys.modules[__name__], seq, registry, evidence, source_sha, rows, callback)
     names = _Names(seq)
@@ -1998,13 +2000,50 @@ def _failed(message, fix, detail='', **extra):
     )
 
 
-def _package(seq, registry, evidence, *, entity_mode, locator, locator_cache, allow_errors):
+def with_installed_models(seq, registry, evidence, report, *, game_roots, locator, locator_cache):
+    """The scene as it goes in a mod: every animated character known only by class and settings gets the model the
+    game has for it, and the folders of that model's animations. One that has none is reported and keeps its stand-ins."""
+    open_models = managed.roles(seq, registry, evidence)
+    if not open_models:
+        return seq
+    models, sequences, _ = actor_sources(
+        dict(seq, actors=list(open_models.values())), registry, game_roots=game_roots, locator=locator, locator_cache=locator_cache
+    )
+    actors = []
+    for i, actor in enumerate(seq['actors']):
+        found = models.get(actor['id'])
+        if found and not found['model']:
+            report['warnings'].append(Report._row(
+                'role_model_missing',
+                f'/actors/{i}',
+                f'The game has no model for {_display(actor, "a character")} ({actor.get("aisettings") or actor["classname"]}).',
+                'Install a mod with this character, pick a model, or put the scene in a ReBuild map, which looks for one.',
+                '; '.join(found.get('missing', [])),
+            ))
+        elif found:
+            tree = sequences.get((found.get('package') or {}).get('guid'), {}).get('sequences', {})
+            folders = list(actor.get('sequence_folders', []))
+            for track in seq.get('tracks', []):
+                for clip in track.get('clips', []) if track.get('actor') == actor['id'] else []:
+                    hit = tree.get(clip.get('params', {}).get('sequence'))
+                    folder = hit['name'].rpartition('/')[0] + '/' if hit and '/' in hit['name'] else ''
+                    # A sequence is labelled with either kind of slash.
+                    folders += [f for f in (folder, folder.replace('/', '\\')) if f and f not in folders]
+            actor = dict(actor, model=found['model'], **({'sequence_folders': folders} if folders else {}))
+        actors.append(actor)
+    return managed.with_role_models(dict(seq, actors=actors), registry, evidence)
+
+
+def _package(seq, registry, evidence, *, entity_mode, locator, locator_cache, allow_errors, game_roots=()):
     """(validation, tree {relative path: text}, info) for one scene. With a registry mod block the
     tree is a whole mod (mod.vdf, scripts.rson, script, owner marker); without one, loose files."""
     report = validate(seq, registry, evidence, entity_mode=entity_mode, locator=locator, locator_cache=locator_cache)
     if report['errors'] and not allow_errors:
         return report, None, {}
-    source_sha = digest(seq)
+    source_sha, project = digest(seq), seq
+    seq = with_installed_models(
+        seq, registry, evidence, report, game_roots=game_roots, locator=locator, locator_cache=locator_cache
+    )
     all_rows, required = plan_entities(seq, registry, evidence, entity_mode)
     mod = registry.get('mod')
     mid = mod_id(seq, registry) if mod else None
@@ -2026,7 +2065,7 @@ def _package(seq, registry, evidence, *, entity_mode, locator, locator_cache, al
         tree[f'{modfiles.SCRIPT_ROOT}/scripts.rson'] = modfiles.scripts_rson([(mod.get('vm', 'SERVER'), [relative])])
         tree[f'{modfiles.SCRIPT_ROOT}/{relative}'] = script
         tree[MARKER] = (
-            json.dumps({'format': FORMAT, 'mod': mid, 'source_sha256': source_sha, 'project': seq}, indent=2) + '\n'
+            json.dumps({'format': FORMAT, 'mod': mid, 'source_sha256': source_sha, 'project': project}, indent=2) + '\n'
         )
     else:
         tree[seq['name'] + '.nut'] = script
@@ -2084,7 +2123,7 @@ def _written(root, tree):
 
 
 def export(
-    seq, registry, evidence, out_dir, *, entity_mode='auto', locator=True, locator_cache=None, allow_errors=False
+    seq, registry, evidence, out_dir, *, entity_mode='auto', locator=True, locator_cache=None, allow_errors=False, game_roots=()
 ):
     """Save the scene as a ready mod folder <out_dir>/<mod id> (loose files without a registry mod block)."""
     report, tree, info = _package(
@@ -2095,6 +2134,7 @@ def export(
         locator=locator,
         locator_cache=locator_cache,
         allow_errors=allow_errors,
+        game_roots=game_roots,
     )
     if tree is None:
         return _failed(
@@ -2128,7 +2168,8 @@ def install(seq, registry, evidence, game, *, entity_mode='auto', locator=True, 
     if not (game / 'r5apex.exe').is_file() and not (game / 'platform').is_dir():
         return _failed('The game folder is not set correctly.', 'Pick the game folder in Settings.', str(game))
     report, tree, info = _package(
-        seq, registry, evidence, entity_mode=entity_mode, locator=locator, locator_cache=locator_cache, allow_errors=False
+        seq, registry, evidence, entity_mode=entity_mode, locator=locator, locator_cache=locator_cache, allow_errors=False,
+        game_roots=(game,),
     )
     if tree is None:
         return _failed(
@@ -2941,6 +2982,7 @@ def main(args):
                 locator=not opts.no_locator,
                 locator_cache=opts.locator_cache,
                 allow_errors=opts.allow_errors,
+                game_roots=game_roots,
             )
         elif opts.action == 'install':
             if not opts.game:

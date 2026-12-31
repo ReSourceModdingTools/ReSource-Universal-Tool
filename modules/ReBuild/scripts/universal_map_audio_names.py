@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 import rut_pack_time
 
 
@@ -387,7 +388,7 @@ def repair_mod(mod, native, banks, install_root, *, apply=False, backup=None):
     for path, data in writes.items():
         tmp = path.with_name(path.name + '.audio-names.tmp')
         tmp.write_bytes(data)
-        tmp.replace(path)
+        rut_scratch.replace(tmp, path)
     if manifest is not None:
         updated = 0
 

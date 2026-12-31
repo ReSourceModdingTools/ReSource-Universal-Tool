@@ -155,7 +155,7 @@ def parse_skeleton(data, source_version=None, *, animation_bank=False):
     shift = studio_shift_from(54, version)
     count, start = _get(data, 'ii', 160 - shift)
     if not 0 <= count <= _bone_index_limit():
-        raise RigError(f'{count} bones exceed the bone-index field width of the format profile')
+        raise RigError(f'The file says it has {count} bones; a model can have {_bone_index_limit()} at most')
     stride = studio('bone_stride', version)
     _raw(data, start, count * stride)
     bones, left_out = [], []
@@ -269,6 +269,9 @@ def parse_skeleton(data, source_version=None, *, animation_bank=False):
     if left_out:
         notes = (f"Left out the squash and stretch of {', '.join(left_out)}: Apex Season 3 has no counterpart. The bones still jiggle.",)
     return Skeleton(data, actual_version, bones, name, notes)
+
+
+BONE_CONTROLLER_STRIDE = 56  # mstudiobonecontroller_t: 6 fields and 8 unused integers
 
 
 class _Append:
@@ -451,6 +454,20 @@ def reshaped_hitboxes(data):
         boxes, relative = _get(data, 'ii', at + 4)
         found += sum(_turned_box(_raw(data, at + relative + 68 * i, 68)) is not None for i in range(boxes))
     return found
+
+
+def check_metadata(skeleton):
+    """Read the hitboxes, attachments, IK, poses and controllers of a source model as its conversion does, without a result.
+
+    A file that says it has more of them than it holds is refused here, before a port starts.
+    """
+    if skeleton.version != 54:
+        version = 49 if skeleton.version in (48, 52) else skeleton.version
+        field = 168 - studio_shift_from(54, version)
+        count, at = _get(skeleton.source, 'ii', field)
+        if count < 0 or count and (at < 0 or at + count * BONE_CONTROLLER_STRIDE > len(skeleton.source)):
+            raise RigError(f'Bone controllers: the file has no room for {count} records')
+    _metadata(skeleton, _Append(bytearray(548)))
 
 
 def _metadata(sk, w):

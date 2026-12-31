@@ -12,10 +12,10 @@ from pathlib import Path
 import re
 import struct
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 sys.path.append(str(Path(__file__).with_name('shader_tool') / 'converter-prototype'))
 from material_creator import resource_definition  # noqa: E402
@@ -410,7 +410,7 @@ def effect_textures(tools, installed, folder):
             holders[row['package']].add(key(row['guid']))
     found, count = [], 0
     for package, wanted in sorted(holders.items()):
-        with tempfile.TemporaryDirectory(dir=folder) as work:
+        with rut_scratch.TemporaryDirectory(dir=folder) as work:
             for guid, (width, height, resident, streamed) in sorted(streamed_mips(package, wanted, work).items()):
                 count += 1
                 if streamed:
@@ -590,7 +590,7 @@ def main():
     tools = tf2port.Tools()
     installed, found, counts = Installed(tools, args.game), [], {}
     for name in args.check or CHECKS:
-        with tempfile.TemporaryDirectory(prefix='rut-port-check-') as folder:
+        with rut_scratch.TemporaryDirectory(prefix='rut-port-check-') as folder:
             rows, counts[name] = CHECKS[name](tools, installed, Path(folder))
         found += rows
     if args.out:

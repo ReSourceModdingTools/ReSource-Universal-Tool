@@ -11,8 +11,13 @@ import os
 import struct
 import subprocess
 import tempfile
+import rut_scratch
 import time
 import uuid
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 POLICY = 'efct-structural-roundtrip-v3'
 GROUPS = ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints')
@@ -111,7 +116,7 @@ def publish(path, data, renew=False):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(name, path)
+        rut_scratch.replace(name, path)
     finally:
         Path(name).unlink(missing_ok=True)
 
@@ -232,7 +237,7 @@ def validate_batch(packages, host, *, expected_manifest=None, cache=None, renew_
             return report
         except (ValueError, KeyError, OSError, json.JSONDecodeError):
             pass
-    with tempfile.TemporaryDirectory(prefix='efct-validate-') as td:
+    with rut_scratch.TemporaryDirectory(prefix='efct-validate-') as td:
         td = Path(td)
         native, exported = _run_native(host, inputs, target, workers, td)
         parsed = (

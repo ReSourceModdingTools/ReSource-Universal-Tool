@@ -228,15 +228,36 @@ def shader_module(name):
     return importlib.import_module(name)
 
 
+# The Source engine reads each of these types from below 1 folder of the game.
+SOURCE_FOLDERS = {'.vtf': 'materials', '.vmt': 'materials', '.mdl': 'models'}
+
+
 def infer_root(path):
 
     import manifest_core
+    # materials/models/a.vtf: the folder of the type counts, not one below it with the name of another type.
+    own = SOURCE_FOLDERS.get(path.suffix.casefold())
+    if folder := next((parent for parent in path.parents if own and parent.name.casefold() == own), None):
+        return folder.parent
     root = manifest_core.infer_root(path)
     if root == path.parent:
         for parent in path.parents:
             if parent.name.lower() in {'models', 'materials', 'textures'}:
                 return parent.parent
     return root
+
+
+def companion_format(path):
+    """Kind of a file that belongs to a model or shader, with the version its header states."""
+    path = Path(path)
+    kind = path.suffix.lstrip('.').upper()
+    with path.open('rb') as handle:
+        head = handle.read(8)
+    if len(head) == 8 and head[:4] in (b'IDSV', b'IDCV'):
+        return f'{kind} v{struct.unpack_from("<i", head, 4)[0]}'
+    if kind == 'VTX' and len(head) >= 4:
+        return f'{kind} v{struct.unpack_from("<i", head)[0]}'
+    return kind
 
 
 def inspect_one(path, target, dependencies=None, root=None, evidence=None, options=None):
@@ -250,8 +271,8 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
         'path': str(path),
         '_root': str(root or infer_root(path)),
         'type': path.suffix.lstrip('.').upper() or 'Unknown',
-        'source_version': 'Not stored / unknown',
-        'target_version': '—',
+        'source_version': 'Unknown',
+        'target_version': '',
         'action': 'Unsupported',
         'status': 'Unsupported',
         'note': '',
@@ -262,6 +283,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
     try:
         if ext in COMPANIONS:
             row.update(
+                part_file=True,
+                source_version=companion_format(path),
+                target_version='Part of its asset',
                 action='Companion',
                 status='Ready',
                 note='Retained with its owning asset; not packed as a separate asset.',
@@ -283,7 +307,11 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             # Automatic maps perform the full hull inspection in the per-model worker.
             mode = options.get('physics_mode', 'omit')
             info = port_models.inspect_model(
-                path, root=root or infer_root(path), physics_mode='omit' if mode == 'map' else mode
+                path,
+                root=root or infer_root(path),
+                physics_mode='omit' if mode == 'map' else mode,
+                # A port allows what the hulls themselves are off; the reader still refuses a broken hull.
+                collision_tolerance=sys.float_info.max,
             )
             row.update(
                 type='Model (MDL)',
@@ -427,6 +455,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             validate_dds(path)
             row['texture'] = info['texture']
         if ext == '.json' and not info.get('verified') and path.with_suffix('.dds').is_file():
+            if info.get('damaged'):
+                row.update(type='Texture metadata', status='Unsupported', note=info['error'])
+                return row
             row.update(
                 type='Texture metadata',
                 action='Companion',
@@ -906,6 +937,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
         variants = owner_context(row, [next(again) for _ in plan])
         rows[index] = variants[0]
         rows.extend(variants[1:])
+    textures = None
     for item in rows:
         key = item['path'].casefold()
         ext = Path(item['path']).suffix.lower()
@@ -925,6 +957,16 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             )
             # Nothing draws it: an animation model can name preview materials that its game never shipped.
             item.pop('missing_dependencies', None)
+        elif ext == '.vmt' and key not in model_material_families and item['action'] in ('Convert material', 'Convert hologram'):
+            from port_materials import missing_textures
+            if textures is None:
+                textures = {
+                    vmt_texture_route(relative_route(Path(r['path']), Path(r['_root'])))
+                    for r in rows if r['path'].casefold().endswith('.vtf')
+                }
+            if missing := missing_textures(item['path'], item['_root'], textures):
+                item.update(missing_dependencies=list(missing), _packaged_routes=missing)
+                item['note'] += ' Missing references: ' + ', '.join(missing)
     from port_dependencies import classify_material_shader_context
     rows = classify_material_shader_context(rows, evidence=evidence)
     event(emit, f'Inspected {len(rows)} files. Review the queue before starting.')
@@ -1390,6 +1432,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     )
     if cache is not None:
         (run / 'dependency-deduplication.json').write_text(json.dumps(cache.summary(), indent=2) + '\n')
+        rut_scratch.remove(cache.workspace)  # what was found in it is in the shared folder now
     model_results = {}
     prepared = scan(
         [shared], target, dependencies, emit, cancel, evidence=evidence, options=options, model_results=model_results
@@ -1434,6 +1477,24 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         elif row.get('missing_dependencies'):
             row['status'] = 'Missing dependencies'
     return prepared
+
+
+def leave_for_merge(run, active):
+    """Delete what a finished run made on the way. The merge and what changes the project before it use the project itself
+    and the source models, and another run can take the animations of a converted model."""
+    from resource_model.companions import companion_files
+
+    run, sources = Path(run), Path(run) / 'source_inputs'
+    made = [*(run / f'job_{index:04d}' for index, row in enumerate(active) if row['action'] != 'Convert model'),
+            *(run / name for name in ('source_cache', 'target_cache', 'camo-source-assets')), *run.glob('export_*')]
+    for folder in made:
+        if folder.is_dir():
+            rut_scratch.remove(folder)
+    files = [path for path in sources.rglob('*') if path.is_file()]
+    models = {path for model in files if model.suffix.lower() == '.mdl' for path in (model, *companion_files(model))}
+    for path in files:
+        if path not in models and path.parent.name != '.port-reports':
+            rut_scratch.delete(path)
 
 
 def stage_native(rows, destination, package_name, emit, warnings=None, allow_external=False):
@@ -1608,6 +1669,10 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
         'streamFileOptional': f'paks/Win64/{name}.opt.starpak',
         'files': sorted(deduplicated, key=lambda e: manifest_core.ORDER.get(e['_type'], 999)),
     }
+    if decals := [row for data, _ in prepared for row in data.get('decals', ())]:
+        import runtime_skins
+
+        runtime_skins.link_decals(result, decals)
     path = destination / 'build.json'
     path.write_text(json.dumps(result, indent=2), encoding='utf-8')
     if camo_lists:
@@ -2666,7 +2731,7 @@ def run_port(rows, options, emit=None, cancel=None):
                 root = job / 'assets'
                 dest = root / source.relative_to(row['_root']).with_suffix('.dds')
                 from batch_work_cache import cached_bytes
-                from tempfile import TemporaryDirectory
+                from rut_scratch import TemporaryDirectory
 
                 info = inspect_vtf(source)
                 parts = [vtf_part_path(dest, part) for part in range(len(vtf_parts(info)))]
@@ -2755,7 +2820,13 @@ def run_port(rows, options, emit=None, cancel=None):
         import model_states
         import runtime_skins
 
-        runtime_skins.link_decals(data, [row for linked in report.get('material_links', ()) for row in linked.get('decals', ())])
+        decals = [row for linked in report.get('material_links', ()) for row in linked.get('decals', ())]
+        if decals and options.get('merged_later'):
+            # Another project of the merge can hold the same material with no model that wears it as a decal.
+            data['decals'] = decals
+            manifest.write_text(json.dumps(data, indent=2), encoding='utf-8')
+        else:
+            runtime_skins.link_decals(data, decals)
         report['weak_spot_models'] = model_states.add(run, manifest, data)
         report['camos'] = port_camos.convert_graph(
             manifest,
@@ -2888,6 +2959,11 @@ def run_port(rows, options, emit=None, cancel=None):
         scope.close()
         log.close()
         (run / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        if options.get('merged_later') and report.get('status') == 'complete':
+            try:
+                leave_for_merge(run, active)
+            except OSError as error:  # another program reads a file: the folder goes with the work folder of the merge
+                rut_job_log.warn(f'Working files of {run} could not be deleted yet: {error}')
         try:
             universal_cleanup.finish(retention, report.get('status') == 'complete')
         except (OSError, universal_cleanup.sqlite3.Error):

@@ -288,14 +288,17 @@ static partial class StudioCompiler
                     break;
                 }
             }
-            // The outer braces only mark where the options are.
+            // The outer braces only mark where the options are, except those of a keyvalues option.
             depth = 0;
+            bool ownBlock = false;
             var keptWords = new List<string>(words.Count);
             var keptRows = new List<int>(words.Count);
             for (int i = 0; i < words.Count; i++)
             {
                 bool marker = words[i] == OpenBrace ? depth++ == 0 : words[i] == CloseBrace && --depth == 0;
-                if (marker)
+                if (marker && words[i] == OpenBrace)
+                    ownBlock = i > 1 && words[i - 1].Equals("keyvalues", StringComparison.OrdinalIgnoreCase);
+                if (marker && !ownBlock)
                     continue;
                 keptWords.Add(words[i]);
                 keptRows.Add(rows[i]);

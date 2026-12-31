@@ -4,7 +4,6 @@ Every function, callback, enum value and constant is checked against the install
 """
 
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -425,7 +424,7 @@ def export(doc, loaded, game, out, *, stock=(), events=None):
         for relative in (*files, MARKER):
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(stage / relative, target)
+            rut_scratch.replace(stage / relative, target)
     return {
         "ok": True,
         "errors": [],

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import struct
 import sys
-import tempfile
+import rut_scratch
 
 REMDL_VERSIONS = (53, 54)
 GAMES = {48: 'Source', 49: 'Source', 52: 'Titanfall 1'}
@@ -240,7 +240,7 @@ def decompile(run, args, index, kind, working):
         version = struct.unpack('<4xi', file.read(8))[0]
     print(f'{source.name} is {kind}. RePort reads it first.', flush=True)
     numbers, bases = _surfaces(source, 'apex-s3' if version == 54 else 'titanfall2')
-    with tempfile.TemporaryDirectory(prefix='rut-remdl-') as folder:
+    with rut_scratch.TemporaryDirectory(prefix='rut-remdl-') as folder:
         if version == 54:
             outputs, names, notes = _later_apex(source, at.get('--vg'))
             files = {Path(path).suffix: data for path, data in outputs.items() if path != 'conversion.json'}

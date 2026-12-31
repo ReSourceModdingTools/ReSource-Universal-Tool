@@ -11,6 +11,10 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 EVENTS = {'AE_CL_CREATE_PARTICLE_EFFECT', 'AE_CL_STOP_PARTICLE_EFFECT'}
 TOKEN = re.compile(r'^(\s*)("?)([A-Za-z0-9_./\\-]+)("?)(?=\s|$)')
@@ -191,7 +195,7 @@ def relink_project(manifest, aliases, known_names=()):
         try:
             with os.fdopen(fd, 'wb') as stream:
                 stream.write(data)
-            os.replace(temp, path)
+            rut_scratch.replace(temp, path)
         finally:
             Path(temp).unlink(missing_ok=True)
 

@@ -27,7 +27,7 @@
  // that only the pulling is repeated, and how far "ahead" and "left" of where he is. "blend_s": how long everybody takes
  // into his place in the clips when the stage begins.
  // Before one of "drop_events" his weapon falls the way he can take it up again, also when he is helped up later.
- "safety": {"deadly_events": ["kill"], "drop_events": ["AE_WPN_DROP"], "margin_s": 0.15, "least_s": 0.5},
+ "safety": {"deadly_events": ["kill"], "drop_events": ["AE_WPN_DROP"], "margin_s": 0.15, "least_s": 0.5, "way_step_s": 0.1},
  // Who goes down instead of dying at once, and how long he lies there. The falls below are of a man who stands, walks or
  // crouches, so who runs dies as he always did.
  "downable": [

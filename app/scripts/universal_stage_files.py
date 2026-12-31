@@ -256,8 +256,8 @@ def place(old_roots, new_roots, files):
         for path in [*stages.values(), *finished]:
             if path.is_dir():
                 shutil.rmtree(path, ignore_errors=True)
-            else:
-                path.unlink(missing_ok=True)
+            elif path.exists():  # a name Windows does not take was never made
+                path.unlink()
         raise error if isinstance(error, NotReusable) else NotReusable(str(error)) from error
     names = dict(zip(map(os.path.normcase, paths(old_roots, files)), paths(new_roots, dict(rows=rows))))
     return names, renamer, dict(whole=True, rows=rows)

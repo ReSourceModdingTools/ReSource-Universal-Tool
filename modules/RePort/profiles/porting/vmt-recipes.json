@@ -1,6 +1,14 @@
 {
   "schema": "resource-vmt-recipe-registry-v1",
   "meaning": "Source VMT -> Apex material recipe selection. Each recipe's 'match' is a predicate over the parsed VMT's own data (shader, parameter values, proxies, blocks) and the draw context (draw_family, runtime_proxy_contract). Conversion logic lives in the port_vmt_* handlers; which recipe applies is decided here. Loaded by modules/RePort/porting/vmt_recipe_registry.py. Predicates: all/any/not, shader, shader_in, has, value+equals/casefold_equals (optional default), proxies_nonempty, any_proxy{name,key,in_list}, all_proxies_named, keys_subset_of, no_other_blocks, context+in/equals.",
+  "engine_textures": {
+    "meaning": "Textures of 1 color that the source engine makes itself under these names; no game ships a file. RGBA.",
+    "items": {
+      "white": [255, 255, 255, 255],
+      "black": [0, 0, 0, 255],
+      "grey": [128, 128, 128, 255]
+    }
+  },
   "lists": {
     "damage_arrow_callbacks": {
       "_doc": "entityscript callback -> VMT parameter it drives (damage-arrow runtime binding).",
@@ -627,8 +635,7 @@
             "equals": "1"
           }
         ]
-      },
-      "runtime_base_texture": true
+      }
     },
     "projected-impact": {
       "_doc": "Second-pass decal projection.",

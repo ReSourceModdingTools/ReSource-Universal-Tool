@@ -46,6 +46,7 @@
 #include "foundation/map_naming.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "formats/map_requirements.hpp"
+#include "formats/map_scene_models.hpp"
 #include "modules/ReBuild/map_world_collision_packet.hpp"
 #include "modules/ReBuild/map_water_document.hpp"
 #include "modules/ReBuild/load_sampler.hpp"
@@ -504,6 +505,7 @@ int run_map_reference_self_test(const std::string &save_path)
     try
     {
         test_map_requirements();
+        test_scene_models();
         t.check("map requirements", true, "");
     }
     catch (const std::exception &e)

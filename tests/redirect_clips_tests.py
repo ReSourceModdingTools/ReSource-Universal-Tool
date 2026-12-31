@@ -237,6 +237,56 @@ class Unconfirmed(unittest.TestCase):
         self.assertIn('managed_unsupported', [row['code'] for level in ('errors', 'warnings') for row in report[level]])
 
 
+class Roles(unittest.TestCase):
+    """A character known only by its class and AI settings: its installed model is looked up where the scene is used."""
+
+    def soldiers(self, **fields):
+        seq = scene([clip('a', 'animation', 0, 2, sequence='climb')])
+        seq['actors'][0].update({'classname': 'npc_soldier', 'aisettings': 'npc_soldier'})
+        del seq['actors'][0]['model']
+        seq['actors'][0].update(fields)
+        return seq
+
+    def test_the_script_names_the_character_and_not_a_model(self):
+        text = script(self.soldiers())[0]
+        name = '$"' + redirect.managed.ROLE + 'clips/beast.rmdl"'
+        for call in ('PrecacheModel( ', 'CanPlay( ', 'SetValueForModelKey( '):
+            self.assertIn(call + name, text)
+        self.assertIn('SetAISettings( "npc_soldier" )', text)
+
+    def test_a_chosen_model_stays(self):
+        text = script(self.soldiers(model='mdl/test/mine.rmdl'))[0]
+        self.assertIn('SetValueForModelKey( $"mdl/test/mine.rmdl" )', text)
+        self.assertNotIn(redirect.managed.ROLE, text)
+
+    def package(self, seq, model, sequences=None):
+        found = {'model': model, 'missing': [] if model else ['aisettings'], 'package': {'guid': 1} if model else None}
+        before = redirect.actor_sources
+        redirect.actor_sources = lambda s, *_, **__: ({a['id']: found for a in s['actors']}, {1: {'sequences': sequences or {}}}, {})
+        try:
+            report, tree, _ = redirect._package(
+                seq, REGISTRY, EVIDENCE, entity_mode='auto', locator=False, locator_cache=None, allow_errors=False
+            )
+        finally:
+            redirect.actor_sources = before
+        self.assertIsNotNone(tree, report['errors'])
+        return report, next(text for path, text in tree.items() if path.endswith('.nut')), tree
+
+    def test_a_mod_gets_the_installed_model_and_where_its_animations_are(self):
+        seq = self.soldiers()
+        _, text, tree = self.package(seq, 'mdl/test/found.rmdl', {'climb': {'name': 'animseq/test/pack/climb.rseq'}})
+        self.assertIn('SetValueForModelKey( $"mdl/test/found.rmdl" )', text)
+        self.assertIn('"animseq/test/pack/climb.rseq"', text)
+        self.assertIn('"animseq\\\\test\\\\pack\\\\climb.rseq"', text)
+        self.assertNotIn(redirect.managed.ROLE, text)
+        self.assertNotIn('mdl/test/found.rmdl', tree[redirect.MARKER])  # the saved scene keeps the character open
+
+    def test_a_mod_without_an_installed_model_is_reported(self):
+        report, text, _ = self.package(self.soldiers(), None)
+        self.assertIn('role_model_missing', [row['code'] for row in report['warnings']])
+        self.assertIn('is left out, its model or animations are not in this game', text)
+
+
 class Shipped(unittest.TestCase):
     def test_scenes_stay_as_they_are(self):
         self.assertTrue(SCENES)
@@ -246,6 +296,11 @@ class Shipped(unittest.TestCase):
                 before = copy.deepcopy(seq)
                 text = script(seq)[0]
                 self.assertEqual(seq, before)
+                shipped = path.with_name(path.name.replace('.rutseq.json', '.nut')).read_text(encoding='utf-8')
+                for actor in seq['actors']:
+                    if redirect.managed.is_npc(actor, REGISTRY, EVIDENCE) and not actor.get('model'):
+                        self.assertIn(f'$"{redirect.managed.ROLE}{seq["name"]}/{actor["id"]}.rmdl"', shipped)
+                        self.assertIn('// Source sha256 ' + redirect.digest(seq), shipped)
                 for name in ('PlayedOut', 'FollowTarget', 'EndLoop_'):
                     self.assertNotIn(name, text)
 

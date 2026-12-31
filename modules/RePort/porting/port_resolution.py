@@ -19,6 +19,7 @@ import port_packages
 import runtime_skins
 import rut_scratch
 from porting_core import material_route_key, vmt_texture_route
+from vmt_recipe_registry import engine_texture
 
 
 def _selector_valid(value):
@@ -101,7 +102,7 @@ class ResolutionCache:
         if key in self._inventories:
             self.stats['inventory_hits'] += 1
             return [dict(row) for row in self._inventories[key]], True
-        with tempfile.TemporaryDirectory(prefix='rsx-cache-list-') as temporary:
+        with rut_scratch.TemporaryDirectory(prefix='rsx-cache-list-') as temporary:
             work = Path(temporary)
             listing = work / 'inventory.csv'
             log = work / 'inventory.log'
@@ -349,7 +350,7 @@ def mark_packaged_dependencies(rows, packages, rsx_exe, emit=None, cancel=None):
     materials = {route['material'] for route in routes if 'material' in route}
     files = {route['file'] for route in routes}
     holders = {}
-    with tempfile.TemporaryDirectory(prefix='rpt-listed-') as temporary:
+    with rut_scratch.TemporaryDirectory(prefix='rpt-listed-') as temporary:
         cache = ResolutionCache(Path(temporary) / 'cache')
         for suffix in ('.rpak', '.vpk'):
             if not (some := [p for p in supplied if p.suffix.casefold() == suffix]):
@@ -391,10 +392,15 @@ def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=
             continue
         for reference in port_materials.material_texture_references(source.read_text(encoding='utf-8-sig')):
             route = vmt_texture_route(reference)
-            available = _local_lookup(local_textures, {route.removeprefix('materials/'), route})
+            # As the converters look: below a materials folder or the root, never by the end of a name alone.
+            available = local_textures[0].get(route.removeprefix('materials/')) or _local_lookup(local_textures, {route})
             _check(len(available) <= 1, 'Ambiguous selected loose VTF: ' + route)
             if not available:
-                wanted.add(route)
+                if made := engine_texture(reference):
+                    (root / route).parent.mkdir(parents=True, exist_ok=True)
+                    (root / route).write_bytes(made)
+                else:
+                    wanted.add(route)
     if not wanted:
         return []
     supplied = list(
@@ -404,7 +410,7 @@ def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=
         return []  # Normal dependency validation explains missing routes.
     _check(rsx_exe and Path(rsx_exe).is_file(), 'Locate ReSource ReSearch to resolve original VPK textures.')
     receipt = []
-    with tempfile.TemporaryDirectory(prefix='rpt-vmt-') as temporary:
+    with rut_scratch.TemporaryDirectory(prefix='rpt-vmt-') as temporary:
         work = Path(temporary).resolve()
         selected, inventory, providers = _vpk_routes(rsx_exe, supplied, wanted, work, cache, emit, cancel)
         if selected:
@@ -634,7 +640,7 @@ def resolve_vpk_materials(
         _emit(emit, "Looking for the model's materials in the supplied RPAKs.")
         # Native tool/report paths remain short even when the selected run folder
         # is deeply nested. Only this created directory is cleaned automatically.
-        with tempfile.TemporaryDirectory(prefix="rsx-mi-") as temporary:
+        with rut_scratch.TemporaryDirectory(prefix="rsx-mi-") as temporary:
             work = Path(temporary).resolve()
             _check(
                 work.parent == Path(tempfile.gettempdir()).resolve() and work.name.startswith("rsx-mi-"),
@@ -721,7 +727,7 @@ def resolve_vpk_materials(
             for key in requested
             if 'material/' + key + '.rpak' in missing
         }
-        with tempfile.TemporaryDirectory(prefix='rpt-vmt-material-') as temporary:
+        with rut_scratch.TemporaryDirectory(prefix='rpt-vmt-material-') as temporary:
             work = Path(temporary)
             vpks = list(
                 dict.fromkeys(Path(p).resolve(strict=True) for p in packages if Path(p).suffix.casefold() == '.vpk')
@@ -880,7 +886,7 @@ def resolve_missing_material_files(root, packages, rsx_exe, emit=None, cancel=No
         ]
         return result
     _check(rsx_exe and Path(rsx_exe).is_file(), 'Locate ReSource ReSearch to resolve missing native material inputs.')
-    with tempfile.TemporaryDirectory(prefix='rpt-fill-native-') as temporary:
+    with rut_scratch.TemporaryDirectory(prefix='rpt-fill-native-') as temporary:
         work = Path(temporary)
         inventory = _inventory(rsx_exe, supplied, work=work, stem='inventory', cache=cache, emit=emit, cancel=cancel)
         native_rows = {}
@@ -989,7 +995,7 @@ def resolve_missing_material_files(root, packages, rsx_exe, emit=None, cancel=No
                 shutil.copyfile(source, temp)
                 _check(_hash(temp) == fingerprint, 'Native input copy changed bytes.')
                 _check(not target.exists(), 'A local native input appeared while copying; preserving it.')
-                os.replace(temp, target)
+                rut_scratch.replace(temp, target)
             finally:
                 if temp is not None:
                     temp.unlink(missing_ok=True)

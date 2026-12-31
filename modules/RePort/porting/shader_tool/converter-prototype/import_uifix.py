@@ -7,7 +7,7 @@ opacity multiplier. Scene lighting is supplied by the target engine.
 
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 import json
 import math
 import struct

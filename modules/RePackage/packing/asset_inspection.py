@@ -13,6 +13,31 @@ import csv, json, struct, math
 PACKAGES = {b'RPak': 'RPAK', bytes.fromhex('3412aa55'): 'VPK'}
 
 
+# The key that names the asset type in the files ReSearch writes, and the fields a file of a type is read from.
+CLAIMS = {'resource-companion-v1': 'type', 'resource-structured-asset-v1': 'asset_type'}
+NUMBER = (int, float)
+FORMS = {
+    'txls': (('data', dict), ('data/columns', list), ('data/rows', list)),
+    'rlcd': (('data', dict), ('data/pixelScaleX1', NUMBER), ('data/waveOffset', NUMBER)),
+    'mt4a': (('materials', list),),
+    'hsys': (('slots', list),),
+    'Ptch': (('entries', list),),
+}
+
+
+def _at(value, path):
+    for key in path.split('/'):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def _is_guid(value):
+    if isinstance(value, str):
+        digits = value.lower().removeprefix('0x')
+        return 0 < len(digits) <= 16 and all(c in '0123456789abcdef' for c in digits)
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 1 << 64
+
+
 @lru_cache(maxsize=None)
 def _dds_reader():
     """RUT's shared DDS header reader, loaded by path because this module also runs on its own."""
@@ -40,6 +65,21 @@ def asset_versions(pak_version=None):
     """Asset header version per asset type for an RPak version (empty when the version is not profiled)."""
     key = str(target_pak_version() if pak_version is None else pak_version)
     return dict(_asset_version_profile().get(key, {}))
+
+
+class DamagedJson(ValueError):
+    """A JSON file that cannot be read as JSON."""
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding='utf-8-sig'))
+    except json.JSONDecodeError as error:
+        raise DamagedJson(
+            f'{path.name} is not readable JSON: {error.msg}, line {error.lineno}, column {error.colno}'
+        ) from error
+    except UnicodeDecodeError as error:
+        raise DamagedJson(f'{path.name} is not readable JSON: it is not UTF-8 text') from error
 
 
 def inspect(path, pak_version=None, *, read=None):
@@ -161,26 +201,22 @@ def _inspect(p, size, read):
         elif ext == '.csv':
             neighbor = p.with_suffix('.json')
             if neighbor.is_file():
-                j = json.loads(neighbor.read_text(encoding='utf-8-sig'))
+                j = read_json(neighbor)
                 if isinstance(j, dict) and 'extraDataSizeIndex' in j:
                     out.update(type='stlt', source_note='Settings-layout CSV with matching JSON metadata.')
                     return out | {'verified': True}
             with p.open(encoding='utf-8-sig', newline='') as f:
                 rows = list(csv.reader(f))
-            if (
-                rows
-                and rows[0] in (['hash', 'subtitle'], ['token', 'subtitle'])
-                and all(
-                    len(row) == 2
-                    and (
-                        rows[0][0] == 'token'
-                        or len(row[0]) == 8
-                        and all(c in '0123456789abcdefABCDEF' for c in row[0])
+            if rows and rows[0] in (['hash', 'subtitle'], ['token', 'subtitle']):
+                for number, row in enumerate(rows[1:], 1):
+                    need(
+                        not row
+                        or len(row) == 2
+                        and (
+                            rows[0][0] == 'token' or len(row[0]) == 8 and all(c in '0123456789abcdefABCDEF' for c in row[0])
+                        ),
+                        f'Subtitle {number} needs a {rows[0][0]} and a text: ' + ','.join(row)[:60],
                     )
-                    for row in rows[1:]
-                    if row
-                )
-            ):
                 out.update(type='subt', source_note='Native subtitle hash and text entries.')
                 return out | {'verified': True}
             allowed = {'bool', 'int', 'float', 'vector', 'string', 'asset', 'asset_noprecache'}
@@ -197,10 +233,17 @@ def _inspect(p, size, read):
                 source_note='CSV datatable schema checked; asset version is selected by target RPAK version.',
             )
         elif ext == '.json':
-            j = read(p) if read else json.loads(p.read_text(encoding='utf-8-sig'))
+            j = read(p) if read else read_json(p)
             need(isinstance(j, dict), 'Asset JSON must be an object')
             candidates = []
-            exported_atlas = j.get('type') == 'uimg'
+            exported_atlas = j.get('type') == 'uimg' and 'schema' not in j
+            # The type the file itself names. Such a file is an asset, also when the rest of it is damaged.
+            said = 'uimg' if exported_atlas else j.get(CLAIMS.get(str(j.get('schema')), '_type'))
+            if said:
+                out['said'] = str(said)
+                need(j.get('guid', 0) == 0 or _is_guid(j['guid']), f"'guid' is no GUID: {str(j.get('guid'))[:40]}")
+                need(j.get('version', 0) is not None, "'version' is empty")
+                out['source_version'] = j.get('version')
             if exported_atlas:
                 columns, rows = j.get('columns'), j.get('rows')
                 need(
@@ -210,10 +253,17 @@ def _inspect(p, size, read):
                     and {'hash', 'name', 'width', 'height', 'u', 'v', 'size_u', 'size_v'} <= set(columns),
                     'Invalid UIMG table columns',
                 )
+                need(isinstance(j.get('name', ''), str), "'name' of the atlas is no text")
+                links = j.get('dependencies', [])
+                need(isinstance(links, list) and len(links) == 1 and isinstance(links[0], str) and _is_guid(links[0]),
+                     "'dependencies' has to be a list with the GUID of the 1 atlas picture")
+                need(isinstance(j.get('slice_descriptors', []), list), "'slice_descriptors' has to be a list")
                 need(isinstance(rows, list), 'Expected exported UIMG image rows')
                 for row in rows:
                     need(isinstance(row, list) and len(row) == len(columns), 'Invalid UIMG row width')
                     fields = dict(zip(columns, row))
+                    need(isinstance(fields['name'], str) and isinstance(fields['hash'], str) and _is_guid(fields['hash']),
+                         f"Picture {rows.index(row)} has a wrong 'name' or 'hash'")
                     need(
                         all(
                             isinstance(fields[k], (int, float, str))
@@ -247,7 +297,8 @@ def _inspect(p, size, read):
                 if (
                     j.get('type') == 'txls'
                     and isinstance(columns, list)
-                    and {'Name', 'GUID'} <= {c for c in columns if isinstance(c, str)}
+                    and all(isinstance(c, str) for c in columns)
+                    and {'Name', 'GUID'} <= set(columns)
                     and isinstance(table.get('rows'), list)
                 ):
                     candidates.append('txls')
@@ -274,6 +325,11 @@ def _inspect(p, size, read):
                 candidates.append('hsys')
             if j.get('_type') == 'Ptch' and isinstance(j.get('entries'), list):
                 candidates.append('Ptch')
+            if not candidates and str(said) in FORMS:
+                field = next((path for path, kinds in FORMS[said] if not isinstance(_at(j, path), kinds)), 'data/columns')
+                need(False, f"The file says it is {said}, but '{field}' is missing or wrong")
+            need('_type' not in j or not candidates or j['_type'] in candidates,
+                 f"'_type' says {str(j.get('_type'))[:40]}, but the file is {', '.join(candidates)}")
             need(len(candidates) == 1, 'JSON schema is ambiguous or not recognized; asset type cannot be verified')
             out.update(
                 type=candidates[0],
@@ -298,6 +354,8 @@ def _inspect(p, size, read):
             )
             raise ValueError(f'{ext or "A file without an extension"} files have no conversion here')
         out['verified'] = True
+    except DamagedJson as ex:
+        out.update(error=str(ex), damaged=True)
     except (ValueError, OSError, struct.error, UnicodeError, csv.Error) as ex:
         out['error'] = str(ex)
     return out

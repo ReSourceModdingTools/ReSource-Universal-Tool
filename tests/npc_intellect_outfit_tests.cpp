@@ -212,6 +212,76 @@ void loadout_tests()
           "outfit: what he is immune to is part of how he is fitted out");
 }
 
+// The empty model of the head is a man without his helmet.
+void helmet_tests()
+{
+    OutfitSettings settings = shipped();
+    const auto helmets = [](const OutfitSettings& with, const std::string& role, const std::string& model, double rank) {
+        OutfitBook book;
+        book.configure(with);
+        Kernel kernel;
+        int bare = 0, wrong = 0;
+        std::set<int> heads;
+        for (int i = 0; i < 500; i++)
+        {
+            Recruit one = recruit(static_cast<Handle>(1000 + i), rank);
+            one.model = model;
+            Outfit outfit;
+            Appearance look;
+            if (!book.draw(one, everything, kernel.stream("outfit", one.who), outfit, look, role) ||
+                look.bodygroups.size() != 1 || look.bodygroups.front().group != "head")
+            {
+                wrong++;
+                continue;
+            }
+            bare += look.bodygroups.front().empty;
+            heads.insert(static_cast<int>(look.bodygroups.front().choice * 2));
+        }
+        return wrong ? -1 : heads.size() == 2 ? bare : -2;
+    };
+    for (const RoleRow& role : settings.roles)
+        for (const char* const side : {"imc_grunt_rifle", "mlt_grunt_rifle"})
+            for (const double rank : {0.0, 1.0, 2.0})
+                check(helmets(settings, role.id, side, rank) == 0,
+                      ("outfit: everybody wears a helmet and all of them appear, " + role.id).c_str());
+    for (const BodyRow& body : settings.bodies)
+    {
+        for (const std::string& model : body.models)
+            check(helmets(settings, "", model, 0) == 0, ("outfit: a helmet for whoever has the body " + body.id).c_str());
+        for (const std::string& model : body.names)
+            check(helmets(settings, "", model, 0) == 0, ("outfit: a helmet on the body " + body.id).c_str());
+    }
+
+    // Promoted: he is drawn again as captain.
+    {
+        OutfitBook book;
+        book.configure(settings);
+        Kernel kernel;
+        bool covered = true;
+        for (int i = 0; i < 200; i++)
+            for (const char* const role : {"rifleman", "captain"})
+            {
+                Outfit outfit;
+                Appearance look;
+                covered = book.draw(recruit(77, 2), everything, kernel.stream("outfit", 77), outfit, look, role) &&
+                          look.bodygroups.size() == 1 && !look.bodygroups.front().empty && covered;
+            }
+        check(covered, "outfit: a promoted man keeps wearing a helmet");
+    }
+
+    LookRow bare;
+    bare.id = "bare";
+    bare.roles = {"medic"};
+    bare.bodygroups = {"head"};
+    bare.empty = 1;
+    settings.looks.push_back(bare);
+    check(helmets(settings, "medic", "imc_grunt_rifle", 0) == 500, "outfit: a row can leave a role without helmets");
+    check(helmets(settings, "captain", "imc_grunt_rifle", 0) == 0, "outfit: and the other roles keep theirs");
+    settings.looks.back().empty = 0.5;
+    const int some = helmets(settings, "medic", "imc_grunt_rifle", 0);
+    check(some > 150 && some < 350, "outfit: or only some of them");
+}
+
 void trait_tests()
 {
     const TraitCurve line{{{0, 0}, {0.5, 1}, {1, 3}}, 0, 0, 3};
@@ -494,9 +564,13 @@ void body_tests()
           "outfit: a Militia Grunt Captain in the colors of the IMC is a Medic");
     check(book.skin_tells(militia) && !book.skin_tells("models/humans/grunts/imc_grunt_rifle.rmdl"),
           "outfit: whose skin says who he is");
-    check(role_of("models/humans/grunts/imc_grunt_shield_captain.rmdl", "").empty() &&
-              role_of("models/humans/grunts/imc_grunt_rifle.rmdl", "").empty(),
+    check(role_of("models/humans/grunts/imc_grunt_rifle.rmdl", "").empty(),
           "outfit: a body that several roles wear says nothing");
+    check(role_of("models/humans/grunts/imc_grunt_shield_captain.rmdl", "") == "captain" &&
+              role_of("mdl/ports/imc_grunt_shield_captain_a536de87/imc_grunt_shield_captain.rmdl", "", 3) == "captain",
+          "outfit: the Shield Captain is the captain");
+    check(role_of("models/humans/grunts/imc_grunt_lmg.rmdl", "", 3) == "captain",
+          "outfit: a machine gunner with the rank of a captain is the captain");
     check(role_of("models/humans/grunts/imc_grunt_lmg.rmdl", "") == "lmg" &&
               role_of("mdl/ports/mlt_grunt_smg_412ed3d1/mlt_grunt_smg.rmdl", "") == "smg" &&
               role_of("mdl/ports/imc_grunt_shotgun_87399b27/imc_grunt_shotgun.rmdl", "") == "shotgunner",
@@ -542,8 +616,8 @@ void joining_body_tests()
     const char* const militia = "models/humans/grunts/mlt_grunt_rifle.rmdl";
     Handle who = 1000;
     Outfit outfit;
-    const auto look_of = [&](const char* model, const std::string& role) {
-        Recruit one = recruit(++who);
+    const auto look_of = [&](const char* model, const std::string& role, double rank = 0) {
+        Recruit one = recruit(++who, rank);
         one.squad = kNoSquad;
         one.model = model;
         Appearance look;
@@ -552,20 +626,34 @@ void joining_body_tests()
     };
     // The user's list of 2026-12-31 and the Militia's own colors: class, side and the only body of the class.
     const std::map<std::pair<std::string, std::string>, std::string> list = {
-        {{"rifleman", "imc_grunt_"}, "tf1_imc_rifleman"},
         {{"comms", "imc_grunt_"}, "tf1_imc_captain"},
         {{"demolitionist", "imc_grunt_"}, "tf1_imc_anti_titan"},
         {{"shotgunner", "imc_grunt_"}, "tf1_gray_militia_rifleman"},
         {{"medic", "imc_grunt_"}, "tf1_gray_militia_captain"},
         {{"sniper", "imc_grunt_"}, "tf1_imc_marksman"},
-        {{"rifleman", "mlt_grunt_"}, "tf1_militia_rifleman"},
         {{"comms", "mlt_grunt_"}, "tf1_militia_captain"},
         {{"demolitionist", "mlt_grunt_"}, "tf1_militia_anti_titan"},
+        {{"shotgunner", "mlt_grunt_"}, "tf1_militia_shotgunner"},
+        {{"medic", "mlt_grunt_"}, "tf1_militia_medic"},
         {{"sniper", "mlt_grunt_"}, "tf1_militia_marksman"},
+    };
+    // The common soldier has several, by his experience.
+    const std::map<std::string, std::set<std::string>> common = {
+        {imc, {"tf2_imc_rifle", "tf2_imc_smg", "tf2_imc_shotgun", "tf2_imc_lmg"}},
+        {militia, {"tf2_militia_rifle", "tf2_militia_smg", "tf2_militia_shotgun", "tf2_militia_lmg"}},
+    };
+    const auto veteran_of = [&](const char* model) {
+        return std::string(model == imc ? "tf1_imc_rifleman" : "tf1_militia_rifleman");
+    };
+    const auto step = [&](const char* id) {
+        for (const ExperienceRow& row : settings.experience)
+            if (row.id == id)
+                return row.from;
+        return -1.0;
     };
     std::map<std::pair<std::string, std::string>, std::string> joined;
     for (const BodyRow& row : settings.bodies)
-        if (!row.type.empty())
+        if (row.joins() && row.role != "rifleman" && row.role != "captain")
             joined[{row.role, row.beside.front()}] += row.id;
     check(joined == list, "outfit: every class of the list has its body of Titanfall 1 and no other");
     for (const auto& [place, id] : list)
@@ -598,6 +686,12 @@ void joining_body_tests()
         {
             const Appearance look = look_of(model, "");
             const auto body = list.find({outfit.role, model == imc ? "imc_grunt_" : "mlt_grunt_"});
+            for (const OtherBody& one : look.bodies)
+                chance_right = chance_right && one.row->id != "tf2_shield_captain";
+            for (const auto& [from, to] : look.swap)
+                chance_right = chance_right && to.find("shield_captain") == std::string::npos;
+            if (outfit.role == "rifleman")
+                continue;
             chance_right = chance_right && (body == list.end() ? look.bodies.empty()
                                                               : look.bodies.size() == 1 &&
                                                                     look.bodies.front().row->id == body->second);
@@ -605,6 +699,68 @@ void joining_body_tests()
                 seen.insert(body->second);
         }
     check(chance_right && seen.size() == list.size(), "outfit: also those of a squad drawn by chance wear the bodies");
+    // The common soldiers: the experienced ones in the body of Titanfall 1, the others in all of Titanfall 2.
+    for (const auto& [model, looks_of_two] : common)
+        for (const double rank : {-1.0, 0.0, 1.0, 3.0})
+        {
+            constexpr int soldiers = 6000;
+            std::map<std::string, int> first;
+            bool right = true;
+            int experienced = 0;
+            const char* const own = model == imc ? imc : militia;
+            for (int i = 0; i < soldiers; i++)
+            {
+                const Appearance look = look_of(own, "rifleman", rank);
+                const bool veteran = outfit.seniority >= step("seasoned");
+                experienced += veteran;
+                std::set<std::string> all;
+                for (const OtherBody& one : look.bodies)
+                    all.insert(one.row->id);
+                std::set<std::string> wanted = looks_of_two;
+                wanted.insert(veteran_of(own));
+                // Every one is named, so that one the level lacks gives its share to the others.
+                right = right && all == wanted &&
+                        (look.bodies.front().row->id == veteran_of(own)) == veteran &&
+                        (veteran || look.bodies.back().row->id == veteran_of(own)) && !outfit.weapon.empty();
+                first[look.bodies.empty() ? "" : look.bodies.front().row->id]++;
+            }
+            const Spread& drawn = settings.seniority;
+            const double least = drawn.middle - drawn.margin + settings.per_rank * rank;
+            const double share = std::clamp((least + 2 * drawn.margin - step("seasoned")) / (2 * drawn.margin), 0.0, 1.0);
+            check(right && std::abs(experienced - share * soldiers) < soldiers * 0.03,
+                  "outfit: a rifleman's body fits the experience he has");
+            const double others = (soldiers - experienced) / static_cast<double>(looks_of_two.size());
+            for (const std::string& id : looks_of_two)
+                check(std::abs(first[id] - others) < soldiers * 0.03, ("outfit: as often as the others, " + id).c_str());
+        }
+    // The captain, and nobody else.
+    for (const char* const model : {imc, militia})
+    {
+        const Appearance look = look_of(model, "", 3);
+        check(outfit.role == "captain" && look.bodies.size() == 1 && look.bodies.front().row->id == "tf2_shield_captain",
+              "outfit: the captain wears the body of the Shield Captain");
+    }
+    // He became one after he was drawn.
+    look_of(imc, "");
+    check(!book.outranks(who, 0) && !book.outranks(who, 1) && book.outranks(who, 3),
+          "outfit: a soldier who becomes the captain is drawn again");
+    look_of(imc, "sniper");
+    check(!book.outranks(who, 3), "outfit: a role somebody asked for stays with another rank");
+    // Any body can ask for experience, and without a second one the others keep theirs.
+    OutfitSettings steps = settings;
+    std::erase_if(steps.bodies, [](const BodyRow& row) { return row.id.starts_with("tf2_imc_"); });
+    book.configure(steps);
+    bool own_first = true;
+    for (int i = 0; i < 500; i++)
+        own_first = (look_of(imc, "rifleman", 1).bodies.empty() != (outfit.seniority >= step("seasoned"))) && own_first;
+    check(own_first, "outfit: who lacks the experience for the only body keeps his own");
+    book.configure(settings);
+    // A look that is only 1 of several names nobody.
+    for (const BodyRow& row : settings.bodies)
+        if (row.id.starts_with("tf2_imc_") || row.id.starts_with("tf2_militia_"))
+            for (const std::string& name : row.names)
+                check(row.models.empty() && (!book.body_of(name, {}) || book.body_of(name, {})->id != row.id),
+                      ("outfit: only a look, " + row.id).c_str());
     // Without the model the old look is still named.
     check(!look_of(imc, "comms").swap.empty(), "outfit: a level without the body has the old look of the class");
     // Rows that do not replace share the men with those who keep their own.
@@ -636,11 +792,24 @@ void joining_body_tests()
           "outfit: the Shotgunner of Titanfall 2 gives way to the one of the list");
     check(spawned(shotgun, "", true).empty() && outfit.role == "shotgunner",
           "outfit: a Shotgunner whose body was chosen keeps it");
+    check(spawned(imc, "rifleman", true).empty() && spawned(imc, "comms", true).empty(),
+          "outfit: a common soldier whose kind was chosen keeps his body");
     check(spawned("models/humans/grunts/imc_grunt_lmg.rmdl", "", false).empty() && outfit.role == "lmg" &&
-              spawned("models/humans/grunts/imc_grunt_smg.rmdl", "", false).empty() && outfit.role == "smg" &&
-              spawned("models/humans/grunts/mlt_grunt_shotgun.rmdl", "", false).empty() &&
-              outfit.role == "shotgunner",
+              spawned("models/humans/grunts/imc_grunt_smg.rmdl", "", false).empty() && outfit.role == "smg",
           "outfit: a class without another body keeps the one it has");
+    check(spawned("models/humans/grunts/mlt_grunt_shotgun.rmdl", "", false) == "tf1_militia_shotgunner" &&
+              outfit.role == "shotgunner",
+          "outfit: the Militia Shotgunner of Titanfall 2 gives way to the one of the list");
+    // Both sides share the 2 bodies: the IMC in gray, the Militia in its own colors, which are the original skin.
+    const auto body_row = [&](const char* id) {
+        return *std::find_if(settings.bodies.begin(), settings.bodies.end(),
+                             [&](const BodyRow& row) { return row.id == id; });
+    };
+    for (const auto& [gray, own_colors] : {std::pair("tf1_gray_militia_rifleman", "tf1_militia_shotgunner"),
+                                           std::pair("tf1_gray_militia_captain", "tf1_militia_medic")})
+        check(body_row(gray).type == body_row(own_colors).type && !body_row(gray).skins.empty() &&
+                  body_row(own_colors).skins.empty() && body_row(own_colors).models.empty(),
+              "outfit: the same body in the colors of each side");
 
     // A second role starts from the look he had before the first.
     OwnLooks looks;
@@ -730,6 +899,7 @@ const npci_tests::Suite suite("outfit", [] {
     draw_tests();
     loadout_tests();
     trait_tests();
+    helmet_tests();
     aura_tests();
     shipped_role_tests();
     effect_tests();

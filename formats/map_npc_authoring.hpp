@@ -81,6 +81,13 @@ std::string npc_model(std::string_view classname, std::string_view aisettings = 
 // class, then every settings built on the class (BaseClass, through includes) in index order. A preview shows the first
 // one an installed package holds (the game's own default may name a model the install does not ship).
 std::vector<std::string> npc_models(std::string_view classname, std::string_view aisettings = {});
+// The settings of the game, then those every enabled mod puts over them, so 1 name can come more than once: a mod's
+// character is another variant beside the game's. Reads the files anew; not for the UI thread.
+std::vector<NpcSettingsInfo> npc_settings_with_mods(const std::filesystem::path &game);
+// Models of a character in groups, best first: those of its aisettings, of the settings named after its class, and of
+// every settings built on the class. A model is in the first group that has it.
+std::vector<std::vector<std::string>> npc_role_models(const std::vector<NpcSettingsInfo> &, std::string_view classname,
+                                                      std::string_view aisettings);
 // Installed package that holds an asset of this exact name, from the shared asset index (resource-assets.cache
 // beside the executable, the index every RUT module uses). Empty while the index loads or when no package has it.
 std::filesystem::path npc_asset_package(std::string_view asset_name);

@@ -34,6 +34,8 @@ void function CodeCallback_TurretSmoke_ModInit()
     PrecacheParticleSystem( TURRET_SMOKE_FRIENDLY_LASER )
     PrecacheParticleSystem( TURRET_SMOKE_MUZZLE_FLASH )
     PrecacheWeapon( TURRET_SMOKE_WEAPON )
+    // The DefaultWeapon of the NPC type: the engine loads no weapon that only a type names.
+    PrecacheWeapon( "npc_weapon_hemlok" )
     PrecacheWeapon( TURRET_SMOKE_DEPLOYER )
 }
 

@@ -14,8 +14,11 @@ import json
 import os
 import re
 import sqlite3
-import time
 import uuid
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 MANIFEST_SCHEMA = 'resource-project-store-v1'
 GRAPH_SCHEMA = 'resource-project-v1'
@@ -61,16 +64,8 @@ def _signature(value):
 
 def replace_file(temporary, destination):
     """Atomic replace that tolerates a reader briefly holding the destination."""
-    deadline = time.monotonic() + BUSY_SECONDS
     try:
-        while True:
-            try:
-                os.replace(temporary, destination)
-                return
-            except PermissionError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.05)
+        rut_scratch.replace(temporary, destination, BUSY_SECONDS)
     finally:
         Path(temporary).unlink(missing_ok=True)
 

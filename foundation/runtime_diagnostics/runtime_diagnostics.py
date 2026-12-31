@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -261,7 +262,7 @@ def install(args):
         temp = d.with_name(d.name + '.rut-staged')
         shutil.copy2(s, temp)
         try:
-            os.replace(temp, d)
+            rut_scratch.replace(temp, d, patience=2)
         except OSError as error:
             temp.unlink(missing_ok=True)
             raise RuntimeError(

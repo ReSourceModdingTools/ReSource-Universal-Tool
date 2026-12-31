@@ -19,6 +19,7 @@ import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
 from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, player_settings, script_edits  # noqa: E402
+from resource_model import concurrency  # noqa: E402
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
 MODS = ('tf2-movement', 'tf2-pilots')
@@ -176,6 +177,7 @@ class Characters(unittest.TestCase):
                 return {'status': 'complete', 'manifest': str(self.work / unit / 'build.json')}
 
         with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(concurrency, 'program_memory', lambda pid: [1]), \
                 mock.patch.object(character_models, 'included', lambda path: needs[path]), \
                 mock.patch.object(character_models, 'conversion_options', lambda path: path == 'other_options'):
             port = Port(Path(temp))
@@ -202,6 +204,7 @@ class Packing(unittest.TestCase):
 
             def run(self, units, mode, pack, name, number, extra):
                 calls.append(('convert', units[0]['name'], mode))
+                (self.work / f'run{number}').mkdir(parents=True)
                 return ends(units, mode) or {'status': 'complete', 'manifest': f'{units[0]["name"]}-{mode}', 'visual_only': set()}
 
         def record(args):
@@ -212,7 +215,10 @@ class Packing(unittest.TestCase):
             port = Port(types.SimpleNamespace(porter=record), types.SimpleNamespace(data={'patch_suffix': '$^'}, cockpits=set),
                         {'port': {'collision': ['map', 'omit']}}, (), temp, **options)
             try:
-                return port.port([{'type': 'mdl_', 'name': n, 'source': n} for n in units], 'a'), calls
+                done = port.port([{'type': 'mdl_', 'name': n, 'source': n} for n in units], 'a')
+                # The folder of the finished pak is the only one a caller still reads.
+                self.left = sorted(p.name for p in Path(temp).iterdir() if p.name.startswith('run'))
+                return done, calls
             except RuntimeError as error:
                 return error, calls
 
@@ -231,6 +237,7 @@ class Packing(unittest.TestCase):
         self.assertEqual([('convert', n, m) for n, m in (('a', 'map'), ('b', 'map'), ('b', 'omit'), ('c', 'map'))],
                          sorted(c for c in calls if c[0] == 'convert'))
         self.assertEqual(('merge', 'a-map', 'b-omit', 'c-map'), calls[-1])
+        self.assertEqual([], self.left)
 
     def test_a_fault_in_the_porter_stops_the_port_and_a_model_that_cannot_be_carried_is_tried_again(self):
         def ended(**extra):

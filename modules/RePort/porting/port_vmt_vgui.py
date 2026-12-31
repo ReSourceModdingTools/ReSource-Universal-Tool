@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 import struct
 import sys
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 SHADERS = HERE / "shader_tool" / "converter-prototype"

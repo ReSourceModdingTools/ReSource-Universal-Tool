@@ -20,6 +20,10 @@ import tempfile
 from port_packages import _entry_guid, _map_io, asset_path_guid, manifest_core
 
 from resource_model.format_profiles import _profile as _format_profile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 KNOWN_CONSUMERS = set(_format_profile('rpak-container.json')['dedup']['texture_alias_safe_types']['types'])
 _HEX = re.compile(r'0x[0-9a-fA-F]{1,16}')
@@ -114,7 +118,7 @@ def _write_metadata(path, value):
         temporary = Path(stream.name)
     try:
         temporary.write_bytes(encoded)
-        temporary.replace(path)
+        rut_scratch.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 

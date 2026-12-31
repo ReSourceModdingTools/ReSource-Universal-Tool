@@ -29,10 +29,11 @@ Blocks without a changed texel keep their original bytes; size, format, mips, gl
 from __future__ import annotations
 
 from array import array
-from collections import Counter
+from collections import Counter, deque
 import hashlib
 import json
 import math
+from operator import add, sub
 from pathlib import Path
 import re
 import shutil
@@ -159,6 +160,8 @@ class Dds(Texture):
 def _bc7_pixels(blocks, width, height):
     out, across, known = array('I', bytes(4 * width * height)), (width + 3) // 4, {}
     for index in range(len(blocks) // 16):
+        if index % across == 0:
+            known = {}  # equal blocks are plain areas and lie side by side; most others occur only once
         block = blocks[16 * index : 16 * index + 16]
         texels = known.get(block)
         if texels is None:
@@ -533,9 +536,9 @@ def pieces(triangles, width, height):
         number = numbers.setdefault(find(a), len(numbers) + 1)
         for x, y in _covered(t, width, height):
             label[y % height * width + x % width] = number
-    edge = [i for i, v in enumerate(label) if v]
+    edge = array('I', (i for i, v in enumerate(label) if v))
     while edge:
-        following = []
+        following = array('I')
         for i in edge:
             x, y, v = i % width, i // width, label[i]
             for j in (
@@ -666,27 +669,38 @@ def blurred(pixels, width, height, radius):
     """Box blur, so that thread and compression noise does not break up a color key."""
     if not radius:
         return pixels
-    channels = [[v >> s & 255 for v in pixels] for s in (0, 8, 16)]
-    for index, channel in enumerate(channels):
-        for step, length, starts in (
-            (1, width, range(0, width * height, width)),
-            (width, height, range(width)),
-        ):
-            out = [0] * len(channel)
-            for start in starts:
-                line = channel[start : start + length] if step == 1 else channel[start :: step]
-                total, count = sum(line[:radius]), min(radius, length)
-                for i in range(length):
-                    if i + radius < length:
-                        total += line[i + radius]
-                        count += 1
-                    if i - radius > 0:
-                        total -= line[i - radius - 1]
-                        count -= 1
-                    out[start + i * step] = total / count
-            channel = out
-        channels[index] = channel
-    return array('I', [int(r) | int(g) << 8 | int(b) << 16 for r, g, b in zip(*channels)])
+    result = array('I', bytes(4 * len(pixels)))
+    for shift in (0, 8, 16):
+
+        def across(y):
+            line = bytes(v >> shift & 255 for v in pixels[y * width : (y + 1) * width])
+            total, count, out = sum(line[:radius]), min(radius, width), []
+            for i in range(width):
+                if i + radius < width:
+                    total += line[i + radius]
+                    count += 1
+                if i - radius > 0:
+                    total -= line[i - radius - 1]
+                    count -= 1
+                out.append(total / count)
+            return out
+
+        # Only the rows under the box are held, not the whole picture in numbers with a fraction.
+        rows = deque(map(across, range(min(radius, height))))
+        totals, count = [sum(column) for column in zip(*rows)] or [0] * width, len(rows)
+        for y in range(height):
+            if y + radius < height:
+                rows.append(across(y + radius))
+                totals = list(map(add, totals, rows[-1]))
+                count += 1
+            if y - radius > 0:
+                totals = list(map(sub, totals, rows.popleft()))
+                count -= 1
+            at = y * width
+            result[at : at + width] = array(
+                'I', [old | int(total / count) << shift for old, total in zip(result[at : at + width], totals)]
+            )
+    return result
 
 
 class Spread:
@@ -966,17 +980,17 @@ def swatch_spreads(root, swatch):
         mask = area_mask(place, array('H', bytes(2 * w * h)), w, h)
         pixels = texture.pixels()
         weight = {}
-        weights = []
+        chosen = bytearray()
         for on, v in zip(mask, pixels):
             v &= 0xFFFFFF
             if on and v not in weight:
-                weight[v] = key_weight(place.get('key'), to_lab(_split(v)))
-            weights.append(weight[v] if on else 0.0)
-        color += _count(pixels, weights)
+                weight[v] = key_weight(place.get('key'), to_lab(_split(v))) > 0.5
+            chosen.append(on and weight[v])
+        color += _count(pixels, chosen)
         if SPECULAR in maps:
             shine = open_texture(root, maps[SPECULAR])
             if (shine.width, shine.height) == (w, h):
-                specular += _count(shine.pixels(), weights)
+                specular += _count(shine.pixels(), chosen)
     return Spread(color), Spread(specular) if specular else None
 
 
@@ -984,6 +998,31 @@ def all_parts(rules, rule):
     kits = rule.get('kit', [])
     kits = [kits] if isinstance(kits, str) else kits
     return [part for kit in kits for part in rules['kits'][kit]] + rule.get('parts', [])
+
+
+def _numbered(numbers, top):
+    """The same numbers in an array with room for top."""
+    code = next(c for c in 'BHI' if top < 1 << 8 * array(c).itemsize)
+    return numbers if numbers.typecode == code else array(code, numbers)
+
+
+def _areas(parts, label, width, height):
+    """(per texel the number of the parts that may touch it, {number: those parts as bits}). Number 0 is no part."""
+    combined, numbers, sets = array('B', bytes(width * height)), {0: 0}, [0]
+    for bit, part in enumerate(parts):
+        with_part = {}
+        for i, on in enumerate(area_mask(part, label, width, height)):
+            if on:
+                old = combined[i]
+                new = with_part.get(old)
+                if new is None:
+                    bits = sets[old] | 1 << bit
+                    new = with_part[old] = numbers.setdefault(bits, len(sets))
+                    if new == len(sets):
+                        sets.append(bits)
+                        combined = _numbered(combined, new)
+                combined[i] = new
+    return combined, sets
 
 
 def recolor_material(root, rules, variant, name, triangles, output, suffix):
@@ -1002,13 +1041,16 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
     texture = load(maps[COLOR])
     width, height = texture.width, texture.height
     before = texture.pixels()
-    ground = array('I', before)
     scale = _scale(rule, width, height)
     rule['clean'] = [scaled(item, *scale) for item in rule.get('clean', ())]
     spec = load(maps[SPECULAR]) if SPECULAR in maps else None
     same = spec is not None and (spec.width, spec.height) == (width, height)
-    spec_before = spec.pixels() if spec else None
-    spec_ground = array('I', spec_before) if spec else None
+    # What is not written to is shared: a copy of a picture of 4096 x 4096 is 64 MB.
+    ground = array('I', before) if rule['clean'] else before
+    spec_before = spec_ground = None
+    if same and rule['clean']:
+        spec_before = spec.pixels()
+        spec_ground = array('I', spec_before)
     clean([ground, spec_ground] if same else [ground], width, height, rule['clean'])
     label = pieces(triangles, width, height) if triangles else array('H', bytes(2 * width * height))
     smooth = blurred(ground, width, height, rule.get('smooth', 1))
@@ -1019,64 +1061,70 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         _check(GLOSS in maps, name + ' has no gloss texture for a gloss range.')
         shine = load(maps[GLOSS])
         dull = blurred(shine.pixels(), shine.width, shine.height, rule.get('smooth', 1))
-        gloss = [
+        gloss = bytes(
             dull[y * shine.height // height * shine.width + x * shine.width // width] >> 2 & 63
             for y in range(height)
             for x in range(width)
-        ]
+        )
+        del dull
     mirror = None
     if any('shine_key' in p for p in parts):
         _check(spec, name + ' has no reflection texture for a shine_key.')
-        soft = blurred(spec_before, spec.width, spec.height, rule.get('smooth', 1))
-        mirror = [
+        soft = blurred(spec_before or spec.pixels(), spec.width, spec.height, rule.get('smooth', 1))
+        mirror = array('I', (
             soft[y * spec.height // height * spec.width + x * spec.width // width] & 0xFFFFFF
             for y in range(height)
             for x in range(width)
-        ]
-    areas = [area_mask(p, label, width, height) for p in parts]
-    combined = [0] * (width * height)
-    for bit, mask in enumerate(areas):
-        for i, on in enumerate(mask):
-            if on:
-                combined[i] |= 1 << bit
-    labs, weights = {}, {}
-
-    def lab_of(v):
-        found = labs.get(v)
-        if found is None:
-            found = labs[v] = to_lab(_split(v))
-        return found
+        ))
+        del soft
+    combined, sets = _areas(parts, label, width, height)
+    del label
 
     def weight_of(bits, v, shine, reflection):
         """Final share of every part: a later rule covers the earlier ones."""
-        found = weights.get((bits, v, shine, reflection))
-        if found is None:
-            left, found = 1.0, []
-            for bit in reversed(range(len(parts))):
-                if bits >> bit & 1 and left > 0:
-                    w = left * key_weight(parts[bit].get('key'), lab_of(v))
-                    if w and 'gloss' in parts[bit]:
-                        w *= _band(shine / 63, parts[bit]['gloss'], parts[bit].get('gloss_soft', 0.06))
-                    if w and 'shine_key' in parts[bit]:
-                        w *= key_weight(parts[bit]['shine_key'], lab_of(reflection))
-                    if w > 0.004:
-                        found.append((bit, w))
-                        left -= w
-            weights[bits, v, shine, reflection] = found
-        return found
+        left, found, lab = 1.0, [], to_lab(_split(v))
+        for bit in reversed(range(len(parts))):
+            if bits >> bit & 1 and left > 0:
+                w = left * key_weight(parts[bit].get('key'), lab)
+                if w and 'gloss' in parts[bit]:
+                    w *= _band(shine / 63, parts[bit]['gloss'], parts[bit].get('gloss_soft', 0.06))
+                if w and 'shine_key' in parts[bit]:
+                    w *= key_weight(parts[bit]['shine_key'], to_lab(_split(reflection)))
+                if w > 0.004:
+                    found.append((bit, w))
+                    left -= w
+        return tuple(found)
 
-    shares = [
-        weight_of(bits, v & 0xFFFFFF, g, m) if bits else ()
-        for bits, v, g, m in zip(combined, smooth, gloss or bytes(len(combined)), mirror or bytes(len(combined)))
-    ]
+    # Every texel has the number of its mix of parts. Many colors have the same mix, and mix 0 is no part at all.
+    mixes, numbers, known = [()], {(): 0}, {}
+    shares = array('B', bytes(width * height))
+    for i, (area, v) in enumerate(zip(combined, smooth)):
+        if not area:
+            continue
+        shine, reflection = gloss[i] if gloss else 0, mirror[i] if mirror else 0
+        key = ((area << 6 | shine) << 24 | reflection) << 24 | v & 0xFFFFFF
+        number = known.get(key)
+        if number is None:
+            mix = weight_of(sets[area], v & 0xFFFFFF, shine, reflection)
+            number = numbers.get(mix)
+            if number is None:
+                number = numbers[mix] = len(mixes)
+                mixes.append(mix)
+                shares = _numbered(shares, number)
+            known[key] = number
+        shares[i] = number
+    del combined, smooth, gloss, mirror, known, numbers
+
+    if same and spec_before is None:
+        spec_before = spec_ground = spec.pixels()
 
     # A group is measured as one, so its pieces keep their differences to each other.
     groups = [(p['part'], p.get('group', '')) for p in parts]
     transfers = {}
     for group in dict.fromkeys(groups):
         members = {i for i, g in enumerate(groups) if g == group}
-        own = [sum(w for bit, w in s if bit in members) for s in shares]
-        counts = _count(ground, own)
+        own = [sum(w for bit, w in mix if bit in members) for mix in mixes]
+        counts = _count(ground, map(own.__getitem__, shares))
         if not counts:
             continue
         choice = palette[group[0]]
@@ -1091,67 +1139,71 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         transfer = color and Transfer(own_spread, color, choice)
         gloss = None
         if same and shine:
-            gloss = Transfer(Spread(_count(spec_ground, own)), shine, {'dirt': 0.0, 'tone_only': True})
+            gloss = Transfer(Spread(_count(spec_ground, map(own.__getitem__, shares))), shine, {'dirt': 0.0, 'tone_only': True})
         elif 'shine' in choice:
             _check(same, name + ' has a reflection of another size than its paint.')
             # Bare metal colors the reflection, not the albedo: a paint over it needs a reflection of its own.
-            own_shine = Spread(_count(spec_ground, own))
+            own_shine = Spread(_count(spec_ground, map(own.__getitem__, shares)))
             gloss = Transfer(own_shine, Paint(choice['shine'], own_shine, choice), {'dirt': 0.0})
         for i in members:
             transfers[i] = transfer, gloss
 
     def apply(pixels, which):
         out, memo = array('I', pixels), {}
-        for i, share in enumerate(shares):
-            if not share:
+        for i, number in enumerate(shares):
+            if not number:
                 continue
             value = pixels[i]
-            key = id(share), value & 0xFFFFFF
+            key = number << 24 | value & 0xFFFFFF
             rgb = memo.get(key)
             if rgb is None:
-                old = lab_of(value & 0xFFFFFF)
+                old = to_lab(_split(value & 0xFFFFFF))
                 left, total = 1.0, [0.0, 0.0, 0.0]
-                for bit, w in share:
+                for bit, w in mixes[number]:
                     move = transfers.get(bit, (None, None))[which]
                     if move:
                         new = move(old)
                         left -= w
                         for k in range(3):
                             total[k] += w * new[k]
-                rgb = memo[key] = to_rgb([t + left * o for t, o in zip(total, old)])
-            out[i] = _pack(rgb, value >> 24)
+                rgb = memo[key] = _pack(to_rgb([t + left * o for t, o in zip(total, old)]), 0)
+            out[i] = rgb | value & 0xFF000000
         return out
 
-    after = apply(ground, 0)
-    marks = rule.get('marks', []) + rules['variants'][variant].get('marks', {}).get(name, [])
-    for item in marks:
-        stamp(after, width, height, scaled(item, *scale), rules['marks'][item['mark']], load)
+    def pictures():
+        """(slot, texture, its texels, the new ones), 1 at a time: a picture is written before the next one is made."""
+        after = apply(ground, 0)
+        marks = rule.get('marks', []) + rules['variants'][variant].get('marks', {}).get(name, [])
+        for item in marks:
+            stamp(after, width, height, scaled(item, *scale), rules['marks'][item['mark']], load)
+        yield COLOR, texture, before, after
+        del after
+        if same:
+            yield SPECULAR, spec, spec_before, apply(spec_ground, 1)
+        if '$bumpmap' in maps and any(item.get('normal') for item in rule['clean']):
+            bump = load(maps['$bumpmap'])
+            old = bump.pixels()
+            new = array('I', old)
+            for item in rule['clean']:
+                if item.get('normal'):
+                    cover(new, bump.width, bump.height, item)
+            yield '$bumpmap', bump, old, new
+
     target, files, replaced = name + suffix, [], {}
-    jobs = [(COLOR, texture, before, after)]
-    if same:
-        jobs.append((SPECULAR, spec, spec_before, apply(spec_ground, 1)))
-    if '$bumpmap' in maps and any(item.get('normal') for item in rule.get('clean', ())):
-        bump = load(maps['$bumpmap'])
-        old = bump.pixels()
-        new = array('I', old)
-        for item in rule['clean']:
-            if item.get('normal'):
-                cover(new, bump.width, bump.height, item)
-        jobs.append(('$bumpmap', bump, old, new))
     tail = {COLOR: '_col', SPECULAR: '_spc', '$bumpmap': '_nml'}
-    for key, source, old, new in jobs:
-        if old == new:
-            continue
-        path = target + tail[key]
-        if isinstance(source, Picture):
-            file = Path(output) / 'texture' / (path + '.png')
-            count = write_picture(source, old, new, file)
-        else:
-            file = Path(output) / 'texture' / (path + '.dds') if isinstance(source, Dds) else texture_path(output, path)
-            count = write_texture(source, old, new, file)
-        row = {'texture': path, 'from': maps[key], 'slot': SLOTS[key], 'changed': round(count / len(old), 4)}
-        files.append({**row, 'file': file.relative_to(output).as_posix()})
-        replaced[key] = path
+    for key, source, old, new in pictures():
+        if old != new:
+            path = target + tail[key]
+            if isinstance(source, Picture):
+                file = Path(output) / 'texture' / (path + '.png')
+                count = write_picture(source, old, new, file)
+            else:
+                file = Path(output) / 'texture' / (path + '.dds') if isinstance(source, Dds) else texture_path(output, path)
+                count = write_texture(source, old, new, file)
+            row = {'texture': path, 'from': maps[key], 'slot': SLOTS[key], 'changed': round(count / len(old), 4)}
+            files.append({**row, 'file': file.relative_to(output).as_posix()})
+            replaced[key] = path
+        del old, new
 
     if exported_material(root, base):
         row = json.loads(text)

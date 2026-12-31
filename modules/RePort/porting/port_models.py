@@ -19,8 +19,10 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+import rut_scratch  # noqa: E402
 
 from porting_core import material_route_key, vmt_texture_route
+from vmt_recipe_registry import engine_texture
 import runtime_skins
 import re
 import shutil
@@ -1047,6 +1049,8 @@ def discover_model_materials(source, root, material_policy="compatible", source_
                     routes = {"materials/" + material_route_key(route, fold=False) + ".vtf"}
             candidates = lookup(routes)
             if len(candidates) != 1:
+                if not candidates and kind == "texture" and owner.casefold().endswith(".vmt") and engine_texture(reference):
+                    return
                 issue = f"{owner}: {'ambiguous' if candidates else 'missing'} {kind} {reference}"
                 missing.add(issue)
                 if not candidates and owner.casefold().endswith(".vmt"):
@@ -1359,7 +1363,7 @@ def relink_materials(model_file, mapping, *, required_rigid_shader=None):
                 stream.write(data)
             _check(temporary.read_bytes() == data, "Material relink disk readback differs")
             _check(model_file.read_bytes() == before, "Model changed while relinking materials")
-            os.replace(temporary, model_file)
+            rut_scratch.replace(temporary, model_file)
         finally:
             if temporary is not None and temporary.exists():
                 temporary.unlink()
@@ -1777,11 +1781,6 @@ def convert_model(
         # The map batch may include malformed decorative hulls. Never relax
         # catalog integrity, explicit mappings or an explicit preserve request.
         try:
-            if collision_mapping is None:
-                # The hulls' own stored error is the least allowance that can represent them.
-                from resource_model.collision import source53_plane_error
-
-                collision_tolerance = max(collision_tolerance, source53_plane_error(Path(source).read_bytes()))
             return convert_model(
                 source,
                 destination,
@@ -1825,6 +1824,11 @@ def convert_model(
         )
         result['warnings'].append(f'{Path(source).name} was ported without its collision: {problem}')
         return result
+    if physics_mode == 'preserve' and collision_mapping is None:
+        # The hulls' own stored error is the least allowance that can represent them.
+        from resource_model.collision import source53_plane_error
+
+        collision_tolerance = max(collision_tolerance, source53_plane_error(Path(source).read_bytes()))
     # Use the same explicit hull budget in preflight and in the native writer.
     # Otherwise map mode drops reconcilable hulls before planning ever runs.
     budget = 0.0
@@ -1842,16 +1846,15 @@ def convert_model(
             raise ValueError('Model collision mapping does not apply to an animation-only library')
         if animation_projects:
             raise ValueError('Converted-project reuse is not validated by the original converter candidate')
-        from port_model_includes import convert_animation_library
+        from port_model_includes import convert_animation_library, library_folder
 
         source = Path(source).resolve()
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        stem = re.sub('[^a-z0-9_]', '_', source.stem.casefold()).strip('_') or 'library'
         return convert_animation_library(
             source,
             destination,
             dependencies or {},
-            'ports/' + stem + '_' + digest[:8],
+            'ports/' + library_folder(source, digest),
             emit=emit,
             cancel=cancel,
             workers=workers,

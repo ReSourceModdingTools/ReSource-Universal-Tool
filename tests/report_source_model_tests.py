@@ -6,13 +6,14 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts')]
 from resource_model.animations import AnimationError, _compressed_ik_sample_count  # noqa: E402
 from resource_model.geometry import GeometryError, parse_vtx  # noqa: E402
 from resource_model.material_search import model_material_names  # noqa: E402
-from resource_model.rigs import _turned_box  # noqa: E402
+from resource_model.rigs import RigError, _turned_box, check_metadata, parse_skeleton  # noqa: E402
 
 
 def vtx(group_size, strip_size, *, used_flags=0, empty_flags=0):
@@ -70,6 +71,24 @@ class Hitboxes(unittest.TestCase):
         self.assertEqual(_turned_box(self.box((0, 0, 0), (0, 0, 8), radius=2)), ((-2, -2, -2), (2, 2, 10)))
 
 
+class ImpossibleCounts(unittest.TestCase):
+    def test_a_table_larger_than_the_file_is_refused_by_the_inspection(self):
+        for version, tables in {
+            49: {'Bone controllers': 164, 'Hitbox sets': 172, 'Attachments': 240},
+            53: {'Bone controllers': 168, 'Hitbox sets': 176, 'Attachments': 244},
+        }.items():
+            data = bytearray(1024)
+            data[:8] = b'IDST' + struct.pack('<i', version)
+            check_metadata(parse_skeleton(data))
+            for name, field in tables.items():
+                for count in (0x7FFFFFF0, -1):
+                    broken = bytearray(data)
+                    struct.pack_into('<ii', broken, field, count, 900)
+                    with self.subTest(version=version, table=name, count=count):
+                        with self.assertRaisesRegex(RigError, f'{name}: the file has no room for {count} records'):
+                            check_metadata(parse_skeleton(broken))
+
+
 class Materials(unittest.TestCase):
     def test_missing_material_keeps_its_first_folder(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -80,6 +99,82 @@ class Materials(unittest.TestCase):
             absent = []
             names = model_material_names(model, root / 'models/x.mdl', absent=absent)
             self.assertEqual((names, absent), (['b/skin', 'a/gone'], ['gone']))
+
+
+class AnimationFiles(unittest.TestCase):
+    def test_file_that_only_names_other_animation_files(self):
+        """Its own clips and those of the files it uses all arrive, 1 rig per file with clips."""
+        import port_model_includes as includes
+        import resource_model.animations
+        import resource_model.rig_bundle
+        import resource_model.rigs
+        import resource_model.source_project
+
+        clips = {b'list': [], b'walk': ['walk'], b'runs': ['run', 'stop']}
+
+        def rig(source, *, asset_name, workers, backend):
+            names = [f'animseq/{Path(source).stem}/{x}.rseq' for x in clips[Path(source).read_bytes()]]
+            receipt = {
+                'rig': asset_name,
+                'sequences': [{'path': x} for x in names],
+                'packaging_contract': {'rig': {'$sequences': names}},
+            }
+            return {asset_name: b'rig', **dict.fromkeys(names, b'clip'), 'conversion.json': b'{}'}, receipt
+
+        with tempfile.TemporaryDirectory() as folder:
+            files = [Path(folder, x + '.mdl') for x in ('list', 'walk', 'runs')]
+            for file in files:
+                file.write_bytes(file.stem.encode())
+            found = {'a': files[1], 'b': files[2]}
+            with (
+                patch.object(resource_model.source_project, 'resolve_libraries', lambda source, absent: found),
+                patch.object(resource_model.animations, 'model_sequence_names', clips.__getitem__),
+                patch.object(resource_model.rig_bundle, 'convert_rig_bundle', rig),
+                patch.object(resource_model.rigs, 'parse_skeleton', lambda data: types.SimpleNamespace(bones=[])),
+            ):
+                result = includes.convert_animation_library(files[0], Path(folder, 'out'), {}, 'ports/list_1')
+                rigs = [x['$sequences'] for x in result['entries'] if x['_type'] == 'arig']
+                self.assertEqual(rigs, [['animseq/walk/walk.rseq'], ['animseq/runs/run.rseq', 'animseq/runs/stop.rseq']])
+                self.assertEqual(len(result['files']), 5)
+                self.assertTrue(all(Path(x).is_file() for x in result['files']))
+                found.clear()
+                with self.assertRaisesRegex(ValueError, 'has no animations'):
+                    includes.convert_animation_library(files[0], Path(folder, 'none'), {}, 'ports/list_1')
+
+
+class PartFiles(unittest.TestCase):
+    def test_a_part_of_a_model_names_its_own_format(self):
+        """Shown in the conversion plan. It is counted as a file, not as 1 more model."""
+        import porting_core
+
+        data = {
+            'a.vvd': (b'IDSV' + (4).to_bytes(4, 'little'), 'VVD v4'),
+            'a.vvc': (b'IDCV' + (1).to_bytes(4, 'little'), 'VVC v1'),
+            'a.dx11.vtx': ((7).to_bytes(4, 'little') + bytes(8), 'VTX v7'),
+            'a.phy': (bytes(16), 'PHY'),
+            'empty.vvd': (b'', 'VVD'),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            for name, (content, version) in data.items():
+                file = Path(folder, name)
+                file.write_bytes(content)
+                with self.subTest(name):
+                    row = porting_core.inspect_one(file, 'apex-s3')
+                    self.assertEqual((row['source_version'], row['part_file']), (version, True))
+                    self.assertTrue(row['target_version'])
+
+
+class TextureMetadata(unittest.TestCase):
+    def test_a_damaged_json_beside_a_texture_is_not_ready(self):
+        import porting_core
+
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, 'a.json')
+            file.with_suffix('.dds').write_bytes(b'')
+            for text, status in (('{"note": 1}', 'Ready'), ('text', 'Unsupported')):
+                file.write_text(text, encoding='utf-8')
+                with self.subTest(text):
+                    self.assertEqual(porting_core.inspect_one(file, 'apex-s3')['status'], status)
 
 
 if __name__ == '__main__':

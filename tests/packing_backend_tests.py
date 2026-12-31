@@ -58,6 +58,24 @@ try:
     links = [x['state'] for x in state['entries'][0]['links'] if x['type'] == 'txtr']
     check(links == ['present', 'external'], 'an empty slot is no link, an absent texture is outside the package')
 
+    root = WORK / 'renamed'
+    shutil.copytree(EXAMPLES / 'links', root)
+    state = added(root, [str(root / 'material/tutorial/crate.json')])
+    check(not state['errors'] and not any('$source' in e['fields'] for e in state['entries']), 'a file with the name of its asset needs no more')
+    row = next(e for e in state['entries'] if e['_path'].endswith('crate_col.rpak'))
+    row['_path'] = 'texture/other/name.rpak'
+    state = packing.run(state, {'action': 'discover'})
+    check(not state['errors'] and row['fields']['$source'] == 'texture/tutorial/crate_col.dds', 'an asset with a new name keeps its file')
+    links = {x['path']: x['state'] for e in state['entries'] for x in e['links'] if x['type'] == 'txtr'}
+    check(links['texture/tutorial/crate_col.rpak'] == 'present', 'and what uses the old name still finds it')
+    packing.run(state, {'action': 'save', 'path': str(root / 'list.json')})
+    state = packing.run(fresh(root), {'action': 'open', 'path': str(root / 'list.json')})
+    row = next(e for e in state['entries'] if e['_path'] == 'texture/other/name.rpak')
+    check(Path(row['source']).name == 'crate_col.dds' and len(state['entries']) == 3, 'also after the list was saved and opened')
+    row['_path'] = 'texture/tutorial/crate_col.rpak'
+    state = packing.run(state, {'action': 'validate'})
+    check('$source' not in row['fields'] and not state['errors'], 'and with the old name again it is as before')
+
     root = WORK / 'atlas'
     row = ['a8caddac', '', '4', '4', '0', '0', '1', '1', '0', '0', '1', '1', '0', '0', '1', '1', '0']
     names = 'hash name width height u v size_u size_v crop_left crop_top anchor_end_x anchor_end_y'
@@ -75,6 +93,27 @@ try:
         check(sorted(e['_type'] for e in state['entries']) == ['txtr', 'uimg'], 'an exported atlas is packed once')
         check(not state['errors'], 'an export folder is ready to pack as it is: ' + ' '.join(state['errors'])[:200])
     check(any('only holds information' in m for m in state['messages']), 'an information file is named, not packed')
+    put(root, 'uimg/0x00000000000000ef.json', json.dumps(table).encode()[:200])
+    state = added(root, files)
+    check(any('0x00000000000000ef.json' in m for m in state['errors']), 'a damaged atlas stays in the list with its error')
+
+    root = WORK / 'modellinks'
+    skin, passes = 'material/models/case/box_sknp.rpak', 'material/models/case/box_colpass_sknp.rpak'
+    slot = b'models\\case\\box_sknp\0'
+    guid = packing.string_to_guid
+    model = bytearray(b'IDST' + struct.pack('<i', 54) + bytes(504))
+    struct.pack_into('<2i', model, 208, 2, 512)
+    model += struct.pack('<iQ', 24, guid(skin)) + struct.pack('<iQ', 12, 0x1234) + slot
+    struct.pack_into('<i', model, 80, len(model))
+    put(root, 'mdl/case/box.rmdl', bytes(model))
+    found = packing._model_materials(root / 'mdl/case/box.rmdl', None)
+    check(found == [skin, '0x0000000000001234'], 'a model names the materials it is drawn with')
+    check(packing._model_materials(root / 'mdl/case/box.rmdl', ['material/a.rpak'])[0] == 'material/a.rpak', 'or the ones chosen')
+    material = {'name': skin, '$colpassMaterial': f'0x{guid(passes):016x}', 'shaderType': 'sknp', 'shaderSet': '0x0', '$textures': {}}
+    put(root, 'material/models/case/box_colpass_sknp.json', {'name': passes, 'shaderType': 'sknp', 'shaderSet': '0x0', '$textures': {}})
+    state = added(root, [put(root, 'material/models/case/box_sknp.json', material)])
+    links = [x for e in state['entries'] for x in e['links'] if x['path'] == passes]
+    check(links and links[0]['source'], 'a material linked by GUID is found by the name of its file')
 
     root = WORK / 'emptyimage'
     flat = [*row[:6], '0', '0', *row[8:12], *['nonfinite:0xff800000'] * 2, *['nonfinite:0x7f800000'] * 2, '0']

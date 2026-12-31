@@ -1,7 +1,7 @@
 # Driving RUT's window with a script
 
 ```
-resource_universal.exe ui-drive <script.json> [--out <folder>] [--workspace <folder>] [--set name=value]...
+resource_universal.exe ui-drive <script.json> [--out <folder>] [--workspace <folder>] [--processors <count>] [--set name=value]...
 ```
 
 Starts the normal RUT on a desktop of its own, so there is no window, no taskbar entry and no focus change, and works it with window messages: the same window procedure, the same Dear ImGui back end and the same modules as for a person. The real mouse, keyboard, clipboard and speakers are never used.
@@ -16,6 +16,8 @@ Starts the normal RUT on a desktop of its own, so there is no window, no taskbar
 When the window stands still for 0.25 s or more, the next step's result says so under `stalls`: how long, the functions of RUT's window thread that held it with their share of the time, and the last stack.
 
 A failed step stops the run and adds a picture and every text on the screen to the report; when RUT crashed, its call stack too. RUT and everything it started end with the run.
+
+The run and everything it starts have below normal priority and use at most 8 logical processors, the last ones. `--processors` sets another number.
 
 ## The script
 

@@ -18,6 +18,7 @@ struct ClipAsk
     double travel = 0;            // units he should come that way, 0 when it does not matter
     bool has_toward = false;
     double urgency = 0; // 0 takes his time, 1 takes the shortest
+    std::string action = kPlainAction; // what the pick is for, see ClipPick
 };
 
 struct ClipPick

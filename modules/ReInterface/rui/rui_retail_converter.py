@@ -17,6 +17,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
 import package_listings
+
+if (porting := str(Path(__file__).resolve().parents[3] / 'modules/RePort/porting')) not in sys.path:
+    sys.path.append(porting)
+from resource_model.concurrency import ProgramPool  # noqa: E402
 from rui_atlas_port import build_atlas_recipe
 from rui_pack import recompile_project
 from rui_unpack import decompile_project, list_native_widgets
@@ -73,7 +77,7 @@ def atlas_catalog(packages, destination):
         return [(p, json.loads(p.read_text(encoding='utf-8'))) for p in sorted(folder.rglob('*.json'))] if folder.exists() else []
 
     result = {}
-    with ThreadPoolExecutor() as pool:
+    with ProgramPool(name='export') as pool:
         exported = list(pool.map(export, [p for p in packages if str(p) in drawn]))
     for documents in exported:
         for metadata, data in documents:
@@ -240,7 +244,7 @@ def convert_retail(
 
     # Each atlas builds in its own folder; results keep the deterministic group order.
     groups = list(grouped.items())
-    with ThreadPoolExecutor(max_workers=max(1, len(groups))) as pool:
+    with ProgramPool(name='pack atlas') as pool:
         jobs = [pool.submit(pack_atlas, index, metadata, images) for index, (metadata, images) in enumerate(groups)]
         atlas_paks = [job.result() for job in jobs]
     imported = [image for _, images in groups for image in images]

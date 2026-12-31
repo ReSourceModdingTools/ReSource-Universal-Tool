@@ -913,11 +913,12 @@
   "outfit.bodygroup": [
    {
     "function": "NpcIntellect_WearBodygroup",
-    "signature": "bool functionref( entity, string, float )",
+    "signature": "bool functionref( entity, string, float, bool )",
     "args": [
      { "type": "entity", "from": "source" },
      { "type": "string", "from": "group" },
-     { "type": "float", "from": "choice" }
+     { "type": "float", "from": "choice" },
+     { "type": "bool", "from": "empty" }
     ]
    }
   ],

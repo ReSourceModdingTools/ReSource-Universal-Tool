@@ -8,7 +8,8 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'foundation' / 'scripts'))
+SCRIPTS = str(Path(__file__).resolve().parents[1] / 'foundation' / 'scripts')
+sys.path.insert(0, SCRIPTS)
 from universal_transactions import Store  # noqa: E402
 
 STORE = Store('.store', 'test-', 'test/1')
@@ -91,7 +92,7 @@ class Stopped(unittest.TestCase):
                 for name in ('a', 'b', 'c', 'source'):
                     (game / name).write_text('old ' + name)
                 old = self.files(game)
-                code = subprocess.run([sys.executable, '-c', STOPPED, sys.path[0], folder, str(step)]).returncode
+                code = subprocess.run([sys.executable, '-c', STOPPED, SCRIPTS, folder, str(step)]).returncode
                 if code == 0:
                     break
                 self.assertEqual(code, 7)
@@ -118,7 +119,7 @@ class Stopped(unittest.TestCase):
             game = Path(folder)
             for name in ('a', 'b', 'c', 'source'):
                 (game / name).write_text('old ' + name)
-            subprocess.run([sys.executable, '-c', STOPPED, sys.path[0], folder, '25'])
+            subprocess.run([sys.executable, '-c', STOPPED, SCRIPTS, folder, '25'])
             (game / 'a').write_text('mine')
             with self.assertRaisesRegex(ValueError, 'Files changed after'):
                 STORE.rollback(game, STORE.history(game)[0]['id'], lambda game: None)

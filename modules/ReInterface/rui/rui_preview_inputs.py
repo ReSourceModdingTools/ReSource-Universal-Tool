@@ -11,12 +11,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import csv
 import hashlib
 import math
-import os
 import pickle
 import re
 import struct
@@ -290,7 +290,7 @@ def _game_data(package, host, kind, read):
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 with NamedTemporaryFile('w', dir=cache.parent, delete=False, encoding='utf-8') as out:
                     out.write(text)
-                os.replace(out.name, cache)
+                rut_scratch.replace(out.name, cache, patience=2)
             except OSError:
                 pass
     _LOADED[key] = text
@@ -399,7 +399,7 @@ def script_inputs(source):
             cache.parent.mkdir(parents=True, exist_ok=True)
             with NamedTemporaryFile(dir=cache.parent, delete=False) as out:
                 pickle.dump(index, out)
-            os.replace(out.name, cache)
+            rut_scratch.replace(out.name, cache, patience=2)
         except OSError:
             pass
     _LOADED[key] = index

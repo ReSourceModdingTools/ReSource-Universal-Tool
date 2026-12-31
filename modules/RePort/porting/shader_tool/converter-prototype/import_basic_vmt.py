@@ -5,7 +5,7 @@ from hashlib import sha256
 import math
 from pathlib import Path, PurePosixPath
 import struct
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from import_spline_vmt import original_texture, vtf_to_dds
 from material_creator import OPAQUE_PASS_FIELDS, save_project

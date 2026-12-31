@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 from concurrent.futures import ThreadPoolExecutor
@@ -12,8 +13,6 @@ from pathlib import Path
 import hashlib
 import json
 import functools
-import os
-import tempfile
 
 LEDGER = 'texture-ledger.json'
 
@@ -47,7 +46,7 @@ def release_textures(stage):
             rows[path.relative_to(stage).as_posix()] = entry
     temporary = ledger.with_suffix('.tmp')
     temporary.write_text(json.dumps(dict(schema='resource-texture-ledger-v1', files=rows)), encoding='utf-8')
-    os.replace(temporary, ledger)
+    rut_scratch.replace(temporary, ledger)
     released = 0
     for path in paths:
         released += rows[path.relative_to(stage).as_posix()]['bytes']
@@ -310,7 +309,7 @@ def compare_map(isolations, output, cache, read, emit, cancel):
         originals = stages[path](root, read, receipts)
         for start in range(0, len(assets), 8192):
             group = assets[start : start + 8192]
-            with tempfile.TemporaryDirectory(dir=output, prefix='dds-') as tmp:
+            with rut_scratch.TemporaryDirectory(dir=output, prefix='dds-') as tmp:
                 targets = _readback(packages, [a['private_guid'] for a in group], Path(tmp), emit, cancel, read)
                 batches += 1
                 for asset in group:

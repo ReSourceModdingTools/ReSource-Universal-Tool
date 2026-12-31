@@ -16,6 +16,10 @@ import stat
 import subprocess
 import time
 import uuid
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 
 def _tool_timeout():
@@ -45,7 +49,7 @@ def _atomic_json(path, value):
     try:
         with temporary.open('x', encoding='utf-8') as stream:
             json.dump(value, stream, indent=2, allow_nan=False)
-        temporary.replace(path)
+        rut_scratch.replace(temporary, path)
     finally:
         if temporary.exists():
             temporary.unlink()

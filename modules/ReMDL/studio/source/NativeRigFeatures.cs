@@ -332,12 +332,15 @@ static partial class StudioCompiler
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < attachments.Length; i++)
         {
-            var attachment = attachments[i]; ValidateBoneName(attachment.Name);
+            var attachment = attachments[i];
+            // Shipped models have attachments without a name; this file, unlike a QC line, can hold them.
+            if (attachment.Name.Length != 0) ValidateBoneName(attachment.Name);
             // A repeated name is valid native data. The game takes the first one, and the rest keep their numbers.
             names.Add(attachment.Name);
             int bone = Array.FindIndex(asset.Bones,
                 item => item.Name.Equals(attachment.Bone, StringComparison.OrdinalIgnoreCase));
-            if (bone < 0) throw new FormatException("Attachment references an absent bone.");
+            if (bone < 0) throw new FormatException(
+                $"$attachment {attachment.Name} is on bone {attachment.Bone}, which the model does not have.");
             NativeArray(attachment.Matrix, 12); int row = table + stride * i;
             integer(row, text(attachment.Name) - row); integer(row + 4, attachment.Flags); integer(row + 8, bone);
             for (int j = 0; j < 12; j++) scalar(row + 12 + j * 4, attachment.Matrix[j]);

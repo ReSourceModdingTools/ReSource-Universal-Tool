@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTING = ROOT / 'modules/RePort/porting'
-sys.path[:0] = [str(PORTING), str(PORTING / 'shader_tool/converter-prototype')]
+sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(PORTING), str(PORTING / 'shader_tool/converter-prototype')]
 
 import import_unlit_trans_skn as unlit
 

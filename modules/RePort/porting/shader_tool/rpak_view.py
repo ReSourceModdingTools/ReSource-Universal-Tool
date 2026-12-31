@@ -9,7 +9,7 @@ import json
 import mmap
 import sys
 import struct
-import tempfile
+import rut_scratch
 
 
 class RpakView:
@@ -357,7 +357,7 @@ def card_shaders(path):
         try:
             from import_cut_color_skn import write_float_cut_wrapper
 
-            with tempfile.TemporaryDirectory() as tmp:
+            with rut_scratch.TemporaryDirectory() as tmp:
                 result = {}
                 for vsm in (False, True):
                     pair = [

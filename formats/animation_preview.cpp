@@ -618,17 +618,25 @@ std::vector<AnimationEvent> animation_events(const AnimationClip &clip)
 {
     return event_table(View{clip.bytes}, clip.desc.seq, clip.desc.compact, clip.desc.profile, false);
 }
-std::vector<AnimationEvent> sequence_events(const Package &p, const Asset &a)
+static View sequence_data(const Package &p, const Asset &a)
 {
     if (p.format != "rpak" || a.type != "aseq" || a.version < 7 || a.version > 16)
-        bad("sequence events require a native ASEQ");
+        bad("a native ASEQ is required");
     const auto v = p.view();
     const auto page = v.u32(a.header.offset), offset = v.u32(a.header.offset + 4);
     if (page >= p.segments.size() || offset >= p.segments[page].size)
         bad("sequence data page absent");
     const auto &segment = p.segments[page];
-    return event_table(v.slice(segment.file_offset + offset, segment.size - offset), 0, a.version >= 11, a.version,
-                       true);
+    return v.slice(segment.file_offset + offset, segment.size - offset);
+}
+std::vector<AnimationEvent> sequence_events(const Package &p, const Asset &a)
+{
+    return event_table(sequence_data(p, a), 0, a.version >= 11, a.version, true);
+}
+std::string sequence_label(const Package &p, const Asset &a)
+{
+    const auto v = sequence_data(p, a);
+    return a.version >= 11 ? compact_text(v, 0, 0) : text(v, 0, 4);
 }
 std::vector<AnimationAutolayerReference> animation_autolayers(const AnimationClip &clip)
 {
@@ -1513,7 +1521,8 @@ std::shared_ptr<const AnimationClip> load_animation(std::span<const std::uint8_t
     for (std::size_t i = 0; i < skeleton.bones.size(); ++i)
         clip->remap.push_back(static_cast<int>(i));
     if (clip->desc.info.bones != clip->skeleton.size())
-        bad("sequence and selected rig have different bone counts");
+        bad("sequence and selected rig have different bone counts: " + std::to_string(clip->desc.info.bones) + " and " +
+            std::to_string(clip->skeleton.size()) + ". Use the rig or model this sequence was made for.");
     const auto view = View{clip->bytes};
     const auto weight_start = view.u32(156);
     for (std::size_t i = 0; i < clip->skeleton.size(); ++i)

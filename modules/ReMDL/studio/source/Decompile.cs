@@ -413,8 +413,12 @@ static partial class StudioCompiler
             throw new FormatException(
                 "Apex RMDL declares a missing PHY companion. Supply --phy or use --no-collision.");
         var physics = ModelInput.Open(path);
-        if (physics.Length != size || physics.I32(12) != model.I32(8))
-            throw new FormatException("Apex PHY size or checksum does not match the RMDL.");
+        if (physics.Length != size)
+            throw new FormatException($"{Path.GetFileName(path)} is {physics.Length} bytes, but the RMDL expects {size}. "
+                + "It belongs to another model.");
+        // The game never compares the checksum, and shipped models exist where it differs.
+        if (physics.I32(12) != model.I32(8))
+            Console.Error.WriteLine($"{Path.GetFileName(path)} has another checksum than the RMDL. Its size fits, so it is used.");
         return IsCompactPhysics(physics) ? DecodeCompactCollision(physics, bones)
             : DecodeApexCollision(physics, bones);
     }

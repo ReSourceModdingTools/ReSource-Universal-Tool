@@ -76,7 +76,7 @@ def import_projected_decal(data, source_json, root, destination, package_name, m
     path, _ = material_shader(root, data, SOURCE_WRAPPER)
     constants = translucent_constants(source_json.with_suffix(".uber").read_bytes(), 544)
     textures = {
-        slot: texture_for_slot(root, route, slot, extended=True, allow_bc1_normal=True, allow_r8g8_normal=True)
+        slot: texture_for_slot(root, route, slot, extended=True, allow_bc1_normal=True)
         for slot, route in data["$textures"].items()
     }
     state = {

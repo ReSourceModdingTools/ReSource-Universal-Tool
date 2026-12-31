@@ -301,7 +301,7 @@ def select_fix_layout(data):
 
 @rut_job_log.tracked('texture', name=1, note=lambda path, *a, **k: rut_job_log.dds(path))
 def texture_for_slot(
-    root, route, slot, *, extended=False, allow_bc1_normal=False, allow_bc7_spec=False, allow_r8g8_normal=False
+    root, route, slot, *, extended=False, allow_bc1_normal=False, allow_bc7_spec=False
 ):
     if not isinstance(route, str):
         raise ValueError(f"Invalid texture reference in slot {slot}.")
@@ -314,9 +314,11 @@ def texture_for_slot(
     if slot in ("0", "3", "4", "11", "12"):
         formats = {72, 99} if extended or allow_bc7_spec else {72}
         if slot == "0":
-            formats.add(78)  # BC3 is the same sRGB color with an alpha channel.
+            formats |= {75, 78}  # BC2 and BC3 are the same sRGB color with an alpha channel.
+        formats.add(29)  # And so is RGBA8, not compressed.
     else:
-        formats = {83 if slot == "1" else 80}
+        # The same 2 channels or 1 channel, block compressed or not.
+        formats = {83, 49} if slot == "1" else {80, 61}
         if slot == "2" and extended:
             # Some admitted opaque layouts store gloss in the red channel of
             # an sRGB BC1 texture. Preserve its original view and payload;
@@ -324,8 +326,6 @@ def texture_for_slot(
             formats.add(72)
         if slot == "1" and allow_bc1_normal:
             formats.add(71)
-        if slot == "1" and allow_r8g8_normal:
-            formats.add(49)
     valid = info.single_2d and info.format in formats
     if not valid:
         raise ValueError(f"DDS slot {slot} does not match the verified opaque material layout.")

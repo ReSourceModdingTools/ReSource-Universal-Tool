@@ -73,7 +73,7 @@ def import_impact_wld(data, source_json, root, destination, package_name, materi
         mapping = {'0': '0'}
         count = 1
     textures = {
-        mapping[slot]: texture_for_slot(root, value, slot, extended=True, allow_bc1_normal=True, allow_r8g8_normal=True)
+        mapping[slot]: texture_for_slot(root, value, slot, extended=True, allow_bc1_normal=True)
         for slot, value in data['$textures'].items()
     }
     output_roles = {mapping[slot]: role for slot, role in roles.items()}

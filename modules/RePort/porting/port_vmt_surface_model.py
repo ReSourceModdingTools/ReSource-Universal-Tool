@@ -1,7 +1,8 @@
 """Lit model VMTs as the Titanfall 2 materials that Respawn made from the same files, for the existing importer.
 
 Titanfall 1 and Titanfall 2 light a surface from the same inputs. A VMT packs them in fewer textures: the colour of
-$reflectiontint is the specular map and its alpha is the gloss map. The blocks are split and never encoded again.
+$reflectiontint is the specular map and its alpha is the gloss map. The blocks are split and never encoded again, and
+a texture that is not block compressed stays so.
 """
 
 from functools import lru_cache
@@ -17,7 +18,8 @@ HERE = Path(__file__).resolve().parent
 PROFILE = 'vmt-lit-surface'
 SHADERS = {'vertexlitgeneric', 'lightmappedgeneric'}
 ENTITY_PROXY = 'entityidlightcolor'
-BC1_SRGB, BC1, BC3_SRGB, BC4, BC5 = 72, 71, 78, 80, 83
+BC1_SRGB, BC1, BC2_SRGB, BC3_SRGB, BC4, BC5 = 72, 71, 75, 78, 80, 83
+RGBA8_SRGB, RG8, R8 = 29, 49, 61
 # What the source game's conversion binds when a VMT names no map: black specular, gloss 28 of 255, a flat normal.
 ROLES = {'0': 'albedoTexture', '1': 'normalTexture', '2': 'glossTexture', '3': 'specTexture', '4': 'emissiveTexture'}
 DEFAULTS = {
@@ -128,7 +130,7 @@ def inspect_surface(parsed):
 
 
 def _bc1_from_bc3(payload):
-    """The color blocks of BC3 as BC1. BC3 always has 4 colors; BC1 has them only when the first endpoint is larger."""
+    """The color blocks of BC3 or BC2 as BC1. They always have 4 colors; BC1 has them only when the first endpoint is larger."""
     blocks = bytearray()
     for first, second, codes in struct.iter_unpack('<8xHHI', payload):
         if first < second:
@@ -143,16 +145,32 @@ def _bc4_from_bc3(payload):
     return b''.join(payload[at : at + 8] for at in range(0, len(payload), 16))
 
 
+def _r8_from_bc2(width, height, mips, payload):
+    """The explicit 4 bit alpha of BC2 as 8 bit texels."""
+    texels, at = bytearray(), 0
+    for level in range(mips):
+        w, h = max(1, width >> level), max(1, height >> level)
+        across = (w + 3) // 4
+        for y in range(h):
+            row = at + y // 4 * across * 16 + y % 4 * 2
+            texels += bytes((payload[row + x // 4 * 16 + x % 4 // 2] >> x % 2 * 4 & 15) * 17 for x in range(w))
+        at += across * ((h + 3) // 4) * 16
+    return bytes(texels)
+
+
 def _dds(width, height, mips, dxgi, payload):
-    pitch = max(1, (width + 3) // 4) * (8 if dxgi in (BC1, BC1_SRGB, BC4) else 16)
-    header = struct.pack('<7I', 124, 0x81007 | (0x20000 if mips > 1 else 0), height, width, pitch, 0, mips)
+    if texel := {RGBA8_SRGB: 4, RG8: 2, R8: 1}.get(dxgi):
+        pitch, kind = width * texel, 0x8
+    else:
+        pitch, kind = max(1, (width + 3) // 4) * (8 if dxgi in (BC1, BC1_SRGB, BC4) else 16), 0x80000
+    header = struct.pack('<7I', 124, 0x1007 | kind | (0x20000 if mips > 1 else 0), height, width, pitch, 0, mips)
     header += bytes(44) + struct.pack('<II4s5I', 32, 4, b'DX10', 0, 0, 0, 0, 0)
     header += struct.pack('<5I', 0x1000 | (0x400008 if mips > 1 else 0), 0, 0, 0, 0)
     return b'DDS ' + header + struct.pack('<5I', dxgi, 3, 0, 1, 0) + payload
 
 
 def _image(path):
-    """(width, height, mips, DXGI format, blocks) of a block compressed VTF."""
+    """(width, height, mips, DXGI format, blocks or texels) of a VTF."""
     from import_spline_vmt import vtf_to_dds
 
     dds = vtf_to_dds(path.read_bytes())
@@ -177,21 +195,33 @@ def _maps(profile, resolve):
 
     def color(image, alpha):
         width, height, mips, dxgi, data = image
-        if dxgi == BC3_SRGB and not alpha:
+        if dxgi in (BC2_SRGB, BC3_SRGB) and not alpha:
             return _dds(width, height, mips, BC1_SRGB, _bc1_from_bc3(data))
+        if dxgi == RGBA8_SRGB and not alpha:
+            data = bytearray(data)
+            data[3::4] = b'\xff' * (len(data) // 4)
+            return _dds(width, height, mips, dxgi, bytes(data))
         return _dds(*image)
 
     slots['0'] = color(_image(resolve(profile['maps']['color'])), profile['alpha'])
     if name := profile['maps'].get('normal'):
         width, height, mips, dxgi, data = _image(resolve(name))
-        if dxgi == BC3_SRGB:
+        if dxgi in (BC2_SRGB, BC3_SRGB):
             dxgi, data = BC1_SRGB, _bc1_from_bc3(data)
+        elif dxgi == RGBA8_SRGB:  # The shader reads 2 channels and derives the 3rd.
+            pairs = bytearray(len(data) // 2)
+            pairs[::2], pairs[1::2] = data[::4], data[1::4]
+            dxgi, data = RG8, bytes(pairs)
         slots['1'] = _dds(width, height, mips, BC1 if dxgi == BC1_SRGB else dxgi, data)
     if name := profile['maps'].get('specular'):
         image = _image(resolve(name))
         width, height, mips, dxgi, data = image
         if dxgi == BC3_SRGB:
             slots['2'] = _dds(width, height, mips, BC4, _bc4_from_bc3(data))
+        elif dxgi == BC2_SRGB:
+            slots['2'] = _dds(width, height, mips, R8, _r8_from_bc2(width, height, mips, data))
+        elif dxgi == RGBA8_SRGB:
+            slots['2'] = _dds(width, height, mips, R8, data[3::4])
         else:  # A texture without alpha is read as 1.
             slots['2'] = _dds(4, 4, 1, *OPAQUE_GLOSS)
         slots['3'] = color(image, False)

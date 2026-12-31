@@ -415,7 +415,7 @@ def import_translucent_skn(
     constants = translucent_constants(source_json.with_suffix(".uber").read_bytes(), target_size, layout)
     textures = {
         layout.slots[slot]: texture_for_slot(
-            root, route, slot, extended=True, allow_bc1_normal=True, allow_r8g8_normal=True
+            root, route, slot, extended=True, allow_bc1_normal=True
         )
         for slot, route in data["$textures"].items()
     }

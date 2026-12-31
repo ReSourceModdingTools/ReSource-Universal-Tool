@@ -159,9 +159,13 @@ static partial class StudioCompiler
             root = Resolve(specified);
         else
         {
-            var roots = physical.Where(bone => !PhysicalParent(bone).HasValue).ToArray();
-            root = roots.OrderBy(bone => bone).First();
-            if (roots.Length != 1)
+            var roots = physical.Where(bone => parents.TryGetValue(bone, out int stated) && physical.Contains(stated)
+                ? stated == bone : !PhysicalParent(bone).HasValue).ToArray();
+            if (roots.Length == 0)
+                throw new FormatException("The $jointparent lines form a loop, so the collision has no root.");
+            root = roots.Min();
+            // A joint that names itself as its parent is a root on purpose.
+            if (roots.Count(bone => !parents.ContainsKey(bone)) > 1)
                 Note($"the collision has {roots.Length} separate roots. $rootbone is not stated, so "
                     + $"{bones[root].Name} is the root.");
         }
@@ -204,7 +208,8 @@ static partial class StudioCompiler
         }
         var ragdoll = new StudioRagdoll(root, solids, constraints.ToArray(), noSelfCollisions,
             pairs.Where(pair => physical.Contains(pair.First) && physical.Contains(pair.Second)
-                && pair.First != pair.Second).ToArray(), merges.ToArray(), animated);
+                && pair.First != pair.Second).ToArray(), merges.ToArray(), animated)
+            { RootStated = requestedRoot.HasValue, Concave = allowSeparate };
         ValidateRagdoll(ragdoll, bones);
         return new StudioCollision(solids.SelectMany(solid => hullsByBone[solid.Bone]).ToArray(), mass, ragdoll);
     }
@@ -217,8 +222,10 @@ static partial class StudioCompiler
         var output = new StringBuilder($"$collisionjoints \"{relative}\" {{\n");
         string Name(int bone) => $"\"{bones[bone].Name}\"";
         output.Append(CultureInfo.InvariantCulture,
-            $"  $mass {collision.Mass:R}\n  $rootbone {Name(ragdoll.RootBone)}\n");
-        if (collision.Hulls.GroupBy(hull => hull.Bone).Any(group => group.Count() > 1))
+            $"  $mass {collision.Mass:R}\n");
+        if (ragdoll.RootStated)
+            output.Append($"  $rootbone {Name(ragdoll.RootBone)}\n");
+        if (ragdoll.Concave || collision.Hulls.GroupBy(hull => hull.Bone).Any(group => group.Count() > 1))
             output.Append("  $concaveperjoint\n");
         output.Append(CultureInfo.InvariantCulture, $"  $solidorder {ragdoll.Solids.Length}");
         foreach (var solid in ragdoll.Solids)
@@ -229,7 +236,7 @@ static partial class StudioCompiler
             string name = Name(solid.Bone);
             if (solid.Parent is int parent)
                 output.Append($"  $jointparent {name} {Name(parent)}\n");
-            else if (solid.Bone != ragdoll.RootBone)
+            else if (solid.Bone != ragdoll.RootBone || !ragdoll.RootStated)
                 output.Append($"  $jointparent {name} {name}\n");
             if (solid.Mass is float mass)
                 output.Append(CultureInfo.InvariantCulture, $"  $jointmass {name} {mass:R}\n");

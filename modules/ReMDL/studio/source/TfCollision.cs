@@ -68,7 +68,7 @@ solid {
 editparams {
 "rootname" ""
 "totalmass" "{{model.Mass:R}}"
-}
+{{(model.Hulls.Length > 1 ? "\"concave\" \"1\"\n" : "")}}}
 """) + (blocks.Length != 0 ? "\n" : "")) + blocks);
         return phy.ToArray();
     }

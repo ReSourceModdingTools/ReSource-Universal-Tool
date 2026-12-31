@@ -8,7 +8,13 @@ sealed record StudioJointConstraint(int Bone, int Parent, int Axis, float Min, f
 sealed record StudioJointPair(int First, int Second);
 sealed record StudioRagdoll(int RootBone, StudioRagdollSolid[] Solids, StudioJointConstraint[] Constraints,
     bool NoSelfCollisions = false, StudioJointPair[]? Pairs = null, StudioJointPair[]? Merges = null,
-    float[]? AnimatedFriction = null);
+    float[]? AnimatedFriction = null)
+{
+    /// <summary>False when no root is stated. The first parentless solid then stands in RootBone.</summary>
+    public bool RootStated { get; init; } = true;
+    /// <summary>A joint may have more than 1 shape, stated also when none has.</summary>
+    public bool Concave { get; init; }
+}
 
 static partial class StudioCompiler
 {
@@ -145,9 +151,11 @@ static partial class StudioCompiler
         bool noSelf = Value(rules, "selfcollisions") is "0" or "false"
             || Value(rules, "noselfcollisions") is "1" or "true"
             || Value(edit, "noselfcollisions") is "1" or "true";
-        int root = Value(edit, "rootname") is { Length: > 0 } label ? FindBone(label) : solids[0].Bone;
+        string? label = Value(edit, "rootname");
+        bool rootStated = !string.IsNullOrEmpty(label);
+        int root = rootStated ? FindBone(label) : (solids.FirstOrDefault(solid => solid.Parent is null) ?? solids[0]).Bone;
         var ragdoll = new StudioRagdoll(root, solids, joints.ToArray(), noSelf, pairs.ToArray(), merges.ToArray(),
-            animated);
+            animated) { RootStated = rootStated, Concave = Value(edit, "concave") is "1" or "true" };
         ValidateRagdoll(ragdoll, bones);
         return (mass, ragdoll, kept);
     }
@@ -230,8 +238,10 @@ static partial class StudioCompiler
             text.Append("}\n");
         }
         text.Append("editparams {\n");
-        Pair("rootname", bones[ragdoll.RootBone].Name);
+        Pair("rootname", ragdoll.RootStated ? bones[ragdoll.RootBone].Name : "");
         Float("totalmass", collision.Mass);
+        if (ragdoll.Concave)
+            Pair("concave", "1");
         foreach (var merge in ragdoll.Merges ?? [])
             Pair("jointmerge", $"{bones[merge.First].Name},{bones[merge.Second].Name}");
         text.Append("}\n");

@@ -157,14 +157,12 @@ ExportResult export_blender_smd(const BlenderTransferAsset &asset, BlenderTransf
     if (asset.animation)
     {
         const auto &info = animation_info(*asset.animation);
-        if (!info.frames || !std::isfinite(info.fps) || info.fps <= 0)
-            throw Error("Animation SMD has an invalid frame/skeleton contract");
         if (info.delta && !asset.base_animation && !options.bake_delta_reference)
             throw Error("Additive Blender export requires an explicit base animation to bake the pose");
         // Frames sample and format independently; blocks are joined in frame order (deterministic text).
-        std::vector<std::string> frames(info.frames);
-        parallel_for_budgeted(info.frames, nullptr, 0, [&](std::size_t frame) {
-            const auto time = double(frame) / info.fps;
+        std::vector<std::string> frames(shown_frames(info));
+        parallel_for_budgeted(frames.size(), nullptr, 0, [&](std::size_t frame) {
+            const auto time = shown_frame_time(info, frame);
             auto pose = info.delta && asset.base_animation
                             ? sample_animation_additive(*asset.animation, time,
                                                         sample_animation(*asset.base_animation, time, false), 1, false)

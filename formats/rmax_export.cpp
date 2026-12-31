@@ -311,16 +311,16 @@ ExportResult export_blender_rmax(const BlenderTransferAsset &asset, BlenderTrans
     if (asset.animation)
     {
         const auto &info = animation_info(*asset.animation);
-        if (!info.frames || info.frames > 65535 || !std::isfinite(info.fps) || info.fps <= 0 ||
-            U(info.frames) * model.bones.size() > limit() / 40)
+        const unsigned count = shown_frames(info);
+        if (count > 65535 || U(count) * model.bones.size() > limit() / 40)
             bad("animation frame/track extent exceeds RMAX profile");
         if (info.delta && !asset.base_animation)
             bad("additive export requires an explicit base animation");
         const U anim = out.alloc(1, 16), tracks = out.alloc(model.bones.size(), 8),
-                data = out.alloc(U(model.bones.size()) * info.frames, 40);
+                data = out.alloc(U(model.bones.size()) * count, 40);
         out.array(96, 1, anim);
         out.name(anim, anim, asset.name.empty() ? info.name : asset.name);
-        out.put(anim + 6, info.frames, 2);
+        out.put(anim + 6, count, 2);
         out.scalar(anim + 8, info.fps);
         out.relative(anim + 12, anim, tracks);
         for (unsigned bone = 0; bone < model.bones.size(); ++bone)
@@ -328,12 +328,12 @@ ExportResult export_blender_rmax(const BlenderTransferAsset &asset, BlenderTrans
             const U track = tracks + U(bone) * 8;
             out.put(track, 7, 2);
             out.put(track + 2, bone, 2);
-            out.relative(track + 4, track, data + U(bone) * info.frames * 40);
+            out.relative(track + 4, track, data + U(bone) * count * 40);
         }
         // Frames sample independently into preallocated, disjoint records (allocation finished above),
         // so parallel output is byte-identical to a serial pass.
-        parallel_for_budgeted(info.frames, nullptr, 0, [&](std::size_t frame) {
-            const double time = double(frame) / info.fps;
+        parallel_for_budgeted(count, nullptr, 0, [&](std::size_t frame) {
+            const double time = shown_frame_time(info, frame);
             const auto pose =
                 info.delta ? sample_animation_additive(*asset.animation, time,
                                                        sample_animation(*asset.base_animation, time, false), 1, false)
@@ -344,7 +344,7 @@ ExportResult export_blender_rmax(const BlenderTransferAsset &asset, BlenderTrans
             {
                 const auto &t = pose.local[bone];
                 quaternion(t.rotation);
-                const U at = data + (U(bone) * info.frames + frame) * 40;
+                const U at = data + (U(bone) * count + frame) * 40;
                 vector(out, at, t.position);
                 vector(out, at + 12, t.rotation);
                 vector(out, at + 28, t.scale);

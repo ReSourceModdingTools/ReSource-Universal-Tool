@@ -345,7 +345,8 @@ Node animation_node(Writer &writer, const BlenderTransferAsset &asset)
 {
     const auto &info = animation_info(*asset.animation);
     const auto &model = *asset.model;
-    if (!info.frames || !std::isfinite(info.fps) || info.fps <= 0 || U(info.frames) * model.bones.size() > limit / 96)
+    const unsigned count = shown_frames(info);
+    if (U(count) * model.bones.size() > limit / 96)
         bad("animation exceeds bounded frame/pose profile");
     if (info.delta && !asset.base_animation)
         bad("additive animation requires an explicit base clip");
@@ -364,9 +365,9 @@ Node animation_node(Writer &writer, const BlenderTransferAsset &asset)
     std::vector<Tracks> tracks(model.bones.size());
     for (auto &track : tracks)
     {
-        track.rotation.resize(std::size_t(info.frames) * 16);
+        track.rotation.resize(std::size_t(count) * 16);
         for (auto &scalar : track.scalar)
-            scalar.resize(std::size_t(info.frames) * 4);
+            scalar.resize(std::size_t(count) * 4);
     }
     const auto store = [](Bytes &b, std::size_t at, float n) {
         if (!std::isfinite(n))
@@ -375,8 +376,8 @@ Node animation_node(Writer &writer, const BlenderTransferAsset &asset)
         for (unsigned i = 0; i < 4; ++i)
             b[at + i] = std::uint8_t(bits >> (i * 8));
     };
-    parallel_for_budgeted(info.frames, nullptr, 0, [&](std::size_t frame) {
-        const auto seconds = double(frame) / info.fps;
+    parallel_for_budgeted(count, nullptr, 0, [&](std::size_t frame) {
+        const auto seconds = shown_frame_time(info, frame);
         auto pose = info.delta
                         ? sample_animation_additive(*asset.animation, seconds,
                                                     sample_animation(*asset.base_animation, seconds, false), 1, false)
@@ -397,7 +398,7 @@ Node animation_node(Writer &writer, const BlenderTransferAsset &asset)
         }
     });
     Bytes keys;
-    for (unsigned i = 0; i < info.frames; ++i)
+    for (unsigned i = 0; i < count; ++i)
         integer(keys, i, 4);
     constexpr const char *channels[] = {"rq", "tx", "ty", "tz", "sx", "sy", "sz"};
     for (std::size_t bone = 0; bone < model.bones.size(); ++bone)
@@ -407,8 +408,8 @@ Node animation_node(Writer &writer, const BlenderTransferAsset &asset)
             text(curve, "nn", model.bones[bone].name);
             text(curve, "kp", channels[channel]);
             text(curve, "m", "absolute");
-            property(curve, "kb", 'i', info.frames, keys);
-            property(curve, "kv", channel ? std::uint16_t('f') : 0x7634, info.frames,
+            property(curve, "kb", 'i', count, keys);
+            property(curve, "kv", channel ? std::uint16_t('f') : 0x7634, count,
                      channel ? std::move(tracks[bone].scalar[channel - 1]) : std::move(tracks[bone].rotation));
             out.children.push_back(std::move(curve));
         }

@@ -556,6 +556,16 @@ std::vector<std::string> animation_flag_names(std::uint32_t flags)
         }
     return out;
 }
+unsigned shown_frames(const AnimationInfo &info)
+{
+    if (!info.frames || !std::isfinite(info.fps) || info.fps < 0)
+        bad("invalid frame count or rate");
+    return info.fps > 0 ? info.frames : 1;
+}
+double shown_frame_time(const AnimationInfo &info, std::size_t frame)
+{
+    return info.fps > 0 ? double(frame) / info.fps : 0;
+}
 const AnimationInfo &animation_info(const AnimationClip &clip)
 {
     return clip.desc.info;

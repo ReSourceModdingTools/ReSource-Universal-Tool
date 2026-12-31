@@ -599,4 +599,6 @@ def main(args):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    with rut_job_log.job('bundled', sys.argv[1:], listed=True) as job:
+        job['code'] = main(sys.argv[1:])
+    sys.exit(job['code'])

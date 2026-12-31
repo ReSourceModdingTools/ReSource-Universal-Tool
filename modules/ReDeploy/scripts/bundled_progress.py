@@ -69,6 +69,8 @@ class Progress:
                 if not (key := self.key(line)):
                     continue
                 self.out.write(line + '\n')
+                if key.startswith(rut_job_log.WORKING):  # comes by the clock, so it marks no place in a build
+                    continue
                 self.seen[key] += 1
                 self.times.append((key, self.seen[key], self.clock() - self.start))
                 part = self.known.get((key, self.seen[key]), 0)

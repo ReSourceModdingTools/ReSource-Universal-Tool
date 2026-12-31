@@ -43,27 +43,27 @@ constexpr ActionType kActions[] = {
     {"door", "Open or close door"}, {"sound", "Play sound"},     {"fx", "Play effect"},
     {"anim", "Play animation"},     {"move", "Move object"},     {"spawn", "Spawn loot"},
     {"zip", "Deploy zipline"},      {"message", "Show message"}, {"function", "Run function"}};
-/* Value formats per action type (docs/rutinteract.schema.json), shown as field hints. */
+/* What to type for each kind of action (docs/rutinteract.schema.json), shown in the empty field. */
 const char *action_hint(std::string_view t)
 {
     if (t == "door")
-        return "toggle, open, close, lock or unlock[:script_name]";
+        return "toggle, open, close, lock or unlock, or open:door_name for another door";
     if (t == "sound")
-        return "sound alias";
+        return "sound name";
     if (t == "fx")
-        return "particle asset";
+        return "particle effect name";
     if (t == "anim")
-        return "sequence";
+        return "sequence name";
     if (t == "move")
-        return "x,y,z[; seconds]";
+        return "how far as x, y, z, then ; and the seconds, for example 0,0,64; 2";
     if (t == "spawn")
-        return "loot ref[; x,y,z offset]";
+        return "loot name, or evo_shield; 0,0,32 to place it higher";
     if (t == "zip")
-        return "x,y,z; x,y,z[; seconds]";
+        return "start; end; seconds, for example 0,0,0; 0,0,512; 2";
     if (t == "message")
         return "Sample Text";
     if (t == "function")
-        return "name, called as name( ent, player )";
+        return "function name, called as name( ent, player )";
     return "";
 }
 constexpr const char *kGroups[] = {"pilot", "owner pilot", "friendlies pilot", "enemies pilot", "enemies"};
@@ -131,6 +131,8 @@ struct Ui
     double editAt = -1;
     std::vector<std::string> log;
     std::string notice;
+    J deleted; // the prompt deleted last, until another document opens
+    int deletedAt = -1;
     rsr::ui::ListView list; // item list position across duplicate and delete
     PreviewRules rules;
     bool pad = false;
@@ -245,6 +247,46 @@ const char *action_label(std::string_view t)
             return a.label;
     return nullptr;
 }
+/* A field of the document the way the page names it: "tap.actions[0].value" is "Press, action 1". */
+std::string field_label(std::string_view field)
+{
+    constexpr std::pair<std::string_view, const char *> labels[] = {
+        {"mod", "Mod name"}, {"map", "Attach to"}, {"name", "Name"},
+        {"id", "Script id"}, {"place", "Source"}, {"classname", "Class"},
+        {"target", "Script name"}, {"model", "Model"}, {"pos", "Position"},
+        {"ang", "Rotation"}, {"group", "Who"}, {"dist", "Use range"},
+        {"fov", "View angle"}, {"prio", "Priority"}, {"cooldown", "Cooldown"},
+        {"single", "Single use"}, {"text", "text"}, {"duration", "Hold for"},
+        {"tapWindow", "Tap window"}, {"busy", "text while holding"}, {"lockMovement", "Lock movement"},
+        {"holster", "Holster weapon"}, {"exclusive", "1 player only"}, {"loopSound", "Loop sound"},
+        {"doneSound", "Finish sound"}};
+    const auto label = [&](std::string_view key) -> std::string {
+        for (const auto &[name, shown] : labels)
+            if (key == name)
+                return shown;
+        return {};
+    };
+    for (const auto &s : kSlots)
+        if (const std::string_view key = s.key;
+            field.starts_with(key) && (field.size() == key.size() || field[key.size()] == '.'))
+        {
+            const auto rest = field.size() > key.size() ? field.substr(key.size() + 1) : std::string_view();
+            constexpr std::string_view actions = "actions[";
+            std::string part = label(rest);
+            if (rest.starts_with(actions))
+            {
+                const std::string index(rest.substr(actions.size()));
+                part = "action " + std::to_string(std::atoi(index.c_str()) + 1);
+            }
+            return s.label + (part.empty() ? std::string() : ", " + part);
+        }
+    return label(field);
+}
+/* "1 file", "2 files" */
+std::string counted(int64_t n, const char *what)
+{
+    return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
+}
 /* The keys a prompt answers to: "E, hold E, X". */
 std::string keys_summary(const V &it, bool pad)
 {
@@ -325,6 +367,7 @@ void set_doc(Ui &u, J &&d, const std::string &path, bool dirty)
     u.dirty = dirty;
     u.open = true;
     u.practice = false; // decided again at the next draw
+    u.deletedAt = -1;
     select_item(u, u.cur);
     ++u.rev;
     u.editAt = -1;
@@ -412,7 +455,7 @@ void open_file(Ui &u, const std::string &path)
     }
     if (d.HasParseError() || !d.IsObject())
     {
-        u.notice = "This is not a prompts file: " + path;
+        u.notice = "This is not a prompts file. Prompts files end in .rutinteract.json: " + path;
         return;
     }
     u.cur = 0;
@@ -431,7 +474,14 @@ std::string worker_line(const Run &r, J &d)
     const std::string tail = at == std::string::npos ? r.out : r.out.substr(at + 1);
     if (parse_object(d, tail) || parse_object(d, r.out))
         return {};
-    return "The job ended without a result (exit code " + std::to_string(r.code) + ")";
+    /* The last line a stopped program printed is its reason. */
+    const auto end = r.out.find_last_not_of(" \r\n");
+    if (end == std::string::npos)
+        return "The program that does this stopped without a message (code " + std::to_string(r.code) +
+               "). Try again, then restart RUT";
+    const auto line = r.out.find_last_of('\n', end);
+    const auto begin = line == std::string::npos ? 0 : line + 1;
+    return "The program that does this stopped: " + r.out.substr(begin, end - begin + 1);
 }
 void read_rules(Ui &u, const V &d)
 {
@@ -480,9 +530,8 @@ void report_issues(Ui &u, const V &d, const char *list, const char *label)
             const int i = int(num(member(x, "item"), -1));
             if (auto *it = item(u, i))
                 where = gs(*it, "name");
-            const auto field = text_of(member(x, "field"));
-            if (!field.empty())
-                where += (where.empty() ? "" : " ") + field;
+            if (const auto field = field_label(text_of(member(x, "field"))); !field.empty())
+                where += (where.empty() ? "" : ", ") + field;
             log(u, std::string(label) + (where.empty() ? "" : " in " + where) + ": " + text_of(member(x, "message")));
         }
 }
@@ -526,13 +575,20 @@ void finish_cmd(Ui &u, Run r)
         }
         if (merged.HasParseError() || !merged.IsObject())
         {
-            u.notice = name + ": the result could not be read";
+            u.notice = name + ": the prompts it made could not be read. Your prompts did not change. Try again.";
             log(u, u.notice);
             return;
         }
+        const int deletedAt = u.deletedAt; // the same document with more prompts, so Bring back stays
         set_doc(u, std::move(merged), u.path, true);
-        log(u, "Imported " + std::to_string(int64_t(num(member(d, "added"), 0))) + " prompts");
-        finished(u, "Added " + std::to_string(int64_t(num(member(d, "added"), 0))) + " prompts from the map");
+        u.deletedAt = deletedAt;
+        const auto added = int64_t(num(member(d, "added"), 0));
+        log(u, "Added " + counted(added, "prompt") + " from the map");
+        if (added)
+            finished(u, "Added " + counted(added, "prompt") + " from the map");
+        else
+            u.notice = "Nothing was added: no new entity in this map has both a script name and a model. Give one a "
+                       "script name in ReBuild, or choose New.";
         return;
     }
     if (auto *w = member(d, "written"); w && w->IsArray())
@@ -540,9 +596,9 @@ void finish_cmd(Ui &u, Run r)
         for (auto &f : w->GetArray())
             if (f.IsString())
                 log(u, std::string("Wrote ") + f.GetString());
-        log(u, name + (ok ? " finished: " : " stopped: ") + std::to_string(w->Size()) + " files");
+        log(u, name + (ok ? " finished: " : " stopped: ") + counted(w->Size(), "file"));
         if (ok)
-            finished(u, name + ": done, " + std::to_string(w->Size()) + " files written");
+            finished(u, name + ": done, " + counted(w->Size(), "file") + " written");
         if (name == "Save as mod" && ok)
             RSR_TUT_EVENT("reconnect.exported");
         return;
@@ -637,7 +693,11 @@ void do_install(Ui &u, State &s)
     if (game.empty())
         game = pick(true);
     if (game.empty())
+    {
+        u.notice = "Nothing was installed. Choose the folder with r5apex.exe in it, or set the game folder in "
+                   "Settings.";
         return;
+    }
     if (auto f = doc_file(u); !f.empty())
         start_cmd(u, s, "Install to game", {"interact", "install", "--doc", f, "--game", game, "--stage-cache", "off"});
 }
@@ -646,7 +706,7 @@ void do_import(Ui &u, State &s)
     if (busy(u))
         return;
     const auto map =
-        file_dialog(false, L"Map files (*.bsp;*.map;*.json)\0*.bsp;*.map;*.json\0All files\0*.*\0\0", nullptr);
+        file_dialog(false, L"Maps (*.bsp;*.ent)\0*.bsp;*.ent\0All files\0*.*\0\0", nullptr);
     if (map.empty())
         return;
     std::string f;
@@ -689,7 +749,8 @@ void poll(Ui &u, State &s)
             log(u, "New prompts");
         }
         else
-            u.notice = "New prompts could not be made: " + (error.empty() ? std::string("no file was written") : error);
+            u.notice = "New prompts could not be made: " +
+                       (error.empty() ? std::string("the file is missing. Try again.") : error);
     }
     if (ready(u.cmdJob))
         finish_cmd(u, u.cmdJob.get());
@@ -776,10 +837,36 @@ void delete_item(Ui &u)
     auto *a = items(u);
     if (!a || u.cur < 0 || u.cur >= int(a->Size()))
         return;
+    u.deletedAt = u.cur;
+    u.deleted.CopyFrom((*a)[unsigned(u.cur)], u.deleted.GetAllocator());
+    const auto name = gs(u.deleted, "name");
     a->Erase(a->Begin() + u.cur);
     select_item(u, u.cur);
     touched(u);
+    log(u, "Deleted " + name);
+    finished(u, "Deleted " + name + ". To get it back, choose New, then Bring back.");
     RSR_TUT_EVENT("reconnect.item_deleted");
+}
+/* Puts the prompt deleted last back where it was. */
+void restore_item(Ui &u)
+{
+    if (u.deletedAt < 0)
+        return;
+    auto &a = u.doc.GetAllocator();
+    V copy(u.deleted, a);
+    const auto id = gs(copy, "id");
+    for (int i = 0; i < count(u); ++i)
+        if (auto *it = item(u, i); it && gs(*it, "id") == id)
+            put(u, copy, "id", V(unique_id(u, "prompt").c_str(), a));
+    auto &list = arr(u, u.doc, "items");
+    list.PushBack(std::move(copy), a);
+    const int at = std::min(u.deletedAt, int(list.Size()) - 1);
+    for (int i = int(list.Size()) - 1; i > at; --i)
+        list[unsigned(i)].Swap(list[unsigned(i - 1)]);
+    u.deletedAt = -1;
+    select_item(u, at);
+    touched(u);
+    log(u, "Brought back " + gs(list[unsigned(at)], "name"));
 }
 
 /* ReBuild selection: the first selected entity (or the entity owning a selected brush). */
@@ -834,7 +921,8 @@ void pick_in_rebuild(Ui &u, State &s)
         const auto name = e->property("script_name");
         if (name.empty())
         {
-            u.notice = "The selected " + e->property("classname") + " has no script name";
+            u.notice = "The selected " + e->property("classname") +
+                       " has no script name. Give it one in ReBuild, then use Pick in ReBuild again";
             return;
         }
         ps(u, *it, "target", name);

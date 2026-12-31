@@ -169,6 +169,30 @@ int halves(const char *left, const char *right, bool leftOn = true, bool rightOn
     return hit;
 }
 void open_dialog(Ui &u);
+/* Shows the settings that a problem is about. */
+void show_issue(Ui &u, const Issue &issue)
+{
+    if (!item(u, issue.item))
+        return;
+    select_item(u, issue.item);
+    for (int i = 0; i < int(std::size(kSlots)); ++i)
+        if (issue.field.starts_with(kSlots[i].key))
+        {
+            u.stepSlot = i;
+            u.pane = 0;
+            return;
+        }
+    const auto one_of = [&](std::initializer_list<std::string_view> fields) {
+        return std::ranges::find(fields, std::string_view(issue.field)) != fields.end();
+    };
+    if (one_of({"group", "dist", "fov", "prio", "cooldown", "single"}))
+        u.pane = 1;
+    else if (one_of({"name", "id", "place", "classname", "target", "model", "pos", "ang"}))
+    {
+        u.pane = 2;
+        u.view = 0; // Flow has no Placement
+    }
+}
 /* Unsaved work is never dropped without an answer. */
 void guarded(Ui &u, std::function<void()> next)
 {
@@ -289,10 +313,18 @@ void module_bar(Ui &u, State &s)
     ImGui::BeginDisabled(!u.open || !idle);
     if (look::tool("Install to game", ui::Icon::None, "Install to game", in_bar(x, 36 * sc()), look::kDark, installW))
         do_install(u, s);
+    ui::item_tooltip(!u.open   ? "Open or make prompts first."
+                     : !idle   ? "Wait until the running job ends."
+                     : skit::game_root(s).empty()
+                         ? "Writes the mod into the game. No game folder is set in Settings, so this asks for it."
+                         : "Writes the mod into the mods folder of the game set in Settings.");
     RSR_TUT_TARGET("reconnect.install");
     if (look::tool("Save as mod", ui::Icon::Upload, "Save as mod", in_bar(x + installW + 8 * sc(), 36 * sc()), look::kOn,
                    saveW))
         do_export(u, s);
+    ui::item_tooltip(!u.open ? "Open or make prompts first."
+                     : !idle ? "Wait until the running job ends."
+                             : "Writes the finished mod into a folder you choose.");
     RSR_TUT_TARGET("reconnect.export");
     ImGui::EndDisabled();
     RSR_TUT_TARGET_RECT("reconnect.bar", bar, ImVec2(bar.x + w, bar.y + h));
@@ -310,6 +342,8 @@ void new_menu(Ui &u)
         RSR_TUT_CONTROL("reconnect.new_item");
     if (auto *it = item(u); it && ImGui::MenuItem(("Copy of " + gs(*it, "name")).c_str()))
         add_item(u, it);
+    if (u.deletedAt >= 0 && ImGui::MenuItem(("Bring back " + gs(u.deleted, "name")).c_str()))
+        restore_item(u);
     ImGui::Separator();
     ImGui::TextDisabled("Samples");
     if (auto *list = member(samples(), "items"); list && list->IsArray())
@@ -365,7 +399,7 @@ void item_rows(Ui &u, const std::vector<Issue> &all)
         ImGui::PopID();
     }
     if (!count(u))
-        ImGui::TextWrapped("No prompts yet. Choose New.");
+        ImGui::TextWrapped("No prompts yet. Choose New, or take them from a map.");
 }
 void rail(Ui &u, State &s, ImVec2 size, const std::vector<Issue> &all)
 {
@@ -553,7 +587,8 @@ void scripts_panel(Ui &u)
     }
     if (!n)
         look::text(look::type(Face::Body, 19), o, h, look::kSideDim,
-                   u.genJob.valid() ? "Writing the scripts" : "No scripts yet");
+                   u.genJob.valid() ? "Writing the scripts"
+                                    : "No scripts yet. They appear when the red problems are fixed.");
     ImGui::BeginDisabled(!n);
     if (look::tool("copy", ui::Icon::Copy, "Copy", {o.x + w - closeW - gap - copyW, o.y}, look::kDark, copyW))
         ImGui::SetClipboardText(text_of(member((*files)[unsigned(u.file)], "text")).c_str());
@@ -588,8 +623,8 @@ void log_panel(Ui &u, const std::vector<Issue> &all)
         ImGui::PushStyleColor(ImGuiCol_Text, issue_color(all[i]));
         ImGui::TextWrapped("%s", issue_text(u, all[i]).c_str());
         ImGui::PopStyleColor();
-        if (ImGui::IsItemClicked() && item(u, all[i].item))
-            select_item(u, all[i].item);
+        if (ImGui::IsItemClicked())
+            show_issue(u, all[i]);
         ImGui::PopID();
     }
     if (!all.empty())
@@ -677,6 +712,7 @@ bool action_card(Ui &u, V &list, unsigned n, const char *key, const Issue *issue
         const Ink ink(Face::Body, 16);
         ImGui::SetCursorScreenPos({left, p.y + 30 * sc()});
         text_field(u, a, "value", "##value", cross - 4 * sc() - left, action_hint(gs(a, "type")));
+        ui::item_tooltip(action_hint(gs(a, "type")));
         if (newest)
             tut_action_value(u, a, key);
     }
@@ -747,6 +783,16 @@ void slot_editor(Ui &u, V &it, const Slot &s, const std::vector<Issue> &all)
     look::advance(top, {w, h});
     if (gb(slot, "on"))
     {
+        /* A problem inside a closed group opens it. */
+        if (key == "hold")
+        {
+            const auto wrong = [&](const char *field) {
+                return issue_at(u, all, std::string("hold.") + field) != nullptr;
+            };
+            const bool deep = wrong("tapWindow") || wrong("loopSound") || wrong("doneSound");
+            u.more[kMoreHold] |= deep;
+            u.more[kMoreHolding] |= deep || wrong("busy");
+        }
         prompt_text(u, slot, s, all);
         if (key == "hold")
             hold_seconds_row(u, slot, all);
@@ -1040,6 +1086,7 @@ void step_panel(Ui &u, State &s, const std::vector<Issue> &all)
         {
             row_label("Value", label_width());
             text_field(u, *action, "value", "##value", -FLT_MIN, action_hint(gs(*action, "type")));
+            ui::item_tooltip(action_hint(gs(*action, "type")));
             if (newest)
                 tut_action_value(u, *action, slotInfo.key);
         }
@@ -1070,6 +1117,8 @@ void step_panel(Ui &u, State &s, const std::vector<Issue> &all)
         --u.stepAction;
         touched(u);
     }
+    if (!action)
+        ui::item_tooltip("Choose an action in the lanes first.");
     ImGui::EndDisabled();
     const float scriptsW = look::icon_text_width(ui::Icon::Code, "Show scripts", false);
     if (look::tool("Show scripts", ui::Icon::Code, u.lower == kLowerScripts ? "Hide scripts" : "Show scripts",
@@ -1251,7 +1300,7 @@ void status_line(Ui &u, float height, const std::vector<Issue> &all)
     else if (!u.cmdName.empty() || u.newJob.valid())
     {
         dot = look::kCyan;
-        text = u.cmdName.empty() ? "Making new prompts" : u.cmdName + " is running";
+        text = u.cmdName.empty() ? "Making new prompts" : u.cmdName + ": working on it";
     }
     else if (!u.open)
         text = "Ready";
@@ -1286,8 +1335,8 @@ void status_line(Ui &u, float height, const std::vector<Issue> &all)
     const float moreW = look::width(fine, more) + 20 * sc(), dismissW = u.notice.empty() ? 0.f : 28 * sc(),
                 textRight = right - (u.open ? moreW : 0.f) - dismissW - 8 * sc();
     look::dl()->AddCircleFilled({a.x + 18 * sc(), a.y + height * .5f}, 5 * sc(), dot);
-    if (look::area("status", {a.x + 30 * sc(), a.y}, {textRight, a.y + height}) && issue && item(u, issue->item))
-        select_item(u, issue->item);
+    if (look::area("status", {a.x + 30 * sc(), a.y}, {textRight, a.y + height}) && issue)
+        show_issue(u, *issue);
     tip(text.c_str());
     look::text_within(fine, {a.x + 32 * sc(), a.y}, height, textRight, look::kSideText, text);
     RSR_TUT_TARGET_RECT("reconnect.checks", a, ImVec2(textRight, a.y + height));
@@ -1420,8 +1469,8 @@ void draw(State &s)
         {
             static const char *const buttons[] = {"New prompts", "Open"};
             const int b = ui::empty_state("prompts-empty", ui::Icon::ReConnect, "Prompts",
-                                          "Make objects that players can use: press, hold or alternate, on spawned models "
-                                          "or map entities. Try them live, then save them as a mod.",
+                                          "Make objects that players can use: press, hold or a second key, on spawned "
+                                          "models or map entities. Try them live, then save them as a mod.",
                                           buttons, 2);
             if (b == 0)
                 new_doc(u, s);

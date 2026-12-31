@@ -71,10 +71,10 @@ VEC = re.compile(rf'\s*({NUMBER})\s*,\s*({NUMBER})\s*,\s*({NUMBER})\s*')
 def _vec(text):
     match = VEC.fullmatch(text or '')
     if not match:
-        raise ValueError('expected "x,y,z"')
+        raise ValueError('Enter 3 numbers with commas between them, for example 0,0,64')
     values = [float(v) for v in match.groups()]
     if not all(math.isfinite(v) for v in values):
-        raise ValueError('vector values must be finite')
+        raise ValueError('The 3 numbers are too large')
     return values
 
 
@@ -82,23 +82,23 @@ def _seconds(text):
     try:
         value = float(text)
     except ValueError:
-        raise ValueError('expected seconds') from None
+        raise ValueError('Enter the time as a number of seconds') from None
     if not math.isfinite(value) or value <= 0:
-        raise ValueError('seconds must be greater than 0')
+        raise ValueError('The time must be more than 0 seconds')
     return value
 
 
 def _simple(text, what):
     text = (text or '').strip()
     if not SIMPLE.fullmatch(text):
-        raise ValueError(f'expected a {what} without spaces, quotes or backslashes')
+        raise ValueError(f'Enter a {what} without spaces, quotes or backslashes')
     return text
 
 
 def _parts(value, low, high):
     parts = [p.strip() for p in (value or '').split(';')]
     if not low <= len(parts) <= high:
-        raise ValueError(f'expected {low} to {high} parts separated by ";"')
+        raise ValueError(f'Enter {low} to {high} values with a semicolon between them')
     return parts
 
 
@@ -106,7 +106,7 @@ def parse_door(value):
     parts = [p.strip() for p in (value or 'toggle').split(':', 1)]
     mode = parts[0] or 'toggle'
     if mode not in DOOR_MODES:
-        raise ValueError('door mode must be one of ' + ', '.join(DOOR_MODES))
+        raise ValueError('Start with 1 of these words: ' + ', '.join(DOOR_MODES))
     return {'mode': mode, 'target': _simple(parts[1], 'script name') if len(parts) > 1 and parts[1] else ''}
 
 
@@ -119,25 +119,25 @@ def parse_zip(value):
     parts = _parts(value, 2, 3)
     start, end = _vec(parts[0]), _vec(parts[1])
     if start == end:
-        raise ValueError('zipline start and end must differ')
+        raise ValueError('The zipline starts and ends at the same place. Change 1 of the 2 positions')
     return {'start': start, 'end': end, 'seconds': _seconds(parts[2]) if len(parts) > 2 else None}
 
 
 def parse_spawn(value):
     parts = _parts(value, 1, 2)
-    return {'ref': _simple(parts[0], 'loot ref'), 'offset': _vec(parts[1]) if len(parts) > 1 else None}
+    return {'ref': _simple(parts[0], 'loot name'), 'offset': _vec(parts[1]) if len(parts) > 1 else None}
 
 
 def parse_text(value):
     if not (value or '').strip():
-        raise ValueError('text is empty')
+        raise ValueError('Write the message that players see')
     return {'text': value}
 
 
 def parse_identifier(value):
     value = (value or '').strip()
     if not IDENT.fullmatch(value):
-        raise ValueError('expected a Squirrel function name')
+        raise ValueError('Enter the function name only, without brackets or spaces')
     return {'name': value}
 
 
@@ -152,9 +152,9 @@ ACTIONS = {
         'helper': 'doors',
         'apis': ['IsDoor', 'IsDoorOpen', 'OpenDoor', 'CloseDoor', 'LockDoor', 'UnlockDoor', 'GetEntArrayByScriptName'],
     },
-    'sound': {'parse': lambda v: {'alias': _simple(v, 'sound alias')}, 'apis': ['EmitSoundOnEntity']},
+    'sound': {'parse': lambda v: {'alias': _simple(v, 'sound name')}, 'apis': ['EmitSoundOnEntity']},
     'fx': {
-        'parse': lambda v: {'asset': _simple(v, 'particle asset')},
+        'parse': lambda v: {'asset': _simple(v, 'particle effect name')},
         'apis': ['StartParticleEffectInWorld', 'GetParticleSystemIndex', 'PrecacheParticleSystem'],
     },
     'anim': {'parse': lambda v: {'sequence': _simple(v, 'sequence name')}, 'apis': ['PlayAnim']},
@@ -242,7 +242,7 @@ def new_doc(mod='RUT.Interact'):
 def load_doc(path):
     data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
     if not isinstance(data, dict):
-        raise ValueError('ReConnect document must be a JSON object')
+        raise ValueError('This is not a prompts file')
     return data
 
 
@@ -285,13 +285,15 @@ def _finite(value):
 
 def _check_text(text, rep, index, field):
     if not isinstance(text, str):
-        rep.error(index, field, 'Text must be a string')
+        rep.error(index, field, 'This text cannot be read. Type it again')
         return False
     if '\0' in text:
-        rep.error(index, field, 'Text cannot contain NUL')
+        rep.error(index, field, 'This text has an unreadable character in it. Type it again')
         return False
     if text.startswith('#') and not re.fullmatch(r'#[A-Za-z0-9_]+', text):
-        rep.error(index, field, 'A localization token is # followed by letters, digits and _')
+        rep.error(
+            index, field, 'After # only letters, digits and _ are allowed. The game looks up its own text by that name'
+        )
         return False
     return True
 
@@ -301,142 +303,160 @@ def validate(doc):
     rep = Report()
     plan = {'items': []}
     if not isinstance(doc, dict):
-        rep.error(-1, '', 'Document must be a JSON object')
+        rep.error(-1, '', 'This is not a prompts file')
         return rep, plan
     if doc.get('format') != FORMAT:
-        rep.error(-1, 'format', f'format must be "{FORMAT}"')
+        rep.error(-1, 'format', 'This is not a prompts file. Open one that ReConnect saved')
     if doc.get('version') != VERSION:
-        rep.error(-1, 'version', f'version must be {VERSION}')
+        rep.error(
+            -1, 'version', f'This file was saved in another version of the format. This RUT reads version {VERSION}'
+        )
     mod = doc.get('mod')
     error = modfiles.mod_id_error(mod)
     if error:
         rep.error(-1, 'mod', error)
     level = doc.get('map', '') or ''
     if not isinstance(level, str) or (level and not SIMPLE.fullmatch(level)):
-        rep.error(-1, 'map', 'map must be a map name without spaces or quotes, or empty for every map')
+        rep.error(-1, 'map', 'Enter a map name without spaces or quotes, or leave Attach to empty for every map')
     plan['map'] = level if isinstance(level, str) else ''
     items = doc.get('items')
     if not isinstance(items, list):
-        rep.error(-1, 'items', 'items must be a list')
+        rep.error(-1, 'items', 'The list of prompts in this file cannot be read')
         return rep, plan
     if not items:
-        rep.warn(-1, 'items', 'The document has no items')
+        rep.warn(-1, 'items', 'There are no prompts yet. Choose New to add one')
     ids, script_names = set(), {}
     for index, raw in enumerate(items):
         if not isinstance(raw, dict):
-            rep.error(index, '', 'Item must be an object')
+            rep.error(index, '', 'This prompt cannot be read. Delete it and make it again')
             continue
         item = _merged(raw)
         parsed = {'index': index, 'item': item, 'slots': {}}
         if not isinstance(item['name'], str) or not item['name'].strip():
-            rep.error(index, 'name', 'Name is empty')
+            rep.error(index, 'name', 'Enter a name for this prompt')
         iid = item['id']
         if not isinstance(iid, str) or not ITEM_ID.fullmatch(iid):
-            rep.error(index, 'id', 'id must start with a lowercase letter and use a-z, 0-9 and _')
+            rep.error(index, 'id', 'The script id must start with a small letter and may use only a-z, 0-9 and _')
         elif iid in ids:
-            rep.error(index, 'id', 'Duplicate id ' + iid)
+            rep.error(index, 'id', f'Another prompt already has the script id {iid}. Change 1 of them')
         else:
             ids.add(iid)
         place = item['place']
         if place not in PLACES:
-            rep.error(index, 'place', 'place must be "spawn" or "map"')
+            rep.error(index, 'place', 'Choose Spawn model or Map entity under Source')
         if not isinstance(item['classname'], str) or not CLASSNAME.fullmatch(item['classname']):
-            rep.error(index, 'classname', 'classname must be an entity class name')
+            rep.error(index, 'classname', f'Enter a class, for example {DEFAULT_CLASS}')
         elif place == 'spawn' and item['classname'] != DEFAULT_CLASS:
-            rep.error(index, 'classname', f'Spawned items are created with CreatePropDynamic ({DEFAULT_CLASS})')
+            rep.error(
+                index, 'classname', f'A spawned model always has the class {DEFAULT_CLASS}. Change Class back to it'
+            )
         target = item['target']
         if target and (not isinstance(target, str) or not SIMPLE.fullmatch(target)):
-            rep.error(index, 'target', 'Script name cannot contain spaces, quotes or backslashes')
+            rep.error(index, 'target', 'A script name cannot contain spaces, quotes or backslashes')
         elif place == 'map' and not target:
-            rep.error(index, 'target', 'Map items need the script name of the map entity')
+            rep.error(index, 'target', 'Enter the script name of the map entity, or set Source to Spawn model')
         if place == 'spawn':
             model = item['model']
             if not isinstance(model, str) or not SIMPLE.fullmatch(model or ''):
-                rep.error(index, 'model', 'Spawned items need a model asset path without spaces or quotes')
+                rep.error(index, 'model', 'Enter the path of the model to spawn, without spaces or quotes')
             elif not model.endswith('.rmdl'):
-                rep.warn(index, 'model', 'S3 models are .rmdl assets')
+                rep.warn(index, 'model', 'Season 3 models end in .rmdl. Check the path')
             for field in ('pos', 'ang'):
                 vec = item[field]
                 if not (isinstance(vec, list) and len(vec) == 3 and all(_finite(v) for v in vec)):
-                    rep.error(index, field, field + ' must be 3 finite numbers')
+                    rep.error(index, field, 'Enter 3 numbers')
         if item['group'] not in GROUPS:
-            rep.error(index, 'group', 'group must be one of: ' + ', '.join(GROUPS))
+            rep.error(index, 'group', 'Choose who can use it from the list')
         for field in ('dist', 'fov', 'cooldown'):
             if not _finite(item[field]) or item[field] < 0:
-                rep.error(index, field, field + ' must be a number of 0 or more')
+                rep.error(index, field, 'Enter a number of 0 or more')
         prio = item['prio']
         if not _finite(prio) or prio != int(prio) or not 0 <= prio < len(PRIORITIES):
-            rep.error(index, 'prio', f'prio must be 0 to {len(PRIORITIES) - 1} ({", ".join(PRIORITIES)})')
+            rep.error(index, 'prio', 'Choose a priority from the list')
         if not isinstance(item['single'], bool):
-            rep.error(index, 'single', 'single must be true or false')
+            rep.error(index, 'single', 'Turn Single use on or off again')
         enabled = [slot for slot in SLOTS if isinstance(item[slot], dict) and item[slot].get('on') is True]
         if not enabled:
-            rep.error(index, 'tap', 'Turn on at least 1 of tap, hold or alt')
+            rep.error(index, 'tap', 'Turn on at least 1 of Press, Hold or Alternate')
         for slot in SLOTS:
             spec = item[slot]
             if not isinstance(spec, dict) or not isinstance(spec.get('on'), bool):
-                rep.error(index, slot, slot + '.on must be true or false')
+                rep.error(index, slot, 'Turn this key press on or off again')
                 continue
             if not spec['on']:
                 continue
             text = spec.get('text', '')
             if _check_text(text, rep, index, slot + '.text'):
                 if not text.strip():
-                    rep.error(index, slot + '.text', 'Prompt text is empty')
+                    rep.error(index, slot + '.text', 'Write the prompt text that players see')
                 elif not text.startswith('#') and not any(key in text for key in SLOT_KEYS[slot]):
-                    rep.warn(index, slot + '.text', f'Prompt does not show the {SLOT_KEYS[slot][0]} key')
+                    rep.warn(
+                        index,
+                        slot + '.text',
+                        f'The prompt does not show its key. Write {SLOT_KEYS[slot][0]} where the key should appear',
+                    )
             actions = spec.get('actions')
             if not isinstance(actions, list):
-                rep.error(index, slot + '.actions', 'actions must be a list')
+                rep.error(index, slot + '.actions', 'The actions cannot be read. Remove them and add them again')
                 actions = []
             parsed_actions = []
             for number, action in enumerate(actions):
                 where = f'{slot}.actions[{number}]'
                 if not isinstance(action, dict) or action.get('type') not in ACTIONS:
-                    rep.error(index, where + '.type', 'type must be one of: ' + ', '.join(ACTIONS))
+                    rep.error(index, where + '.type', 'Choose an action from the list')
                     continue
                 value = action.get('value', '')
                 if not isinstance(value, str):
-                    rep.error(index, where + '.value', 'value must be a string')
+                    rep.error(index, where + '.value', 'This value cannot be read. Type it again')
                     continue
                 try:
                     fields = ACTIONS[action['type']]['parse'](value)
                 except ValueError as exc:
-                    rep.error(index, where + '.value', f'{action["type"]}: {exc}')
+                    rep.error(index, where + '.value', str(exc))
                     continue
                 parsed_actions.append((action['type'], fields))
-            if not parsed_actions:
-                rep.warn(index, slot + '.actions', 'No actions: the prompt shows but does nothing')
+            if not actions:
+                rep.warn(
+                    index, slot + '.actions', 'No actions yet, so using the object does nothing. Choose Add action'
+                )
             parsed['slots'][slot] = parsed_actions
             if slot == 'hold':
                 for field in ('duration', 'tapWindow'):
                     if not _finite(spec.get(field)) or spec.get(field) <= 0:
-                        rep.error(index, 'hold.' + field, field + ' must be greater than 0')
+                        rep.error(index, 'hold.' + field, 'Enter a time of more than 0 seconds')
                 if (
                     'tap' in enabled
                     and _finite(spec.get('tapWindow'))
                     and _finite(spec.get('duration'))
                     and spec['tapWindow'] >= spec['duration']
                 ):
-                    rep.error(index, 'hold.tapWindow', 'tapWindow must be shorter than the hold duration')
+                    rep.error(
+                        index,
+                        'hold.tapWindow',
+                        'Tap window must be shorter than Hold for, or a press can never be told from a hold',
+                    )
                 icon = spec.get('icon')
                 if not isinstance(icon, str) or (icon and not SIMPLE.fullmatch(icon)):
-                    rep.error(index, 'hold.icon', 'icon must be empty or an image asset path without spaces or quotes')
+                    rep.error(index, 'hold.icon', 'The picture path cannot contain spaces or quotes')
                 for field in ('lockMovement', 'holster', 'exclusive'):
                     if not isinstance(spec.get(field), bool):
-                        rep.error(index, 'hold.' + field, field + ' must be true or false')
+                        rep.error(index, 'hold.' + field, 'Turn this setting on or off again')
                 busy = spec.get('busy', '')
                 _check_text(busy, rep, index, 'hold.busy')
                 for field in ('loopSound', 'doneSound'):
                     sound = spec.get(field, '')
                     if sound and (not isinstance(sound, str) or not SIMPLE.fullmatch(sound)):
-                        rep.error(index, 'hold.' + field, 'Sound alias cannot contain spaces or quotes')
+                        rep.error(index, 'hold.' + field, 'A sound name cannot contain spaces or quotes')
         name = _script_name(doc, item) if isinstance(iid, str) and ITEM_ID.fullmatch(iid or '') else None
         if name:
             key = (name, item['classname'])
             if key in script_names:
-                rep.error(index, 'target', f'Item {script_names[key]} already sets up script name {name}')
-            script_names.setdefault(key, index)
+                rep.error(
+                    index,
+                    'target',
+                    f'{script_names[key]} already uses the script name {name}. Change or delete 1 of them',
+                )
+            script_names.setdefault(key, item['name'])
         plan['items'].append(parsed)
     return rep, plan
 
@@ -548,7 +568,7 @@ def _action_lines(kind, fields, n):
         return [f'\tDev_PrintMessage( player, {sq_str(fields["text"])} )']
     if kind == 'function':
         return [f'\t{fields["name"]}( ent, player )']
-    raise ValueError('Unknown action ' + kind)
+    raise ValueError('This version of RUT does not know the action ' + kind)
 
 
 def _prompt(doc, parsed, n):
@@ -1018,7 +1038,7 @@ def generate(doc, *, game=None, evidence=None):
     for file in files:
         if file['path'].endswith('.gnut'):
             for problem in lint_squirrel(file['text']):
-                rep.error(-1, file['path'], 'Generated Squirrel: ' + problem)
+                rep.error(-1, file['path'], 'The script that was made has a mistake: ' + problem)
     verify_apis(plan, rep, game=game, evidence=evidence)
     result['files'] = files
     return _finish(rep, result)
@@ -1043,7 +1063,7 @@ def _game_functions(game):
     """Function names defined in, and called by, the installed game scripts."""
     root = Path(game) / 'platform' / 'scripts' / 'vscripts'
     if not root.is_dir():
-        raise ValueError('Game scripts not found: ' + str(root))
+        raise ValueError('The game scripts are missing. Check the game folder in Settings: ' + str(root))
     defined, called = set(), set()
     for path in root.rglob('*'):
         if path.suffix not in ('.nut', '.gnut') or not path.is_file():
@@ -1075,23 +1095,27 @@ def verify_apis(plan, rep, *, game=None, evidence=None):
     if game:
         defined, called = _game_functions(game)
     if not natives and not game:
-        rep.warn(-1, 'apis', 'APIs unverified: no Squirrel API evidence and no --game scripts')
+        rep.warn(
+            -1,
+            'apis',
+            'The game functions this mod uses were not checked. Set the game folder in Settings to check them',
+        )
         return
     if game:
         for api in sorted(apis):
             if api not in natives and api not in defined and api not in called:
-                rep.error(-1, 'apis', f'{api} is not a registered native or a game script function')
+                rep.error(-1, 'apis', f'This game has no function named {api}, which the mod needs')
     else:
         rest = sorted(api for api in apis if api not in natives)
         if rest:
             rep.warn(
-                -1, 'apis', 'Not in the native API evidence, pass --game to check the game scripts: ' + ', '.join(rest)
+                -1, 'apis', 'Not checked: ' + ', '.join(rest) + '. Set the game folder in Settings to check them'
             )
     for name in sorted(custom):
         if game and name not in defined:
-            rep.error(-1, 'apis', f'function action {name} is not defined in the game scripts')
+            rep.error(-1, 'apis', f'Run function: the game scripts have no function named {name}')
         elif not game:
-            rep.warn(-1, 'apis', f'function action {name} unverified (pass --game to check the game scripts)')
+            rep.warn(-1, 'apis', f'Run function: {name} was not checked. Set the game folder in Settings to check it')
 
 
 def _finish(rep, result):
@@ -1141,17 +1165,19 @@ def _check_owned(folder, mod_id):
     except (OSError, ValueError):
         owned = False
     if not owned:
-        raise ValueError(f'{folder} exists and was not written by the ReConnect module; refusing to replace it')
+        raise ValueError(
+            f'{folder} was made by something other than ReConnect, so it was left alone. Choose another mod name'
+        )
     existing = modfiles.read_mod_id(folder / 'mod.vdf')
     if existing not in (None, mod_id):
-        raise ValueError(f'{folder} holds mod {existing}, not {mod_id}')
+        raise ValueError(f'{folder} belongs to the mod {existing}, so it was left alone. Choose another mod name')
 
 
 def install(doc, game, *, evidence=None):
     game = Path(game).resolve()
     mods = game / 'mods'
     if not (game / 'r5apex.exe').is_file() and not (game / 'platform').is_dir():
-        raise ValueError('Not a game folder (no r5apex.exe or platform): ' + str(game))
+        raise ValueError('This is not a Season 3 game folder. Choose the folder with r5apex.exe in it: ' + str(game))
     result = generate(
         doc, game=game if (game / 'platform' / 'scripts' / 'vscripts').is_dir() else None, evidence=evidence
     )
@@ -1164,7 +1190,7 @@ def install(doc, game, *, evidence=None):
     if mods.is_dir():
         for vdf in mods.glob('*/mod.vdf'):
             if vdf.parent.resolve() != target.resolve() and modfiles.read_mod_id(vdf) == mod_id:
-                raise ValueError(f'Mod id {mod_id} is already used by {vdf.parent}')
+                raise ValueError(f'The mod in {vdf.parent} already has the name {mod_id}. Choose another mod name')
     if target.exists():
         _check_owned(target, mod_id)
     mods.mkdir(exist_ok=True)
@@ -1191,7 +1217,7 @@ def install(doc, game, *, evidence=None):
             {
                 'item': -1,
                 'field': 'mod',
-                'message': f'{mod_id} is disabled in mods/mods.vdf; enable it in the game mod menu',
+                'message': f'{mod_id} is installed but turned off. Turn it on in the mod menu of the game',
             }
         )
     return {'ok': True, 'written': written, 'errors': result['errors'], 'warnings': warnings}
@@ -1208,17 +1234,19 @@ def _entity_payloads(path):
     if path.suffix.lower() == '.ent':
         return [(path.name, path.read_bytes())], None
     if path.suffix.lower() != '.bsp':
-        raise ValueError('Map must be a .bsp or .ent file')
+        raise ValueError('Choose a .bsp or .ent map file')
     with path.open('rb') as stream:
         header = stream.read(START)
         if len(header) < START or header[:4] != b'rBSP':
-            raise ValueError('Not an rBSP map: ' + str(path))
+            raise ValueError('This is not a compiled Titanfall or Apex map: ' + str(path))
         offset, length, _, fourcc = ENTRY.unpack_from(header, HEADER.size + ENTITY_LUMP * ENTRY.size)
         external = siblings(path).get(ENTITY_LUMP)
         if external:
             data = external.read_bytes()
         elif fourcc:
-            raise ValueError('Compressed entity lump')
+            raise ValueError(
+                'The entities inside this .bsp are compressed and cannot be read. Choose its .ent file instead'
+            )
         else:
             stream.seek(offset)
             data = stream.read(length)

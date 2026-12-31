@@ -10,6 +10,7 @@ import copy, hashlib, json, re, stat, sys, subprocess, datetime, os, tempfile, t
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
 import rut_job_log  # noqa: E402
+import rut_scratch  # noqa: E402
 import rut_streams  # noqa: E402
 from rut_numbers import native_float  # noqa: E402
 import model_break_pieces  # noqa: E402
@@ -73,7 +74,7 @@ def _replace_json(path, value):
     temp = path.with_name(path.name + '.tmp')
     try:
         temp.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
-        temp.replace(path)
+        rut_scratch.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 

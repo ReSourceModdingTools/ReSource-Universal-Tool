@@ -58,6 +58,11 @@ class Looks(unittest.TestCase):
         self.assertEqual(choose('mdl/x/other.rmdl', [0, 0], [ion, prime]), [])
         with self.assertRaisesRegex(ValueError, 'Name it in one'):
             choose('mdl/x/hatch.rmdl', [1, 1], [ion, prime])
+        together = [{'models/ion.mdl', 'models/Hatch.mdl'}, {'models/ion.mdl', 'models/hatch.mdl', 'models/prime.mdl'}]
+        self.assertEqual(choose('mdl/x/hatch.rmdl', [1, 1], [ion, prime], together), [ion])
+        self.assertEqual(choose('mdl/x/hatch.rmdl', [1, 2], [ion, prime], together), [prime])
+        with self.assertRaisesRegex(ValueError, 'Name it in one'):
+            choose('mdl/x/hatch.rmdl', [1, 1], [ion, prime], together[1:])
 
     def test_a_skin_without_a_name_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'needs its own name'):

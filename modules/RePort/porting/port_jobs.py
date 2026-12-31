@@ -8,9 +8,9 @@ import shutil
 import time
 from zipfile import ZipFile, BadZipFile
 
-from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha
+from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, restage_shared_dds, shared_dds_of
 from material_creator import publish_project
-from rut_scratch import TemporaryDirectory
+from rut_scratch import TemporaryDirectory, remove, replace
 
 
 def fingerprint(files, root):
@@ -175,11 +175,15 @@ def rebase(raw, old, new):
     return raw
 
 
-def _store(job, result, temporary):
+def _store(cache, job, result, temporary):
+    """Pack a finished project. The cache holds its shared textures already, so only their names go in."""
+    files = {path.relative_to(job).as_posix(): path for path in job.rglob('*')}
+    shared = {name: planned for name, path in files.items() if (planned := shared_dds_of(cache, path))}
     with ZipFile(temporary, 'w') as archive:
-        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result)))
-        for path in job.rglob('*'):
-            archive.write(path, path.relative_to(job).as_posix())
+        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result, shared=shared)))
+        for name, path in files.items():
+            if name not in shared:
+                archive.write(path, name)
     return _sha(temporary)
 
 
@@ -217,9 +221,16 @@ def project(cache, key, job, produce, pool=None):
                                     out.write(rebase(src.read(), old, str(job)))
                                 else:
                                     shutil.copyfileobj(src, out)
+                        for name, planned in info['shared'].items():
+                            dest = stage / name
+                            if not dest.resolve().is_relative_to(stage_root):
+                                raise ValueError('Unsafe cached project path')
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            restage_shared_dds(cache, planned, dest)
                         result = json.loads(rebase(json.dumps(info['result']).encode(), old, str(job)))
-                except (BadZipFile, KeyError, ValueError, TypeError):
-                    pass
+                except (BadZipFile, KeyError, ValueError, TypeError, FileNotFoundError):
+                    if stage.exists():
+                        remove(stage)
                 else:
                     if stage.exists():
                         publish_project(stage, job)
@@ -227,9 +238,9 @@ def project(cache, key, job, produce, pool=None):
             if not hit:
                 result = produce()
                 temporary = Path(temp) / 'job.bin'
-                store = (Path(job), result, temporary)
+                store = (cache, Path(job), result, temporary)
                 digest = pool.submit(_store, *store).result() if pool else _store(*store)
-                os.replace(temporary, blob)
+                replace(temporary, blob)
             record = dict(
                 identity=dict(schema='resource-work-cache-v1', namespace='jobs'),
                 key=key,

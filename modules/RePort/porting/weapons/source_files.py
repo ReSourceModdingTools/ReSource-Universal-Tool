@@ -9,6 +9,7 @@ import tempfile
 import threading
 
 from effect_identity import DIGITS, prefix
+import rut_scratch
 from universal_tf2port import side_by_side
 
 QUOTED = re.compile(r'"([^"\n]*)"')
@@ -56,11 +57,11 @@ class SourceFiles:
                 for path in [p for p in (folder / 'files').rglob('*') if p.is_file() and p.parent != folder / 'files']:
                     target = self.work / path.relative_to(folder / 'files')
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    path.replace(target)
+                    rut_scratch.replace(path, target)
                 shutil.rmtree(folder)
 
             self.work.mkdir(parents=True, exist_ok=True)
-            list(side_by_side(export, batches.items()))
+            list(side_by_side(export, batches.items(), 'export'))
         if missing := [r for r in routes if not (self.work / r).is_file()]:
             raise ValueError('Could not unpack ' + ', '.join(missing))
         return {r: self.work / r for r in routes}

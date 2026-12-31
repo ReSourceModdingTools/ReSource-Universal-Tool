@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_pack_time  # noqa: E402
+import rut_scratch  # noqa: E402
 
 
 from pathlib import Path
@@ -136,7 +137,7 @@ def prepare_model_material_names(manifest, *, namespace, route_overrides=None):
             struct.pack_into('<i', raw, 80, len(raw))
             temporary = path.with_suffix(path.suffix + '.private-names.tmp')
             temporary.write_bytes(raw)
-            temporary.replace(path)
+            rut_scratch.replace(temporary, path)
             changed.append({'model': row['_path'], 'materialNames': rewritten})
     return changed
 

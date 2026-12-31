@@ -5,8 +5,11 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sys
 import uuid
-import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 from .animations import convert_model_sequences, model_sequence_names, parse_rseq
 from .binary import FormatError
@@ -392,18 +395,7 @@ def publish_bundle(outputs, destination):
             path.write_bytes(raw)
         if destination.exists():
             raise FormatError('Output destination appeared during conversion')
-        # A Windows reader may briefly hold the completed staging directory.
-        deadline = time.monotonic() + 2
-        delay = 0.01
-        while True:
-            try:
-                stage.rename(destination)
-                break
-            except PermissionError:
-                if destination.exists() or time.monotonic() >= deadline:
-                    raise
-                time.sleep(delay)
-                delay = min(delay * 2, 0.2)
+        rut_scratch.publish(stage, destination)
     finally:
         if stage.exists():
             # Only our freshly created, verified staging directory is removed.

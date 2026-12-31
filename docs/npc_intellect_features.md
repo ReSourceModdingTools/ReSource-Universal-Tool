@@ -9,7 +9,7 @@ Only lines marked "In game" were seen in the game.
 - **Four ranks.** A soldier is a private, a senior, a captain or a machine. The rank decides who leads, how fast he reacts to orders and what he may ask for. Settings: `npc-tactics.json` `/traits`, `/rank_table`; map key `npc_intellect_rank` or `rb_npc_rank`.
 - **Succession.** When the leader dies or falls silent, the best remaining soldier takes command after a few seconds. Until then nobody gives orders. Settings: `npc-tactics.json` `/command`.
 - **Orders can be slow or refused.** A soldier needs a moment to act on an order. Under heavy stress he may delay it or not follow it. Settings: `npc-tactics.json` `/command`.
-- **Shield Captain.** A captain carries an LMG, more health and a shield that he deploys, and the squad can advance behind it. Settings: `captain.json`; property `actuation.captain_state`. In game: seen, he deploys his shield.
+- **Shield Captain.** A captain carries an LMG, more health and a shield that he deploys, and the squad can advance behind it. Only he wears the body of TF|2's Shield Captain, also when he becomes captain later. Settings: `captain.json`; body `tf2_shield_captain` in `outfit.json`; property `actuation.captain_state`. In game: seen, he deploys his shield.
 - **Seniority.** Every soldier has an experience from recruit to veteran. It changes his aim, reactions, composure, panic resistance and how well he leads. Settings: `outfit.json` `/seniority`, `/experience`, `/traits`.
 
 ## Personality and difficulty
@@ -161,7 +161,7 @@ Only lines marked "In game" were seen in the game.
 
 - **Squad roles.** Rifleman, marksman, sniper, machine gunner, SMG, shotgun, anti-Titan, demolitionist, comms, medic, crowd control, amped wall and captain. Each has weapons, a fighting distance and habits. Settings: `outfit.json` `/roles`; event `outfit.assigned`.
 - **Ported TF|2 weapons.** Soldiers use ported TF|2 weapons when those are installed and Season 3 weapons otherwise. Settings: `weapons` rows of `outfit.json`.
-- **Varied looks.** Heads, helmets and models vary, and some roles have their own model. Settings: `outfit.json` `/looks`. In game: seen. Some soldiers have no helmet on purpose.
+- **Varied looks.** Heads, helmets and models vary, and some roles have their own model. Settings: `outfit.json` `/looks`, `/bodies`. In game: seen. Every soldier wears a helmet; `empty` of a row says how many of its roles do not (0 as shipped).
 - **Grenades for a purpose.** Soldiers choose a grenade to kill, flush out, block a way, make smoke, stun, hurt armor or clear a room, and keep mates out of the blast. Settings: `ordnance.json`.
 - **Smoke grenades.** They throw Bangalore smoke and electric smoke to hide a move. Settings: `ordnance.json` `/kinds`. In game: seen with Bangalore smoke and electric smoke, with matching voice lines.
 - **Satchels, fire, gravity, arc and gas.** Roles with explosives throw satchels, thermite and gravity grenades. Others use frag, arc and gas grenades. Settings: `ordnance.json` `/kinds`.
@@ -172,7 +172,7 @@ Only lines marked "In game" were seen in the game.
 - **Gas barrels as traps.** The crowd control man puts gas barrels at passages and corners and shoots his own barrel when an enemy is near. Settings: `security.json` `/gas_barrel`; `barrel_rate`.
 - **Hacking spectres and stunning Titans.** The comms man hacks a hostile spectre, opens a spectre rack when the rack mod is installed, and stuns Titans. Settings: `hack_rate`, `rack_rate`, `stun_rate`.
 - **Protecting radios and machines.** While the comms man stands near, radios are harder to jam and friendly machines cannot be hacked. Settings: `auras` in `outfit.json`.
-- **Rifleman.** The common soldier, with rifles and frag grenades. Settings: `outfit.assign`.
+- **Rifleman.** The common soldier, with rifles and frag grenades. He wears any of the TF|2 Grunt bodies of his side, and from the experience `seasoned` on that of the Titanfall 1 Rifleman. Settings: `outfit.assign`; `outfit.json` `/bodies`, `experience`.
 - **Marksman and sniper.** Fight from far with marksman and sniper rifles. Settings: `outfit.json` roles.
 - **Machine gunner.** Carries a light machine gun and has his own model. Settings: `outfit.json` roles.
 - **Close fighters.** SMG men and shotgunners fight close. Settings: `outfit.json` roles.

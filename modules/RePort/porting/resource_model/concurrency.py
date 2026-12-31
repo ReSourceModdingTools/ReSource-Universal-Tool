@@ -124,28 +124,56 @@ def child_processes():
     return out
 
 
+def tree_memory(pid, children=None, value=0):
+    """Bytes in use by a process and everything that it started, now (value 0) or each at its largest (value 1)."""
+    children = child_processes() if children is None else children
+    total, seen, waiting = 0, set(), [pid]
+    while waiting:
+        if (one := waiting.pop()) in seen:
+            continue
+        seen.add(one)
+        total += (process_memory(one) or (0, 0))[value]
+        waiting += children.get(one, ())
+    return total
+
+
 def program_memory(pid):
     """[bytes in use now] of each program that a process has started, with everything that program started itself."""
-    children, out = child_processes(), []
-    for program in children.get(pid, ()):
-        total, seen, waiting = 0, {pid}, [program]
-        while waiting:
-            if (one := waiting.pop()) in seen:
-                continue
-            seen.add(one)
-            total += (process_memory(one) or (0, 0))[0]
-            waiting += children.get(one, ())
-        out.append(total)
-    return out
+    children = child_processes()
+    return [tree_memory(program, children) for program in children.get(pid, ()) if program != pid]
+
+
+def program_peak(pid):
+    """The most that 1 program that a process has started can have used with its helpers so far. The system keeps the
+    largest use of each process, so a short peak is not missed."""
+    children = child_processes()
+    return max((tree_memory(program, children, 1) for program in children.get(pid, ()) if program != pid), default=0)
+
+
+def limit_root():
+    """The process whose whole tree has to stay below the memory limit, or None without a limit. Without a named one it is the
+    process of the first pool: the pools of the programs it starts see the same limit and the same tree, not 1 limit each."""
+    if os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB') is None:
+        return None
+    root = int(os.environ.setdefault('RESOURCE_UNIVERSAL_RAM_ROOT', str(os.getpid())))
+    if not process_memory(root):  # it has ended, and this program goes on without it
+        os.environ['RESOURCE_UNIVERSAL_RAM_ROOT'] = str(root := os.getpid())
+    return root
+
+
+def free_memory():
+    """Bytes that new work can take: what the system has, and within a limit what the tree of the limit leaves."""
+    free, root = _available_memory(), limit_root()
+    if root is None:
+        return free
+    left = int(os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB']) * MIB - tree_memory(root)
+    return left if free is None else min(free, left)
 
 
 def room_for_another(running, used, most, free):
     """Whether 1 more job fits. used: bytes each worker has now, most: the largest use seen, free: bytes nobody uses."""
     if free is None:
         return True
-    limit = os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB')
-    if limit is not None:
-        free = min(free, int(limit) * MIB - sum(used))
     # Running jobs may still grow to the largest use seen; the new one may need as much.
     return free >= most * (running + 1) - sum(sorted(used, reverse=True)[:running])
 
@@ -157,11 +185,16 @@ class ProgramPool(ThreadPoolExecutor):
     What such a program needs is known when the first one has ended, so that one runs alone. Its helpers count as part of it.
     """
 
-    def __init__(self, workers=None):
+    _known = {}  # name of a kind of job: the largest use seen, for the next pool with such jobs
+
+    def __init__(self, workers=None, name=None):
         super().__init__(max_workers=workers or available_workers(), thread_name_prefix='program')
         # _running: jobs given and not ended. _started: those of them whose program may run.
-        self._running, self._started, self._most, self._measured = 0, 0, 0, False
+        self._running, self._started, self._most = 0, 0, self._known.get(name, 0)
+        self._measured, self._name = self._most > 0, name
         self._change, self._ended, self._turn = threading.Condition(), threading.Event(), threading.Lock()
+        self._reading = None, 0.0
+        limit_root()
 
     def fits(self):
         """Whether 1 more job would start at once. For callers that choose the next job only when it can start."""
@@ -185,20 +218,37 @@ class ProgramPool(ThreadPoolExecutor):
         return future
 
     def _room(self, running):
-        used = program_memory(os.getpid())
+        reading, until = self._reading
+        start = time.monotonic()
+        # Only a yes may come from the last reading, as in MeasuredPool.
+        if reading is not None and start < until and self._enough(running, *reading):
+            return True
+        reading = program_memory(os.getpid()), free_memory()
+        with self._change:
+            self._most = max(self._most, program_peak(os.getpid()))
+        done = time.monotonic()
+        self._reading = reading, done + 9 * (done - start)
+        return self._enough(running, *reading)
+
+    def _enough(self, running, used, free):
         with self._change:
             most = self._most = max([self._most, *used])
-        return room_for_another(running, used, most, _available_memory())
+        return room_for_another(running, used, most, free)
 
     def _run(self, function, /, *args, **kwargs):
         self._wait_for_room()
         try:
             return function(*args, **kwargs)
         finally:
+            used = () if self._measured else [*program_memory(os.getpid()), program_peak(os.getpid())]
             self._ended.set()
             with self._change:
                 self._started -= 1
-                self._measured = True
+                self._most = max([self._most, *used])
+                # A job that started no program tells nothing about the next one.
+                self._measured = self._measured or self._most > 0
+                if self._name is not None:
+                    self._known[self._name] = max(self._most, self._known.get(self._name, 0))
                 self._change.notify_all()
 
     def _wait_for_room(self):
@@ -212,7 +262,8 @@ class ProgramPool(ThreadPoolExecutor):
                     if not running:
                         self._started = 1
                         if not self._measured:
-                            threading.Thread(target=self._measure, name='measure-programs', daemon=True).start()
+                            self._ended = threading.Event()
+                            threading.Thread(target=self._measure, args=(self._ended,), name='measure-programs', daemon=True).start()
                         return
                 fits = self._room(running)
                 with self._change:
@@ -223,15 +274,15 @@ class ProgramPool(ThreadPoolExecutor):
                     if self._started == running:
                         self._change.wait(1)
 
-    def _measure(self):
+    def _measure(self, ended):
         """See the largest use of the first program. Looking takes at most a tenth of the time."""
         pause = 0.0
-        while not self._ended.wait(pause):
+        while not ended.wait(pause):
             start = time.monotonic()
-            used = program_memory(os.getpid())
+            used = [*program_memory(os.getpid()), program_peak(os.getpid())]
             with self._change:
                 self._most = max([self._most, *used])
-            pause = max(0.05, 9 * (time.monotonic() - start))
+            pause = max(0.005, 9 * (time.monotonic() - start))
 
     def _one_done(self, _=None):
         with self._change:
@@ -252,6 +303,7 @@ class MeasuredPool(ProcessPoolExecutor):
         self._room = threading.Condition()
         self._running = 0
         self._reading = None, 0.0
+        self._most, self._measured, self._limited = 0, False, limit_root() is not None
 
     def start(self, workers):
         """Have this many workers ready, started in the background."""
@@ -278,8 +330,11 @@ class MeasuredPool(ProcessPoolExecutor):
         # Only a yes may come from the last reading: a no would keep a job waiting for memory that is free again.
         if reading is not None and start < until and self._enough(*reading):
             return True
-        used = [value for value in map(process_memory, list(self._processes or ())) if value]
-        reading = used, _available_memory()
+        if self._limited and not self._measured:
+            return False  # What a job needs is known when the first one has ended. Without a limit the whole system is there for it.
+        children = child_processes()
+        used = [(tree_memory(pid, children), own[1]) for pid in list(self._processes or ()) if (own := process_memory(pid))]
+        reading = used, free_memory()
         # Reading every worker takes time. Measuring gets at most a tenth of it.
         done = time.monotonic()
         self._reading = reading, done + 9 * (done - start)
@@ -289,7 +344,9 @@ class MeasuredPool(ProcessPoolExecutor):
         if not used:
             return True
         running = min(self._running, self._max_workers)
-        return room_for_another(running, [value[0] for value in used], max(value[1] for value in used), free)
+        # A worker that starts programs needs what they need.
+        self._most = max(self._most, *(max(value) for value in used))
+        return room_for_another(running, [value[0] for value in used], self._most, free)
 
     def submit(self, function, /, *args, **kwargs):
         with self._room:
@@ -300,12 +357,13 @@ class MeasuredPool(ProcessPoolExecutor):
         except BaseException:
             self._ended()
             raise
-        future.add_done_callback(self._ended)
+        # Starting a worker tells nothing about what a job needs.
+        future.add_done_callback(lambda _: self._ended(function is not _nothing))
         return future
 
-    def _ended(self, _=None):
+    def _ended(self, measured=False):
         with self._room:
-            self._running -= 1
+            self._running, self._measured = self._running - 1, self._measured or measured
             self._room.notify_all()
 
 
@@ -324,14 +382,17 @@ def _load(modules):
 
 def process_pool(workers, modules=()):
     batch = _BATCH.get()
-    if batch is None:
+    if batch is None and workers is not None:
         return MeasuredPool(workers), False
-    if 'pool' not in batch:
+    if batch is None or 'pool' not in batch:
         # Spawn grows on demand.
         limit = available_workers()
         if PROCESS_LIMIT is not None:
             limit = min(limit, PROCESS_LIMIT)
-        batch['pool'] = MeasuredPool(limit, modules)
+        pool = MeasuredPool(limit, modules)
+        if batch is None:
+            return pool, False
+        batch['pool'] = pool
     return batch['pool'], True
 
 

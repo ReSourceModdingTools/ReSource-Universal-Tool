@@ -1390,6 +1390,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     )
     if cache is not None:
         (run / 'dependency-deduplication.json').write_text(json.dumps(cache.summary(), indent=2) + '\n')
+        rut_scratch.remove(cache.workspace)  # what was found in it is in the shared folder now
     model_results = {}
     prepared = scan(
         [shared], target, dependencies, emit, cancel, evidence=evidence, options=options, model_results=model_results
@@ -1434,6 +1435,24 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         elif row.get('missing_dependencies'):
             row['status'] = 'Missing dependencies'
     return prepared
+
+
+def leave_for_merge(run, active):
+    """Delete what a finished run made on the way. The merge and what changes the project before it use the project itself
+    and the source models, and another run can take the animations of a converted model."""
+    from resource_model.companions import companion_files
+
+    run, sources = Path(run), Path(run) / 'source_inputs'
+    made = [*(run / f'job_{index:04d}' for index, row in enumerate(active) if row['action'] != 'Convert model'),
+            *(run / name for name in ('source_cache', 'target_cache', 'camo-source-assets')), *run.glob('export_*')]
+    for folder in made:
+        if folder.is_dir():
+            rut_scratch.remove(folder)
+    files = [path for path in sources.rglob('*') if path.is_file()]
+    models = {path for model in files if model.suffix.lower() == '.mdl' for path in (model, *companion_files(model))}
+    for path in files:
+        if path not in models and path.parent.name != '.port-reports':
+            rut_scratch.delete(path)
 
 
 def stage_native(rows, destination, package_name, emit, warnings=None, allow_external=False):
@@ -1608,6 +1627,10 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
         'streamFileOptional': f'paks/Win64/{name}.opt.starpak',
         'files': sorted(deduplicated, key=lambda e: manifest_core.ORDER.get(e['_type'], 999)),
     }
+    if decals := [row for data, _ in prepared for row in data.get('decals', ())]:
+        import runtime_skins
+
+        runtime_skins.link_decals(result, decals)
     path = destination / 'build.json'
     path.write_text(json.dumps(result, indent=2), encoding='utf-8')
     if camo_lists:
@@ -2755,7 +2778,13 @@ def run_port(rows, options, emit=None, cancel=None):
         import model_states
         import runtime_skins
 
-        runtime_skins.link_decals(data, [row for linked in report.get('material_links', ()) for row in linked.get('decals', ())])
+        decals = [row for linked in report.get('material_links', ()) for row in linked.get('decals', ())]
+        if decals and options.get('merged_later'):
+            # Another project of the merge can hold the same material with no model that wears it as a decal.
+            data['decals'] = decals
+            manifest.write_text(json.dumps(data, indent=2), encoding='utf-8')
+        else:
+            runtime_skins.link_decals(data, decals)
         report['weak_spot_models'] = model_states.add(run, manifest, data)
         report['camos'] = port_camos.convert_graph(
             manifest,
@@ -2888,6 +2917,11 @@ def run_port(rows, options, emit=None, cancel=None):
         scope.close()
         log.close()
         (run / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        if options.get('merged_later') and report.get('status') == 'complete':
+            try:
+                leave_for_merge(run, active)
+            except OSError as error:  # another program reads a file: the folder goes with the work folder of the merge
+                rut_job_log.warn(f'Working files of {run} could not be deleted yet: {error}')
         try:
             universal_cleanup.finish(retention, report.get('status') == 'complete')
         except (OSError, universal_cleanup.sqlite3.Error):

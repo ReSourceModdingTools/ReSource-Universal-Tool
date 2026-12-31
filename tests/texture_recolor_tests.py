@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import tracemalloc
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'foundation/scripts'))
@@ -102,6 +103,54 @@ class Recolor(unittest.TestCase):
         self.assertAlmostEqual(paint.levels[len(paint.levels) // 2], light)
         self.assertEqual(paint.levels, sorted(paint.levels))
         self.assertEqual(paint.tone(light), (a, b))
+
+    def test_areas_name_every_part_that_covers_a_texel(self):
+        width, height = 80, 4
+        parts = [{'boxes': [[n, n % 3, 80 - n, 2]]} for n in range(70)]  # more parts than a machine number has bits
+        label = array('I', bytes(4 * width * height))
+        combined, sets = tool._areas(parts, label, width, height)
+        masks = [tool.area_mask(p, label, width, height) for p in parts]
+        self.assertEqual([sets[v] for v in combined], [sum(1 << b for b, m in enumerate(masks) if m[i]) for i in range(width * height)])
+        self.assertEqual(sets[0], 0)
+
+    def test_blur_is_the_mean_of_the_box(self):
+        width, height = 9, 7
+        pixels = array('I', ((x * 37 + y * 91) * 7919 & 0xFFFFFF for y in range(height) for x in range(width)))
+        got = tool.blurred(pixels, width, height, 1)
+        for y in range(height):
+            for x in range(width):
+                box = [pixels[v * width + u] for v in range(max(0, y - 1), min(height, y + 2)) for u in range(max(0, x - 1), min(width, x + 2))]
+                for a, b in zip(tool._split(got[y * width + x]), [sum(tool._split(p)[c] for p in box) / len(box) for c in range(3)]):
+                    self.assertLessEqual(abs(a - b), 1)
+
+    def test_a_recolor_holds_numbers_and_not_objects_for_its_texels(self):
+        size = 256
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'in'
+            (root / 'materials').mkdir(parents=True)
+            (root / 'materials/coat.vmt').write_text('"a"\n{\n"$basetexture" "coat_col"\n"$reflectiontint" "coat_spc"\n}\n', encoding='utf-8', newline='\n')
+            shape = type('Shape', (), {'width': size, 'height': size})
+            for name, tint in (('coat_col', 90), ('coat_spc', 30)):
+                pixels = array('I', (tool._pack((tint + x % 16, 60 + y % 16, 40), 255) for y in range(size) for x in range(size)))
+                tool.write_picture(shape, pixels, pixels, root / 'texture' / (name + '.png'))
+            rules = {
+                'materials': {'coat': {'parts': [{'part': 'cloth', 'boxes': [[0, 0, size, size // 2]]}]}},
+                'swatches': {},
+                'variants': {'blue': {'palette': {'cloth': {'color': [30, 50, 120], 'shine': [40, 40, 60]}}}},
+            }
+            tool.recolor_material(root, rules, 'blue', 'coat', [], Path(folder) / 'warm', '_blue')
+            tracemalloc.start()
+            try:
+                row = tool.recolor_material(root, rules, 'blue', 'coat', [], Path(folder) / 'out', '_blue')
+                most = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            self.assertEqual([f['slot'] for f in row['files']], ['0', '3'])
+            back = tool.Picture(Path(folder) / 'out' / row['files'][0]['file']).pixels()
+            before = tool.Picture(root / 'texture/coat_col.png').pixels()
+            self.assertNotEqual(back[0], before[0])
+            self.assertEqual(back[size * size // 2 :], before[size * size // 2 :])
+        self.assertLess(most / size**2, 60)  # bytes for each texel; 1 list of numbers alone takes 32
 
 
 if __name__ == '__main__':

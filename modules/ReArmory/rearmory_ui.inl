@@ -1078,6 +1078,20 @@ void finish(Ui &u, State &s, Job &j, J &d)
             u.hasInstall = u.hasReplace = u.installConfirm = false;
             u.noticeOk = "Installed to the game";
         }
+        else if (const V *question = member(d, "question"))
+        {
+            auto a = install_args(u, s);
+            if (u.hasReplace)
+                a.push_back("--replace");
+            std::vector<std::string> answer;
+            if (!skit::ask_other_mods(s, *question, L"ReArmory", answer))
+            {
+                u.notice = "Nothing was installed";
+                break;
+            }
+            a.insert(a.end(), answer.begin(), answer.end());
+            start(u, s, Kind::Install, "Install", std::move(a));
+        }
         else
         {
             u.install.Swap(d);

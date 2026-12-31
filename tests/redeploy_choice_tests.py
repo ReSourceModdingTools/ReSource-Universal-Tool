@@ -103,6 +103,48 @@ class Choices(unittest.TestCase):
             redeploy.remove(self.game, 'A')
         remove.assert_called_once_with(self.game.resolve(), 'own')
 
+    def test_an_update_keeps_the_paks_whose_models_it_does_not_have(self):
+        paks = {}  # pak name: (streams, assets)
+
+        def add(name, *assets, streams=()):
+            paks[name] = (streams, [{'type': kind, 'guid': guid, 'name': title, 'dependencies': list(needs)} for kind, guid, title, *needs in assets])
+
+        def files(*names):
+            streams = [s for n in names for s in paks[n][0]]
+            return {'paks/Win64/preload.rson': 'Paks:\n[\n' + ''.join(f'\t"{n}"\n' for n in names) + ']\n',
+                    **{f'paks/Win64/{n}': n for n in (*names, *streams)}}
+
+        add('own.rpak', ('mdl_', '0x1', 'old_a'), ('matl', '0x2', 'm'), streams=['own.starpak'])
+        add('shared.rpak', ('mdl_', '0x3', 'old_b'), ('matl', '0x4', 'both'))
+        add('needs.rpak', ('mdl_', '0x5', 'old_c', '0x6'))
+        add('materials.rpak', ('matl', '0x6', 'goes'))
+        add('new.rpak', ('mdl_', '0x7', 'new_a'), ('matl', '0x4', 'both'))
+        self.mod('A', files('own.rpak', 'shared.rpak', 'needs.rpak', 'materials.rpak'))
+        source = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'A'
+        for name, data in {'mod.vdf': VDF.format('A', 'Test.A'), **files('new.rpak')}.items():
+            (source / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / name).write_text(data)
+        info = lambda path: {'streams_known': True, 'streams': [{'ref': 'paks/Win64/' + s} for s in paks[Path(path).name][0]], 'decompressed_bytes': 1}
+        listed = lambda host, packages, *_: [{**row, 'package': str(Path(p).resolve())} for p in packages for row in paks[Path(p).name][1]]
+        import package_listings
+
+        self.enterContext(mock.patch.object(redeploy, 'rpak_info', info))
+        self.enterContext(mock.patch.object(redeploy, 'models_past_memory', lambda path: ()))
+        self.enterContext(mock.patch.object(package_listings, 'listed', listed))
+        before, folder = self.files(), self.game / 'mods/A/paks/Win64'
+        for _ in range(2):  # The second time the installed mod is the updated one.
+            plan = redeploy.install_plan(self.game, source, replace=True)
+            notes = {c['kind']: c['message'] for c in plan['collisions']}
+            self.assertIn('own.rpak', notes['kept_models'])
+            if _ == 0:
+                self.assertEqual(notes['lost_models'].split(': ')[1], 'old_b, old_c')
+                with mock.patch.object(redeploy, 'check_images'), mock.patch.object(redeploy, 'check_effect_names'):
+                    out = redeploy.install(self.game, source, replace=True)
+            self.assertEqual({p.name for p in folder.iterdir()}, {'own.rpak', 'own.starpak', 'new.rpak', 'preload.rson'})
+            self.assertEqual(redeploy._rson_arrays(folder / 'preload.rson')['Paks'], ['own.rpak', 'new.rpak'])
+        redeploy.rollback(self.game, out['transaction'])
+        self.assertEqual(self.files(), before)
+
 
 if __name__ == '__main__':
     unittest.main()

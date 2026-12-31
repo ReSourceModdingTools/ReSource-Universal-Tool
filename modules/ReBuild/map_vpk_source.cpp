@@ -373,7 +373,9 @@ std::vector<fs::path> chosen_source_folders()
 {
     std::vector<fs::path> folders;
     const auto j = read_settings();
-    if (const auto games = j.IsObject() ? j.FindMember("sourceGames") : j.MemberEnd(); j.IsObject() && games != j.MemberEnd() && games->value.IsObject())
+    if (!j.IsObject())
+        return folders;
+    if (const auto games = j.FindMember("sourceGames"); games != j.MemberEnd() && games->value.IsObject())
         for (auto game = games->value.MemberBegin(); game != games->value.MemberEnd(); ++game)
             if (game->value.IsArray())
                 for (const auto &folder : game->value.GetArray())

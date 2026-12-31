@@ -347,7 +347,7 @@ if ($SelfTest) {
     if ($LASTEXITCODE -ne 0) { throw 'A ReIgnite operator has no group or friendly name data that fits the format.' }
     & python -B (Join-Path $PSScriptRoot 'tests/package_edit_tests.py') (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Changing a finished package failed its test.' }
-    & python -B (Join-Path $PSScriptRoot 'tests/package_save_tests.py') $OutputExe (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')
+    & python -B (Join-Path $PSScriptRoot 'tests/package_save_tests.py') (Join-Path $buildDirectory $OutputName) (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Saving a changed package failed its test.' }
     $studioReceipt = Join-Path $buildDirectory 'remdl-gui-self-test.txt'
     $studio = Start-Process (Join-Path $projectDirectory 'modules/ReMDL/studio/bin/remdl-gui.exe') -ArgumentList '--self-test', "`"$studioReceipt`"" -Wait -PassThru

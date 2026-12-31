@@ -56,13 +56,13 @@ class Packaged(unittest.TestCase):
         row = self.marked('some.rpak', rpak=[('matl', 'material/unit/paint_sknp.rpak', '0x12')])
         self.assertEqual(row['missing_dependencies'], [WALL])
         self.assertEqual(row['packaged_dependencies'], [{'name': 'materials/unit/paint.vmt', 'package': 'some.rpak'}])
-        self.assertEqual(row['note'], f'Model. 1 file comes from the source packages. Missing references: {WALL}')
+        self.assertEqual(row['note'], f'Model. 1 file comes from some.rpak. Missing references: {WALL}')
 
     def test_files_of_a_vpk_are_not_missing(self):
         names = [('vmt', 'materials/unit/paint.vmt', ''), ('vtf', 'materials/unit/wall.vtf', '')]
         row = self.marked('some.vpk', vpk=names)
         self.assertEqual(row['missing_dependencies'], [])
-        self.assertEqual(row['note'], 'Model. 2 files come from the source packages.')
+        self.assertEqual(row['note'], 'Model. 2 files come from some.vpk.')
 
     def test_what_no_package_holds_stays_missing(self):
         row = self.marked('some.rpak', 'some.vpk', rpak=[('matl', 'material/unit/other_sknp.rpak', '0x12')])

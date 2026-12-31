@@ -9,8 +9,8 @@ from port_vmt_visual_math import OPERATORS, references
 CONTRACT = "sknp-camera-monitor-v1"
 COOKIE = "RCT1"
 WARNING = (
-    "The camera monitor needs its resolved render-target SRV and valid draw marker. "
-    "The generated draw discards pixels if the render target is unavailable."
+    "This screen shows the picture of a camera in the running game. "
+    "It is not drawn while the game has no picture for it."
 )
 EDITOR_FIELDS = {"%tooltexture", "$mappingwidth", "$mappingheight"}
 DEAD_FIELDS = {

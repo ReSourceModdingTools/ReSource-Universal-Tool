@@ -143,6 +143,22 @@ def stock_effects(tools, game):
     return {(row['name'] or '').replace('\\', '/').casefold().removeprefix('effect/').removesuffix('.rpak') for row in rows if row['type'] == 'efct'}
 
 
+def native_materials(names, work, name, *, tools, source, profile, game):
+    """A pak with these materials of the source game's own packages, converted for the target game."""
+    units = []
+    for asset in sorted(set(names)):
+        packages = next(iter(source.holders({tf2port.name_guid(asset)}).values()), [])
+        if not packages:
+            raise ValueError(f'{asset} is not in this {source.data["label"]} install')
+        units.append({'type': 'matl', 'name': asset, 'source': asset, 'archive': source.rel(packages[0]), 'sha256': None, 'materials': [asset]})
+    Path(work).mkdir(parents=True, exist_ok=True)
+    port = tf2port.Port(tools, source, profile, tf2port.templates(profile, game, ()), work)
+    pak, _, blocked = port.port(units, name)
+    if blocked or not pak:
+        raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or 'No material could be converted')
+    return pak
+
+
 def effect_materials(routes, files, work, *, name, tools, source, profile, game):
     """({source route: (name, [asset route])}, paks). routes: {source route: the forms (ptcu, ptcs) in which effects draw it}.
 
@@ -171,18 +187,7 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
         return Path(result['rpak'])
 
     def convert_native():
-        units = []
-        for asset in sorted(set(native.values())):
-            packages = next(iter(source.holders({tf2port.name_guid(asset)}).values()), [])
-            if not packages:
-                raise ValueError(f'{asset} is not in this {source.data["label"]} install')
-            units.append({'type': 'matl', 'name': asset, 'source': asset, 'archive': source.rel(packages[0]), 'sha256': None, 'materials': [asset]})
-        (work / 'native').mkdir(parents=True, exist_ok=True)
-        port = tf2port.Port(tools, source, profile, tf2port.templates(profile, game, ()), work / 'native')
-        pak, _, blocked = port.port(units, name + '_decals')
-        if blocked or not pak:
-            raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or 'No decal could be converted')
-        return pak
+        return native_materials(native.values(), work / 'native', name + '_decals', tools=tools, source=source, profile=profile, game=game)
 
     paks = list(tf2port.side_by_side(lambda job: job(), [job for job, rows in ((convert_placed, placed), (convert_native, native)) if rows]))
     wanted.update({r: n.removeprefix('material/').removesuffix('.rpak').replace('\\', '/') for r, n in native.items()})

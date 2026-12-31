@@ -335,8 +335,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             return row
         if ext == '.vmt':
             import port_materials
-            profile = port_materials.inspect_material(
+            profile = port_materials.inspect_material_use(
                 path,
+                owned=bool(options.get('vmt_owned') or options.get('vmt_draw_family')),
                 source_root=root or infer_root(path),
                 policy=options.get('material_policy', 'compatible'),
                 draw_family=options.get('vmt_draw_family'),
@@ -371,7 +372,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
                     if not options.get('target_packages'):
                         row.update(
                             status='Needs dependency',
-                            note=row['note'] + ' Select the S3 common_early.rpak VGUI template.',
+                            _ready_note=row['note'],
+                            note=row['note'] + ' It is made from a panel material of Season 3. Set the Season 3 game folder, or add its '
+                                'common_early.rpak to the target packages.',
                         )
                     return row
                 if profile['profile'] == 'opaque-rigid-two-layer':
@@ -437,6 +440,7 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
                     action='Convert hologram',
                     status='Ready',
                     note=' '.join(profile.get('notes', [])),
+                    _vmt_draw_family=profile.get('draw_family') or 'sknp',
                 )
                 if profile.get('profile') in BASIC_MODEL_PROFILES:
                     row['source_version'] = 'Basic / model surface'
@@ -875,8 +879,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             families, colors = model_material_families[key], model_material_colors[key]
             family = next(iter(families)) if len(families) == 1 and families <= {'rgdp', 'rgdc', 'sknp'} else None
             color_stream = next(iter(colors)) if len(colors) == 1 else None
-            if (family, color_stream) != (own.get('vmt_draw_family'), own.get('vmt_vertex_color_stream')):
-                return [{**own, 'vmt_draw_family': family, 'vmt_vertex_color_stream': color_stream}]
+            if not own.get('vmt_owned') or (family, color_stream) != (own.get('vmt_draw_family'), own.get('vmt_vertex_color_stream')):
+                return [{**own, 'vmt_owned': True, 'vmt_draw_family': family, 'vmt_vertex_color_stream': color_stream}]
         elif ext == '.json' and len(model_material_families[key]) == 1:
             (family,) = model_material_families[key]
             if family in ('rgdc', 'sknp'):
@@ -969,6 +973,9 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
                 item['note'] += ' Missing references: ' + ', '.join(missing)
     from port_dependencies import classify_material_shader_context
     rows = classify_material_shader_context(rows, evidence=evidence)
+    if (options or {}).get('material_policy', 'compatible') == 'compatible' and not (options or {}).get('source_materials_only'):
+        from weapons.material_twins import use_game_materials
+        use_game_materials(rows)
     event(emit, f'Inspected {len(rows)} files. Review the queue before starting.')
     return rows
 
@@ -1745,6 +1752,7 @@ def _convert_material_row(index, row, job, options):
             source,
             row['_root'],
             options.get('material_policy', 'compatible'),
+            draw_family=row.get('_vmt_draw_family'),
             runtime_proxy_contract=row.get('_runtime_proxy_contract'),
         )
         if profile.get('profile') in BASIC_MODEL_PROFILES:
@@ -1768,6 +1776,7 @@ def _convert_material_row(index, row, job, options):
                 policy=options.get('material_policy', 'compatible'),
                 emit=emit,
                 cancel=cancel,
+                draw_family=row.get('_vmt_draw_family') or 'sknp',
                 runtime_proxy_contract=row.get('_runtime_proxy_contract'),
             )
             if port_materials.APPROXIMATION not in report['warnings']:
@@ -1775,17 +1784,23 @@ def _convert_material_row(index, row, job, options):
         append_material_receipt_warnings(report, job / 'material-conversion.json')
     elif row['action'] == 'Use target equivalent':
         import port_materials
-        original = json.loads(source.read_text(encoding='utf-8-sig'))
+        original = row.get('_target_name') or json.loads(source.read_text(encoding='utf-8-sig'))['name']
         template = row['_resolved_target']
-        port_materials.stage_target_material(template, job, f'port_material_{index}', emit=emit, cancel=cancel)
-        selected_route = (
-            Path(template['material_json']).relative_to(template['assets_root']).with_suffix('.rpak').as_posix()
+        port_materials.stage_target_material(
+            template, job, f'port_material_{index}', rename=row.get('_target_rename'), emit=emit, cancel=cancel
         )
-        report['warnings'].append(
-            'Used the explicitly selected target packages’ equivalent material for '
-            + original['name']
-            + '; original material appearance may differ.'
-        )
+        selected = Path(template['material_json']).relative_to(template['assets_root'])
+        if renamed := row.get('_target_rename'):
+            selected = port_materials.renamed_material(selected, renamed)
+        selected_route = selected.with_suffix('.rpak').as_posix()
+        if row.get('_source_material'):
+            body = json.loads((job / 'assets' / selected).read_text(encoding='utf-8-sig'))
+            if tuple(row['_source_size']) != (body['width'], body['height']):
+                raise ValueError(f'{source.name} shows only a part of {row["_source_material"]}. Only a whole image can be converted.')
+        else:
+            report['warnings'].append(
+                f'{original}: the Season 3 version of this material is used, which can look different.'
+            )
     elif row.get('_vmt_profile') == 'rgdu-projected-impact':
         from port_vmt_projected import convert_projected
         convert_projected(source, job, f'port_material_{index}', relative, Path(row['_root']), cancel=cancel)
@@ -2437,6 +2452,9 @@ def run_port(rows, options, emit=None, cancel=None):
         for alias in preflight.get('duplicate_rows', []):
             if alias.get('from_id'):
                 emit({'kind': 'asset', 'id': alias['from_id'], 'status': 'Shared'})
+        if any(row.get('_source_material') for row in active):
+            from weapons.material_twins import convert_source_materials
+            convert_source_materials(active, run / 'source_materials')
         # Resolve required target templates before any model/material converter.
         target_failures = []
         import port_materials
@@ -2446,6 +2464,9 @@ def run_port(rows, options, emit=None, cancel=None):
                 if row.get('_vmt_profile') == 'rgdu-vgui-two-layer':
                     requests.append((row, 'rgdu', row['_vgui_template'], None))
                 elif row['action'] == 'Use target equivalent':
+                    if row.get('_target_name'):
+                        requests.append((row, row['_target_family'], row['_target_name'], None))
+                        continue
                     original = json.loads(Path(row['path']).read_text(encoding='utf-8-sig'))
                     family = row.get('_owner_family')
                     if not family:
@@ -2463,8 +2484,13 @@ def run_port(rows, options, emit=None, cancel=None):
                     )
                 )
         if requests:
+            packages = {*options.get('target_packages', [])}
+            if held := {row['_target_guid']: row['_target_package'] for row, *_ in requests if row.get('_target_package')}:
+                from weapons.material_twins import installed
+
+                packages.update(installed().with_dependencies(sorted({*held.values()}), held))
             parameters = (
-                options.get('target_packages', []),
+                sorted(packages),
                 dependencies.get('rsx'),
                 run / 'target_cache',
                 emit,

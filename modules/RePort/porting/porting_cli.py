@@ -901,9 +901,13 @@ def execute(args, emit, cancel):
     inputs, request, target = inputs_and_target(args)
     options = selection_options(args)
     rows = inspect_selection(inputs, request, target, deps, emit, cancel, options)
+    import port_resolution
+    port_resolution.mark_packaged_dependencies(rows, options.get('source_packages', []), deps['rsx'], emit, cancel)
+    if installed := port_resolution.installed_source_packages(rows):
+        # What the chosen files and packages lack is taken from the game that they come from.
+        options['source_packages'] = list(dict.fromkeys([*options.get('source_packages', []), *installed]))
+        port_resolution.mark_packaged_dependencies(rows, options['source_packages'], deps['rsx'], emit, cancel)
     if args.command in {'inspect', 'plan'}:
-        import port_resolution
-        port_resolution.mark_packaged_dependencies(rows, options.get('source_packages', []), deps['rsx'], emit, cancel)
         for row in rows:
             if str(row.get('status', '')).lower() != 'ready':
                 missing = ', '.join(map(str, row.get('missing_dependencies') or []))

@@ -49,9 +49,8 @@ TEXTURE_KEYS = {
     '$flowmap',
 }
 APPROXIMATION = (
-    'Generated VMT proxy shader: AnimatedTexture and TextureScroll use source parameters and original textures. '
-    'UniformNoise uses deterministic temporal GPU noise instead of the original per-bind random stream; '
-    'the S3 layer rendering remains a compatible approximation.'
+    'A new shader is made for this material. AnimatedTexture and TextureScroll use the values and the textures of the source. '
+    'UniformNoise flickers with a fixed random pattern, not with the same random numbers as in the source game.'
 )
 
 
@@ -231,6 +230,87 @@ def inspect_material(
     return result
 
 
+# What a material can be made for, as the window says it.
+USES = {
+    'sknp': 'models with a skeleton',
+    'rgdp': 'models without a skeleton',
+    'rgdc': 'models without a skeleton that have full vertex colors',
+    'rgdu': 'flat panels and marks',
+}
+
+
+def _live_inputs(parsed):
+    """The runtime inputs that this material's own proxies and textures ask for, in the order to try them."""
+    from port_vmt_bound_proxies import PROXY_NAMES
+    from port_vmt_camera_monitor import CONTRACT as CAMERA, uses_camera_target
+    from port_vmt_damage_arrow import CONTRACT as DAMAGE_ARROW, is_damage_arrow
+    from port_vmt_projected import CONTRACT as PROJECTED, is_projected_candidate
+    from port_vmt_vgui import SCRIPT_UV_CONTRACT
+
+    names = {proxy['name'].casefold() for proxy in parsed['proxies']}
+    found = [CAMERA] if uses_camera_target(parsed) else []
+    found += [DAMAGE_ARROW] if is_damage_arrow(parsed) else []
+    found += [PROJECTED] if is_projected_candidate(parsed) else []
+    found += [SCRIPT_UV_CONTRACT] if 'scriptmodify' in names else []
+    return found + [contract for contract, inputs in PROXY_NAMES.items() if inputs & names]
+
+
+def subrect(path):
+    """(material, x, y, width, height) that a Subrect cuts out of another material, or None for all other materials."""
+    try:
+        parsed = parse_vmt(Path(path).read_text(encoding='utf-8-sig'))
+        if parsed['shader'] != 'subrect':
+            return None
+        values = parsed['values']
+        place = [int(float(n)) for key in ('$pos', '$size') for n in values[key].split()]
+        return (re.sub(r'[\\/]+', '/', values['$material']).casefold(), *place) if len(place) == 4 else None
+    except (OSError, KeyError, ValueError, UnicodeError):
+        return None
+
+
+def inspect_material_use(path, source_root=None, policy='compatible', *, owned=True, **context):
+    """inspect_material() for a port that does not say what draws the material or which live inputs it has.
+
+    The material is tried as given first. Without an owner (owned=False) it is then tried for each kind of geometry that a
+    converter writes, and last with the live inputs that it names itself.
+    """
+    result = inspect_material(path, source_root, policy, **context)
+    if result['supported'] or policy != 'compatible' or context.get('runtime_proxy_contract') or 'parsed' not in result:
+        return result
+    given = context.get('draw_family')
+    families = [given]
+    if not owned:
+        families = list(USES)
+        parts = [part.casefold() for part in Path(path).parts]
+        if 'materials' in parts and 'vgui' in parts[parts.index('materials') + 1:][:1]:
+            families.sort(key='rgdu'.__ne__)  # The game looks up the materials of its panels below materials/vgui.
+    live = _live_inputs(result['parsed'])
+    for family in families:
+        for contract in (None, *live) if family == 'rgdu' else (None,):
+            if (family, contract) == (given, None):
+                continue
+            found = inspect_material(path, source_root, policy, **{**context, 'draw_family': family, 'runtime_proxy_contract': contract})
+            if found['supported']:
+                return _for_use(found, family, owned)
+    for contract in live:
+        found = inspect_material(path, source_root, policy, **{**context, 'runtime_proxy_contract': contract})
+        if found['supported']:
+            return _for_use(found, given, owned)
+    return result
+
+
+def _for_use(found, family, owned):
+    found['draw_family'] = found.get('draw_family') or family or 'sknp'
+    notes = []
+    if not owned:
+        notes.append(f'No added file uses this material, so it is made for {USES[found["draw_family"]]}. '
+                     'For another use, add the model that uses it.')
+    if found.get('runtime_proxy_contract'):
+        notes.append('Some of its values come from the running game. It is drawn only while they are sent to it.')
+    found['notes'] = [*notes, *found['notes']]
+    return found
+
+
 def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime_proxy_contract):
     result = {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': [], 'parsed': parsed}
     try:
@@ -254,7 +334,7 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
         if uses_camera_target(parsed):
             _check(
                 runtime_proxy_contract == CONTRACT and draw_family in {None, 'sknp'},
-                'Camera monitor requires an SKNP draw and --runtime-proxy-contract sknp-camera-monitor-v1.',
+                'This screen shows a live camera image, which only a model with a skeleton can have here.',
             )
             _check(policy == 'compatible', 'Strict material policy requires exact native camera rendering.')
             parameters = inspect_camera_monitor(parsed)
@@ -272,7 +352,7 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
             from port_vmt_projected import COMPOSITION_NOTE, PROFILE, WARNING, inspect_projected, is_projected_candidate
 
             if is_projected_candidate(parsed):
-                _check(draw_family in {None, 'rgdu'}, 'The projected impact contract requires RGDU.')
+                _check(draw_family in {None, 'rgdu'}, 'An impact mark is projected onto surfaces and cannot be the material of a model.')
                 _check(policy == 'compatible', 'Strict material policy requires original projected pixel equivalence.')
                 parameters = inspect_projected(parsed)
                 result.update(
@@ -290,9 +370,9 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
         if is_damage_arrow(parsed):
             _check(
                 runtime_proxy_contract == damage_arrow_contract,
-                'Damage arrow callbacks require --runtime-proxy-contract sknp-damage-arrow-v1.',
+                'The color and opacity of this material come from the running game.',
             )
-            _check(draw_family in {None, 'sknp'}, 'Damage arrow animations require SKNP.')
+            _check(draw_family in {None, 'sknp'}, 'The damage arrow is converted only for a model with a skeleton.')
             _check(policy == 'compatible', 'Strict material policy requires native damage arrow pixel behavior.')
             parameters, binding = inspect_damage_arrow(parsed)
             result.update(
@@ -313,9 +393,9 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
             from dataclasses import asdict
 
             _check(runtime_proxy_contract in PROXY_NAMES, 'Unknown runtime proxy contract.')
-            _check(draw_family in {None, 'sknp'}, 'The runtime proxy contract requires SKNP.')
+            _check(draw_family in {None, 'sknp'}, 'Values from the running game reach only a model with a skeleton.')
             _check(policy == 'compatible', 'Strict material policy requires the native source pixel behavior.')
-            _check(recipe_matches('bound-proxies', parsed), 'The runtime proxy contract requires UnlitTwoTexture.')
+            _check(recipe_matches('bound-proxies', parsed), 'Values from the running game reach only an UnlitTwoTexture material.')
             parameters, binding = inspect_bound_proxies(parsed, runtime_proxy_contract)
             profile = (
                 'skinned-mesh-decal-proxy' if parameters.get('bound_lstar_heat') else 'generated-vmt-proxy-hologram'
@@ -812,6 +892,10 @@ def _report_by_guid(path, size, modified):
     return {int(str(row['guid']), 0): row for row in report['materials']}
 
 
+# What a Season 3 material can use, with the asset version of the game. txan holds the frames of an animated texture.
+NATIVE_GRAPH_VERSIONS = {'matl': 15, 'txtr': 8, 'shds': 11, 'shdr': 12, 'txan': 1}
+
+
 def _copy_native_graph(target_template, assets, exclude=(), cancel=None):
     """Copy proven native assets and retain GUID identity in exported JSON refs."""
     import port_packages
@@ -861,11 +945,9 @@ def _copy_native_graph(target_template, assets, exclude=(), cancel=None):
         guid = int(str(metadata['guid']), 0)
         if guid in exclude:
             continue
-        _check(metadata['type'] in {'matl', 'txtr', 'shds', 'shdr'}, 'Unexpected native template dependency type.')
-        _check(
-            metadata['version'] == {'matl': 15, 'txtr': 8, 'shds': 11, 'shdr': 12}[metadata['type']],
-            'A native template dependency is not a matching S3 asset version.',
-        )
+        wanted = NATIVE_GRAPH_VERSIONS.get(metadata['type'])
+        _check(wanted is not None, f"The material uses an asset of the type {metadata['type']}, which has no place in a material.")
+        _check(metadata['version'] == wanted, 'A native template dependency is not a matching S3 asset version.')
         target = assets / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(file, target)
@@ -926,8 +1008,8 @@ def _write_build(destination, package_name, entries):
 
 
 @rut_job_log.tracked('material')
-def stage_target_material(target_template, destination, package_name, *, emit=None, cancel=None):
-    """Explicit compatible-policy target equivalent, with all exported deps."""
+def stage_target_material(target_template, destination, package_name, *, rename=None, emit=None, cancel=None):
+    """Explicit compatible-policy target equivalent, with all exported deps. rename: the name it gets instead of its own."""
     destination = Path(destination).resolve()
     _check(not destination.exists(), 'Choose a fresh native material output directory.')
     (destination / 'assets').mkdir(parents=True)
@@ -944,7 +1026,30 @@ def stage_target_material(target_template, destination, package_name, *, emit=No
     (destination / 'material-conversion.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
     if emit:
         emit({'kind': 'log', 'message': receipt['warning'], 'verbose': False})
+    if rename:
+        _rename_material(destination / 'assets', entries, template.relative_to(target_template['assets_root']), rename)
     return _write_build(destination, package_name, entries)
+
+
+def renamed_material(old, name):
+    """The file of a staged material under another name. The shader family stays the end of its file name."""
+    return Path('material', name + old.stem[old.stem.rindex('_'):] + old.suffix)
+
+
+def _rename_material(assets, entries, old, name):
+    """Give a staged material another name. Its GUID follows from the name."""
+    new = renamed_material(old, name)
+    (assets / new).parent.mkdir(parents=True, exist_ok=True)
+    body = json.loads((assets / old).read_text(encoding='utf-8-sig'))
+    (assets / old).unlink()
+    (assets / new).write_text(json.dumps({**body, 'name': name}, indent=2) + '\n', encoding='utf-8', newline='\n')
+    if (assets / old.with_suffix('.uber')).is_file():
+        (assets / old.with_suffix('.uber')).replace(assets / new.with_suffix('.uber'))
+    route = old.with_suffix('.rpak').as_posix()
+    for entry in entries:
+        if entry['_path'] == route:
+            entry.pop('$guid')
+            entry['_path'] = new.with_suffix('.rpak').as_posix()
 
 
 def _export_root(material):

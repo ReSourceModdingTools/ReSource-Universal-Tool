@@ -24,16 +24,16 @@ from vmt_recipe_registry import matches as recipe_matches
 HERE = Path(__file__).resolve().parent
 SHADERS = HERE / 'shader_tool' / 'converter-prototype'
 NOISE_WARNING = (
-    'UniformNoise is evaluated as deterministic temporal GPU noise at 60 Hz; '
-    'the source engine per-bind random-number sequence is not reproduced.'
+    'UniformNoise flickers with a fixed random pattern at 60 Hz, '
+    'not with the same random numbers as in the source game.'
 )
 GAUSSIAN_WARNING = (
-    'GaussianNoise uses deterministic 60 Hz Box-Muller sampling. '
-    'The source engine per-bind random-number sequence is not reproduced.'
+    'GaussianNoise flickers with a fixed random pattern at 60 Hz, '
+    'not with the same random numbers as in the source game.'
 )
 COMPOSITION_WARNING = (
-    'AnimatedTexture frame selection and TextureScroll parameters are translated; '
-    'the Respawn screen-square and layer compositing interpretation remains experimental.'
+    'The frames of AnimatedTexture and the speed of TextureScroll are taken over. '
+    'How the layers are mixed on the screen is close to the source game, not measured to be the same.'
 )
 
 
@@ -518,7 +518,7 @@ def inspect_proxies(
                 value = fields.get(field, default)
                 if value.startswith('$'):
                     if value.casefold() in program_variables:
-                        raise ValueError('Runtime-written TextureScroll controls require an explicit input contract.')
+                        raise ValueError('The running game sets the speed of a scrolling texture of this material.')
                     if value.casefold() not in values:
                         raise ValueError('TextureScroll references an undeclared variable: ' + value)
                     value = values[value.casefold()]
@@ -600,12 +600,12 @@ def inspect_proxies(
                 if fields['scriptfuncname'] == 'VMTCallback_HeatSinkGlow':
                     if draw_family != 'rgdp' or runtime_proxy_contract != 'beacon-heat-phase-v1':
                         raise ValueError(
-                            'Beacon heat-sink opacity requires RGDP and --runtime-proxy-contract beacon-heat-phase-v1.'
+                            'The glow of this heat sink comes from the running game, and is converted only for a model without a skeleton.'
                         )
                     visual.set_runtime_writer('$alpha')
                     result['heatsink_phase_input'] = True
                     result['warnings'].append(
-                        'Heat-sink opacity requires the replicated Beacon phase in PS b13. Unbound draws are discarded.'
+                        'The glow of the heat sink follows the Beacon of the running game. It is drawn only while the game sends that value.'
                     )
                     continue
             elif name == 'holosight':

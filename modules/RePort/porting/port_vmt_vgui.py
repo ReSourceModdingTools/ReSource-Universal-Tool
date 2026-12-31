@@ -191,7 +191,7 @@ def _inspect_script_uv(parsed):
 def inspect_vgui(parsed, *, runtime_proxy_contract=None):
     if any(proxy["name"] == "scriptmodify" for proxy in parsed["proxies"]):
         if runtime_proxy_contract != SCRIPT_UV_CONTRACT:
-            raise ValueError("The VGUI ScriptModify input requires the explicit rgdu-script-uv-v1 contract.")
+            raise ValueError("A script of the running game moves the texture of this panel (ScriptModify).")
         return _inspect_script_uv(parsed)
     if parsed["values"].get("$translucent") == "0":
         return _inspect_panel_noise(parsed)
@@ -331,9 +331,9 @@ def convert_vgui(
     transform = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
     state = json.loads(template.read_bytes())
     additive = parsed["values"].get("$additive") == "1"
-    expected_shader = "0xADA3A7FF96EC9700" if additive else "0xF4E091DEB05F05D3"
+    expected_shader = 0xADA3A7FF96EC9700 if additive else 0xF4E091DEB05F05D3
     if (
-        state.get("shaderSet") != expected_shader
+        int(str(state.get("shaderSet", "0x0")), 0) != expected_shader
         or state.get("shaderType") != "rgdu"
         or state.get("depthStencilFlags") != "0x0"
         or any(
@@ -348,7 +348,7 @@ def convert_vgui(
             )
         )
     ):
-        raise ValueError("Expected verified native S3 RGDU VGUI draw state.")
+        raise ValueError(f"The Season 3 material {template.stem} does not have the draw state that a panel needs.")
     constants = template.with_suffix(".uber").read_bytes()
     textures = {}
     sampling = {}
@@ -397,7 +397,7 @@ def convert_vgui(
         "warnings": warnings,
     }
     if isinstance(transform, dict) and transform.get("SCRIPT_UV"):
-        warnings.append("This generated panel requires a resolved script UV packet per draw.")
+        warnings.append("A script of the running game sets how this panel is filled. It is drawn only while the game sends those values.")
         receipt["runtime_input_contract"] = {
             "schema": SCRIPT_UV_CONTRACT,
             "cookie": SCRIPT_UV_COOKIE,

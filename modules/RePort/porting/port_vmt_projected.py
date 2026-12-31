@@ -11,8 +11,8 @@ from port_vmt_visual_math import BASE_SINKS, VisualMath
 CONTRACT = "rgdu-projected-impact-v1"
 PROFILE = "rgdu-projected-impact"
 WARNING = (
-    "Offline projected RGDU shader and texture contract. The projection host "
-    "must supply the scale, lifetime, fade and second pass. Live registration is unverified."
+    "This mark is projected onto a surface. Its size, its lifetime, its fade and its second pass "
+    "come from the decal that uses it. Not checked in the game."
 )
 COMPOSITION_NOTE = "Uses compatible unlit layer multiplication and additive scene blending."
 FLAGS = {

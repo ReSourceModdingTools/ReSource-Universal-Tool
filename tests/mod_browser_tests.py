@@ -230,12 +230,27 @@ class Browse(Case):
         self.assertEqual(1, self.site.count('/icon/A-Good'))
         self.assertEqual(rows[0]['picture'], next(r['picture'] for r in self.good('list')['packages'] if r['name'] == 'Good'))
 
-    def test_changelog(self):
-        self.site.add('A', 'Good', '1.0.0')
-        self.site.files['/api/experimental/package/A/Good/1.0.0/changelog/'] = b'{"markdown": "New"}'
-        self.assertEqual('New', self.good('changelog', 'A-Good')['changelog'])
-        self.site.files['/api/experimental/package/A/Good/1.0.0/changelog/'] = b'{"markdown": null}'
-        self.assertEqual('', self.good('changelog', 'A-Good')['changelog'])
+    def test_every_version_with_its_changelog(self):
+        log = '# Changelog\n## [1.1.0] - 2026-12-01\n### Fixed\n- a sound of 1.0.0\n```\n# no heading\n```\n## v1.0\nFirst\n## Thanks\nAll\n'
+        path = '/api/experimental/package/A/Good/{}/changelog/'
+        for version, text in (('1.0.0', None), ('1.1.0', log), ('1.2.0', log), ('1.3.0', '**1.3.0**\nNew\n\n**1.1.0**\nOld')):
+            self.site.add('A', 'Good', version)
+            self.site.files[path.format(version)] = json.dumps({'markdown': text}).encode()
+        self.site.add('A', 'Good', '1.4.0')
+        self.assertEqual([('1.4.0', '1.4.0', 3), ('1.3.0', '1.3.0', 3), ('1.2.0', '1.2.0', 3), ('1.1.0', '1.1.0', 3), ('1.0.0', '1.0.0', 3)],
+                         [(r['version'], r['created'], r['downloads']) for r in self.good('versions', 'A-Good')['versions']])
+        self.assertTrue(all(r['bytes'] > 100 for r in self.good('versions', 'A-Good')['versions']))
+        self.assertEqual(0, self.site.count('/changelog/'), 'a changelog is loaded when it is opened')
+        for version, changes, text in (('1.0.0', None, None), ('1.1.0', '### Fixed\n- a sound of 1.0.0\n```\n# no heading\n```', log), ('1.2.0', log, log),
+                                       ('1.3.0', 'New', '**1.3.0**\nNew\n\n**1.1.0**\nOld'), ('1.4.0', None, None)):
+            for _ in range(2):
+                answer = self.good('changelog', 'A-Good-' + version)
+                self.assertEqual((version, changes, text), (answer['version'], answer['changes'], answer['text']))
+        self.assertEqual(5, self.site.count('/changelog/'), 'and then kept')
+        self.assertEqual('First', browser._changes(log, '1.0.0'))
+        self.assertIsNone(browser._changes('## 11.1.0\nx', '1.1.0'))
+        self.assertIn('is not on', self.bad('changelog', 'A-Good-9.0.0'))
+        self.assertIn('not in the community', self.bad('versions', 'A-None'))
 
     def test_an_installed_archive_keeps_its_picture(self):
         self.good('install', self.file('Team-Mine-1.0.0.zip', package('Mine', '1.0.0', self.mod('Mod.Mine'))), '--game', self.game)
@@ -291,9 +306,7 @@ class Install(Case):
         self.assertEqual([], [p.name for p in self.game.rglob('*') if p.name in ('manifest.json', 'icon.png', 'README.md')])
         have = {r['package']: r for r in self.good('installed')['packages']}
         self.assertEqual({'Lib-Base': '1.2.0', 'Far-Hidden': '0.1.0', 'Team-Main': '1.0.0'}, {k: r['version'] for k, r in have.items()})
-        downloads = self.site.count('/file/')
-        self.good('install', 'Team-Main')
-        self.assertEqual(downloads, self.site.count('/file/'), 'the kept downloads are used again')
+        self.assertEqual([], list(self.work.rglob('*.zip')), 'the archives are gone after the install')
 
     def test_update_then_undo_in_redeploy(self):
         self.site.add('Team', 'Main', '1.0.0', [*self.mod('Main', '1', 'old.txt'), *self.mod('Extra')])
@@ -327,7 +340,24 @@ class Install(Case):
         self.site.add('Team', 'Main', '1.0.0', self.mod('Main'))
         self.site.files['/file/Team-Main-1.0.0'] = self.site.files['/file/Team-Main-1.0.0'][:-5]
         self.assertIn('not complete', self.bad('install', 'Team-Main'))
+        self.site.fail['/file/Team-Main-1.0.0'] = [(500, b'')]
+        self.assertIn('500', self.bad('install', 'Team-Main'))
         self.assertEqual([], self.folders())
+        self.assertEqual(['packages.json'], [p.name for p in self.work.rglob('*') if p.is_file() and p.parent.name != 'scratch'], 'nothing of it is left')  # scratch: RUT's own list of temporary folders
+
+    def test_an_older_version_can_be_installed(self):
+        for version in ('1.0.0', '1.1.0'):
+            self.site.add('Team', 'Main', version, self.mod('Main', version))
+        self.good('install', 'Team-Main')
+        self.good('install', 'Team-Main-1.0.0')
+        self.assertEqual([('1.0.0', '1.1.0', True)], [(r['version'], r['newest'], r['update']) for r in self.good('installed')['packages']])
+
+    def test_the_steps_the_window_shows(self):
+        self.site.add('Team', 'Main', '1.0.0', self.mod('Main'))
+        steps = []
+        with mock.patch.object(browser.rut_job_log, 'step', lambda text, *more: steps.append(text.split()[0])):
+            self.good('install', 'Team-Main')
+        self.assertEqual(['Downloading', 'Unpacking', 'Installing'], [s for s in dict.fromkeys(steps) if s in ('Downloading', 'Unpacking', 'Installing')])
 
     def test_names_that_are_not_there(self):
         self.assertIn('not in the community', self.bad('install', 'Team-Main'))
@@ -465,6 +495,47 @@ class Publish(Case):
         self.good('install', built['archive'])
         self.assertEqual(['My.Mod'], self.folders())
 
+    def test_a_mod_folder_is_published_and_comes_back_the_same(self):
+        self.made(output=self.root / 'x.zip')
+        mod, held = self.root / 'My.Mod', {}
+        (mod / 'resource-package-Team-Mine.json').unlink()
+        (mod / 'CHANGELOG.md').write_text('## 1.2.0\nNew')
+        self.secrets[browser._secret(browser.load_profile(self.root / 'profile.json'))] = TOKEN
+        self.assertIn('Choose a picture', self.bad('publish', mod, '--team', 'Team'))
+        self.assertTrue(self.good('publish', mod, '--team', 'Team', '--category', 'mods', '--icon', self.root / 'i.png')['published'])
+        self.assertEqual([], list(self.work.glob('publish-*')))
+        sent = self.file('sent.zip', b''.join(self.site.parts[n] for n in sorted(self.site.parts)))
+        with zipfile.ZipFile(sent) as z:
+            held = {name: z.read(name) for name in z.namelist() if '/' not in name}
+        self.assertEqual((b'# My.Mod\n\nAbout My.Mod\n', b'## 1.2.0\nNew'), (held['README.md'], held['CHANGELOG.md'].replace(b'\r', b'')))
+        self.good('install', sent)
+        tree = lambda top: {p.relative_to(top).as_posix(): p.read_bytes() for p in top.rglob('*') if p.is_file()}  # noqa: E731
+        self.assertEqual(tree(mod), tree(self.game / 'mods/My.Mod'))
+
+    def test_a_picture_of_any_size_is_drawn_square(self):
+        seen = []
+
+        def host(command, **more):
+            args = [str(c) for c in command]
+            plan = json.loads(Path(args[args.index('--canvas-layout') + 1]).read_text()) if '--canvas-layout' in args else None
+            seen.append((Path(args[2]).suffix, plan))
+            (out := Path(args[args.index('--out') + 1])).mkdir()
+            width, height = (plan['width'], plan['height']) if plan else (1500, 750)
+            (out / 'picture.png').write_bytes(png(width, height))
+            (out / 'picture.atlas.json').write_text(json.dumps({'images': [{'width': width, 'height': height}]}))
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(browser.subprocess, 'run', host):
+            built = self.made(icon=self.file('big.jpg', b'a photo'))
+        self.assertTrue(built['ok'], built)
+        self.assertEqual([('.jpg', None), ('.jpg', {'width': 1024, 'height': 1024, 'layers': [[0, .25, 1, .5, 1]]}),
+                          ('.png', {'width': 512, 'height': 512, 'layers': [[0, 0, 1, 1, 1]]}), ('.png', {'width': 256, 'height': 256, 'layers': [[0, 0, 1, 1, 1]]})], seen)
+        with zipfile.ZipFile(built['archive']) as z:
+            self.assertEqual(png(), z.read('icon.png'))
+        with mock.patch.object(browser.subprocess, 'run', return_value=mock.Mock(returncode=1, stderr='no picture', stdout='')):
+            self.assertIn('no picture', ' '.join(e['message'] for e in self.made(output=self.root / 'b.zip', icon=self.root / 'big.jpg')['errors']))
+        self.assertFalse((self.root / 'b.zip').exists())
+
     def test_a_login_is_not_sent_on_to_another_address(self):
         self.site.fail['/moved'] = [(302, b'')]
         with self.assertRaises(rut_web.Refused):
@@ -497,7 +568,7 @@ class Publish(Case):
         self.assertEqual(1, len(self.good('check', self.file('pak.zip', pack([*good, ('m/a.rpak', 'x')])))['notices']))
 
     def test_build_leaves_nothing_when_it_is_refused(self):
-        self.assertIn('64x32', ' '.join(self.made(icon=self.file('s.png', png(64, 32)))['errors']))
+        self.assertIn('version_number', ' '.join(self.made(version='1.x')['errors']))
         self.assertFalse((self.root / 'out.zip').exists())
 
 

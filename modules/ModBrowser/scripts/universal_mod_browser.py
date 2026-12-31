@@ -3,15 +3,16 @@
 mods list      [--search TEXT] [--section NAME] [--category NAME ...] [--sort updated|new|downloads|likes|name] [--adult] [--deprecated] [--game DIR]
 mods categories                                              (and the sections)
 mods pictures  TEAM-NAME[-VERSION] [...]                     (loads what the cards show)
-mods readme    TEAM-NAME[-VERSION]                           (changelog works the same way)
-mods download  TEAM-NAME[-VERSION] [...]
+mods readme    TEAM-NAME[-VERSION]
+mods changelog TEAM-NAME[-VERSION]                           (what changed in that version)
+mods versions  TEAM-NAME                                     (every version with date, downloads and size)
 mods install   TEAM-NAME[-VERSION] | ARCHIVE | FOLDER [...]  [--game DIR] [--plugins] [--game-files] [--other-mods update|keep] [--take-over FOLDER]
 mods installed [--game DIR] [--offline]
 mods update    [TEAM-NAME ...] [--game DIR]                  (without names: every package that has an update)
 mods remove    TEAM-NAME [...] [--game DIR] [--force]
 mods check     ARCHIVE [--team TEAM]
-mods build     MOD-FOLDER [...] --output FILE.zip --icon FILE --readme FILE [--name] [--version] [--description] [--website] [--changelog] [--needs REF]
-mods publish   ARCHIVE --team TEAM [--category SLUG] [--adult] [--dry-run]
+mods build     MOD-FOLDER [...] --output FILE.zip [--icon FILE] [--readme FILE] [--changelog FILE] [--name] [--version] [--description] [--website] [--needs REF]
+mods publish   MOD-FOLDER [...] | ARCHIVE --team TEAM [--category SLUG] [--adult] [--dry-run]     (a folder: also what build takes)
 mods token     save | state | forget                         (save reads the token from stdin)
 
 Which site and community: profiles/service.json, settings["modBrowser"], --profile. ReDeploy installs and removes the mods and
@@ -34,6 +35,7 @@ import json
 import re
 import shutil
 import struct
+import subprocess
 import time
 import urllib.parse
 import zipfile
@@ -46,7 +48,6 @@ import rut_secrets
 import rut_web
 import universal_mod_archives as archives
 import universal_redeploy as redeploy
-from rut_file_lock import file_lock
 
 PROFILE_FILE = Path(__file__).resolve().parents[1] / 'profiles/service.json'
 SETTINGS_KEY = 'modBrowser'
@@ -237,10 +238,41 @@ class Service:
         except rut_web.Refused as exc:
             raise ValueError(f'{ref} is not on {urllib.parse.urlsplit(self.site).hostname}') if exc.code == 404 else exc from exc
 
-    def text(self, kind, ref):
-        """The readme or changelog of a version. A package can be without a changelog."""
+    def readme(self, ref):
         ref = self.ref(self.version(ref)['full_name'])
-        return self.web.json(self.url(kind, team=ref.team, name=ref.name, version=ref.version)).get('markdown') or ''
+        return self.web.json(self.url('readme', team=ref.team, name=ref.name, version=ref.version)).get('markdown') or ''
+
+    def changelog(self, ref):
+        """What changed in a version. The site is asked once: a published version never changes.
+
+        text: the whole changelog, None when the version has none. changes: the part about this version, the whole text when
+        no heading names the version."""
+        if not ref.version:
+            ref = self.ref(self.version(ref)['full_name'])
+        file = self.folder / 'changelogs' / f'{ref}.json'
+        try:
+            text = json.loads(file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            try:
+                text = self.web.json(self.url('changelog', team=ref.team, name=ref.name, version=ref.version)).get('markdown') or None
+            except rut_web.Refused as exc:
+                if exc.code != 404:
+                    raise
+                self.version(ref)  # a version that is not there is an error, one without a changelog is not
+                text = None
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with rut_scratch.TemporaryDirectory(prefix='changelog-', dir=file.parent) as work:
+                (new := Path(work) / file.name).write_text(json.dumps(text), encoding='utf-8')
+                rut_scratch.replace(new, file)
+        return {'version': ref.version, 'text': text, 'changes': text and (_changes(text, ref.version) or text)}
+
+    def versions(self, ref):
+        """Every version of a package, newest first."""
+        row = self.packages().get(ref.package.casefold())
+        if not row:
+            raise ValueError(f'{ref.package} is not in the community {self.community}')
+        return [{'version': v['version_number'], 'created': v['date_created'], 'downloads': v['downloads'], 'bytes': v['file_size'],
+                 'needs': v['dependencies']} for v in row['versions']]
 
     def order(self, refs, have=None):
         """The versions to install for refs and everything they need, needed ones first.
@@ -281,23 +313,14 @@ class Service:
 
     # -------------------------------------------------------- download
 
-    def download(self, ref, row=None):
-        """The archive of this version in the cache."""
-        row = row or self.version(ref)
-        ref = self.ref(row['full_name'])
-        folder, size = self.folder / 'downloads', row.get('file_size')
-        file = folder / f'{ref}.zip'
-        folder.mkdir(parents=True, exist_ok=True)
-        with file_lock(folder / f'{ref}.lock'):
-            if file.is_file() and (size is None or file.stat().st_size == size) and zipfile.is_zipfile(file):
-                return file
-            with rut_job_log.item('download', str(ref)) as item, rut_scratch.TemporaryDirectory(prefix='download-', dir=folder) as work:
-                new = Path(work) / file.name
-                done = self.web.download(self.url('download', team=ref.team, name=ref.name, version=ref.version), new, Progress(f'Downloading {ref.name}', size))
-                if (size is not None and done != size) or not zipfile.is_zipfile(new):
-                    raise ValueError(f'The download of {ref} is not complete or not a package')
-                item.note(f'{done} bytes')
-                rut_scratch.replace(new, file)
+    def download(self, ref, row, folder):
+        """The archive of this version, in a folder of the caller."""
+        size, file = row.get('file_size'), Path(folder) / f'{ref}.zip'
+        with rut_job_log.item('download', str(ref)) as item:
+            done = self.web.download(self.url('download', team=ref.team, name=ref.name, version=ref.version), file, Progress(f'Downloading {ref.name}', size))
+            if (size is not None and done != size) or not zipfile.is_zipfile(file):
+                raise ValueError(f'The download of {ref} is not complete or not a package')
+            item.note(f'{done} bytes')
         return file
 
     # -------------------------------------------------------- publish
@@ -348,6 +371,30 @@ class Service:
                 return {**out, 'ok': False, 'errors': [rut_web._plain(state.get('form_errors') or 'The site could not process the package. Try again later')]}
         pages = {c['community']['identifier']: c['url'] for c in state['result']['available_communities']}
         return {**out, 'published': True, 'page': pages.get(self.community)}
+
+
+def _changes(text, version):
+    """The part of a changelog under the heading of this version, None when no heading names it."""
+    def number(found):
+        return tuple(([int(n) for n in found.split('.')] + [0, 0])[:max(3, found.count('.') + 1)])
+
+    out, level, fenced = None, 0, False
+    for line in text.splitlines():
+        if line.lstrip().startswith(('```', '~~~')):
+            fenced = not fenced
+        heading = None if fenced else re.match(r' {0,3}(#{1,6})\s+(.*)', line)
+        named = re.match(r'[\W_]*(?:version|release|update|v)?[\W_]*(\d+(?:\.\d+)+)', heading[2], re.I) if heading else \
+            None if fenced else re.fullmatch(r'[\W_]*(?:version\s+|v)?(\d+(?:\.\d+)+)[\W_]*', line, re.I)  # **1.2.0** on a line of its own
+        if named:
+            if number(named[1]) == number(version):
+                out, level = [] if out is None else out, len(heading[1]) if heading else 7
+                continue
+            level = 0
+        elif heading and len(heading[1]) <= level:
+            level = 0
+        if level:
+            out.append(line)
+    return None if out is None else '\n'.join(out).strip()
 
 
 # ---------------------------------------------------------------- packages on disk
@@ -461,8 +508,38 @@ def check(archive, rules, team=None, notices=()):
     return out
 
 
-def build(profile, sources, output, *, icon, readme, name=None, version=None, description=None, website='', changelog=None, needs=()):
-    """A package from mod folders. What is not given comes from the settings of the first mod."""
+def _square(picture, side, work):
+    """A picture as a PNG of side by side pixels, with all of it in view. ReDesign's sheet maker reads and draws it."""
+    source = Path(work) / ('picture' + Path(picture).suffix)
+    shutil.copyfile(picture, source)
+
+    def draw(step, width, height, layout=None):
+        out, more = Path(work) / f'step{step}', []
+        if layout:
+            (plan := Path(work) / f'step{step}.json').write_text(json.dumps({'width': width, 'height': height, 'layers': [layout]}), encoding='utf-8')
+            more = ['--canvas-layout', plan, '--width', str(width), '--height', str(height)]
+        run = subprocess.run([rut_paths.HOST, 'atlas', source, '--out', out, '--name', 'picture', '--mode', 'ui', '--padding', '0', '--extrusion', '0', '--max-size', '16384', *more],
+                             capture_output=True, text=True, encoding='utf-8', errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if run.returncode:
+            raise ValueError(f'The picture {Path(picture).name} cannot be used: ' + ((run.stderr or run.stdout).strip() or f'error {run.returncode}'))
+        return out / 'picture.png', json.loads((out / 'picture.atlas.json').read_text(encoding='utf-8'))['images'][0]
+
+    _, size = draw(0, None, None)
+    longest = max(size['width'], size['height'])
+    wide, high = size['width'] / longest, size['height'] / longest
+    now, layout = side, [(1 - wide) / 2, (1 - high) / 2, wide, high, 1]
+    while now * 2 <= longest:
+        now *= 2
+    step = 1
+    while True:  # half the size each time: every pixel of the picture counts
+        source, _ = draw(step, now, now, layout)
+        if now == side:
+            return source
+        now, step, layout = now // 2, step + 1, [0, 0, 1, 1, 1]
+
+
+def build(profile, sources, output, *, icon=None, readme=None, name=None, version=None, description=None, website='', changelog=None, needs=()):
+    """A package from mod folders. What is not given comes from the first mod: its settings and the files about it in its folder."""
     rules, output, sources = profile['package'], Path(output), [Path(s).resolve() for s in sources]
     if output.exists():
         raise ValueError(f'{output} is already there')
@@ -478,13 +555,23 @@ def build(profile, sources, output, *, icon, readme, name=None, version=None, de
         'name': name or re.sub(r'[^a-zA-Z0-9_]+', '_', fields.get('name', '')).strip('_'), 'version_number': version,
         'website_url': website, 'description': fields.get('description', '') if description is None else description, 'dependencies': list(needs)}
     files = [(source.name + '/' + p.relative_to(source).as_posix(), p) for source in sources for p in redeploy._tree(source) if not (p.parent == source and p.match(_records(profile)))]
-    files += [(rules['icon'], Path(icon)), (rules['readme'], Path(readme)), *([(rules['changelog'], Path(changelog))] if changelog else [])]
+    given = {key: Path(value) if value else sources[0] / rules[key] for key, value in (('icon', icon), ('readme', readme), ('changelog', changelog))}
+    if not given['icon'].is_file():
+        raise ValueError('Choose a picture first')
+    texts = {rules[key]: given[key].read_bytes().removeprefix(b'\xef\xbb\xbf') for key in ('readme', 'changelog') if given[key].is_file() or (readme if key == 'readme' else changelog)}
+    texts.setdefault(rules['readme'], f'# {fields.get("name") or manifest["name"]}\n\n{manifest["description"]}\n'.encode())
     output.parent.mkdir(parents=True, exist_ok=True)
     with rut_scratch.TemporaryDirectory(prefix='package-', dir=output.parent) as work:
-        new = Path(work) / output.name
-        rut_job_log.step(f'Packing {manifest["name"]}', len(files))
+        new, picture = Path(work) / output.name, given['icon']
+        if _icon_problem(picture.name, picture.read_bytes(), rules):
+            (drawn := Path(work) / 'picture').mkdir()
+            picture = _square(picture, rules['icon_size'][0], drawn)
+        files.append((rules['icon'], picture))
+        rut_job_log.step(f'Compressing {manifest["name"]}', len(files))
         with zipfile.ZipFile(new, 'x', zipfile.ZIP_DEFLATED) as z:
             z.writestr(rules['manifest'], json.dumps(manifest, indent=4, ensure_ascii=False))
+            for inside, data in texts.items():
+                z.writestr(inside, data)
             for inside, path in files:
                 with rut_job_log.item('file', inside, counted=True):
                     z.write(path, inside)
@@ -563,7 +650,9 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files):
             top = source
             if source.is_file():
                 top = Path(work) / ((ref.package if ref else source.stem).strip(' .') or 'mod')
+                rut_job_log.step(f'Unpacking {ref.name if ref else source.name}')
                 rut_compressed.extract(source, top)
+            rut_job_log.step(f'Installing {ref.name if ref else source.name}')
             ref, needs = _package_of(top, source, service, ref)
             row['package'] = str(ref) if ref else source.name
             found = redeploy._mod_sources(top)
@@ -647,17 +736,18 @@ def install(game, service, wanted, *, plugins=False, game_files=False, **options
     order = service.order(refs, have) if refs else []
     if refs:
         redeploy._game_closed(game)  # known before a long download
-    jobs = [(service.download(ref, row), ref) for ref, row in order] + local
     rows, done = [], []
-    try:
-        for source, ref in jobs:
-            with rut_job_log.item('install', str(ref or source.name)):
-                row, steps = _install_one(game, service, source, ref, options, plugins, game_files)
-            rows.append(row)
-            done += steps
-    except BaseException:
-        undo(game, done)
-        raise
+    with rut_scratch.TemporaryDirectory(prefix='download-', dir=rut_paths.WORKSPACE) as work:
+        jobs = [(service.download(ref, row, work), ref) for ref, row in order] + local  # all are there before the first one goes in
+        try:
+            for source, ref in jobs:
+                with rut_job_log.item('install', str(ref or source.name)):
+                    row, steps = _install_one(game, service, source, ref, options, plugins, game_files)
+                rows.append(row)
+                done += steps
+        except BaseException:
+            undo(game, done)
+            raise
     have = installed(game, service.profile)
     for row in rows:
         row['missing'] = [n for n in row['missing'] if not _have(have, n, service)]
@@ -718,7 +808,7 @@ def parser():
     top = argparse.ArgumentParser(prog='mods', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     top.add_argument('--profile')
     sub = top.add_subparsers(dest='action', required=True)
-    add = {name: sub.add_parser(name) for name in ('list', 'categories', 'pictures', 'readme', 'changelog', 'download', 'install', 'installed', 'update', 'remove', 'check', 'build', 'publish', 'token')}
+    add = {name: sub.add_parser(name) for name in ('list', 'categories', 'pictures', 'readme', 'changelog', 'versions', 'install', 'installed', 'update', 'remove', 'check', 'build', 'publish', 'token')}
     for name in ('list', 'install', 'installed', 'update', 'remove'):
         add[name].add_argument('--game')
     p = add['list']
@@ -728,10 +818,10 @@ def parser():
     p.add_argument('--sort', choices=SORTS, default='updated')
     p.add_argument('--adult', action='store_true')
     p.add_argument('--deprecated', action='store_true')
-    for name in ('readme', 'changelog'):
+    for name in ('readme', 'changelog', 'versions'):
         add[name].add_argument('package')
     add['pictures'].add_argument('wanted', nargs='+')
-    for name in ('download', 'install', 'remove'):
+    for name in ('install', 'remove'):
         add[name].add_argument('wanted', nargs='+')
     add['update'].add_argument('wanted', nargs='*')
     for name in ('install', 'update'):
@@ -743,16 +833,15 @@ def parser():
     add['remove'].add_argument('--force', action='store_true')
     add['check'].add_argument('archive')
     add['check'].add_argument('--team')
-    p = add['build']
-    p.add_argument('mods', nargs='+')
-    for name in ('output', 'icon', 'readme'):
-        p.add_argument('--' + name, required=True)
-    for name in ('name', 'version', 'description', 'changelog'):
-        p.add_argument('--' + name)
-    p.add_argument('--website', default='')
-    p.add_argument('--needs', action='append', default=[])
+    add['build'].add_argument('--output', required=True)
+    for name in ('build', 'publish'):
+        p = add[name]
+        p.add_argument('mods', nargs='+')
+        for key in ('icon', 'readme', 'name', 'version', 'description', 'changelog'):
+            p.add_argument('--' + key)
+        p.add_argument('--website', default='')
+        p.add_argument('--needs', action='append', default=[])
     p = add['publish']
-    p.add_argument('archive')
     p.add_argument('--team', required=True)
     p.add_argument('--category', action='append', default=[])
     p.add_argument('--adult', action='store_true')
@@ -770,20 +859,28 @@ def run(opts):
         found = check(opts.archive, profile['package'], opts.team, profile['notices'])
         return {**found, 'ok': not found['errors']}
     redeploy.configure(use_settings=True)
+    if action in ('build', 'publish'):
+        about = {key: getattr(opts, key) for key in ('icon', 'readme', 'name', 'version', 'description', 'website', 'changelog', 'needs')}
     if action == 'build':
-        return build(profile, opts.mods, opts.output, icon=opts.icon, readme=opts.readme, name=opts.name, version=opts.version, description=opts.description,
-                     website=opts.website, changelog=opts.changelog, needs=opts.needs)
+        return build(profile, opts.mods, opts.output, **about)
     service = Service(profile, rut_secrets.read(_secret(profile)) if action == 'publish' and not opts.dry_run else None)
     if action == 'publish':
-        return service.publish(opts.archive, opts.team, opts.category, opts.adult, opts.dry_run)
+        rest = (opts.team, opts.category, opts.adult, opts.dry_run)
+        if len(opts.mods) == 1 and Path(opts.mods[0]).is_file():
+            return service.publish(opts.mods[0], *rest)
+        with rut_scratch.TemporaryDirectory(prefix='publish-', dir=rut_paths.WORKSPACE) as work:
+            built = build(profile, opts.mods, Path(work) / 'package.zip', **about)
+            return {**(service.publish(built['archive'], *rest) if built['ok'] else {**built, 'published': False}), 'archive': None}
     if action == 'categories':
         return {'ok': True, 'categories': service.categories(), 'sections': [s['name'] for s in profile['sections']]}
     if action == 'pictures':
         return {'ok': True, 'pictures': service.pictures([service.ref(w) for w in opts.wanted])}
-    if action in ('readme', 'changelog'):
-        return {'ok': True, action: service.text(action, service.ref(opts.package))}
-    if action == 'download':
-        return {'ok': True, 'files': [str(service.download(ref, row)) for ref, row in service.order([service.ref(w) for w in opts.wanted])]}
+    if action == 'readme':
+        return {'ok': True, 'readme': service.readme(service.ref(opts.package))}
+    if action == 'changelog':
+        return {'ok': True, **service.changelog(service.ref(opts.package))}
+    if action == 'versions':
+        return {'ok': True, 'versions': service.versions(service.ref(opts.package))}
     if action == 'list':
         rows, counts = service.search(opts.search, opts.category, opts.sort, opts.adult, opts.deprecated, opts.section)
         try:

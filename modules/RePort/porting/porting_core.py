@@ -976,6 +976,10 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
     if (options or {}).get('material_policy', 'compatible') == 'compatible' and not (options or {}).get('source_materials_only'):
         from weapons.material_twins import use_game_materials
         use_game_materials(rows)
+        for row in rows:
+            families = model_material_families.get(row['path'].casefold(), ()) if row['status'] == 'Unsupported' else ()
+            if len(families) == 1 and row['path'].casefold().endswith('.vmt'):
+                use_placeholder(row, *families)
     event(emit, f'Inspected {len(rows)} files. Review the queue before starting.')
     return rows
 
@@ -1304,6 +1308,25 @@ def convert_map_material(original, source, root, job, package, name, family, nor
                 raise
             return 'Basic', str(error)
     return 'Basic', f"No additional {original['shaderType']} to {family} shader route."
+
+
+def use_placeholder(row, family):
+    """A material without a conversion does not stop the model that uses it: the model shows a visible pattern in its place."""
+    row.update(
+        type='Material (VMT)',
+        target_version=f'Material v15 ({family.upper()})',
+        action='Placeholder material',
+        status='Ready',
+        _placeholder_reason=row['note'],
+        note='The model shows a pink and black pattern in the place of this material. ' + row['note'],
+        _fallback_materials=[(material_route_key(Path(row['path']).relative_to(row['_root']), ('.vmt',)), family)],
+    )
+
+
+def fallback_warning(row, route, family):
+    if reason := row.get('_placeholder_reason'):
+        return f'{route}: {reason} The model shows a pink and black pattern in its place.'
+    return f'{route}: no source material provider. Using the visible Basic {family} placeholder.'
 
 
 def apply_map_material_fallback(row, found, absent):
@@ -2418,7 +2441,7 @@ def run_port(rows, options, emit=None, cancel=None):
             expanded, run, target, dependencies, options, emit, cancel, reads
         )
         for row in expanded:
-            for route, family in row.get('_fallback_materials', []):
+            for route, family in row.get('_fallback_materials', []) if row['action'] != 'Placeholder material' else ():
                 warning = f"{row['path']} missing material {route} in supplied sources. Using Basic {family} defaults."
                 report['warnings'].append(warning)
                 event(emit, 'Warning: ' + warning)
@@ -2713,6 +2736,8 @@ def run_port(rows, options, emit=None, cancel=None):
                 register_material_links(
                     aliases, link, row.get('_source_guid'), frame=row.get('_material_frame_encoding', 'packed')
                 )
+            elif row['action'] == 'Placeholder material':
+                pass  # 1 placeholder serves all of a family. It is made after the last conversion.
             elif row['action'] == 'Convert shader':
                 from convert_shader import convert_shader
 
@@ -2806,7 +2831,7 @@ def run_port(rows, options, emit=None, cancel=None):
         for row in active:
             for route, family in row.get('_fallback_materials', []):
                 from port_vmt_basic_model import missing_model_material
-                warning = f'{route}: no source material provider. Using the visible Basic {family} placeholder.'
+                warning = fallback_warning(row, route, family)
                 report['warnings'].append(warning)
                 report.setdefault('material_fallbacks', []).append(dict(material=route, family=family, reason=warning))
                 event(emit, 'Warning: ' + warning)

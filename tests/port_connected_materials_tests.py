@@ -13,6 +13,7 @@ PORTING = ROOT / 'modules/RePort/porting'
 sys.path[:0] = [str(p) for p in (ROOT / 'app/scripts', ROOT / 'foundation/scripts', PORTING, PORTING / 'shader_tool/converter-prototype')]
 
 import port_materials  # noqa: E402
+import porting_core  # noqa: E402
 import port_resolution  # noqa: E402
 from model_material_capabilities import drawn_by_the_game  # noqa: E402
 from weapons import material_twins  # noqa: E402
@@ -101,6 +102,16 @@ class Connected(unittest.TestCase):
         self.assertEqual(json.loads((assets / 'material/fx/rope_rgdu.json').read_text(encoding='utf-8')), {'name': 'fx/rope', 'width': 8})
         self.assertEqual((assets / 'material/fx/rope_rgdu.uber').read_bytes(), b'uber')
         self.assertFalse((assets / old).exists())
+
+    def test_a_model_shows_a_pattern_for_a_material_without_a_conversion(self):
+        row = self.refused('models/dev/ball')
+        row['note'] = 'The shader NoSuchShader has no Season 3 conversion.'
+        porting_core.use_placeholder(row, 'rgdc')
+        self.assertEqual((row['status'], row['action']), ('Ready', 'Placeholder material'))
+        self.assertEqual(row['_fallback_materials'], [('models/dev/ball', 'rgdc')])
+        warning = porting_core.fallback_warning(row, *row['_fallback_materials'][0])
+        self.assertIn('models/dev/ball: The shader NoSuchShader has no Season 3 conversion.', warning)
+        self.assertIn('no source material provider', porting_core.fallback_warning({}, 'models/dev/ball', 'rgdc'))
 
     def test_a_template_brings_its_texture_animation(self):
         export, files = self.root / 'export', {}

@@ -1296,7 +1296,13 @@ def rename_mod(folder, name):
     folder = Path(folder)
     target = folder.with_name(name)
     folder.rename(target)
-    old = PurePosixPath(redeploy.MODS_DIR, folder.name)
+    follow_streams(target, folder.name)
+    return target
+
+
+def follow_streams(target, name):
+    """Let the paks in this mod folder open their stream files here and not in the mod folder of that name, where they were made."""
+    target, old = Path(target), PurePosixPath(redeploy.MODS_DIR, name)
     for pak in sorted(target.glob(f'{redeploy.PAKS_DIR}/*/*.rpak')):
         info = redeploy.rpak_info(pak)
         if info.get('streams_known') is False:
@@ -1307,9 +1313,8 @@ def rename_mod(folder, name):
                 places.setdefault(ref.parent.relative_to(old), set()).add(ref.name)
         for place, streams in places.items():
             bound = pak.with_name(pak.name + '.new')
-            bind_streams(pak, bound, str(PurePosixPath(redeploy.MODS_DIR, name, place)), streams)
+            bind_streams(pak, bound, str(PurePosixPath(redeploy.MODS_DIR, target.name, place)), streams)
             bound.replace(pak)
-    return target
 
 
 CREATED = 8  # RPak header: creation time

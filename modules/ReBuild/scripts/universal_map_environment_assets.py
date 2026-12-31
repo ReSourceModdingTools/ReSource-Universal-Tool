@@ -190,10 +190,11 @@ def prepare(request, host):
                 raw_args += ['--name-exact', row['source_asset']]
             exports.append((raw_args, output / ('export-vtf-' + str(ordinal) + '.log')))
         plan.append((selected, export, original_vtfs, raw_export))
-    from concurrent.futures import ThreadPoolExecutor
-    from universal_resources import pool_workers
+    if (porting := str(rut_paths.ROOT / 'modules/RePort/porting')) not in sys.path:
+        sys.path.append(porting)
+    from resource_model.concurrency import ProgramPool
 
-    with ThreadPoolExecutor(max_workers=max(1, pool_workers(None, len(exports), worker_mib=512))) as pool:
+    with ProgramPool(name='export') as pool:
         for _ in pool.map(lambda job: _run(*job), exports):
             pass
     for selected, export, original_vtfs, raw_export in plan:

@@ -44,6 +44,29 @@ class Leases(unittest.TestCase):
             self.assertEqual(str(resources.cpu_budget()), os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'])
         with resources.dispatch('porting', ['port', '--resource-memory-mib', '700']):
             self.assertEqual('700', os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB'])
+            self.assertEqual(str(os.getpid()), os.environ['RESOURCE_UNIVERSAL_RAM_ROOT'])
+        self.assertNotIn('RESOURCE_UNIVERSAL_RAM_ROOT', os.environ)
+
+    def test_a_limit_from_before_the_processors_became_less_is_lowered(self):
+        for name in ('RESOURCE_UNIVERSAL_CPU_LIMIT', 'RESOURCE_UNIVERSAL_CPU_HINT'):
+            with resources.dispatch('porting', ['port']), mock.patch.object(resources, 'cpu_count', lambda: 16):
+                with mock.patch.dict(os.environ, {name: '32'}):
+                    with resources.dispatch('porting', ['port']):  # inside the job of its parent
+                        self.assertEqual('16', os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'])
+                    self.assertEqual(16, resources.pool_workers(None, 99, worker_mib=1))
+                    self.assertEqual(16, resources.staging_workers(99))
+                    self.assertEqual(16, resources.cpu_budget())
+            with mock.patch.object(resources, 'cpu_count', lambda: 16), mock.patch.dict(os.environ, {name: '32'}):
+                with resources.dispatch('porting', ['port']):  # a job of its own
+                    self.assertEqual('16', os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'])
+            for wrong in ('0', '-1', 'many'):
+                with mock.patch.dict(os.environ, {name: wrong}), self.assertRaises(ValueError):
+                    resources.staging_workers(99)
+
+    def test_a_memory_limit_above_what_is_free_is_no_error(self):
+        with mock.patch.dict(os.environ, {'RESOURCE_UNIVERSAL_RAM_LIMIT_MIB': str(10**9)}):
+            self.assertLessEqual(1, resources.pool_workers(None, 4))
+            self.assertGreater(concurrency.free_memory(), 0)
 
     def test_known_memory_still_waits_for_its_turn(self):
         most = resources.memory()[0] // resources.MIB
@@ -87,6 +110,12 @@ class Pool(unittest.TestCase):
 
 
 class Programs(unittest.TestCase):
+    def setUp(self):
+        # The workers of other tests are programs of this process too.
+        change = mock.patch.object(concurrency, 'program_peak', lambda pid: 0)
+        change.start()
+        self.addCleanup(change.stop)
+
     def test_the_first_program_shows_what_the_others_need(self):
         start = threading.Event()
         with mock.patch.object(concurrency, 'program_memory', lambda pid: [60]), concurrency.ProgramPool(3) as pool:
@@ -155,6 +184,61 @@ class Programs(unittest.TestCase):
             self.assertEqual(0, second.result(timeout=10))
             self.assertFalse(first.done())
             start.set()
+
+    def test_jobs_without_a_program_do_not_let_all_the_others_start(self):
+        lock, now, most = threading.Lock(), [], []
+
+        def job(index):
+            if index < 3:
+                return  # it found its answer without a program
+            with lock:
+                now.append(index)
+                most.append(len(now))
+            time.sleep(0.05)
+            with lock:
+                now.remove(index)
+
+        with (
+            mock.patch.object(concurrency, 'program_memory', lambda pid: [100] * len(now)),
+            mock.patch.object(concurrency, '_available_memory', lambda: 250 - 100 * len(now)),
+            concurrency.ProgramPool(8) as pool,
+        ):
+            list(pool.map(job, range(12)))
+        self.assertEqual(2, max(most))
+
+    def test_a_limit_is_for_the_whole_tree_and_not_for_each_pool(self):
+        limit = {'RESOURCE_UNIVERSAL_RAM_LIMIT_MIB': '1000', 'RESOURCE_UNIVERSAL_RAM_ROOT': '10'}
+        # 10 is the build, 20 a porter with this pool, 30 its program, 40 another porter.
+        tree = {10: [20, 40], 20: [30]}
+        used = {10: 100, 20: 200, 30: 50, 40: 300, 50: 9999}
+        with (
+            mock.patch.dict(os.environ, limit),
+            mock.patch.object(concurrency, 'child_processes', lambda: tree),
+            mock.patch.object(concurrency, 'process_memory', lambda pid: (used[pid] * concurrency.MIB, 0)),
+            mock.patch.object(concurrency, '_available_memory', lambda: 10**12),
+        ):
+            self.assertEqual(350 * concurrency.MIB, concurrency.free_memory())
+            self.assertEqual([50 * concurrency.MIB], concurrency.program_memory(20))
+
+    def test_workers_within_a_limit_wait_until_the_first_job_shows_its_need(self):
+        with mock.patch.dict(os.environ, {'RESOURCE_UNIVERSAL_RAM_LIMIT_MIB': str(10**6), 'RESOURCE_UNIVERSAL_RAM_ROOT': str(os.getpid())}):
+            with concurrency.MeasuredPool(2) as pool:
+                pool.submit(concurrency._nothing).result()
+                first = pool.submit(time.sleep, 0.3)
+                self.assertFalse(pool._fits())
+                pool.submit(int).result()
+                self.assertTrue(first.done())
+                pool.submit(time.sleep, 0.2)
+                self.assertTrue(pool._fits())
+
+    def test_the_first_pool_names_the_tree_for_the_programs_it_starts(self):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith('RESOURCE_UNIVERSAL_')}
+        with mock.patch.dict(os.environ, clean, clear=True):
+            self.assertIsNone(concurrency.limit_root())
+            self.assertNotIn('RESOURCE_UNIVERSAL_RAM_ROOT', os.environ)
+            os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB'] = '1000'
+            with concurrency.ProgramPool(1):
+                self.assertEqual(str(os.getpid()), os.environ['RESOURCE_UNIVERSAL_RAM_ROOT'])
 
     def test_the_helpers_of_a_program_count_as_part_of_it(self):
         code = 'import subprocess, sys; subprocess.run([sys.executable, "-c", "print(1, flush=True); input()"])'

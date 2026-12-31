@@ -5,7 +5,6 @@ import re
 import shutil
 import struct
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 import rut_paths
@@ -122,8 +121,7 @@ def source_folder(tools, source, name, work):
     def export(job):
         tools._json(['export', job[0], '--match', name, '--no-auto-dependencies', '--out', job[1]])
 
-    with ThreadPoolExecutor() as pool:
-        list(pool.map(export, chosen))
+    list(tf2port.side_by_side(export, chosen, 'export'))
     found = {}
     for _, folder in chosen:
         for path in folder.rglob('*'):

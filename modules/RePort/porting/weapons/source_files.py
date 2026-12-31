@@ -60,7 +60,7 @@ class SourceFiles:
                 shutil.rmtree(folder)
 
             self.work.mkdir(parents=True, exist_ok=True)
-            list(side_by_side(export, batches.items()))
+            list(side_by_side(export, batches.items(), 'export'))
         if missing := [r for r in routes if not (self.work / r).is_file()]:
             raise ValueError('Could not unpack ' + ', '.join(missing))
         return {r: self.work / r for r in routes}

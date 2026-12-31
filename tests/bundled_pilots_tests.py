@@ -19,6 +19,7 @@ import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
 from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, player_settings, script_edits  # noqa: E402
+from resource_model import concurrency  # noqa: E402
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
 MODS = ('tf2-movement', 'tf2-pilots')
@@ -176,6 +177,7 @@ class Characters(unittest.TestCase):
                 return {'status': 'complete', 'manifest': str(self.work / unit / 'build.json')}
 
         with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(concurrency, 'program_memory', lambda pid: [1]), \
                 mock.patch.object(character_models, 'included', lambda path: needs[path]), \
                 mock.patch.object(character_models, 'conversion_options', lambda path: path == 'other_options'):
             port = Port(Path(temp))

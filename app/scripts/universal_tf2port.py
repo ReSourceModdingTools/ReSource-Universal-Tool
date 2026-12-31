@@ -408,7 +408,7 @@ class Source:
                     lacking.setdefault(archive, []).append(name)
             if lacking:
                 self._store = self._store or tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-                for found in side_by_side(read, lacking.items()):
+                for found in side_by_side(read, lacking.items(), 'export'):
                     self._files.update(found)
         return [self._files[tuple(row)] for row in rows]
 
@@ -678,9 +678,13 @@ def _same_file(path):
     return os.path.normcase(os.path.realpath(path))
 
 
-def side_by_side(work, items):
-    """Results in order. Each item waits for programs of its own, so they run together, 1 for each processor core."""
-    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+def side_by_side(work, items, name=None):
+    """Results in order. Each item waits for programs of its own, so they run together, as many as fit in the memory.
+    name: the kind of program. What it needs is then known from the last time."""
+    _porter_modules()
+    from resource_model.concurrency import ProgramPool
+
+    with ProgramPool(name=name) as pool:
         yield from pool.map(work, items)
 
 
@@ -712,7 +716,7 @@ class Port:
                 unit['materials'], unit['loose'], unit['draws'] = materials, loose, draws
         out = []
         self.source.holders({name_guid(m) for u in ready if not u.get('packages') for m in u['materials']})  # 1 question for all of them
-        for unit in side_by_side(self.choose, ready):
+        for unit in side_by_side(self.choose, ready, 'choose'):
             (blocked if 'reason' in unit else out).append(unit)
         return out, blocked
 
@@ -1063,7 +1067,7 @@ def check_effects(paks, game=None, report=lambda text: None):
                 report(f'{pak.name} was not searched for particle materials: {error}')
                 return set()
 
-        known = set().union(*side_by_side(materials, sorted((Path(game) / 'paks/Win64').glob('*.rpak'))))
+        known = set().union(*side_by_side(materials, sorted((Path(game) / 'paks/Win64').glob('*.rpak')), 'list'))
         if absent := [f'{name} ({kind})' for name, kind in elsewhere if name_guid(material_asset(name, kind)) not in known]:
             report('No pak has these particle materials: ' + ', '.join(absent))
     return rows
@@ -1398,7 +1402,7 @@ def order_folders(tools, game, output):
     kept = {p for p in staged if redeploy.normalized_id(fields[p]) in ids}
     replaced = {name.upper() for name in names.values()}
     there = [p for p in mods.iterdir() if p.is_dir() and p.name.upper() not in replaced] if mods.is_dir() else []
-    assets = dict(zip([*there, *staged], side_by_side(lambda root: _pak_assets(tools, root), [*there, *staged])))
+    assets = dict(zip([*there, *staged], side_by_side(lambda root: _pak_assets(tools, root), [*there, *staged], 'list')))
     names.update((p, p.name) for p in there)
     always = None
 

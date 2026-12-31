@@ -253,10 +253,10 @@ class Checkpoints:
     def _details(self, name, tool, argv, code, outputs, clean, temporary):
         # Diagnostics must not change admission, consume iterators or invalidate a checkpoint.
         try:
-            from universal_resources import cpu_count, integer
+            from universal_resources import cpu_count, handed_down
 
             capacity = cpu_count()
-            threads = integer(os.environ.get('RESOURCE_UNIVERSAL_CPU_LIMIT'), capacity, 'Inherited CPU limit', capacity)
+            threads = handed_down(os.environ.get('RESOURCE_UNIVERSAL_CPU_LIMIT'), capacity, 'Inherited CPU limit', capacity)
             selectors = sum(
                 isinstance(arg, str)
                 and arg.partition('=')[0] in ('--guid', '--match', '--name-exact', '--conversion-receipt')

@@ -28,8 +28,8 @@ Turn a plain mesh file into a QC recipe.
 3. **Choose the mesh.** Click the folder button and choose your file, or drop the file on the box. A mesh is the set of triangles that forms a shape. Drop an SMD or DMX file on "Input file", or press its folder button to browse.
 4. **Look before you build.** The preview now shows your shape. ReMDL built it in a temporary folder that it deletes afterwards, so nothing was added to your project. If the shape looks wrong here, fix it in your 3D program first.
 5. **Where results go.** "Output" is the folder for the results. If you leave it blank, ReMDL uses a folder called remdl-output beside your input file. A separate folder keeps finished files apart from your sources.
-6. **The model name.** Type a model name, then press Enter. "Modelname" is under "More options". It is the path the game uses to find the model, for example `props/my_crate.mdl`. If you leave it blank, the name comes from your file.
-7. **Other recipe options.** "Collision" takes a second, simpler SMD that the game uses for collisions. "Mass" is the weight, and it only works together with "Collision". "Definebone" writes the bones into the recipe as text.
+6. **The model name.** Type a model name, then press Enter. "Model path in the game" is under "More settings". It is the path the game uses to find the model, for example `props/my_crate.mdl`. If you leave it blank, the name comes from your file.
+7. **Other recipe options.** "Collision mesh file" takes a second, simpler SMD that the game uses for collisions. "Mass" is the weight, and it only works together with that file. "Write bone definitions" writes the bones into the recipe as text.
 8. **Write the recipe.** Press the run button. Press the button to run the task. It writes 1 small QC file to the output folder and leaves your mesh unchanged. If a file with that name already exists, ReMDL stops instead of replacing it.
 9. **Did it work?** The summary bar says whether the task finished or failed. The new file is in the "Last output" list. Click a file in that list to show it in Windows Explorer.
 10. **Send it to Compile.** Click Send to Compile. "Generated assets" lists files that another task can use. "Send to Compile" opens your new recipe in the "Compile model" task, so you do not have to look for it.
@@ -45,7 +45,7 @@ Build a finished model from a recipe.
 4. **Choose the files.** Try a button. For Apex you can choose which files to make. RMDL is the model. RRIG is the skeleton, the set of bones that moves it. RSEQ is an animation, a recorded movement. A model that never moves only needs RMDL. Click a name to turn it on or off.
 5. **The extra VG file.** An Apex model consists of an RMDL file and a VG file. The VG holds the triangles. Always keep the 2 files together, because without its VG the model shows nothing.
 6. **Output folder.** Type a folder name, or leave "Output" blank to use remdl-output beside your recipe. ReMDL never replaces an old result. To build again, use a new folder name or move the old files first.
-7. **Optional settings.** "Jobs" is the number of processor threads to use. The default suits most computers. "Working folder" is the folder that relative file paths start from, normally the folder of your input. You rarely need to change either.
+7. **Optional settings.** "CPU cores" is how many cores to use. Leave it empty to use as many as your memory allows. "Working folder" is the folder that relative file paths start from, normally the folder of your input. You rarely need to change either.
 8. **See the real command.** Click Show command. Each task in ReMDL runs a command. "Show command" displays it and "Copy command" copies it, which is useful when you ask someone for help. If a required box is still empty, this area tells you what is missing.
 9. **Compile.** Press Compile. Press "Compile", or Ctrl Enter. If you edited the recipe here, ReMDL saves it first, so the build always uses the text you see.
 10. **While it runs.** The button turns into "Cancel" and the summary bar counts the seconds. Press "Cancel" or Escape to stop early. A stopped build is incomplete, so do not use its files.
@@ -121,7 +121,7 @@ Play animations, build them and turn them back into source files.
 9. **Build only the animations.** Click Compile animations (RSEQ + RRIG). "Compile animations (RSEQ + RRIG)" makes Apex animation files from your QC without building the model again. RSEQ is the movement and RRIG is the skeleton it belongs to. This saves time when the shape has not changed.
 10. **Fill in and run.** Press the run button. "QC file" is your recipe and "Output" is a new folder. Press the button to build. The RRIG and RSEQ files then appear in the output list.
 11. **Build only the skeleton.** Click Compile rig (RRIG). "Compile rig (RRIG)" makes only the skeleton file. Use it when several models share a skeleton.
-12. **Get an animation back.** Choose an RSEQ file, then its RRIG file. "Extract animation" turns an RSEQ back into source files you can edit. It also needs the matching RRIG in "Rig", because an RSEQ alone does not describe the bones.
+12. **Get an animation back.** Choose an RSEQ file, then its RRIG file. "Extract animation" turns an RSEQ back into source files you can edit. It also needs the matching RRIG in "Rig (RRIG)", because an RSEQ alone does not describe the bones.
 13. **Run the extraction.** Press the run button. Press the button to write the source files to the output folder. The RSEQ and RRIG are not changed.
 
 ## Add parts to a model
@@ -143,9 +143,9 @@ Let ReMDL write the longer recipe commands for you.
 
 1. **Let ReMDL write the difficult lines.** Some recipe commands are long and easy to mistype. These 5 tasks write them for you. Each makes a QCI file, a small recipe piece you can add to a model with "Append fragment".
 2. **Create sequence.** Choose your file. This writes a $sequence for 1 animation file. Choose the SMD that holds the movement. "Name" is what the game calls the animation. If you leave it blank, the file name is used.
-3. **Timing and looping.** Type 24 in Fps, then press Enter. "Fps" is the speed in frames per second. "Loop" repeats the animation endlessly. "Fadein" and "Fadeout" set how many seconds it takes to blend with the animation before and after, so the change is not abrupt.
+3. **Timing and looping.** Type 24 in Frame rate, then press Enter. "Frame rate" is the speed in frames per second. "Loop" repeats the animation endlessly. "Fade in (seconds)" and "Fade out (seconds)" set how long it takes to blend with the animation before and after, so the change is not abrupt.
 4. **What triggers it.** "Activity" links the animation to an action the game asks for, such as idle or reload. "Activity Weight" sets how often this animation is picked when several share the action. It only works with "Activity".
-5. **The advanced boxes.** "Delta" and "Subtract" are for movement added on top of another animation. "Frames Start" and "Frames End" use only part of the file. "Reverse" plays it backwards. "Events", "Blend", "Layers" and "Pose Parameters" take files with extra data. Leave them blank unless you know you need them.
+5. **The advanced boxes.** "Additive (delta)" and "Reference pose to subtract" are for movement added on top of another animation. "First frame" and "Last frame" use only part of the file. "Play backwards" turns it around. The boxes that end in "file" take files with extra data. Leave them blank unless you know you need them.
 6. **Create weight list.** Type a name, then press Enter. A weight list says how strongly each bone follows an animation. 1 is fully, 0 is not at all. With it, an arm can wave while the legs keep walking.
 7. **Bone and weight pairs.** Type bone names and weights, then press Enter. Type a bone name, then a number, and repeat. For example, base 0 mid 1 tip 1 keeps the base still.
 8. **Create bodygroup.** Type a name, then press Enter. A bodygroup is a part of the model with several choices, such as a crate with or without a lid. "Input file" is the first choice.
@@ -161,12 +161,12 @@ Make simple collision shapes and models that fall loosely.
 
 1. **Why a model needs a second shape.** A game checks for collisions many times each second. Doing that with every triangle of a detailed model is slow, so a model also carries a simple shape that is never drawn.
 2. **Simplify collision mesh.** Choose your file. This task wraps a simple shape around your model. Choose the detailed mesh in "Render model or mesh". The render mesh is the part you can see.
-3. **Choose the shape.** Type box, then press Enter. "box" has 6 sides and is the simplest. "kdop18" has up to 18 flat sides and "kdop26" up to 26, so they fit round shapes better. "Padding" makes the shape a little larger than the model.
+3. **Choose the shape.** Choose Box in Hull shape. "Box" has 6 sides and is the simplest. The other 2 have up to 18 and up to 26 flat sides, so they fit round shapes better. "Hull padding" makes the shape a little larger than the model.
 4. **Make the shape.** Press the run button. Press the button. The result is a new SMD file. In "Generated assets", "Append as collision" sends it to "Compile model".
-5. **Do it while compiling.** Type box, then press Enter. "Compile model" can make the shape itself. "Collision Proxy" picks the kind of shape and "Collision Padding" its extra size. "Collision File" uses your own SMD instead. Choose the proxy or the file, not both. This is for a $staticprop with 1 bone and no collision of its own.
+5. **Do it while compiling.** Choose Box in Player collision (hull). "Compile model" can make the shape itself. "Player collision (hull)" picks the kind of shape and "Hull padding" its extra size. "Collision mesh file" uses your own SMD instead. Choose the hull or the file, not both. This is for a $staticprop with 1 bone and no collision of its own.
 6. **Bvh for Apex.** A BVH sorts triangles into a tree, so that Apex can find exact hits quickly, such as those of bullets. In "Bvh", render builds it from the visible mesh and collision from the simple shape. "Bvh File" uses one you made before. Fill in only 1 of these 2 boxes.
 7. **What a ragdoll is.** A ragdoll is a model whose body falls and bends freely, like a rag doll. Each main bone gets its own simple shape and limits on how far it may bend.
-8. **Create ragdoll.** Choose your file, type a name, then press Enter. The input is an SMD with 1 closed shape for each bone. Every point must follow only 1 bone. "Name" is the name of the new recipe piece. "Rig" is only needed if the bones come from another file.
+8. **Create ragdoll.** Choose your file, type a name, then press Enter. The input is an SMD with 1 closed shape for each bone. Every point must follow only 1 bone. "Name" is the name of the new recipe piece. "Rig (RRIG)" is only needed if the bones come from another file.
 9. **Weight and limits.** Type the rules, then press Enter. "QC joint options" sets the rules. $mass is the total weight. $rootbone is the main bone that carries the others. $jointconstrain limits how far a joint turns, in degrees.
 10. **Make it and add it.** Press the run button. Press the button to write the piece, then add it with "Append fragment". A ragdoll needs a model with moving bones, so it does not work with $staticprop.
 11. **Look at the result.** Use the collision button above the preview to draw a PHY or BVH file over the model. Check that no part sticks out too far.
@@ -178,7 +178,7 @@ Turn a finished model back into files you can edit.
 1. **From model back to sources.** Decompiling turns a finished model back into QC and SMD files. You can open the SMD files in a 3D program, change them and compile again. Only use models you are allowed to change.
 2. **Choose the model.** Choose your file. "Input file" takes an MDL from TF|2 or an RMDL from Apex.
 3. **Keep the VG close.** An RMDL needs its VG file for the triangles. If the VG is beside it with the same name, ReMDL finds it. If it is elsewhere, choose it in "Vg".
-4. **What to leave out.** "Mesh Only" writes just the shapes. "No Collision" and "No Bvh" skip the collision data. "Phy" picks a separate collision file. "Modelname" sets a new name in the recipe. "Definebone" writes the bones as text.
+4. **What to leave out.** "Mesh only, no animations" writes just the shapes. The 2 switches that start with "Leave out" skip the collision data. "Physics file (PHY)" picks a separate collision file. "Model path in the game" sets a new name in the recipe. "Write bone definitions" writes the bones as text.
 5. **Decompile.** Press the run button. Choose a new folder in "Output", then press the button. The model you opened is only read, never changed.
 6. **Edit and compile again.** Click Send to Compile. The new QC is in "Generated assets". Click "Send to Compile" to open it as a recipe. You can then edit it and build your own version.
 
@@ -190,16 +190,16 @@ Read the details of a model without changing anything.
 2. **Bone declarations.** Choose your file. This prints a $definebone line for each bone. In a recipe, these lines keep the bones in the same order and place in later builds.
 3. **Run it.** Press the run button. Press the button and read the log. You can copy the text with "Copy output" and paste the lines into your QC.
 4. **Model metadata.** Choose your file. Metadata is information about a file. This task lists what a compiled MDL or RMDL holds, such as its bones and materials. Use it to check a model you did not make.
-5. **Sequence metadata.** Choose an RSEQ file, then its RRIG file. This lists information about the animations in an MDL, RMDL or RSEQ. For an RSEQ, "Rig" takes the matching RRIG so that the bones can be read.
+5. **Sequence metadata.** Choose an RSEQ file, then its RRIG file. This lists information about the animations in an MDL, RMDL or RSEQ. For an RSEQ, "Rig (RRIG)" takes the matching RRIG so that the bones can be read.
 
 ## Advanced collision tools
 
 Export and fine tune collision data.
 
 1. **Who needs this.** Most models never need this tab. Use it to read or fine tune the collision data inside a finished model.
-2. **Export collision.** Choose your file. This takes the collision shapes out of a model and saves them as files you can edit. "Phy" lets you choose a separate PHY file.
+2. **Export collision.** Choose your file. This takes the collision shapes out of a model and saves them as files you can edit. "Physics file (PHY)" lets you choose a separate PHY file.
 3. **Inspect BVH.** Choose your file. This prints information about the BVH in an Apex model to the log. It writes no files.
 4. **Export BVH.** Choose your file. This saves the BVH to files. Turn on "Json" for a text version that you can read, and use again in "Bvh File" when you compile.
-5. **Create mixed BVH recipe.** Choose your file in Packed. Apex can store collision points exactly, called float, or as smaller rounded values, called packed. This task writes a recipe that uses both. "Float positions" is the mesh that must stay exact and "Packed" is the mesh that may be rounded.
-6. **How much rounding.** "Max Error" is the largest rounding error you accept, in model units. The normal value is 0.01. "Bone" picks the bone that the shapes follow.
+5. **Create mixed BVH recipe.** Choose your file in Packed positions file. Apex can store collision points exactly, called float, or as smaller rounded values, called packed. This task writes a recipe that uses both. "Float positions" is the mesh that must stay exact and "Packed positions file" is the mesh that may be rounded.
+6. **How much rounding.** "Largest position error" is the largest rounding error you accept, in model units. The normal value is 0.01. "Bone" picks the bone that the shapes follow.
 7. **Run and use it.** Press the run button. Press the button to write the recipe. Then choose it in "Bvh File" under "Compile model".

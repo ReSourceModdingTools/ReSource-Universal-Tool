@@ -12,6 +12,7 @@ import port_models  # noqa: E402
 from port_materials import parse_vmt  # noqa: E402
 from port_vmt_visual_math import ALL_SINKS, shader_defines  # noqa: E402
 from resource_model.animations import AnimationError, _compressed_ik_sample_count  # noqa: E402
+from resource_model.collision import CollisionError, parse_source53_collision  # noqa: E402
 
 
 def model(includes=(), *, bones=2, bone_name=b'root', declared_includes=None):
@@ -71,6 +72,11 @@ class Bones(unittest.TestCase):
         self.assertEqual(len(port_models._bone_names(model(bones=256), 244)), 256)
         with self.assertRaisesRegex(ValueError, 'bone count'):
             port_models._bone_names(model(bones=257), 244)
+
+    def test_the_collision_of_a_titanfall_2_model_is_read_up_to_256(self):
+        self.assertEqual(parse_source53_collision(model(bones=256)).sections, ())
+        with self.assertRaisesRegex(CollisionError, '257 bones and the format holds 256'):
+            parse_source53_collision(model(bones=257))
 
     def test_a_long_name(self):
         name = b'n' * 5000

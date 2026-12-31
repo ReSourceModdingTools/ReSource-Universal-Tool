@@ -5,6 +5,8 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'foundation/scripts'))
@@ -155,6 +157,37 @@ class ByFolder(unittest.TestCase):
     def test_an_error_reaches_the_caller(self):
         with self.assertRaises(ZeroDivisionError):
             rut_scratch.by_folder(lambda item: 1 // item, [1, 0], str)
+
+
+class Replace(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.old, self.new = Path(temp.name) / 'old', Path(temp.name) / 'new'
+        self.old.write_bytes(b'old')
+        self.new.write_bytes(b'new')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows only')
+    def test_a_file_that_is_being_read_is_replaced_once_the_reader_is_done(self):
+        reader = open(self.old, 'rb')
+        self.assertRaises(PermissionError, os.replace, self.new, self.old)
+        threading.Timer(0.3, reader.close).start()
+        rut_scratch.replace(self.new, self.old)
+        self.assertEqual(self.old.read_bytes(), b'new')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows only')
+    def test_a_reader_that_never_ends_is_an_error_and_the_old_file_stays(self):
+        with open(self.old, 'rb') as reader:
+            self.assertRaises(PermissionError, rut_scratch.replace, self.new, self.old, patience=0.1)
+            self.assertEqual(reader.read(), b'old')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows only')
+    def test_a_read_only_file_is_refused_at_once(self):
+        os.chmod(self.old, 0o444)
+        started = time.monotonic()
+        self.assertRaises(PermissionError, rut_scratch.replace, self.new, self.old)
+        self.assertLess(time.monotonic() - started, 5)
+        os.chmod(self.old, 0o666)
 
 
 if __name__ == '__main__':

@@ -10,6 +10,10 @@ import copy
 
 from .input_files import read_input, decode_control
 from .surface_catalog import load_surface_catalog, _explicit_id, MAX_DEPTH
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 
 class SurfaceCacheError(ValueError):
@@ -356,7 +360,7 @@ def _write_cache(manifest, destination, engine_profile, replace):
             stream.flush()
             os.fsync(stream.fileno())
         if replace:
-            os.replace(temporary, destination)
+            rut_scratch.replace(temporary, destination)
         else:
             os.link(temporary, destination)  # Atomic fresh publication; an existing path always refuses.
     finally:
@@ -415,7 +419,7 @@ def resolve_titanfall2_surface_cache(path, *, destination=None):
         if target == source:
             if _sha(read_input(source)) != catalog['cache']['sha256']:
                 raise SurfaceCacheError('TF2 source cache changed before registration publication')
-            os.replace(temporary, target)
+            rut_scratch.replace(temporary, target)
         else:
             os.link(temporary, target)
     finally:

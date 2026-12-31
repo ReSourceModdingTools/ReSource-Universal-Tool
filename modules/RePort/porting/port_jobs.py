@@ -10,7 +10,7 @@ from zipfile import ZipFile, BadZipFile
 
 from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, restage_shared_dds, shared_dds_of
 from material_creator import publish_project
-from rut_scratch import TemporaryDirectory, remove
+from rut_scratch import TemporaryDirectory, remove, replace
 
 
 def fingerprint(files, root):
@@ -238,7 +238,7 @@ def project(cache, key, job, produce, pool=None):
                 temporary = Path(temp) / 'job.bin'
                 store = (cache, Path(job), result, temporary)
                 digest = pool.submit(_store, *store).result() if pool else _store(*store)
-                os.replace(temporary, blob)
+                replace(temporary, blob)
             record = dict(
                 identity=dict(schema='resource-work-cache-v1', namespace='jobs'),
                 key=key,

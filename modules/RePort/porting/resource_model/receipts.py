@@ -9,6 +9,10 @@ from .bundle import asset_path
 from .cache_lock import producer_lock
 from .rigs import parse_skeleton
 from .validation import validate_bundle
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 
 def record_native_edits(directory, names, *, stage, details=None):
@@ -63,7 +67,7 @@ def record_native_edits(directory, names, *, stage, details=None):
         try:
             with temporary.open('xb') as stream:
                 stream.write(encoded)
-            temporary.replace(path)
+            rut_scratch.replace(temporary, path)
         finally:
             if temporary.exists():
                 temporary.unlink()

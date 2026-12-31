@@ -941,7 +941,7 @@ def resolve_missing_material_files(root, packages, rsx_exe, emit=None, cancel=No
                 shutil.copyfile(source, temp)
                 _check(_hash(temp) == fingerprint, 'Native input copy changed bytes.')
                 _check(not target.exists(), 'A local native input appeared while copying; preserving it.')
-                os.replace(temp, target)
+                rut_scratch.replace(temp, target)
             finally:
                 if temp is not None:
                     temp.unlink(missing_ok=True)

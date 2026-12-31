@@ -12,6 +12,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 import rut_paths
+import rut_scratch
 from pathlib import Path
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -100,7 +101,7 @@ def atomic(path, value):
     temp = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
     try:
         temp.write_text(json.dumps(value, indent=2))
-        os.replace(temp, path)
+        rut_scratch.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 

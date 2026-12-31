@@ -1780,7 +1780,7 @@ def extract_selections(rsx_exe, packages, guids, output_dir, emit=None, cancel=N
                     if _sha256(source) != _sha256(target):
                         raise ValueError('Conflicting batch export output: ' + str(relative))
                 else:
-                    os.replace(source, target)  # Chunks are disposable: move, never duplicate.
+                    rut_scratch.replace(source, target)  # Chunks are disposable: move, never duplicate.
                 count += 1
             if not count:
                 raise RuntimeError('ReSource ReSearch exported no files for the requested batch.')

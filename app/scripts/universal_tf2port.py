@@ -1307,7 +1307,7 @@ def share(tools, source, profile, source_id, folder, out, targets, work, require
             target.parent.mkdir(parents=True, exist_ok=True)
             own.rename(target)
         (staged / profile['manifest']).write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
-        os.replace(staged, out)
+        rut_scratch.replace(staged, out)
     finally:
         shutil.rmtree(staged, ignore_errors=True)
     return {**result, 'ok': True, 'out': str(out), 'removed': [p.relative_to(folder).as_posix() for p in remove], 'assets': len(guids),

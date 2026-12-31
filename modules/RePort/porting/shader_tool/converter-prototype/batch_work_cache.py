@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import re
 from rut_file_lock import file_lock
+import rut_scratch
 import shutil
 import stat
 import struct
@@ -116,7 +117,7 @@ def _atomic(path, data, *, readonly=False):
             stream.write(data)
         if path.exists():
             path.chmod(stat.S_IREAD | stat.S_IWRITE)
-        os.replace(temporary, path)
+        rut_scratch.replace(temporary, path)
         if readonly:
             path.chmod(stat.S_IREAD)
     finally:

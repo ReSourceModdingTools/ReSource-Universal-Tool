@@ -28,6 +28,9 @@ TOOL = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))
 from weapon_config import adapt_s3_ui_sources, parse_weapon_config  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
+
 _KEY = re.compile(r"(?:(bodygroup)(\d+)_(\w+)|(ui)(\d+)_(\w+)|(uidata)(\d+))", re.IGNORECASE)
 
 
@@ -409,7 +412,7 @@ def reconcile_folder(
             shutil.copy2(path, backup / path.name)
             temp = path.with_name(path.name + ".rut-tmp")
             _write_like(path, temp, text)
-            temp.replace(path)
+            rut_scratch.replace(temp, path)
     return dict(changed=sorted(p.name for p in outputs), reports=reports, capacity=capacity, mod_table=mod_table)
 
 

@@ -134,18 +134,38 @@ def remove(folder):
     shutil.rmtree(folder, onexc=writable)
 
 
-def publish(staged, destination, patience=30):
-    """Give a finished file or folder its name. Windows refuses while a scanner or indexer still reads what was just written: wait for it."""
-    staged, destination, end, delay = Path(staged), Path(destination), time.monotonic() + patience, 0.05
+def _when_free(step, staged, hopeless, patience):
+    """Windows refuses a rename while a scanner, indexer or other reader has the file open: wait for it."""
+    end, delay = time.monotonic() + patience, 0.01
     while True:
         try:
-            staged.rename(destination)
+            step()
             return
         except OSError as error:
-            if getattr(error, 'winerror', None) not in {5, 32, 33} or destination.exists() or not staged.exists() or time.monotonic() >= end:
+            if getattr(error, 'winerror', None) not in {5, 32, 33} or hopeless() or not staged.exists() or time.monotonic() >= end:
                 raise
         time.sleep(delay)
         delay = min(delay * 2, 0.5)
+
+
+def publish(staged, destination, patience=30):
+    """Give a finished file or folder its name, which nothing has yet."""
+    staged, destination = Path(staged), Path(destination)
+    _when_free(lambda: staged.rename(destination), staged, destination.exists, patience)
+
+
+def replace(staged, destination, patience=30):
+    """Put a finished file in the place of an older one. Readers see the old or the new file."""
+    staged, destination = Path(staged), Path(destination)
+
+    def hopeless():
+        try:
+            info = destination.stat()
+        except OSError:
+            return False
+        return stat.S_ISDIR(info.st_mode) or not info.st_mode & stat.S_IWRITE
+
+    _when_free(lambda: os.replace(staged, destination), staged, hopeless, patience)
 
 
 def make(prefix='rut-', parent=None):

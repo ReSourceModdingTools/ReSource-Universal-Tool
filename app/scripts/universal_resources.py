@@ -12,6 +12,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 import rut_paths
+import rut_scratch
 from pathlib import Path
 from contextlib import contextmanager
 import ctypes, json, os, time, uuid
@@ -333,16 +334,8 @@ def _write(rows):
             os.fsync(stream.fileno())  # a power loss after the rename would leave a list of zero bytes
         if path.stat().st_size > 512 * 1024 * 1024:
             raise ValueError('Resource lease state exceeds limit')
-        # A virus scanner or indexer opens the file without the pool lock, and Windows does not replace an open file.
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                os.replace(path, (rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json'))
-                break
-            except PermissionError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.025)
+        # A virus scanner or indexer opens the file without the pool lock.
+        rut_scratch.replace(path, rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json')
     finally:
         path.unlink(missing_ok=True)
 

@@ -13,6 +13,10 @@ import subprocess
 import tempfile
 import time
 import uuid
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 POLICY = 'efct-structural-roundtrip-v3'
 GROUPS = ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints')
@@ -111,7 +115,7 @@ def publish(path, data, renew=False):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(name, path)
+        rut_scratch.replace(name, path)
     finally:
         Path(name).unlink(missing_ok=True)
 

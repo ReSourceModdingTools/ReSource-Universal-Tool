@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import importlib.util
 import json
 import re
+import shutil
 import struct
 import sys
 import tempfile
@@ -477,7 +478,8 @@ class Looks(unittest.TestCase):
             for stem in {Path(route).stem for route in routes} & looks.keys():
                 self.assertEqual(names, looks[stem], stem)
         for body in json.loads(text)['bodies']:  # a skin that says who its man is
-            named = [names for stem, names in looks.items() if any(part in stem for part in body['models'])]
+            of = body.get('models') or [Path(m).stem for m in body.get('joins', {}).get('models', [])]  # without models it is only a look
+            named = [names for stem, names in looks.items() if any(part in stem for part in of)]
             for skin in body.get('skins', []):
                 self.assertTrue(any(skin in names for names in named), skin)
 
@@ -536,24 +538,19 @@ class SoundProject(Folder):
 
 
 class Leeching(Folder):
-    def setUp(self):
-        super().setUp()
+    def test_the_prompt_is_the_one_of_the_game(self):
         spec = importlib.util.spec_from_file_location('leeching_recipe', BUNDLED / 'tf2-leeching/recipe.py')
-        self.recipe = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.recipe)
-
-    def test_prompts_in_every_language(self):
-        texts = self.game / 'platform' / self.recipe.TEXTS
-        for language, text in (('english', 'Hold %use% to hack'), ('german', '%use% halten')):
-            data = f'"lang"\n{{\n"Tokens"\n{{\n"{self.recipe.STOCK_TOKEN}" "{text}"\n}}\n}}\n'
-            self.write(texts / f'base_{language}.txt', data.encode('utf-16'))
-        self.recipe.prompts(self.game, self.mod)
-        made = (self.mod / self.recipe.TEXTS / f'{self.recipe.PACK}_german.txt').read_bytes()
-        self.assertEqual(made[:2], b'\xff\xfe')
-        self.assertIn(f'"%use% %${self.recipe.ICON}% halten"', made.decode('utf-16'))
-        (texts / 'base_english.txt').unlink()
-        with self.assertRaisesRegex(ValueError, 'English'):
-            self.recipe.prompts(self.game, self.top / 'other')
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        output = self.top / 'output'
+        shutil.copytree(BUNDLED / 'tf2-leeching/payload', output)
+        with mock.patch.object(recipe.npc_mods, 'edit_scripts'):
+            recipe.build(SimpleNamespace(game=self.game, output=output))
+        script, = output.rglob('sv_resource_spectre_leeching.gnut')
+        prompts = re.search(r'SetUsePrompts\((.*)\)', script.read_text(encoding='utf-8'))[1]
+        self.assertEqual(set(re.findall(r'"(.*?)"', prompts)), {'#DEFAULT_HACK_HOLD_PROMPT'})
+        self.assertFalse([p for p in output.rglob('*') if p.suffix in ('.txt', '.rpak')])
+        self.assertNotIn('LocalizationFiles', (output / recipe.FOLDER / 'mod.vdf').read_text(encoding='utf-8'))
 
 
 class Shipped(unittest.TestCase):

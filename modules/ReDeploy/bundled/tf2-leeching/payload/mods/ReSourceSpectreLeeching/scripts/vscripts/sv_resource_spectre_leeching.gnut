@@ -19,7 +19,7 @@ void function ResourceSpectreLeeching_OnSpawn( entity spectre )
 	if ( !Leech_IsLeechable( spectre ) )
 		EnableLeeching( spectre )
 
-	spectre.SetUsePrompts( "#RESOURCE_SPECTRE_HACK_PROMPT", "#RESOURCE_SPECTRE_HACK_PROMPT" )
+	spectre.SetUsePrompts( "#DEFAULT_HACK_HOLD_PROMPT", "#DEFAULT_HACK_HOLD_PROMPT" )
 	spectre.SetUsableByGroup( "enemies pilot" )
 }
 #endif

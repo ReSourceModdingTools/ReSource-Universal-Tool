@@ -54,22 +54,22 @@ def resource_budget(workers, threads, memory_mib=0, oversubscribe=False):
     if os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB'):
         budget = min(budget, int(os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB']))
     if not 512 <= budget <= ceiling:
-        raise ValueError(f'Memory budget must be512..{ceiling}MiB (reserves25% of currently available RAM)')
+        raise ValueError(f'The memory limit must be from 512 to {ceiling} MiB (25% of the free memory stays unused)')
     cpu_limit = cpus * (2 if oversubscribe else 1)
     if not workers:
         workers = 1
     if not threads:
         threads = max(1, min(cpu_limit // workers, (budget // workers - 2048) // 128))
     if not 1 <= workers <= cpu_limit or not 1 <= threads <= cpu_limit:
-        raise ValueError('Worker counts exceed the available CPU pool')
+        raise ValueError('More workers or threads were asked for than this computer has')
     estimated = workers * (256 + 128 * threads)
     if workers * threads > cpu_limit:
         raise ValueError(
-            f'Aggregate threads exceed CPU budget {cpu_limit}; bounded oversubscription requires --allow-oversubscription'
+            f'All workers together may use {cpu_limit} threads. Lower the workers or threads, or add --allow-oversubscription'
         )
     if estimated > budget:
         raise ValueError(
-            f'Estimated worker memory {estimated}MiB exceeds budget {budget}MiB; lower counts or raise --memory-budget-mib'
+            f'The workers need about {estimated} MiB of memory and the limit is {budget} MiB. Lower the workers or threads, or raise --memory-budget-mib'
         )
     return dict(
         logicalCPUs=cpus,
@@ -117,14 +117,14 @@ class Image:
         optional = struct.unpack_from('<H', self.data, at - 4)[0]
         count = self.u32(at + 108)
         if count > 16 or 112 + count * 8 > optional:
-            raise ValueError('Invalid PE directory extent')
+            raise ValueError('The .exe or .dll is damaged: a table has an impossible size')
         for i in range(count):
             self.directories.append(struct.unpack_from('<II', self.data, at + 112 + i * 8))
         self.directories += [(0, 0)] * (16 - len(self.directories))
 
     def u32(self, at):
         if at < 0 or at + 4 > len(self.data):
-            raise ValueError('PE integer outside file')
+            raise ValueError('The .exe or .dll is cut off or damaged')
         return struct.unpack_from('<I', self.data, at)[0]
 
     def offset(self, rva, size=1):
@@ -134,14 +134,14 @@ class Image:
             if base <= rva and 0 <= size <= n - (rva - base)
         ]
         if len(found) != 1:
-            raise ValueError('PE RVA outside unique file-backed section')
+            raise ValueError('The address is not stored in the .exe or .dll')
         return found[0]
 
     def cstring(self, rva):
         at = self.offset(rva)
         end = self.data.find(b'\0', at)
         if end < 0:
-            raise ValueError('PE string exceeds limit')
+            raise ValueError('The .exe or .dll is damaged: a name is too long')
         self.offset(rva, end - at + 1)
         return self.data[at:end].decode('utf-8', 'replace')
 
@@ -157,7 +157,7 @@ class Image:
         if not size:
             return []
         if size % 12:
-            raise ValueError('Exception table stride invalid')
+            raise ValueError('The .exe or .dll is damaged: the exception table has an impossible size')
         at = self.offset(rva, size)
         rows = []
         for begin, end, unwind in struct.iter_unpack('<III', self.data[at : at + size]):
@@ -365,12 +365,12 @@ class Image:
         issues = []
         for begin, end, unwind, root in self.unwind:
             if not begin < end:
-                raise ValueError('Invalid unwind function extent')
+                raise ValueError('The .exe or .dll is damaged: a function ends outside its code')
             raw = self.offset(begin, end - begin)
             if not any(
                 flags & EXECUTABLE and base <= begin and end <= base + n for base, n, _, flags in self.pe.sections
             ):
-                raise ValueError('Unwind code range outside executable section')
+                raise ValueError('The .exe or .dll is damaged: a function lies outside the code')
             row = dict(
                 rva=begin,
                 bytes=end - begin,
@@ -394,7 +394,7 @@ class Image:
             for i in range(nnames):
                 ordinal = struct.unpack_from('<H', self.data, oa + 2 * i)[0]
                 if ordinal >= nfunc:
-                    raise ValueError('Invalid export ordinal')
+                    raise ValueError('The .exe or .dll is damaged: an export has an impossible number')
                 target = self.u32(aa + 4 * ordinal)
                 exports.append(
                     dict(
@@ -421,7 +421,7 @@ class Image:
                     symbol = f'ordinal_{target&65535}' if target >> 63 else self.cstring(target + 2)
                     imports.append(dict(library=dll, name=symbol, iatRva=iat + 8 * i))
                 else:
-                    raise ValueError('Unterminated import lookup table')
+                    raise ValueError('The .exe or .dll is damaged: the import table has no end')
         exported = {row['rva']: row['name'] for row in exports if not row['forwarder']}
         for row in functions:
             row['name'] = exported.get(row['rva'], row['name'])
@@ -459,7 +459,7 @@ def wheel_default():
             for p in root.glob(pattern):
                 if digest(p) == TRUSTED_CAPSTONE_SHA256:
                     return p
-    raise ValueError('Supply the pinned local --capstone-wheel; no automatic download occurs')
+    raise ValueError('Capstone was not found. Choose its wheel file with --capstone-wheel; RUT does not download it')
 
 
 def analyze(
@@ -479,7 +479,7 @@ def analyze(
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     if (max_functions is not None and max_functions < 1) or threads < 1:
-        raise ValueError('Invalid analysis budget')
+        raise ValueError('The number of functions and the number of threads must be at least 1')
     from modules.RePort.porting.resource_model.concurrency import available_workers
 
     cpus = available_workers()
@@ -489,7 +489,7 @@ def analyze(
     cache.mkdir(parents=True, exist_ok=True)
     wheel = Path(wheel or wheel_default()).resolve(strict=True)
     if digest(wheel) != TRUSTED_CAPSTONE_SHA256:
-        raise ValueError('Untrusted decoder wheel')
+        raise ValueError('This Capstone wheel is not the version RUT was tested with')
     files = []
     for raw in inputs:
         p = Path(raw).resolve(strict=True)
@@ -499,10 +499,10 @@ def analyze(
     parent_estimate = sum(p.stat().st_size for p in files) * 3
     if parent_estimate + admission['estimatedWorkerMiB'] * 1024**2 > admission['memoryBudgetMiB'] * 1024**2:
         raise ValueError(
-            'Input images plus worker reservations exceed memory budget; split inputs, lower workers or raise budget'
+            'These files and workers need more memory than the limit. Choose fewer files, lower the workers, or raise --memory-budget-mib'
         )
     if not 1 <= len(files) <= 256:
-        raise ValueError('Select 1..256 PE executables/libraries')
+        raise ValueError('Choose from 1 to 256 .exe or .dll files')
     report = dict(
         schema=VERSION,
         workers=workers,
@@ -611,7 +611,7 @@ def analyze(
             write(temp / 'receipt.json', receipt)
             if cached.exists() and (refresh or not valid):
                 if cached.parent != cache or cached.is_symlink() or cached.is_junction():
-                    raise ValueError('Unsafe cache replacement path')
+                    raise ValueError('The saved result is a link or lies outside the cache folder, so it was not replaced')
                 import uuid
 
                 retired = cache / ('retired-' + uuid.uuid4().hex)
@@ -792,10 +792,10 @@ def compiled_adapter(home, names, log, debug=False):
     if java is None or not java.is_file():
         java = Path(shutil.which('java') or '')
     if not java.is_file():
-        raise ValueError('A local JDK 21+ is required')
+        raise ValueError('Java JDK 21 or newer was not found. Install it, or set JAVA_HOME to its folder')
     javac = java.resolve().parent / 'javac.exe' if os.name == 'nt' else java.resolve().parent / 'javac'
     if not javac.is_file():
-        raise ValueError('The selected Java runtime has no javac; supply JAVA_HOME pointing to a JDK')
+        raise ValueError('This Java has no compiler (javac). Set JAVA_HOME to the folder of a JDK')
     # Share immutable compiled adapters across batches. The key covers adapter
     # sources, Ghidra and the selected JDK; never reuse an unrelated build.
     adapter_key = hashlib.sha256(
@@ -851,7 +851,7 @@ def compiled_adapter(home, names, log, debug=False):
             )
             log.write_text(compilation.stdout + compilation.stderr)
             if compilation.returncode:
-                raise ValueError('Ghidra adapter compilation failed; see ' + str(log))
+                raise ValueError('The Ghidra scripts of RUT did not compile. See ' + str(log))
             (adapter_root / 'READY').write_text(adapter_key)
             # Only owned staging jars are disposable; compiled classes stay tiny.
             if compiler.parent == adapter_root and not compiler.is_symlink():
@@ -886,31 +886,31 @@ def _ghidra_impl(
     threads = admission['threadsPerWorker']
     if admission['memoryBudgetMiB'] < 2048 + 128 * threads:
         raise ValueError(
-            'Ghidra requires room for a2GiB heap plus128MiB per decompiler; raise --memory-budget-mib or lower --threads'
+            'Ghidra needs 2 GiB of memory plus 128 MiB for each thread. Raise --memory-budget-mib or lower --threads'
         )
     """Use a private headless database; never open/modify a user's GUI database."""
     timeout = _setting('ghidraFunctionTimeoutSeconds', 30) if timeout is None else timeout
     maximum = _setting('ghidraMaxFunctions', 0) if maximum is None else maximum
     deadline = _setting('ghidraDeadlineSeconds', None) if deadline is None else deadline
     if timeout < 1 or maximum < 0 or (deadline is not None and deadline < 1):
-        raise ValueError('Invalid Ghidra timeout, function count or deadline')
+        raise ValueError('The time for each function and the time limit must be at least 1 second, and the number of functions cannot be negative')
     file = Path(file).resolve(strict=True)
     home = Path(home).resolve(strict=True)
     out = Path(out).resolve()
     launcher = home / 'support' / ('analyzeHeadless.bat' if os.name == 'nt' else 'analyzeHeadless')
     if not launcher.is_file():
-        raise ValueError('Ghidra headless launcher not found')
+        raise ValueError('support/analyzeHeadless was not found in the Ghidra folder')
     # Windows batch launchers must never receive command-shell metacharacters.
     for arg in (str(file), str(out), str(home), str(HOME)):
         if any(c in arg for c in '&|<>^%!"\r\n'):
-            raise ValueError('Unsafe launcher path')
+            raise ValueError('Ghidra cannot be started with a path that contains & | < > ^ % ! or a quote. Rename or move the file or folder')
     database_source = ''
     selected = ''
     if reuse_analysis:
         previous = Path(reuse_analysis).resolve(strict=True)
         prior = json.loads((previous / 'identity.json').read_text())
         if prior['binarySha256'] != digest(file) or prior['ghidra'] != digest(home / 'Ghidra/application.properties'):
-            raise ValueError('Saved analysis binary/Ghidra identity differs')
+            raise ValueError('The saved analysis was made from another file or with another Ghidra version')
         database_source = str(previous / 'database')
     if select_functions:
         selection_file = Path(select_functions)
@@ -923,20 +923,20 @@ def _ghidra_impl(
             )
         ):
             raise ValueError(
-                'Select explicit hexadecimal function addresses, at: containing addresses or ref: references'
+                'The function list must be a JSON list of hex addresses, each alone or with at: or ref: in front'
             )
         if sum(x.startswith('ref:') for x in selection) > 64:
-            raise ValueError('Reference selection exceeds 64 anchors')
+            raise ValueError('At most 64 ref: addresses can be chosen at once')
         selected = ','.join(
             (x.split(':')[0] + ':' if ':' in x else '') + format(int(x.split(':')[-1], 16), 'x') for x in selection
         )
     if inventory_only:
         if select_functions:
-            raise ValueError("Inventory-only cannot be combined with function selection")
+            raise ValueError('A list of functions only cannot be combined with chosen functions')
         selected = "inventory"
     if session_only:
         if not session_queue or not reuse_analysis or select_functions or inventory_only:
-            raise ValueError('Session-only requires a queue and retained analysis')
+            raise ValueError('A session without a new analysis needs a queue and a saved analysis, and no chosen functions')
         selected = 'session'
     before = digest(file)
     identity = dict(
@@ -951,7 +951,7 @@ def _ghidra_impl(
         identity['typeProfile'] = digest(type_profile)
     if resume:
         if json.loads((out / 'identity.json').read_text()) != identity:
-            raise ValueError('Resume identity differs; use a fresh directory')
+            raise ValueError('The file, Ghidra or the settings changed since this analysis started. Choose a new folder')
     out.mkdir(parents=True, exist_ok=resume)
     write(out / 'identity.json', identity)
     if resume:
@@ -1035,12 +1035,12 @@ def _ghidra_impl(
                     or (out / 'CANCEL').exists()
                     or (cancel_file is not None and Path(cancel_file).exists())
                 ):
-                    raise TimeoutError('Ghidra deadline/cancellation reached')
+                    raise TimeoutError('Ghidra was cancelled or ran out of time')
                 exported = out / 'export/functions.jsonl'
                 if exported.exists() and exported.stat().st_size > 2 * 1024**3:
-                    raise ValueError('Pseudocode output exceeds 2GiB budget')
+                    raise ValueError('Stopped: the decompiled code is larger than 2 GiB')
                 if shutil.disk_usage(out).free < 1024**3:
-                    raise ValueError('Analysis stopped to retain1GiB free disk space')
+                    raise ValueError('Stopped: less than 1 GiB of disk space is free')
                 time.sleep(0.25)
         finally:
             lifetime.close()
@@ -1095,7 +1095,7 @@ def index_decompilation(out, binary_sha, image_base):
                 row = json.loads(line)
                 rva = int(row['address'], 16) - image_base
                 if not 0 <= rva < 2**32:
-                    raise ValueError('Decompiler address outside PE RVA space')
+                    raise ValueError('Ghidra returned an address outside the file')
                 db.execute(
                     'INSERT INTO pseudocode VALUES(?,?,?,?,?,?)',
                     (binary_sha, rva, row['name'], row['status'], row.get('pseudocode', ''), row.get('error', '')),
@@ -1143,12 +1143,12 @@ def merge_retry(base, retry, out):
     original = json.loads((base / 'export/summary.json').read_text(encoding='utf-8'))
     attempt = json.loads((retry / 'export/summary.json').read_text(encoding='utf-8'))
     if original['executableSha256'] != attempt['executableSha256']:
-        raise ValueError('Retry binary identity differs')
+        raise ValueError('The 2 analyses are of different files')
     replacements = {}
     with (retry / 'export/functions.jsonl').open(encoding='utf-8') as stream:
         while line := stream.readline(32 * 1024**2 + 1):
             if len(line) > 32 * 1024**2:
-                raise ValueError('Oversize retry record')
+                raise ValueError('A function in the new analysis is larger than 32 MiB')
             row = json.loads(line)
             replacements[row['address']] = row
     out.mkdir(parents=True, exist_ok=False)
@@ -1160,7 +1160,7 @@ def merge_retry(base, retry, out):
     ) as destination:
         while line := source.readline(32 * 1024**2 + 1):
             if len(line) > 32 * 1024**2:
-                raise ValueError('Oversize baseline record')
+                raise ValueError('A function in the first analysis is larger than 32 MiB')
             row = json.loads(line)
             new = replacements.get(row['address'])
             seen.add(row['address'])
@@ -1174,7 +1174,7 @@ def merge_retry(base, retry, out):
             failed += row['status'] != 'decompiled'
             destination.write(json.dumps(row) + '\n')
     if set(replacements) - seen:
-        raise ValueError('Retry contains functions absent from baseline; merge rejected')
+        raise ValueError('The new analysis has functions that the first one does not have, so they were not merged')
     summary = {
         **original,
         'decompiled': passed,
@@ -1210,12 +1210,12 @@ def focus(
     older callers: every RIP-relative form is always covered. names lists names-table files.
     """
     if (address_anchors is None and not text) or threads < 1:
-        raise ValueError('Focus needs a text or address anchor and at least 1 thread')
+        raise ValueError('Give a text or an address to look for, and at least 1 thread')
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     image = Image(file)
     if expected is not None and image.sha != expected:
-        raise ValueError('Static address focus differs from independently pinned binary')
+        raise ValueError('The file is not the expected one: its SHA-256 differs')
     base = image.pe.image_base
     if names:
         from native_evidence import load_names
@@ -1229,7 +1229,7 @@ def focus(
             or not address_anchors
             or any(type(rva) is not int or rva < 0 for rva in address_anchors)
         ):
-            raise ValueError('Select at least 1 static address anchor')
+            raise ValueError('Give at least 1 address')
         # An anchor at or above the image base is a virtual address of this image.
         address_anchors = [rva - base if rva >= base else rva for rva in address_anchors]
         # A reference target may be zero-initialized data. Only the referring
@@ -1240,11 +1240,11 @@ def focus(
         table = pe_at + 24 + optional_bytes
         image_size = image.u32(pe_at + 24 + 56)
         if section_count > 96 or table + section_count * 40 > len(image.data):
-            raise ValueError('Invalid PE virtual section table')
+            raise ValueError('The .exe or .dll is damaged: its section table is cut off')
         sections = [struct.unpack_from('<III', image.data, table + i * 40 + 8) for i in range(section_count)]
         for rva in address_anchors:
             if rva >= image_size or sum(base <= rva < base + max(virtual, raw) for virtual, base, raw in sections) != 1:
-                raise ValueError('Static address anchor outside unique mapped PE section')
+                raise ValueError('The address is outside the sections of the file')
     targets = sorted(set(address_anchors) if address_anchors is not None else {s['rva'] for s in matches})
     found = [ref for target in targets for ref in image.static_refs(target)]
     chunks = {}
@@ -1335,10 +1335,10 @@ def focus(
 def focus_immediate(file, value, out, expected, wheel=None, and_value=None):
     """Bounded exact literal candidates, decoded before semantic investigation."""
     if type(value) is not int or not 0 <= value <= 0xFFFFFFFF:
-        raise ValueError('Select one u32 literal')
+        raise ValueError('Give 1 number from 0 to 0xFFFFFFFF')
     image = Image(file)
     if image.sha != expected:
-        raise ValueError('Immediate focus target differs from independently pinned binary')
+        raise ValueError('The file is not the expected one: its SHA-256 differs')
     inv = image.inventory()
     starts = [f['rva'] for f in inv['functions']]
     ranges = {}
@@ -1358,7 +1358,7 @@ def focus_immediate(file, value, out, expected, wheel=None, and_value=None):
                     continue
                 ranges[f['rva']] = f
             if len(ranges) > 64:
-                raise ValueError('Immediate focus exceeds 64 function budget')
+                raise ValueError('The number is used in more than 64 functions')
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     jobs = [
@@ -1372,7 +1372,7 @@ def focus_immediate(file, value, out, expected, wheel=None, and_value=None):
         for f in ranges.values()
     ]
     if sum(len(j[3]) for j in jobs) > 1024 * 1024:
-        raise ValueError('Immediate focus exceeds 1MiB code budget')
+        raise ValueError('The functions that use the number have more than 1 MiB of code')
     result = dict(
         schema=VERSION,
         binary=str(image.path),
@@ -1397,10 +1397,10 @@ def disassemble_range(file, rva, size, out, expected, wheel=None, function=False
     only bytes the decoder cannot decode fail the run.
     """
     if type(rva) is not int or rva < 0 or (not function and (type(size) is not int or size < 1)):
-        raise ValueError('Static disassembly range needs at least 1 byte or the function extent')
+        raise ValueError('Give at least 1 byte to disassemble, or the whole function')
     image = Image(file)
     if image.sha != expected:
-        raise ValueError('Static disassembly target differs from independently pinned binary')
+        raise ValueError('The file is not the expected one: its SHA-256 differs')
     base = image.pe.image_base
     if rva >= base:
         rva -= base  # a virtual address of this image
@@ -1408,7 +1408,7 @@ def disassemble_range(file, rva, size, out, expected, wheel=None, function=False
     def section_end(start):
         found = [low + n for low, n, _, flags in image.pe.sections if flags & EXECUTABLE and low <= start < low + n]
         if len(found) != 1:
-            raise ValueError('Static disassembly range is not wholly file-backed executable data')
+            raise ValueError('The range is not code that is stored in the file')
         return found[0]
 
     limit = section_end(rva)
@@ -1431,7 +1431,7 @@ def disassemble_range(file, rva, size, out, expected, wheel=None, function=False
             spans, leaf = [(rva, min(stop, limit) - rva)], True
             extent = 'no exception directory entry: first return or unconditional jump followed by padding or the next entry'
     if any(count < 1 or count > section_end(start) - start for start, count in spans):
-        raise ValueError('Static disassembly range is not wholly file-backed executable data')
+        raise ValueError('The range is not code that is stored in the file')
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     # The instruction that straddles a range end is decoded whole from the bytes after the range.
@@ -1503,10 +1503,10 @@ def disassemble_range(file, rva, size, out, expected, wheel=None, function=False
 def read_static_data(file, rva, size, out, expected):
     """Hash-pinned bounded file-backed PE data, never process memory."""
     if type(rva) is not int or type(size) is not int or rva < 0 or size < 1:
-        raise ValueError('Static data read needs at least 1 byte')
+        raise ValueError('Give at least 1 byte to read')
     image = Image(file)
     if image.sha != expected:
-        raise ValueError('Static data target differs from independently pinned binary')
+        raise ValueError('The file is not the expected one: its SHA-256 differs')
     if rva >= image.pe.image_base:
         rva -= image.pe.image_base  # a virtual address of this image
     at = image.offset(rva, size)
@@ -1527,7 +1527,7 @@ def read_static_data(file, rva, size, out, expected):
         ],
     )
     if Path(out).exists():
-        raise ValueError('Static data report must be fresh')
+        raise ValueError('The report file exists already. Choose a new name')
     write(out, result)
     return result
 
@@ -1535,10 +1535,10 @@ def read_static_data(file, rva, size, out, expected):
 def pointer_refs(file, out, value, expected):
     """Find bounded literal64-bit pointers in uniquely file-backed PE sections."""
     if type(value) is not int or not 0 <= value < 1 << 64:
-        raise ValueError('Static pointer value must be uint64')
+        raise ValueError('The pointer must be a number from 0 to 0xFFFFFFFFFFFFFFFF')
     image = Image(file)
     if image.sha != expected:
-        raise ValueError('Static pointer target differs from independently pinned binary')
+        raise ValueError('The file is not the expected one: its SHA-256 differs')
     target = value - image.pe.image_base
     image.offset(target)
     pattern = struct.pack('<Q', value)
@@ -1553,14 +1553,14 @@ def pointer_refs(file, out, value, expected):
                 break
             rva = base + found - raw
             if image.offset(rva, 8) != found:
-                raise ValueError('Static pointer match has ambiguous file mapping')
+                raise ValueError('A match lies in more than 1 section of the file')
             if rva not in seen:
                 seen.add(rva)
                 rows.append(
                     dict(rva=rva, address=hex(image.pe.image_base + rva), section_flags=flags, aligned8=(rva % 8 == 0))
                 )
                 if len(rows) > 256:
-                    raise ValueError('Static pointer reference count exceeds 256 matches')
+                    raise ValueError('The pointer was found more than 256 times')
             cursor = found + 1
     result = dict(
         schema=VERSION,
@@ -1574,7 +1574,7 @@ def pointer_refs(file, out, value, expected):
         ],
     )
     if Path(out).exists():
-        raise ValueError('Static pointer report must be fresh')
+        raise ValueError('The report file exists already. Choose a new name')
     write(out, result)
     return result
 
@@ -1609,7 +1609,7 @@ def bsp_lumps(file):
     same_magic = [(name, p) for name, p in profiles if head.startswith(p['magic'].encode('ascii'))]
     if not same_magic:
         raise ValueError(
-            f'{path.name}: magic {head[:4]!r} matches no BSP profile ({", ".join(name for name, _ in profiles) or "none found"})'
+            f'{path.name} is not a BSP that RUT knows: it starts with {head[:4]!r}. Known: {", ".join(name for name, _ in profiles) or "none found"}'
         )
 
     def version_of(profile):
@@ -1626,14 +1626,14 @@ def bsp_lumps(file):
     pool = declared[:1] or same_magic
     structure = ('version_offset', 'lump_table_offset', 'lump_entry_size', 'lump_entry_format', 'lump_count')
     if len({tuple(p['header'][key] for key in structure) for _, p in pool}) != 1:
-        raise ValueError(f'{path.name}: version {version_of(same_magic[0][1])} is in no profile and the known layouts differ')
+        raise ValueError(f'{path.name}: BSP version {version_of(same_magic[0][1])} is not known')
     profile_name, profile = pool[0]
     header = profile['header']
     version = version_of(profile)
     entry = struct.Struct(header['lump_entry_format'])
     table = header['lump_table_offset']
     if entry.size != header['lump_entry_size'] or table + header['lump_count'] * entry.size > len(head):
-        raise ValueError(f'{path.name}: file ends inside the lump table')
+        raise ValueError(f'{path.name} is cut off: it ends inside the lump table')
     named = {}
 
     def collect(prefix, node):
@@ -1771,21 +1771,21 @@ def main(argv=None):
     )
     sub = p.add_subparsers(dest='action', required=True)
     a = sub.add_parser(
-        'catalog', help='Recursively inventory unpacked PE32/PE32+ modules and dependencies without executing them'
+        'catalog', help='List the .exe and .dll files of a folder and what they depend on, without running them'
     )
     a.add_argument('--input', required=True)
     a.add_argument('--out', required=True)
     a.add_argument('--workers', type=int, default=8)
     a.add_argument(
-        '--analysis-root', action='append', default=[], help='Directory containing prior native-analysis run folders'
+        '--analysis-root', action='append', default=[], help='Folder that holds earlier analyses'
     )
-    a = sub.add_parser('perf-report', help='Offline installed-xperf CPU process/module and utilization summaries')
+    a = sub.add_parser('perf-report', help='CPU use by program and module from a recorded trace (needs xperf)')
     a.add_argument('--input', required=True)
     a.add_argument('--out', required=True)
     a.add_argument('--capture-receipt')
     a.add_argument('--stack-min-hits', type=int, default=0)
     a.add_argument('--local-symbol-dir', action='append', default=[])
-    a = sub.add_parser('perf-capture', help='Bounded installed Windows CPU/GPU recorder capture')
+    a = sub.add_parser('perf-capture', help='Record CPU and GPU use with the Windows recorder')
     a.add_argument('--process', required=True)
     a.add_argument('--out', required=True)
     a.add_argument('--seconds', type=int, default=10)
@@ -1793,40 +1793,40 @@ def main(argv=None):
     a.add_argument('--max-volume-mib', type=int, default=512)
     a.add_argument('--min-free-gib', type=int, default=4)
     a = sub.add_parser(
-        'runtime-trace', help='Direct Windows x64 debugger events and optional hardware execution probes'
+        'runtime-trace', help='Run or attach to a program and record its debugger events, with optional hardware breakpoints'
     )
     target = a.add_mutually_exclusive_group(required=True)
     target.add_argument('--input')
     target.add_argument('--pid', type=int)
     a.add_argument('--out', required=True)
     a.add_argument('--expected-sha256', required=True)
-    a.add_argument('--argv-json', help='Explicit JSON array of target arguments; no shell expansion')
+    a.add_argument('--argv-json', help='Arguments for the program, as a JSON list')
     a.add_argument('--seconds', type=int, default=10)
     a.add_argument('--max-events', type=int, default=10000)
     a.add_argument('--memory-budget-mib', type=int, default=1024)
     a.add_argument('--allow-execution', action='store_true')
     a.add_argument('--allow-probes', action='store_true')
-    a.add_argument('--probes', help='1..4 hash-bound module/RVA hardware execution probes')
+    a.add_argument('--probes', help='JSON file with 1 to 4 hardware breakpoints: module, its SHA-256 and the RVA')
     a.add_argument(
-        '--interactive', action='store_true', help='Enable pause, step and bounded read-only debugger controls'
+        '--interactive', action='store_true', help='Allow pausing, stepping and reading registers and memory'
     )
-    a = sub.add_parser('debug-control', help='Send one structured control to an interactive native debugger session')
+    a = sub.add_parser('debug-control', help='Send 1 command to a running debugger session')
     a.add_argument('--session', required=True)
     a.add_argument('--action', required=True, choices=('pause', 'continue', 'step', 'registers', 'read-memory', 'stop'))
     a.add_argument('--address')
     a.add_argument('--size', type=int, default=0)
     a = sub.add_parser(
-        'inspect-artifact', help='Static PE/CLR, ZIP, ELF and WASM inspection without executing target content'
+        'inspect-artifact', help='Inspect an .exe, .dll, ZIP, ELF or WASM file without running it'
     )
     a.add_argument('--input', required=True)
     a.add_argument('--out', required=True)
     a.add_argument('--hash-members', action='store_true')
-    a = sub.add_parser('correlate-runtime', help='Match hash-bound runtime addresses to indexed Ghidra functions')
+    a = sub.add_parser('correlate-runtime', help='Match the addresses of a trace to the functions Ghidra found')
     a.add_argument('--trace', required=True)
     a.add_argument('--database', required=True)
     a.add_argument('--out', required=True)
     a = sub.add_parser(
-        'live-snapshot', help='Bounded read-only memory observations from a selected native AMD64 process'
+        'live-snapshot', help='Read memory of a running 64-bit program'
     )
     a.add_argument('--pid', type=int, required=True)
     a.add_argument('--out', required=True)
@@ -1835,7 +1835,7 @@ def main(argv=None):
     a.add_argument(
         '--thread-tls',
         action='store_true',
-        help='Read same-PID AMD64 thread static-TLS pointers without thread control',
+        help='Also read the thread-local storage (TLS) pointers of each thread',
     )
     a.add_argument('--tls-slot', type=int, default=0)
     a.add_argument('--tls-offset', type=lambda x: int(x, 0), default=0)
@@ -1849,12 +1849,12 @@ def main(argv=None):
     a.add_argument('--max-functions', type=int, default=None)
     a.add_argument('--refresh-cache', action='store_true')
     a.add_argument(
-        '--memory-budget-mib', type=int, default=0, help='Admission budget;0 auto, at most75%% of available RAM'
+        '--memory-budget-mib', type=int, default=0, help='Memory limit in MiB. 0 chooses it, at most 75%% of the free memory'
     )
     a.add_argument(
         '--allow-oversubscription',
         action='store_true',
-        help='Opt in to at most2x logical CPU threads, still subject to memory and32x32 limits',
+        help='Allow up to 2 threads for each CPU thread, within the memory limit',
     )
     a = sub.add_parser('compare')
     a.add_argument('--left', required=True)
@@ -1870,7 +1870,7 @@ def main(argv=None):
     a.add_argument('--input', required=True)
     a.add_argument('--out', required=True)
     a.add_argument('--ghidra-home', required=True)
-    a.add_argument('--threads', type=int, default=0, help='0 allocates the available CPU/RAM pool')
+    a.add_argument('--threads', type=int, default=0, help='0 uses all CPU threads that fit in the free memory')
     a.add_argument('--function-timeout', type=int, default=None)
     a.add_argument('--max-functions', type=int, default=None)
     a.add_argument('--deadline', type=int, default=None)
@@ -1892,7 +1892,7 @@ def main(argv=None):
     a.add_argument('--out', required=True, help='Report file, or an existing folder that receives rtti.json')
     a.add_argument('--class', dest='classes', action='append')
     a.add_argument('--vtable-slots', type=int, default=64)
-    a = sub.add_parser('focus', help='String anchor to decoded references; --expected-sha256 is optional here')
+    a = sub.add_parser('focus', help='Find the code that uses a text; --expected-sha256 is optional here')
     a.add_argument('--input', required=True)
     a.add_argument('--out', required=True)
     a.add_argument('--text', required=True)
@@ -1901,7 +1901,7 @@ def main(argv=None):
     a.add_argument('--threads', type=int, default=4)
     a.add_argument('--exact', action='store_true')
     a.add_argument('--names', action='append', help=names_help)
-    a = sub.add_parser('focus-rva', help='Address anchor (RVA or virtual address) to decoded and stored references')
+    a = sub.add_parser('focus-rva', help='Find the code and data that use an address (RVA or virtual address)')
     a.add_argument('--input', required=True)
     a.add_argument('--out', required=True)
     a.add_argument('--rva', type=lambda x: int(x, 0), action='append', required=True)
@@ -1931,7 +1931,7 @@ def main(argv=None):
     a.add_argument('--expected-sha256', required=True)
     a = sub.add_parser('shader-container')
     a.add_argument('--input', required=True, action='append')
-    a.add_argument('--out', help='Fresh folder for shader-containers.json and 1 <sha256>.asm per program; optional with --list')
+    a.add_argument('--out', help='New folder for shader-containers.json and 1 <sha256>.asm per program; optional with --list')
     a.add_argument('--max-programs', type=int, help='Disassemble at most N selected programs (default: all)')
     a.add_argument('--bytecode-bytes', type=int)
     a.add_argument('--resource-name')
@@ -1983,10 +1983,10 @@ def main(argv=None):
         if opt.argv_json:
             path = Path(opt.argv_json)
             if path.stat().st_size > 65536:
-                raise ValueError('Argument JSON exceeds 64KiB')
+                raise ValueError('The arguments are longer than 64 KiB')
             arguments = json.loads(path.read_text(encoding='utf-8-sig'))
             if not isinstance(arguments, list):
-                raise ValueError('Argument JSON must be an array')
+                raise ValueError('The arguments must be a JSON list')
         result = native_runtime.trace(
             out=opt.out,
             expected=opt.expected_sha256,

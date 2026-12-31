@@ -206,7 +206,7 @@ def material_name(relative):
     parts = []
     for raw in relative.replace('\\', '/').split('/'):
         value = re.sub('[^a-z0-9_]', '_', raw.casefold())
-        if not value or not value[0].isalpha():
+        if not value or not value[0].isalnum():
             value = 'asset_' + value
         if value != raw.casefold():
             value += '_' + hashlib.sha256(raw.encode()).hexdigest()[:8]

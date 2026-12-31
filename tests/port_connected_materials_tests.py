@@ -148,6 +148,15 @@ class Connected(unittest.TestCase):
         self.assertEqual(porting_core.material_texture(beside, 'fx/one', [first])[1], second)
         self.assertIsNone(porting_core.material_texture(row, 'fx/none', [first]))
 
+    def test_a_name_that_starts_with_a_digit_stays(self):
+        from material_creator import ASSET_NAME
+        self.assertEqual(porting_core.material_name('VGUI/hud/800corner1'), 'vgui/hud/800corner1')
+        self.assertTrue(ASSET_NAME.fullmatch('vgui/hud/800corner1'))
+        for name in ('a b', '_a', ''):
+            made = porting_core.material_name(name)
+            self.assertNotEqual(made, name)
+            self.assertTrue(ASSET_NAME.fullmatch(made))
+
     def test_a_template_brings_its_texture_animation(self):
         export, files = self.root / 'export', {}
         for name, kind, version in (('material/a.json', 'matl', 15), ('texture_anim/b.txan', 'txan', 1), ('model/c.rmdl', 'mdl_', 10)):

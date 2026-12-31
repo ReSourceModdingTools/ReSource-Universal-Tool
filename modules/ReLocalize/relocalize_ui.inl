@@ -2621,14 +2621,20 @@ bool confirm_close(HWND owner)
 {
     auto &u = view();
     auto &s = state();
-    std::string language = unwritten(u, u.language, u) ? u.language : std::string();
+    std::vector<std::string> open; // each language has a file of its own; the next one is asked about after this one
+    if (unwritten(u, u.language, u))
+        open.push_back(u.language);
     for (const auto &[lang, e] : u.stash)
-        if (language.empty() && unwritten(u, lang, e))
-            language = lang;
-    if (language.empty())
+        if (unwritten(u, lang, e))
+            open.push_back(lang);
+    if (open.empty())
         return true;
+    const auto language = open.front();
+    std::string named;
+    for (const auto &lang : open)
+        named += (named.empty() ? "" : ", ") + lang;
     const int answer = rsr::dialogs::message(owner,
-                                             (L"The edits for " + wide(language) + L" are not written to a file. Write them first?").c_str(),
+                                             (L"The texts have unsaved changes: " + wide(named) + L". Save them first?").c_str(),
                                              L"ReLocalize", MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDNO)
         return true;

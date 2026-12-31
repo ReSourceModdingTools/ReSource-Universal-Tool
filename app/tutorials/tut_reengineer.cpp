@@ -1194,7 +1194,32 @@ RSR_TUTORIAL("reengineer.correlate", "reengineer", "Match a capture with the cod
 #undef CAPTURE
 }
 
-// ------------------------------------------------------------------------------------------------ 12 helpers
+// ------------------------------------------------------------------------------------------------ 12 game captures
+RSR_TUTORIAL("reengineer.captures", "reengineer", "Read a capture of the game", "Turn the measurements of a running game "
+                                                                              "into a report you can open and share.")
+{
+    t.examples("reengineer");
+    scene(t, IDLE "tool=0;", "Where captures come from",
+          "2 plugins measure a running game. ReSource Graphics Debug measures what the graphics card draws, and ReSource "
+          "CPU Debug measures what the processor does. ReDeploy builds, installs and sets them up on its Plugins tab. Each "
+          "capture is a folder of small text files.")
+        .target("kit.header_menu.Runtime")
+        .missing(NO_MENU);
+    scene(t, IDLE "tool=0;", "Read a capture",
+          "\"Read a capture...\" in the \"Runtime\" menu asks for the folder of 1 capture. The report is saved in that "
+          "folder and opens in your web browser when it is done.")
+        .target("kit.header_menu.Runtime")
+        .focus("reengineer.menu.capture")
+        .action("Click Runtime to see the item. You need a capture of your own to use it.")
+        .missing(NO_MENU);
+    scene(t, IDLE "tool=0;", "What a report cannot say",
+          "Measuring slows the game a little, so the times are not exact. If something is missing from a capture, that does "
+          "not prove the game did not draw it. If no report opens, the log says why.")
+        .target("kit.header.log")
+        .missing(NO_LOG);
+}
+
+// ------------------------------------------------------------------------------------------------ 13 helpers
 RSR_TUTORIAL("reengineer.helpers", "reengineer", "Log, shortcuts and quick commands", "Work faster and find out why "
                                                                                       "something failed.")
 {

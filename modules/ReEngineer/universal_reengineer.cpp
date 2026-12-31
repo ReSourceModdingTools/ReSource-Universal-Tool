@@ -260,6 +260,8 @@ void project_apply_binding(State &s, const V &artifact, const V &binding)
             page = route.page;
             break;
         }
+    if (page >= 0 && !page_exists(page))
+        throw Error("No module of this version opens this kind of file");
     if (page == -2)
     {
         s.values["workflow/inputs"] = path;

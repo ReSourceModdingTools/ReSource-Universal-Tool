@@ -738,7 +738,6 @@ void draw_icon(ImDrawList *d, Icon icon, ImVec2 center, float size, ImU32 c)
         d->AddCircleFilled(P(5.2f, 18.8f), th * 1.05f, c);
         break;
     }
-    case Icon::GameSystems:
     case Icon::Graph:
         circle(6, 6, 2.6f);
         circle(18, 6, 2.6f);
@@ -1164,7 +1163,6 @@ const ModuleInfo &module_info(Module module)
         {"ReDirect", "Editors", Icon::Sequence, hex(0x8c7cf0), "Build in-game scenes with actors, animation and sound"},
         {"ReWire", "Editors", Icon::ReWire, hex(0xc98a5a), "Edit and check VScripts"},
         {"ReEngineer", "Analysis", Icon::ReEngineer, hex(0x4c8dff), "Native analysis of the game"},
-        {"Game systems", "Analysis", Icon::GameSystems, hex(0xa3b86c), "Game system data"},
         {"ReConnect", "Gameplay", Icon::ReConnect, hex(0xefdf4f), "Use prompts and interactable mods", false},
         {"ReArmory", "Gameplay", Icon::ReArmory, hex(0xe5484d), "Weapon configurations, mods and stats"},
         {"ReDeploy", "Gameplay", Icon::ReDeploy, hex(0xa8d13a), "Install, order and remove mods and plugins"},
@@ -2432,7 +2430,7 @@ Icon icon_named(std::string_view name)
     static constexpr std::string_view names[] = {
         "None",        "ReSearch",    "RePort",      "RePackage",   "ReIgnite", "Project",   "ReMDL",       "Converter",
         "ReShader",    "RePaint",      "ReDesign",    "Buffers",     "Atlas",  "ReBuild", "ReInterface", "NativeRui",
-        "ReAudition",  "ReEngineer",   "GameSystems", "Settings",    "Wrench", "Gear",      "Shield",      "Search",
+        "ReAudition",  "ReEngineer",   "Settings",    "Wrench", "Gear",      "Shield",      "Search",
         "ChevronDown", "ChevronRight", "ChevronUp",   "ChevronLeft", "Plus",   "Minus",     "Close",       "Check",
         "Warning",     "Error",        "Info",        "Filter",      "Log",    "Play",      "Pause",       "Stop",
         "Folder",      "File",         "Eye",         "EyeOff",      "Grid",   "List",      "Camera",      "Maximize",

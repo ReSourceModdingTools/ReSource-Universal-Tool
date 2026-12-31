@@ -86,7 +86,6 @@ template <class S, class Stop> void cancel(S &s, int page, Stop stop)
         if (job.page == page && !job.cancelled)
         {
             job.cancelled = true;
-            job.system.reset();
             mark(s, job, Cancelled);
         }
     if (s.running && s.current.page == page)

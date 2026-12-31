@@ -241,6 +241,19 @@ RSR_TUTORIAL("replug.install", "redeploy", "Install and undo plugins", "How plug
         .open("redeploy.show", "add=1")
         .target("replug.install")
         .missing("Press Add at the top right. Plugin or .zip file is at the end of the list.");
+    game_step(t, "Build a plugin",
+              "A plugin whose source comes with RUT has Build in the Add list until RUT has a build of it, and Build again "
+              "beside its details once it is installed. Building needs the source of the game's SDK and Microsoft's C++ "
+              "compiler. If RUT cannot find one of them, it asks for the folder.")
+        .open("redeploy.show", "add=1")
+        .target("replug.install")
+        .missing("Press Add at the top right. The plugins of RUT are in the list.");
+    game_step(t, "Settings of a plugin",
+              "A plugin that keeps settings shows them under its details when you select it. The game reads them when it "
+              "starts, so change them while the game is closed.")
+        .open("redeploy.show", "page=plugins")
+        .target("replug.rack")
+        .missing("The plugins are the cards on the Plugins tab.");
     game_step(t, "Make a change", "Remove " COMPASS " from the practice folder so that there is something to undo.")
         .open("replug.select", COMPASS)
         .target("replug.remove")

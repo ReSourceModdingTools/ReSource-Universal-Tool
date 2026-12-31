@@ -142,7 +142,6 @@ enum class Icon : std::uint8_t
     NativeRui,
     ReAudition,
     ReEngineer,
-    GameSystems,
     Settings,
     // generic
     Wrench,
@@ -272,7 +271,6 @@ enum class Module : std::uint8_t
     ReDirect,
     ReWire,
     ReEngineer,
-    GameSystems,
     ReConnect,
     ReArmory,
     ReDeploy,

@@ -1,17 +1,11 @@
 # Diagnostics and program analysis
 
-Systems reads captures from a running game. ReEngineer studies program files.
+ReEngineer studies program files and reads captures of a running game.
 
 Labels of buttons and panels are the ones RUT shows. For the numbers and names behind these jobs, see the [contents](../README.md).
 
 ## Jobs on this page
 
-- [Systems: run your first action](#systems-run-your-first-action)
-- [Systems: read a capture and make a report](#systems-read-a-capture-and-make-a-report)
-- [Systems: check plugins and change capture settings](#systems-check-plugins-and-change-capture-settings)
-- [Systems: build and install the plugins](#systems-build-and-install-the-plugins)
-- [Systems: find every action](#systems-find-every-action)
-- [Systems: advanced options, command and log](#systems-advanced-options-command-and-log)
 - [ReEngineer: choose a target and set up](#reengineer-choose-a-target-and-set-up)
 - [ReEngineer: quick scan: list the program files in a folder](#reengineer-quick-scan-list-the-program-files-in-a-folder)
 - [ReEngineer: run a full analysis and follow it](#reengineer-run-a-full-analysis-and-follow-it)
@@ -22,87 +16,8 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReEngineer: the runtime debugger](#reengineer-the-runtime-debugger)
 - [ReEngineer: read memory](#reengineer-read-memory)
 - [ReEngineer: match a capture with the code](#reengineer-match-a-capture-with-the-code)
-
-## Systems: run your first action
-
-What Systems is for, the parts of the page, and a safe first action from start to finish.
-
-1. **What Systems is for.** Systems has tools that work on the game as a whole: plugins that measure a running game, reports on those measurements, and builders for menus, lighting and shaders.
-2. **How it works.** Every tool works the same way. Choose a task, fill in a few boxes, press 1 button and read the result.
-3. **Tasks.** Tasks are the common jobs. Click a task to open its first action.
-4. **Choose a task.** Click "Capture reports". A capture is a folder of measurements from a running game.
-5. **Steps.** A task can have several steps. This one first inspects a capture and then makes a report. Under each step you see its state, such as Ready or Fill in the boxes.
-6. **Fill in the box.** The boxes in the middle hold what the action needs. This action needs the capture folder.
-7. **Run it.** Click "Inspect capture". The large button starts the action. Inspect only reads the folder. You can also press Ctrl Enter.
-8. **The result.** This panel shows what the action found or made. Before a run, it says what to expect.
-9. **The activity log.** The log shows every line the tool wrote. If something fails, look here for the reason.
-10. **The status line.** This line shows the current task and action, and whether something is running.
-
-## Systems: read a capture and make a report
-
-Understand the numbers in a capture and save them as a page you can open and share.
-
-1. **RSGD and RSCPUD.** Captures come from 2 plugins. RSGD measures what the graphics card draws, and RSCPUD measures what the processor does. Each capture is a folder of small text files.
-2. **Inspect the capture.** Click "Inspect capture". Inspect counts what is in the folder and changes nothing.
-3. **Read the numbers.** The log has the full result. "records" is the number of measurement lines in a file. "invalidRecords" is the number of broken lines.
-4. **A broken line.** This happens when a game closes while it is still writing. The other lines are fine.
-5. **Go to the report.** Click the report step. The second step of this task makes the report.
-6. **The same capture.** After you inspect a capture, Systems fills in the same folder here. A small note says "From Inspect".
-7. **Create the report.** Click "Create report".
-8. **Open the report.** "Open folder" in the result shows the files. The .html file opens in your web browser.
-9. **Limits of a capture.** Measuring slows the game a little, so the times are not exact. If something is missing from a capture, that does not prove the game did not draw it.
-
-## Systems: check plugins and change capture settings
-
-See which plugins a game has, and choose how much a capture records.
-
-1. **Open the task.** Click "Runtime status". This task checks the plugins in a game folder.
-2. **Game and folder.** Choose the game, then the folder that contains the game program. RUT often finds it by itself and says "Detected".
-3. **Check.** Click "Check status". The check only reads files. It compares the plugins in the game with those RUT has built.
-4. **Read the status.** In a real game, a plugin can also differ from the one RUT built. Install it again to update it.
-5. **Go to the settings.** Click the settings step. The second step sets how a plugin records.
-6. **Choose the plugin.** "graphics" is RSGD and "cpu" is RSCPUD. Each has its own settings.
-7. **Write a change.** Type frames=3. Leave "Changes" empty to only read the settings. To change a setting, write its name, an equals sign and a whole number. "frames" is how many frames a graphics capture records.
-8. **Save it.** Click "Save settings". With a change filled in, the button says "Save settings".
-9. **When it takes effect.** A plugin reads its settings when the game starts. A running game can overwrite your settings with its own when it closes, so change them while the game is closed. In the game, F9 opens the live settings.
-
-## Systems: build and install the plugins
-
-What each step does, what you need, and how RUT protects your game files. Nothing is run here.
-
-1. **Before you start.** Building needs Microsoft's developer tools and the source code of the game's SDK. Installing changes a real game. Do either only when you need it.
-2. **Open the task.** Click "Runtime plugins". The task has 3 steps: set up, build and install.
-3. **Set up the build tools.** Here you tell RUT where the SDK source, the Microsoft compiler and the Windows SDK are. "Save paths" remembers them, so you only do this once.
-4. **The build step.** Click the build step. You can open a step at any time. Its state shows whether something is still missing.
-5. **What gets built.** Choose 1 plugin or all of them. RSGD measures graphics, RSCPUD measures the processor, and engine capacity raises engine limits so that larger maps can load.
-6. **The install step.** Click the install step. The last step copies a built plugin into a game.
-7. **What an install changes.** Read this panel before you install. "Files to install" lists the files, "Install to" shows where they go, and "Automatic backup" explains how your old files are kept.
-8. **Install.** Close the game first, check the game folder, then press the button.
-9. **Check it afterwards.** After an install, "Runtime status" tells you whether the plugin in the game is the one you built.
-
-## Systems: find every action
-
-The All actions list: menu lighting, bloom, map conversion and more.
-
-1. **Open the list.** Click "All actions". The tasks cover only the common jobs. This list has every action.
-2. **Menu Scene Lighting.** This converts the lighting of a menu scene so that characters in the menu are lit correctly. It needs files from a game.
-3. **Source Bloom Shader.** Bloom is the soft glow around bright areas. This builds the shader that produces it. It needs shader files from a game.
-4. **Source Exposure Shaders.** Exposure sets the overall brightness of the image to suit the scene, much as your eyes adapt to light. This builds the shaders for it.
-5. **Map Conversion.** "Convert Installed" converts maps that are already in a game folder. To port a new map, use the RePort module instead.
-6. **Check the SDK accessor.** This is for people who build the SDK. It checks 1 source file for a known mistake. If you fill in "Save to", it writes a corrected copy and leaves the original unchanged.
-
-## Systems: advanced options, command and log
-
-Extra options, the exact command behind an action, and how to copy the log.
-
-1. **Open Advanced options.** Click "Advanced options". The page shows only the boxes most people need. The rest are here.
-2. **What is inside.** Boxes you leave empty use the default value. "What will change" lists what the action does to your files. "Job output and results" holds the results.
-3. **Close it.** Click Done. What you typed is kept when you close the window.
-4. **See the command.** Click "Command". Every action runs a command. Click "Command" to see it. It updates when you change a box.
-5. **Extra arguments.** Type --help. If you know the command, you can add more arguments here. Try --help. Unknown arguments make the action fail, so normally keep this box empty.
-6. **Empty the box.** Extra arguments stay until you remove them.
-7. **Copy the command.** You can paste the command into a terminal, or send it to someone who is helping you.
-8. **Back to the log.** Click "Activity log". In the log tab, the same link says "Copy log". When you ask for help, send the whole log.
+- [ReEngineer: read a capture of the game](#reengineer-read-a-capture-of-the-game)
+- [ReEngineer: repair the SDK for a raised asset limit](#reengineer-repair-the-sdk-for-a-raised-asset-limit)
 
 ## ReEngineer: choose a target and set up
 
@@ -273,3 +188,19 @@ Find out which functions a debugger session passed through.
 3. **Match.** Click Match capture with findings and wait for the job to end. An older file with that name is replaced.
 4. **Open the answer.** Click Log in the header. The log shows the answer from the last job.
 5. **Read the answer.** If you ran the job, "observations" is how many addresses were checked and "matched" is how many were found in a function. "report" is the path of the file that lists each address with its function.
+
+## ReEngineer: read a capture of the game
+
+Turn the measurements of a running game into a report you can open and share.
+
+1. **Get the plugins.** ReSource Graphics Debug measures what the graphics card draws, and ReSource CPU Debug measures what the processor does. ReDeploy installs them, see [build and set up plugins](packages-and-mods.md#redeploy-build-and-set-up-plugins). Each capture is a folder of small text files.
+2. **Choose the capture.** Open the "Runtime" menu, click "Read a capture..." and choose the folder of the capture.
+3. **Read the report.** The report is saved in the folder of the capture and opens in your web browser. If no report opens, click Log in the header to see why.
+4. **Limits of a capture.** Measuring slows the game a little, so the times are not exact. If something is missing from a capture, that does not prove the game did not draw it.
+
+## ReEngineer: repair the SDK for a raised asset limit
+
+For people who build the SDK themselves.
+
+1. **Export the repair.** Open the "Runtime" menu and click "Export the SDK pak repair...". Choose the source folder of the SDK, then where to save.
+2. **Use it.** RUT writes a repaired copy of pakparse.cpp. The SDK itself is not changed, so put the copy in its place before you build.

@@ -28,6 +28,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReShader: use the preview](#reshader-use-the-preview)
 - [ReShader: build and check a shader](#reshader-build-and-check-a-shader)
 - [ReShader: export and use the shader](#reshader-export-and-use-the-shader)
+- [ReShader: the light of TF|2 for Season 3](#reshader-the-light-of-tf2-for-season-3)
 - [RePaint: create a palette](#repaint-create-a-palette)
 - [RePaint: the preview](#repaint-the-preview)
 - [RePaint: apply to a model](#repaint-apply-to-a-model)
@@ -327,6 +328,14 @@ Write the shader file and learn where it goes next.
 5. **Send to ReDesign.** After a build without errors, Send to ReDesign opens ReDesign with your shader already filled in. There is no need to click it now, because it would change what is open there.
 6. **Pack into RPAK.** An RPAK is a package file that the game loads. There is no need to click it now.
 7. **Uber buffer.** The switch at the left opens Buffers, where you can change the numbers a finished shader uses without building it again.
+
+## ReShader: the light of TF|2 for Season 3
+
+Make the shaders that give a Season 3 mod the bloom and exposure of TF|2. Both games must be installed.
+
+1. **Bloom.** Bloom is the soft glow around bright areas. Open "File", then "TF|2 light for Season 3", click "Bloom..." and choose where to save. In a mod, it blooms as TF|2 does once mat_bloom_streak_cutoff_exposure_adapt is -1.
+2. **Exposure.** Exposure sets the overall brightness of the image to suit the scene. Click "Exposure..." in the same menu and choose where to save. In a mod, the 2 shaders change every scene of the game.
+3. **If the items are off.** Set the folder of the Season 3 game in Settings first.
 
 ## RePaint: create a palette
 

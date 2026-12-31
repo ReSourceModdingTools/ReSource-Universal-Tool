@@ -2051,6 +2051,14 @@ void pref_category_body(App &a, int category)
                 "The folder Apex Season 3 is installed in. RUT finds it itself when it can. Packages, textures and "
                 "materials of the game are read from here.");
             source_games_section();
+            pref_section("Mods and plugins");
+            if (ImGui::Checkbox("Keep a backup of each install", host->backups))
+                host->save();
+            RSR_TUT_TARGET("settings.backups");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("Each change made with ReDeploy can then be undone with Roll back. Backups are compressed.\n"
+                                  "When off, the old files are deleted once the change has worked. Files that RUT did not "
+                                  "make are always kept.");
             pref_section("External programs");
             row("Python", host->python, false, sh.path_state[python_slot],
                 "Leave empty to let RUT choose. It uses the Python it ships with, or one installed on this PC.",

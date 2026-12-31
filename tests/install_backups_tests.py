@@ -127,6 +127,38 @@ class Off(Base):
         self.assertEqual(self.kept(txn), [])
 
 
+class CommandLine(Base):
+    """--backup counts before the setting; the practice folder of the lessons uses it."""
+
+    def mod_change(self, *more):
+        folder = self.game / 'mods' / 'practice'
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'mod.vdf').write_text(MOD.format('practice', '1'), newline='')
+        with mock.patch.object(redeploy, '_game_closed'), mock.patch.object(redeploy, 'game_root', return_value=self.game), \
+                mock.patch('builtins.print') as said:
+            for action in ('enable', 'disable'):  # the first makes the list of mods, the second replaces it
+                self.assertEqual(redeploy.main([action, '--mod', 'practice', '--game', str(self.game), *more]), 0, said.call_args)
+        return redeploy.history(self.game)['transactions'][0]
+
+    def test_on_beats_the_setting(self):
+        self.assertTrue(self.mod_change('--backup', 'on')['can_rollback'])
+
+    def test_off_beats_the_setting(self):
+        self.settings.write_text(json.dumps({transactions.KEEP: True}))
+        self.assertFalse(self.mod_change('--backup', 'off')['can_rollback'])
+
+    def test_without_it_the_setting_counts(self):
+        self.settings.write_text(json.dumps({transactions.KEEP: True}))
+        self.assertTrue(self.mod_change()['can_rollback'])
+
+    def test_plugins_take_it_too(self):
+        for word, kept in (('on', True), ('off', False)):
+            with mock.patch.object(replug, 'history', lambda _: {'ok': True, 'kept': transactions.keeps_backups()}), \
+                    mock.patch('builtins.print') as said:
+                replug.main(['history', '--game', str(self.game), '--backup', word])
+            self.assertEqual(json.loads(said.call_args[0][0])['kept'], kept)
+
+
 class On(Base):
     def setUp(self):
         super().setUp()

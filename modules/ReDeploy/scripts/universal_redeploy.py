@@ -56,7 +56,7 @@ import universal_mod_merge as modmerge  # noqa: E402
 import universal_patch_lists as patchlists  # noqa: E402
 import universal_shared_audio as sharedaudio  # noqa: E402
 from universal_rpak_models import models_past_memory  # noqa: E402
-from universal_transactions import Store, keeps_backups, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
+from universal_transactions import BACKUP_HELP, Store, asked, keeps_backups, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
 
 PROFILE_FILE = (Path(__file__).resolve().parents[3] / 'foundation/profiles/redeploy/mod-system.json')
 SETTINGS_KEY = 'redeploy'  # universal-settings.json key deep-merged over PROFILE_FILE
@@ -1835,6 +1835,7 @@ def parser():
     q = add('merge', 'Rebuild the generated mod that combines files several enabled mods override')
     q.add_argument('--dry-run', action='store_true', help='Report what would be merged without writing')
     for action in sub.choices.values():
+        action.add_argument('--backup', choices=('on', 'off'), help=BACKUP_HELP)
         action.add_argument('--profile', help='JSON deep-merged over foundation/profiles/redeploy/mod-system.json and settings["redeploy"]')
     return p
 
@@ -1868,7 +1869,8 @@ def run(opts):
     if opts.action == 'delete-backup':
         return {'ok': True, **BACKUPS.delete_backup(_home(game), opts.transaction)}
     if opts.action == 'compress-backups':
-        return {'ok': True, **BACKUPS.compress_backups(_home(game))}
+        done = BACKUPS.compress_backups(_home(game))
+        return {'ok': True, **done, 'warnings': done['problems']}
     if opts.action == 'install':
         return install_from(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
                             other_mods=opts.other_mods, take_over=opts.take_over, assets_only=opts.assets_only)
@@ -1880,7 +1882,8 @@ def run(opts):
 def main(args):
     opts = parser().parse_args(args)
     try:
-        result = run(opts)
+        with asked(opts.backup):
+            result = run(opts)
     except (ValueError, OSError, RuntimeError) as exc:
         result = failed(exc)
     print(json.dumps(result, ensure_ascii=True))

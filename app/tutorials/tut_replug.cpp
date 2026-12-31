@@ -102,7 +102,7 @@ RSR_TUTORIAL("replug.start", "redeploy", "Plugins", "See which plugins a game lo
     begin(t);
     t.step("Plugins",
            "A plugin is a DLL, a file of program code that the game loads when it starts. Plugins can add things that "
-           "a mod cannot. ReDeploy lists them, installs and removes them, and can undo every change it makes.");
+           "a mod cannot. ReDeploy lists them, installs and removes them, and can undo a change when it kept a backup.");
     open_step(t, "Open a practice game",
               "This tour uses a small folder laid out like a game with 3 plugins. Your real game is not touched, and "
               "your own folder comes back when the tutorial ends.");
@@ -137,7 +137,7 @@ RSR_TUTORIAL("replug.start", "redeploy", "Plugins", "See which plugins a game lo
         .target("replug.removal")
         .missing("This is on the right side, under the details of the selected plugin.");
     game_step(t, "Remove it",
-              "Remove takes the DLL out and deletes its line in the load order. ReDeploy backs up both first. "
+              "Remove takes the DLL out and deletes its line in the load order. "
               "This is the practice folder, so it is safe to try.")
         .open("replug.select", COMPASS)
         .target("replug.remove")

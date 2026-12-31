@@ -48,7 +48,7 @@ import sys
 import uuid
 
 from rut_pack import Packed, pack
-from universal_transactions import Store, sha256 as _sha
+from universal_transactions import BACKUP_HELP, Store, asked, sha256 as _sha
 
 ROOT = Path(__file__).resolve().parents[3]
 STATE = '.resource-universal-plugins'
@@ -1044,6 +1044,7 @@ def parser():
     ):
         action = actions.add_parser(name, help=text)
         action.add_argument('--game', required=True, help='Installed game folder')
+        action.add_argument('--backup', choices=('on', 'off'), help=BACKUP_HELP)
         if extra:
             action.add_argument('plugins', nargs='+', help=extra)
         if name in ('rollback', 'restore', 'delete-backup'):
@@ -1060,30 +1061,31 @@ def parser():
 def main(args):
     opts = parser().parse_args(args)
     try:
-        if opts.action == 'install':
-            from universal_mod_archives import opened_plugins
-            from universal_redeploy import SETTINGS_FILE
+        with asked(opts.backup):
+            if opts.action == 'install':
+                from universal_mod_archives import opened_plugins
+                from universal_redeploy import SETTINGS_FILE
 
-            with opened_plugins(opts.plugins, SETTINGS_FILE) as files:
-                value = install(opts.game, files)
-        elif opts.action == 'remove':
-            value = remove(opts.game, opts.plugins)
-        elif opts.action == 'voices':
-            value = voices(opts.game, opts.plugins, opts.source)
-        elif opts.action == 'build':
-            value = build(opts.game, opts.plugins, vars(opts))
-        elif opts.action == 'settings':
-            value = set_settings(opts.game, opts.plugins[0], opts.plugins[1:])
-        elif opts.action == 'rollback':
-            value = rollback(opts.game, opts.transaction)
-        elif opts.action == 'restore':
-            value = restore(opts.game, opts.transaction)
-        elif opts.action == 'delete-backup':
-            value = dict(ok=True, **HISTORY.delete_backup(Layout(opts.game).root, opts.transaction))
-        elif opts.action == 'compress-backups':
-            value = dict(ok=True, **HISTORY.compress_backups(Layout(opts.game).root))
-        else:
-            value = (listing if opts.action == 'list' else history)(opts.game)
+                with opened_plugins(opts.plugins, SETTINGS_FILE) as files:
+                    value = install(opts.game, files)
+            elif opts.action == 'remove':
+                value = remove(opts.game, opts.plugins)
+            elif opts.action == 'voices':
+                value = voices(opts.game, opts.plugins, opts.source)
+            elif opts.action == 'build':
+                value = build(opts.game, opts.plugins, vars(opts))
+            elif opts.action == 'settings':
+                value = set_settings(opts.game, opts.plugins[0], opts.plugins[1:])
+            elif opts.action == 'rollback':
+                value = rollback(opts.game, opts.transaction)
+            elif opts.action == 'restore':
+                value = restore(opts.game, opts.transaction)
+            elif opts.action == 'delete-backup':
+                value = dict(ok=True, **HISTORY.delete_backup(Layout(opts.game).root, opts.transaction))
+            elif opts.action == 'compress-backups':
+                value = dict(ok=True, **HISTORY.compress_backups(Layout(opts.game).root))
+            else:
+                value = (listing if opts.action == 'list' else history)(opts.game)
     except (ValueError, OSError, RuntimeError) as error:
         row = dict(message=str(error))
         if isinstance(error, Refused):

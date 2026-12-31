@@ -135,6 +135,7 @@ struct Ui
     std::future<Run> scanJob, histJob, cmdJob;
     std::function<void(const std::vector<std::string> &)> cmdAgain; // starts the command of cmdJob again with more arguments
     std::string cmdText;
+    std::string deleting; // the change whose backup is deleted at the next click
     bool started = false, verify = false, capture = false, focusFilter = false, restored = false;
     std::string game;     // folder override; empty: RUT settings
     std::string selected; // mod folder
@@ -390,7 +391,11 @@ std::string game_arg(Ui &u, State &s)
 std::vector<std::string> with_game(Ui &u, State &s, std::vector<std::string> a)
 {
     if (auto g = game_arg(u, s); !g.empty())
+    {
+        if (!a.empty() && a.front() == "redeploy" && ui::tutorial::in_workspace(fs::u8path(g)))
+            a.insert(a.end(), {"--backup", "on"}); // the lessons undo what they had the user do
         a.insert(a.end(), {"--game", g});
+    }
     return a;
 }
 /* Worker result object, or an error text. */

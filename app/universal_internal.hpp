@@ -207,6 +207,7 @@ struct State
     J catalog;
     std::map<std::string, std::string> values, deps;
     std::map<std::string, std::vector<std::string>> sourceGames; // folders chosen for each (foundation/source_games.hpp)
+    bool keepBackups = false; // of installs; the workers read it too (universal_transactions.py)
     std::string pythonChoice; // the Python chosen in Settings; empty while RUT finds one itself
     std::string python, extra, error, log, lastReport, project, queuedSelection;
     std::string projectFile, projectFilter, projectSelected, projectNotice, projectPendingArtifact, projectPendingTool;

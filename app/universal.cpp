@@ -583,6 +583,8 @@ void load(State &s)
             if (j.HasMember("sourceGames") && j["sourceGames"].IsObject())
                 for (auto game = j["sourceGames"].MemberBegin(); game != j["sourceGames"].MemberEnd(); ++game)
                     s.sourceGames[game->name.GetString()] = strings(j["sourceGames"], game->name.GetString());
+            if (j.HasMember("keepInstallBackups") && j["keepInstallBackups"].IsBool())
+                s.keepBackups = j["keepInstallBackups"].GetBool();
             if (j.HasMember("shell") && j["shell"].IsObject())
             {
                 auto &shell = j["shell"];
@@ -737,7 +739,8 @@ std::shared_future<void> save_settings(State &s)
                 list.PushBack(V(folder.c_str(), a), a);
             games.AddMember(V(id.c_str(), a), list, a);
         }
-        owned.insert(owned.end(), {"pageActions", "studioValues", "sourceGames"});
+        owned.insert(owned.end(), {"pageActions", "studioValues", "sourceGames", "keepInstallBackups"});
+        d.AddMember("keepInstallBackups", s.keepBackups, a);
         d.AddMember("sourceGames", games, a);
         d.AddMember("pageActions", actions, a);
         d.AddMember("studioValues", studio, a);
@@ -4673,6 +4676,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
             static PreferencePathsHost host;
             host.python = &s.pythonChoice;
             host.python_found = &s.python;
+            host.backups = &s.keepBackups;
             if (!host.dep)
             {
                 host.dep = [](const char *key) {

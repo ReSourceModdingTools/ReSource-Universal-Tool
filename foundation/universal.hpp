@@ -37,6 +37,7 @@ struct PreferencePathsHost
 {
     std::string *python = nullptr;             // the chosen one, empty while RUT chooses
     const std::string *python_found = nullptr; // the one in use
+    bool *backups = nullptr;                   // keep a backup of each install
     std::function<std::string *(const char *key)> dep;
     std::function<std::string(bool folder)> pick;
     std::function<void()> save;

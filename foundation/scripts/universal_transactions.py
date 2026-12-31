@@ -38,6 +38,14 @@ def keeping(value):
         _KEEPING.reset(token)
 
 
+BACKUP_HELP = 'Keep a backup of this change, or not (default: the setting "Keep a backup of each install")'
+
+
+def asked(choice):
+    """keeping() for the word of a command line: on, off, or None for the setting."""
+    return keeping(None if choice is None else choice == 'on')
+
+
 def keeps_backups():
     """Whether the next change keeps a backup that a rollback can use."""
     value = _KEEPING.get()

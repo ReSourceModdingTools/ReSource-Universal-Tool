@@ -55,10 +55,17 @@ struct Game
     std::vector<Bundled> bundled;
     std::vector<std::string> programs, warnings;
 };
+struct Backup // what the history still holds of a change
+{
+    double bytes = 0;
+    bool loose = false; // not compressed
+    bool needed = false; // the change is not finished, only this can undo it
+};
 struct Change
 {
     std::string id, title, created, status;
-    bool canRollBack = false;
+    bool canRollBack = false, canRestore = false;
+    Backup backup;
 };
 struct Notice // shown on the caution plate
 {
@@ -197,6 +204,13 @@ Game read_game(const V &d)
         }
     return g;
 }
+Backup read_backup(const V &row)
+{
+    const V *b = member(row, "backup"), *bytes = b && b->IsObject() ? member(*b, "bytes") : nullptr;
+    if (!bytes || !bytes->IsNumber())
+        return {};
+    return {bytes->GetDouble(), bytes->GetDouble() > 0 && !flag(*b, "compressed"), field(row, "state") == "pending"};
+}
 std::vector<Change> read_changes(const V &d)
 {
     std::vector<Change> out;
@@ -211,16 +225,21 @@ std::vector<Change> read_changes(const V &d)
         c.title = (action == "install"    ? "Install "
                    : action == "remove"   ? "Remove "
                    : action == "rollback" ? "Roll back "
+                   : action == "restore"  ? "Put back originals of "
                                           : action + " ") +
                   field(row, "target");
         c.created = field(row, "created"); // ISO yyyy-mm-ddThh:mm:ss
         c.canRollBack = flag(row, "can_rollback");
+        c.canRestore = flag(row, "can_restore");
+        c.backup = read_backup(row);
         if (!field(row, "rolled_back_by").empty())
             c.status = "Rolled back";
         else if (field(row, "state") == "aborted")
             c.status = "Not applied";
         else if (field(row, "state") == "pending")
             c.status = "Not finished";
+        else if (flag(row, "no_backup"))
+            c.status = "noBackup";
         out.push_back(std::move(c));
     }
     return out;
@@ -232,7 +251,10 @@ std::string folder_in_use(const Ui &u, const State &s)
 std::future<Run> start(const Ui &u, const State &s, std::vector<std::string> a)
 {
     a.insert(a.begin(), "plugins");
-    a.insert(a.end(), {"--game", folder_in_use(u, s)});
+    const auto folder = folder_in_use(u, s);
+    if (ui::tutorial::in_workspace(fs::u8path(folder)))
+        a.insert(a.end(), {"--backup", "on"}); // the lessons undo what they had the user do
+    a.insert(a.end(), {"--game", folder});
     return std::async(std::launch::async, [python = s.python, a = std::move(a)] { return run(python, a); });
 }
 void read_plugins(Ui &u, State &s)

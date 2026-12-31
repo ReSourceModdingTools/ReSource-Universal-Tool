@@ -35,6 +35,35 @@ void backups_item(const char *label, const std::string &folder)
     if (ImGui::MenuItem(txt(label).c_str(), nullptr, false, !folder.empty() && fs::is_directory(fs::u8path(folder), ec)))
         open_in_explorer(folder);
 }
+/* Whether the next changes keep a backup, and the compression of the backups that older versions left as they were. */
+void backup_items(Ui &u, State &s_)
+{
+    if (ImGui::MenuItem(txt("menuKeepBackups").c_str(), nullptr, s_.keepBackups))
+    {
+        s_.keepBackups = !s_.keepBackups;
+        try
+        {
+            settings(s_);
+        }
+        catch (const std::exception &e)
+        {
+            s_.keepBackups = !s_.keepBackups;
+            u.notice = fmt(txt("settingNotSaved"), {{"error", e.what()}});
+        }
+    }
+    tip(txt("menuKeepBackupsTip").c_str());
+    bool loose[2]{}; // of mods, of plugins
+    for (const auto &e : events(u))
+        loose[e.plugin] |= e.backup.loose;
+    if (ImGui::MenuItem(txt("menuCompress").c_str(), nullptr, false, (loose[0] || loose[1]) && !locked(u)))
+    {
+        // Each history is its own, so both can run at once.
+        if (loose[0])
+            start_cmd(u, s_, {"redeploy", "compress-backups"}, txt("compressing"));
+        if (loose[1])
+            replug::change(replug::view(), s_, {"compress-backups"}, txt("compressing"));
+    }
+}
 void header(Ui &u, State &s_)
 {
     const float s = sc(), h = px("headerHeight"), gap = 12 * s, W = ImGui::GetContentRegionAvail().x;
@@ -95,6 +124,7 @@ void header(Ui &u, State &s_)
         if (ImGui::MenuItem(txt("menuPlugin").c_str(), nullptr, replug::scaffold().open, p.hasList))
             replug::scaffold_open(replug::scaffold(), p, s_);
         ImGui::Separator();
+        backup_items(u, s_);
         backups_item("menuModBackups", u.hasHist ? text_of(member(u.hist, "backups")) : std::string());
         backups_item("menuPluginBackups", p.game.historyFolder);
         menu_end();

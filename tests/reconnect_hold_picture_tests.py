@@ -1,4 +1,4 @@
-"""The hold progress of a prompt has no picture unless the document names one."""
+"""A hold uses the game's own hold ring, or the progress bar with a picture when the document names one."""
 
 import json
 import sys
@@ -24,19 +24,30 @@ class HoldPicture(unittest.TestCase):
     def script(self, doc):
         result = reconnect.generate(doc)
         self.assertEqual(result['errors'], [])
-        text = '\n'.join(file['text'] for file in result['files'])
-        self.assertIn('RuiSetImage( rui, "icon", settings.icon )', text)
-        return text
+        return '\n'.join(file['text'] for file in result['files'])
+
+    def check_ring(self, doc):
+        text = self.script(doc)
+        self.assertIn('settings.displayRui = $"ui/extended_use_hint.rpak"\n', text)
+        self.assertIn('settings.displayRuiFunc = DefaultExtendedUseRui\n', text)
+        self.assertIn('settings.hint = "#RUT_INTERACT_PANEL_BUSY"\n', text)
+        for other in ('health_use_progress', 'settings.icon', '_HoldRui'):
+            self.assertNotIn(other, text)
 
     def test_no_picture_by_default(self):
         doc = document()
         self.assertEqual(doc['items'][0]['hold']['icon'], '')
-        self.assertIn('settings.icon = $""\n', self.script(doc))
+        self.check_ring(doc)
         del doc['items'][0]['hold']['icon']
-        self.assertIn('settings.icon = $""\n', self.script(doc))
+        self.check_ring(doc)
 
     def test_chosen_picture_is_kept(self):
-        self.assertIn('settings.icon = $"rui/example/picture"\n', self.script(document(icon='rui/example/picture')))
+        text = self.script(document(icon='rui/example/picture'))
+        self.assertIn('settings.icon = $"rui/example/picture"\n', text)
+        self.assertIn('settings.displayRui = $"ui/health_use_progress.rpak"\n', text)
+        self.assertRegex(text, r'settings\.displayRuiFunc = \w+_HoldRui\n')
+        self.assertIn('RuiSetImage( rui, "icon", settings.icon )', text)
+        self.assertNotIn('extended_use_hint', text)
 
     def test_wrong_picture_is_an_error(self):
         for icon in ('two words', 'a"b', None, 3):

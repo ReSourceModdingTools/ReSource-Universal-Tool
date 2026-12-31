@@ -1018,10 +1018,11 @@ std::string markup(const std::string &text, bool pad)
     }
     return o;
 }
-/* The prompt and progress bar are the game's own RUIs: decompiled from the configured game packages, evaluated
+/* The prompt and hold progress are the game's own RUIs: decompiled from the configured game packages, evaluated
    over game time by RUT's RUI preview bindings and painted by the Native RUI renderer. */
 constexpr const char *kPromptRui = "ui/hint_display.rpak";
-constexpr const char *kHoldRui = "ui/health_use_progress.rpak";
+constexpr const char *kHoldRui = "ui/extended_use_hint.rpak";
+constexpr const char *kHoldPictureRui = "ui/health_use_progress.rpak"; /* a hold whose document names a picture */
 /* A message action calls Dev_PrintMessage, which shows the game announcement with its default style, duration
    and colour (client/cl_announcement.gnut). eventColor is SrgbToLinear(<0.5, 0.5, 0.5>). */
 constexpr const char *kMessageRui = "ui/announcement_center.rpak";
@@ -1257,10 +1258,7 @@ void hud_frame(HudRui &h, const std::string &python, double time)
         return;
     J project;
     project.CopyFrom(h.project, project.GetAllocator());
-    rui_live_merge_frame(project, at->second);
-    RuiPreviewInputs inputs;
-    inputs.dummyText = false; /* a string the game leaves empty stays empty */
-    h.preview = load_native_rui_preview(project, h.path, previewDeviceHud.Get(), {}, inputs, python, h.tree,
+    h.preview = load_played_rui_preview(project, at->second, h.path, previewDeviceHud.Get(), {}, {}, python, h.tree,
                                         h.preview.pipeline);
     h.approximate = native_rui_preview::MeasureFeedback::approximate(at->second);
     h.shown = at->first;
@@ -1322,9 +1320,13 @@ Hud &hud_update(Ui &u)
     const auto promptArgs = hud_json({{"hintText", prompt}}, "");
     std::map<std::string, std::string> messageArgs;
     char times[96];
-    std::snprintf(times, sizeof times, "\"isVisible\":1,\"startTime\":%.6f,\"endTime\":%.6f", kRuiStart,
-                  kRuiStart + seconds);
-    const auto holdArgs = hud_json({{"icon", icon}, {"hintKeyboardMouse", busy}, {"hintController", busy}}, times);
+    std::snprintf(times, sizeof times, "%s\"startTime\":%.6f,\"endTime\":%.6f", icon.empty() ? "" : "\"isVisible\":1,",
+                  kRuiStart, kRuiStart + seconds);
+    /* The same values as the made script: DefaultExtendedUseRui, or the script's own function for a picture. */
+    const auto holdArgs =
+        icon.empty()
+            ? hud_json({{"holdButtonHint", binding_key(kSlots[1].binding, u.pad)}, {"hintText", busy}}, times)
+            : hud_json({{"icon", icon}, {"hintKeyboardMouse", busy}, {"hintController", busy}}, times);
     for (auto &k : kSlots)
         if (auto *sl = member(*it, k.key); sl && gb(*sl, "on"))
             if (auto *acts = member(*sl, "actions"); acts && acts->IsArray())
@@ -1431,7 +1433,7 @@ Hud &hud_update(Ui &u)
         }
     };
     want("prompt", kPromptRui, promptArgs, {kRuiStart});
-    want("hold", kHoldRui, holdArgs, hud_times(seconds));
+    want("hold", icon.empty() ? kHoldRui : kHoldPictureRui, holdArgs, hud_times(seconds));
     h.messages.clear();
     for (auto &[text, args] : messageArgs)
     {

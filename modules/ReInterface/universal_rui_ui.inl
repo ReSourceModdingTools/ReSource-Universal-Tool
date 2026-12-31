@@ -776,15 +776,16 @@ struct RuiStage
             {
                 J project;
                 project.CopyFrom(*part.base, project.GetAllocator());
-                if (part.frame)
-                    rui_live_merge_frame(project, *part.frame);
                 auto inputs = part.inputs;
                 inputs.dummyText = false; // text the game leaves empty stays empty
-                inputs.simulated = part.frame != nullptr;
                 const auto *hidden = part.frame ? native_rui_preview::field(*part.frame, "hidden") : nullptr;
                 done.previews.emplace_back(part.id,
-                                           load_native_rui_preview(project, part.path, gpu.Get(), part.packages, inputs,
-                                                                   python, part.tree, part.pipeline),
+                                           part.frame
+                                               ? load_played_rui_preview(project, *part.frame, part.path, gpu.Get(),
+                                                                         part.packages, inputs, python, part.tree,
+                                                                         part.pipeline)
+                                               : load_native_rui_preview(project, part.path, gpu.Get(), part.packages,
+                                                                         inputs, python, part.tree, part.pipeline),
                                            hidden && hidden->IsBool() && hidden->GetBool());
             }
             return done;

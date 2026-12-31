@@ -167,27 +167,20 @@ Ui &ui()
     return s;
 }
 
-// ---- operator documentation (modules/RePort/porting/efct_docs/efct_s3_operator_docs.json) -----------
+// ---- help shown beside the controls (operator_help.json) -----------
 struct FieldDoc
 {
-    std::string name, meaning, observed, fallback;
+    std::string meaning;
 };
-struct OpDoc
+struct PointUse
 {
-    std::string semantics, reads, writes, control_points;
-    std::vector<std::string> unresolved;
-    std::map<std::uint32_t, FieldDoc> fields;
+    std::vector<std::uint32_t> settings; // by place in the operator: which control point it uses, and how
+    std::string use;                     // control points the game fixes for this operator
 };
-struct Docs
-{
-    bool loaded = false;
-    std::map<std::string, OpDoc> ops;
-    std::map<std::uint32_t, FieldDoc> header;
-};
-// Plain help shown beside the controls (operator_help.json). The notes above are only listed under Advanced.
 struct PlainHelp
 {
     std::map<std::string, std::string> operators;
+    std::map<std::string, PointUse> points;
     std::map<std::uint32_t, FieldDoc> settings; // by place in the element header
     std::string error;
 };
@@ -216,96 +209,6 @@ std::string doc_text(const V &v)
     v.Accept(w);
     return b.GetString();
 }
-FieldDoc field_doc(const V &v)
-{
-    FieldDoc d;
-    if (!v.IsObject())
-        return d;
-    auto get = [&](const char *k) {
-        return v.HasMember(k) ? doc_text(v[k]) : std::string();
-    };
-    d.name = get("name");
-    d.meaning = get("meaning");
-    d.observed = get("observed");
-    d.fallback = get("default");
-    return d;
-}
-const Docs &docs()
-{
-    static Docs d;
-    if (d.loaded)
-        return d;
-    d.loaded = true;
-    try
-    {
-        const auto path = root() / "modules/RePort/porting/efct_docs/efct_s3_operator_docs.json";
-        std::error_code ec;
-        if (!fs::exists(path, ec))
-            return d;
-        J j;
-        const auto text = read(path);
-        j.Parse(text.c_str());
-        if (j.HasParseError() || !j.IsObject())
-            return d;
-        if (j.HasMember("operators") && j["operators"].IsObject())
-            for (auto m_it = (j["operators"]).MemberBegin(); m_it != (j["operators"]).MemberEnd(); ++m_it)
-            {
-                auto &m = *m_it;
-                if (!m.value.IsObject())
-                    continue;
-                OpDoc o;
-                auto &v = m.value;
-                if (v.HasMember("semantics"))
-                    o.semantics = doc_text(v["semantics"]);
-                if (v.HasMember("attributes") && v["attributes"].IsObject())
-                {
-                    auto &a = v["attributes"];
-                    if (a.HasMember("reads"))
-                        o.reads = doc_text(a["reads"]);
-                    if (a.HasMember("writes"))
-                        o.writes = doc_text(a["writes"]);
-                    if (a.HasMember("controlPoints"))
-                        o.control_points = doc_text(a["controlPoints"]);
-                }
-                if (v.HasMember("unresolved") && v["unresolved"].IsArray())
-                    for (auto &u : v["unresolved"].GetArray())
-                    {
-                        auto t = doc_text(u);
-                        if (!t.empty())
-                            o.unresolved.push_back(t);
-                    }
-                if (v.HasMember("fields") && v["fields"].IsObject())
-                    for (auto f_it = (v["fields"]).MemberBegin(); f_it != (v["fields"]).MemberEnd(); ++f_it)
-                    {
-                        auto &f = *f_it;
-                        try
-                        {
-                            o.fields[std::uint32_t(std::stoul(f.name.GetString(), nullptr, 0))] = field_doc(f.value);
-                        }
-                        catch (...)
-                        {
-                        }
-                    }
-                d.ops[m.name.GetString()] = std::move(o);
-            }
-        if (j.HasMember("container") && j["container"].IsObject())
-            for (auto m_it = (j["container"]).MemberBegin(); m_it != (j["container"]).MemberEnd(); ++m_it)
-            {
-                auto &m = *m_it;
-                try
-                {
-                    d.header[std::uint32_t(std::stoul(m.name.GetString(), nullptr, 16))] = field_doc(m.value);
-                }
-                catch (...)
-                {
-                }
-            }
-    }
-    catch (...)
-    {
-    }
-    return d;
-}
 const PlainHelp &plain_help()
 {
     static const PlainHelp help = [] {
@@ -316,11 +219,21 @@ const PlainHelp &plain_help()
             const auto text = read(root() / "modules/ReIgnite/operator_help.json");
             j.Parse(text.c_str());
             if (j.HasParseError() || !j.IsObject() || !j.HasMember("operators") || !j["operators"].IsObject() ||
-                !j.HasMember("settings") || !j["settings"].IsObject())
+                !j.HasMember("settings") || !j["settings"].IsObject() ||
+                !j.HasMember("control_points") || !j["control_points"].IsObject())
                 throw std::runtime_error("The help file is damaged.");
             const auto &ops = j["operators"];
             for (auto it = ops.MemberBegin(); it != ops.MemberEnd(); ++it)
                 h.operators[it->name.GetString()] = doc_text(it->value);
+            const auto &points = j["control_points"];
+            for (auto it = points.MemberBegin(); it != points.MemberEnd(); ++it)
+            {
+                auto &p = h.points[it->name.GetString()];
+                p.use = str(it->value, "use");
+                if (it->value.HasMember("settings"))
+                    for (const auto &at : it->value["settings"].GetArray())
+                        p.settings.push_back(at.GetUint());
+            }
             const auto &settings = j["settings"];
             for (auto it = settings.MemberBegin(); it != settings.MemberEnd(); ++it)
                 h.settings[std::uint32_t(std::stoul(it->name.GetString(), nullptr, 16))].meaning = doc_text(it->value);
@@ -338,12 +251,6 @@ const std::string *op_help(const std::string &name)
     const auto &ops = plain_help().operators;
     const auto it = ops.find(name);
     return it == ops.end() ? nullptr : &it->second;
-}
-const OpDoc *op_doc(const std::string &name)
-{
-    auto &d = docs();
-    auto it = d.ops.find(name);
-    return it == d.ops.end() ? nullptr : &it->second;
 }
 const FieldDoc *find_field_doc(const std::map<std::uint32_t, FieldDoc> &m, std::uint32_t offset)
 {

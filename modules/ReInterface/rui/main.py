@@ -941,7 +941,11 @@ def main():
                 )
             else:
                 image_defaults = json.loads(args.image_defaults_json) if args.image_defaults_json else None
+                from rui_bundle import copy_own_pictures
+
                 report = recompile_project(args.path, args.output, image_defaults=image_defaults)
+                if pictures := copy_own_pictures(args.path, args.output.parent, image_defaults):
+                    report['pictures'] = pictures
             print(json.dumps(report, indent=2, ensure_ascii=True, allow_nan=False))
             return 0 if report.get('valid', True) else 1
         except (OSError, ValueError) as error:

@@ -20,7 +20,7 @@
     {"wait": 3, "picture": "actor_placed"},
     {"click": {"name": "File", "within": "##tool-workspace"}},
     {"click": "Close scene"},
-    {"click": "Don't save"},
+    {"click": "Discard"},
     {"wait": {"text": ["Start here: use Add", "No tracks yet", "Unsaved scene"]}, "picture": "closed_scene"},
     {"click": {"name": "File", "within": "##tool-workspace"}},
     {"expect": {"disabled": "Close scene"}},

@@ -123,7 +123,7 @@ bool saveStudio()
         out << studioState();
         out.close();
         if (!MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            throw Error("Cannot replace preview settings");
+            throw Error("Cannot save the preview settings. The file beside the open file is locked or the folder is read only.");
         message = "Preview settings saved";
         baseline = studioState(true);
         return true;
@@ -152,7 +152,7 @@ void readStudio()
     doc.Parse(json.c_str());
     if (!doc.IsObject())
     {
-        notice = "Invalid preview settings";
+        notice = "The saved preview settings of this file cannot be read, so the default ones are used. Save preview settings replaces them.";
         return;
     }
     if (doc.HasMember("view") && doc["view"].IsArray())

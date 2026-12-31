@@ -211,7 +211,7 @@ class ApexLiveWindow:
         stop.pack(side=tk.LEFT)
         code = ttk.Frame(card, style="Card.TFrame")
         code.grid(row=4, columnspan=2, sticky=tk.EW, pady=(7, 0))
-        ttk.Label(code, text="CodeValue (0–100)", style="Card.TLabel").pack(side=tk.LEFT)
+        ttk.Label(code, text="CodeValue (0 to 100)", style="Card.TLabel").pack(side=tk.LEFT)
         value = ttk.Spinbox(code, textvariable=self.value, from_=0, to=100, width=8)
         value.pack(side=tk.LEFT, padx=(8, 6))
         tip(value, "CodeValue", "The live control value sent to this player's sound emitter.")

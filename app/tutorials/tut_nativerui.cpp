@@ -273,9 +273,9 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "plane");
     placement_step(t, "Place a world plane",
-                   "\"Corner / sphere origin\" is where the surface starts. Its 3 numbers are a position in the world. "
-                   "\"Right vector\" and \"Down vector\" set the direction and length of the width and the height. "
-                   "\"Parent attachment\" is the name of a point to attach the widget to.")
+                   "\"Position\" is where the surface starts. Its 3 numbers are a position in the world. "
+                   "\"Right\" and \"Down\" set the direction and length of the width and the height. "
+                   "\"Attach to\" is the name of a point to attach the widget to.")
         .target("nativerui.place.origin")
         .focus("nativerui.place.right")
         .focus("nativerui.place.down")
@@ -286,11 +286,11 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "plane");
     placement_step(t, "Clip at the plane",
-                      "\"Plane clip flag\" controls clipping for a plane in the world. When it is on, anything that "
+                      "\"Cut at the edges\" controls clipping for a plane in the world. When it is on, anything that "
                       "goes past the edges of the plane is cut off.")
         .target("nativerui.place.clip")
         .focus("nativerui.preview")
-        .action("Tick Plane clip flag and look at the preview, then press Next.")
+        .action("Tick Cut at the edges and look at the preview, then press Next.")
         .missing("Choose World plane in Placement first.")
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "plane");
@@ -389,8 +389,8 @@ RSR_TUTORIAL("nativerui.placement", "nativerui", "Place a widget on screen or in
         .on_state("nativerui.placed_screen")
         .wait_state("nativerui.idle")
         .request("nativerui.set_placement", "screen");
-    placement_step(t, "Sort key",
-                      "\"Sort key\" is a number that sets the drawing order when widgets overlap. If another widget "
+    placement_step(t, "Draw order",
+                      "\"Draw order\" is a number that sets the drawing order when widgets overlap. If another widget "
                       "covers yours, try a different number and test it in the game.")
         .target("nativerui.place.sort_key")
         .focus("nativerui.placement.Draw group")
@@ -449,8 +449,8 @@ RSR_TUTORIAL("nativerui.images", "nativerui", "Add and animate image layers",
         .missing("Click Image layers in the parts list on the left. The list is on the right.");
     image_step(t, "Opacity and rotation",
                "\"Opacity\" sets how solid the picture is, and \"Rotation\" turns it. Turning a picture also switches "
-               "on \"Live Squirrel controls\", which lets a script move the picture while the game runs. Squirrel is "
-               "the script language of these games.")
+               "on \"Controlled by scripts\", which lets a script move the picture while the game runs. Scripts "
+               "are written in Squirrel, the script language of these games.")
         .target("nativerui.image.opacity")
         .focus("nativerui.image.rotation")
         .focus("nativerui.image.live")
@@ -522,13 +522,13 @@ RSR_TUTORIAL("nativerui.images", "nativerui", "Add and animate image layers",
         .wait_state("nativerui.idle")
         .request("nativerui.set_image", "arguments=show_bar = 1");
     image_step(t, "Use the value",
-               "\"Layer bindings\" connects a property to a formula, 1 per line. With the line below, the picture "
-               "fades in and out, and is visible only while show_bar is 1. A binding replaces the keyframes of that "
+               "\"Expressions\" connects a property to a formula, 1 per line. With the line below, the picture "
+               "fades in and out, and is visible only while show_bar is 1. An expression replaces the keyframes of that "
                "property.")
         .target("nativerui.image.bindings")
         .focus("nativerui.image.arguments")
         .focus("nativerui.preview")
-        .action("Type opacity = show_bar * pulse(time) in Layer bindings.")
+        .action("Type opacity = show_bar * pulse(time) in Expressions.")
         .missing("Click Image layers on the left and scroll to Animation on the right.")
         .on_state("nativerui.image_bound")
         .wait_state("nativerui.idle")
@@ -551,13 +551,13 @@ RSR_TUTORIAL("nativerui.images", "nativerui", "Add and animate image layers",
         .focus("nativerui.binding")
         .missing("Click Image layers in the parts list on the left, then Set an image input... on the right.");
     t.step("Use your own picture",
-           "\"Use my own picture...\" asks for your picture and a folder, makes the picture ready for the game there "
-           "and fills in its name for you. It must still be packed in RePackage before the game can use it.")
+           "\"Use my own picture...\" asks for your picture and fills in its name for you. When you save or build the "
+           "RUI, the picture is packed for the game and put beside it.")
         .need("nativerui.practice_open", "This step uses the practice project.")
         .open("nativerui.operation", "add-input")
         .target("nativerui.binding.export")
         .focus("nativerui.binding")
-        .action("Press Next, or click the button and choose a folder.")
+        .action("Press Next, or click the button and choose a picture.")
         .missing("Click Image layers in the parts list on the left, then Set an image input... on the right.");
     t.step("Type the name",
            "If the picture is already in the game, type its name in \"Picture name in the game\". It is not a file on "
@@ -660,45 +660,46 @@ RSR_TUTORIAL("nativerui.styles", "nativerui", "Styles",
         .request("nativerui.section", "Styles")
         .press("nativerui.style.Style 0");
     part_step(t, "Styles", "What a data offset is",
-                 "Most boxes end in \"data offset\". The number is not the colour itself but the address in the "
+                 "Most boxes hold a data offset. The number is not the colour itself but the address in the "
                  "widget's data where the colour is read. This lets a script change the value while the game runs. "
                  "Never type a colour here.")
         .target("nativerui.part_panel")
         .focus("nativerui.style.Style 0")
         .missing("Click Styles in the parts list on the left. Then open Style 0 on the right.");
     part_step(t, "Styles", "The main colour",
-                 "\"Red data offset\", \"Green data offset\" and \"Blue data offset\" point to the 3 parts of the "
-                 "colour. \"Alpha data offset\" points to its opacity. If 2 styles hold the same offsets, they always "
+                 "\"Red\", \"Green\" and \"Blue\" point to the 3 parts of the "
+                 "colour. \"Alpha\" points to its opacity. If 2 styles hold the same offsets, they always "
                  "have the same colour.")
         .target("nativerui.part_panel")
         .focus("nativerui.style.Style 0")
         .missing("Click Styles in the parts list on the left. Then open Style 0 on the right.");
     part_step(t, "Styles", "Change an offset",
                  "Changing an offset makes the style read another value of the widget. Here you make red read the "
-                 "value stored at byte 8. In your own work, look under \"Details\" in \"Arguments\" for the "
+                 "value stored at byte 8. When the value is an argument, its name is "
+                 "shown after the box. In your own work, look under \"Details\" in \"Arguments\" for the "
                  "offset of the value you want.")
         .target("nativerui.part_panel")
         .focus("nativerui.style.Style 0")
-        .action("Type 8 in Red data offset.")
+        .action("Type 8 in Red.")
         .missing("Click Styles in the parts list on the left. Then open Style 0 on the right.")
         .on_state("nativerui.style_changed")
         .wait_state("nativerui.idle")
         .request("nativerui.style_example");
     part_step(t, "Styles", "Tint, hue and brightness",
-                 "The 4 tint boxes, such as \"Tint red data offset\", point to a second colour that is multiplied in. "
-                 "\"Hue data offset\" shifts the colour around the colour wheel. \"Saturation data offset\" makes it "
-                 "stronger or greyer, and \"Brightness data offset\" makes it lighter or darker. Styles for TF|2 do "
+                 "The 4 tint boxes, such as \"Tint red\", point to a second colour that is multiplied in. "
+                 "\"Hue\" shifts the colour around the colour wheel. \"Saturation\" makes it "
+                 "stronger or greyer, and \"Brightness\" makes it lighter or darker. Styles for TF|2 do "
                  "not have these.")
         .target("nativerui.part_panel")
         .missing("Click Styles in the parts list on the left. Then open Style 0 on the right.");
     part_step(t, "Styles", "Blending",
-                 "\"Blend data offset\" chooses between normal drawing and adding light, which makes a picture glow. "
-                 "\"Premultiply data offset\" says whether the picture's colours are already multiplied by its alpha. "
+                 "\"Blend\" chooses between normal drawing and adding light, which makes a picture glow. "
+                 "\"Premultiply\" says whether the picture's colours are already multiplied by its alpha. "
                  "If soft edges have a dark or bright rim, compare this value with a widget that looks right.")
         .target("nativerui.part_panel")
         .missing("Click Styles in the parts list on the left. Then open Style 0 on the right.");
     part_step(t, "Styles", "Text styles",
-                 "Only text styles have \"Text height data offset\" and a font: \"Font face data offset\", or in TF|2 "
+                 "Only text styles have \"Text height\" and a font: \"Font face\", or in TF|2 "
                  "\"Font face ID\", which is the number of the font itself.")
         .target("nativerui.style.Style 1")
         .focus("nativerui.style.Style 0")
@@ -739,8 +740,8 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .focus("nativerui.part_panel")
         .missing("Click Render jobs in the parts list on the left. Details is at the bottom on the right.");
     part_step(t, "Render jobs", "Open a text job",
-                 "Open \"Job 0\", which draws text. Its values work like those in \"Styles\": a name that ends in "
-                 "\"data offset\" is an address and not the value itself.")
+                 "Open \"Job 0\", which draws text. Its values work like those in \"Styles\": most boxes hold a "
+                 "data offset, which is an address and not the value itself. Point at a box to see which ones do.")
         .target("nativerui.job.0")
         .focus("nativerui.part_panel")
         .action("Click Job 0.")
@@ -755,9 +756,9 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .missing("Click Render jobs in the parts list on the left. Then open Job 0.")
         .open("nativerui.open_row", "job 0");
     part_step(t, "Render jobs", "The text values",
-                 "\"Text data offset\" points to the words. \"Fit width data offset\" points to the width that long "
-                 "text shrinks to fit, and \"Fit height data offset\" to how much its height shrinks too. \"Wrap width "
-                 "data offset\" sets where a new line starts. \"Alignment data offset\" and \"Line gap data offset\" "
+                 "\"Text\" points to the words. \"Fit width\" points to the width that long "
+                 "text shrinks to fit, and \"Fit height\" to how much its height shrinks too. \"Wrap width\" "
+                 "sets where a new line starts. \"Alignment\" and \"Line gap\" "
                  "place the lines.")
         .target("nativerui.job.0")
         .focus("nativerui.part_panel")
@@ -772,7 +773,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .missing("Click Render jobs in the parts list on the left. Then open Job 0.")
         .open("nativerui.open_row", "job 0");
     part_step(t, "Render jobs", "Open a picture job",
-                 "\"Job 1\" draws a picture. \"Image data offset\" points to the picture and \"Mask data offset\" to a "
+                 "\"Job 1\" draws a picture. \"Image\" points to the picture and \"Mask\" to a "
                  "mask. A mask is a picture that hides parts of another one.")
         .target("nativerui.job.1")
         .focus("nativerui.part_panel")
@@ -781,24 +782,24 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .on_click()
         .press("nativerui.job.1");
     part_step(t, "Render jobs", "Which part is shown",
-                 "\"Left data offset\", \"Top data offset\", \"Right data offset\" and \"Bottom data offset\" point to "
+                 "\"Left\", \"Top\", \"Right\" and \"Bottom\" point to "
                  "the edges of the drawn area. A health bar often moves only the right edge. The 4 boxes that start "
-                 "with \"Image\", such as \"Image left data offset\", choose which part of the picture is used.")
+                 "with \"Image\", such as \"Image left\", choose which part of the picture is used.")
         .target("nativerui.job.1")
         .focus("nativerui.part_panel")
         .missing("Click Render jobs in the parts list on the left. Then open Job 1.")
         .open("nativerui.open_row", "job 1");
     part_step(t, "Render jobs", "Move, rotate and scale",
-                 "\"Rotation data offset\" turns the picture around its pivot, the point that stays still. \"Pivot x "
-                 "data offset\" and \"Pivot y data offset\" place that point. \"Move x data offset\" shifts the "
-                 "picture sideways and \"Scale x data offset\" stretches it. Both have a box for y as well.")
+                 "\"Rotation\" turns the picture around its pivot, the point that stays still. \"Pivot x\" "
+                 "and \"Pivot y\" place that point. \"Move x\" shifts the "
+                 "picture sideways and \"Scale x\" stretches it. Both have a box for y as well.")
         .target("nativerui.job.1")
         .focus("nativerui.part_panel")
         .missing("Click Render jobs in the parts list on the left. Then open Job 1.")
         .open("nativerui.open_row", "job 1");
     part_step(t, "Render jobs", "Style, flags and mask space",
                  "\"Style\" is the number of a style in \"Styles\". \"Flags\" holds several yes or no switches in 1 "
-                 "number. \"Mask space data offset\" says how the mask is laid over the picture. Leave the last 2 as "
+                 "number. \"Mask space\" says how the mask is laid over the picture. Leave the last 2 as "
                  "they are unless you copy them from a widget that works.")
         .target("nativerui.job.1")
         .focus("nativerui.part_panel")
@@ -827,7 +828,7 @@ RSR_TUTORIAL("nativerui.jobs", "nativerui", "Render jobs",
         .request("nativerui.open_row", "job 2")
         .press("nativerui.job.target_restore");
     part_step(t, "Render jobs", "Jobs for nested widgets",
-                 "A job can also show a whole widget inside this one. Its \"Nested widget data offset\" points to the "
+                 "A job can also show a whole widget inside this one. Its \"Nested widget\" points to the "
                  "inner widget. The practice project has no such job.")
         .target("nativerui.part_panel")
         .missing("Click Render jobs in the parts list on the left. The jobs are on the right.");
@@ -861,7 +862,7 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
     part_step(t, "Transforms", "The original rules",
                  "With a widget from a game, this part first lists the widget's own rules by name. Open a rule to "
                  "change its numbers. \"This rule has no numbers.\" means there is nothing to change. The practice "
-                 "project has no rules yet, so it says \"Open the RUI from a game first\".")
+                 "project has no rules yet, so it says \"Open this RUI from its game package to see this part.\".")
         .target("nativerui.part_panel")
         .missing("Click Transforms in the parts list on the left. The rules are on the right.");
     part_step(t, "Transforms", "Edit the list itself",
@@ -874,20 +875,21 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
         .on_state("nativerui.transform_editing")
         .press("nativerui.transform.edit");
     part_step(t, "Transforms", "Choose a rule",
-                 "An opcode is the kind of rule. \"New opcode\" lists them all. For example, \"Resize\" changes "
+                 "\"New rule\" lists every kind of rule. For example, \"Resize\" changes "
                  "the size of a box, \"Rotate\" turns it and \"Fit width\" fits it to a width. \"Reset\" starts "
                  "again from the whole canvas and needs no numbers.")
         .target("nativerui.transform.opcode")
         .focus("nativerui.transform.add")
-        .action("Open New opcode and look at the names, then press Next.")
+        .action("Open New rule and look at the names, then press Next.")
         .missing("Click Transforms in the parts list on the left. Press Edit transform program structure on the "
                  "right first.");
     part_step(t, "Transforms", "Add the rule",
-                 "\"Add group\" puts the chosen rule at the end of the list. A group is 1 kind of rule with 1 or more "
+                 "\"Add rule\" puts the chosen rule at the end of the list. It appears as a "
+                 "group, 1 kind of rule with 1 or more "
                  "sets of numbers, which all start at 0. Do it for me makes a list with 2 groups.")
         .target("nativerui.transform.add")
         .focus("nativerui.part_panel")
-        .action("Click Add group.")
+        .action("Click Add rule.")
         .missing("Click Transforms in the parts list on the left. Press Edit transform program structure on the "
                  "right first.")
         .on_state("nativerui.transform_has_group")
@@ -898,7 +900,7 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
         .target("nativerui.transform.group.1")
         .focus("nativerui.part_panel")
         .action("Click the second group.")
-        .missing("Click Transforms in the parts list on the left. The groups are below Add group on the right.")
+        .missing("Click Transforms in the parts list on the left. The groups are below Add rule on the right.")
         .on_click()
         .press("nativerui.transform.group.1");
     group_step(t, "The operands",
@@ -945,11 +947,11 @@ RSR_TUTORIAL("nativerui.transforms", "nativerui", "Transforms",
         .on_click()
         .press("nativerui.transform.move_up");
     group_step(t, "Remove a group",
-                  "\"Remove group\" deletes the whole rule with all its numbers. The list keeps at least 1 group.")
+                  "\"Remove rule\" deletes the whole rule with all its numbers. The list keeps at least 1 group.")
         .open("nativerui.open_row", "group 1")
         .target("nativerui.transform.group_remove")
         .focus("nativerui.part_panel")
-        .action("Click Remove group.")
+        .action("Click Remove rule.")
         .missing("Open the second group on the right. The button is inside.")
         .on_click()
         .press("nativerui.transform.group_remove");

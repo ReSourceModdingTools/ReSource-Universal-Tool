@@ -146,7 +146,7 @@ class ControllerControls:
             tip(
                 scale,
                 name,
-                lambda name=name, text=text, lo=lo, hi=hi: f'{name}: {text.get()} (range {lo:g}–{hi:g}). Drag to update the native controller live; source-only dry playback bypasses it.',
+                lambda name=name, text=text, lo=lo, hi=hi: f'{name}: {text.get()} (range {lo:g} to {hi:g}). Drag to update the native controller live; source-only dry playback bypasses it.',
             )
             scale.grid(row=i, column=1, sticky='ew', padx=4)
             entry = ttk.Entry(self.body, textvariable=text, width=11)
@@ -173,7 +173,7 @@ class ControllerControls:
             tip(
                 entry,
                 name,
-                f'Enter an exact value for {name}. Enter or leaving the field applies it live, clamped to {lo:g}–{hi:g}.',
+                f'Enter an exact value for {name}. Enter or leaving the field applies it live, clamped to {lo:g} to {hi:g}.',
             )
             entry.bind('<Return>', entered)
             entry.bind('<FocusOut>', entered)

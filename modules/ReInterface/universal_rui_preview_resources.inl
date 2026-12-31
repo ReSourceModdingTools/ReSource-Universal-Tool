@@ -212,7 +212,7 @@ GpuTexture upload_checked_atlas(ID3D11Device *device, const Bytes &dds)
 {
     auto atlas = upload_dds(device, dds);
     if (atlas.slices != 1 || atlas.cube || atlas.volume)
-        throw Error("RUI atlas is not a 2D texture");
+        throw Error("The picture sheet of this RUI cannot be read");
     return atlas;
 }
 
@@ -316,7 +316,7 @@ GpuTexture load_atlas(const Package &package, const Asset &asset, ID3D11Device *
         set_texel_encoding(file.bytes);
         return upload_checked_atlas(device, file.bytes);
     }
-    throw Error("RUI atlas exported no texture");
+    throw Error("The picture sheet of this RUI cannot be read");
 }
 
 using PackageSnapshot = std::shared_ptr<const std::vector<Package>>;
@@ -1040,7 +1040,7 @@ class SpriteCatalog
             break;
         }
         if (!searching)
-            missing.insert("Widget " + name + ": no loaded or indexed package has it");
+            missing.insert("Widget " + name + " was not found in the game packages");
         return {};
     }
 
@@ -1080,7 +1080,7 @@ class SpriteCatalog
         if (const auto *package = locate_asset(preferred, guid, "txtr", searching))
             return upload(*package);
         if (!searching)
-            missing.insert("Font atlas 0x" + hex64(guid) + ": no loaded or indexed package has it");
+            missing.insert("Font atlas 0x" + hex64(guid) + " was not found in the game packages");
         return {};
     }
 
@@ -1214,7 +1214,7 @@ class SpriteCatalog
         }
         auto source = load_atlas_images({path});
         if (source.size() != 1)
-            throw Error("The scene image must have one 2D plane.");
+            throw Error("The background is not a flat picture. Choose another one.");
         const auto &image = source.front();
         auto texture = upload_dds(device, atlas_dds(image.width, image.height, image.rgba, linear_rui_texels));
         return Sprite{std::make_shared<GpuTexture>(std::move(texture)), {}};
@@ -1244,7 +1244,7 @@ class SpriteCatalog
             {
                 const auto *package = add(input);
                 if (!package && required)
-                    throw Error("Expected an RPAK or directory VPK");
+                    throw Error("Choose a game package (.rpak) or a _dir.vpk file");
                 append(package);
             }
             catch (const std::exception &cause)

@@ -370,7 +370,7 @@ void add_pane(Ui &u)
     else if (a.category == 1)
     {
         if (prop_class(u).empty())
-            ImGui::TextDisabled("The game data names no class that shows a model.");
+            ImGui::TextDisabled("Models cannot be placed: the game data has no object that shows one.");
         else if (u.modelFilter != query)
             u.modelFilter = query;
         const auto *names = prop_class(u).empty() ? nullptr : model_list(u);
@@ -445,5 +445,5 @@ void add_pane(Ui &u)
         add_place(u, std::exchange(a.armed, {}), middle);
     }
     RSR_TUT_TARGET("redirect.add.place");
-    tips::show(tips::Id::PanelPlace);
+    tips::show(tips::Id::PanelPlace, tips::Why::PickThing);
 }

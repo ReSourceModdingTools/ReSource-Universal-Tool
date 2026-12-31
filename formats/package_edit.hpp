@@ -28,6 +28,8 @@ struct EditedPackage
     std::vector<RpakChain> sources;    // the packages of the assets that were put in, without their images
     std::vector<fs::path> new_streams; // STARPAKs that base does not name
 };
+// Packs a build.json into the output folder it names. packer as in edit_package; throws the reason when it fails.
+void pack_manifest(const fs::path &manifest, fs::path packer = {});
 // packer: RePackage.exe; empty: the one that comes with RUT. Nothing is written beside the packages.
 EditedPackage edit_package(const PackageChange &change, fs::path packer = {});
 

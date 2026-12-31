@@ -27,11 +27,11 @@ void check(const Definition &d)
     if (d.name.empty() || !safe(d.name) || d.name.front() == ' ' || d.name.back() == ' ' || !safe(d.loop) ||
         (!d.loop.empty() && (d.loop.front() == ' ' || d.loop.back() == ' ')))
         throw std::runtime_error(
-            "Use a nonempty soundscape name and plain quoted-safe event text without outer spaces.");
+            "Give the soundscape a name. The name and the loop event cannot hold quotes or start or end with a space.");
     if (!d.automatic)
     {
         if (!d.loop.empty())
-            throw std::runtime_error("DSP 0 definitions use no loop in the supported S3 profile.");
+            throw std::runtime_error("A soundscape without automatic DSP cannot have a loop event. Turn on automatic DSP or clear the loop.");
         return;
     }
     double mix{};
@@ -61,11 +61,11 @@ std::vector<Definition> parse_stock(std::string_view input)
     auto token = [&] {
         skip();
         if (!input.starts_with('"'))
-            throw std::runtime_error("Expected a quoted S3 soundscape token.");
+            throw std::runtime_error("This soundscape script cannot be read: a name or value is not in quotes.");
         input.remove_prefix(1);
         auto end = input.find('"');
         if (end == input.npos)
-            throw std::runtime_error("Unterminated S3 soundscape token.");
+            throw std::runtime_error("This soundscape script cannot be read: a closing quote is missing.");
         std::string text(input.substr(0, end));
         input.remove_prefix(end + 1);
         return text;
@@ -97,11 +97,11 @@ std::vector<Definition> parse_stock(std::string_view input)
             else if (key == "playlooping" && !value.empty())
                 row.loop = value;
             else
-                throw std::runtime_error("Unsupported S3 field or value in " + row.name + " (" + key + ")");
+                throw std::runtime_error("Season 3 has no such setting or value in soundscape " + row.name + " (" + key + ")");
         }
         input.remove_prefix(1);
         if (!keys.contains("dsp") || keys.contains("dsp_volume") != row.automatic)
-            throw std::runtime_error("Unsupported DSP profile in " + row.name);
+            throw std::runtime_error("The DSP settings cannot be read in soundscape " + row.name);
         check(row);
         rows.push_back(std::move(row));
         skip();
@@ -147,7 +147,7 @@ Files compile(const Document &doc, std::string_view map)
         return {};
     if (map.empty() ||
         map.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != map.npos)
-        throw std::runtime_error("Invalid soundscape map name");
+        throw std::runtime_error("The map name can only hold letters, digits and _ to compile soundscapes.");
     // The game loads manifest entries first, then this optional
     // file unless already listed. Never shadow the shared manifest.
     const auto path = "scripts/soundscapes_" + std::string(map) + ".txt";

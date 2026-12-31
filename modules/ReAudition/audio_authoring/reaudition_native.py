@@ -221,7 +221,7 @@ class Session:
             bank = checked_name(request.get("bank") or name)
             bus = request.get("wavBus", "")
             if not bus.isdecimal():
-                raise ValueError("Set the WAV bus ID from your Miles project under Open settings.")
+                raise ValueError("Bus number for a WAV must be a whole number. Set it in the Project panel; your Miles project lists its buses.")
             spec = dict(
                 bank=bank,
                 sources={"source": path.name},
@@ -232,7 +232,7 @@ class Session:
             spec = json.loads(path.read_text(encoding="utf-8-sig"))
             events = spec["events"]
             if not isinstance(events, dict) or not isinstance(spec["sources"], dict):
-                raise ValueError("Expected Miles project events and sources.")
+                raise ValueError("This .json file is not a Miles project: it has no events and sources.")
         names = sorted(events, key=str.casefold)
         if not names:
             raise ValueError("No events in this project.")
@@ -312,7 +312,7 @@ class Session:
                 if msg["type"] == "ready":
                     break
                 if msg["type"] in ("error", "exited"):
-                    raise RuntimeError(msg.get("message", "Miles startup failed"))
+                    raise RuntimeError(msg.get("message", "Miles did not start"))
             self.buses = self.map_buses(player.mix_buses)
             player.send("configure_mix", buses=self.buses)
             if self.gains:
@@ -358,7 +358,7 @@ class Session:
         elif action == "save":
             dest = Path(req["path"]).resolve()
             if dest.parent != self.path.parent or dest.suffix.lower() != ".json":
-                raise ValueError("Choose a new JSON file beside the source to preserve relative paths.")
+                raise ValueError("Save the copy as a new .json file in the folder of the project, so it still finds its sounds.")
             with dest.open("x", encoding="utf-8") as file:
                 json.dump(self.spec, file, indent=2, allow_nan=False)
             result["notice"] = "Saved " + str(dest)
@@ -370,7 +370,7 @@ class Session:
         elif action == "validate":
             with TemporaryDirectory(prefix="rut-validate-") as temp:
                 self.build(Path(temp))
-            result["notice"] = "Compilation succeeded"
+            result["notice"] = "The project compiles without mistakes"
         elif action != "poll":
             raise ValueError("Unknown request")
         with self.lock:

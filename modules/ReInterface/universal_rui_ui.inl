@@ -40,10 +40,10 @@ RuiImageLayer load_rui_image(ID3D11Device *device, const fs::path &path)
     try
     {
         if (!device)
-            throw Error("The preview device is unavailable.");
+            throw Error("The graphics card cannot be used for the preview.");
         auto images = load_atlas_images({path});
         if (images.size() != 1)
-            throw Error("Select an image with one 2D plane.");
+            throw Error("This is not a flat picture. Choose another one.");
         const auto &image = images.front();
         result.texture = upload_dds(device, atlas_dds(image.width, image.height, image.rgba, false));
     }
@@ -85,6 +85,12 @@ fs::path save_rui_decompile(const J &project, const std::string &path, const fs:
     auto folder = parent / path_utf8(stem);
     for (unsigned suffix = 2; !fs::create_directory(folder); ++suffix)
         folder = parent / path_utf8(stem + "-" + std::to_string(suffix));
+    // A project that could not be saved whole leaves nothing behind.
+    const auto undo = [](const fs::path *made) {
+        std::error_code error;
+        fs::remove_all(*made, error);
+    };
+    std::unique_ptr<const fs::path, decltype(undo)> created(&folder, undo);
 
     const auto &sections = project["sections"];
     for (auto section = sections.MemberBegin(); section != sections.MemberEnd(); ++section)
@@ -113,7 +119,9 @@ fs::path save_rui_decompile(const J &project, const std::string &path, const fs:
         saved.RemoveMember("image_arguments");
     if (!imageArguments.ObjectEmpty())
         saved.AddMember("image_arguments", V(imageArguments, alloc), alloc);
+    pack_rui_own_pictures(saved, path_utf8(path).parent_path(), folder);
     write(folder / "control.json", json(saved));
+    (void)created.release();
     return folder;
 }
 
@@ -2641,6 +2649,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         int nativeJobSelection = -1;
         unsigned imageOffset = 0;
         std::string nativeImagePath, nativeImageError;
+        std::map<std::string, fs::path> ownPictures; // chosen in this run: name in the game, copy of the file
+        fs::path nativeSaved;                        // the folder of the last save
         std::future<NativeRuiPreview> nativePreviewLoad;
         std::optional<bool> queuedNativePreview;
         bool queuedKeepPreview = false;
@@ -2680,6 +2690,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         std::string sentWidget, savedNative; // the texts a running save writes and the last Save project wrote
         bool saveRequest = false; // Yes was answered when RUT was closed
         bool closeSaved = false;  // and that save wrote the widget as it is
+        bool savedThen = false;   // Save was answered to "Unsaved project": the waiting New or Open follows the save
         bool nativeHasImageInputs = false, openReport = false;
         int layer = -1, argument = -1, edit = -1, lastPage = -1, selectTab = -1, discardAction = 0;
         size_t awaiting = 0;
@@ -2845,6 +2856,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             const auto saved = save_rui_decompile(v.nativeProject, v.nativePath, path_utf8(parent), v.nativeImages);
             v.nativeImages.dirty = false;
             v.savedNative = json(v.nativeProject);
+            v.nativeSaved = saved;
             v.status = "Saved to " + path_text(saved, false);
             return true;
         }
@@ -2898,6 +2910,21 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             });
         };
     }
+    // The preview draws the user's own pictures from the packages that saving put into this folder.
+    const auto showOwnPictures = [&](const fs::path &folder) {
+        auto &shown = v.nativeInputs.packages;
+        const auto before = shown.size();
+        if (v.nativeProject.HasMember("own_pictures"))
+            for (auto row = v.nativeProject["own_pictures"].MemberBegin();
+                 row != v.nativeProject["own_pictures"].MemberEnd(); ++row)
+            {
+                auto package = folder / path_utf8(rui_own_picture_package(row->name.GetString()) + ".rpak");
+                std::error_code error;
+                if (fs::is_regular_file(package, error) && std::find(shown.begin(), shown.end(), package) == shown.end())
+                    shown.push_back(std::move(package));
+            }
+        return shown.size() != before;
+    };
     auto openNative = [&](const std::string &path, const V &data, bool automatic = false) {
         if (!leaveNative(GetActiveWindow()))
             return false;
@@ -2912,6 +2939,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             for (const auto &[offset, image] :
                  native_rui_preview::indexed_strings(&v.nativeProject["image_defaults"], 65536))
                 v.nativeInputs.arguments.insert_or_assign(offset, image);
+        showOwnPictures(path_utf8(path).parent_path());
         v.nativePreview = {};
         v.queuedNativePreview.reset();
         v.queuedKeepPreview = false;
@@ -3622,7 +3650,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             const auto code = process(args, python, &output, nullptr);
             const auto control = folder / "control.json";
             if (code != 0 || !fs::is_regular_file(control))
-                throw Error(output.empty() ? "Worker did not write the requested widget" : output);
+                throw Error(output.empty() ? "The RUI could not be opened, and no reason was given. Try it again." : output);
             return path_text(control, false);
         });
     };
@@ -4418,7 +4446,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             if (v.edit >= 0 && v.edit < int(v.liveMotionErrors.size()) && !v.liveMotionErrors[v.edit].empty())
             {
                 ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(245, 145, 45, 255));
-                ImGui::TextWrapped("Binding error: %s", v.liveMotionErrors[v.edit].c_str());
+                ImGui::TextWrapped("Expression error: %s", v.liveMotionErrors[v.edit].c_str());
                 ImGui::PopStyleColor();
             }
             animationSection();
@@ -4464,12 +4492,12 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                             return char(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c);
                         });
                         if (value != "true" && value != "false")
-                            throw Error("Expected true or false");
+                            throw Error("Choose true or false.");
                     }
                     parsed.Parse(value.c_str());
                     if (parsed.HasParseError() || (kind == "int" && !parsed.IsInt64()) ||
                         (kind == "float" && !parsed.IsNumber()) || (kind == "bool" && !parsed.IsBool()))
-                        throw Error("Invalid " + kind + " value: " + value);
+                        throw Error("\"" + value + "\" is not a " + (kind == "int" ? "whole number." : "number."));
                     V copy;
                     copy.CopyFrom(parsed, allocator);
                     if (object.HasMember(key))
@@ -5090,7 +5118,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             }
             if (RSR_TUT_DO("nativerui.transform_example"))
             {
-                // Reset, then Resize with 1 set of operands: the same groups Add group would make.
+                // Reset, then Resize with 1 set of operands: the same groups Add rule would make.
                 J program;
                 program.Parse(R"([{"opcode":0,"operands":[]},{"opcode":4,"operands":[[0,0,0,0,0]]}])");
                 rui_member(v.nativeProject, "transform_program", alloc).CopyFrom(program, alloc);
@@ -7268,8 +7296,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 if (v.nativeAutomatic || v.nativeProject.HasMember("image_defaults") || v.nativeFieldsDirty ||
                     v.nativeImages.dirty || !v.nativeImages.layers.empty())
                 {
-                    if (request("save"))
-                        saveNative();
+                    if (request("save") && saveNative() && showOwnPictures(v.nativeSaved))
+                        reloadNative(true);
                 }
                 if (request("recompile"))
                 {
@@ -7374,17 +7402,17 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     {
                         try
                         {
-                            const auto file = pick();
+                            const auto file = path_utf8(pick());
                             if (!file.empty())
                             {
-                                const auto parent = pick(true);
-                                if (!parent.empty())
-                                {
-                                    v.nativeImagePath = export_rui_native_image(path_utf8(file), path_utf8(parent));
-                                    v.status =
-                                        "Picture exported. Pack it in RePackage and load it with this RUI.";
-                                    v.nativeImageError.clear();
-                                }
+                                // The file can change or go before the project is saved, so RUT keeps a copy.
+                                const auto name = rui_own_picture(file).name;
+                                const auto kept = session / path_utf8(rui_own_picture_package(name)).concat(file.extension().native());
+                                fs::create_directories(session);
+                                fs::copy_file(file, kept, fs::copy_options::overwrite_existing);
+                                v.ownPictures.insert_or_assign(name, kept);
+                                v.nativeImagePath = name;
+                                v.nativeImageError.clear();
                             }
                         }
                         catch (const std::exception &cause)
@@ -7403,8 +7431,15 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                             v.nativeProject.AddMember("image_defaults", V(rapidjson::kObjectType), allocator);
                         const auto key = std::to_string(v.imageOffset);
                         setText(v.nativeProject["image_defaults"], key.c_str(), v.nativeImagePath, allocator);
+                        const auto own = v.ownPictures.find(v.nativeImagePath);
+                        if (own != v.ownPictures.end())
+                            setText(rui_object(v.nativeProject, "own_pictures", allocator), own->first.c_str(),
+                                    path_text(own->second, false), allocator);
+                        v.nativeFieldsDirty = true;
                         changeNative({RuiPreviewAction::Kind::Argument, v.imageOffset, v.nativeImagePath});
-                        v.status = "Picture set. Build the RUI to use it in the game.";
+                        v.status = own == v.ownPictures.end()
+                                       ? "Picture set. Build the RUI to use it in the game."
+                                       : "Picture set. Saving or building the RUI packs it for the game.";
                         ImGui::CloseCurrentPopup();
                     }
                     RSR_TUT_CONTROL("nativerui.binding.apply");
@@ -7559,20 +7594,41 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         RSR_TUT_CONTROL("nativerui.operation.cancel");
         ImGui::EndPopup();
     }
+    const auto leaveWidget = [&] {
+        const auto path = std::exchange(v.pendingPath, {});
+        if (std::exchange(v.discardAction, 0) == 1)
+            newProject();
+        else
+            openProject(path, true);
+    };
+    if (v.savedThen && !v.saveRequest && !v.saving && !busy)
+    {
+        v.savedThen = false;
+        if (v.closeSaved)
+            leaveWidget();
+        else // not saved, or edited meanwhile: the widget stays open
+        {
+            v.pendingPath.clear();
+            v.discardAction = 0;
+        }
+    }
     if (std::exchange(v.askDiscard, false) || openDiscardDialog)
         ImGui::OpenPopup("Unsaved project");
     if (ImGui::BeginPopupModal("Unsaved project", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         RSR_TUT_TARGET_WINDOW("reinterface.unsaved_window");
-        ImGui::TextUnformatted("Discard unsaved changes to this project?");
-        if (rui_aligned_button("Discard changes"))
+        ImGui::TextUnformatted("The widget has unsaved changes. Save them first?");
+        if (rui_primary_button("Save"))
         {
-            auto path = v.pendingPath;
-            v.pendingPath.clear();
-            if (v.discardAction == 1)
-                newProject();
-            else
-                openProject(path, true);
+            v.saveRequest = v.savedThen = true;
+            v.closeSaved = false;
+            ImGui::CloseCurrentPopup();
+        }
+        RSR_TUT_TARGET("reinterface.unsaved.save");
+        ImGui::SameLine();
+        if (rui_aligned_button("Discard"))
+        {
+            leaveWidget();
             ImGui::CloseCurrentPopup();
         }
         RSR_TUT_TARGET("reinterface.unsaved.discard");

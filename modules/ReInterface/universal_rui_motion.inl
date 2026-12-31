@@ -378,7 +378,7 @@ inline std::vector<std::pair<std::string, std::string>> parseBindings(const V &v
     auto add = [&](std::string key, std::string expression) {
         for (const auto &entry : result)
             if (entry.first == key)
-                throw Error("Property '" + key + "' is bound twice.");
+                throw Error("Property '" + key + "' has 2 expressions. Keep 1.");
         result.emplace_back(std::move(key), std::move(expression));
     };
     if (value.IsObject())
@@ -388,7 +388,7 @@ inline std::vector<std::pair<std::string, std::string>> parseBindings(const V &v
         return result;
     }
     if (!value.IsString())
-        throw Error("bindings must be an object or 'property = expression' lines.");
+        throw Error("The expressions of this layer are damaged. Write 1 'property = expression' per line.");
     const std::string_view text(value.GetString(), value.GetStringLength());
     size_t start = 0;
     while (start <= text.size())
@@ -402,7 +402,7 @@ inline std::vector<std::pair<std::string, std::string>> parseBindings(const V &v
         const auto key = split == std::string_view::npos ? std::string() : trimmed(line.substr(0, split));
         const auto expression = split == std::string_view::npos ? std::string() : trimmed(line.substr(split + 1));
         if (key.empty() || expression.empty())
-            throw Error("Binding '" + trimmed(line) + "' must look like 'property = expression'.");
+            throw Error("Expression '" + trimmed(line) + "' must look like 'property = expression'.");
         add(key, expression);
     }
     return result;
@@ -461,14 +461,14 @@ inline void compileLayer(const V &layer, const std::map<std::string, double> &nu
         for (const auto &[key, source] : parseBindings(layer["bindings"]))
         {
             if (!bindableProperty(key))
-                throw Error("bindings." + key + ": not a bindable property.");
+                throw Error(key + " cannot use an expression.");
             if (colorProperty(key))
             {
                 const auto name = trimmed(source);
                 const auto found = colors.find(name);
                 std::string value = found == colors.end() ? name : found->second;
                 if (!isColor(value))
-                    throw Error("bindings." + key + " must name a color argument or use #RRGGBB.");
+                    throw Error(key + " needs a color argument or a color such as #FF8000.");
                 std::transform(value.begin(), value.end(), value.begin(),
                                [](unsigned char c) { return char(std::toupper(c)); });
                 colorValues.AddMember(V(key.c_str(), allocator), V(value.c_str(), allocator), allocator);
@@ -481,7 +481,7 @@ inline void compileLayer(const V &layer, const std::map<std::string, double> &nu
             }
             catch (const std::exception &problem)
             {
-                throw Error("bindings." + key + ": " + problem.what());
+                throw Error(key + ": " + problem.what());
             }
             V copy;
             copy.CopyFrom(program, allocator);
@@ -492,22 +492,22 @@ inline void compileLayer(const V &layer, const std::map<std::string, double> &nu
         const auto &animations = layer["animations"];
         auto addTrack = [&](const std::string &key, V frames) {
             if (!animatableProperty(key))
-                throw Error("animations." + key + ": not an animatable property.");
+                throw Error(key + " cannot be animated.");
             if (tracks.HasMember(key.c_str()))
                 throw Error("Property '" + key + "' is animated twice.");
             if (frames.Empty())
-                throw Error("animations." + key + " needs at least one keyframe.");
+                throw Error(key + " needs at least 1 keyframe.");
             for (unsigned i = 0; i < frames.Size(); ++i)
             {
                 const auto &frame = frames[i];
                 if (!frame.IsObject() || !frame.HasMember("time") || !frame["time"].IsNumber() ||
                     !frame.HasMember("value") || !frame["value"].IsNumber())
-                    throw Error("animations." + key + " keyframes need numeric time and value.");
+                    throw Error(key + ": every keyframe needs a number for time and value.");
                 if (frame.HasMember("ease") &&
                     (!frame["ease"].IsString() || !listed(easings, frame["ease"].GetString())))
-                    throw Error("animations." + key + ": unknown easing.");
+                    throw Error(key + " has an unknown easing.");
                 if (i && frame["time"].GetDouble() < frames[i - 1]["time"].GetDouble())
-                    throw Error("animations." + key + " keyframes must be in time order.");
+                    throw Error(key + ": put the keyframes in time order.");
             }
             tracks.AddMember(V(key.c_str(), allocator), frames, allocator);
         };
@@ -542,7 +542,7 @@ inline void compileLayer(const V &layer, const std::map<std::string, double> &nu
             }
         }
         else
-            throw Error("animations must be an object or 'property: time=value ease, ...' lines.");
+            throw Error("The keyframes of this layer are damaged. Write 1 'property: time=value ease, ...' per line.");
     }
     auto number = [&](const char *key) {
         return layer.HasMember(key) && layer[key].IsNumber() ? layer[key].GetDouble() : 0.0;

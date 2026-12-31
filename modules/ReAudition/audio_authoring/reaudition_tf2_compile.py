@@ -227,7 +227,7 @@ def native_authoring(original, project, spec, base):
             struct.pack_into('<II', node, 0x20, intern(source_names[source]), 0xFFFFFFFF)
             return append(trees, node), layer
         if not 1 <= len(variants) <= 255:
-            raise ValueError('A Titanfall 2 random container needs 1–255 source choices.')
+            raise ValueError('A Titanfall 2 random container needs 1 to 255 source choices.')
         start = len(trees)
         mode = {'random': 0, 'avoid_last': 1, 'sequence': 2, 'shuffle': 3}.get(layer.get('selection', 'random'))
         if mode is None:

@@ -217,7 +217,7 @@ void unsaved_dialog(Ui &u)
         ImGui::OpenPopup(title);
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
-    ImGui::TextUnformatted("Save the changes to these prompts first?");
+    ImGui::TextUnformatted("The prompts have unsaved changes. Save them first?");
     const auto answer = [&](bool go) {
         auto next = std::exchange(u.pending, nullptr);
         ImGui::CloseCurrentPopup();
@@ -227,10 +227,10 @@ void unsaved_dialog(Ui &u)
     if (ui::primary_button("Save") && save(u, false))
         answer(true);
     ImGui::SameLine();
-    if (ImGui::Button("Do not save"))
+    if (ImGui::Button("Discard"))
         answer(true);
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+    if (ImGui::Button("Keep editing") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
         answer(false);
     ImGui::EndPopup();
 }

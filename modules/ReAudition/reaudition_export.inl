@@ -56,7 +56,7 @@ void prepareBank(const char *cmd)
     {
         if (!seen.insert(item.file).second)
         {
-            notice = "Split sources must be assigned distinct project entries before export";
+            notice = "A split sound uses 1 project entry twice. Give each part its own entry in the project before you compile.";
             busy.clear();
             return;
         }
@@ -84,7 +84,7 @@ void prepareBank(const char *cmd)
             return;
         staged->created = fs::create_directory(staged->folder);
         if (!staged->created)
-            throw Error("Cannot stage WAV sources beside the project");
+            throw Error("Cannot write the edited sounds beside the project. Check that its folder is not read only.");
         for (size_t i = 0; i < edits.size(); ++i)
         {
             auto item = edits[i];

@@ -82,6 +82,28 @@ def stage_package(source, target, callback=None):
         copy_unique(dll, target / source.with_suffix('.dll').name)
 
 
+def own_pictures(source, project, image_defaults=None):
+    """The packages of the user's own pictures that the image inputs name. Saving the project packed them beside it."""
+    used = (project.get('image_defaults', {}) if image_defaults is None else image_defaults).values()
+    packages = []
+    for name, file in project.get('own_pictures', {}).items():
+        if name in used:
+            package = source.parent / file
+            if package.suffix.lower() != '.rpak' or not package.is_file():
+                raise ValueError(f'The package of your picture is missing: {package}. Choose the picture again and save.')
+            packages.append(package.resolve())
+    return packages
+
+
+def copy_own_pictures(source, output, image_defaults=None):
+    """Put the packages of the user's own pictures beside a compiled RUI. Returns their names."""
+    project = json.loads(Path(source).read_text(encoding='utf-8-sig'))
+    packages = own_pictures(Path(source).resolve(), project, image_defaults)
+    for package in packages:
+        shutil.copyfile(package, Path(output) / package.name)
+    return [package.name for package in packages]
+
+
 def build_bundle(
     source,
     output,
@@ -135,8 +157,8 @@ def build_bundle(
         target = result / 'paks' / 'Win64'
         target.mkdir(parents=True)
         load_order = []
-        for path in dependency:
-            path = path.resolve(strict=True)
+        chosen = [path.resolve(strict=True) for path in dependency]
+        for path in dict.fromkeys([*own_pictures(source, project, image_defaults), *chosen]):
             stage_package(path, target)
             load_order.append(path.name)
         report = {}

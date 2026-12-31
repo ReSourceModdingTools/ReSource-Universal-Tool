@@ -315,7 +315,7 @@ class HierarchyProperties:
             identity = (str(row.get('bank', '')), row.get('source') or row.get('event') or label)
             if identity != getattr(self, 'waveform_identity', None):
                 self.waveform_identity = identity
-                self.app.preview_waveform.clear(f'Waveform — {label}')
+                self.app.preview_waveform.clear(f'Waveform: {label}')
                 self.notebook.select(self.pages['waveform'])
         for key, tree in self.tables.items():
             tree.delete(*tree.get_children())

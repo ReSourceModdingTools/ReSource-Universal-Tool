@@ -433,7 +433,7 @@ bool confirm_close(HWND owner)
     auto &u = view();
     if (!u.open || !u.dirty || (!u.path.empty() && ui::tutorial::in_workspace(path_utf8(u.path))))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The prompts have unsaved changes. Save them first?", L"ReConnect",
+    const int answer = rsr::dialogs::message(owner, L"The prompts have unsaved changes. Save them first?", L"ReInterface",
                                              MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDNO || (answer == IDYES && save(u, false)))
         return true;
@@ -1327,7 +1327,7 @@ void hud_load(const HudRequest &r, const char *asset, HudRui &out)
     }
     const auto source = read(control);
     if (out.project.Parse(source.c_str()).HasParseError())
-        throw Error(std::string("Unreadable control.json for ") + asset);
+        throw Error(std::string("The decompiled RUI cannot be read: ") + asset);
     out.path = path_text(control, false);
     out.tree = std::make_shared<native_rui_preview::PreviewTree>(packages, previewDeviceHud.Get(), r.python);
 }
@@ -1476,7 +1476,7 @@ Hud &hud_update(Ui &u)
                     }
                     HudReply reply;
                     if (!hud_eval().take(id, reply, true))
-                        throw Error("The RUI evaluator gave no result");
+                        throw Error("The preview gave no result");
                     if (!reply.error.empty())
                         throw Error(reply.error);
                     hud_apply(*rui, reply);

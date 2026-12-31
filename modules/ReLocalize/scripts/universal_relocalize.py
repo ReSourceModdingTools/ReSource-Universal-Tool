@@ -159,7 +159,7 @@ class Source:
             raise LocError('Unbalanced "}" at top level')
         roots = [item for item in items if 'children' in item]
         if not roots:
-            raise LocError('No KeyValues block found')
+            raise LocError('This is not a language file: it has no block of texts')
         root = roots[0]
         self.root_name = unescape(root['key'][3])
         family, language = split_name(self.path.stem)
@@ -177,7 +177,7 @@ class Source:
         else:
             scalars = [it for it in root['children'] if 'value' in it]
             if not scalars or not all(HASH_KEY.fullmatch(it['key'][3]) for it in scalars):
-                raise LocError('Neither a "Tokens" block nor a LOCL hash table')
+                raise LocError('This is not a language file: it has no "Tokens" block and no text table')
             self.format = 'locl'
             self.block = root
             self.family, root_language = split_name(self.root_name)
@@ -318,7 +318,7 @@ def source_from_json_table(path, table):
     """RUT LOCL `.json` table -> Source via its equivalent `.locl` KeyValues text."""
     cols = table.get('columns', [])
     if cols[: len(LOCL['table_columns'])] != LOCL['table_columns']:
-        raise LocError(f'{path}: LOCL table must have hash/text columns')
+        raise LocError(f'{path}: this text table has no hash and text columns')
     body = ''.join(f'\t"{escape(r[0])}" "{escape(r[1])}"\n' for r in table.get('rows', []))
     text = f'"{escape(table.get("name") or Path(path).stem)}"\n{{\n{body}}}\n'
     src = Source(path, text.encode('utf-8'), label=str(path))
@@ -363,12 +363,12 @@ def load_sources(paths, decoder=DECODER, workdir=None, warnings=None, explicit=T
         try:
             if suffix == SRC['package_suffix']:
                 if not Path(decoder).is_file():
-                    warnings.append(f'{f}: RUT decoder missing ({decoder}); export LOCL first')
+                    warnings.append(f'{f}: the texts of this package cannot be read because {decoder} is missing')
                     continue
                 folder = workdir or rut_scratch.folder(FORMAT['workdir_prefix'])
                 out, why = rut_export(f, SRC['export_type'], decoder, folder)
                 if out is None:
-                    warnings.append(f'{f}: no LOCL exported ({why[0]})')
+                    warnings.append(f'{f}: no texts could be read from this package ({why[0]})')
                     continue
                 for s in load_sources([out], decoder, workdir, warnings, explicit=False):
                     s.label = f'{f}::{s.path.name}'
@@ -378,7 +378,7 @@ def load_sources(paths, decoder=DECODER, workdir=None, warnings=None, explicit=T
                 if isinstance(table, dict) and table.get('type') == LOCL['table_type'] and f.with_suffix('') not in locl_text:
                     sources.append(source_from_json_table(f, table))
                 elif required:
-                    raise LocError('JSON is not a RUT LOCL table')
+                    raise LocError('This file is not a text table from RUT')
             elif suffix in SRC['text_suffixes'] or required:
                 sources.append(Source(f))
         except (LocError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -616,7 +616,7 @@ def ttf_codepoints(data, offset=0):
         if tag == b'cmap':
             cmap = at
     if cmap is None:
-        raise LocError('Font has no cmap table')
+        raise LocError('This font does not list its characters')
     cps = set()
     for i in range(struct.unpack_from('>H', data, cmap + 2)[0]):
         platform, encoding, sub = struct.unpack_from('>HHI', data, cmap + 4 + 8 * i)
@@ -704,12 +704,12 @@ def _load_fonts(paths, decoder, workdir, warnings):
             fonts.extend({'font': f'{f}::{name}', 'codepoints': cps} for name, cps in faces.items())
         elif suffix == SRC['package_suffix']:
             if not Path(decoder).is_file():
-                warnings.append(f'{f}: RUT decoder missing ({decoder}); export FONT first')
+                warnings.append(f'{f}: the font of this package cannot be read because {decoder} is missing')
                 continue
             folder = workdir or rut_scratch.folder(FORMAT['workdir_prefix'])
             out, why = rut_export(f, FONT['export_type'], decoder, folder)
             if out is None:
-                warnings.append(f'{f}: no FONT exported ({why[0]})')
+                warnings.append(f'{f}: no font could be read from this package ({why[0]})')
                 continue
             for item in _load_fonts([out], decoder, workdir, warnings):
                 item['font'] = f'{f}::{item["font"].split("::", 1)[-1]}'
@@ -744,7 +744,7 @@ def glyph_report(sources, fonts, names, language=None):
 def write_new(path, data):
     path = Path(path)
     if path.exists():
-        raise LocError(f'Output exists; choose a new path: {path}')
+        raise LocError(f'This file exists already. Choose a new name: {path}')
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'xb') as handle:
         handle.write(data)
@@ -765,7 +765,7 @@ def output_info(src, path):
 def guard_inputs(out, sources):
     target = Path(out).resolve()
     if any(target == s.path.resolve() for s in sources):
-        raise LocError('Output path is an input; inputs are never modified')
+        raise LocError('The new file is one of the loaded files. Choose another name; loaded files are never changed')
 
 
 def pick_language(sources, language):
@@ -813,7 +813,7 @@ def cmd_merge(o, warn):
                 continue
             sets[name + (' ' + e['cond'] if e['cond'] else '')] = e['value']
         if unnamed:
-            warn.append(f'{len(unnamed)} LOCL rows have no known token name and were not written to the token file')
+            warn.append(f'{len(unnamed)} texts are known only by a code, not by a name, and were left out of the new file')
         write_new(o.out, template.render(sets, []))
         result['output'] = output_info(template, o.out)
         result['unnamed'] = unnamed
@@ -944,7 +944,7 @@ def main(args):
         result = {'ok': False, 'command': o.command, 'errors': [str(exc)]}
     for s in result.get('sources', []) if isinstance(result.get('sources'), list) else []:
         if isinstance(s, dict) and not s.get('lossless', True):
-            warnings.append(f'{s["path"]}: encoding round-trip is not exact')
+            warnings.append(f'{s["path"]}: this file cannot be written back exactly as it is stored')
     result['warnings'] = warnings
     print(json.dumps(result, ensure_ascii=True))
     return 0 if result['ok'] else 1

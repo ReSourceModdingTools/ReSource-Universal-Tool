@@ -531,9 +531,16 @@ fs::path richest_effect_package(const AssetLocator &index)
         std::max_element(counts.begin(), counts.end(), [](auto &a, auto &b) { return a.second < b.second; });
     return best == counts.end() ? fs::path{} : best->first;
 }
-Showcase make_showcase(PackageSet set, const fs::path &file, const fs::path &common, std::stop_token stop)
+// `index` is given when nothing is loaded: the effects then come from the installed package that holds the most.
+Showcase make_showcase(PackageSet set, const std::shared_ptr<const AssetLocator> &index, fs::path common, std::stop_token stop)
 {
     Showcase out;
+    const auto file = index ? richest_effect_package(*index) : fs::path{};
+    if (index && file.empty())
+        return out;
+    std::error_code ec;
+    if (common.empty() && !file.empty() && fs::is_regular_file(file.parent_path() / "common.rpak", ec))
+        common = file.parent_path() / "common.rpak";
     out.file = file;
     if (!file.empty())
     {
@@ -740,7 +747,8 @@ void showcase_frame(const State &st)
     const void *want = loaded ? static_cast<const void *>(set.get()) : nullptr;
     if ((q.showcaseTried && want == q.showcaseFor) || ui().loader.valid())
         return;
-    fs::path file, common;
+    fs::path common;
+    std::shared_ptr<const AssetLocator> index;
     std::error_code ec;
     if (loaded && !has_common(set))
     {
@@ -752,20 +760,15 @@ void showcase_frame(const State &st)
     }
     if (!loaded)
     {
-        const auto index = installed_asset_index();
+        index = installed_asset_index();
         if (!index)
             return; // still loading, or not built yet
-        file = richest_effect_package(*index);
         common = configured_common_rpak(st);
-        if (common.empty() && !file.empty() && fs::is_regular_file(file.parent_path() / "common.rpak", ec))
-            common = file.parent_path() / "common.rpak";
     }
     q.showcaseTried = true;
     q.showcaseFor = want;
-    if (!loaded && file.empty())
-        return;
-    q.worker = std::async(std::launch::async, [set, file, common, stop = q.stop.get_token()] {
-        return make_showcase(set, file, common, stop);
+    q.worker = std::async(std::launch::async, [set, index, common, stop = q.stop.get_token()] {
+        return make_showcase(set, index, common, stop);
     });
 }
 // The hero effect, playing. Null until its scene can draw.

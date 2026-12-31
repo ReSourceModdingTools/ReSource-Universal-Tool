@@ -104,6 +104,8 @@
             runCommand(PortAddFiles);
         if (ImGui::MenuItem("Add folder..."))
             runCommand(PortAddFolder);
+        if (ImGui::MenuItem("Convert an installed TF|2 map..."))
+            runCommand(PortTabMap);
         if (ImGui::MenuItem("Open the empty queue"))
             view.start = false;
         ImGui::EndPopup();

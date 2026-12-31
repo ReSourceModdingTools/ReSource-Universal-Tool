@@ -1382,9 +1382,17 @@ RSR_TUTORIAL("report.shader_convert", "report", "Shaders lane: preview, convert 
 }
 
 // ------------------------------------------------------------------------------------------------ map delivery
-RSR_TUTORIAL("report.map_delivery", "report", "Deliver a whole map", "What the TF|2 to S3 map delivery block does.")
+RSR_TUTORIAL("report.map_delivery", "report", "Convert and deliver a whole map", "From a map of the installed TF|2 to a mod for Season 3.")
 {
     t.examples("report");
+    tile_step(t, "Convert the map",
+              "\"Convert an installed TF|2 map\" takes a multiplayer map out of the installed TF|2 and converts it. Choose the "
+              "map. RUT finds the game itself. \"Save in\" already has a folder, and a conversion that stopped goes on where it was. "
+              "With \"Only prepare\" on, RUT only takes the map out and writes its settings.")
+        .open("report.show", "packages/map")
+        .target("report.delivery")
+        .focus("report.panel.props")
+        .missing("The block is at the top of the Output tab on the right.");
     tile_step(t, "What this is for",
               "\"TF|2 to S3 map delivery\" is for a complete map that you have already converted with RUT. It builds a "
               "mod folder that the game can load. For single assets, use the \"Port\" button instead.")
@@ -1413,6 +1421,12 @@ RSR_TUTORIAL("report.map_delivery", "report", "Deliver a whole map", "What the T
               "\"Build the Season 3 mod\" writes the new mod. \"Build and replace the installed mod\" also puts it in place of the old one. "
               "Press these only when you are ready. This tutorial does not press them.")
         .open("report.show", "packages/delivery")
+        .target("report.delivery")
+        .missing("The block is at the top of the Output tab on the right.");
+    tile_step(t, "The light of a menu map",
+              "\"TF|2 menu light for a Season 3 map\" gives the light of the TF|2 menu to a Season 3 menu map. Export both maps "
+              "with ReSearch first, then choose their folders. RUT finds the other files beside the Season 3 map.")
+        .open("report.show", "packages/light")
         .target("report.delivery")
         .missing("The block is at the top of the Output tab on the right.");
 }

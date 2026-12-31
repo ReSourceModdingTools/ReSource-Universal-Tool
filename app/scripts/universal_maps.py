@@ -443,6 +443,11 @@ def main(argv, host):
 
         print(json.dumps(run(a, workflow)))
         return 0
+    if a.action == 'installed-maps':
+        import tfc_installed
+
+        print(json.dumps(tfc_installed.installed_maps(a.source_game)))
+        return 0
     if a.action == 'convert-installed':
         import tfc_installed
 

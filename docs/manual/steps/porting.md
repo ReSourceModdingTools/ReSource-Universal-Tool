@@ -180,15 +180,17 @@ Compare, convert and read what happened.
 15. **Fields for a single shader.** Fill in the shader file and an output folder. "Inspect source contract" only reads the shader. "Convert shader" writes the new files.
 16. **Edit the uber buffer.** An uber buffer is the block of values a material gives to its shader, such as colours and strengths. "Edit Uber" under the preview opens the Buffers page, where you can change them. "Edit in Uber buffer" on the Job tab does the same for the selected job.
 
-## RePort: deliver a whole map
+## RePort: convert and deliver a whole map
 
-What the TF|2 to S3 map delivery block does.
+From a map of the installed TF|2 to a mod for Season 3. The blocks are at the top of the Output tab. "Add" in the header opens them too.
 
-1. **What this is for.** "TF|2 to S3 map delivery" is for a complete map that you have already converted with RUT. It builds a mod folder that the game can load. For single assets, use the "Port" button instead.
-2. **The inputs.** "Profile" describes the map to deliver. "Miles" is the folder for the game's sound system. "Parent" is the folder in which the new mod is made, and "New folder" is the name of the new mod.
-3. **Sound only.** Turn on "Only prepare the audio" to prepare only the sound. The button then says "Prepare audio".
-4. **Update an installed mod.** With "Update an installed mod" on, RUT replaces a mod that is already installed. It makes no backup, so copy the mod first if you want to keep it. Close the game before you do this.
-5. **Publish.** "Publish S3 mod" writes the new mod. "Publish and install" also puts it in place of the old one. Press these only when you are ready.
+1. **Convert the map.** "Convert an installed TF|2 map" takes a multiplayer map out of the installed TF|2 and converts it. Choose the map. RUT finds the game itself. "Save in" already has a folder, and a conversion that stopped goes on where it was. With "Only prepare" on, RUT only takes the map out and writes its settings.
+2. **What the delivery is for.** "TF|2 to S3 map delivery" is for a complete map that you have already converted with RUT. It builds a mod folder that the game can load. For single assets, use the "Port" button instead.
+3. **The inputs.** "Map profile" describes the map to deliver. "Audio folder" is the folder of the game's sound files. "Save in" is the folder in which the new mod is made, and "New folder" is the name of the new mod.
+4. **Sound only.** Turn on "Only prepare the audio" to prepare only the sound. The button then says "Prepare audio".
+5. **Update an installed mod.** With "Update an installed mod" on, RUT replaces a mod that is already installed. It makes no backup, so copy the mod first if you want to keep it. Close the game before you do this.
+6. **Build the mod.** "Build the Season 3 mod" writes the new mod. "Build and replace the installed mod" also puts it in place of the old one. Press these only when you are ready.
+7. **The light of a menu map.** "TF|2 menu light for a Season 3 map" gives the light of the TF|2 menu to a Season 3 menu map. Export both maps with ReSearch first, then choose their folders. RUT finds the other files beside the Season 3 map.
 
 ## Converter: prepare a list of models
 

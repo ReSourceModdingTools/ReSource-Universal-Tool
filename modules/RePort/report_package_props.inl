@@ -286,9 +286,16 @@
                 universal_settings();
         }
         [[maybe_unused]] const ImVec2 deliveryAt = ImGui::GetCursorScreenPos();
-        if (std::exchange(g_portTutorialDelivery, false))
+        const auto mapBlock = std::exchange(g_portMapBlock, {});
+        if (mapBlock == "map")
+            ImGui::SetNextItemOpen(true);
+        report_convert_map(s, active);
+        if (mapBlock == "delivery")
             ImGui::SetNextItemOpen(true);
 #include "universal_tf2_s3_delivery.inl"
+        if (mapBlock == "light")
+            ImGui::SetNextItemOpen(true);
+        report_menu_light(s, active);
         RSR_TUT_TARGET_RECT("report.delivery", deliveryAt, ImVec2(deliveryAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
         if (focus)
         {

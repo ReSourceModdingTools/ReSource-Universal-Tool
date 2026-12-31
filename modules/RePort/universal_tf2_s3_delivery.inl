@@ -15,23 +15,9 @@ if (ImGui::CollapsingHeader("TF|2 to S3 map delivery"))
         pendingJob = 0;
     }
     ImGui::BeginDisabled(active || pendingJob != 0);
-    auto field = [&](const char *label, std::string &value, bool folder, const char *hint) {
-        ImGui::PushID(label);
-        ui::prop_label(label);
-        ImGui::SetNextItemWidth(-m.icon_button - m.space_s);
-        ImGui::InputTextWithHint("##path", hint, &value);
-        ImGui::SameLine(0, m.space_s);
-        if (rsr::browse_icon(folder))
-        {
-            auto chosen = pick(folder);
-            if (!chosen.empty())
-                value = chosen;
-        }
-        ImGui::PopID();
-    };
-    field("Map profile", profileFile, false, "Profile of the converted map (.json)");
-    field("Audio folder", bankFolder, true, "Optional: the audio\\ship folder of the game");
-    field("Save in", destination, true, "Folder for the finished mod");
+    report_map_path("Map profile", profileFile, false, "Profile of the converted map (.json)");
+    report_map_path("Audio folder", bankFolder, true, "Optional: the audio\\ship folder of the game");
+    report_map_path("Save in", destination, true, "Folder for the finished mod");
     static std::string runName = "s3-delivery";
     ui::prop_label("New folder");
     ImGui::SetNextItemWidth(-1);
@@ -42,7 +28,7 @@ if (ImGui::CollapsingHeader("TF|2 to S3 map delivery"))
         ImGui::Checkbox("Update an installed mod", &install);
         if (install)
         {
-            field("Installed mod", installedMod, true, "The mod folder to replace");
+            report_map_path("Installed mod", installedMod, true, "The mod folder to replace");
             ImGui::TextWrapped("Close the game first. The installed mod is replaced and no backup is kept.");
         }
     }

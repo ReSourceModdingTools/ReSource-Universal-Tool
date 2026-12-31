@@ -1,4 +1,5 @@
 // RePort Packages lane (porting_cli). Merge 2026-12-19 split. Owner: P1 UI shell.
+#include "report_maps_ui.inl"
 // ---------------------------------------------------------------- RePort state
 struct PortItem
 {
@@ -40,6 +41,8 @@ enum PortCommand : int
     PortTabOutput,
     PortTabSources,
     PortTabHistory,
+    PortTabMap,
+    PortTabMapLight,
     PortToggleGraph,
     PortStartPage
 };
@@ -378,6 +381,10 @@ void port_register_palette()
         {"report.tab-history", "Port history", "runs jobs log", PortTabHistory, ui::Icon::Clock, pal::Kind::Panel},
         {"report.graph", "Toggle dependency graph or strip", "dependencies view", PortToggleGraph, ui::Icon::Graph,
          pal::Kind::Panel},
+        {"report.convert-map", "Convert an installed TF|2 map", "whole level bsp mp_ delivery", PortTabMap, ui::Icon::Cube,
+         pal::Kind::Command},
+        {"report.map-light", "TF|2 menu light for a Season 3 map", "lobby frontend lighting spotlights", PortTabMapLight,
+         ui::Icon::Sun, pal::Kind::Command},
         {"report.start", "Port start page", "home welcome", PortStartPage, ui::Icon::Home, pal::Kind::Panel},
     };
     for (const auto &def : defs)
@@ -403,7 +410,8 @@ void port_register_palette()
 }
 
 // Parts of the settings panel a tutorial step asked to see open; used once where they are drawn.
-bool g_portTutorialMore = false, g_portTutorialDelivery = false;
+bool g_portTutorialMore = false;
+std::string g_portMapBlock; // delivery, map or light: the map block of the Output tab to open
 std::string g_portTutorialQueue; // queue request that waits for a running inspection
 std::string g_portTutorialSource; // source package request that waits for the same
 std::function<void()> port_tutorial_snapshot()
@@ -416,7 +424,8 @@ std::function<void()> port_tutorial_snapshot()
         view.logDock = logDock;
         view.bench = bench;
         view.start = start;
-        g_portTutorialMore = g_portTutorialDelivery = false;
+        g_portTutorialMore = false;
+        g_portMapBlock.clear();
     };
 }
 void port_tutorial_show(std::string_view name)
@@ -428,13 +437,14 @@ void port_tutorial_show(std::string_view name)
     view.shownTab = -1; // scroll to the asked part again
     if (name == "strip" || name == "deps")
         view.depMode = name == "strip";
+    const bool map = name == "delivery" || name == "map" || name == "light";
     view.tab = name == "settings" || name == "more"     ? 1
-               : name == "output" || name == "delivery" ? 2
+               : name == "output" || map ? 2
                : name == "sources"                      ? 3
                : name == "history"                      ? 4
                                                         : 0;
     g_portTutorialMore = name == "more";
-    g_portTutorialDelivery = name == "delivery";
+    g_portMapBlock = map ? name : std::string_view();
 }
 // True when the queue holds only files of the tutorial workspace.
 bool port_tutorial_selection(const std::string &selection)
@@ -963,6 +973,10 @@ void porting_ui(State &s)
             view.shownTab = -1;
             view.start = false;
             break;
+        case PortTabMap:
+        case PortTabMapLight:
+            port_tutorial_show(id == PortTabMap ? "map" : "light");
+            break;
         case PortToggleGraph:
             if (view.bench == 1 && !view.logDock)
                 view.depMode = view.depMode ? 0 : 1;
@@ -1174,6 +1188,11 @@ void porting_ui(State &s)
                 runCommand(PortAddFolder);
             if (ImGui::MenuItem("Assets saved by ReSearch...", nullptr, false, !active))
                 runCommand(PortReSearch);
+            ImGui::Separator();
+            if (ImGui::MenuItem("An installed TF|2 map..."))
+                runCommand(PortTabMap);
+            if (ImGui::MenuItem("The light of a TF|2 menu map..."))
+                runCommand(PortTabMapLight);
             ui::header_menu_end();
         }
         if (startPage)

@@ -977,14 +977,21 @@ std::optional<ImVec2> wheel_point(const Screen &s, const Pane &p)
 {
     ImRect r = p.inner;
     r.ClipWith(p.rect);
+    // Between the widgets first: a number field takes the wheel for itself.
+    std::optional<ImVec2> on_widget;
     for (const float y : {.5f, .2f, .8f, .05f, .95f})
         for (const float x : {.5f, .2f, .8f, .02f, .98f})
         {
             const ImVec2 at{r.Min.x + r.GetWidth() * x, r.Min.y + r.GetHeight() * y};
-            if (const auto *top = s.top_at(at); top && top->id == p.id)
+            if (const auto *top = s.top_at(at); !top || top->id != p.id)
+                continue;
+            if (std::none_of(s.items.begin(), s.items.end(),
+                             [&](const Item &i) { return i.window == p.id && i.rect.Contains(at); }))
                 return at;
+            if (!on_widget)
+                on_widget = at;
         }
-    return {};
+    return on_widget;
 }
 // Turns the wheel over a pane. False: it is at its end.
 bool wheel(const Screen &s, const Pane &p, ImVec2 at, float notches_x, float notches_y)

@@ -1135,6 +1135,8 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         PhaseClock preflight{preflight_phases};
         // Scenes get the installed models of their characters in this build only; the project keeps its text.
         std::vector<std::pair<ObjectId, std::string>> scene_warnings;
+        // The catalog of the game's scripts reads nothing of the map, so it is made while the scenes get their models.
+        auto script_catalog = std::async(std::launch::async, [] { return map_scripts::shipped_catalog(); });
         auto scene_models = installed_scene_models(job_options.cancel, std::string(mp_name));
         preflight.mark("installed scene models");
         const auto cast = with_scene_models(project, scene_models, scene_warnings);
@@ -1159,7 +1161,9 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         preflight.mark("audio zones");
         // The map's own scripts (scripts/levels/<map>.rson, shipped layout); empty for maps without any.
         std::vector<std::pair<ObjectId, std::string>> script_warnings;
-        auto script_files = map_scripts::compile(document, mp_name, map_scripts::shipped_catalog().get(), &script_warnings);
+        const auto catalog = script_catalog.get();
+        preflight.mark("catalog of the game's scripts");
+        auto script_files = map_scripts::compile(document, mp_name, catalog.get(), &script_warnings);
         for (auto &[object, text] : script_warnings)
             alert(std::move(text), object);
         preflight.mark("map scripts");

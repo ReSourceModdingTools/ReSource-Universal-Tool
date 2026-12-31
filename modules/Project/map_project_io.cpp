@@ -2,6 +2,7 @@
 #include "formats/map_entity_output.hpp"
 #include "formats/map_project_io.hpp"
 #include "foundation/map_import_budget.hpp"
+#include "foundation/map_parallel.hpp"
 #include "formats/map_apex_sky.hpp"
 #include "formats/map_annotations.hpp"
 #include "formats/map_npc_authoring.hpp"

@@ -452,6 +452,7 @@ LiveSettings load_live_settings()
 void save_live_settings(const LiveSettings &settings)
 {
     const auto file = rsr::workspace_root() / "universal-settings.json";
+    std::scoped_lock lock(user_settings_mutex);
     rapidjson::Document user;
     std::error_code ec;
     if (!parse(file, user))

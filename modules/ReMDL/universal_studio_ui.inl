@@ -661,7 +661,7 @@ struct StudioPageUi
     double time = 0;
     float speed = 1;
     bool playing = false, motion = false, poseDirty = false, collision = false;
-    bool cliKnown = false;
+    bool cliKnown = true; // until the first check says otherwise
     double cliChecked = -100;
     std::vector<int> profileAction;
     std::vector<std::string> taskKeys;
@@ -1585,7 +1585,6 @@ void studio_update_preview(State &s, StudioPageUi &v)
         if (studio_source_model(*candidate) && ImGui::IsAnyItemActive() && ImGui::GetTime() - resolvedAt < .5)
             return;
         v.previewPath = *candidate;
-        std::error_code ec;
         v.model.reset();
         v.modelError.clear();
         v.sceneModel = false;
@@ -1594,13 +1593,6 @@ void studio_update_preview(State &s, StudioPageUi &v)
         v.sequence = -1;
         if (v.scene)
             clear_scene_view(v.scene);
-        if (!fs::is_regular_file(path_utf8(v.previewPath), ec))
-        {
-            v.model.reset();
-            v.modelError = "File unavailable: " + v.previewPath;
-            v.sceneModel = false;
-            return;
-        }
         // RSEQs a compile reported next to this model are its sequences.
         std::vector<std::string> compiled;
         if (*candidate == v.outputModel)
@@ -1609,6 +1601,9 @@ void studio_update_preview(State &s, StudioPageUi &v)
                     compiled.push_back(path);
         v.pending =
             std::async(std::launch::async, [path = v.previewPath, python = s.python, compiled]() -> StudioPreviewLoad {
+                std::error_code ec;
+                if (!fs::is_regular_file(path_utf8(path), ec))
+                    throw Error("File unavailable: " + path);
                 if (studio_source_model(path))
                     return studio_source_preview(path, python);
                 const auto file = path_utf8(path);
@@ -2557,15 +2552,20 @@ void studio_status_bar(State &s, StudioPageUi &v, float height)
     const auto &t = sui::tok();
     const double now = ImGui::GetTime();
     auto &cli = studio_ui_local(s, "shared", "cli");
-    if (now - v.cliChecked > 2)
+    static ui::BackgroundLoad<std::string, bool> check; // a busy disk answers late
+    if (auto done = check.take())
+        v.cliKnown = done->value.value_or(false);
+    if (now - v.cliChecked > 2 && !check.busy())
     {
         v.cliChecked = now;
-        std::error_code ec;
-        v.cliKnown = fs::is_regular_file(
-            cli.empty() ? rsr::renamed_output(root() / "modules/ReMDL/studio/bin/remdl.exe",
-                                              root() / /*kRenamed*/ "modules/ReMDL/studio/bin/studiomdl.exe")
-                        : path_utf8(cli),
-            ec);
+        check.start(cli, [](const std::string &path) {
+            std::error_code ec;
+            return fs::is_regular_file(
+                path.empty() ? rsr::renamed_output(root() / "modules/ReMDL/studio/bin/remdl.exe",
+                                                   root() / /*kRenamed*/ "modules/ReMDL/studio/bin/studiomdl.exe")
+                             : path_utf8(path),
+                ec);
+        });
     }
     ImGui::PushStyleColor(ImGuiCol_ChildBg, t.panel);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {m.space_m, 0});

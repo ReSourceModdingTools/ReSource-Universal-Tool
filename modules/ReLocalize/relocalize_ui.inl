@@ -430,6 +430,7 @@ void save_session(const Ui &u)
 {
     if (tutorial_session().practice)
         return;
+    std::scoped_lock lock(rsr::user_settings_mutex);
     J d;
     try
     {

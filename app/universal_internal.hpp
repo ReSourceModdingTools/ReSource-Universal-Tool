@@ -5,6 +5,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <future>
 #include <optional>
 #include <windows.h>
 #include "formats/parallel_open.hpp"
@@ -285,9 +286,11 @@ struct State
         bool cancelled = false;
         bool looks = false; // reads or checks its input and makes nothing
         std::string projectFile;
+        std::shared_future<void> settings; // the save the command waits for before it starts
         std::optional<SystemsRun> system;
         std::shared_ptr<JobRun> run;
     };
+    std::shared_future<void> settingsSave; // the last save of the settings file, until it has ended
     std::vector<QueuedJob> queue;
     QueuedJob current; // the job that runs; the UI thread owns it
     std::map<int, std::string> reports;

@@ -686,20 +686,34 @@ std::string effective_pack_tool(const State &s)
     std::error_code error;
     return fs::is_regular_file(bundled, error) ? path_text(bundled, false) : std::string{};
 }
-void settings(State &s)
+/* Puts the shell's own keys into the settings file. Keys owned by other readers (runtime settings, "environment"
+   switches, Python tools) survive every save, and a file that already says the same is not written again. */
+void merge_settings(const J &own, const std::vector<const char *> &owned)
 {
+    std::scoped_lock lock(rsr::user_settings_mutex);
+    const auto file = rsr::workspace_root() / "universal-settings.json";
+    std::string before;
     J d;
-    {
-        const auto existing = rsr::workspace_root() / "universal-settings.json";
-        if (fs::exists(existing))
-            d.Parse(read(existing).c_str());
-    }
-    // Keys owned by other readers (runtime settings, "environment" switches, Python tools) survive every save.
+    if (fs::exists(file))
+        d.Parse((before = read(file)).c_str());
     if (d.HasParseError() || !d.IsObject())
         d.SetObject();
-    for (const char *owned :
-         {"python", "projectFile", "dependencies", "shell", "milesFolders", "studioRecent", "squirrelWorkspace"})
-        d.RemoveMember(owned);
+    for (const char *name : owned)
+        if (const auto at = d.FindMember(name); at != d.MemberEnd())
+            d.EraseMember(at); // keeps the order of the others
+    auto &a = d.GetAllocator();
+    for (auto it = own.MemberBegin(); it != own.MemberEnd(); ++it)
+        d.AddMember(V(it->name, a), V(it->value, a), a);
+    if (const auto text = json(d); text != before)
+        write(file, text);
+}
+/* Saves what the settings are now, on a thread of its own: writing safely waits for the disk, which can take seconds
+   while jobs keep it busy. Saves run in the order they were asked for. */
+std::shared_future<void> save_settings(State &s)
+{
+    J d(rapidjson::kObjectType);
+    std::vector<const char *> owned{"python",       "projectFile",  "dependencies",    "shell",
+                                    "milesFolders", "studioRecent", "squirrelWorkspace"};
     auto &a = d.GetAllocator();
     if (!s.pythonChoice.empty())
         d.AddMember("python", V(s.pythonChoice.c_str(), a), a);
@@ -735,14 +749,25 @@ void settings(State &s)
         for (const auto &[k, v] : s.values)
             if (k.starts_with("studio/") && k != "studio/shared/@recent" && !v.empty())
                 studio.AddMember(V(k.c_str(), a), V(v.c_str(), a), a);
-        d.RemoveMember("pageActions");
-        d.RemoveMember("studioValues");
+        owned.insert(owned.end(), {"pageActions", "studioValues"});
         d.AddMember("pageActions", actions, a);
         d.AddMember("studioValues", studio, a);
     }
     if (auto it = s.values.find("squirrel_re/workspace"); it != s.values.end())
         d.AddMember("squirrelWorkspace", V(it->second.c_str(), a), a);
-    write(rsr::workspace_root() / "universal-settings.json", json(d));
+    s.settingsSave = std::async(std::launch::async, [before = std::move(s.settingsSave), own = std::move(d),
+                                                     owned = std::move(owned)]() mutable {
+                         if (before.valid())
+                             before.wait();
+                         before = {};
+                         merge_settings(own, owned);
+                     }).share();
+    return s.settingsSave;
+}
+void settings(State &s)
+{
+    save_settings(s);
+    std::exchange(s.settingsSave, {}).get(); // the caller reports a failure
 }
 namespace systems
 {
@@ -765,7 +790,7 @@ std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, 
         job.system = systems::snapshot(s, s.tool, s.action);
     if (recordInProject)
     {
-        settings(s);
+        job.settings = save_settings(s);
         job.projectFile = s.projectFile;
     }
     bool converts = true;
@@ -806,6 +831,15 @@ std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, 
 }
 void tick(State &s)
 {
+    if (s.settingsSave.valid() && s.settingsSave.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        try
+        {
+            std::exchange(s.settingsSave, {}).get();
+        }
+        catch (const std::exception &error)
+        {
+            s.error = error.what();
+        }
     {
         std::scoped_lock lock(s.mutex);
         for (const auto &result : s.preparedCompletions)
@@ -869,11 +903,13 @@ void tick(State &s)
     }
     auto python = s.python;
     s.worker = std::thread([&s, args = std::move(args), python, page, looks,
-                            projectFile = std::move(projectFile), run, now] {
+                            projectFile = std::move(projectFile), run, now, saved = std::move(item.settings)] {
         int code = 2;
         std::string report;
         try
         {
+            if (saved.valid())
+                saved.get(); // the command reads the settings file
             code = process(args, python, &report, &s, projectFile);
         }
         catch (const std::exception &e)
@@ -1746,14 +1782,7 @@ bool shell_pinned(const State &s, ui::Module m)
 }
 void shell_save(State &s)
 {
-    try
-    {
-        settings(s);
-    }
-    catch (const std::exception &error)
-    {
-        s.error = error.what();
-    }
+    save_settings(s); // tick reports a failure
 }
 void shell_set_pin(State &s, ui::Module m, bool on)
 {
@@ -3540,7 +3569,7 @@ void universal_persist_for_exit()
     if (auto &s = state(); s.loaded && !map_editor_process)
     {
         remember_page_action(s);
-        shell_save(s);
+        save_settings(s).wait();
     }
     EfctEditorWorkspace::finish_saves();
     PackingOriginal::shutdown();

@@ -774,6 +774,66 @@ def finished_and_foreign_files(desk):
         print('   ', Path(one).suffix, '|', len(state['entries']), said[:230])
 
 
+@case
+def files_are_added_through_the_dialog(desk):
+    """B1 B2 B3 B16 A1 A6"""
+    files = [*desk.textures(5), *(desk.put(f'datatable/d{i}.csv', b'a\n%d\nint\n' % i) for i in range(4)), desk.put('settings/plain.txt', b'text')]
+    path = desk.folder / 'added.json'
+    fixed = '2026-01-01T00:00:00Z'
+    desk.drive({'click': 'Add files'}, {'answer': {'path': files[0]}}, READY, {'wait': {'text': '1 asset, '}},
+               menu('Assets', 'Add files...'), {'answer': {'paths': files[1:5]}}, READY, {'wait': {'text': '5 assets, '}}, drop(files[5:9]), READY,
+               {'wait': {'text': '9 assets, '}}, menu('Assets', 'Add files unchanged...'), {'answer': {'path': files[9]}}, READY,
+               {'wait': {'text': '10 assets, '}}, desk.names('order'), {'keys': 'Ctrl+S'}, {'answer': {'path': slashed(path)}},
+               {'wait': {'file': slashed(path)}})  # fmt: skip
+    data = saved(path)
+    assert len(data['files']) == 10 and len(set(entries(path))) == 10 and entries(path)[-1][0] == 'wrap', data
+    packs = []
+    for order in (data['files'], data['files'][::-1]):
+        work(desk, {**data, 'assetsDir': slashed(desk.assets), 'outputDir': slashed(desk.out), 'files': order, 'createdTime': fixed})
+        packs.append(sorted((a['guid'], a['type'], str(a['dependencies'])) for a in desk.listed('order')['assets']))
+    assert packs[0] == packs[1] and len(packs[0]) == 10
+
+
+@case
+def commands_are_found_by_name(desk):
+    """B18 D8 D9"""
+    files = desk.textures(2)
+
+    def find(name):
+        return [{'keys': 'F3'}, {'wait': 0.3}, {'clipboard': name}, {'keys': 'Ctrl+V'}, {'wait': 0.5}, {'keys': 'Enter'}, {'wait': 0.5}]
+
+    path = desk.folder / 'found.json'
+    desk.drive(drop(files), READY, desk.names('found'), {'click': [800, 860]}, find('Select all assets'), {'keys': 'Escape'}, find('Save list'), {'answer': {'path': slashed(path)}},
+               {'wait': {'file': slashed(path)}}, find('Show Advanced'), {'expect': {'text': 'Live'}}, {'picture': 'advanced'},
+               {'click': [800, 860]}, {'keys': 'Tab'}, {'wait': 0.5}, {'expect': {'widget': {'id': 'repackage.package.name'}}},
+               {'right_click': {'contains': 't0001', 'kind': 'widget'}}, {'click': 'Copy asset path'}, {'expect': {'clipboard': 'texture/case/t0001.rpak'}},
+               menu('Package', 'RePackage guide'), {'wait': 0.5}, {'picture': 'guide'}, {'keys': 'Escape'}, menu('Package', 'Credits'), {'wait': 0.5},
+               {'picture': 'credits'}, {'keys': 'Escape'}, find('Build RPAK'), BUILT, {'expect': {'text': 'Last build'}},
+               {'click': 'Show build log'}, {'wait': 0.5}, {'picture': 'log'})  # fmt: skip
+    assert len(saved(path)['files']) == 2 and len(desk.listed('found')['assets']) == 2
+
+
+@case
+def the_table_shows_the_assets(desk):
+    """D2 D3 D7 B12"""
+    files = [*desk.textures(3), *(desk.put(f'datatable/d{i}.csv', b'a\n%d\nint\n' % i) for i in range(2))]
+    desk.put('texture/case/not_added.dds', dds(4, 4, seed=77))
+    path = desk.folder / 'table.json'
+    desk.drive(drop(files), READY, {'click': 'Table'}, {'wait': 0.5}, {'picture': 'table'}, {'click': 'Asset path'}, {'wait': 0.5}, {'click': 'Asset path'},
+               {'wait': 0.5}, {'picture': 'sorted'}, {'click': {'id': '##missing'}}, {'wait': 1}, {'picture': 'on-disk'}, {'list': {}}, save_as(path))  # fmt: skip
+
+
+@case
+def own_stream_names_stay(desk):
+    """C19"""
+    files = desk.textures(1)
+    path, first = desk.folder / 'own.json', desk.folder / 'work.json'
+    first.write_text(json.dumps(listing(desk, files, streamFileMandatory='paks/Win64/mine.starpak', streamFileOptional='paks/Win64/case.opt.starpak')), encoding='utf-8')
+    desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(first)}}, {'wait': 1.5}, READY, desk.names('second'), {'wait': 1}, save_as(path))
+    now = saved(path)
+    assert (now['streamFileMandatory'], now['streamFileOptional']) == ('paks/Win64/mine.starpak', 'paks/Win64/second.opt.starpak'), now
+
+
 def main():
     exe = Path(sys.argv[1]).resolve(strict=True)
     chosen = sys.argv[2:] or list(CASES)

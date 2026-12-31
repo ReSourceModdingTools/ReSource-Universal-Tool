@@ -31,7 +31,7 @@ What Systems is for, the parts of the page, and a safe first action from start t
 2. **How it works.** Every tool works the same way. Choose a task, fill in a few boxes, press 1 button and read the result.
 3. **Tasks.** Tasks are the common jobs. Click a task to open its first action.
 4. **Choose a task.** Click "Capture reports". A capture is a folder of measurements from a running game.
-5. **Steps.** A task can have several steps. This one first inspects a capture and then makes a report. Under each step you see its state, such as Ready or Needs input.
+5. **Steps.** A task can have several steps. This one first inspects a capture and then makes a report. Under each step you see its state, such as Ready or Fill in the boxes.
 6. **Fill in the box.** The boxes in the middle hold what the action needs. This action needs the capture folder.
 7. **Run it.** Click "Inspect capture". The large button starts the action. Inspect only reads the folder. You can also press Ctrl Enter.
 8. **The result.** This panel shows what the action found or made. Before a run, it says what to expect.
@@ -76,7 +76,7 @@ What each step does, what you need, and how RUT protects your game files. Nothin
 4. **The build step.** Click the build step. You can open a step at any time. Its state shows whether something is still missing.
 5. **What gets built.** Choose 1 plugin or all of them. RSGD measures graphics, RSCPUD measures the processor, and engine capacity raises engine limits so that larger maps can load.
 6. **The install step.** Click the install step. The last step copies a built plugin into a game.
-7. **What an install changes.** Read this panel before you install. "Package contents" lists the files, "Install locations" shows where they go, and "Automatic backup" explains how your old files are kept.
+7. **What an install changes.** Read this panel before you install. "Files to install" lists the files, "Install to" shows where they go, and "Automatic backup" explains how your old files are kept.
 8. **Install.** Close the game first, check the game folder, then press the button.
 9. **Check it afterwards.** After an install, "Runtime status" tells you whether the plugin in the game is the one you built.
 

@@ -116,7 +116,7 @@ RSR_TUTORIAL("systems.start", "systems", "Start here: run your first action",
 
     step_on(t, "runtime-diagnostics/inspect", "Steps",
             "A task can have several steps. This one first inspects a capture and then makes a report. Under each step "
-            "you see its state, such as Ready or Needs input.")
+            "you see its state, such as Ready or Fill in the boxes.")
         .target("systems.step.inspect")
         .focus("systems.step.report")
         .missing("The steps are near the top of Systems.");
@@ -372,7 +372,7 @@ RSR_TUTORIAL("systems.plugins", "systems", "Build and install the plugins",
         .press("systems.step.install");
 
     step_on(t, "runtime-diagnostics/install", "What an install changes",
-            "Read this panel before you install. \"Package contents\" lists the files, \"Install locations\" shows "
+            "Read this panel before you install. \"Files to install\" lists the files, \"Install to\" shows "
             "where they go, and \"Automatic backup\" explains how your old files are kept.")
         .target("systems.panel.output")
         .missing("The panel is beside or below the boxes.");

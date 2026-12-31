@@ -8,69 +8,79 @@ struct Guide
 };
 const std::map<std::string, Guide> guides = {
     {"menu-lighting/run",
-     {"Convert menu lighting", "Transfer TF|2 frontend lighting to an S3 map. Each export must contain one BSP.",
-      "Convert lighting", "maps, menu-lighting-report.json", "Use the result as the lighting files of your menu mod.",
-      "Review spotlight counts and output hashes."}},
+     {"Convert menu lighting", "Move the lighting of a TF|2 menu scene to a Season 3 map. Both files must be BSP maps.",
+      "Convert lighting", "The map lighting files and menu-lighting-report.json",
+      "Use the result as the lighting files of your menu mod.",
+      "menu-lighting-report.json lists how many spotlights were moved."}},
     {"runtime-diagnostics/build",
-     {"Build runtime plugins", "Compile RSGD graphics, RSCPUD sampling or the Apex Season 3 capacity plugin.",
-      "Build plugins", "DLLs, build.log, build-result.json", "Check the component logs before installation.",
-      "Check builtThisInvocation in build-result.json."}},
+     {"Build runtime plugins",
+      "Compile the plugins that measure graphics (RSGD) and the processor (RSCPUD), or the one that raises engine "
+      "limits.",
+      "Build plugins", "The plugin DLLs and build.log", "Nothing is installed yet. The next step does that.",
+      "If a build fails, build.log says why."}},
     {"runtime-diagnostics/install",
      {"Install runtime plugins",
-      "Install built DLLs into the selected game. Capacity requires a matching Apex Season 3 build.", "Install plugins",
-      "runtime-diagnostics-install.json", "Close the game first. Restart to load changes.",
-      "Restart and use Status to compare files on disk."}},
+      "Copy the built plugins into the game. The plugin that raises engine limits works only with Season 3.",
+      "Install plugins", "The plugins in the game folder", "Close the game first. The plugins load at the next start.",
+      "Runtime status shows whether the game has the plugins you built."}},
     {"runtime-diagnostics/inspect",
-     {"Inspect a capture", "Check metadata, file counts and unreadable records before writing a report.",
-      "Inspect capture", "Stream inventory and invalid record counts", "Capture data stays local.",
-      "Look for invalid JSONL records."}},
+     {"Inspect a capture", "See what a capture holds and whether all of it can be read.", "Inspect capture",
+      "A count of the measurements in each file", "This only reads the folder.",
+      "A few broken lines are normal when the game closed while it was writing."}},
     {"runtime-diagnostics/report",
-     {"Create a capture report", "Summarize graphics records or CPU samples in the selected folder.", "Create report",
-      "rut-report.html and rut-summary.json, or report.html and summary.json for CPU", "CPU reports use samples.jsonl.",
-      "Check sample and error counts."}},
+     {"Create a capture report", "Turn a capture into a page you can read in a web browser.", "Create report",
+      "rut-report.html for a graphics capture, report.html for a processor capture",
+      "The report is saved in the capture folder.", "Open the .html file in a web browser."}},
     {"runtime-diagnostics/settings",
-     {"Review capture settings", "Leave changes empty to read settings. Enter one key=integer per line to update them.",
-      "Review settings", "settings.json", "Changes apply at the next plugin initialization.",
-      "Verify the saved values. Use F9 for live settings."}},
+     {"Capture settings",
+      "Leave Changes empty to read the settings. To change one, write its name, = and a whole number, 1 per line.",
+      "Read settings", "The settings of the plugin", "Changes apply when the game starts the next time.",
+      "In the game, F9 opens the live settings."}},
     {"runtime-diagnostics/status",
-     {"Check runtime plugin status", "Compare installed RSGD, RSCPUD and capacity DLLs with the default build on disk.",
-      "Check status", "SHA-256 comparison by component", "This check cannot tell which DLLs are loaded.",
-      "Compare installed and staged hashes. A missing file cannot match."}},
+     {"Check runtime plugin status",
+      "See which plugins the game has, and whether they are the ones RUT built.", "Check status",
+      "For each plugin: installed or not, and the same as the built one or not",
+      "This only reads files. It cannot tell what a running game has loaded.",
+      "If a plugin differs from the built one, install it again to update it."}},
     {"runtime-diagnostics/sdk-accessor",
-     {"Check the SDK accessor", "Inspect pakparse.cpp for the tracker pool repair. Export a patched copy in Advanced.",
-      "Inspect source", "Source hash and repair status", "The SDK source is never changed.",
-      "Review source hashes before using an exported copy."}},
+     {"Check the SDK accessor",
+      "For people who build the SDK: check pakparse.cpp for a known mistake. For a corrected copy, "
+      "fill in Save to under Advanced options.",
+      "Check source", "Whether the file has the mistake", "The SDK source is never changed.",
+      "Compare the corrected copy with your file before you use it."}},
     {"runtime-diagnostics/configure",
-     {"Set up the build tools", "Choose the SDK source. Check the detected compiler and Windows SDK paths.",
-      "Save paths", "tool-settings.json", "Build options can override these paths.",
-      "Check the saved paths in tool-settings.json."}},
+     {"Set up the build tools",
+      "Tell RUT where the SDK source, the compiler and the Windows SDK are. Once is enough.", "Save paths",
+      "The saved paths", "The build step uses these paths.", "The paths are kept in tool-settings.json."}},
     {"particles/inspect",
      {"Read particle files", "Read PCF files, or every PCF file in a folder. This is step 1 of 3.", "Read files",
       "1 JSON file with the particle systems", "The PCF files are not changed.",
-      "Files that could not be read are listed under failures."}},
+      "Files that could not be read are listed in it under failures."}},
     {"particles/convert",
      {"Convert to Season 3 effects", "Convert the particle systems that step 1 found. Leave Effects empty for all.",
       "Convert effects", "1 JSON file with the converted effects",
       "Effects that Season 3 cannot show are left out and listed with the reason.",
-      "Compare the effects with blockedEffects."}},
+      "Effects that were left out are listed in it under blockedEffects."}},
     {"particles/pack",
      {"Pack the effects", "Write the converted effects into an RPAK. ReIgnite can open and edit it.", "Pack effects",
       "1 RPAK with its reports", "Materials and models are not included.", "Open the RPAK in ReIgnite."}},
     {"particles/dependencies",
      {"List what the effects need", "List the materials, models and other effects that converted effects use.",
-      "List dependencies", "1 JSON file", "It reads the file that Convert wrote.",
-      "Look for names under issues."}},
+      "List dependencies", "1 JSON file", "It reads the file that Convert effects wrote.",
+      "Anything that is missing is listed in it under issues."}},
     {"particles/census",
      {"Check what can be converted", "Try every particle system without writing effects.", "Check effects",
-      "1 JSON file with counts and reasons", "It reads the file that Inspect wrote.", "Read the reasons."}},
+      "1 JSON file with counts and reasons", "It reads the file that Read files wrote.",
+      "The file says why an effect cannot be converted."}},
     {"particles/validate",
      {"Check an effect package", "Compare an RPAK with the JSON file that it was packed from.", "Check package",
-      "1 JSON report", "The RPAK is not changed.", "Read the result of each package."}},
+      "1 JSON report", "The RPAK is not changed.", "The file has 1 result for each package."}},
     {"source-bloom/build",
-     {"Build a conditional bloom shader", "Combine two bloom VCS files with matching permutation IDs.", "Build shader",
-      "shaders\\fxc\\downsample_bloom_ps50.vcs, two .vcssubfiles, programs and report.json",
-      "Keep both companions with the VCS.",
-      "Check the changed count in report.json. Set mat_bloom_streak_cutoff_exposure_adapt=-1 to use source bloom."}},
+     {"Build a bloom shader with both looks",
+      "Combine the bloom shader of 2 games. A ConVar then chooses which look the game uses.", "Build shader",
+      "shaders\\fxc\\downsample_bloom_ps50.vcs and its 2 .vcssubfile files",
+      "Keep the 2 .vcssubfile files beside the .vcs file.",
+      "In the game, mat_bloom_streak_cutoff_exposure_adapt -1 turns the source look on."}},
 };
 const std::map<std::string, std::string> labels = {
     {"game_root", "Game folder"},
@@ -79,7 +89,7 @@ const std::map<std::string, std::string> labels = {
     {"lighting_bundle", "Lighting bundle"},
     {"output", "Save to"},
     {"out", "Output folder"},
-    {"sdk_source", "SDK source"},
+    {"sdk_source", "SDK source folder"},
     {"msvc_root", "MSVC folder"},
     {"windows_sdk_root", "Windows SDK folder"},
     {"windows_sdk_version", "Windows SDK version"},
@@ -96,17 +106,17 @@ const std::map<std::string, std::string> labels = {
     {"request", "Project JSON"},
     {"particles/inspect/input", "PCF files or folders"},
     {"particles/inspect/out", "Save JSON file as"},
-    {"particles/convert/manifest", "JSON file of Inspect"},
+    {"particles/convert/manifest", "JSON file from Read files"},
     {"particles/convert/out", "Save JSON file as"},
     {"particles/convert/system", "Effects"},
-    {"particles/pack/manifest", "JSON file of Convert"},
+    {"particles/pack/manifest", "JSON file from Convert effects"},
     {"particles/pack/out", "Save RPAK as"},
-    {"particles/dependencies/manifest", "JSON file of Convert"},
+    {"particles/dependencies/manifest", "JSON file from Convert effects"},
     {"particles/dependencies/out", "Save JSON file as"},
-    {"particles/census/manifest", "JSON file of Inspect"},
+    {"particles/census/manifest", "JSON file from Read files"},
     {"particles/census/out", "Save JSON file as"},
     {"particles/validate/rpak", "RPAK"},
-    {"particles/validate/expected_manifest", "JSON file of Convert"},
+    {"particles/validate/expected_manifest", "JSON file from Convert effects"},
     {"particles/validate/out", "Save JSON file as"},
 };
 // A field of 1 action, else a field of this name in any action, else the name in the catalog.
@@ -128,19 +138,19 @@ struct Task
 const Task tasks[] = {
     {Icon::Wave,
      "Runtime status",
-     "Check installed RSGD and RSCPUD",
+     "See which measuring plugins a game has",
      "runtime-diagnostics",
      "status",
      {"status", "settings"}},
     {Icon::Gear,
      "Runtime plugins",
-     "Build diagnostics or expand engine capacity",
+     "Build and install plugins that measure the game or raise engine limits",
      "runtime-diagnostics",
      "build",
      {"configure", "build", "install"}},
     {Icon::File,
      "Capture reports",
-     "Review graphics and CPU captures",
+     "Read what the plugins measured",
      "runtime-diagnostics",
      "inspect",
      {"inspect", "report"}},
@@ -171,7 +181,7 @@ Action find(State &s, const std::string &tool, const std::string &op)
 }
 std::string caption(const V &a)
 {
-    return field_is(a, "id", "sdk-accessor") ? "SDK Accessor" : action_name(a);
+    return field_is(a, "id", "sdk-accessor") ? "Check the SDK accessor" : action_name(a);
 }
 State::SystemsRun snapshot(State &s, int tool, int index)
 {
@@ -193,7 +203,9 @@ void event(State &s, int code)
     GetLocalTime(&now);
     char stamp[16];
     std::snprintf(stamp, sizeof stamp, "%02d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
-    auto message = code == -1 ? std::string("Started") : code == 0 ? "Completed" : "Exit code " + std::to_string(code);
+    const std::string message = code == -1  ? "Started"
+                                : code == 0 ? "Completed"
+                                            : "Failed. The reason is in the lines below";
     s.systemsEvents.push_back({stamp, s.activeSystem->id, message, code});
     if (s.systemsEvents.size() > 256)
         s.systemsEvents.pop_front();
@@ -226,7 +238,7 @@ void finished(State &s)
     };
     if (r.id == "runtime-diagnostics/status")
         for (auto k : {"game", "game_root"})
-            pass("runtime-diagnostics/settings", k, r.fields[k], "From Status");
+            pass("runtime-diagnostics/settings", k, r.fields[k], "From Runtime status");
     if (r.id == "runtime-diagnostics/configure")
         for (auto &[k, v] : r.fields)
             if (!v.empty())
@@ -288,7 +300,7 @@ std::string missing(const V &a, const State::SystemsRun &r)
 {
     for (auto &f : a["fields"].GetArray())
         if (flag(f, "required") && r.fields.at(str(f, "key")).find_first_not_of(" \n\r\t") == std::string::npos)
-            return "Enter " + field_title(r.id, f);
+            return "Fill in " + field_title(r.id, f) + " first";
     if (r.fields.contains("game") && r.fields.contains("component"))
     {
         auto *game = game_profile(r.fields.at("game"));
@@ -304,7 +316,7 @@ std::string missing(const V &a, const State::SystemsRun &r)
                 auto l = profile_choice_label(x);
                 list += l.empty() ? x : l;
             }
-            return game->label + " supports " + list + ".";
+            return "This does not work with " + game->label + ". Choose " + list;
         }
     }
     return {};
@@ -441,7 +453,7 @@ void field(State &s, const V &f, const std::string &id)
         ui::pop_font();
         ImGui::SameLine(top + width - 39 * z);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4 * z);
-        const bool browse = ui::icon_button("browse", Icon::Edit, "Choose a path or clear");
+        const bool browse = ui::icon_button("browse", Icon::Edit, "Choose a file or folder, or clear the box");
         RSR_TUT_TARGET_N("systems.browse.", k);
         if (browse)
             ImGui::OpenPopup("picker");
@@ -607,9 +619,9 @@ void output(State &s, const Guide &guide, State::SystemsRun r, bool complete, Ac
     divider();
     if (runtime)
     {
-        heading("Package contents");
+        heading("Files to install");
         if (dir.empty())
-            secondary_text("Choose a built package.");
+            secondary_text("Build the plugins first, or choose a folder with built plugins.");
         else
         {
             heading(path_text(dir.filename(), false));
@@ -618,7 +630,7 @@ void output(State &s, const Guide &guide, State::SystemsRun r, bool complete, Ac
                 item(isDir ? Icon::Folder : Icon::File, name);
         }
         divider();
-        heading(complete ? "Installed in" : "Install locations");
+        heading(complete ? "Installed in" : "Install to");
         secondary_text(v["game_root"]);
         if (auto *game = game_profile(v["game"]); game && !game->pluginDir.empty())
         {
@@ -627,13 +639,13 @@ void output(State &s, const Guide &guide, State::SystemsRun r, bool complete, Ac
             item(Icon::Folder, pluginDir);
         }
         else
-            secondary_text("Select a game.");
+            secondary_text("Choose a game.");
         divider();
         ui::icon(Icon::Shield, ui::tok().ok);
         ImGui::SameLine();
         heading("Automatic backup");
         gap(6);
-        secondary_text("Replaced files are backed up under");
+        secondary_text("Files that are replaced are kept in this folder of the game");
         item(Icon::Folder, "platform\\runtime-diagnostics-backups");
     }
     else
@@ -674,9 +686,9 @@ void steps(State &s, const std::vector<Action> &flow, Action &next)
         auto status = running    ? "Running"
                       : queued   ? "Queued"
                       : done     ? (failed ? "Failed" : "Complete")
-                      : selected ? (missing(a, r).empty() ? "Ready" : "Needs input")
+                      : selected ? (missing(a, r).empty() ? "Ready" : "Fill in the boxes")
                       : field_is(a, "id", "configure") || field_is(a, "id", "settings") ? "Optional"
-                                                                                        : "Pending";
+                                                                                        : "Not run yet";
         auto p = ImGui::GetCursorScreenPos();
         auto d = ImGui::GetWindowDrawList();
         ImVec2 hi{p.x + width, p.y + 69 * z};
@@ -738,7 +750,7 @@ void task_list(State &s, const Task *active, Action &next)
             next = op;
         RSR_TUT_CONTROL_N("systems.task.", task.name);
         if (!op.valid())
-            tip("Unavailable in this catalog");
+            tip("This install of RUT does not have this task");
         if (selected || ImGui::IsItemHovered())
             d->AddRectFilled(p, {p.x + w, p.y + height}, selected ? t.accent_soft : t.hover);
         if (selected)
@@ -926,7 +938,7 @@ void activity(State &s, const std::string &tool, const std::string &label)
             if (copy)
                 ImGui::SetClipboardText((copied + log).c_str());
             if (!any)
-                text("Waiting for " + label + "...", t.dim);
+                text("Nothing has run yet. The lines of " + label + " appear here", t.dim);
             if (!log.empty())
             {
                 ImGui::PushTextWrapPos(0);
@@ -1096,7 +1108,8 @@ void draw(State &s)
                 def = {i, 0};
         if (!def.valid())
         {
-            text("Game systems catalog is missing. Install RUT again.");
+            text("Systems cannot be shown, because the list of its actions was not loaded. Restart RUT. If it stays "
+                 "empty, install RUT again.");
             return;
         }
         s.systemsSelected = true;
@@ -1129,7 +1142,7 @@ void draw(State &s)
             flow.push_back(it);
     }
     Action next;
-    Guide guide = guides.contains(id) ? guides.at(id) : Guide{caption(a), str(a, "description"), "Run action", "",
+    Guide guide = guides.contains(id) ? guides.at(id) : Guide{caption(a), str(a, "description"), "Run", "",
                                                               "",         str(a, "description")};
     auto &t = ui::tok();
     float z = ui::met().scale;
@@ -1162,7 +1175,7 @@ void draw(State &s)
     if (ImGui::CalcTextSize(project.c_str()).x > w - 435 * z)
     {
         ImGui::TextUnformatted("Project");
-        tip(project.c_str());
+        tip(("Project: " + project).c_str());
     }
     else
         ImGui::TextUnformatted(project.c_str());
@@ -1289,7 +1302,7 @@ void draw(State &s)
         if (!r.fields["output"].empty())
         {
             guide.verb = "Export copy";
-            guide.output = "Patched source copy";
+            guide.output = "A corrected copy of the file";
         }
     }
     auto error = missing(a, r);
@@ -1300,12 +1313,13 @@ void draw(State &s)
     pane("note", center - 64 * z - bw, 0, 0, 4, t.panel);
     ui::icon(Icon::Info, t.dim);
     ImGui::SameLine(0, 8 * z);
-    rsr::ui::hint(guide.note.c_str());
+    // What is missing takes the place of the note, so the reason is there without pointing at the button.
+    rsr::ui::hint(error.empty() ? guide.note.c_str() : error.c_str());
     ImGui::EndChild();
     ImGui::SameLine(0, 12 * z);
-    bool clicked = ui::primary_button(guide.verb.c_str(), Icon::Download, {bw, 43 * z});
+    bool clicked = ui::primary_button(guide.verb.c_str(), Icon::Download, {bw, 43 * z}, error.empty());
     RSR_TUT_TARGET("systems.run");
-    tip(error.c_str());
+    rsr::ui::item_tooltip(error.empty() ? guide.description.c_str() : error.c_str());
     ImGui::EndChild();
     ImGui::PopID();
     ImGui::EndChild();

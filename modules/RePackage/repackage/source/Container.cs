@@ -473,7 +473,7 @@ public sealed class PakBuilder
 
     private void WriteStream(string path, StreamTarget target, long[] offsets)
     {
-        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var output = new OutputFile(path, FileAccess.Write);
         using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
         writer.Write("SRPk"u8);
         writer.Write(1);
@@ -543,7 +543,7 @@ public sealed class PakBuilder
         long size = headerSize + (long)mandatoryPaths.Length + optionalPaths.Length + 16L * layout.Segments.Length +
             12L * layout.Pages.Count + 8L * layout.Relocations.Length + (long)assetSize * assets.Count + 8L * layout.Uses.Count +
             4L * layout.Dependents.Count + layout.Pages.Sum(page => (long)page.Size);
-        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var output = new OutputFile(path, FileAccess.Write);
         using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
         var header = new byte[headerSize];
         "RPak"u8.CopyTo(header);

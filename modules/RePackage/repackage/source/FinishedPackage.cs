@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 
 // Reads an RPak v8. A compressed one is read, and written again, through PakCompression.
-internal sealed class FinishedPackage : IDisposable
+internal sealed partial class FinishedPackage : IDisposable
 {
     private const int HeaderSize = 128;
     private const int AssetSize = 80;
@@ -325,7 +325,7 @@ internal sealed class FinishedPackage : IDisposable
         string temporary = path + ".repackage-" + Guid.NewGuid().ToString("N") + ".new";
         try
         {
-            using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            using (var target = new OutputFile(temporary))
             {
                 write(target);
                 PackageTime.Renew(target);

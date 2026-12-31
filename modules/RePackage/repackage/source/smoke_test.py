@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import random
 import shutil
 import struct
@@ -663,6 +664,42 @@ def read_only_output(exe, root):
     invoke(exe, manifest)
 
 
+def full_drive(exe, root):
+    """A drive that runs full at any moment is named, and leaves the package before it as it was."""
+    (root / "texture").mkdir()
+    source = root / "texture/big.dds"
+    manifest, built = root / "build.json", root / "built"
+    document = {"name": "full", "assetsDir": ".", "outputDir": "built", "createdTime": BUILT,
+                "streamFileMandatory": "full.starpak", "streamFileOptional": "full.opt.starpak",
+                "files": [{"_type": "txtr", "_path": "texture/big.rpak"}]}
+
+    def build(room=None):
+        environment = {**os.environ, **({} if room is None else {"REPACKAGE_TEST_DISK_BYTES": str(room)})}
+        result = subprocess.run([exe, manifest], capture_output=True, text=True, timeout=30, env=environment)
+        return result.returncode, result.stdout + result.stderr
+
+    for version in (7, 8):
+        source.write_bytes(mipmapped(512))
+        manifest.write_text(json.dumps({**document, "version": version}), encoding="utf-8")
+        code, said = build()
+        assert code == 0, said
+        before = {file.name: file.read_bytes() for file in built.iterdir()}
+        source.write_bytes(mipmapped(1024))
+        everything = {file for file in root.rglob("*")}
+        room, failed = 0, 0
+        while True:
+            code, said = build(room)
+            if code == 0:
+                break
+            failed += 1
+            assert "is full" in said and "was not written" in said, said
+            assert {file.name: file.read_bytes() for file in built.iterdir()} == before, room
+            assert {file for file in root.rglob("*")} == everything, room
+            room = room * 2 + 1000
+        assert failed > 5
+        assert {file.name: file.read_bytes() for file in built.iterdir()} != before
+
+
 def renamed_source(exe, root):
     """$source names the file of an asset that has another name. The package is the one of a file with that name."""
     manifest, document = fixture(root)
@@ -1004,6 +1041,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         read_only_output(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        full_drive(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         empty_image(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         renamed_source(args.executable, Path(directory))
@@ -1013,7 +1052,7 @@ def main():
         files_of_another_model(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         damaged_shader(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, a read-only package, images without an area, stream files, a stopped build, repeat build, files of another model, damaged shaders, Zstandard roundtrip, and negative cases passed.")
+    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, a read-only package, a full drive, images without an area, stream files, a stopped build, repeat build, files of another model, damaged shaders, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":

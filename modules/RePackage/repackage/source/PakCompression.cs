@@ -33,7 +33,7 @@ internal static class PakCompression
                 if (encode && expanded != input.Length)
                     throw new InvalidDataException("Raw RPak expanded size does not match the file.");
 
-                using var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                using var output = new OutputFile(temporary);
                 output.Write(header);
                 if (encode)
                     EncodeFrame(input, output, expanded - header.Length, level, workers);

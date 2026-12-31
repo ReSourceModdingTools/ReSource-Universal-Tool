@@ -134,7 +134,7 @@ public sealed class StarMap
         if (archives.Count > MaximumPaths)
             throw new InvalidDataException($"A StarMap can contain at most {MaximumPaths} archive paths.");
 
-        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        using var stream = new OutputFile(path);
         using var writer = new BinaryWriter(stream, Utf8, leaveOpen: true);
         writer.Write("SRMp"u8);
         writer.Write((ushort)2);

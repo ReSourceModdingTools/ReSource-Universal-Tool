@@ -405,6 +405,15 @@ EfctRenderFrame native_render_frame(const EfctNative::Program &native, EfctNativ
     return frame;
 }
 }
+static EfctNative::ControlPoint control_point(const EfctControlPoint &p)
+{
+    EfctNative::ControlPoint cp;
+    cp.position = p.position;
+    cp.forward = p.forward;
+    cp.right = p.right;
+    cp.up = p.up;
+    return cp;
+}
 EfctRenderFrame make_efct_render_frame(const EfctProgram &program, std::span<const EfctMaterialBinding> materials,
                                        const EfctRenderOptions &options)
 {
@@ -417,6 +426,8 @@ EfctRenderFrame make_efct_render_frame(const EfctProgram &program, std::span<con
         throw Error("EFCT material bindings do not cover every native layer");
     EfctNative::EvaluateOptions evaluate;
     evaluate.env = native_environment(options);
+    for (const auto &p : options.control_points)
+        evaluate.controlPoints.push_back({p.index, control_point(p)});
     return native_render_frame(*program.native,
                                EfctNative::Evaluate(*program.native, options.time, options.seed, evaluate), materials,
                                options);
@@ -449,15 +460,6 @@ struct EfctLiveEffect::Impl
     std::uint64_t runs = 0;
     const EfctNative::Program &native() const { return *program->native; }
     const EfctNative::ElementDef &root() const { return native().elements[native().instances.front().element]; }
-    static EfctNative::ControlPoint control_point(const EfctControlPoint &p)
-    {
-        EfctNative::ControlPoint cp;
-        cp.position = p.position;
-        cp.forward = p.forward;
-        cp.right = p.right;
-        cp.up = p.up;
-        return cp;
-    }
     // Equal steps no longer than the replay tick, each call with its own work ledger.
     void run(double seconds)
     {

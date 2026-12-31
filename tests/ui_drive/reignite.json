@@ -10,7 +10,8 @@
     {"click": {"label": "asset", "nth": 1}, "timeout": 60},
     {"click": {"id": "reignite.button.Open"}},
     {"wait": {"text": "Opened ${pack.asset}"}, "picture": "effect"},
-    {"click": "Save JSON"},
+    {"click": {"id": "kit.header_menu.File"}},
+    {"click": {"label": "Save JSON as"}},
     {"answer": {"path": "${out}/effect.json"}},
     {"wait": {"file": "${out}/effect.json", "contains": "${pack.asset}"}},
     {"close": true}

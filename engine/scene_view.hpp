@@ -2,6 +2,7 @@
 #include "formats/efct.hpp"
 #include "formats/model_preview.hpp"
 #include "engine/efct_material.hpp"
+#include "engine/efct_render.hpp"
 #include "formats/scene_viewmodel.hpp"
 #include "foundation/alpha/weapon_config_reader.h"
 #ifndef NOMINMAX
@@ -306,6 +307,7 @@ struct SceneEffectOptions
     std::array<float, 3> particle_lighting{1, 1, 1};
     std::array<float, 4> tint{1, 1, 1, 1};
     float size = 1, brightness = 1;
+    std::vector<EfctControlPoint> control_points; // Source space; one that is not in the list is at the origin
 };
 SceneEffectOptions scene_effect_options(HWND view);
 void set_scene_effect_options(HWND view, const SceneEffectOptions &options);

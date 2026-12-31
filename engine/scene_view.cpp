@@ -655,6 +655,12 @@ void set_scene_actors(HWND window, std::span<const std::shared_ptr<const ModelPr
         s.actors = std::move(actors);
         /* An actor stage is ready with any number of actors: an empty stage still shows the grid and free camera. */
         s.status.ready = true;
+        /* Actors beside an effect leave its playback and what it reports alone. */
+        if (s.program)
+        {
+            InvalidateRect(window, nullptr, FALSE);
+            return;
+        }
         s.status.window = 0;
         s.status.blocker = "Scene actors: " + std::to_string(s.actors.size()) +
                            ". Textured materials: " + std::to_string(textured) + " / " + std::to_string(materials) +
@@ -667,6 +673,8 @@ void set_scene_actors(HWND window, std::span<const std::shared_ptr<const ModelPr
     catch (const std::exception &error)
     {
         s.actors.clear();
+        if (s.program)
+            throw;
         s.fail(error.what());
     }
 }

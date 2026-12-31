@@ -1,4 +1,4 @@
-// ReIgnite's look: steel bench, bone plates, the fuse cord and its spark, and the small controls every ReIgnite panel
+// ReIgnite's look: the fuse cord and its spark, and the small controls every ReIgnite panel
 // shares. Included inside EfctEditorWorkspace. Sizes are pixels at UI scale 1 unless a value is a screen point.
 namespace art
 {
@@ -33,40 +33,6 @@ inline ImVec2 centre(ImVec2 a, ImVec2 b)
 inline void text_right(const Type &t, float right, float y, float line, ImU32 c, const std::string &s)
 {
     text(t, {right - width(t, s), y}, line, c, s);
-}
-inline void steel(ImVec2 a, ImVec2 b)
-{
-    gradient(plate_shape(a, b, 0), a, b, 165, {{0, 0x7b8286}, {.4f, 0x5f666b}, {1, 0x474d52}});
-}
-// Plate with both top corners cut, the shape of the start page's box and cards.
-inline Points tag_shape(ImVec2 a, ImVec2 b, float top, float bottomRight = 0)
-{
-    Points p{{a.x, a.y + top}, {a.x + top, a.y}, {b.x - top, a.y}, {b.x, a.y + top}};
-    if (bottomRight > 0)
-        p.insert(p.end(), {{b.x, b.y - bottomRight}, {b.x - bottomRight, b.y}});
-    else
-        p.push_back(b);
-    p.push_back({a.x, b.y});
-    return p;
-}
-// Plate with its top left and bottom right corners cut, the shape of the inspector plates.
-inline Points sheet_shape(ImVec2 a, ImVec2 b, float topLeft, float topRight, float bottomRight)
-{
-    Points p;
-    if (topLeft > 0)
-        p.insert(p.end(), {{a.x, a.y + topLeft}, {a.x + topLeft, a.y}});
-    else
-        p.push_back(a);
-    if (topRight > 0)
-        p.insert(p.end(), {{b.x - topRight, a.y}, {b.x, a.y + topRight}});
-    else
-        p.push_back({b.x, a.y});
-    if (bottomRight > 0)
-        p.insert(p.end(), {{b.x, b.y - bottomRight}, {b.x - bottomRight, b.y}});
-    else
-        p.push_back(b);
-    p.push_back({a.x, b.y});
-    return p;
 }
 // Twisted fuse cord. The strands cross the cord at 62 degrees and repeat every 14 pixels across the strand.
 inline void cord(ImVec2 a, ImVec2 b, bool burnt = false)
@@ -328,7 +294,7 @@ inline std::string counted(std::size_t n, const char *one, const char *many)
 {
     return grouped(n) + " " + (n == 1 ? one : many);
 }
-// List row of a side panel: strip, optional picture, label, dim text at the right. Selected rows turn bone.
+// List row of a side panel: strip, optional picture, label, dim text at the right. The selected row takes a tint of the accent.
 struct Row
 {
     std::string label, right;
@@ -337,28 +303,26 @@ struct Row
     int chevron = -1; // 0 closed, 1 open
     float height = 36;
 };
+inline const ImU32 kSelected = rgb(0xe0773c, 61);
 inline bool row(const char *id, ImVec2 a, float w, const Row &r)
 {
     const float s = sc();
     const ImVec2 b{a.x + w, a.y + r.height * s};
     const bool hit = area(id, a, b);
-    if (r.selected)
-        bone(plate_shape(a, b, 0), a, b);
-    else
-        fill(a, b, hovered() ? rgb(0x383c44) : kField);
+    fill(a, b, r.selected ? kSelected : hovered() ? rgb(0x383c44) : kField, 4 * s);
     fill(a, {a.x + 6 * s, b.y}, r.strip);
     float x = a.x + 16 * s;
     if (r.chevron >= 0)
     {
         ui::draw_icon(dl(), r.chevron ? kit::Icon::ChevronDown : kit::Icon::ChevronRight, {a.x + 26 * s, (a.y + b.y) * .5f},
-                      12 * s, r.selected ? kInk : kDim);
+                      12 * s, kDim);
         x = a.x + 44 * s;
     }
     const auto t = r.selected ? semi(18) : body(18), side = body(16);
     const float rightW = r.right.empty() ? 0 : std::min(width(side, r.right), w * .5f);
-    text_within(t, {x, a.y}, b.y - a.y, b.x - 18 * s - rightW, r.selected ? kInk : r.labelColor, r.label);
+    text_within(t, {x, a.y}, b.y - a.y, b.x - 18 * s - rightW, r.labelColor, r.label);
     if (rightW > 0)
-        text_within(side, {b.x - 10 * s - rightW, a.y}, b.y - a.y, b.x - 8 * s, r.selected ? kInkDim : r.rightColor, r.right);
+        text_within(side, {b.x - 10 * s - rightW, a.y}, b.y - a.y, b.x - 8 * s, r.rightColor, r.right);
     return hit;
 }
 // Vertical flow for side panels: every part takes the full width and moves the pen down.
@@ -421,7 +385,7 @@ struct Column
         p.y += (r.height + 4) * sc();
         return hit;
     }
-    // Slider row: label, track with a bone knob, value that can be dragged or typed.
+    // Slider row: label, track with a knob, value that can be dragged or typed.
     bool slider(const char *label, float *value, float low, float high, const char *shown = "%.3f", bool enabled = true)
     {
         const float s = sc(), h = 36 * s, box = 78 * s, name = std::min(150 * s, w * .36f);
@@ -440,7 +404,7 @@ struct Column
         const float x = a.x + (b.x - a.x) * std::clamp((*value - low) / (high - low), 0.f, 1.f);
         fill(a, b, rgb(0x17191d), 2 * s);
         fill(a, {x, b.y}, faded(kAccent, enabled), 2 * s);
-        fill({x - 5 * s, p.y + 7 * s}, {x + 5 * s, p.y + 29 * s}, faded(kBone, enabled), 2 * s);
+        dl()->AddCircleFilled({x, p.y + 18 * s}, 8 * s, faded(kText, enabled));
         {
             FieldStyle style(32, 16);
             ImGui::SetCursorScreenPos({p.x + w - box, p.y + 2 * s});

@@ -1,5 +1,5 @@
 {
-  "about": "Drag, wheel, right click, a menu, undo with keys and Save JSON, on the example effect",
+  "about": "Drag, wheel, right click, a menu, undo with keys and Save, on the example effect",
   "steps": [
     {"module": "ReIgnite"},
     {"click": {"tip": "Skip tutorial"}},
@@ -17,12 +17,13 @@
     {"wait": {"no_text": "Duplicate element"}, "timeout": 5},
     {"click": {"id": "kit.header_menu.Edit"}},
     {"click": "Duplicate element"},
-    {"wait": {"text": "Elements 3"}, "timeout": 5},
+    {"wait": {"widget": {"id": "reignite.outliner.element.tutorial_fountain_mist_copy"}}, "timeout": 5},
     {"keys": "Ctrl+Z"},
-    {"wait": {"text": "Elements 2"}, "timeout": 5},
+    {"wait": {"gone": {"id": "reignite.outliner.element.tutorial_fountain_mist_copy"}}, "timeout": 5},
     {"keys": "Ctrl+Y"},
-    {"wait": {"text": "Elements 3"}, "timeout": 5},
-    {"click": "Save JSON"},
+    {"wait": {"widget": {"id": "reignite.outliner.element.tutorial_fountain_mist_copy"}}, "timeout": 5},
+    {"click": {"id": "kit.header_menu.File"}},
+    {"click": {"label": "Save"}},
     {"wait": {"file": "${out}/effect.json", "contains": "tutorial_fountain_mist_copy"}},
     {"close": true}
   ]

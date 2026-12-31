@@ -50,7 +50,8 @@ Step field_step(Tutorial &t, const char *title, const char *body, const char *op
         .open("reignite.select_operator", op)
         .target(field)
         .focus("reignite.viewport")
-        .missing("The fields are in Properties on the right, on the Operator tab, after you select the operator.");
+        .missing("The settings of the operator are on the right after you select it. Open More settings if it is not in "
+                 "view.");
 }
 
 RSR_TUTORIAL_LESSON("reignite.practice", "Open the example effect")
@@ -92,67 +93,76 @@ RSR_TUTORIAL("reignite.basics", "reignite", "Meet ReIgnite",
         .request("reignite.load_example", FOUNTAIN);
 
     practice_step(t, "The preview",
-                  "The middle of the screen plays your effect. The number at the top right counts the particles "
+                  "The middle of the screen plays your effect. The bar at the bottom counts the particles "
                   "that are alive right now. The preview updates after every edit.")
         .target("reignite.viewport")
         .missing("The preview fills the middle of ReIgnite.");
 
-    practice_step(t, "Why it says Partial preview",
+    practice_step(t, "Preview notes",
                   "The example uses a made-up material name, so no loaded package has its picture. ReIgnite draws a "
-                  "soft glow instead and says Partial preview. The motion, size and timing you see still come from the "
-                  "effect.")
-        .target("reignite.viewport")
-        .missing("The preview fills the middle of ReIgnite.");
+                  "soft glow instead and counts that as a preview note in the bar at the bottom. The motion, size and "
+                  "timing you see still come from the effect.")
+        .target("reignite.status")
+        .focus("reignite.viewport")
+        .missing("The status bar is at the bottom of ReIgnite.");
 
     practice_step(t, "Elements",
-                  "Elements lists everything inside the effect. The first card starts the effect, and a fuse joins "
-                  "it to the elements it lights. An element is 1 layer of the effect. This fountain has 2: the "
-                  "water and the mist.")
+                  "Elements lists everything inside the effect in the order it starts, with the start time at the "
+                  "right. An element is 1 layer of the effect. This fountain has 2: the water and the mist.")
         .open("reignite.show", "outliner")
         .target("reignite.outliner")
-        .missing("Choose the Edit layout at the top to show Elements on the left.");
+        .missing("Choose Elements in the View menu to show the list on the left.");
 
     practice_step(t, "Select the mist",
-                  "Select an element to see and change its settings. The selected card is orange and counts its "
-                  "operators by group.")
+                  "Select an element to see and change its settings. The selected row is orange.")
         .open("reignite.show", "outliner")
         .target("reignite.outliner.element.tutorial_fountain_mist")
         .focus("reignite.properties")
-        .action("Click the card tutorial_fountain_mist.")
-        .missing("The card is in Elements on the left. Clear the Filter box if it is hidden.")
+        .action("Click the row tutorial_fountain_mist.")
+        .missing("The row is in Elements on the left.")
         .on_state("reignite.selected.second_element")
         .request("reignite.select_element", "tutorial_fountain_mist");
 
-    practice_step(t, "Properties",
-                  "Properties shows the settings of the selected item. The tabs at the top switch between "
-                  "Operator, Element, Effect and Issues.")
+    practice_step(t, "Settings",
+                  "The right side shows the settings of the selected item. For an element these are the ones you change "
+                  "most: how many particles, how they look and how they move.")
         .open("reignite.show", "element")
         .target("reignite.properties")
-        .missing("Choose the Edit layout at the top to show Properties on the right.");
+        .missing("Choose Settings in the View menu to show the right side.");
 
-    practice_step(t, "The Effect tab",
-                  "This tab describes the whole effect. Name is what the effect is called. Advanced holds the "
-                  "asset ID, the number the game uses to find it. To replace an effect of the game, keep that number.")
+    practice_step(t, "Find any setting",
+                  "The search looks through every setting of every operator in the effect. Click a result to go "
+                  "to it.")
         .open("reignite.show", "element")
-        .target("reignite.properties")
-        .action("Click the Effect tab at the top of Properties.")
-        .missing("Choose the Edit layout at the top to show Properties on the right.")
+        .target("reignite.search")
+        .missing("The search box is at the top of the right side.");
+
+    practice_step(t, "The effect itself",
+                  "The name at the top opens the settings of the whole effect. Name is what the effect is called. "
+                  "The asset ID is the number the game uses to find it. To replace an effect of the game, keep that "
+                  "number.")
+        .open("reignite.show", "element")
+        .target("reignite.effect_name")
+        .focus("reignite.properties")
+        .action("Click the name of the effect.")
+        .missing("The name is in the bar at the top of ReIgnite.")
         .on_state("reignite.tab.effect")
         .request("reignite.show", "effect");
 
-    practice_step(t, "The Stack",
-                  "The Stack shows the operators of the selected element, sorted by group. An operator is 1 rule "
-                  "for the particles, such as how long they live or how they fall.")
+    practice_step(t, "All operators",
+                  "An operator is 1 rule for the particles, such as how long they live or how they fall. This "
+                  "page lists every operator of the selected element, sorted by group. All operators, at the bottom of "
+                  "an element's settings, opens it.")
         .open("reignite.show", "stack")
-        .target("reignite.stack")
-        .missing("Choose the Edit or Stack layout at the top to show the Stack under the preview.");
+        .target("reignite.properties")
+        .missing("Choose Settings in the View menu to show the right side.");
 
     practice_step(t, "Play and pause",
-                  "The bar under the preview controls time, as in a video player.")
+                  "The row under the preview controls time, as in a video player.")
         .target("reignite.button.play")
         .focus("reignite.viewport")
         .action("Click the pause button.")
-        .missing("The large button is at the left end of the bar under the preview.")
+        .missing("The button is at the left end of the row under the preview.")
         .on_state("reignite.paused")
         .request("reignite.playback", "pause");
 
@@ -161,35 +171,36 @@ RSR_TUTORIAL("reignite.basics", "reignite", "Meet ReIgnite",
         .target("reignite.button.play")
         .focus("reignite.viewport")
         .action("Click the play button.")
-        .missing("The large button is at the left end of the bar under the preview.")
+        .missing("The button is at the left end of the row under the preview.")
         .on_state("reignite.playing")
         .request("reignite.playback", "play");
 
-    practice_step(t, "Layouts",
-                  "Edit shows every panel. Stack shows the operators of every element side by side. Preview leaves "
-                  "only the preview, which is good for judging the result.")
-        .target("reignite.layouts")
-        .action("Click Preview.")
-        .missing("Edit, Stack and Preview are in the bar at the top of ReIgnite.")
+    practice_step(t, "Only the preview",
+                  "The button at the right end of these tools hides everything but the preview, which is good for judging "
+                  "the result.")
+        .target("reignite.button.maximize")
+        .action("Click the button.")
+        .missing("The button is at the top right of the preview.")
         .on_state("reignite.layout.is_preview")
         .request("reignite.show", "layout_preview");
 
-    practice_step(t, "Back to editing", "Use the Edit layout for most work.")
-        .target("reignite.layouts")
-        .action("Click Edit.")
-        .missing("Edit, Stack and Preview are in the bar at the top of ReIgnite.")
+    practice_step(t, "Back to editing",
+                  "The same button shows the panels again. The View menu shows and hides each of them.")
+        .target("reignite.button.maximize")
+        .action("Click it again, or choose Layout Edit in the View menu.")
+        .missing("The button is at the top right of the preview.")
         .on_state("reignite.layout.is_edit")
         .request("reignite.show", "layout_edit");
 
     t.step("The status bar",
-           "This bar shows whether the effect is ready for the preview, and how many errors and warnings it has. The "
-           "right side shows how many packages are loaded.")
+           "This bar shows how many particles are alive, how many errors, warnings and preview notes there are, and what "
+           "ReIgnite did last. Click the notes to read them.")
         .target("reignite.status")
         .missing("The status bar is at the bottom of ReIgnite.");
 
     t.step("You know the screen",
-           "Choose items in Elements and the Stack, change them in Properties and check them in the preview. The next "
-           "tutorial builds an effect from nothing.");
+           "Choose an element on the left, change it on the right and check it in the preview. The next tutorial builds an "
+           "effect from nothing.");
 }
 
 // ============================================================================================= 2. build an effect
@@ -213,10 +224,10 @@ RSR_TUTORIAL("reignite.first_effect", "reignite", "Build your first effect",
         .request("reignite.start_empty");
 
     t.step("New effect",
-           "The start page has a card for a new effect, and the File menu has the same command. Nothing is written "
+           "The start page has a button for a new effect, and the File menu has the same command. Nothing is written "
            "to disk until you save.")
         .target("reignite.start.new")
-        .action("Click the New effect card.")
+        .action("Click New effect.")
         .missing("New effect is on the start page. You can also choose it in the File menu.")
         .on_state("reignite.dock.new_effect")
         .request("reignite.dock", "New EFCT");
@@ -242,20 +253,20 @@ RSR_TUTORIAL("reignite.first_effect", "reignite", "Build your first effect",
         .request("reignite.create_blank", "my_first_effect");
 
     practice_step(t, "Nothing to see yet",
-                  "The new effect has 1 empty element with no rules, so the preview stays empty. The Issues tab "
-                  "also tells you that nothing draws the particles.")
+                  "The new effect has 1 empty element with no rules, so the preview stays empty. The bar at the "
+                  "bottom also counts a warning, because nothing draws the particles.")
         .open("reignite.show", "outliner")
         .target("reignite.outliner")
         .focus("reignite.viewport")
-        .missing("Choose the Edit layout at the top to show Elements on the left.");
+        .missing("Choose Elements in the View menu to show the list on the left.");
 
     practice_step(t, "Open the list of operators",
-                  "Operators are the rules of an element. Add operator opens the list of them. Click one to select "
-                  "it, then use the Add button, or double-click it.")
+                  "Operators are the rules of an element. The plus beside a group opens the list of them. Click "
+                  "one to select it, then use the Add button, or double-click it.")
         .open("reignite.show", "stack")
-        .target("reignite.stack.add_operator")
-        .action("Click Add operator.")
-        .missing("Add operator is at the right end of the bar above the Stack.")
+        .target("reignite.list.add.Emitters")
+        .action("Click the plus beside Emitters.")
+        .missing("The plus is on the All operators page on the right. The Add menu has Operator too.")
         .on_state("reignite.dock.add_operator")
         .request("reignite.dock", "Add operator");
 
@@ -291,18 +302,19 @@ RSR_TUTORIAL("reignite.first_effect", "reignite", "Build your first effect",
         .request("reignite.add_operator", "Lifetime Random");
 
     field_step(t, "Longest life",
-               "lifetime_max is the longest lifetime in seconds. It starts at 0, which is too short to see once a rule "
+               "The second number of Lifetime is the longest one in seconds. It starts at 0, which is too short to see "
+               "once a rule "
                "removes old particles. Drag sideways to change a number, or double-click to type it.",
                "Lifetime Random", "reignite.field.lifetime_max")
-        .action("Set lifetime_max to 1.8.")
+        .action("Set the second number of Lifetime to 1.8.")
         .on_state("reignite.changed.lifetime_max")
         .request("reignite.set_field", "Lifetime Random/lifetime_max=1.8");
 
     field_step(t, "Shortest life",
-               "lifetime_min is the shortest lifetime. A gap between the 2 numbers looks natural, because the "
+               "The first number of Lifetime is the shortest one. A gap between the 2 numbers looks natural, because the "
                "particles do not all vanish together.",
                "Lifetime Random", "reignite.field.lifetime_min")
-        .action("Set lifetime_min to 1.2.")
+        .action("Set the first number of Lifetime to 1.2.")
         .on_state("reignite.changed.lifetime_min")
         .request("reignite.set_field", "Lifetime Random/lifetime_min=1.2");
 
@@ -327,10 +339,10 @@ RSR_TUTORIAL("reignite.first_effect", "reignite", "Build your first effect",
         .request("reignite.add_operator", "Radius Random");
 
     field_step(t, "Bigger drops",
-               "radius_max is the largest radius a particle can start with. A changed field turns gold, "
+               "The second number of Radius is the largest radius a particle can start with. A changed setting turns gold, "
                "so you can see at a glance what is no longer at its default.",
                "Radius Random", "reignite.field.radius_max")
-        .action("Set radius_max to 4.")
+        .action("Set the second number of Radius to 4.")
         .on_state("reignite.changed.radius_max")
         .request("reignite.set_field", "Radius Random/radius_max=4");
 
@@ -345,10 +357,11 @@ RSR_TUTORIAL("reignite.first_effect", "reignite", "Build your first effect",
         .request("reignite.add_operator", "Position Within Sphere Random");
 
     field_step(t, "A wider start",
-               "distance_max is how far from the middle a particle may appear. A small number keeps the source tight, "
+               "The second number of Start distance is how far from the middle a particle may appear. A small number "
+               "keeps the source tight, "
                "and a large one makes a cloud.",
                "Position Within Sphere Random", "reignite.field.distance_max")
-        .action("Set distance_max to 24.")
+        .action("Set the second number of Start distance to 24.")
         .on_state("reignite.changed.distance_max")
         .request("reignite.set_field", "Position Within Sphere Random/distance_max=24");
 
@@ -363,10 +376,10 @@ RSR_TUTORIAL("reignite.first_effect", "reignite", "Build your first effect",
         .request("reignite.add_operator", "Movement Basic");
 
     field_step(t, "Add gravity",
-               "gravity has 3 numbers: X and Y are sideways, and Z is up. A negative Z pulls particles down, and a "
+               "Gravity has 3 numbers: X and Y are sideways, and Z is up. A negative Z pulls particles down, and a "
                "positive Z makes them rise like smoke.",
                "Movement Basic", "reignite.field.gravity")
-        .action("Set the third number of gravity to -120.")
+        .action("Set the third number of Gravity to -120.")
         .on_state("reignite.changed.gravity")
         .request("reignite.set_field", "Movement Basic/gravity=0 0 -120");
 
@@ -420,17 +433,17 @@ RSR_TUTORIAL("reignite.elements", "reignite", "Elements and child links",
         .open("reignite.show", "outliner")
         .target("reignite.outliner.add")
         .action("Click the plus button above the list.")
-        .missing("The plus button is at the top right of Elements.")
+        .missing("The plus is at the top right of Elements.")
         .on_state("reignite.element_added")
         .request("reignite.edit", "add_element");
 
     practice_step(t, "Name the element",
                   "A clear name helps you find a layer later. Give every element its own name, because the effect "
                   "check warns about 2 with the same name.")
-        .open("reignite.show", "element")
+        .open("reignite.show", "element_settings")
         .target("reignite.element.Name")
         .action("Click in Name, type splash and press Enter.")
-        .missing("Name is at the top of the Element tab in Properties.")
+        .missing("Name is at the top of Element settings, a row in the settings of the element at the right.")
         .on_state("reignite.element_renamed")
         .request("reignite.set_element", "name=splash");
 
@@ -440,27 +453,28 @@ RSR_TUTORIAL("reignite.elements", "reignite", "Elements and child links",
         .open("reignite.show", "element")
         .target("reignite.element.Max particles")
         .action("Set Max particles to 100.")
-        .missing("Max particles is near the top of the Element tab in Properties.")
+        .missing("Max particles is under Amount, in the settings of the element at the right.")
         .on_state("reignite.max_particles_edited")
         .request("reignite.set_element", "max=100");
 
     practice_step(t, "Copy an element",
-                  "Copying is the fastest way to make a variation. Right-click any element card for its menu, or "
+                  "Copying is the fastest way to make a variation. Right-click any element for its menu, or "
                   "use the Edit menu at the top.")
         .open("reignite.select_element", "tutorial_fountain_mist")
         .target("reignite.outliner.element.tutorial_fountain_mist")
-        .action("Right-click the card and choose Duplicate element.")
-        .missing("The card is in Elements on the left.")
+        .action("Right-click the row and choose Duplicate element.")
+        .missing("The row is in Elements on the left.")
         .on_state("reignite.element_duplicated")
         .request("reignite.edit", "duplicate_element");
 
     practice_step(t, "Change the order",
-                  "Drag an element card onto another to move it, or use Move up and Move down in the right-click "
-                  "menu. Child links follow the element when it moves, so nothing breaks.")
+                  "The list follows the time each element starts. Elements that start together keep the order they are "
+                  "stored in: Move up and Move down in the right-click menu change it. Child links follow the element "
+                  "when it moves, so nothing breaks.")
         .open("reignite.show", "outliner")
         .target("reignite.outliner")
         .action("Right-click the copy and choose Move up.")
-        .missing("Elements is on the left in the Edit layout.")
+        .missing("Choose Elements in the View menu to show the list on the left.")
         .on_state("reignite.element_moved")
         .request("reignite.edit", "move_element_up");
 
@@ -469,7 +483,7 @@ RSR_TUTORIAL("reignite.elements", "reignite", "Elements and child links",
         .open("reignite.show", "outliner")
         .target("reignite.outliner")
         .action("Right-click the copy and choose Delete element.")
-        .missing("Elements is on the left in the Edit layout.")
+        .missing("Choose Elements in the View menu to show the list on the left.")
         .on_state("reignite.selection_deleted")
         .request("reignite.edit", "delete_selection");
 
@@ -478,18 +492,17 @@ RSR_TUTORIAL("reignite.elements", "reignite", "Elements and child links",
            "example, the water starts the mist half a second later.");
 
     practice_step(t, "Look at the links",
-                  "This list has every element that the water starts. The first box is the child. Lights after is "
-                  "the delay in seconds after the parent starts.")
+                  "Children lists every element that the water starts, with the delay in seconds after the parent starts.")
         .open("reignite.select_element", "tutorial_fountain")
         .target("reignite.child_links")
-        .missing("Child links is on the Element tab of Properties, under Max particles.");
+        .missing("Children is at the end of the settings of the element, at the right.");
 
     practice_step(t, "Add a child link",
                   "A new link points to the first element. You then choose the right target.")
         .open("reignite.select_element", "tutorial_fountain")
         .target("reignite.child_add")
         .action("Click Add child link.")
-        .missing("Add child link is under the list, on the Element tab of Properties.")
+        .missing("Add child link is under Children, at the end of the settings of the element.")
         .on_state("reignite.child_added")
         .request("reignite.edit", "add_child");
 
@@ -497,13 +510,13 @@ RSR_TUTORIAL("reignite.elements", "reignite", "Elements and child links",
                   "The new link points to the first element, which is this one. ReIgnite gives it a red edge, "
                   "because an element that starts itself would never end. The check lists it as an error.")
         .target("reignite.child_links")
-        .missing("Child links is on the Element tab of Properties.");
+        .missing("Children is at the end of the settings of the element, at the right.");
 
     practice_step(t, "Choose the target",
                   "Open the list and choose the element to start.")
         .target("reignite.child_links")
         .action("In the last link, open the list and pick splash or the mist.")
-        .missing("Child links is on the Element tab of Properties.")
+        .missing("Children is at the end of the settings of the element, at the right.")
         .on_state("reignite.child_target_set")
         .request("reignite.set_child", "target");
 
@@ -511,14 +524,14 @@ RSR_TUTORIAL("reignite.elements", "reignite", "Elements and child links",
                   "A short delay can make an effect feel natural, such as smoke that follows a flash.")
         .target("reignite.child_links")
         .action("Drag the number Lights after to about 0.3 s.")
-        .missing("Child links is on the Element tab of Properties.")
+        .missing("Children is at the end of the settings of the element, at the right.")
         .on_state("reignite.child_time_edited")
         .request("reignite.set_child", "time=0.3");
 
     practice_step(t, "Order and removal",
                   "The arrows change the order of the links, and the last button removes one.")
         .target("reignite.child_links")
-        .missing("Child links is on the Element tab of Properties.");
+        .missing("Children is at the end of the settings of the element, at the right.");
 
     t.step("Layers done",
            "You can now add, name, copy, order and connect elements. The next tutorial looks closely at operators.");
@@ -532,11 +545,11 @@ RSR_TUTORIAL("reignite.operators", "reignite", "Operators in detail",
     t.unsaved("reignite.unsaved");
 
     practice_step(t, "Rules in 6 groups",
-                  "Every operator belongs to 1 of 6 groups, which decides when the rule runs. The Stack gives each "
-                  "group its own colour and column.")
+                  "Every operator belongs to 1 of 6 groups, which decides when the rule runs. The All operators page has "
+                  "a heading for each group.")
         .open("reignite.show", "stack")
-        .target("reignite.stack")
-        .missing("Choose the Edit or Stack layout at the top to show the Stack under the preview.");
+        .target("reignite.properties")
+        .missing("Choose Settings in the View menu to show the right side.");
 
     t.step("Emitters and Initializers",
            "Emitters create particles. Initializers run once for each new particle and set how it starts: its place, "
@@ -549,85 +562,92 @@ RSR_TUTORIAL("reignite.operators", "reignite", "Operators in detail",
            "go, such as staying in a box or stopping at a wall. Both need Movement Basic to have an effect.");
 
     practice_step(t, "Select an operator",
-                  "Click an operator in the Stack to open its fields in Properties. A field is 1 setting of the "
-                  "operator.")
+                  "Click an operator to open its settings.")
         .open("reignite.show", "stack")
-        .target("reignite.stack.operator.emit_continuously")
+        .target("reignite.outliner.operator.emit_continuously")
         .focus("reignite.properties")
         .action("Click emit_continuously.")
-        .missing("The operator is under Emitters in the Stack.")
+        .missing("The operator is under Emitters on the All operators page.")
         .on_state("reignite.selected.emit_continuously")
         .request("reignite.select_operator", "emit_continuously");
 
-    field_step(t, "Change a field",
-               "emission_rate is how many particles appear each second. A higher number makes a thicker stream. Watch "
+    field_step(t, "Change a setting",
+               "Particles each second is how many particles appear. A higher number makes a thicker stream. Watch "
                "the particle count in the preview.",
                "emit_continuously", "reignite.field.emission_rate")
-        .action("Set emission_rate to 120.")
+        .action("Set Particles each second to 120.")
         .on_state("reignite.field_edited")
         .request("reignite.set_field", "emit_continuously/emission_rate=120");
 
-    field_step(t, "What does a field do?",
-               "Hover over a field name to see its full name and its default."
-               " Timing and strength, below the fields, sets when the operator works.",
+    field_step(t, "What does a setting do?",
+               "Hover over a value to see its real name in the format and its default. Timing and strength, below the "
+               "settings, sets when the operator works.",
                "emit_continuously", "reignite.field.emission_duration");
 
-    practice_step(t, "Reset a field",
-                  "A gold field means the value is not the default. The R button at its right end restores the "
-                  "default.")
+    practice_step(t, "Reset a setting",
+                  "A gold value is not the default. Right-click a value to put the default back, or to copy and "
+                  "paste it.")
         .open("reignite.select_operator", "emit_continuously")
-        .target("reignite.properties")
-        .action("Click R at the right end of emission_rate.")
-        .missing("The Operator tab is in Properties on the right.")
+        .target("reignite.field.emission_rate")
+        .action("Right-click Particles each second and choose Reset to default.")
+        .missing("Choose Settings in the View menu to show the right side.")
         .on_state("reignite.field_reset")
         .request("reignite.reset_field", "emit_continuously/emission_rate");
 
-    practice_step(t, "All the fields",
-                  "Properties shows every field of the operator. Scroll down to see the rest. Here they include the "
-                  "starting speed of the particles.")
+    practice_step(t, "All the settings",
+                  "The page starts with the settings you change most. More settings has the others, under their "
+                  "names in the format, so nothing is left out.")
         .open("reignite.select_operator", "Position Within Sphere Random")
         .target("reignite.properties")
-        .missing("The Operator tab is in Properties on the right.");
+        .missing("Choose Settings in the View menu to show the right side.");
 
-    practice_step(t, "About this operator",
-                  "At the bottom, About this operator explains what the rule does. The same text shows when you "
-                  "hover over an operator in the Stack.")
+    practice_step(t, "What an operator does",
+                  "The text at the top explains what the rule does. The same text shows when you hover over an operator "
+                  "in a list.")
         .open("reignite.select_operator", "Movement Basic")
         .target("reignite.properties")
-        .missing("The Operator tab is in Properties on the right.");
+        .missing("Choose Settings in the View menu to show the right side.");
 
-    practice_step(t, "Advanced",
-                  "Advanced, at the very bottom, holds detailed notes for experts. You do not need it to make effects. "
-                  "An operator marked unknown has settings RUT cannot show. RUT keeps it as it is when you save.")
+    practice_step(t, "Curves",
+                  "Graph Scalar and Graph Vector change a value over the life of a particle and show it as a curve. "
+                  "Click the line to add a point, and drag a point to move it. Drives, below the curve, says which value "
+                  "it changes, such as Opacity or Radius. This fountain has none, so there is nothing to click here.")
+        .open("reignite.show", "stack")
+        .target("reignite.properties")
+        .missing("Choose Settings in the View menu to show the right side.");
+
+    practice_step(t, "Unknown data",
+                  "Unknown data, at the very bottom, holds what RUT cannot name. You do not need it to make effects. RUT "
+                  "keeps it as it is when you save.")
         .open("reignite.select_operator", "render_animated_sprites")
         .target("reignite.properties")
-        .missing("The Operator tab is in Properties on the right.");
+        .missing("Choose Settings in the View menu to show the right side.");
 
     practice_step(t, "Copy an operator",
-                  "Right-click an operator in the Stack to open its menu.")
+                  "Right-click an operator on the All operators page to open its menu.")
         .open("reignite.select_operator", "Radius Random")
         .target("reignite.outliner.operator.Radius Random")
         .action("Right-click the operator and choose Duplicate.")
-        .missing("The operator is under Initializers in the Stack.")
+        .missing("The operator is under Initializers on the All operators page.")
         .on_state("reignite.operator_duplicated")
         .request("reignite.edit", "duplicate_operator");
 
     practice_step(t, "Order inside a group",
                   "The operators in a group are listed in order. Use Move up and Move down in the same menu, or "
                   "drag an operator onto another. You can also drag it to the same group of another element.")
-        .open("reignite.show", "outliner")
+        .open("reignite.show", "stack")
         .target("reignite.outliner.operator.Radius Random")
         .action("Right-click the selected copy and choose Move up.")
-        .missing("The operator is under Initializers in the Stack.")
+        .missing("The operator is under Initializers on the All operators page.")
         .on_state("reignite.operator_moved")
         .request("reignite.edit", "move_operator_up");
 
     practice_step(t, "Remove an operator",
                   "Delete in the same menu removes the rule. Undo brings it back.")
-        .open("reignite.show", "outliner")
+        .open("reignite.show", "stack")
         .target("reignite.outliner.operator.Radius Random")
         .action("Right-click the selected copy and choose Delete.")
-        .missing("The operator is under Initializers in the Stack.")
+        .missing("The operator is under Initializers on the All operators page.")
         .on_state("reignite.selection_deleted")
         .request("reignite.edit", "delete_selection");
 
@@ -638,15 +658,15 @@ RSR_TUTORIAL("reignite.operators", "reignite", "Operators in detail",
         .open("reignite.dock", "Add operator")
         .target("reignite.palette_list")
         .focus("reignite.palette_filter")
-        .missing("Click Add operator above the Stack to open the list on the right.");
+        .missing("Click the plus beside a group on the All operators page.");
 
     practice_step(t, "Operators the game does not have",
                   "An effect from another game can hold operators that this game does not know. They are red in "
-                  "the Stack, and Properties shows a warning. The saving tutorial shows how to find and remove "
+                  "All operators, and their settings show a warning. The saving tutorial shows how to find and remove "
                   "them.")
         .open("reignite.show", "stack")
-        .target("reignite.stack")
-        .missing("Choose the Edit or Stack layout at the top to show the Stack under the preview.");
+        .target("reignite.properties")
+        .missing("Choose Settings in the View menu to show the right side.");
 }
 
 // ==================================================================================== 5. materials and packages
@@ -660,12 +680,12 @@ RSR_TUTORIAL("reignite.materials", "reignite", "Materials and packages",
            "A texture is a picture. A material is an asset that says which textures to use and how to draw them, for "
            "example glowing or see-through. An element names 1 material, and all its particles use it.");
 
-    practice_step(t, "The Material field",
+    practice_step(t, "The material of an element",
                   "This is the name of the material, not a file on your disk. The material must exist in a package the "
                   "game loads. ReIgnite does not store pictures in the effect.")
         .open("reignite.select_element", "tutorial_fountain")
         .target("reignite.element.Material")
-        .missing("Material is near the top of the Element tab in Properties.");
+        .missing("Material is under Look, in the settings of the element at the right.");
 
     practice_step(t, "Change the material",
                   "The example name is made up, so any other made-up name shows the same soft placeholder. This step "
@@ -673,25 +693,26 @@ RSR_TUTORIAL("reignite.materials", "reignite", "Materials and packages",
         .open("reignite.select_element", "tutorial_fountain")
         .target("reignite.element.Material")
         .action("Type tutorial\\other_dot.vmt and press Enter.")
-        .missing("Material is near the top of the Element tab in Properties.")
+        .missing("Material is under Look, in the settings of the element at the right.")
         .on_state("reignite.material_edited")
         .request("reignite.set_element", "material=tutorial\\other_dot.vmt");
 
     practice_step(t, "When a material is missing",
-                  "The Issues tab says which material was not found in the loaded packages. The placeholder is "
+                  "The notes say which material was not found in the loaded packages. The placeholder is "
                   "only for the preview and is never saved.")
-        .target("reignite.properties")
-        .action("Click the Issues tab at the top of Properties.")
-        .missing("Choose the Edit layout at the top to show Properties on the right.")
+        .target("reignite.status")
+        .focus("reignite.properties")
+        .action("Click the preview notes in the bar at the bottom.")
+        .missing("The status bar is at the bottom of ReIgnite. The View menu has Notes and log too.")
         .on_state("reignite.tab.issues")
         .request("reignite.show", "issues");
 
     t.step("Loaded packages",
-           "To show real materials, ReIgnite needs the package that holds them. The package name or count at the "
-           "top opens the list of loaded packages.")
-        .target("reignite.packages")
-        .action("Click the package name or count.")
-        .missing("It is in the bar at the top, before Save JSON.")
+           "To show real materials, ReIgnite needs the package that holds them. Packages in the File "
+           "menu opens the list of loaded packages.")
+        .target("kit.header_menu.File")
+        .action("Choose Packages in the File menu.")
+        .missing("The File menu is at the top left of ReIgnite.")
         .on_state("reignite.dock.packages")
         .request("reignite.dock", "Packages");
 
@@ -717,7 +738,7 @@ RSR_TUTORIAL("reignite.materials", "reignite", "Materials and packages",
 
     t.step("Open an effect from a package",
            "In the File menu, Open from loaded packages lists every effect in the loaded packages. Search by name, "
-           "select one and click Open. Add to current document puts it beside the effect you have open. Open PCF of "
+           "select one and click Open. Add to this file puts it beside the effect you have open. Open PCF of "
            "TF|2 converts particle files of Titanfall 2 to a new RPAK and opens it.")
         .open("reignite.dock", "")
         .target("kit.header_menu.File")
@@ -740,34 +761,34 @@ RSR_TUTORIAL("reignite.preview", "reignite", "Judge it in the preview",
     practice_step(t, "Fly",
                   "Fly moves the camera freely, as in a game. Hold the look button shown in the status bar, then "
                   "use W, A, S and D to move and Q and E to go up and down.")
-        .target("reignite.camera")
-        .action("Click Fly.")
-        .missing("Fly is in the bar at the top left of the preview.")
+        .target("kit.header_menu.View")
+        .action("Choose Fly camera in the View menu.")
+        .missing("The View menu is at the top left of ReIgnite.")
         .on_state("reignite.camera.is_fly")
         .request("reignite.set_camera", "fly");
 
     practice_step(t, "Back to Orbit",
                   "Orbit suits most effects, because the effect stays in the middle.")
-        .target("reignite.camera")
-        .action("Click Orbit.")
-        .missing("Orbit is in the bar at the top left of the preview.")
+        .target("kit.header_menu.View")
+        .action("Choose Orbit camera in the View menu.")
+        .missing("The View menu is at the top left of ReIgnite.")
         .on_state("reignite.camera.is_orbit")
         .request("reignite.set_camera", "orbit");
 
     practice_step(t, "Tools on the preview",
-                  "This row opens Control points, Lighting, Environment, Bloom, Visualization and Weapon view. "
-                  "Fit, in the bar above, moves the camera so the whole effect is in view. Use it when you lose "
-                  "sight of the effect.")
+                  "Look has light, background, bloom and camera. Control points shows the points the effect follows. "
+                  "Weapon puts the effect on a weapon. Fit camera, in the View menu, moves the camera so the whole "
+                  "effect is in view.")
         .target("reignite.tools")
-        .missing("The row is at the bottom of the preview.");
+        .missing("The tools are at the top right of the preview.");
 
     practice_step(t, "Slow it down",
-                  "This number is the playback speed, and 1.00x is normal. A slow preview shows problems you would "
-                  "otherwise miss. Right-click the number to return to normal.")
-        .target("reignite.speed")
+                  "The number at the right end of the row under the preview is the speed, and 1x is normal. A slow "
+                  "preview shows problems you would otherwise miss.")
+        .target("reignite.button.speed")
         .focus("reignite.viewport")
-        .action("Drag it to about 0.25x.")
-        .missing("Speed is in the bar under the preview, after the time.")
+        .action("Click the speed and choose 0.25x.")
+        .missing("Speed is at the right end of the row under the preview.")
         .on_state("reignite.slow")
         .set_float("reignite.speed", 0.25f);
 
@@ -776,66 +797,73 @@ RSR_TUTORIAL("reignite.preview", "reignite", "Judge it in the preview",
                   "short effects such as an explosion.")
         .target("reignite.timeline")
         .action("Click Restart, the round arrow after Play.")
-        .missing("The bar is under the preview.")
+        .missing("The row is under the preview.")
         .on_state("reignite.restarted")
         .request("reignite.playback", "restart");
 
     practice_step(t, "Go to any moment",
-                  "Drag along the fuse to move through time. Pause first if you want to stay at 1 moment.")
+                  "Drag along the fuse to move through time. The marks on it show when each element starts. Pause first "
+                  "if you want to stay at 1 moment.")
         .target("reignite.scrubber")
-        .missing("The ruler and fuse are under the preview.");
+        .missing("The fuse is under the preview.");
 
     practice_step(t, "Particle seed",
                   "Effects use random numbers. The seed decides which ones the preview uses, so the same seed "
                   "looks the same each time. The game uses its own random numbers.")
-        .target("reignite.view_options")
-        .missing("Seed is in the bar under the preview, at the right.");
+        .open("reignite.dock", "Look")
+        .target("reignite.task")
+        .missing("Random seed opens with the speed, at the right end of the row under the preview. Look has it too, under "
+                 "Playback.");
 
-    practice_step(t, "Preview window",
-                  "An effect that never ends has no length of its own. Window sets how many seconds the preview "
+    practice_step(t, "Preview length",
+                  "An effect that never ends has no length of its own. Length sets how many seconds the preview "
                   "plays before it starts over.")
-        .target("reignite.view_options")
-        .missing("Window is in the bar under the preview, at the right.");
+        .open("reignite.dock", "Look")
+        .target("reignite.task")
+        .missing("Length opens with the speed, at the right end of the row under the preview. Look has it too, under "
+                 "Playback.");
 
     practice_step(t, "Lighting",
-                  "These settings change the light in the preview scene. Ambient light comes from everywhere, Key "
+                  "Look changes the light in the preview scene. Ambient light comes from everywhere, Key "
                   "light is the main light with a direction, and Fill light softens the shadows. Try the sliders.")
-        .open("reignite.dock", "Lighting")
+        .open("reignite.dock", "Look")
         .target("reignite.task")
         .focus("reignite.viewport")
-        .missing("Click Lighting at the bottom of the preview.");
+        .missing("Click Look at the top right of the preview.");
 
     practice_step(t, "Environment",
                   "Reflections need surroundings. A cubemap is a picture of the surroundings in every direction. "
                   "ReIgnite makes a simple studio cubemap, and uses a real one when a loaded package has it.")
-        .open("reignite.dock", "Environment")
+        .open("reignite.dock", "Look")
         .target("reignite.task")
         .focus("reignite.viewport")
-        .missing("Click Environment at the bottom of the preview.");
+        .missing("Click Look at the top right of the preview.");
 
     practice_step(t, "Bloom and exposure",
                   "Bloom is the glow around bright parts. Bloom threshold sets how bright a part must be to glow, "
                   "Bloom strength how much it glows and Bloom radius how far. Exposure is the brightness of the "
                   "whole view.")
-        .open("reignite.dock", "Bloom and exposure")
+        .open("reignite.dock", "Look")
         .target("reignite.task")
         .focus("reignite.viewport")
-        .missing("Click Bloom at the bottom of the preview.");
+        .missing("Click Look at the top right of the preview.");
 
-    practice_step(t, "Visualization",
-                  "These sliders change the size, brightness and tint of the particles in the preview only. Set "
+    practice_step(t, "Particles in the preview",
+                  "Particles, further down in Look, changes the size, brightness and tint of the particles in the preview "
+                  "only. Set "
                   "them back to normal before you judge an effect, or it will look different in the game.")
-        .open("reignite.dock", "Visualization")
+        .open("reignite.dock", "Look")
         .target("reignite.task")
         .focus("reignite.viewport")
-        .missing("Click Visualization at the bottom of the preview.");
+        .missing("Click Look at the top right of the preview.");
 
     practice_step(t, "Control points",
                   "A control point is a position the game gives to the effect, such as the end of a gun barrel. "
-                  "This panel lists the operators that use one and how. Click an operator to edit it.")
+                  "Drag a point in the preview to move it. The panel lists the operators that use each point. Click one "
+                  "to edit it.")
         .open("reignite.dock", "Control points")
         .target("reignite.task")
-        .missing("Click Control points at the bottom of the preview.");
+        .missing("Click Control points at the top right of the preview.");
 
     practice_step(t, "Only a preview",
                   "Nothing you set here is written into the effect. Always make the final test in the game, because "
@@ -847,7 +875,7 @@ RSR_TUTORIAL("reignite.preview", "reignite", "Judge it in the preview",
 
 // ============================================================================================= 7. check and save
 RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
-             "Find mistakes with Issues, save your work and put an effect into a copy of a package.")
+             "Find mistakes with the notes, save your work and put an effect into a copy of a package.")
 {
     t.examples("reignite");
     t.unsaved("reignite.unsaved");
@@ -862,12 +890,12 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
         .on_state("reignite.example_loaded")
         .request("reignite.load_example", NEEDS_FIXING);
 
-    practice_step(t, "The Issues list",
+    practice_step(t, "The list of problems",
                   "Errors are red and must be fixed. Warnings are yellow and mean something may not work as you "
                   "expect. Notes are grey.")
         .open("reignite.show", "issues")
         .target("reignite.properties")
-        .missing("Click Issues in the status bar at the bottom.");
+        .missing("Click the notes in the bar at the bottom, or choose Notes and log in the View menu.");
 
     practice_step(t, "Jump to a problem",
                   "Click a line to select the part it describes. The error here says that Max particles is 0, so the "
@@ -875,7 +903,7 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
         .open("reignite.show", "issues")
         .target("reignite.properties")
         .action("Click the red line in the list.")
-        .missing("Click Issues in the status bar at the bottom.")
+        .missing("Click the notes in the bar at the bottom, or choose Notes and log in the View menu.")
         .on_state("reignite.selected.second_element")
         .request("reignite.edit", "select_first_error");
 
@@ -883,25 +911,25 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
         .open("reignite.show", "element")
         .target("reignite.element.Max particles")
         .action("Set Max particles to 64.")
-        .missing("Max particles is near the top of the Element tab in Properties.")
+        .missing("Max particles is under Amount, in the settings of the element at the right.")
         .on_state("reignite.no_errors")
         .request("reignite.set_element", "max=64");
 
     practice_step(t, "Fix the double name", "Both elements have the same name, so you cannot tell them apart.")
-        .open("reignite.show", "element")
+        .open("reignite.show", "element_settings")
         .target("reignite.element.Name")
         .action("Click in Name, type mist and press Enter.")
-        .missing("Name is at the top of the Element tab in Properties.")
+        .missing("Name is at the top of Element settings, a row in the settings of the element at the right.")
         .on_state("reignite.element_renamed")
         .request("reignite.set_element", "name=mist");
 
     practice_step(t, "Remove what the game skips",
-                  "Movement Basic was placed in Forces, where the game has no such rule. It is red in the Stack. "
+                  "Movement Basic was placed in Forces, where the game has no such rule. It is red in All operators. "
                   "The game would skip it, so remove it.")
         .open("reignite.select_dropped")
-        .target("reignite.stack")
-        .action("Right-click the red operator and choose Delete.")
-        .missing("The Stack is under the preview.")
+        .target("reignite.properties")
+        .action("Click All operators, right-click the red operator and choose Delete.")
+        .missing("Choose Settings in the View menu to show the right side.")
         .on_state("reignite.no_warnings")
         .request("reignite.edit", "delete_dropped");
 
@@ -909,16 +937,16 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
                   "The Log keeps the messages of this session, such as what was saved and what failed. Look here when "
                   "something does not work.")
         .open("reignite.show", "log")
-        .target("reignite.stack")
-        .missing("Log is a tab of the panel under the preview.");
+        .target("reignite.properties")
+        .missing("Choose Notes and log in the View menu. The log is at the end of that page.");
 
     practice_step(t, "Save as JSON",
                   "JSON is your working copy. It keeps everything and is easy to back up. This example is saved over "
                   "its own file in the tutorial folder, not over your files. For a new effect, ReIgnite asks for a "
                   "file name.")
-        .target("reignite.button.save-json")
-        .action("Click Save JSON.")
-        .missing("Save JSON is at the top right of ReIgnite.")
+        .target("kit.header_menu.File")
+        .action("Choose Save in the File menu.")
+        .missing("The File menu is at the top left of ReIgnite.")
         .on_state("reignite.json_saved");
 
     t.step("Now the package",
@@ -961,10 +989,10 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
         .missing("Click Save into RPak at the top right to open the panel.");
 
     practice_step(t, "Effects that are new",
-                  "With this on, an effect the package does not have is added. With it off, only effects that "
+                  "Options can add effects the package does not have yet. With that off, only effects that "
                   "are already there are replaced.")
         .open("reignite.open_patch", FOUNTAIN_RPAK)
-        .target("reignite.patch.add_missing")
+        .target("reignite.patch.options")
         .missing("Click Save into RPak at the top right to open the panel.");
 
     practice_step(t, "Write the copy",
@@ -972,7 +1000,7 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
                   "writes the new package there and changes nothing else.")
         .open("reignite.open_patch", FOUNTAIN_RPAK)
         .target("reignite.patch.save")
-        .action("Click Save copy..., paste the path below and save.")
+        .action("Click Save, paste the path below and save.")
         .missing("Click Save into RPak at the top right to open the panel.")
         .path("reignite/my_fountain_copy.rpak")
         .on_state("reignite.package_saved");
@@ -990,7 +1018,7 @@ RSR_TUTORIAL("reignite.save", "reignite", "Check and save",
         .missing("The button is in the report, which appears after a package is written.");
 
     t.step("Where to go next",
-           "Work in JSON, check Issues, save into a copy, then test in the game. ReDeploy shows the mods that are "
+           "Work in JSON, check the notes, save into a copy, then test in the game. ReDeploy shows the mods that are "
            "installed in the game.")
         .open("reignite.dock", "");
 }

@@ -4,7 +4,7 @@
     {"module": "ReIgnite"},
     {"click": {"tip": "Skip tutorial"}},
     {"drop": {"files": ["${script}/stage.json", "${script}/settings.json"]}},
-    {"wait": {"text": "Error: ReIgnite opens RPaks, or 1 effect JSON at a time. Nothing was opened."}, "timeout": 5},
+    {"wait": {"text": "ReIgnite opens RPaks, or 1 effect JSON at a time. Nothing was opened."}, "timeout": 5},
     {"close": true}
   ]
 }

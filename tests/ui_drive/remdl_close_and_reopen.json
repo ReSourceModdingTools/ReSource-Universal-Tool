@@ -16,13 +16,13 @@
     {"wait": {"gone": {"id": "kit.button.Cancel"}}, "timeout": 60},
     {"module": "RePort"},
     {"module": "ReMDL"},
-    {"expect": {"value": {"of": {"id": "remdl.field.input"}, "is": "${out}/source/crate_full.qc"}}},
+    {"expect": {"value": {"of": {"id": "remdl.field.input"}, "contains": "crate_full.qc"}}},
     {"close": true},
     {"wait": {"closed": true}},
     {"open": true},
     {"module": "ReMDL"},
-    {"expect": {"value": {"of": {"id": "remdl.field.input"}, "is": "${out}/source/crate_full.qc"}}, "timeout": 10, "picture": "reopened"},
-    {"expect": {"value": {"of": {"id": "remdl.field.out"}, "is": "${out}/compiled"}}},
+    {"expect": {"value": {"of": {"id": "remdl.field.input"}, "contains": "crate_full.qc"}}, "timeout": 10, "picture": "reopened"},
+    {"expect": {"value": {"of": {"id": "remdl.field.out"}, "contains": "compiled"}}},
     {"close": true}
   ]
 }

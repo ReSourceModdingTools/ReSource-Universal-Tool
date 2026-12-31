@@ -1670,7 +1670,7 @@ bool id_combo(Ui &u, const char *id, std::string &value, std::initializer_list<c
 {
     bool changed = false;
     const std::string shown = value.empty() && none ? none : id_name(u, value);
-    const bool open = ImGui::BeginCombo(id, shown.c_str());
+    const bool open = bench::begin_combo(id, shown.c_str());
     tips::show(tips::Id::RefPick);
     if (open)
     {
@@ -1936,7 +1936,7 @@ bool settings_combo(Ui &u, const char *id, std::string &value, const std::string
     bool changed = false;
     auto *ns = member(u.inspect, "npc_settings");
     auto *list = ns ? member(*ns, "settings") : nullptr;
-    const bool open = ImGui::BeginCombo(id, value.empty() ? "" : display_name(u, value).c_str(), ImGuiComboFlags_HeightLarge);
+    const bool open = bench::begin_combo(id, value.empty() ? "" : display_name(u, value).c_str(), ImGuiComboFlags_HeightLarge);
     tips::show(tips::Id::CharacterSettings);
     if (open)
     {
@@ -1973,7 +1973,7 @@ bool class_combo(Ui &u, const char *id, std::string &value)
 {
     bool changed = false;
     const bool open =
-        ImGui::BeginCombo(id, value.empty() ? "Pick a kind" : class_label(u, value).c_str(), ImGuiComboFlags_HeightLarge);
+        bench::begin_combo(id, value.empty() ? "Pick a kind" : class_label(u, value).c_str(), ImGuiComboFlags_HeightLarge);
     tips::show(value.empty() ? std::string(tips::entry(tips::Id::EntityType).text)
                              : tips::named(tips::Id::EntityType, value));
     if (open)
@@ -2268,7 +2268,7 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
                 v.SetString(value, a);
                 touched(u);
             };
-            const bool open = ImGui::BeginCombo("##e", title(cur).c_str());
+            const bool open = bench::begin_combo("##e", title(cur).c_str());
             if (const V *o = choice(cur))
                 tips::setting(*o);
             else
@@ -2439,7 +2439,7 @@ void schema_fields(Ui &u, V &obj, const V &sch, const std::string &pointer, cons
     {
         ImGui::PushID(pointer.c_str());
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        const bool more = ImGui::BeginCombo("##addfield", "More settings");
+        const bool more = bench::begin_combo("##addfield", "More settings");
         tips::show(tips::Id::InsMoreSettings);
         if (!more)
             RSR_TUT_TARGET("redirect.props.more");
@@ -3158,7 +3158,7 @@ Custom actor_fields(Ui &u)
         {
             ui::prop_label("Attached to");
             const auto current = text_of(member(obj, "parent"));
-            const bool open = ImGui::BeginCombo("##parent", current.empty() ? "None" : id_name(u, current).c_str());
+            const bool open = bench::begin_combo("##parent", current.empty() ? "None" : id_name(u, current).c_str());
             tips::show(tips::Id::Parent);
             if (open)
             {
@@ -3198,7 +3198,7 @@ Custom actor_fields(Ui &u)
                 return true;
             ui::prop_label("Attach point");
             const auto current = text_of(member(obj, "attachment"));
-            const bool open = ImGui::BeginCombo("##attachment", current.empty() ? "Center" : current.c_str(),
+            const bool open = bench::begin_combo("##attachment", current.empty() ? "Center" : current.c_str(),
                                                 ImGuiComboFlags_HeightLarge);
             tips::show(tips::Id::Attachment);
             if (open)
@@ -3279,7 +3279,7 @@ void clip_fields(Ui &u, V &clip, const ClipType &type, const std::string &pointe
     std::optional<std::string> moveTo;
     ui::prop_label("Actor");
     ImGui::SetNextItemWidth(-FLT_MIN);
-    const bool open = ImGui::BeginCombo("##clip-actor", actor.empty() ? world.c_str() : id_name(u, actor).c_str());
+    const bool open = bench::begin_combo("##clip-actor", actor.empty() ? world.c_str() : id_name(u, actor).c_str());
     tips::show(tips::Id::PanelActor);
     if (open)
     {
@@ -3487,7 +3487,7 @@ void inspector_body(Ui &u, V *obj, const ClipType *type, const std::vector<Probl
             board(*it, {}, true);
         if (auto *c = member(*obj, "clips"); is_array(c))
             ImGui::TextDisabled("%s", (std::to_string(c->Size()) + (c->Size() == 1 ? " clip" : " clips")).c_str());
-        if (ImGui::BeginCombo("##addclip", "Add a clip at the playhead", ImGuiComboFlags_HeightLarge))
+        if (bench::begin_combo("##addclip", "Add a clip at the playhead", ImGuiComboFlags_HeightLarge))
         {
             clip_menu_items(u, u.sel.a, u.time);
             ImGui::EndCombo();
@@ -3508,7 +3508,7 @@ void inspector_body(Ui &u, V *obj, const ClipType *type, const std::vector<Probl
             if (!std::strcmp(key, "type"))
             {
                 ui::prop_label("Does");
-                const bool openType = ImGui::BeginCombo("##type", type ? type->label.c_str() : typeName.c_str(),
+                const bool openType = bench::begin_combo("##type", type ? type->label.c_str() : typeName.c_str(),
                                                         ImGuiComboFlags_HeightLarge);
                 tips::show(tips::Id::InsClipType);
                 if (openType)
@@ -3866,12 +3866,18 @@ void timeline(Ui &u, const std::vector<Problem> &list)
         char now[32], total[48];
         std::snprintf(now, sizeof now, "%.2f", u.time);
         std::snprintf(total, sizeof total, "/ %.2f s", duration(u));
-        const float nowW = bench::width(clock, std::string(now)), timeW = nowW + 6 * s + bench::width(unit, std::string(total));
+        /* the row at the right at its narrowest; the length goes when it would lie under it */
+        const float signs = 16 * s + bench::button_width("+") + bench::button_width("-") + bench::button_width("Undo") + 2 * gap;
+        const float nowW = bench::width(clock, std::string(now)), totalW = 6 * s + bench::width(unit, std::string(total));
+        const bool showTotal = x + nowW + totalW + gap + signs <= pageEnd.x;
+        const float timeW = nowW + (showTotal ? totalW : 0);
         ImGui::SetCursorScreenPos({x, y});
         ImGui::Dummy({timeW, h});
-        tips::show(tips::named(tips::Id::TlTime, "Frame " + std::to_string(int(std::lround(u.time * fps(u))))));
+        tips::show(tips::named(tips::Id::TlTime, "Frame " + std::to_string(int(std::lround(u.time * fps(u)))) +
+                                                      (showTotal ? std::string() : ", " + std::string(now) + " " + total)));
         bench::text(clock, {x, y}, h, bench::strong(), now);
-        bench::text(unit, {x + nowW + 6 * s, y + 2 * s}, h, t.dim, total);
+        if (showTotal)
+            bench::text(unit, {x + nowW + 6 * s, y + 2 * s}, h, t.dim, total);
         const float used = x + timeW + gap;
         const double wheel = rsr::runtime_setting("sequenceTimelineWheelZoom", 1.15), press = wheel * wheel * wheel;
         x = pageEnd.x - 16 * s - bench::button_width("Zoom in");
@@ -6132,10 +6138,15 @@ void viewport(Ui &u, State &s)
                                 "view to place it. Then give it clips on the timeline below.";
             const float wrap = std::min(size.x - 2 * m.space_xl, m.label_w * 6);
             const ImVec2 ts = font->CalcTextSizeA(m.type_body, FLT_MAX, wrap, first);
-            const ImVec2 at{mn.x + (size.x - ts.x) * .5f, mn.y + (size.y - ts.y) * .5f};
-            d->AddRectFilled({at.x - m.space_m, at.y - m.space_m}, {at.x + ts.x + m.space_m, at.y + ts.y + m.space_m},
-                             ui::with_alpha(t.panel, .9f), m.radius_s);
-            d->AddText(font, m.type_body, at, t.text, first, nullptr, wrap);
+            /* In the middle, below the buttons and notes; a view too low for it leaves it to the empty timeline's text. */
+            const ImVec2 at{mn.x + (size.x - ts.x) * .5f, std::max(mn.y + (size.y - ts.y) * .5f, oy + m.space_m)};
+            if (at.y + ts.y + m.space_m <= mx.y)
+            {
+                d->AddRectFilled({at.x - m.space_m, at.y - m.space_m},
+                                 {at.x + ts.x + m.space_m, at.y + ts.y + m.space_m}, ui::with_alpha(t.panel, .9f),
+                                 m.radius_s);
+                d->AddText(font, m.type_body, at, t.text, first, nullptr, wrap);
+            }
         }
     }
     /* The clips running now, stacked in the bottom left corner. */

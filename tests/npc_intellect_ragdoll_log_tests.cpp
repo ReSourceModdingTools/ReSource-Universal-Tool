@@ -82,6 +82,37 @@ void angles()
     check(good, "ragdoll log: a hinge gives its angle over the whole circle");
 }
 
+// The game keeps the rest of a ball joint as x, y, z, w and that of a hinge as w, x, y, z. Read in the wrong order a
+// body in its rest pose would seem bent.
+void order_of_the_rest()
+{
+    const Turn rest = joint_of(JointKind::ball, {}).rest;
+    const Turn ball = turn_of({rest.x, rest.y, rest.z, rest.w}, 3), hinge = turn_of({rest.w, rest.x, rest.y, rest.z}, 0);
+    for (const Turn& read : {ball, hinge})
+        check(read.w == rest.w && read.x == rest.x && read.y == rest.y && read.z == rest.z,
+              "ragdoll log: both orders of the rest give the same turn");
+    RagdollJoint joint = joint_of(JointKind::ball, {limits(kX, -10, 10), limits(kY, -10, 10), limits(kZ, -10, 10)});
+    joint.rest = ball;
+    for (const double angle : joint_angles(joint, kReference, kMoved))
+        check(near_to(angle, 0), "ragdoll log: a ball joint in its rest pose is not bent");
+
+    std::string source;
+    rapidjson::Document bindings;
+    std::string error;
+    check(read_file(npci_tests::profile_folder() / "bindings.json", source) &&
+              parse_json(source, bindings, error),
+          "ragdoll log: the shipped bindings load");
+    int builds = 0;
+    for (const auto& build : bindings["builds"].GetArray())
+        if (build.HasMember("values") && build["values"].HasMember("physics_joint_type"))
+        {
+            ++builds;
+            const auto& w = build["values"]["physics_rest_w"];
+            check(w["motor"].GetInt() == 3 && w["hinge"].GetInt() == 0, "ragdoll log: the bindings tell both orders");
+        }
+    check(builds > 0, "ragdoll log: a build has joints");
+}
+
 void limits_and_gaps()
 {
     check(past_limit(rad(9), rad(-10), rad(10)) == 0 && near_to(past_limit(rad(25), rad(-10), rad(10)), rad(15)) &&
@@ -189,6 +220,7 @@ void shipped()
 
 const npci_tests::Suite kSuite("ragdoll log", [] {
     angles();
+    order_of_the_rest();
     limits_and_gaps();
     rows();
     shipped();

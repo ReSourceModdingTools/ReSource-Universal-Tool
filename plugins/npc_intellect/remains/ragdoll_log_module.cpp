@@ -5,6 +5,7 @@
 #include "ragdoll_log_core.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <ctime>
@@ -96,7 +97,8 @@ class RagdollLogModule final : public Module
                 lacks(name);
         for (const auto& [name, out] :
              {std::pair{"physics_joint_type.ball", &at_.ball}, {"physics_joint_type.hinge", &at_.hinge_type},
-              {"physics_joint_type.motor", &at_.motor_type}, {"physics_body_flag.asleep", &at_.asleep}})
+              {"physics_joint_type.motor", &at_.motor_type}, {"physics_body_flag.asleep", &at_.asleep},
+              {"physics_rest_w.motor", &at_.motor.rest_w}, {"physics_rest_w.hinge", &at_.hinge.rest_w}})
             if (!build.value(name, *out))
                 lacks(name);
         if (!missing.empty())
@@ -163,6 +165,7 @@ class RagdollLogModule final : public Module
     struct JointPlaces
     {
         std::uint32_t axes = 0, stops = 0, rest = 0;
+        std::int64_t rest_w = 0; // the 2 kinds of joint do not keep the numbers of `rest` in the same order
     };
     struct Places
     {
@@ -299,7 +302,8 @@ class RagdollLogModule final : public Module
             part.joint.kind = held.kind;
             if (!held.limiter)
                 continue;
-            part.joint.rest = read<Turn>(held.limiter, held.places->rest);
+            part.joint.rest = turn_of(read<std::array<float, 4>>(held.limiter, held.places->rest),
+                                      static_cast<std::size_t>(held.places->rest_w));
             for (int a = 0; a < held.axes; ++a)
             {
                 const std::size_t stop = held.places->stops + std::size_t(a) * at_.stop_size;

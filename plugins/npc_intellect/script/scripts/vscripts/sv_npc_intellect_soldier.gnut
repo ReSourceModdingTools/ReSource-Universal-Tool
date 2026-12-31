@@ -105,7 +105,7 @@ bool function NpcIntellect_WatchHits( entity npc, string eventKind )
         {
             string facts = NpcIntellect_NumberFact( "group", float( DamageInfo_GetHitGroup( damageInfo ) ) )
             facts += NpcIntellect_NumberFact( "damage", DamageInfo_GetDamage( damageInfo ) )
-            facts += NpcIntellect_NumberFact( "kind", float( DamageInfo_GetCustomDamageType( damageInfo ) ) )
+            facts += NpcIntellect_WholeFact( "kind", DamageInfo_GetCustomDamageType( damageInfo ) )
             NpcIntellect_Tell( eventKind, victim, DamageInfo_GetAttacker( damageInfo ), facts )
         }
     )

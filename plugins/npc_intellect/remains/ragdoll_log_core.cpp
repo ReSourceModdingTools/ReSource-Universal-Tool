@@ -124,6 +124,11 @@ bool read_ragdoll_log_settings(std::string_view text_in, RagdollLogSettings& out
     return good;
 }
 
+Turn turn_of(const std::array<float, 4>& numbers, std::size_t w_at)
+{
+    return {numbers[w_at % 4], numbers[w_at == 0 ? 1 : 0], numbers[w_at <= 1 ? 2 : 1], numbers[w_at <= 2 ? 3 : 2]};
+}
+
 Turn operator*(const Turn& a, const Turn& b)
 {
     return {a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,

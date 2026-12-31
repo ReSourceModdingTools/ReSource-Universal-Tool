@@ -14,7 +14,6 @@ A file beside the source model (`<model>.skins`) holds its skins from the moment
 import json
 import os
 from pathlib import Path
-import re
 import struct
 import tempfile
 
@@ -32,8 +31,9 @@ def _canonical(name):
 
 def newest(packages):
     """The package that the game reads the list from: the last patch wins."""
-    patch = re.compile(r'\((\d+)\)$')
-    return max(packages, key=lambda p: (int(m[1]) if (m := patch.search(Path(p).stem)) else 0, str(p).casefold()))
+    from port_packages import package_revision
+
+    return max(packages, key=lambda p: (package_revision(p)[1], str(p).casefold()))
 
 
 def registry(document):

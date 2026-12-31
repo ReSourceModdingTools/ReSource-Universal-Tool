@@ -10,6 +10,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'app/scripts'), str(ROOT / 'modules/RePort/porting')]
 import port_resolution  # noqa: E402
+import research_adapter  # noqa: E402
 from porting_core import vmt_texture_route  # noqa: E402
 
 PAINT, WALL = 'model: missing material unit/paint', 'a.vmt: missing texture unit/wall'
@@ -80,6 +81,17 @@ class Packaged(unittest.TestCase):
     def test_an_unclear_material_stays_missing(self):
         twice = [('matl', 'material/unit/paint_sknp.rpak', guid) for guid in ('0x12', '0x13')]
         self.assertEqual(self.marked('some.rpak', rpak=twice), self.row())
+
+
+class Providers(unittest.TestCase):
+    """An asset comes from the newest patch that has it, and 2 packages of other names are 2 sources."""
+
+    def test_the_newest_patch_that_has_the_asset(self):
+        inputs = [Path('p') / n for n in ('a.rpak', 'a(02).rpak', 'a(11).rpak', 'b.rpak')]
+        held = (('a.rpak', '0x1'), ('a.rpak', '0x2'), ('a(02).rpak', '0x1'), ('a(11).rpak', '0x3'), ('b.rpak', '0x3'))
+        found, _ = research_adapter._providers([{'guid': guid, 'file_name': name} for name, guid in held], inputs)
+        names = {guid: [row['file_name'] for row in rows] for guid, rows in found.items()}
+        self.assertEqual({1: ['a(02).rpak'], 2: ['a.rpak'], 3: ['a(11).rpak', 'b.rpak']}, names)
 
 
 if __name__ == '__main__':

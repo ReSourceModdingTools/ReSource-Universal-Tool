@@ -57,6 +57,23 @@ def _inventory(host, inputs, work, emit, cancel):
     return _json(path, 'resource-explorer-inventory-v1')['assets']
 
 
+def _providers(rows, inputs):
+    """(GUID: its rows, 1 for each package name, from the newest patch that has it; file name: the inputs called so)."""
+    named, best = {}, {}
+    for path in inputs:
+        named.setdefault(Path(path).name.casefold(), []).append(path)
+    for row in rows:
+        if not row.get('guid') or not (guid := int(row['guid'], 16)):
+            continue
+        package = row.get('package') or row['file_name']
+        holders = named.get(Path(package).name.casefold(), ())
+        family, revision = packages.package_revision(holders[0] if len(holders) == 1 else package)
+        known = best.setdefault(guid, {}).get(family)
+        if known is None or revision > known[0]:
+            best[guid][family] = (revision, row)
+    return {guid: [row for _, row in found.values()] for guid, found in best.items()}, named
+
+
 def _guid(value):
     if isinstance(value, bool):
         raise ValueError('Invalid selected asset GUID.')
@@ -212,22 +229,20 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise ValueError('ReSearch extraction requires a fresh empty output directory.')
     # One inventory load and one export load for the whole dependency closure.
-    # Bound CreateProcess arguments explicitly instead of silently truncating.
-    args = [str(host), 'export', *map(str, inputs), '--with-dependencies']
-    for value in values:
-        args.extend(['--guid', f'0x{value:016x}'])
     with packages._short_workspace() as work:
         rows = inventory
         if not rows or any('dependencies' not in row for row in rows):
             rows = _inventory(host, inputs, work, emit, cancel)
-        numbers = [_guid(int(r['guid'], 16)) if r.get('guid') else None for r in rows]
-        seen = collections.Counter(number for number in numbers if number)
-        if any(seen[g] != 1 for g in values):
-            raise ValueError('A requested GUID is absent or ambiguous in the supplied packages.')
-        lookup = {}
-        for number, row in zip(numbers, rows):
-            if number:
-                lookup.setdefault(number, row)
+        providers, named = _providers(rows, inputs)
+        for value in values:
+            if len(found := providers.get(value, ())) != 1:
+                holders = ', '.join(Path(row.get('package') or row['file_name']).name for row in found)
+                raise ValueError(
+                    f'The asset 0x{value:016x} is in more than 1 source package: {holders}. Keep the one to take it from.'
+                    if found
+                    else f'The asset 0x{value:016x} is in none of the source packages.'
+                )
+        lookup = {number: found[0] for number, found in providers.items()}
         if graph is not None:
             graph.update(lookup)
         available, missing, pending = set(), set(), list(values)
@@ -244,6 +259,16 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
                 for d in lookup[value]['dependencies']
                 if isinstance(d, str) and d.lower().startswith('0x') and int(d, 16)
             )
+        # Only the packages that the assets come from: an older patch would offer the same assets a second time.
+        used = {
+            path
+            for value in available
+            for path in named.get(Path(lookup[value].get('package') or lookup[value]['file_name']).name.casefold(), inputs)
+        }
+        inputs = [path for path in inputs if path in used]
+        args = [str(host), 'export', *map(str, inputs), '--with-dependencies']
+        for value in values:
+            args.extend(['--guid', f'0x{value:016x}'])
         if missing:
             # Native strict closure export correctly refuses unresolved references.
             # Offline template inspection can still export the available bytes:

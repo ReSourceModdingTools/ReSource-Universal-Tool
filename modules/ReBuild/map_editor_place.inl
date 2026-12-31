@@ -54,33 +54,6 @@ double place_default_size(const State &s)
                  cells = std::max(1., view_height * .25 / grid);
     return grid * std::exp2(std::round(std::log2(cells)));
 }
-// Build the ramp and stair flight as a single undoable map edit.
-void studio_geometry(State &s, bool stairs)
-{
-    const double h = place_default_size(s), c = h / 2;
-    std::vector<Brush> brushes;
-    for (int i = 0; i < (stairs ? 8 : 1); ++i)
-    {
-        auto brush = make_box(0, {-c + i * h / 8, -c, 0},
-                              {stairs ? -c + (i + 1) * h / 8 : c, c, stairs ? (i + 1) * h / 8 : h}, s.material);
-        if (!stairs)
-        {
-            brush.faces.pop_back();
-            brush.faces.erase(brush.faces.begin());
-            Face ramp;
-            ramp.material = s.material;
-            ramp.points = {Vec3{c, c, h}, Vec3{c, -c, h}, Vec3{-c, -c, 0}};
-            brush.faces.push_back(ramp);
-        }
-        brushes.push_back(std::move(brush));
-    }
-    begin_placement(s, std::move(brushes), {});
-}
-void place_box(State &s)
-{
-    const double h = place_default_size(s), c = h * .5;
-    begin_placement(s, {make_box(0, {-c, -c, 0}, {c, c, h}, s.material)}, {});
-}
 // The primitives panel's shape as a placement payload: local to its pivot, grouped into its entity when asked.
 bool primitive_payload(BrushPrimitiveOptions o, std::vector<Brush> &brushes, std::vector<Entity> &entities,
                        std::string &error)
@@ -121,27 +94,75 @@ void primitive_placement(State &s, bool start)
     else if (s.place.source == PlaceHologram::Primitive)
         update_placement(s, std::move(brushes), std::move(entities));
 }
-void place_shape(State &s, BrushPrimitiveKind kind)
+// Same footprint and height as a new box at this zoom; ring walls a quarter of the radius thick.
+BrushPrimitiveOptions new_primitive(BrushPrimitiveKind kind, double unit)
+{
+    BrushPrimitiveOptions o;
+    o.kind = kind;
+    o.radius = unit * .5;
+    o.height = unit;
+    o.thickness = o.radius * .25;
+    o.axis = kind == BrushPrimitiveKind::Arch ? BrushPrimitiveAxis::Y : BrushPrimitiveAxis::Z;
+    o.end_angle = kind == BrushPrimitiveKind::Arch ? 180 : 90;
+    return o;
+}
+void place_primitive(State &s, BrushPrimitiveOptions options)
 {
     auto &o = s.primitives.options;
-    o.kind = kind;
+    o = std::move(options);
     o.material = s.material;
     o.pivot = s.camera.eye + s.camera.forward() * 256;
     o.grid = s.grid;
-    // Same footprint and height as a new box at this zoom; ring walls a quarter of the radius thick.
-    const double unit = place_default_size(s);
-    o.radius = unit * .5;
-    o.height = unit;
-    o.top_radius = 0;
-    o.thickness = o.radius * .25;
-    o.axis = kind == BrushPrimitiveKind::Arch ? BrushPrimitiveAxis::Y : BrushPrimitiveAxis::Z;
-    o.start_angle = 0;
-    o.end_angle = kind == BrushPrimitiveKind::Arch ? 180 : 90;
     s.primitives.dirty = true;
-    s.primitives.show_preview = true;
-    s.show_primitives = true;
     primitive_placement(s, true);
-    focus_prop_tab(s, PropTab::Tool);
+}
+// Settings of the curved shape on the cursor; the hologram follows every change.
+void primitive_settings(State &s)
+{
+    namespace tk = tool_kit;
+    auto &o = s.primitives.options;
+    const double step = std::max(double(s.grid), 1.) / 8, any = (std::numeric_limits<float>::max)();
+    const bool ring = o.kind == BrushPrimitiveKind::CurvedWall || o.kind == BrushPrimitiveKind::Arch;
+    ImGui::SeparatorText("Dimensions");
+    bool edited = tk::value("Radius", "##radius", o.radius, step, .01, any, "%.1f");
+    if (o.kind == BrushPrimitiveKind::Cone)
+        edited |= tk::value("Top radius", "##top", o.top_radius, step, 0, any, "%.1f", "0 ends in a point");
+    edited |= tk::value(ring && o.axis != BrushPrimitiveAxis::Z ? "Depth" : "Height", "##height", o.height, step, .01,
+                        any, "%.1f");
+    if (ring)
+    {
+        edited |= tk::value("Thickness", "##thickness", o.thickness, step, .01, any, "%.1f");
+        edited |= tk::value("Start angle", "##start", o.start_angle, 1, -any, any, "%.0f");
+        edited |= tk::value("End angle", "##end", o.end_angle, 1, -any, any, "%.0f");
+    }
+    edited |= tk::count(ring ? "Segments" : "Sides", "##sides", o.segments, .2f, ring ? 1 : 3,
+                        (std::numeric_limits<std::uint32_t>::max)(), "More of them make the curve smoother");
+    static const char *const axes[] = {"X", "Y", "Z"};
+    int axis = int(o.axis);
+    rsr::ui::section_title("Points along");
+    if (rsr::ui::segmented("##axis", &axis, axes, int(std::size(axes))))
+    {
+        o.axis = BrushPrimitiveAxis(axis);
+        edited = true;
+    }
+    ImGui::SeparatorText("Material");
+    tk::material_picker("shape-material", "Choose a material", s.material, tk::MaterialRole::World);
+    if (o.material != s.material)
+    {
+        o.material = s.material;
+        edited = true;
+    }
+    edited |= tk::toggle("One brush entity", o.group_as_entity, "Groups the brushes in 1 entity, so they stay together");
+    if (o.group_as_entity)
+    {
+        ImGui::SetNextItemWidth(-1);
+        edited |= ImGui::InputTextWithHint("##group", "Class name", &o.group_classname);
+    }
+    if (edited)
+    {
+        s.primitives.dirty = true;
+        primitive_placement(s, false);
+    }
 }
 constexpr int traversal_page = 8;
 void place_page(State &s, int page)
@@ -162,7 +183,6 @@ void tutorial_shows_category(const char *name);
 void draw_place_panel(State &s, ID3D11Device *device)
 {
     using I = ui::Icon;
-    using K = BrushPrimitiveKind;
     static constexpr ui::PropTab categories[] = {{I::Cube, "Geometry"}, {I::Target, "Entities"}, {I::Layers, "Props"},
                                                  {I::Sun, "Lighting"},  {I::Flag, "Spawns"},     {I::Cube, "Triggers"},
                                                  {I::Rope, "Ziplines"}, {I::Water, "Water"},     {I::Person, "NPCs"},
@@ -181,35 +201,12 @@ void draw_place_panel(State &s, ID3D11Device *device)
         bool primary = false;
     };
     static const Action actions[] = {
-        {0, "Box brush", "Solid world block. Drag on the ground to size it",
-         [](State &st) {
-             place_box(st);
-         }},
         // One shared Presets browser (map_editor_presets_browser.inl) for brushes, models or both, shapes and buildings.
         {0, "Presets", "Saved and ready made presets of brushes, models or both",
          [](State &st) {
              brush_presets::open(st);
-         }},
-        {0, "Cylinder", "Round solid column",
-         [](State &st) {
-             place_shape(st, K::Cylinder);
-         }},
-        {0, "Wedge", "Sloped ramp block",
-         [](State &st) {
-             studio_geometry(st, false);
-         }},
-        {0, "Arch", "Curved opening over a gap or doorway",
-         [](State &st) {
-             place_shape(st, K::Arch);
-         }},
-        {0, "Stairs", "Set of walkable steps",
-         [](State &st) {
-             studio_geometry(st, true);
-         }},
-        {0, "Spike", "Pointed cone block",
-         [](State &st) {
-             place_shape(st, K::Cone);
-         }},
+         },
+         SI::Presets},
         {11, "Decal", "Sticks images onto surfaces. Pick a material, then click a surface",
          [](State &st) {
              activate_authoring(st, AuthoringMode::Decal);
@@ -230,14 +227,6 @@ void draw_place_panel(State &s, ID3D11Device *device)
         {2, "Jump pads and doors", "Presets for jump pads, doors, loot bins and loot vaults\nZiplines are on this page too",
          [](State &st) {
              place_page(st, traversal_page);
-         }},
-        {0, "Curved wall", "Wall bent along an arc",
-         [](State &st) {
-             place_shape(st, K::CurvedWall);
-         }},
-        {0, "Cone", "Pointed cone block",
-         [](State &st) {
-             place_shape(st, K::Cone);
          }},
         {12, "Terrain brush", "Shapes and paints terrain where you drag",
          [](State &st) {
@@ -499,7 +488,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
         }
         head();
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
-        if (!place_ui::details_shown(s))
+        if (!place_ui::details_shown(s) && !place_ui::shape_settings(s))
             placement_entity_keys(s, device);
         ImGui::PopStyleVar();
         if (rt.place_open == -2)
@@ -556,7 +545,6 @@ void draw_place_panel(State &s, ID3D11Device *device)
         bool tiles = false;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
         const bool lists = place_ui::pane(s, categories[rt.place_category].tooltip, rt.place_filter,
-                                          rt.place_open >= 0 && actions[rt.place_open].group == rt.place_category,
                                           device, tiles);
         ImGui::PopStyleVar();
         if (!lists)
@@ -564,62 +552,91 @@ void draw_place_panel(State &s, ID3D11Device *device)
             ImGui::PopStyleVar();
             return;
         }
+        std::vector<std::size_t> cards;
         for (std::size_t index = 0; tools && index < std::size(actions); ++index)
+            if (actions[index].group == rt.place_category &&
+                (!*rt.place_filter || ImStristr(actions[index].label, nullptr, rt.place_filter, nullptr)))
+                cards.push_back(index);
+        if (!cards.empty())
         {
+            group = rt.place_category;
+            if (before != rt.place_category)
+                ImGui::SetScrollY(0);
+            if (group != props_category && (rt.card || !tool_rail_shown())) // the pane header names it
+            {
+                ui::push_font_title();
+                ImGui::TextUnformatted(categories[group].tooltip);
+                ui::pop_font();
+            }
+        }
+        const auto glyph_of = [&](std::size_t index) {
             const auto &item = actions[index];
-            if (item.group != rt.place_category)
-                continue;
-            const auto &cat = categories[item.group];
-            if (*rt.place_filter && !ImStristr(item.label, nullptr, rt.place_filter, nullptr))
-                continue;
-            if (group < 0)
-            {
-                group = item.group;
-                if (before != rt.place_category)
-                    ImGui::SetScrollY(0);
-                if (group != props_category && (rt.card || !tool_rail_shown())) // the pane header names it
-                {
-                    ui::push_font_title();
-                    ImGui::TextUnformatted(cat.tooltip);
-                    ui::pop_font();
-                }
-            }
-            SI glyph = item.icon != SI::None                       ? item.icon
-                       : item.label == std::string_view("Zipline") ? SI::Zipline
-                       : item.group == 0 && index != 0             ? SI::Box
-                                                                   : glyphs[item.group];
+            return item.icon != SI::None                       ? item.icon
+                   : item.label == std::string_view("Zipline") ? SI::Zipline
+                                                               : glyphs[item.group];
+        };
+        const auto card_clicked = [&](std::size_t index) {
             const bool open = rt.place_open == int(index);
-            if (open && !*rt.place_filter && only_action(item.group) == int(index))
-            {
-                settings();
-                continue;
-            }
-            // Props: its other tools are compact so the Models pane below keeps the room.
-            if (studio_button(item.label, item.label, glyph, SS::Card, open, ImGui::GetContentRegionAvail().x, item.about,
-                              rt.place_category == props_category ? ImGui::GetFrameHeight() : studio_px(35)))
-            {
-                if (open)
-                    restore();
-                else
-                {
-                    rt.place_open = -1;
-                    use(index);
-                }
-            }
-            RSR_TUT_CONTROL_N("rebuild.create.card.", item.label);
-            place_drag_source(s, item.label, [&] {
+            if (open)
+                restore();
+            rt.place_open = -1;
+            if (!open)
+                use(index);
+        };
+        const auto card_drag = [&](std::size_t index) {
+            RSR_TUT_CONTROL_N("rebuild.create.card.", actions[index].label);
+            place_drag_source(s, actions[index].label, [&, index] {
                 rt.place_open = -1;
                 use(index);
             });
-            if (rt.place_open == int(index))
+        };
+        const bool sole = cards.size() == 1 && rt.place_open == int(cards.front()) && !*rt.place_filter &&
+                          only_action(rt.place_category) == rt.place_open;
+        if (rt.place_category == props_category)
+            // Its other tools are compact so the Models pane below keeps the room.
+            for (const auto index : cards)
+            {
+                if (studio_button(actions[index].label, actions[index].label, glyph_of(index), SS::Card,
+                                  rt.place_open == int(index), ImGui::GetContentRegionAvail().x, actions[index].about,
+                                  ImGui::GetFrameHeight()))
+                    card_clicked(index);
+                card_drag(index);
+                if (rt.place_open == int(index))
+                    settings();
+            }
+        else if (sole)
+            settings();
+        else if (!cards.empty())
+        {
+            int clicked_card = -1;
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+            place_ui::grid(
+                "cards", 2, cards.size(),
+                [&](std::size_t i) { return place_ui::GridCell{actions[cards[i]].label, actions[cards[i]].about}; },
+                [&](std::size_t i) { return rt.place_open == int(cards[i]); },
+                [&](std::size_t i, ImVec2 lo, ImVec2 hi) {
+                    studio_icon(glyph_of(cards[i]), {(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f},
+                                std::min(hi.x - lo.x, hi.y - lo.y) * .5f, ui::tok().text);
+                },
+                [&](std::size_t i, bool clicked) {
+                    if (clicked)
+                        clicked_card = int(cards[i]);
+                    card_drag(cards[i]);
+                });
+            ImGui::PopStyleVar();
+            if (clicked_card >= 0)
+                card_clicked(std::size_t(clicked_card));
+            if (rt.place_open >= 0 && actions[rt.place_open].group == rt.place_category)
                 settings();
         }
         const bool quick =
             tools && quick_presets_ui::draw(s, std::string_view(categories[rt.place_category].tooltip),
                                             rt.place_filter, device);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+        const bool palette = place_ui::class_tiles(s, rt.place_category, rt.place_filter, device);
         if ((rt.place_category == 1 || rt.place_category == scripts_category) && !*rt.place_filter)
-            place_script_entity(s);
-        const bool palette = s3_editor::palette(s, rt.place_category, rt.place_filter);
+            place_class_by_name(s);
+        ImGui::PopStyleVar();
         if (rt.place_category == props_category)
         {
             // The model grid (or the map RPak pool): the same list as Content > Models.

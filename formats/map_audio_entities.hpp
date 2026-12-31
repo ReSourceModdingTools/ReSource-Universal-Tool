@@ -3,6 +3,7 @@
 #include "formats/map_document.hpp"
 #include "formats/audio.hpp"
 #include "foundation/map_audio_script.hpp"
+#include <functional>
 #include <future>
 #include <map>
 #include <optional>
@@ -186,7 +187,9 @@ enum class MapAudioAction
     Selected,
     Changed
 };
-MapAudioAction draw_map_audio_panel(Editor &, MapAudioPanelState &, Vec3, bool can_edit = true);
+// kinds draws the list of classes to place, given the class in use, and returns the one that was clicked.
+MapAudioAction draw_map_audio_panel(Editor &, MapAudioPanelState &, Vec3, bool can_edit,
+                                    const std::function<std::string(std::string_view)> &kinds);
 // Play behavior of an event in the installed banks; null while they are read or when no bank has it.
 const MilesEventPlayback *audio_event_playback(const MapAudioPanelState &, std::string_view event);
 // Reads the installed soundscapes and environments again, from zones.folder when it is set.

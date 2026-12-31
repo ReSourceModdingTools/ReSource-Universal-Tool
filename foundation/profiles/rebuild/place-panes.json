@@ -1,7 +1,44 @@
 {
   "schema": "resource-place-panes-v1",
-  "meaning": "What the Spawns, Entities and Lighting panes of ReBuild show first. A tile places 1 thing: classname (a preset of that class when there is one, with properties on top), gameplay (a kind of gameplay-presets.json) or category and card (a card of another Place category). A tile whose class or preset does not exist is left out. shows is the class whose model stands in for a tile without its own, model a model path. drawing is a picture drawn by the editor. box is the color of the bounding box.",
+  "meaning": "What the panes of ReBuild's Place tools show first. A tile places 1 thing and its about says what that is: shape (a shape of the brush code, with sizes as times the size a new shape has, menu puts it in the viewport menu too), classname (a preset of that class when there is one, with properties on top), gameplay (a kind of gameplay-presets.json) or category and card (a card of another Place category). A tile whose class or preset does not exist is left out. shows is the class whose model stands in for a tile without its own, model a model path. drawing is a picture drawn by the editor. box is the color of the bounding box.",
   "panes": [
+    {
+      "category": "Geometry",
+      "search": "Search shapes",
+      "sections": [
+        {
+          "title": "Blocks and ramps", "columns": 3,
+          "tiles": [
+            {"label": "Box", "shape": "Block", "about": "Floors, walls and any solid block", "sizes": {"width": 1, "depth": 1, "height": 1}, "menu": true},
+            {"label": "Wedge", "shape": "Wedge", "about": "Ramp or sloped roof", "sizes": {"width": 1, "depth": 1, "height": 1}, "menu": true},
+            {"label": "Stairs", "shape": "Stairs", "about": "Steps players can walk up", "menu": true}
+          ]
+        },
+        {
+          "title": "Round and curved", "columns": 3,
+          "tiles": [
+            {"label": "Cylinder", "shape": "Cylinder", "about": "Round pillar, tank or pipe", "menu": true},
+            {"label": "Cone", "shape": "Cone", "about": "Round base that ends in a point", "menu": true},
+            {"label": "Spike", "shape": "Cone", "about": "Tall thin cone", "sizes": {"radius": 0.125}},
+            {"label": "Tapered column", "shape": "Cone", "about": "Cone with a flat top", "sizes": {"radius": 0.375, "top_radius": 0.25}},
+            {"label": "Arch", "shape": "Arch", "about": "Curved top of a doorway or bridge", "menu": true},
+            {"label": "Curved wall", "shape": "Curved wall", "about": "Wall bent around a corner", "menu": true}
+          ]
+        },
+        {
+          "title": "Parts of a building", "columns": 3,
+          "tiles": [
+            {"label": "Wall", "shape": "Wall", "about": "Thin upright slab"},
+            {"label": "Platform", "shape": "Platform", "about": "Flat slab to stand on"},
+            {"label": "Column", "shape": "Column", "about": "Square pillar"},
+            {"label": "Doorway", "shape": "Doorway", "about": "Wall with an opening to walk through"},
+            {"label": "Window frame", "shape": "Window frame", "about": "Wall with an opening to look through"},
+            {"label": "Room", "shape": "Room", "about": "Floor, walls, doorway and roof"},
+            {"label": "Building", "shape": "Building", "about": "High-rise of stacked floors. Opens its settings"}
+          ]
+        }
+      ]
+    },
     {
       "category": "Spawns",
       "search": "Search spawns",
@@ -16,19 +53,19 @@
         {
           "title": "Drop pod and dropship", "columns": 2, "box": [0.31, 0.76, 0.51],
           "tiles": [
-            {"label": "Drop pod", "classname": "info_spawnpoint_droppod", "model": "mdl/vehicle/droppod_fireteam/droppod_fireteam.rmdl"},
-            {"label": "Dropship", "classname": "info_spawnpoint_dropship", "shows": "npc_dropship"}
+            {"label": "Drop pod", "about": "Players or NPCs land in a pod", "classname": "info_spawnpoint_droppod", "model": "mdl/vehicle/droppod_fireteam/droppod_fireteam.rmdl"},
+            {"label": "Dropship", "about": "Players or NPCs arrive by ship", "classname": "info_spawnpoint_dropship", "shows": "npc_dropship"}
           ]
         },
         {
           "title": "NPCs", "columns": 3, "box": [0.89, 0.31, 0.25],
           "tiles": [
-            {"label": "Soldier", "classname": "npc_soldier"},
-            {"label": "Marvin", "classname": "npc_marvin"},
-            {"label": "Prowler", "classname": "npc_prowler"},
-            {"label": "Spider", "classname": "npc_spider"},
-            {"label": "Frag drone", "classname": "npc_frag_drone"},
-            {"label": "Dummie", "classname": "npc_dummie"}
+            {"label": "Soldier", "about": "Rifle, shotgun or SMG grunt", "classname": "npc_soldier"},
+            {"label": "Marvin", "about": "Worker robot", "classname": "npc_marvin"},
+            {"label": "Prowler", "about": "Fast animal that leaps", "classname": "npc_prowler"},
+            {"label": "Spider", "about": "Jumps, spits and burrows", "classname": "npc_spider"},
+            {"label": "Frag drone", "about": "Rolls to an enemy and explodes", "classname": "npc_frag_drone"},
+            {"label": "Dummie", "about": "Practice target", "classname": "npc_dummie"}
           ]
         }
       ],
@@ -51,14 +88,14 @@
         {
           "columns": 2, "box": [0.93, 0.93, 0.95],
           "tiles": [
-            {"label": "Door", "gameplay": "Door"},
-            {"label": "Double door", "gameplay": "DoubleDoor"},
-            {"label": "Loot bin", "gameplay": "Bin"},
-            {"label": "Jump pad", "gameplay": "JumpPad"},
-            {"label": "Trigger volume", "category": "Triggers", "card": "Trigger volume", "drawing": "volume"},
-            {"label": "Sentry turret", "classname": "npc_turret_sentry"},
-            {"label": "Hover tank", "gameplay": "HoverTank"},
-            {"label": "Training dummy", "classname": "npc_dummie"}
+            {"label": "Door", "about": "Opens when a player uses it", "gameplay": "Door"},
+            {"label": "Double door", "about": "2 doors that open together", "gameplay": "DoubleDoor"},
+            {"label": "Loot bin", "about": "Opens to show loot", "gameplay": "Bin"},
+            {"label": "Jump pad", "about": "Throws players into the air", "gameplay": "JumpPad"},
+            {"label": "Trigger volume", "about": "Area that reacts to touch", "category": "Triggers", "card": "Trigger volume", "drawing": "volume"},
+            {"label": "Sentry turret", "about": "Gun that shoots enemies by itself", "classname": "npc_turret_sentry"},
+            {"label": "Hover tank", "about": "Flying tank, moves along a path", "gameplay": "HoverTank"},
+            {"label": "Training dummy", "about": "Practice target to shoot", "classname": "npc_dummie"}
           ]
         }
       ],
@@ -72,9 +109,9 @@
         {
           "columns": 2,
           "tiles": [
-            {"label": "Point light", "about": "Omnidirectional", "classname": "light", "drawing": "point"},
+            {"label": "Point light", "about": "Shines in all directions", "classname": "light", "drawing": "point"},
             {"label": "Spot light", "about": "Cone angle and falloff", "classname": "light_spot", "drawing": "spot"},
-            {"label": "Sun", "about": "light_environment", "classname": "light_environment", "drawing": "sun"},
+            {"label": "Sun", "about": "Sunlight for the whole map", "classname": "light_environment", "drawing": "sun"},
             {"label": "Dynamic light", "about": "Switched and tinted by script", "classname": "light_dynamic", "drawing": "dynamic"},
             {"label": "Light probe", "about": "Ambient for dynamic models", "classname": "info_lightprobe", "drawing": "probe"},
             {"label": "Cubemap", "about": "Reflections at this position", "classname": "env_cubemap", "drawing": "cubemap"}
@@ -83,9 +120,9 @@
         {
           "title": "Presets", "columns": 3,
           "tiles": [
-            {"label": "Orange lamp", "classname": "light", "properties": {"_light": "255 168 84 300"}, "drawing": "glow"},
-            {"label": "Cool lamp", "classname": "light", "properties": {"_light": "150 200 255 300"}, "drawing": "glow"},
-            {"label": "Red alarm", "classname": "light", "properties": {"_light": "255 60 48 300"}, "drawing": "glow"}
+            {"label": "Orange lamp", "about": "Warm point light", "classname": "light", "properties": {"_light": "255 168 84 300"}, "drawing": "glow"},
+            {"label": "Cool lamp", "about": "Blue white point light", "classname": "light", "properties": {"_light": "150 200 255 300"}, "drawing": "glow"},
+            {"label": "Red alarm", "about": "Red point light", "classname": "light", "properties": {"_light": "255 60 48 300"}, "drawing": "glow"}
           ]
         }
       ],

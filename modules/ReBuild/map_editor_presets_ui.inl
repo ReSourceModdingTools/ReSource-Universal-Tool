@@ -460,18 +460,10 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
     if (p.editing && !place_ui::details_shown(s))
         settings(s, device, can_edit);
 }
-void settings(State &s, ID3D11Device *device, bool can_edit)
+using NumberField = std::function<void(const char *, int &, int, int)>;
+NumberField number_field(Panel &p)
 {
-    auto &p = s.presets;
-    auto &o = p.options;
-    rsr::ui::section_title(names[o.kind]);
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - ui::met().icon_button);
-    if (ui::icon_button("##close-shape", ui::Icon::Close, "Close"))
-    {
-        p.editing = p.arm = false;
-        return;
-    }
-    std::function<void(const char *, int &, int, int)> number = [&](const char *label, int &v, int lo, int hi) {
+    return [&p](const char *label, int &v, int lo, int hi) {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .47f);
         if (ImGui::DragInt(label, &v, 1, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp))
         {
@@ -479,36 +471,37 @@ void settings(State &s, ID3D11Device *device, bool can_edit)
             p.dirty = p.visible = true;
         }
     };
-    const bool building = o.kind == Building;
-    if (building)
-        building_panel(s, device, number);
-    else if (o.kind != Custom)
+}
+void dimension_fields(State &s, const NumberField &number)
+{
+    auto &p = s.presets;
+    auto &o = p.options;
+    ImGui::SeparatorText("Dimensions");
+    number("Width", o.width, 1, 16384);
+    number("Depth", o.depth, 1, 16384);
+    number("Height", o.height, 1, 16384);
+    if (o.kind == Door || o.kind == Window || o.kind == Room)
+        number("Thickness", o.thickness, 1, 1024);
+    if (o.kind == Room && ImGui::Checkbox("Roof", &o.roof))
+        p.dirty = true;
+    if (o.kind == Steps)
     {
-        ImGui::SeparatorText("Dimensions");
-        number("Width", o.width, 1, 16384);
-        number("Depth", o.depth, 1, 16384);
-        number("Height", o.height, 1, 16384);
-        if (o.kind == Door || o.kind == Window || o.kind == Room)
-            number("Thickness", o.thickness, 1, 1024);
-        if (o.kind == Room && ImGui::Checkbox("Roof", &o.roof))
+        number("Steps", o.steps, 1, 128);
+        if (ImGui::Checkbox("Smooth ramp", &o.ramp))
             p.dirty = true;
-        if (o.kind == Steps)
-        {
-            number("Steps", o.steps, 1, 128);
-            if (ImGui::Checkbox("Smooth ramp", &o.ramp))
-                p.dirty = true;
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Adds an invisible ramp so players and NPCs do not bounce on every step. Bullets and "
-                                  "grenades still hit the steps.");
-            if (o.ramp && o.steps > 1 && !p.dirty && p.error.empty() &&
-                p.preview.brushes.size() == std::size_t(o.steps) * std::size_t(o.count))
-                ImGui::TextDisabled("These stairs are too steep for a ramp");
-        }
-        ImGui::SeparatorText("Material");
-        tool_kit::material_picker("shape-material", "Choose a material", s.material, tool_kit::MaterialRole::World);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Adds an invisible ramp so players and NPCs do not bounce on every step. Bullets and "
+                              "grenades still hit the steps.");
+        if (o.ramp && o.steps > 1 && !p.dirty && p.error.empty() &&
+            p.preview.brushes.size() == std::size_t(o.steps) * std::size_t(o.count))
+            ImGui::TextDisabled("These stairs are too steep for a ramp");
     }
-    else
-        ImGui::TextWrapped("%zu source brushes. Original face materials are preserved.", p.custom.size());
+    ImGui::SeparatorText("Material");
+    tool_kit::material_picker("shape-material", "Choose a material", s.material, tool_kit::MaterialRole::World);
+}
+void repeat_fields(Panel &p, const NumberField &number)
+{
+    auto &o = p.options;
     ImGui::SeparatorText("Repeat");
     number("Copies", o.count, 1, 128);
     if (o.count > 1)
@@ -523,6 +516,53 @@ void settings(State &s, ID3D11Device *device, bool can_edit)
         number("Spacing", o.pitch, 0, 65536);
         ImGui::TextDisabled("0 uses the template size");
     }
+}
+void place(State &s, Options options)
+{
+    auto &p = s.presets;
+    p.editing = p.arm = false;
+    p.options = std::move(options);
+    const auto assets = editor_assets();
+    if (generate(p, s.material, &assets))
+        hologram(s, true);
+    else
+        s.status = p.error;
+}
+void placed_settings(State &s)
+{
+    auto &p = s.presets;
+    const auto number = number_field(p);
+    dimension_fields(s, number);
+    repeat_fields(p, number);
+    if (p.dirty || p.material != s.material)
+    {
+        const auto assets = editor_assets();
+        if (generate(p, s.material, &assets))
+            hologram(s, false);
+    }
+    if (!p.error.empty())
+        ImGui::TextWrapped("%s", p.error.c_str());
+}
+void settings(State &s, ID3D11Device *device, bool can_edit)
+{
+    auto &p = s.presets;
+    auto &o = p.options;
+    rsr::ui::section_title(names[o.kind]);
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - ui::met().icon_button);
+    if (ui::icon_button("##close-shape", ui::Icon::Close, "Close"))
+    {
+        p.editing = p.arm = false;
+        return;
+    }
+    const NumberField number = number_field(p);
+    const bool building = o.kind == Building;
+    if (building)
+        building_panel(s, device, number);
+    else if (o.kind != Custom)
+        dimension_fields(s, number);
+    else
+        ImGui::TextWrapped("%zu source brushes. Original face materials are preserved.", p.custom.size());
+    repeat_fields(p, number);
     ImGui::SeparatorText("Base centre");
     ImGui::SetNextItemWidth(-1);
     double pos[] = {p.origin.x, p.origin.y, p.origin.z};

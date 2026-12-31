@@ -94,9 +94,9 @@ RSR_TUTORIAL("rebuild.create.brushes", "rebuild", "Your first brush", "Place, si
     category(t, "Open Geometry",
              "Geometry holds brushes. A brush is a solid block, and floors, walls and ramps are all built from brushes.",
              "Geometry", "rebuild.create.category.Geometry", "rebuild.create.category_geometry", "Click Add shape (Geometry).");
-    map_step(t, "Pick Box brush", "After you click it, an outline of the block follows the cursor in the view.")
-        .open("rebuild.create.show_category", "Geometry").target("rebuild.create.card.Box brush").focus("rebuild.editor.viewport")
-        .action("Click Box brush.").missing(in_place).on_state("rebuild.create.placing").press("rebuild.create.card.Box brush");
+    map_step(t, "Pick Box", "Every shape has a picture. After you click one, an outline of the block follows the cursor in the view.")
+        .open("rebuild.create.show_category", "Geometry").target("rebuild.create.tile.Box").focus("rebuild.editor.viewport")
+        .action("Click Box.").missing(in_place).on_state("rebuild.create.placing").press("rebuild.create.tile.Box");
     map_step(t, "Place it in the map",
              "An orange outline means the block fits, and red means something is in the way. Click to place the block "
              "at the size shown. To set the size yourself, drag to draw its floor area, then move the cursor to set "
@@ -119,9 +119,9 @@ RSR_TUTORIAL("rebuild.create.brushes", "rebuild", "Your first brush", "Place, si
         .target("rebuild.editor.viewport").action("Drag a handle on the block.").missing(in_view)
         .on_state("rebuild.create.map_edited").request("rebuild.create.change", "size");
     map_step(t, "Other shapes",
-             "Cylinder, Wedge, Arch, Stairs, Spike, Curved wall and Cone are placed the same way. Use a wedge as a "
-             "ramp and an arch as a round doorway.")
-        .open("rebuild.create.show_category", "Geometry").target("rebuild.create.card.Cylinder").focus("rebuild.editor.viewport")
+             "Every other shape is placed the same way. Use a wedge as a ramp and an arch as a round doorway. While a "
+             "shape follows the cursor, Properties shows its settings.")
+        .open("rebuild.create.show_category", "Geometry").target("rebuild.create.tile.Cylinder").focus("rebuild.editor.viewport")
         .action("Click Cylinder, then click in the view.").missing(in_place)
         .on_state("rebuild.create.brush_added").request("rebuild.create.add", "cylinder");
     map_step(t, "Cut a brush",

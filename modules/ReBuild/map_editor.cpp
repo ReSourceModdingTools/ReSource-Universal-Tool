@@ -2091,6 +2091,7 @@ void test_map_live_terrain_paint()
 void test_map_editor_docked_layout()
 {
     brush_presets::test_templates();
+    place_ui::test_panes();
     map_layout::self_test();
     auto graphics = create_map_hardware_device();
     auto device = graphics.device;

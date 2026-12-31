@@ -74,14 +74,6 @@ const S3EntityClass *rb_find_entity_s3(std::string_view classname);
 bool rb_is_output_s3(std::string_view classname, std::string_view key);
 // One-line description of a class (schema classes and compile-time classes such as envmap_volume); empty if none.
 std::string_view rb_entity_description_s3(std::string_view classname);
-// Icon for a class from foundation/profiles/rebuild/entity-icons.json: an Icon enum name (empty when no rule
-// matches) and whether to cross it out (a negating word such as "no", or the rule says so).
-struct S3EntityIcon
-{
-    std::string_view icon;
-    bool slash = false;
-};
-S3EntityIcon rb_entity_icon_s3(std::string_view classname);
 
 // The key parser handles these outside the datamap. No native flags or
 // defaults are implied. Names, types and roles come from the schema profile.

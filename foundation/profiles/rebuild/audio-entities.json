@@ -1,6 +1,6 @@
 {
  "schema": "resource-audio-entities-v1",
- "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean. A field row may add the game list its value is picked from (environment or soundscape, empty for none) and a note on what the game does with it. A class note says the same for the class.",
+ "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean. A field row may add the game list its value is picked from (environment or soundscape, empty for none) and a note on what the game does with it. A class note says the same for the class. groups is the list of kinds to place, by what a mapper wants: what a kind does and the drawing that shows it (point, room, floors, ambience, switch, link, hearing, attached). Every class is in 1 group.",
  "keys": {
   "identity": "link_guid",
   "floorLink": "link_to_guid_0",
@@ -248,6 +248,33 @@
    ]
   ]
  },
+ "groups": [
+  {
+   "title": "Heard in the game",
+   "kinds": [
+    {"classname": "ambient_generic", "picture": "point", "about": "Plays 1 sound from a point or along a line. For machines, fires, water and radios"},
+    {"classname": "trigger_soundscape", "picture": "room", "about": "Plays background sound while you are inside the box. For rooms, caves and outdoor areas"},
+    {"classname": "soundscape_floor", "picture": "floors", "about": "Marks the height of a floor for a soundscape volume. For buildings with several floors"}
+   ]
+  },
+  {
+   "title": "Silent in Season 3",
+   "about": "The game keeps these from older versions but plays nothing for them. Use a soundscape volume instead",
+   "kinds": [
+    {"classname": "env_soundscape", "picture": "ambience", "about": "A named mix of background sounds around a point"},
+    {"classname": "env_soundscape_triggerable", "picture": "switch", "about": "A soundscape that starts when a player enters a trigger"},
+    {"classname": "env_soundscape_proxy", "picture": "link", "about": "Repeats another soundscape at a second place"}
+   ]
+  },
+  {
+   "title": "Made by the game itself",
+   "about": "The game creates these on its own. A map does not need to place them",
+   "kinds": [
+    {"classname": "soundent", "picture": "hearing", "about": "Lets NPCs hear shots and footsteps"},
+    {"classname": "important_on_ent_sound", "picture": "attached", "about": "Keeps a long sound playing on the object it belongs to"}
+   ]
+  }
+ ],
  "classes": [
   {
    "classname": "ambient_generic",

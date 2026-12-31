@@ -6,7 +6,7 @@ import struct
 
 from .companions import SOURCE_COMPANIONS
 from .model import parse_model, embedded_companions
-from .rigs import parse_skeleton, reshaped_hitboxes
+from .rigs import check_metadata, parse_skeleton, reshaped_hitboxes
 from .animations import model_sequence_names, source_features_left_out
 from .source_project import resolve_libraries
 from .physics import inspect_physics
@@ -110,10 +110,11 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
         result['profile'] = _PROFILES.get(version)
         if version not in _PROFILES:
             raise ValueError(
-                f'Source version {version} is not admitted; supported source profiles are 48, 49, 52 and 53. Version54 needs a separate explicit subversion profile'
+                f'MDL version {version} has no conversion. The versions that can be ported are {", ".join(map(str, _PROFILES))}.'
             )
         model = parse_model(data)
         skeleton = parse_skeleton(data, version)
+        check_metadata(skeleton)
         labels = model_sequence_names(data)
         if len(labels) != len(set(labels)):
             raise ValueError('Duplicate source sequence labels prevent identity-preserving conversion')

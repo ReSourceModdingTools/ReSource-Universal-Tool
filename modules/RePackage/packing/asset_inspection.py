@@ -42,6 +42,21 @@ def asset_versions(pak_version=None):
     return dict(_asset_version_profile().get(key, {}))
 
 
+class DamagedJson(ValueError):
+    """A JSON file that cannot be read as JSON."""
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding='utf-8-sig'))
+    except json.JSONDecodeError as error:
+        raise DamagedJson(
+            f'{path.name} is not readable JSON: {error.msg}, line {error.lineno}, column {error.colno}'
+        ) from error
+    except UnicodeDecodeError as error:
+        raise DamagedJson(f'{path.name} is not readable JSON: it is not UTF-8 text') from error
+
+
 def inspect(path, pak_version=None, *, read=None):
     """read(path) returns the parsed content of a JSON file, for a caller that has it already."""
     p = Path(path)
@@ -161,7 +176,7 @@ def _inspect(p, size, read):
         elif ext == '.csv':
             neighbor = p.with_suffix('.json')
             if neighbor.is_file():
-                j = json.loads(neighbor.read_text(encoding='utf-8-sig'))
+                j = read_json(neighbor)
                 if isinstance(j, dict) and 'extraDataSizeIndex' in j:
                     out.update(type='stlt', source_note='Settings-layout CSV with matching JSON metadata.')
                     return out | {'verified': True}
@@ -197,7 +212,7 @@ def _inspect(p, size, read):
                 source_note='CSV datatable schema checked; asset version is selected by target RPAK version.',
             )
         elif ext == '.json':
-            j = read(p) if read else json.loads(p.read_text(encoding='utf-8-sig'))
+            j = read(p) if read else read_json(p)
             need(isinstance(j, dict), 'Asset JSON must be an object')
             candidates = []
             exported_atlas = j.get('type') == 'uimg'
@@ -298,6 +313,8 @@ def _inspect(p, size, read):
             )
             raise ValueError(f'{ext or "A file without an extension"} files have no conversion here')
         out['verified'] = True
+    except DamagedJson as ex:
+        out.update(error=str(ex), damaged=True)
     except (ValueError, OSError, struct.error, UnicodeError, csv.Error) as ex:
         out['error'] = str(ex)
     return out

@@ -13,7 +13,7 @@ sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scr
 from resource_model.animations import AnimationError, _compressed_ik_sample_count  # noqa: E402
 from resource_model.geometry import GeometryError, parse_vtx  # noqa: E402
 from resource_model.material_search import model_material_names  # noqa: E402
-from resource_model.rigs import _turned_box  # noqa: E402
+from resource_model.rigs import RigError, _turned_box, check_metadata, parse_skeleton  # noqa: E402
 
 
 def vtx(group_size, strip_size, *, used_flags=0, empty_flags=0):
@@ -69,6 +69,24 @@ class Hitboxes(unittest.TestCase):
         for got, want in zip((*low, *high), (-2, -1, -3, 2, 1, 3)):
             self.assertAlmostEqual(got, want, places=5)
         self.assertEqual(_turned_box(self.box((0, 0, 0), (0, 0, 8), radius=2)), ((-2, -2, -2), (2, 2, 10)))
+
+
+class ImpossibleCounts(unittest.TestCase):
+    def test_a_table_larger_than_the_file_is_refused_by_the_inspection(self):
+        for version, tables in {
+            49: {'Bone controllers': 164, 'Hitbox sets': 172, 'Attachments': 240},
+            53: {'Bone controllers': 168, 'Hitbox sets': 176, 'Attachments': 244},
+        }.items():
+            data = bytearray(1024)
+            data[:8] = b'IDST' + struct.pack('<i', version)
+            check_metadata(parse_skeleton(data))
+            for name, field in tables.items():
+                for count in (0x7FFFFFF0, -1):
+                    broken = bytearray(data)
+                    struct.pack_into('<ii', broken, field, count, 900)
+                    with self.subTest(version=version, table=name, count=count):
+                        with self.assertRaisesRegex(RigError, f'{name}: the file has no room for {count} records'):
+                            check_metadata(parse_skeleton(broken))
 
 
 class Materials(unittest.TestCase):
@@ -144,6 +162,19 @@ class PartFiles(unittest.TestCase):
                     row = porting_core.inspect_one(file, 'apex-s3')
                     self.assertEqual((row['source_version'], row['part_file']), (version, True))
                     self.assertTrue(row['target_version'])
+
+
+class TextureMetadata(unittest.TestCase):
+    def test_a_damaged_json_beside_a_texture_is_not_ready(self):
+        import porting_core
+
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, 'a.json')
+            file.with_suffix('.dds').write_bytes(b'')
+            for text, status in (('{"note": 1}', 'Ready'), ('text', 'Unsupported')):
+                file.write_text(text, encoding='utf-8')
+                with self.subTest(text):
+                    self.assertEqual(porting_core.inspect_one(file, 'apex-s3')['status'], status)
 
 
 if __name__ == '__main__':

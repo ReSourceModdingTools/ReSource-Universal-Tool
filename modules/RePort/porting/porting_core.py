@@ -455,6 +455,9 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             validate_dds(path)
             row['texture'] = info['texture']
         if ext == '.json' and not info.get('verified') and path.with_suffix('.dds').is_file():
+            if info.get('damaged'):
+                row.update(type='Texture metadata', status='Unsupported', note=info['error'])
+                return row
             row.update(
                 type='Texture metadata',
                 action='Companion',

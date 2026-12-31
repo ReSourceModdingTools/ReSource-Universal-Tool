@@ -28,6 +28,11 @@ class Inspection(unittest.TestCase):
         self.assertIn('.xyz files have no conversion', self.said('a.xyz', b''))
         self.assertIn('without an extension', self.said('plain', b'data'))
 
+    def test_damaged_json_names_its_file(self):
+        for data in (b'', b'text', b'{"a": ', b'\xff\xfe'):
+            with self.subTest(data):
+                self.assertIn('a.json is not readable JSON', self.said('a.json', data))
+
 
 if __name__ == '__main__':
     unittest.main()

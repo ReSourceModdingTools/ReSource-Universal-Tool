@@ -16,7 +16,7 @@ def read_particle_vmt(vmt):
     offset = 0
     for match in TOKEN.finditer(source):
         if source[offset : match.start()].strip():
-            raise ValueError("Malformed particle VMT.")
+            raise ValueError("The VMT is damaged: it has text that is neither a name, a value nor a brace.")
         offset = match.end()
         if match.lastindex is not None:
             tokens.append(match[match.lastindex])
@@ -32,7 +32,7 @@ def read_particle_vmt(vmt):
         or tokens[-1] != "}"
         or (len(tokens) - 3) % 2
     ):
-        raise ValueError("Expected a flat particle VMT block.")
+        raise ValueError("The VMT is not complete: it needs the name of a shader and 1 closed block of settings.")
     values = {}
     for key, value in zip(tokens[2:-1:2], tokens[3:-1:2]):
         condition, conditional, name = key.casefold().rpartition("?")

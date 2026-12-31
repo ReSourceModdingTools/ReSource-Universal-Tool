@@ -864,10 +864,17 @@ void State::frameActors()
         fitBounds(low, high, 0);
         cameraReset();
     }
-void State::fitEffect()
+static EfctRenderOptions framing_options()
     {
-        if (!program || !status.ready)
-            return;
+        EfctRenderOptions options;
+        options.placeholder_materials = true;
+        return options;
+    }
+// The box the playback fills at these times, without the outermost twentieth on each side.
+static SceneEffectFraming effect_framing(const EfctProgram &program, std::span<const EfctMaterialBinding> bindings,
+                                         const std::vector<double> &times, double window, EfctRenderOptions options,
+                                         const std::array<float, 3> &eye)
+    {
         std::array<float, 3> low{}, high{};
         bool found = false;
         float minimumDistance = 0;
@@ -881,25 +888,15 @@ void State::fitEffect()
             points.push_back({point[0], point[1], point[2], radius});
             found = true;
         };
-        auto times = efct_sample_times(*program);
-        if (status.time > 0)
-            times = {status.time};
 
         for (double time : times)
         {
-            if (time > status.window)
+            if (time > window)
                 break;
             try
             {
-                EfctRenderOptions options;
-                options.placeholder_materials = true;
                 options.time = time;
-                options.seed = seed;
-                options.size = sizeScale;
-                options.lighting = particleLighting;
-                options.source_revision = status.source_guid;
-                options.visibility_epoch = status.visibility_epoch;
-                auto frame = make_efct_render_frame(*program, bindings, options);
+                auto frame = make_efct_render_frame(program, bindings, options);
                 for (const auto &batch : frame.snapshot.batches)
                 {
                     if (batch.suppressDraw || batch.synthetic2D)
@@ -916,7 +913,7 @@ void State::fitEffect()
                     }
                     if (!batch.trails.empty())
                     {
-                        const auto geometry = EfctTrailGeometry::Build(batch.trails, batch.trailConfig, status.eye);
+                        const auto geometry = EfctTrailGeometry::Build(batch.trails, batch.trailConfig, eye);
                         for (const auto &vertex : geometry.vertices)
                             if (vertex.rgba[3] > .001f)
                             {
@@ -930,7 +927,7 @@ void State::fitEffect()
             }
         }
         if (!found)
-            return;
+            return {};
         {
             const size_t n = points.size();
             const size_t cut = n >= 20 ? n / 20 : 0;
@@ -948,7 +945,29 @@ void State::fitEffect()
                 high[axis] = hi[n - 1 - cut];
             }
         }
-        fitBounds(low, high, minimumDistance);
+        return {true, low, high, minimumDistance};
+    }
+void State::fitEffect(const SceneEffectFraming *known)
+    {
+        if (!program || !status.ready)
+            return;
+        SceneEffectFraming framing;
+        if (known)
+            framing = *known;
+        else
+        {
+            auto options = framing_options();
+            options.seed = seed;
+            options.size = sizeScale;
+            options.lighting = particleLighting;
+            options.source_revision = status.source_guid;
+            options.visibility_epoch = status.visibility_epoch;
+            framing = effect_framing(*program, bindings,
+                                     status.time > 0 ? std::vector<double>{status.time} : efct_sample_times(*program),
+                                     status.window, options, status.eye);
+        }
+        if (framing.found)
+            fitBounds(framing.low, framing.high, framing.minimum_distance);
     }
 bool State::frameThreeQuarter()
     {
@@ -1029,11 +1048,26 @@ bool State::frameThreeQuarter()
             free.position[i] = -f[i] * distance; // cameraReset adds center
         return true;
     }
+// Where the camera stands when an effect opens, before the effect's own bounds are known.
+static void effect_camera(PreviewFreeRoam &free, const EfctProgramInfo &info, float distance)
+    {
+        const float elevation = info.has_plane ? .785398163f : .523598776f;
+        constexpr float azimuth = .610865238f;
+        free.pitch = -elevation;
+        free.yaw = 3.141592654f + azimuth;
+        const auto f = free.Forward();
+        for (size_t i = 0; i < 3; ++i)
+            free.position[i] = -f[i] * distance;
+    }
+static float opening_distance(const EfctProgramInfo &info)
+    {
+        return (info.fit_distance > 0 ? info.fit_distance : 25) / capture_zoom();
+    }
 void State::cameraReset()
     {
         poseRoll = 0;
         poseFov = 0;
-        const float distance = (info.fit_distance > 0 ? info.fit_distance : 25) / capture_zoom();
+        const float distance = opening_distance(info);
         free.Reset(distance);
         orbitDistance = distance;
         if (model && threeQuarter && frameThreeQuarter())
@@ -1052,13 +1086,7 @@ void State::cameraReset()
         }
         else
         {
-            const float elevation = info.has_plane ? .785398163f : .523598776f;
-            constexpr float azimuth = .610865238f;
-            free.pitch = -elevation;
-            free.yaw = 3.141592654f + azimuth;
-            const auto f = free.Forward();
-            for (size_t i = 0; i < 3; ++i)
-                free.position[i] = -f[i] * distance;
+            effect_camera(free, info, distance);
         }
         for (size_t i = 0; i < 3; ++i)
             free.position[i] += center[i];
@@ -1127,4 +1155,45 @@ void State::cameraPose(const std::array<float, 3> &origin, const std::array<floa
         captions();
         InvalidateRect(window, nullptr, FALSE);
     }
+}
+namespace rsr
+{
+double effect_window(const EfctProgramInfo &info)
+{
+    return info.indefinite ? std::min(10., double(info.window_limit))
+                           : std::min(info.duration, double(info.window_limit));
+}
+std::shared_ptr<const SceneEffectPreparation> prepare_scene_effect(
+    ID3D11Device *device, std::shared_ptr<const EfctProgram> program, std::shared_ptr<const void> owner,
+    std::span<const Package> packages, bool framing, const std::shared_ptr<const SceneEffectPreparation> &previous)
+{
+    if (!device || !program || !owner)
+        throw Error("Preparing an effect needs a device, a program and the owner of its packages");
+    auto out = std::make_shared<SceneEffectPreparation>();
+    out->owner = std::move(owner);
+    out->packages = packages;
+    out->device = device;
+    out->program = program;
+    if (previous && previous->device == device && previous->packages.data() == packages.data() &&
+        previous->packages.size() == packages.size())
+        out->library = previous->library;
+    else
+        out->library = std::make_shared<EfctMaterialLibrary>(packages, device);
+    const auto info = efct_program_info(*program);
+    std::vector<EfctMaterialBinding> bindings;
+    for (const auto &layer : info.layers)
+        bindings.push_back(
+            out->library->resolve(layer.material, layer.trail ? EfctMaterialKind::Trail : EfctMaterialKind::Sprite));
+    if (framing)
+    {
+        scene_detail::PreviewFreeRoam camera;
+        const float distance = scene_detail::opening_distance(info);
+        camera.Reset(distance);
+        scene_detail::effect_camera(camera, info, distance);
+        out->framing = scene_detail::effect_framing(*program, bindings, efct_sample_times(*program),
+                                                    effect_window(info), scene_detail::framing_options(),
+                                                    camera.position);
+    }
+    return out;
+}
 }

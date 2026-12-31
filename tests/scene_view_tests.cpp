@@ -5,6 +5,7 @@
 #include "formats/model_preview.hpp"
 #include "formats/preview_settings.hpp"
 #include <cmath>
+#include <future>
 #include <sstream>
 #include <thread>
 #include <chrono>
@@ -156,6 +157,22 @@ void test_scene_view()
                       "package-less template scene readiness (" + tpl.id + "): " + status.blocker);
                 check(status.blocker.find("placeholder") != std::string::npos,
                       "placeholder note recorded (" + tpl.id + ")");
+                // Prepared on a worker, the same effect opens at the same camera and the view builds no library.
+                reset_scene_camera(window.view);
+                const auto own = scene_view_status(window.view);
+                Microsoft::WRL::ComPtr<ID3D11Device> device;
+                render_scene_canvas(window.view, 64, 64)->GetDevice(&device);
+                auto again = std::make_shared<const std::vector<Package>>();
+                const auto prepared = std::async(std::launch::async, [&] {
+                    return prepare_scene_effect(device.Get(), compiled.program, again, *again, true);
+                }).get();
+                check(prepared->framing && prepared->framing->found, "prepared effect has bounds: " + tpl.id);
+                status = set_scene_effect(window.view, compiled.program, again, *again, 0x1234, prepared);
+                reset_scene_camera(window.view, prepared);
+                const auto ahead = scene_view_status(window.view);
+                check(ahead.eye == own.eye && ahead.forward == own.forward,
+                      "prepared effect opens at another camera: " + tpl.id);
+                check(ahead.library_builds == own.library_builds, "the view built the prepared materials again");
                 std::size_t live = 0;
                 for (double f : {.1, .25, .5, .9})
                 {

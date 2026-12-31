@@ -1367,6 +1367,26 @@ void fighting_leg_tests()
                   scene.core.starts_plain(kSoldier, here, 180, enemy, narrow),
               "with his side or back to him he starts into the way like a runner");
         check(!scene.core.starts_plain(kSoldier, enemy, 100, enemy, narrow), "an enemy in the same place has no side");
+        // The game's 2 angles for the clip of a fighter and the way the leg begins with.
+        FightWay away;
+        away.known = true;
+        away.yaw = 180;
+        away.forward = 60;
+        away.backward = 120;
+        check(scene.core.starts_plain(kSoldier, here, 50, enemy, narrow),
+              "without a way to go by, his side to the enemy alone decides, as before");
+        check(!scene.core.starts_plain(kSoldier, here, 50, enemy, narrow, away),
+              "backing away from an enemy he half faces he does not turn into the way and all the way back again");
+        FightWay toward = away;
+        toward.yaw = 0;
+        check(scene.core.starts_plain(kSoldier, here, 100, enemy, narrow, toward) &&
+                  scene.core.starts_plain(kSoldier, here, 180, enemy, narrow, toward),
+              "towards his enemy the start into the way leaves him nothing to turn afterwards");
+        FightWay across = away;
+        across.yaw = 90;
+        check(scene.core.starts_plain(kSoldier, here, 100, enemy, narrow, across) &&
+                  !scene.core.starts_plain(kSoldier, here, 60, enemy, narrow, across),
+              "across he takes the start that leaves his body less to turn while his feet go another way");
         scene.core.start_tried(kSoldier, true, true);
         scene.tick();
         check(scene.heard("actuation.move_start", "turning"), "the debugger hears how he set off");

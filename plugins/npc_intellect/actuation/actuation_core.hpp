@@ -27,6 +27,16 @@ struct ShotState
     bool resting = false;
 };
 
+// The way a leg begins with and the game's 2 angles for the clip of a fighter on it: with his enemy less than
+// `forward` degrees off the way he runs forward, more than `backward` off it backward, in between sideways.
+struct FightWay
+{
+    bool known = false;
+    double yaw = 0;
+    double forward = 0;
+    double backward = 0;
+};
+
 struct LegFacts
 {
     bool has_goal = false;
@@ -706,10 +716,12 @@ class ActuationCore final : public Actuation, public ClipHands
     void ride_ended(Handle npc, std::string_view how);
     // The distance to his enemy up to which the game is to let him face and fire while he moves. 0: its own rule.
     double fight_within(Handle npc) const;
-    // He sets off on a fighting leg with his enemy further to the side than `cosine`: he starts like a plain runner.
     // Whether he stands ready for a fight where the game would let him stand at ease.
     bool idles_alert(Handle npc, bool has_enemy) const;
-    bool starts_plain(Handle npc, const Vec3& from, double yaw, const Vec3& enemy, double cosine) const;
+    // He sets off on a fighting leg with his enemy further to the side than `cosine`: he starts like a plain runner,
+    // unless that start leaves him more to turn on the way than the game's own does.
+    bool starts_plain(Handle npc, const Vec3& from, double yaw, const Vec3& enemy, double cosine,
+                      const FightWay& way = {}) const;
     // The game looked for a clip to set off with.
     void start_tried(Handle npc, bool started, bool plain);
     bool reselect(Handle npc) override;

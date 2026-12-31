@@ -494,6 +494,9 @@ class ActuationModule final : public Module, public EngineHands
     MoveAndShootFn move_and_shoot_ = nullptr;
     TryStartMoveFn try_start_move_ = nullptr;
     const Field* faces_to_start_ = nullptr; // the cosine of the game's widest angle to the enemy for such a start
+    // The game's 2 angles between way and enemy for the clip of a fighter: forward below, backward above.
+    const Field* runs_forward_ = nullptr;
+    const Field* runs_backward_ = nullptr;
     const Field* start_plays_ = nullptr;
     const Field* overlay_state_ = nullptr;
     const Field* overlay_until_ = nullptr;
@@ -899,6 +902,8 @@ bool ActuationModule::load(Host& host)
         return field && field->size == size ? field : nullptr;
     };
     faces_to_start_ = start_field("ai_settings.aim_angle_forward_cos", sizeof(float));
+    runs_forward_ = start_field("ai_settings.aim_angle_forward", sizeof(float));
+    runs_backward_ = start_field("ai_settings.aim_angle_backward", sizeof(float));
     start_plays_ = start_field("navigator.transition", sizeof(int));
     overlay_state_ = start_field("move_shoot_overlay.state", sizeof(int));
     overlay_until_ = start_field("move_shoot_overlay.until", sizeof(float));
@@ -3122,9 +3127,26 @@ bool ActuationModule::starts_plain(const void* npc) const
     const int row = read<int>(npc, at_.settings_index);
     if (!enemy || !rows || row < 0 || !local_angles_)
         return false;
-    const float cosine = read<float>(rows, static_cast<std::size_t>(row) * ai_settings_stride_ + faces_to_start_->at);
-    return core_->starts_plain(handle_of(npc), read<Vec3>(npc, at_.origin), read<Vec3>(npc, local_angles_->at).y,
-                               read<Vec3>(enemy, at_.origin), cosine);
+    const std::size_t kind = static_cast<std::size_t>(row) * ai_settings_stride_;
+    const float cosine = read<float>(rows, kind + faces_to_start_->at);
+    const Vec3 from = read<Vec3>(npc, at_.origin);
+    // Where the way begins: the first point of his path that is not where he stands.
+    FightWay way;
+    const void* const navigator = read<const void*>(npc, at_.navigator);
+    const void* const path = navigator ? read<const void*>(navigator, at_.path) : nullptr;
+    for (const void* at = path && runs_forward_ && runs_backward_ ? read<const void*>(path, at_.first_waypoint) : nullptr;
+         at && !way.known; at = read<const void*>(at, at_.way_next))
+    {
+        const Vec3 point = read<Vec3>(at, at_.way_position);
+        if (std::hypot(point.x - from.x, point.y - from.y) <= 0)
+            continue;
+        way.known = true;
+        way.yaw = std::atan2(point.y - from.y, point.x - from.x) * 57.29577951308232;
+        way.forward = read<float>(rows, kind + runs_forward_->at);
+        way.backward = read<float>(rows, kind + runs_backward_->at);
+    }
+    return core_->starts_plain(handle_of(npc), from, read<Vec3>(npc, local_angles_->at).y,
+                               read<Vec3>(enemy, at_.origin), cosine, way);
 }
 
 // Who may fire on the move but does not face his enemy gets no start clip from the game: his body sets off at full

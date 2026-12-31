@@ -914,6 +914,10 @@ void scene_views_hibernate(bool suspend)
     for (HWND v : views)
         PostMessageW(v, scene_detail::kHibernateMessage, suspend ? 1 : 0, 0);
 }
+void set_scene_background_loading(HWND window, bool enabled)
+{
+    scene_detail::get(window).backgroundLoading = enabled;
+}
 bool scene_views_compiling()
 {
     return scene_detail::compiling_views().load() > 0;

@@ -88,6 +88,9 @@ struct SceneReadback
 // Failure leaves no partial view. Display scene_creation_error() and retry on a subsequent frame.
 HWND create_scene_view(HWND parent, int controlid, const SceneCreateOptions &options = {}) noexcept;
 HWND create_offscreen_scene_view(HWND parent, int controlid, ID3D11Device *device) noexcept;
+// Models an effect draws load on a worker and appear when they are there, instead of holding the window until then.
+// scene_views_compiling() is true meanwhile.
+void set_scene_background_loading(HWND window, bool enabled);
 const char *scene_creation_error() noexcept;
 void scene_views_hibernate(bool suspend); // posts to every windowed view: stop/restart its 16 ms timer
 unsigned scene_views_windowed();

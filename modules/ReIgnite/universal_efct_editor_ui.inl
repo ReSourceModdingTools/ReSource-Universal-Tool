@@ -2323,6 +2323,7 @@ void viewport(ID3D11Device *device)
                     s.blocker.clear();
                 s.sceneFailed = false;
                 set_scene_background(s.scene, RGB(23, 25, 29));
+                set_scene_background_loading(s.scene, true);
                 set_scene_camera(s.scene, SceneCameraMode::orbit);
                 set_scene_orientation_helpers(s.scene, true, true);
                 set_scene_loop(s.scene, s.loop);

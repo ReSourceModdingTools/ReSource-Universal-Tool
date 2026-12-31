@@ -197,18 +197,47 @@ float3 faceDirection(uint face,float2 p){
                 return std::string(text);
             }() + ")";
     }
+    // What every cube needs and no device decides, made once. A failure is thrown and tried again by the next caller.
+    static const Ptr<ID3DBlob> &filter_code()
+    {
+        static const Ptr<ID3DBlob> code = [] {
+            Ptr<ID3DBlob> made, messages;
+            const HRESULT compiled =
+                compile_shader_cached(shader, sizeof(shader) - 1, "preview_studio_cube", nullptr, nullptr, "main",
+                                      "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &made, &messages);
+            if (FAILED(compiled))
+                throw "Studio cube shader: " +
+                    (messages ? std::string(static_cast<const char *>(messages->GetBufferPointer()))
+                              : std::string("compile failed"));
+            return made;
+        }();
+        return code;
+    }
+    static const std::vector<DirectX::PackedVector::HALF> &source_texels()
+    {
+        static const auto texels = [] {
+            std::vector<DirectX::PackedVector::HALF> made(std::size_t(cube_size) * cube_size * 4 * 6);
+            auto *out = made.data();
+            for (unsigned face = 0; face < 6; ++face)
+                for (unsigned y = 0; y < cube_size; ++y)
+                    for (unsigned x = 0; x < cube_size; ++x, out += 4)
+                    {
+                        const auto radiance = studio_radiance(
+                            cube_direction(face, (2 * x + 1.) / cube_size - 1, (2 * y + 1.) / cube_size - 1));
+                        for (unsigned c = 0; c < 3; ++c)
+                            out[c] = DirectX::PackedVector::XMConvertFloatToHalf(radiance[c]);
+                        out[3] = DirectX::PackedVector::XMConvertFloatToHalf(1);
+                    }
+            return made;
+        }();
+        return texels;
+    }
     void create(ID3D11Device *device, ID3D11DeviceContext *context)
     {
         *this = StudioCube{};
         owner = device;
-        Ptr<ID3DBlob> code, messages;
-        const HRESULT compiled =
-            compile_shader_cached(shader, sizeof(shader) - 1, "preview_studio_cube", nullptr, nullptr, "main", "cs_5_0",
-                                  D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &messages);
-        if (FAILED(compiled))
-            throw "Studio cube shader: " +
-                (messages ? std::string(static_cast<const char *>(messages->GetBufferPointer()))
-                          : std::string("compile failed"));
+        const auto &code = filter_code();
+        const auto &light = source_texels();
         check(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &filter),
               "Studio cube shader");
         D3D11_TEXTURE2D_DESC d{};
@@ -227,22 +256,10 @@ float3 faceDirection(uint face,float2 p){
         Ptr<ID3D11Texture2D> unfiltered, filtered;
         check(device->CreateTexture2D(&d, nullptr, &unfiltered), "Studio cube source");
         check(device->CreateShaderResourceView(unfiltered.Get(), &s, &source), "Studio cube source view");
-        std::vector<DirectX::PackedVector::HALF> texels(std::size_t(cube_size) * cube_size * 4);
         for (unsigned face = 0; face < 6; ++face)
-        {
-            for (unsigned y = 0; y < cube_size; ++y)
-                for (unsigned x = 0; x < cube_size; ++x)
-                {
-                    const auto light = studio_radiance(
-                        cube_direction(face, (2 * x + 1.) / cube_size - 1, (2 * y + 1.) / cube_size - 1));
-                    auto *out = &texels[(std::size_t(y) * cube_size + x) * 4];
-                    for (unsigned c = 0; c < 3; ++c)
-                        out[c] = DirectX::PackedVector::XMConvertFloatToHalf(light[c]);
-                    out[3] = DirectX::PackedVector::XMConvertFloatToHalf(1);
-                }
             context->UpdateSubresource(unfiltered.Get(), D3D11CalcSubresource(0, face, cube_mips), nullptr,
-                                       texels.data(), cube_size * 4 * sizeof(texels[0]), 0);
-        }
+                                       light.data() + std::size_t(face) * cube_size * cube_size * 4,
+                                       cube_size * 4 * sizeof(light[0]), 0);
         context->GenerateMips(source.Get());
         d.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
         d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
@@ -269,6 +286,19 @@ float3 faceDirection(uint face,float2 p){
     }
 
   public:
+    // The slow part of the first get(), for a worker.
+    static void prepare() noexcept
+    {
+        try
+        {
+            filter_code();
+            source_texels();
+        }
+        catch (const std::string &)
+        {
+            // get() meets it again and keeps the text.
+        }
+    }
     // Why get() returned null, or empty.
     const std::string &last_error() const { return error; }
     ID3D11SamplerState *sampler_state() const { return sampler.Get(); }

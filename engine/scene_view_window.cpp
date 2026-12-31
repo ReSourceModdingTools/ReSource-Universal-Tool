@@ -1,4 +1,5 @@
 #include "scene_view_internal.hpp"
+#include "engine/scene_effect_models.hpp"
 // Split from scene_view.cpp (build speed); see scene_view_internal.hpp.
 namespace rsr::scene_detail
 {
@@ -198,8 +199,12 @@ SceneReadback State::draw(bool capture)
                                 view * XMLoadFloat4x4(&projection));
             grid.draw(device.Get(), context.Get(), gridMatrix, status.eye[1] > 0);
         }
-        if (status.ready && ((model && modelGpu) || !actors.empty() || world ||
-                             (program && efct_program_draws_models(*program))))
+        if (effectLoader)
+            effectLoader->adopt(*this);
+        // Models still loading need no light: what the light needs is made with them.
+        const bool effectDrawsModels =
+            program && efct_program_draws_models(*program) && (!backgroundLoading || !effectModels.empty());
+        if (status.ready && ((model && modelGpu) || !actors.empty() || world || effectDrawsModels))
         {
             updateEnvironment();
             if (!lightConstants)
@@ -263,7 +268,7 @@ SceneReadback State::draw(bool capture)
                     native = native || hasNative(chunk.gpu->materials);
             /* effect models resolve their materials lazily while drawing, so an effect that draws models keeps the game
              * pass ready */
-            native = native || (program && efct_program_draws_models(*program));
+            native = native || effectDrawsModels;
             if (native)
                 ensureNative();
             if (native && nativeStages)
@@ -398,7 +403,9 @@ SceneReadback State::draw(bool capture)
             if (!frame.extra.models.empty())
             {
                 context->OMSetRenderTargets(1, &hdr, depth.writeView.Get());
-                status.model_triangles = drawEffectModels(frame.extra.models, XMLoadFloat4x4(&matrix));
+                status.model_triangles =
+                    drawEffectModels(loadedEffectModels(frame.extra.models), XMLoadFloat4x4(&matrix));
+                setCompiling(nativeCompiling || (effectLoading && effectLoading->load()));
                 context->OMSetRenderTargets(1, &hdr, depth.readOnlyView.Get());
             }
             XMFLOAT3 r, u;

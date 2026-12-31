@@ -318,12 +318,43 @@ struct Showcase
 };
 constexpr std::size_t kGalleryPictures = 6; // the gallery card is 3 by 2
 constexpr std::size_t kAuditions = 8 * kGalleryPictures; // effects drawn to choose the pictures from
+using Prepared = std::shared_ptr<const SceneEffectPreparation>;
+// An effect that has played keeps thousands of small blocks. Freeing them is no work for the window.
+void let_go(std::shared_ptr<const void> gone)
+{
+    if (gone)
+        background::post([gone = std::move(gone)] {});
+}
+// Null when it fails: the scene does the work itself then and reports what it cannot show.
+std::future<Prepared> prepare_picture(ID3D11Device *device, std::shared_ptr<const EfctProgram> program, PackageSet set,
+                                      Prepared previous)
+{
+    return std::async(std::launch::async, [device = Microsoft::WRL::ComPtr<ID3D11Device>(device),
+                                           program = std::move(program), set = std::move(set),
+                                           previous = std::move(previous)]() -> Prepared {
+        try
+        {
+            return prepare_scene_effect(device.Get(), program, set, *set, false, previous);
+        }
+        catch (const std::exception &)
+        {
+            return nullptr;
+        }
+    });
+}
+bool ready(const std::future<Prepared> &work)
+{
+    return work.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
 struct Studio
 {
     HWND view = nullptr, hero = nullptr;
     bool failed = false, heroSet = false;
     std::deque<StillRequest> queue;
     std::optional<StillRequest> active;
+    // The materials of the next picture and of the hero, read on a worker; the last ones lend their library.
+    std::future<Prepared> preparing, heroPreparing;
+    Prepared prepared;
     int settled = 0;
     std::map<std::string, Still> stills;
     std::future<Showcase> worker;
@@ -342,7 +373,7 @@ Studio &studio()
 bool studio_busy()
 {
     auto &q = studio();
-    return q.worker.valid() || q.audition || q.active || !q.queue.empty();
+    return q.worker.valid() || q.preparing.valid() || q.heroPreparing.valid() || q.audition || q.active || !q.queue.empty();
 }
 void studio_shutdown()
 {
@@ -350,6 +381,9 @@ void studio_shutdown()
     q.stop.request_stop();
     if (q.worker.valid())
         q.worker.wait();
+    for (auto *work : {&q.preparing, &q.heroPreparing})
+        if (work->valid())
+            work->wait();
     for (HWND view : {q.view, q.hero})
         if (view)
         {
@@ -386,6 +420,7 @@ HWND studio_view(HWND &view, unsigned id, ID3D11Device *device)
             return nullptr;
         }
         set_scene_background(view, RGB(10, 11, 14));
+        set_scene_background_loading(view, true);
         set_scene_camera(view, SceneCameraMode::orbit);
         set_scene_orientation_helpers(view, false, false);
         set_scene_loop(view, true);
@@ -439,6 +474,8 @@ void studio_frame(ID3D11Device *device)
     {
         if (q.queue.empty())
         {
+            if (q.heroSet)
+                q.prepared.reset();
             if (q.view)
             {
                 clear_scene_view(q.view);
@@ -451,6 +488,20 @@ void studio_frame(ID3D11Device *device)
         {
             q.queue.clear();
             return;
+        }
+        if (!q.queue.front().prepared)
+        {
+            const auto &next = q.queue.front();
+            if (!q.preparing.valid())
+                q.preparing = prepare_picture(device, next.program, next.owner, q.prepared);
+            if (!ready(q.preparing))
+                return;
+            const auto made = q.preparing.get();
+            if (made)
+                q.prepared = made;
+            if (made && made->program != next.program)
+                return; // the queue changed meanwhile
+            q.queue.front().prepared = made;
         }
         q.active = std::move(q.queue.front());
         q.queue.pop_front();
@@ -691,6 +742,7 @@ void choose_shown()
         order.push_back(*best);
         left.erase(best);
     }
+    auto rest = std::make_shared<std::vector<Shown>>();
     std::vector<Shown> shown;
     std::map<std::string, Still> stills;
     for (std::size_t i = 0; i < order.size(); ++i)
@@ -702,8 +754,9 @@ void choose_shown()
     std::erase_if(q.stills, [](const auto &item) { return !item.first.starts_with("doc "); });
     q.stills.merge(stills);
     q.impressions.clear();
-    made->shown = std::move(shown);
-    q.showcase = made;
+    *rest = std::exchange(made->shown, std::move(shown));
+    let_go(std::move(rest));
+    let_go(std::exchange(q.showcase, made));
     q.heroSet = false;
     if (made->shown.empty())
         return;
@@ -724,7 +777,7 @@ void showcase_frame(const State &st)
         try
         {
             auto made = std::make_shared<Showcase>(q.worker.get());
-            q.audition = made;
+            let_go(std::exchange(q.audition, made));
             q.impressions.clear();
             std::erase_if(q.stills, [](const auto &item) { return !item.first.starts_with("doc "); });
             for (std::size_t i = 0; i < made->shown.size(); ++i)
@@ -779,11 +832,18 @@ ID3D11ShaderResourceView *hero_canvas(ID3D11Device *device, unsigned width, unsi
         return nullptr;
     if (!q.heroSet)
     {
-        q.heroSet = true;
         const auto &hero = q.showcase->shown.front();
+        if (!q.heroPreparing.valid())
+            q.heroPreparing = prepare_picture(device, hero.program, q.showcase->packages, q.prepared);
+        if (!ready(q.heroPreparing))
+            return nullptr;
+        const auto made = q.heroPreparing.get();
+        if (made && made->program != hero.program)
+            return nullptr; // the page changed meanwhile
+        q.heroSet = true;
         try
         {
-            set_scene_effect(q.hero, hero.program, q.showcase->packages, *q.showcase->packages, hero.def.guid);
+            set_scene_effect(q.hero, hero.program, q.showcase->packages, *q.showcase->packages, hero.def.guid, made);
             frame_effect(q.hero, *hero.program, hero.peak.time, 8);
         }
         catch (const std::exception &e)

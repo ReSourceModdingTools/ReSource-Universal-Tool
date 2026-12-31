@@ -312,8 +312,14 @@ def native_authoring(original, project, spec, base):
             plays = 0 if plays == 'forever' else plays
             struct.pack_into('<H', raw, 0x38, plays)
             raw[0x3A] = len(routes) - 1
-            struct.pack_into('<f', raw, 0x5C, float(action.get('gain_db', 0)))
-            struct.pack_into('<f', raw, 0x50, float(settings.get('gain_db', 0)))
+            # A Play has 1 volume in dB (0x5C) and 1 factor on it (0x18). 0x50 is its LFE level, not a volume.
+            level, layer_level = float(action.get('gain_db', 0)), float(settings.get('gain_db', 0))
+            level_curve, layer_curve = action.get('rtpc', {}).get('gain_db'), settings.get('gain_rtpc')
+            if level_curve and layer_curve:
+                raise ValueError('A Titanfall 2 Play has 1 volume curve: give it to the action or to its layer, not to both.')
+            struct.pack_into('<f', raw, 0x5C, level)
+            if not layer_curve:
+                struct.pack_into('<f', raw, 0x18, 10 ** (layer_level / 20))
             struct.pack_into('<f', raw, 0x58, float(action.get('pitch_st', 0)))
             struct.pack_into('<f', raw, 0x54, float(action.get('start_delay_ms', 0)))
             for ri, route in enumerate(routes):
@@ -342,16 +348,12 @@ def native_authoring(original, project, spec, base):
                 for pair in pairs:
                     raw.extend(struct.pack('<If', pair['code'], pair['gain']))
             parameter_flags = 0
-            if action.get('rtpc', {}).get('gain_db'):
-                struct.pack_into(
-                    '<I', raw, 0x5C, curve(action['rtpc']['gain_db'], 'action gain', action.get('gain_db', 0))
-                )
+            if level_curve:
+                struct.pack_into('<I', raw, 0x5C, curve(level_curve, 'action gain', level))
                 parameter_flags |= 1
-            if settings.get('gain_rtpc'):
-                struct.pack_into(
-                    '<I', raw, 0x50, curve(settings['gain_rtpc'], 'layer gain', settings.get('gain_db', 0))
-                )
-                parameter_flags |= 2
+            elif layer_curve:
+                struct.pack_into('<I', raw, 0x5C, curve(layer_curve, 'layer gain', layer_level + level))
+                parameter_flags |= 1
             struct.pack_into('<I', raw, 0x88, parameter_flags)
             if len(raw) > ACTION_BYTES_MAX:
                 raise ValueError('A native Titanfall 2 Play action exceeds its record length field.')

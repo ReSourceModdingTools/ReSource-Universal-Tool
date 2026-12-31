@@ -428,12 +428,16 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                 if (std::find(roles.begin(), roles.end(), row.role) == roles.end())
                     report.errors.push_back(place + ": there is no role " + row.role);
                 row.abilities = read_abilities(part, place, report);
+                if (part.nested("gives_way"))
+                    part.toggle("gives_way", row.gives_way);
                 if (const Json* const joins = part.nested("joins"))
                 {
                     SettingsSection given(joins, place + ".joins", report);
                     given.words("type", row.type);
                     row.beside = words_of(*joins, given, "beside");
                     given.number("share", row.share);
+                    if (given.nested("replaces"))
+                        given.toggle("replaces", row.replaces);
                     if (row.type.empty() || row.beside.empty() || !(row.share >= 0))
                         report.errors.push_back(place + ".joins needs a type of NPC, beside whom and a share from 0 up");
                 }
@@ -507,29 +511,35 @@ bool names_part_of(const std::vector<std::string>& parts, std::string_view model
 }
 
 // Those he can get instead of his own, by chance. One the level lacks leaves its share to the others, so all are named
-// that come before he keeps his own.
+// that come before he keeps his own. With one that replaces it he keeps his own only when the level lacks them all.
 std::vector<OtherBody> draw_bodies(const std::vector<BodyRow>& rows, const Recruit& recruit, std::string_view role,
                                    Random& chance)
 {
     std::vector<const BodyRow*> open;
-    double total = 1; // his own
+    double total = 0;
+    bool keeps = true;
     for (const BodyRow& row : rows)
         if (!row.type.empty() && row.share > 0 && row.role == role && names_part_of(row.beside, recruit.model))
         {
             open.push_back(&row);
             total += row.share;
+            keeps = keeps && !row.replaces;
         }
+    if (keeps)
+        total += 1; // his own
     std::vector<OtherBody> out;
     while (!open.empty())
     {
         double left = chance.real() * total;
-        const auto next = std::find_if(open.begin(), open.end(), [&](const BodyRow* row) {
+        auto next = std::find_if(open.begin(), open.end(), [&](const BodyRow* row) {
             const bool his = left < row->share;
             left -= row->share;
             return his;
         });
-        if (next == open.end())
+        if (next == open.end() && keeps)
             break;
+        if (next == open.end())
+            --next; // rounding
         OtherBody one{*next, {}};
         for (std::vector<std::string> skins = (*next)->skins; !skins.empty();)
         {
@@ -546,6 +556,37 @@ std::vector<OtherBody> draw_bodies(const std::vector<BodyRow>& rows, const Recru
     return out;
 }
 } // namespace
+
+OwnLooks::Look OwnLooks::of(Handle who, const Look& now) const
+{
+    const auto known = hidden_.find(who);
+    // Somebody else gave him the one he has when it is not the one from here.
+    return known != hidden_.end() && known->second.given == now.model ? known->second.own : now;
+}
+
+void OwnLooks::gave(Handle who, const Look& own, const std::string& model)
+{
+    if (model == own.model)
+        hidden_.erase(who);
+    else
+        hidden_[who] = {own, model};
+}
+
+void OwnLooks::copied(Handle who, const std::string& from, const std::string& to)
+{
+    if (const auto known = hidden_.find(who); known != hidden_.end() && known->second.given == from)
+        known->second.given = to;
+}
+
+void OwnLooks::forget(Handle who)
+{
+    hidden_.erase(who);
+}
+
+void OwnLooks::clear()
+{
+    hidden_.clear();
+}
 
 const BodyRow* OutfitBook::body_of(std::string_view model, const Wears& wears) const
 {
@@ -725,7 +766,7 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
 
     look = {};
     look.immune = row.immune;
-    if (!recruit.body)
+    if (!recruit.body || (recruit.body->gives_way && !recruit.keeps_body))
         look.bodies = draw_bodies(settings_.bodies, recruit, row.id, chance);
     for (const LookRow& one : settings_.looks)
     {

@@ -102,7 +102,7 @@ Camera, time, light and bloom. None of them changes the effect.
 1. **Look around with Orbit.** Orbit turns the camera around the effect. Hold the right mouse button and drag to turn, and use the wheel to zoom.
 2. **Fly.** Choose Fly camera in the View menu. Fly moves the camera freely, as in a game. Hold the look button shown in the status bar, then use W, A, S and D to move and Q and E to go up and down.
 3. **Back to Orbit.** Choose Orbit camera in the View menu. Orbit suits most effects, because the effect stays in the middle.
-4. **Tools on the preview.** Look has light, background, bloom and camera. Control points shows the points the effect follows. Weapon puts the effect on a weapon. Fit camera, in the View menu, moves the camera so the whole effect is in view.
+4. **Tools on the preview.** Look has light, background, bloom and camera. Control points shows the points the effect follows. Weapon puts the effect on a weapon of the game or of an open mod, and Another model... on any other model. Fit camera, in the View menu, moves the camera so the whole effect is in view.
 5. **Slow it down.** Click the speed and choose 0.25x. The number at the right end of the row under the preview is the speed, and 1x is normal. A slow preview shows problems you would otherwise miss.
 6. **Restart and Loop.** Click Restart, the round arrow after Play. Restart plays the effect from the beginning. Loop repeats it when it ends, which helps with short effects such as an explosion.
 7. **Go to any moment.** Drag along the fuse to move through time. The marks on it show when each element starts. Pause first if you want to stay at 1 moment.

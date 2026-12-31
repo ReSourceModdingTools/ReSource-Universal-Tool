@@ -803,6 +803,8 @@ void State::release()
         bodies.clear();
         library.reset();
         modelLibrary.reset();
+        actorLibrary.reset();
+        actorPackages.reset();
         packages = {};
         owner.reset();
         renderer.Reset();

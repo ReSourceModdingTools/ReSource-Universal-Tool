@@ -776,7 +776,8 @@ RSR_TUTORIAL("reignite.preview", "reignite", "Judge it in the preview",
 
     practice_step(t, "Tools on the preview",
                   "Look has light, background, bloom and camera. Control points shows the points the effect follows. "
-                  "Weapon puts the effect on a weapon. Fit camera, in the View menu, moves the camera so the whole "
+                  "Weapon puts the effect on a weapon of the game or of an open mod, and Another model... on any other "
+                  "model. Fit camera, in the View menu, moves the camera so the whole "
                   "effect is in view.")
         .target("reignite.tools")
         .missing("The tools are at the top right of the preview.");

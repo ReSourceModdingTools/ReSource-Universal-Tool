@@ -228,9 +228,17 @@ def shader_module(name):
     return importlib.import_module(name)
 
 
+# The Source engine reads each of these types from below 1 folder of the game.
+SOURCE_FOLDERS = {'.vtf': 'materials', '.vmt': 'materials', '.mdl': 'models'}
+
+
 def infer_root(path):
 
     import manifest_core
+    # materials/models/a.vtf: the folder of the type counts, not one below it with the name of another type.
+    own = SOURCE_FOLDERS.get(path.suffix.casefold())
+    if folder := next((parent for parent in path.parents if own and parent.name.casefold() == own), None):
+        return folder.parent
     root = manifest_core.infer_root(path)
     if root == path.parent:
         for parent in path.parents:

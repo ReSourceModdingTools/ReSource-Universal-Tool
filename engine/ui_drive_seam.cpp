@@ -91,6 +91,9 @@ void ask(const std::shared_ptr<Dialog> &d)
         open.push_back(d);
     }
     changed.notify_all();
+    // A real dialog takes the keyboard from the window and gives it back.
+    if (d->ui_thread)
+        SendMessageW(shell, WM_KILLFOCUS, 0, 0);
     for (;;)
     {
         {
@@ -109,6 +112,8 @@ void ask(const std::shared_ptr<Dialog> &d)
             DispatchMessageW(&m);
         }
     }
+    if (d->ui_thread)
+        SendMessageW(shell, WM_SETFOCUS, 0, 0);
 }
 // Name|pattern pairs of the old dialogs: name\0pattern\0...\0\0
 void read_filters(const wchar_t *f, Dialog &d)

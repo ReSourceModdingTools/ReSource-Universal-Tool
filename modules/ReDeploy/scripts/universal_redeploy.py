@@ -39,6 +39,7 @@ import rut_paths
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 import argparse
+import filecmp
 import json
 import os
 import re
@@ -55,6 +56,7 @@ import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_merge as modmerge  # noqa: E402
 import universal_patch_lists as patchlists  # noqa: E402
 import universal_shared_audio as sharedaudio  # noqa: E402
+from universal_resources import pool_workers  # noqa: E402
 from universal_rpak_models import models_past_memory  # noqa: E402
 from universal_transactions import BACKUP_HELP, Store, asked, keeps_backups, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
 
@@ -1595,6 +1597,9 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         if count['open'] > count['limit'] and any((root / SOUNDS['mod_list']).is_file() for root in roots):
             collisions.append({'kind': 'sound_files', 'blocking': False, 'path': SOUNDS['dir'], 'message': _sound_text(count)})
     copy, identical, overwrite = [], [], []
+    there = [(src, game / rel) for src, rel in entries if (game / rel).is_file()]
+    with ThreadPoolExecutor(max(1, pool_workers(None, len(there), worker_mib=1))) as pool:
+        same = dict(zip((dest for _, dest in there), pool.map(lambda pair: filecmp.cmp(*pair, shallow=False), there)))
     own = tuple(f'{target}/'.casefold() for target in targets.values())
     for src, rel in entries:
         if PurePosixPath(rel).suffix.casefold() == '.rpak':
@@ -1606,9 +1611,9 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         dest = game / rel
         if dest.is_dir():
             collisions.append({'kind': 'file', 'blocking': True, 'path': rel, 'message': 'The game folder has a folder with the name of this file'})
-        elif not dest.is_file():
+        elif dest not in same:
             copy.append((src, rel))
-        elif dest.stat().st_size == src.stat().st_size and _sha256(dest) == _sha256(src):
+        elif same[dest]:
             identical.append(rel)
         else:
             overwrite.append((src, rel))

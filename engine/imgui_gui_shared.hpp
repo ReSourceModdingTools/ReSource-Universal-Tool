@@ -106,6 +106,8 @@ namespace rsr
 {
 bool universal_engineer_status();
 bool universal_job_status(float height); // the line of the job that runs, when there is one
+void universal_job_log_button();
+void universal_job_log_below(ImVec2 min, ImVec2 &size);
 bool universal_reaudition_status();
 Package open_rpak_mapped(const fs::path &);
 int run_cli_checked(const std::vector<std::string> &arguments);

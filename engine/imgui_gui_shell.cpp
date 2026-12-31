@@ -1467,7 +1467,8 @@ void menu(App &a)
         }
         /* right side: search pill, jobs, bell, gear */
         const float pill = 220 * m.scale, icons = 3 * (m.icon_button + m.space_xs);
-        const float x = ImGui::GetWindowWidth() - pill - icons - m.space_l;
+        const float log = a.preferences.status_bar ? 0 : m.icon_button + m.space_xs; // else it is in the status bar
+        const float x = ImGui::GetWindowWidth() - pill - icons - log - m.space_l;
         if (x > ImGui::GetCursorPosX() + m.space_l)
         {
             ImGui::SetCursorPosX(x);
@@ -1505,6 +1506,11 @@ void menu(App &a)
             ImGui::SameLine(0, m.space_xs);
             if (shell_icon("gear", ui::Icon::Gear, "Preferences", 0))
                 open_preferences(sh.pref_category);
+        }
+        if (log)
+        {
+            ImGui::SetCursorPosX(ImGui::GetWindowWidth() - log - m.space_s);
+            universal_job_log_button();
         }
     }
     shell_tutorial(a);
@@ -1582,27 +1588,15 @@ void menu(App &a)
         ImGui::EndPopup();
     }
 }
-/* Status bar (26 px): input hints for the hovered area, the active job, quiet chips. */
-void status_bar(App &a)
+/* What the status bar says, in the window it is drawn in: hints for the hovered area, the active job, quiet chips. */
+void status_line(App &a)
 {
     auto &sh = shell();
-    if (!a.preferences.status_bar || universal_compact_studio())
-        return;
     const auto &m = ui::met();
     const auto &t = ui::tok();
-    auto *vp = ImGui::GetMainViewport();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {m.space_m, 0});
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, t.bg);
-    const bool open = ImGui::BeginViewportSideBar("##status", vp, ImGuiDir_Down, std::round(26 * m.scale),
-                                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
-                                                      ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
-    if (open && universal_tools_active() && universal_job_status(ImGui::GetWindowHeight()))
-    {
-        // It has a click and a tip of its own.
-    }
-    else if (open && (universal_atlas_status(ImGui::GetWindowHeight()) || universal_camo_status(ImGui::GetWindowHeight())))
+    if (universal_tools_active() && universal_job_status(ImGui::GetWindowHeight()))
+        return; // It has a click and a tip of its own.
+    if (universal_atlas_status(ImGui::GetWindowHeight()) || universal_camo_status(ImGui::GetWindowHeight()))
     {
         if (ImGui::IsWindowHovered())
         {
@@ -1613,18 +1607,16 @@ void status_bar(App &a)
                 sh.open_jobs = true;
         }
     }
-    else if (open)
+    else
     {
         auto *draw = ImGui::GetWindowDrawList();
         const auto wp = ImGui::GetWindowPos();
-        draw->AddLine(wp, {wp.x + ImGui::GetWindowWidth(), wp.y}, t.line);
         ui::push_font_small();
         ImGui::SetCursorPosY((ImGui::GetWindowHeight() - ImGui::GetFrameHeight()) * .5f);
         ImGui::AlignTextToFramePadding();
         if (universal_project_status(sh.open_jobs))
         {
             ui::pop_font();
-            ImGui::End();
             return;
         }
         const ImGuiWindow *leaf = GImGui->HoveredWindow;
@@ -1797,6 +1789,40 @@ void status_bar(App &a)
             }
         }
         ui::pop_font();
+    }
+}
+/* Status bar (26 px): the status line, and at its right end the button of the job log. */
+void status_bar(App &a)
+{
+    if (!a.preferences.status_bar || universal_compact_studio())
+        return;
+    const auto &m = ui::met();
+    const auto &t = ui::tok();
+    auto *vp = ImGui::GetMainViewport();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {m.space_m, 0});
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, t.bg);
+    const bool open = ImGui::BeginViewportSideBar("##status", vp, ImGuiDir_Down, std::round(26 * m.scale),
+                                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
+                                                      ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    if (open)
+    {
+        const auto p = ImGui::GetWindowPos();
+        const auto size = ImGui::GetWindowSize();
+        const float button = m.icon_button + m.space_s;
+        ImGui::GetWindowDrawList()->AddLine(p, {p.x + size.x, p.y}, t.line);
+        ImGui::SetCursorPos({0, 0});
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, 0);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {m.space_m, 0});
+        ImGui::BeginChild("line", {size.x - button, size.y}, ImGuiChildFlags_AlwaysUseWindowPadding,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+        status_line(a);
+        ImGui::EndChild();
+        ImGui::SetCursorPos({size.x - button + m.space_xs, (size.y - m.icon_button) * .5f});
+        universal_job_log_button();
     }
     ImGui::End();
 }
@@ -2480,7 +2506,7 @@ void frame(App &a)
     auto *viewport = ImGui::GetMainViewport();
     if (!universal_map_editor_active())
         status_bar(a);
-    const auto workspace = static_cast<ImGuiViewportP *>(viewport)->GetBuildWorkRect();
+    auto workspace = static_cast<ImGuiViewportP *>(viewport)->GetBuildWorkRect();
     if (universal_tools_active())
     {
         ImGui::SetNextWindowPos(workspace.Min);
@@ -2489,6 +2515,9 @@ void frame(App &a)
     }
     else
     {
+        ImVec2 page = workspace.GetSize();
+        universal_job_log_below(workspace.Min, page);
+        workspace.Max = {workspace.Min.x + page.x, workspace.Min.y + page.y};
         ImGui::SetNextWindowPos(workspace.Min);
         ImGui::SetNextWindowSize({std::max(1.f, workspace.GetWidth()), std::max(1.f, workspace.GetHeight())});
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));

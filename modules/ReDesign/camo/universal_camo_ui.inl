@@ -173,7 +173,7 @@ void header(State &s, Ui &u)
         if (ImGui::MenuItem("Open mod folder", nullptr, false, !u.lastMod.empty()))
             open_folder(u.lastMod);
         if (ImGui::MenuItem("Log", nullptr, s.jobLogOpen))
-            s.jobLogOpen = !s.jobLogOpen;
+            ui::palette::run("shell.log");
         kit::header_menu_end();
     }
     redesign_tabs(kit::Module::RePaint, next);

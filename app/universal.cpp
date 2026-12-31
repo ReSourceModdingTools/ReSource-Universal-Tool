@@ -4358,11 +4358,11 @@ void game_folder_prompt(State &s)
    it failed. The line stands in the status bar, so the page keeps its place; a page without that bar makes room. */
 constexpr float kLogGrip = 8;
 int job_line_frame = -1; // the frame in which the status bar had it
-float job_log_space(State &s)
+float job_log_space(State &s, float room)
 {
     const float z = ui::met().scale;
     if (s.jobLogOpen)
-        return std::floor(ImGui::GetContentRegionAvail().y * std::clamp(s.jobLogHeight, .15f, .85f));
+        return std::floor(room * std::clamp(s.jobLogHeight, .15f, .85f));
     if (job_line_frame == ImGui::GetFrameCount())
         return 0;
     static SteadySpace strip;
@@ -4372,11 +4372,11 @@ float job_log_space(State &s)
         button |= io.MouseDown[i] || io.MouseReleased[i];
     return strip.take(ui::job_log::news() ? 30 * z : 0, button);
 }
-void job_log_dock(State &s, float height)
+void job_log_dock(State &s, float height, float whole)
 {
     if (height <= 0)
         return;
-    const float z = ui::met().scale, whole = ImGui::GetWindowHeight();
+    const float z = ui::met().scale;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = ImGui::GetContentRegionAvail().x;
     if (!s.jobLogOpen)
@@ -4400,6 +4400,31 @@ void job_log_dock(State &s, float height)
     if (ui::icon_button("##close-job-log", ui::Icon::Close, "Close the job log"))
         s.jobLogOpen = false;
 }
+}
+/* Opens and closes the job log on every page. It stands in the status bar, or in the menu bar when that is off. */
+void universal_job_log_button()
+{
+    const bool open = state().jobLogOpen;
+    if (ui::icon_button("##job-log", ui::Icon::Log, open ? "Close the job log" : "Open the job log", open))
+        ui::palette::run("shell.log");
+}
+/* The open log below a page that the shell draws itself. Takes its room from the end of the page. */
+void universal_job_log_below(ImVec2 min, ImVec2 &size)
+{
+    auto &s = state();
+    if (!s.jobLogOpen)
+        return;
+    const float whole = size.y, height = job_log_space(s, whole);
+    size.y -= height;
+    ImGui::SetNextWindowPos({min.x, min.y + size.y});
+    ImGui::SetNextWindowSize({size.x, height});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    if (ImGui::Begin("##job-log-below", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse))
+        job_log_dock(s, height, whole);
+    ImGui::End();
+    ImGui::PopStyleVar();
 }
 bool universal_job_status(float height)
 {
@@ -4514,7 +4539,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         const int page = std::clamp(s.page, int(PortingPage), int(LastWorkspacePage));
         /* Catalog forms (ModelsPage, GameSystemsPage) draw their header, Run action and job row themselves (ui3 M8). */
         const bool showJobControls = false;
-        const float logSpace = job_log_space(s);
+        const float logSpace = job_log_space(s, ImGui::GetContentRegionAvail().y);
         ImGui::BeginChild("tool-workspace", {0, showJobControls ? -70.f : -logSpace});
         ImGui::BeginChild("tool-content", {0, 0});
         try
@@ -4686,7 +4711,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         ImGui::EndChild();
         ImGui::EndChild();
 
-        job_log_dock(s, logSpace);
+        job_log_dock(s, logSpace, ImGui::GetWindowHeight());
         ImGui::End();
     }
     catch (const std::exception &e)

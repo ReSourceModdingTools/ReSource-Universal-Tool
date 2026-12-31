@@ -279,7 +279,7 @@ static partial class StudioCompiler
         }
         mean /= hull.Vertices.Length;
         float scale = (max - min).Length();
-        float tolerance = ConvexHullTolerance(scale);
+        float tolerance = MathF.Max(1.0e-5f, 1.0e-6f * scale);
         var planes = new List<ApexCollisionPlane>();
         var adjacency = new Dictionary<(int A, int B), int>();
         for (int i = 0; i < hull.Indices.Length; i += 3)

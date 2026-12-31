@@ -50,9 +50,9 @@ static partial class StudioCompiler
         float span = (max - min).Length();
         for (float weld = MathF.Max(span * 1e-4f, 1e-4f); weld < span; weld *= 2)
         {
-            // Built as exact as the check is, a hull keeps every corner. The coarser one is for points that the exact
-            // one turns into slivers.
-            foreach (float tolerance in new[] { ConvexHullTolerance(span) * 0.5f, weld * 0.5f })
+            // Built to the rounding of double numbers, a hull keeps every corner and no thin face bends it. The coarser
+            // one is for points that the exact one turns into slivers.
+            foreach (double tolerance in new[] { span * 1e-12, weld * 0.5 })
                 if (BuildConvexHull(vertices, weld, tolerance) is { } built && built with { Bone = bone } is var hull
                     && IsConvexHull(hull))
                     return hull;
@@ -60,9 +60,6 @@ static partial class StudioCompiler
         Note("a flat piece of the collision mesh has no volume and is left out.");
         return null;
     }
-
-    /// <summary>How far a point may lie outside a face of a hull with this diagonal.</summary>
-    private static float ConvexHullTolerance(float span) => MathF.Max(1.0e-5f, 1.0e-6f * span);
 
     private static bool IsConvexHull(StudioCollisionHull hull)
     {

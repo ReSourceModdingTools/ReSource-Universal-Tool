@@ -571,8 +571,7 @@ class Sounds(unittest.TestCase):
             mock.patch.object(miles_v13_import, 'LegacyBank', FakeBank),
             mock.patch.object(miles_v13_import, 'bind_control_buses'),
             mock.patch.object(miles_v13_import, 'LegacyPlay', dict),
-            mock.patch('reaudition_legacy_export.export_sources', lambda *_, names, **__: dict(
-                sources=[dict(name=n, alias='a', file='f') for n in names])),
+            mock.patch('reaudition_legacy_export.recordings', lambda _, names, **__: [(n, 'a', 'f') for n in names]),
             mock.patch('miles_s3_mod.export_mod', lambda ship, spec, *_, **__: spec['events']),
             mock.patch.object(miles_v13_import, 'u32', lambda data, at: 0),
         ):

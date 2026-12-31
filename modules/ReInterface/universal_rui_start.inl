@@ -1263,11 +1263,16 @@ inline void crate(const Camera &camera, Point at, float yaw, float wide, float h
 }
 
 /* A bone plate that names a way to draw a RUI. */
+inline float place_label_width(const char *title, const std::string &note)
+{
+    return std::max(width(type(Face::Saira, 20), title), width(type(Face::Body, 16), note)) + 40 * sc();
+}
+
 inline bool place_label(const char *title, const std::string &note, ImVec2 low, bool fromRight, bool enabled)
 {
     const float s = sc();
     const auto strong = type(Face::Saira, 20), fine = type(Face::Body, 16);
-    const float w = std::max(width(strong, title), width(fine, note)) + 40 * s, h = 54 * s;
+    const float w = place_label_width(title, note), h = 54 * s;
     const ImVec2 a{fromRight ? low.x - w : low.x, low.y - h}, b{a.x + w, low.y};
     const bool hit = area(title, a, b, enabled);
     const auto shape = plate_shape(a, b, 12 * s);
@@ -1341,17 +1346,29 @@ inline Choice scene(ImVec2 a, ImVec2 b, Pictures &pictures, bool enabled)
         pictures.show("screen", low, high);
     }
     const float base = b.y - 12 * s;
-    const bool onScreen = place_label("Screen", "HUD, cockpit and viewmodel", {a.x + 16 * s, base}, false, enabled);
-    const bool onPlane = place_label("World plane", "Any size and angle",
-                                     {camera.middle.x - 160 * camera.unit, base}, false, enabled);
-    const bool onSphere =
-        place_label("World sphere", "Radius, arcs and subdivision", {b.x - 12 * s, base}, true, enabled);
+    const char *const screen[] = {"Screen", "HUD, cockpit and viewmodel"}, *const plane[] = {"World plane", "Any size and angle"},
+                      *const sphere[] = {"World sphere", "Radius, arcs and subdivision"};
+    const float gap = 8 * s, screenEnd = a.x + 16 * s + place_label_width(screen[0], screen[1]),
+                sphereStart = b.x - 12 * s - place_label_width(sphere[0], sphere[1]),
+                planeWide = place_label_width(plane[0], plane[1]);
+    // The plane's label stands under the plane, between the other 2; where they leave no room it moves above them.
+    const bool row = screenEnd + planeWide + 2 * gap <= sphereStart;
+    const float planeStart = row ? std::clamp(camera.middle.x - 160 * camera.unit, screenEnd + gap, sphereStart - gap - planeWide)
+                                 : std::clamp(camera.middle.x - 160 * camera.unit, a.x + gap, std::max(a.x + gap, b.x - gap - planeWide));
+    const float planeBase = row ? base : base - 54 * s - gap;
+    const bool onScreen = place_label(screen[0], screen[1], {a.x + 16 * s, base}, false, enabled);
+    const bool onPlane = place_label(plane[0], plane[1], {planeStart, planeBase}, false, enabled);
+    const bool onSphere = place_label(sphere[0], sphere[1], {b.x - 12 * s, base}, true, enabled);
     if (onScreen || onPlane || onSphere)
         choice = Choice::PlaceGame;
     const auto fine = type(Face::Body, 16);
     const std::string tag = "Attached to an entity";
-    const ImVec2 corner{camera.middle.x + 56 * camera.unit, base - 28 * s};
-    fill(corner, {corner.x + width(fine, tag) + 20 * s, base}, rgb(0x1b1c20));
+    // Between the labels of the plane and the sphere, or above the labels where they leave no room for it.
+    const float tagWide = width(fine, tag) + 20 * s, tagStart = camera.middle.x + 56 * camera.unit;
+    const bool between = row && tagStart >= planeStart + planeWide + gap && tagStart + tagWide + gap <= sphereStart;
+    const float tagBase = between ? base : planeBase - 54 * s - gap;
+    const ImVec2 corner{std::max(a.x, std::min(tagStart, b.x - gap - tagWide)), tagBase - 28 * s};
+    fill(corner, {corner.x + tagWide, tagBase}, rgb(0x1b1c20));
     text(fine, at(corner, 10, 0), 28 * s, kWhite, tag);
     if (const auto note = pictures.note(); !note.empty())
     {

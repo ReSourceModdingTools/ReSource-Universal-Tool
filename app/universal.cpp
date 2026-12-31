@@ -3642,6 +3642,8 @@ static bool jobs_confirm_close(HWND owner)
     auto &s = state();
     tick(s); // a job that ended since the last frame is no longer open
     auto jobs = job_queue::open_jobs(s);
+    /* RUT writes these itself, in moments; closing waits for them (records_finish) instead of asking. */
+    std::erase_if(jobs, [](const auto &job) { return job.page == ProjectRecordPage; });
     /* Builds with a worker of their own. ReBuild's run in its own process, which asks for itself. */
     if (PackingOriginal::building())
         jobs.push_back({PackingPage, 1});
@@ -3654,7 +3656,7 @@ static bool jobs_confirm_close(HWND owner)
     {
         running += job.running;
         waiting += job.waiting;
-        const std::string name = kShellModules[int(page_module(job.page == ProjectRecordPage ? int(ProjectPage) : job.page))].label;
+        const std::string name = kShellModules[int(page_module(job.page))].label;
         modules += (modules.empty() ? "" : ", ") + name + " " + std::to_string(job.running + job.waiting);
     }
     if (!running && !waiting)
@@ -3669,6 +3671,19 @@ static bool jobs_confirm_close(HWND owner)
     return rsr::dialogs::message(owner, path_utf8(text).c_str(), L"Jobs are not finished", MB_YESNO | MB_ICONQUESTION) ==
            IDYES;
 }
+/* The last step of closing: the project gets the records of the files that were just made. With other jobs still open
+   the user has chosen to cancel them, and the records may stand behind them, so nothing is waited for. */
+static bool records_finish(HWND owner)
+{
+    const auto open = [] {
+        auto &s = state();
+        tick(s);
+        const auto jobs = job_queue::open_jobs(s);
+        return !jobs.empty() &&
+               std::all_of(jobs.begin(), jobs.end(), [](const auto &job) { return job.page == ProjectRecordPage; });
+    };
+    return !open() || close_later(owner, [open] { return open() ? CloseAnswer::Waiting : CloseAnswer::Done; });
+}
 /* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
    and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
@@ -3677,10 +3692,12 @@ bool universal_request_editor_close(HWND owner)
     ui::tutorial::stop(); // puts the user's own work back in the modules, so that they are asked about it
     /* ReBuild asks in its own window, so every other module comes first. */
     const bool closing = closeQuestions.pass(
-               std::size(kShellModules) + 1,
+               std::size(kShellModules) + 2,
                [owner](std::size_t i) {
                    if (!i)
                        return jobs_confirm_close(owner);
+                   if (i > std::size(kShellModules))
+                       return records_finish(owner);
                    const auto ask = kShellModules[i - 1].unsaved.ask;
                    if (ask == request_embedded_editor_close) // in ReBuild's own process the open map is asked about here
                        return !map_editor_process || map_editor_confirm_close(owner);

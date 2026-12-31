@@ -324,7 +324,7 @@ void models_page(State &s)
         stage::Column c;
         c.id = "models-queue";
         c.title = "Models";
-        c.count = std::to_string(rows.size()) + " prepared";
+        c.count = std::to_string(rows.size());
         c.filter = view.filter;
         c.filter_size = int(sizeof view.filter);
         c.drop = "Drop RMDL, MDL or folders";
@@ -358,7 +358,7 @@ void models_page(State &s)
             c.button_enabled = busy || pending;
             c.button_tip = busy      ? "Stop. Models that are finished stay finished"
                            : pending ? "Convert every model in this list that is not converted yet, with the settings on the right"
-                                     : "Every model in this list is converted. Right-click one and choose Prepare again to run it once more";
+                                     : "Every model in this list is converted. Right-click one and choose Convert again next time to run it once more";
         }
         c.row = [&](int i) {
             const auto &row = rows[i];
@@ -399,7 +399,7 @@ void models_page(State &s)
             selected = i;
             if (ImGui::MenuItem("Remove", "Del", false, !busy))
                 removeRow = true;
-            if (ImGui::MenuItem("Prepare again", nullptr, false, !busy))
+            if (ImGui::MenuItem("Convert again next time", nullptr, false, !busy))
                 prepared_again(s);
         };
         c.drawn = [&](int i) {

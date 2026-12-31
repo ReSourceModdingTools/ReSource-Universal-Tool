@@ -74,7 +74,7 @@ What each port setting does and when to change it.
 4. **Name the package.** "Package" is the name of your port. Use small letters, digits and underscores, without spaces.
 5. **Choose a folder.** "Folder" is where the finished files are written. Use an empty folder of your own, never the game folder.
 6. **Pack RPAK.** Make sure Pack RPAK is off. The game loads RPAK files, not loose pictures. With "Pack RPAK" on, RePort also builds the RPAK with a tool called RePackage. With it off, you get loose converted files, which you can pack later in the RePackage module.
-7. **Tool paths.** "Tool paths" tells RUT where to find RePackage, which builds RPAK files. RUT brings its own, so a path is only needed to use another one. If RUT says "RePackage not found", set the path here, or click "Open Preferences" to set it there.
+7. **Tool paths.** "Tool paths" tells RUT where to find RePackage, which builds RPAK files. RUT brings its own, so a path is only needed to use another one. If RUT says "RePackage not found", set the path here, or click "Open Settings" to set it there.
 8. **Save the paths.** "Save tool paths" inside "Tool paths" stores the paths for next time and checks the queue again.
 9. **Read the button.** The button now says "Port 1 asset". It is no longer grey, because the row is ready and the output is set.
 10. **Press Port.** Press Port 1 asset yourself.
@@ -149,10 +149,10 @@ Load, edit, add and remove shader jobs.
 4. **The File menu.** "Open batch..." and "Save batch as..." open and save your own job lists. It replaces the current jobs, so save yours first.
 5. **Pick a job.** Click the first row. Click a row to select that job and open its details on the right.
 6. **Source and recipe.** "Source" is the TF|2 file to convert: a shader set (.msw) or a material that uses one. "Recipe" is the conversion method. "Automatic" lets RUT choose and is right for most jobs.
-7. **Advanced.** Click Advanced to open it. "Job ID" is a short name. Start with a small letter, then add up to 11 small letters, digits or underscores. The 2 slot numbers pick 1 shader when a set has several. Leave them at 0 if you are not sure.
-8. **Rename the job.** Type a short name in Job ID. A message appears if the name is not allowed or is already in use.
+7. **Advanced.** Click Advanced to open it. "Job name" is a short name. Start with a small letter, then add up to 11 small letters, digits or underscores. The 2 slot numbers pick 1 shader when a set has several. Leave them at 0 if you are not sure.
+8. **Rename the job.** Type a short name in Job name. A message appears if the name is not allowed or is already in use.
 9. **Pick 1 shader of a set.** A shader set can hold several shaders. "Pixel shader slot" chooses the one that colours the surface, and "Vertex shader slot" chooses the one that positions its corner points. 0 is the first.
-10. **The 2 files of a job.** "Shader set path" is the shader set (.msw), and "Material path" is a material that uses it. A conversion needs both files, because the material says how the shader is used. "Settings JSON" is only for exact extra settings that someone gave you.
+10. **The 2 files of a job.** "Shader set path" is the shader set (.msw), and "Material path" is a material that uses it. A conversion needs both files, because the material says how the shader is used. "Extra settings" are only for exact extra settings that someone gave you.
 11. **Add your own job.** Drop files on this area, or click it to pick them. While no job is selected, the right side also has "Add job from file" and "New empty job". An empty job has no source yet. In the "Batch" menu, the same commands are called "New job" and "Add from file...".
 12. **Remove a job.** Right-click the new row and choose Remove job. Removing a job takes it out of the list. It does not delete any files.
 13. **Save the list.** "Save batch" writes the job list to a file, so you can open it again later. Your changes are lost unless you save.
@@ -170,9 +170,9 @@ Compare, convert and read what happened.
 5. **Convert this job.** "Convert this job" runs only the selected job. "Run all" at the top right, or Ctrl and Enter, runs the whole batch. Do not press them now.
 6. **Run settings.** Click the Batch tab. These settings apply to the whole batch. "Run settings" in the "Batch" menu opens the same tab.
 7. **Check the packed result.** "Verify with ReSource ReSearch" opens the packed RPAK again and compares it with what was converted. It only works while "Pack into RPAKs" is on. "RePackage path" is the location of the packing tool.
-8. **Name the run.** Under "Batch run", "Run ID" is a short name for this run. Start with a small letter and use at most 12 small letters, digits or underscores.
-9. **Where the run goes.** "Batch output directory (new)" must be a folder that does not exist yet, so an old run is never overwritten. If you leave it empty, RUT makes a folder for you.
-10. **Which list is this?** "Manifest" shows the file name of the job list, or "Unsaved batch". "Save batch as" writes the list to a new file, and "Open batch" loads another list.
+8. **Name the run.** Under "Batch run", "Run name" is a short name for this run. Start with a small letter and use at most 12 small letters, digits or underscores.
+9. **Where the run goes.** "Folder for the run (new)" must be a folder that does not exist yet, so an old run is never overwritten. If you leave it empty, RUT makes a folder for you.
+10. **Which list is this?** "Job list" shows the file name of the job list, or "Unsaved batch". "Save batch as" writes the list to a new file, and "Open batch" loads another list.
 11. **When a job fails.** The row turns red and shows what went wrong. The "Job" tab then has a button that fixes the most common causes, such as a missing source file. Click the red chip at the top to jump to the first job with a problem.
 12. **Results.** After a run, "Result" shows the new shaders and packages. "Open work folder" shows the files in Windows.
 13. **The log.** Click the Log tab. The "Log" tab under the preview holds the full record. "Open output folder" and "Open report" show the files of the last run. In the "File" menu, the report command is called "Open batch report". The copy button copies the log.
@@ -186,7 +186,7 @@ What the TF|2 to S3 map delivery block does.
 
 1. **What this is for.** "TF|2 to S3 map delivery" is for a complete map that you have already converted with RUT. It builds a mod folder that the game can load. For single assets, use the "Port" button instead.
 2. **The inputs.** "Profile" describes the map to deliver. "Miles" is the folder for the game's sound system. "Parent" is the folder in which the new mod is made, and "New folder" is the name of the new mod.
-3. **Sound only.** Turn on "Audio stage only" to prepare only the sound. The button then says "Prepare audio".
+3. **Sound only.** Turn on "Only prepare the audio" to prepare only the sound. The button then says "Prepare audio".
 4. **Update an installed mod.** With "Update an installed mod" on, RUT replaces a mod that is already installed. It makes no backup, so copy the mod first if you want to keep it. Close the game before you do this.
 5. **Publish.** "Publish S3 mod" writes the new mod. "Publish and install" also puts it in place of the old one. Press these only when you are ready.
 
@@ -201,7 +201,7 @@ Add a folder, find and remove files, and choose where results go.
 5. **Clear the filter.** Delete the text in the field. Empty the field to see the whole list again.
 6. **Remove the wrong file.** Right-click a file and choose Remove. Right-click a row and choose "Remove", or select it and press Del. The file stays on your disk.
 7. **Batch actions.** Click the button with the dots. This button opens more commands for the whole list.
-8. **Where the results go.** "Folder" is where the results of a whole list are written. If it is empty, they go to projects/converted inside RUT. Each model gets its own folder there, so results never mix. "CPU workers" is how many jobs run at the same time, and "auto" is a good choice.
+8. **Where the results go.** "Save all to" is where the results of a whole list are written. If it is empty, they go to projects/converted inside RUT. Each model gets its own folder there, so results never mix. "At a time" is how many models convert at the same time, and "auto" is a good choice.
 9. **The other commands.** "Clear list" empties the whole list. "Convert prepared" does the same as the button under the list, and "Cancel batch" stops a running list. None of them deletes your source files.
 10. **Save the list.** "Save manifest..." saves the list, so you can continue later. Drop the saved file here to get the list back. It remembers where the models are but does not contain the models themselves.
 
@@ -216,7 +216,7 @@ Choose the versions and the output folder, convert, and read the result.
 5. **The output folder.** If you choose a folder that exists, RUT makes a new folder inside it, named after your model. If you leave the field empty, RUT picks a folder for you.
 6. **Pick the folder in a window.** "Choose output folder..." in the "Tools" menu opens a window where you can pick the folder with the mouse. Your choice is filled in under "Output". Nothing is written yet.
 7. **Check before you start.** Look at "What will change". If a line says "Not set", fill in that field first. "Convert" stays grey until you do.
-8. **Press Convert.** Press Convert model yourself, or press Ctrl and Enter. This takes a few seconds. Your original file is never changed.
+8. **Press Convert.** Press Convert this model yourself, or press Ctrl and Enter. This takes a few seconds. Your original file is never changed.
 9. **Did it work?** Click the log chip if the log is not open yet. The chip at the top shows the result. "Last run ok" means the files were made. "Last run failed" means that RUT stopped, and the log holds the reason. Click the chip to open the log.
 10. **The files you got.** "Job output" shows what the run reported and the files it made. The .rmdl is the model, the .rrig is its skeleton, an .rseq is an animation and the .vg holds the mesh, which is the visible shape.
 11. **What comes next.** The game cannot load loose files. RePackage packs them into an RPAK, the package format of Apex. Open RePackage from the module list when you are ready.
@@ -233,7 +233,7 @@ Change an option, see the effect and undo it.
 6. **Inspect without converting.** "Inspect" only reads a model and tells you what it contains, such as its materials. It is a good first step with an unknown model.
 7. **The command line.** Click the Command line tab. This tab shows the text command RUT will run. You can also open it with "Show command line" in the "Tools" menu.
 8. **Copy the command.** The button next to "COMMAND LINE" copies the text. Use it in a script, or send it to someone who is helping you.
-9. **Additional arguments.** This field adds your own text to the command. Leave it empty unless someone gave you an exact option to type in.
+9. **Extra flags.** This field adds your own text to the command. Leave it empty unless someone gave you an exact option to type in.
 10. **Back to the start.** Click the Essentials tab.
 
 ## Converter: convert a whole list
@@ -242,14 +242,14 @@ Run a list, watch it, fix what failed and load a saved list.
 
 1. **1 set of options for all.** When you convert a list, every model uses the options you set on the right. Put models that need different options in separate lists.
 2. **Turn off look-only options.** Options that only plan, check or inspect do not work with a list. If 1 of them is on, RUT stops and tells you.
-3. **Set the output folder.** "Folder" is where the results of a list go. For your own list, choose a folder of your own.
-4. **Convert the list.** Press the Convert button and wait until both rows say Converted. "Convert 2 assets" starts every model that is not converted yet. Each row changes from "Prepared" to "Queued", then "Converting" and finally "Converted".
-5. **Stop a run.** During a run, the button changes to "Cancel batch", which stops it. Models that are already finished stay finished. The others are marked "Failed", and you can run them again.
-6. **Convert a finished model again.** Right-click a model and choose Prepare again. If you change a setting, "Prepare again" puts a finished model back to "Prepared", so it is converted again in the next run.
+3. **Set the output folder.** "Save all to" is where the results of a list go. For your own list, choose a folder of your own.
+4. **Convert the list.** Press the Convert button and wait until both rows say converted. "Convert all 2 models" starts every model that is not converted yet. Each row shows "queued", then "converting" and finally "converted".
+5. **Stop a run.** During a run, the button changes to "Stop", which stops it. Models that are already finished stay finished. The others are marked "cancelled", and you can run them again.
+6. **Convert a finished model again.** Right-click a model and choose Convert again next time. If you change a setting, "Convert again next time" moves a finished model back to "Ready", so it is converted again in the next run.
 7. **Add a file that fails.** The next steps show a failure. `broken_model.mdl` is not a real model.
-8. **Convert it.** Press the Convert button and wait until the row says Failed. The run starts as usual, but this row ends as "Failed". Other models in the same list still finish.
-9. **Fix what failed.** Failed models move to "NEEDS ATTENTION". Read the log, fix the cause and start again. Only the models that are not finished run again.
-10. **Load a saved list.** Drop a saved list file onto "Drop files or folders" to add the models it names again.
+8. **Convert it.** Press the Convert button and wait until the row says failed. The run starts as usual, but this row ends as "failed". Other models in the same list still finish.
+9. **Fix what failed.** Failed models move to "Needs attention". Read the log, fix the cause and start again. Only the models that are not finished run again.
+10. **Load a saved list.** Drop a saved list file onto "Drop RMDL, MDL or folders" to add the models it names again.
 
 ## Converter: logs and failed runs
 

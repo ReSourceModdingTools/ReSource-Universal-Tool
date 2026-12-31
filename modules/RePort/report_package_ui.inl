@@ -1241,7 +1241,7 @@ void porting_ui(State &s)
             : canStart          ? ready == view.rows.Size() ? "Port every queued asset. The original files stay as they are"
                                                             : leftOut.c_str()
             : view.rows.Empty() ? "Add assets to the queue first"
-            : !packReady        ? "RePackage was not found. Set its path in Preferences, or turn off Pack RPAK"
+            : !packReady        ? "RePackage was not found. Set its path in Settings, or turn off Pack RPAK"
             : ready == 0        ? missingRows ? "Every asset misses files. Locate them, then port"
                                               : "No asset can be ported yet. Select one to see why"
                                 : "Give the package a name under Output";

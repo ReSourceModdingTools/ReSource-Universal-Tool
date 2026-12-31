@@ -1,6 +1,7 @@
 """An inspection takes what the source packages hold off the missing list of a model.
 Usage: python tests/port_packaged_dependencies_tests.py"""
 
+import struct
 import sys
 import tempfile
 import unittest
@@ -84,14 +85,20 @@ class Packaged(unittest.TestCase):
 
 
 class Providers(unittest.TestCase):
-    """An asset comes from the newest patch that has it, and 2 packages of other names are 2 sources."""
+    """An asset comes from the newest patch that has it, and of 2 other packages from the one with the newer time."""
 
-    def test_the_newest_patch_that_has_the_asset(self):
-        inputs = [Path('p') / n for n in ('a.rpak', 'a(02).rpak', 'a(11).rpak', 'b.rpak')]
-        held = (('a.rpak', '0x1'), ('a.rpak', '0x2'), ('a(02).rpak', '0x1'), ('a(11).rpak', '0x3'), ('b.rpak', '0x3'))
-        found, _ = research_adapter._providers([{'guid': guid, 'file_name': name} for name, guid in held], inputs)
-        names = {guid: [row['file_name'] for row in rows] for guid, rows in found.items()}
-        self.assertEqual({1: ['a(02).rpak'], 2: ['a.rpak'], 3: ['a(11).rpak', 'b.rpak']}, names)
+    def test_the_package_that_the_game_would_use(self):
+        with tempfile.TemporaryDirectory() as folder:
+            inputs = [Path(folder) / n for n in ('a.rpak', 'a(02).rpak', 'a(11).rpak', 'b.rpak', 'c.rpak')]
+            for path, made in zip(inputs, (90, 20, 30, 40, 10)):
+                path.write_bytes(struct.pack('<4sIQ', b'RPak', 7, made))
+            held = (('a.rpak', '0x1'), ('a.rpak', '0x2'), ('a(02).rpak', '0x1'), ('a(11).rpak', '0x3'),
+                    ('b.rpak', '0x3'), ('b.rpak', '0x4'), ('c.rpak', '0x4'))
+            rows = [{'guid': guid, 'file_name': name} for name, guid in held]
+            found, places, shared = research_adapter._providers(rows, inputs)
+        self.assertEqual({1: 'a(02).rpak', 2: 'a.rpak', 3: 'b.rpak', 4: 'b.rpak'},
+                         {guid: row['file_name'] for guid, row in found.items()})
+        self.assertEqual(({1: 1, 2: 0, 3: 3, 4: 3}, {1, 3, 4}), (places, shared))
 
 
 if __name__ == '__main__':

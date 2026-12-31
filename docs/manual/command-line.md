@@ -45,7 +45,7 @@ In the examples below, `python` is that file or your own Python 3.12 or newer. T
 
 ## Projects and results
 
-- RUT writes what a command made into a project. The program uses the project that is open in the window, or else the default project in the workspace.
+- RUT writes what a command made into a project. Without a name it is the default project in the workspace, not the one that is open in the window.
 - `--project FILE` before the group chooses another one: `resource_universal.exe --project mymod.resource-project.json porting model ...`
 - RUT uses finished steps again. `--stage-cache off` behind the group makes everything new, and `--stage-cache refresh` also replaces what was kept.
 

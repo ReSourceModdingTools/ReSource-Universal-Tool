@@ -1,5 +1,6 @@
 """Original bounded binary I/O primitives; standard library only."""
 
+from functools import cached_property
 import math
 import struct
 
@@ -19,9 +20,12 @@ class Reader:
         if not isinstance(data, (bytes, bytearray, memoryview)) or (maximum is not None and len(data) > maximum):
             raise FormatError('Input is not a bounded binary buffer')
         self.data = memoryview(data).toreadonly()
-        # Searchable view for terminator scans without copying the remaining input.
-        self._bytes = data if isinstance(data, bytes) else self.data.tobytes()
         self.size = len(self.data)
+
+    @cached_property
+    def _bytes(self):
+        """Searchable input for terminator scans. Only these need a copy of a view, and a reader is made for each small part of a file."""
+        return self.data.obj if isinstance(self.data.obj, bytes) and len(self.data.obj) == self.size else self.data.tobytes()
 
     def range(self, offset, size, field=None):
         if (

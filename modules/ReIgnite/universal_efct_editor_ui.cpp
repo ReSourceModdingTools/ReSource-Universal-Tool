@@ -4,6 +4,7 @@
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "app/universal_efct_editor.hpp"
+#include "engine/material_preview.hpp"
 #include "engine/scene_view.hpp"
 #include "engine/ui_thumbnails.hpp"
 #include "formats/asset_locator.hpp"

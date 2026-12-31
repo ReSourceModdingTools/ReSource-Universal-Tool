@@ -1256,6 +1256,7 @@ struct State
     std::array<float, 3> particleLighting{1, 1, 1};
     float sizeScale = 1, brightness = 1;
     std::array<float, 4> visualizationTint{1, 1, 1, 1};
+    std::vector<EfctControlPoint> controlPoints; // of the shown effect, empty = all at the origin
     float background[4]{.01f, .01f, .01f, 1};
     std::chrono::steady_clock::time_point tick = std::chrono::steady_clock::now(), lastRender = tick;
     SceneEffectEfficiency effectEfficiency;

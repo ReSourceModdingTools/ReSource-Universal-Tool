@@ -36,6 +36,7 @@ struct SettingsLayout
 {
     std::vector<DrivenAttribute> attributes;
     std::map<std::string, OperatorLayout> operators;
+    std::string weaponPlace; // where the game's weapons play their fire effects
     std::string error;
 };
 inline constexpr const char *kSettingGroups[3] = {"Amount", "Look", "Motion"};
@@ -69,6 +70,7 @@ const SettingsLayout &settings_layout()
             for (const auto &a : j["attributes"].GetArray())
                 l.attributes.push_back({a["id"].GetInt(), str(a, "name"), str(a, "group"),
                                         a.HasMember("vector") && a["vector"].GetBool()});
+            l.weaponPlace = str(j, "weapon_place");
             const auto &ops = j["operators"];
             for (auto it = ops.MemberBegin(); it != ops.MemberEnd(); ++it)
             {

@@ -483,6 +483,7 @@ SceneEffectOptions scene_effect_options(HWND window)
     std::copy_n(s.visualizationTint.begin(), out.tint.size(), out.tint.begin());
     out.size = s.sizeScale;
     out.brightness = s.brightness;
+    out.control_points = s.controlPoints;
     return out;
 }
 void set_scene_effect_options(HWND window, const SceneEffectOptions &value)
@@ -504,6 +505,7 @@ void set_scene_effect_options(HWND window, const SceneEffectOptions &value)
         s.visualizationTint[i] = finite(value.tint[i], 1);
     s.sizeScale = std::clamp(finite(value.size, now.size), .05f, 2.f);
     s.brightness = std::clamp(finite(value.brightness, now.brightness), .05f, 10.f);
+    s.controlPoints = value.control_points;
     s.epoch();
 }
 SceneEnvironments scene_environments(HWND window, bool retry)

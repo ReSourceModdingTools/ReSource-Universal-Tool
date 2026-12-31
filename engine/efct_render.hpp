@@ -8,10 +8,17 @@
 
 namespace rsr
 {
+struct EfctControlPoint
+{
+    int index = 0;
+    std::array<float, 3> position{}, forward{1, 0, 0}, right{0, -1, 0}, up{0, 0, 1}; // Source XYZ
+    bool operator==(const EfctControlPoint &) const = default;
+};
 struct EfctRenderOptions
 {
     double time = 0;
     std::uint32_t seed = 0;
+    std::vector<EfctControlPoint> control_points; // of the root effect; one that is not in the list is at the origin
     std::array<float, 3> lighting{1, 1, 1};
     std::array<float, 4> tint{1, 1, 1, 1};
     float size = 1, brightness = 1;
@@ -66,12 +73,6 @@ struct EfctCullRules
     bool distance_exempt = false;                     // view model or screen space effect
 };
 EfctCullRules efct_cull_rules(const EfctProgram &program);
-struct EfctControlPoint
-{
-    int index = 0;
-    std::array<float, 3> position{}, forward{1, 0, 0}, right{0, -1, 0}, up{0, 0, 1}; // Source XYZ
-    bool operator==(const EfctControlPoint &) const = default;
-};
 // One placed effect stepped with wall time (the same runner, operators and frame conversion as
 // make_efct_render_frame, which replays from 0 for a requested time). Not thread safe; any thread may own it.
 class EfctLiveEffect

@@ -1068,74 +1068,7 @@ void packages_sheet(const State &st)
     else if (hit == 2)
         close_dock();
 }
-void points_sheet(const State &st)
-{
-    auto &s = ui();
-    {
-        Sheet c;
-        auto *d = current();
-        std::size_t total = 0;
-        const auto set = active_packages(st);
-        const auto &looks = element_looks();
-        for (int e = 0; d && e < int(d->def.elements.size()); ++e)
-        {
-            auto &el = d->def.elements[std::size_t(e)];
-            bool headed = false;
-            for (int g : displayGroups)
-                for (int o = 0; o < int(el.groups[std::size_t(g)].size()); ++o)
-                {
-                    auto &op = el.groups[std::size_t(g)][std::size_t(o)];
-                    const auto points = plain_help().points.find(op.name);
-                    if (points == plain_help().points.end())
-                        continue;
-                    ++total;
-                    const float u = sc();
-                    if (!headed)
-                    {
-                        headed = true;
-                        c->space(e ? 10.f : 0.f);
-                        element_picture(set, el, std::size_t(e) < looks.size() ? looks[std::size_t(e)].tint : kBone, c->p,
-                                        {c->p.x + 36 * u, c->p.y + 36 * u});
-                        text_within(saira(18), {c->p.x + 46 * u, c->p.y}, 36 * u, c->p.x + c->w, kWhite, el.name);
-                        c->space(42);
-                    }
-                    ImGui::PushID(e);
-                    ImGui::PushID(g);
-                    ImGui::PushID(o);
-                    if (c->line("op", {op.name, "", kGroupColors[g]}))
-                    {
-                        s.sel = {s.sel.doc, e, g, o, -1};
-                        s.propTab = PropOperator;
-                        s.dock.clear();
-                        s.showProperties = true;
-                        s.maximized = false;
-                    }
-                    if (const auto *help = op_help(op.name))
-                        c->lines(*help, kDim, 16);
-                    if (!points->second.use.empty())
-                        c->lines(points->second.use, kDim, 16);
-                    std::vector<Cell> cells;
-                    if (const auto *os = op_schema(op, g))
-                        for (const auto &f : os->fields)
-                            if (std::ranges::count(points->second.settings, f.offset) &&
-                                std::size_t(f.offset) + f.size <= op.payload.size())
-                                cells.push_back(field_cell(
-                                    f, [&f, &op] { return ee::read_field(f, op); },
-                                    [&f, &op](const ee::Value &v) { ee::write_field(f, op, v); }, std::nullopt,
-                                    &op.payload, op.name + ": ", nullptr, c->w));
-                    plate_cells(*c, cells);
-                    c->space(10);
-                    ImGui::PopID();
-                    ImGui::PopID();
-                    ImGui::PopID();
-                }
-        }
-        if (!total)
-            c->lines("No operator of this effect uses a control point.");
-    }
-    if (action_bar({{"Done", true, true}}) == 0)
-        close_dock();
-}
+#include "universal_efct_preview.inl"
 // Length, speed and randomness of the preview; in the speed popup and in Look.
 void playback_options(Column &c)
 {
@@ -1287,27 +1220,11 @@ void look_sheet()
         set_scene_lighting(s.scene, SceneLighting{});
         set_scene_effect_options(s.scene, SceneEffectOptions{.seed = 0,
                                                              .window = scene_effect_options(s.scene).window,
-                                                             .camera_speed = scene_effect_options(s.scene).camera_speed});
+                                                             .camera_speed = scene_effect_options(s.scene).camera_speed,
+                                                             .control_points = scene_effect_options(s.scene).control_points});
         set_scene_orientation_helpers(s.scene, false, false);
         s.speed = 1;
     }
-}
-// A weapon to see the effect on.
-void weapon_sheet()
-{
-    auto &s = ui();
-    Sheet c(false);
-    if (!s.scene)
-    {
-        c->lines("The preview is not running.");
-        return;
-    }
-    FieldStyle style(32, 17);
-    raw_block(*c, [&] {
-        ImGui::PushItemWidth(c->w * .55f);
-        scene_viewmodel_tool_options(s.scene);
-        ImGui::PopItemWidth();
-    });
 }
 void aside_background()
 {
@@ -1373,7 +1290,7 @@ void dock_panel(const State &st)
     else if (dock == "Look")
         look_sheet();
     else if (dock == "Weapon view")
-        weapon_sheet();
+        weapon_sheet(st);
     else
     {
         ImGui::Dummy({});

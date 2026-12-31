@@ -105,23 +105,45 @@ SceneReadback State::draw(bool capture)
         bool firstPerson = false;
         auto modelOffset = XMVectorZero();
         float frameWidth = float(status.width), frameHeight = float(status.height);
-        if (model && viewmodel.firstPerson)
-        {
-            refreshAdsMotion();
-            if (diagnostics.bones.size() != model->bones.size())
-                updateDiagnostics();
-            int camera = -1;
+        /* The camera bone of the shown model, or of the first actor an effect is shown with. */
+        const auto cameraBone = [](const std::vector<PreviewBone> &bones) {
             for (const auto *name : {"jx_c_camera", "jx_c_pov"})
-                for (size_t i = 0; i < model->bones.size(); ++i)
-                    if (camera < 0 && _stricmp(model->bones[i].name.c_str(), name) == 0)
-                        camera = int(i);
-            if (camera >= 0)
+                for (size_t i = 0; i < bones.size(); ++i)
+                    if (_stricmp(bones[i].name.c_str(), name) == 0)
+                        return int(i);
+            return -1;
+        };
+        const bool holds = !model && program && !actors.empty() && actors.front().model;
+        if ((model || holds) && viewmodel.firstPerson)
+        {
+            std::optional<XMMATRIX> cameraWorld;
+            if (model)
             {
-                std::vector<bool> valid;
-                auto worlds = alpha::PreviewDebug::BoneWorld(diagnostics.bones, valid);
-                if (valid[camera])
+                refreshAdsMotion();
+                if (diagnostics.bones.size() != model->bones.size())
+                    updateDiagnostics();
+                if (const int camera = cameraBone(model->bones); camera >= 0)
                 {
-                    const auto &world = worlds[camera];
+                    std::vector<bool> valid;
+                    auto worlds = alpha::PreviewDebug::BoneWorld(diagnostics.bones, valid);
+                    if (valid[camera])
+                        cameraWorld = worlds[camera];
+                }
+            }
+            else if (const int camera = cameraBone(actors.front().model->bones); camera >= 0)
+            {
+                /* The actor stands at the origin of its own placement: palette (placement and pose) after the bind pose. */
+                const auto matrix = [](const PreviewMatrix &m) {
+                    return XMMatrixSet(m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, m[3], m[7], m[11], 1);
+                };
+                const auto &actor = actors.front();
+                cameraWorld = matrix(actor.model->bones[size_t(camera)].world) *
+                              matrix(size_t(camera) < actor.palette.size() ? actor.palette[size_t(camera)] : actor.world);
+            }
+            {
+                if (cameraWorld)
+                {
+                    const auto &world = *cameraWorld;
                     view = XMMatrixLookToLH(world.r[3], XMVector3Normalize(world.r[1]), XMVector3Normalize(world.r[2]));
                     firstPerson = true;
                     if (viewmodel.widescreenFrame)
@@ -369,6 +391,7 @@ SceneReadback State::draw(bool capture)
             renderOptions.size = sizeScale;
             renderOptions.brightness = brightness;
             renderOptions.tint = visualizationTint;
+            renderOptions.control_points = controlPoints;
             renderOptions.source_revision = status.source_guid;
             renderOptions.visibility_epoch = status.visibility_epoch;
             renderOptions.camera_source = std::array<float, 3>{status.eye[0], status.eye[2], status.eye[1]};

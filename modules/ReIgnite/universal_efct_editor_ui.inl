@@ -147,6 +147,9 @@ struct Ui
     int propBack = 1;            // page the back arrow of an operator goes to
     std::string settingsFilter;  // what the settings search looks for
     bool settingsFocus = false;  // put the cursor in the search field
+    std::map<int, std::array<float, 3>> points; // control points moved for the preview
+    int point = 0;                              // the one the panel and the preview show
+    std::shared_ptr<const void> sceneOwner;     // what the scene shows the effect with
     int curvePoint = -1, curvePart = 0;
     bool tight = false, compact = false; // the window has room for 1 pane, or for narrow side panes
     int tightPane = 0;                   // preview, elements, settings
@@ -182,6 +185,7 @@ struct FieldDoc
 struct PointUse
 {
     std::vector<std::uint32_t> settings; // by place in the operator: which control point it uses, and how
+    std::vector<std::uint32_t> numbers;  // the settings that hold the number of a point
     std::string use;                     // control points the game fixes for this operator
 };
 struct PlainHelp
@@ -240,6 +244,9 @@ const PlainHelp &plain_help()
                 if (it->value.HasMember("settings"))
                     for (const auto &at : it->value["settings"].GetArray())
                         p.settings.push_back(at.GetUint());
+                if (it->value.HasMember("numbers"))
+                    for (const auto &at : it->value["numbers"].GetArray())
+                        p.numbers.push_back(at.GetUint());
             }
             const auto &settings = j["settings"];
             for (auto it = settings.MemberBegin(); it != settings.MemberEnd(); ++it)
@@ -1031,6 +1038,8 @@ void auto_packages(const State &st)
     if (s.compiled && !s.compilePending && !s.compiler.valid() && set.get() != s.compiledSet)
         schedule_compile();
 }
+void place_weapon();
+void point_overlay(const ImRect &canvas);
 #include "universal_efct_layout.inl"
 #include "universal_efct_pictures.inl"
 // Takes the result of a finished package save.
@@ -1162,8 +1171,10 @@ void collect(const State &st)
                                 s.blocker += "; " + status.blocker;
                         }
                         s.partial = s.program && !s.blocker.empty();
+                        s.sceneOwner = owner;
                         if (status.ready)
                         {
+                            place_weapon();
                             s.hudAt = -1;
                             set_scene_loop(s.scene, s.loop);
                             if (s.sceneGuid != out.guid)
@@ -2449,6 +2460,7 @@ void viewport(ID3D11Device *device)
         }
         else
             ImGui::Dummy(size);
+        point_overlay(canvas);
         stage_overlays(canvas, status);
     }
     else
@@ -3154,6 +3166,7 @@ void draw(const State &st, ID3D11Device *device)
     kit::palette::set_context("efct");
     page_keys(st);
     track_log();
+    poll_weapon();
     refresh_issues();
     tutorial_frame();
     studio_frame(device);

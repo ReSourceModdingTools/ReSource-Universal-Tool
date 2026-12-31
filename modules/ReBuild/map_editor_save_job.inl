@@ -60,6 +60,7 @@ static void save_worker(SaveJob &job, const Document &document)
         log.fail(job.error);
     job.ok = ok;
     job.done.store(true, std::memory_order_release);
+    job.done.notify_all();
 }
 // Starts a background save. False when nothing was started (dialog cancelled, a save already running).
 bool save(State &s, bool choose)
@@ -125,4 +126,12 @@ void poll_save(State &s)
     }
     if (after)
         perform(s, after);
+}
+// Waits for a save that runs and applies its result, for a caller that cannot wait for the next frame.
+void finish_save(State &s)
+{
+    if (!s.save_job)
+        return;
+    s.save_job->done.wait(false, std::memory_order_acquire);
+    poll_save(s);
 }

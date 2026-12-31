@@ -3301,6 +3301,7 @@ struct SaveJob
 };
 std::string filename(const std::filesystem::path &p);
 bool save(State &s, bool choose);
+void finish_save(State &s);
 void perform(State &s, int action);
 void poll_save(State &s);
 void perform(State &s, int action);

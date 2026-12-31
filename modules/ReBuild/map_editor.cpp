@@ -1,3 +1,4 @@
+#include "foundation/dialogs.hpp"
 #include "map_editor_internal.hpp"
 #include "map_script_outliner.hpp"
 #include "map_reference_map.hpp"
@@ -1347,6 +1348,34 @@ bool map_editor_load_text(std::string_view text, std::string &error)
     if (!map::parse(text, document, error))
         return false;
     return map_editor_replace_document(std::move(document), error);
+}
+/* Closing with a map that is not saved: Save / Don't save / Cancel, by the same rule as New and Open. */
+bool map_editor_confirm_close(HWND owner)
+{
+    if (!state)
+        return true;
+    auto &s = *state;
+    const auto unsaved = [&s] { return s.editor.dirty() || s.unsaved_import; };
+    try
+    {
+        s.after_save_action = 0; // closing replaces what was to follow a save that still runs
+        finish_save(s);          // that save decides whether there is anything to ask
+        if (!unsaved())
+            return true;
+        const int answer = rsr::dialogs::message(owner, L"The map has unsaved changes. Save them before closing?",
+                                                 L"ReBuild", MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (answer == IDNO)
+            return true;
+        if (answer != IDYES || !save(s, false))
+            return false;
+        finish_save(s); // written before RUT closes; a save that failed keeps the map open and says why
+        return !unsaved();
+    }
+    catch (const std::exception &e)
+    {
+        s.status = std::string("Cannot save the map: ") + e.what();
+        return false;
+    }
 }
 const map::Editor &map_editor_session()
 {

@@ -2,6 +2,7 @@
 #include "formats/map_document.hpp"
 #include <filesystem>
 struct ID3D11Device;
+struct HWND__;
 struct ImFont;
 namespace rsr
 {
@@ -26,6 +27,8 @@ inline MapEditorHostLoad map_editor_host_load;
 bool map_editor_select_inspector(std::string_view name);
 std::string map_editor_window_title();
 void shutdown_map_editor();
+// Asks about a map that is not saved. False keeps ReBuild open.
+bool map_editor_confirm_close(HWND__ *owner);
 // Cancels and joins the background viewport build (call before shutdown_map_assets; never under the asset mutex).
 void cancel_map_editor_build();
 // One canonical editor document for module handoffs; borrowed until next mutation.

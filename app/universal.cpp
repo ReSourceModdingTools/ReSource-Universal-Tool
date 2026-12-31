@@ -3554,7 +3554,9 @@ bool universal_request_editor_close(HWND owner)
                    if (!i)
                        return jobs_confirm_close(owner);
                    const auto ask = kShellModules[i - 1].unsaved.ask;
-                   return !ask || ask == request_embedded_editor_close || ask(owner);
+                   if (ask == request_embedded_editor_close) // in ReBuild's own process the open map is asked about here
+                       return !map_editor_process || map_editor_confirm_close(owner);
+                   return !ask || ask(owner);
                },
                rsr::dialogs::messages) &&
            request_embedded_editor_close(owner);

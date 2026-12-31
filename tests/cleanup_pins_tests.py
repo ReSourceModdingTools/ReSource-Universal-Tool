@@ -1,6 +1,8 @@
 """A cleanup reads a project only when it can matter, and finds related paths as pathlib does."""
 
 import itertools
+import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -34,6 +36,22 @@ class CleanupPins(unittest.TestCase):
             for path, answer in asked.items():
                 self.assertEqual(store.Session.touches(view, [Path(path)]), answer, path)
             con.close()
+
+    def test_an_old_output_goes_whole_when_the_cache_shares_its_files(self):
+        """A half removed output lost its report first and kept its files for good."""
+        with tempfile.TemporaryDirectory() as folder:
+            kept, output = Path(folder).resolve() / 'cache.dds', Path(folder).resolve() / 'output'
+            (output / 'assets').mkdir(parents=True)
+            kept.write_bytes(b'pixels')
+            os.link(kept, output / 'assets/a.dds')
+            kept.chmod(stat.S_IREAD)
+            for name in ('report.json', cleanup.MARKER):
+                (output / name).write_text('{}')
+            cleanup._remove(output)
+            self.assertFalse(output.exists())
+            self.assertEqual(kept.read_bytes(), b'pixels')
+            self.assertFalse(kept.stat().st_mode & stat.S_IWRITE)
+            kept.chmod(stat.S_IWRITE)
 
 
 if __name__ == '__main__':

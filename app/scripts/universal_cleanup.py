@@ -232,13 +232,39 @@ def tracked(success=lambda result: bool(result)):
     return decorate
 
 
+def _unlink_shared(path):
+    """Remove 1 name of a read-only file that has other names; the file and its attribute stay as they are."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE
+    ]  # fmt: skip
+    kernel.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    # DELETE; share read, write and delete; OPEN_EXISTING; FILE_FLAG_OPEN_REPARSE_POINT
+    handle = kernel.CreateFileW(str(path), 0x10000, 7, None, 3, 0x200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        # FileDispositionInfoEx: delete, POSIX semantics, ignore the read-only attribute
+        flags = wintypes.DWORD(0x1 | 0x2 | 0x10)
+        if not kernel.SetFileInformationByHandle(handle, 21, ctypes.byref(flags), ctypes.sizeof(flags)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def _unlink(path):
     # Never change read-only attributes on an inode shared with retained files.
     path = checked(path)
     s = path.stat(follow_symlinks=False)
     if getattr(s, 'st_file_attributes', 0) & 1:
         if s.st_nlink != 1:
-            raise PermissionError('Shared read-only file retained')
+            _unlink_shared(path)
+            return 0
         path.chmod(s.st_mode | stat.S_IWRITE)
     path.unlink()
     return s.st_size if s.st_nlink == 1 else 0

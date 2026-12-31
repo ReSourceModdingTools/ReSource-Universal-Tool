@@ -5221,7 +5221,7 @@ bsp::CandidateBakedLightingCallback make_candidate_baked_lighting_callback(Baked
         result.phases = std::move(info.phases);
         result.probe_phases = std::make_shared<std::vector<PhaseTiming>>();
         result.probe_notes = std::make_shared<std::vector<std::string>>();
-        result.bake_probes = [options, samples = info.samples, notes = result.probe_notes,
+        result.bake_probes = [options, session, samples = info.samples, notes = result.probe_notes,
                               timings = result.probe_phases](
                                  const CompileResult &source, const bsp::StaticPropDictionary &props,
                                  bsp::Container &target, std::size_t &count, std::string &why,
@@ -5230,7 +5230,31 @@ bsp::CandidateBakedLightingCallback make_candidate_baked_lighting_callback(Baked
             {
                 auto settings = options;
                 settings.cancel = stop;
-                emit_probes(source, props, target, settings, samples, count, notes.get(), timings.get());
+                if (!session)
+                {
+                    emit_probes(source, props, target, settings, samples, count, notes.get(), timings.get());
+                    return true;
+                }
+                // The same probes from the same inputs are taken back, as the bake itself is.
+                PhaseClock clock{*timings};
+                for (const auto id : probe_lumps)
+                    need(target.lumps[id].bytes.empty(), "Cannot replace an existing probe binding");
+                const auto ticket = baked_cache::admit_probes(*session, source, props, target, settings, samples);
+                std::string changed;
+                const bool kept = baked_cache::load_probes(ticket, probe_lumps, target, count, *notes, changed);
+                clock.mark("kept probes");
+                if (kept)
+                    return true;
+                std::vector<PhaseTiming> baking;
+                emit_probes(source, props, target, settings, samples, count, notes.get(), &baking);
+                clock.mark("baking").parts = std::move(baking);
+                std::string unkept;
+                if (!baked_cache::store_probes(ticket, probe_lumps, target, count, *notes, unkept) && !unkept.empty())
+                    changed += (changed.empty() ? "" : " ") +
+                               ("The light probes could not be kept for the next build: " + unkept + ".");
+                clock.mark("keeping the probes");
+                if (!changed.empty())
+                    notes->push_back(std::move(changed));
                 return true;
             }
             catch (const std::exception &e)

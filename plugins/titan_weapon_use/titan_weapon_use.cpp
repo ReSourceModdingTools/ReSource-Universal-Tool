@@ -6,6 +6,9 @@
 // Titan get the same answer as before.
 // Season 3 also takes the sprint button of a Titan for its dash. The "dash" places of the .profile hold the buttons that
 // start a dash and get the ones without sprint.
+// The client of Season 3 keeps the animation state of its own player only in third person. In first person nothing moves
+// the body on, and the prediction puts an old pose back on every frame without news from the server: the shadow stands
+// still as soon as the game draws more frames than the server sends. The "body" places keep that state at all times.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -33,7 +36,7 @@ struct Change
     Bytes before, after;
 };
 std::vector<Site> sites;
-std::vector<Change> dashes;
+std::vector<Change> changes;
 std::string titanClass;
 std::filesystem::path gameRoot;
 std::uintptr_t image = 0;
@@ -64,7 +67,7 @@ std::vector<std::string> fieldsOf(const std::string &row)
         fields.push_back(trim(field));
     return fields;
 }
-bool loadDash(const std::string &row)
+bool loadChange(const std::string &row)
 {
     const auto fields = fieldsOf(row);
     if (fields.size() != 3)
@@ -72,7 +75,7 @@ bool loadDash(const std::string &row)
     Change change{std::stoull(fields[0], nullptr, 0), bytesOf(fields[1]), bytesOf(fields[2])};
     if (change.before.empty() || change.before.size() != change.after.size())
         return false;
-    dashes.push_back(std::move(change));
+    changes.push_back(std::move(change));
     return true;
 }
 bool loadSite(const std::string &row)
@@ -117,9 +120,9 @@ bool loadProfile(const std::filesystem::path &path)
             const auto name = trim(row.substr(0, split));
             if (name == "titan_class")
                 titanClass = value;
-            else if (name.starts_with("dash"))
+            else if (fieldsOf(value).size() == 3)
             {
-                if (!loadDash(value))
+                if (!loadChange(value))
                     return false;
             }
             else if (!loadSite(value))
@@ -233,9 +236,9 @@ void restore()
     for (const auto &site : sites)
         if (!site.after.empty() && holds(site.offset, site.after))
             write(site.offset, site.before);
-    for (const auto &dash : dashes)
-        if (holds(dash.offset, dash.after))
-            write(dash.offset, dash.before);
+    for (const auto &change : changes)
+        if (holds(change.offset, change.after))
+            write(change.offset, change.before);
 }
 std::filesystem::path modulePath(HMODULE module)
 {
@@ -255,7 +258,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&loadProfile), &self);
     sites.clear();
-    dashes.clear();
+    changes.clear();
     if (!loadProfile(gameRoot / "platform" / modulePath(self).filename().replace_extension(L".profile")))
     {
         line("Missing or invalid profile; nothing changed");
@@ -265,8 +268,8 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     bool known = true;
     for (const auto &site : sites)
         known = known && holds(site.offset, site.before);
-    for (const auto &dash : dashes)
-        known = known && holds(dash.offset, dash.before);
+    for (const auto &change : changes)
+        known = known && holds(change.offset, change.before);
     if (!known)
     {
         line("This build of the game is not the one of the profile; nothing changed");
@@ -275,15 +278,15 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     bool done = makeStubs();
     for (std::size_t i = 0; done && i < sites.size(); ++i)
         done = write(sites[i].offset, sites[i].after);
-    for (std::size_t i = 0; done && i < dashes.size(); ++i)
-        done = write(dashes[i].offset, dashes[i].after);
+    for (std::size_t i = 0; done && i < changes.size(); ++i)
+        done = write(changes[i].offset, changes[i].after);
     if (!done)
     {
         restore();
         line("The game code could not be changed");
         return false;
     }
-    line("Titans can use their own weapons" + std::string(dashes.empty() ? "" : " and sprint without a dash"));
+    line("Titans can use their own weapons; " + std::to_string(changes.size()) + " other places changed");
     return true;
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()

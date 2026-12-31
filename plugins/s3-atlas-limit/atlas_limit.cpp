@@ -13,11 +13,17 @@
 #include <algorithm>
 #include <stdexcept>
 #include "detours.h"
+#include "../engine_capacity/native_patch.hpp"
 #pragma comment(lib, "bcrypt.lib")
 namespace
 {
+namespace native = resource::assettracker::native;
 #include "profile.inl"
 constexpr std::uint32_t kCapacity = 32768, kHashSlots = 65536;
+// Image number of the blurred screen. UI files hold it as a value, and every drawing job tests for it before it reads
+// the image table, so no image may be registered under it. In the stock game it is 1 past the last image.
+constexpr std::uint32_t kScreenBlur = 8192;
+constexpr std::uint32_t kUsable = kCapacity - 1;
 constexpr std::uintptr_t kState = 0xc05f298, kItems = 0xc03f298, kBuckets = 0xc04f298, kInit = 0x2f4010;
 struct Entry
 {
@@ -72,6 +78,11 @@ std::vector<unsigned char> unhex(const char *text)
         out.push_back(static_cast<unsigned char>((digit(text[i]) << 4) | digit(text[i + 1])));
     }
     return out;
+}
+std::vector<unsigned char> bytesAt(std::uintptr_t address, std::size_t size)
+{
+    auto p = reinterpret_cast<const unsigned char *>(address);
+    return {p, p + size};
 }
 bool matches(std::uintptr_t address, const char *text)
 {
@@ -148,6 +159,34 @@ void validateSites(std::uintptr_t base)
 {
     for (auto &patch : kPatches)
         need(matches(base + patch.rva, patch.before), "Native instruction mismatch; no changes applied");
+    for (auto &site : kImageSites)
+        need(matches(base + site.rva, site.before), "Native instruction mismatch; no changes applied");
+}
+// The game code addresses the image table as image base + 32-bit displacement. The new table lies within reach of that
+// operand, so every instruction keeps its length and registers and only its displacement changes.
+std::vector<native::Patch> makePatches(std::uintptr_t base, const Entry *entries)
+{
+    std::vector<native::Patch> out;
+    for (auto &patch : kPatches)
+        out.push_back({base + patch.rva, unhex(patch.before), unhex(patch.after)});
+    for (auto &site : kImageSites)
+    {
+        native::Patch patch{base + site.rva, unhex(site.before), unhex(site.before)};
+        const auto field = std::uint32_t(native::Read32(patch.before.data() + site.operand)) - kItems;
+        need(field < sizeof(Entry), "Image table operand does not address an image entry");
+        const auto value = native::Relative(native::Address(entries) + field, base);
+        std::memcpy(patch.after.data() + site.operand, &value, sizeof(value));
+        out.push_back(std::move(patch));
+    }
+    return out;
+}
+// Hands the entries out through the native free list, in their stock order and without the one of the screen blur.
+void chainEntries(Registry &r)
+{
+    for (std::uint32_t i = 0; i < kCapacity; ++i)
+        r.entries[i].hash = i + 1 == kScreenBlur ? i + 2 : i + 1;
+    r.freeHead = 0;
+    r.nextUnused = kCapacity;
 }
 // Called only during startup, after native UI initialization and before any UIMG entry is loaded.
 // Applying after image handles/text have escaped would invalidate old encoded inline icons.
@@ -161,8 +200,7 @@ void installEmptyRegistry(std::uintptr_t base, Storage &memory)
              r.buckets == reinterpret_cast<std::int32_t *>(base + kBuckets),
          "Another registry extension is already installed");
     validateSites(base);
-    memory.entries = static_cast<Entry *>(
-        VirtualAlloc(nullptr, kCapacity * sizeof(Entry), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    memory.entries = reinterpret_cast<Entry *>(native::AllocateNear(base, kCapacity * sizeof(Entry)));
     memory.buckets = static_cast<std::int32_t *>(
         VirtualAlloc(nullptr, kHashSlots * sizeof(std::int32_t), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     if (!memory.entries || !memory.buckets)
@@ -171,9 +209,6 @@ void installEmptyRegistry(std::uintptr_t base, Storage &memory)
         throw std::runtime_error("Could not allocate expanded atlas registry");
     }
     std::fill_n(memory.buckets, kHashSlots, -1);
-    std::vector<std::vector<unsigned char>> replacement;
-    for (auto &patch : kPatches)
-        replacement.push_back(unhex(patch.after));
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
     struct Protected
@@ -182,14 +217,14 @@ void installEmptyRegistry(std::uintptr_t base, Storage &memory)
         DWORD old;
     };
     std::vector<Protected> pages;
+    std::vector<native::Patch> patches;
     try
     {
-        for (auto &patch : kPatches)
+        patches = makePatches(base, memory.entries);
+        for (auto &patch : patches)
         {
-            auto address = base + patch.rva;
-            auto bytes = unhex(patch.before);
-            for (auto page = address & ~std::uintptr_t(info.dwPageSize - 1);
-                 page <= ((address + bytes.size() - 1) & ~std::uintptr_t(info.dwPageSize - 1)); page += info.dwPageSize)
+            for (auto page = patch.address & ~std::uintptr_t(info.dwPageSize - 1);
+                 page <= ((patch.address + patch.before.size() - 1) & ~std::uintptr_t(info.dwPageSize - 1)); page += info.dwPageSize)
             {
                 if (std::any_of(pages.begin(), pages.end(),
                                 [&](auto &p) { return p.page == reinterpret_cast<void *>(page); }))
@@ -212,15 +247,13 @@ void installEmptyRegistry(std::uintptr_t base, Storage &memory)
         throw;
     }
     // Every fallible allocation/protection/precondition completed before the first write.
-    for (std::size_t i = 0; i < std::size(kPatches); ++i)
-    {
-        auto &bytes = replacement[i];
-        std::memcpy(reinterpret_cast<void *>(base + kPatches[i].rva), bytes.data(), bytes.size());
-    }
+    for (auto &patch : patches)
+        std::memcpy(reinterpret_cast<void *>(patch.address), patch.after.data(), patch.after.size());
     r.entries = memory.entries;
     r.buckets = memory.buckets;
-    r.capacity = kCapacity;
+    r.capacity = kUsable;
     r.mask = kHashSlots - 1;
+    chainEntries(r);
     bool restored = true;
     for (auto &p : pages)
     {
@@ -228,7 +261,8 @@ void installEmptyRegistry(std::uintptr_t base, Storage &memory)
         if (!VirtualProtect(p.page, info.dwPageSize, p.old, &unused))
             restored = false;
     }
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(base + 0x2f4000), 0x6000);
+    for (auto &patch : patches)
+        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(patch.address), patch.after.size());
     // Keep these allocations alive until process exit, including when SDK unloads its plugin handle.
     if (!restored)
         OutputDebugStringA("ReSource Atlas Limit: page protection restoration failed; restart required.\n");
@@ -242,7 +276,7 @@ void afterUiInit()
     {
         installEmptyRegistry(host, persistent);
         installed = true;
-        report("Installed: 32768 image entries, 65536 hash buckets, relocated inline icons");
+        report("Installed: 32767 image entries, 65536 hash buckets, relocated inline icons");
     }
     catch (const std::exception &e)
     {
@@ -276,7 +310,7 @@ bool installForHost()
         need(pinSelf(), "Could not retain DLL while native tables reference it");
         installEmptyRegistry(host, persistent);
         installed = true;
-        report("Installed: UI image limit 8192 -> 32768");
+        report("Installed: UI image limit 8192 -> 32767");
         return true;
     }
     need(!r.capacity && !r.mask && !r.entries && !r.buckets, "Unrecognized UI initialization state");
@@ -323,7 +357,7 @@ extern "C" __declspec(dllexport) const char *ReSourceAtlas_GetStatus()
 }
 extern "C" __declspec(dllexport) unsigned ReSourceAtlas_GetCapacity()
 {
-    return installed ? kCapacity : 0;
+    return installed ? kUsable : 0;
 }
 // Offline synthetic-memory test. Does not find, open, modify or execute a game process.
 extern "C" __declspec(dllexport) bool ReSourceAtlas_SelfTest()
@@ -345,12 +379,18 @@ extern "C" __declspec(dllexport) bool ReSourceAtlas_SelfTest()
             need(VirtualAlloc(fake + low, high - low, MEM_COMMIT, PAGE_READWRITE) != nullptr,
                  "Cannot commit synthetic page");
         };
+        auto place = [&](std::uint32_t rva, const char *before) {
+            auto b = unhex(before);
+            commit(rva, b.size());
+            std::memcpy(fake + rva, b.data(), b.size());
+        };
         for (auto &p : kPatches)
-        {
-            auto b = unhex(p.before);
-            commit(p.rva, b.size());
-            std::memcpy(fake + p.rva, b.data(), b.size());
-        }
+            place(p.rva, p.before);
+        for (auto &p : kImageSites)
+            place(p.rva, p.before);
+        commit(0, 0x1000);
+        reinterpret_cast<IMAGE_DOS_HEADER *>(fake)->e_lfanew = 0x80;
+        reinterpret_cast<IMAGE_NT_HEADERS *>(fake + 0x80)->OptionalHeader.SizeOfImage = DWORD(extent);
         commit(kState, 0x40);
         auto &r = *reinterpret_cast<Registry *>(fake + kState);
         r.capacity = 8192;
@@ -383,9 +423,29 @@ extern "C" __declspec(dllexport) bool ReSourceAtlas_SelfTest()
         need(rejected, "Version mismatch was not rejected");
         fake[first.rva] ^= 1;
         installEmptyRegistry(base, memory);
-        need(r.capacity == 32768 && r.mask == 65535, "Registry capacity/mask");
+        need(r.capacity == 32767 && r.mask == 65535, "Registry capacity/mask");
         for (auto &p : kPatches)
             need(matches(base + p.rva, p.after), "Incomplete instruction transaction");
+        for (auto &p : kImageSites)
+        {
+            auto before = unhex(p.before), after = bytesAt(base + p.rva, before.size());
+            const auto was = native::Read32(before.data() + p.operand), now = native::Read32(after.data() + p.operand);
+            need(base + now == native::Address(r.entries) + (std::uintptr_t(was) - kItems),
+                 "Image table operand misses the new table");
+            std::memcpy(after.data() + p.operand, &was, sizeof(was));
+            need(after == before, "Image table patch changed more than the operand");
+        }
+        // The way the native change callback takes entries.
+        std::vector<bool> taken(kCapacity);
+        while (r.count < r.capacity)
+        {
+            const auto index = r.freeHead;
+            need(index < kCapacity && !taken[index] && index != kScreenBlur, "Free list gives out a wrong entry");
+            taken[index] = true;
+            r.freeHead = index == r.nextUnused ? ++r.nextUnused : r.entries[index].hash;
+            ++r.count;
+        }
+        r.count = 0;
         for (unsigned i = 0; i < kCapacity; ++i)
         {
             std::uint32_t hash = i * 65537u + 0x9e3779b9u;
@@ -414,7 +474,7 @@ extern "C" __declspec(dllexport) bool ReSourceAtlas_SelfTest()
         need(0xf2000u - 0x100000u >= kCapacity, "Legacy formatting token overlaps new icon range");
         memory.clear();
         VirtualFree(fake, 0, MEM_RELEASE);
-        report("Offline self-test passed: all 32768 entries + patch transaction + rejection checks");
+        report("Offline self-test passed: all image entries + patch transaction + rejection checks");
         return true;
     }
     catch (const std::exception &e)

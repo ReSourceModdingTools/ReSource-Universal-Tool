@@ -109,7 +109,11 @@ def _by_name_pool(manifests, folder):
 
 @rut_job_log.tracked('atlas pack', name=2, note=lambda r, *a, **k: f'{len(r)} packages')
 def pack_pictures(pictures, output, name):
-    """The paks with these pictures, {image name: (width, height, RGBA pixels)}, on 1 sheet."""
+    """The paks with these pictures, {image name: (width, height, RGBA pixels)}, on 1 sheet.
+
+    The pixels go in as they are. A style with premultiplied 1, such as the one for the icon of the Titan meter, takes the color
+    as already multiplied by alpha (in linear light): straight alpha shows there as a solid shape with hard edges.
+    """
     edge = 4  # the empty border that keeps a picture apart from the next one
     side = max(width for width, _, _ in pictures.values()) + 2 * edge
     sheet, images = bytearray(side * edge * 4), []

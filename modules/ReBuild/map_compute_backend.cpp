@@ -79,7 +79,7 @@ bool run_map_lighting_preview(map::CompileResult &scene, const std::atomic_bool 
         return false;
     backend = "CPU fallback";
     scene.diagnostics.push_back({map::CompileDiagnostic::Severity::Warning, 0,
-                                 "GPU preview unavailable; used bounded CPU workers: " + gpu_error});
+                                 "The graphics card could not make the preview, the processor did: " + gpu_error});
     return true;
 }
 void configure_map_compute_backend()

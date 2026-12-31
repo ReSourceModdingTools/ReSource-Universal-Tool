@@ -358,6 +358,14 @@ class LooseMaterials(unittest.TestCase):
             self.assertEqual(source.loose_rows(own, 'debug\\b'), [(str(other), 'materials/debug/b.vmt'), (str(third), 'materials/effects/line.vtf')])
             self.assertIsNone(source.loose_rows(own, 'c'))
 
+            # The porter finds the material by itself, but not the texture of it that lies in another archive.
+            model = Path(temp) / 'work/models/1/models/m.mdl'
+            row = {'path': str(model), 'draw_family': 'sknp', 'packaged_dependencies': [{'name': 'materials/debug/b.vmt'}, {'name': 'materials/effects/line.vtf'}]}
+            source.data['material_suffixes'], source.packages_with = [], lambda names: dict.fromkeys(names)
+            port = tf2port.Port(types.SimpleNamespace(porter=lambda args: {'rows': [row]}), source, {}, [], Path(temp) / 'work')
+            (packed, loose, draws), = port.model_materials([(model, own)])
+            self.assertEqual((packed, loose, draws), ([], ['vpk/other_dir.vpk', 'vpk/third_dir.vpk'], {'debug/b': 'sknp'}))
+
 
 class Bundles(unittest.TestCase):
     def test_catalog_text_and_payload(self):

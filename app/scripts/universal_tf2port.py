@@ -995,12 +995,16 @@ class Port:
         rows = {}
         for row in plan.get('rows', plan.get('assets', ())):
             rows.setdefault(_same_file(row['path']), []).append(row)
-        asked = []
+        asked, (first, last) = [], self.source.data['loose_material']
         for path, _ in models:
             if _same_file(path) not in rows:
                 raise ValueError(f'{Path(path).name}: {porter_reason(plan)}')
-            asked.append(list(dict.fromkeys(
-                m.rpartition('missing material ')[2] for r in rows[_same_file(path)] for m in r.get('missing_dependencies', ()) if 'missing material ' in m)))
+            own = rows[_same_file(path)]
+            missing = [m.rpartition('missing material ')[2] for r in own for m in r.get('missing_dependencies', ()) if 'missing material ' in m]
+            # What the porter found in an archive by itself is asked for too: the textures of such a material can be in another one.
+            packed = [d['name'].replace('\\', '/') for r in own for d in r.get('packaged_dependencies', ())]
+            packed = [n[len(first):-len(last)] for n in packed if n.casefold().startswith(first.casefold()) and n.casefold().endswith(last.casefold())]
+            asked.append(list({m.replace('\\', '/').casefold(): m for m in (*missing, *packed)}.values()))
         names = {m: [f'material/{m}{s}.rpak'.replace('\\', '/').casefold().replace('material/material/', 'material/') for s in ('', *self.source.data['material_suffixes'])]
                  for materials in asked for m in materials}
         known = self.source.packages_with(sorted({n for v in names.values() for n in v})) if names else {}

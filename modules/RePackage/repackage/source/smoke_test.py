@@ -619,6 +619,34 @@ def material_without_family(exe, root):
         assert f"\0code_private/{name}\0".encode() in b"\0" + bytes(Image(root / f"built/{name}.rpak").data), name
 
 
+def settings_values(exe, root):
+    """A value that does not fit is refused with the asset and the field that has it."""
+    manifest, document = fixture(root)
+    (root / "assets/settings").mkdir()
+    kinds = {"speed": "int32", "scale": "float", "on": "bool", "where": "float3", "label": "string"}
+    good = {"speed": 3, "scale": 1.5, "on": True, "where": [1, 2, 3], "label": "a"}
+    offsets = {"speed": 0, "scale": 4, "on": 8, "where": 12, "label": 24}
+    document.update(name="settings", files=[{"_type": "stgs", "_path": "settings/one.rpak"}])
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+
+    def build(success=True, offset=0, **values):
+        layout = {"name": "settings_layout/one.rpak", "array_count": 1, "stride": 32, "extra_index": 0, "fields": [
+            {"name": name, "type": kind, "offset": offset if name == "speed" else offsets[name]} for name, kind in kinds.items()]}
+        data = {"layout": layout, "layout_guid": "ABC0000000000001", "mod_name_count": 0, "mod_value_count": 0,
+                "fields": [{"name": name, "value": value} for name, value in {**good, **values}.items()]}
+        (root / "assets/settings/one.json").write_text(json.dumps(
+            {"asset_type": "stgs", "name": "settings/one.rpak", "data": data}), encoding="utf-8")
+        result = invoke(exe, manifest, success=success)
+        return result.stdout + result.stderr
+
+    build()
+    for name, value in (("speed", 99999999999), ("speed", "x"), ("scale", "x"), ("on", 1), ("where", ["x", 1, 1]), ("label", 5)):
+        said = build(False, **{name: value})
+        assert "settings/one" in said and f"'{name}'" in said, said
+    said = build(False, offset="x")
+    assert "'offset'" in said, said
+
+
 def empty_image(exe, root):
     """An image without an area has infinite anchors and ratios in the game's own atlases. They are packed as they are."""
     manifest, document = fixture(root)
@@ -810,10 +838,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         material_slots(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        settings_values(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         empty_image(args.executable, Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         material_without_family(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
+    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":

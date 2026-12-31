@@ -154,7 +154,7 @@ struct Ui
     bool tight = false, compact = false; // the window has room for 1 pane, or for narrow side panes
     int tightPane = 0;                   // preview, elements, settings
     std::optional<std::tuple<std::string, int, int, int, int>> tightSeen;
-    int propTab = 1, stackTab = 0, stackTabRequest = -1;
+    int propTab = 1, stackTab = 0;
     Selection lastSel{-2};
     std::uint64_t revision = 1;
     char outlinerFilter[96]{};
@@ -2456,7 +2456,7 @@ void viewport(ID3D11Device *device)
             }
             scene_canvas_input(s.scene, input);
             // The axis gizmo starts below the tool strips.
-            draw_scene_overlay(s.scene, {canvas.Min.x, canvas.Min.y + std::min(108 * sc(), size.y * .55f)}, {canvas.Max.x, canvas.Max.y});
+            draw_scene_overlay(s.scene, {canvas.Min.x, canvas.Min.y + std::min(56 * sc(), size.y * .55f)}, {canvas.Max.x, canvas.Max.y});
         }
         else
             ImGui::Dummy(size);
@@ -2711,7 +2711,8 @@ void tutorial_show(std::string_view what)
     auto &s = ui();
     if (what == "layout_edit" || what == "layout_preview")
     {
-        set_preset(what == "layout_edit" ? 0 : 2);
+        set_preset(0);
+        s.maximized = what == "layout_preview";
         return;
     }
     s.dock.clear();
@@ -2724,18 +2725,23 @@ void tutorial_show(std::string_view what)
             focus_issues();
         else
         {
-            s.showStack = true;
-            s.stackTabRequest = StackCards;
+            s.showProperties = true;
+            clamp_selection();
+            if (s.sel.element < 0 && current() && !current()->def.elements.empty())
+                s.sel = {s.sel.doc, 0};
+            s.lastSel = s.sel;
+            s.propTab = PropList;
         }
     }
     else
     {
         s.showProperties = true;
-        if (what == "element" && s.sel.doc >= 0)
+        if ((what == "element" || what == "element_settings") && s.sel.doc >= 0)
             s.sel = {s.sel.doc, std::max(0, s.sel.element)};
         clamp_selection();
         s.lastSel = s.sel;
-        s.propTab = what == "element"  ? PropElement
+        s.propTab = what == "element"            ? PropElement
+                    : what == "element_settings" ? PropSettings
                     : what == "effect" ? PropEffect
                     : what == "issues" ? PropIssues
                                        : PropOperator;
@@ -2780,8 +2786,7 @@ void tutorial_select(const Selection &q)
     auto &s = ui();
     s.dock.clear();
     s.maximized = false;
-    s.showOutliner = s.showStack = s.showProperties = true;
-    s.stackTabRequest = StackCards;
+    s.showOutliner = s.showProperties = true;
     s.sel = q;
     s.lastSel = q;
     s.propTab = q.op >= 0 ? PropOperator : PropElement;

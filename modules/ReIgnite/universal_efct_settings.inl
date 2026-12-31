@@ -1251,6 +1251,26 @@ void search_page(Column &c, const PackageSet &set, int d)
     }
     highlighted().clear();
 }
+Cell asset_id_cell(int d)
+{
+    Cell cell;
+    cell.label = "Asset ID";
+    cell.tooltip = [] { tip("The game finds the effect by this number. Keep it to replace a game effect."); };
+    cell.draw = [d](ImVec2 at, float w) {
+        auto &def = ui().docs[std::size_t(d)].def;
+        if (cell_input(
+                at, w,
+                [&] {
+                    return ImGui::InputScalar("##guid", ImGuiDataType_U64, &def.guid, nullptr, nullptr, "%016llX",
+                                              ImGuiInputTextFlags_CharsHexadecimal);
+                },
+                16, Face::Mono))
+            live_change("Edit asset ID");
+        if (ImGui::IsItemDeactivatedAfterEdit())
+            commit(d, "Edit asset ID");
+    };
+    return cell;
+}
 void effect_page(Column &c, int d)
 {
     auto &s = ui();
@@ -1271,20 +1291,7 @@ void effect_page(Column &c, int d)
         if (ImGui::IsItemDeactivatedAfterEdit())
             commit(d, "Rename effect");
     };
-    cells[1].label = "Asset ID";
-    cells[1].tooltip = [] { tip("The game finds the effect by this number. Keep it to replace a game effect."); };
-    cells[1].draw = [&def, d](ImVec2 at, float w) {
-        if (cell_input(
-                at, w,
-                [&] {
-                    return ImGui::InputScalar("##guid", ImGuiDataType_U64, &def.guid, nullptr, nullptr, "%016llX",
-                                              ImGuiInputTextFlags_CharsHexadecimal);
-                },
-                16, Face::Mono))
-            live_change("Edit asset ID");
-        if (ImGui::IsItemDeactivatedAfterEdit())
-            commit(d, "Edit asset ID");
-    };
+    cells[1] = asset_id_cell(d);
     cells[2].label = "Elements";
     cells[2].draw = [n = def.elements.size()](ImVec2 at, float w) { cell_text(at, w, grouped(n)); };
     cells[3].label = "Operators";
@@ -1319,6 +1326,9 @@ void issues_sheet(Column &c)
         c.note(s.partial ? "Partial preview" : s.program ? "Preview note" : "Preview blocked", s.blocker, s.sceneReady ? kGold : kErr);
     if (!s.schemaError.empty())
         c.note("Operator settings are missing", "Install RUT again. " + s.schemaError, kErr);
+    for (const auto *error : {&plain_help().error, &settings_layout().error})
+        if (!error->empty())
+            c.note("Setting names are missing", "Every setting still shows under its real name. Install RUT again. " + *error, kErr);
     std::size_t dropped = 0;
     if (const auto *d = current())
         for (const auto &el : d->def.elements)

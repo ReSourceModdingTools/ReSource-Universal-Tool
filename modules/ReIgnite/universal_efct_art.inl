@@ -1,4 +1,4 @@
-// ReIgnite's look: steel bench, bone plates, the fuse cord and its spark, and the small controls every ReIgnite panel
+// ReIgnite's look: the fuse cord and its spark, and the small controls every ReIgnite panel
 // shares. Included inside EfctEditorWorkspace. Sizes are pixels at UI scale 1 unless a value is a screen point.
 namespace art
 {
@@ -33,40 +33,6 @@ inline ImVec2 centre(ImVec2 a, ImVec2 b)
 inline void text_right(const Type &t, float right, float y, float line, ImU32 c, const std::string &s)
 {
     text(t, {right - width(t, s), y}, line, c, s);
-}
-inline void steel(ImVec2 a, ImVec2 b)
-{
-    gradient(plate_shape(a, b, 0), a, b, 165, {{0, 0x7b8286}, {.4f, 0x5f666b}, {1, 0x474d52}});
-}
-// Plate with both top corners cut, the shape of the start page's box and cards.
-inline Points tag_shape(ImVec2 a, ImVec2 b, float top, float bottomRight = 0)
-{
-    Points p{{a.x, a.y + top}, {a.x + top, a.y}, {b.x - top, a.y}, {b.x, a.y + top}};
-    if (bottomRight > 0)
-        p.insert(p.end(), {{b.x, b.y - bottomRight}, {b.x - bottomRight, b.y}});
-    else
-        p.push_back(b);
-    p.push_back({a.x, b.y});
-    return p;
-}
-// Plate with its top left and bottom right corners cut, the shape of the inspector plates.
-inline Points sheet_shape(ImVec2 a, ImVec2 b, float topLeft, float topRight, float bottomRight)
-{
-    Points p;
-    if (topLeft > 0)
-        p.insert(p.end(), {{a.x, a.y + topLeft}, {a.x + topLeft, a.y}});
-    else
-        p.push_back(a);
-    if (topRight > 0)
-        p.insert(p.end(), {{b.x - topRight, a.y}, {b.x, a.y + topRight}});
-    else
-        p.push_back({b.x, a.y});
-    if (bottomRight > 0)
-        p.insert(p.end(), {{b.x, b.y - bottomRight}, {b.x - bottomRight, b.y}});
-    else
-        p.push_back(b);
-    p.push_back({a.x, b.y});
-    return p;
 }
 // Twisted fuse cord. The strands cross the cord at 62 degrees and repeat every 14 pixels across the strand.
 inline void cord(ImVec2 a, ImVec2 b, bool burnt = false)

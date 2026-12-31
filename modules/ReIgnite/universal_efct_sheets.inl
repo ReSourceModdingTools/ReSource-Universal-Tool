@@ -1,4 +1,4 @@
-// The right side of the workshop: bone data plates for operators, elements and effects, and the task panels.
+// The right side of the workshop: rows and pages for operators, elements and effects, and the task panels.
 // Included inside EfctEditorWorkspace after universal_efct_workshop.inl.
 constexpr float kAsideWidth = 440;
 
@@ -466,8 +466,8 @@ int action_bar(std::initializer_list<Action> actions)
     for (const auto &a : actions)
     {
         const float bw = a.primary ? wide : width(body(), a.label) + 32 * u;
-        const ButtonLook look = a.primary ? ButtonLook{kAccent, kHover, kOnAccent, Face::Saira, 20} : kPlainButton;
-        if (push(a.label, a.label, {x, y}, {bw, h}, look, a.enabled, a.primary ? 12.f : 0.f))
+        const ButtonLook look = a.primary ? ButtonLook{kAccent, kHover, kOnAccent, Face::Semi} : kPlainButton;
+        if (push(a.label, a.label, {x, y}, {bw, h}, look, a.enabled))
             out = i;
         x += bw + gap;
         ++i;
@@ -507,6 +507,38 @@ bool link_text(const char *id, const std::string &label, ImVec2 p, float h)
     text(t, p, h, hovered() ? kWhite : kHot, label);
     return hit;
 }
+// Row of a list: a picture when there is one, the name and what it is. True when it is pressed.
+bool pick_row(const char *id, ImVec2 a, ImVec2 b, bool on, const std::string &title, const std::string &detail,
+              const std::function<void(ImVec2, ImVec2)> &picture = {})
+{
+    const float u = sc(), h = b.y - a.y;
+    const bool hit = area(id, a, b);
+    if (on || hovered())
+        fill(a, b, on ? kSelected : kRowHover, 4 * u);
+    float x = a.x + 10 * u;
+    if (picture)
+    {
+        const float side = h - 12 * u;
+        picture({a.x + 6 * u, a.y + 6 * u}, {a.x + 6 * u + side, a.y + 6 * u + side});
+        x = a.x + side + 16 * u;
+    }
+    const float top = a.y + (h - (detail.empty() ? 26 : 48) * u) * .5f;
+    text_within(body(18), {x, top}, 26 * u, b.x - 10 * u, on ? kWhite : kText, title);
+    text_within(body(16), {x, top + 25 * u}, 22 * u, b.x - 10 * u, kDim, detail);
+    return hit;
+}
+bool radio(const char *label, ImVec2 a, bool on, bool enabled = true)
+{
+    const float u = sc();
+    const ImVec2 c{a.x + 12 * u, a.y + 18 * u};
+    const bool hit = area(label, a, {a.x + 38 * u + width(body(18), label), a.y + 36 * u}, enabled);
+    dl()->AddCircleFilled(c, 10 * u, hovered() ? kRowHover : kField);
+    dl()->AddCircle(c, 10 * u, kBorder, 0, 1.5f * u);
+    if (on)
+        dl()->AddCircleFilled(c, 5 * u, faded(kAccent, enabled));
+    text(body(18), {a.x + 32 * u, a.y}, 36 * u, faded(kText, enabled), label);
+    return hit;
+}
 void new_sheet()
 {
     auto &s = ui();
@@ -524,18 +556,9 @@ void new_sheet()
         auto choice = [&](int index, const std::string &title, const std::string &detail, const std::string &about) {
             ImGui::PushID(index);
             const bool on = s.newTemplate == index;
-            const auto t = on ? semi(18) : body(18);
-            const ImVec2 a = c->p, b{a.x + c->w, a.y + 42 * u};
-            const bool hit = area("choice", a, b);
+            const ImVec2 a = c->p, b{a.x + c->w, a.y + 58 * u};
+            const bool hit = pick_row("choice", a, b, on, title, detail);
             const bool twice = hovered() && ImGui::IsMouseDoubleClicked(0);
-            if (on)
-                bone(plate_shape(a, b, 0), a, b);
-            else
-                fill(a, b, hovered() ? rgb(0x383c44) : kField);
-            fill(a, {a.x + 6 * u, b.y}, kAccent);
-            text_within(t, {a.x + 16 * u, a.y}, 42 * u, b.x - 10 * u, on ? kInk : kText, title);
-            const float used = width(t, title), w = width(body(16), detail);
-            text_within(body(16), {std::max(b.x - 10 * u - w, a.x + 30 * u + used), a.y}, 42 * u, b.x - 9 * u, on ? kInkDim : kDim, detail);
             if (!about.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && ImGui::BeginTooltip())
             {
                 ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
@@ -565,7 +588,7 @@ void new_sheet()
             c->note("Templates unavailable", s.templateError, kErr);
     }
     const bool named = !s.newName.empty();
-    const int hit = first ? action_bar({{"Create", named, true}}) : action_bar({{"Create", named, true}, {"Add to current document", named}});
+    const int hit = first ? action_bar({{"Create", named, true}}) : action_bar({{"Create", named, true}, {"Add to this file", named}});
     const bool append = hit == 1;
     if ((hit >= 0 || make) && !s.newName.empty())
     {
@@ -594,7 +617,7 @@ void new_sheet()
 struct AssetGlance
 {
     std::string material;
-    ImU32 tint = kBone;
+    ImU32 tint = kText;
     std::size_t elements = 0;
 };
 const AssetGlance &asset_glance(const PackageSet &set, const AssetRef &ref)
@@ -652,7 +675,7 @@ void open_sheet(const State &st)
         text(body(16), {origin.x + 20 * u, at.y + 40 * u}, 24 * u, kDim, count);
         if (s.docs.size())
         {
-            const char *label = "Add to current document";
+            const char *label = "Add to this file";
             if (check("append", label, {origin.x + 20 * u + w - width(body(16), label) - 40 * u, at.y + 40 * u}, s.assetAppend, true,
                       24, kText, 16))
                 s.assetAppend = !s.assetAppend;
@@ -662,7 +685,7 @@ void open_sheet(const State &st)
         if (s.efctAssets.empty())
             c->lines(s.loader.valid() ? "Loading packages." : "No effects in the loaded packages. Use File, Open RPak to load one.");
         ImGuiListClipper clip;
-        clip.Begin(int(shown.size()), 78 * u);
+        clip.Begin(int(shown.size()), 62 * u);
         const float top = c->p.y;
         while (clip.Step())
             for (int row = clip.DisplayStart; row < clip.DisplayEnd; ++row)
@@ -672,38 +695,28 @@ void open_sheet(const State &st)
                 const auto &package = (*set)[ref.package];
                 const auto &asset = package.assets[ref.asset];
                 const auto &glance = asset_glance(set, ref);
-                const ImVec2 a{c->p.x, top + float(row) * 78 * u}, b{a.x + c->w, a.y + 72 * u};
+                const ImVec2 a{c->p.x, top + float(row) * 62 * u}, b{a.x + c->w, a.y + 60 * u};
                 ImGui::PushID(i);
-                if (area("asset", a, b))
+                if (pick_row("asset", a, b, s.assetPick == i, asset.name.empty() ? hex64(asset.guid) : asset.name,
+                             counted(glance.elements, "element", "elements") + ", " + path_text(package.path.filename()),
+                             [&](ImVec2 p, ImVec2 q) {
+                                 fill(p, q, kStage, 3 * u);
+                                 if (!draw_picture(material_picture(set, glance.material), p, q, glance.tint))
+                                     kit::draw_icon(dl(), kit::Icon::Bolt, centre(p, q), 24 * u, kDim);
+                             }))
                     s.assetPick = i;
                 if (hovered() && ImGui::IsMouseDoubleClicked(0))
                     open = true;
-                const bool on = s.assetPick == i;
-                if (on)
-                    fill(plate_shape(a, b, 12 * u), kAccent);
-                else
-                    bone(plate_shape(a, b, 12 * u), a, b);
-                if (!on && hovered())
-                    fill(plate_shape(a, b, 12 * u), rgb(0xffffff, 90));
-                fill(a, {a.x + 104 * u, b.y}, kStage);
-                if (!draw_picture(material_picture(set, glance.material), a, {a.x + 104 * u, b.y}, glance.tint))
-                    kit::draw_icon(dl(), kit::Icon::Bolt, {a.x + 52 * u, a.y + 36 * u}, 26 * u, kDim);
-                text_within(semi(18), {a.x + 116 * u, a.y + 12 * u}, 24 * u, b.x - 14 * u, on ? kOnAccent : kInk,
-                            asset.name.empty() ? hex64(asset.guid) : asset.name);
-                text_within(body(16), {a.x + 116 * u, a.y + 37 * u}, 20 * u, b.x - 8 * u, on ? kOnAccentDim : kInkDim,
-                            counted(glance.elements, "element", "elements") + ", " + path_text(package.path.filename()));
                 if (hovered())
                     ImGui::SetTooltip("%s", asset.name.c_str());
                 ImGui::PopID();
             }
         clip.End();
-        c->p.y = std::max(c->p.y, top + float(shown.size()) * 78 * u);
+        c->p.y = std::max(c->p.y, top + float(shown.size()) * 62 * u);
     }
     // Open acts on a row of the list as it is now, never on one the filter hides.
     const bool picked = std::ranges::binary_search(shown, s.assetPick);
-    const int hit = action_bar({{"Open", picked, true}, {"Close"}});
-    if (hit == 1)
-        close_dock();
+    const int hit = action_bar({{"Open", picked, true}});
     if ((open || hit == 0) && picked)
     {
         const auto ref = s.efctAssets[std::size_t(s.assetPick)];
@@ -805,38 +818,20 @@ void save_sheet(const State &st)
     const auto writes = patch_effects(source);
     {
         Sheet c;
-        // The shown effect, if it is one of those that are written.
-        const Doc *d = writes.empty() ? nullptr : &s.docs[writes[0]];
-        for (const auto i : writes)
-            if (int(i) == s.sel.doc)
-                d = &s.docs[i];
-        if (d)
+        text(semi(18), c->p, 26 * u, kText, "Package");
+        c->space(28);
+        ImGui::BeginDisabled(asking);
+        const float browse = push_width("Browse", kPlainButton);
+        input("##source", "The package to save into", &s.patchSource, c->p, c->w - browse - 8 * u);
+        RSR_TUT_TARGET("reignite.patch.source");
+        if (push("browse", "Browse", {c->p.x + c->w - browse, c->p.y}, {browse, 36 * u}, kPlainButton, !asking))
         {
-            plate_band(*c, d->def.name.empty() ? "(unnamed)" : d->def.name,
-                       writes.size() > 1 ? "and " + counted(writes.size() - 1, "more effect", "more effects") : "Replaces matching assets only",
-                       [&](ImVec2 a, ImVec2 b) {
-                           fill(a, b, kStage);
-                           if (d != current() || !draw_picture(document_picture(), a, b)) // the picture is of the shown effect
-                               kit::draw_icon(dl(), kit::Icon::Bolt, centre(a, b), 36 * u, kDim);
-                       });
-            std::vector<Cell> cells;
-            cells.push_back({"Source package", false, false, 40, [&](ImVec2 at, float w) {
-                                 ImGui::BeginDisabled(asking);
-                                 cell_input(at, w - 92 * u, [&] { return ImGui::InputText("##source", &s.patchSource); });
-                                 RSR_TUT_TARGET("reignite.patch.source");
-                                 if (push("browse", "Browse", {at.x + w - 82 * u, at.y - 12 * u}, {82 * u, 32 * u},
-                                          {kInk, rgb(0x34363a), kText, Face::Body, 16}, !asking))
-                                 {
-                                     const auto picked = file_dialog(false, L"Source RPak", L"RPak (*.rpak)\0*.rpak\0All files\0*.*\0\0", L"rpak");
-                                     if (!picked.empty())
-                                         s.patchSource = path_text(picked[0], false), s.patchEvery = false;
-                                 }
-                                 ImGui::EndDisabled();
-                             }});
-            ImGui::PushID("save-cells");
-            plate_cells(*c, cells);
-            ImGui::PopID();
+            const auto picked = file_dialog(false, L"Source RPak", L"RPak (*.rpak)\0*.rpak\0All files\0*.*\0\0", L"rpak");
+            if (!picked.empty())
+                s.patchSource = path_text(picked[0], false), s.patchEvery = false;
         }
+        ImGui::EndDisabled();
+        c->space(40);
         c->space(10);
         if (!valid)
             c->note("", s.patchSource.empty() ? "Choose the package to save into." : "Source package not found.", kErr);
@@ -855,26 +850,53 @@ void save_sheet(const State &st)
         }
         else
         {
-            c->heading("Write to", "", true);
-            const float half = (c->w - 4 * u) * .5f;
-            const char *modes[] = {"Save as a copy", "Overwrite the original"};
-            fill(c->p, {c->p.x + c->w, c->p.y + 40 * u}, rgb(0x17191d), 6 * u);
-            for (int i = 0; i < 2; ++i)
-            {
-                if (push(modes[i], modes[i], {c->p.x + 2 * u + float(i) * half, c->p.y + 2 * u}, {half, 36 * u},
-                         s.patchMode == i ? ButtonLook{kAccent, kHover, kOnAccent, Face::Semi} : kBareButton))
-                    s.patchMode = i;
-                if (i)
-                    RSR_TUT_TARGET("reignite.patch.overwrite");
-                else
-                    RSR_TUT_TARGET("reignite.patch.copy");
-            }
-            c->space(50);
+            c->space(4);
+            if (radio("Save as a copy", c->p, s.patchMode == 0))
+                s.patchMode = 0;
+            RSR_TUT_TARGET("reignite.patch.copy");
+            c->space(38);
+            if (radio("Overwrite the original", c->p, s.patchMode == 1))
+                s.patchMode = 1;
+            RSR_TUT_TARGET("reignite.patch.overwrite");
+            c->space(38);
             c->check("Keep a backup", &s.patchBackup, overwrite);
             RSR_TUT_TARGET("reignite.patch.backup");
-            tip("Keeps the original package beside the new one. Made only the first time.");
-            c->check("Also add effects the package does not have", &s.patchAddMissing);
-            RSR_TUT_TARGET("reignite.patch.add_missing");
+            tip(overwrite ? "Keeps the original package beside the new one. Made only the first time."
+                          : "A copy leaves the original alone, so there is nothing to back up.");
+        }
+        if (!writes.empty())
+        {
+            c->heading(counted(writes.size(), "effect is", "effects are") + (s.patchAddMissing ? " replaced or added" : " replaced"));
+            for (const auto i : writes)
+            {
+                const auto &def = s.docs[i].def;
+                ImGui::PushID(int(i));
+                pick_row("effect", c->p, {c->p.x + c->w, c->p.y + 48 * u}, false, def.name.empty() ? "(unnamed)" : def.name, "",
+                         [&](ImVec2 a, ImVec2 b) {
+                             fill(a, b, kStage, 3 * u);
+                             if (!draw_picture(still(document_key(def.guid)), a, b))
+                                 kit::draw_icon(dl(), kit::Icon::Bolt, centre(a, b), 22 * u, kDim);
+                         });
+                ImGui::PopID();
+                c->space(50);
+            }
+        }
+        if (!asking)
+        {
+            const bool open = fold(*c, "options", "Options", "Asset ID, effects not in the package");
+            RSR_TUT_TARGET("reignite.patch.options");
+            if (open)
+            {
+                if (has_doc())
+                {
+                    std::vector<Cell> cells{asset_id_cell(s.sel.doc)};
+                    ImGui::PushID("save-cells");
+                    plate_cells(*c, cells);
+                    ImGui::PopID();
+                }
+                c->check("Also add effects the package does not have", &s.patchAddMissing);
+                RSR_TUT_TARGET("reignite.patch.add_missing");
+            }
         }
         result_rows(*c, st);
     }
@@ -890,16 +912,14 @@ void save_sheet(const State &st)
             s.dock = "Save into RPak";
         return;
     }
-    const char *label = s.saver.valid() ? "Writing" : overwrite ? "Overwrite..." : "Save copy...";
-    const int hit = action_bar({{label, valid && !s.saver.valid() && has_doc(), true}, {"Close"}});
+    const char *label = s.saver.valid() ? "Writing" : "Save";
+    const int hit = action_bar({{label, valid && !s.saver.valid() && has_doc(), true}});
     {
         const float h = 44 * u;
         const ImVec2 o = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
-        RSR_TUT_TARGET_RECT("reignite.patch.save", ImVec2(o.x + 20 * u, o.y + z.y - h - 12 * u), ImVec2(o.x + z.x - 110 * u, o.y + z.y - 12 * u));
+        RSR_TUT_TARGET_RECT("reignite.patch.save", ImVec2(o.x + 20 * u, o.y + z.y - h - 12 * u), ImVec2(o.x + z.x - 20 * u, o.y + z.y - 12 * u));
     }
-    if (hit == 1)
-        close_dock();
-    else if (hit == 0 && overwrite)
+    if (hit == 0 && overwrite)
         s.openPatchConfirm = true;
     else if (hit == 0)
     {
@@ -932,30 +952,32 @@ void add_operator_sheet()
     input("##filter", "Search operators", &s.paletteFilter, {left, at.y}, w, ImGui::IsWindowAppearing(), true);
     RSR_TUT_TARGET("reignite.palette_filter");
     float y = at.y + 44 * u;
-    const auto found = [&s](const ee::OperatorSchema &o) { return s.paletteFilter.empty() || matches(o.name, s.paletteFilter); };
+    const auto found = [&s](const ee::OperatorSchema &o) {
+        const auto *help = op_help(o.name);
+        return s.paletteFilter.empty() || matches(o.name, s.paletteFilter) || (help && matches(*help, s.paletteFilter));
+    };
     if (sc_)
     {
-        const float tw = (w - 12 * u) / 3;
-        for (int i = 0; i < int(std::size(displayGroups)); ++i)
-        {
-            const int g = displayGroups[i];
-            const ImVec2 a{left + float(i % 3) * (tw + 6 * u), y + float(i / 3) * 58 * u}, b{a.x + tw, a.y + 52 * u};
-            ImGui::PushID(g);
-            const bool on = s.paletteGroup == g;
-            if (area("group", a, b))
-                s.paletteGroup = on ? -1 : g; // again: every group
-            ImGui::PopID();
-            fill(a, b, on ? kGroupColors[g] : hovered() ? rgb(0x383c44) : kField);
-            fill(a, {b.x, a.y + 6 * u}, kGroupColors[g]);
-            const auto of_group = sc_->in_group(g);
-            const auto count = grouped(std::size_t(std::ranges::count_if(of_group, [&](const auto *o) { return found(*o); })));
-            text_within(on ? semi(17) : body(17), {a.x + 10 * u, a.y + 6 * u}, 46 * u, b.x - 14 * u - width(saira(17), count),
-                        on ? kInk : kText, ee::kGroupNames[g]);
-            text_right(saira(17), b.x - 10 * u, a.y + 6 * u, 46 * u, on ? kInk : kText, count);
-        }
-        y += 122 * u;
+        const auto label = [&](int g) {
+            std::size_t n = 0;
+            for (const int k : displayGroups)
+                if (g < 0 || g == k)
+                {
+                    const auto all = sc_->in_group(k);
+                    n += std::size_t(std::ranges::count_if(all, [&](const auto *o) { return found(*o); }));
+                }
+            return (g < 0 ? std::string("All groups") : std::string(ee::kGroupNames[g])) + ", " + counted(n, "operator", "operators");
+        };
+        value_list("##group", label(s.paletteGroup), {left + 8 * u, y + 4 * u}, w - 8 * u, [&] {
+            if (ImGui::Selectable(label(-1).c_str(), s.paletteGroup < 0))
+                s.paletteGroup = -1;
+            for (const int g : displayGroups)
+                if (ImGui::Selectable(label(g).c_str(), s.paletteGroup == g))
+                    s.paletteGroup = g;
+        });
+        RSR_TUT_TARGET("reignite.palette_group");
+        y += 44 * u;
     }
-    ImGui::SetCursorScreenPos({at.x, y});
     const ee::OperatorSchema *picked = nullptr, *chosen = nullptr; // chosen: selected and visible in the list
     {
         Sheet c;
@@ -963,6 +985,14 @@ void add_operator_sheet()
         if (!sc_)
             c->note("Operator settings are missing", "Install RUT again. " + s.schemaError, kErr);
         std::size_t listed = 0;
+        // The words of every operator, broken into lines once for this width.
+        static std::map<std::pair<int, std::string>, std::vector<std::string>> abouts;
+        static float aboutsFor = 0;
+        if (aboutsFor != c->w)
+        {
+            abouts.clear();
+            aboutsFor = c->w;
+        }
         for (int g : displayGroups)
         {
             if (!sc_ || (s.paletteGroup >= 0 && s.paletteGroup != g))
@@ -972,54 +1002,52 @@ void add_operator_sheet()
                 if (!found(*o))
                     continue;
                 ++listed;
-                const ImVec2 a = c->p, b{a.x + c->w, a.y + 36 * u};
-                if (!ImGui::IsRectVisible(a, b))
-                {
-                    c->p.y = b.y + 4 * u;
-                    continue;
-                }
-                ImGui::PushID(g);
                 const bool loads = engine_loads(o->name, g);
-                Row r{o->name, loads ? std::string() : "not in game",
-                      kGroupColors[g]};
-                r.rightColor = loads ? kDim : kErr;
-                r.selected = s.palettePickGroup == g && s.palettePick == o->name;
-                if (c->line(o->name.c_str(), r))
+                const auto *help = op_help(o->name);
+                auto &about = abouts[{g, o->name}];
+                if (about.empty())
+                    about = wrap(body(16), !loads ? "The game does not have this operator and skips it." : help ? *help : " ", c->w - 24 * u);
+                const ImVec2 a = c->p, b{a.x + c->w, a.y + 34 * u + float(about.size()) * 21 * u};
+                c->p.y = b.y + 2 * u;
+                if (!ImGui::IsRectVisible(a, b))
+                    continue;
+                ImGui::PushID(g);
+                const bool on = s.palettePickGroup == g && s.palettePick == o->name;
+                if (area(o->name.c_str(), a, b))
                 {
                     s.palettePick = o->name;
                     s.palettePickGroup = g;
                 }
-                if (r.selected)
+                if (on || hovered())
+                    fill(a, b, on ? kSelected : kRowHover, 4 * u);
+                if (loads)
+                    RSR_TUT_TARGET_N("reignite.palette.", o->name);
+                if (on)
                 {
                     chosen = o;
                     if (hovered() && ImGui::IsMouseDoubleClicked(0))
                         picked = o;
                 }
-                if (loads)
-                    RSR_TUT_TARGET_N("reignite.palette.", o->name);
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && ImGui::BeginTooltip())
-                {
-                    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
-                    ImGui::TextUnformatted(o->name.c_str());
-                    if (!loads)
-                        ImGui::TextUnformatted("The game does not have this operator and skips it.");
-                    if (const auto *help = op_help(o->name))
-                        ImGui::TextUnformatted(help->c_str());
-                    ImGui::PopTextWrapPos();
-                    ImGui::EndTooltip();
-                }
+                const float right = b.x - 12 * u - (s.paletteGroup < 0 ? width(body(16), group_singular(g)) + 10 * u : 0);
+                const ImVec2 at_{a.x + 12 * u, a.y + 3 * u};
+                text_within(body(18), at_, 26 * u, right, kText, o->name);
+                if (const auto k = s.paletteFilter.empty() ? std::string::npos : lower(o->name).find(lower(s.paletteFilter));
+                    k != std::string::npos)
+                    text_within(body(18), {at_.x + width(body(18), o->name.substr(0, k)), at_.y}, 26 * u, right, kAccent,
+                                o->name.substr(k, s.paletteFilter.size()));
+                if (s.paletteGroup < 0)
+                    text_right(body(16), b.x - 12 * u, at_.y, 26 * u, kDim, group_singular(g));
+                for (std::size_t k = 0; k < about.size(); ++k)
+                    text(body(16), {at_.x, a.y + (29 + 21 * float(k)) * u}, 21 * u, loads ? kDim : kErr, about[k]);
                 ImGui::PopID();
             }
         }
         if (sc_ && !listed)
             c->lines("No operator found.");
     }
-    const std::string add = "Add to " + el.name;
-    const int hit = action_bar({{add.c_str(), chosen != nullptr, true}, {"Close"}});
-    if (hit == 0)
+    const std::string add = chosen ? "Add " + chosen->name : "Pick an operator";
+    if (action_bar({{add.c_str(), chosen != nullptr, true}}) == 0)
         picked = chosen;
-    else if (hit == 1)
-        close_dock();
     if (picked)
     {
         const int into = s.palettePickGroup;
@@ -1054,7 +1082,7 @@ void packages_sheet(const State &st)
         RSR_TUT_TARGET("reignite.packages.common");
         tip("Many effects use materials from this game package. RUT finds it by itself.");
     }
-    const int hit = action_bar({{"Add RPak", !s.loader.valid(), true}, {"Clear", has_own_packages()}, {"Close"}});
+    const int hit = action_bar({{"Add RPak", !s.loader.valid(), true}, {"Clear", has_own_packages()}});
     if (hit == 0)
     {
         s.dock.clear();
@@ -1065,8 +1093,6 @@ void packages_sheet(const State &st)
         s.packages.reset();
         schedule_compile();
     }
-    else if (hit == 2)
-        close_dock();
 }
 #include "universal_efct_preview.inl"
 // Length, speed and randomness of the preview; in the speed popup and in Look.
@@ -1239,21 +1265,15 @@ void dock_panel(const State &st)
     RSR_TUT_TARGET_WINDOW("reignite.task");
     const std::string dock = s.dock;
     const ImVec2 origin = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-    const auto *sc_ = schema();
     std::string title = dock, right;
     if (dock == "New EFCT")
         title = "New effect";
     else if (dock == "Open EFCT asset")
         title = "Open an effect";
     else if (dock == "Save into RPak" || dock == "Overwrite RPak?" || dock == "RPak save result")
-        title = "Save into RPak";
-    else if (dock == "Add operator" && sc_)
-    {
-        std::size_t n = 0;
-        for (int g = 0; g < kGroups; ++g)
-            n += sc_->in_group(g).size();
-        right = grouped(n) + " in Season 3";
-    }
+        title = "Save into RPak", right = "Everything else in the package stays";
+    else if (dock == "Add operator" && s.paletteRevision == s.revision && s.paletteDoc >= 0 && s.paletteDoc < int(s.docs.size()))
+        right = "to " + s.docs[std::size_t(s.paletteDoc)].def.elements[std::size_t(s.paletteElement)].name;
     else if (dock == "Weapon view")
         title = "Weapon";
     const bool preview = dock == "Look" || dock == "Control points" || dock == "Weapon view";

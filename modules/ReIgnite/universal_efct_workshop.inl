@@ -898,7 +898,7 @@ void board(const State &st, RowEdit &edit)
             continue;
         ImGui::PushID(e);
         const bool selected = s.sel.element == e;
-        const ImU32 tint = std::size_t(e) < looks.size() ? looks[std::size_t(e)].tint : kBone;
+        const ImU32 tint = std::size_t(e) < looks.size() ? looks[std::size_t(e)].tint : kText;
         const bool hit = area("element", a, {b.x, a.y + 128 * u});
         RSR_TUT_TARGET_N("reignite.outliner.element.", el.name.c_str());
         const bool over = hovered();
@@ -910,14 +910,14 @@ void board(const State &st, RowEdit &edit)
             s.propTab = PropElement;
         }
         const auto shape = plate_shape(a, b, 12 * u);
-        bone(shape, a, b);
+        fill(shape, kRaised);
         fill(plate_shape(a, {b.x, a.y + 10 * u}, 10 * u), selected ? kAccent : tint);
         element_picture(set, el, tint, {a.x + 6 * u, a.y + 16 * u}, {b.x - 6 * u, a.y + 78 * u});
         if (selected || over)
             dl()->AddRect({a.x + 6 * u, a.y + 16 * u}, {b.x - 6 * u, a.y + 78 * u}, selected ? kAccent : rgb(0xf08d55, 150), 0, 0,
                           3 * u);
-        text_within(semi(16), {a.x + 10 * u, a.y + 82 * u}, 21 * u, b.x - 8 * u, kInk, el.name.empty() ? "(unnamed)" : el.name);
-        text_within(body(15), {a.x + 10 * u, a.y + 102 * u}, 19 * u, b.x - 6 * u, kInkDim,
+        text_within(semi(16), {a.x + 10 * u, a.y + 82 * u}, 21 * u, b.x - 8 * u, kText, el.name.empty() ? "(unnamed)" : el.name);
+        text_within(body(15), {a.x + 10 * u, a.y + 102 * u}, 19 * u, b.x - 6 * u, kDim,
                     element_summary(el, std::size_t(e) < looks.size() ? looks[std::size_t(e)].light : 0, false));
         float y = a.y + 130 * u;
         for (int g : displayGroups)
@@ -937,7 +937,7 @@ float stack_content_height(float w)
 {
     auto &s = ui();
     const float u = sc(), chrome = (kStackTabs + 6 + 14) * u;
-    const int tab = s.stackTabRequest >= 0 ? s.stackTabRequest : s.stackTab;
+    const int tab = s.stackTab;
     const auto *d = current();
     if (tab != StackCards)
         return chrome + (tab == StackLog ? s.log.empty() : s.issues.empty() ? 40.f : 200.f) * u;
@@ -961,11 +961,6 @@ void stack_area(const State &st)
     fill(origin, {origin.x + size.x, origin.y + size.y}, kWork);
     fill(origin, {origin.x + size.x, origin.y + 3 * u}, kBorder);
     RSR_TUT_TARGET_WINDOW("reignite.stack");
-    if (s.stackTabRequest >= 0)
-    {
-        s.stackTab = s.stackTabRequest;
-        s.stackTabRequest = -1;
-    }
     const float left = origin.x + 24 * u, right = origin.x + size.x - 24 * u, y = origin.y + 3 * u, h = 46 * u;
     const auto *d = current();
     const bool whole = !s.showOutliner;
@@ -1120,6 +1115,21 @@ void footer(const State &)
         if (item("notes", counted(notes, "preview note", "preview notes"), s.issueCounts[2] ? kErr : kGold,
                  "What the preview cannot show, and the log"))
             focus_issues();
+    if (s.program && s.scene && s.sceneReady)
+    {
+        // 4 times a second: a number that changes every frame cannot be read.
+        if (!s.hudParticles[0] || ImGui::GetTime() - s.hudAt > .25)
+        {
+            s.hudAt = ImGui::GetTime();
+            std::snprintf(s.hudParticles, sizeof(s.hudParticles), "%s",
+                          counted(scene_view_status(s.scene).live_particles, "particle", "particles").c_str());
+        }
+        std::string hint = "Alive in the preview now";
+        if (s.compileMs > 0)
+            hint += format("\nThe preview was compiled in %.1f ms", s.compileMs);
+        if (item("particles", s.hudParticles, kOk, hint))
+            focus_issues();
+    }
     if (s.canvasHovered && s.scene)
     {
         const bool orbit = scene_view_status(s.scene).camera == SceneCameraMode::orbit;

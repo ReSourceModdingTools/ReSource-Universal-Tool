@@ -41,11 +41,11 @@ struct ReEngineerUi
         pui::Tone tone = pui::Tone::Dim;
     };
     std::vector<Mod> modules;
-    std::string debugState = "No active debugger", controlResponse, rawReport;
+    std::string debugState = "The debugger is not running", controlResponse, rawReport;
     unsigned long long resultsCompleted = ~0ull;
     struct Row
     {
-        std::string name, address, binary, status, body, function, hits;
+        std::string name, address, binary, module, status, body, function, hits;
         bool tagged = false;
     };
     std::vector<Row> rows;

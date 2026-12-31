@@ -87,7 +87,10 @@ def main(argv=None):
     a.memory_budget_mib = budget['memoryBudgetMiB']
     per_worker = a.memory_budget_mib // a.workers
     if per_worker < 2048 + 128 * a.threads:
-        raise ValueError('Deep worker memory reservation is too small')
+        raise ValueError(
+            'Too little memory for each file. '
+            'Raise the memory limit, or lower the number of files or threads.'
+        )
     wheel = a.capstone_wheel
     if not wheel:
         choices = list(Path(a.ghidra_home).glob('Ghidra/Debug/Debugger-agent-dbgeng/pypkg/dist/capstone-5.0.6-*.whl'))
@@ -99,7 +102,7 @@ def main(argv=None):
         f = Path(raw).resolve(strict=True)
         files.extend(sorted(x for x in f.iterdir() if x.suffix.lower() in ('.exe', '.dll')) if f.is_dir() else [f])
     if not 1 <= len(files) <= 256:
-        raise ValueError('Select1..256 binaries')
+        raise ValueError('Choose 1 to 256 program files')
     root = Path(a.out).resolve()
     root.mkdir(parents=True, exist_ok=a.resume)
     from universal_project import _locked
@@ -116,7 +119,7 @@ def main(argv=None):
             ],
         )
         if a.resume and json.loads((root / 'inputs.json').read_text()) != profile:
-            raise ValueError('Resume inputs changed')
+            raise ValueError('The files or settings changed since this run started. Choose a new output folder.')
         n.write(root / 'inputs.json', profile)
         if a.resume:
             (root / 'CANCEL').unlink(missing_ok=True)

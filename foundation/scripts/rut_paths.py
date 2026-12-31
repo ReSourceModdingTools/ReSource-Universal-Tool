@@ -73,6 +73,14 @@ def extended_path(path, *, force=False):
     return Path('\\\\?\\' + name)
 
 
+def _keep_compiled():
+    """Python compiles every script it loads. RUT starts it without room for the result, to keep .pyc files out of the
+    source folders, so each start compiled everything again. They go to the workspace; Python checks them by the time
+    and size of the script."""
+    sys.pycache_prefix = str(extended_path(WORKSPACE / 'cache/python', force=True))
+    sys.dont_write_bytecode = False
+
+
 def bootstrap():
     for path in map(str, reversed([SCRIPTS, *(p for p in folders('scripts') if p != SCRIPTS)])):
         if path not in sys.path:
@@ -81,4 +89,5 @@ def bootstrap():
         sys.path.append(str(ROOT))
 
 
+_keep_compiled()
 bootstrap()

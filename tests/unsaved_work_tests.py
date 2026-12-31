@@ -63,7 +63,8 @@ def faults(table, sources):
             out.append(f'{brand}: no source of this module was found')
     for path, text in sources.items():
         for name in QUESTION.findall(text):
-            if name not in asked:
+            # ReBuild has a process of its own, which asks through a call instead of through the table.
+            if name not in asked and not any(re.search(rf'\b{name}\((?!HWND)', x) for x in sources.values()):
                 out.append(f'{path}: nothing calls {name}')
         for brand in re.findall(r'"(\w+)\.unsaved"', text):
             if brand not in table:

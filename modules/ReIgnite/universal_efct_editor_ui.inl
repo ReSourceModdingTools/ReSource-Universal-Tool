@@ -1703,7 +1703,14 @@ bool confirm_close(HWND owner)
         return true;
     state().page = EfctEditorPage;
     state().workspace = true;
-    return false;
+    return close_when_saved(owner, [] {
+        auto &s = ui();
+        collect_save();
+        if (s.saver.valid() || s.openPatchPopup || s.openPatchConfirm || s.dock == "Save into RPak" ||
+            s.dock == "Overwrite RPak?")
+            return CloseAnswer::Waiting;
+        return unsaved() ? CloseAnswer::Stopped : CloseAnswer::Done;
+    });
 }
 void add_element()
 {

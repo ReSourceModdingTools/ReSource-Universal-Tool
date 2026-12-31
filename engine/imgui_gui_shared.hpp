@@ -1,6 +1,7 @@
 // Shared declarations for the ReSearch frontend translation units (split from imgui_gui.cpp).
 #pragma once
 #include "engine/texture_streaming.hpp"
+#include "foundation/close_questions.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/local_folder.hpp"
@@ -108,6 +109,7 @@ Package open_rpak_mapped(const fs::path &);
 int run_cli_checked(const std::vector<std::string> &arguments);
 bool universal_request_editor_close(HWND owner);
 bool universal_editor_timer(UINT_PTR timer);
+bool universal_close_later(HWND owner, std::function<CloseAnswer()> poll); // close_later of app/universal_internal.hpp
 }
 namespace rsr
 {
@@ -198,6 +200,7 @@ struct Result
     std::vector<std::string> graphInputs, graphOutputs;
     std::vector<fs::path> saved_outputs;
     std::vector<std::pair<fs::path, std::shared_ptr<PatchDocument>>> overwritten;
+    std::vector<std::pair<fs::path, std::string>> copied; // the changes each patched copy holds
     std::size_t save_failures = 0;
 };
 // Asset info tabs, in order of importance.
@@ -250,6 +253,8 @@ struct App
     std::set<std::size_t> selected;
     std::size_t active = SIZE_MAX, selection_anchor = SIZE_MAX;
     std::map<fs::path, std::shared_ptr<PatchDocument>> documents;
+    std::map<fs::path, std::string> saved_changes; // the changes that the last patched copy of a package holds
+    bool closing_save = false;                     // Yes was answered when RUT was closed
     std::jthread worker;
     std::mutex mutex;
     std::unique_ptr<Result> result;
@@ -430,6 +435,7 @@ fs::path pick_folder(HWND owner, const wchar_t *title, const fs::path &remember 
 fs::path folder_memory(const App &a, const char *purpose);
 void choose_codec(App &a);
 bool unsaved(const App &a);
+std::string staged_changes(const PatchDocument &doc);
 void load(App &a, std::vector<fs::path> paths, bool editor = false, bool append = false);
 bool auxiliary(std::string_view type);
 std::string cell_text(const DataValue &value);

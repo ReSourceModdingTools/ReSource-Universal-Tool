@@ -3033,6 +3033,7 @@ struct State
     bool incremental_installed{}; /* set by apply_incremental_edit: the viewport then skips the forced full upload */
     std::unique_ptr<BuildJob, BuildJobDeleter> build_job;
     std::unique_ptr<SaveJob, SaveJobDeleter> save_job; // background save (map_editor_save_job.inl)
+    bool save_failed = false; // the last finished save did not write its file
     int after_save_action = 0;                          // perform() action deferred until that save succeeds
 };
 inline std::unique_ptr<State> state;

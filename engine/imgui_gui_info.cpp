@@ -1399,9 +1399,11 @@ void info_panel(App &a)
                 ImGui::TextWrapped("%s", document->fields()[draft.field].name.c_str());
                 if (!draft.valid)
                     ImGui::TextWrapped("%s", draft.error.c_str());
+                ImGui::BeginDisabled(a.busy); // a save reads the drafts
                 if (ImGui::SmallButton("Reset draft"))
                     reset = draft.field;
                 RSR_TUT_CONTROL("research.reset_draft");
+                ImGui::EndDisabled();
                 ImGui::PopID();
             }
             if (reset)

@@ -189,6 +189,7 @@ struct Ui
     bool dirty = true, outlines = true, checker = true, playing = false;
     bool details = false;  // the full workspace instead of the short view
     bool autoBuild = true; // the short view packs the sheet again; off after a try, so a failure is not repeated
+    bool saveRequest = false; // Yes was answered when RUT was closed
     float initialInspectorZoom = 0;
     bool captureLoaded = false;
     SheetRole role = SheetRole::User;
@@ -1010,6 +1011,23 @@ void export_now()
         s.error = e.what();
     }
 }
+/* Saves the sheet for closing RUT: packs it first when it changed, and asks for a folder when it has none yet. */
+void save_for_closing()
+{
+    auto &s = ui();
+    if (!s.saveRequest || busy())
+        return;
+    if (s.dirty && s.autoBuild)
+        return build();
+    s.saveRequest = false;
+    if (s.dirty || !s.result)
+        return; // the page shows why it could not be packed
+    std::error_code ec;
+    if (s.output.empty() || fs::exists(path_utf8(s.output), ec))
+        export_dialog();
+    else
+        export_now();
+}
 /* Duration and loop only reach the TXAN at export, so they apply to the built result without a rebuild. */
 void set_duration(Ui &s, float seconds)
 {
@@ -1091,8 +1109,7 @@ const std::string &sheet_name(Ui &s, int k)
 {
     return k == s.sheet ? s.name : s.sheets[k].name;
 }
-/* Closing RUT with a sheet that was not exported as it is now. Exporting needs a built sheet and an output folder, so
-   Yes shows the first such sheet instead. */
+/* Closing RUT with a sheet that was not exported as it is now. 1 sheet is asked about at a time. */
 bool confirm_close(HWND owner)
 {
     auto &s = ui();
@@ -1109,7 +1126,7 @@ bool confirm_close(HWND owner)
         return true;
     const int answer = rsr::dialogs::message(owner,
                                              (L"The sheet " + wide(sheet_name(s, found)) +
-                                              L" is not saved as it is now. Go back and save it?")
+                                              L" is not saved as it is now. Save it first?")
                                                  .c_str(),
                                              L"ReDesign", MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer == IDNO)
@@ -1118,8 +1135,18 @@ bool confirm_close(HWND owner)
     {
         state().page = AtlasPage;
         state().workspace = true;
-        switch_sheet(s, found);
-        s.propTab = 2;
+        return close_when_saved(owner, [found, unsaved, started = false]() mutable {
+            auto &s = ui();
+            if (busy())
+                return CloseAnswer::Waiting;
+            if (!std::exchange(started, true))
+            {
+                switch_sheet(s, found);
+                s.propTab = 2;
+                s.autoBuild = s.saveRequest = true;
+            }
+            return s.saveRequest ? CloseAnswer::Waiting : unsaved(s) ? CloseAnswer::Stopped : CloseAnswer::Done;
+        });
     }
     return false;
 }
@@ -3342,6 +3369,7 @@ void draw(ID3D11Device *device)
         }
     }
     collect(device);
+    save_for_closing();
     register_palette();
     rsr::ui::palette::set_context("atlas");
     ensure_sheets(s);

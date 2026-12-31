@@ -1,0 +1,12 @@
+{
+  "about": "ReInterface: an edit made while the preview is being made is unsaved at once",
+  "size": [1600, 900],
+  "steps": [
+    {"module": "ReInterface"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": "New widget"},
+    {"type": {"into": "Untitled", "text": "my_widget", "enter": true}},
+    {"close": true},
+    {"answer": {"button": "Cancel", "title": "ReInterface"}}
+  ]
+}

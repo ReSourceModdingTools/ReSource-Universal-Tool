@@ -2581,7 +2581,7 @@ void footer(Ui &u)
     RSR_TUT_TARGET("relocalize.footer");
 }
 
-// Closing RUT with choices or edits that are in no file. Writing runs as a job, so RUT stays open and shows the page.
+// Closing RUT with choices or edits that are in no file. Writing runs as a job, so RUT closes after it.
 bool confirm_close(HWND owner)
 {
     auto &u = view();
@@ -2604,10 +2604,18 @@ bool confirm_close(HWND owner)
         set_language(u, s, language);
         if (u.out.empty())
             u.errors.push_back("Choose the new file first, then use Write output.");
-        else if (u.job.valid())
-            u.errors.push_back("Use Write output when the running job is done.");
         else
-            start_write(u, s, true);
+            return close_when_saved(owner, [&u, &s, started = false]() mutable {
+                poll(u, s);
+                if (u.job.valid())
+                    return CloseAnswer::Waiting;
+                if (!unwritten(u, u.language, u))
+                    return CloseAnswer::Done;
+                if (std::exchange(started, true))
+                    return CloseAnswer::Stopped;
+                start_write(u, s, true);
+                return u.job.valid() ? CloseAnswer::Waiting : CloseAnswer::Stopped;
+            });
     }
     return false;
 }

@@ -2,7 +2,6 @@
 #define NOMINMAX
 #include <windows.h>
 #include "formats/parallel_open.hpp"
-#include "foundation/close_questions.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -3437,32 +3436,96 @@ bool universal_internal::sequence_confirm_close(HWND owner)
         return true;
     const int answer = rsr::dialogs::message(owner, L"The scene has unsaved changes. Save them before closing?",
                                    L"ReDirect", MB_YESNOCANCEL | MB_ICONQUESTION);
-    if (answer == IDCANCEL)
-        return false;
     if (answer == IDNO)
         return true;
-    return skit::save(u, false) && !u.dirty;
+    if (answer == IDYES && skit::save(u, false) && !u.dirty)
+        return true;
+    state().page = ReDirectPage;
+    state().workspace = true;
+    return false;
 }
 static CloseQuestions closeQuestions;
+static HWND closeOwner = nullptr;
+constexpr UINT_PTR closeTimer = 0x52534545; // answers also arrive while the window is minimized and draws nothing
+bool universal_internal::close_later(HWND owner, std::function<CloseAnswer()> poll)
+{
+    if (IsIconic(owner))
+        ShowWindow(owner, SW_RESTORE); // the page starts the save, and may need a file name
+    closeOwner = owner;
+    SetTimer(owner, closeTimer, 100, nullptr);
+    return closeQuestions.later(std::move(poll));
+}
+bool universal_close_later(HWND owner, std::function<CloseAnswer()> poll)
+{
+    return close_later(owner, std::move(poll));
+}
+bool universal_internal::close_when_saved(HWND owner, std::function<CloseAnswer()> poll)
+{
+    return close_later(owner, [poll = std::move(poll), page = state().page] {
+        return state().workspace && state().page == page ? poll() : CloseAnswer::Stopped;
+    });
+}
+/* An embedded editor tells the window it lies in how its closing stands (surface props): while it asks or saves, the
+   host waits; when the user keeps working, or the save failed, the host stays open too. */
+static void tell_host_of_closing(HWND window, bool asking)
+{
+    if (!(GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD))
+        return;
+    const HWND host = GetParent(window);
+    if (asking)
+        SetPropW(host, L"ReSource.EditorClosePrompt", HANDLE(1));
+    else
+    {
+        SetPropW(host, L"ReSource.EditorCloseDeclined", HANDLE(1)); // first: the host never sees neither of the 2
+        RemovePropW(host, L"ReSource.EditorClosePrompt");
+    }
+}
+static void poll_closing()
+{
+    static bool polling = false; // an answer can open a file dialog, which runs the timer
+    if (!closeOwner || polling)
+        return;
+    polling = true;
+    const bool goOn = closeQuestions.settled();
+    polling = false;
+    if (goOn)
+        PostMessageW(closeOwner, WM_CLOSE, 0, 0);
+    if (!closeQuestions.waiting())
+    {
+        if (!goOn)
+            tell_host_of_closing(closeOwner, false);
+        KillTimer(closeOwner, closeTimer);
+        closeOwner = nullptr;
+    }
+}
+bool universal_editor_timer(UINT_PTR timer)
+{
+    if (timer != closeTimer)
+        return false;
+    if (!GImGui->WithinFrameScope) // a file dialog opened by a page also runs timers; its answer comes first
+        poll_closing();
+    return true;
+}
 /* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
    and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
 {
-    ui::tutorial::stop();         // puts the user's own work back in the modules, so that they are asked about it
-    poll_embedded_editor_close(); // an answer of ReBuild that ended the closing before this one
-    /* ReBuild asks in its own window: it answers later by closing RUT again, so every other module comes first. */
-    return closeQuestions.pass(
+    tell_host_of_closing(owner, true);
+    ui::tutorial::stop(); // puts the user's own work back in the modules, so that they are asked about it
+    /* ReBuild asks in its own window, so every other module comes first. */
+    const bool closing = closeQuestions.pass(
                std::size(kShellModules),
                [owner](std::size_t i) {
                    const auto ask = kShellModules[i].unsaved.ask;
-                   return !ask || ask == request_embedded_editor_close || ask(owner);
+                   if (ask == request_embedded_editor_close)
+                       return !map_editor_process || map_editor_confirm_close(owner);
+                   return !ask || ask(owner);
                },
                rsr::dialogs::messages) &&
            request_embedded_editor_close(owner);
-}
-void universal_internal::universal_closing_declined()
-{
-    closeQuestions.end();
+    if (!closing && !closeQuestions.waiting())
+        tell_host_of_closing(owner, false);
+    return closing;
 }
 void universal_persist_for_exit()
 {
@@ -3959,7 +4022,7 @@ bool universal_capture_page(const std::string &name)
 void universal_navigation()
 {
     auto &s = state();
-    poll_embedded_editor_close();
+    poll_closing();
     if (!s.loaded)
         load(s);
     {

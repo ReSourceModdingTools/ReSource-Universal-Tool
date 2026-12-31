@@ -8,7 +8,7 @@ import shutil
 import time
 from zipfile import ZipFile, BadZipFile
 
-from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha
+from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, held_dds, stage_shared_dds
 from material_creator import publish_project
 from rut_scratch import TemporaryDirectory
 
@@ -175,11 +175,18 @@ def rebase(raw, old, new):
     return raw
 
 
-def _store(job, result, temporary):
+def _store(cache, job, result, temporary):
+    """Keep a finished job. What the shared files of the cache hold already is named, not kept a 2nd time."""
+    shared = {}
     with ZipFile(temporary, 'w') as archive:
-        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result)))
         for path in job.rglob('*'):
-            archive.write(path, path.relative_to(job).as_posix())
+            name = path.relative_to(job).as_posix()
+            size = path.stat().st_size
+            if path.is_file() and held_dds(cache, digest := _sha(path), size):
+                shared[name] = dict(sha256=digest, bytes=size)
+            else:
+                archive.write(path, name)
+        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result, shared=shared)))
     return _sha(temporary)
 
 
@@ -217,6 +224,13 @@ def project(cache, key, job, produce, pool=None):
                                     out.write(rebase(src.read(), old, str(job)))
                                 else:
                                     shutil.copyfileobj(src, out)
+                        for name, held in info.get('shared', {}).items():
+                            dest = stage / name
+                            planned = held_dds(cache, held['sha256'], held['bytes'])
+                            if not planned or not dest.resolve().is_relative_to(stage_root):
+                                raise ValueError('A shared file of the cached project is gone')
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            stage_shared_dds(planned, dest)
                         result = json.loads(rebase(json.dumps(info['result']).encode(), old, str(job)))
                 except (BadZipFile, KeyError, ValueError, TypeError):
                     pass
@@ -227,7 +241,7 @@ def project(cache, key, job, produce, pool=None):
             if not hit:
                 result = produce()
                 temporary = Path(temp) / 'job.bin'
-                store = (Path(job), result, temporary)
+                store = (cache, Path(job), result, temporary)
                 digest = pool.submit(_store, *store).result() if pool else _store(*store)
                 os.replace(temporary, blob)
             record = dict(

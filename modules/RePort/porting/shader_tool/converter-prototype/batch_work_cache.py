@@ -304,6 +304,16 @@ def validate_dxbc(data):
             raise ValueError('Truncated DXBC chunk.')
 
 
+def _dds_identity(digest, size):
+    return _identity('dds', {'complete_dds_sha256': digest, 'bytes': size, 'texture_options': {}})
+
+
+def held_dds(root, digest, size):
+    """The shared file of a cache that has this content, as stage_shared_dds() takes it, or None."""
+    owned = Path(root) / 'dds' / (_dds_identity(digest, size)[1] + '.bin')
+    return {'owned': owned, 'sha256': digest, 'bytes': size} if owned.is_file() else None
+
+
 def shared_dds(source):
     """Preassign a complete-DDS identity and own immutable cache copy.
 
@@ -329,8 +339,7 @@ def shared_dds(source):
     # verify the entire cache blob against both this digest and its receipt.
     digest = hashlib.sha256(data).hexdigest()
     size = len(data)
-    descriptor = {'complete_dds_sha256': digest, 'bytes': size, 'texture_options': {}}
-    identity, key = _identity('dds', descriptor)
+    identity, key = _dds_identity(digest, size)
     _cached_payload(root, identity, key, None, verified=(data, digest))
     owned = root / 'dds' / (key + '.bin')
     return {'route': 'texture/resource_shared/' + digest + '.rpak', 'owned': owned, 'sha256': digest, 'bytes': size}

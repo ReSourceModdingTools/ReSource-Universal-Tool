@@ -2561,7 +2561,8 @@ void frame(App &a)
     {
         if (!universal_packing_active() && rsr::keys::pressed("research.open"))
             load(a, pick_files(a.window));
-        if (!universal_packing_active() && rsr::keys::pressed("research.save"))
+        // Every other module saves its own work with this key.
+        if (universal_current_module() == int(ui::Module::ReSearch) && rsr::keys::pressed("research.save"))
             save(a, false);
         if (rsr::keys::pressed("research.export"))
             export_selection(a);

@@ -15,7 +15,10 @@ inline bool browse_icon(bool folder, const char *id = nullptr, const char *help 
     auto *baked = ImGui::GetFontBaked();
     if (const auto *glyph = baked->FindGlyphNoFallback(folder ? 0x1F4C1 : 0x1F4C4))
     {
-        const float size = ImGui::GetFontSize(), scale = size / baked->Size;
+        // As large as the text, or as the button leaves room for.
+        const float whole = ImGui::GetFontSize() / baked->Size;
+        const float scale = (std::min)({whole, (hi.x - lo.x) / (glyph->X1 - glyph->X0), (hi.y - lo.y) / (glyph->Y1 - glyph->Y0)});
+        const float size = scale * baked->Size;
         // Center visible ink, not the emoji font's asymmetric advance/bearings.
         const ImVec2 position{(lo.x + hi.x - (glyph->X0 + glyph->X1) * scale) * .5f,
                               (lo.y + hi.y - (glyph->Y0 + glyph->Y1) * scale) * .5f};

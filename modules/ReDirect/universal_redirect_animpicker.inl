@@ -715,7 +715,7 @@ void animpicker_panel(Ui &u, bool swap)
     {
         ui::prop_label("Plays as");
         ImGui::SetNextItemWidth(-FLT_MIN);
-        const bool asOpen = ImGui::BeginCombo("##as", type->label.c_str());
+        const bool asOpen = bench::begin_combo("##as", type->label.c_str());
         tips::show(tips::Id::AnimPlaysAs);
         if (asOpen)
         {

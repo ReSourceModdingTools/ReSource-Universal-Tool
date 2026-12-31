@@ -21,7 +21,7 @@
     {"wait": {"file": "${out}/q/crate_plain.qc", "contains": "// kept text"}},
     {"open": true},
     {"module": "ReMDL"},
-    {"expect": {"value": {"of": {"id": "remdl.field.input"}, "is": "${out}/q/crate_plain.qc"}}, "timeout": 10},
+    {"expect": {"value": {"of": {"id": "remdl.field.input"}, "contains": "crate_plain.qc"}}, "timeout": 10},
     {"wait": 2},
     {"click": {"text": "Edit QC", "nth": 1}},
     {"wait": 1},

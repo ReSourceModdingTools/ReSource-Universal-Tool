@@ -208,6 +208,17 @@ struct PageStyle
     PageStyle(const PageStyle &) = delete;
     PageStyle &operator=(const PageStyle &) = delete;
 };
+/* ImGui::BeginCombo whose shown choice ends with an ellipsis when the box is too narrow for it. */
+inline bool begin_combo(const char *id, const std::string &shown, ImGuiComboFlags flags = 0)
+{
+    auto *draw = ImGui::GetWindowDrawList();
+    const ImVec2 at = ImGui::GetCursorScreenPos(), pad = ImGui::GetStyle().FramePadding;
+    const float end = at.x + ImGui::CalcItemWidth() - ImGui::GetFrameHeight() - pad.x;
+    const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+    const bool open = ImGui::BeginCombo(id, "", flags);
+    ui::text_fit(draw, {at.x + pad.x, at.y + pad.y}, end, color, shown.c_str());
+    return open;
+}
 constexpr float kButtonH = 36;
 inline float button_width(const std::string &label, ui::Icon icon = ui::Icon::None)
 {

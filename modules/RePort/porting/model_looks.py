@@ -85,12 +85,15 @@ def _recolored(ports, rules_files, folder, workers, report):
     result, jobs, seen = [], [], set()
     version, cache = texture_recolor.recolor_version(), rut_paths.WORKSPACE / 'cache/source-content'  # that of tf2port
     with worker_pool(workers) as pool:
+        used = []
         for file in rules_files:
             rules = file if isinstance(file, dict) else _read(file)
             present = [m for m in rules['models'] if (source / m).is_file()]
             if not present:
                 raise ValueError(f'No model of {rules["models"]} is in this port')
-            triangles = texture_recolor.uv_triangles(source, present)
+            used.append((rules, present, pool.submit(texture_recolor.uv_triangles, source, present)))
+        for rules, present, reading in used:
+            triangles = reading.result()
             stems = {Path(m).stem.casefold() for m in present}
             if twice := stems & seen:
                 raise ValueError(f'2 rules files have looks for {", ".join(sorted(twice))}')

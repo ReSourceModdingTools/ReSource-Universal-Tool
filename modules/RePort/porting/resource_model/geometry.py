@@ -6,6 +6,7 @@ one triangle list per mesh. No original converter code is used at runtime.
 
 from array import array
 from dataclasses import dataclass, field
+from itertools import chain
 import math
 import struct
 import sys
@@ -313,8 +314,10 @@ def parse_vtx(data, checksum=None, source_version=49):
                             raise GeometryError(
                                 'VTX subdivision topology has no verified native triangle-list mapping; bake tessellation into explicit triangles and recompile'
                             )
-                        vids = tuple(unpack(data, 'H', vp + 4)[0] for vp in span(data, gp + vo, nv, 9))
-                        idx = tuple(unpack(data, 'H', ip)[0] for ip in span(data, gp + io, ni, 2))
+                        # Whole tables at once: a model has hundreds of thousands of them.
+                        span(data, gp + vo, nv, 9), span(data, gp + io, ni, 2)
+                        vids = tuple(chain.from_iterable(struct.iter_unpack('<4xH3x', memoryview(data)[gp + vo : gp + vo + 9 * nv])))
+                        idx = struct.unpack_from(f'<{ni}H', data, gp + io)
                         if idx and max(idx) >= nv:
                             raise GeometryError('VTX index references vertex outside strip group')
                         strips = []
@@ -387,16 +390,14 @@ def build_geometry(model, vvd, vtx):
                     vertices, indices = [], []
                     for group in groups:
                         base = len(vertices)
-                        for vid in group.vertex_ids:
-                            if vid >= count or cursor + vid >= len(source_vertices):
-                                raise GeometryError('VTX original vertex ID outside model mesh')
-                            vertex = source_vertices[cursor + vid]
-                            if any(bone >= model.bone_count for bone in vertex.bones):
-                                raise GeometryError('Vertex bone ID outside model skeleton')
-                            vertices.append(vertex)
+                        if group.vertex_ids and max(group.vertex_ids) >= min(count, len(source_vertices) - cursor):
+                            raise GeometryError('VTX original vertex ID outside model mesh')
+                        vertices.extend([source_vertices[cursor + vid] for vid in group.vertex_ids])
+                        if any(max(bones, default=0) >= model.bone_count for bones in {v.bones for v in vertices[base:]}):
+                            raise GeometryError('Vertex bone ID outside model skeleton')
                         for strip in group.strips:
                             n, first, *_ = strip
-                            indices.extend(base + i for i in group.indices[first : first + n])
+                            indices.extend([base + i for i in group.indices[first : first + n]])
                     if len(vertices) > 65536:
                         raise GeometryError('Target mesh exceeds 16-bit index capacity')
                     meshes.append(GeometryMesh(vertices, indices, (b, m, k)))

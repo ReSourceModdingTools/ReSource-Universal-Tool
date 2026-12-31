@@ -33,6 +33,7 @@ from collections import Counter, deque
 import contextlib
 import hashlib
 import io
+from itertools import chain
 import json
 import math
 from operator import add, sub
@@ -1320,7 +1321,7 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
     for mark in marks.values():
         read(mark['texture'])
     bound = dict(version=version, name=name, suffix=suffix, rule=rule, look=look, swatches=swatches, marks=marks,
-                 kits=rules.get('kits'), files=files, uvs=hashlib.sha256(repr(triangles).encode()).hexdigest())
+                 kits=rules.get('kits'), files=files, uvs=hashlib.sha256(array('d', chain.from_iterable(chain.from_iterable(triangles)))).hexdigest())
 
     def make():
         made = recolor_material(root, rules, variant, name, triangles, output, suffix)

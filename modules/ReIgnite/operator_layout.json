@@ -52,7 +52,7 @@
     "Initializers/Init From Killed Parent Particle": {"by": 0, "rows": [{"name": "{0} from dead parent", "at": [0]}], "values": {"0": "any"}},
     "Initializers/Lifetime From Sequence": {"group": "Amount", "rows": [{"name": "Lifetime from texture speed", "at": [0], "unit": "frames/s"}]},
     "Initializers/Lifetime Pre-Age Noise": {"group": "Amount", "rows": [{"name": "Age at start", "at": [8, 12], "unit": "of life"}]},
-    "Initializers/Lifetime Random": {"group": "Amount", "rows": [{"name": "Lifetime", "at": [0, 4], "unit": "s"}]},
+    "Initializers/Lifetime Random": {"group": "Amount", "rows": [{"name": "Lifetime", "at": [0, 4], "unit": "s", "drives": 1}]},
     "Initializers/Lifetime from Time to Impact": {"group": "Amount", "rows": [{"name": "Longest path to impact", "at": [16], "unit": "units"}]},
     "Initializers/Move Particles Between 2 Control Points": {"group": "Motion", "rows": [{"name": "Speed to end point", "at": [0, 4], "unit": "units/s"}, {"name": "Spread at the end", "at": [8], "unit": "units"}]},
     "Initializers/Normal Align to CP": {"group": "Look", "rows": [{"name": "Faces like point", "at": [0]}]},

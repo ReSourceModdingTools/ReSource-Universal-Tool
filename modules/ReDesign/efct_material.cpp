@@ -416,6 +416,15 @@ std::vector<float> efct_material_sequence_spans(std::span<const Package> package
     }
     return {};
 }
+std::vector<std::string> efct_material_names(std::span<const Package> packages)
+{
+    const auto index = sheet_index(packages);
+    std::vector<std::string> names;
+    names.reserve(index->names.size());
+    for (const auto &[name, found] : index->names)
+        names.push_back(name);
+    return names;
+}
 std::optional<EfctMaterialPicture> efct_material_picture(std::span<const Package> packages, std::string_view reference,
                                                          bool trail)
 {

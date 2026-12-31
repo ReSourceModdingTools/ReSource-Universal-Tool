@@ -15,6 +15,7 @@ struct LayoutRow
     int unitBy = -1;              // a switch in the data picks unit or unitOff
     std::optional<double> unused; // at[0] holding this means that only at[1] counts
     bool curve = false;
+    int drives = -1; // the attribute the values are for, when no field says it
 };
 struct CurvePlace
 {
@@ -82,6 +83,7 @@ const SettingsLayout &settings_layout()
                         row.name = str(r, "name");
                         row.at = places(r, "at");
                         row.curve = r.HasMember("curve") && r["curve"].IsBool() && r["curve"].GetBool();
+                        row.drives = place(r, "drives");
                         if (r.HasMember("off"))
                             row.unused = r["off"].GetDouble();
                         if (r.HasMember("unit") && r["unit"].IsObject())

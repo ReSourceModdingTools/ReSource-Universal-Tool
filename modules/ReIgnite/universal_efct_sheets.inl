@@ -11,6 +11,7 @@ struct Cell
     std::function<void(ImVec2 at, float w)> draw; // the value, beside its name; the first line is 26 high
     std::function<void()> reset;                  // in the right click menu when set
     std::function<void()> tooltip;
+    std::function<void()> menu; // more entries for the right click menu
     std::function<std::string()> copy;
     std::function<void(const std::string &)> paste;
 };
@@ -48,6 +49,12 @@ template <class Input> bool cell_input(ImVec2 at, float w, Input &&input_, float
     ImGui::PopFont();
     return changed;
 }
+// What the search looks for; the part of a name that matches is drawn in the accent.
+std::string &highlighted()
+{
+    static std::string words;
+    return words;
+}
 // Name on the left, value on the right. A name that does not fit gets its own line. Right click resets, copies, pastes.
 void plate_cells(Column &c, std::vector<Cell> &cells)
 {
@@ -57,6 +64,12 @@ void plate_cells(Column &c, std::vector<Cell> &cells)
         auto &cell = cells[i];
         const bool stacked = cell.wide || (!cell.label.empty() && width(body(18), cell.label) > label - 10 * u);
         const ImVec2 at = c.p, end{c.p.x + c.w, c.p.y + (cell.height + (stacked ? 28 : 0)) * u};
+        // Far outside the view only the room is kept, except for the value being changed.
+        if (!ImGui::IsRectVisible(at, end) && !ImGui::IsAnyItemActive())
+        {
+            c.p.y = end.y;
+            continue;
+        }
         ImGui::PushID(int(i));
         ImGui::SetCursorScreenPos(at);
         ImGui::Dummy({std::max(1.f, stacked ? c.w : label - 8 * u), (stacked ? 28 : 40) * u});
@@ -64,6 +77,13 @@ void plate_cells(Column &c, std::vector<Cell> &cells)
             cell.tooltip();
         const auto name = body(18);
         text_within(name, {at.x, at.y}, (stacked ? 28 : 40) * u, stacked ? end.x : at.x + label - 6 * u, kText, cell.label);
+        if (const auto found = highlighted().empty() ? std::string::npos : lower(cell.label).find(lower(highlighted()));
+            found != std::string::npos)
+        {
+            const float x = at.x + width(name, cell.label.substr(0, found));
+            text_within(name, {x, at.y}, (stacked ? 28 : 40) * u, stacked ? end.x : at.x + label - 6 * u, kAccent,
+                        cell.label.substr(found, highlighted().size()));
+        }
         if (cell.changed) // gold: changed from the default
         {
             const float w = std::min(width(name, cell.label), (stacked ? c.w : label - 6 * u));
@@ -81,6 +101,8 @@ void plate_cells(Column &c, std::vector<Cell> &cells)
         {
             if (ImGui::MenuItem("Reset to default", nullptr, false, bool(cell.reset)))
                 cell.reset();
+            if (cell.menu)
+                cell.menu();
             if (cell.copy && ImGui::MenuItem("Copy value"))
                 ImGui::SetClipboardText(cell.copy().c_str());
             const char *clip = cell.paste ? ImGui::GetClipboardText() : nullptr;
@@ -173,7 +195,7 @@ bool value_from_text(const std::string &text, ee::Value &v)
 }
 using FieldWrite = std::function<void(const ee::Value &)>;
 bool field_value(const ee::FieldSchema &f, const ee::Value &value, const FieldWrite &write, const std::string &prefix,
-                 const Bytes *raw, const FieldDoc *doc, ImVec2 at, float w);
+                 const Bytes *raw, const FieldDoc *doc, ImVec2 at, float w, bool compact = false);
 bool picker_open(const ee::FieldSchema &f, const void *data)
 {
     return f.kind == ee::FieldKind::Rgba8 && open_pickers().contains({data, f.offset});
@@ -243,7 +265,7 @@ Cell field_cell(const ee::FieldSchema &f, std::function<ee::Value()> read, Field
 }
 // The control for 1 value: drag or type a number, tick a switch, pick a colour. True while it changes.
 bool field_value(const ee::FieldSchema &f, const ee::Value &value, const FieldWrite &write, const std::string &prefix,
-                 const Bytes *raw, const FieldDoc *doc, ImVec2 at, float w)
+                 const Bytes *raw, const FieldDoc *doc, ImVec2 at, float w, bool compact)
 {
     const float u = sc();
     bool changed = false, done = false;
@@ -328,14 +350,14 @@ bool field_value(const ee::FieldSchema &f, const ee::Value &value, const FieldWr
         }
         fill(swatch, corner, IM_COL32(int(v.f[0]), int(v.f[1]), int(v.f[2]), 255), 4 * u);
         dl()->AddRect(swatch, corner, kLine, 4 * u);
-        if (w > 160 * u)
+        if (!compact)
             changed = cell_input({at.x + 54 * u, at.y}, w - 54 * u, [&] {
             return ImGui::ColorEdit4("##value", c,
                                      ImGuiColorEditFlags_NoSmallPreview | ImGuiColorEditFlags_NoPicker |
                                          ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_Uint8 |
                                          ImGuiColorEditFlags_NoOptions);
         });
-        done = w > 160 * u && ImGui::IsItemDeactivatedAfterEdit();
+        done = !compact && ImGui::IsItemDeactivatedAfterEdit();
         if (open_pickers().contains(pickerId))
         {
             ImGui::SetCursorScreenPos({at.x, at.y + 36 * u});
@@ -423,613 +445,7 @@ std::string group_singular(int g)
     return name;
 }
 
-// ---- inspector -------------------------------------------------------------------------------------------------------
-// Cells for the element values every element has.
-std::vector<Cell> element_cells(int d, int e, bool name)
-{
-    auto &s = ui();
-    auto done = [d, e](const char *label) {
-        RSR_TUT_TARGET_N("reignite.element.", label);
-        if (!ImGui::IsItemDeactivatedAfterEdit())
-            return;
-        try
-        {
-            ee::sync_header(ui().docs[std::size_t(d)].def.elements[std::size_t(e)]);
-        }
-        catch (const std::exception &x)
-        {
-            ui().error = x.what();
-        }
-        commit(d, std::string("Edit element ") + label);
-    };
-    auto field = [&s, d, e]() -> EfctElement & { return s.docs[std::size_t(d)].def.elements[std::size_t(e)]; };
-    std::vector<Cell> cells;
-    if (name)
-        cells.push_back({"Name", false, false, 40, [=](ImVec2 at, float w) {
-                             if (cell_input(at, w, [&] { return ImGui::InputText("##name", &field().name); }))
-                                 live_change("Edit Name");
-                             done("Name");
-                         }});
-    cells.push_back({"Material", false, false, 40, [=](ImVec2 at, float w) {
-                         if (cell_input(at, w, [&] { return ImGui::InputText("##material", &field().material); }))
-                             live_change("Edit Material");
-                         done("Material");
-                     }});
-    cells.push_back({"Max particles", false, false, 40, [=](ImVec2 at, float w) {
-                         auto &el = field();
-                         if (drag_text("##max", grouped(std::size_t(el.maximum_particles)), at, w, 25 * sc(), body(18), kText,
-                                       [&](const char *id) {
-                                           // A signed 32-bit number in the file, so -1 is refused and not a count of 4 billion.
-                                           const std::int32_t least = 0, most = std::numeric_limits<std::int32_t>::max();
-                                           return ImGui::DragScalar(id, ImGuiDataType_S32, &el.maximum_particles, 1.f, &least,
-                                                                    &most, nullptr, ImGuiSliderFlags_AlwaysClamp);
-                                       }))
-                             live_change("Edit Max particles");
-                         done("Max particles");
-                     }});
-    std::size_t flags = 0, on = 0;
-    if (const auto *sc = schema())
-        for (const auto &f : sc->header_fields())
-            if (f.kind == ee::FieldKind::Bool && std::size_t(f.offset) + f.size <= field().header.size())
-            {
-                ++flags;
-                on += ee::read_header(f, field()).f[0] != 0;
-            }
-    cells.push_back({"Switches", false, false, 40, [flags, on](ImVec2 at, float w) {
-                         if (area("flags", at, {at.x + w, at.y + 25 * sc()}))
-                         {
-                             ui().propTab = PropElement;
-                             ui().expandFlags = true;
-                         }
-                         if (hovered())
-                             fill({at.x - 4 * sc(), at.y}, {at.x + w, at.y + 25 * sc()}, rgb(0x1d1e20, 26), 3 * sc());
-                         cell_text(at, w, on ? grouped(on) + " of " + grouped(flags) + " on" : "None on");
-                     }});
-    return cells;
-}
-void element_plate(Column &c, const PackageSet &set, int d, int e, bool full)
-{
-    auto &s = ui();
-    const auto &el = s.docs[std::size_t(d)].def.elements[std::size_t(e)];
-    const auto &looks = element_looks();
-    const ElementLook look = std::size_t(e) < looks.size() ? looks[std::size_t(e)] : ElementLook{kBone, 0};
-    const std::string sub = look.light < 0 ? "No child link lights it, " + counted(operator_count(el), "operator", "operators")
-                                           : "Lights at " + seconds(look.light) + " s, " +
-                                                 counted(operator_count(el), "operator", "operators");
-    plate_band(c, el.name.empty() ? "(unnamed)" : el.name, sub,
-               [&](ImVec2 a, ImVec2 b) { element_picture(set, el, look.tint, a, b); });
-    ImGui::PushID("element-cells");
-    auto cells = element_cells(d, e, full);
-    plate_cells(c, cells);
-    ImGui::PopID();
-}
-void child_links(Column &c, int d, int e)
-{
-    auto &s = ui();
-    auto &def = s.docs[std::size_t(d)].def;
-    auto &children = def.elements[std::size_t(e)].children;
-    const float u = sc();
-    const ImVec2 start = c.p;
-    c.heading("Child links", children.empty() ? "None" : grouped(children.size()));
-    auto name = [&](std::uint32_t i) {
-        return "[" + std::to_string(i) + "] " + (i < def.elements.size() ? def.elements[i].name : std::string("(missing)"));
-    };
-    int moveA = -1, moveB = -1, erase = -1;
-    for (int i = 0; i < int(children.size()); ++i)
-    {
-        auto &child = children[std::size_t(i)];
-        ImGui::PushID(i);
-        const ImVec2 a = c.p, b{a.x + c.w, a.y + 80 * u};
-        fill(a, b, s.sel.child == i ? rgb(0x3d424b) : kField);
-        fill(a, {a.x + 6 * u, b.y}, int(child.index) == e || child.index >= def.elements.size() ? kErr : kAccent);
-        FieldStyle style(32, 16);
-        const float x = a.x + 14 * u, w = c.w - 22 * u;
-        ImGui::SetCursorScreenPos({x, a.y + 6 * u});
-        ImGui::SetNextItemWidth(w - 108 * u);
-        if (ImGui::BeginCombo("##target", name(child.index).c_str()))
-        {
-            for (std::uint32_t t = 0; t < def.elements.size(); ++t)
-                if (ImGui::Selectable((name(t) + "##" + std::to_string(t)).c_str(), t == child.index))
-                {
-                    child.index = t;
-                    s.sel.child = i;
-                    commit(d, "Set child target");
-                }
-            ImGui::EndCombo();
-        }
-        if (int(child.index) == e)
-            tip("This link points at its own element");
-        const kit::Icon icons[] = {kit::Icon::ChevronUp, kit::Icon::ChevronDown, kit::Icon::Trash};
-        const char *hints[] = {"Move up", "Move down", "Delete"};
-        for (int k = 0; k < 3; ++k)
-        {
-            ButtonLook look = kBareButton;
-            look.icon = icons[k];
-            const bool can = k == 0 ? i > 0 : k == 1 ? i + 1 < int(children.size()) : true;
-            if (push(hints[k], "", {x + w - float(3 - k) * 34 * u, a.y + 6 * u}, {32 * u, 32 * u}, look, can))
-            {
-                if (k == 2)
-                    erase = i;
-                else
-                {
-                    moveA = i;
-                    moveB = k ? i + 1 : i - 1;
-                }
-            }
-            tip(hints[k]);
-        }
-        text(body(15), {x, a.y + 42 * u}, 32 * u, kDim, "Lights after");
-        ImGui::SetCursorScreenPos({x + 84 * u, a.y + 42 * u});
-        ImGui::SetNextItemWidth(100 * u);
-        if (ImGui::DragFloat("##time", &child.time, .01f, 0, 0, "%.3f s"))
-        {
-            s.sel.child = i;
-            live_change("Edit child time");
-        }
-        if (ImGui::IsItemDeactivatedAfterEdit())
-            commit(d, "Edit child time");
-        c.p.y = b.y + 4 * u;
-        ImGui::PopID();
-    }
-    if (push("child-add", "Add child link", c.p, {c.w, 36 * u}, [] { auto l = kPlainButton; l.icon = kit::Icon::Plus; return l; }()))
-        add_child_link(d, e);
-    RSR_TUT_TARGET("reignite.child_add");
-    c.p.y += 40 * u;
-    RSR_TUT_TARGET_RECT("reignite.child_links", start, ImVec2(start.x + c.w, c.p.y));
-    if (moveA >= 0)
-    {
-        move_in(children, moveA, moveB);
-        s.sel.child = moveB;
-        commit(d, "Reorder child links");
-    }
-    if (erase >= 0)
-    {
-        children.erase(children.begin() + erase);
-        s.sel.child = -1;
-        commit(d, "Delete child link");
-    }
-}
-void element_sheet(Column &c, const PackageSet &set, int d, int e)
-{
-    auto &s = ui();
-    auto &el = s.docs[std::size_t(d)].def.elements[std::size_t(e)];
-    const float u = sc();
-    element_plate(c, set, d, e, true);
-    c.heading("Operators", grouped(operator_count(el)));
-    for (int g : displayGroups)
-    {
-        ImGui::PushID(g);
-        const auto n = el.groups[std::size_t(g)].size();
-        const ImVec2 at = c.p;
-        ButtonLook plus = kPlainButton;
-        plus.icon = kit::Icon::Plus;
-        Column part = c;
-        part.w = c.w - 40 * u;
-        if (part.line("group", {ee::kGroupNames[g], n ? grouped(n) : "None", kGroupColors[g]}) && n)
-        {
-            s.sel = {d, e, g, 0, -1};
-            s.propTab = PropOperator;
-        }
-        if (push("add", "", {at.x + c.w - 36 * u, at.y}, {36 * u, 36 * u}, plus))
-            open_add_operator(d, e, g);
-        tip(format("Add %s operator", ee::kGroupNames[g]).c_str());
-        c.p.y = part.p.y;
-        ImGui::PopID();
-    }
-    child_links(c, d, e);
-    const auto *sc_ = schema();
-    if (sc_)
-    {
-        const auto *fallback = default_element();
-        static const char *order[] = {"Identity", "Particles", "Bounds & culling", "Rendering", "Simulation", "Flags", "Other"};
-        c.heading("Settings");
-        for (const char *section : order)
-        {
-            std::vector<const ee::FieldSchema *> fields;
-            for (const auto &f : sc_->header_fields())
-                if (f.editable && f.kind != ee::FieldKind::Pointer && f.kind != ee::FieldKind::Pad &&
-                    std::size_t(f.offset) + f.size <= el.header.size() && !std::strcmp(header_section(f), section))
-                    fields.push_back(&f);
-            if (fields.empty())
-                continue;
-            const bool wanted = s.expandFlags && !std::strcmp(section, "Flags");
-            if (wanted)
-            {
-                ImGui::GetStateStorage()->SetBool(ImGui::GetID((std::string("fold ") + section).c_str()), true);
-                ImGui::SetCursorScreenPos(c.p);
-                ImGui::SetScrollHereY(.1f);
-                s.expandFlags = false;
-            }
-            if (!fold(c, section, std::strcmp(section, "Flags") ? section : "Switches", grouped(fields.size())))
-                continue;
-            ImGui::PushID(section);
-            std::vector<Cell> cells;
-            for (const auto *f : fields)
-            {
-                std::optional<ee::Value> def;
-                if (fallback)
-                    try
-                    {
-                        def = ee::read_header(*f, *fallback);
-                    }
-                    catch (const std::exception &)
-                    {
-                        def.reset(); // no default to compare with
-                    }
-                cells.push_back(field_cell(
-                    *f, [f, &el] { return ee::read_header(*f, el); },
-                    [f, &el](const ee::Value &v) { ee::write_header(*f, el, v); }, def, &el.header, "Element: ",
-                    find_field_doc(plain_help().settings, f->offset), c.w));
-            }
-            plate_cells(c, cells);
-            c.space(8);
-            ImGui::PopID();
-        }
-    }
-    s.expandFlags = false;
-    if (fold(c, "raw", "Advanced", "", false, kDim))
-    {
-        if (!el.children.empty())
-        {
-            c.heading("Child link options");
-            c.lines("Leave these as they are unless you know what they do.");
-            for (std::size_t i = 0; i < el.children.size(); ++i)
-            {
-                auto &child = el.children[i];
-                const auto &elements = s.docs[std::size_t(d)].def.elements;
-                ImGui::PushID(int(i));
-                text_within(body(16), c.p, 32 * u, c.p.x + c.w - 124 * u, kText,
-                            child.index < elements.size() ? elements[child.index].name : "(missing element)");
-                FieldStyle style(32, 16);
-                ImGui::SetCursorScreenPos({c.p.x + c.w - 120 * u, c.p.y});
-                ImGui::SetNextItemWidth(120 * u);
-                if (ImGui::InputScalar("##flags", ImGuiDataType_U32, &child.flags, nullptr, nullptr, "%08X",
-                                       ImGuiInputTextFlags_CharsHexadecimal))
-                    live_change("Edit child options");
-                if (ImGui::IsItemDeactivatedAfterEdit())
-                    commit(d, "Edit child options");
-                c.p.y += 36 * u;
-                ImGui::PopID();
-            }
-        }
-        if (has_unknown_bytes(el.header, sc_ ? &sc_->header_fields() : nullptr))
-        {
-            c.heading("Unknown data", "Read only");
-            raw_block(c, [&] { hex_view("header-hex", el.header, sc_ ? &sc_->header_fields() : nullptr); });
-        }
-    }
-}
-void operator_sheet(Column &c, const PackageSet &set, int d, int e, int g, int o)
-{
-    auto &s = ui();
-    auto &el = s.docs[std::size_t(d)].def.elements[std::size_t(e)];
-    auto &op = el.groups[std::size_t(g)][std::size_t(o)];
-    const auto *os = op_schema(op, g);
-    const auto *sc_ = schema();
-    const EfctOperator *fallback = os ? default_operator(*os) : nullptr;
-    const std::string *help = op_help(op.name);
-    const auto &looks = element_looks();
-    const ImU32 tint = std::size_t(e) < looks.size() ? looks[std::size_t(e)].tint : kBone;
-    if (!engine_loads(op.name, g))
-        c.note("Not in the game", "The game does not have this operator and skips it.", kErr);
-    if (!os)
-        c.note("Unknown operator", "RUT does not know its settings. It is kept as it is when you save.");
-    plate_band(c, op.name, group_singular(g) + " on " + el.name,
-               [&](ImVec2 a, ImVec2 b) { element_picture(set, el, tint, a, b); });
-    // editable: the settings a person can change; the rest is filled in by RUT and listed under Advanced.
-    auto cells_of = [&](std::span<const ee::FieldSchema> fields, const Bytes *raw, bool editable) {
-        std::vector<Cell> cells;
-        for (const auto &f : fields)
-        {
-            if (f.editable != editable || (f.group >= 0 && f.group != g) || f.kind == ee::FieldKind::Pad ||
-                std::size_t(f.offset) + f.size > raw->size())
-                continue;
-            std::optional<ee::Value> def;
-            if (fallback)
-                try
-                {
-                    def = ee::read_field(f, *fallback);
-                }
-                catch (const std::exception &)
-                {
-                    def.reset(); // no default to compare with
-                }
-            cells.push_back(field_cell(
-                f, [&f, &op] { return ee::read_field(f, op); }, [&f, &op](const ee::Value &v) { ee::write_field(f, op, v); },
-                def, raw, op.name + ": ", nullptr, c.w));
-        }
-        return cells;
-    };
-    ImGui::PushID("payload");
-    std::vector<Cell> cells;
-    if (os)
-        cells = cells_of(os->fields, &op.payload, true);
-    if (cells.empty() && os)
-        cells.push_back({"Settings", false, false, 40, [](ImVec2 at, float w) { cell_text(at, w, "This operator has none"); }});
-    plate_cells(c, cells);
-    ImGui::PopID();
-    for (const auto &[offset, value] : op.payload_strings)
-        if (!os || std::none_of(os->fields.begin(), os->fields.end(), [&](const ee::FieldSchema &f) { return f.offset == offset; }))
-        {
-            c.space(4);
-            c.lines(value, kText, 16);
-        }
-    if (sc_)
-    {
-        ImGui::PushID("timing");
-        auto timing = cells_of(sc_->prefix_fields(), &op.prefix, true);
-        if (!timing.empty() && fold(c, "timing", "Timing and strength", grouped(timing.size())))
-            plate_cells(c, timing);
-        ImGui::PopID();
-    }
-    c.heading("Element");
-    element_plate(c, set, d, e, false);
-    c.space(10);
-    if (fold(c, "about", "About this operator", ""))
-        c.lines(help ? *help : std::string("No help is written for this operator."), kText);
-    if (fold(c, "raw", "Advanced", "", false, kDim))
-    {
-        std::vector<Cell> fixed;
-        if (os)
-            fixed = cells_of(os->fields, &op.payload, false);
-        if (!fixed.empty())
-        {
-            c.heading("Filled in by RUT");
-            ImGui::PushID("fixed");
-            plate_cells(c, fixed);
-            ImGui::PopID();
-        }
-        if (has_unknown_bytes(op.payload, os ? &os->fields : nullptr))
-        {
-            c.heading("Unknown data", "Read only");
-            raw_block(c, [&] { hex_view("payload-hex", op.payload, os ? &os->fields : nullptr); });
-        }
-    }
-}
-// The same links as 1 line each: the Effect tab shows every parent of the effect this way.
-void child_rows(Column &c, int d, int e, bool named)
-{
-    auto &s = ui();
-    auto &def = s.docs[std::size_t(d)].def;
-    auto &el = def.elements[std::size_t(e)];
-    auto &children = el.children;
-    const float u = sc();
-    c.heading("Child links", named ? "of " + el.name : "Start time");
-    int moveA = -1, moveB = -1, erase = -1;
-    for (int i = 0; i < int(children.size()); ++i)
-    {
-        auto &child = children[std::size_t(i)];
-        ImGui::PushID(i);
-        const ImVec2 a = c.p, b{a.x + c.w, a.y + 36 * u};
-        const bool known = child.index < def.elements.size(), self = int(child.index) == e;
-        const bool selected = s.sel.doc == d && s.sel.element == e && s.sel.child == i;
-        const float tools = b.x - 82 * u, time = tools - 66 * u;
-        const bool hit = area("link", a, {time - 4 * u, b.y});
-        fill(a, b, selected ? rgb(0x3d424b) : hovered() ? rgb(0x383c44) : kField);
-        fill(a, {a.x + 6 * u, b.y}, known && !self ? kAccent : kErr);
-        const std::string name = known ? def.elements[child.index].name : "(missing element)";
-        text_within(body(17), {a.x + 14 * u, a.y}, 36 * u, time - 4 * u, known ? kText : kErr, name);
-        tip((self ? "This link points at its own element" : name + "\nClick to choose another target").c_str());
-        if (hit)
-        {
-            s.sel = {d, e, -1, -1, i};
-            s.propTab = PropElement;
-        }
-        FieldStyle style(28, 15);
-        ImGui::SetCursorScreenPos({time, a.y + 4 * u});
-        ImGui::SetNextItemWidth(tools - time - 4 * u);
-        if (ImGui::DragFloat("##time", &child.time, .01f, 0, 0, "%.3f s"))
-            live_change("Edit child time");
-        if (ImGui::IsItemDeactivatedAfterEdit())
-            commit(d, "Edit child time");
-        const kit::Icon icons[] = {kit::Icon::ChevronUp, kit::Icon::ChevronDown, kit::Icon::Close};
-        const char *hints[] = {"Move up", "Move down", "Delete"};
-        for (int k = 0; k < 3; ++k)
-        {
-            ButtonLook look = kBareButton;
-            look.icon = icons[k];
-            const bool can = k == 0 ? i > 0 : k == 1 ? i + 1 < int(children.size()) : true;
-            if (push(hints[k], "", {tools + float(k) * 27 * u, a.y + 5 * u}, {26 * u, 26 * u}, look, can))
-            {
-                if (k == 2)
-                    erase = i;
-                else
-                {
-                    moveA = i;
-                    moveB = k ? i + 1 : i - 1;
-                }
-            }
-            tip(hints[k]);
-        }
-        c.p.y = b.y + 4 * u;
-        ImGui::PopID();
-    }
-    ButtonLook plus = kPlainButton;
-    plus.icon = kit::Icon::Plus;
-    if (push("child-add", "Add child link", c.p, {c.w, 36 * u}, plus))
-        add_child_link(d, e);
-    c.p.y += 44 * u;
-    if (moveA >= 0)
-    {
-        move_in(children, moveA, moveB);
-        commit(d, "Reorder child links");
-    }
-    if (erase >= 0)
-    {
-        children.erase(children.begin() + erase);
-        s.sel.child = -1;
-        commit(d, "Delete child link");
-    }
-}
-void effect_sheet(Column &c, int d)
-{
-    auto &s = ui();
-    auto &def = s.docs[std::size_t(d)].def;
-    std::size_t ops = 0, dropped = 0;
-    for (const auto &el : def.elements)
-    {
-        for (int g = 0; g < kGroups; ++g)
-            for (const auto &op : el.groups[std::size_t(g)])
-            {
-                ++ops;
-                dropped += !engine_loads(op.name, g);
-            }
-    }
-    plate_band(c, def.name.empty() ? "(unnamed)" : def.name, s.documentName.empty() ? "Not saved yet" : s.documentName,
-               [&](ImVec2 a, ImVec2 b) {
-                   fill(a, b, kStage);
-                   if (!draw_picture(document_picture(), a, b))
-                       kit::draw_icon(dl(), kit::Icon::Bolt, centre(a, b), 36 * sc(), kDim);
-               });
-    std::vector<Cell> cells;
-    cells.push_back({"Name", false, false, 40, [&def, d](ImVec2 at, float w) {
-                         if (cell_input(at, w, [&] { return ImGui::InputText("##name", &def.name); }))
-                             live_change("Rename effect");
-                         if (ImGui::IsItemDeactivatedAfterEdit())
-                             commit(d, "Rename effect");
-                     }});
-    cells.push_back({"Elements", false, false, 40, [n = def.elements.size()](ImVec2 at, float w) { cell_text(at, w, grouped(n)); }});
-    cells.push_back({"Operators", false, false, 40, [ops](ImVec2 at, float w) { cell_text(at, w, grouped(ops)); }});
-    ImGui::PushID("effect-cells");
-    plate_cells(c, cells);
-    ImGui::PopID();
-    if (dropped)
-    {
-        c.space(10);
-        c.note("", counted(dropped, "operator is", "operators are") + " not in the game and will be skipped.", kErr);
-    }
-    c.space(8);
-    ButtonLook plus = kPlainButton;
-    plus.icon = kit::Icon::Plus;
-    if (push("add-element", "Add element", c.p, {c.w, 36 * sc()}, plus))
-    {
-        def.elements.push_back(ee::new_element(def, all_definitions()));
-        s.sel = {d, int(def.elements.size()) - 1, -1, -1, -1};
-        commit(d, "Add element");
-        return;
-    }
-    c.space(36);
-    std::vector<int> parents;
-    for (int e = 0; e < int(def.elements.size()); ++e)
-        if (!def.elements[std::size_t(e)].children.empty())
-            parents.push_back(e);
-    if (parents.empty() && !def.elements.empty())
-        parents.push_back(0); // the first element starts the effect
-    for (const int e : parents)
-    {
-        ImGui::PushID(e);
-        child_rows(c, d, e, parents.size() > 1);
-        ImGui::PopID();
-    }
-    if (fold(c, "effect-advanced", "Advanced", "", false, kDim))
-    {
-        std::vector<Cell> id;
-        id.push_back({"Asset ID", false, false, 40, [&def, d](ImVec2 at, float w) {
-                             if (cell_input(at, w, [&] {
-                                     return ImGui::InputScalar("##guid", ImGuiDataType_U64, &def.guid, nullptr, nullptr, "%016llX",
-                                                               ImGuiInputTextFlags_CharsHexadecimal);
-                                 }))
-                                 live_change("Edit asset ID");
-                             if (ImGui::IsItemDeactivatedAfterEdit())
-                                 commit(d, "Edit asset ID");
-                             tip("The game finds the effect by this number. Keep it to replace a game effect.");
-                         }});
-        ImGui::PushID("effect-id");
-        plate_cells(c, id);
-        ImGui::PopID();
-    }
-}
-void issues_sheet(Column &c)
-{
-    auto &s = ui();
-    c.heading("Preview notes", s.program ? "The saved effect keeps these" : "", true);
-    if (s.blocker.empty())
-        c.lines(s.compiled ? "The preview shows everything." : "Nothing to report yet.");
-    else
-        c.note(s.partial ? "Partial preview" : s.program ? "Preview note" : "Preview blocked", s.blocker, s.sceneReady ? kGold : kErr);
-    if (!s.schemaError.empty())
-        c.note("Operator settings are missing", "Install RUT again. " + s.schemaError, kErr);
-    std::size_t dropped = 0;
-    if (const auto *d = current())
-        for (const auto &el : d->def.elements)
-            for (int g = 0; g < kGroups; ++g)
-                for (const auto &op : el.groups[std::size_t(g)])
-                    dropped += !engine_loads(op.name, g);
-    c.heading("Checks");
-    auto count = [&](const char *label, std::size_t n, ImU32 bad) {
-        Row r{label, n ? grouped(n) : "None", n ? bad : kOk};
-        r.rightColor = n ? kText : kDim;
-        c.line(label, r);
-    };
-    count("Errors", s.issueCounts[2], kErr);
-    count("Warnings", s.issueCounts[1], kWarn);
-    count("Operators not in the game", dropped, kErr);
-    if (!s.issues.empty())
-    {
-        c.heading("Found", grouped(s.issues.size()));
-        issue_rows(c);
-    }
-}
-void inspector(const State &st)
-{
-    auto &s = ui();
-    const float u = sc();
-    const ImVec2 origin = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-    const auto q = s.sel;
-    const auto &l = s.lastSel;
-    if (q.doc != l.doc || q.element != l.element || q.group != l.group || q.op != l.op || q.child != l.child)
-    {
-        if (q.doc >= 0 && (l.doc != -2 || q.op >= 0))
-            s.propTab = q.op >= 0 ? PropOperator : q.element >= 0 ? PropElement : PropEffect;
-        s.lastSel = q;
-    }
-    const float left = origin.x + 20 * u, w = size.x - 40 * u - 32 * u;
-    const int badge = int(s.issueCounts[1] + s.issueCounts[2]) + (s.blocker.empty() ? 0 : 1);
-    const char *names[] = {"Operator", "Element", "Effect", "Issues"};
-    float extra = badge ? 22 * u : 0, x = left;
-    for (int i = 0; i < 4; ++i)
-    {
-        const float tw = (w - extra) / 4 + (i == PropIssues ? extra : 0);
-        if (tab(names[i], {x, origin.y + 12 * u}, {tw, 46 * u}, s.propTab == i, i == PropIssues ? badge : 0,
-                s.issueCounts[2] || (!s.blocker.empty() && !s.program) ? kErr : kWarn))
-            s.propTab = i;
-        x += tw;
-    }
-    ButtonLook hide = kBareButton;
-    hide.icon = kit::Icon::ChevronRight;
-    if (push("hide", "", {x + 4 * u, origin.y + 19 * u}, {32 * u, 32 * u}, hide))
-        s.showProperties = false;
-    tip(rsr::keys::hint("Hide properties", "efct.toggle_properties").c_str());
-    ImGui::SetCursorScreenPos({left, origin.y + 66 * u});
-    ImGui::PushID(s.propTab);
-    ImGui::BeginChild("sheet", {size.x - 26 * u, size.y - 74 * u}, 0, ImGuiWindowFlags_NoBackground);
-    Column c(ImGui::GetScrollMaxY() > 0 ? 6 * u : 14 * u);
-    const auto set = active_packages(st);
-    const bool op = q.doc >= 0 && q.element >= 0 && q.group >= 0 && q.op >= 0;
-    if (s.propTab == PropIssues)
-        issues_sheet(c);
-    else if (q.doc < 0)
-        c.lines("No effect open.");
-    else if (s.propTab == PropOperator && op)
-        operator_sheet(c, set, q.doc, q.element, q.group, q.op);
-    else if (s.propTab == PropOperator)
-    {
-        c.lines("Select an operator in the Stack to edit its values.");
-        if (q.element >= 0)
-            element_plate(c, set, q.doc, q.element, false);
-    }
-    else if (s.propTab == PropElement && q.element >= 0)
-        element_sheet(c, set, q.doc, q.element);
-    else if (s.propTab == PropElement)
-        c.lines("Select an element in the rack.");
-    else
-        effect_sheet(c, q.doc);
-    c.end(8);
-    ImGui::EndChild();
-    ImGui::PopID();
-    RSR_TUT_TARGET("reignite.properties");
-}
-
+#include "universal_efct_settings.inl"
 // ---- task panels -----------------------------------------------------------------------------------------------------
 struct Action
 {

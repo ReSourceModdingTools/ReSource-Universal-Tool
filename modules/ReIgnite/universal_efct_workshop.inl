@@ -192,8 +192,25 @@ void header_bar(const State &st)
 enum class OpLook
 {
     Lane,
-    Board
+    Board,
+    List // with what it does at the right
 };
+void operator_summary(const EfctOperator &op, int g, std::string &words, std::vector<ImU32> &colours);
+void operator_menu(int d, int e, int g, int o, RowEdit &edit)
+{
+    if (!ImGui::BeginPopupContextItem("ctx"))
+        return;
+    const int count = int(ui().docs[std::size_t(d)].def.elements[std::size_t(e)].groups[std::size_t(g)].size());
+    if (ImGui::MenuItem("Move up", nullptr, false, o > 0))
+        edit = {4, d, e, g, o, o - 1};
+    if (ImGui::MenuItem("Move down", nullptr, false, o + 1 < count))
+        edit = {4, d, e, g, o, o + 1};
+    if (ImGui::MenuItem("Duplicate"))
+        edit = {5, d, e, g, o};
+    if (ImGui::MenuItem("Delete"))
+        edit = {6, d, e, g, o};
+    ImGui::EndPopup();
+}
 void op_row(int d, int e, int g, int o, ImVec2 a, float w, float h, OpLook look, RowEdit &edit)
 {
     auto &s = ui();
@@ -209,6 +226,8 @@ void op_row(int d, int e, int g, int o, ImVec2 a, float w, float h, OpLook look,
     {
         s.sel = {d, e, g, o, -1};
         s.showProperties = true;
+        if (s.propTab != PropOperator)
+            s.propBack = s.propTab;
         s.propTab = PropOperator;
         s.dock.clear();
     }
@@ -235,19 +254,7 @@ void op_row(int d, int e, int g, int o, ImVec2 a, float w, float h, OpLook look,
         ImGui::EndTooltip();
     }
     const bool over = hovered();
-    if (ImGui::BeginPopupContextItem("ctx"))
-    {
-        const int count = int(s.docs[std::size_t(d)].def.elements[std::size_t(e)].groups[std::size_t(g)].size());
-        if (ImGui::MenuItem("Move up", nullptr, false, o > 0))
-            edit = {4, d, e, g, o, o - 1};
-        if (ImGui::MenuItem("Move down", nullptr, false, o + 1 < count))
-            edit = {4, d, e, g, o, o + 1};
-        if (ImGui::MenuItem("Duplicate"))
-            edit = {5, d, e, g, o};
-        if (ImGui::MenuItem("Delete"))
-            edit = {6, d, e, g, o};
-        ImGui::EndPopup();
-    }
+    operator_menu(d, e, g, o, edit);
     if (ImGui::BeginDragDropSource())
     {
         const int v[4]{d, e, g, o};
@@ -268,24 +275,38 @@ void op_row(int d, int e, int g, int o, ImVec2 a, float w, float h, OpLook look,
     ImGui::PopID();
     ImGui::PopID();
     ImGui::PopID();
-    const bool board = look == OpLook::Board;
-    const ImU32 ink = board ? (selected ? kWhite : kInk) : selected ? kInk : kText;
-    fill(a, b,
-         board ? (selected ? kInk : over ? rgb(0x1d1e20, 48) : rgb(0x1d1e20, 20))
-               : selected ? kBone
-                          : over ? kRowHover : kRow);
-    fill(a, {a.x + 5 * u, b.y}, kGroupColors[g]);
-    const auto t = selected ? semi(board ? 15 : 16) : body(board ? 15 : 16);
+    const bool list = look == OpLook::List;
+    fill(a, b, selected ? kSelected : over ? kRowHover : list ? kPanel : kRow, 4 * u);
+    const auto t = body(list ? 18 : look == OpLook::Board ? 15 : 16);
     float right = b.x - 6 * u;
     if (!loads || !known)
     {
         const char *mark = !loads ? "not in game" : "unknown";
         const auto note = body(14);
         right -= width(note, mark);
-        text(note, {right, a.y}, h, !loads ? (selected || board ? kRed : kErr) : (selected || board ? kInkDim : kWarn), mark);
+        text(note, {right, a.y}, h, !loads ? kErr : kWarn, mark);
         right -= 6 * u;
     }
-    text_within(t, {a.x + 13 * u, a.y}, h, right, ink, op.name);
+    else if (list)
+    {
+        std::string words;
+        std::vector<ImU32> colours;
+        operator_summary(op, g, words, colours);
+        for (std::size_t i = colours.size(); i-- > 0;)
+        {
+            right -= 24 * u;
+            fill({right, a.y + (h - 20 * u) * .5f}, {right + 20 * u, a.y + (h + 20 * u) * .5f}, colours[i], 3 * u);
+        }
+        if (!words.empty())
+        {
+            const auto side = body(16);
+            const float room = std::min(width(side, words) + u, std::max(w * .4f, w - 30 * u - width(t, op.name)));
+            right -= room;
+            text_within(side, {right, a.y}, h, right + room, kDim, words);
+        }
+        right -= 8 * u;
+    }
+    text_within(t, {a.x + 10 * u, a.y}, h, right, kText, op.name);
 }
 void element_menu(int d, int e, RowEdit &edit)
 {

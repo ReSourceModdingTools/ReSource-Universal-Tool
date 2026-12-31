@@ -144,6 +144,10 @@ struct Ui
     // Docked panels, presets, palette and caches.
     bool expandFlags = false, showOutliner = true, showStack = true, showProperties = true, maximized = false,
          canvasHovered = false;
+    int propBack = 1;            // page the back arrow of an operator goes to
+    std::string settingsFilter;  // what the settings search looks for
+    bool settingsFocus = false;  // put the cursor in the search field
+    int curvePoint = -1, curvePart = 0;
     int propTab = 1, stackTab = 0, stackTabRequest = -1;
     Selection lastSel{-2};
     std::uint64_t revision = 1;
@@ -1446,7 +1450,10 @@ enum PropTabId
     PropOperator,
     PropElement,
     PropEffect,
-    PropIssues
+    PropIssues, // preview notes, checks and the log
+    PropList,   // all operators
+    PropSearch,
+    PropSettings // bounds, culling and switches of the element
 };
 enum StackTabId
 {

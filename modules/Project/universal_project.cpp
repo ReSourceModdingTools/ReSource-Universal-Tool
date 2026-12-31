@@ -2810,9 +2810,14 @@ void project_workflow_panel(State &s, bool busy)
         {
             rsr::ui::item_tooltip("\"from\" and \"after\" say which stage comes first. \"mode\": \"all\" gives every "
                                   "file to 1 job. A tool can be used twice when each stage has its own id.");
+            // Filled once for each file, so the text can be cleared and a file that cannot be read is reported once.
+            static std::string filled;
             std::error_code ec;
-            if (editor.empty() && fs::is_regular_file(path_utf8(recipe), ec))
+            if (editor.empty() && filled != recipe && fs::is_regular_file(path_utf8(recipe), ec))
+            {
+                filled = recipe;
                 project_ui_action(s, [&] { editor = read(path_utf8(recipe)); });
+            }
             ImGui::InputTextMultiline("##workflow-editor", &editor, {-1, 250 * sc});
             if (rsr::aligned_button("Save workflow options"))
                 project_ui_action(s, [&] { project_workflow_save(s); });

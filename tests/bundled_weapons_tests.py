@@ -944,9 +944,9 @@ class DrivenModels(unittest.TestCase):
             new, used = Path(d, 'mod/paks/Win64/new.rpak'), Path(d, 'installed/used.rpak')
             new.parent.mkdir(parents=True)
             new.touch()
-            wanted = {listed.tf2port.name_guid('m.rmdl'): '', listed.tf2port.name_guid('c.rpak'): ''}
+            wanted = [{'guid': listed.tf2port.name_guid(name)} for name in ('m.rmdl', 'c.rpak')]
             with mock.patch.object(listed.tf2port, 'Tools'), \
-                    mock.patch.object(listed.tf2port, 'made', lambda _, pak: wanted if pak == used else {}), \
+                    mock.patch.object(listed.tf2port, 'listings', lambda _, paks, kept: {pak: wanted if pak == used else [] for pak in paks}), \
                     mock.patch.object(listed, '_row', lambda *_: (1, 2)):
                 with self.assertRaises(ValueError):
                     listed.write(Path(d, 'mod'), 'm.rmdl', 'c.rpak')

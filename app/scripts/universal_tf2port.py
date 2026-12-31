@@ -241,6 +241,45 @@ def export_data(tools, package, options, folder):
         return found.args[0]
 
 
+@functools.lru_cache(maxsize=None)
+def port_code(host):
+    """The state of every file of RUT that takes part in a port, for finished paks. A conversion inside one looks closer
+    at the code that it uses, so a new version of RUT only packs again."""
+    folders = [rut_paths.ROOT / name for name in ('app/scripts', 'foundation/scripts', 'modules/RePort', 'modules/RePackage', 'modules/ReMDL')]
+    files = [p for folder in folders for p in source_folders.files_below(folder) if p.suffix != '.pyc']
+    return file_states([Path(host), *files])
+
+
+def file_states(files):
+    """[path, size, date] of files. A file that changed has another state."""
+    return [[os.path.normcase(str(p)), info.st_size, info.st_mtime_ns] for p in sorted(set(map(Path, files))) for info in (p.stat(),)]
+
+
+def made_once(tools, folder, asked, files, make):
+    """The finished pak of make(), and what it says about it in JSON, from the new folder that keeps both. It is made again
+    when RUT, what was asked or one of the files that it can read changed. make() returns (pak, about) or raises."""
+    folder = Path(folder)
+
+    def produce():
+        pak, about = make()
+        folder.mkdir(parents=True)
+        for path in (pak, *(s for row in redeploy.rpak_info(pak).get('streams', ()) if (s := stream_beside(pak, row['ref'])))):
+            shutil.move(path, folder / path.name)
+        return {'pak': str(folder / pak.name), 'about': about}
+
+    _porter_modules()
+    from porting_core import shader_module
+
+    store = shader_module('batch_work_cache')
+    import port_jobs  # it needs the folder of the store
+
+    asked = json.loads(json.dumps(asked, default=str))
+    with rut_job_log.timed('step', 'finished pak'), store.cache_scope(getattr(tools, 'cache', None)) as held:
+        key = held and store._identity('jobs', {'code': port_code(tools.host), 'asked': asked, 'files': file_states(files)})[1]
+        made, _ = port_jobs.project(held, key, folder, produce)
+    return Path(made['pak']), made['about']
+
+
 class Unfinished(Exception):
     """An export with errors. Who asked for it decides what they mean, and it is not kept."""
 
@@ -445,6 +484,13 @@ class Source:
         shared = self.data.get('shared_archives', ())
         return [a for part in self.parts for a in (
             *part.bases, *sorted(part.archives, key=lambda a: (not any(re.search(p, a.name) for p in shared), a.name.casefold())))]
+
+    def packed_files(self):
+        """Every package and archive of the game with what lies beside them. Nothing for a game with unpacked files: they are too many to look at."""
+        if any(part.bases for part in self.parts):
+            return []
+        folders = {p.parent for part in self.parts for p in (*part.packages, *part.archives)}
+        return [p for folder in folders for p in folder.iterdir() if p.is_file()]
 
     @functools.cached_property
     def _places(self):
@@ -1125,6 +1171,26 @@ class Port:
 
     def port(self, units, name):
         """(pak or None, ported units, blocked units). When every unit is needed (whole), it stops at the first one that cannot be ported."""
+        if self.change or getattr(self.tools, 'cache', None) is None or not (files := self.source.packed_files()):
+            return self.make(units, name)
+        surfaces = Path(self.surfaces).read_bytes().hex() if self.surfaces else None
+        asked = [units, name, self.profile, self.whole, self.outside, surfaces]
+
+        def make():
+            pak, ported, blocked = self.make(units, name)
+            if blocked or not pak:
+                raise Unfinished(pak, ported, blocked)
+            return pak, [public(u) for u in ported]
+
+        try:
+            # A pak streams what the game has from the files beside the packages that hold it.
+            beside = [p for folder in {Path(t).parent for t in self.targets} for p in folder.iterdir() if p.is_file()]
+            return *made_once(self.tools, self.work / 'finished', asked, [*files, *beside], make), []
+        except Unfinished as found:
+            return found.args
+
+    def make(self, units, name):
+        """port() without a look at what is kept."""
         self.packing_tools()
         ready, blocked = self.prepare(units)
         modes = self.profile['port']['collision']

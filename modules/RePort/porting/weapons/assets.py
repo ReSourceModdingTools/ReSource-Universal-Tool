@@ -14,6 +14,7 @@ import rui_universal_port as rui
 from rui_atlas_port import build_atlas_recipe
 from rui_retail_converter import sprite_hash, sprite_source
 import universal_tf2port as tf2port
+from universal_transactions import sha256
 from weapons import springs
 
 CLIENT = 'Win64'
@@ -181,11 +182,20 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
         wanted.update({route: path.relative_to(work / 'source/materials').with_suffix('').as_posix() for route, path in found.items()})
         forms = work / 'particle_types.json'
         write_json(forms, {path.relative_to(work / 'source').as_posix(): routes[route] for route, path in found.items() if routes[route]})
-        result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--particle-types', forms, '--pack',
-                               '--name', name + '_materials', '--output', work / 'converted'])
-        if result.get('status') != 'complete':
-            raise ValueError('Effect materials: ' + tf2port.porter_reason(result))
-        return Path(result['rpak'])
+
+        def convert():
+            result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--particle-types', forms, '--pack',
+                                   '--name', name + '_materials', '--output', work / 'converted'])
+            if result.get('status') != 'complete':
+                raise ValueError('Effect materials: ' + tf2port.porter_reason(result))
+            return Path(result['rpak']), None
+
+        # The files are out of the game already. Season 3 has the materials that they are made from, and its paks what a pak can stream.
+        read = {p.relative_to(work).as_posix(): sha256(p) for p in sorted((work / 'source').rglob('*')) if p.is_file()}
+        game_files = [p for p in (Path(game) / 'paks/Win64').iterdir() if p.is_file()] if game else []
+        order = [str(p.relative_to(work)) for p in found.values()]
+        return tf2port.made_once(tools, work / 'finished', [name, order, PROJECTED, json.loads(forms.read_text(encoding='utf-8')), read],
+                                 [*source.packed_files(), *game_files], convert)[0]
 
     def convert_native():
         return native_materials(native.values(), work / 'native', name + '_decals', tools=tools, source=source, profile=profile, game=game)

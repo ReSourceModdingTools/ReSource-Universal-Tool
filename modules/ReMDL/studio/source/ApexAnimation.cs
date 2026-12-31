@@ -422,7 +422,21 @@ static partial class StudioCompiler
             if (clip is not null)
                 clips.Add(clip);
         }
-        return clips.ToArray();
+        // A layer names its sequence by asset hash. One of this model's own is written by name, which any target
+        // and any new model path can resolve; a sequence of another file keeps its hash.
+        string modelPath = model.CString(model.I32(12));
+        var own = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < count; i++)
+        {
+            int row = table + i * ApexSeqSize;
+            own[$"0x{ApexMaterialGuid(AnimationSequenceRoute(modelPath, i)):X16}"] =
+                model.CString(checked(row + model.I32(row + 4)));
+        }
+        return clips.Select(clip => clip.Layers is not { Length: > 0 } ? clip : clip with
+        {
+            Layers = clip.Layers.Select(layer => own.TryGetValue(layer.Sequence, out string? name)
+                ? layer with { Sequence = name } : layer).ToArray()
+        }).ToArray();
     }
 
     private static StudioClip? DecodeApexSequence(ModelInput model, int seq, StudioBone[] bones,

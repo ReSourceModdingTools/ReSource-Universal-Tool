@@ -901,6 +901,8 @@ def execute(args, emit, cancel):
     options = selection_options(args)
     rows = inspect_selection(inputs, request, target, deps, emit, cancel, options)
     if args.command in {'inspect', 'plan'}:
+        import port_resolution
+        port_resolution.mark_packaged_dependencies(rows, options.get('source_packages', []), deps['rsx'], emit, cancel)
         for row in rows:
             if str(row.get('status', '')).lower() != 'ready':
                 missing = ', '.join(map(str, row.get('missing_dependencies') or []))

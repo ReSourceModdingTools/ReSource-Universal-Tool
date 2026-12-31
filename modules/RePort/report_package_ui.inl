@@ -307,10 +307,11 @@ void port_rebuild(PortView &view, State &s)
     for (auto &row : view.rows.GetArray())
     {
         const auto status = str(row, "status");
-        view.rowsReady += status == "Ready";
-        view.rowsMissing |= (row.HasMember("missing_dependencies") && row["missing_dependencies"].IsArray() &&
-                             !row["missing_dependencies"].Empty()) ||
-                            status == "Missing dependencies" || status == "Needs dependency";
+        const bool missing = (row.HasMember("missing_dependencies") && row["missing_dependencies"].IsArray() &&
+                              !row["missing_dependencies"].Empty()) ||
+                             status == "Missing dependencies" || status == "Needs dependency";
+        view.rowsReady += status == "Ready" && !missing;
+        view.rowsMissing |= missing;
     }
     port_rebuild_lists(view);
 }

@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
 
-from porting_core import material_route_key
+from porting_core import material_route_key, vmt_texture_route
 import runtime_skins
 import re
 import shutil
@@ -968,6 +968,8 @@ def discover_model_materials(source, root, material_policy="compatible", source_
             )
     found, missing, queue = set(), set(), []
     absent = {}
+    # issue -> what a source package would have to hold for it
+    packaged = {}
 
     def normalized(reference):
         _check(isinstance(reference, str), "Non-text asset reference")
@@ -1006,6 +1008,9 @@ def discover_model_materials(source, root, material_policy="compatible", source_
             if len(candidates) != 1:
                 issue = f"{owner}: {'ambiguous' if candidates else 'missing'} material {reference}"
                 missing.add(issue)
+                if owner == "model" and not candidates and not route.startswith("0x"):
+                    key = _canonical_material(reference)
+                    packaged[issue] = {"material": key + "_" + preferred, "file": "materials/" + key + ".vmt"}
                 if owner == "model" and not candidates and version == 53:
                     absent[issue] = _canonical_material(reference) + "_" + preferred
                 return
@@ -1042,7 +1047,10 @@ def discover_model_materials(source, root, material_policy="compatible", source_
                     routes = {"materials/" + material_route_key(route, fold=False) + ".vtf"}
             candidates = lookup(routes)
             if len(candidates) != 1:
-                missing.add(f"{owner}: {'ambiguous' if candidates else 'missing'} {kind} {reference}")
+                issue = f"{owner}: {'ambiguous' if candidates else 'missing'} {kind} {reference}"
+                missing.add(issue)
+                if not candidates and owner.casefold().endswith(".vmt"):
+                    packaged[issue] = {"file": vmt_texture_route(reference)}
             else:
                 add(next(iter(candidates)))
         except ValueError as error:
@@ -1115,6 +1123,7 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         "material_names": names,
         "root": str(root),
         "absent_direct": absent,
+        "packaged_routes": packaged,
         "draw_family": draw_family,
         "packed_vertex_color": packed_vertex_color,
         "mesh_vertex_color": mesh_vertex_color,

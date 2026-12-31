@@ -6,7 +6,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'modules/RePort/porting'))
+from pcf_compare import compare_one  # noqa: E402
+from pcf_io import loads  # noqa: E402
 from pcf_operator_codecs import UnsupportedOperator, compile_operator  # noqa: E402
+from pcf_to_efct import compile_header, load_root_profile  # noqa: E402
 
 KINDS = {bool: 4, int: 2, float: 3, str: 5, list: 23}
 IDENT = '00000000-0000-0000-0000-000000000001'
@@ -57,6 +60,27 @@ class SourceParticles(unittest.TestCase):
         self.assertEqual(found[:128], struct.pack('<2f', 0.0, 1.0) + bytes(120))
         with self.assertRaises(UnsupportedOperator):
             payload('Graph Scalar', 'operators', graph=[])
+
+    def test_a_file_that_is_not_a_season_pcf_says_what_it_is(self):
+        head = b'<!-- dmx encoding %s format %s -->\n\0'
+        for data, text in (
+            (b'', 'empty'),
+            (b'plain text', 'no DMX header'),
+            (head % (b'binary 2', b'pcf 1'), 'DMX binary 2, format pcf 1'),
+            (head % (b'keyvalues2 1', b'pcf 1'), 'DMX keyvalues2 1, format pcf 1'),
+        ):
+            with self.assertRaisesRegex(ValueError, text):
+                loads(data)
+
+    def test_compare_reads_the_replacement_of_the_source(self):
+        profile = load_root_profile()
+        fallback = {'fallback replacement definition': {'type': 5, 'value': 'smoke_cheap'}}
+        system = {'id': IDENT, 'name': 'smoke', 'attributes': fallback}
+        header, maximum, material, _ = compile_header(system, profile)
+        native = {'headerHex': header.hex(), 'maximumParticles': maximum, 'material': material}
+        for written, scopes in (('smoke_cheap', []), ('', ['fallback'])):
+            found = compare_one((system, {}, {**native, 'fallback': written}, profile, []))
+            self.assertEqual([d['scope'] for d in found['serializationDifferences']], scopes)
 
 
 if __name__ == '__main__':

@@ -647,6 +647,21 @@ def settings_values(exe, root):
     assert "'offset'" in said, said
 
 
+def read_only_output(exe, root):
+    """A read-only package is neither replaced nor in the way of the next build."""
+    manifest, document = fixture(root)
+    invoke(exe, manifest)
+    folder = (manifest.parent / document["outputDir"]).resolve()
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+    for path in folder.iterdir():
+        path.chmod(0o444)
+        result = invoke(exe, manifest, success=False)
+        path.chmod(0o666)
+        assert f"{path.name} is read-only" in result.stdout + result.stderr, result.stderr
+        assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
+    invoke(exe, manifest)
+
+
 def empty_image(exe, root):
     """An image without an area has infinite anchors and ratios in the game's own atlases. They are packed as they are."""
     manifest, document = fixture(root)
@@ -840,10 +855,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         settings_values(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        read_only_output(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         empty_image(args.executable, Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         material_without_family(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
+    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, a read-only package, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":
